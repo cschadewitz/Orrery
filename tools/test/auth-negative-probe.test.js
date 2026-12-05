@@ -27,7 +27,7 @@ import {
   validateRunArgs,
 } from "../auth-negative-test/probe.js";
 
-const APPROVAL = "https://github.com/cschadewitz/Project_Orca/issues/392#issuecomment-1";
+const APPROVAL = "https://github.com/cschadewitz/Orrery/issues/392#issuecomment-1";
 const closers = [];
 afterEach(async () => {
   while (closers.length) await closers.pop()();
@@ -70,7 +70,7 @@ describe("fixtures", () => {
   it("are the only bearer values the module can send", async () => {
     const source = await readFile(new URL("../auth-negative-test/probe.js", import.meta.url), "utf8");
     expect(source).not.toMatch(/process\.env/);
-    expect(source).not.toMatch(/token-file|ORCA_MCP_TOKEN|local-client\.token|credentials\.json/);
+    expect(source).not.toMatch(/token-file|ORRERY_MCP_TOKEN|local-client\.token|credentials\.json/);
   });
 });
 
@@ -96,7 +96,7 @@ describe("target selection", () => {
   });
 
   it("binds the confirmation phrase to the port and requires a permission link and a fresh directory", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-an392-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-an392-"));
     const base = { endpoint: "http://127.0.0.1:33871/rpc", approvalRef: APPROVAL, evidenceDir: join(dir, "e") };
     expect(confirmationFor(parseEndpoint(base.endpoint))).toBe("auth-negative-392@127.0.0.1:33871");
     expect(() => validateRunArgs({ ...base, confirm: "auth-negative-392@127.0.0.1:33871" })).not.toThrow();
@@ -122,7 +122,7 @@ describe("target selection", () => {
 
   it("run refuses before any request without the exact confirmation, and rejects unknown flags", async () => {
     const { endpoint, seen } = await stub((_, res) => res.end());
-    const dir = await mkdtemp(join(tmpdir(), "orca-an392-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-an392-"));
     const args = ["run", "--endpoint", endpoint.url, "--approval-ref", APPROVAL, "--evidence-dir", join(dir, "e")];
     expect(await main([...args, "--confirm", "yes"], quiet())).toBe(64);
     expect(await main([...args, "--confirm", confirmationFor(endpoint), "--token", "x"], quiet())).toBe(64);
@@ -206,7 +206,7 @@ describe("stops", () => {
   it("treats a refusal for the wrong reason as a stop, even mid-run", async () => {
     // Answers AUTH_REQUIRED to everything: right for the first probe, wrong for the second.
     const { endpoint, seen } = await stub((_, res) => {
-      res.writeHead(401, { "www-authenticate": 'Bearer realm="orca"', "content-type": "application/json" });
+      res.writeHead(401, { "www-authenticate": 'Bearer realm="orrery"', "content-type": "application/json" });
       res.end(
         JSON.stringify({
           kind: "response",
@@ -380,7 +380,7 @@ describe("evidence", () => {
   it("is written once, owner-only, and the correlation names nothing outside the probe", async () => {
     const h = await harness();
     closers.push(() => h.close());
-    const dir = await mkdtemp(join(tmpdir(), "orca-an392-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-an392-"));
     const endpoint = parseEndpoint(`${h.daemon.url}/rpc`);
     const evidenceDir = join(dir, "evidence");
     const args = ["--endpoint", endpoint.url, "--approval-ref", APPROVAL, "--evidence-dir", evidenceDir];
@@ -391,7 +391,7 @@ describe("evidence", () => {
     const evidenceText = await readFile(evidenceFile, "utf8");
     expect(JSON.parse(evidenceText).helperSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(evidenceText).not.toContain(FIXTURE_SECRET);
-    expect(evidenceText).not.toContain("orca-negative-fixture-392");
+    expect(evidenceText).not.toContain("orrery-negative-fixture-392");
     for (const token of Object.values(h.tokens)) expect(evidenceText).not.toContain(token.split(".")[2]);
     if (process.platform !== "win32") {
       expect((await stat(evidenceFile)).mode & 0o777).toBe(0o600);
@@ -472,7 +472,7 @@ describe("evidence", () => {
   it("classifies only the daemon's exact refusal as the credential boundary", () => {
     const exact = (code) => ({
       status: 401,
-      headers: { "www-authenticate": 'Bearer realm="orca"' },
+      headers: { "www-authenticate": 'Bearer realm="orrery"' },
       body: Buffer.from(
         JSON.stringify({
           kind: "response",

@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   literalEnv,
-  parseOrcaConfig,
+  parseOrreryConfig,
   redactSecretValues,
   secretRefs,
   secretSource,
@@ -16,13 +16,13 @@ const base = {
   ],
   secrets: {
     "github-token": { host: "local", provider: "env", name: "GITHUB_TOKEN" },
-    "db-password": { host: "build-box", provider: "file", path: "/etc/orca/db-password" },
+    "db-password": { host: "build-box", provider: "file", path: "/etc/orrery/db-password" },
   },
 };
 const agent = (env: object, extra: object = {}) => ({ id: "claude", command: "claude", env, ...extra });
 const issues = (raw: object) => {
   try {
-    parseOrcaConfig(raw);
+    parseOrreryConfig(raw);
     return [];
   } catch (error) {
     return (error as { issues: { path: (string | number)[]; message: string }[] }).issues.map(
@@ -33,15 +33,15 @@ const issues = (raw: object) => {
 
 describe("secret definitions", () => {
   it("accepts env and file sources bound to a host, and keeps only metadata", () => {
-    const config = parseOrcaConfig({ ...base, agents: [agent({ GITHUB_TOKEN: { secret: "github-token" } })] });
+    const config = parseOrreryConfig({ ...base, agents: [agent({ GITHUB_TOKEN: { secret: "github-token" } })] });
     expect(config.secrets?.["db-password"]).toEqual({
       host: "build-box",
       provider: "file",
-      path: "/etc/orca/db-password",
+      path: "/etc/orrery/db-password",
     });
     expect(config.agents[0]!.env).toEqual({ GITHUB_TOKEN: { secret: "github-token" } });
     expect(secretSource(config.secrets!["github-token"]!)).toEqual({ provider: "env", name: "GITHUB_TOKEN" });
-    expect(secretSource(config.secrets!["db-password"]!)).toEqual({ provider: "file", path: "/etc/orca/db-password" });
+    expect(secretSource(config.secrets!["db-password"]!)).toEqual({ provider: "file", path: "/etc/orrery/db-password" });
   });
 
   it.each([
@@ -56,7 +56,7 @@ describe("secret definitions", () => {
   });
 
   it("accepts a Windows absolute path and refuses an id with spaces", () => {
-    expect(SecretsConfigSchema.safeParse({ t: { host: "local", provider: "file", path: "C:\\orca\\t" } }).success).toBe(
+    expect(SecretsConfigSchema.safeParse({ t: { host: "local", provider: "file", path: "C:\\orrery\\t" } }).success).toBe(
       true,
     );
     expect(SecretsConfigSchema.safeParse({ "my token": { host: "local", provider: "env", name: "X" } }).success).toBe(

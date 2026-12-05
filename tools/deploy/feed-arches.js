@@ -21,9 +21,9 @@
  *       declined, and its acceptance cannot be verified (so nothing is fed x64-only by mistake)
  *
  * The release's notes only point at evidence. release-attach.sh records
- * `<!-- orca-signed-run-arm64: RUN sha256:HEX -->` when it attaches the signed installer and
- * Release (accept Windows arm64) `<!-- orca-arm64-accepted: RUN sha256:HEX -->` when it
- * passes; an operator's x64-only decision is `<!-- orca-x64-only -->`. Acceptance verifies
+ * `<!-- orrery-signed-run-arm64: RUN sha256:HEX -->` when it attaches the signed installer and
+ * Release (accept Windows arm64) `<!-- orrery-arm64-accepted: RUN sha256:HEX -->` when it
+ * passes; an operator's x64-only decision is `<!-- orrery-x64-only -->`. Acceptance verifies
  * only when the named run is a successful run of release-accept-arm64.yml on main in this
  * repository, and the `arm64-acceptance-evidence` artifact that run uploaded names this
  * release id, version, source commit and installer digest, with a mode and prior
@@ -45,9 +45,9 @@ import { fileURLToPath } from "node:url";
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const FINAL = /^[0-9]+\.[0-9]+\.[0-9]+$/;
-const SIGNED_ARM64 = /<!-- orca-signed-run-arm64: ([0-9]+) (sha256:[0-9a-f]{64}) -->/g;
-const ACCEPTED_ARM64 = /<!-- orca-arm64-accepted: ([0-9]+) (sha256:[0-9a-f]{64}) -->/g;
-export const X64_ONLY = "<!-- orca-x64-only -->";
+const SIGNED_ARM64 = /<!-- orrery-signed-run-arm64: ([0-9]+) (sha256:[0-9a-f]{64}) -->/g;
+const ACCEPTED_ARM64 = /<!-- orrery-arm64-accepted: ([0-9]+) (sha256:[0-9a-f]{64}) -->/g;
+export const X64_ONLY = "<!-- orrery-x64-only -->";
 export const ACCEPT_WORKFLOW = ".github/workflows/release-accept-arm64.yml";
 export const EVIDENCE_ARTIFACT = "arm64-acceptance-evidence";
 /** The first final that can carry signed arm64 and acceptance records (#889). */
@@ -58,7 +58,7 @@ const compare = (a, b) => {
   for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return x[i] - y[i];
   return 0;
 };
-const arm64Name = (version) => `ORCA-${version}-win-arm64.exe`;
+const arm64Name = (version) => `Orrery-${version}-win-arm64.exe`;
 const records = (body, pattern) => [...(body ?? "").matchAll(pattern)].map((m) => ({ run: m[1], digest: m[2] }));
 
 /** The release's single arm64 installer asset, or undefined. */

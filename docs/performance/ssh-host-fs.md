@@ -21,7 +21,7 @@ and on demand.
 
 ## Results
 
-Recorded on [run 45004839217](https://github.com/cschadewitz/Project_Orca/actions/runs/45004839217)
+Recorded on [run 45004839217](https://github.com/cschadewitz/Orrery/actions/runs/45004839217)
 (commit `831d473`): GitHub-hosted `ubuntu-24.04`, Xeon Platinum 8370C, Node 24.22.3, OpenSSH
 on loopback. Medians of three cold runs, in milliseconds.
 
@@ -46,6 +46,6 @@ Reading it:
   `cat > file`: the per-command path is one unframed stream, while SFTP frames and
   acknowledges every 32 KiB chunk. Writes are not on the pickup path and stay at the same
   order of magnitude. Removing two buffer copies per WRITE packet (the next commit) did not
-  move the ratio: on [run 45005232465](https://github.com/cschadewitz/Project_Orca/actions/runs/45005232465)
+  move the ratio: on [run 45005232465](https://github.com/cschadewitz/Orrery/actions/runs/45005232465)
   (an EPYC 7763 runner) a 50 MB write was 476 ms per-command and 574 ms over SFTP on loopback, and
   1114 ms and 1227 ms at 20 ms RTT, while the small-file and pickup ratios held (22×, 9.5×).

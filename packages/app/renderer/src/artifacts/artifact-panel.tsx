@@ -12,7 +12,7 @@
  *
  * - **Markdown is raw, permanently for now, and there is no toggle (#245).** A markdown
  *   renderer is a dependency decision — `packages/app` takes `react`, `zod` and the two
- *   `@orca/*` workspaces and nothing else — and the input is untrusted: agents write the
+ *   `@orrery/*` workspaces and nothing else — and the input is untrusted: agents write the
  *   bodies. Rule 8 settles it as well: an artifact is machine output and stays in mono.
  *   Reopening this means naming the sanitising renderer in a new issue, not adding a
  *   toggle.
@@ -24,10 +24,10 @@
  *   scope (`chrome/docked-panel.tsx`), so the two keys only step versions while focus is
  *   in here — and they are on the `KeyboardMap`, so the command palette lists them.
  * - **Diff gutters are text, never colour alone** (rule 4). `+` and `−` are in the line;
- *   `.orca-diff__line--add` / `--del` tint it as the third channel.
+ *   `.orrery-diff__line--add` / `--del` tint it as the third channel.
  */
 import { useEffect, useLayoutEffect, useMemo, useState, type JSX } from "react";
-import type { RunsGetResult } from "@orca/protocol";
+import type { RunsGetResult } from "@orrery/protocol";
 import { useKeyboard } from "../keyboard-context.js";
 import { Menu, ObjectId, StateView, Text, Time, textClass, unit, type MenuItem } from "../ui/index.js";
 import { diffText, gutterFor, type DiffLine } from "./diff.js";
@@ -42,7 +42,7 @@ export interface ArtifactPanelProps {
 /**
  * The run the artifact belongs to, for the consumed-by links and nothing else. It is read
  * here rather than taken as a prop because the panel is opened from four places and one of
- * them — `orca://artifact/spec.md@v3` — has nothing but the address; a run that cannot be
+ * them — `orrery://artifact/spec.md@v3` — has nothing but the address; a run that cannot be
  * read is a panel with no consumed-by section, not a panel that fails.
  */
 function useRunSteps(runId: string): RunsGetResult | undefined {
@@ -50,7 +50,7 @@ function useRunSteps(runId: string): RunsGetResult | undefined {
   useEffect(() => {
     let live = true;
     setRun(undefined);
-    void window.orca.runs.get({ runId }).then((answer) => {
+    void window.orrery.runs.get({ runId }).then((answer) => {
       if (live && answer.ok) setRun(answer.result);
     });
     return () => {
@@ -113,15 +113,15 @@ export function ArtifactPanel({ target }: ArtifactPanelProps): JSX.Element {
   );
 
   return (
-    <div className="orca-artifact">
-      <div className="orca-artifact__head">
-        <span className={`orca-artifact__name ${textClass("mono-strong")}`}>{target.name}</span>
-        <div className="orca-vers" role="group" aria-label="Artifact versions">
+    <div className="orrery-artifact">
+      <div className="orrery-artifact__head">
+        <span className={`orrery-artifact__name ${textClass("mono-strong")}`}>{target.name}</span>
+        <div className="orrery-vers" role="group" aria-label="Artifact versions">
           {versions.map((a) => (
             <button
               key={a.version}
               type="button"
-              className={`orca-vers__btn ${textClass("mono-id")}`}
+              className={`orrery-vers__btn ${textClass("mono-id")}`}
               aria-pressed={a.version === target.version}
               aria-label={`Version ${a.version}`}
               onClick={() => panel.select(a.version)}
@@ -130,7 +130,7 @@ export function ArtifactPanel({ target }: ArtifactPanelProps): JSX.Element {
             </button>
           ))}
         </div>
-        <span className="orca-spacer" />
+        <span className="orrery-spacer" />
         {/* A popover is a `Menu`, always: the roving focus, the layer stack and the
             keyboard contract live in one place (#202). */}
         <Menu
@@ -138,7 +138,7 @@ export function ArtifactPanel({ target }: ArtifactPanelProps): JSX.Element {
             target.compareWith === undefined ? "Compare with another version" : `Comparing with v${target.compareWith}`
           }
           items={compareItems}
-          triggerClassName={`orca-btn ${textClass("caption")} orca-btn--ghost orca-btn--sm`}
+          triggerClassName={`orrery-btn ${textClass("caption")} orrery-btn--ghost orrery-btn--sm`}
           onChoose={(item) => panel.compare(item.id === "none" ? undefined : Number(item.id))}
         >
           {target.compareWith === undefined ? "Compare" : `vs v${target.compareWith}`}
@@ -147,12 +147,12 @@ export function ArtifactPanel({ target }: ArtifactPanelProps): JSX.Element {
 
       {/* Metadata status belongs to the version choices, independently of immutable body reads. */}
       {loadingVersions && (
-        <Text style="caption" as="div" className="orca-artifact__prov">
+        <Text style="caption" as="div" className="orrery-artifact__prov">
           Loading artifact versions
         </Text>
       )}
       {listError !== undefined && (
-        <div className="orca-artifact__prov">
+        <div className="orrery-artifact__prov">
           <Text style="caption" as="div">
             Could not read artifact versions
           </Text>
@@ -191,8 +191,8 @@ function Provenance({
   producer: { nodeId: string; attempt: number } | undefined;
 }): JSX.Element {
   return (
-    <div className={`orca-artifact__prov ${textClass("caption")}`}>
-      <span className={`orca-id ${textClass("mono-id")}`}>{`${target.name}@v${target.version}`}</span>
+    <div className={`orrery-artifact__prov ${textClass("caption")}`}>
+      <span className={`orrery-id ${textClass("mono-id")}`}>{`${target.name}@v${target.version}`}</span>
       {current !== undefined && (
         <>
           {" · "}
@@ -202,7 +202,7 @@ function Provenance({
               {" · produced by "}
               {/* The step by its node and attempt, the way "read by" names its steps, then its
                   id token; the token alone when this run's steps do not include it. */}
-              <span className={`orca-id ${textClass("mono-id")}`}>
+              <span className={`orrery-id ${textClass("mono-id")}`}>
                 <ObjectId
                   id={current.producedByStepRunId}
                   kind="step"
@@ -214,18 +214,18 @@ function Provenance({
           {current.path !== undefined && (
             <>
               {" · "}
-              <span className={`orca-id ${textClass("mono-id")}`}>{current.path}</span>
+              <span className={`orrery-id ${textClass("mono-id")}`}>{current.path}</span>
             </>
           )}
         </>
       )}
       {consumers.length > 0 && (
-        <div className="orca-artifact__consumers">
+        <div className="orrery-artifact__consumers">
           {"read by "}
           {consumers.map((step, i) => (
             <span key={step.stepId}>
               {i > 0 && ", "}
-              <span className={`orca-id ${textClass("mono-id")}`}>{`${step.nodeId} (attempt ${step.attempt})`}</span>
+              <span className={`orrery-id ${textClass("mono-id")}`}>{`${step.nodeId} (attempt ${step.attempt})`}</span>
             </span>
           ))}
         </div>
@@ -255,11 +255,11 @@ function Body(props: BodyProps): JSX.Element {
     /* Not an error: the body exists and the daemon has said, in words, why it is not
        sending it. That sentence goes exactly where the body would have been. */
     return (
-      <div className={`orca-artifact__body ${textClass("mono-body")}`}>
+      <div className={`orrery-artifact__body ${textClass("mono-body")}`}>
         <Text style="label" as="div">
           {`This body is not shown (${omitted.reason}).`}
         </Text>
-        <Text style="caption" className="orca-faint" as="div">
+        <Text style="caption" className="orrery-faint" as="div">
           {omitted.detail}
         </Text>
       </div>
@@ -274,7 +274,7 @@ function Body(props: BodyProps): JSX.Element {
 
   /* Raw, and only raw. There is no rendered toggle here, and its absence is the design:
      a markdown renderer is a dependency this package has not taken. */
-  return <pre className={`orca-artifact__body ${textClass("mono-body")}`}>{text}</pre>;
+  return <pre className={`orrery-artifact__body ${textClass("mono-body")}`}>{text}</pre>;
 }
 
 function DiffBody({
@@ -291,8 +291,8 @@ function DiffBody({
   const diff = useMemo(() => diffText(from, to), [from, to]);
 
   return (
-    <div className={`orca-artifact__body ${textClass("mono-body")}`}>
-      <Text style="caption" className="orca-faint" as="div">
+    <div className={`orrery-artifact__body ${textClass("mono-body")}`}>
+      <Text style="caption" className="orrery-faint" as="div">
         {`v${fromVersion} → v${toVersion}: ${unit(diff.added, "added")}, ${unit(diff.removed, "removed")}`}
         {diff.coarse && " — too far apart to line up, shown as a whole-file replacement"}
       </Text>
@@ -306,12 +306,12 @@ function DiffBody({
 }
 
 function DiffRow({ line }: { line: DiffLine }): JSX.Element {
-  const modifier = line.op === "add" ? " orca-diff__line--add" : line.op === "del" ? " orca-diff__line--del" : "";
+  const modifier = line.op === "add" ? " orrery-diff__line--add" : line.op === "del" ? " orrery-diff__line--del" : "";
   return (
-    <span className={`orca-diff__line${modifier}`}>
+    <span className={`orrery-diff__line${modifier}`}>
       {/* The gutter is in the text, not in a colour: a diff has to survive greyscale and
           a copy-paste (rule 4). */}
-      <span className="orca-diff__gutter" aria-hidden="true">
+      <span className="orrery-diff__gutter" aria-hidden="true">
         {gutterFor(line.op)}
       </span>
       {line.text}

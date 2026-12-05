@@ -30,9 +30,9 @@ import {
   switchStoreToSqlite,
 } from "../src/index.js";
 
-const store = async () => join(await mkdtemp(join(tmpdir(), "orca-store-backend-")), ".orca");
+const store = async () => join(await mkdtemp(join(tmpdir(), "orrery-store-backend-")), ".orrery");
 
-/** A store this ORCA opened on files, holding one run with a few events. */
+/** A store this Orrery opened on files, holding one run with a few events. */
 async function populated(): Promise<string> {
   const dir = await store();
   await enterStoreFormat(dir, { appVersion: "0.8.0", mode: "write" });
@@ -69,7 +69,7 @@ async function contents(dir: string): Promise<Record<string, string>> {
 const refusal = (reason: string) => ({ code: "STORE_FORMAT", details: expect.objectContaining({ reason }) });
 
 describe("store metadata backend (#339)", () => {
-  it("gives SQLite stores a format of their own that no released ORCA opens", () => {
+  it("gives SQLite stores a format of their own that no released Orrery opens", () => {
     expect(SQLITE_STORE_FORMAT_EPOCH).toBe(`${STORE_FORMAT_EPOCH}-sqlite`);
     expect(SQLITE_STORE_FORMAT_EPOCH).toMatch(/^[a-z0-9-]{1,64}$/);
     // Every release so far opens only the epochs in its history; this one is in none of them,
@@ -160,7 +160,7 @@ describe("store metadata backend (#339)", () => {
     expect(recordedStoreBackend(dir)).toBe("file");
   });
 
-  it("switches only a store in this ORCA's file format", async () => {
+  it("switches only a store in this Orrery's file format", async () => {
     const old = await populated();
     await writeFile(
       join(old, STORE_FORMAT_FILE),
@@ -208,12 +208,12 @@ describe("store metadata backend (#339)", () => {
     /** A pid no process has any more: a child that has already exited. */
     const deadPid = () => spawnSync(process.execPath, ["-e", ""]).pid;
     const entry = (pid: number, host = hostname()) =>
-      JSON.stringify({ pid, host, appVersion: "0.8.0", purpose: "orca", since: "x" });
+      JSON.stringify({ pid, host, appVersion: "0.8.0", purpose: "orrery", since: "x" });
 
     it("is refused while a writer has the store open, even an idle one, and changes nothing", async () => {
       const dir = await populated();
       // Open and idle: no run, no lease, nothing written since it opened.
-      const idle = holdStoreWriter(dir, { appVersion: "0.8.0", purpose: "orca serve" });
+      const idle = holdStoreWriter(dir, { appVersion: "0.8.0", purpose: "orrery serve" });
       const before = await contents(dir);
       await expect(
         switchStoreToSqlite(dir, {
@@ -254,7 +254,7 @@ describe("store metadata backend (#339)", () => {
       const dir = await populated();
       const late = (): unknown => {
         try {
-          return holdStoreWriter(dir, { appVersion: "0.8.0", purpose: "orca" });
+          return holdStoreWriter(dir, { appVersion: "0.8.0", purpose: "orrery" });
         } catch (error) {
           return error;
         }
@@ -270,7 +270,7 @@ describe("store metadata backend (#339)", () => {
       for (const attempt of attempts) expect(attempt).toMatchObject(refusal("SWITCHING"));
       // The announcement ends with the switch; a writer starting now finds a SQLite store.
       expect(await readdir(dir)).not.toContain(STORE_SWITCH_FILE);
-      const after = holdStoreWriter(dir, { appVersion: "0.8.0", purpose: "orca" });
+      const after = holdStoreWriter(dir, { appVersion: "0.8.0", purpose: "orrery" });
       expect(() => fileStores(dir)).toThrow(expect.objectContaining(refusal("OTHER_BACKEND")));
       after.release();
     });
@@ -278,12 +278,12 @@ describe("store metadata backend (#339)", () => {
     it("honours a live switch's announcement and ignores a dead one's", async () => {
       const dir = await populated();
       await writeFile(join(dir, STORE_SWITCH_FILE), entry(process.pid));
-      expect(() => holdStoreWriter(dir, { appVersion: "0.8.0", purpose: "orca" })).toThrow(
+      expect(() => holdStoreWriter(dir, { appVersion: "0.8.0", purpose: "orrery" })).toThrow(
         expect.objectContaining(refusal("SWITCHING")),
       );
       expect(await readdir(join(dir, STORE_WRITERS_DIR))).toEqual([]);
       await writeFile(join(dir, STORE_SWITCH_FILE), entry(deadPid()));
-      holdStoreWriter(dir, { appVersion: "0.8.0", purpose: "orca" }).release();
+      holdStoreWriter(dir, { appVersion: "0.8.0", purpose: "orrery" }).release();
       // A dead switch's file is replaced by the next switch, which removes it when done.
       expect(
         await switchStoreToSqlite(dir, {
@@ -344,7 +344,7 @@ describe("store metadata backend (#339)", () => {
 
     it("opens again once its own database is restored from a backup", async () => {
       const dir = await switched();
-      const copy = join(await mkdtemp(join(tmpdir(), "orca-store-backend-backup-")), "metadata.backup");
+      const copy = join(await mkdtemp(join(tmpdir(), "orrery-store-backend-backup-")), "metadata.backup");
       await backupSqliteMetadata(dir, copy);
       for (const name of await readdir(dir)) if (name.startsWith(SQLITE_METADATA_FILE)) await rm(join(dir, name));
       expect(() => sqliteStores(dir)).toThrow(expect.objectContaining(refusal("METADATA_MISSING")));

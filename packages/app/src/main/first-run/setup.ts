@@ -6,7 +6,7 @@ import {
   windowsWrite,
   windowsFile,
   firstRunLayout,
-} from "@orca/protocol/first-run-fence";
+} from "@orrery/protocol/first-run-fence";
 
 import { constants } from "node:fs";
 import { randomUUID, createHash } from "node:crypto";
@@ -32,7 +32,7 @@ import {
   discoveredOperations,
   ConfigGetResultSchema,
   FirstRunConfigSchema,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { FIRST_RUN_SAMPLE, FIRST_RUN_SAMPLE_FILES } from "../../first-run-sample.js";
 import {
   type DirectoryIdentity,
@@ -48,7 +48,7 @@ import {
   windowsWorkspaceParent,
 } from "./directories.js";
 
-/** The schema's default patterns (`@orca/core` config), which first-run keeps (#1375). */
+/** The schema's default patterns (`@orrery/core` config), which first-run keeps (#1375). */
 export const FIRST_RUN_WORKFLOW_PATTERNS = ["workflows/**/*.yaml", "workflows/**/*.yml"] as const;
 export const FIRST_RUN_TEMPLATE_PATTERNS = ["templates/**/*.md"] as const;
 const FIRST_RUN_DEFAULT_FOLDERS = ["workflows", "templates"] as const;
@@ -59,7 +59,7 @@ const changedWhileWriting = () =>
 
 const changedSetupFiles = () =>
   selectionFailure("Setup files in the app workspace were changed, moved or removed since setup wrote them.");
-/** Shown on the first screen and in setup when only orca.config.yaml changed since it was last bound (#1192). */
+/** Shown on the first screen and in setup when only orrery.config.yaml changed since it was last bound (#1192). */
 export const UNBOUND_CONFIGURATION =
   "The workspace's configuration was saved without being bound for reopening, so the app did not start its local daemon. In Settings, under Project setup, choose Review saved configuration for reopening, then Bind reviewed saved configuration, then Connect selected local workspace. If Connect asks for reconciliation, choose Review same-boot recovery and reconcile first.";
 const staleReview = () => selectionFailure("This directory review is out of date. Choose the directories again.");
@@ -112,8 +112,8 @@ export interface FirstRunDeps {
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 
 /** The config file setup writes into a new app workspace, and the store directory it names. */
-export const FIRST_RUN_CONFIG: string = "orca.config.yaml";
-export const FIRST_RUN_STORE_DIR = ".orca";
+export const FIRST_RUN_CONFIG: string = "orrery.config.yaml";
+export const FIRST_RUN_STORE_DIR = ".orrery";
 /**
  * A workspace set up before the rename has its config under the old name, and its receipt names
  * that file. It is read, never written, for v0.9.0 only.
@@ -343,7 +343,7 @@ export class FirstRunSetup {
       if (!workspacePath) return this.status();
       const parent = process.platform === "win32" ? windowsWorkspaceParent(workspacePath) : undefined;
       const workspace = parent
-        ? { ...parent, path: join(parent.path, `orca-workspace-${randomUUID()}`) }
+        ? { ...parent, path: join(parent.path, `orrery-workspace-${randomUUID()}`) }
         : await ownedDirectory(workspacePath, this.deps.home);
       separateDirectories(project.path, workspace.path);
       if (!parent) await emptyDirectory(workspace.path);
@@ -637,7 +637,7 @@ export class FirstRunSetup {
         candidate.check?.();
         // Bundled clients use their explicit token file, with environment credentials excluded.
         const authenticated = candidate.client.withCapturedAuthentication();
-        const hello = await authenticated.hello("orca-app/first-run", false);
+        const hello = await authenticated.hello("orrery-app/first-run", false);
         if (
           !hello.identity ||
           !appSpeaks(hello.protocol) ||

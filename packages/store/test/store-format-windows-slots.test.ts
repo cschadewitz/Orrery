@@ -26,7 +26,7 @@ import {
   WINDOWS_STORE_CARRYOVER,
 } from "../src/index.js";
 
-const store = async () => join(await mkdtemp(join(tmpdir(), "orca-store-slots-")), ".orca");
+const store = async () => join(await mkdtemp(join(tmpdir(), "orrery-store-slots-")), ".orrery");
 const RUN = [
   {
     id: "evt_0",
@@ -227,7 +227,7 @@ describe("Windows format carryover into a pre-boot backup slot (#910)", () => {
     if (hasPython) expect(Object.keys(pythonUnzip(slot(dir, 0)))).not.toContain("runs/run_new.jsonl");
   });
 
-  it("a slot archive recording a newer format than this ORCA's is refused (NEWER) even with the marker gone", async () => {
+  it("a slot archive recording a newer format than this Orrery's is refused (NEWER) even with the marker gone", async () => {
     const dir = await store();
     await legacy(dir);
     await carriedOnce(dir);
@@ -424,7 +424,7 @@ describe("Windows format carryover into a pre-boot backup slot (#910)", () => {
 
 describe("backup archive (#910)", () => {
   it("rewrites an existing slot in place and detects a damaged entry", async () => {
-    const root = await mkdtemp(join(tmpdir(), "orca-archive-"));
+    const root = await mkdtemp(join(tmpdir(), "orrery-archive-"));
     await mkdir(join(root, "src", "a"), { recursive: true });
     await writeFile(join(root, "src", "a", "x.bin"), Buffer.alloc(200_000, 7));
     const target = join(root, "slot.zip");

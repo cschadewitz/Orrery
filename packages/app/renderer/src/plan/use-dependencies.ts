@@ -9,7 +9,7 @@
  * push is the daemon saying something changed that this surface did not do.
  */
 import { useCallback, useEffect, useState } from "react";
-import type { DependencyView, ProtocolError } from "@orca/protocol";
+import type { DependencyView, ProtocolError } from "@orrery/protocol";
 import { patchDependency } from "./graph-model.js";
 
 export type DependenciesState =
@@ -28,7 +28,7 @@ export function usePlanDependencies(
   useEffect(() => {
     if (planId === undefined) return;
     let live = true;
-    void Promise.all([window.orca.plan.dependencies({ planId }), window.orca.plan.schedule({ planId })]).then(
+    void Promise.all([window.orrery.plan.dependencies({ planId }), window.orrery.plan.schedule({ planId })]).then(
       ([dependencies, schedule]) => {
         if (!live) return;
         if (!dependencies.ok) {

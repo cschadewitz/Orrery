@@ -18,11 +18,11 @@ import {
   parseToken,
   readLocalToken,
 } from "../src/auth/index.js";
-import { childBundle } from "@orca/testing/child-bundle";
+import { childBundle } from "@orrery/testing/child-bundle";
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "orca-auth-"));
+  dir = await mkdtemp(join(tmpdir(), "orrery-auth-"));
 });
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true });

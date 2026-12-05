@@ -5,7 +5,7 @@
  * root is any element carrying `data-surface="<id>"`, and the id is what the preference is
  * remembered by, so the run tree can be compact while the config form stays comfortable.
  */
-import type { Density } from "@orca/design";
+import type { Density } from "@orrery/design";
 
 export const SURFACE_ATTRIBUTE = "data-surface";
 export const DENSITY_ATTRIBUTE = "data-density";

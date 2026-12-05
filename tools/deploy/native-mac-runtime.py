@@ -11,7 +11,7 @@ import stat
 import sys
 import tempfile
 
-spec = importlib.util.spec_from_file_location("orca_runtime_candidate", Path(__file__).with_name("native-mac-candidate.py"))
+spec = importlib.util.spec_from_file_location("orrery_runtime_candidate", Path(__file__).with_name("native-mac-candidate.py"))
 candidate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(candidate)
 delivery, containment, require = candidate.delivery, candidate.containment, candidate.require
@@ -29,7 +29,7 @@ def inspect_image(path, manifest_bytes, policy, parent, runner=None):
         require(manifest.get("signing", {}).get(field) == value, "trusted signing mismatch")
     app = Path(path)
     require(app.is_absolute() and app.resolve(strict=True) == app and not app.is_symlink(), "fixed image path required")
-    with tempfile.TemporaryDirectory(prefix="orca-image-", dir=parent) as temporary:
+    with tempfile.TemporaryDirectory(prefix="orrery-image-", dir=parent) as temporary:
         scratch = Path(temporary)
         proof = candidate.verify_app_image(app, manifest, policy, scratch,
                                           runner or candidate.NativeRunner(scratch), saved_root=True)

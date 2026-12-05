@@ -9,7 +9,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { RunsRecoverResult } from "@orca/protocol";
+import type { RunsRecoverResult } from "@orrery/protocol";
 import type { IntentEncryption, IntentScope } from "../src/main/admission-intents.js";
 import {
   RecoveryIntentController,
@@ -27,7 +27,7 @@ class Refusal extends Error {}
 const OPERATION = "retry_00000000-0000-4000-8000-000000000009";
 
 function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), "orca-recovery-intent-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-recovery-intent-"));
   dirs.push(dir);
   const path = join(dir, "recovery-intents.enc");
   const key = randomBytes(32);
@@ -233,8 +233,8 @@ it("keeps an intent to its own connection and principal, and dismisses only afte
 
 it("finds an SSH profile's intent after a tunnel reconnect, and not on another verified server", async () => {
   const f = fixture();
-  const profile = { id: "prof-1", name: "lab", destination: "orca@build-host" };
-  const server = JSON.stringify(["orca@build-host", 22, null, null]);
+  const profile = { id: "prof-1", name: "lab", destination: "orrery@build-host" };
+  const server = JSON.stringify(["orrery@build-host", 22, null, null]);
   const endpoint = { id: "prof-1", server, remotePort: 6722, pins: "pins-v1" };
   const via = (port: number, over: Partial<typeof endpoint> = {}) => ({
     ...f.scope,
@@ -257,8 +257,8 @@ it("finds an SSH profile's intent after a tunnel reconnect, and not on another v
 
   // Another effective endpoint (SSH port, jump host, daemon port) or replaced pins is not it.
   for (const changed of [
-    { server: JSON.stringify(["orca@build-host", 2222, null, null]) },
-    { server: JSON.stringify(["orca@build-host", 22, "jump@bastion", 22]) },
+    { server: JSON.stringify(["orrery@build-host", 2222, null, null]) },
+    { server: JSON.stringify(["orrery@build-host", 22, "jump@bastion", 22]) },
     { remotePort: 6723 },
     { pins: "pins-v2" },
   ]) {
@@ -274,7 +274,7 @@ it("finds an SSH profile's intent after a tunnel reconnect, and not on another v
   expect(recoveryTarget({ source: "saved", url: "http://10.0.0.5:6722/" }, "/x", undefined)).toBe(
     recoveryTarget({ source: "saved", url: "http://10.0.0.5:6722" }, "/x", undefined),
   );
-  expect(recoveryTarget({ source: "bundled", url: "http://127.0.0.1:6722" }, "/work/orca", undefined)).toBe(
-    "bundled:/work/orca",
+  expect(recoveryTarget({ source: "bundled", url: "http://127.0.0.1:6722" }, "/work/orrery", undefined)).toBe(
+    "bundled:/work/orrery",
   );
 });

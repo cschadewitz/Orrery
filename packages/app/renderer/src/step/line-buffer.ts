@@ -15,7 +15,7 @@
  *   `trimmedBefore` is a sequence number `runs.events({ before })` understands, and a line
  *   boundary is not a thing the wire can name.
  * - **A line's number is its event's `seq`.** Not an ordinal. An absolute line number is a
- *   thing ORCA cannot supply once the front of the buffer has been trimmed or a page has
+ *   thing Orrery cannot supply once the front of the buffer has been trimmed or a page has
  *   been loaded in front of it, and inventing one is what rule 12 forbids; `seq` is real,
  *   it repeats when one event rendered several lines, and it is the number a person needs
  *   to correlate a line with the log. `component-api.d.ts` said `n`; this is the
@@ -31,10 +31,10 @@
  *   it asks for another frame. Debouncing instead would stall a steady stream for as long
  *   as it kept going, which is the one thing a live log must not do.
  */
-import type { AgentUpdateParams, RunsEventsResult } from "@orca/protocol";
+import type { AgentUpdateParams, RunsEventsResult } from "@orrery/protocol";
 import { unit } from "../ui/count.js";
 
-/** `AgentUpdateSummary`, reached through the protocol: the app may not import `@orca/core`. */
+/** `AgentUpdateSummary`, reached through the protocol: the app may not import `@orrery/core`. */
 export type AgentUpdate = AgentUpdateParams["updates"][number];
 /** One event of a run's log, reached the same way. */
 export type LogEvent = RunsEventsResult["events"][number];

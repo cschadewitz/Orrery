@@ -1,5 +1,5 @@
 /**
- * `orca diagnostics ...` - the diagnostics ORCA keeps when an agent opts in (#1000).
+ * `orrery diagnostics ...` - the diagnostics Orrery keeps when an agent opts in (#1000).
  *
  *   diagnostics tool-calls runs                         runs that have tool-call records
  *   diagnostics tool-calls export <runId> [sessionId]   every record, one JSON object per line
@@ -10,8 +10,8 @@
  * decided, kept only for agents with `diagnostics.toolCalls: keep`, redacted of secret values
  * and kept `diagnostics.retainDays` days. They are diagnostics, not an audit record.
  */
-import { OrcaError } from "@orca/core";
-import { TOOL_TELEMETRY_UNSUPPORTED, toolTelemetrySupported } from "@orca/store";
+import { OrreryError } from "@orrery/core";
+import { TOOL_TELEMETRY_UNSUPPORTED, toolTelemetrySupported } from "@orrery/store";
 import { bootstrap } from "../bootstrap.js";
 import type { CommandContext } from "./index.js";
 
@@ -19,7 +19,7 @@ const USAGE = "diagnostics tool-calls (runs | export <runId> [sessionId] | delet
 
 export async function diagnosticsCommand(ctx: CommandContext): Promise<number> {
   const [area, sub, runId, sessionId] = ctx.positionals;
-  if (area !== "tool-calls") throw new OrcaError("CONFIG_INVALID", `usage: orca ${USAGE}`);
+  if (area !== "tool-calls") throw new OrreryError("CONFIG_INVALID", `usage: orrery ${USAGE}`);
   const app = await bootstrap({
     cwd: ctx.cwd,
     ...(ctx.configPath ? { configPath: ctx.configPath } : {}),
@@ -27,13 +27,13 @@ export async function diagnosticsCommand(ctx: CommandContext): Promise<number> {
   });
   const store = app.orchestrator.stores.toolTelemetry;
   if (!store)
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
       toolTelemetrySupported() ? "this store keeps no tool-call diagnostics" : TOOL_TELEMETRY_UNSUPPORTED,
     );
   const json = Boolean(ctx.flags.json);
   const scope = () => {
-    if (!runId) throw new OrcaError("CONFIG_INVALID", `${sub} needs a run id (orca ${USAGE})`);
+    if (!runId) throw new OrreryError("CONFIG_INVALID", `${sub} needs a run id (orrery ${USAGE})`);
     return { runId, ...(sessionId ? { sessionId } : {}) };
   };
 
@@ -62,6 +62,6 @@ export async function diagnosticsCommand(ctx: CommandContext): Promise<number> {
       return 0;
     }
     default:
-      throw new OrcaError("CONFIG_INVALID", `unknown diagnostics subcommand '${sub ?? ""}' (orca ${USAGE})`);
+      throw new OrreryError("CONFIG_INVALID", `unknown diagnostics subcommand '${sub ?? ""}' (orrery ${USAGE})`);
   }
 }

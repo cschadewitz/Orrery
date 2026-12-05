@@ -7,7 +7,7 @@ Runs last minutes to hours, span processes and machines, and must be auditable
 ("what did the reviewer actually see?"). UIs and upstream ACP clients need live progress.
 
 ## Decision
-Every state change is an immutable `OrcaEvent` appended to a per‑run log; `RunState` is a
+Every state change is an immutable `OrreryEvent` appended to a per‑run log; `RunState` is a
 pure projection (`reduceRun`). Stores assign gap‑free `seq` per run and fan out to
 subscribers after persistence. Resume = re‑reduce and continue.
 

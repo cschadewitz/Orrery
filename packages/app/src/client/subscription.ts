@@ -2,7 +2,7 @@
  * The app's end of the daemon's push channel: one WebSocket, one `subscribe`, and a
  * notification stream that survives the daemon going away. Lives in the main process beside
  * `DaemonClient` (the renderer never sees a socket, only the preload bridge) and imports
- * nothing but `@orca/protocol`, which lint enforces for the whole app package.
+ * nothing but `@orrery/protocol`, which lint enforces for the whole app package.
  *
  * What this adds over "open a socket and listen" is the two things a desktop app cannot do
  * without:
@@ -38,11 +38,11 @@ import {
   parseNotification,
   type DaemonNotification,
   type SubscribeParams,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 /** The socket subprotocol, and the prefix of the one that carries a bearer token beside it. */
-const SOCKET_PROTOCOL = "orca.v1";
-const SOCKET_BEARER_PREFIX = "orca.bearer.";
+const SOCKET_PROTOCOL = "orrery.v1";
+const SOCKET_BEARER_PREFIX = "orrery.bearer.";
 /** Their names before the rename, which a daemon from before it requires. Offered until v0.10.0. */
 const LEGACY_SOCKET_PROTOCOL = "orca.v1"; // rename-keep: pre-rename subprotocol a pre-rename daemon selects
 const LEGACY_SOCKET_BEARER_PREFIX = "orca.bearer."; // rename-keep: pre-rename bearer subprotocol a pre-rename daemon reads
@@ -116,7 +116,7 @@ export const LIVENESS_TIMEOUT_MS = 3_000;
 /** How long an opened socket may leave `subscribe` unanswered before it counts as failed. */
 export const SUBSCRIBE_TIMEOUT_MS = 10_000;
 /** The subscription id the liveness question names: never one the daemon issued (`sub-<n>`). */
-export const LIVENESS_PROBE_ID = "orca.liveness-probe";
+export const LIVENESS_PROBE_ID = "orrery.liveness-probe";
 
 /** What the connection indicator shows. `closed` is deliberate: nobody is trying any more. */
 export type SubscriptionState = "connecting" | "live" | "reconnecting" | "auth-failed" | "closed";

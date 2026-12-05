@@ -1,6 +1,6 @@
 /**
- * ORCA's permission policy on a Claude Agent SDK session (#1122): the `PreToolUse` hook and
- * `canUseTool` decide every tool call by ORCA's rules, people and answerer; an allow is for one
+ * Orrery's permission policy on a Claude Agent SDK session (#1122): the `PreToolUse` hook and
+ * `canUseTool` decide every tool call by Orrery's rules, people and answerer; an allow is for one
  * call and never tells Claude to remember it; a deny says why; an ask outside a live turn, or
  * after the turn was cancelled, is denied and the tool does not run.
  *
@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type * as acp from "@agentclientprotocol/sdk";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { silentLogger, type PermissionPolicy } from "@orca/core";
+import { silentLogger, type PermissionPolicy } from "@orrery/core";
 import {
   CLAUDE_SDK_DECLINE_NOTE_LIMIT,
   CLAUDE_SDK_DENIALS,
@@ -34,10 +34,10 @@ let ws: string;
 let claude: string;
 const sessions: AgentSession[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-perm-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-perm-")));
   ws = join(dir, "ws");
   await mkdir(join(ws, "src"), { recursive: true });
-  await mkdir(join(dir, "orca"), { recursive: true });
+  await mkdir(join(dir, "orrery"), { recursive: true });
   claude = join(dir, "claude");
   await writeFile(claude, `#!/bin/sh\ncd "${ws}"\nexec "${process.execPath}" "${STAND_IN}" "$@"\n`);
   await chmod(claude, 0o755);
@@ -108,7 +108,7 @@ async function call(
 
 const fetchCall = { name: "WebFetch", input: { url: "https://example.com/a", prompt: "p" }, asks: true };
 
-describe("ORCA answers Claude's permission asks (#1122)", () => {
+describe("Orrery answers Claude's permission asks (#1122)", () => {
   it("allows a call its rules allow for this call only: no updatedPermissions, asked again next time", async () => {
     const decisions: string[] = [];
     const session = await open({
@@ -124,7 +124,7 @@ describe("ORCA answers Claude's permission asks (#1122)", () => {
     for (let i = 0; i < 2; i++) {
       const r = await call(session, fetchCall);
       expect(r.ran).toBe("allow");
-      // The hook leaves an allowed call to Claude; Claude's own ask reaches ORCA, every time.
+      // The hook leaves an allowed call to Claude; Claude's own ask reaches Orrery, every time.
       expect(r.answer).toMatchObject({ hook: null, behavior: "allow", updatedInput: fetchCall.input });
       expect(r.answer).not.toHaveProperty("updatedPermissions");
     }
@@ -132,7 +132,7 @@ describe("ORCA answers Claude's permission asks (#1122)", () => {
   });
 
   it("decides each call by the policy as it is now: a sidecar grant taken back is asked again", async () => {
-    const sidecar = join(dir, "orca", "orca.permissions.json");
+    const sidecar = join(dir, "orrery", "orrery.permissions.json");
     const grant = { match: { kind: "fetch", titlePattern: "^Fetch https://example\\.com/" }, decision: "allow" };
     await writeFile(sidecar, JSON.stringify({ agents: { "claude-sdk": { rules: [grant] } } }));
     const people = answerer(() => "reject");
@@ -219,7 +219,7 @@ describe("ORCA answers Claude's permission asks (#1122)", () => {
     expect((await call(plain, { name: "Read", input: { file_path: join(ws, "src/a.ts") } })).ran).toBe("ran");
   });
 
-  it("denies before it runs what the policy denies, and ORCA's own files whatever the rules say", async () => {
+  it("denies before it runs what the policy denies, and Orrery's own files whatever the rules say", async () => {
     const people = answerer(() => "allow");
     const session = await open({
       agent: {
@@ -227,11 +227,11 @@ describe("ORCA answers Claude's permission asks (#1122)", () => {
         cancelGraceMs: 2_000,
         permissions: { default: "allow", rules: [{ match: { kind: "fetch" }, decision: "deny" }] },
       },
-      protectedPaths: { readOnly: [], noAccess: [join(dir, "orca")] },
+      protectedPaths: { readOnly: [], noAccess: [join(dir, "orrery")] },
       askPermission: people.askPermission,
     });
     expect(await call(session, fetchCall)).toEqual({ ran: "denied", answer: null });
-    expect(await call(session, { name: "Read", input: { file_path: join(dir, "orca", "key") }, asks: true })).toEqual({
+    expect(await call(session, { name: "Read", input: { file_path: join(dir, "orrery", "key") }, asks: true })).toEqual({
       ran: "denied",
       answer: null,
     });

@@ -7,7 +7,7 @@
  * left in Config, so what it saves is exactly the one entry, and it discards its own edit when
  * validation refuses it, so a refused connect leaves nothing behind.
  */
-import type { ConfigApplyResult } from "@orca/protocol";
+import type { ConfigApplyResult } from "@orrery/protocol";
 import type { EditorSnapshot } from "../config/structured-form/editor-session.js";
 import type { EditAccess, EditIntent } from "../config/structured-form/contracts.js";
 

@@ -1,6 +1,6 @@
 /** Direct-child cleanup must observe exit, bound failures and share concurrent calls. */
 import { afterEach, expect, it, vi } from "vitest";
-import type { AgentProcessHandle, ProcessExit } from "@orca/agents";
+import type { AgentProcessHandle, ProcessExit } from "@orrery/agents";
 import { processCleanup } from "../src/process-cleanup.js";
 
 afterEach(() => vi.useRealTimers());

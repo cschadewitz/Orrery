@@ -5,7 +5,7 @@
  * existing pool (#1237). Nothing is written until the person reviews, saves and applies the draft
  * like any other change; then it is enrolled from the remote's row with the keys the tailnet
  * advertises. No YAML to copy (#1233). The field edits are `withRemote`'s, the planner the CLI
- * and the daemon share (`@orca/core`, through `@orca/protocol`): an id that already names
+ * and the daemon share (`@orrery/core`, through `@orrery/protocol`): an id that already names
  * another machine, or a machine already configured under another id, adds nothing.
  *
  * The entry is filled from the machine: its MagicDNS name as the host, and, when a saved profile
@@ -17,7 +17,7 @@
  * configuration draft to edit.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
-import { remoteIdFor, withRemote } from "@orca/protocol";
+import { remoteIdFor, withRemote } from "@orrery/protocol";
 import type { RemoteProfileView, TailnetMachinesView } from "../../../src/daemon-connection.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { withHost } from "../daemon-connection/profiles.js";
@@ -69,7 +69,7 @@ export function AddRemoteFromTailnet({
 }): JSX.Element | null {
   const studio = useConfigurationStudio();
   const announce = useAnnounce();
-  const profiles = window.orca.daemonConnection?.profiles;
+  const profiles = window.orrery.daemonConnection?.profiles;
   const read = profiles?.tailnetMachines;
   const [tailnet, setTailnet] = useState<TailnetMachinesView>();
   const [saved, setSaved] = useState<RemoteProfileView[]>([]);
@@ -98,7 +98,7 @@ export function AddRemoteFromTailnet({
     if (picked.current || !request || !studio || tailnet?.state !== "running" || !profilesRead) return;
     picked.current = true;
     const profile = saved.find((p) => p.id === request.profileId);
-    const sameWorkspace = window.orca.daemonConnection?.read().epoch === request.epoch;
+    const sameWorkspace = window.orrery.daemonConnection?.read().epoch === request.epoch;
     const sameMachine =
       profile !== undefined && profileBinding(profile) === request.binding && profile.tailnet?.node === request.node;
     if (!sameWorkspace || !sameMachine) {
@@ -127,7 +127,7 @@ export function AddRemoteFromTailnet({
       id: remoteIdFor(machine.name, new Set(draftIds(studio.value, "remotes"))),
       destination: withHost(profile?.destination ?? "", machine.name),
       ...(profile?.sshPort !== undefined ? { sshPort: profile.sshPort } : {}),
-      serverCommand: profile?.serverCommand ?? "orca-cli",
+      serverCommand: profile?.serverCommand ?? "orrery",
       pool: "",
     });
   };
@@ -196,7 +196,7 @@ export function AddRemoteFromTailnet({
 
   return (
     <form
-      className="orca-config__remote-form"
+      className="orrery-config__remote-form"
       aria-label="Add a remote from your tailnet"
       onSubmit={(event) => {
         event.preventDefault();
@@ -216,12 +216,12 @@ export function AddRemoteFromTailnet({
           <ConfigField
             label="Machine on your tailnet"
             path="remotes"
-            help="A machine running an ORCA daemon. Enrolling it from your tailnet needs Tailscale SSH there; otherwise enroll it with its fingerprint."
+            help="A machine running an Orrery daemon. Enrolling it from your tailnet needs Tailscale SSH there; otherwise enroll it with its fingerprint."
           >
             {(control) => (
               <select
                 {...control}
-                className={`orca-input ${textClass("mono-id")}`}
+                className={`orrery-input ${textClass("mono-id")}`}
                 value={draft?.node ?? ""}
                 disabled={busy}
                 onChange={(event) => pick(event.target.value)}
@@ -243,7 +243,7 @@ export function AddRemoteFromTailnet({
                 {(control) => (
                   <input
                     {...control}
-                    className={`orca-input ${textClass("mono-id")}`}
+                    className={`orrery-input ${textClass("mono-id")}`}
                     spellCheck={false}
                     autoComplete="off"
                     value={draft.id}
@@ -260,7 +260,7 @@ export function AddRemoteFromTailnet({
                 {(control) => (
                   <input
                     {...control}
-                    className={`orca-input ${textClass("mono-id")}`}
+                    className={`orrery-input ${textClass("mono-id")}`}
                     spellCheck={false}
                     autoComplete="off"
                     value={draft.destination}
@@ -272,12 +272,12 @@ export function AddRemoteFromTailnet({
               <ConfigField
                 label="Server command"
                 path="remotes.serverCommand"
-                help="ORCA's command line on that machine, which issues this workspace's credential there. Filled from a saved profile for the machine when there is one."
+                help="Orrery's command line on that machine, which issues this workspace's credential there. Filled from a saved profile for the machine when there is one."
               >
                 {(control) => (
                   <input
                     {...control}
-                    className={`orca-input ${textClass("mono-id")}`}
+                    className={`orrery-input ${textClass("mono-id")}`}
                     spellCheck={false}
                     autoComplete="off"
                     value={draft.serverCommand}
@@ -295,7 +295,7 @@ export function AddRemoteFromTailnet({
                   {(control) => (
                     <select
                       {...control}
-                      className={`orca-input ${textClass("mono-id")}`}
+                      className={`orrery-input ${textClass("mono-id")}`}
                       value={draft.pool}
                       disabled={busy}
                       onChange={(event) => setDraft({ ...draft, pool: event.target.value })}
@@ -315,11 +315,11 @@ export function AddRemoteFromTailnet({
         </>
       )}
       {error !== undefined && (
-        <Text style="caption" className="orca-config__remote-error" data-remote-error="">
+        <Text style="caption" className="orrery-config__remote-error" data-remote-error="">
           {error}
         </Text>
       )}
-      <div className="orca-config__remote-actions">
+      <div className="orrery-config__remote-actions">
         <Button
           tone="primary"
           size="sm"

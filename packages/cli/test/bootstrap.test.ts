@@ -8,9 +8,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, parseOrcaConfig, silentLogger, toGateOption, type OrcaConfig } from "@orca/core";
-import { GitWorktreeProvider, LocalWorkspaceProvider, PausingHumanInput } from "@orca/engine";
-import { KeplerTaskWorkspaceProvider } from "@orca/integrations";
+import { AgentSpecSchema, parseOrreryConfig, silentLogger, toGateOption, type OrreryConfig } from "@orrery/core";
+import { GitWorktreeProvider, LocalWorkspaceProvider, PausingHumanInput } from "@orrery/engine";
+import { KeplerTaskWorkspaceProvider } from "@orrery/integrations";
 import {
   AgentRegistry,
   LocalHost,
@@ -18,7 +18,7 @@ import {
   permissionPolicyPath,
   type AgentSession,
   type OpenSessionOptions,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   bootstrap,
   CONFIG_FILENAMES,
@@ -28,11 +28,11 @@ import {
   makeHumanInput,
   makeSessionFactory,
   makeWorkspaceProvider,
-  orcaProtectedPaths,
+  orreryProtectedPaths,
 } from "../src/bootstrap.js";
 
 const dirs: string[] = [];
-async function temp(prefix = "orca-bootstrap-"): Promise<string> {
+async function temp(prefix = "orrery-bootstrap-"): Promise<string> {
   const d = await mkdtemp(join(tmpdir(), prefix));
   dirs.push(d);
   return d;
@@ -57,10 +57,10 @@ edges:
  * decide what an agent may do — and the owner token that can answer for a person — sit
  * inside it. These are the paths every session refuses to its agent whatever its policy says.
  */
-describe("orcaProtectedPaths", () => {
+describe("orreryProtectedPaths", () => {
   it("keeps the config, the sidecar and the store read-only, and auth and the store's keys unreadable", () => {
     const dir = resolve("/srv/project");
-    const paths = orcaProtectedPaths({ configDir: dir, storeDir: ".orca" });
+    const paths = orreryProtectedPaths({ configDir: dir, storeDir: ".orrery" });
     expect(paths.readOnly).toEqual([
       ...new Set([
         ...CONFIG_FILENAMES.map((name) => join(dir, name)),
@@ -70,32 +70,32 @@ describe("orcaProtectedPaths", () => {
         join(dir, "orca.config.json"), // rename-keep: pre-rename config name, protected until 0.10
       ]),
       ...new Set([
-        join(dir, "orca.permissions.json"),
+        join(dir, "orrery.permissions.json"),
         join(dir, "orca.permissions.json"), // rename-keep: pre-rename sidecar, protected until 0.10
       ]),
-      join(dir, ".orca"),
+      join(dir, ".orrery"),
     ]);
     expect(paths.noAccess).toEqual([
       join(dir, "auth"),
-      join(dir, ".orca", "private-execution"),
-      join(dir, ".orca", "private-workflows"),
-      join(dir, ".orca", "format-backups"),
-      join(dir, ".orca", "diagnostics"),
+      join(dir, ".orrery", "private-execution"),
+      join(dir, ".orrery", "private-workflows"),
+      join(dir, ".orrery", "format-backups"),
+      join(dir, ".orrery", "diagnostics"),
     ]);
     // Where the shipped workflows have agents write deliverables, which the store holds when
-    // the workspace is the config directory: `.orca/work/…` (ai-sdlc), `.orca/program/…` (program).
-    expect(paths.agentAreas).toEqual([join(dir, ".orca", "work"), join(dir, ".orca", "program")]);
+    // the workspace is the config directory: `.orrery/work/…` (ai-sdlc), `.orrery/program/…` (program).
+    expect(paths.agentAreas).toEqual([join(dir, ".orrery", "work"), join(dir, ".orrery", "program")]);
   });
 
   it("leaves every store path the shipped workflows give an agent in an agent area", async () => {
     const dir = resolve("/srv/project");
-    const areas = (orcaProtectedPaths({ configDir: dir, storeDir: ".orca" }).agentAreas ?? []).map((area) =>
-      area.slice(join(dir, ".orca").length + 1),
+    const areas = (orreryProtectedPaths({ configDir: dir, storeDir: ".orrery" }).agentAreas ?? []).map((area) =>
+      area.slice(join(dir, ".orrery").length + 1),
     );
     const root = fileURLToPath(new URL("../../../workflows/", import.meta.url));
     const used = new Set<string>();
     for (const file of await readdir(root))
-      for (const [, area] of (await readFile(join(root, file), "utf8")).matchAll(/["' ]\.orca\/([^/"']+)\//g))
+      for (const [, area] of (await readFile(join(root, file), "utf8")).matchAll(/["' ]\.orrery\/([^/"']+)\//g))
         used.add(area!);
     expect(used.size).toBeGreaterThan(0);
     expect([...used].filter((area) => !areas.includes(area))).toEqual([]);
@@ -103,11 +103,11 @@ describe("orcaProtectedPaths", () => {
 
   it("follows a configured storeDir, and a config file loaded from somewhere else", () => {
     const dir = resolve("/srv/project");
-    const elsewhere = resolve("/etc/orca/team.yaml");
-    const paths = orcaProtectedPaths({ configDir: dir, storeDir: "../state", configFile: elsewhere });
+    const elsewhere = resolve("/etc/orrery/team.yaml");
+    const paths = orreryProtectedPaths({ configDir: dir, storeDir: "../state", configFile: elsewhere });
     expect(paths.readOnly).toContain(elsewhere);
     expect(paths.readOnly).toContain(resolve(dir, "../state"));
-    expect(paths.readOnly).not.toContain(join(dir, ".orca"));
+    expect(paths.readOnly).not.toContain(join(dir, ".orrery"));
     expect(paths.noAccess).toContain(join(resolve(dir, "../state"), "private-execution"));
   });
 });
@@ -117,8 +117,8 @@ describe("findConfig", () => {
     const root = await temp();
     const nested = join(root, "a", "b");
     await mkdir(nested, { recursive: true });
-    await writeFile(join(root, "orca.config.yaml"), "version: 1\n", "utf8");
-    expect(await findConfig(nested)).toBe(join(root, "orca.config.yaml"));
+    await writeFile(join(root, "orrery.config.yaml"), "version: 1\n", "utf8");
+    expect(await findConfig(nested)).toBe(join(root, "orrery.config.yaml"));
   });
 
   it("accepts every supported filename, and gives up at the filesystem root", async () => {
@@ -169,11 +169,11 @@ describe("loadConfig", () => {
 
   it("reads YAML and JSON, and reports the config directory", async () => {
     const dir = await temp();
-    await writeFile(join(dir, "orca.config.yaml"), "version: 1\nstoreDir: .state\n", "utf8");
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nstoreDir: .state\n", "utf8");
     expect(await loadConfig(dir)).toMatchObject({ config: { storeDir: ".state" }, configDir: resolve(dir) });
 
     const jsonDir = await temp();
-    const jsonFile = join(jsonDir, "orca.config.json");
+    const jsonFile = join(jsonDir, "orrery.config.json");
     await writeFile(jsonFile, JSON.stringify({ version: 1, storeDir: ".json-store" }), "utf8");
     expect(await loadConfig(jsonDir, jsonFile)).toMatchObject({ config: { storeDir: ".json-store" } });
   });
@@ -183,15 +183,15 @@ describe("loadConfig", () => {
     const { config } = await loadConfig(dir, undefined);
     // findConfig may find a config above a temp dir on an odd machine; compare
     // against the defaults only when it genuinely found nothing.
-    if (!(await findConfig(dir))) expect(config).toEqual(parseOrcaConfig({}));
+    if (!(await findConfig(dir))) expect(config).toEqual(parseOrreryConfig({}));
   });
 
   it("names the offending file when the config does not parse", async () => {
     const dir = await temp();
-    await writeFile(join(dir, "orca.config.yaml"), "version: 9\n", "utf8");
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 9\n", "utf8");
     await expect(loadConfig(dir)).rejects.toMatchObject({
       code: "CONFIG_INVALID",
-      message: expect.stringContaining("orca.config.yaml"),
+      message: expect.stringContaining("orrery.config.yaml"),
     });
   });
 });
@@ -201,14 +201,14 @@ describe("makeWorkspaceProvider", () => {
 
   it("builds each provider the config can name, resolving relative paths against the config dir", () => {
     const local = makeWorkspaceProvider(
-      parseOrcaConfig({ workspace: { provider: "local", root: "sub" } }),
+      parseOrreryConfig({ workspace: { provider: "local", root: "sub" } }),
       "/cfg",
       new AgentRegistry(),
     );
     expect(local).toBeInstanceOf(LocalWorkspaceProvider);
 
     const kepler = makeWorkspaceProvider(
-      parseOrcaConfig({ workspace: { provider: "kepler", taskDir: "/tasks/x" } }),
+      parseOrreryConfig({ workspace: { provider: "kepler", taskDir: "/tasks/x" } }),
       "/cfg",
       new AgentRegistry(),
     );
@@ -216,7 +216,7 @@ describe("makeWorkspaceProvider", () => {
     expect(kepler.name).toBe("kepler");
 
     const worktree = makeWorkspaceProvider(
-      parseOrcaConfig({ workspace: { provider: "git-worktree", repo: "repo", worktreeRoot: "wt" } }),
+      parseOrreryConfig({ workspace: { provider: "git-worktree", repo: "repo", worktreeRoot: "wt" } }),
       "/cfg",
       agents(),
     );
@@ -225,7 +225,7 @@ describe("makeWorkspaceProvider", () => {
     // Absolute paths are kept as they are.
     expect(
       makeWorkspaceProvider(
-        parseOrcaConfig({ workspace: { provider: "git-worktree", repo: "/abs/repo", worktreeRoot: "/abs/wt" } }),
+        parseOrreryConfig({ workspace: { provider: "git-worktree", repo: "/abs/repo", worktreeRoot: "/abs/wt" } }),
         "/cfg",
         agents(),
       ),
@@ -237,11 +237,11 @@ describe("makeWorkspaceProvider", () => {
     try {
       process.env.KEPLER_TASK_DIR = "/tasks/from-env";
       expect(
-        makeWorkspaceProvider(parseOrcaConfig({ workspace: { provider: "kepler" } }), "/cfg", new AgentRegistry()),
+        makeWorkspaceProvider(parseOrreryConfig({ workspace: { provider: "kepler" } }), "/cfg", new AgentRegistry()),
       ).toBeInstanceOf(KeplerTaskWorkspaceProvider);
       delete process.env.KEPLER_TASK_DIR;
       expect(
-        makeWorkspaceProvider(parseOrcaConfig({ workspace: { provider: "kepler" } }), "/cfg", new AgentRegistry()),
+        makeWorkspaceProvider(parseOrreryConfig({ workspace: { provider: "kepler" } }), "/cfg", new AgentRegistry()),
       ).toBeInstanceOf(KeplerTaskWorkspaceProvider);
     } finally {
       if (previous === undefined) delete process.env.KEPLER_TASK_DIR;
@@ -252,7 +252,7 @@ describe("makeWorkspaceProvider", () => {
 
 describe("makeHumanInput", () => {
   it("maps each mode to its port", async () => {
-    const auto = makeHumanInput(parseOrcaConfig({ humanInput: { mode: "auto", option: "hold" } }));
+    const auto = makeHumanInput(parseOrreryConfig({ humanInput: { mode: "auto", option: "hold" } }));
     await expect(
       auto.ask({
         runId: "r",
@@ -264,9 +264,9 @@ describe("makeHumanInput", () => {
         context: {},
       }),
     ).resolves.toBe("hold");
-    expect(makeHumanInput(parseOrcaConfig({ humanInput: { mode: "pause" } }))).toBeInstanceOf(PausingHumanInput);
+    expect(makeHumanInput(parseOrreryConfig({ humanInput: { mode: "pause" } }))).toBeInstanceOf(PausingHumanInput);
     // The CLI port only reads stdin once something asks it a question.
-    expect(typeof makeHumanInput(parseOrcaConfig({ humanInput: { mode: "cli" } })).ask).toBe("function");
+    expect(typeof makeHumanInput(parseOrreryConfig({ humanInput: { mode: "cli" } })).ask).toBe("function");
   });
 });
 
@@ -274,26 +274,26 @@ describe("bootstrap", () => {
   it("stamps the store format and refuses a store from a newer format (#566)", async () => {
     const dir = await temp();
     await writeFile(join(dir, "tiny.yaml"), WORKFLOW, "utf8");
-    await writeFile(join(dir, "orca.config.yaml"), "version: 1\nworkflows: [tiny.yaml]\ntemplates: []\n", "utf8");
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: [tiny.yaml]\ntemplates: []\n", "utf8");
     await bootstrap({ cwd: dir, logger: silentLogger });
-    const marker = JSON.parse(await readFile(join(dir, ".orca", "store-format.json"), "utf8")) as { epoch: string };
+    const marker = JSON.parse(await readFile(join(dir, ".orrery", "store-format.json"), "utf8")) as { epoch: string };
     const manifest = JSON.parse(
       await readFile(fileURLToPath(new URL("../../../release-compatibility.json", import.meta.url)), "utf8"),
     ) as { storeEpoch: string };
     expect(marker.epoch).toBe(manifest.storeEpoch);
     const newer = JSON.stringify({ ...marker, epoch: "future-format-v9", writtenBy: "9.0.0" });
-    await writeFile(join(dir, ".orca", "store-format.json"), newer, "utf8");
+    await writeFile(join(dir, ".orrery", "store-format.json"), newer, "utf8");
     await expect(bootstrap({ cwd: dir, logger: silentLogger })).rejects.toMatchObject({
       code: "STORE_FORMAT",
       details: { reason: "NEWER" },
     });
-    expect(await readFile(join(dir, ".orca", "store-format.json"), "utf8")).toBe(newer);
+    expect(await readFile(join(dir, ".orrery", "store-format.json"), "utf8")).toBe(newer);
   });
 
   it("wires an app from a config file on disk", async () => {
     const dir = await temp();
     await writeFile(join(dir, "tiny.yaml"), WORKFLOW, "utf8");
-    await writeFile(join(dir, "orca.config.yaml"), "version: 1\nworkflows: [tiny.yaml]\ntemplates: []\n", "utf8");
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: [tiny.yaml]\ntemplates: []\n", "utf8");
     const app = await bootstrap({ cwd: dir, logger: silentLogger });
     expect(app.configDir).toBe(resolve(dir));
     expect(app.workflows.has("tiny")).toBe(true);
@@ -304,7 +304,7 @@ describe("bootstrap", () => {
   it("takes a programmatic config and in-memory stores, skipping discovery entirely", async () => {
     const dir = await temp();
     await writeFile(join(dir, "tiny.yaml"), WORKFLOW, "utf8");
-    const config: OrcaConfig = parseOrcaConfig({ version: 1, workflows: [join(dir, "tiny.yaml")], templates: [] });
+    const config: OrreryConfig = parseOrreryConfig({ version: 1, workflows: [join(dir, "tiny.yaml")], templates: [] });
     const app = await bootstrap({ config, configDir: dir, cwd: dir, ephemeral: true, logger: silentLogger });
     expect(app.config).toBe(config);
     expect(app.workflows.has("tiny")).toBe(true);
@@ -321,7 +321,7 @@ describe("bootstrap", () => {
       "utf8",
     );
     await writeFile(
-      join(dir, "orca.config.yaml"),
+      join(dir, "orrery.config.yaml"),
       'version: 1\nworkflows: [tiny.yaml]\ntemplates: []\nplugins: ["./plugin.mjs"]\n',
       "utf8",
     );
@@ -334,13 +334,13 @@ describe("bootstrap", () => {
     await writeFile(join(dir, "tiny.yaml"), WORKFLOW, "utf8");
     await writeFile(join(dir, "not-a-plugin.mjs"), "export default { name: 'nope' };\n", "utf8");
     await writeFile(
-      join(dir, "orca.config.yaml"),
+      join(dir, "orrery.config.yaml"),
       'version: 1\nworkflows: [tiny.yaml]\ntemplates: []\nplugins: ["./not-a-plugin.mjs"]\n',
       "utf8",
     );
     await expect(bootstrap({ cwd: dir, ephemeral: true, logger: silentLogger })).rejects.toMatchObject({
       code: "CONFIG_INVALID",
-      message: expect.stringContaining("no default OrcaPlugin export"),
+      message: expect.stringContaining("no default OrreryPlugin export"),
     });
   });
 
@@ -352,7 +352,7 @@ describe("bootstrap", () => {
   it("binds the permission sidecar the daemon writes to every session it opens", async () => {
     const dir = await temp();
     let opened: OpenSessionOptions | undefined;
-    const factory = makeSessionFactory({ configDir: dir, storeDir: ".orca" }, async (options) => {
+    const factory = makeSessionFactory({ configDir: dir, storeDir: ".orrery" }, async (options) => {
       opened = options;
       return { closed: new Promise<void>(() => undefined), close: async () => undefined } as unknown as AgentSession;
     });
@@ -363,16 +363,16 @@ describe("bootstrap", () => {
     });
     // The workspace sidecar, first and alone: a user-scoped file layers under it later (ADR 0009).
     expect(opened?.permissionFiles).toEqual([permissionPolicyPath(dir)]);
-    expect(permissionPolicyPath(dir)).toBe(join(dir, "orca.permissions.json"));
-    // And ORCA's own files beside it, so no agent policy can open them (C4-01).
-    expect(opened?.protectedPaths).toEqual(orcaProtectedPaths({ configDir: dir, storeDir: ".orca" }));
+    expect(permissionPolicyPath(dir)).toBe(join(dir, "orrery.permissions.json"));
+    // And Orrery's own files beside it, so no agent policy can open them (C4-01).
+    expect(opened?.protectedPaths).toEqual(orreryProtectedPaths({ configDir: dir, storeDir: ".orrery" }));
 
     // And an app over a real config directory gets that factory rather than the bare
     // `openAcpSession` an Orchestrator falls back to.
-    await writeFile(join(dir, "orca.config.yaml"), "version: 1\nworkflows: []\ntemplates: []\n", "utf8");
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: []\ntemplates: []\n", "utf8");
     const app = await bootstrap({ cwd: dir, logger: silentLogger });
     expect(app.orchestrator.sessionFactory).not.toBe(openAcpSession);
-    // Ephemeral is the one-shot (`orca agent ping`): no durable workspace state, no sidecar.
+    // Ephemeral is the one-shot (`orrery agent ping`): no durable workspace state, no sidecar.
     const throwaway = await bootstrap({ cwd: dir, ephemeral: true, logger: silentLogger });
     expect(throwaway.orchestrator.sessionFactory).toBe(openAcpSession);
   });
@@ -380,7 +380,7 @@ describe("bootstrap", () => {
   it("refuses a read-only session for an agent that is not a Codex app-server one, opening nothing (#1176)", async () => {
     const dir = await temp();
     const open = vi.fn(async () => ({}) as AgentSession);
-    const factory = makeSessionFactory({ configDir: dir, storeDir: ".orca" }, open);
+    const factory = makeSessionFactory({ configDir: dir, storeDir: ".orrery" }, open);
     await expect(
       factory({
         host: new LocalHost({ id: "local", type: "local" }),
@@ -408,7 +408,7 @@ describe("bootstrap", () => {
       "id: broken\nname: Broken\nstart: s\nnodes:\n  s: { type: start }\n  gone: { type: subworkflow, workflow: missing }\nedges:\n  - { from: s, to: gone }\n",
       "utf8",
     );
-    await writeFile(join(dir, "orca.config.yaml"), "version: 1\nworkflows: [broken.yaml]\ntemplates: []\n", "utf8");
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: [broken.yaml]\ntemplates: []\n", "utf8");
     await expect(bootstrap({ cwd: dir, ephemeral: true, logger: silentLogger })).rejects.toMatchObject({
       code: "WORKFLOW_INVALID",
       details: { problems: expect.arrayContaining([expect.stringContaining("broken")]) },
@@ -428,7 +428,7 @@ describe("bootstrap", () => {
       "utf8",
     );
     await writeFile(
-      join(dir, "orca.config.yaml"),
+      join(dir, "orrery.config.yaml"),
       'version: 1\nworkflows: [custom.yaml]\ntemplates: []\nplugins: ["./plugin.mjs"]\n',
       "utf8",
     );

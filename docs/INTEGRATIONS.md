@@ -7,7 +7,7 @@ daemon reads, preflight and conditionally mounted production mutations. Stdio an
 Streamable HTTP use the shared admission/retry/continuation services; an approved
 TLS listener/bridge remains necessary for remote HTTP. Read the
 [reference acceptance](mcp-operator-production-acceptance.md) separately from
-[#393 actual-Cal acceptance](https://github.com/cschadewitz/Project_Orca/issues/393).
+[#393 actual-Cal acceptance](https://github.com/cschadewitz/Orrery/issues/393).
 Observed live discovery does not prove every Request/control/recovery/gate path,
 current-main deployment or arbitrary run access.
 
@@ -18,7 +18,7 @@ is preparation and synthetic evidence, not a live provider/client approval pass.
 Protocol **2.0** clients and daemons must upgrade together; a root version of 0.6.0
 does not identify the deployed source commit.
 
-ORCA is deliberately **standalone**: it is an ACP *client* to the coding agents
+Orrery is deliberately **standalone**: it is an ACP *client* to the coding agents
 below it and an ACP *agent* to the tools above it. That lets it work inside or
 in front of existing products without forking them (ADR 0005).
 
@@ -30,11 +30,11 @@ agent sessions, and an MCP server (`kepler-workspace`) that agents use to read t
 context, attach links, add notes and manage worktrees. Kepler talks to agents over
 ACP and supports any ACP agent (Claude Code, Codex, Gemini, Copilot, OpenCode, …).
 
-### Mode A — ORCA as an agent inside Kepler (proxy mode, recommended)
+### Mode A — Orrery as an agent inside Kepler (proxy mode, recommended)
 
-Register ORCA as an agent in Kepler using the command `orca acp` (after `pnpm run build`
-and `pnpm link --global`, or `node <repo>/packages/cli/dist/main.js acp --config <orca.config.yaml>`).
-A Kepler session then drives ORCA like any agent:
+Register Orrery as an agent in Kepler using the command `orrery acp` (after `pnpm run build`
+and `pnpm link --global`, or `node <repo>/packages/cli/dist/main.js acp --config <orrery.config.yaml>`).
+A Kepler session then drives Orrery like any agent:
 
 - the prompt becomes a **Request** (first line = title) — or `/run ai-sdlc key=value` to
   run a single workflow in the session's cwd, or `/status` to list the session's runs.
@@ -42,7 +42,7 @@ A Kepler session then drives ORCA like any agent:
   `session/new`, so Kepler renders them as real slash commands with an input hint (the
   hint names the selected workflow once one is chosen); an unknown `/command`, or `/run`
   with no workflow, answers with the command list instead of being submitted as a Request;
-- ORCA decomposes it and launches the real agents (from `orca.config.yaml`) on the task's
+- Orrery decomposes it and launches the real agents (from `orrery.config.yaml`) on the task's
   worktrees, locally or over SSH;
 - progress streams back as ACP updates: the root workflow and child runs appear as a flat
   **plan** (one entry per node, live status; child entries are prefixed with the workflow
@@ -64,30 +64,30 @@ says so.
 
 | Option | Category | Default | Other values | Becomes |
 | --- | --- | --- | --- | --- |
-| `orca/workflow` | `mode` | `orca:request` (submit a Request) | a workflow id | a direct run of that workflow with the prompt as `vars.prompt`; also `/run`'s default |
-| `orca/item-workflow` | `_workflow` | `orca:default` | workflow ids | `overrides.itemWorkflow` |
-| `orca/agent.<role>` (one per role) | `_agent` | `orca:default` | agent ids, grouped by host when they span hosts | `overrides.roles` |
-| `orca/model` | `model` | `orca:default` (agent default) | `<agentId>/<modelId>`, grouped by agent when several offer models | `overrides.model` as `{ agentId: modelId }` |
-| `orca/template-pack` | `_template_pack` | `orca:default` | pack ids | `overrides.templatePack` |
-| `orca/use-client-cwd` | `_workspace` | the facade's `useClientCwd` | boolean | run in the session's cwd, or through ORCA's workspace provider |
-| `orca/<agentId>/<configId>` | `mode`, `model_config`, `thought_level` | the agent's | the agent's | recorded on the session, **not yet applied** to a run |
+| `orrery/workflow` | `mode` | `orrery:request` (submit a Request) | a workflow id | a direct run of that workflow with the prompt as `vars.prompt`; also `/run`'s default |
+| `orrery/item-workflow` | `_workflow` | `orrery:default` | workflow ids | `overrides.itemWorkflow` |
+| `orrery/agent.<role>` (one per role) | `_agent` | `orrery:default` | agent ids, grouped by host when they span hosts | `overrides.roles` |
+| `orrery/model` | `model` | `orrery:default` (agent default) | `<agentId>/<modelId>`, grouped by agent when several offer models | `overrides.model` as `{ agentId: modelId }` |
+| `orrery/template-pack` | `_template_pack` | `orrery:default` | pack ids | `overrides.templatePack` |
+| `orrery/use-client-cwd` | `_workspace` | the facade's `useClientCwd` | boolean | run in the session's cwd, or through Orrery's workspace provider |
+| `orrery/<agentId>/<configId>` | `mode`, `model_config`, `thought_level` | the agent's | the agent's | recorded on the session, **not yet applied** to a run |
 
-Boolean options (`orca/use-client-cwd`) are offered only when the client advertised
-`clientCapabilities.session.configOptions.boolean`. Changing `orca/workflow` re-sends
+Boolean options (`orrery/use-client-cwd`) are offered only when the client advertised
+`clientCapabilities.session.configOptions.boolean`. Changing `orrery/workflow` re-sends
 `available_commands_update` so the `/run` hint names the chosen workflow.
 
-**Models are discovered lazily (#189).** `orca/model` starts from each agent's declared
+**Models are discovered lazily (#189).** `orrery/model` starts from each agent's declared
 `AgentSpec.models` (or the single "Agent default"); when an agent's first downstream session
 opens, the options that session advertised replace the declaration and every open facade
 session receives a `config_option_update`. The result is cached per agent for the facade
 process's life, so a second session does not re-probe. The engine exposes this moment as
 `Orchestrator.onAgentSessionOpened(listener)`, an in-process hook that hands over the live
 session (the persisted `agent.session.opened` event carries no session). Downstream options
-in the other reserved categories are proxied as `orca/<agentId>/<configId>`; they are
+in the other reserved categories are proxied as `orrery/<agentId>/<configId>`; they are
 recorded on the session, but the run's override record has no field for them yet, so
 choosing one changes nothing downstream in this release.
 
-**How a selected model reaches the agent (#187).** Whatever surface chose it — `orca/model`
+**How a selected model reaches the agent (#187).** Whatever surface chose it — `orrery/model`
 here, `--model` on the CLI — the run records it as `overrides.model`, and the engine applies it
 right after `session/new` and before any turn: through the session's `category: "model"`
 config option when the agent offers one, or, for an agent that offers none, only if the id is
@@ -95,38 +95,38 @@ in the agent's declared `models` (there is nothing to set, so it is recorded as 
 id in neither place fails the step with `AGENT_MODEL_NOT_FOUND`, listing what is available, and
 is not retried. With `sessionMode: per-run`, a pooled session whose model has drifted from the
 run's selection (the agent switched it itself) is **re‑applied** with `session/set_config_option`
-before the next step and the re‑apply is logged as an agent update; if the agent refuses, ORCA
+before the next step and the re‑apply is logged as an agent update; if the agent refuses, Orrery
 closes the pooled session and opens a fresh one. T3 Code threads offer no config options, so a
 model override on a T3‑backed agent passes only when it is declared in `models`. The model a
-step ran on is on `agent.session.opened`, in `orca status` and in the daemon's step view.
+step ran on is on `agent.session.opened`, in `orrery status` and in the daemon's step view.
 
 Implementation: `packages/integrations/src/acp-facade/`. Workspace selection:
-`workspace: { provider: kepler }` in `orca.config.yaml` makes ORCA use the task's worktrees
+`workspace: { provider: kepler }` in `orrery.config.yaml` makes Orrery use the task's worktrees
 (`KeplerTaskWorkspaceProvider` scans the task dir for `*/.git`, picks by work item `repo`,
 else the worktree the parent workspace already sits in, else the first worktree, else the
-parent workspace or the task directory itself). Sub‑agents launched by ORCA can still be given Kepler's MCP server
+parent workspace or the task directory itself). Sub‑agents launched by Orrery can still be given Kepler's MCP server
 via `agents[].mcpServers` so they keep the task's resource list honest.
 
-### Mode B — ORCA beside Kepler (side‑car)
+### Mode B — Orrery beside Kepler (side‑car)
 
-From a shell inside a task folder: `orca kepler` shows what ORCA sees (task id, title/body
-from `AGENTS.md`, worktrees); `orca submit "$(head -1 AGENTS.md)" --body-file AGENTS.md`
+From a shell inside a task folder: `orrery kepler` shows what Orrery sees (task id, title/body
+from `AGENTS.md`, worktrees); `orrery submit "$(head -1 AGENTS.md)" --body-file AGENTS.md`
 drives the task through the program workflow using the task's worktrees.
 
 The same selections a Kepler session makes through config options are flags here, so a
-script and a person drive one mechanism: `orca run <wf> --agent <role>=<agentId>
+script and a person drive one mechanism: `orrery run <wf> --agent <role>=<agentId>
 --model <agentId>=<modelId>` (both repeatable; `--model <modelId>` alone when exactly one
 agent is in play, otherwise the run is refused naming the agents), `--item-workflow <id>` on
 `submit` and `plan dispatch`, and `--template-pack <name>` on all three. They become the
 run's selection record (#186), and an unknown role, agent, model or workflow fails with the
-known set before the run starts. `orca agents` lists each agent's declared models with the
+known set before the run starts. `orrery agents` lists each agent's declared models with the
 default marked; models a running daemon has discovered are shown when `agents.list` carries
 them, otherwise the line reads "not probed", because that command never spawns an agent.
 
 ### What Kepler does not expose (yet)
 
 Kepler has no public API to create sessions or tasks from outside; the ACP‑agent route
-is the supported way in. Kepler's remote‑agent support is "in development"; ORCA's SSH
+is the supported way in. Kepler's remote‑agent support is "in development"; Orrery's SSH
 host covers that gap today.
 
 ## T3 Code (groundwork — neither direction works yet)
@@ -139,11 +139,11 @@ commands like `thread.create`, `thread.turn.start`, `thread.turn.interrupt`,
 `thread.approval.respond`; events like `thread.message-sent`, `thread.activity-appended`,
 `thread.session-set`). It is *not* an ACP client or agent.
 
-ORCA's adapter (`packages/integrations/src/t3code/`) therefore maps ORCA's
+Orrery's adapter (`packages/integrations/src/t3code/`) therefore maps Orrery's
 `AgentSession` onto a **T3 thread**. The mapping is written; the transport under it
 is not, so nothing below runs today:
 
-| ORCA | T3 Code |
+| Orrery | T3 Code |
 | --- | --- |
 | `openSession` | `orchestration.dispatchCommand` → `thread.create` (project, model selection, runtime mode) |
 | `prompt()` | `thread.turn.start`; resolves when `thread.session-set` reports no active turn or `thread.turn-diff-completed` reports the turn `completed` / `error` / `interrupted` |
@@ -152,7 +152,7 @@ is not, so nothing below runs today:
 | `close()` | `thread.session.stop` |
 
 Once a transport exists, wire it in via `Orchestrator.sessionFactory` (route agents with
-e.g. `hostId: t3code` or an `env.ORCA_T3_PROJECT` marker to `openT3CodeSession`, everything
+e.g. `hostId: t3code` or an `env.ORRERY_T3_PROJECT` marker to `openT3CodeSession`, everything
 else to `openAcpSession`). Artifact pickup keeps working because T3 threads run in local
 worktrees the host FS can read. Until then a t3code session factory fails on first use:
 the only shipped `T3CodeRpc` is `UnimplementedT3CodeRpc`, whose `call` and `subscribe`
@@ -164,16 +164,16 @@ is the two‑method interface to implement (`call`, `subscribe`) once the envelo
 to a version. `UnimplementedT3CodeRpc` documents the gap. T3's own contracts package
 (`@t3tools/contracts` in the monorepo) is the right thing to depend on when publishing.
 
-The other direction is equally unavailable: T3 Code cannot drive ORCA either, because it
-has no ACP client. If T3 ever adds ACP agents as a provider, `orca acp` plugs in unchanged
-— no work needed on ORCA's side.
+The other direction is equally unavailable: T3 Code cannot drive Orrery either, because it
+has no ACP client. If T3 ever adds ACP agents as a provider, `orrery acp` plugs in unchanged
+— no work needed on Orrery's side.
 
 ## Codex through its app-server (experimental, off by default)
 
-ORCA can also talk to Codex without the ACP adapter: with `driver: codex-app-server` it starts
+Orrery can also talk to Codex without the ACP adapter: with `driver: codex-app-server` it starts
 the user's installed Codex CLI as `codex app-server` and speaks Codex's own protocol, on the
 user's own `codex login` (#1154). The route is experimental and off by default: an agent on it is
-refused until the `codex-app-server` experimental feature is turned on, and even then ORCA opens it
+refused until the `codex-app-server` experimental feature is turned on, and even then Orrery opens it
 only on its own machine, on a pinned Codex build; an SSH host is still refused (#1165, #1168). It is
 neither the default, nor a support tier, nor a guard. What it needs and what it does not fix:
 [Codex through its app-server](agents/codex-app-server.md).
@@ -188,7 +188,7 @@ hosts:
     type: ssh
     host: build.internal
     user: ci
-    identityFile: ~/.ssh/orca
+    identityFile: ~/.ssh/orrery
     sshArgs: ["-o", "ProxyJump=bastion"]
     workspaceRoot: /srv/work
 agents:
@@ -198,7 +198,7 @@ agents:
     roles: [builder, tester]
 ```
 
-How it works: ORCA spawns `ssh -T -o BatchMode=yes -o ConnectTimeout=20 [sshArgs…] [-p port]
+How it works: Orrery spawns `ssh -T -o BatchMode=yes -o ConnectTimeout=20 [sshArgs…] [-p port]
 [-i identityFile] ci@build.internal -- bash -lc 'cd <cwd> && exec [env K=V …] claude-code-acp'`
 (`bash -lc` is the default `remoteShell`); the child's stdin/stdout carry ACP's
 newline‑delimited JSON‑RPC, so the
@@ -213,12 +213,12 @@ the session is reported as `AGENT_TRANSPORT`. The `git-worktree` workspace provi
 remote via `exec`. Measured numbers: [ssh-host-fs](performance/ssh-host-fs.md).
 
 Requirements: key‑based auth (no prompts), the agent binary on the remote login‑shell PATH,
-and the repository present on the remote (clone it there, or use a shared filesystem; ORCA
-does not sync code). Verify with `orca ping claude-remote`.
+and the repository present on the remote (clone it there, or use a shared filesystem; Orrery
+does not sync code). Verify with `orrery ping claude-remote`.
 
 An agent with `driver: claude-agent-sdk` (Claude through the Claude Agent SDK, experimental)
 runs on an SSH host too (#1130): only `claude` runs there, with that machine's own Claude Code
-and sign-in, while the SDK and ORCA's permission checks stay on ORCA's machine. Every call it
+and sign-in, while the SDK and Orrery's permission checks stay on Orrery's machine. Every call it
 makes there is a person's to allow, and secret references and `nativeToolHook: experimental`
 are refused; see [the driver's page](agents/claude-agent-sdk.md#on-an-ssh-host).
 
@@ -227,7 +227,7 @@ For a machine that runs a daemon of its own, delegating steps to it is the alter
 
 ## Other ACP clients (Zed, JetBrains, …)
 
-Anything that can launch an ACP agent can launch `orca acp`. The facade advertises
+Anything that can launch an ACP agent can launch `orrery acp`. The facade advertises
 `loadSession: false` and prompt capabilities `embeddedContext: true` (so file context can be
 attached to requests).
 
@@ -243,25 +243,25 @@ flattened beneath their owning container entry and carry their workflow-chain pr
 [JEV](https://docs.typesafe.ai/introduction) answers typed questions about a piece of text
 without generating any: a **Choice** among fixed options, a **Score** on an ordered rubric,
 or a **Noul** (the probability a proposition holds), each with the model's distribution over
-the outcomes. ORCA already separates the artifact an agent produces from the decision made
+the outcomes. Orrery already separates the artifact an agent produces from the decision made
 about it, so a narrow semantic judgment can sit in that seam without opening an agent
 session: an artifact-producing step, an optional `custom:jev-eval` node, a durable
 `evaluation` artifact, and then an ordinary `decision` node. The pilot and its boundaries
 are issue #286; this node is the proof of concept (#296).
 
-The node ships as a plugin in `@orca/integrations`, so a workflow that never mentions it is
+The node ships as a plugin in `@orrery/integrations`, so a workflow that never mentions it is
 untouched and a configuration without it loads exactly as before.
 
 ### Setup
 
 ```yaml
-# orca.config.yaml
-plugins: ["@orca/integrations/jev-eval"] # from source: "./packages/integrations/src/jev/plugin.ts"
+# orrery.config.yaml
+plugins: ["@orrery/integrations/jev-eval"] # from source: "./packages/integrations/src/jev/plugin.ts"
 ```
 
 ```sh
 export TYPESAFE_API_KEY=...        # required to evaluate; loading the plugin needs nothing
-export ORCA_JEV_MODEL=jev-1.13.0   # optional default; a node's `model:` wins
+export ORRERY_JEV_MODEL=jev-1.13.0   # optional default; a node's `model:` wins
 export TYPESAFE_BASE_URL=...       # optional; the API's origin, for a proxy or a fake
 ```
 
@@ -307,7 +307,7 @@ implements `JevProvider` — the scripted one the tests use, for instance.
 ```
 
 The executor validates these fields with zod twice: when the workflows are loaded, so
-`orca validate` and bootstrap report a missing `rubric:` or a `model: jev-latest` under the
+`orrery validate` and bootstrap report a missing `rubric:` or a `model: jev-latest` under the
 node's path before any agent has run (#308), and again at the top of `execute`, where a node
 that arrived unvalidated fails with `WORKFLOW_INVALID` before calling anyone. It then
 resolves the inputs, renders the context, builds
@@ -346,7 +346,7 @@ an expression is for arithmetic over an answer:
 
 An answer is `{ type: "noul", noul }`, `{ type: "choice", choice, probabilities, confidence }`
 or `{ type: "score", score, probabilities, confidence, levels, normalized, legend? }`.
-`levels` and `normalized` (`score / (levels - 1)`) are ORCA's arithmetic, added so scores on
+`levels` and `normalized` (`score / (levels - 1)`) are Orrery's arithmetic, added so scores on
 different rubrics compare on one scale; every other field is the provider's. The threshold,
 the comparison and the edge are the workflow's, in a decision node, where they are
 deterministic and reviewable. The model never picks an edge.
@@ -365,14 +365,14 @@ the reviewer's, and the answers lifted into `vars.jevShadow` for a summary to re
 
 ```sh
 export TYPESAFE_API_KEY=...
-pnpm run orca --config examples/jev/orca.config.yaml validate
-pnpm run orca --config examples/jev/orca.config.yaml run ai-sdlc-jev-shadow --var workItem='{"id":"wi_1","slug":"x","title":"…","acceptanceCriteria":["…"]}'
+pnpm run orrery --config examples/jev/orrery.config.yaml validate
+pnpm run orrery --config examples/jev/orrery.config.yaml run ai-sdlc-jev-shadow --var workItem='{"id":"wi_1","slug":"x","title":"…","acceptanceCriteria":["…"]}'
 ```
 
 Under `onError: fail` (the default), `maxAttempts:` on the node retries what the API says
 to retry — 429, 529, 5xx, a network error, a timeout — and nothing else. Once the request was
 sent, its outcome can be unknown (a timeout or a lost response), so an attempt is repeated only
-when the node sets `repeatable: true`, permitting ORCA to ask the model again; without it the
+when the node sets `repeatable: true`, permitting Orrery to ask the model again; without it the
 run fails and the step waits for a [side-effect review](recovery.md#side-effect-review).
 `repeatable` is permission, not a claim that nothing happened: an attempt still failing when
 `maxAttempts` is spent waits for review too, and so does an invalid or wrong-model answer.
@@ -395,13 +395,13 @@ a judgment of what the summary *claims*.
 
 ### Two confidences
 
-Two things in ORCA are called confidence and they are not the same quantity:
+Two things in Orrery are called confidence and they are not the same quantity:
 
 - **Model confidence** (`answers.<id>.confidence`, on a choice or a score) is a statistic of
   the returned distribution — 1 when all the probability sits on one outcome, 0 when it is
   flat. A noul has no separate confidence; its single value *is* the probability. Neither is an
   accuracy rate: a confidently wrong answer reads exactly like a confidently right one until
-  calibration (#299) says how often each happens on ORCA's own evidence.
+  calibration (#299) says how often each happens on Orrery's own evidence.
 - **Decision-matrix ranking confidence** (`steps.<matrix-node>.result.data.confidence`,
   `docs/PLANNING.md`) is `clear`, `close` or `tie` from the *margin* between the top two
   weighted sums — arithmetic over scores people or agents wrote, with no model involved.
@@ -416,7 +416,7 @@ A gate can route on either. It should not treat one as the other.
 - Questions are literal YAML on the node; there is no shared rubric registry, no authoring
   aid and no inspection surface in the app (#298).
 - No thresholds are recommended. Every one is per question, per model version and per
-  consequence, and none has been measured on ORCA workloads yet (#299).
+  consequence, and none has been measured on Orrery workloads yet (#299).
 
 ### Live smoke
 
@@ -424,7 +424,7 @@ The test suite never touches the network. To prove a real answer lands as a real
 
 ```sh
 export TYPESAFE_API_KEY=...
-ORCA_JEV_LIVE=1 pnpm exec vitest run packages/integrations/test/jev-eval.live.test.ts
+ORRERY_JEV_LIVE=1 pnpm exec vitest run packages/integrations/test/jev-eval.live.test.ts
 ```
 
 It runs the same seeded workflow the scripted tests use against the API (one request of

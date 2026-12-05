@@ -1,7 +1,7 @@
 /**
  * Project memory over the daemon (#1397, protocol 2.15; incubating flag `project-memory`, ADR 0012).
  *
- * A person tells ORCA to remember something, sees what it holds and removes it. Every method is
+ * A person tells Orrery to remember something, sees what it holds and removes it. Every method is
  * answered by the daemon's one memory writer (the engine's `MemoryService`), which decides who
  * the caller is from the exact credential that authenticated the call, never from the params:
  *
@@ -40,7 +40,7 @@ import {
   MemoryStatusSchema,
   MemoryTopicSchema,
   MemoryVisibilitySchema,
-} from "@orca/core/schemas";
+} from "@orrery/core/schemas";
 
 export const MEMORY_LIST_METHOD = "memory.list";
 export const MEMORY_GET_METHOD = "memory.get";
@@ -109,7 +109,7 @@ const WriteShape = {
   owner: z.enum(["shared", "user"]).optional(),
   /** Default `project`. */
   place: MemoryPlaceKindParamSchema.optional(),
-  /** Default `private`: never written outside ORCA. */
+  /** Default `private`: never written outside Orrery. */
   visibility: MemoryVisibilitySchema.optional(),
 };
 
@@ -148,7 +148,7 @@ export const MemoryForgetResultSchema = z.object({
   forgotten: z.boolean(),
   /** Journal events whose copy of the entry's content was purged by this call. */
   purged: z.number().int().nonnegative(),
-  /** Where copies of the entry may remain, which ORCA cannot purge: plain sentences. */
+  /** Where copies of the entry may remain, which Orrery cannot purge: plain sentences. */
   remains: z.array(z.string()),
   asOf: z.string(),
 });

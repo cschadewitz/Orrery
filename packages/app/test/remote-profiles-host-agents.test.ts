@@ -1,7 +1,7 @@
 /**
  * Agents on a profile's managed server from the app (#1236). The tunnel is a seam whose "server"
  * is a temporary home on this machine, where each command runs as its words, so the shipped
- * `orca-host-agents.py` really reports there. Installing real agents is covered in
+ * `orrery-host-agents.py` really reports there. Installing real agents is covered in
  * `packages/protocol/test/server-agents.test.ts`.
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import type { SecretCipher, SshTunnel, SshTunnelOptions } from "@orca/protocol/remote-access";
+import type { SecretCipher, SshTunnel, SshTunnelOptions } from "@orrery/protocol/remote-access";
 import { RemoteProfiles } from "../src/main/remote-profiles.js";
 
 const scripts = fileURLToPath(new URL("../../../tools/deploy/", import.meta.url));
@@ -20,14 +20,14 @@ const cipher: SecretCipher = {
   encryptString: (value) => Buffer.from(value),
   decryptString: (value) => value.toString(),
 };
-const ON = { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } };
+const ON = { env: { ORRERY_EXPERIMENTAL: "tailnet-hosts" } };
 
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 const temp = () => {
-  const dir = mkdtempSync(join(tmpdir(), "orca-app-host-agents-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-app-host-agents-"));
   dirs.push(dir);
   return dir;
 };
@@ -54,7 +54,7 @@ const PACKAGES = {
 function store(features: { env: Record<string, string> } = ON, rig: Rig = {}) {
   const dir = temp();
   const home = temp();
-  mkdirSync(join(home, ".local/share/orca-server"), { recursive: true });
+  mkdirSync(join(home, ".local/share/orrery-server"), { recursive: true });
   const opened: SshTunnelOptions[] = [];
   const profiles = new RemoteProfiles({
     dir,
@@ -127,7 +127,7 @@ describe("agents on a profile's server", () => {
     off.pin();
     await expect(off.profiles.hostAgents("lab", scripts)).rejects.toThrow(/turned off\. Turn on Tailnet hosts/);
     const unpinned = store();
-    await expect(unpinned.profiles.hostAgents("lab", scripts)).rejects.toThrow(/Set up the ORCA server/);
+    await expect(unpinned.profiles.hostAgents("lab", scripts)).rejects.toThrow(/Set up the Orrery server/);
     await expect(unpinned.profiles.installHostAgent("lab", "gemini", scripts)).rejects.toThrow(
       /No agent called gemini/,
     );
@@ -157,7 +157,7 @@ describe("repositories on a profile's server", () => {
       writeFileSync(join(local, "README.md"), "one\n");
       git(local, "add", ".");
       git(local, "commit", "-q", "-m", "one");
-      const root = join(home, ".local/share/orca-server");
+      const root = join(home, ".local/share/orrery-server");
       mkdirSync(join(root, "repos"));
       mkdirSync(join(root, "checkouts"));
       git(root, "clone", "-q", "--bare", local, join(root, "repos/app.git"));
@@ -182,7 +182,7 @@ describe("repositories on a profile's server", () => {
       off.pin();
       await expect(off.profiles.hostRepositories("lab")).rejects.toThrow(/turned off\. Turn on Tailnet hosts/);
       const unpinned = store();
-      await expect(unpinned.profiles.hostRepositories("lab")).rejects.toThrow(/Set up the ORCA server/);
+      await expect(unpinned.profiles.hostRepositories("lab")).rejects.toThrow(/Set up the Orrery server/);
       expect([...off.opened, ...unpinned.opened]).toEqual([]);
     },
   );
@@ -194,7 +194,7 @@ describe("workflow copies on a profile's server", () => {
     async () => {
       const { profiles, opened, pin, home } = store();
       pin();
-      const root = join(home, ".local/share/orca-server");
+      const root = join(home, ".local/share/orrery-server");
       await expect(profiles.workflowServerRoot("lab")).resolves.toBe(root);
       const file = join(temp(), "build.yaml");
       writeFileSync(file, "id: build\n");
@@ -215,7 +215,7 @@ describe("workflow copies on a profile's server", () => {
       );
       const unpinned = store();
       await expect(unpinned.profiles.copyWorkflowFiles("lab", [{ file, sha256: digest, dest }])).rejects.toThrow(
-        /Set up the ORCA server/,
+        /Set up the Orrery server/,
       );
       expect([...off.opened, ...unpinned.opened]).toEqual([]);
     },
@@ -257,7 +257,7 @@ describe("agent work on a profile", () => {
     off.pin();
     await expect(off.profiles.installHostAgent("lab", "codex", scripts)).rejects.toThrow(/turned off/);
     const unpinned = store(ON, { fetch: held.fetch });
-    await expect(unpinned.profiles.installHostAgent("lab", "codex", scripts)).rejects.toThrow(/Set up the ORCA server/);
+    await expect(unpinned.profiles.installHostAgent("lab", "codex", scripts)).rejects.toThrow(/Set up the Orrery server/);
     await expect(unpinned.profiles.installHostAgent("gone", "codex", scripts)).rejects.toThrow(/no longer exists/);
     expect(held.calls).toEqual([]);
     for (const { dir } of [off, unpinned]) expect(existsSync(join(dir, "courier"))).toBe(false);

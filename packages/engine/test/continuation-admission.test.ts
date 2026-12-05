@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, readFile, rm, writeFile, rename } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { OrcaError } from "@orca/core";
-import { FileExecutionStore } from "@orca/store";
+import { OrreryError } from "@orrery/core";
+import { FileExecutionStore } from "@orrery/store";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
 import type { RetryAuthority } from "../../core/src/model/admission-retry.js";
 import type { ContinuationCommand, ContinuationReceipt } from "../../core/src/model/continuation-admission.js";
@@ -25,8 +25,8 @@ const command: ContinuationCommand = {
   decision: { requestId: "request", optionId: "retry", note: "private rationale" },
 };
 const faults = {
-  conflict: () => new OrcaError("RETRY_CONFLICT", "conflict"),
-  limit: () => new OrcaError("RETRY_LIMIT", "limit"),
+  conflict: () => new OrreryError("RETRY_CONFLICT", "conflict"),
+  limit: () => new OrreryError("RETRY_LIMIT", "limit"),
 };
 const authority: RetryAuthority<ContinuationCommand> = {
   principalId: "alice",
@@ -40,7 +40,7 @@ const authority: RetryAuthority<ContinuationCommand> = {
  * The actual registered retry store is used to exercise persisted claim recovery.
  */
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-continuation-fixture-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-continuation-fixture-"));
   directories.push(dir);
   const file = join(dir, "fixture-event.json");
   let beforeCommit: (() => Promise<void>) | undefined;
@@ -66,7 +66,7 @@ async function fixture() {
     // This fixture has no run lease; production ordering is covered by daemon tests.
     withAdmission: (_runId, work) => work(),
     validateFresh: async (value) => {
-      if (value.expectedBoundary !== command.expectedBoundary) throw new OrcaError("RUN_STATE", "stale");
+      if (value.expectedBoundary !== command.expectedBoundary) throw new OrreryError("RUN_STATE", "stale");
     },
     read: async (id) => {
       const entry = await read();
@@ -75,10 +75,10 @@ async function fixture() {
     commit: async (input, reauthorize) => {
       const prior = await read();
       if (prior) {
-        if (prior.receipt.continuationId !== input.continuationId) throw new OrcaError("RUN_STATE", "stale");
+        if (prior.receipt.continuationId !== input.continuationId) throw new OrreryError("RUN_STATE", "stale");
         return prior;
       }
-      if (input.command.expectedBoundary !== command.expectedBoundary) throw new OrcaError("RUN_STATE", "stale");
+      if (input.command.expectedBoundary !== command.expectedBoundary) throw new OrreryError("RUN_STATE", "stale");
       await beforeCommit?.();
       await reauthorize();
       const entry: ContinuationEntry = {
@@ -117,7 +117,7 @@ async function fixture() {
   };
   const runtime: ContinuationRuntime = {
     authorizeRead: async () => {
-      if (!readAllowed) throw new OrcaError("RUN_STATE", "denied");
+      if (!readAllowed) throw new OrreryError("RUN_STATE", "denied");
     },
     reconcile: async (entry, current) => {
       runtimeCalls++;

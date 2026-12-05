@@ -1,13 +1,13 @@
 # electron-builder: the desktop artifact, one per platform, from `pnpm run build` output.
 #
-# Driven by `.github/workflows/desktop.yml`; `pnpm --filter @orca/app run package` runs the
+# Driven by `.github/workflows/desktop.yml`; `pnpm --filter @orrery/app run package` runs the
 # same thing locally for whatever platform you are on. electron-builder finds this file by
 # name, so nothing passes it a `--config` and `-c.<path>=<value>` overrides stay usable.
 # Prerequisites, in order:
 #
 #   pnpm install                              # *without* ELECTRON_SKIP_BINARY_DOWNLOAD
 #   pnpm run build                            # tsc -b, then the renderer through Vite
-#   pnpm --filter @orca/app run build:daemon  # dist/daemon/orca-daemon.mjs
+#   pnpm --filter @orrery/app run build:daemon  # dist/daemon/orrery-daemon.mjs
 #
 # The version stamped into the artifacts is this package's `0.1.0` unless something
 # overrides it. The workflow passes `--config.extraMetadata.version=<root version>`, because
@@ -15,10 +15,10 @@
 # packages/ do not carry the release version (docs/RELEASING.md).
 # Approved bundle identity; Apple Team ID Q2FP9UY5T4 is documented in docs/RELEASING.md.
 # This does not activate signing. Windows retains its installed identity below.
-appId: com.schadewitz.orca
-productName: ORCA
+appId: com.schadewitz.orrery
+productName: Orrery
 artifactName: "${productName}-${version}-${os}-${arch}.${ext}"
-copyright: ORCA contributors
+copyright: Orrery contributors
 
 directories:
   # Inside dist/, which is already ignored by git, Prettier and ESLint, and removed by
@@ -71,18 +71,18 @@ extraResources:
   - from: ../../templates
     to: starters/templates
     filter: ["**/*.md"]
-  # Server setup (#881): the app sends these to a machine it makes an ORCA server (and, for
+  # Server setup (#881): the app sends these to a machine it makes an Orrery server (and, for
   # agents there, #1236), so they are this build's own, never fetched. The Windows OpenSSH
   # bootstrap (#1238) is shipped for its digest: a Windows host runs it only if its download matches.
   - from: ../../tools/deploy
     to: server-setup
     filter:
       [
-        "orca-server-setup.py",
-        "orca-server-setup.ps1",
-        "orca-windows-ssh.ps1",
-        "orca-release.py",
-        "orca-host-agents.py",
+        "orrery-server-setup.py",
+        "orrery-server-setup.ps1",
+        "orrery-windows-ssh.ps1",
+        "orrery-release.py",
+        "orrery-host-agents.py",
         "host-agents.lock.json",
       ]
 
@@ -91,7 +91,7 @@ extraResources:
 # macOS runners are arm64 and its Windows and Linux runners are x64.
 linux:
   # The launcher icon: one PNG per hicolor size, which the .deb installs as
-  # /usr/share/icons/hicolor/<n>x<n>/apps/orca-desktop.png and the AppImage carries. With only
+  # /usr/share/icons/hicolor/<n>x<n>/apps/orrery-desktop.png and the AppImage carries. With only
   # build/icon.png the package shipped a single 1024x1024 icon, a size Ubuntu 24.04's hicolor
   # index has no directory for, so GNOME drew a generic gear in the app grid, dock and Alt+Tab
   # (#1556). The file names are the sizes; electron-builder reads them, not the pixels.
@@ -102,14 +102,14 @@ linux:
   extraResources:
     - from: build/icon.png
       to: icon.png
-    # The CLI (#1207): `orca-cli`, the bundled daemon script run by this app's own binary as a
+    # The CLI (#1207): `orrery`, the bundled daemon script run by this app's own binary as a
     # plain Node. The .deb links it from /usr/bin (deb.fpm below); from the archive it runs
     # where it is.
-    - from: build/cli/orca-cli
-      to: bin/orca-cli
+    - from: build/cli/orrery
+      to: bin/orrery
   category: Development
   synopsis: Orchestration Runtime for Coding Agents
-  # Named rather than derived: the package is `@orca/app`, and a scoped name is not a
+  # Named rather than derived: the package is `@orrery/app`, and a scoped name is not a
   # thing a binary on `$PATH` can be called.
   # rename-keep-start: these lines name the GNOME screen reader, whose package is `orca`
   # Not a bare name another package owns: plain `orca` is the GNOME screen reader, which
@@ -117,12 +117,12 @@ linux:
   # orca.desktop (#853 review).
   # rename-keep-end
   # Every Linux identity derived from this (the .deb's /usr/bin link, AppArmor profile and
-  # desktop entry) is therefore `orca-desktop` too.
-  executableName: orca-desktop
+  # desktop entry) is therefore `orrery-desktop` too.
+  executableName: orrery-desktop
   # The dock matches a window to its launcher by WM_CLASS (X11) or app_id (Wayland), and
   # Electron takes both from package.json's `desktopName`. Without it the window's class was
-  # "ORCA" and the launcher's file `orca-desktop.desktop`, so GNOME showed a generic gear
-  # for the running app (#1109). `desktopName` is `orca-desktop.desktop`, and this keeps the
+  # "Orrery" and the launcher's file `orrery-desktop.desktop`, so GNOME showed a generic gear
+  # for the running app (#1109). `desktopName` is `orrery-desktop.desktop`, and this keeps the
   # entry's name and StartupWMClass in step with it.
   syncDesktopName: true
   target:
@@ -138,7 +138,7 @@ linux:
     # unprivileged user namespaces through AppArmor, so Chromium's namespace sandbox cannot
     # start from an unpacked tree, and its SUID fallback needs `chrome-sandbox` owned by root
     # with mode 4755, which no download can carry. The package's install script, which runs
-    # as root, loads an AppArmor profile that grants `userns` to /opt/ORCA/orca-desktop alone and
+    # as root, loads an AppArmor profile that grants `userns` to /opt/Orrery/orrery-desktop alone and
     # leaves the system-wide restriction on. The helper stays 0755 everywhere: the package
     # supports the namespace sandbox only, never the setuid one.
     - target: deb
@@ -157,8 +157,8 @@ linux:
 # and are left alone.
 # rename-keep-end
 deb:
-  packageName: orca-desktop
-  maintainer: ORCA contributors
+  packageName: orrery-desktop
+  maintainer: Orrery contributors
   priority: optional
   # The repository's postinst, not electron-builder's: no setuid fallback for chrome-sandbox,
   # no redundant cache refreshes, and a clear refusal when the AppArmor exception cannot load
@@ -168,11 +168,11 @@ deb:
     # Across the rename the package replaces and conflicts with the v0.8 package.
     - "--replaces=orca-desktop" # rename-keep: the pre-rename package name
     - "--conflicts=orca-desktop" # rename-keep: the pre-rename package name
-    # /usr/bin/orca-cli (#1207) as a file the package owns, so dpkg installs, upgrades and removes
-    # it with the app and `dpkg -S` names orca-desktop. It execs /opt/ORCA/resources/bin/orca-cli.
+    # /usr/bin/orrery (#1207) as a file the package owns, so dpkg installs, upgrades and removes
+    # it with the app and `dpkg -S` names orrery-desktop. It execs /opt/Orrery/resources/bin/orrery.
     # The path is relative to this directory, which electron-builder always runs from (it finds
     # this file by name there).
-    - "build/linux/orca-cli=/usr/bin/orca-cli"
+    - "build/linux/orrery=/usr/bin/orrery"
 
 mac:
   extraResources:
@@ -199,12 +199,12 @@ mac:
 
 win:
   extraResources:
-    # The CLI (#1207): orca-cli.cmd, alone in resources\bin, which the installer puts on the
+    # The CLI (#1207): orrery.cmd, alone in resources\bin, which the installer puts on the
     # user PATH (build/installer.nsh) with the script beside it under resources\installer.
-    - from: build/cli/orca-cli.cmd
-      to: bin/orca-cli.cmd
-    - from: build/win/orca-cli-path.ps1
-      to: installer/orca-cli-path.ps1
+    - from: build/cli/orrery.cmd
+      to: bin/orrery.cmd
+    - from: build/win/orrery-path.ps1
+      to: installer/orrery-path.ps1
     - from: "dist/diagnostics-native/win32-${arch}"
       to: "native/diagnostics/win32-${arch}"
       filter: ["diagnostics_clock.node", "diagnostics_storage.node", "first_run_windows.node", "manifest.json"]
@@ -224,7 +224,7 @@ nsis:
   perMachine: false
   oneClick: false
   allowToChangeInstallationDirectory: true
-  # Puts orca-cli on the user PATH and takes it off at uninstall (#1207).
+  # Puts orrery on the user PATH and takes it off at uninstall (#1207).
   include: build/installer.nsh
 
 # Nothing is published from here. `release-publish.yml` attaches the files to the GitHub

@@ -1,6 +1,6 @@
 // A child process racing on one SQLite metadata database; see sqlite-store.test.ts.
 // It compare-and-swaps a shared counter and appends to a shared run and plan, N times each.
-import { asVersionedDocumentStore, sqliteStores } from "@orca/store";
+import { asVersionedDocumentStore, sqliteStores } from "@orrery/store";
 
 const [dir, prefix, count] = process.argv.slice(2) as [string, string, string];
 const stores = sqliteStores(dir);

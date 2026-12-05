@@ -8,11 +8,11 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { FakeClock, TemplateRegistry, WorkflowRegistry, parseWorkflow, silentLogger } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orca/engine";
-import { RunsDryRunReportResultSchema, RunsListResultSchema, WorkflowDraftDryRunResultSchema } from "@orca/protocol";
-import { memoryStores, type Stores } from "@orca/store";
+import { AgentRegistry } from "@orrery/agents";
+import { FakeClock, TemplateRegistry, WorkflowRegistry, parseWorkflow, silentLogger } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
+import { RunsDryRunReportResultSchema, RunsListResultSchema, WorkflowDraftDryRunResultSchema } from "@orrery/protocol";
+import { memoryStores, type Stores } from "@orrery/store";
 import {
   ConfigModel,
   ControlModel,
@@ -20,7 +20,7 @@ import {
   startDaemon,
   type ConfigGenerationProvider,
   type DaemonHandle,
-} from "@orca/daemon";
+} from "@orrery/daemon";
 import { CredentialStore, MemoryAuditSink, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
 
 const gated = (id: string) => `id: ${id}
@@ -77,10 +77,10 @@ const generations: ConfigGenerationProvider = {
 };
 
 async function workspace() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-dry-run-authority-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-dry-run-authority-"));
   dirs.push(dir);
   await mkdir(join(dir, "workflows"));
-  await writeFile(join(dir, "orca.config.yaml"), "workflows: ['workflows/*.yaml']\ntemplates: []\n");
+  await writeFile(join(dir, "orrery.config.yaml"), "workflows: ['workflows/*.yaml']\ntemplates: []\n");
   await writeFile(join(dir, "workflows", "parent.yaml"), PARENT);
   const clock = new FakeClock();
   const credentials = new CredentialStore();
@@ -124,7 +124,7 @@ async function serve(w: Awaited<ReturnType<typeof workspace>>, stores: Stores) {
   const config = new ConfigModel({ configDir: w.dir, generations });
   const control = new ControlModel({ orchestrator, reads, config });
   const daemon = await startDaemon({
-    orcaVersion: "0.0.0-dry-run",
+    orreryVersion: "0.0.0-dry-run",
     capabilities: ["runs.read", "runs.subscribe", "runs.control"],
     workspaceId: "11111111-1111-4111-8111-111111111112",
     reads,

@@ -4,15 +4,15 @@
  * downstream routing that reads the answers. No network anywhere.
  */
 import { describe, expect, it } from "vitest";
-import { needsEffectReview, parseFrontMatter, parseWorkflow, validateWorkflow } from "@orca/core";
-import { NodeExecutorRegistry } from "@orca/engine";
+import { needsEffectReview, parseFrontMatter, parseWorkflow, validateWorkflow } from "@orrery/core";
+import { NodeExecutorRegistry } from "@orrery/engine";
 import {
   JevHttpProvider,
   JevProviderError,
   jevEvalExecutor,
   validateJevResponse,
   type JevQuestion,
-} from "@orca/integrations";
+} from "@orrery/integrations";
 import {
   artifactsOfKind,
   endedAt,
@@ -313,7 +313,7 @@ describe("custom:jev-eval", () => {
     expect(state.run.error).toMatchObject({ code: "JEV_NOT_CONFIGURED" });
     expect(state.run.error?.message).toMatch(/no model/);
 
-    state = await jevHarness(unpinned, { env: { ORCA_JEV_MODEL: "jev-1.13.0" } }).run("routed", {
+    state = await jevHarness(unpinned, { env: { ORRERY_JEV_MODEL: "jev-1.13.0" } }).run("routed", {
       acceptance: ACCEPTANCE,
     });
     expect(state.run.error).toMatchObject({ code: "JEV_NOT_CONFIGURED" });

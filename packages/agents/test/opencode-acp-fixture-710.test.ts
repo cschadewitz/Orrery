@@ -1,10 +1,10 @@
 /**
- * #710 OpenCode native ACP fixture simulation: ORCA's unchanged generic ACP session against an
+ * #710 OpenCode native ACP fixture simulation: Orrery's unchanged generic ACP session against an
  * in-memory peer shaped like OpenCode 1.19.4. The peer offers OpenCode's real option list and
- * maps ORCA's answers with OpenCode's real `selectedReply` (digest-checked excerpts, see
+ * maps Orrery's answers with OpenCode's real `selectedReply` (digest-checked excerpts, see
  * opencode-acp-710-source.ts); everything else it does — tool calls, cancellation, errors — is
  * simulated here. No process is spawned, no file is touched and no provider is installed,
- * launched or authenticated. A pass is evidence about ORCA's side of the wire only: it is not
+ * launched or authenticated. A pass is evidence about Orrery's side of the wire only: it is not
  * installed-provider evidence, not approval-tested, and not an execution-guard certification.
  */
 import { readFileSync } from "node:fs";
@@ -19,15 +19,15 @@ import {
   type AgentSession,
   type PermissionInvocation,
   type ProtectedPaths,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   AgentSpecSchema,
   effectivePermissionPolicy,
-  OrcaError,
+  OrreryError,
   parseFrontMatter,
-  parseOrcaConfig,
+  parseOrreryConfig,
   type AgentSpec,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   loadOpenCodeSource,
   packet,
@@ -39,8 +39,8 @@ import {
 const WS = "/fixture/ws";
 const SESSION = "ses_fixture";
 const protectedPaths: ProtectedPaths = {
-  readOnly: [`${WS}/orca.config.yaml`],
-  noAccess: [`${WS}/.orca/credentials`],
+  readOnly: [`${WS}/orrery.config.yaml`],
+  noAccess: [`${WS}/.orrery/credentials`],
 };
 
 let oc: OpenCodeSource;
@@ -50,8 +50,8 @@ const profileText = readFileSync(new URL("orca.opencode.example.yaml", packet), 
 
 beforeAll(async () => {
   oc = await loadOpenCodeSource();
-  // The existing front-matter helper is @orca/core's YAML parser; no new dependency edge.
-  const config = parseOrcaConfig(parseFrontMatter(`---\n${profileText}\n---\n`).data);
+  // The existing front-matter helper is @orrery/core's YAML parser; no new dependency edge.
+  const config = parseOrreryConfig(parseFrontMatter(`---\n${profileText}\n---\n`).data);
   profile = config.agents[0]!;
 });
 
@@ -258,13 +258,13 @@ const task: acp.ToolCallUpdate = {
 };
 
 describe("inactive launch profile", () => {
-  it("parses with ORCA's existing config schema and stays out of every loaded default", () => {
+  it("parses with Orrery's existing config schema and stays out of every loaded default", () => {
     expect(profile.id).toBe("opencode-acp-710");
     expect(profile.command).toMatch(/^\/REPLACE-WITH-PROFILE-ROOT\/opencode-1\.19\.4\/bin\/opencode$/);
     expect(profile.args).toEqual(["acp", "--hostname", "127.0.0.1", "--port", "0", "--pure", "--log-level", "WARN"]);
     expect(profile.permissions.default).toBeUndefined();
     expect(profile.mcpServers).toEqual([]);
-    for (const loaded of ["examples/orca.config.yaml", "packages/app/src/first-run-contract.ts"])
+    for (const loaded of ["examples/orrery.config.yaml", "packages/app/src/first-run-contract.ts"])
       expect(readFileSync(new URL(loaded, repoRoot), "utf8").toLowerCase(), loaded).not.toContain("opencode-acp-710");
   });
 
@@ -330,8 +330,8 @@ describe("handshake, identity and unsupported methods", () => {
     const { peer, session, files } = await open([
       { client: "terminal/create", params: { sessionId: SESSION, command: "true" } },
       { client: "fs/read_text_file", params: { sessionId: SESSION, path: "/elsewhere/secret.txt" } },
-      { client: "fs/write_text_file", params: { sessionId: SESSION, path: `${WS}/orca.config.yaml`, content: "x" } },
-      { client: "fs/read_text_file", params: { sessionId: SESSION, path: `${WS}/.orca/credentials` } },
+      { client: "fs/write_text_file", params: { sessionId: SESSION, path: `${WS}/orrery.config.yaml`, content: "x" } },
+      { client: "fs/read_text_file", params: { sessionId: SESSION, path: `${WS}/.orrery/credentials` } },
       // OpenCode mirrors an approved edit through fs/write_text_file and also writes it natively.
       { client: "fs/write_text_file", params: { sessionId: SESSION, path: `${WS}/src/a.ts`, content: "next" } },
     ]);
@@ -349,7 +349,7 @@ describe("handshake, identity and unsupported methods", () => {
   it("surfaces a provider error (e.g. auth required) as a protocol failure and a rejected config option", async () => {
     const { session } = await open([], { promptError: { code: -32000, message: "Authentication required" } });
     await expect(session.prompt("hello")).rejects.toMatchObject({ code: "AGENT_PROTOCOL" });
-    await expect(session.setConfigOption("model", "fixture/none")).rejects.toBeInstanceOf(OrcaError);
+    await expect(session.setConfigOption("model", "fixture/none")).rejects.toBeInstanceOf(OrreryError);
   });
 });
 
@@ -385,7 +385,7 @@ describe("offered options and rule-matched answers", () => {
     );
     await session.prompt("go");
     // "always" becomes OpenCode's in-memory, directory-wide approval for the arity pattern —
-    // a grant ORCA neither scopes nor sees again (README: remembered approvals).
+    // a grant Orrery neither scopes nor sees again (README: remembered approvals).
     expect(peer.nativeReplies.map((r) => r.reply)).toEqual(["always", "reject", "reject"]);
   });
 
@@ -493,7 +493,7 @@ describe("cancellation, stale and duplicate replies, errors", () => {
 
   it("fails the turn when the human-input callback fails, and OpenCode reads the error as a rejection", async () => {
     const { peer, session } = await open([{ ask: bash("make test") }], {
-      askPermission: () => Promise.reject(new OrcaError("INTERNAL", "fixture: parking failed")),
+      askPermission: () => Promise.reject(new OrreryError("INTERNAL", "fixture: parking failed")),
     });
     await expect(session.prompt("go")).rejects.toMatchObject({ code: "INTERNAL" });
     await new Promise((resolve) => setTimeout(resolve, 20));

@@ -11,7 +11,7 @@
  *   command from it (rule 12).
  * - **It offers "always".** A permission answer may write a standing rule into the workspace
  *   sidecar, shown first with its lifetime and saved only from that review (#702), and the
- *   two buttons say which way that rule goes, because ORCA will not read an
+ *   two buttons say which way that rule goes, because Orrery will not read an
  *   agent's own option ids and guess (#160, ADR 0009). What was written comes back on the
  *   result and is reported verbatim.
  * - **It says who is asking.** The agent and its host are what makes "allow always" a
@@ -25,7 +25,7 @@
  *   allow a read or an MCP call. The person answers either way.
  */
 import type { JSX, Ref } from "react";
-import type { OpenInputView } from "@orca/protocol";
+import type { OpenInputView } from "@orrery/protocol";
 import { ObjectId, textClass } from "../ui/index.js";
 import { AnswerCard, type AnswerRequest } from "./answer-card.js";
 import { PERMISSION_DETAIL_CUT_NOTE, permissionDetail, permissionSubject } from "./card-model.js";
@@ -59,8 +59,8 @@ export const PERMISSION_NOTE_REACH =
 
 export function PermissionCard({ input, scopedRuleReview, ...rest }: PermissionCardProps): JSX.Element {
   scopedRuleReview ??=
-    input.live && typeof window !== "undefined" && window.orca?.connection
-      ? scopedRulePort(window.orca, input.live.target)
+    input.live && typeof window !== "undefined" && window.orrery?.connection
+      ? scopedRulePort(window.orrery, input.live.target)
       : undefined;
   const subject = permissionSubject(input.context);
   const detail = permissionDetail(input.context);
@@ -93,11 +93,11 @@ export function PermissionCard({ input, scopedRuleReview, ...rest }: PermissionC
                 {" · "}
               </>
             ) : null}
-            <span className={`orca-id ${textClass("mono-id")}`}>{agent?.id ?? input.runName}</span>
+            <span className={`orrery-id ${textClass("mono-id")}`}>{agent?.id ?? input.runName}</span>
             {agent?.hostId ? ` on ${agent.hostId}` : ""}
             {` · step `}
             {/* The node's name when the ask carries one; its step's id token when it does not. */}
-            <span className={`orca-id ${textClass("mono-id")}`}>
+            <span className={`orrery-id ${textClass("mono-id")}`}>
               {input.nodeId ?? <ObjectId id={input.stepRunId} kind="step" />}
             </span>
           </>

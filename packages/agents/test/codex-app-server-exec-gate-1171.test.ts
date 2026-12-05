@@ -1,12 +1,12 @@
 /**
- * ORCA's exec gate as the Codex app-server thread's only executor (#1171), against a scripted
+ * Orrery's exec gate as the Codex app-server thread's only executor (#1171), against a scripted
  * app-server: the gate's environment attached and ready before a thread, the thread started and
  * resumed on it alone, Codex's own environment fenced, the gate's loss ending the session, and
  * the token never anywhere but `environment/add`.
  */
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, HostSpecSchema, OrcaError, silentLogger } from "@orca/core";
+import { AgentSpecSchema, HostSpecSchema, OrreryError, silentLogger } from "@orrery/core";
 import {
   attachCodexGateEnvironment,
   CODEX_GATE_ENVIRONMENT,
@@ -91,7 +91,7 @@ const THREAD = (environments: unknown = GATE_ENVIRONMENTS) => ({
 
 const BASE: Record<string, Responder> = {
   initialize: () => ({
-    userAgent: "orca/0.171.0 (test)",
+    userAgent: "orrery/0.171.0 (test)",
     codexHome: "/h/.codex",
     platformFamily: "unix",
     platformOs: "linux",
@@ -161,9 +161,9 @@ describe("attaching the gate's environment", () => {
       readyMs: 100,
       now: () => (t += 60),
       sleep: async () => undefined,
-    }).catch((e: unknown) => e as OrcaError);
-    expect(error).toBeInstanceOf(OrcaError);
-    expect((error as OrcaError).message).toMatch(/not ready in time \(Codex reports it disconnected\)/);
+    }).catch((e: unknown) => e as OrreryError);
+    expect(error).toBeInstanceOf(OrreryError);
+    expect((error as OrreryError).message).toMatch(/not ready in time \(Codex reports it disconnected\)/);
     expect(JSON.stringify(error) + (error as Error).message).not.toContain(TOKEN);
   });
 
@@ -173,11 +173,11 @@ describe("attaching the gate's environment", () => {
       { "environment/add": () => Promise.reject(new Error(`bad ${TOKEN}`)) },
       /environment\/add failed/,
     ],
-    ["an answer of another shape", { "environment/add": () => ({ ok: true }) }, /shape ORCA does not know/],
+    ["an answer of another shape", { "environment/add": () => ({ ok: true }) }, /shape Orrery does not know/],
     [
-      "a state ORCA does not know",
+      "a state Orrery does not know",
       { "environment/add": () => ({}), "environment/status": () => ({ status: "running" }) },
-      /state ORCA does not know/,
+      /state Orrery does not know/,
     ],
     [
       "a failed environment/status",
@@ -186,11 +186,11 @@ describe("attaching the gate's environment", () => {
     ],
   ])("refuses %s, without Codex's error text", async (_what, answers, message) => {
     const error = await attachCodexGateEnvironment(client(answers), EXECUTOR, { agentId: "codex" }).catch(
-      (e: unknown) => e as OrcaError,
+      (e: unknown) => e as OrreryError,
     );
-    expect((error as OrcaError).code).toBe("NOT_SUPPORTED");
-    expect((error as OrcaError).message).toMatch(message);
-    expect((error as OrcaError).message).not.toContain(TOKEN);
+    expect((error as OrreryError).code).toBe("NOT_SUPPORTED");
+    expect((error as OrreryError).message).toMatch(message);
+    expect((error as OrreryError).message).not.toContain(TOKEN);
   });
 
   it.each([
@@ -252,7 +252,7 @@ describe("a session on the gate", () => {
     const start = s.peer.received.find((m) => m.method === "thread/start")!;
     expect(start.params).toMatchObject({ environments: [{ environmentId: CODEX_GATE_ENVIRONMENT, cwd: CWD }] });
     expect(start.params).not.toHaveProperty("cwd");
-    // The token is in environment/add and nowhere else ORCA sent.
+    // The token is in environment/add and nowhere else Orrery sent.
     const carrying = s.peer.received.filter((m) => JSON.stringify(m).includes(TOKEN)).map((m) => m.method);
     expect(carrying).toEqual(["environment/add"]);
     await session.close();
@@ -340,7 +340,7 @@ describe("a session on the gate", () => {
     const session = await open(s.host);
     await expect(session.prompt("go")).rejects.toMatchObject({ details: { reason: "codex-executor-lost" } });
     await vi.waitFor(() => expect(s.kill).toHaveBeenCalled());
-    await expect(session.prompt("again")).rejects.toThrow(/lost its connection to ORCA's gate/);
+    await expect(session.prompt("again")).rejects.toThrow(/lost its connection to Orrery's gate/);
   });
 
   it("ends the session at once on the caller's word that the gate is gone, failing the turn", async () => {
@@ -352,14 +352,14 @@ describe("a session on the gate", () => {
     lost.abort();
     await expect(turn).rejects.toMatchObject({ details: { reason: "codex-executor-lost" } });
     await vi.waitFor(() => expect(s.kill).toHaveBeenCalled());
-    await expect(session.prompt("again")).rejects.toThrow(/lost its connection to ORCA's gate/);
+    await expect(session.prompt("again")).rejects.toThrow(/lost its connection to Orrery's gate/);
   });
 
   it("refuses to open on a gate already gone, starting no thread", async () => {
     const lost = new AbortController();
     lost.abort();
     const s = scriptedHost(BASE);
-    await expect(open(s.host, { executor: { ...EXECUTOR, lost: lost.signal } })).rejects.toThrow(/ORCA's gate is gone/);
+    await expect(open(s.host, { executor: { ...EXECUTOR, lost: lost.signal } })).rejects.toThrow(/Orrery's gate is gone/);
     expect(s.peer.received.map((m) => m.method)).not.toContain("environment/add");
     expect(s.peer.received.map((m) => m.method)).not.toContain("thread/start");
   });
@@ -444,7 +444,7 @@ describe("a session on the gate", () => {
       code: "NOT_SUPPORTED",
       details: { reason: "codex-gate-command" },
     });
-    // Refused before ORCA's policy is asked and before anything reaches Codex.
+    // Refused before Orrery's policy is asked and before anything reaches Codex.
     expect(askPermission).not.toHaveBeenCalled();
     expect(s.peer.received.some((m) => m.method === "command/exec")).toBe(false);
     await session.close();

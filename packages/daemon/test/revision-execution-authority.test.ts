@@ -1,9 +1,9 @@
 /** Protected revision delivery uses the actual attached actor and its current grants. */
 import { afterEach, expect, it, vi } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { parseWorkflow, RequestSchema, TemplateRegistry, WorkflowRegistry, type MutationActor } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, type ExecutionResumeAuthority } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+import { AgentRegistry } from "@orrery/agents";
+import { parseWorkflow, RequestSchema, TemplateRegistry, WorkflowRegistry, type MutationActor } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, type ExecutionResumeAuthority } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 import { CredentialStore, OwnershipStore, type IssueOptions, type Permission } from "../src/auth/index.js";
 import { daemonExecutionRuntime } from "../src/execution-runtime.js";
 import { LiveExecutionAuthorities } from "../src/live-input-authority.js";

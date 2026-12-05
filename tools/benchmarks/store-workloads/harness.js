@@ -37,7 +37,7 @@ export async function runBenchmark({
       report.results.push({ backend: name, status: "skipped", reason: backend.unavailable });
       continue;
     }
-    const root = await mkdtemp(join(scratch, `orca-store-bench-${name}-`));
+    const root = await mkdtemp(join(scratch, `orrery-store-bench-${name}-`));
     try {
       const handle = await backend.create(join(root, "store"));
       const entry = { backend: name, durable: backend.durable, status: "ran", seeding: {}, workloads: {} };

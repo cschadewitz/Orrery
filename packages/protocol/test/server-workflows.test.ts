@@ -34,7 +34,7 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 const tmp = () => {
-  const dir = mkdtempSync(join(tmpdir(), "orca-workflows-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-workflows-test-"));
   dirs.push(dir);
   return dir;
 };
@@ -81,7 +81,7 @@ function workspace() {
   writeFileSync(join(dir, "templates/ask.md"), "---\nid: review/ask\n---\nAsk. {{> review/shared}}\n");
   writeFileSync(join(dir, "templates/decide.md"), "---\nid: review/decide\n---\nDecide.\n");
   writeFileSync(join(dir, "templates/shared.md"), "No id of its own.\n");
-  return { dir, config: join(dir, "orca.config.yaml") };
+  return { dir, config: join(dir, "orrery.config.yaml") };
 }
 
 function server(
@@ -93,7 +93,7 @@ function server(
   } = {},
 ) {
   const home = tmp();
-  if (options.setUp !== false) mkdirSync(join(home, ".local/share/orca-server"), { recursive: true });
+  if (options.setUp !== false) mkdirSync(join(home, ".local/share/orrery-server"), { recursive: true });
   const commands: string[][] = [];
   /** Every upload: the staged path it was given, and the bytes that crossed. */
   const uploads: { path: string; bytes: number }[] = [];
@@ -112,7 +112,7 @@ function server(
       return Promise.resolve();
     },
   };
-  return { home, transport, commands, uploads, root: join(home, ".local/share/orca-server") };
+  return { home, transport, commands, uploads, root: join(home, ".local/share/orrery-server") };
 }
 
 describe("workflowCatalog", () => {
@@ -144,7 +144,7 @@ describe("workflowCatalog", () => {
     const { dir, config } = workspace();
     const catalog = await workflowCatalog(config, { workflows: ["nowhere/*.yaml"], templates: [] });
     expect(catalog).toEqual({ workflows: [], templates: [] });
-    await expect(workflowCatalog(join(dir, "orca.config.yaml"), { workflows: "x" })).rejects.toThrow(
+    await expect(workflowCatalog(join(dir, "orrery.config.yaml"), { workflows: "x" })).rejects.toThrow(
       WorkflowCopyRefused,
     );
   });
@@ -324,12 +324,12 @@ describe("copyWorkflowFiles", () => {
     const file = review(dir, host.root);
     await expect(
       copyWorkflowFiles(host.transport, [{ ...file, dest: `${host.root}/workflows/review.yaml` }]),
-    ).rejects.toThrow(/not a place ORCA copies workflows to/);
+    ).rejects.toThrow(/not a place Orrery copies workflows to/);
     const elsewhere = tmp();
     mkdirSync(join(host.root, "copied"));
     symlinkSync(elsewhere, join(host.root, "copied/workflows"));
-    await expect(copyWorkflowFiles(host.transport, [file])).rejects.toThrow(/not a directory of the ORCA server's own/);
+    await expect(copyWorkflowFiles(host.transport, [file])).rejects.toThrow(/not a directory of the Orrery server's own/);
     expect(host.uploads).toEqual([]);
-    await expect(serverRoot(server({ setUp: false }).transport)).rejects.toThrow(/not an ORCA server yet/);
+    await expect(serverRoot(server({ setUp: false }).transport)).rejects.toThrow(/not an Orrery server yet/);
   });
 });

@@ -8,7 +8,7 @@
  * forgotten when it ends. An attempt only ever clears what is its own.
  */
 import { randomUUID } from "node:crypto";
-import type { HostAgentLoginPrompt } from "@orca/protocol/server-agents";
+import type { HostAgentLoginPrompt } from "@orrery/protocol/server-agents";
 import { ConnectionRefusal } from "./connection-target.js";
 
 /** What main shows the renderer about a waiting sign-in: never the page's URL. */
@@ -41,7 +41,7 @@ interface NavigationStart {
 type SenderEnd = "destroyed" | "did-navigate" | "render-process-gone";
 const ENDS: readonly SenderEnd[] = ["destroyed", "did-navigate", "render-process-gone"];
 
-export const AGENT_SIGN_IN_CHANNEL = "orca:profiles.agentSignIn";
+export const AGENT_SIGN_IN_CHANNEL = "orrery:profiles.agentSignIn";
 
 interface Attempt {
   id: string;

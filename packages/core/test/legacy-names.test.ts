@@ -12,7 +12,7 @@ import {
   LEGACY_ENV_PREFIX,
   legacyFallbackPath,
   resetLegacyNameWarnings,
-} from "@orca/core";
+} from "@orrery/core";
 
 beforeEach(() => resetLegacyNameWarnings());
 

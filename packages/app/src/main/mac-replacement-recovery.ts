@@ -1,7 +1,7 @@
 /** Candidate-bound complete-pair recovery policy; activation and reopening remain gated. */
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { RuntimeMaintenanceTargetSchema } from "@orca/protocol";
+import { RuntimeMaintenanceTargetSchema } from "@orrery/protocol";
 import { freezeMacMetadata } from "./mac-candidate-manifest.js";
 import { macAbortable, macBounded } from "./mac-candidate-download.js";
 import {

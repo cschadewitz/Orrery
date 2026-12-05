@@ -9,8 +9,8 @@ import type {
   ReplacePendingRevisionCommand,
   RevisionResult,
   RunsEventsResult,
-} from "@orca/protocol";
-import { INPUTS_REVISION_RUN_LIMIT } from "@orca/protocol";
+} from "@orrery/protocol";
+import { INPUTS_REVISION_RUN_LIMIT } from "@orrery/protocol";
 import { useConnection, useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useWorkspace } from "../chrome/use-workspace.js";
 import type { AnswerRequest } from "./answer-card.js";
@@ -101,8 +101,8 @@ export interface RevisionsFeed {
 
 /** Read synchronously too: a response cannot cross a workspace/transport/authority switch before React rerenders. */
 function currentScope(): string {
-  const connection = window.orca.connection.read();
-  const workspace = window.orca.workspace.read();
+  const connection = window.orrery.connection.read();
+  const workspace = window.orrery.workspace.read();
   return JSON.stringify([
     workspace.path,
     workspace.source,
@@ -144,13 +144,13 @@ export function useRevisions(onAnswered: (requestId: string) => void): Revisions
   const workspace = useWorkspace();
   const stream = useNotifications();
   // Unlike old ordinary controls, this feature has no coarse runs.control fallback.
-  const readable = connection.methods.includes("inputs.revisionPending") && !!window.orca.inputs.revisionPending;
+  const readable = connection.methods.includes("inputs.revisionPending") && !!window.orrery.inputs.revisionPending;
   const supported =
     readable &&
     connection.methods.includes("inputs.revise") &&
     connection.methods.includes("inputs.replaceRevision") &&
-    !!window.orca.inputs.revise &&
-    !!window.orca.inputs.replaceRevision &&
+    !!window.orrery.inputs.revise &&
+    !!window.orrery.inputs.replaceRevision &&
     !workspace.readOnly &&
     connection.state !== "file";
   const scope = currentScope();
@@ -264,7 +264,7 @@ export function useRevisions(onAnswered: (requestId: string) => void): Revisions
       });
       discardSuperseded(summary.target);
       publish();
-      const read = window.orca.inputs.revisionPending;
+      const read = window.orrery.inputs.revisionPending;
       if (!readable || !read) {
         entries.set(key, { summary, reading: false, error: "Correction content is unavailable on this connection." });
         publish();
@@ -342,7 +342,7 @@ export function useRevisions(onAnswered: (requestId: string) => void): Revisions
         const currentRuns = () => batch.filter((id) => discoveryVersions.get(id) === versions.get(id));
         void protectedRead(
           () => currentRuns().length > 0,
-          () => window.orca.inputs.list({ revisionRunIds: currentRuns() }),
+          () => window.orrery.inputs.list({ revisionRunIds: currentRuns() }),
         )
           .then((result) => {
             if (!result || !active()) return;
@@ -423,7 +423,7 @@ export function useRevisions(onAnswered: (requestId: string) => void): Revisions
       discover([target.runId]);
     };
     const write = async (command: RevisionCommand | ReplacePendingRevisionCommand, key: string, replace: boolean) => {
-      if (!active() || !supported || window.orca.connection.read().state !== "live")
+      if (!active() || !supported || window.orrery.connection.read().state !== "live")
         throw new Error("Explicit revision input is unavailable.");
       if (replace) {
         const replacement = command as ReplacePendingRevisionCommand;
@@ -460,11 +460,11 @@ export function useRevisions(onAnswered: (requestId: string) => void): Revisions
       writes.add(id);
       try {
         const result = replace
-          ? await window.orca.inputs.replaceRevision!({
+          ? await window.orrery.inputs.replaceRevision!({
               command: command as ReplacePendingRevisionCommand,
               retry: { idempotencyKey: key },
             })
-          : await window.orca.inputs.revise!({ command: command as RevisionCommand, retry: { idempotencyKey: key } });
+          : await window.orrery.inputs.revise!({ command: command as RevisionCommand, retry: { idempotencyKey: key } });
         if (!active()) throw new Error("The correction belongs to a previous connection.");
         if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code });
         record(result.result);
@@ -476,7 +476,7 @@ export function useRevisions(onAnswered: (requestId: string) => void): Revisions
     // One authorized run page, never a history scan or invented pagination cursor.
     const loadPage = () => {
       if (!readable || connection.state !== "live") return;
-      void window.orca.runs
+      void window.orrery.runs
         .list({
           limit: INPUTS_REVISION_RUN_LIMIT,
           status: ["running", "waiting", "held", "blocked", "stale", "failed"],
@@ -511,7 +511,7 @@ export function useRevisions(onAnswered: (requestId: string) => void): Revisions
         answerChanged();
         try {
           // This existing read uses current authorization and takes no revision lease.
-          const result = await window.orca.runs.events({ runId: pause.input.runId, types: historyTypes, limit: 500 });
+          const result = await window.orrery.runs.events({ runId: pause.input.runId, types: historyTypes, limit: 500 });
           if (!active() || !result.ok) continue;
           const proof = answerProgress(result.result, pause);
           if (!proof) continue;
@@ -529,7 +529,7 @@ export function useRevisions(onAnswered: (requestId: string) => void): Revisions
       }
     };
     const withAnswer: AnswerHandoff = async (input, selected, invoke) => {
-      if (!active() || window.orca.connection.read().state !== "live") return undefined;
+      if (!active() || window.orrery.connection.read().state !== "live") return undefined;
       if (!readable || input.live || input.kind === "permission") return invoke();
       const existing = [...answerPauses.current].filter(
         (pause) => pause.input.runId === input.runId && pause.input.id === input.id,
@@ -576,7 +576,7 @@ export function useRevisions(onAnswered: (requestId: string) => void): Revisions
           () => {},
           () => {},
         );
-        const identityRead = window.orca.runs
+        const identityRead = window.orrery.runs
           .events({ runId: input.runId, types: ["run.created"], limit: 2 })
           .then((result) => {
             if (!active()) return false;

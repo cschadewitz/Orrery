@@ -2,7 +2,7 @@
  * An MCP tool a call's metadata claims is advisory (#1021). Gemini CLI titles an MCP ask
  * `create_issue(title: x)` and keeps the server only in `_meta["gemini-cli"].mcp`, so a rule
  * written for `github: create_issue` did not apply to it, and a grant recorded from its title
- * also allowed the same tool on another server. The agent writes that metadata and ORCA has
+ * also allowed the same tool on another server. The agent writes that metadata and Orrery has
  * nothing to check it against, so it can bring a deny or an ask into play and never an allow:
  * such a call is answered once each time, unless something denies it.
  */
@@ -11,8 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { derivePermissionRules, mcpToolClaimOf, type PermissionPolicy } from "@orca/core";
-import { decidePermission, explainPermission, loadEffectivePermissionPolicy, recordAlwaysDecision } from "@orca/agents";
+import { derivePermissionRules, mcpToolClaimOf, type PermissionPolicy } from "@orrery/core";
+import { decidePermission, explainPermission, loadEffectivePermissionPolicy, recordAlwaysDecision } from "@orrery/agents";
 
 /** A Gemini-shaped MCP ask: the title has the tool and its arguments, the server is in `_meta`. */
 const gemini = (
@@ -115,9 +115,9 @@ describe("standing rules for a call that claims an MCP tool (#1021)", () => {
     for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true });
   });
   const tempFile = async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-mcp-claim-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-mcp-claim-"));
     dirs.push(dir);
-    return { dir, file: join(dir, "orca.permissions.json") };
+    return { dir, file: join(dir, "orrery.permissions.json") };
   };
 
   it("are never derived as an allow, by title, path or any other scope", () => {
@@ -219,9 +219,9 @@ describe("matching by the claim never weakens a restriction (#1021 review)", () 
   });
 
   it("keeps a saved deny a deny when a configured ask meets the claim first", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-mcp-compose-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-mcp-compose-"));
     dirs.push(dir);
-    const file = join(dir, "orca.permissions.json");
+    const file = join(dir, "orrery.permissions.json");
     // A deny saved from a call with no claim, so it names the agent's title.
     await recordAlwaysDecision({
       file,
@@ -241,9 +241,9 @@ describe("matching by the claim never weakens a restriction (#1021 review)", () 
   });
 
   it("keeps a saved deny for the claimed tool a deny under a configured ask by title", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-mcp-compose-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-mcp-compose-"));
     dirs.push(dir);
-    const file = join(dir, "orca.permissions.json");
+    const file = join(dir, "orrery.permissions.json");
     await recordAlwaysDecision({ file, agentId: "g", request: gemini("github"), decision: "deny", workspaceCwd: dir });
     const loaded = await loadEffectivePermissionPolicy(
       { id: "g", permissions: { default: "allow", rules: [{ ...denyByTitle, decision: "ask" }] } },

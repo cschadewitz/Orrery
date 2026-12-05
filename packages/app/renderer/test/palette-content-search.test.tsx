@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 /**
  * The palette's `contents` source (#255): event text and artifact contents come from the
- * daemon's `search`, and every hit is still a canonical `orca://` URL opened through the
+ * daemon's `search`, and every hit is still a canonical `orrery://` URL opened through the
  * route table. A daemon that does not serve `search` gets no content rows at all.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, waitFor } from "@testing-library/react";
-import type { SearchResult } from "@orca/protocol";
+import type { SearchResult } from "@orrery/protocol";
 import { PaletteObjectSources } from "../src/palette/object-sources.js";
 import { artifactUrl, runUrl, stepUrl } from "../src/route-table.js";
 import type { PaletteSource } from "../src/palette/sources.js";
@@ -65,7 +65,7 @@ describe("the palette's content search", () => {
     while (teardown.length) teardown.pop()?.();
   });
 
-  it("asks the daemon and opens each hit as an orca:// place", async () => {
+  it("asks the daemon and opens each hit as an orrery:// place", async () => {
     const fake = fakeBridge();
     fake.script({ search: () => ({ ok: true, result: RESULT }) });
     const { onOpen, contents } = mount(fake);
@@ -88,7 +88,7 @@ describe("the palette's content search", () => {
       runUrl("run-b"),
       artifactUrl("run-a", "notes", 2),
     ]);
-    for (const [url] of onOpen.mock.calls) expect(url).toMatch(/^orca:\/\//);
+    for (const [url] of onOpen.mock.calls) expect(url).toMatch(/^orrery:\/\//);
   });
 
   it("says when the daemon stopped short instead of implying it found everything", async () => {
@@ -128,7 +128,7 @@ describe("the palette's content search", () => {
       connection: {
         state: "live",
         since: AS_OF,
-        orcaVersion: HELLO.orcaVersion,
+        orreryVersion: HELLO.orreryVersion,
         capabilities: HELLO.capabilities,
         methods,
       },

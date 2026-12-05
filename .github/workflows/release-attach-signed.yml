@@ -2,12 +2,12 @@
 # downloads and uploads them by hand.
 #
 # release-publish.yml stages a final as a draft with only the Ubuntu .deb and (with
-# ORCA_RELEASE_AUTO_SIGN on) dispatches `Windows signed (spike)` for the same commit. When that
+# ORRERY_RELEASE_AUTO_SIGN on) dispatches `Windows signed (spike)` for the same commit. When that
 # signed run succeeds, its last job dispatches this with its run id (GitHub starts no
 # `workflow_run` for a run the workflow token dispatched, so nothing here waits for one); this
 # waits for that run to finish, then finds the single draft (not a prerelease) whose target is the
 # commit it signed, re-checks both installers' Authenticode signature, timestamp and
-# publisher (ORCA_FEED_PUBLISHER_CN), and uploads them to the draft by id. Before every write
+# publisher (ORRERY_FEED_PUBLISHER_CN), and uploads them to the draft by id. Before every write
 # tools/deploy/release-attach.sh re-reads that exact draft (still a draft, same target and
 # name, only the expected assets, no other record) and stops if it changed, so a draft
 # published in the meantime is never written to. It records the run id and each installer's
@@ -22,7 +22,7 @@
 # re-dispatches the attach for any final draft still missing its installer or record, with
 # the recorded run when there is one, and dispatches the arm64 acceptance for any draft still
 # waiting for it, so an interrupted or displaced run recovers by itself.
-# The automatic paths are off unless ORCA_RELEASE_AUTO_SIGN is `true`; a dispatch with a run id
+# The automatic paths are off unless ORRERY_RELEASE_AUTO_SIGN is `true`; a dispatch with a run id
 # always works.
 name: Release (attach signed installer)
 
@@ -99,10 +99,10 @@ jobs:
           VERSION: ${{ steps.find.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not $env:EXPECTED) { throw 'ORCA_FEED_PUBLISHER_CN is not set' }
+          if (-not $env:EXPECTED) { throw 'ORRERY_FEED_PUBLISHER_CN is not set' }
           foreach ($arch in 'x64', 'arm64') {
-            $files = @(Get-ChildItem -Path signed -Recurse -File -Filter "ORCA-$($env:VERSION)-win-$arch.exe")
-            if ($files.Count -ne 1) { throw "expected one ORCA-$($env:VERSION)-win-$arch.exe, found $($files.Count)" }
+            $files = @(Get-ChildItem -Path signed -Recurse -File -Filter "Orrery-$($env:VERSION)-win-$arch.exe")
+            if ($files.Count -ne 1) { throw "expected one Orrery-$($env:VERSION)-win-$arch.exe, found $($files.Count)" }
             $sig = Get-AuthenticodeSignature -LiteralPath $files[0].FullName
             $cn = if ($sig.SignerCertificate) { $sig.SignerCertificate.GetNameInfo('SimpleName', $false) } else { '' }
             "{0} {1} stamped={2} cn='{3}'" -f $arch, $sig.Status, [bool]$sig.TimeStamperCertificate, $cn
@@ -120,8 +120,8 @@ jobs:
           VERSION: ${{ steps.find.outputs.version }}
         run: |
           set -euo pipefail
-          file=$(find signed -type f -name "ORCA-$VERSION-win-x64.exe")
-          arm_file=$(find signed -type f -name "ORCA-$VERSION-win-arm64.exe")
+          file=$(find signed -type f -name "Orrery-$VERSION-win-x64.exe")
+          arm_file=$(find signed -type f -name "Orrery-$VERSION-win-arm64.exe")
           bash tools/deploy/release-attach.sh attach "$ID" "$SHA" "$VERSION" "$RUN_ID" "$file" "$arm_file"
           echo "id=$ID" >> "$GITHUB_OUTPUT"
           echo "Next: the x64 upgrade check and arm64 acceptance run by themselves; native acceptance of the .deb, then publish (docs/RELEASING.md)." >> "$GITHUB_STEP_SUMMARY"

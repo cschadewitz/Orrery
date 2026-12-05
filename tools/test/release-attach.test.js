@@ -140,17 +140,17 @@ afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force
 
 const SHA = "c".repeat(40);
 const OTHER = "e".repeat(40);
-const DEB = { name: "ORCA-0.8.0-linux-amd64.deb", digest: "sha256:" + "d".repeat(64) };
+const DEB = { name: "Orrery-0.8.0-linux-amd64.deb", digest: "sha256:" + "d".repeat(64) };
 // A final draft already carries its signed server bundle (#876): the three files, the record
 // naming run 55, and run 55 itself (a successful Release (server bundle) run for v0.8.0 at SHA).
 const sha256 = (text) => "sha256:" + createHash("sha256").update(text).digest("hex");
 const serverNames = (version = "0.8.0") =>
-  ["tar.xz", "manifest.json", "manifest.json.sigstore.json"].map((ext) => `orca-server-${version}-linux-x64.${ext}`);
+  ["tar.xz", "manifest.json", "manifest.json.sigstore.json"].map((ext) => `orrery-server-${version}-linux-x64.${ext}`);
 const serverFiles = (version = "0.8.0", sha = SHA, tag = "bundle") => {
   const [archive, manifest, signature] = serverNames(version);
   const archiveContent = `${tag} archive ${version}`;
   const manifestContent = JSON.stringify({
-    schema: "orca-server-bundle/1",
+    schema: "orrery-server-bundle/1",
     version,
     sourceSha: sha,
     platform: "linux-x64",
@@ -164,7 +164,7 @@ const serverFiles = (version = "0.8.0", sha = SHA, tag = "bundle") => {
 };
 const SERVER = serverFiles();
 const serverRecord = (run = 55, files = SERVER) =>
-  `<!-- orca-server-run: ${run} ${files.map((a) => a.digest).join(" ")} -->`;
+  `<!-- orrery-server-run: ${run} ${files.map((a) => a.digest).join(" ")} -->`;
 const SERVER_RECORD = serverRecord();
 const serverRun = (version = "0.8.0", sha = SHA) => ({
   path: ".github/workflows/release-server-bundle.yml",
@@ -179,7 +179,7 @@ const serverRun = (version = "0.8.0", sha = SHA) => ({
 const serverReceipt = (id = 7, version = "0.8.0", sha = SHA, files = SERVER) =>
   `server bundle receipt: release ${id} v${version} ${sha} ` +
   sha256(
-    `orca-server-receipt/1 release=${id} version=${version} sha=${sha} files=${files.map((a) => a.digest).join(" ")}`,
+    `orrery-server-receipt/1 release=${id} version=${version} sha=${sha} files=${files.map((a) => a.digest).join(" ")}`,
   );
 const SERVER_JOBS = ["sign the manifest (keyless, GitHub OIDC)", "stage --bundle on a clean host", serverReceipt()].map(
   (name) => ({ name, status: "completed", conclusion: "success" }),
@@ -214,7 +214,7 @@ function setup({
   signedRuns = [100],
   runs = Object.fromEntries(Object.keys(artifacts).map((id) => [id, goodRun])),
 } = {}) {
-  const root = mkdtempSync(join(tmpdir(), "orca-release-attach-"));
+  const root = mkdtempSync(join(tmpdir(), "orrery-release-attach-"));
   dirs.push(root);
   writeFileSync(join(root, "gh"), FAKE_GH);
   chmodSync(join(root, "gh"), 0o755);
@@ -231,10 +231,10 @@ function setup({
   );
   writeFileSync(join(root, "log"), "");
   mkdirSync(join(root, "signed"));
-  const exe = join(root, "signed", "ORCA-0.8.0-win-x64.exe");
+  const exe = join(root, "signed", "Orrery-0.8.0-win-x64.exe");
   writeFileSync(exe, "signed installer bytes");
   const digest = "sha256:" + createHash("sha256").update("signed installer bytes").digest("hex");
-  const armExe = join(root, "signed", "ORCA-0.8.0-win-arm64.exe");
+  const armExe = join(root, "signed", "Orrery-0.8.0-win-arm64.exe");
   writeFileSync(armExe, "signed arm64 installer bytes");
   const armDigest = "sha256:" + createHash("sha256").update("signed arm64 installer bytes").digest("hex");
   const run = (script, args, env = {}) =>
@@ -266,9 +266,9 @@ function setup({
       .split("\n")
       .filter(Boolean)
       .map((l) => JSON.parse(l));
-  const marker = (runId = 100) => `<!-- orca-signed-run: ${runId} ${digest} -->`;
-  const armMarker = (runId = 100) => `<!-- orca-signed-run-arm64: ${runId} ${armDigest} -->`;
-  const acceptMarker = (runId = 900, d = armDigest) => `<!-- orca-arm64-accepted: ${runId} ${d} -->`;
+  const marker = (runId = 100) => `<!-- orrery-signed-run: ${runId} ${digest} -->`;
+  const armMarker = (runId = 100) => `<!-- orrery-signed-run-arm64: ${runId} ${armDigest} -->`;
+  const acceptMarker = (runId = 900, d = armDigest) => `<!-- orrery-arm64-accepted: ${runId} ${d} -->`;
   // What a real acceptance run leaves: its run facts and its evidence artifact.
   const evidence = (over = {}) => ({
     format: 1,
@@ -315,8 +315,8 @@ function setup({
   };
 }
 
-const UPLOAD = ["upload", "7", "ORCA-0.8.0-win-x64.exe"];
-const UPLOAD_ARM = ["upload", "7", "ORCA-0.8.0-win-arm64.exe"];
+const UPLOAD = ["upload", "7", "Orrery-0.8.0-win-x64.exe"];
+const UPLOAD_ARM = ["upload", "7", "Orrery-0.8.0-win-arm64.exe"];
 const RECORD = ["patch", "7"];
 const dispatchAttach = (runId) => [
   "workflow",
@@ -425,7 +425,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
     ["a prerelease", { prerelease: true }, "is a prerelease"],
     ["an extra asset", { assets: [DEB, { name: "extra.zip", digest: "sha256:0" }] }, "unexpected assets"],
     ["a missing .deb", { assets: [] }, "unexpected assets"],
-    ["another run's record", { body: `<!-- orca-signed-run: 99 sha256:${"f".repeat(64)} -->` }, "another signing run"],
+    ["another run's record", { body: `<!-- orrery-signed-run: 99 sha256:${"f".repeat(64)} -->` }, "another signing run"],
   ])("refuses %s before writing", (_label, over, message) => {
     const f = setup({ releases: [draft(over)] });
     const result = f.attach();
@@ -435,10 +435,10 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
   });
 
   it("refuses an installer of that name with other bytes", () => {
-    const f = setup({ releases: [draft({ assets: [DEB, { name: "ORCA-0.8.0-win-x64.exe", digest: "sha256:0" }] })] });
+    const f = setup({ releases: [draft({ assets: [DEB, { name: "Orrery-0.8.0-win-x64.exe", digest: "sha256:0" }] })] });
     const result = f.attach();
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("already has ORCA-0.8.0-win-x64.exe");
+    expect(result.stderr).toContain("already has Orrery-0.8.0-win-x64.exe");
   });
 
   it("resumes an interrupted upload with the recorded run, not a newer one, through to the feed", () => {
@@ -473,7 +473,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
     expect(f.writes().slice(3)).toEqual([RECORD]);
     const published = f.run(ATTACH, ["publish", "7", "0.8.0", SHA, DEB.digest, f.digest]);
     expect(published.status, published.stderr).toBe(0);
-    expect(published.stderr).toContain("ORCA-0.8.0-win-arm64.exe");
+    expect(published.stderr).toContain("Orrery-0.8.0-win-arm64.exe");
     expect(f.writes().slice(4)).toEqual([["patch", "7", "tag_name", "target_commitish", "draft", "make_latest"]]);
     const fed = f.run(FEED_AUTO, [], { EVENT: "release", RELEASE_TAG: "v0.8.0" });
     expect(fed.status, fed.stderr).toBe(0);
@@ -516,12 +516,12 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
 
   it("refuses an arm64 installer with other bytes or another run's arm64 record", () => {
     const other = setup({
-      releases: [draft({ assets: [DEB, { name: "ORCA-0.8.0-win-arm64.exe", digest: "sha256:0" }] })],
+      releases: [draft({ assets: [DEB, { name: "Orrery-0.8.0-win-arm64.exe", digest: "sha256:0" }] })],
     });
     // The x64 installer is not there yet, so arm64 alone is an unexpected set.
     expect(other.attachBoth().stderr).toContain("unexpected assets");
     const record = setup({
-      releases: [draft({ body: `<!-- orca-signed-run-arm64: 99 sha256:${"f".repeat(64)} -->` })],
+      releases: [draft({ body: `<!-- orrery-signed-run-arm64: 99 sha256:${"f".repeat(64)} -->` })],
     });
     const result = record.attachBoth();
     expect(result.status).not.toBe(0);
@@ -533,7 +533,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
     const f = setup();
     expect(f.run(ATTACH, ["accept-select"]).stdout).toBe("");
     expect(f.attachBoth().status).toBe(0);
-    const asset = f.state().releases[0].assets.findIndex((a) => a.name === "ORCA-0.8.0-win-arm64.exe");
+    const asset = f.state().releases[0].assets.findIndex((a) => a.name === "Orrery-0.8.0-win-arm64.exe");
     f.edit((st) => (st.releases[0].assets[asset].id = 4242));
     const selected = f.run(ATTACH, ["accept-select"]);
     expect(selected.status, selected.stderr).toBe(0);
@@ -631,7 +631,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
   });
 
   it("leaves an installer attached without a record alone", () => {
-    const f = setup({ releases: [draft({ assets: [DEB, { name: "ORCA-0.8.0-win-x64.exe", digest: "sha256:0" }] })] });
+    const f = setup({ releases: [draft({ assets: [DEB, { name: "Orrery-0.8.0-win-x64.exe", digest: "sha256:0" }] })] });
     const result = f.run(ATTACH, ["reconcile"]);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stderr).toContain("without a signing record");
@@ -660,7 +660,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
   ])("refuses to publish a draft with %s", (_label, change, message) => {
     const f = setup();
     f.edit((st) => {
-      st.releases[0].body = `Notes.\n\n<!-- orca-signed-run: 100 sha256:${"a".repeat(64)} -->`;
+      st.releases[0].body = `Notes.\n\n<!-- orrery-signed-run: 100 sha256:${"a".repeat(64)} -->`;
       change(st);
     });
     const result = f.run(ATTACH, accepted(f));
@@ -767,7 +767,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
           tag_name: "v0.7.9",
           name: "v0.7.9",
           draft: false,
-          assets: [{ id: 50, name: "ORCA-0.7.9-win-x64.exe", digest: BASE_EXE }],
+          assets: [{ id: 50, name: "Orrery-0.7.9-win-x64.exe", digest: BASE_EXE }],
         }),
       });
       st.latest = 5;
@@ -786,7 +786,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
     from,
   ];
   const upgradeMarker = (f, run = 500, from = "0.7.9") =>
-    `<!-- orca-upgrade-check: ${run} ${f.digest} from v${from} -->`;
+    `<!-- orrery-upgrade-check: ${run} ${f.digest} from v${from} -->`;
 
   it("names the attached installer and the Latest it upgrades from, printing only output assignments", () => {
     const f = withLatest();
@@ -819,7 +819,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
   it("records a pass once, and a newer pass replaces it", () => {
     const f = withLatest();
     expect(f.run(ATTACH, recordUpgrade(f)).status).toBe(0);
-    const recorded = `Notes.\n\n${SERVER_RECORD}\n\n${f.marker()}\n\n<!-- orca-x64-only -->`;
+    const recorded = `Notes.\n\n${SERVER_RECORD}\n\n${f.marker()}\n\n<!-- orrery-x64-only -->`;
     expect(f.state().releases[0].body).toBe(`${recorded}\n\n${upgradeMarker(f)}`);
     expect(f.run(ATTACH, recordUpgrade(f, "501")).status).toBe(0);
     expect(f.state().releases[0].body).toBe(`${recorded}\n\n${upgradeMarker(f, 501)}`);
@@ -933,9 +933,9 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
         name: `v${version}`,
         draft: false,
         published_at: "2026-11-01T00:00:00Z",
-        body: body ?? `<!-- orca-signed-run-arm64: 700 ${digest} -->\n<!-- orca-arm64-accepted: 800 ${digest} -->`,
+        body: body ?? `<!-- orrery-signed-run-arm64: 700 ${digest} -->\n<!-- orrery-arm64-accepted: 800 ${digest} -->`,
       }),
-      assets: [{ id: id * 10, name: `ORCA-${version}-win-arm64.exe`, digest }],
+      assets: [{ id: id * 10, name: `Orrery-${version}-win-arm64.exe`, digest }],
     });
     const OLD = "sha256:" + "1".repeat(64);
     const NEWER = "sha256:" + "2".repeat(64);
@@ -983,11 +983,11 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
     const published = publish(right);
     expect(published.status, published.stderr).toBe(0);
     // A newer release marked x64-only is never the baseline.
-    const declined = setupPrior([prior(8, "0.7.12", OLD, "<!-- orca-x64-only -->")]);
+    const declined = setupPrior([prior(8, "0.7.12", OLD, "<!-- orrery-x64-only -->")]);
     expect(declined.accepted({}, upgradeFrom("0.7.10", NEWER)).status).toBe(0);
     expect(publish(declined).status, publish(declined).stderr).toBe(0);
     // A newer arm64 release without acceptance proof stops publication; it is not skipped.
-    const unproven = setupPrior([prior(8, "0.7.12", OLD, `<!-- orca-signed-run-arm64: 700 ${OLD} -->`)]);
+    const unproven = setupPrior([prior(8, "0.7.12", OLD, `<!-- orrery-signed-run-arm64: 700 ${OLD} -->`)]);
     expect(unproven.accepted({}, upgradeFrom("0.7.10", NEWER)).status).toBe(0);
     expect(publish(unproven).stderr).toContain("upgrade baseline v0.7.12 has no verified arm64 acceptance");
     // So does a baseline whose acceptance run did not succeed on main.
@@ -1017,8 +1017,8 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
     const decided = f.x64Only();
     expect(decided.status, decided.stderr).toBe(0);
     const r = f.state().releases[0];
-    expect(r.assets.map((a) => a.name)).toEqual([DEB.name, ...serverNames(), "ORCA-0.8.0-win-x64.exe"]);
-    expect(r.body).toContain("<!-- orca-x64-only -->");
+    expect(r.assets.map((a) => a.name)).toEqual([DEB.name, ...serverNames(), "Orrery-0.8.0-win-x64.exe"]);
+    expect(r.body).toContain("<!-- orrery-x64-only -->");
     const before = f.writes().length;
     expect(f.x64Only().status).toBe(0);
     expect(f.writes()).toHaveLength(before);
@@ -1037,13 +1037,13 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
   it("refuses to publish an x64-only draft that still has arm64", () => {
     const f = setup();
     expect(f.attachBoth().status).toBe(0);
-    f.edit((st) => (st.releases[0].body += "\n\n<!-- orca-x64-only -->"));
+    f.edit((st) => (st.releases[0].body += "\n\n<!-- orrery-x64-only -->"));
     expect(publish(f).stderr).toContain("marked x64-only but still has");
   });
   describe("the signed server bundle (#876)", () => {
     const RC = "0.8.0-rc.1";
     const bundleDir = (version = "0.8.0", tag = "bundle") => {
-      const dir = mkdtempSync(join(tmpdir(), "orca-server-files-"));
+      const dir = mkdtempSync(join(tmpdir(), "orrery-server-files-"));
       dirs.push(dir);
       const files = serverFiles(version, SHA, tag);
       for (const file of files) writeFileSync(join(dir, file.name), file.content);
@@ -1149,7 +1149,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
 
     it.each([
       ["two records", `Notes.\n\n${serverRecord(55)}\n\n${serverRecord(56)}`],
-      ["a malformed record", "Notes.\n\n<!-- orca-server-run: 55 sha256:short -->"],
+      ["a malformed record", "Notes.\n\n<!-- orrery-server-run: 55 sha256:short -->"],
     ])("touches nothing on a release with %s", (_label, body) => {
       const f = setup({ releases: [bare({ body, assets: [DEB, SERVER[0]] })] });
       const b = bundleDir();
@@ -1192,7 +1192,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
         (st) =>
           Object.assign(st.releases[0], {
             body: st.releases[0].body.replace(SERVER_RECORD, ""),
-            assets: st.releases[0].assets.filter((a) => !a.name.startsWith("orca-server-")),
+            assets: st.releases[0].assets.filter((a) => !a.name.startsWith("orrery-server-")),
           }),
         "and the server bundle",
       ],
@@ -1212,7 +1212,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
         (st) => {
           const files = serverFiles("0.8.0", OTHER);
           st.releases[0].assets = [
-            ...st.releases[0].assets.filter((a) => !a.name.startsWith("orca-server-")),
+            ...st.releases[0].assets.filter((a) => !a.name.startsWith("orrery-server-")),
             ...files,
           ];
           st.releases[0].body = st.releases[0].body.replace(SERVER_RECORD, serverRecord(55, files));
@@ -1270,7 +1270,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
       // publishing and attach cases run a copy whose only change is that line, beside the real
       // tools it calls.
       const early = () => {
-        const root = mkdtempSync(join(tmpdir(), "orca-win-attach-"));
+        const root = mkdtempSync(join(tmpdir(), "orrery-win-attach-"));
         dirs.push(root);
         mkdirSync(join(root, "tools", "deploy"), { recursive: true });
         const script = readFileSync(ATTACH, "utf8");
@@ -1288,11 +1288,11 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
       const WIN_ENV = { SERVER_PLATFORM: "win-x64" };
       const winFiles = (version = "0.8.0", sha = SHA, tag = "windows") => {
         const names = ["zip", "manifest.json", "manifest.json.sigstore.json"].map(
-          (ext) => `orca-server-${version}-win-x64.${ext}`,
+          (ext) => `orrery-server-${version}-win-x64.${ext}`,
         );
         const archiveContent = `${tag} zip ${version}`;
         const manifestContent = JSON.stringify({
-          schema: "orca-server-bundle/1",
+          schema: "orrery-server-bundle/1",
           version,
           sourceSha: sha,
           platform: "win-x64",
@@ -1307,11 +1307,11 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
       };
       const WIN = winFiles();
       const winRecord = (run = 66, files = WIN) =>
-        `<!-- orca-server-win-x64-run: ${run} ${files.map((a) => a.digest).join(" ")} -->`;
+        `<!-- orrery-server-win-x64-run: ${run} ${files.map((a) => a.digest).join(" ")} -->`;
       const winReceipt = (id = 7, version = "0.8.0", sha = SHA, files = WIN) =>
         `windows server bundle receipt: release ${id} v${version} ${sha} ` +
         sha256(
-          `orca-server-receipt/1 platform=win-x64 release=${id} version=${version} sha=${sha} files=${files
+          `orrery-server-receipt/1 platform=win-x64 release=${id} version=${version} sha=${sha} files=${files
             .map((a) => a.digest)
             .join(" ")}`,
         );
@@ -1332,7 +1332,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
         st.jobs["66"] = winJobs();
       };
       const winDir = () => {
-        const dir = mkdtempSync(join(tmpdir(), "orca-win-server-files-"));
+        const dir = mkdtempSync(join(tmpdir(), "orrery-win-server-files-"));
         dirs.push(dir);
         for (const file of WIN) writeFileSync(join(dir, file.name), file.content);
         return dir;
@@ -1374,7 +1374,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
         // A rerun of either bundle's attach finds its own record and writes nothing.
         const writes = f.writes().length;
         expect(f.run(WIN_ATTACH, ["server-attach", "7", SHA, "0.8.0", "66", winDir()], WIN_ENV).status).toBe(0);
-        const linux = mkdtempSync(join(tmpdir(), "orca-server-files-"));
+        const linux = mkdtempSync(join(tmpdir(), "orrery-server-files-"));
         dirs.push(linux);
         for (const file of SERVER) writeFileSync(join(linux, file.name), file.content);
         const again = f.run(WIN_ATTACH, ["server-attach", "7", SHA, "0.8.0", "55", linux]);
@@ -1408,7 +1408,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
           withWindows(st);
           st.releases[0].body = st.releases[0].body.replace(`\n\n${winRecord()}`, "");
           st.releases[0].assets = st.releases[0].assets.filter(
-            (a) => !a.name.includes("-win-x64.") || !a.name.startsWith("orca-server-") || keep(a),
+            (a) => !a.name.includes("-win-x64.") || !a.name.startsWith("orrery-server-") || keep(a),
           );
         });
         const before = f.writes().length;
@@ -1416,7 +1416,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
         expect(result.status, result.stderr).toBe(0);
         const r = f.state().releases[0];
         expect(r.draft).toBe(false);
-        expect(r.assets.filter((a) => a.name.startsWith("orca-server-") && a.name.includes("-win-x64."))).toEqual([]);
+        expect(r.assets.filter((a) => a.name.startsWith("orrery-server-") && a.name.includes("-win-x64."))).toEqual([]);
         expect(r.assets).toHaveLength(6);
         const deletes = f
           .writes()
@@ -1496,7 +1496,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
         expect(result.status).not.toBe(0);
         expect(result.stderr).toContain("is no longer the final draft v0.8.0");
         expect(f.writes().filter((w) => w[0] === "delete")).toEqual([]);
-        expect(f.state().releases[0].assets.filter((a) => a.name.startsWith("orca-server-0.8.0-win-x64"))).toHaveLength(
+        expect(f.state().releases[0].assets.filter((a) => a.name.startsWith("orrery-server-0.8.0-win-x64"))).toHaveLength(
           3,
         );
       });
@@ -1550,7 +1550,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
               winRecord(),
               winRecord(
                 66,
-                st.releases[0].assets.filter((a) => a.name.startsWith("orca-server-") && a.name.includes("-win-x64.")),
+                st.releases[0].assets.filter((a) => a.name.startsWith("orrery-server-") && a.name.includes("-win-x64.")),
               ),
             );
           },
@@ -1592,14 +1592,14 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
 
     describe("before the 0.8 line (0.7.1 keeps its approved desktop asset set)", () => {
       const V = "0.7.1";
-      const deb = { id: 61, name: `ORCA-${V}-linux-amd64.deb`, digest: "sha256:" + "d".repeat(64) };
-      const exe = { id: 62, name: `ORCA-${V}-win-x64.exe`, digest: "sha256:" + "e".repeat(64) };
+      const deb = { id: 61, name: `Orrery-${V}-linux-amd64.deb`, digest: "sha256:" + "d".repeat(64) };
+      const exe = { id: 62, name: `Orrery-${V}-win-x64.exe`, digest: "sha256:" + "e".repeat(64) };
       const final = (over = {}) =>
         draft({
           id: 71,
           name: `v${V}`,
           tag_name: `v${V}`,
-          body: `Notes.\n\n<!-- orca-signed-run: 100 ${exe.digest} -->\n\n<!-- orca-x64-only -->`,
+          body: `Notes.\n\n<!-- orrery-signed-run: 100 ${exe.digest} -->\n\n<!-- orrery-x64-only -->`,
           assets: [deb, exe],
           ...over,
         });

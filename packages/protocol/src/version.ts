@@ -85,7 +85,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * reads by lookup: it finds the two it knows and ignores the rest.
  *
  * `EffectivePermissionRule.source` gains a third value, `default`, for the rules
- * `@orca/agents` appends after both documents (#140). An addition to an enum inside a
+ * `@orrery/agents` appends after both documents (#140). An addition to an enum inside a
  * `config.get` result, not a new field: 1.7 is the first version to carry `config.get` at all,
  * so no client has ever seen this field with only two values in it. It is deliberately not a
  * `ConfigDocument` - there is no file behind it and `config.set` cannot address it - and a
@@ -262,7 +262,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  */
 /**
  * 2.16 (#1401) adds the `agent.memory.marked` event: a mark an agent left on the record with
- * ORCA's `memory_mark` tool (incubating flag `project-memory`). Withheld from a client that reads
+ * Orrery's `memory_mark` tool (incubating flag `project-memory`). Withheld from a client that reads
  * events in 2.15 or earlier (`EVENT_TYPES_SINCE`), keeping cursors.
  */
 /**
@@ -469,7 +469,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * dry-run prompt) need no gate. No message changes in 2.75 itself.
  */
 /**
- * 2.76 is the rename to Orrery (0.9). `hello` and `operator.discover` add `orcaVersion`, the
+ * 2.76 is the rename to Orrery (0.9). `hello` and `operator.discover` add `orreryVersion`, the
  * daemon's release under the product's new name, and keep sending it under the name before the
  * rename (legacy-wire.ts); readers take either, so a 2.75 peer still finds the field it requires.
  * The daemon also selects the socket subprotocol and reads the bearer prefix under their names

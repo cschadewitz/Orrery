@@ -11,8 +11,8 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-/** The prefix of every environment variable ORCA reads. */
-export const ENV_PREFIX: string = "ORCA_";
+/** The prefix of every environment variable Orrery reads. */
+export const ENV_PREFIX: string = "ORRERY_";
 /** The prefix before the rename. Read until 0.10, never written. */
 export const LEGACY_ENV_PREFIX: string = "ORCA_"; // rename-keep: the pre-rename env prefix, read for one release
 
@@ -34,7 +34,7 @@ export function resetLegacyNameWarnings(): void {
 /**
  * Move every `legacyPrefix*` variable in `env` whose `prefix*` counterpart is unset across to
  * that counterpart, warning once per name. The legacy variable is removed: a launch variable the
- * caller deletes after reading it so that no child inherits it (`ORCA_FIRST_RUN_LAUNCH`, the store
+ * caller deletes after reading it so that no child inherits it (`ORRERY_FIRST_RUN_LAUNCH`, the store
  * switch request) must not come back from its old name in the next process. A legacy variable
  * whose counterpart is already set is left alone; the new name wins. Returns the names set.
  */

@@ -1,6 +1,6 @@
 # JEV restoration adapter (#395)
 
-The shipped `orca.config.yaml` still uses the ordinary environment-configured
+The shipped `orrery.config.yaml` still uses the ordinary environment-configured
 plugin. Same-bootstrap execution works as before. Cross-process restoration of
 that default plugin remains conservatively refused until #394 supplies the
 versioned runtime attachment and protected-record integration. This adapter
@@ -8,11 +8,11 @@ slice does not enable restoration by adding a config flag.
 
 `createJevEvalRestorationAdapter(options, context)` and
 `createRestorableJevEvalPlugin(options, context, bridge)` are exported through
-`@orca/integrations` and `@orca/integrations/jev-eval`. The `bridge.attach(plugin,
+`@orrery/integrations` and `@orrery/integrations/jev-eval`. The `bridge.attach(plugin,
 adapter)` interface is explicitly **provisional** and can be injected by the
 caller. Its default bridge now attaches the `identity`, `capture`, `validate`
 and executor-only `restore` hook published provisionally in
-[#394's interface comment](https://github.com/cschadewitz/Project_Orca/issues/394#issuecomment-6051433591).
+[#394's interface comment](https://github.com/cschadewitz/Orrery/issues/394#issuecomment-6051433591).
 The local `JevPluginRestoration` type is a structural projection of that hook,
 not a replacement for the shared owner's final types. The integrator must
 check it against #394's final contract and runtime implementation. No shared engine,
@@ -21,7 +21,7 @@ bootstrap, store or plugin types are changed by this slice.
 ## What the adapter captures
 
 One adapter is created for one generation. It copies the effective default
-model from `options.model` or `ORCA_JEV_MODEL`, and the endpoint from
+model from `options.model` or `ORRERY_JEV_MODEL`, and the endpoint from
 `options.baseUrl`, `TYPESAFE_BASE_URL`, or the shipped HTTP default. A missing
 default model is recorded as `null`; restoration cannot consult today's
 environment to fill it in. A node's recorded model overrides that default.

@@ -10,7 +10,7 @@ import {
   STORE_FORMAT_LOCK,
   STORE_SWITCH_FILE,
   withFileLock,
-} from "@orca/store";
+} from "@orrery/store";
 
 /** A workspace from before the rename: its store under the old name. */
 function preRenameWorkspace(): { workspace: string; legacy: string; store: string } {

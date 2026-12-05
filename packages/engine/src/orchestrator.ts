@@ -35,7 +35,7 @@ import {
   type OpenSessionOptions,
   type OpenSessionSubagent,
   type SecretUse,
-} from "@orca/agents";
+} from "@orrery/agents";
 import { applyModel, currentModel, selectedModel } from "./session-model.js";
 import {
   type CapabilityIssue,
@@ -52,7 +52,7 @@ import {
   fileRestoreRefusal,
   type FileRestore,
   newId,
-  OrcaError,
+  OrreryError,
   outgoing,
   pendingHumanInputs,
   reduceRunSummary,
@@ -87,8 +87,8 @@ import {
   type Logger,
   type MutationActor,
   type NodeDef,
-  type OrcaEvent,
-  type OrcaEventInput,
+  type OrreryEvent,
+  type OrreryEventInput,
   type RemoteDaemonSpec,
   type RunState,
   type RunSummary,
@@ -98,14 +98,14 @@ import {
   type WorkflowGraph,
   type Workspace,
   type SecretRef,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   featureEnabled,
   MEMORY_MARK_LABEL_CHARS,
   MEMORY_MARK_LINE_CHARS,
   reduceRun,
-  type OrcaConfig,
-} from "@orca/core";
+  type OrreryConfig,
+} from "@orrery/core";
 import { firstAttemptOf } from "./executors/agent-step.js";
 import { restoreStepFiles } from "./file-restore.js";
 import {
@@ -125,7 +125,7 @@ import {
   type Lease,
   type Stores,
   type WorkItemClaim,
-} from "@orca/store";
+} from "@orrery/store";
 import { prepareAdmissionExecution, type AdmissionExecutionRuntime } from "./admission-execution.js";
 import { correlateRequestAdmission } from "./program/request-admission-event.js";
 import { builtinExecutors } from "./executors/index.js";
@@ -200,7 +200,7 @@ export interface SessionOrigin {
    * The `review` settings of the generation the run is bound to (#701), present exactly when
    * `generationId` is. A session's plain-rule judge is prepared from these, never from boot config.
    */
-  review?: OrcaConfig["review"];
+  review?: OrreryConfig["review"];
   /**
    * Set when the run's prompts come from elsewhere (#1152): `delegation`, a run another daemon
    * created here (`run.origin`). A session may have the judge advise on such a prompt.
@@ -217,8 +217,8 @@ const cancelledBeforeOpen = new WeakSet<object>();
  * all (#701: during judge preparation). It is no handshake, so it is not counted against the
  * agent's health; every other error from the factory still is.
  */
-export function sessionCancelledBeforeOpen(message: string): OrcaError {
-  const error = new OrcaError("CANCELLED", message);
+export function sessionCancelledBeforeOpen(message: string): OrreryError {
+  const error = new OrreryError("CANCELLED", message);
   cancelledBeforeOpen.add(error);
   return error;
 }
@@ -252,7 +252,7 @@ export interface OrchestratorOptions {
   workspaceProvider?: WorkspaceProvider;
   sessionFactory?: SessionFactory;
   /**
-   * The session cap of the remote daemon a delegating agent (`type: orca-daemon`) goes to,
+   * The session cap of the remote daemon a delegating agent (`type: orrery-daemon`) goes to,
    * by its `remotes[]` id (#884): undefined is unlimited. Asked on every pass over the slot
    * queue; call `sessionSlots.pump()` when an answer changes.
    */
@@ -268,7 +268,7 @@ export interface OrchestratorOptions {
    * The configured pools (#1237), for a run with no configuration generation. A run bound to a
    * generation always takes that generation's pools.
    */
-  remotePools?: () => OrcaConfig["pools"];
+  remotePools?: () => OrreryConfig["pools"];
   /**
    * The server-verified use check for secret references (#336): resolves when the run may use
    * every one of `uses` now, throws when not. Asked at every session open, immediately before
@@ -307,7 +307,7 @@ export interface OrchestratorOptions {
    * The injection point for a dry run (#183): this orchestrator drives only simulated runs.
    * Every run it creates carries the tag on `run.created`, and it refuses to drive a run that
    * does not, while an orchestrator without it refuses to drive or recover one that does. Built
-   * by `startDryRun` (dry-run.ts), together with the executors and ports that keep it inside ORCA.
+   * by `startDryRun` (dry-run.ts), together with the executors and ports that keep it inside Orrery.
    */
   dryRun?: DryRun;
 }
@@ -485,25 +485,25 @@ export function inlineWorkflowDefinition(root: WorkflowDefinition, workflowId: s
   let graph: WorkflowGraph = root;
   for (let i = 0; i < path.length; i++) {
     const node: NodeDef | undefined = graph.nodes[path[i]!];
-    if (!node) throw new OrcaError("WORKFLOW_NOT_FOUND", `inline workflow ${workflowId}: node '${path[i]}' not found`);
+    if (!node) throw new OrreryError("WORKFLOW_NOT_FOUND", `inline workflow ${workflowId}: node '${path[i]}' not found`);
     if (node.type === "loop") {
       if (!("graph" in node.body))
-        throw new OrcaError("WORKFLOW_NOT_FOUND", `inline workflow ${workflowId}: loop body is a reference`);
+        throw new OrreryError("WORKFLOW_NOT_FOUND", `inline workflow ${workflowId}: loop body is a reference`);
       graph = node.body.graph;
     } else if (node.type === "parallel") {
       if (node.forEach) {
         if (!node.forEach.body || !("graph" in node.forEach.body))
-          throw new OrcaError("WORKFLOW_NOT_FOUND", `inline workflow ${workflowId}: forEach body is a reference`);
+          throw new OrreryError("WORKFLOW_NOT_FOUND", `inline workflow ${workflowId}: forEach body is a reference`);
         graph = node.forEach.body.graph;
       } else {
         const branch = path[++i];
         const ref = branch !== undefined ? node.branches?.[branch] : undefined;
         if (!ref || !("graph" in ref))
-          throw new OrcaError("WORKFLOW_NOT_FOUND", `inline workflow ${workflowId}: branch '${branch}' not found`);
+          throw new OrreryError("WORKFLOW_NOT_FOUND", `inline workflow ${workflowId}: branch '${branch}' not found`);
         graph = ref.graph;
       }
     } else
-      throw new OrcaError("WORKFLOW_NOT_FOUND", `inline workflow ${workflowId}: node '${path[i]}' has no nested graph`);
+      throw new OrreryError("WORKFLOW_NOT_FOUND", `inline workflow ${workflowId}: node '${path[i]}' has no nested graph`);
   }
   // A nested graph is part of its root's file, so it runs under the root's workflow scope (#335).
   return inlineDefinition(workflowId, graph, root.version, root.capabilities);
@@ -536,17 +536,17 @@ function inlineDefinition(
 function assertLastStepReviewed(state: RunState): void {
   const last = state.steps[state.stepOrder.at(-1) ?? ""];
   if (last && effectAbandoned(last))
-    throw new OrcaError(
+    throw new OrreryError(
       "EFFECT_ABANDONED",
       `step '${last.nodeId}' (${last.id}) of run ${state.run.id} was abandoned after side-effect review and must not run again. ` +
-        `Record the same review again to finish ending the run ('orca recovery review ${state.run.id} ${last.id} --abandon'), or start a new run.`,
+        `Record the same review again to finish ending the run ('orrery recovery review ${state.run.id} ${last.id} --abandon'), or start a new run.`,
       { runId: state.run.id, stepRunId: last.id, nodeId: last.nodeId },
     );
   if (last && needsEffectReview(last))
-    throw new OrcaError(
+    throw new OrreryError(
       "EFFECT_REVIEW_REQUIRED",
       `step '${last.nodeId}' (${last.id}) of run ${state.run.id} started and never finished, and it may have changed the workspace or external systems. ` +
-        `Check what it did, then mark it to run again or abandon the run ('orca recovery review ${state.run.id} ${last.id} --run-again|--abandon').`,
+        `Check what it did, then mark it to run again or abandon the run ('orrery recovery review ${state.run.id} ${last.id} --run-again|--abandon').`,
       { runId: state.run.id, stepRunId: last.id, nodeId: last.nodeId },
     );
 }
@@ -564,13 +564,13 @@ export const dryRunDefinitionKey = (runId: string): string => `dry-run-definitio
  */
 function assertDryRunMatches(runId: string, recorded: DryRun | undefined, driver: DryRun | undefined): void {
   if (recorded && !driver)
-    throw new OrcaError("RUN_STATE", `run ${runId} is a dry run; only its dry run can drive it`, { runId });
+    throw new OrreryError("RUN_STATE", `run ${runId} is a dry run; only its dry run can drive it`, { runId });
   if (!recorded && driver)
-    throw new OrcaError("RUN_STATE", `run ${runId} is not a dry run; a dry run drives only simulated runs`, { runId });
+    throw new OrreryError("RUN_STATE", `run ${runId} is not a dry run; a dry run drives only simulated runs`, { runId });
 }
 
-function versionCollision(def: WorkflowDefinition): OrcaError {
-  return new OrcaError(
+function versionCollision(def: WorkflowDefinition): OrreryError {
+  return new OrreryError(
     "WORKFLOW_INVALID",
     `workflow '${def.id}' version ${def.version} differs from the definition already recorded for that version; ` +
       "a recorded version is immutable, so change the workflow's version",
@@ -628,7 +628,7 @@ export class Orchestrator {
     if (!id) return supplied;
     if (!this.generations) throw unavailable();
     if (supplied && supplied.snapshot.id !== id)
-      throw new OrcaError("CONFIG_STALE", "child generation differs from parent");
+      throw new OrreryError("CONFIG_STALE", "child generation differs from parent");
     return this.generations.restore(id);
   }
   readonly stores: Stores;
@@ -644,7 +644,7 @@ export class Orchestrator {
   private readonly delegatedMember: ((runId: string, delegationId: string) => string | undefined) | undefined;
   /** Slots granted by picking a pool member for this open (#1237), not a bound retry's member. */
   private readonly poolPicks = new WeakSet<SessionSlot>();
-  private readonly remotePools: (() => OrcaConfig["pools"]) | undefined;
+  private readonly remotePools: (() => OrreryConfig["pools"]) | undefined;
   /**
    * The use check for secret references (#336). Settable so an embedder can wire its
    * authority once it exists (the daemon builds it after the orchestrator); a launch that
@@ -654,13 +654,13 @@ export class Orchestrator {
   /** The use check for catalog MCP servers (#337); settable for the same reason. */
   capabilityUse: OrchestratorOptions["capabilityUse"];
   /**
-   * Composes a step's project memory brief (#1396). Set by `orca serve` with project memory on
+   * Composes a step's project memory brief (#1396). Set by `orrery serve` with project memory on
    * (incubating flag `project-memory`); unset, no step is given one and prompts are as before.
    */
   memoryBrief: MemoryBriefSource | undefined;
   /**
    * Answers a step's project memory tools: `memory_search` (#1398), `memory_mark` and
-   * `memory_propose` (#1401). Set by `orca serve` with project memory on; unset, no session is
+   * `memory_propose` (#1401). Set by `orrery serve` with project memory on; unset, no session is
    * offered them, and each is offered only where the source says the run may use it.
    */
   memoryTools: MemoryToolsSource | undefined;
@@ -787,7 +787,7 @@ export class Orchestrator {
       opts.requestAdmissionId !== undefined &&
       (!opts.requestAdmissionId || !opts.requestId || !opts.actor || opts.parentRunId)
     )
-      throw new OrcaError("RUN_STATE", "request admission correlation is unavailable");
+      throw new OrreryError("RUN_STATE", "request admission correlation is unavailable");
     const generation = await this.admissionGeneration(opts, supplied);
     // Admission (#330): select, check the preflight revision, check the selection and the
     // launch vars - all before anything is written, provisioned or appended, so a refused
@@ -796,7 +796,7 @@ export class Orchestrator {
       ? this.inlineDefinition(opts.inline.id, opts.inline.graph, opts.inline.version ?? "1", opts.inline.capabilities)
       : await this.selectDefinition(opts.workflowId!, opts.workflowVersion, generation?.workflows);
     if (opts.expectedWorkflowRevision !== undefined && opts.expectedWorkflowRevision !== workflowRevision(def))
-      throw new OrcaError(
+      throw new OrreryError(
         "WORKFLOW_INVALID",
         `workflow '${def.id}' changed since its inputs were validated; validate them again before starting`,
       );
@@ -814,7 +814,7 @@ export class Orchestrator {
     if (!inputs.validation.ok) {
       const { errors, warnings } = inputs.validation;
       const listed = errors.slice(0, 3).map((e) => `${e.path}: ${e.message}`);
-      throw new OrcaError(
+      throw new OrreryError(
         "WORKFLOW_INPUT_INVALID",
         `workflow '${def.id}' inputs are invalid: ${listed.join("; ")}${errors.length > 3 ? `; and ${errors.length - 3} more` : ""}`,
         { errors, warnings },
@@ -828,7 +828,7 @@ export class Orchestrator {
       this.secretUse !== undefined,
     );
     if (opts.gitRefObject !== undefined && (opts.gitRef === undefined || !/^[a-f0-9]{40,64}$/.test(opts.gitRefObject)))
-      throw new OrcaError("RUN_STATE", "a pinned git ref object needs its ref");
+      throw new OrreryError("RUN_STATE", "a pinned git ref object needs its ref");
     if (opts.gitRef !== undefined) {
       // Only a root run with no inherited or supplied workspace gets a checkout of its own.
       if (opts.workspace || opts.parentRunId || opts.workItemId || opts.requestId || opts.inline || opts.checkpoint)
@@ -851,15 +851,15 @@ export class Orchestrator {
   async startRun(opts: StartRunOptions, supplied?: GenerationMaterial): Promise<string> {
     const associatedRequest = opts.requestId ? await this.stores.requests.get(opts.requestId) : undefined;
     const item = opts.workItemId ? await this.stores.workItems.get(opts.workItemId) : undefined;
-    if (opts.requestId && !associatedRequest) throw new OrcaError("RUN_STATE", "associated Request is unavailable");
+    if (opts.requestId && !associatedRequest) throw new OrreryError("RUN_STATE", "associated Request is unavailable");
     if (opts.workItemId && (!item || !(await this.stores.requests.get(item.requestId))))
-      throw new OrcaError("RUN_STATE", "associated work item is unavailable");
+      throw new OrreryError("RUN_STATE", "associated work item is unavailable");
     if (associatedRequest && item && item.requestId !== associatedRequest.id)
-      throw new OrcaError("RUN_STATE", "Request and work item associations do not match");
+      throw new OrreryError("RUN_STATE", "Request and work item associations do not match");
     // A dry run (#183) is bound to no Request or work item and checks out nothing: it must not
     // show up in their projections, nor touch a workspace.
     if (this.dryRun && (opts.requestId || opts.workItemId || opts.gitRef !== undefined || opts.admissionRunId))
-      throw new OrcaError("NOT_SUPPORTED", "a dry run is bound to no Request, work item, git ref or admission");
+      throw new OrreryError("NOT_SUPPORTED", "a dry run is bound to no Request, work item, git ref or admission");
     const { definition: def, vars, generation, gitRefObject } = await this.validateStartRun(opts, supplied);
     const provenance = generation
       ? launchProvenance(generation, def, vars, opts.vars ?? {}, opts.overrides, opts.itemWorkflowSource)
@@ -876,25 +876,25 @@ export class Orchestrator {
         (!opts.directAdmissionId && !opts.requestAdmissionId) ||
         (opts.directAdmissionId && opts.requestAdmissionId))
     )
-      throw new OrcaError("RUN_STATE", "Invalid reserved admission identity");
+      throw new OrreryError("RUN_STATE", "Invalid reserved admission identity");
     if (
       opts.checkpoint &&
       (opts.parentRunId || opts.inline || (opts.admissionRunId && opts.admissionRunId !== opts.checkpoint.runId))
     )
-      throw new OrcaError("RUN_STATE", "a checkpoint attempt is a top-level run with its own reserved id");
+      throw new OrreryError("RUN_STATE", "a checkpoint attempt is a top-level run with its own reserved id");
     const runId = opts.admissionRunId ?? opts.checkpoint?.runId ?? newId("run", this.clock.now());
     if (
       opts.checkpoint &&
       ((await this.stores.events.readRange(runId, { limit: 1 })).length ||
         (await this.stores.execution.getInputs(runId)))
     )
-      throw new OrcaError("RUN_STATE", "this checkpoint attempt was already prepared");
+      throw new OrreryError("RUN_STATE", "this checkpoint attempt was already prepared");
     if (
       opts.admissionRunId &&
       ((await this.stores.events.readRange(runId, { limit: 1 })).length ||
         (await this.stores.execution.getInputs(runId)))
     )
-      throw new OrcaError("RUN_STATE", "Reserved admission was already prepared; reconcile its original receipt");
+      throw new OrreryError("RUN_STATE", "Reserved admission was already prepared; reconcile its original receipt");
     // A child with an explicit workspace still has to validate its parent's sealed
     // sensitivity state before copying vars. Missing overlays must never downgrade it.
     const parentFirst = opts.parentRunId
@@ -965,7 +965,7 @@ export class Orchestrator {
       (workspace.rootProvisioning?.ref !== opts.gitRef || workspace.rootProvisioning.refObject !== gitRefObject)
     )
       throw gitRefRefusal(opts.gitRef, "the workspace provider did not check it out");
-    const created: Extract<OrcaEventInput, { type: "run.created" }> = {
+    const created: Extract<OrreryEventInput, { type: "run.created" }> = {
       type: "run.created",
       runId,
       payload: {
@@ -1076,11 +1076,11 @@ export class Orchestrator {
     // A dry run's steps and artifacts are fixtures (#183): nothing real may start from them.
     const created = (await this.stores.events.readRange(sourceRunId, { limit: 1 }))[0];
     if (created?.type === "run.created" && created.payload.dryRun)
-      throw new OrcaError("RUN_STATE", `run ${sourceRunId} is a dry run and cannot be recovered`, {
+      throw new OrreryError("RUN_STATE", `run ${sourceRunId} is a dry run and cannot be recovered`, {
         runId: sourceRunId,
       });
     if (this.running.has(sourceRunId) || this.live.has(sourceRunId))
-      throw new OrcaError("RUN_LEASED", `run ${sourceRunId} is being driven in this process`, { runId: sourceRunId });
+      throw new OrreryError("RUN_LEASED", `run ${sourceRunId} is being driven in this process`, { runId: sourceRunId });
     const holder = newId("orc", this.clock.now());
     const lease = await this.stores.leases.acquire({
       resource: runLeaseResource(sourceRunId),
@@ -1089,7 +1089,7 @@ export class Orchestrator {
       note: "checkpoint attempt",
     });
     if (!ownsLease(lease, holder))
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_LEASED",
         `run ${sourceRunId} is being interpreted by pid ${lease.pid} on ${lease.host}: recover it once that stops`,
         { runId: sourceRunId, ...describeLease(lease) },
@@ -1100,7 +1100,7 @@ export class Orchestrator {
         const prior = attempts.at(-1);
         const own = opts.admissionRunId !== undefined && prior?.runId === opts.admissionRunId;
         if (opts.admissionRunId !== undefined && (await checkpointReservationRetired(this.stores, opts.admissionRunId)))
-          throw new OrcaError(
+          throw new OrreryError(
             "RUN_STATE",
             `checkpoint attempt ${opts.admissionRunId} was retired before it was created`,
             {
@@ -1112,7 +1112,7 @@ export class Orchestrator {
           if ((await this.stores.events.lastSeq(prior.runId)) !== undefined) {
             const summary = await this.getSummary(prior.runId);
             if (!isTerminalStatus(summary.status))
-              throw new OrcaError(
+              throw new OrreryError(
                 "RUN_STATE",
                 `checkpoint attempt ${prior.runId} of run ${sourceRunId} has not finished; recover from it, or wait`,
                 { runId: sourceRunId, attemptRunId: prior.runId },
@@ -1120,9 +1120,9 @@ export class Orchestrator {
           } else if (!(await checkpointReservationRetired(this.stores, prior.runId)))
             // Reserved but never created (interrupted): its admission may still create it, so
             // it keeps the workspace until that admission completes or the reservation is retired.
-            throw new OrcaError(
+            throw new OrreryError(
               "RUN_STATE",
-              `checkpoint attempt ${prior.runId} of run ${sourceRunId} was reserved and not created; reconcile its admission, or retire it with 'orca recovery retire ${sourceRunId} ${prior.runId}'`,
+              `checkpoint attempt ${prior.runId} of run ${sourceRunId} was reserved and not created; reconcile its admission, or retire it with 'orrery recovery retire ${sourceRunId} ${prior.runId}'`,
               { runId: sourceRunId, attemptRunId: prior.runId },
             );
         }
@@ -1188,7 +1188,7 @@ export class Orchestrator {
       note: "retire checkpoint reservation",
     });
     if (!ownsLease(lease, holder))
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_LEASED",
         `run ${sourceRunId} is being interpreted by pid ${lease.pid} on ${lease.host}`,
         {
@@ -1200,7 +1200,7 @@ export class Orchestrator {
       await this.stores.leases.withOwnership(lease, async () => {
         const latest = (await checkpointAttempts(this.stores, sourceRunId)).at(-1);
         if (latest?.runId !== attemptRunId)
-          throw new OrcaError(
+          throw new OrreryError(
             "RUN_STATE",
             `${attemptRunId} is not the latest checkpoint attempt of run ${sourceRunId}`,
             {
@@ -1209,7 +1209,7 @@ export class Orchestrator {
             },
           );
         if ((await this.stores.events.lastSeq(attemptRunId)) !== undefined)
-          throw new OrcaError(
+          throw new OrreryError(
             "RUN_STATE",
             `checkpoint attempt ${attemptRunId} was created; it is a run, not a reservation`,
             {
@@ -1219,7 +1219,7 @@ export class Orchestrator {
           );
         // Private inputs without run.created: creation may have begun. Ambiguous, not a reservation.
         if (await this.stores.execution.getInputs(attemptRunId))
-          throw new OrcaError(
+          throw new OrreryError(
             "RUN_STATE",
             `checkpoint attempt ${attemptRunId} has execution inputs and no log: its creation may have begun, so it cannot be retired; reconcile its admission`,
             { runId: sourceRunId, attemptRunId },
@@ -1256,9 +1256,9 @@ export class Orchestrator {
         note: "cancel",
       });
       if (!ownsLease(lease, holder))
-        throw new OrcaError(
+        throw new OrreryError(
           "RUN_LEASED",
-          `run ${runId} is being interpreted by pid ${lease.pid} on ${lease.host}: cancel it there, or take the lease with 'orca leases break ${runId} --force'`,
+          `run ${runId} is being interpreted by pid ${lease.pid} on ${lease.host}: cancel it there, or take the lease with 'orrery leases break ${runId} --force'`,
           { runId, ...describeLease(lease) },
         );
       try {
@@ -1287,7 +1287,7 @@ export class Orchestrator {
     const cached = this.terminalStates.get(runId);
     if (cached) return cached;
     const events = await this.stores.events.read(runId);
-    if (events.length === 0) throw new OrcaError("RUN_NOT_FOUND", `run ${runId} not found`);
+    if (events.length === 0) throw new OrreryError("RUN_NOT_FOUND", `run ${runId} not found`);
     const state = reduceRun(events);
     if (isTerminal(state)) this.cacheTerminalState(runId, state);
     return state;
@@ -1298,7 +1298,7 @@ export class Orchestrator {
     const live = this.live.get(runId);
     if (live) return live.state;
     const events = await this.stores.events.read(runId);
-    if (!events.length) throw new OrcaError("RUN_NOT_FOUND", `run ${runId} not found`);
+    if (!events.length) throw new OrreryError("RUN_NOT_FOUND", `run ${runId} not found`);
     const first = events[0];
     const inputs = await this.stores.execution.getInputs(runId);
     if (first?.type === "run.created" && first.payload.executionInputsStored && !inputs) throw unavailable();
@@ -1313,11 +1313,11 @@ export class Orchestrator {
     this.terminalStates.set(runId, state);
   }
 
-  events(runId: string): Promise<OrcaEvent[]> {
+  events(runId: string): Promise<OrreryEvent[]> {
     return this.stores.events.read(runId);
   }
   /** One page of a run's log. A reader that pages - the timeline, a resuming subscription - takes this, not `events`. */
-  eventsRange(runId: string, range?: EventRange): Promise<OrcaEvent[]> {
+  eventsRange(runId: string, range?: EventRange): Promise<OrreryEvent[]> {
     return this.stores.events.readRange(runId, range);
   }
   /** The run's highest `seq`, or `undefined` when the store has no such run. */
@@ -1355,7 +1355,7 @@ export class Orchestrator {
     const live = this.live.get(runId);
     if (live) return runSummary(live.publicState());
     const events = await this.stores.events.readTypes(runId, RUN_SUMMARY_EVENT_TYPES);
-    if (events.length === 0) throw new OrcaError("RUN_NOT_FOUND", `run ${runId} not found`);
+    if (events.length === 0) throw new OrreryError("RUN_NOT_FOUND", `run ${runId} not found`);
     return reduceRunSummary(events);
   }
 
@@ -1379,7 +1379,7 @@ export class Orchestrator {
         // A child a parent's log points at, whose own log is gone (a rolled-back store) is
         // asking nobody anything. The same tolerance `runTree` has: one missing log must not
         // take down the answer for every other run.
-        if (e instanceof OrcaError && e.code === "RUN_NOT_FOUND") return;
+        if (e instanceof OrreryError && e.code === "RUN_NOT_FOUND") return;
         throw e;
       }
       out.push(...pendingHumanInputs(state));
@@ -1411,11 +1411,11 @@ export class Orchestrator {
     const candidate = (runId ? pendingHumanInputs(await this.getState(runId)) : await this.pendingInputs()).find(
       (h) => h.id === requestId,
     );
-    if (!candidate) throw new OrcaError("RUN_STATE", `no pending human input '${requestId}'`, { requestId });
+    if (!candidate) throw new OrreryError("RUN_STATE", `no pending human input '${requestId}'`, { requestId });
     // Each mutation has its own holder, including concurrent calls on this instance.
     const holder = newId("orc", this.clock.now());
     const lease = await this.stores.leases.acquire({ resource: runLeaseResource(candidate.runId), holder });
-    if (!ownsLease(lease, holder)) throw new OrcaError("RUN_LEASED", `run ${candidate.runId} is being modified`);
+    if (!ownsLease(lease, holder)) throw new OrreryError("RUN_LEASED", `run ${candidate.runId} is being modified`);
     try {
       return await this.stores.leases.withOwnership(lease, () =>
         this.answerOwned(requestId, answer, candidate.runId, note, afterAnswer, actor),
@@ -1437,19 +1437,19 @@ export class Orchestrator {
     const events = await executionEvents(await this.stores.events.read(runId), this.stores.execution);
     const fresh = reduceRun(events);
     const request = pendingHumanInputs(fresh).find((h) => h.id === requestId);
-    if (!request) throw new OrcaError("RUN_STATE", `no pending human input '${requestId}'`, { requestId });
+    if (!request) throw new OrreryError("RUN_STATE", `no pending human input '${requestId}'`, { requestId });
     const state = fresh;
     if (request.kind === "permission")
-      throw new OrcaError("RUN_STATE", "tool permission callbacks cannot be answered from a parked log", {
+      throw new OrreryError("RUN_STATE", "tool permission callbacks cannot be answered from a parked log", {
         liveInputState: "expired",
       });
     // Nor an agent's question (#1133): the turn that asked it does not outlive its session.
     if (elicitationOf(request.context))
-      throw new OrcaError("RUN_STATE", "an agent's question cannot be answered from a parked log", {
+      throw new OrreryError("RUN_STATE", "an agent's question cannot be answered from a parked log", {
         liveInputState: "expired",
       });
     if (state.run.status !== "paused")
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_STATE",
         `run ${request.runId} is ${state.run.status}, not paused: answer it through the process running it`,
         { runId: request.runId, status: state.run.status },
@@ -1466,10 +1466,10 @@ export class Orchestrator {
     );
     const source = definition.nodes[state.steps[request.stepRunId]?.nodeId ?? ""];
     if ((source?.type === "gate" || source?.type === "decision") && source.revision?.actionId === answer)
-      throw new OrcaError("NOT_SUPPORTED", "Use Request changes with explicit corrective input for this branch");
+      throw new OrreryError("NOT_SUPPORTED", "Use Request changes with explicit corrective input for this branch");
     if (ids.length && !ids.includes(answer)) {
       const protectedInputs = await this.stores.execution.getInputs(runId);
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_STATE",
         protectedInputs ? "the answer is not an offered option" : `'${answer}' is not one of: ${ids.join(", ")}`,
         {
@@ -1531,7 +1531,7 @@ export class Orchestrator {
     options: { actor?: MutationActor; note?: string } = {},
   ): Promise<RunState> {
     if (this.running.has(runId) || this.live.has(runId))
-      throw new OrcaError("RUN_LEASED", `run ${runId} is being driven in this process; review it once it stops`, {
+      throw new OrreryError("RUN_LEASED", `run ${runId} is being driven in this process; review it once it stops`, {
         runId,
       });
     const holder = newId("orc", this.clock.now());
@@ -1542,7 +1542,7 @@ export class Orchestrator {
       note: "effect review",
     });
     if (!ownsLease(lease, holder))
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_LEASED",
         `run ${runId} is being interpreted by pid ${lease.pid} on ${lease.host}: review it once that stops`,
         { runId, ...describeLease(lease) },
@@ -1553,23 +1553,23 @@ export class Orchestrator {
       await this.stores.leases.withOwnership(lease, async () => {
         const state = reduceRun(await this.stores.events.read(runId));
         const step = state.steps[stepRunId];
-        if (!step) throw new OrcaError("RUN_STATE", `run ${runId} has no step run ${stepRunId}`, { runId, stepRunId });
+        if (!step) throw new OrreryError("RUN_STATE", `run ${runId} has no step run ${stepRunId}`, { runId, stepRunId });
         const recorded = step.effectReview?.decision;
         if (recorded !== undefined && recorded !== decision)
-          throw new OrcaError("RUN_STATE", `step run ${stepRunId} was already reviewed: ${recorded}`, {
+          throw new OrreryError("RUN_STATE", `step run ${stepRunId} was already reviewed: ${recorded}`, {
             runId,
             stepRunId,
             decision: recorded,
           });
         if (recorded === undefined) {
           if (!needsEffectReview(step))
-            throw new OrcaError(
+            throw new OrreryError(
               "RUN_STATE",
               `step run ${stepRunId} needs no effect review: it ${step.parked ? "paused on purpose" : `is ${step.status}`}`,
               { runId, stepRunId, status: step.status },
             );
           if (decision === "abandon" && isTerminal(state))
-            throw new OrcaError("RUN_STATE", `run ${runId} has already ended; there is nothing to abandon`, { runId });
+            throw new OrreryError("RUN_STATE", `run ${runId} has already ended; there is nothing to abandon`, { runId });
           // From this append on, the abandon decision alone refuses every execution entry
           // (assertLastStepReviewed), even if the cancellation below never lands.
           await this.stores.events.append({
@@ -1619,7 +1619,7 @@ export class Orchestrator {
     options: { actor?: MutationActor; exclusive?: boolean } = {},
   ): Promise<{ state: RunState; restore: FileRestore }> {
     if (this.running.has(runId) || this.live.has(runId))
-      throw new OrcaError("RUN_LEASED", `run ${runId} is being driven in this process; restore files once it stops`, {
+      throw new OrreryError("RUN_LEASED", `run ${runId} is being driven in this process; restore files once it stops`, {
         runId,
       });
     const holder = newId("orc", this.clock.now());
@@ -1630,7 +1630,7 @@ export class Orchestrator {
       note: "file restore",
     });
     if (!ownsLease(lease, holder))
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_LEASED",
         `run ${runId} is being interpreted by pid ${lease.pid} on ${lease.host}: restore files once that stops`,
         { runId, ...describeLease(lease) },
@@ -1641,10 +1641,10 @@ export class Orchestrator {
         const events = await this.stores.events.read(runId);
         const state = reduceRun(events);
         const step = state.steps[stepRunId];
-        if (!step) throw new OrcaError("RUN_STATE", `run ${runId} has no step run ${stepRunId}`, { runId, stepRunId });
+        if (!step) throw new OrreryError("RUN_STATE", `run ${runId} has no step run ${stepRunId}`, { runId, stepRunId });
         const refusal = fileRestoreRefusal(state, step);
         if (refusal)
-          throw new OrcaError("RUN_STATE", `step run ${stepRunId}: ${refusal}`, {
+          throw new OrreryError("RUN_STATE", `step run ${stepRunId}: ${refusal}`, {
             runId,
             stepRunId,
             ...(step.filesRestore ? { filesRestore: step.filesRestore.state } : {}),
@@ -1657,7 +1657,7 @@ export class Orchestrator {
           ...(this.secretUse ? { authorizeSecretUse: (uses) => this.secretUse!({ runId, uses }) } : {}),
           ...(options.actor ? { actor: options.actor } : {}),
           exclusive: options.exclusive === true,
-          append: (event) => this.stores.events.append({ ...event, runId } as OrcaEventInput),
+          append: (event) => this.stores.events.append({ ...event, runId } as OrreryEventInput),
           logger: this.logger.child({ runId, stepRunId }),
           clock: this.clock,
         });
@@ -1703,7 +1703,7 @@ export class Orchestrator {
     options: { beforeExecute: (rc: RunContext) => Promise<void> },
   ): Promise<{ runId: string; completion: Promise<RunState> }> {
     // Reserve synchronously, including against ordinary run() on this instance.
-    if (this.running.has(runId)) throw new OrcaError("RUN_LEASED", "execution is already attached");
+    if (this.running.has(runId)) throw new OrreryError("RUN_LEASED", "execution is already attached");
     const release = this.runtimeActivity?.enter("execution");
     let acknowledge!: () => void;
     let refuse!: (error: unknown) => void;
@@ -1736,7 +1736,7 @@ export class Orchestrator {
     acknowledge: () => void,
   ): Promise<RunState> {
     const summary = await this.getSummary(runId);
-    if (summary.status !== "paused") throw new OrcaError("RUN_STATE", "continuation requires a paused root");
+    if (summary.status !== "paused") throw new OrreryError("RUN_STATE", "continuation requires a paused root");
     let rc: RunContext | undefined;
     const held = await this.takeRunLease(runId, summary.workflowId, () => rc);
     try {
@@ -1744,7 +1744,7 @@ export class Orchestrator {
       rc.lease = held.lease;
       if (held.lost || !held.held) {
         rc.leaseLost = true;
-        throw new OrcaError("RUN_LEASED", "continuation execution lease was lost");
+        throw new OrreryError("RUN_LEASED", "continuation execution lease was lost");
       }
       // Every execution entry enforces the review fence, this one included (#357).
       assertLastStepReviewed(rc.state);
@@ -1770,7 +1770,7 @@ export class Orchestrator {
           inputs[0]!.kind !== "decision" ||
           inputs[0]!.liveDecision
         )
-          throw new OrcaError("RUN_STATE", "continuation requires a sealed durable root decision boundary");
+          throw new OrreryError("RUN_STATE", "continuation requires a sealed durable root decision boundary");
         // Execution authority is checked under the same fence as the attached marker.
         await this.liveInput?.prepareExecution?.(runId);
         await this.validateOwnedWorkspace(context);
@@ -1812,11 +1812,11 @@ export class Orchestrator {
    */
   async releaseClaim(workItemId: string, opts: { force?: boolean } = {}): Promise<HeldClaim> {
     const claim = await this.stores.claims.get(workItemId);
-    if (!claim) throw new OrcaError("CLAIM_NOT_FOUND", `work item ${workItemId} is not claimed`, { workItemId });
+    if (!claim) throw new OrreryError("CLAIM_NOT_FOUND", `work item ${workItemId} is not claimed`, { workItemId });
     const owner = await this.ownerStatus(claim.runId);
     const dead = owner === "missing" || owner === "completed" || owner === "failed" || owner === "cancelled";
     if (!dead && !opts.force)
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_STATE",
         `work item ${workItemId} is claimed by run ${claim.runId}, which is ${owner}, not finished: resume or cancel that run, or release with force`,
         { workItemId, runId: claim.runId, status: owner },
@@ -1838,7 +1838,7 @@ export class Orchestrator {
           const childEvents = await this.stores.events.read(item.runId);
           child = childEvents.length ? reduceRun(childEvents).run : undefined;
         } catch (error) {
-          if (!(error instanceof OrcaError) || error.code !== "RUN_NOT_FOUND") throw error;
+          if (!(error instanceof OrreryError) || error.code !== "RUN_NOT_FOUND") throw error;
         }
       }
       const changes = await recoverReleasedWorkItem(
@@ -1921,7 +1921,7 @@ export class Orchestrator {
     try {
       return (await this.getSummary(runId)).status;
     } catch (e) {
-      if (e instanceof OrcaError && e.code === "RUN_NOT_FOUND") return "missing";
+      if (e instanceof OrreryError && e.code === "RUN_NOT_FOUND") return "missing";
       throw e;
     }
   }
@@ -1965,10 +1965,10 @@ export class Orchestrator {
       if (lease) found.push({ ...lease, runId: id, lapsed: lapsed(lease, now) });
     }
     if (!found.length)
-      throw new OrcaError("LEASE_NOT_FOUND", `no lease is held on run ${runId} or its descendants`, { runId });
+      throw new OrreryError("LEASE_NOT_FOUND", `no lease is held on run ${runId} or its descendants`, { runId });
     const live = found.filter((l) => !l.lapsed);
     if (live.length && !opts.force)
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_STATE",
         `${live.map((l) => `run ${l.runId} (pid ${l.pid} on ${l.host}, last heartbeat ${l.renewedAt})`).join(", ")} still heartbeating: stop that process, or break with force`,
         { runId, live: live.map(describeLease) },
@@ -1999,7 +1999,7 @@ export class Orchestrator {
         state = await this.getState(id);
       } catch (e) {
         // A child whose log is gone cannot hold a lease worth breaking either.
-        if (e instanceof OrcaError && e.code === "RUN_NOT_FOUND") return;
+        if (e instanceof OrreryError && e.code === "RUN_NOT_FOUND") return;
         throw e;
       }
       for (const s of Object.values(state.steps)) for (const c of s.childRunIds) await visit(c);
@@ -2077,11 +2077,11 @@ export class Orchestrator {
     rootId: string,
     version: string,
     live: WorkflowDefinition | undefined,
-  ): Promise<OrcaError> {
+  ): Promise<OrreryError> {
     const available = [
       ...new Set([...(await this.stores.workflows.versions(rootId)), ...(live ? [live.version] : [])]),
     ];
-    return new OrcaError(
+    return new OrreryError(
       "WORKFLOW_VERSION_NOT_FOUND",
       `workflow '${rootId}' version ${version} is neither stored nor on disk; ${
         available.length ? `available: ${available.join(", ")}` : "no version of it exists"
@@ -2125,9 +2125,9 @@ export class Orchestrator {
   ): void {
     agents.validateOverrides(overrides);
     if (overrides.itemWorkflow !== undefined && !workflows.has(overrides.itemWorkflow))
-      throw new OrcaError("WORKFLOW_NOT_FOUND", "Selected item workflow is unavailable");
+      throw new OrreryError("WORKFLOW_NOT_FOUND", "Selected item workflow is unavailable");
     if (overrides.templatePack !== undefined && !templates.packs().includes(overrides.templatePack))
-      throw new OrcaError("TEMPLATE_NOT_FOUND", "Selected template pack is unavailable");
+      throw new OrreryError("TEMPLATE_NOT_FOUND", "Selected template pack is unavailable");
     const scoped = agents.withOverrides(overrides);
     for (const node of Object.values(def.nodes)) {
       const selector = (node as { agent?: unknown }).agent;
@@ -2151,14 +2151,14 @@ export class Orchestrator {
     if (existing) return existing;
     const events = await this.stores.events.read(runId);
     const first = events[0];
-    if (!first || first.type !== "run.created") throw new OrcaError("RUN_NOT_FOUND", `run ${runId} not found`);
+    if (!first || first.type !== "run.created") throw new OrreryError("RUN_NOT_FOUND", `run ${runId} not found`);
     assertDryRunMatches(runId, first.payload.dryRun, this.dryRun);
     if (
       first.payload.workflowStored &&
       (first.payload.provenance || (await this.stores.execution.getInputs(runId))) &&
       !(await this.stores.workflows.get(first.payload.workflowId.split(INLINE_SEP)[0]!, first.payload.workflowVersion))
     )
-      throw new OrcaError(
+      throw new OrreryError(
         "WORKFLOW_VERSION_NOT_FOUND",
         "protected execution requires its original stored workflow snapshot",
       );
@@ -2213,7 +2213,7 @@ export class Orchestrator {
         // Mark the cached context too: a `cancel` in this process must not write to a log we
         // no longer own either, and `this.live` now has this `rc` in it.
         rc.leaseLost = true;
-        throw new OrcaError(
+        throw new OrreryError(
           "RUN_LEASED",
           `the lease on run ${runId} was taken away while its log was being loaded here; this interpreter stopped without writing. The run is now whoever holds the lease's to drive.`,
           { runId },
@@ -2260,9 +2260,9 @@ export class Orchestrator {
       note,
     });
     if (!ownsLease(lease, this.leaseHolder))
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_LEASED",
-        `run ${runId} is already being interpreted by pid ${lease.pid} on ${lease.host} (last heartbeat ${lease.renewedAt}): wait for it, or take the lease with 'orca leases break ${runId} --force'`,
+        `run ${runId} is already being interpreted by pid ${lease.pid} on ${lease.host} (last heartbeat ${lease.renewedAt}): wait for it, or take the lease with 'orrery leases break ${runId} --force'`,
         { runId, ...describeLease(lease) },
       );
     let lost = false;
@@ -2353,7 +2353,7 @@ export class Orchestrator {
             return rc.state;
           }
           const next = await this.route(rc, last.nodeId, last.result ?? { artifactIds: [], data: {} });
-          if (!next) throw new OrcaError("RUN_STATE", `resume: no route from completed step ${last.nodeId}`);
+          if (!next) throw new OrreryError("RUN_STATE", `resume: no route from completed step ${last.nodeId}`);
           nodeId = next.to;
         } else {
           // Re-attempt the interrupted step. Container steps re-attach to the child runs this
@@ -2369,9 +2369,9 @@ export class Orchestrator {
         // Yield to the macrotask queue once per step: purely in-memory workflows would otherwise
         // starve timers and I/O (including cancel() calls and event subscribers).
         await new Promise<void>((r) => setImmediate(r));
-        if (rc.abort.signal.aborted) throw new OrcaError("CANCELLED", String(rc.abort.signal.reason ?? "cancelled"));
+        if (rc.abort.signal.aborted) throw new OrreryError("CANCELLED", String(rc.abort.signal.reason ?? "cancelled"));
         const node = def.nodes[nodeId];
-        if (!node) throw new OrcaError("WORKFLOW_INVALID", `node '${nodeId}' not found in ${def.id}`);
+        if (!node) throw new OrreryError("WORKFLOW_INVALID", `node '${nodeId}' not found in ${def.id}`);
         const stepRunId = (await this.revisionRuntime?.reserveStep(rc, nodeId)) ?? newId("step", this.clock.now());
         await rc.emit({
           type: "step.scheduled",
@@ -2386,7 +2386,7 @@ export class Orchestrator {
         const step = rc.state.steps[stepRunId]!;
         log.info("step", { node: nodeId, type: node.type, attempt });
         const outcome = await this.executeStep(rc, step, node);
-        if (rc.abort.signal.aborted) throw new OrcaError("CANCELLED", String(rc.abort.signal.reason ?? "cancelled"));
+        if (rc.abort.signal.aborted) throw new OrreryError("CANCELLED", String(rc.abort.signal.reason ?? "cancelled"));
 
         if (outcome.kind === "paused") {
           log.info("run paused", { node: nodeId, reason: outcome.reason });
@@ -2395,7 +2395,7 @@ export class Orchestrator {
         }
         if (outcome.kind === "failed") {
           // A retry budget repeats an attempt only when the log durably shows it never acted
-          // outside ORCA: no agent turn was sent, and a node that leaves no such evidence said so
+          // outside Orrery: no agent turn was sent, and a node that leaves no such evidence said so
           // itself. One that may have acted fails the run instead, for an operator's review (#357).
           const step = rc.state.steps[stepRunId]!;
           // `repeatable` permits a repeat without claiming anything about the effect: only `none`
@@ -2457,7 +2457,7 @@ export class Orchestrator {
         // `run.cancelled` from this process would cancel *their* run. Stop, say why in the log
         // of this process (not of the run), and let the caller know the run is not ours.
         log.error("run lease lost; stopping without writing to the run's log", { stoppedAt: err.code });
-        throw new OrcaError(
+        throw new OrreryError(
           "RUN_LEASED",
           `the lease on run ${runId} was taken away while it was being interpreted here; this interpreter stopped without writing. The run is now whoever holds the lease's to drive.`,
           { runId },
@@ -2790,7 +2790,7 @@ export class Orchestrator {
       }
       if (!found) {
         if (ref.required)
-          throw new OrcaError("ARTIFACT_MISSING", `required input artifact not found: ${JSON.stringify(ref)}`);
+          throw new OrreryError("ARTIFACT_MISSING", `required input artifact not found: ${JSON.stringify(ref)}`);
         out.push(undefined);
         continue;
       }
@@ -2813,7 +2813,7 @@ export class Orchestrator {
       json?: unknown;
     },
   ): Promise<Artifact> {
-    const { extractStructuredData } = await import("@orca/core");
+    const { extractStructuredData } = await import("@orrery/core");
     // Structured data is redacted as data, keys included, before it becomes text (#1137): its
     // JSON form can spell a secret differently from the value the run knows.
     if (extra.json !== undefined) content = JSON.stringify(rc.redactRuntimeSecrets(extra.json, true), null, 2);
@@ -2825,7 +2825,7 @@ export class Orchestrator {
     // A caller's check sees exactly these bytes, which are what is stored and what data comes from.
     const refused = extra.check?.(content);
     if (refused !== undefined)
-      throw new OrcaError("ARTIFACT_INVALID", refused, { stepRunId: step.id, kind: spec.kind });
+      throw new OrreryError("ARTIFACT_INVALID", refused, { stepRunId: step.id, kind: spec.kind });
     const name = spec.name ?? spec.kind;
     const mediaType = spec.mediaType ?? (extra.path?.endsWith(".json") ? "application/json" : "text/markdown");
     const artifact: Artifact = {
@@ -2894,7 +2894,7 @@ export class Orchestrator {
     const limits = node?.type === "agent" ? node.limits : undefined;
     if (!limits) return undefined;
     if (agent.driver !== "claude-agent-sdk")
-      throw new OrcaError(
+      throw new OrreryError(
         "CONFIG_INVALID",
         `step '${step.nodeId}' sets limits, which only an agent with driver: claude-agent-sdk enforces; agent ${agent.id} cannot`,
         { nodeId: step.nodeId, agentId: agent.id, reason: "unsupported" },
@@ -2914,8 +2914,8 @@ export class Orchestrator {
     const node = rc.definition.nodes[step.nodeId];
     const mapping = node?.type === "agent" ? node.secretEnv : undefined;
     if (!mapping || Object.keys(mapping).length === 0) return undefined;
-    if (agent.type === "orca-daemon")
-      throw new OrcaError(
+    if (agent.type === "orrery-daemon")
+      throw new OrreryError(
         "CONFIG_INVALID",
         `step '${step.nodeId}' hands its agent secret environment variables, which a step delegated to another daemon cannot take`,
         { nodeId: step.nodeId, reason: "unsupported" },
@@ -2927,7 +2927,7 @@ export class Orchestrator {
       // working vars, which steps may change after the launch was checked.
       const id = rc.launchVar(input);
       if (typeof id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(id))
-        throw new OrcaError(
+        throw new OrreryError(
           "CONFIG_INVALID",
           `step '${step.nodeId}' maps ${name} to launch input '${input}', which names no secret`,
           { nodeId: step.nodeId, variable: name, input, reason: "missing" },
@@ -2969,7 +2969,7 @@ export class Orchestrator {
     const recorded = rc.state.run.provenance?.selections.find((s) => s.nodeId === step.nodeId);
     // Records from before #335 carry no manifest, and nothing to compare.
     if (recorded?.capabilities && capabilityManifestKey(recorded.capabilities) !== key)
-      throw new OrcaError(
+      throw new OrreryError(
         "CONFIG_INVALID",
         `capabilities for step '${step.nodeId}' changed since the run was launched; a skill's files were edited. Start a new run to use the edited skill`,
         { nodeId: step.nodeId, launched: recorded.capabilities, now: redacted },
@@ -3210,11 +3210,11 @@ export class Orchestrator {
   }
 
   /** The refusal for a step whose agent cannot be given its skills (#337). */
-  private embeddedContextRefusal(step: StepRun, agent: AgentSpec, skills: DeliveredSkill[]): OrcaError {
+  private embeddedContextRefusal(step: StepRun, agent: AgentSpec, skills: DeliveredSkill[]): OrreryError {
     return capabilityRefusal(step.nodeId, [
       {
         path: `workflow.nodes.${step.nodeId}.capabilities.skills`,
-        message: `agent '${agent.id}' does not accept embedded context in its prompts (ACP promptCapabilities.embeddedContext), so ORCA cannot give it skill${
+        message: `agent '${agent.id}' does not accept embedded context in its prompts (ACP promptCapabilities.embeddedContext), so Orrery cannot give it skill${
           skills.length > 1 ? "s" : ""
         } ${skills.map((s) => `'${s.id}'`).join(", ")}. Remove them from the selection, or use an agent that accepts them`,
       },
@@ -3448,18 +3448,18 @@ export class Orchestrator {
     step: StepRun,
     sessionId: string,
     agentId: string,
-    events: readonly OrcaEvent[],
+    events: readonly OrreryEvent[],
     sourceStepRunId: string,
     at: "start" | "end",
   ): void {
     const hold = (why: string, stepRunId: string) =>
-      new OrcaError(
+      new OrreryError(
         "NOT_SUPPORTED",
         `step ${step.nodeId} cannot fork that session: its history ${why}, which this step is not given`,
         { stepRunId: step.id, sourceStepRunId: stepRunId },
       );
     const turns = events.filter(
-      (e): e is Extract<OrcaEvent, { type: "agent.turn.started" }> =>
+      (e): e is Extract<OrreryEvent, { type: "agent.turn.started" }> =>
         e.type === "agent.turn.started" && e.payload.sessionId === sessionId,
     );
     const sourceTurns = turns.filter((e) => e.payload.stepRunId === sourceStepRunId);
@@ -3487,13 +3487,13 @@ export class Orchestrator {
     fork: { from: string; at: "start" | "end" },
   ): Promise<StepFork> {
     const refuse = (code: "NOT_SUPPORTED" | "RUN_STATE", why: string) =>
-      new OrcaError(code, `step ${step.nodeId} cannot fork the session of '${fork.from}': ${why}`, {
+      new OrreryError(code, `step ${step.nodeId} cannot fork the session of '${fork.from}': ${why}`, {
         stepRunId: step.id,
         from: fork.from,
       });
     // Dark until a fork is verified against the real Claude Code (#1140 review).
     if (!featureEnabled("session-fork"))
-      throw refuse("NOT_SUPPORTED", "forking sessions is incubating (ORCA_INCUBATING=session-fork)");
+      throw refuse("NOT_SUPPORTED", "forking sessions is incubating (ORRERY_INCUBATING=session-fork)");
     const sourceStep = [...rc.state.stepOrder]
       .reverse()
       .map((id) => rc.state.steps[id])
@@ -3501,11 +3501,11 @@ export class Orchestrator {
     if (!sourceStep) throw refuse("RUN_STATE", "that step has not completed in this run");
     const events = await this.stores.events.read(rc.id);
     const started = events.filter(
-      (e): e is Extract<OrcaEvent, { type: "agent.turn.started" }> =>
+      (e): e is Extract<OrreryEvent, { type: "agent.turn.started" }> =>
         e.type === "agent.turn.started" && e.payload.stepRunId === sourceStep.id,
     );
     const completed = events.filter(
-      (e): e is Extract<OrcaEvent, { type: "agent.turn.completed" }> =>
+      (e): e is Extract<OrreryEvent, { type: "agent.turn.completed" }> =>
         e.type === "agent.turn.completed" && e.payload.stepRunId === sourceStep.id,
     );
     const sessionId = started[0]?.payload.sessionId;
@@ -3513,7 +3513,7 @@ export class Orchestrator {
     if (!sessionId || started.some((e) => e.payload.sessionId !== sessionId))
       throw refuse("RUN_STATE", "that step's turns did not run on one agent session");
     const opened = events.find(
-      (e): e is Extract<OrcaEvent, { type: "agent.session.opened" }> =>
+      (e): e is Extract<OrreryEvent, { type: "agent.session.opened" }> =>
         e.type === "agent.session.opened" && e.payload.sessionId === sessionId,
     );
     if (!opened?.payload.acpSessionId) throw refuse("NOT_SUPPORTED", "its agent's sessions cannot be forked");
@@ -3535,7 +3535,7 @@ export class Orchestrator {
         (opened.payload.fork && !opened.payload.fork.empty) ||
         (opened.payload.continuity !== undefined && opened.payload.continuity.mode !== "fresh");
       if (inherited)
-        throw new OrcaError(
+        throw new OrreryError(
           "NOT_SUPPORTED",
           `step ${step.nodeId} cannot fork that session: it holds history inherited from another session, which cannot be checked for what this step may see`,
           { stepRunId: step.id, sourceStepRunId: sourceStep.id },
@@ -3589,9 +3589,9 @@ export class Orchestrator {
   ): OpenSessionSubagent[] {
     // Dark until role subagents are verified against the real Claude Code (#1141).
     if (!featureEnabled("role-subagents"))
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
-        `step ${step.nodeId} gives its agent roles as subagents, which is incubating (ORCA_INCUBATING=role-subagents)`,
+        `step ${step.nodeId} gives its agent roles as subagents, which is incubating (ORRERY_INCUBATING=role-subagents)`,
         { stepRunId: step.id },
       );
     const registry = (this.contextGenerations.get(rc)?.agents ?? this.agents).withOverrides(rc.state.run.overrides);
@@ -3600,7 +3600,7 @@ export class Orchestrator {
       try {
         filled = registry.resolve({ role: d.role }).agent;
       } catch {
-        throw new OrcaError(
+        throw new OrreryError(
           "CONFIG_INVALID",
           `step ${step.nodeId} gives role '${d.role}' as a subagent, but no agent fills that role`,
           {
@@ -3640,7 +3640,7 @@ export class Orchestrator {
       readOnly?: boolean;
     } = {},
   ): Promise<{ session: AgentSession; release: () => Promise<void> }> {
-    const tried = new Map<string, OrcaError>();
+    const tried = new Map<string, OrreryError>();
     for (;;) {
       try {
         return await this.openSessionOnce(rc, step, selector, tried, options);
@@ -3660,7 +3660,7 @@ export class Orchestrator {
     rc: RunContext,
     step: StepRun,
     selector: AgentSelector,
-    tried: ReadonlyMap<string, OrcaError>,
+    tried: ReadonlyMap<string, OrreryError>,
     options: { workspace?: Workspace; fork?: StepFork; subagents?: readonly OpenSessionSubagent[]; readOnly?: boolean },
   ): Promise<{ session: AgentSession; release: () => Promise<void> }> {
     const fork = options.fork;
@@ -3672,7 +3672,7 @@ export class Orchestrator {
       rc.workspace.rootProvisioning &&
       (process.platform !== "linux" || !(host instanceof LocalHost) || host.id !== rc.workspace.hostId)
     )
-      throw new OrcaError("RUN_STATE", "Owned root workspace requires its matching supported local execution host");
+      throw new OrreryError("RUN_STATE", "Owned root workspace requires its matching supported local execution host");
     const key = `${rc.id}:${agent.id}`;
     const model = selectedModel(rc.state.run.overrides, agent);
     const capabilities = this.stepCapabilities(rc, step, agent);
@@ -3705,7 +3705,7 @@ export class Orchestrator {
       !readOnly;
     // The transcript a fork branches is kept by the agent that ran it, where it ran.
     if (fork && (fork.agentId !== agent.id || fork.hostId !== host.id))
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
         `step ${step.nodeId} forks a session of agent ${fork.agentId} on host ${fork.hostId}, but runs agent ${agent.id} on host ${host.id}`,
         { stepRunId: step.id },
@@ -3765,7 +3765,7 @@ export class Orchestrator {
           delivered.skills,
         );
       } catch (e) {
-        if (e instanceof OrcaError && e.code === "AGENT_MODEL_NOT_FOUND") throw e;
+        if (e instanceof OrreryError && e.code === "AGENT_MODEL_NOT_FOUND") throw e;
         rc.logger.warn("pooled session refused the model; reopening it", { agent: agent.id, model });
         this.sessions.delete(key);
         await pooled.close().catch(() => undefined);
@@ -3810,7 +3810,7 @@ export class Orchestrator {
                 // Polling expires idle asks; acceptance must also check the initiating
                 // actor now, after acquiring the original interpreter's lease mutex.
                 if (this.liveInput!.executionSignal(rc.id).aborted)
-                  throw new OrcaError("RUN_STATE", "live execution authority expired", {
+                  throw new OrreryError("RUN_STATE", "live execution authority expired", {
                     liveInputState: "expired",
                   });
                 return operation();
@@ -3868,11 +3868,11 @@ export class Orchestrator {
         ...(subagents ? { subagents } : {}),
         logger: rc.logger,
         clock: this.clock,
-        // ORCA's own project memory tools (#1398, #1401), only those the source offers the run
-        // (`orca serve`: admitted with the opt-in on, and on now; each call checks again). Never
+        // Orrery's own project memory tools (#1398, #1401), only those the source offers the run
+        // (`orrery serve`: admitted with the opt-in on, and on now; each call checks again). Never
         // for a delegated worker; the session offers them only to an agent that takes relayed servers.
         ...(() => {
-          if (agent.type === "orca-daemon") return {};
+          if (agent.type === "orrery-daemon") return {};
           const servers = this.memoryToolServers(rc, agent.id, current, () => session.id);
           return servers ? { localMcpServers: servers } : {};
         })(),
@@ -3896,7 +3896,7 @@ export class Orchestrator {
           const live = liveBindingFor(invocation);
           // One-time choices only, live or parked (#702). An agent's remembered option
           // ("Allow always") would have the agent stop asking for the rest of the session, so
-          // a rule removed or expired later would never be consulted; ORCA's own standing
+          // a rule removed or expired later would never be consulted; Orrery's own standing
           // rules go through the separately authorized writer instead.
           const offered = req.options.filter((o) => o.kind === "allow_once" || o.kind === "reject_once");
           // A remembered-only ask has no supported one-time decision. Do not park an
@@ -3914,7 +3914,7 @@ export class Orchestrator {
             // ACP already separates the two: `optionId` is what the agent is answered
             // with, `name` is what the host shows. Keep them apart here too.
             // ACP remembered choices grant policy inside the agent. Live responses only
-            // offer one-time choices; ORCA standing rules use the separately authorized writer.
+            // offer one-time choices; Orrery standing rules use the separately authorized writer.
             // ACP's `kind` declares which options reject: those are the destructive ones, which
             // a card never selects first and an "always deny" has to answer with.
             options: offered.map((o) => ({
@@ -4030,7 +4030,7 @@ export class Orchestrator {
               rc.logger.warn("permission audit append failed", { error: describeError(error) }),
             );
         },
-        // ORCA's own file executor records each operation it authorizes before the I/O, and
+        // Orrery's own file executor records each operation it authorizes before the I/O, and
         // its outcome after (#703). The authorization must be durable before the I/O starts:
         // it is synced like a turn record (`RunContext.emitOwned`), and a store that cannot
         // sync an exact event refuses the operation before anything is appended. The step and
@@ -4039,7 +4039,7 @@ export class Orchestrator {
         recordFsOperation: async (record) => {
           if (rc.abort.signal.aborted) throw new Error("the run is ending");
           if (!this.stores.events.synchronizeEvent)
-            throw new OrcaError("NOT_SUPPORTED", "this event store cannot make a file authorization durable");
+            throw new OrreryError("NOT_SUPPORTED", "this event store cannot make a file authorization durable");
           const bound = { stepRunId: current.step.id, sessionId: session.id, turnId: record.turnId };
           await rc.emit({
             type: "agent.fs.authorized",
@@ -4137,7 +4137,7 @@ export class Orchestrator {
       // A factory that does not take `fork` would have opened a session without the shared
       // history: that is not the fork this step asked for (#1140).
       if (fork?.open && session.forkedFrom?.sessionId !== fork.open.sessionId)
-        throw new OrcaError(
+        throw new OrreryError(
           "AGENT_PROTOCOL",
           `agent ${agent.id} opened a session that is not the fork step ${step.nodeId} asked for`,
           {
@@ -4249,7 +4249,7 @@ export class Orchestrator {
     /** The session will be pooled for the run: its slot is held until the run ends. */
     pinned: boolean,
     /** Pool members this step already found unusable (#1237), and why. */
-    tried: ReadonlyMap<string, OrcaError> = new Map(),
+    tried: ReadonlyMap<string, OrreryError> = new Map(),
   ): Promise<SessionSlot> {
     const target = this.delegatedPool(rc, step, agent, tried);
     // A retried pool step bound to its member is an ordinary request for that one remote.
@@ -4276,7 +4276,7 @@ export class Orchestrator {
     if (immediate) {
       if (!rc.abort.signal.aborted) return picked(immediate);
       immediate.release();
-      throw new OrcaError("CANCELLED", "cancelled");
+      throw new OrreryError("CANCELLED", "cancelled");
     }
     let waited = false;
     const slot = await this.sessionSlots.acquire({
@@ -4295,7 +4295,7 @@ export class Orchestrator {
     // this is the last await before `openSession` calls the factory.
     if (rc.abort.signal.aborted) {
       slot.release();
-      throw new OrcaError("CANCELLED", "cancelled");
+      throw new OrreryError("CANCELLED", "cancelled");
     }
     return picked(slot);
   }
@@ -4340,13 +4340,13 @@ export class Orchestrator {
     rc: RunContext,
     step: StepRun,
     agent: { id: string },
-    tried: ReadonlyMap<string, OrcaError> = new Map(),
+    tried: ReadonlyMap<string, OrreryError> = new Map(),
   ): { id: string; remotes: readonly string[]; draining: () => readonly string[] } | { member: string } | undefined {
     const spec = agent as { type?: string; pool?: string };
-    if (spec.type !== "orca-daemon" || spec.pool === undefined) return undefined;
+    if (spec.type !== "orrery-daemon" || spec.pool === undefined) return undefined;
     const id = spec.pool;
     if (!featureEnabled("tailnet-hosts"))
-      throw new OrcaError(
+      throw new OrreryError(
         "DELEGATION_REFUSED",
         `Agent ${agent.id} delegates to pool ${id}, and pools are not turned on here (#1237). Nothing was sent. Turn on the experimental tailnet-hosts feature (experimental: { tailnet-hosts: true }, then restart the daemon), or point the agent at one remote with profile: instead.`,
         { reason: "pool-not-dispatched", profile: id },
@@ -4355,7 +4355,7 @@ export class Orchestrator {
     const pools = generation ? generation.snapshot.config.pools : (this.remotePools?.() ?? []);
     const pool = pools.find((p) => p.id === id);
     if (!pool)
-      throw new OrcaError("DELEGATION_REFUSED", `no pools[] entry has id ${id}. Nothing was sent.`, {
+      throw new OrreryError("DELEGATION_REFUSED", `no pools[] entry has id ${id}. Nothing was sent.`, {
         reason: "profile-invalid",
         profile: id,
       });
@@ -4368,7 +4368,7 @@ export class Orchestrator {
     }
     const draining = () => this.poolDraining(rc, id);
     if (pool.remotes.every((member) => draining().includes(member)))
-      throw new OrcaError(
+      throw new OrreryError(
         "DELEGATION_REFUSED",
         `every member of pool ${id} is draining (${pool.remotes.join(", ")}), so it takes no new steps. Nothing was sent. ` +
           `Add a member, or take one out of pools[].draining.`,
@@ -4377,7 +4377,7 @@ export class Orchestrator {
     const left = pool.remotes.filter((member) => !tried.has(member));
     const open = left.filter((member) => !draining().includes(member));
     if (open.length === 0)
-      throw new OrcaError(
+      throw new OrreryError(
         "DELEGATION_REFUSED",
         `No member of pool ${id} could take this step. Nothing was sent to run. ` +
           [...tried].map(([member, error]) => `${member}: ${error.message}`).join(" ") +
@@ -4400,7 +4400,7 @@ export class Orchestrator {
     const member = slot.remoteId;
     if (pool === undefined || member === undefined) return;
     if (!this.poolDraining(rc, pool).includes(member)) return;
-    throw new OrcaError(
+    throw new OrreryError(
       "DELEGATION_REFUSED",
       `Remote ${member} began draining from pool ${pool} after it was picked for this step, so it takes no new work. Nothing was sent to it.`,
       { reason: "member-draining", profile: member },
@@ -4427,7 +4427,7 @@ export class Orchestrator {
   /** The remote daemon a delegating agent's sessions go to (#884), else undefined. */
   private delegatedRemote(agent: { id: string }): string | undefined {
     const spec = agent as { type?: string; profile?: string };
-    return spec.type === "orca-daemon" && spec.profile ? spec.profile : undefined;
+    return spec.type === "orrery-daemon" && spec.profile ? spec.profile : undefined;
   }
 
   private sessionSlotWaitMs(): number | undefined {
@@ -4581,9 +4581,9 @@ function poolMemberAgent<T extends { type?: string; pool?: string | undefined }>
   agent: T,
   member: string | undefined,
 ): T {
-  if (agent.type !== "orca-daemon" || agent.pool === undefined) return agent;
+  if (agent.type !== "orrery-daemon" || agent.pool === undefined) return agent;
   if (member === undefined)
-    throw new OrcaError("DELEGATION_REFUSED", `no member of pool ${agent.pool} was chosen. Nothing was sent.`, {
+    throw new OrreryError("DELEGATION_REFUSED", `no member of pool ${agent.pool} was chosen. Nothing was sent.`, {
       reason: "profile-invalid",
       profile: agent.pool,
     });
@@ -4593,7 +4593,7 @@ function poolMemberAgent<T extends { type?: string; pool?: string | undefined }>
 }
 
 function isPoolAgent(agent: { type?: string; pool?: string | undefined }): boolean {
-  return agent.type === "orca-daemon" && agent.pool !== undefined;
+  return agent.type === "orrery-daemon" && agent.pool !== undefined;
 }
 
 /**
@@ -4603,9 +4603,9 @@ function isPoolAgent(agent: { type?: string; pool?: string | undefined }): boole
  */
 function poolMemberFailure(
   error: unknown,
-  tried: ReadonlyMap<string, OrcaError>,
-): { id: string; error: OrcaError } | undefined {
-  if (!(error instanceof OrcaError)) return undefined;
+  tried: ReadonlyMap<string, OrreryError>,
+): { id: string; error: OrreryError } | undefined {
+  if (!(error instanceof OrreryError)) return undefined;
   if (error.code !== "DELEGATION_REFUSED" && error.code !== "AGENT_TRANSPORT") return undefined;
   const details = error.details as { profile?: unknown; reason?: unknown; poolMember?: unknown } | undefined;
   if (details?.poolMember !== true || typeof details.profile !== "string") return undefined;
@@ -4619,9 +4619,9 @@ function poolMemberFailure(
  * names that member is marked; anything else is returned as it is.
  */
 function markPoolMember(error: unknown, member: string | undefined): unknown {
-  if (!(error instanceof OrcaError) || member === undefined) return error;
+  if (!(error instanceof OrreryError) || member === undefined) return error;
   if (error.code !== "DELEGATION_REFUSED" && error.code !== "AGENT_TRANSPORT") return error;
   const details = error.details ?? {};
   if (details.profile !== member) return error;
-  return new OrcaError(error.code, error.message, { ...details, poolMember: true });
+  return new OrreryError(error.code, error.message, { ...details, poolMember: true });
 }

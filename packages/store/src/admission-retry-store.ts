@@ -4,7 +4,7 @@ import { mkdir, open, readFile, readdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { OrcaError, isOrcaError } from "@orca/core";
+import { OrreryError, isOrreryError } from "@orrery/core";
 import type {
   JsonValue,
   RetryClaimStore,
@@ -37,7 +37,7 @@ const RecordSchema = z.strictObject({
   result: z.json().optional(),
   phase: z.enum(["claimed", "bound", "accepted"]),
 });
-const unavailable = () => new OrcaError("RUN_STATE", "Retry admission journal is unavailable");
+const unavailable = () => new OrreryError("RUN_STATE", "Retry admission journal is unavailable");
 
 export class FileRetryClaimStore implements RetryClaimStore {
   private readonly dir: string;
@@ -54,7 +54,7 @@ export class FileRetryClaimStore implements RetryClaimStore {
     this.dir = join(options.storeDir, "admission-retries");
     this.limits = { maxClaimsPerWorkspace: 100_000, maxClaimsPerPrincipal: 10_000, ...options.limits };
     if (Object.values(this.limits).some((n) => !Number.isSafeInteger(n) || n <= 0))
-      throw new OrcaError("CONFIG_INVALID", "Retry quotas must be positive integers");
+      throw new OrreryError("CONFIG_INVALID", "Retry quotas must be positive integers");
   }
   private async mutex<T>(name: string, action: () => Promise<T>): Promise<T> {
     await mkdir(this.dir, { recursive: true, mode: 0o700 });
@@ -180,7 +180,7 @@ export class FileRetryClaimStore implements RetryClaimStore {
         return { record, fresh: true };
       });
     } catch (error) {
-      if (!entered && key !== undefined && isOrcaError(error, "STORE_LOCK_TIMEOUT")) {
+      if (!entered && key !== undefined && isOrreryError(error, "STORE_LOCK_TIMEOUT")) {
         // Only immutable, already-published lookup material is safe without the catalog
         // mutex. Never recover pending catalog work or create a salt/key/claim here.
         // The engine still reauthorizes, compares intent, and reloads under the original

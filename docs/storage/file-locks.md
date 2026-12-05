@@ -77,7 +77,7 @@ another host, in another container, or simply slow looks exactly the same. Remov
 by hand only when you can do all of the following; if any holder cannot be accounted for,
 stop and leave the lock in place.
 
-1. **Account for every writer.** Positively identify every ORCA process (daemon, CLI,
+1. **Account for every writer.** Positively identify every Orrery process (daemon, CLI,
    app, scripts, test harnesses) on every machine and container that can reach the store,
    confirm each one has stopped, and prevent each from restarting (disable services,
    timers and autostart) until you finish.
@@ -87,8 +87,8 @@ stop and leave the lock in place.
 3. **Take a consistent backup** of the whole store while every writer is stopped, and
    keep it until the store has run cleanly again.
 4. **Move to one local owner.** Put the store on one host's local disk with a single
-   owning ORCA installation, so the shared topology cannot recur.
-5. Only then remove that one lock directory (nothing else in the store) and start ORCA
+   owning Orrery installation, so the shared topology cannot recur.
+5. Only then remove that one lock directory (nothing else in the store) and start Orrery
    on the owning host.
 
 ## Not done yet

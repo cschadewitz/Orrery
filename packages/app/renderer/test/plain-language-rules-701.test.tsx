@@ -15,7 +15,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { JUDGED_RULE_CRITERION_MAX, PermissionPolicyFileSchema, type ConfigGetResult } from "@orca/protocol";
+import { JUDGED_RULE_CRITERION_MAX, PermissionPolicyFileSchema, type ConfigGetResult } from "@orrery/protocol";
 import { ConfigProvider } from "../src/config/config-context.js";
 import { PolicyPanel } from "../src/config/policy-editor.js";
 import { agentPolicies } from "../src/config/config-model.js";
@@ -218,7 +218,7 @@ describe("the policy panel's plain-language rules", () => {
     const grants = await rows("Written grants");
     expect(grants).toHaveLength(2);
     // The configured rule is 1; the grants follow it, with the judged rule not counted.
-    expect(grants.map((row) => row.querySelector(".orca-config__order")?.textContent)).toEqual(["2", "3"]);
+    expect(grants.map((row) => row.querySelector(".orrery-config__order")?.textContent)).toEqual(["2", "3"]);
     const judged = await rows("Plain-language rules");
     expect(judged).toHaveLength(1);
     expect(judged[0]!.textContent).toContain("sidecar:1");
@@ -285,7 +285,7 @@ describe("the policy panel's plain-language rules", () => {
       "Until the judge is set up and turned on (Settings, Plain-language rule judge)",
     );
     expect(section.textContent).toContain("searches and reads the agent makes itself included");
-    expect(section.textContent).not.toContain("Not active in this version of ORCA");
+    expect(section.textContent).not.toContain("Not active in this version of Orrery");
     expect(within(section).queryByText("inactive")).toBeNull();
   });
 

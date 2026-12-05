@@ -3,13 +3,13 @@
  * telemetry gets a spool beside its hook context, handed to the session as `hookTelemetry` for
  * the engine to drain, and read a last time and removed when the session ends. Spools a stopped
  * process left behind are discarded before the first hooked session opens. No agent runs here;
- * the hook's own recording is in `@orca/agents`' `hook-telemetry-writer-1000.test.ts`.
+ * the hook's own recording is in `@orrery/agents`' `hook-telemetry-writer-1000.test.ts`.
  */
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentSpecSchema, type HookTelemetryLine } from "@orca/core";
+import { AgentSpecSchema, type HookTelemetryLine } from "@orrery/core";
 import {
   CLAUDE_HOOK_VERIFIED_ADAPTERS,
   CLAUDE_HOOK_VERIFIED_PAIRS,
@@ -18,7 +18,7 @@ import {
   runClaudeRuntimeAttestation,
   type AgentSession,
   type HookTelemetrySpool,
-} from "@orca/agents";
+} from "@orrery/agents";
 import { makeSessionFactory } from "../src/bootstrap.js";
 
 const dirs: string[] = [];
@@ -32,11 +32,11 @@ const PINNED = CLAUDE_HOOK_VERIFIED_PAIRS[0]!.images["linux-x64"]!;
 const CLAUDE = { name: "@agentclientprotocol/claude-agent-acp", version: CLAUDE_HOOK_VERIFIED_ADAPTERS[0]! };
 
 async function setup() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-1000-wiring-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-1000-wiring-"));
   dirs.push(dir);
-  const hookDir = join(dir, ".orca", "private-execution", "tool-hooks");
+  const hookDir = join(dir, ".orrery", "private-execution", "tool-hooks");
   const factory = makeSessionFactory(
-    { configDir: dir, storeDir: ".orca" },
+    { configDir: dir, storeDir: ".orrery" },
     async (options) => {
       const meta = (await options.sessionMeta?.(CLAUDE, async () => undefined, AGENT_PID)) as {
         claudeCode: { options: { settings: { hooks: { SessionStart: { hooks: { args: string[] }[] }[] } } } };
@@ -48,7 +48,7 @@ async function setup() {
       return {
         closed: new Promise<void>(() => undefined),
         close: async () => undefined,
-        // In Manual mode already, as ORCA runs Claude (claude-mode.ts).
+        // In Manual mode already, as Orrery runs Claude (claude-mode.ts).
         configOptions: [
           {
             id: "mode",
@@ -62,7 +62,7 @@ async function setup() {
     },
     {
       runtime: "/usr/bin/node",
-      script: "/opt/orca/claude-pre-tool-hook.mjs",
+      script: "/opt/orrery/claude-pre-tool-hook.mjs",
       platform: "linux",
       arch: "x64",
       imageDigest: async (pid, agentPid) =>

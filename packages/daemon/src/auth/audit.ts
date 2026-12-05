@@ -117,7 +117,7 @@ export class FileAuditSink implements AuditSink {
   constructor(
     private readonly file: string,
     private readonly onError: (e: unknown) => void = (e) =>
-      process.stderr.write(`orca: audit log write failed: ${(e as Error).message}\n`),
+      process.stderr.write(`orrery: audit log write failed: ${(e as Error).message}\n`),
   ) {
     // Synchronous so the failure is the constructor's: see the class comment.
     const fd = openSync(file, "a", 0o600);

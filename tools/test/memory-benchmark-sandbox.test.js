@@ -42,7 +42,7 @@ import { written } from "./memory-benchmark-verdicts.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const INSIDE = join(here, "../benchmarks/memory/sandbox/sandbox.py");
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-sandbox-test-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-sandbox-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const hasPython = spawnSync("python3", ["--version"]).status === 0;
@@ -492,7 +492,7 @@ describe("a control, a sandbox left open on purpose", () => {
     const out = join(scratch, "not-made.json");
     writeFileSync(out, JSON.stringify({ status: "control-caught", ok: false, results: [] }));
     const cli = join(here, "../benchmarks/memory/sandbox/boundary-check.js");
-    const args = ["--agents-account", "orca-no-such-account", "--trusted-account", "0:0"];
+    const args = ["--agents-account", "orrery-no-such-account", "--trusted-account", "0:0"];
     const ran = spawnSync(
       process.execPath,
       [cli, ...args, "--work", join(scratch, "not-made"), "--out", out, "--expect-failure", INTENDED],
@@ -830,7 +830,7 @@ describe.skipIf(unavailable() !== null)("a sandbox on this machine", () => {
     const out = join(scratch, "inside-not-made.json");
     writeFileSync(out, JSON.stringify({ status: "ran", command: { status: 0 } }));
     const cli = join(here, "../benchmarks/memory/sandbox/run-inside.js");
-    const ran = spawnSync(process.execPath, [cli, "--account", "orca-no-such-account", "--report", out, "--", "true"], {
+    const ran = spawnSync(process.execPath, [cli, "--account", "orrery-no-such-account", "--report", out, "--", "true"], {
       encoding: "utf8",
     });
     expect(ran.status).toBe(125);

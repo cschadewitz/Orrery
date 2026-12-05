@@ -1,5 +1,5 @@
 {
-  "format": "orca.claude-installed-readiness-pins/1",
+  "format": "orrery.claude-installed-readiness-pins/1",
   "issue": 704,
   "checkedAt": "2026-10-27",
   "execution": "none",
@@ -7,7 +7,7 @@
   "evidenceLevel": "source-reviewed",
   "note": "Registry metadata, published tarball contents and official documentation read on 2026-10-27 without installing or running anything. These are candidate identities for the experiment route, not installed facts.",
   "route": {
-    "summary": "ORCA ACP client -> @agentclientprotocol/claude-agent-acp 0.95.0 -> @anthropic-ai/claude-agent-sdk 0.3.309 -> the SDK's own platform binary",
+    "summary": "Orrery ACP client -> @agentclientprotocol/claude-agent-acp 0.95.0 -> @anthropic-ai/claude-agent-sdk 0.3.309 -> the SDK's own platform binary",
     "executableSelection": "claudeCliPath() resolves @anthropic-ai/claude-agent-sdk-<platform>[-musl]/claude unless CLAUDE_CODE_EXECUTABLE is set; the experiment requires it unset",
     "cliPackageRole": "@anthropic-ai/claude-code 2.1.309 is the version reference only. It is not on the adapter route, and its platform binary is not shown to be the SDK's."
   },
@@ -98,7 +98,7 @@
     "findings": [
       "acp-agent.ts:2080 claudeCliPath() prefers CLAUDE_CODE_EXECUTABLE, then the SDK platform package matching the runtime libc.",
       "acp-agent.ts:11487 sets settingSources [user, project, local] before spreading the client's _meta.claudeCode.options, so the client can replace it.",
-      "acp-agent.ts:11551-11583 merges the client's hooks with the adapter's own PreToolUse callbacks (subagent configuration on the RFD form, Edit|Write preview on v2). Callbacks cannot cross JSON-RPC, so ORCA's hook must arrive as a command hook in settings.",
+      "acp-agent.ts:11551-11583 merges the client's hooks with the adapter's own PreToolUse callbacks (subagent configuration on the RFD form, Edit|Write preview on v2). Callbacks cannot cross JSON-RPC, so Orrery's hook must arrive as a command hook in settings.",
       "effects.ts:68-77 and 161-175: for Bash and mcp__ tools, 'allow with updates' applies the native CLI's own permission_suggestions, so the breadth and destination of the remembered rule are decided natively.",
       "The merged claude-decode excerpt (response.ts lines 6-36) still matches this revision byte for byte (sha256 97856957...bfc10e)."
     ]
@@ -177,7 +177,7 @@
     "resolved executable, launcher chain, OS/arch/libc and installed binary sha256 on the authorized host",
     "whether any admin managed-settings tier exists on the host, and what it sets",
     "whether hooks in the flag-tier settings option are in force before the first tool call on this route",
-    "whether the adapter's own PreToolUse callbacks return a decision that interacts with ORCA's",
+    "whether the adapter's own PreToolUse callbacks return a decision that interacts with Orrery's",
     "the native permission_suggestions offered for the fixture tool: exact rule or wider, and its destination",
     "where a remembered rule lives when settingSources is empty, and whether it is read back in the same session",
     "whether exit 0 with no output is the only pass-through the selected binary treats as no decision",

@@ -6,9 +6,9 @@
  * continue on, and a permission revoked since the run started.
  */
 import { expect, it, vi } from "vitest";
-import { RECOVERY_BLOCKER_TEXT } from "@orca/core";
-import { checkpointAttempts } from "@orca/engine";
-import { RunsRecoverResultSchema, RunsRecoveryResultSchema } from "@orca/protocol";
+import { RECOVERY_BLOCKER_TEXT } from "@orrery/core";
+import { checkpointAttempts } from "@orrery/engine";
+import { RunsRecoverResultSchema, RunsRecoveryResultSchema } from "@orrery/protocol";
 import { authForbidden } from "../src/auth/errors.js";
 import { call, fixture, type FixtureOptions } from "./recovery-methods-fixture.js";
 import { harness as securityHarness } from "./security-harness.js";

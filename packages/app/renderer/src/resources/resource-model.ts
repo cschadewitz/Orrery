@@ -9,8 +9,8 @@ import {
   type ResourceSnapshotProvenance,
   type ResourceWarning,
   type WorkstreamSummary,
-} from "@orca/protocol";
-import type { ConnectionState } from "@orca/design";
+} from "@orrery/protocol";
+import type { ConnectionState } from "@orrery/design";
 
 /** Only the dev fixture route opens this gate. Real capability/authority discovery belongs to #491. */
 export type ResourceAccess = "unconnected" | "fixture" | "unsupported" | "permission-denied";

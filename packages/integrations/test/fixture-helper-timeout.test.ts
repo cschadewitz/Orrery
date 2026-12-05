@@ -33,7 +33,7 @@ it("gives the timeout alone when the report cannot be written", async () => {
 
 it("reports helper state and the credentials lock's owner, and of stderr only its size", async () => {
   // A credentials lock held by a live process (init) that never lets go: the issue waits on it.
-  const dir = await mkdtemp(join(tmpdir(), "orca-helper-timeout-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-helper-timeout-"));
   dirs.push(dir);
   const lock = join(dir, "credentials.json.lock");
   await mkdir(lock, { recursive: true });

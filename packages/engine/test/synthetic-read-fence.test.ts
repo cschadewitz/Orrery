@@ -6,7 +6,7 @@ import type {
   PendingReviewV1,
   PolicyEvaluationV1,
   PolicyVerdictV1,
-} from "@orca/core";
+} from "@orrery/core";
 import { SyntheticReadFence } from "../src/synthetic-read-fence.js";
 import { deferred, syntheticReadFixture } from "./fixtures/synthetic-read-fence.js";
 
@@ -47,7 +47,7 @@ describe("inactive one-use synthetic AgentHost read fence", () => {
     const capture = JSON.parse(payload.update.text!) as { action: ActionEvidenceV1; bytes: string };
     expect(capture.action).toEqual(action);
     expect(JSON.parse(capture.bytes)).toEqual([
-      "orca-synthetic-acp-read-v1",
+      "orrery-synthetic-acp-read-v1",
       "/synthetic/../exact.txt ",
       ["number", "2"],
       ["number", "1"],
@@ -587,7 +587,7 @@ describe("inactive one-use synthetic AgentHost read fence", () => {
     }
     const invalid = new SyntheticReadFence(
       f.owner,
-      { ...f.executor, codecVersion: "unknown" as "orca-synthetic-acp-read-v1" },
+      { ...f.executor, codecVersion: "unknown" as "orrery-synthetic-acp-read-v1" },
       f.policy,
       f.evidence,
     );

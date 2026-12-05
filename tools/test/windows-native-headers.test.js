@@ -14,7 +14,7 @@ const step = workflow.jobs.package.steps.find(
 const extraction = step.run.split("\n").find((line) => line.includes("tar -xzf"));
 
 it.skipIf(process.platform === "win32")("extracts verified headers from a drive-letter path with spaces", () => {
-  const scratch = mkdtempSync(join(tmpdir(), "orca-windows-headers-"));
+  const scratch = mkdtempSync(join(tmpdir(), "orrery-windows-headers-"));
   // On POSIX, this relative directory reproduces GNU tar's host:path interpretation
   // of the absolute D:/... path returned by mktemp in Git Bash on the Windows runner.
   const headers = "D:/runner temp/native headers";

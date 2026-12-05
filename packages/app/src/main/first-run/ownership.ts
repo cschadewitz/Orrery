@@ -1,5 +1,5 @@
 /** Append-only startup reservations; direct-child exit or exclusive same-boot writer fencing settles ownership. */
-import { windowsDirectory, windowsRead, windowsWrite, windowsPrivateChild } from "@orca/protocol/first-run-fence";
+import { windowsDirectory, windowsRead, windowsWrite, windowsPrivateChild } from "@orrery/protocol/first-run-fence";
 
 import {
   closeSync,
@@ -26,17 +26,17 @@ import {
   fenceBoot,
   firstRunLayout,
   holdsFirstRunOwnership,
-} from "@orca/protocol/first-run-fence";
-import type { HelloResult } from "@orca/protocol";
+} from "@orrery/protocol/first-run-fence";
+import type { HelloResult } from "@orrery/protocol";
 import type { BundledDaemon } from "../daemon-process.js";
 import { ConnectionRefusal } from "../connection-target.js";
 
-export const OWNERSHIP_DIRECTORY = ".orca-first-run-ownership";
-export const OWNERSHIP_ANCHOR = ".orca-first-run-ownership.json";
+export const OWNERSHIP_DIRECTORY = ".orrery-first-run-ownership";
+export const OWNERSHIP_ANCHOR = ".orrery-first-run-ownership.json";
 export class FirstRunOwnershipRefusal extends ConnectionRefusal {
   constructor(
     cause?: unknown,
-    message = "Local startup ownership requires reconciliation. Preserve the selected workspace and its .orca-first-run-ownership evidence. Review same-boot recovery, then reconcile the retained reservation while its writer is quiescent. Retrying or checking a PID cannot clear it. Missing or altered evidence requires operator review; preserve all files.",
+    message = "Local startup ownership requires reconciliation. Preserve the selected workspace and its .orrery-first-run-ownership evidence. Review same-boot recovery, then reconcile the retained reservation while its writer is quiescent. Retrying or checking a PID cannot clear it. Missing or altered evidence requires operator review; preserve all files.",
   ) {
     super(message, { cause });
   }

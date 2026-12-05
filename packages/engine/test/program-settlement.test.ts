@@ -1,9 +1,9 @@
 /** Request settlement follows the outcome, and returns the exact persisted document. */
 import { expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput, ProgramService } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+import { AgentRegistry } from "@orrery/agents";
+import { parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput, ProgramService } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 it.each([
   ["success", "completed"],

@@ -13,7 +13,7 @@ import {
 } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ApprovedJudgePayloadV1, HostSpec, JudgeRequestV1 } from "@orca/core";
+import type { ApprovedJudgePayloadV1, HostSpec, JudgeRequestV1 } from "@orrery/core";
 import { LOCAL_ADVICE_SCHEMA, LOCAL_EVIDENCE_SCHEMA } from "../src/review-judge/adapter.js";
 import {
   ENDPOINT_FRAME_FIELDS,
@@ -323,7 +323,7 @@ describe("#701 HTTPS judge sender: configuration is checked before any key is to
 
 describe("#701 HTTPS judge sender: end to end with a pinned #336 secret", () => {
   it("judges through the connection with the key read at use and sent only in the auth header", async () => {
-    const name = `ORCA_TEST_JUDGE_KEY_${randomUUID().replace(/-/g, "_").toUpperCase()}`;
+    const name = `ORRERY_TEST_JUDGE_KEY_${randomUUID().replace(/-/g, "_").toUpperCase()}`;
     const value = key();
     process.env[name] = value;
     try {

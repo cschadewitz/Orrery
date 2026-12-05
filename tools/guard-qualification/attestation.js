@@ -17,7 +17,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadMap, renameText } from "../rename/lib.mjs";
 
-export const REPOSITORY = "cschadewitz/Project_Orca";
+export const REPOSITORY = "cschadewitz/Orrery";
 /** The only workflow whose signature makes a receipt count. */
 export const receiptsWorkflow = (repository) => `${repository}/.github/workflows/guard-receipts.yml`;
 export const RECEIPTS_WORKFLOW = receiptsWorkflow(REPOSITORY);

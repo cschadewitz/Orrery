@@ -23,7 +23,7 @@ may use.
 - An entry names a secret id, its provider, the host it is bound to **and** that host's
   endpoint binding: a digest of what decides which machine and account the host runs on
   (for SSH: `host`, `user`, `port`, `identityFile`, `sshArgs`, `sshBinary`, `remoteShell`;
-  not tuning such as `workspaceRoot` or timeouts). If `orca.config.yaml` later binds the id
+  not tuning such as `workspaceRoot` or timeouts). If `orrery.config.yaml` later binds the id
   to another host or provider, or points the same host id at another endpoint, the grant
   does not follow it: the next use is refused before the host reads anything, until a grant
   names the new binding. Rotating the value at the same binding needs no new grant. Which
@@ -34,7 +34,7 @@ may use.
   - `secrets.use`: the principal's runs may receive values for its granted references.
   - `secrets.read`: `secrets.list` and `secrets.check` (below). This is a workspace
     permission, so a restricted principal cannot hold it.
-- `orca auth issue --secret <id>@<host>` (repeatable) and `--secret '*'` write the field and
+- `orrery auth issue --secret <id>@<host>` (repeatable) and `--secret '*'` write the field and
   add `secrets.use`. The id must be configured and bound to that host when the credential is
   issued; the provider and the endpoint binding are taken from the config at that moment. `rotate` keeps the grant. `revoke` ends
   it with the credential.
@@ -84,12 +84,12 @@ Where it is wired:
 
 | Path                                                                 | Authority                                                   | Audit               |
 | -------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------- |
-| `orca serve` (token mode)                                             | the owner's credentials                                     | `auth/audit.jsonl`  |
-| `orca serve --unauthenticated-loopback`                               | `"*"`; that mode records no owners                          | none                |
+| `orrery serve` (token mode)                                             | the owner's credentials                                     | `auth/audit.jsonl`  |
+| `orrery serve --unauthenticated-loopback`                               | `"*"`; that mode records no owners                          | none                |
 | Local CLI in a fresh process: `run`, `submit`, `resume`, `answer`, … | the owner's credentials, or standalone OS-user mode         | `auth/audit.jsonl`  |
-| `orca agent ping` (ephemeral)                                          | none: ping never delivers                                   | none                |
+| `orrery agent ping` (ephemeral)                                          | none: ping never delivers                                   | none                |
 
-A direct `orca run` with `--cwd` or selection overrides starts without admission and so
+A direct `orrery run` with `--cwd` or selection overrides starts without admission and so
 records no owner. It does not support secret references: a step that uses one fails with
 `unauthorized` before anything is read.
 
@@ -194,7 +194,7 @@ command, arguments and environment, with secret references as references).
   skill entry and grants no server, and a credential gets both only when both are given.
   The bare `"*"` a credential may already hold keeps the meaning `--mcp-server '*'` first
   gave it: every MCP server, no skill. The `owner` preset (and loopback and standalone
-  mode) holds both entries; no other preset grants any. `orca auth issue --mcp-server
+  mode) holds both entries; no other preset grants any. `orrery auth issue --mcp-server
   <id>@<host>` (repeatable) or `--mcp-server '*'` writes it and adds the `capabilities.use`
   permission; the definition and binding are taken from the config at that moment.
 - Steps 1 to 5 above apply, with `capabilities.use` in place of `secrets.use` and the grant
@@ -225,7 +225,7 @@ command, arguments and environment, with secret references as references).
   runs whatever it likes, can replace it. A Windows machine is never trusted this way, as
   its permissions are not modes this check can read. A command found by `PATH` search or
   relative to the working directory, or one that fails the policy, is covered only by
-  `"*"`. `orca auth issue --mcp-server` refuses to write a named grant for a command that
+  `"*"`. `orrery auth issue --mcp-server` refuses to write a named grant for a command that
   is not absolute, or for a server on a local Windows host; a refusal for an untrusted
   executable says what a named grant requires. A refusal is `CONFIG_INVALID`, `details { kind, id, hostId, reason:
   "unauthorized" }`, audited as `capability.use`.
@@ -237,7 +237,7 @@ command, arguments and environment, with secret references as references).
   fallback to another host.
 - **Skills** are decided in the same call and the same set. A use is `{ kind: "skill", id,
   digest }`, the content digest of exactly what will be sent; a grant entry is `{ kind:
-  "skill", id, digest }`, written by `orca auth issue --skill <id>` from the skill as it is
+  "skill", id, digest }`, written by `orrery auth issue --skill <id>` from the skill as it is
   on disk then (refused if the catalog pins another digest). A skill's content travels in
   the prompt, so it has no host binding. Only `{ kind: "skill", any: true }` (`--skill '*'`,
   and the `owner` preset) covers every skill; a server wildcard does not.

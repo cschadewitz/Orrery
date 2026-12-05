@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
-import { OrcaConfigSchema } from "../../core/src/config.js";
-import { PROTOCOL_VERSION, type HelloResult } from "@orca/protocol";
+import { OrreryConfigSchema } from "../../core/src/config.js";
+import { PROTOCOL_VERSION, type HelloResult } from "@orrery/protocol";
 import type { DaemonClient } from "../src/client/daemon-client.js";
 import { FIRST_RUN_SAMPLE, FIRST_RUN_SAMPLE_FILES } from "../src/first-run-sample.js";
 import {
@@ -45,7 +45,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 async function rig() {
-  const root = await mkdtemp(join(process.cwd(), ".orca-first-run-test-"));
+  const root = await mkdtemp(join(process.cwd(), ".orrery-first-run-test-"));
   dirs.push(root);
   const home = join(root, "Home"),
     project = join(root, "Sample α project"),
@@ -76,13 +76,13 @@ async function rig() {
   const choose = vi.fn<FirstRunDeps["choose"]>().mockResolvedValueOnce(project).mockResolvedValueOnce(workspace);
   const hello: HelloResult = {
     protocol: PROTOCOL_VERSION,
-    orcaVersion: "fixture",
+    orreryVersion: "fixture",
     capabilities: ["runs.read", "runs.control", "runs.subscribe"],
     identity: {
       workspaceId: "11111111-1111-4111-8111-111111111111",
       instanceId: "22222222-2222-4222-8222-222222222222",
     },
-    storeDir: join(workspace, ".orca"),
+    storeDir: join(workspace, ".orrery"),
     processId: 123,
   };
   const handshake = vi.fn().mockResolvedValue(hello);
@@ -268,7 +268,7 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
     await f.prepare();
     expect(enroll).toHaveBeenCalledOnce();
     expect(await readFile(join(f.workspace, ".orca-update-window.json"), "utf8")).toBe("fixture enrollment anchor\n"); // rename-keep: mirrors protocol's update-window guard, which keeps its pre-rename name
-    expect(await readdir(f.workspace)).toContain("orca.config.yaml");
+    expect(await readdir(f.workspace)).toContain("orrery.config.yaml");
     expect(f.prepareConnection).not.toHaveBeenCalled();
   });
   it.each(["current", "prepare", "hello", "dispose"] as const)(
@@ -292,12 +292,12 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
       expect(f.setup.isBusy).toBe(false);
     },
   );
-  it.each([".orca", "auth", ".orca/nested"])(
+  it.each([".orrery", "auth", ".orrery/nested"])(
     "refuses redirected %s before spawning and preserves the external directory",
     async (name) => {
       const f = await rig();
       await f.prepare();
-      if (name.includes("/")) await mkdir(join(f.workspace, ".orca"));
+      if (name.includes("/")) await mkdir(join(f.workspace, ".orrery"));
       await symlink(f.project, join(f.workspace, name), "dir");
       expect((await f.setup.status()).state).toBe("selection-required");
       await expect(f.setup.connect(f.assertCurrent)).rejects.toThrow();
@@ -322,7 +322,7 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
     expect(f.prepareConnection).not.toHaveBeenCalled();
     if (selected.state !== "review") throw new Error("expected review");
     expect(await f.setup.prepare(selected.review.id, f.assertCurrent)).toMatchObject({ state: "prepared" });
-    const configText = await readFile(join(f.workspace, "orca.config.yaml"), "utf8");
+    const configText = await readFile(join(f.workspace, "orrery.config.yaml"), "utf8");
     // Block YAML, never a JSON document in a `.yaml` file (#1200).
     expect(configText.trimStart().startsWith("{")).toBe(false);
     expect(configText).toMatch(/^version: 1$/m);
@@ -358,7 +358,7 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
     await expect(f.setup.prepare(selected.review.id, f.assertCurrent)).rejects.toThrow();
   });
   it("keeps the schema's default workflow and template patterns beside the sample (#1375)", async () => {
-    const schema = OrcaConfigSchema.parse({});
+    const schema = OrreryConfigSchema.parse({});
     expect([...FIRST_RUN_WORKFLOW_PATTERNS]).toEqual(schema.workflows);
     expect([...FIRST_RUN_TEMPLATE_PATTERNS]).toEqual(schema.templates);
   });
@@ -377,14 +377,14 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
     const f = await rig();
     await f.prepare();
     // What 0.8.x wrote: the sample's path alone and no templates, and no default folders.
-    const path = join(f.workspace, "orca.config.yaml");
+    const path = join(f.workspace, "orrery.config.yaml");
     const config = parseYaml(await readFile(path, "utf8")) as Record<string, unknown>;
     const earlier = stringifyYaml({ ...config, workflows: ["first-run/workflow.yaml"], templates: [] });
     await writeFile(path, earlier);
     await rm(join(f.workspace, "workflows"), { recursive: true });
     await rm(join(f.workspace, "templates"), { recursive: true });
     const receipt = JSON.parse(await readFile(f.deps.receiptPath, "utf8")) as { files: Record<string, string> };
-    receipt.files["orca.config.yaml"] = createHash("sha256").update(earlier).digest("hex");
+    receipt.files["orrery.config.yaml"] = createHash("sha256").update(earlier).digest("hex");
     await writeFile(f.deps.receiptPath, JSON.stringify(receipt) + "\n");
     expect((await f.setup.status()).state).toBe("prepared");
     await new FirstRunSetup(f.deps).connect(f.assertCurrent);
@@ -472,7 +472,7 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
       const f = await rig();
       await f.prepare();
       if (kind === "identity") delete f.hello.identity;
-      if (kind === "store") f.hello.storeDir = join(f.home, ".orca");
+      if (kind === "store") f.hello.storeDir = join(f.home, ".orrery");
       if (kind === "pid") f.hello.processId = 999;
       if (kind === "readonly") f.hello.capabilities = ["runs.read"];
       if (kind === "protocol") f.hello.protocol = { major: 99, minor: 0 };
@@ -510,7 +510,7 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
       expect(await f.setup.prepare(selected.review.id, f.assertCurrent, "claude-sdk")).toMatchObject({
         state: "prepared",
       });
-      const config = parseYaml(await readFile(join(f.workspace, "orca.config.yaml"), "utf8")) as Record<
+      const config = parseYaml(await readFile(join(f.workspace, "orrery.config.yaml"), "utf8")) as Record<
         string,
         unknown
       >;
@@ -536,7 +536,7 @@ describe.skipIf(typeof process.getuid !== "function")("dedicated first-run proje
       expect(await f.setup.prepare(selected.review.id, f.assertCurrent, "claude-acp")).toMatchObject({
         state: "prepared",
       });
-      const config = parseYaml(await readFile(join(f.workspace, "orca.config.yaml"), "utf8")) as Record<
+      const config = parseYaml(await readFile(join(f.workspace, "orrery.config.yaml"), "utf8")) as Record<
         string,
         unknown
       >;
@@ -645,7 +645,7 @@ async function configurationRig() {
     },
   });
   owner.verify(f.hello);
-  const path = join(f.workspace, "orca.config.yaml");
+  const path = join(f.workspace, "orrery.config.yaml");
   const before = parseYaml(await readFile(path, "utf8")) as Record<string, unknown>;
   const config: Record<string, unknown> & {
     agents: { id: string; command: string; env: Record<string, string> }[];
@@ -662,7 +662,7 @@ async function configurationRig() {
     config: { document: "config", path, exists: true, revision: hash(text), text, parsed: config },
     permissions: {
       document: "permissions",
-      path: join(f.workspace, "orca.permissions.json"),
+      path: join(f.workspace, "orrery.permissions.json"),
       exists: false,
       revision: "",
       text: "",
@@ -718,7 +718,7 @@ async function configurationRig() {
 it("explicitly binds a private saved real-agent config, reopens it and preserves exact sample/store/project identity and old journal", async () => {
   const f = await configurationRig();
   expect((await f.setup.status()).state).toBe("selection-required");
-  const before = await readFile(join(f.workspace, ".orca-first-run-ownership", "000001", "claim.json"), "utf8");
+  const before = await readFile(join(f.workspace, ".orrery-first-run-ownership", "000001", "claim.json"), "utf8");
   const reviewed = await f.setup.reviewConfiguration(f.assertCurrent);
   if (reviewed.state !== "configuration-review") throw new Error("Expected config review");
   expect(reviewed.review.checks).toMatchObject([
@@ -742,9 +742,9 @@ it("explicitly binds a private saved real-agent config, reopens it and preserves
   const reopen = new FirstRunSetup(f.deps);
   expect((await reopen.status()).state).toBe("prepared");
   expect(await readFile(join(f.project, "sentinel.txt"), "utf8")).toBe("unchanged synthetic project\n");
-  expect(await readFile(join(f.workspace, ".orca-first-run-ownership", "000001", "claim.json"), "utf8")).toBe(before);
+  expect(await readFile(join(f.workspace, ".orrery-first-run-ownership", "000001", "claim.json"), "utf8")).toBe(before);
   const binding = await readFile(
-    join(f.workspace, ".orca-first-run-ownership", "000001", "config-rebind-000001.json"),
+    join(f.workspace, ".orrery-first-run-ownership", "000001", "config-rebind-000001.json"),
     "utf8",
   );
   expect(binding).not.toContain("synthetic private value");
@@ -809,7 +809,7 @@ it.each([
   await expect(f.setup.reviewConfiguration(f.assertCurrent)).rejects.toThrow();
   expect(f.rebind).not.toHaveBeenCalled();
   expect(await readFile(f.deps.receiptPath, "utf8")).toBe(receiptBefore);
-  expect(await readdir(join(f.workspace, ".orca-first-run-ownership", "000001"))).not.toContain(
+  expect(await readdir(join(f.workspace, ".orrery-first-run-ownership", "000001"))).not.toContain(
     "config-rebind-000001.json",
   );
 });
@@ -854,7 +854,7 @@ it("explicitly binds Save-before-Bind after app recreation, without a live daemo
   await f.prepare();
   const { reserveFirstRunOwnership, inspectFirstRunOwnership } = await import("../src/main/first-run/ownership.js");
   reserveFirstRunOwnership(f.workspace);
-  const path = join(f.workspace, "orca.config.yaml");
+  const path = join(f.workspace, "orrery.config.yaml");
   const config = parseYaml(await readFile(path, "utf8")) as Record<string, unknown>;
   config.agents = [
     {

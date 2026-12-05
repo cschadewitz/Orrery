@@ -1,14 +1,14 @@
 /* What the Agents surface adds on top of the design system's component layer, and no more.
 
-   The card itself is `.orca-agent` from components.css — the border, the grid, the padding,
+   The card itself is `.orrery-agent` from components.css — the border, the grid, the padding,
    and the `--unknown` / `--degraded` / `--down` modifiers — so nothing here restates a
    colour, a radius or a spacing. What is left is this surface's own geometry: the column the
    groups stack in, the grid the cards sit in, and the two blocks the card grows below its
    roles row.
 
-   The glyph-and-word the card leads with used to be `.orca-agents__health`, written here
-   because the component layer had no class for it. It is `.orca-agent__health` in
-   `components.css` now, next to `.orca-agent__name` where the rest of the card is (#278).
+   The glyph-and-word the card leads with used to be `.orrery-agents__health`, written here
+   because the component layer had no class for it. It is `.orrery-agent__health` in
+   `components.css` now, next to `.orrery-agent__name` where the rest of the card is (#278).
 
    Widths are in `ch` where they are columns of text: a ratio to the font already chosen
    rather than a design decision of its own (tools/eslint-config/css-tokens.js). */
@@ -16,18 +16,18 @@
 /* The root is bounded and does not scroll: this surface is a split layout, not a stack of
    content, so each of its columns scrolls for itself (AGENTS.md, "Say where your screen
    scrolls"). The root carried `overflow-y: auto` until #277 measured it in a 340px window
-   and found it scrolling a box the content was no longer in — `.orca-agents__split` is
+   and found it scrolling a box the content was no longer in — `.orrery-agents__split` is
    `flex: 1` against a bounded column, so it shrank to the window while the cards inside it
    spilled out below its bottom edge, and the root's scrollbar then moved a split whose
    content had already left it. */
-.orca-agents {
+.orrery-agents {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-height: 0;
 }
 
-.orca-agents__summary {
+.orrery-agents__summary {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -39,7 +39,7 @@
    stack of host sections and the claims below them, and the policy inspector beside it
    scrolls on its own (`config/policy.css`). The summary above stays put, which is what a
    count of what is on screen is for. */
-.orca-agents__body {
+.orrery-agents__body {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
@@ -49,30 +49,30 @@
 
 /* ---------- one host, and its agents ---------- */
 
-.orca-agents__host,
-.orca-agents__claims {
+.orrery-agents__host,
+.orrery-agents__claims {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
 }
 
-.orca-agents__host-head {
+.orrery-agents__host-head {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
 }
 /* type: mono-strong */
-.orca-agents__host-id {
+.orrery-agents__host-id {
   margin: 0;
   font-family: var(--font-mono);
   font-weight: 500;
 }
 /* type: caption. The transport is the second thing about a host, not the first. */
-.orca-agents__transport {
+.orrery-agents__transport {
   color: var(--ink-secondary);
 }
 /* type: caption */
-.orca-agents__host-count {
+.orrery-agents__host-count {
   margin-left: auto;
   color: var(--ink-secondary);
   white-space: nowrap;
@@ -84,7 +84,7 @@
    window — gets one card as wide as the pane rather than a card that runs out past its edge,
    which is what the card's own header and roles are built to give way inside. The same
    floor `resources.css` gives its cards. */
-.orca-agents__grid {
+.orrery-agents__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 34ch), 1fr));
   gap: var(--space-3);
@@ -93,26 +93,26 @@
 
 /* ---------- inside a card ---------- */
 
-/* The metric block spans the card, under the roles: `.orca-agent` is a three-column grid and
+/* The metric block spans the card, under the roles: `.orrery-agent` is a three-column grid and
    these are label/value pairs rather than a fourth column. */
-.orca-agents__meta {
+.orrery-agents__meta {
   grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
-.orca-agents__metric-row {
+.orrery-agents__metric-row {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-3);
 }
 /* type: caption */
-.orca-agents__metric-label {
+.orrery-agents__metric-label {
   color: var(--ink-secondary);
 }
 /* type: caption. The honest reading of `unknown`, not a placeholder (#222). */
-.orca-agents__unknown {
+.orrery-agents__unknown {
   color: var(--ink-secondary);
 }
 
@@ -120,7 +120,7 @@
    from a machine and truncating it loses the half that says what to do — which is allowed
    here because a card is not a row (rule 9 is about rows).
    type: mono-log */
-.orca-agents__error {
+.orrery-agents__error {
   grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
@@ -130,13 +130,13 @@
   color: var(--status-failed);
   overflow-wrap: anywhere;
 }
-.orca-agents__error-code {
+.orrery-agents__error-code {
   color: var(--ink-secondary);
 }
 
 /* ---------- the claims region ---------- */
 
-.orca-agents__claim-list {
+.orrery-agents__claim-list {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -144,7 +144,7 @@
   flex-direction: column;
   gap: var(--space-1);
 }
-.orca-agents__claim {
+.orrery-agents__claim {
   display: flex;
   align-items: baseline;
   gap: var(--space-3);
@@ -155,7 +155,7 @@
 }
 /* The title is the one elastic column; everything else is sized to its content. It holds
    the title and the work item's token (`ObjectId`), and the title is the part that is cut. */
-.orca-agents__claim-title {
+.orrery-agents__claim-title {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -166,14 +166,14 @@
    own word — the bug the run tree had and fixed in its own stylesheet alone. */
 /* The run column: the run's name, cut at its end, then its token, which never is
    (`ObjectId`). Wide enough for a token and a name worth reading beside it. type: label */
-.orca-agents__claim-run {
+.orrery-agents__claim-run {
   flex: none;
   width: 28ch;
   min-width: 0;
   overflow: hidden;
 }
 /* type: caption */
-.orca-agents__none {
+.orrery-agents__none {
   color: var(--ink-secondary);
 }
 
@@ -182,12 +182,12 @@
 /* The cards and the inspector, side by side. One column until a panel is open, which is why
    the modifier is on the container rather than a width on the panel: with nothing open the
    cards have the whole pane and the grid's `auto-fill` uses it. */
-.orca-agents__split {
+.orrery-agents__split {
   display: flex;
   flex: 1;
   min-height: 0;
 }
-.orca-agents__split > .orca-agents__body {
+.orrery-agents__split > .orrery-agents__body {
   flex: 1;
   min-width: 0;
 }
@@ -195,21 +195,21 @@
 /* ---------- the two writes (#176) ---------- */
 
 /* The card's action row, under everything else the card says. */
-.orca-agents__actions {
+.orrery-agents__actions {
   grid-column: 1 / -1;
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
 }
 
-.orca-agents__claim-release {
+.orrery-agents__claim-release {
   flex: none;
 }
 
 /* What the release said, on the row it was about. It wraps, because it is a sentence from
    the daemon explaining what releasing did *not* fix and half of it is the useful half.
    type: caption */
-.orca-agents__claim-note {
+.orrery-agents__claim-note {
   flex-basis: 100%;
   color: var(--ink-secondary);
   overflow-wrap: anywhere;
@@ -218,23 +218,23 @@
    re-read no longer has — as the section's own caption line, under its heading. It wraps
    for the reason the row's note does; it is not a row, so it has no line count to keep.
    type: caption */
-.orca-agents__claims-note {
+.orrery-agents__claims-note {
   color: var(--ink-secondary);
   overflow-wrap: anywhere;
 }
-.orca-agents__claim-note--failed,
-.orca-agents__claims-note--failed {
+.orrery-agents__claim-note--failed,
+.orrery-agents__claims-note--failed {
   color: var(--status-failed);
 }
 
 /* A claim with a second line to draw is a declared two-line variant, not a row that grew
    (RULES.md rule 9): exactly two `--row-h`, the bound height doubled and never restated,
-   the same arithmetic `.orca-list--two-line` uses. The base row above stays one line and
+   the same arithmetic `.orrery-list--two-line` uses. The base row above stays one line and
    keeps its `nowrap` columns; only the modifier wraps, and only the note wraps onto the
    second line, because only the modifier is on a row that has one. Two things are that
    second line: a release's result, after it, and the consequence while the row is armed
    and asking — one at a time, so the variant is never taller than two lines. */
-.orca-agents__claim--note {
+.orrery-agents__claim--note {
   flex-wrap: wrap;
   height: calc(var(--row-h) * 2);
   min-height: calc(var(--row-h) * 2);
@@ -248,11 +248,11 @@
    reason the palette's armed row gives too. The colour is not the only thing that changed:
    the control is now Keep and ✕ Confirm release, and the row has a second line saying what
    releasing does. */
-.orca-agents__claim--armed {
+.orrery-agents__claim--armed {
   border-color: var(--status-failed);
 }
 /* Keep, then Confirm: the safe choice first, where focus lands. */
-.orca-agents__claim-ask {
+.orrery-agents__claim-ask {
   flex: none;
   display: inline-flex;
   align-items: baseline;
@@ -260,15 +260,15 @@
 }
 /* The failed run's ✕ at the chip's glyph size, leading the word it belongs to — the same
    glyph and size the palette's danger row and a danger menu item lead with. */
-.orca-agents__claim-glyph {
+.orrery-agents__claim-glyph {
   font-size: var(--icon-sm);
   line-height: 1;
 }
 /* What releasing does, as the armed row's second line. Unlike the daemon's note above, it is
-   ORCA's own sentence and it leads with its subject, so it truncates at its end rather than
+   Orrery's own sentence and it leads with its subject, so it truncates at its end rather than
    wrapping out of the row's two lines (rule 9) — a narrow pane still shows what it is about,
    the whole sentence is in its title, and Confirm is described by it for a screen reader. */
-.orca-agents__claim-consequence {
+.orrery-agents__claim-consequence {
   min-width: 0;
   overflow: hidden;
   overflow-wrap: normal;
@@ -280,7 +280,7 @@
 
 /* The same column beside the cards the policy panel takes, and the same width token: one
    panel at a time is open there. */
-.orca-connect {
+.orrery-connect {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -291,14 +291,14 @@
   background: var(--surface-raised);
   overflow-y: auto;
 }
-.orca-connect__head,
-.orca-connect__row {
+.orrery-connect__head,
+.orrery-connect__row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
 }
 /* type: caption */
-.orca-connect__steps {
+.orrery-connect__steps {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
@@ -307,10 +307,10 @@
   list-style: none;
   color: var(--ink-secondary);
 }
-.orca-connect__step--current {
+.orrery-connect__step--current {
   color: var(--ink-primary);
 }
-.orca-connect__section {
+.orrery-connect__section {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -319,28 +319,28 @@
   padding: 0;
   border: none;
 }
-.orca-connect__choice {
+.orrery-connect__choice {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
 }
-.orca-connect__note {
+.orrery-connect__note {
   color: var(--ink-secondary);
 }
-.orca-connect__caution {
+.orrery-connect__caution {
   color: var(--status-failed);
 }
-.orca-connect__ok {
+.orrery-connect__ok {
   color: var(--status-succeeded);
 }
-.orca-connect__command {
+.orrery-connect__command {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
 /* A command or the entry to be written, exactly as it is: it wraps rather than scrolls, since
    a copied command is read whole before it is run. type: mono-body */
-.orca-connect__entry {
+.orrery-connect__entry {
   margin: 0;
   padding: var(--space-2);
   border: var(--stroke-hairline) solid var(--border-hairline);
@@ -350,7 +350,7 @@
   overflow-wrap: anywhere;
 }
 /* A device code, large enough to read across to another screen. type: mono-body */
-.orca-connect__code {
+.orrery-connect__code {
   padding: var(--space-1) var(--space-2);
   border: var(--stroke-hairline) solid var(--border-hairline);
   border-radius: var(--radius-sm);
@@ -359,7 +359,7 @@
   user-select: all;
 }
 /* type: caption */
-.orca-connect__problems {
+.orrery-connect__problems {
   margin: 0;
   padding-left: var(--space-4);
   color: var(--status-failed);

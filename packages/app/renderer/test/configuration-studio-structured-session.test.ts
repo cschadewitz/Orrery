@@ -5,7 +5,7 @@ import {
   type ConfigApplyResult,
   type ConfigGenerationStatus,
   type ConfigSetResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { BridgeResult } from "../../src/bridge.js";
 import { StructuredEditorSession } from "../src/config/structured-form/editor-session.js";
 import type {

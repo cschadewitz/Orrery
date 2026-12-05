@@ -13,17 +13,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentRegistry, LocalHost, openClaudeSdkSession, type OpenSessionOptions } from "@orca/agents";
+import { AgentRegistry, LocalHost, openClaudeSdkSession, type OpenSessionOptions } from "@orrery/agents";
 import {
-  parseOrcaConfig,
+  parseOrreryConfig,
   parseWorkflow,
   TemplateRegistry,
   validateWorkflow,
   WorkflowRegistry,
-  type OrcaEvent,
-} from "@orca/core";
-import { GitWorktreeProvider, LocalWorkspaceProvider, Orchestrator, type WorkspaceProvider } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+  type OrreryEvent,
+} from "@orrery/core";
+import { GitWorktreeProvider, LocalWorkspaceProvider, Orchestrator, type WorkspaceProvider } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 const STAND_IN = fileURLToPath(new URL("../../agents/test/fixtures/claude-sdk-stand-in.mjs", import.meta.url));
 
@@ -52,7 +52,7 @@ let claude: string;
 let log: string;
 let transcripts: string;
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-fork-1140-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-fork-1140-")));
   repo = join(dir, "repo");
   claude = join(dir, "claude");
   log = join(dir, "stand-in.log");
@@ -65,7 +65,7 @@ beforeEach(async () => {
   await writeFile(claude, `#!/bin/sh\nexec "${process.execPath}" "${STAND_IN}" "$@"\n`);
   await chmod(claude, 0o755);
   // Forking is incubating until verified against the real Claude Code.
-  vi.stubEnv("ORCA_INCUBATING", "session-fork");
+  vi.stubEnv("ORRERY_INCUBATING", "session-fork");
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -73,7 +73,7 @@ afterEach(async () => {
 });
 
 function orchestrator(workspaceProvider: WorkspaceProvider, workflow = forking) {
-  const config = parseOrcaConfig({
+  const config = parseOrreryConfig({
     secrets: { "deploy-a": { host: "local", provider: "env", name: "DEPLOY_A" } },
     agents: [{ id: "claude", command: "unused", roles: ["coder"], sessionMode: "per-run" }],
   });
@@ -108,8 +108,8 @@ function orchestrator(workspaceProvider: WorkspaceProvider, workflow = forking) 
   return { o, stores, opened };
 }
 
-const of = <T extends OrcaEvent["type"]>(events: OrcaEvent[], type: T) =>
-  events.filter((e): e is Extract<OrcaEvent, { type: T }> => e.type === type);
+const of = <T extends OrreryEvent["type"]>(events: OrreryEvent[], type: T) =>
+  events.filter((e): e is Extract<OrreryEvent, { type: T }> => e.type === type);
 
 describe("forking a step's Claude session through a run (#1140)", () => {
   it("branches impl's session at its start and at its end, each in a worktree of its own", async () => {
@@ -160,7 +160,7 @@ describe("forking a step's Claude session through a run (#1140)", () => {
       const step = stepOf(i === 0 ? "reviewStart" : "reviewEnd");
       expect(f.cwd).toBe(join(dir, "worktrees", "forks", step.id));
       expect(execFileSync("git", ["symbolic-ref", "--short", "HEAD"], { cwd: f.cwd, encoding: "utf8" }).trim()).toBe(
-        `orca/forks/${step.id}`,
+        `orrery/forks/${step.id}`,
       );
     }
 
@@ -199,7 +199,7 @@ describe("forking a step's Claude session through a run (#1140)", () => {
   });
 
   it("opens no fork while forking is still incubating", async () => {
-    vi.stubEnv("ORCA_INCUBATING", "");
+    vi.stubEnv("ORRERY_INCUBATING", "");
     const { o, opened } = orchestrator(
       new GitWorktreeProvider({
         host: new LocalHost({ id: "local", type: "local" }),

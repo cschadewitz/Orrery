@@ -5,12 +5,12 @@ import { link, lstat, mkdir, open, readdir, unlink } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 
 const KEY_FILE = ".execution-key";
 /**
  * The key of a private directory in a store switched to SQLite (#339). The switch hard-links the
- * key here, then puts a marker that is not a key at {@link KEY_FILE}, so a released ORCA that
+ * key here, then puts a marker that is not a key at {@link KEY_FILE}, so a released Orrery that
  * never reads the store's format marker (v0.7.0) finds its key unreadable and refuses the store
  * before writing anything, rather than writing records beside a database it does not know.
  * Where this file exists it is the directory's key; it is never created.
@@ -45,7 +45,7 @@ const EnvelopeSchema = z.strictObject({
 });
 
 const unreadable = () =>
-  new OrcaError(
+  new OrreryError(
     "RUN_STATE",
     "protected execution record or key is missing, invalid or unreadable",
     protectedDiagnostic,
@@ -57,8 +57,8 @@ const protectedDiagnostic = Object.freeze({ diagnostics: Object.freeze({ protect
 // Identity, not an error code/message or caller-supplied data, selects a fixed diagnostic.
 // Reconstruct at the boundary so even a mutated internal error cannot carry plaintext.
 const safeFailures = new WeakMap<object, "record" | "limit">();
-export function protectedRecordInvalid(): OrcaError {
-  const error = new OrcaError("RUN_STATE", "protected execution record is missing or invalid", protectedDiagnostic);
+export function protectedRecordInvalid(): OrreryError {
+  const error = new OrreryError("RUN_STATE", "protected execution record is missing or invalid", protectedDiagnostic);
   safeFailures.set(error, "record");
   return error;
 }
@@ -97,18 +97,18 @@ interface PrivateObservation {
   count: number;
   maxRecords: number;
   active: boolean;
-  failure?: OrcaError;
+  failure?: OrreryError;
 }
 // Async context owns capture. No module state nor a store instance holds
 // observations, plaintext, keys, or an authority reusable by another request.
 const privateObservation = new AsyncLocalStorage<PrivateObservation>();
-class ObservationLimitError extends OrcaError {
+class ObservationLimitError extends OrreryError {
   constructor() {
     super("RUN_STATE", "protected execution observation exceeds record limit");
     safeFailures.set(this, "limit");
   }
 }
-function observationError(error: unknown): OrcaError {
+function observationError(error: unknown): OrreryError {
   const diagnostic = safeFailures.get(error as object);
   const failure =
     diagnostic === "record"
@@ -587,7 +587,7 @@ export async function readPrivateJsonBatch<T>(
       }),
     );
     let result: T | undefined;
-    let failure: OrcaError | undefined;
+    let failure: OrreryError | undefined;
     try {
       result = await validate(records);
     } catch (error) {
@@ -633,6 +633,6 @@ export async function writePrivateJson(dir: string, name: string, value: unknown
     };
     return await publish(dir, name, Buffer.from(JSON.stringify(envelope) + "\n"));
   } catch {
-    throw new OrcaError("RUN_STATE", "protected execution record or key could not be written safely");
+    throw new OrreryError("RUN_STATE", "protected execution record or key could not be written safely");
   }
 }

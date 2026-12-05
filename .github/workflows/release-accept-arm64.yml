@@ -11,12 +11,12 @@
 #    first, so the new one is accepted as an upgrade over it (fresh install only when the
 #    full, successfully read release list has none, as before #889; feed-arches.js baseline);
 # 3. installs the new one silently per-user, as the updater does, and checks that Windows
-#    reports the version, that the installed ORCA.exe is an ARM64 binary signed by the same
+#    reports the version, that the installed Orrery.exe is an ARM64 binary signed by the same
 #    publisher, and that the app starts and its window reaches a live connection to its
 #    bundled daemon (tools/deploy/windows-launch-check.js);
 # 4. uploads the run's evidence (`arm64-acceptance-evidence`: release id, version, source
 #    commit, installer digest, mode and prior version/digest), then records
-#    `<!-- orca-arm64-accepted: RUN sha256:HEX -->` in the draft's notes, pointing at it.
+#    `<!-- orrery-arm64-accepted: RUN sha256:HEX -->` in the draft's notes, pointing at it.
 #
 # Release (publish final) and the feed verify that record against this run and its evidence
 # (tools/deploy/feed-arches.js verify) before publishing or serving arm64. The
@@ -94,7 +94,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p accept/new accept/previous
-          new="accept/new/ORCA-$VERSION-win-arm64.exe"
+          new="accept/new/Orrery-$VERSION-win-arm64.exe"
           gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$ASSET" > "$new"
           [[ "sha256:$(sha256sum "$new" | cut -d' ' -f1)" == "$DIGEST" ]] || { echo "::error::downloaded bytes are not $DIGEST"; exit 1; }
           gh api --paginate "repos/$REPO/releases" --jq '.[]' | jq -s . > releases.json
@@ -108,7 +108,7 @@ jobs:
           previous="" previous_digest=""
           if [[ -n "$base" ]]; then
             read -r previous previous_digest previous_asset <<<"$base"
-            file="accept/previous/ORCA-$previous-win-arm64.exe"
+            file="accept/previous/Orrery-$previous-win-arm64.exe"
             gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$previous_asset" > "$file"
             [[ "sha256:$(sha256sum "$file" | cut -d' ' -f1)" == "$previous_digest" ]] ||
               { echo "::error::$file is not its published $previous_digest"; exit 1; }
@@ -164,7 +164,7 @@ jobs:
       - name: Verify the installers' signatures, timestamps and publisher
         run: |
           $ErrorActionPreference = 'Stop'
-          if (-not $env:EXPECTED) { throw 'ORCA_FEED_PUBLISHER_CN is not set' }
+          if (-not $env:EXPECTED) { throw 'ORRERY_FEED_PUBLISHER_CN is not set' }
           foreach ($file in Get-ChildItem -Path accept -Recurse -File -Filter *.exe) {
             $sig = Get-AuthenticodeSignature -LiteralPath $file.FullName
             $cn = if ($sig.SignerCertificate) { $sig.SignerCertificate.GetNameInfo('SimpleName', $false) } else { '' }
@@ -177,40 +177,40 @@ jobs:
       - name: Install, over the Latest release's arm64 build when there is one
         run: |
           $ErrorActionPreference = 'Stop'
-          function Install-Orca([string] $installer, [string] $version) {
+          function Install-Orrery([string] $installer, [string] $version) {
             $process = Start-Process -FilePath $installer -ArgumentList '/S' -Wait -PassThru
             if ($process.ExitCode -ne 0) { throw "$installer exited $($process.ExitCode)" }
             $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
-              Where-Object DisplayName -like 'ORCA*'
-            if (@($entry).Count -ne 1) { throw "expected one ORCA uninstall entry, found $(@($entry).Count)" }
+              Where-Object DisplayName -like 'Orrery*'
+            if (@($entry).Count -ne 1) { throw "expected one Orrery uninstall entry, found $(@($entry).Count)" }
             if ($entry.DisplayVersion -ne $version) { throw "Windows reports $($entry.DisplayVersion), not $version" }
-            # electron-builder writes no InstallLocation; DisplayIcon is "<install dir>\ORCA.exe,0".
+            # electron-builder writes no InstallLocation; DisplayIcon is "<install dir>\Orrery.exe,0".
             $exe = ($entry.DisplayIcon -replace ',\d+$', '').Trim('"')
             if (-not (Test-Path $exe)) { throw "missing $exe" }
             Write-Host "installed $version at $exe"
             return $exe
           }
           if ($env:PREVIOUS) {
-            $null = Install-Orca "accept/previous/ORCA-$($env:PREVIOUS)-win-arm64.exe" $env:PREVIOUS
+            $null = Install-Orrery "accept/previous/Orrery-$($env:PREVIOUS)-win-arm64.exe" $env:PREVIOUS
           }
-          $exe = Install-Orca "accept/new/ORCA-$($env:VERSION)-win-arm64.exe" $env:VERSION
+          $exe = Install-Orrery "accept/new/Orrery-$($env:VERSION)-win-arm64.exe" $env:VERSION
           # IMAGE_FILE_MACHINE_ARM64 (0xAA64) in the PE header: native arm64, not emulated x64.
           $bytes = [System.IO.File]::ReadAllBytes($exe)
           $pe = [BitConverter]::ToInt32($bytes, 0x3C)
           $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
-          "ORCA.exe machine: 0x{0:X4}" -f $machine
-          if ($machine -ne 0xAA64) { throw ("ORCA.exe is not an ARM64 binary (0x{0:X4})" -f $machine) }
+          "Orrery.exe machine: 0x{0:X4}" -f $machine
+          if ($machine -ne 0xAA64) { throw ("Orrery.exe is not an ARM64 binary (0x{0:X4})" -f $machine) }
           $sig = Get-AuthenticodeSignature -LiteralPath $exe
           $cn = if ($sig.SignerCertificate) { $sig.SignerCertificate.GetNameInfo('SimpleName', $false) } else { '' }
-          if ($sig.Status -ne 'Valid' -or $cn -ne $env:EXPECTED) { throw "installed ORCA.exe is not validly signed by '$($env:EXPECTED)'" }
-          "ORCA_EXECUTABLE=$exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          if ($sig.Status -ne 'Valid' -or $cn -ne $env:EXPECTED) { throw "installed Orrery.exe is not validly signed by '$($env:EXPECTED)'" }
+          "ORRERY_EXECUTABLE=$exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
       - name: Start it and wait for a live connection to its bundled daemon
-        run: node tools/deploy/windows-launch-check.js "$env:ORCA_EXECUTABLE"
+        run: node tools/deploy/windows-launch-check.js "$env:ORRERY_EXECUTABLE"
 
       - name: Stop anything left running
         if: always()
-        run: Get-Process ORCA -ErrorAction SilentlyContinue | Stop-Process -Force
+        run: Get-Process Orrery -ErrorAction SilentlyContinue | Stop-Process -Force
 
   record:
     # The name is the durable receipt (tools/deploy/feed-arches.js receipt): a later release's

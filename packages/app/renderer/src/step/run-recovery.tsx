@@ -3,7 +3,7 @@
  *
  * It sits in the run summary (no step selected), below the run's error, and draws exactly what
  * `runs.recovery` answers: the three options with why each is or is not available, the steps
- * whose effect outside ORCA nobody can confirm, and the checkpoints a new attempt could start
+ * whose effect outside Orrery nobody can confirm, and the checkpoints a new attempt could start
  * after. Nothing here guesses: a sentence about a blocker is the daemon's own, from
  * `RECOVERY_BLOCKER_TEXT`, and an option the daemon calls blocked has no button.
  *
@@ -39,7 +39,7 @@ import {
   type RecoveryStep,
   type RunsGetResult,
   type RunsRestoreFilesResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { BridgeResult, RecoveryIntentOutcome, RecoveryIntentView } from "../../../src/bridge.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useConnection, useWritability } from "../chrome/use-connection.js";
@@ -84,11 +84,11 @@ export function RunRecovery({ detail, onOpenRun }: RunRecoveryProps): JSX.Elemen
   const runId = detail.run.id;
   const status = detail.run.status;
 
-  const bridge = window.orca.runs;
+  const bridge = window.orrery.runs;
   const readable = connection.methods.includes(RUNS_RECOVERY_METHOD) && bridge.recovery !== undefined;
   const reviewable = connection.methods.includes(RUNS_REVIEW_EFFECT_METHOD) && bridge.reviewEffect !== undefined;
   const restorable = connection.methods.includes(RUNS_RESTORE_FILES_METHOD) && bridge.restoreFiles !== undefined;
-  const intentsBridge = window.orca.recoveryIntents;
+  const intentsBridge = window.orrery.recoveryIntents;
   const recoverable = connection.methods.includes(RUNS_RECOVER_METHOD) && intentsBridge !== undefined;
   const shown = readable && !QUIET.has(status);
 
@@ -277,19 +277,19 @@ export function RunRecovery({ detail, onOpenRun }: RunRecoveryProps): JSX.Elemen
   if (!shown) return null;
 
   return (
-    <section className="orca-recovery" aria-label="Recovery">
-      <Text style="eyebrow" as="div" className="orca-inspector__group">
+    <section className="orrery-recovery" aria-label="Recovery">
+      <Text style="eyebrow" as="div" className="orrery-inspector__group">
         Recovery
       </Text>
 
       {load.phase === "loading" && (
-        <Text style="caption" className="orca-faint" as="div">
+        <Text style="caption" className="orrery-faint" as="div">
           Reading how this run could be recovered…
         </Text>
       )}
       {load.phase === "error" && (
-        <div className="orca-recovery__row">
-          <Text style="label" as="div" className="orca-step__error">
+        <div className="orrery-recovery__row">
+          <Text style="label" as="div" className="orrery-step__error">
             {`${load.error.code}: ${load.error.message}`}
           </Text>
           <Button size="sm" tone="ghost" onClick={refresh}>
@@ -300,9 +300,9 @@ export function RunRecovery({ detail, onOpenRun }: RunRecoveryProps): JSX.Elemen
 
       {load.phase === "ready" && (
         <>
-          <ul className="orca-recovery__list" aria-label="Recovery options">
+          <ul className="orrery-recovery__list" aria-label="Recovery options">
             {options.map((option) => (
-              <li key={option.kind} className="orca-recovery__item">
+              <li key={option.kind} className="orrery-recovery__item">
                 <Text style="label" as="div">
                   {`${KIND_LABEL[option.kind]}: ${READINESS_LABEL[option.readiness]}`}
                 </Text>
@@ -312,36 +312,36 @@ export function RunRecovery({ detail, onOpenRun }: RunRecoveryProps): JSX.Elemen
           </ul>
 
           {load.assessment.drift && (
-            <Text style="caption" className="orca-faint" as="div">
+            <Text style="caption" className="orrery-faint" as="div">
               {driftSentence(load.assessment)}
             </Text>
           )}
 
           {load.assessment.uncertain.length > 0 && (
             <>
-              <Text style="eyebrow" as="div" className="orca-inspector__group">
+              <Text style="eyebrow" as="div" className="orrery-inspector__group">
                 {`Needs review (${load.assessment.uncertain.length})`}
               </Text>
-              <Text style="caption" className="orca-faint" as="div">
-                These steps may have changed the workspace or systems outside ORCA and did not finish. Check what each
+              <Text style="caption" className="orrery-faint" as="div">
+                These steps may have changed the workspace or systems outside Orrery and did not finish. Check what each
                 did before anything runs it again.
               </Text>
-              <ul className="orca-recovery__list" aria-label="Steps that need review">
+              <ul className="orrery-recovery__list" aria-label="Steps that need review">
                 {load.assessment.uncertain.map((step) => {
                   const subject = `abandon:${step.stepRunId}`;
                   const restoreSubject = `restore:${step.stepRunId}`;
                   return (
-                    <li key={step.stepRunId} className="orca-recovery__item">
+                    <li key={step.stepRunId} className="orrery-recovery__item">
                       <Text style="mono-id" as="div">{`${step.nodeId} · attempt ${step.attempt}`}</Text>
                       {step.fileCheckpoint && (
-                        <Text style="caption" className="orca-faint" as="div">
+                        <Text style="caption" className="orrery-faint" as="div">
                           {step.filesRestore
                             ? filesRestoreCaption(step.filesRestore)
-                            : "Reviewing leaves the files as they are. Restoring puts back the files Claude edited in this step, in place, only if nobody changed them since. Restore only while nothing else is editing them: ORCA cannot keep other editors out. Changes made by shell commands or other tools stay."}
+                            : "Reviewing leaves the files as they are. Restoring puts back the files Claude edited in this step, in place, only if nobody changed them since. Restore only while nothing else is editing them: Orrery cannot keep other editors out. Changes made by shell commands or other tools stay."}
                         </Text>
                       )}
                       {step.fileCheckpoint && !step.filesRestore && restorable && (
-                        <div className="orca-recovery__actions">
+                        <div className="orrery-recovery__actions">
                           <Button
                             size="sm"
                             disabled={!writability.can || pending !== undefined}
@@ -355,11 +355,11 @@ export function RunRecovery({ detail, onOpenRun }: RunRecoveryProps): JSX.Elemen
                         </div>
                       )}
                       {step.review !== undefined ? (
-                        <Text style="caption" className="orca-faint" as="div">
+                        <Text style="caption" className="orrery-faint" as="div">
                           {step.review === "run-again" ? "Marked to run again." : "Abandoned."}
                         </Text>
                       ) : reviewable ? (
-                        <div className="orca-recovery__actions">
+                        <div className="orrery-recovery__actions">
                           <Button
                             size="sm"
                             disabled={!writability.can || pending !== undefined}
@@ -388,26 +388,26 @@ export function RunRecovery({ detail, onOpenRun }: RunRecoveryProps): JSX.Elemen
 
           {intents.length > 0 && (
             <>
-              <Text style="eyebrow" as="div" className="orca-inspector__group">
+              <Text style="eyebrow" as="div" className="orrery-inspector__group">
                 {intents.some((i) => i.attemptRunId === undefined) ? "Unresolved recovery" : "Started recovery"}
               </Text>
-              <ul className="orca-recovery__list" aria-label="Recovery in progress">
+              <ul className="orrery-recovery__list" aria-label="Recovery in progress">
                 {intents.map((intent) => {
                   const point = load.assessment.checkpoints.find((c) => c.stepRunId === intent.checkpoint);
                   const label = point?.nodeId ?? intent.checkpoint;
                   return (
-                    <li key={intent.id} className="orca-recovery__item">
+                    <li key={intent.id} className="orrery-recovery__item">
                       <Text style="mono-id" as="div">
                         {point ? `${point.nodeId} · attempt ${point.attempt}` : label}
                       </Text>
-                      <Text style="caption" className="orca-faint" as="div">
+                      <Text style="caption" className="orrery-faint" as="div">
                         {intent.attemptRunId !== undefined
                           ? "This recovery started an attempt. Open it to see how it is going."
                           : intent.reserved
                             ? "The daemon reserved this attempt and has not confirmed it was created. Finish it; nothing new starts."
                             : "This start has no definite answer yet. Asking again uses the same request, so it cannot start a second attempt."}
                       </Text>
-                      <div className="orca-recovery__actions">
+                      <div className="orrery-recovery__actions">
                         {intent.attemptRunId !== undefined ? (
                           <>
                             <Button size="sm" tone="primary" onClick={() => onOpenRun?.(intent.attemptRunId!)}>
@@ -457,19 +457,19 @@ export function RunRecovery({ detail, onOpenRun }: RunRecoveryProps): JSX.Elemen
 
           {checkpoints.length > 0 && (
             <>
-              <Text style="eyebrow" as="div" className="orca-inspector__group">
+              <Text style="eyebrow" as="div" className="orrery-inspector__group">
                 {`Checkpoints (${checkpoints.length})`}
               </Text>
-              <ul className="orca-recovery__list" aria-label="Checkpoints">
+              <ul className="orrery-recovery__list" aria-label="Checkpoints">
                 {checkpoints.map((checkpoint) => (
-                  <li key={checkpoint.stepRunId} className="orca-recovery__item">
+                  <li key={checkpoint.stepRunId} className="orrery-recovery__item">
                     <Text style="mono-id" as="div">{`${checkpoint.nodeId} · attempt ${checkpoint.attempt}`}</Text>
-                    <Text style="caption" className="orca-faint" as="div">
+                    <Text style="caption" className="orrery-faint" as="div">
                       {`${READINESS_LABEL[checkpoint.readiness]} · reuses ${checkpoint.reused.length}, ${checkpoint.ranAfter.length} ran after it last time`}
                     </Text>
                     <Reasons blockers={checkpoint.blockers} unverified={checkpoint.unverified} />
                     {recoverable && checkpoint.readiness !== "blocked" && (
-                      <div className="orca-recovery__actions">
+                      <div className="orrery-recovery__actions">
                         <Button
                           size="sm"
                           tone="primary"
@@ -499,7 +499,7 @@ export function RunRecovery({ detail, onOpenRun }: RunRecoveryProps): JSX.Elemen
           style="caption"
           as="div"
           role="status"
-          className={report.failed ? "orca-recovery__report orca-recovery__report--failed" : "orca-recovery__report"}
+          className={report.failed ? "orrery-recovery__report orrery-recovery__report--failed" : "orrery-recovery__report"}
         >
           {report.message}
         </Text>
@@ -517,7 +517,7 @@ function Reasons({
 }): JSX.Element | null {
   if (blockers.length === 0 && unverified.length === 0) return null;
   return (
-    <ul className="orca-recovery__reasons">
+    <ul className="orrery-recovery__reasons">
       {blockers.map((blocker) => (
         <li key={blocker}>
           <Text style="caption">{RECOVERY_BLOCKER_TEXT[blocker]}</Text>
@@ -525,7 +525,7 @@ function Reasons({
       ))}
       {unverified.map((point) => (
         <li key={point}>
-          <Text style="caption" className="orca-faint">
+          <Text style="caption" className="orrery-faint">
             {RECOVERY_UNVERIFIED_TEXT[point]}
           </Text>
         </li>
@@ -562,7 +562,7 @@ export function filesRestoredSentence(restore: RunsRestoreFilesResult["restore"]
     case "partial":
       return `Some files were put back; ${counted(unconfirmed, "file")} could not be confirmed. Check ${unconfirmed === 1 ? "it" : "them"}.${others}`;
     case "uncertain":
-      return `Claude Code's answer was lost${reason}. Check the files Claude edited; ORCA will not ask again.${others}`;
+      return `Claude Code's answer was lost${reason}. Check the files Claude edited; Orrery will not ask again.${others}`;
     case "failed":
       return `Claude Code did not put the files back${reason}. They are as Claude left them.${others}`;
     case "withdrawn":

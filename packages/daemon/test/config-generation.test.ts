@@ -2,8 +2,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseOrcaConfig } from "@orca/core";
-import { InMemoryWorkflowVersionStore } from "@orca/store";
+import { parseOrreryConfig } from "@orrery/core";
+import { InMemoryWorkflowVersionStore } from "@orrery/store";
 import { ConfigurationGenerations, type GenerationSnapshot } from "../../engine/src/configuration-generation.js";
 import { ConfigModel } from "../src/config-model.js";
 const dirs: string[] = [];
@@ -11,7 +11,7 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-generation-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-generation-"));
   dirs.push(dir);
   const records = new Map<string, GenerationSnapshot>();
   const generations = new ConfigurationGenerations({
@@ -25,7 +25,7 @@ async function fixture() {
     loadAssets: async () => ({ workflows: [], templates: [] }),
     admission: { validateStartRun: async () => {}, startRun: async () => "unused" },
   });
-  await generations.initialize(parseOrcaConfig({}), "");
+  await generations.initialize(parseOrreryConfig({}), "");
   return { dir, generations, model: new ConfigModel({ configDir: dir, generations }) };
 }
 describe("config generation file boundary", () => {
@@ -70,13 +70,13 @@ describe("config generation file boundary", () => {
   it("external edits are observed on read and manual apply refuses invalid/restart-required candidates", async () => {
     const { model, dir, generations } = await fixture();
     const id = generations.current.snapshot.id;
-    await writeFile(join(dir, "orca.config.yaml"), "storeDir: another");
+    await writeFile(join(dir, "orrery.config.yaml"), "storeDir: another");
     let saved = await model.get();
     expect(saved.generation?.state).toBe("restart-required");
     expect((await model.apply({ expectedRevision: saved.config.revision, expectedGeneration: id })).outcome).toBe(
       "restart-required",
     );
-    await writeFile(join(dir, "orca.config.yaml"), "secret: [invalid yaml");
+    await writeFile(join(dir, "orrery.config.yaml"), "secret: [invalid yaml");
     saved = await model.get();
     expect(saved.generation?.state).toBe("invalid");
     expect((await model.apply({ expectedRevision: saved.config.revision, expectedGeneration: id })).outcome).toBe(
@@ -96,7 +96,7 @@ describe("custom node types for the workflow editor (#1376)", () => {
       nodeTypes: () => ["agent", "custom:plan-await", "end", "custom:deploy"],
     });
     expect(() => generations.customNodeTypes()).toThrow();
-    await generations.initialize(parseOrcaConfig({}), "");
+    await generations.initialize(parseOrreryConfig({}), "");
     expect(generations.customNodeTypes()).toEqual(["custom:deploy", "custom:plan-await"]);
   });
 });

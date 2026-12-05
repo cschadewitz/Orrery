@@ -4,7 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { OrcaError, parseElicitationAnswer, type MutationActor, type OrcaEventInput } from "@orca/core";
+import { OrreryError, parseElicitationAnswer, type MutationActor, type OrreryEventInput } from "@orrery/core";
 import { HumanInputPending, heldByAgentTurn, type HumanInputPort, type HumanInputQuery } from "./human-input.js";
 
 export interface LiveDecisionIdentity {
@@ -27,7 +27,7 @@ export interface LiveInputBinding {
   /** Uses the already-held interpreter lease, including its mutation mutex. */
   withOwnership<T>(operation: () => Promise<T>): Promise<T>;
   /** Only called within withOwnership; must update both private/public projections. */
-  emitOwned(event: Omit<OrcaEventInput, "runId">): Promise<unknown>;
+  emitOwned(event: Omit<OrreryEventInput, "runId">): Promise<unknown>;
 }
 
 /** Explicit execution attachment, distinct from one-time input-answer authority. */
@@ -141,8 +141,8 @@ interface Pending {
 const IDENTITY_KEYS = ["instanceId", "sessionId", "turnId", "invocationId", "runId", "stepRunId", "requestId"] as const;
 
 /** Existing RUN_STATE envelope, with a machine-readable lifetime reason. No alternate error hierarchy. */
-function unavailable(state: LiveInputState): OrcaError {
-  return new OrcaError("RUN_STATE", `live permission callback is ${state}`, { liveInputState: state });
+function unavailable(state: LiveInputState): OrreryError {
+  return new OrreryError("RUN_STATE", `live permission callback is ${state}`, { liveInputState: state });
 }
 
 /** Internal daemon activity gate. New admission is distinct from existing-work producers; no authority/grant semantics. */
@@ -167,7 +167,7 @@ export class LiveHumanInput implements HumanInputPort {
   private closed = false;
 
   constructor(readonly instanceId: string) {
-    if (!instanceId) throw new OrcaError("CONFIG_INVALID", "live inputs require a daemon boot identity");
+    if (!instanceId) throw new OrreryError("CONFIG_INVALID", "live inputs require a daemon boot identity");
   }
 
   /** Internal observation token, never execution authority or a durable event cursor. */
@@ -342,11 +342,11 @@ export class LiveHumanInput implements HumanInputPort {
     // form the agent sent; anything else with one of the options it offered.
     if (entry.query.elicitation) parseElicitationAnswer(entry.query.elicitation, answer.optionId);
     else if (!entry.query.options.some((option) => option.id === answer.optionId))
-      throw new OrcaError("RUN_STATE", "the answer is not an offered option");
+      throw new OrreryError("RUN_STATE", "the answer is not an offered option");
     if (answer.standing === true && entry.query.kind !== "permission")
-      throw new OrcaError("NOT_SUPPORTED", "only a permission ask has a standing answer");
+      throw new OrreryError("NOT_SUPPORTED", "only a permission ask has a standing answer");
     if ((answer.standing === true) !== Boolean(afterAnswer))
-      throw new OrcaError("NOT_SUPPORTED", "standing answer requires its authorized writer");
+      throw new OrreryError("NOT_SUPPORTED", "standing answer requires its authorized writer");
     // Claim synchronously before any await, so concurrent responders cannot both enter.
     entry.state = "accepting";
     this.observationCounter++;
@@ -377,7 +377,7 @@ export class LiveHumanInput implements HumanInputPort {
           // Propagate to the owning prompt, so its interpreter parks rather than retrying
           // or executing an accepted tool after a failed standing write.
           entry.reject(new HumanInputPending(entry.query));
-          throw new OrcaError("INTERNAL", "answer recorded; standing permission failed; run must remain paused", {
+          throw new OrreryError("INTERNAL", "answer recorded; standing permission failed; run must remain paused", {
             answerRecorded: true,
             runId: entry.target.runId,
             requestId: entry.target.requestId,
@@ -426,7 +426,7 @@ export class LiveHumanInput implements HumanInputPort {
         }
         // A refused responder does not consume an otherwise live question. Loss of the
         // owning lease does, even when its heartbeat has not fired yet.
-        if (error instanceof OrcaError && error.code === "RUN_LEASED") {
+        if (error instanceof OrreryError && error.code === "RUN_LEASED") {
           entry.dispose(true);
           entry.resolve(undefined);
         } else {

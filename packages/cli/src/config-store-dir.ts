@@ -1,7 +1,7 @@
 /**
- * Name another store in a workspace's existing config (`storeDir`), durably: how `orca store
+ * Name another store in a workspace's existing config (`storeDir`), durably: how `orrery store
  * sqlite convert` (#339) puts a converted store in use. The rename of the rewritten file is the
- * one step that makes every ORCA started afterwards, released ones included, open the new store.
+ * one step that makes every Orrery started afterwards, released ones included, open the new store.
  *
  * YAML is edited as a document, so comments and layout around `storeDir` stay as they were; JSON
  * is rewritten with two-space indentation. The result must parse as a config naming exactly
@@ -14,8 +14,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { open, readFile, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { parse as parseYaml, parseDocument } from "yaml";
-import { OrcaError, parseOrcaConfig } from "@orca/core";
-import { CONFIG_FILE_LOCK, withFileLock } from "@orca/store";
+import { OrreryError, parseOrreryConfig } from "@orrery/core";
+import { CONFIG_FILE_LOCK, withFileLock } from "@orrery/store";
 import { CONFIG_FILENAMES, LEGACY_CONFIG_FILENAMES } from "./bootstrap.js";
 
 /** What a config held when it was read: its bytes' hash. */
@@ -39,7 +39,7 @@ export async function writeConfigStoreDir(
     `${file}.lock`,
     async () => {
       const stale = (why: string) =>
-        new OrcaError(
+        new OrreryError(
           "CONFIG_STALE",
           `${file} ${why} since the conversion began, so it was not changed. The converted store was left in place; run the conversion again to put it in use.`,
           { file },
@@ -52,7 +52,7 @@ export async function writeConfigStoreDir(
       const others = await otherConfigs(file);
       if (others.length) throw stale(`has ${others[0]} beside it`);
       const current = file.endsWith(".json") ? JSON.parse(saved) : parseYaml(saved);
-      if (resolve(configDir, parseOrcaConfig(current).storeDir) !== expected.source)
+      if (resolve(configDir, parseOrreryConfig(current).storeDir) !== expected.source)
         throw stale(`names another store than ${expected.source}`);
       return writeLocked(file, saved, value);
     },
@@ -62,7 +62,7 @@ export async function writeConfigStoreDir(
 
 /**
  * The other names a config may have that are present beside `file`. With more than one, which
- * config an ORCA opens depends on how it was started, so none is changed.
+ * config an Orrery opens depends on how it was started, so none is changed.
  */
 export async function otherConfigs(file: string): Promise<string[]> {
   const present: string[] = [];
@@ -96,13 +96,13 @@ async function writeLocked(file: string, saved: string, value: string): Promise<
     text = JSON.stringify({ ...raw, storeDir: value }, null, 2) + "\n";
   } else {
     const doc = parseDocument(saved);
-    if (doc.errors.length) throw new OrcaError("CONFIG_INVALID", `${file}: ${doc.errors[0]!.message}`);
+    if (doc.errors.length) throw new OrreryError("CONFIG_INVALID", `${file}: ${doc.errors[0]!.message}`);
     doc.set("storeDir", value);
     text = doc.toString();
   }
-  const parsed = parseOrcaConfig(file.endsWith(".json") ? JSON.parse(text) : parseYaml(text));
+  const parsed = parseOrreryConfig(file.endsWith(".json") ? JSON.parse(text) : parseYaml(text));
   if (parsed.storeDir !== value)
-    throw new OrcaError("CONFIG_INVALID", `${file}: the rewritten config does not name ${value} as its store`);
+    throw new OrreryError("CONFIG_INVALID", `${file}: the rewritten config does not name ${value} as its store`);
   const tmp = `${file}.${randomUUID()}.tmp`;
   try {
     const handle = await open(tmp, "wx", mode);

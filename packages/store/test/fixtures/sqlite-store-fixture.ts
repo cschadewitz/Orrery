@@ -6,7 +6,7 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/pro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect } from "vitest";
-import { parseWorkflow, RequestSchema, sha256 } from "@orca/core";
+import { parseWorkflow, RequestSchema, sha256 } from "@orrery/core";
 import {
   enterStoreFormat,
   fileStores,
@@ -15,10 +15,10 @@ import {
   SQLITE_METADATA_FILE,
   SQLITE_SWITCH_DIR,
   sqliteStores,
-} from "@orca/store";
+} from "@orrery/store";
 import { readPrivateJson, writePrivateJson } from "../../src/protected-file.js";
 
-export const store = async () => join(await mkdtemp(join(tmpdir(), "orca-legacy-fence-")), ".orca");
+export const store = async () => join(await mkdtemp(join(tmpdir(), "orrery-legacy-fence-")), ".orrery");
 export const refusal = (reason: string) => ({ code: "STORE_FORMAT", details: expect.objectContaining({ reason }) });
 
 export const workflow = parseWorkflow(`id: pinned\nname: Pinned\nstart: e\nnodes: { e: { type: end } }\nedges: []`);
@@ -66,7 +66,7 @@ export async function populated(at?: string): Promise<string> {
   );
   await files.workflows.put(workflow);
   await writePrivateJson(join(dir, "private-execution"), "record.json", { secret: 1 });
-  // A plain snapshot an ORCA before 0.7 pinned.
+  // A plain snapshot an Orrery before 0.7 pinned.
   await mkdir(join(dir, "workflows"), { recursive: true });
   await writeFile(join(dir, "workflows", "old@v1.json"), JSON.stringify(oldWorkflow));
   return dir;

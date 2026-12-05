@@ -6,15 +6,15 @@
  */
 import { appendFile } from "node:fs/promises";
 import { join } from "node:path";
-import { OrcaError } from "@orca/core";
-import { FileExecutionStore } from "@orca/store";
+import { OrreryError } from "@orrery/core";
+import { FileExecutionStore } from "@orrery/store";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
 import { RegisteredRetryClaims } from "../src/admission-retry.js";
 
 const [dir, resultFile, crash] = process.argv.slice(2) as [string, string, string?];
 const faults = {
-  conflict: () => new OrcaError("RUN_STATE", "conflict"),
-  limit: () => new OrcaError("RUN_STATE", "limit"),
+  conflict: () => new OrreryError("RUN_STATE", "conflict"),
+  limit: () => new OrreryError("RUN_STATE", "limit"),
 };
 const store = new FileRetryClaimStore({
   storeDir: dir,

@@ -1,23 +1,23 @@
 /**
  * Codex's questions and MCP servers' forms on the app-server route (#1170), against the real
- * pinned `codex app-server` and the shared model stand-in, when ORCA_CODEX_BIN names the pinned
+ * pinned `codex app-server` and the shared model stand-in, when ORRERY_CODEX_BIN names the pinned
  * Codex (skipped otherwise):
  *
  * - a question a person answers reaches the model in Codex's shape; a declined one sends
  *   nothing; with nobody to ask, Codex's question tool stays off (Codex refuses it);
  * - an MCP server's form during a tool call is put to a person and the person's answer is
- *   what the server receives; with nobody to ask, the form is cancelled even though ORCA's
+ *   what the server receives; with nobody to ask, the form is cancelled even though Orrery's
  *   policy allows every call (no automated answer path).
  */
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed } from "vitest";
-import { AgentSpecSchema, silentLogger, type ElicitationAnswer, type ElicitationForm } from "@orca/core";
-import { LocalHost, openCodexAppServerSession, type OpenCodexAppServerSessionOptions } from "@orca/agents";
+import { AgentSpecSchema, silentLogger, type ElicitationAnswer, type ElicitationForm } from "@orrery/core";
+import { LocalHost, openCodexAppServerSession, type OpenCodexAppServerSessionOptions } from "@orrery/agents";
 import { modelStandIn, script, type ModelStandIn, type Step } from "./codex-model-stand-in.js";
 
-const CODEX = process.env.ORCA_CODEX_BIN;
+const CODEX = process.env.ORRERY_CODEX_BIN;
 
 /**
  * A stdio MCP server with one tool, `form`, that asks its client for a form during the call and
@@ -58,7 +58,7 @@ describe.skipIf(!CODEX)("Codex's questions and MCP forms against the real pinned
   afterAll(() => model?.server.close());
   beforeEach(async () => {
     // Under $HOME, not /tmp: Codex's workspace-write sandbox can always write /tmp (#1160).
-    root = await realpath(await mkdtemp(join(process.env.HOME ?? tmpdir(), ".orca-1170-")));
+    root = await realpath(await mkdtemp(join(process.env.HOME ?? tmpdir(), ".orrery-1170-")));
     workspace = join(root, "work");
     codexHome = join(root, "codex-home");
     server = join(root, "mcp-form.mjs");
@@ -73,7 +73,7 @@ describe.skipIf(!CODEX)("Codex's questions and MCP forms against the real pinned
         `name = "standin"`,
         `base_url = "${model.url}"`,
         `wire_api = "responses"`,
-        `env_key = "ORCA_1170_KEY"`,
+        `env_key = "ORRERY_1170_KEY"`,
       ].join("\n") + "\n",
     );
     await writeFile(server, SERVER);
@@ -97,7 +97,7 @@ describe.skipIf(!CODEX)("Codex's questions and MCP forms against the real pinned
         driver: "codex-app-server",
         env: {
           CODEX_HOME: codexHome,
-          ORCA_1170_KEY: "sk-orca-1170-test",
+          ORRERY_1170_KEY: "sk-orrery-1170-test",
           NO_PROXY: "127.0.0.1",
           no_proxy: "127.0.0.1",
         },
@@ -183,7 +183,7 @@ describe.skipIf(!CODEX)("Codex's questions and MCP forms against the real pinned
     } finally {
       await session.close();
     }
-    // Codex lists the tool, but outside Plan mode refuses it unless ORCA turns it on.
+    // Codex lists the tool, but outside Plan mode refuses it unless Orrery turns it on.
     expect(model.outputs.at(-1)).toContain("request_user_input is unavailable in Default mode");
   });
 
@@ -204,7 +204,7 @@ describe.skipIf(!CODEX)("Codex's questions and MCP forms against the real pinned
     expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({ action: "accept", content: { colour: "blue" } });
   });
 
-  it("answers no MCP form without a person, whatever ORCA's policy allows", async () => {
+  it("answers no MCP form without a person, whatever Orrery's policy allows", async () => {
     const file = join(workspace, "answer.json");
     const s = open(undefined, {}, "allow");
     const session = await s.opened;

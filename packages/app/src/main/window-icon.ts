@@ -1,5 +1,5 @@
 /**
- * The window's icon on Linux: the ORCA mark (`packages/design/brand`, rendered into
+ * The window's icon on Linux: the Orrery mark (`packages/design/brand`, rendered into
  * `build/icon.png`). macOS takes the app icon from the bundle's `.icns` and Windows from the
  * executable's `.ico`, both written by electron-builder, so neither is given one here. A
  * Linux window has no such source: AppImage puts the PNG in its launcher metadata, but the

@@ -24,7 +24,7 @@ import {
   isTextMediaType,
   parseMessage,
   protocolError,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 describe("protocol version", () => {
   it("formats as major.minor", () => {
@@ -78,14 +78,14 @@ describe("envelope", () => {
 
 describe("hello", () => {
   it("validates params and result", () => {
-    expect(HelloParamsSchema.safeParse({ client: "orca-app/0.1.0", protocol: PROTOCOL_VERSION }).success).toBe(true);
+    expect(HelloParamsSchema.safeParse({ client: "orrery-app/0.1.0", protocol: PROTOCOL_VERSION }).success).toBe(true);
     expect(HelloParamsSchema.safeParse({ client: "", protocol: PROTOCOL_VERSION }).success).toBe(false);
     expect(
-      HelloResultSchema.safeParse({ protocol: PROTOCOL_VERSION, orcaVersion: "0.1.0", capabilities: ["runs.read"] })
+      HelloResultSchema.safeParse({ protocol: PROTOCOL_VERSION, orreryVersion: "0.1.0", capabilities: ["runs.read"] })
         .success,
     ).toBe(true);
     expect(
-      HelloResultSchema.safeParse({ protocol: PROTOCOL_VERSION, orcaVersion: "0.1.0", capabilities: ["nope"] }).success,
+      HelloResultSchema.safeParse({ protocol: PROTOCOL_VERSION, orreryVersion: "0.1.0", capabilities: ["nope"] }).success,
     ).toBe(false);
   });
 
@@ -139,7 +139,7 @@ describe("hello", () => {
 describe("the configuration methods (#174, #266)", () => {
   const view = {
     document: "config" as const,
-    path: "/w/orca.config.yaml",
+    path: "/w/orrery.config.yaml",
     exists: true,
     revision: "abc",
     text: "version: 1\n",
@@ -170,7 +170,7 @@ describe("the configuration methods (#174, #266)", () => {
     expect(
       ConfigDocumentViewSchema.safeParse({
         document: "permissions",
-        path: "/w/orca.permissions.json",
+        path: "/w/orrery.permissions.json",
         exists: false,
         revision: "",
         text: "",
@@ -182,8 +182,8 @@ describe("the configuration methods (#174, #266)", () => {
   it("labels every effective rule with the document it came from", () => {
     const result = ConfigGetResultSchema.parse({
       config: view,
-      permissions: { ...view, document: "permissions", path: "/w/orca.permissions.json" },
-      schema: [{ path: "storeDir", type: "string", required: false, default: ".orca" }],
+      permissions: { ...view, document: "permissions", path: "/w/orrery.permissions.json" },
+      schema: [{ path: "storeDir", type: "string", required: false, default: ".orrery" }],
       effective: {
         agents: {
           claude: {
@@ -228,7 +228,7 @@ describe("runs.events params", () => {
 
 describe("artifacts", () => {
   it("knows which media types are text a client can render", () => {
-    for (const t of ["text/markdown", "text/plain; charset=utf-8", "application/json", "application/vnd.orca+yaml"])
+    for (const t of ["text/markdown", "text/plain; charset=utf-8", "application/json", "application/vnd.orrery+yaml"])
       expect(isTextMediaType(t)).toBe(true);
     for (const t of ["image/png", "application/pdf", "application/octet-stream"])
       expect(isTextMediaType(t)).toBe(false);

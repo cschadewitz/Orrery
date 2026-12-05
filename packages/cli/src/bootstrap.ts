@@ -1,25 +1,25 @@
 /**
- * Bootstrap: turn `orca.config.yaml` into a wired Orchestrator + ProgramService.
+ * Bootstrap: turn `orrery.config.yaml` into a wired Orchestrator + ProgramService.
  * The CLI, the ACP facade and embedders all go through here.
  */
-import type { StoreStatus } from "@orca/protocol";
+import type { StoreStatus } from "@orrery/protocol";
 import { claudeSdkFallbackOfferSetting } from "./claude-sdk-fallback-offer.js";
-import { enterFirstRunWriter, type FirstRunWriterHold } from "@orca/protocol/first-run-fence";
+import { enterFirstRunWriter, type FirstRunWriterHold } from "@orrery/protocol/first-run-fence";
 import { assertNoUnownedTypedWorkspace } from "./typed-workspace-gate.js";
 import {
   enterConfiguredUpdateBootstrap,
   isClosedUpdateBootstrap,
   closedUpdateOwnsConfiguredRoots,
 } from "./update-bootstrap.js";
-import { enterClosedFirstRunInspection } from "@orca/protocol/update-window";
+import { enterClosedFirstRunInspection } from "@orrery/protocol/update-window";
 import {
   admissionRetryFaults,
   CONFIG_FILENAMES,
   LEGACY_CONFIG_FILENAMES,
   releaseAssets,
   setProcessOptIns,
-} from "@orca/core";
-import { DIAGNOSTICS_DIR, FileRetryClaimStore, HOOK_SESSION_DIR, STORE_FORMAT_BACKUP_DIR } from "@orca/store";
+} from "@orrery/core";
+import { DIAGNOSTICS_DIR, FileRetryClaimStore, HOOK_SESSION_DIR, STORE_FORMAT_BACKUP_DIR } from "@orrery/store";
 import { enterDaemonStoreFormat } from "./desktop-carryover.js";
 import {
   desktopSqliteSwitch,
@@ -27,14 +27,14 @@ import {
   STORE_SWITCH_ENV,
   type DesktopSqliteSwitchOutcome,
 } from "./desktop-sqlite-switch.js";
-import { readOrcaVersion } from "./version.js";
+import { readOrreryVersion } from "./version.js";
 import { codexAppServerSessionOptions } from "./codex-app-server-factory.js";
 import {
   CheckpointAdmissionService,
   RegisteredRetryClaims,
   DirectAdmissionService,
   RetrySafeAdmissionService,
-} from "@orca/engine";
+} from "@orrery/engine";
 
 import { createHash, randomUUID } from "node:crypto";
 
@@ -84,7 +84,7 @@ import {
   type HostIpcInventory,
   type OpenSessionOptions,
   type ProtectedPaths,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   consoleLogger,
   silentLogger,
@@ -95,16 +95,16 @@ import {
   literalEnv,
   loadTemplates,
   loadWorkflows,
-  OrcaError,
-  parseOrcaConfig,
+  OrreryError,
+  parseOrreryConfig,
   validateWorkflow,
   type Logger,
-  type OrcaConfig,
+  type OrreryConfig,
   type SubmissionAuthority,
   type RetryClaimStore,
   type TemplateRegistry,
   type WorkflowRegistry,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   ConfigurationGenerations,
   capabilityChecker,
@@ -120,7 +120,7 @@ import {
   type MemoryService,
   ProgramService,
   type HumanInputPort,
-  type OrcaPlugin,
+  type OrreryPlugin,
   type PluginApi,
   type RunLeaseOptions,
   type OrchestratorOptions,
@@ -129,9 +129,9 @@ import {
   type RequestSubmissionOptions,
   pluginRestorationRefusal,
   type PluginRestorationIdentityVerifier,
-} from "@orca/engine";
-import { KeplerTaskWorkspaceProvider } from "@orca/integrations";
-import { delegatingSessionFactory, receiptMember, RemoteCapacity, validateRemotes } from "@orca/daemon";
+} from "@orrery/engine";
+import { KeplerTaskWorkspaceProvider } from "@orrery/integrations";
+import { delegatingSessionFactory, receiptMember, RemoteCapacity, validateRemotes } from "@orrery/daemon";
 import {
   adoptLegacyStoreDir,
   fileStores,
@@ -143,7 +143,7 @@ import {
   type StoreBackend,
   type StoreWriterHold,
   type Stores,
-} from "@orca/store";
+} from "@orrery/store";
 import { bindLocalAdmissionExecution } from "./admission-execution-authority.js";
 import { cliHumanInput } from "./human-input-cli.js";
 import { localCapabilityUse, localSecretUse } from "./local-secret-use.js";
@@ -176,13 +176,13 @@ export interface BootstrapOptions {
   revisionRuntime?: (stores: Stores) => NonNullable<OrchestratorOptions["revisionRuntime"]>;
   /** Bound by integration to #332 CaptureLaunch, durable admissions and verified local authority. */
   submissionAuthority?: (app: {
-    config: OrcaConfig;
+    config: OrreryConfig;
     configDir: string;
     orchestrator: Orchestrator;
   }) => Promise<SubmissionAuthority>;
   requestSubmission?: (app: {
     orchestrator: Orchestrator;
-    config: OrcaConfig;
+    config: OrreryConfig;
     configDir: string;
   }) => Promise<Omit<RequestSubmissionOptions, "orchestrator"> & { authority?: SubmissionAuthority }>;
   cwd?: string;
@@ -193,25 +193,25 @@ export interface BootstrapOptions {
   logLevel?: "debug" | "info" | "warn" | "error";
   humanInput?: HumanInputPort;
   /** Programmatic config (skips file discovery). */
-  config?: OrcaConfig;
+  config?: OrreryConfig;
   configDir?: string;
   /**
    * Who this orchestrator is to the lease store. Omitted gives it a fresh id per instance,
    * which is right for a one-shot CLI invocation - nothing it leaves behind is worth
-   * reclaiming. `orca serve` passes a stable one, so a lease in `orca leases list` names a
+   * reclaiming. `orrery serve` passes a stable one, so a lease in `orrery leases list` names a
    * daemon somebody can go and look at.
    */
   lease?: RunLeaseOptions;
 }
 
-export interface OrcaApp {
-  config: OrcaConfig;
+export interface OrreryApp {
+  config: OrreryConfig;
   generations: ConfigurationGenerations;
   configDir: string;
   /**
    * The file `config` was read from, when it was read from one. Absent means discovery found
    * nothing and the schema's defaults are the whole configuration - which is a real state
-   * (`orca serve` in a bare directory), not a failure.
+   * (`orrery serve` in a bare directory), not a failure.
    *
    * It is kept rather than discarded because the daemon serves the *file* as well as what it
    * parsed to: `config.get` returns its bytes and its path, and `config.set` writes it
@@ -228,7 +228,7 @@ export interface OrcaApp {
   checkpointAdmissions?: CheckpointAdmissionService | undefined;
   submissionAuthority?: SubmissionAuthority | undefined;
   plan: PlanService;
-  /** Project memory's one writer (#1395); set by `orca serve`, and only with `project-memory` on. */
+  /** Project memory's one writer (#1395); set by `orrery serve`, and only with `project-memory` on. */
   memory?: MemoryService | undefined;
   workflows: WorkflowRegistry;
   templates: TemplateRegistry;
@@ -279,22 +279,22 @@ export async function loadConfig(
   cwd: string,
   configPath?: string,
   options: { adoptStoreDir?: boolean } = {},
-): Promise<{ config: OrcaConfig; configDir: string; configFile?: string }> {
+): Promise<{ config: OrreryConfig; configDir: string; configFile?: string }> {
   assertNoUnownedTypedWorkspace([cwd, ...(configPath ? [dirname(resolve(configPath))] : [])]);
   const file = configPath ?? (await findConfig(cwd));
   if (!file) {
     const configDir = resolve(cwd);
-    const config = await withAdoptedStoreDir(parseOrcaConfig({}), configDir, options.adoptStoreDir);
+    const config = await withAdoptedStoreDir(parseOrreryConfig({}), configDir, options.adoptStoreDir);
     await enterConfiguredUpdateBootstrap(configDir, resolve(configDir, config.storeDir));
     return { config, configDir };
   }
   const text = await readFile(file, "utf8");
   const raw = parseConfigFile(file, text);
-  let parsed: OrcaConfig;
+  let parsed: OrreryConfig;
   try {
-    parsed = parseOrcaConfig(raw);
+    parsed = parseOrreryConfig(raw);
   } catch (e) {
-    throw new OrcaError("CONFIG_INVALID", `${file}: ${(e as Error).message}`, {}, { cause: e });
+    throw new OrreryError("CONFIG_INVALID", `${file}: ${(e as Error).message}`, {}, { cause: e });
   }
   // The path travels with the parsed config: `config.get`/`config.set` serve the file
   // itself, and rediscovering it in the daemon could find a different one (#174).
@@ -313,7 +313,7 @@ export async function loadConfig(
  * that directory and every `resolve(configDir, config.storeDir)` after this reaches it. Not on a
  * closed update start, which only checks, and not when `adopt` is false (an ephemeral start).
  */
-async function withAdoptedStoreDir(config: OrcaConfig, configDir: string, adopt = true): Promise<OrcaConfig> {
+async function withAdoptedStoreDir(config: OrreryConfig, configDir: string, adopt = true): Promise<OrreryConfig> {
   if (!adopt || isClosedUpdateBootstrap()) return config;
   const storeDir = resolve(configDir, config.storeDir);
   const opened = await adoptLegacyStoreDir(storeDir, { appVersion: storeWriterVersion() });
@@ -322,9 +322,9 @@ async function withAdoptedStoreDir(config: OrcaConfig, configDir: string, adopt 
 
 /**
  * The `experimental:` opt-ins of the workspace configuration `cwd` (or `configPath`) names, for a
- * command that does not otherwise load it (`orca remote add` outside `--pool`, say). None when
+ * command that does not otherwise load it (`orrery remote add` outside `--pool`, say). None when
  * there is no configuration or it cannot be read: such a command then runs with the features the
- * environment turns on (`ORCA_EXPERIMENTAL`), and a workspace it cannot read turns nothing on.
+ * environment turns on (`ORRERY_EXPERIMENTAL`), and a workspace it cannot read turns nothing on.
  */
 export async function workspaceOptIns(cwd: string, configPath?: string): Promise<Record<string, boolean>> {
   try {
@@ -342,7 +342,7 @@ function parseConfigFile(file: string, text: string): unknown {
 }
 
 export function makeWorkspaceProvider(
-  config: OrcaConfig,
+  config: OrreryConfig,
   configDir: string,
   agents: AgentRegistry,
   keplerTaskDir?: string,
@@ -380,32 +380,32 @@ export function makeWorkspaceProvider(
  * has to be the *same* path the session evaluating the next ask reads, or a recorded grant
  * never applies. Binding it here rather than on `OrchestratorOptions` keeps the knowledge in
  * one place — the engine has no config directory and should not learn about one — and it
- * covers every caller of `bootstrap` at once: `orca run`, `orca resume`, `orca serve` and
+ * covers every caller of `bootstrap` at once: `orrery run`, `orrery resume`, `orrery serve` and
  * the ACP facade all get their sessions through the orchestrator this returns, including the
  * daemon's `agents.ping`, which goes through `Orchestrator.sessionFactory` too.
  *
- * It binds ORCA's own files beside the sidecar, for the same reason and in the same place:
+ * It binds Orrery's own files beside the sidecar, for the same reason and in the same place:
  * the config directory is the default workspace, so every session has to know what in it is
- * not the agent's to touch (`orcaProtectedPaths`, C4-01).
+ * not the agent's to touch (`orreryProtectedPaths`, C4-01).
  *
  * `open` exists so a test can read the options this builds without spawning an agent; it is
  * `openAcpSession` everywhere else.
  */
 /**
  * What every hooked session logs when it opens. No agent is guard-qualified (the support
- * matrix gives every one tier none), and the checks ORCA makes are made when the session opens.
+ * matrix gives every one tier none), and the checks Orrery makes are made when the session opens.
  */
 export const NATIVE_TOOL_HOOK_EXPERIMENTAL =
-  "nativeToolHook: experimental is not guard-qualified: ORCA checked the agent's runtime and hook when " +
+  "nativeToolHook: experimental is not guard-qualified: Orrery checked the agent's runtime and hook when " +
   "this session opened, not afterwards, and the calls outside the hook are listed in docs/agent-hook-coverage.md";
 
 export function makeSessionFactory(
-  layout: OrcaFileLayout & {
+  layout: OrreryFileLayout & {
     /**
      * The owner's experimental opt-ins (`experimental:` in the config), read from the active
      * generation at each open. `experimental` is not a reloadable field, so an edit to it applies
      * only when the daemon restarts. Absent: none, so every experimental route is off unless
-     * `ORCA_EXPERIMENTAL` names it.
+     * `ORRERY_EXPERIMENTAL` names it.
      */
     experimental?: (() => Readonly<Record<string, boolean>> | undefined) | undefined;
   },
@@ -434,7 +434,7 @@ export function makeSessionFactory(
   gate?: Pick<CodexExecGateAdmission, "host" | "real">,
 ): SessionFactory {
   const permissionFiles = [permissionPolicyPath(layout.configDir)];
-  const protectedPaths = orcaProtectedPaths(layout);
+  const protectedPaths = orreryProtectedPaths(layout);
   // Provider-specific launch checks and session guards (#709, #710, #711): Copilot CLI, OpenCode, Cline.
   const guarded = withProviderGuards(open);
   // Prewarmed Claude Code processes for agents that ask for them (#1143), kept for the daemon's
@@ -459,7 +459,7 @@ export function makeSessionFactory(
     )
       throw codexAppServerNotEnabled(options.agent.id);
     // The Codex app-server driver (#1154): its own route, experimental and not qualified (#1165).
-    // The factory opens it on ORCA's own machine; on an SSH host (#1166) it stays refused until the
+    // The factory opens it on Orrery's own machine; on an SSH host (#1166) it stays refused until the
     // route is qualified, and on any other host it is refused. Nothing falls back to ACP. A local
     // session opens with `codexAppServerSessionOptions(bound, …)` below.
     if (options.host.spec.type !== "local") {
@@ -472,13 +472,13 @@ export function makeSessionFactory(
     // A read-only session runs the agent's own code review (#1176); only the Codex app-server
     // driver opens one, and every other route is refused rather than opened writable.
     if (options.readOnly && options.agent.driver !== "codex-app-server")
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
         `agent ${options.agent.id} cannot run a code review step: only an agent with driver: codex-app-server runs one, read-only`,
         { agentId: options.agent.id },
       );
     // The agent's own memory (#1399): set only with project memory on, and only in an agent
-    // ORCA starts itself. Its variables go on the session's overrides, so ORCA's hook below
+    // Orrery starts itself. Its variables go on the session's overrides, so Orrery's hook below
     // builds on them.
     const memory =
       options.agent.type === "acp" && featureEnabled("project-memory")
@@ -511,40 +511,40 @@ export function makeSessionFactory(
     )
       throw claudeSdkNotEnabled(options.agent.id);
     if (options.fork && !claudeSdkRequested(options.agent))
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
         `agent ${options.agent.id} cannot fork a session: only an agent with driver: claude-agent-sdk can`,
         { agentId: options.agent.id },
       );
-    // Only the Claude Agent SDK route runs ORCA roles as subagents (#1141).
+    // Only the Claude Agent SDK route runs Orrery roles as subagents (#1141).
     if (options.subagents?.length && !claudeSdkRequested(options.agent))
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
         `agent ${options.agent.id} cannot run roles as subagents: only an agent with driver: claude-agent-sdk can`,
         { agentId: options.agent.id },
       );
     if (claudeSdkRequested(options.agent)) {
-      // ORCA's own machine, or an SSH host where only `claude` runs (#1130): the SDK and the
+      // Orrery's own machine, or an SSH host where only `claude` runs (#1130): the SDK and the
       // permission bridge stay here.
       const sshHost = options.host instanceof SshHost ? options.host : undefined;
       if (options.host.spec.type !== "local" && !sshHost)
-        throw new OrcaError(
+        throw new OrreryError(
           "NOT_SUPPORTED",
           `agent ${options.agent.id} has driver: claude-agent-sdk, but it runs on ${options.host.spec.type} host ${options.host.spec.id}; ` +
-            `the Claude Agent SDK driver runs on ORCA's own machine or an SSH host.`,
+            `the Claude Agent SDK driver runs on Orrery's own machine or an SSH host.`,
           { agentId: options.agent.id, host: options.host.spec.id },
         );
-      // The pinned image is attested only on ORCA's own machine, as on the ACP route.
+      // The pinned image is attested only on Orrery's own machine, as on the ACP route.
       if (sshHost && options.agent.nativeToolHook === "experimental")
-        throw new OrcaError(
+        throw new OrreryError(
           "NOT_SUPPORTED",
-          `agent ${options.agent.id} has nativeToolHook: experimental, which ORCA applies only to agents on its own machine; ` +
+          `agent ${options.agent.id} has nativeToolHook: experimental, which Orrery applies only to agents on its own machine; ` +
             `it runs on ssh host ${sshHost.id}. Remove nativeToolHook to run it there.`,
           { agentId: options.agent.id, host: sshHost.id },
         );
       // Refused before anything runs: no tested process-tree ownership on Windows yet.
       if (process.platform === "win32") throw claudeSdkPlatformUnsupported(options.agent.id);
-      // ORCA's hook runs in process on this route (#1123); `on` waits for a qualified hook here too.
+      // Orrery's hook runs in process on this route (#1123); `on` waits for a qualified hook here too.
       const unqualifiedHook = nativeToolHookNotQualified(options.agent);
       if (unqualifiedHook) throw unqualifiedHook;
       // Secret references (#1126) are planned, checked and read as on the ACP route, then given
@@ -568,18 +568,18 @@ export function makeSessionFactory(
               host: sshHost,
               agent: options.agent,
               cwd: options.cwd,
-              orcaEnv: options.env ?? {},
+              orreryEnv: options.env ?? {},
               withheldEnv: secrets.withheld,
               signal: options.origin?.signal,
             })
           : claudeSdkPreflight({
               agent: options.agent,
               cwd: options.cwd,
-              orcaEnv: options.env ?? {},
+              orreryEnv: options.env ?? {},
               secrets,
               signal: options.origin?.signal,
               // With the hook opted into, the file is checked against the pins before anything is
-              // run, and what runs is ORCA's own copy of the bytes it checked (#1124).
+              // run, and what runs is Orrery's own copy of the bytes it checked (#1124).
               ...(options.agent.nativeToolHook === "experimental"
                 ? { verifyInstall: requireVerifiedClaudeSdkInstall(options.agent.id) }
                 : {}),
@@ -605,7 +605,7 @@ export function makeSessionFactory(
         ...(options.askElicitation ? { askElicitation: options.askElicitation } : {}),
         ...(options.onPermission ? { onPermission: options.onPermission } : {}),
         // The plain-language rule judge the daemon prepared for this session (#701, #1146); it also
-        // judges the reads ORCA performs itself (#1148).
+        // judges the reads Orrery performs itself (#1148).
         ...(options.judgePermission
           ? {
               judgePermission: options.judgePermission,
@@ -639,16 +639,16 @@ export function makeSessionFactory(
         cancelGraceMs: options.cancelGraceMs,
         additionalDirectories: options.additionalDirectories,
         secretValues: secrets.values,
-        // ORCA runs the agent's MCP servers itself and serves them to Claude in process (#1125).
+        // Orrery runs the agent's MCP servers itself and serves them to Claude in process (#1125).
         host: options.host,
-        // ORCA reads Claude's files itself when the agent says so (#1142), recorded as on the ACP route.
-        ...(options.agent.claudeCode?.read === "orca" ? { orcaRead: true } : {}),
+        // Orrery reads Claude's files itself when the agent says so (#1142), recorded as on the ACP route.
+        ...(options.agent.claudeCode?.read === "orrery" ? { orreryRead: true } : {}),
         ...(options.recordFsOperation ? { recordFsOperation: options.recordFsOperation } : {}),
         mcpServers: secrets.mcpServers,
         withheldEnv: secrets.withheld,
         // The in-process hook's lines (#1123), stored by the engine as a native hook's are.
         toolCallTelemetry: options.agent.diagnostics?.toolCalls,
-        // The Claude Code ORCA started, attested from its own side (#1124): with the hook opted
+        // The Claude Code Orrery started, attested from its own side (#1124): with the hook opted
         // into (`experimental`) an unverified one is refused; otherwise it is logged.
         runtimeAttestation: { required: options.agent.nativeToolHook === "experimental" },
         // On an SSH host, `claude` is started there over the host's SSH configuration (#1130).
@@ -679,25 +679,25 @@ export function makeSessionFactory(
         { agentId: options.agent.id },
       );
       return openCodexAppServerSession({
-        ...codexAppServerSessionOptions(bound, readOrcaVersion()),
+        ...codexAppServerSessionOptions(bound, readOrreryVersion()),
         // A delegated run's prompts come from another daemon (#1187): the judge may advise on its task.
         ...(options.judgePermission && options.origin?.incoming ? { incomingPrompts: options.origin.incoming } : {}),
       });
     }
-    // ORCA's gate in Codex's executor path (#1026): its own route, which refuses every session
+    // Orrery's gate in Codex's executor path (#1026): its own route, which refuses every session
     // for now, with the reasons. Nothing falls back to the hook or to no gate.
     if (codexExecGateRequested(options.agent)) {
       if (nativeToolHookRequested(options.agent))
-        throw new OrcaError(
+        throw new OrreryError(
           "NOT_SUPPORTED",
           `agent ${options.agent.id} has both codexExecGate and nativeToolHook; they are separate routes, and an agent takes one of them.`,
           { agentId: options.agent.id },
         );
       if (options.host.spec.type !== "local")
-        throw new OrcaError(
+        throw new OrreryError(
           "NOT_SUPPORTED",
           `agent ${options.agent.id} has codexExecGate: experimental, but it runs on ${options.host.spec.type} host ${options.host.spec.id}; ` +
-            `the gate route applies only to agents on ORCA's own machine. Remove codexExecGate to run it without the gate.`,
+            `the gate route applies only to agents on Orrery's own machine. Remove codexExecGate to run it without the gate.`,
           { agentId: options.agent.id, host: options.host.spec.id },
         );
       return admitCodexExecGateSession({
@@ -712,9 +712,9 @@ export function makeSessionFactory(
         ...(gate ?? {}),
       });
     }
-    // ORCA's pre-tool hook (#704, #705): prepared before the agent starts, decided once it
+    // Orrery's pre-tool hook (#704, #705): prepared before the agent starts, decided once it
     // says who it is, and the session refused wherever it cannot be put in force.
-    // Claude runs in Manual mode, where its calls reach ORCA's policy (see claude-mode.ts).
+    // Claude runs in Manual mode, where its calls reach Orrery's policy (see claude-mode.ts).
     const modePin = claudeModePin();
     if (!nativeToolHookRequested(options.agent)) {
       // Claude Code's settings sources and sandbox (#1134), when the agent asks for them.
@@ -729,12 +729,12 @@ export function makeSessionFactory(
     const unqualified = nativeToolHookNotQualified(options.agent);
     if (unqualified) throw unqualified;
     await sweep();
-    // The hook runs where the agent does; ORCA installs it only on its own host.
+    // The hook runs where the agent does; Orrery installs it only on its own host.
     if (options.host.spec.type !== "local")
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
-        `agent ${options.agent.id} has nativeToolHook: experimental, but it runs on ${options.host.spec.type} host ${options.host.spec.id}, where ORCA cannot install its hook. ` +
-          `ORCA refuses the session rather than run it unguarded; remove nativeToolHook to run it without the hook.`,
+        `agent ${options.agent.id} has nativeToolHook: experimental, but it runs on ${options.host.spec.type} host ${options.host.spec.id}, where Orrery cannot install its hook. ` +
+          `Orrery refuses the session rather than run it unguarded; remove nativeToolHook to run it without the hook.`,
         { agentId: options.agent.id, host: options.host.spec.id },
       );
     const agentEnv = { ...process.env, ...literalEnv(options.agent.env), ...(bound.env ?? {}) };
@@ -759,7 +759,7 @@ export function makeSessionFactory(
       signal: options.origin?.signal,
       agentEnv,
       toolCallTelemetry: options.agent.diagnostics?.toolCalls,
-      // In the desktop app ORCA's runtime is the Electron binary, which runs a script as Node
+      // In the desktop app Orrery's runtime is the Electron binary, which runs a script as Node
       // only with this set; the hooks the agent starts inherit it from the agent.
       runtimeEnv: process.versions["electron"] !== undefined ? { ELECTRON_RUN_AS_NODE: "1" } : undefined,
     });
@@ -770,7 +770,7 @@ export function makeSessionFactory(
       await installed.cleanup();
       throw error;
     }
-    // ORCA's host services wait for this: settled once the session's runtime is admitted,
+    // Orrery's host services wait for this: settled once the session's runtime is admitted,
     // and rejected, so that each held request is refused, on every way the open fails.
     let admit!: () => void;
     let refuseAdmission!: (reason: unknown) => void;
@@ -791,8 +791,8 @@ export function makeSessionFactory(
           ),
         ),
         admission,
-        // Claude Code would start its MCP servers itself, before ORCA has admitted the runtime
-        // it runs, and would hold their secrets; ORCA runs them instead and serves them over
+        // Claude Code would start its MCP servers itself, before Orrery has admitted the runtime
+        // it runs, and would hold their secrets; Orrery runs them instead and serves them over
         // ACP. Codex keeps its servers: its runtime is admitted before `session/new` hands
         // them over.
         relayMcpServers: (agentInfo) => agentInfo !== undefined && CLAUDE_ADAPTER_NAMES.includes(agentInfo.name),
@@ -856,8 +856,8 @@ export function makeSessionFactory(
   };
 }
 
-/** Where one config directory keeps ORCA's own files. */
-export interface OrcaFileLayout {
+/** Where one config directory keeps Orrery's own files. */
+export interface OrreryFileLayout {
   configDir: string;
   /** The store; relative to `configDir` when it is not absolute, as `storeDir` in the config is. */
   storeDir: string;
@@ -866,21 +866,21 @@ export interface OrcaFileLayout {
 }
 
 /**
- * ORCA's own files in a config directory, as every session refuses them to its agent (C4-01).
+ * Orrery's own files in a config directory, as every session refuses them to its agent (C4-01).
  *
- * Read-only to an agent: every config filename ORCA would load from `configDir` — not just the
- * one there now, since an agent that could create `orca.config.yaml` beside a project with
+ * Read-only to an agent: every config filename Orrery would load from `configDir` — not just the
+ * one there now, since an agent that could create `orrery.config.yaml` beside a project with
  * none would choose the next start's policy, and until 0.10 the names from before the rename
  * too — the file actually loaded, the permission sidecar under either name, and the store — all of it but `work/` and `program/`, where the shipped `ai-sdlc`
- * and `program` workflows have agents write their deliverables (`.orca/work/…`,
- * `.orca/program/…` from the workspace, which is the store when the workspace is the config
- * directory). Not even readable: `auth/`, where `orca serve` keeps the local owner token, and
+ * and `program` workflows have agents write their deliverables (`.orrery/work/…`,
+ * `.orrery/program/…` from the workspace, which is the store when the workspace is the config
+ * directory). Not even readable: `auth/`, where `orrery serve` keeps the local owner token, and
  * the store's two private directories, which hold its encryption keys and the payloads they
- * protect (`private-execution` and `private-workflows` in `@orca/store`), and the whole-store
- * format backups, which copy them (`format-backups`), and the tool-call diagnostics ORCA keeps
+ * protect (`private-execution` and `private-workflows` in `@orrery/store`), and the whole-store
+ * format backups, which copy them (`format-backups`), and the tool-call diagnostics Orrery keeps
  * about the agent's own calls (`diagnostics`, #1000).
  */
-export function orcaProtectedPaths(layout: OrcaFileLayout): ProtectedPaths {
+export function orreryProtectedPaths(layout: OrreryFileLayout): ProtectedPaths {
   const configDir = resolve(layout.configDir);
   const storeDir = resolve(configDir, layout.storeDir);
   return {
@@ -903,7 +903,7 @@ export function orcaProtectedPaths(layout: OrcaFileLayout): ProtectedPaths {
   };
 }
 
-export function makeHumanInput(config: OrcaConfig): HumanInputPort {
+export function makeHumanInput(config: OrreryConfig): HumanInputPort {
   switch (config.humanInput.mode) {
     case "auto":
       return autoHumanInput(config.humanInput.option);
@@ -917,7 +917,7 @@ export function makeHumanInput(config: OrcaConfig): HumanInputPort {
 /** The version recorded in the store marker; a bundle without the root manifest records "unknown". */
 function storeWriterVersion(): string {
   try {
-    return readOrcaVersion();
+    return readOrreryVersion();
   } catch {
     return "unknown";
   }
@@ -948,7 +948,7 @@ function registeredUntilClosed(hold: StoreWriterHold | undefined, open: () => St
   };
 }
 
-export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
+export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrreryApp> {
   const cwd = opts.cwd ?? process.cwd();
   const { config, configDir, configFile } = opts.config
     ? {
@@ -959,14 +959,14 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
     : await loadConfig(cwd, opts.configPath, { adoptStoreDir: !opts.ephemeral });
   // The experimental features this daemon runs with (#1225): `experimental:` waits for a restart.
   setProcessOptIns(experimentalOptIns(config));
-  const firstRunLaunch = process.env.ORCA_FIRST_RUN_LAUNCH;
-  delete process.env.ORCA_FIRST_RUN_LAUNCH;
+  const firstRunLaunch = process.env.ORRERY_FIRST_RUN_LAUNCH;
+  delete process.env.ORRERY_FIRST_RUN_LAUNCH;
   // The desktop app asks for its store's switch to SQLite on one launch (#339); never inherited.
   const storeSwitch = parseStoreSwitchRequest(process.env[STORE_SWITCH_ENV]);
   delete process.env[STORE_SWITCH_ENV];
   await enterConfiguredUpdateBootstrap(resolve(configDir), resolve(configDir, config.storeDir));
   if (isClosedUpdateBootstrap() && config.plugins.length)
-    throw new OrcaError("CONFIG_INVALID", "Closed replacement cannot execute uncertified plugin initialization");
+    throw new OrreryError("CONFIG_INVALID", "Closed replacement cannot execute uncertified plugin initialization");
   if (isClosedUpdateBootstrap())
     await enterClosedFirstRunInspection(resolve(configDir), resolve(configDir, config.storeDir), () =>
       closedUpdateOwnsConfiguredRoots(configDir, resolve(configDir, config.storeDir)),
@@ -975,7 +975,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
     ? undefined
     : await enterFirstRunWriter(resolve(configDir), resolve(configDir, config.storeDir), firstRunLaunch);
   // Before any store reader or writer (#566): refuse a store this build cannot open, including
-  // an older format, which only `orca store carry-forward` converts, or the desktop app's daemon
+  // an older format, which only `orrery store carry-forward` converts, or the desktop app's daemon
   // on the first start after an update while it holds the store's writer fence (#897). Closed
   // update validation only checks; an ephemeral bootstrap never opens the store at all.
   let backend: StoreBackend = "file";
@@ -1000,12 +1000,12 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
       backend = recordedStoreBackend(storeDir) ?? "file";
     }
     if (!isClosedUpdateBootstrap()) {
-      writerHold = holdStoreWriter(storeDir, { appVersion: storeWriterVersion(), purpose: "orca" });
+      writerHold = holdStoreWriter(storeDir, { appVersion: storeWriterVersion(), purpose: "orrery" });
       if ((recordedStoreBackend(storeDir) ?? "file") !== backend) {
         writerHold.release();
-        throw new OrcaError(
+        throw new OrreryError(
           "STORE_FORMAT",
-          `${storeDir} was switched to another metadata backend while ORCA was starting; start again.`,
+          `${storeDir} was switched to another metadata backend while Orrery was starting; start again.`,
           { reason: "OTHER_BACKEND", storeDir },
         );
       }
@@ -1061,7 +1061,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
   let pluginWorkspaceProvider = false;
   let pluginHumanInput = false;
   // The store's own marker says which metadata backend it runs on (#339, store-backend.ts):
-  // files, or SQLite once `orca store sqlite switch` has moved it. Closed update validation
+  // files, or SQLite once `orrery store sqlite switch` has moved it. Closed update validation
   // opens a SQLite store read-only, as it opens everything else.
   const stores = registeredUntilClosed(writerHold, () =>
     opts.ephemeral
@@ -1174,7 +1174,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
     for (const w of r.warnings) logger.warn(`workflow ${def.id}: ${w.path}: ${w.message}`);
   }
   if (problems.length)
-    throw new OrcaError(
+    throw new OrreryError(
       "WORKFLOW_INVALID",
       `workflow validation failed:\n${problems.map((p) => "  - " + p).join("\n")}`,
       { problems },
@@ -1182,10 +1182,10 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
 
   for (const problem of validateRemotes(config)) problems.push(problem);
   if (problems.length)
-    throw new OrcaError("CONFIG_INVALID", `remote validation failed:\n${problems.map((p) => "  - " + p).join("\n")}`, {
+    throw new OrreryError("CONFIG_INVALID", `remote validation failed:\n${problems.map((p) => "  - " + p).join("\n")}`, {
       problems,
     });
-  // `type: orca-daemon` agents open a session on their remote daemon (#883); every other agent
+  // `type: orrery-daemon` agents open a session on their remote daemon (#883); every other agent
   // goes to the ACP factory unchanged. The remotes are read at each open, so an applied config
   // edit reaches the next session.
   let currentRemotes = () => config.remotes;
@@ -1219,7 +1219,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
     // A pool step's earlier attempt went to one member; its receipt says which (#1237).
     delegatedMember: receiptMember(resolve(configDir, config.storeDir, "delegations")),
     // An ephemeral bootstrap deliberately gets none: it is a one-shot over in-memory stores
-    // (`orca agent ping`), and standing grants a workspace recorded for its real runs are
+    // (`orrery agent ping`), and standing grants a workspace recorded for its real runs are
     // durable workspace state of exactly the kind `ephemeral` means to leave alone.
     ...(opts.ephemeral
       ? // The bare ACP factory, no sidecar; delegating only when there is a remote to go to.
@@ -1242,7 +1242,7 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
     store: stores.execution,
     workflows: stores.workflows,
     loadAssets: async (candidate) => {
-      if (candidate.plugins.length) throw new OrcaError("NOT_SUPPORTED", "plugin asset refresh requires restart");
+      if (candidate.plugins.length) throw new OrreryError("NOT_SUPPORTED", "plugin asset refresh requires restart");
       const paths = await releaseAssets(candidate);
       const loadedWorkflows = await loadWorkflows(paths.workflows, configDir);
       const loadedTemplates = await loadTemplates(paths.templates, configDir);
@@ -1261,8 +1261,8 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
   });
   // Verify bytes still represent the config bootstrap loaded before labelling them active.
   const saved = configFile ? await readFile(configFile, "utf8") : "";
-  if (configFile && JSON.stringify(parseOrcaConfig(parseConfigFile(configFile, saved))) !== JSON.stringify(config))
-    throw new OrcaError("CONFIG_STALE", "configuration changed during startup; restart bootstrap");
+  if (configFile && JSON.stringify(parseOrreryConfig(parseConfigFile(configFile, saved))) !== JSON.stringify(config))
+    throw new OrreryError("CONFIG_STALE", "configuration changed during startup; restart bootstrap");
   await generations.initialize(config, configFile ? createHash("sha256").update(saved).digest("hex") : "", {
     workflows: workflows.list(),
     templates: templates.list(),
@@ -1306,14 +1306,14 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
       const sameRuntime =
         runtimeFingerprint !== undefined && generation.snapshot.runtimeFingerprint === runtimeFingerprint;
       if (generation.snapshot.id !== bootGeneration && !sameRuntime)
-        throw new OrcaError("RUN_STATE", "plugin workspace provider cannot be restored for a different plugin runtime");
+        throw new OrreryError("RUN_STATE", "plugin workspace provider cannot be restored for a different plugin runtime");
       return workspaceProvider;
     }
     const inputs = generation.snapshot.workspaceInputs;
     if (!inputs?.configDir)
-      throw new OrcaError("RUN_STATE", "recorded workspace configuration directory is unavailable");
+      throw new OrreryError("RUN_STATE", "recorded workspace configuration directory is unavailable");
     if (generation.snapshot.config.workspace.provider === "kepler" && !inputs.keplerTaskDir)
-      throw new OrcaError("RUN_STATE", "recorded Kepler workspace inputs are unavailable");
+      throw new OrreryError("RUN_STATE", "recorded Kepler workspace inputs are unavailable");
     return makeWorkspaceProvider(
       generation.snapshot.config,
       inputs.configDir,
@@ -1322,8 +1322,8 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
     );
   };
   // Secret references (#336): every local path - run, submit, resume, answer - decides from
-  // the root owner's durable record and current credentials. `orca serve` replaces it with
-  // the daemon's own. An ephemeral orchestrator (`orca agent ping`) has none: it never delivers.
+  // the root owner's durable record and current credentials. `orrery serve` replaces it with
+  // the daemon's own. An ephemeral orchestrator (`orrery agent ping`) has none: it never delivers.
   // Catalog MCP servers (#337) are decided the same way, from the same files.
   if (!opts.ephemeral) {
     const local = { configDir, storeDir: resolve(configDir, config.storeDir), orchestrator };
@@ -1409,10 +1409,10 @@ export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
 /**
  * Import and register `config.plugins`, in order. A relative or absolute spec is a file next
  * to the config; anything else is a package specifier. Shared by `bootstrap` and
- * `orca validate`, which loads them so a plugin's node validators are registered (#308).
+ * `orrery validate`, which loads them so a plugin's node validators are registered (#308).
  */
 export async function loadPlugins(
-  config: OrcaConfig,
+  config: OrreryConfig,
   configDir: string,
   api: PluginApi,
   logger: Logger,
@@ -1426,10 +1426,10 @@ export async function loadPlugins(
     if (installedRelease && (!identity || !entry)) throw pluginRestorationRefusal("identity_unverified");
     // A digest-qualified URL cannot adopt an earlier module-cache entry after bytes change at the same path.
     const importUrl =
-      installedRelease && entry ? `${entry.url}?orca-plugin-release=${entry.digest}` : pluginSpecifier(spec, configDir);
-    const mod = (await import(importUrl)) as { default?: OrcaPlugin };
+      installedRelease && entry ? `${entry.url}?orrery-plugin-release=${entry.digest}` : pluginSpecifier(spec, configDir);
+    const mod = (await import(importUrl)) as { default?: OrreryPlugin };
     if (!mod.default?.register)
-      throw new OrcaError("CONFIG_INVALID", `plugin ${spec} has no default OrcaPlugin export`);
+      throw new OrreryError("CONFIG_INVALID", `plugin ${spec} has no default OrreryPlugin export`);
     const before = new Map(api.executors.types().map((type) => [type, api.executors.get(type)]));
     const pluginApi = installedRelease ? { ...api } : api;
     if (identity) Object.defineProperty(pluginApi, "restorationIdentity", { value: identity, enumerable: true });
@@ -1455,7 +1455,7 @@ function pluginSpecifier(spec: string, configDir: string): string {
  * bound to the bootstrap that admitted them.
  */
 async function pluginEntryDigests(
-  config: OrcaConfig,
+  config: OrreryConfig,
   configDir: string,
 ): Promise<{ spec: string; url: string; digest: string }[] | undefined> {
   const entries: { spec: string; url: string; digest: string }[] = [];
@@ -1480,5 +1480,5 @@ function stripUndefined<T extends object>(o: T): { [K in keyof T]?: Exclude<T[K]
   };
 }
 
-/** Shipped asset paths, resolved against the concrete release; shared with the daemon (`@orca/core`). */
+/** Shipped asset paths, resolved against the concrete release; shared with the daemon (`@orrery/core`). */
 export { releaseAssets };

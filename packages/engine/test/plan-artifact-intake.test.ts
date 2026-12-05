@@ -1,8 +1,8 @@
 /** Artifact signal mutations drive reconciliation, even when the clock does not advance. */
 import { describe, expect, it, vi } from "vitest";
-import { FakeClock, type Artifact, type DecisionInputLike } from "@orca/core";
-import { PlanService } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+import { FakeClock, type Artifact, type DecisionInputLike } from "@orrery/core";
+import { PlanService } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 const human = { kind: "human" as const };
 const artifact = (data: Record<string, unknown>, id = "art_signals"): Artifact => ({

@@ -3,7 +3,7 @@
  * flags and an output sink; `main.ts` handles argument parsing and errors.
  */
 import { tailnetIngressRequest } from "./tailnet-ingress.js";
-import { assertNoUnownedFirstRunMutation } from "@orca/protocol/first-run-fence";
+import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { firstRunRequiresExplicitContinuationRecovery } from "../first-run-recovery-fence.js";
 import { continuationRecoveryLog } from "../continuation-recovery-log.js";
 import {
@@ -20,12 +20,12 @@ import {
   DAEMON_OWNER_PERSON,
   memoryPeople,
   neverAttached,
-} from "@orca/daemon";
+} from "@orrery/daemon";
 import { admissionRetryOptions } from "./admission-retry.js";
 
 import { admissionsCommand } from "./admissions.js";
 import { revisionsCommand } from "./revisions.js";
-import { FileContinuationLocatorStore, openUserMemoryHome, userMemoryHomeDir, workspaceIdentity } from "@orca/store";
+import { FileContinuationLocatorStore, openUserMemoryHome, userMemoryHomeDir, workspaceIdentity } from "@orrery/store";
 import {
   localSubmissionAuthority,
   localDirectAdmissionAuthority,
@@ -37,7 +37,7 @@ import { mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { hostname, tmpdir } from "node:os";
 import { isAbsolute, join, resolve as resolvePath } from "node:path";
-import { agentProfileFindings, openAcpSession, permissionPolicyPath, withProviderGuards } from "@orca/agents";
+import { agentProfileFindings, openAcpSession, permissionPolicyPath, withProviderGuards } from "@orrery/agents";
 import {
   AgentModel,
   ConfigModel,
@@ -63,7 +63,7 @@ import {
   validateDeployment,
   WorkflowInputsModel,
   orchestratorDefinitionResolver,
-} from "@orca/daemon";
+} from "@orrery/daemon";
 import {
   AGENTS_LIST_METHOD,
   AGENTS_PING_METHOD,
@@ -78,7 +78,7 @@ import {
   AgentsPingResultSchema,
   formatProtocolVersion,
   isProtocolFault,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { managedDeployment } from "../managed-deployment.js";
 import {
   succeeded,
@@ -87,13 +87,13 @@ import {
   parseWorkflow,
   loadTemplates,
   loadWorkflows,
-  OrcaError,
+  OrreryError,
   repoIdentity,
   MEMORY_BRIEF_BUDGET_TOKENS,
-  type OrcaConfig,
+  type OrreryConfig,
   type RunState,
   consoleLogger,
-} from "@orca/core";
+} from "@orrery/core";
 import { readFile } from "node:fs/promises";
 import { stringify as stringifyYaml } from "yaml";
 import {
@@ -113,14 +113,14 @@ import {
   createRevisionRuntime,
   createRevisionInputServices,
   readAdmissionExecutionStatus,
-} from "@orca/engine";
-import { AgentRegistry } from "@orca/agents";
-import { RequestSubmissionModel } from "@orca/daemon";
-import { serveAcpFacade, inspectKeplerTask } from "@orca/integrations";
-import { memoryStores } from "@orca/store";
-import { scriptedAgentSpec } from "@orca/testing";
+} from "@orrery/engine";
+import { AgentRegistry } from "@orrery/agents";
+import { RequestSubmissionModel } from "@orrery/daemon";
+import { serveAcpFacade, inspectKeplerTask } from "@orrery/integrations";
+import { memoryStores } from "@orrery/store";
+import { scriptedAgentSpec } from "@orrery/testing";
 import type { InstalledPluginRelease } from "../plugin-release.js";
-import { bootstrap, loadConfig, loadPlugins, type OrcaApp } from "../bootstrap.js";
+import { bootstrap, loadConfig, loadPlugins, type OrreryApp } from "../bootstrap.js";
 import { formatEvent, formatPaused, formatPendingInput, formatRunState, stepAgents } from "../format.js";
 import { daemonCall, DaemonRedirectError, isAuthenticationFailure } from "../daemon-client.js";
 import { parseVars, workflowGuards } from "./launch-options.js";
@@ -136,8 +136,8 @@ import { planCommand } from "./plan.js";
 import { MEMORY_HELP, MEMORY_USAGE, memoryCommand } from "./memory.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
 
-import { readOrcaVersion } from "../version.js";
-export const ORCA_VERSION = readOrcaVersion();
+import { readOrreryVersion } from "../version.js";
+export const ORRERY_VERSION = readOrreryVersion();
 
 export interface CommandContext {
   cwd: string;
@@ -149,7 +149,7 @@ export interface CommandContext {
 }
 
 /** Print the final state of a followed run and turn it into an exit code: 0 success, 2 failed/rejected, 3 paused at a human gate. */
-export async function finish(app: OrcaApp, ctx: CommandContext, state: RunState): Promise<number> {
+export async function finish(app: OrreryApp, ctx: CommandContext, state: RunState): Promise<number> {
   ctx.out(formatRunState(state));
   if (state.run.status === "paused") {
     ctx.out("");
@@ -159,15 +159,15 @@ export async function finish(app: OrcaApp, ctx: CommandContext, state: RunState)
   return succeeded(state) ? 0 : 2;
 }
 
-export function attachEventPrinter(app: OrcaApp, ctx: CommandContext, quiet: boolean): () => void {
+export function attachEventPrinter(app: OrreryApp, ctx: CommandContext, quiet: boolean): () => void {
   if (quiet) return () => {};
   return app.orchestrator.subscribe((e) => ctx.err(formatEvent(e)));
 }
 
-/** Where `orca serve` is expected to be listening: the same defaults `serve` binds to. */
+/** Where `orrery serve` is expected to be listening: the same defaults `serve` binds to. */
 function daemonAddress(ctx: CommandContext): string {
-  if (process.env.ORCA_DAEMON_URL && ctx.flags.host === undefined && ctx.flags.port === undefined)
-    return process.env.ORCA_DAEMON_URL;
+  if (process.env.ORRERY_DAEMON_URL && ctx.flags.host === undefined && ctx.flags.port === undefined)
+    return process.env.ORRERY_DAEMON_URL;
   const host = (ctx.flags.host as string | undefined) ?? "127.0.0.1";
   const port = ctx.flags.port === undefined ? 6722 : Number(ctx.flags.port);
   return `http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;
@@ -186,7 +186,7 @@ async function pingViaDaemon(
   let hello: unknown;
   try {
     hello = await daemonCall(ctx, url, HELLO_METHOD, {
-      client: `orca-cli/${ORCA_VERSION}`,
+      client: `orrery/${ORRERY_VERSION}`,
       // The client offer (#880), not this build's daemon version: a shipped daemon on an
       // earlier minor of the same major refuses a newer-minor offer.
       ...helloOffer(),
@@ -195,7 +195,7 @@ async function pingViaDaemon(
     if (
       e instanceof DaemonRedirectError ||
       isAuthenticationFailure(e) ||
-      (e instanceof OrcaError && e.code === "CONFIG_INVALID")
+      (e instanceof OrreryError && e.code === "CONFIG_INVALID")
     )
       throw e;
     // A daemon that refuses the handshake - an older protocol, most likely - is a daemon
@@ -206,7 +206,7 @@ async function pingViaDaemon(
   if (!hello) return undefined;
   const methods = (hello as { methods?: string[] }).methods ?? [];
   if (!methods.includes(AGENTS_PING_METHOD))
-    throw new OrcaError("NOT_SUPPORTED", "the daemon does not offer agents.ping to this client");
+    throw new OrreryError("NOT_SUPPORTED", "the daemon does not offer agents.ping to this client");
   const result = AgentsPingResultSchema.safeParse(
     await daemonCall(ctx, url, AGENTS_PING_METHOD, { agentId, ...(cwd ? { cwd } : {}) }),
   );
@@ -229,7 +229,7 @@ async function discoveredModels(ctx: CommandContext, url: string): Promise<Map<s
   let hello: unknown;
   try {
     hello = await daemonCall(ctx, url, HELLO_METHOD, {
-      client: `orca-cli/${ORCA_VERSION}`,
+      client: `orrery/${ORRERY_VERSION}`,
       // The client offer (#880), not this build's daemon version: a shipped daemon on an
       // earlier minor of the same major refuses a newer-minor offer.
       ...helloOffer(),
@@ -238,7 +238,7 @@ async function discoveredModels(ctx: CommandContext, url: string): Promise<Map<s
     if (
       e instanceof DaemonRedirectError ||
       isAuthenticationFailure(e) ||
-      (e instanceof OrcaError && e.code === "CONFIG_INVALID")
+      (e instanceof OrreryError && e.code === "CONFIG_INVALID")
     )
       throw e;
     return undefined;
@@ -252,7 +252,7 @@ async function discoveredModels(ctx: CommandContext, url: string): Promise<Map<s
     if (
       e instanceof DaemonRedirectError ||
       isAuthenticationFailure(e) ||
-      (e instanceof OrcaError && e.code === "CONFIG_INVALID")
+      (e instanceof OrreryError && e.code === "CONFIG_INVALID")
     )
       throw e;
     return undefined;
@@ -285,7 +285,7 @@ export const commands: Record<string, Command> = {
   mcp: {
     help: "mcp [--endpoint <url>] [--token-env <name>]  Serve the daemon's tools to an MCP client over stdio.",
     usage:
-      "Connects to a running daemon with a credential you supply; it does not start a daemon.\n--endpoint <url> (or ORCA_DAEMON_URL) selects the daemon; --token-env <name> names the environment variable holding the credential (default ORCA_MCP_TOKEN).\n",
+      "Connects to a running daemon with a credential you supply; it does not start a daemon.\n--endpoint <url> (or ORRERY_DAEMON_URL) selects the daemon; --token-env <name> names the environment variable holding the credential (default ORRERY_MCP_TOKEN).\n",
     async run(ctx) {
       const ended = new Promise<void>((resolve) => process.stdin.once("end", resolve));
       const handle = await mcpCommand({
@@ -300,18 +300,18 @@ export const commands: Record<string, Command> = {
   auth: {
     help: "auth [issue <principal>|list|rotate <credentialId>|revoke <credentialId>]  Manage this workspace's daemon credentials.",
     usage:
-      "issue defaults to --preset client (owner, operator, viewer also supported).\n--workflow-scope id may be repeated; --runs-scope all|owned selects run scope.\n--plan-scope id-or-key (repeatable) limits the plan methods to those plans and adds plan.read and plan.write; it fits the client preset, since a plan-scoped credential holds no other workspace-wide grant.\n--secret id@host (repeatable) or --secret '*' grants use of secret references and adds secrets.use; the owner preset grants '*'.\n--mcp-server id@host and --skill id (repeatable) let the credential's runs be given those catalog MCP servers (on that host) and skills, and add capabilities.use; '*' alone grants every one; the owner preset grants '*'.\n--judge-disclosure lets the credential's runs send action evidence to the plain-rule judge configured now under review.plainRules.judge (that destination and provider only; never in a preset).\n--judge-disclosure-kind edits|mcp-calls|commands (repeatable, with --judge-disclosure) also lets the judge see that experimental kind, each its own grant.\n--label text names a credential; --expires-at ISO sets an expiry for issue or rotate.\n--json prints structured results. Only issue and rotate print a token, once. Restart serve to rotate its local bootstrap credential.\nLocal clients use ORCA_DAEMON_TOKEN, ORCA_DAEMON_TOKEN_FILE, or auth/local-client.token beside the workspace config.\n",
+      "issue defaults to --preset client (owner, operator, viewer also supported).\n--workflow-scope id may be repeated; --runs-scope all|owned selects run scope.\n--plan-scope id-or-key (repeatable) limits the plan methods to those plans and adds plan.read and plan.write; it fits the client preset, since a plan-scoped credential holds no other workspace-wide grant.\n--secret id@host (repeatable) or --secret '*' grants use of secret references and adds secrets.use; the owner preset grants '*'.\n--mcp-server id@host and --skill id (repeatable) let the credential's runs be given those catalog MCP servers (on that host) and skills, and add capabilities.use; '*' alone grants every one; the owner preset grants '*'.\n--judge-disclosure lets the credential's runs send action evidence to the plain-rule judge configured now under review.plainRules.judge (that destination and provider only; never in a preset).\n--judge-disclosure-kind edits|mcp-calls|commands (repeatable, with --judge-disclosure) also lets the judge see that experimental kind, each its own grant.\n--label text names a credential; --expires-at ISO sets an expiry for issue or rotate.\n--json prints structured results. Only issue and rotate print a token, once. Restart serve to rotate its local bootstrap credential.\nLocal clients use ORRERY_DAEMON_TOKEN, ORRERY_DAEMON_TOKEN_FILE, or auth/local-client.token beside the workspace config.\n",
     run: authCommand,
   },
   remote: {
-    help: "remote add [user@]host | remote enroll <id>  Make a Linux machine a managed ORCA server over SSH, in one step; or enroll a configured remote daemon for delegated steps.",
+    help: "remote add [user@]host | remote enroll <id>  Make a Linux machine a managed Orrery server over SSH, in one step; or enroll a configured remote daemon for delegated steps.",
     usage:
-      "add: --ssh-port N and --identity FILE choose how to reach it; --port N is the daemon's port there (default 6722).\nThe server's host key is pinned on first use under ~/.config/orca/known_hosts. Re-running verifies and repairs.\nIt refuses a machine with an ORCA installation it did not make. --json prints the typed result.\nenroll: trusts a host key only if it is already pinned in auth/remotes/<id>.known_hosts (.jump for the jump host) or matches a fingerprint you give: --host-key SHA256:... (and --jump-host-key), as ssh-keygen -l prints it on that machine. It refuses an unverified host before sending anything.\nIt then pins the keys, checks the credential in auth/remotes/<id>.token (with no such file, or with --issue, the remote's orca CLI first issues one over the same ssh: a client credential scoped to the workflows this config's agents delegate there, saved 0600; one it issued before is revoked), and records the route, workspace and principal in auth/remotes/<id>.json. Delegated steps go only to an enrolled remote, over that route and those keys, with that credential. Enroll again after replacing the credential or changing the remote's route.\n--json prints the enrollment record.\n",
+      "add: --ssh-port N and --identity FILE choose how to reach it; --port N is the daemon's port there (default 6722).\nThe server's host key is pinned on first use under ~/.config/orrery/known_hosts. Re-running verifies and repairs.\nIt refuses a machine with an Orrery installation it did not make. --json prints the typed result.\nenroll: trusts a host key only if it is already pinned in auth/remotes/<id>.known_hosts (.jump for the jump host) or matches a fingerprint you give: --host-key SHA256:... (and --jump-host-key), as ssh-keygen -l prints it on that machine. It refuses an unverified host before sending anything.\nIt then pins the keys, checks the credential in auth/remotes/<id>.token (with no such file, or with --issue, the remote's orrery CLI first issues one over the same ssh: a client credential scoped to the workflows this config's agents delegate there, saved 0600; one it issued before is revoked), and records the route, workspace and principal in auth/remotes/<id>.json. Delegated steps go only to an enrolled remote, over that route and those keys, with that credential. Enroll again after replacing the credential or changing the remote's route.\n--json prints the enrollment record.\n",
     run: (ctx) => remoteCommand(ctx),
   },
 
   validate: {
-    help: "validate [files...] [--template-pack name]  Validate workflow definitions (defaults to those in orca.config.yaml); with a template pack, report which templates it overrides and which it inherits.",
+    help: "validate [files...] [--template-pack name]  Validate workflow definitions (defaults to those in orrery.config.yaml); with a template pack, report which templates it overrides and which it inherits.",
     async run(ctx) {
       const { config, configDir } = await loadConfig(ctx.cwd, ctx.configPath);
       const assets = await releaseAssets(config);
@@ -387,7 +387,7 @@ export const commands: Record<string, Command> = {
     help: "graph <workflowId|file>  Print a workflow as a Mermaid flowchart.",
     async run(ctx) {
       const target = ctx.positionals[0];
-      if (!target) throw new OrcaError("CONFIG_INVALID", "graph needs a workflow id or file");
+      if (!target) throw new OrreryError("CONFIG_INVALID", "graph needs a workflow id or file");
       if (target.endsWith(".yaml") || target.endsWith(".yml") || target.endsWith(".json")) {
         const def = parseWorkflow(await readFile(join(ctx.cwd, target), "utf8"), target);
         ctx.out(toMermaid(def, def.name));
@@ -426,10 +426,10 @@ export const commands: Record<string, Command> = {
         );
         const found = discovered?.get(a.id);
         ctx.out(`    models discovered: ${found ? found.join(", ") || "none" : "not probed"}`);
-        // Settings of the agent's own that let tool calls run without asking ORCA (#705).
+        // Settings of the agent's own that let tool calls run without asking Orrery (#705).
         if (a.type === "acp")
           for (const f of agentProfileFindings(a))
-            ctx.out(`    ${f.effect === "bypass" ? "runs without asking ORCA" : "outside ORCA"}: ${f.message}`);
+            ctx.out(`    ${f.effect === "bypass" ? "runs without asking Orrery" : "outside Orrery"}: ${f.message}`);
       }
       if (Object.keys(config.roles).length)
         ctx.out(
@@ -446,7 +446,7 @@ export const commands: Record<string, Command> = {
     help: "ping <agentId> [--host addr] [--port n]  Handshake with an agent. A daemon answering on the address does it and records the result, so the Agents surface updates; otherwise this process does it and records nothing.",
     async run(ctx) {
       const id = ctx.positionals[0];
-      if (!id) throw new OrcaError("CONFIG_INVALID", "ping needs an agent id");
+      if (!id) throw new OrreryError("CONFIG_INVALID", "ping needs an agent id");
 
       // Ask the daemon first, when there is one. Health is held in memory per process
       // (`AgentHealthTracker`), so a handshake here would prove the agent is up and leave
@@ -493,7 +493,7 @@ export const commands: Record<string, Command> = {
     help: "run <workflowId> [--var k=v]... [--agent role=id]... [--model [agent=]model]... [--cwd dir] [--quiet]  Start a workflow run and follow it until it completes or pauses at a human gate.",
     async run(ctx) {
       const workflowId = ctx.positionals[0];
-      if (!workflowId) throw new OrcaError("CONFIG_INVALID", "run needs a workflow id");
+      if (!workflowId) throw new OrreryError("CONFIG_INVALID", "run needs a workflow id");
       const vars = parseVars(ctx.flags.var as string[] | undefined, ctx.flags["var-json"] as string[] | undefined);
       const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
       app.workflows.get(workflowId);
@@ -517,12 +517,12 @@ export const commands: Record<string, Command> = {
             authority,
           );
           if (response.state !== "resolved" || response.result.state !== "accepted")
-            throw new OrcaError("RUN_STATE", "Run admission requires reconciliation", { ...response });
+            throw new OrreryError("RUN_STATE", "Run admission requires reconciliation", { ...response });
           await authority.authorize({ workflowId });
           return await finish(app, ctx, await app.orchestrator.run(response.result.runId));
         }
         if (ctx.flags["idempotency-key"] !== undefined)
-          throw new OrcaError(
+          throw new OrreryError(
             "NOT_SUPPORTED",
             "Keyed direct admission does not support explicit workspace or selection overrides",
           );
@@ -550,7 +550,7 @@ export const commands: Record<string, Command> = {
   revisions: {
     help: "revisions <discover <runId>|inspect|submit|replace>  Inspect or record explicit corrective input through an authenticated daemon.",
     usage:
-      "--endpoint <url> (or ORCA_DAEMON_URL) selects the daemon; --token-env <name> defaults to ORCA_DAEMON_TOKEN.\ninspect reads a PendingRevisionTarget JSON file; submit reads a RevisionCommand; replace reads a ReplacePendingRevisionCommand via --body-file <file>.\nsubmit and replace require an explicit --idempotency-key retained for that exact intent. No credentials are discovered or saved. Execution continuation is separate.\n",
+      "--endpoint <url> (or ORRERY_DAEMON_URL) selects the daemon; --token-env <name> defaults to ORRERY_DAEMON_TOKEN.\ninspect reads a PendingRevisionTarget JSON file; submit reads a RevisionCommand; replace reads a ReplacePendingRevisionCommand via --body-file <file>.\nsubmit and replace require an explicit --idempotency-key retained for that exact intent. No credentials are discovered or saved. Execution continuation is separate.\n",
     run: revisionsCommand,
   },
 
@@ -558,7 +558,7 @@ export const commands: Record<string, Command> = {
     help: 'submit "<title>" [--body text | --body-file f] [--var k=v] [--item-workflow id] [--agent role=id]... [--model [agent=]model]...  Submit a request to the program workflow and follow it.',
     async run(ctx) {
       const title = ctx.positionals.join(" ");
-      if (!title) throw new OrcaError("CONFIG_INVALID", "submit needs a title");
+      if (!title) throw new OrreryError("CONFIG_INVALID", "submit needs a title");
       const body = ctx.flags["body-file"]
         ? await readFile(String(ctx.flags["body-file"]), "utf8")
         : String(ctx.flags.body ?? "");
@@ -675,7 +675,7 @@ export const commands: Record<string, Command> = {
     help: "status <runId>  Show a run's steps, artifacts and pending questions.",
     async run(ctx) {
       const runId = ctx.positionals[0];
-      if (!runId) throw new OrcaError("CONFIG_INVALID", "status needs a run id");
+      if (!runId) throw new OrreryError("CONFIG_INVALID", "status needs a run id");
       const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
       const state = await app.orchestrator.getState(runId);
       ctx.out(formatRunState(state, stepAgents(await app.orchestrator.events(runId))));
@@ -691,7 +691,7 @@ export const commands: Record<string, Command> = {
     help: "events <runId> [--json]  Print a run's event log.",
     async run(ctx) {
       const runId = ctx.positionals[0];
-      if (!runId) throw new OrcaError("CONFIG_INVALID", "events needs a run id");
+      if (!runId) throw new OrreryError("CONFIG_INVALID", "events needs a run id");
       const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
       for (const e of await app.orchestrator.events(runId))
         ctx.out(ctx.flags.json ? JSON.stringify(e) : formatEvent(e));
@@ -703,7 +703,7 @@ export const commands: Record<string, Command> = {
     help: "resume <runId>  Resume an interrupted or paused run (and the parents waiting on it) from its event log.",
     async run(ctx) {
       const runId = ctx.positionals[0];
-      if (!runId) throw new OrcaError("CONFIG_INVALID", "resume needs a run id");
+      if (!runId) throw new OrreryError("CONFIG_INVALID", "resume needs a run id");
       const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
       const detach = attachEventPrinter(app, ctx, Boolean(ctx.flags.quiet));
       try {
@@ -727,9 +727,9 @@ export const commands: Record<string, Command> = {
       }
       const value = rest.join(" ");
       if (!value)
-        throw new OrcaError(
+        throw new OrreryError(
           "CONFIG_INVALID",
-          "answer needs a request id and an answer (orca answer <requestId> <option>)",
+          "answer needs a request id and an answer (orrery answer <requestId> <option>)",
         );
       const resume = !ctx.flags["no-resume"];
       // Why, beside what. It goes onto `human.answered` with the answer (#238), so a person
@@ -738,7 +738,7 @@ export const commands: Record<string, Command> = {
       const note = ctx.flags.note as string | undefined;
       const detach = resume ? attachEventPrinter(app, ctx, Boolean(ctx.flags.quiet)) : () => {};
       try {
-        // The same function the daemon's `inputs.answer` calls (`@orca/daemon`): answer,
+        // The same function the daemon's `inputs.answer` calls (`@orrery/daemon`): answer,
         // then continue, with the refusals classified in one place. The continuation is
         // `ProgramService.resume` here so a finished program run still settles onto its
         // Request; the daemon passes the plain orchestrator resume, because mirroring a
@@ -754,9 +754,9 @@ export const commands: Record<string, Command> = {
         return state ? await finish(app, ctx, state) : 0;
       } catch (e) {
         // The shared function refuses with the wire's precise codes (`INPUT_ANSWERED`,
-        // `INPUT_OPTION_UNKNOWN`, ...). `main.ts` renders an `OrcaError`, so re-raise as one
+        // `INPUT_OPTION_UNKNOWN`, ...). `main.ts` renders an `OrreryError`, so re-raise as one
         // rather than showing a person a stack trace for something they simply got wrong.
-        if (isProtocolFault(e)) throw new OrcaError("RUN_STATE", e.message, { code: e.code, ...(e.details ?? {}) });
+        if (isProtocolFault(e)) throw new OrreryError("RUN_STATE", e.message, { code: e.code, ...(e.details ?? {}) });
         throw e;
       } finally {
         detach();
@@ -765,7 +765,7 @@ export const commands: Record<string, Command> = {
   },
 
   acp: {
-    help: "acp  Serve ORCA as an ACP agent on stdio (register this command in Kepler, Zed, ...).",
+    help: "acp  Serve Orrery as an ACP agent on stdio (register this command in Kepler, Zed, ...).",
     async run(ctx) {
       // stdout is the protocol channel; all logging goes to stderr.
       const app = await bootstrap({
@@ -789,14 +789,14 @@ export const commands: Record<string, Command> = {
   },
 
   serve: {
-    help: "serve [--host addr] [--port n] [--read-only] [--unauthenticated-loopback]  Run the authenticated ORCA daemon until interrupted. Default 127.0.0.1:6722; --read-only omits run controls.",
+    help: "serve [--host addr] [--port n] [--read-only] [--unauthenticated-loopback]  Run the authenticated Orrery daemon until interrupted. Default 127.0.0.1:6722; --read-only omits run controls.",
     usage:
       "Token authentication is on by default; the local credential is stored in auth/local-client.token beside the workspace config.\n--unauthenticated-loopback explicitly permits unauthenticated local access.\nRemote binds require --trusted-proxy IP (repeatable) behind a TLS-terminating proxy.\n--tailnet-ingress <socket> [--tailnet-app-capability <domain/name>] opens a second listener for 'tailscale serve' (Linux, 'tailnet-hosts' flag, vetted Tailscale release only); the socket's directory must already exist with mode 0700.\n--allow-origin origin permits a browser origin (repeatable; none by default).\n",
     run: (ctx) => serveDaemon(ctx),
   },
 
   kepler: {
-    help: "kepler [taskDir]  Inspect a Kepler task directory (worktrees, task context) as ORCA sees it.",
+    help: "kepler [taskDir]  Inspect a Kepler task directory (worktrees, task context) as Orrery sees it.",
     async run(ctx) {
       const info = await inspectKeplerTask(ctx.positionals[0] ?? process.env.KEPLER_TASK_DIR ?? ctx.cwd);
       ctx.out(JSON.stringify(info, null, 2));
@@ -811,16 +811,16 @@ export const commands: Record<string, Command> = {
     async run(ctx) {
       // A --dir workspace belongs to the user and always survives; a temp
       // workspace is removed after the run unless --keep asks for it.
-      const dir = ctx.flags.dir ? String(ctx.flags.dir) : await mkdtemp(join(tmpdir(), "orca-demo-"));
+      const dir = ctx.flags.dir ? String(ctx.flags.dir) : await mkdtemp(join(tmpdir(), "orrery-demo-"));
       const keep = Boolean(ctx.flags.dir) || Boolean(ctx.flags.keep);
       assertNoUnownedFirstRunMutation(resolvePath(dir));
       await mkdir(dir, { recursive: true });
       // commands/ -> (src|dist) -> cli -> packages -> repo root. A managed release names its
-      // own directory in ORCA_RELEASE instead: the prebuilt server bundle is one file at the
+      // own directory in ORRERY_RELEASE instead: the prebuilt server bundle is one file at the
       // release root, so no path relative to the module reaches its shipped workflows (#876).
       const here = fileURLToPath(new URL(".", import.meta.url));
-      const repoRoot = process.env.ORCA_RELEASE
-        ? resolvePath(process.env.ORCA_RELEASE)
+      const repoRoot = process.env.ORRERY_RELEASE
+        ? resolvePath(process.env.ORRERY_RELEASE)
         : join(here, "..", "..", "..", "..");
       const playbook = {
         greeting: "Scripted demo agent reporting for duty.",
@@ -929,7 +929,7 @@ export const commands: Record<string, Command> = {
               body: "# Spec\n\nDemo specification with enough prose to pass the design step's minimum body length validation rule.",
             },
           ],
-          implementation: [{ data: { status: "done", branch: "orca/demo" }, body: "Demo implementation." }],
+          implementation: [{ data: { status: "done", branch: "orrery/demo" }, body: "Demo implementation." }],
           "test-report": [
             { data: { status: "done", passed: false, failures: 1 }, body: "First run fails." },
             { data: { status: "done", passed: true, failures: 0 }, body: "All green." },
@@ -938,15 +938,15 @@ export const commands: Record<string, Command> = {
         },
       };
       const playbookFile = join(dir, "demo-playbook.yaml");
-      const config: OrcaConfig = {
+      const config: OrreryConfig = {
         version: 1,
-        storeDir: join(dir, ".orca"),
+        storeDir: join(dir, ".orrery"),
         hosts: [{ id: "local", type: "local" }],
         agents: [
           scriptedAgentSpec({
             playbookFile,
-            stateFile: join(dir, ".orca-demo", "state.json"),
-            promptLog: join(dir, ".orca-demo", "prompts.jsonl"),
+            stateFile: join(dir, ".orrery-demo", "state.json"),
+            promptLog: join(dir, ".orrery-demo", "prompts.jsonl"),
           }),
         ],
         remotes: [],
@@ -960,12 +960,12 @@ export const commands: Record<string, Command> = {
         humanInput: { mode: "auto", option: "approve" },
         plugins: [],
       };
-      await writeFile(join(dir, "README.md"), "# ORCA demo workspace\n", "utf8");
+      await writeFile(join(dir, "README.md"), "# Orrery demo workspace\n", "utf8");
       await writeFile(playbookFile, stringifyYaml(playbook), "utf8");
       // Every path in the config is absolute, so the demo workspace doubles as a
-      // working ORCA setup: `orca --config <dir>/orca.config.yaml <cmd>` (or any
-      // orca command run from <dir>) drives the same scripted agents afterwards.
-      await writeFile(join(dir, "orca.config.yaml"), stringifyYaml(config), "utf8");
+      // working Orrery setup: `orrery --config <dir>/orrery.config.yaml <cmd>` (or any
+      // orrery command run from <dir>) drives the same scripted agents afterwards.
+      await writeFile(join(dir, "orrery.config.yaml"), stringifyYaml(config), "utf8");
       const app = await bootstrap({
         submissionAuthority: localSubmissionAuthority,
         config,
@@ -999,13 +999,13 @@ export const commands: Record<string, Command> = {
         }
         if (keep) {
           ctx.out(
-            `\nartifacts and event logs are under ${join(dir, ".orca")}; inspect with: orca runs / orca status <runId> / orca events <runId> / orca plan show demo / orca plan journal demo  (run from ${dir})`,
+            `\nartifacts and event logs are under ${join(dir, ".orrery")}; inspect with: orrery runs / orrery status <runId> / orrery events <runId> / orrery plan show demo / orrery plan journal demo  (run from ${dir})`,
           );
           ctx.out(
-            `the workspace also holds a ready-to-use ${join(dir, "orca.config.yaml")} (scripted agents, playbook in demo-playbook.yaml); e.g.`,
+            `the workspace also holds a ready-to-use ${join(dir, "orrery.config.yaml")} (scripted agents, playbook in demo-playbook.yaml); e.g.`,
           );
           ctx.out(
-            `  orca --config ${join(dir, "orca.config.yaml")} run ai-sdlc --var 'workItem={"slug":"x","title":"X"}'`,
+            `  orrery --config ${join(dir, "orrery.config.yaml")} run ai-sdlc --var 'workItem={"slug":"x","title":"X"}'`,
           );
         } else {
           ctx.out(`\nremoving demo workspace ${dir} (pass --keep or --dir <path> to inspect it afterwards)`);
@@ -1025,7 +1025,7 @@ export async function serveWithInstalledPluginRelease(
   installedPluginRelease: InstalledPluginRelease,
 ): Promise<number> {
   if (!installedPluginRelease || ctx.flags["unauthenticated-loopback"])
-    throw new OrcaError("CONFIG_INVALID", "Installed plugin serve requires authenticated trusted composition");
+    throw new OrreryError("CONFIG_INVALID", "Installed plugin serve requires authenticated trusted composition");
   // Snapshot the caller's reference and command context before asynchronous startup.
   return serveDaemon(
     { ...ctx, flags: { ...ctx.flags }, positionals: [...ctx.positionals] },
@@ -1037,7 +1037,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   assertClosedUpdateCommand("serve", ctx.flags);
   const port = ctx.flags.port === undefined ? 6722 : Number(ctx.flags.port);
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
-    throw new OrcaError("CONFIG_INVALID", `--port must be a port number, got '${String(ctx.flags.port)}'`);
+    throw new OrreryError("CONFIG_INVALID", `--port must be a port number, got '${String(ctx.flags.port)}'`);
   }
   const readOnly = Boolean(ctx.flags["read-only"]);
   let revisionRuntime: ReturnType<typeof createRevisionRuntime> | undefined;
@@ -1051,7 +1051,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
               stores,
               authorizeExecution: async (runId) => {
                 const current = executionBinding.current;
-                if (!current) throw new OrcaError("RUN_STATE", "Revision execution authority is unavailable");
+                if (!current) throw new OrreryError("RUN_STATE", "Revision execution authority is unavailable");
                 await current.authorizeExecution(runId);
               },
             });
@@ -1067,9 +1067,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     // `inputs.list` and `inputs.answer` settles it, from this process or the next one.
     ...(readOnly ? {} : { humanInput: new PausingHumanInput() }),
     // A stable holder, so a run this daemon is already driving is re-acquired rather
-    // than blocked on, and so a lease in `orca leases list` names a process to go and
+    // than blocked on, and so a lease in `orrery leases list` names a process to go and
     // look at instead of an opaque id.
-    lease: { holder: `orca-serve@${hostname()}:${process.pid}` },
+    lease: { holder: `orrery-serve@${hostname()}:${process.pid}` },
   });
   const storeDir = resolvePath(app.configDir, app.config.storeDir);
   // The plan travels with the read model (#169): `bootstrap` always builds a
@@ -1219,7 +1219,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             });
             return { id: entry.id };
           } catch (error) {
-            if (error instanceof OrcaError && error.details?.["reason"] === "not-a-person")
+            if (error instanceof OrreryError && error.details?.["reason"] === "not-a-person")
               return { refused: "only a run working for a person may propose a note" };
             throw error;
           }
@@ -1236,7 +1236,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       plainRuleJudgeSource({
         // The active generation's, which each run's pinned judge settings must still match.
         config: () => app.generations.effectiveConfig(),
-        // Never creates budget state: only `orca judge budget init` does (#701 activation review).
+        // Never creates budget state: only `orrery judge budget init` does (#701 activation review).
         budget: () => existingJudgeBudget({ storeDir, workspaceId }),
         resolver: orchestratorResolver(app.orchestrator),
         ownership: authDir.ownership,
@@ -1319,7 +1319,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           readJournal: revisionRuntime.readJournal,
           retries: revisionRuntime.fenceRetries(app.retryClaims),
           assertRetryFence: revisionRuntime.assertRetryFence,
-          stale: () => new OrcaError("REVISION_STALE", "Revision destination is no longer available"),
+          stale: () => new OrreryError("REVISION_STALE", "Revision destination is no longer available"),
         })
       : undefined;
   if (revisionServices && app.retryClaims) revisionServices.register(app.retryClaims);
@@ -1334,7 +1334,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       budget: () => inspectJudgeBudget({ storeDir, workspaceId }),
     },
     // Delegation remotes enrolled by this daemon (#1206): the route a workspace the desktop app
-    // set up in first-run admits, since its fence refuses `orca remote enroll`. Only a daemon
+    // set up in first-run admits, since its fence refuses `orrery remote enroll`. Only a daemon
     // that may write its workspace offers it, and only while it holds that workspace's fence.
     ...(readOnly
       ? {}
@@ -1411,8 +1411,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     liveInputs: liveRuntime?.port,
     workspaceId,
     auth,
-    maintenanceToken: process.env.ORCA_MAINTENANCE_TOKEN,
-    admissionFile: process.env.ORCA_ADMISSION_FILE,
+    maintenanceToken: process.env.ORRERY_MAINTENANCE_TOKEN,
+    admissionFile: process.env.ORRERY_ADMISSION_FILE,
     newAdmissionOpen: configuredUpdateAdmissionOpen,
     existingWorkOpen: configuredUpdateExistingWorkOpen,
     host: ctx.flags.host as string | undefined,
@@ -1420,7 +1420,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       ? { tailnetIngress: { socketPath: tailnetIngress.socketPath, appCapability: tailnetIngress.appCapability } }
       : {}),
     port,
-    orcaVersion: ORCA_VERSION,
+    orreryVersion: ORRERY_VERSION,
     storeDir,
     deployment: managedDeployment(process.env),
     store: app.storeStatus,
@@ -1529,7 +1529,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     );
   }
   ctx.out(
-    `orca daemon ${ORCA_VERSION} listening on ${daemon.url} (protocol ${formatProtocolVersion(PROTOCOL_VERSION)})`,
+    `orrery daemon ${ORRERY_VERSION} listening on ${daemon.url} (protocol ${formatProtocolVersion(PROTOCOL_VERSION)})`,
   );
   if (tailnetIngress && daemon.ingressSocket) {
     ctx.out(`tailnet ingress listening on ${daemon.ingressSocket}`);

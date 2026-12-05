@@ -1,83 +1,83 @@
 /**
- * The executor behind ORCA's gate, in namespaces ORCA makes (#1026).
+ * The executor behind Orrery's gate, in namespaces Orrery makes (#1026).
  *
  * The gate (`codex-exec-gate.ts`) decides each request Codex's executor is sent. Two things it
- * cannot do by deciding: end everything the executor started, and keep ORCA's own directories
+ * cannot do by deciding: end everything the executor started, and keep Orrery's own directories
  * out of the executor's reach under a name the decision never saw. This backend does both by
  * where it runs the executor: through the system's bubblewrap, in a user, pid and mount
  * namespace of its own, and with no network unless the host's is asked for. The user and the
  * rest of the file system stay as they are.
  *
- * **The executor's processes are ORCA's to end.** The first process of the pid namespace is a
- * small program of ORCA's (the holder), and the executor is its child. Everything the
+ * **The executor's processes are Orrery's to end.** The first process of the pid namespace is a
+ * small program of Orrery's (the holder), and the executor is its child. Everything the
  * executor starts, and every descendant, is in that namespace and cannot leave it. When the
  * holder ends, the kernel kills the rest, and it does not let the holder be reaped until
- * they are gone. The holder ends when the executor exits and when ORCA's channel to it
- * closes, so ORCA ending ends them too.
+ * they are gone. The holder ends when the executor exits and when Orrery's channel to it
+ * closes, so Orrery ending ends them too.
  *
- * **ORCA says the tree ended only when the kernel showed it.** The pid bubblewrap names is a
- * claim. ORCA opens the kernel's directory of the process that pid means, verifies through
- * that descriptor that the process is the first of namespaces that are not ORCA's, and from
+ * **Orrery says the tree ended only when the kernel showed it.** The pid bubblewrap names is a
+ * claim. Orrery opens the kernel's directory of the process that pid means, verifies through
+ * that descriptor that the process is the first of namespaces that are not Orrery's, and from
  * then on knows it by the descriptor, which never comes to mean another process. `nothingLeft`
  * is said when the kernel answers through it that the process was reaped, or lists it
  * finished with no thread left. A reading that fails or cannot be understood is not an
- * ending, and neither is an exit ORCA heard before it had verified a first process: ORCA
+ * ending, and neither is an exit Orrery heard before it had verified a first process: Orrery
  * then says it did not see the tree end. Bubblewrap's exit status is not what is believed.
  *
- * **A directory is held where the executor can reach it.** ORCA's own descriptors cannot be
+ * **A directory is held where the executor can reach it.** Orrery's own descriptors cannot be
  * opened from another user namespace, which is also what keeps a command from reading them
- * or tracing ORCA. So the holder opens the directory ORCA decided, ORCA compares the two
+ * or tracing Orrery. So the holder opens the directory Orrery decided, Orrery compares the two
  * from outside (`/proc/<holder>/fd/<n>` against its own descriptor: one device, one inode),
  * and the executor is given `/proc/1/fd/<n>`. Process 1 of a pid namespace is never another
  * process, so that name means the holder's descriptor or nothing, and it ends with the
- * namespace. Nothing stays held in ORCA.
+ * namespace. Nothing stays held in Orrery.
  *
- * **ORCA's directories are masked in the executor's mount namespace.** A hidden directory is
+ * **Orrery's directories are masked in the executor's mount namespace.** A hidden directory is
  * covered by an empty read-only one; a read-only directory is bound read-only, with the
  * directories listed as writable bound over it again. A mask sits on the directory itself,
  * not on its name: it follows a rename of any parent, a link to it leads to the mask, and
  * nothing inside the namespace can lift it (processes there hold no capabilities over it,
  * and a user namespace made inside gets a locked copy). Only directories are masked. A mask
- * on a single file lasts until the file is replaced from outside, which is how ORCA writes
+ * on a single file lasts until the file is replaced from outside, which is how Orrery writes
  * its own files, so a protected file in a directory the agent can write stays the gate's to
  * refuse by path.
  *
- * **Nothing is sent to the executor until ORCA has seen all of that for itself.** From
- * outside: the holder is process 1 of a pid, mount and user namespace that are not ORCA's;
+ * **Nothing is sent to the executor until Orrery has seen all of that for itself.** From
+ * outside: the holder is process 1 of a pid, mount and user namespace that are not Orrery's;
  * its mount table shows each mask, and each hidden directory is empty through its root. From
  * inside, by the holder: each mask refuses a write, each hidden directory lists nothing.
  * Then the executor is started, and seen to be the holder's child in the same namespaces
  * without the holder's channel. A check that fails ends the namespace, and the gate's
- * connection with it. So does the deadline for all of it: when it passes, ORCA closes its
+ * connection with it. So does the deadline for all of it: when it passes, Orrery closes its
  * channel and signals bubblewrap then, and waits for nothing bubblewrap might still do or say.
  *
- * **The deadline is kept by ORCA's thread, and is no bound in seconds on the teardown.** A
+ * **The deadline is kept by Orrery's thread, and is no bound in seconds on the teardown.** A
  * timer ends a setup that is waiting. A setup that is not waiting is that thread at work,
  * which its own timer cannot interrupt, so the setup also reads a clock that does not run
  * back: right before it has the executor started, and right before it says the isolation is
  * shown and sends what was waiting. A setup found late there starts no executor after that
  * and gives no proof, however late it is found. The reads that leave `/proc` for a file
- * system, which may be slow or never answer, are made off ORCA's thread, one at a time. A
+ * system, which may be slow or never answer, are made off Orrery's thread, one at a time. A
  * refusal (the deadline, a stop, the namespace's own end) settles the setup's result by
  * itself while such a read is out, and what the read comes to later is not looked at.
- * ORCA's descriptor for the first process stays open until the read is back, because the
+ * Orrery's descriptor for the first process stays open until the read is back, because the
  * read may still have that descriptor's name to follow. Each read that is out keeps one of
- * the few threads Node reads files on, so ORCA has no more than
+ * the few threads Node reads files on, so Orrery has no more than
  * `CODEX_EXEC_READS_AT_ONCE` of them out for all its setups together: a setup that finds no
  * place waits for one, within its own deadline, and its read is never made if it is refused
- * first, or if its time is found to be up when a place comes to it. A read that never comes back keeps its place for as long as ORCA runs. With every
+ * first, or if its time is found to be up when a place comes to it. A read that never comes back keeps its place for as long as Orrery runs. With every
  * place kept, a later setup that has a hidden directory to look into is refused at its
- * deadline, and says why. What ORCA reads
+ * deadline, and says why. What Orrery reads
  * from `/proc` itself (a process's status, namespaces, mount table and descriptors) it
  * reads on its thread. While the kernel is answering one of those, and while anything else
  * keeps that thread, neither the timer nor a `stop` is acted on: the teardown comes when the
- * thread is free again. Nothing in ORCA watches from outside that thread, because all it
- * could do is signal a pid. What does not depend on ORCA's thread is the kernel's part: the
- * namespace ends when ORCA or its bubblewrap dies. The masks' paths are read on ORCA's
+ * thread is free again. Nothing in Orrery watches from outside that thread, because all it
+ * could do is signal a pid. What does not depend on Orrery's thread is the kernel's part: the
+ * namespace ends when Orrery or its bubblewrap dies. The masks' paths are read on Orrery's
  * thread too, before bubblewrap is started, when there is nothing yet to end.
  *
  * **What a command can reach outside the namespace is narrowed, not closed.** A command
- * ORCA allowed runs as the user. A program outside the namespace that acts for that user (a
+ * Orrery allowed runs as the user. A program outside the namespace that acts for that user (a
  * user service manager, a keyring, a container daemon, a terminal multiplexer, a login to the
  * same machine) is under no mask and in no tree, and what it does for a command it does with
  * all the user may do. `codexExecOutsideReach` names the directories such programs are
@@ -88,7 +88,7 @@
  * `network: "host"` those stay reachable. Neither covers a system service the user may use
  * through a socket outside the hidden directories, nor what a command leaves behind to be
  * run later (a shell profile, a unit of the user's service manager). A file that gives
- * whoever runs it another user's rights gives a command nothing: ORCA starts the executor
+ * whoever runs it another user's rights gives a command nothing: Orrery starts the executor
  * only after the kernel listed it as unable to gain privileges that way.
  *
  * **A closed executor has nothing of the host's to write but what it is given, and no socket
@@ -102,17 +102,17 @@
  * with nothing in it reaches nobody, one that asks the kernel about that network, and an
  * unnamed pair of connected ones. A socket that could be connected to a path cannot be made
  * at all, so a program listening on one is out of reach wherever its socket is, not by a
- * list of the places sockets usually are. ORCA reads the mount table, the namespaces and
+ * list of the places sockets usually are. Orrery reads the mount table, the namespaces and
  * the kernel's word that a filter is in place from outside, and has the holder try a named
  * socket inside, before the executor is started.
  *
- * What ORCA holds a closed executor to is the mount table itself, not what a look inside
+ * What Orrery holds a closed executor to is the mount table itself, not what a look inside
  * found at one moment. A mount that is the host's and writable, and is not a directory a
  * command was given, is refused whether or not a path of the user's leads into it. Each
  * writable directory, a command's or an agent's area in the masks, has to be that very
  * directory in the namespace (the same file system and place in it, and the same directory
- * by ORCA's own look from outside). What a command
- * is given never opens what ORCA protects: a writable directory that is, or is inside, a
+ * by Orrery's own look from outside). What a command
+ * is given never opens what Orrery protects: a writable directory that is, or is inside, a
  * directory the masks keep read-only is refused before anything is started, and so is one
  * inside another. A protected directory inside a writable one is refused too, whether a
  * command was given the writable one or it is an agent's area in the masks (a command could
@@ -120,7 +120,7 @@
  * bubblewrap leaves its mounts following the host's, so on a host that shares its mounts a
  * disk mounted there later would appear inside, writable. A closed executor is therefore
  * started through the system's `unshare`, in a mount namespace whose mounts are private
- * before bubblewrap makes its own from them, and ORCA refuses a namespace in whose table any
+ * before bubblewrap makes its own from them, and Orrery refuses a namespace in whose table any
  * mount still follows or shares. A host without that program, or where it may not make its
  * namespace, has no closed executor.
  *
@@ -172,16 +172,16 @@ export const CODEX_EXEC_UNSHARE_PATHS = ["/usr/bin/unshare", "/bin/unshare"] as 
 
 /** How long the namespace has to be made, shown and given its executor. */
 const SETUP_WAIT_MS = 10_000;
-/** How long ORCA waits, after it refused a namespace, for what bubblewrap had to say about it. */
+/** How long Orrery waits, after it refused a namespace, for what bubblewrap had to say about it. */
 const DIAGNOSTICS_WAIT_MS = 500;
 /** `O_CLOEXEC`, as `/proc/<pid>/fdinfo/<n>` shows it among a descriptor's flags. */
 const CLOSE_ON_EXEC = 0o2000000;
 /** How long the holder has to answer one request. */
 const HOLDER_WAIT_MS = 2000;
 /**
- * How many reads of a file system ORCA has out at once for its setups, all of them together.
+ * How many reads of a file system Orrery has out at once for its setups, all of them together.
  * A read that never comes back keeps one of the few threads Node reads files on until it
- * does, and those threads are every part of ORCA's. This is the most of them a setup's reads
+ * does, and those threads are every part of Orrery's. This is the most of them a setup's reads
  * ever keep.
  */
 export const CODEX_EXEC_READS_AT_ONCE = 2;
@@ -205,7 +205,7 @@ export interface CodexExecClosed {
   /**
    * The directories of the host's a command can write, each a real directory's own path:
    * the workspace, and whatever else the agent's work is to land in. Everything else is
-   * read-only, apart from what the masks make writable inside a directory of ORCA's.
+   * read-only, apart from what the masks make writable inside a directory of Orrery's.
    */
   writable: readonly string[];
 }
@@ -214,7 +214,7 @@ export interface CodexExecClosed {
 export class CodexExecIsolationError extends Error {}
 
 /**
- * The masks for ORCA's protected paths, and what cannot be masked.
+ * The masks for Orrery's protected paths, and what cannot be masked.
  *
  * A `noAccess` directory is hidden. A `readOnly` directory is bound read-only with the agent
  * areas inside it writable. `readOnlyDirectories` are more directories to bind read-only: a
@@ -299,8 +299,8 @@ export interface CodexExecOutsideReach {
   dropped: string[];
   /**
    * Every place such a program may be reached through that is known of and not hidden, and
-   * why: it cannot be hidden without hiding more, it is not the user's own to hide, ORCA
-   * could not look at it, or a variable names it in a way ORCA cannot follow or cannot read
+   * why: it cannot be hidden without hiding more, it is not the user's own to hide, Orrery
+   * could not look at it, or a variable names it in a way Orrery cannot follow or cannot read
    * exactly. `from` is the variable that named the place, by its name and never by its
    * value, or a well-known path. What is listed here is not behind the hidden directories.
    * Only when it is empty is every place this function knows of hidden, and that is still a
@@ -309,7 +309,7 @@ export interface CodexExecOutsideReach {
   unhidden: { from: string; why: string }[];
 }
 
-/** What is at a path: a directory itself, nothing, something else, or ORCA could not look. */
+/** What is at a path: a directory itself, nothing, something else, or Orrery could not look. */
 function whatIsAt(path: string): "directory" | "absent" | "other" | "unseen" {
   try {
     return lstatSync(path).isDirectory() ? "directory" : "other";
@@ -377,12 +377,12 @@ function busAddresses(text: string): { transport: string; keys: Map<string, stri
  * network namespace is what keeps a command from those, not this list.
  *
  * **Every variable that is set is followed to a hidden directory or listed.** A place the
- * environment names counts as hidden only when ORCA followed the name to a directory of the
+ * environment names counts as hidden only when Orrery followed the name to a directory of the
  * user's own that nobody else may write, and that can be hidden without hiding the user's
  * home or a directory a command works in. Anything else is listed in `unhidden` by the
  * variable's name: a value that is no path, one that leads nowhere or cannot be looked at,
  * a directory that is someone else's, a service that is not reached through a directory at
- * all, a name in a runtime directory that is not hidden, a value written in a way ORCA does
+ * all, a name in a runtime directory that is not hidden, a value written in a way Orrery does
  * not read exactly, a variable that tells of a program (its process, its pane) when nothing
  * names where that program is reached, and a file of credentials (`XAUTHORITY`) that is not
  * itself inside a directory hidden for another reason: this function hides no directory for
@@ -405,8 +405,8 @@ export function codexExecOutsideReach(
     return undefined;
   };
   const kept = [user.home, ...user.keep].map((path) => physicalPathOf(path) ?? path);
-  const noPath = "its value is not a path ORCA can follow";
-  const unread = "its value is written in a way ORCA does not read exactly";
+  const noPath = "its value is not a path Orrery can follow";
+  const unread = "its value is written in a way Orrery does not read exactly";
   const elsewhere = "it names a service that is not reached through a directory";
   const nothing = "it names nothing that is there";
   /**
@@ -595,7 +595,7 @@ export function codexExecOutsideReach(
     followed.set(name, rules[name](value));
     // Whatever a rule does, a variable that is set and not followed to a hidden directory is listed.
     if (!followed.get(name) && !unhidden.some((entry) => entry.from === name))
-      not(name, "ORCA did not follow it to a directory");
+      not(name, "Orrery did not follow it to a directory");
   }
 
   const without: Record<string, string> = {};
@@ -623,7 +623,7 @@ function maskArguments(masks: CodexExecMasks, writable: readonly string[] = []):
   };
   const steps: { path: string; args: string[] }[] = [];
   for (const path of writable) {
-    // What a command is given never opens what ORCA protects: a mask over a longer path lands
+    // What a command is given never opens what Orrery protects: a mask over a longer path lands
     // on top of one over a shorter path, so a writable directory inside a read-only one would
     // be writable. The agent's areas (`masks.writable`) are the only writable places there.
     if (masks.hidden.some((root) => path === root || inside(path, root)))
@@ -634,7 +634,7 @@ function maskArguments(masks: CodexExecMasks, writable: readonly string[] = []):
       throw new CodexExecIsolationError(`a writable directory is inside another: ${path}`);
     steps.push({ path, args: ["--bind", real(path, "writable"), path] });
   }
-  // Nor is what ORCA protects left inside a writable directory, whichever list made it
+  // Nor is what Orrery protects left inside a writable directory, whichever list made it
   // writable: what a command was given, or an agent's area. A mask there would hold at its
   // own path, but a command could move a directory above it aside and put another in its
   // place for whoever reads that path outside the namespace. That an agent's area is inside a
@@ -643,7 +643,7 @@ function maskArguments(masks: CodexExecMasks, writable: readonly string[] = []):
   for (const path of [...writable, ...masks.writable]) {
     const within = [...masks.readOnly, ...masks.hidden].find((root) => inside(root, path));
     if (within !== undefined)
-      throw new CodexExecIsolationError(`a directory ORCA protects is inside a writable directory: ${within}`);
+      throw new CodexExecIsolationError(`a directory Orrery protects is inside a writable directory: ${within}`);
   }
   for (const path of [...masks.readOnly, ...masks.writable])
     if (masks.hidden.some((root) => inside(path, root)))
@@ -661,7 +661,7 @@ function maskArguments(masks: CodexExecMasks, writable: readonly string[] = []):
   return steps.flatMap((step) => step.args);
 }
 
-/** The reads a setup makes of a file system, off ORCA's thread. Any of them may never come back. */
+/** The reads a setup makes of a file system, off Orrery's thread. Any of them may never come back. */
 export interface CodexExecSetupReads {
   readdir(path: string): Promise<readonly string[]>;
   stat(path: string): Promise<{ dev: bigint; ino: bigint }>;
@@ -671,7 +671,7 @@ let readsOut = 0;
 /** Setups waiting for a place, first come first. Each says, when given one, whether it took it. */
 const readsWaiting = new Set<() => boolean>();
 
-/** How many reads of a file system ORCA's setups have out now: asked for, and not come back. */
+/** How many reads of a file system Orrery's setups have out now: asked for, and not come back. */
 export function codexExecReadsOut(): number {
   return readsOut;
 }
@@ -691,7 +691,7 @@ function passOn(): void {
 }
 
 /**
- * Make one read of a file system off ORCA's thread, for a setup that may be over before the
+ * Make one read of a file system off Orrery's thread, for a setup that may be over before the
  * read comes back. No more than `CODEX_EXEC_READS_AT_ONCE` are out at a time, whatever
  * setups ask for them: one more waits for one of those to come back, and is not made at all
  * if its setup is over first. A setup that is over has its answer at once, a refusal, and
@@ -734,7 +734,7 @@ function readOutside<T>(read: () => Promise<T>, setupOver: AbortSignal, over: ()
 export interface CodexExecIsolatedSpawn extends CodexExecServerSpawn {
   /** What is masked in the executor's mount namespace. */
   masks: CodexExecMasks;
-  /** The program that runs the holder: this Node, unless ORCA runs under another runtime. */
+  /** The program that runs the holder: this Node, unless Orrery runs under another runtime. */
   runtime?: string | undefined;
   /** What the runtime needs in its environment to run as Node. The executor is given none of it. */
   runtimeEnv?: Readonly<Record<string, string>> | undefined;
@@ -754,7 +754,7 @@ export interface CodexExecIsolatedSpawn extends CodexExecServerSpawn {
    * The network a command has. `none`, the default, is a network namespace of the executor's
    * own with nothing in it but a loopback address of its own: no service outside the
    * namespace is reached over the network, the loopback address and sockets with abstract
-   * names included, and neither is anything else. `host` is ORCA's own network, and has to
+   * names included, and neither is anything else. `host` is Orrery's own network, and has to
    * be asked for.
    */
   network?: "host" | "none" | undefined;
@@ -767,7 +767,7 @@ export interface CodexExecIsolatedSpawn extends CodexExecServerSpawn {
   closed?: CodexExecClosed | undefined;
 }
 
-/** What ORCA saw of an isolated executor before it was sent anything. */
+/** What Orrery saw of an isolated executor before it was sent anything. */
 export interface CodexExecIsolationProof {
   /** The holder: process 1 of the executor's pid namespace, by its pid here. */
   holder: number;
@@ -775,17 +775,17 @@ export interface CodexExecIsolationProof {
   executor: number;
   /**
    * The namespaces both are in, as the kernel names them. The pid, mount and user namespaces
-   * are never ORCA's. The network namespace is ORCA's with `network: "host"`, and never with
+   * are never Orrery's. The network namespace is Orrery's with `network: "host"`, and never with
    * `network: "none"`.
    */
   namespaces: { pid: string; mnt: string; user: string; net: string; ipc: string };
-  /** The network a command has: ORCA's own, or none. Seen from the namespaces, not taken from the request. */
+  /** The network a command has: Orrery's own, or none. Seen from the namespaces, not taken from the request. */
   network: "host" | "none";
   masks: CodexExecMasks;
   /**
-   * Set when the executor is closed, and only after ORCA saw it: the file system read-only
+   * Set when the executor is closed, and only after Orrery saw it: the file system read-only
    * in the holder's mount table but for these directories and what the namespace made for
-   * itself, an inter-process namespace that is not ORCA's, the kernel listing the holder and
+   * itself, an inter-process namespace that is not Orrery's, the kernel listing the holder and
    * the executor as filtered, and the holder refused a named socket.
    */
   closed?: { writable: string[] } | undefined;
@@ -820,7 +820,7 @@ function systemProgram(candidates: readonly string[]): string | undefined {
 
 /**
  * The holder: process 1 of the executor's pid namespace. It starts the executor with its own
- * input and output, holds directories ORCA names, and ends when the executor exits or ORCA's
+ * input and output, holds directories Orrery names, and ends when the executor exits or Orrery's
  * channel closes. Run with `-e`, so that it is this text and no file that is run.
  */
 const HOLDER = String.raw`"use strict";
@@ -870,7 +870,7 @@ const act = (m) => {
       say({ id: m.id, kept, socket });
     };
     try {
-      const tried = net.connect({ path: "/proc/self/no-socket-of-orca" });
+      const tried = net.connect({ path: "/proc/self/no-socket-of-orrery" });
       tried.on("error", (error) => answer(String(error && error.code)));
       tried.on("connect", () => { tried.destroy(); answer("connected"); });
     } catch (error) {
@@ -904,9 +904,9 @@ control.on("data", (chunk) => {
 control.on("end", () => leave(70));
 control.on("error", () => leave(70));
 control.on("close", () => leave(70));
-// What ORCA's own process was handed open, and would hand on, came here through bubblewrap.
+// What Orrery's own process was handed open, and would hand on, came here through bubblewrap.
 // None of it is the executor's. Whatever this runtime opened for itself closes when a
-// program is started; anything that would not is closed here. ORCA looks from outside too.
+// program is started; anything that would not is closed here. Orrery looks from outside too.
 for (const name of fs.readdirSync("/proc/self/fd")) {
   const fd = Number(name);
   if (!(fd > 3)) continue;
@@ -1045,7 +1045,7 @@ export function codexExecEnteredMounts(table: readonly Mount[]): { entered: Moun
 }
 
 /**
- * Why the mount table of a namespace is not a closed executor's, against ORCA's own table,
+ * Why the mount table of a namespace is not a closed executor's, against Orrery's own table,
  * or undefined when it is one. Everything here is read from the two tables. Nothing is
  * taken from what a process in the namespace could or could not do when it was asked: a
  * mount that is the host's and writable where a path leads into it is not closed, whoever
@@ -1055,20 +1055,20 @@ export function codexExecEnteredMounts(table: readonly Mount[]): { entered: Moun
  *   of another namespace gets whatever is mounted there afterwards, writable and with its
  *   devices, so a table read once would not stay true. Every mount has to be private.
  * - The root is read-only, and `/proc`, `/dev`, `/run` and `/tmp` are the namespace's own:
- *   of a kind a namespace makes for itself, and not one of the file systems in ORCA's table.
+ *   of a kind a namespace makes for itself, and not one of the file systems in Orrery's table.
  * - **Each directory a command may write is that directory**: one mount at its path that a
  *   path leads into, writable, showing the same directory of the same file system as the
- *   path does in ORCA's own table.
+ *   path does in Orrery's own table.
  * - No mount a path leads into lets a device be opened, but the namespace's own devices: a
  *   device of the host's that the user may write is as good as writable on a read-only
  *   file system.
  * - Every other mount a path leads into is read-only, the namespace's own, or **inside a
- *   directory a command may write and not inside one ORCA protects there**. Of the
+ *   directory a command may write and not inside one Orrery protects there**. Of the
  *   directories named (what a command was given, the agent's areas, what is read-only and
  *   what is hidden), the nearest one around a mount decides, and a protected one wins a tie.
  *
  * Only mounts a path can lead into count for all but the first, as `codexExecEnteredMounts`
- * finds them from the kernel's links. A table it cannot read, the namespace's or ORCA's own,
+ * finds them from the kernel's links. A table it cannot read, the namespace's or Orrery's own,
  * is not closed.
  */
 export function codexExecClosedMounts(
@@ -1084,7 +1084,7 @@ export function codexExecClosedMounts(
   const tree = codexExecEnteredMounts(theirs);
   if ("unreadable" in tree) return `the namespace's mount table cannot be read (${tree.unreadable})`;
   const ownTree = codexExecEnteredMounts(mine);
-  if ("unreadable" in ownTree) return `ORCA's own mount table cannot be read (${ownTree.unreadable})`;
+  if ("unreadable" in ownTree) return `Orrery's own mount table cannot be read (${ownTree.unreadable})`;
   const entered = tree.entered;
   const mineEntered = ownTree.entered;
   const at = (path: string): Mount[] => entered.filter((mount) => mount.point === path);
@@ -1097,7 +1097,7 @@ export function codexExecClosedMounts(
   ] as const)
     if (at(path).length !== 1 || !own(at(path)[0], kind)) return `${path} is not the namespace's own`;
 
-  // Where a path is in ORCA's own table: the file system, and the directory of it.
+  // Where a path is in Orrery's own table: the file system, and the directory of it.
   const inMine = (path: string): { device: string; root: string } | undefined => {
     const around = mineEntered
       .filter((mount) => mount.point === path || inside(path, mount.point))
@@ -1125,7 +1125,7 @@ export function codexExecClosedMounts(
       return `a device of the host's could be opened under ${mount.point}`;
     if (ownDevice || mount.options.includes("ro")) continue;
     if (OWN_KINDS.includes(mount.type) && !host.has(mount.device)) continue;
-    // The nearest directory named around it decides. One ORCA protects wins a tie.
+    // The nearest directory named around it decides. One Orrery protects wins a tie.
     if (around(mount.point, given) > around(mount.point, kept)) continue;
     return `${mount.point} is the host's and writable in the namespace`;
   }
@@ -1230,8 +1230,8 @@ export const CODEX_EXEC_NOT_CLOSED = [
   "a command can write to a named pipe of the user's that a program outside the namespace reads",
   // Whoever runs or reads them later does so outside the namespace.
   "what a command writes into its writable directories stays after it",
-  // The kernel says that a filter is in place, not which. ORCA sees one refusal of it.
-  "that the filter in place is ORCA's own rests on the system's bubblewrap having been handed it, and is not read back",
+  // The kernel says that a filter is in place, not which. Orrery sees one refusal of it.
+  "that the filter in place is Orrery's own rests on the system's bubblewrap having been handed it, and is not read back",
 ] as const;
 
 /**
@@ -1241,7 +1241,7 @@ export const CODEX_EXEC_NOT_CLOSED = [
  * session has to have each of those closed some other way or refuse.
  *
  * First what the proof itself records: the network, the closed file system and filter, and
- * a system that keeps a command from altering the executor. What the namespace is, ORCA saw
+ * a system that keeps a command from altering the executor. What the namespace is, Orrery saw
  * before it gave the proof. What the system allows inside it is read here from what the
  * proof recorded. Then what holds for every proof of this backend, in
  * `CODEX_EXEC_NOT_CLOSED`.
@@ -1252,24 +1252,24 @@ export function codexExecProofShortfalls(proof: CodexExecIsolationProof): string
   if (proof.closed === undefined)
     lacks.push("a command can write wherever the user can, and connect to a socket it can name by a path");
   // Where one process may trace another of the same user, a command can become the executor
-  // that ran it, and nothing it then does is a request ORCA decided.
+  // that ran it, and nothing it then does is a request Orrery decided.
   if (proof.ptraceScope === undefined || proof.ptraceScope < 1)
     lacks.push("the system lets a command alter the executor that started it (no ptrace_scope of 1 or more)");
   return [...lacks, ...CODEX_EXEC_NOT_CLOSED];
 }
 
 /**
- * The first process of the executor's pid namespace, once ORCA has verified that it is that.
+ * The first process of the executor's pid namespace, once Orrery has verified that it is that.
  *
  * It is known by a descriptor for the kernel's own directory of the process, not by its pid:
- * a pid can come to mean another process, and that directory cannot. Everything ORCA reads
+ * a pid can come to mean another process, and that directory cannot. Everything Orrery reads
  * about the process, when it verifies it and when it looks for its end, is read through
  * `directory`, so what was verified and what is later seen are one process.
  */
 interface FirstProcess {
   pid: number;
   fd: number;
-  /** `/proc/self/fd/<fd>`: the process's `/proc` directory, by ORCA's descriptor for it. */
+  /** `/proc/self/fd/<fd>`: the process's `/proc` directory, by Orrery's descriptor for it. */
   directory: string;
 }
 
@@ -1284,7 +1284,7 @@ interface FirstProcess {
  * gone: its last thread ends every other process there and waits for them before it finishes.
  *
  * Anything else that is not a readable, running process is `unseen`: a read that failed for
- * another reason (no descriptor to spare, no leave, no such file), or text ORCA cannot read
+ * another reason (no descriptor to spare, no leave, no such file), or text Orrery cannot read
  * the state and thread count from. Not being able to look is not having seen it end.
  */
 export function codexExecProcessSeen(directory: string): "there" | "ended" | "unseen" {
@@ -1310,8 +1310,8 @@ export function codexExecProcessSeen(directory: string): "there" | "ended" | "un
  * What each descriptor of a process is, as its `/proc` directory names it.
  *
  * A descriptor that was closed after it was listed is left out, on the kernel's word that
- * there is none (`ENOENT`). One that is there and that ORCA cannot look at, or a failure ORCA
- * cannot tell from that, is an error and never a pass: what ORCA did not see, it cannot say
+ * there is none (`ENOENT`). One that is there and that Orrery cannot look at, or a failure Orrery
+ * cannot tell from that, is an error and never a pass: what Orrery did not see, it cannot say
  * is not the holder's channel.
  */
 export function codexExecDescriptorsOf(directory: string): Map<string, string> {
@@ -1321,7 +1321,7 @@ export function codexExecDescriptorsOf(directory: string): Map<string, string> {
       targets.set(fd, readlinkSync(`${directory}/fd/${fd}`));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
-      throw new CodexExecIsolationError(`ORCA could not see what descriptor ${fd} of a process is`);
+      throw new CodexExecIsolationError(`Orrery could not see what descriptor ${fd} of a process is`);
     }
   }
   return targets;
@@ -1383,27 +1383,27 @@ function openProcess(pid: number): { fd: number; directory: string } | undefined
 
 /**
  * Start `codex exec-server --listen stdio` in a user, pid and mount namespace of its own,
- * and speak its line-delimited JSON once ORCA has seen the isolation for itself.
+ * and speak its line-delimited JSON once Orrery has seen the isolation for itself.
  *
  * What is sent before then waits, and is dropped if the isolation cannot be shown, or is not
- * shown by the deadline (`setupWaitMs`): ORCA then ends the namespace itself, at once and
+ * shown by the deadline (`setupWaitMs`): Orrery then ends the namespace itself, at once and
  * whatever bubblewrap does or says, and `onExit` and `isolated` give the reason. A `stop`
  * before the isolation is shown does the same: the setup ends there, no executor is started
  * after it, and `isolated` rejects. Once the isolation is shown, `stop` closes the executor's
- * input, then ORCA's channel to the holder, which ends the namespace, and only then signals
+ * input, then Orrery's channel to the holder, which ends the namespace, and only then signals
  * bubblewrap.
  *
- * `onExit` always says whether ORCA saw the tree end. It says `nothingLeft` only when ORCA
+ * `onExit` always says whether Orrery saw the tree end. It says `nothingLeft` only when Orrery
  * verified the first process of the namespace and the kernel then showed that process ended
  * (`codexExecProcessSeen`). With no first process verified, or with a reading that failed or
- * showed anything else, it says ORCA did not see it.
+ * showed anything else, it says Orrery did not see it.
  *
  * Throws `CodexExecIsolationError`, with nothing started, when this is not Linux, there is
  * no bubblewrap the system installed, or a mask is not a real directory's own path.
  */
 export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): CodexExecBackend & {
   readonly pid: number | undefined;
-  /** What ORCA saw before the executor was sent anything. Rejects when it could not be shown. */
+  /** What Orrery saw before the executor was sent anything. Rejects when it could not be shown. */
   readonly isolated: Promise<CodexExecIsolationProof>;
   hold(held: CodexExecGateHeldDirectory): Promise<CodexExecGateHeldDirectory | undefined>;
 } {
@@ -1442,7 +1442,7 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
       ...(network === "none" ? ["--unshare-net"] : []),
       "--as-pid-1",
       "--die-with-parent",
-      // Nothing in the namespace is to hold a capability over it, whoever ORCA runs as.
+      // Nothing in the namespace is to hold a capability over it, whoever Orrery runs as.
       "--cap-drop",
       "ALL",
       "--info-fd",
@@ -1491,8 +1491,8 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
 
   let diagnostics = "";
   /**
-   * The first process of the namespace. Set only once ORCA has verified that it is that, and
-   * unset when ORCA's descriptor for it is closed. The pid bubblewrap names is a claim, and
+   * The first process of the namespace. Set only once Orrery has verified that it is that, and
+   * unset when Orrery's descriptor for it is closed. The pid bubblewrap names is a claim, and
    * is never kept here.
    */
   let first: FirstProcess | undefined;
@@ -1535,7 +1535,7 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
     steps: [endNamespace, () => void child.kill("SIGKILL")],
     kill: () => {
       endNamespace();
-      // Bubblewrap is given the grace to reap the first process only where ORCA could then see
+      // Bubblewrap is given the grace to reap the first process only where Orrery could then see
       // that it did. With none verified there is nothing to see by waiting.
       if (first === undefined) child.kill("SIGKILL");
       else setTimeout(() => void child.kill("SIGKILL"), grace).unref();
@@ -1551,7 +1551,7 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
   /**
    * What bubblewrap had to say has arrived, or is not waited for any longer. The wait has an
    * end of its own, because bubblewrap may never exit or close its error stream, and nothing
-   * ORCA does to end the namespace waits for this.
+   * Orrery does to end the namespace waits for this.
    */
   const closedOrExited = new Promise<void>((resolve) => {
     child.stderr.once("close", () => resolve());
@@ -1645,7 +1645,7 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
     core.fail(why);
     setup.abort();
   };
-  /** Give it up for a reason of ORCA's own, shown or not. */
+  /** Give it up for a reason of Orrery's own, shown or not. */
   function giveUp(why: string): void {
     if (shown) core.fail(why);
     else refuse(why);
@@ -1662,12 +1662,12 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
         : reading > 0
           ? "the executor's isolation was not shown in time: a read of the file system has not come back"
           : "the executor's isolation was not shown in time";
-  // The timer ends a setup that is waiting. A setup that is not waiting is ORCA's own thread at
+  // The timer ends a setup that is waiting. A setup that is not waiting is Orrery's own thread at
   // work, which no timer of that thread interrupts: it reads the clock itself, in `over`.
   const deadline = setTimeout(() => refuse(late()), waitMs);
   deadline.unref();
   /**
-   * Why the setup can go no further, once it cannot: ORCA refused or stopped it, its channel
+   * Why the setup can go no further, once it cannot: Orrery refused or stopped it, its channel
    * to the holder closed, bubblewrap exited, or the time for it is up. The setup asks this
    * after everything it waited for, right before it has the executor started, and right
    * before it says the isolation is shown and sends what was waiting.
@@ -1675,7 +1675,7 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
   const over = (): string | undefined =>
     refused ??
     (closed
-      ? "ORCA's channel to the holder closed before the isolation was shown"
+      ? "Orrery's channel to the holder closed before the isolation was shown"
       : clock() >= cutoff
         ? late()
         : undefined);
@@ -1715,7 +1715,7 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
       const why = over();
       if (why !== undefined) wrong(why);
     };
-    /** And neither does one whose first process ended meanwhile: ORCA's descriptor for it is closed. */
+    /** And neither does one whose first process ended meanwhile: Orrery's descriptor for it is closed. */
     const stillThere = (holder: FirstProcess): void => {
       unlessOver();
       if (first !== holder) wrong("the holder is not there");
@@ -1751,9 +1751,9 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
     const { pid: named, first: saidInside } = made as { pid: unknown; first: unknown };
     if (typeof named !== "number" || !Number.isSafeInteger(named) || named <= 1) wrong("bubblewrap named no process");
 
-    // The pid bubblewrap named is a candidate. ORCA takes a descriptor for the process that pid
+    // The pid bubblewrap named is a candidate. Orrery takes a descriptor for the process that pid
     // means now, and verifies through that descriptor that the process is the first of
-    // namespaces that are not ORCA's. Only then is it the process whose end ORCA will speak of.
+    // namespaces that are not Orrery's. Only then is it the process whose end Orrery will speak of.
     const candidate = openProcess(named as number);
     if (candidate === undefined) wrong("the holder is not there");
     const at = candidate!.directory;
@@ -1761,27 +1761,27 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
     let status: string;
     try {
       status = statusOf(`${at}/status`);
-      // A child of ORCA's bubblewrap, which is ORCA's own child and has not been reaped: its pid
+      // A child of Orrery's bubblewrap, which is Orrery's own child and has not been reaped: its pid
       // is no other process's while that is so.
       if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null)
         wrong("bubblewrap ended before the holder was seen");
-      if (field(status, "PPid")[0] !== String(child.pid)) wrong("the holder is not the child of ORCA's bubblewrap");
+      if (field(status, "PPid")[0] !== String(child.pid)) wrong("the holder is not the child of Orrery's bubblewrap");
       const inner = field(status, "NSpid");
       if (saidInside !== 1 || inner.length < 2 || inner.at(-1) !== "1" || inner[0] !== String(named))
         wrong("the holder is not the first process of a pid namespace of its own");
       namespaces = namespacesOf(at);
       const mine = namespacesOf("/proc/self");
       for (const kind of ["pid", "mnt", "user"] as const)
-        if (namespaces[kind] === mine[kind]) wrong(`the holder is in ORCA's own ${kind} namespace`);
-      // The network is the one that was asked for, as the kernel names it: ORCA's, or one
-      // that is not ORCA's. Bubblewrap's having been told is not what is believed.
+        if (namespaces[kind] === mine[kind]) wrong(`the holder is in Orrery's own ${kind} namespace`);
+      // The network is the one that was asked for, as the kernel names it: Orrery's, or one
+      // that is not Orrery's. Bubblewrap's having been told is not what is believed.
       if ((namespaces.net === mine.net) !== (network === "host"))
         wrong(
           network === "host"
-            ? "the holder is not in ORCA's network namespace"
-            : "the holder is in ORCA's own network namespace",
+            ? "the holder is not in Orrery's network namespace"
+            : "the holder is in Orrery's own network namespace",
         );
-      if (sealed !== undefined && namespaces.ipc === mine.ipc) wrong("the holder is in ORCA's own ipc namespace");
+      if (sealed !== undefined && namespaces.ipc === mine.ipc) wrong("the holder is in Orrery's own ipc namespace");
       // The kernel's word that a filter is in place. Which filter it is, the holder shows below.
       if (sealed !== undefined && field(status, "Seccomp")[0] !== "2") wrong("the holder is not under a filter");
       if (codexExecProcessSeen(at) !== "there") wrong("the holder is not there");
@@ -1799,7 +1799,7 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
     if (field(status, "NoNewPrivs")[0] !== "1") wrong("the holder could gain privileges from a file it runs");
 
     // From outside: the holder would hand the executor its input and output and nothing else.
-    // A descriptor ORCA's own process was handed open comes through bubblewrap to the holder,
+    // A descriptor Orrery's own process was handed open comes through bubblewrap to the holder,
     // and one such would be an object in a command's hands that no mask and no decision covers.
     for (const name of readdirSync(`${at}/fd`)) {
       if (name === "0" || name === "1" || name === "2") continue;
@@ -1824,7 +1824,7 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
     if ("unreadable" in tree) return wrong(`the holder's mount table cannot be read (${tree.unreadable})`);
     // At most one at a path: two at one point in one mount do not read as a tree.
     const top = (path: string): Mount | undefined => tree.entered.find((mount) => mount.point === path);
-    /** That what is at `path` through the holder's root is the directory ORCA has at `path`. */
+    /** That what is at `path` through the holder's root is the directory Orrery has at `path`. */
     const sameDirectory = async (path: string): Promise<void> => {
       const through = await outside(() => reads.stat(`${at}/root${path}`));
       stillThere(holder);
@@ -1837,7 +1837,7 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
       const mount = top(path);
       if (mount?.type !== "tmpfs" || !mount.options.includes("ro")) wrong(`a hidden directory is not masked: ${path}`);
       // These leave `/proc` for the file systems the path crosses, which can be slow to answer
-      // or never answer. They are made off ORCA's thread, one at a time, and a setup that is
+      // or never answer. They are made off Orrery's thread, one at a time, and a setup that is
       // refused while one is out is over then: see `outside`.
       const listed = await outside(() => reads.readdir(`${at}/root${path}`));
       stillThere(holder);
@@ -1854,7 +1854,7 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
     for (const path of masks.writable)
       if (!top(path)?.options.includes("rw")) wrong(`a writable directory is not bound writable: ${path}`);
     // And through the holder's root: what is at an agent's area in the namespace is the
-    // directory ORCA has at that path, as for a closed executor's writable directories below.
+    // directory Orrery has at that path, as for a closed executor's writable directories below.
     // The table alone shows a writable mount at the right place, not which directory it is.
     for (const path of masks.writable) await sameDirectory(path);
 
@@ -1875,12 +1875,12 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
       });
       if (notClosed !== undefined) wrong(`the executor is not closed: ${notClosed}`);
       // And through the holder's root: what is at a writable directory's path in the namespace
-      // is the directory ORCA has at that path.
+      // is the directory Orrery has at that path.
       for (const path of sealed.writable) await sameDirectory(path);
       // From inside: a command can write what it was given, and the filter refuses a socket
       // with a name. Without it, the answer would be that there is no such socket. That the
-      // filter refuses the rest of what ORCA's does rests on bubblewrap having been handed
-      // ORCA's filter and no other.
+      // filter refuses the rest of what Orrery's does rests on bubblewrap having been handed
+      // Orrery's filter and no other.
       const tried = await ask({ op: "closed", writable: [...sealed.writable, ...masks.writable] });
       stillThere(holder);
       const kept = tried["kept"];
@@ -1933,7 +1933,7 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
         if (its[kind] !== namespaces[kind]) wrong(`the executor is not in the holder's ${kind} namespace`);
       if (sealed !== undefined && field(itsStatus, "Seccomp")[0] !== "2") wrong("the executor is not under a filter");
       // The holder's channel is a socket, which no path opens. The executor was not handed it
-      // either: ORCA has to have seen what each of its descriptors is to say so.
+      // either: Orrery has to have seen what each of its descriptors is to say so.
       const channel = readlinkSync(`${at}/fd/3`);
       for (const target of codexExecDescriptorsOf(theirs!.directory).values())
         if (target === channel) wrong("the executor holds the holder's channel");
@@ -2018,7 +2018,7 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
         // This backend always says which: an exit it could not judge is one it did not see.
         const seen = nothingLeft === true;
         if (shown) return listener(detail, seen);
-        // An executor that was never shown ended for a reason bubblewrap or ORCA gave.
+        // An executor that was never shown ended for a reason bubblewrap or Orrery gave.
         void said().then(() => {
           listener(explained(refused !== undefined && refused !== detail ? `${detail}: ${refused}` : detail), seen);
         });
@@ -2027,7 +2027,7 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
       // A stop before the isolation was shown ends the setup there and then: what it is
       // waiting for is cut short, no executor is started after this, and no proof is given.
       // The namespace is ended at once, with none of the grace an executor at work is given.
-      refuse("ORCA stopped it before its isolation was shown");
+      refuse("Orrery stopped it before its isolation was shown");
       return core.stop();
     },
     async hold(held) {
@@ -2038,12 +2038,12 @@ export function spawnIsolatedCodexExecServer(spec: CodexExecIsolatedSpawn): Code
       if (typeof fd !== "number" || !Number.isSafeInteger(fd) || fd < 0) return undefined;
       const drop = (): void => tell({ op: "drop", fd });
       try {
-        // ORCA's descriptor for the holder is closed, and may mean something else, once it is gone.
+        // Orrery's descriptor for the holder is closed, and may mean something else, once it is gone.
         if (first !== holder || codexExecProcessSeen(holder.directory) !== "there") {
           drop();
           return undefined;
         }
-        // Seen from here, not taken on the holder's word: its descriptor and ORCA's are one directory.
+        // Seen from here, not taken on the holder's word: its descriptor and Orrery's are one directory.
         const theirs = statSync(`${holder.directory}/fd/${fd}`, { bigint: true });
         const ours = statSync(held.reach, { bigint: true });
         if (!theirs.isDirectory() || theirs.dev !== ours.dev || theirs.ino !== ours.ino) {

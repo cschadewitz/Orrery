@@ -2,7 +2,7 @@
  * #705 residual contract proposals for Gemini, Pi and Codex. Three kinds of evidence, kept apart:
  *  - "pinned": unmodified upstream excerpts, digest-checked, run with labelled synthetic stubs;
  *  - "source-reviewed": static assertions on pinned text that is not executed here (Rust, bridge TS);
- *  - "proposed": ORCA-written reference models of contracts no upstream has reviewed or shipped.
+ *  - "proposed": Orrery-written reference models of contracts no upstream has reviewed or shipped.
  * No provider, shell, hook, policy file, sandbox, network or credential is touched; every command,
  * cwd and environment value below is inert data. Nothing here is installed-tested.
  */
@@ -12,7 +12,7 @@ import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { evaluateStrictPermission } from "@orca/core";
+import { evaluateStrictPermission } from "@orrery/core";
 import { actionFixture, complete, NOW, stateFixture } from "../../packages/agents/test/strict-permission-fixtures.ts";
 
 const root = new URL("../../", import.meta.url);
@@ -35,7 +35,7 @@ const text = new Map(); // id → excerpt text, from this packet or read-only fr
 let outcomes;
 
 async function pureModule(source) {
-  // Only digest-checked upstream text plus the labelled ORCA scaffolding written in this file.
+  // Only digest-checked upstream text plus the labelled Orrery scaffolding written in this file.
   const code = stripTypeScriptTypes(source);
   return import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 }
@@ -163,8 +163,8 @@ describe("provenance", () => {
  */
 async function geminiModule() {
   return pureModule(`
-    // ── ORCA stubs (not Gemini code) ──
-    const EventEmitter = globalThis.__orcaEventEmitter;
+    // ── Orrery stubs (not Gemini code) ──
+    const EventEmitter = globalThis.__orreryEventEmitter;
     const ToolConfirmationOutcome = Object.freeze(${JSON.stringify(outcomes)});
     const MessageBusType = { UPDATE_POLICY: "update-policy", TOOL_CONFIRMATION_REQUEST: "tool-confirmation-request" };
     const ApprovalMode = { DEFAULT: "default", AUTO_EDIT: "autoEdit", YOLO: "yolo", PLAN: "plan" };
@@ -245,7 +245,7 @@ async function geminiModule() {
 }
 
 // data: modules have no imports here, so the one Node class the bus extends is handed over explicitly.
-globalThis.__orcaEventEmitter = EventEmitter;
+globalThis.__orreryEventEmitter = EventEmitter;
 
 function geminiHarness(mod) {
   const engine = { rules: [], addRule: (rule) => engine.rules.push(rule) };
@@ -409,7 +409,7 @@ describe("Gemini: remembered sandbox approvals (pinned store, synthetic stubs)",
 });
 
 /**
- * Proposed (ORCA reference model, not Gemini code): the #743 ordering checks cancellation after
+ * Proposed (Orrery reference model, not Gemini code): the #743 ordering checks cancellation after
  * onConfirm and before updatePolicy. Staged commit dry-runs both pinned effects against capturing
  * doubles, checks once, then applies both in one synchronous step, so nothing interleaves.
  */
@@ -538,7 +538,7 @@ describe("Gemini: three contracts for remembered scope and cancellation", () => 
 
 const BASH_STUBS = `
 export const host = { events: [] };
-const { isAbsolute, normalize } = globalThis.__orcaPosixPath; // ORCA stub for node:path (POSIX only)
+const { isAbsolute, normalize } = globalThis.__orreryPosixPath; // Orrery stub for node:path (POSIX only)
 const constants = { F_OK: 0 };
 const osConstants = { signals: {} };
 async function fsAccess(p) { host.events.push(["access", p]); }
@@ -566,7 +566,7 @@ const DEFAULT_MAX_BYTES = 1024;
 const DEFAULT_MAX_LINES = 10;
 function formatSize(bytes) { return String(bytes); }
 `;
-globalThis.__orcaPosixPath = path.posix;
+globalThis.__orreryPosixPath = path.posix;
 
 function bashModule(source) {
   const at = source.indexOf("\nconst MAX_TIMEOUT_MS") + 1;
@@ -596,7 +596,7 @@ describe("Pi: absolute effective cwd after every transformation (proposed addend
       (await readChecked(new URL(diffEntry.path, piProposal), diffEntry, diffEntry.path)).toString("utf8"),
     );
     expect(gitBlob(Buffer.from(merged))).toBe(diffEntry.postImageBlob);
-    const own = manifest.orcaAuthored[0];
+    const own = manifest.orreryAuthored[0];
     expect(own.preImageBlob).toBe(diffEntry.postImageBlob);
     const ownDiff = (await readChecked(new URL(own.path, residual), own, own.path)).toString("utf8");
     expect(ownDiff).toContain(`index ${own.preImageBlob}..${own.postImageBlob} 100644\n`);
@@ -676,7 +676,7 @@ describe("Pi: absolute effective cwd after every transformation (proposed addend
 });
 
 /**
- * Proposed (ORCA reference model, not Pi code): environment binding without sending values. Pi would
+ * Proposed (Orrery reference model, not Pi code): environment binding without sending values. Pi would
  * compute, per variable, HMAC-SHA256 under a per-session key the client supplied when it negotiated,
  * over length-prefixed name and value. The client holds its expected values and the key, so it can
  * match; a log or relay without the key learns names only.
@@ -796,7 +796,7 @@ describe("Pi: environment value binding versus privacy (proposed contract, refer
 });
 
 /**
- * Proposed (ORCA reference model, not Pi code): a negotiation reply that carries coverage derived
+ * Proposed (Orrery reference model, not Pi code): a negotiation reply that carries coverage derived
  * from the live tool registry, and a client validator that refuses any claim the registry cannot
  * support. Coverage is tied to an epoch that every authorize request echoes.
  */
@@ -815,14 +815,14 @@ function negotiationReply(registry) {
     type: "response",
     command: "enable_final_action_authorization",
     success: true,
-    data: { contract: "orca.pi-final-action/1", coverageEpoch: registry.epoch, tools: [tool] },
+    data: { contract: "orrery.pi-final-action/1", coverageEpoch: registry.epoch, tools: [tool] },
   };
 }
 
 function acceptNegotiation(reply) {
   const data = reply?.success === true ? reply.data : undefined;
   if (!data) return { supported: false, reason: "no-coverage-statement" };
-  if (data.contract !== "orca.pi-final-action/1" || typeof data.coverageEpoch !== "string")
+  if (data.contract !== "orrery.pi-final-action/1" || typeof data.coverageEpoch !== "string")
     return { supported: false, reason: "unknown-contract" };
   const bash = Array.isArray(data.tools) ? data.tools.filter((tool) => tool?.toolName === "bash") : [];
   if (bash.length !== 1) return { supported: false, reason: "bash-not-stated-once" };
@@ -975,7 +975,7 @@ describe("Codex 0.164.0 / codex-acp 2.3.0: pinned contracts (source-reviewed, no
 });
 
 /**
- * Proposed (ORCA reference model, not Codex code): what a required, managed PreToolUse handler would
+ * Proposed (Orrery reference model, not Codex code): what a required, managed PreToolUse handler would
  * mean. The pinned column mirrors the excerpts above; it is a reduced restatement, not the Rust parser.
  */
 const PINNED = {

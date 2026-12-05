@@ -15,7 +15,7 @@ import {
   type EndpointJudgeTransport,
 } from "./endpoint.js";
 
-export const JUDGE_CONNECTION_SCHEMA = "orca-701-judge-connection/v0";
+export const JUDGE_CONNECTION_SCHEMA = "orrery-701-judge-connection/v0";
 export const JUDGE_DISCLOSURE_PURPOSE = "review-judge";
 
 /** Every field the #746 adapter puts in a request frame, in order. A grant must permit all of them. */

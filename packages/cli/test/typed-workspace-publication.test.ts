@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, expect, it } from "vitest";
-import { childBundle } from "@orca/testing/child-bundle";
+import { childBundle } from "@orrery/testing/child-bundle";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -15,7 +15,7 @@ afterEach(async () => {
 it.skipIf(process.platform !== "linux").each(["022", "002", "077", "000"])(
   "canonical typed publication remains private through enrollment/create/revoke with child umask %s",
   async (mask) => {
-    const root = await mkdtemp(join(tmpdir(), "orca-typed-publication-"));
+    const root = await mkdtemp(join(tmpdir(), "orrery-typed-publication-"));
     roots.push(root);
     const source = fileURLToPath(new URL("./typed-workspace-publication-child.ts", import.meta.url));
     const bundled = childBundle("typed-workspace-publication", { entries: { child: source } })?.child;

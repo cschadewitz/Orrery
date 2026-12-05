@@ -6,7 +6,7 @@ import {
   OperatorDiscoverySchema,
   PROTOCOL_VERSION,
   VERSION_FIELD,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 const hello = { protocol: PROTOCOL_VERSION, capabilities: ["runs.read"] };
 const discovery = {
@@ -62,10 +62,10 @@ describe("a first-run workspace the app set up before the rename", () => {
     });
     const current = mkdtempSync(join(tmpdir(), "first-run-current-"));
     expect(holdsFirstRunOwnership(current)).toBe(false);
-    mkdirSync(join(current, ".orca-first-run-ownership"));
+    mkdirSync(join(current, ".orrery-first-run-ownership"));
     expect(holdsFirstRunOwnership(current)).toBe(true);
-    expect(firstRunLayout(current).store).toBe(join(current, ".orca"));
-    expect(firstRunLayout(current).config).toBe(join(current, "orca.config.yaml"));
+    expect(firstRunLayout(current).store).toBe(join(current, ".orrery"));
+    expect(firstRunLayout(current).config).toBe(join(current, "orrery.config.yaml"));
   });
 });
 
@@ -84,10 +84,10 @@ describe("a first-run workspace set up before the rename and never started", () 
       config: join(unstarted, "orca.config.yaml"), // rename-keep: the old config is expected
     });
     // Once the current config is there too, or only it, the current names win.
-    writeFileSync(join(unstarted, "orca.config.yaml"), "version: 1\n");
-    expect(firstRunLayout(unstarted).config).toBe(join(unstarted, "orca.config.yaml"));
-    expect(firstRunLayout(unstarted).store).toBe(join(unstarted, ".orca"));
+    writeFileSync(join(unstarted, "orrery.config.yaml"), "version: 1\n");
+    expect(firstRunLayout(unstarted).config).toBe(join(unstarted, "orrery.config.yaml"));
+    expect(firstRunLayout(unstarted).store).toBe(join(unstarted, ".orrery"));
     const fresh = mkdtempSync(join(tmpdir(), "first-run-fresh-"));
-    expect(firstRunLayout(fresh).config).toBe(join(fresh, "orca.config.yaml"));
+    expect(firstRunLayout(fresh).config).toBe(join(fresh, "orrery.config.yaml"));
   });
 });

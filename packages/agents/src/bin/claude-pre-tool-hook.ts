@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The process Claude Code runs as ORCA's `PreToolUse` hook (#704):
+ * The process Claude Code runs as Orrery's `PreToolUse` hook (#704):
  * `node claude-pre-tool-hook.js <context file>`, with the tool call on stdin; and, when the
  * session starts, as its runtime attestation: `node claude-pre-tool-hook.js --attest <context file>`.
  *
@@ -27,7 +27,7 @@ import {
   runClaudeRuntimeAttestation,
 } from "../claude-pre-tool-hook.js";
 import { spawn } from "node:child_process";
-import type { HookTelemetryLine } from "@orca/core";
+import type { HookTelemetryLine } from "@orrery/core";
 import { recordHookTelemetryAsync, type HookTelemetryTarget } from "../hook-telemetry.js";
 
 /** The longest a detached recorder lives: a spool that never answers holds it no longer. */
@@ -111,7 +111,7 @@ const result = await readInput().then(
       : runClaudePreToolHook(args, input),
   (error: unknown) =>
     error instanceof InputTooLarge
-      ? { exitCode: 2 as const, stdout: "", stderr: `Blocked by ORCA: ${error.message}.\n` }
+      ? { exitCode: 2 as const, stdout: "", stderr: `Blocked by Orrery: ${error.message}.\n` }
       : claudePreToolHookFailure(error),
 );
 // The answer first, whole: its exit code is set at once, and nothing below starts until both

@@ -292,7 +292,7 @@ describe("#701 plain-rule judge: hard boundaries and the safe envelope come befo
   });
 
   it.each([
-    ["targets not verified by ORCA", action({ targetsVerified: false })],
+    ["targets not verified by Orrery", action({ targetsVerified: false })],
     ["a command", action({ kind: "execute" })],
     ["a command with no location", action({ kind: "execute", locations: [] })],
     ["an edit", action({ kind: "edit", locations: ["src/a.ts"] })],

@@ -6,10 +6,10 @@ import {
   MEMORY_EVIDENCE_TYPES,
   memoryEvidence,
   type MemoryEvidenceResult,
-  type OrcaEvent,
+  type OrreryEvent,
   type Request,
-} from "@orca/core";
-import type { Stores } from "@orca/store";
+} from "@orrery/core";
+import type { Stores } from "@orrery/store";
 
 /** At most this many runs of one request are read; deeper than any real request. */
 export const MEMORY_EVIDENCE_MAX_RUNS = 500;
@@ -23,7 +23,7 @@ export interface RequestEvidence {
 
 /**
  * The evidence of request `requestId`: the request and the events `memoryEvidence` reads from its
- * program run and every child run spawned below it. `undefined` for a request ORCA does not have,
+ * program run and every child run spawned below it. `undefined` for a request Orrery does not have,
  * or one no run was started for.
  */
 export async function requestEvidence(
@@ -37,11 +37,11 @@ export async function requestEvidence(
 ): Promise<RequestEvidence | undefined> {
   const request = await stores.requests.get(requestId);
   if (!request?.programRunId) return undefined;
-  const types: OrcaEvent["type"][] = ["child.spawned", ...MEMORY_EVIDENCE_TYPES];
+  const types: OrreryEvent["type"][] = ["child.spawned", ...MEMORY_EVIDENCE_TYPES];
   const runIds: string[] = [];
   const seen = new Set<string>([request.programRunId]);
   const queue = [request.programRunId];
-  const events: OrcaEvent[] = [];
+  const events: OrreryEvent[] = [];
   while (queue.length && runIds.length < MEMORY_EVIDENCE_MAX_RUNS) {
     const runId = queue.shift()!;
     runIds.push(runId);

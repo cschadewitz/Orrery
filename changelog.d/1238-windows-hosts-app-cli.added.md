@@ -1,4 +1,4 @@
-- **app, cli:** Add a machine and `orca remote add` set up a Windows machine as a managed ORCA
+- **app, cli:** Add a machine and `orrery remote add` set up a Windows machine as a managed Orrery
   server over its OpenSSH Server. They ask the machine which system it runs, inspect it read
   only, and after you confirm run the Windows setup in its own Windows PowerShell. That setup
   downloads and verifies the signed Windows bundle and runs the daemon as a scheduled task that

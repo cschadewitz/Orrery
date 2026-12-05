@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import type { RetryScope } from "../../core/src/model/admission-retry.js";
 import { FileRetryClaimStore } from "../src/admission-retry-store.js";
 import { FileExecutionStore } from "../src/execution-store.js";
@@ -13,12 +13,12 @@ afterEach(async () => {
   for (const dir of directories.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 const faults = {
-  conflict: () => new OrcaError("RETRY_CONFLICT", "Conflict"),
-  limit: () => new OrcaError("RETRY_LIMIT", "Limit"),
+  conflict: () => new OrreryError("RETRY_CONFLICT", "Conflict"),
+  limit: () => new OrreryError("RETRY_LIMIT", "Limit"),
 };
 const scope: RetryScope = { principalId: "alice", workspaceId: "workspace", kind: "revision.submit" };
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-retry-fresh-store-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-retry-fresh-store-"));
   directories.push(dir);
   const execution = new FileExecutionStore(dir);
   const options = {
@@ -113,7 +113,7 @@ describe("fresh retry claim validation", () => {
   it.each([undefined, "same-key"])("a rejection publishes no claim and releases the mutex (key: %s)", async (key) => {
     const { dir, store, execution } = await fixture();
     const writes = vi.spyOn(execution, "putGeneration");
-    const refusal = new OrcaError("WORKFLOW_INPUT_INVALID", "Invalid fresh input");
+    const refusal = new OrreryError("WORKFLOW_INPUT_INVALID", "Invalid fresh input");
     const validate = vi.fn(async () => {
       throw refusal;
     });

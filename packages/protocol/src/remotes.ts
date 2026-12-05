@@ -1,7 +1,7 @@
 /**
  * Remote enrollment through the daemon that owns the workspace (#1206, protocol 2.13).
  *
- * `orca remote enroll` (#883) writes the workspace's enrollment files itself, so in a workspace
+ * `orrery remote enroll` (#883) writes the workspace's enrollment files itself, so in a workspace
  * the desktop app set up in first-run its first-run fence refuses it: only the daemon the app
  * launched is admitted to write there. These two methods are that admitted route. The daemon
  * serving the workspace pins the remote's host keys and proves (or has the remote issue) the
@@ -108,7 +108,7 @@ export const RemotesListResultSchema = z
     /**
      * Whether this daemon can have the remote issue the credential during enrollment. False
      * on Windows, which cannot order the files it writes across a power loss: there enrollment
-     * takes a credential issued on the remote (`orca auth issue <name> --preset client`).
+     * takes a credential issued on the remote (`orrery auth issue <name> --preset client`).
      */
     canIssue: z.boolean(),
   })
@@ -124,7 +124,7 @@ export const RemotesEnrollParamsSchema = z
     /** The same for the jump host. */
     jumpHostKeys: z.array(Fingerprint).max(8).default([]),
     /**
-     * A credential the remote issued (`orca auth issue <name> --preset client --json`, as the
+     * A credential the remote issued (`orrery auth issue <name> --preset client --json`, as the
      * bare token or that JSON). Saved at the remote's configured credential path, readable only
      * by this user, then proved. Without one, the remote issues it over the verified ssh.
      */
@@ -165,7 +165,7 @@ export type RemotesBindingResult = z.infer<typeof RemotesBindingResultSchema>;
 
 /**
  * A tailnet node binding as `remotes.tailnetBinding` reports it: the stable node ID and the name
- * that explains a refusal. The same shape as `@orca/protocol/remote-access`'s `TailnetBinding`,
+ * that explains a refusal. The same shape as `@orrery/protocol/remote-access`'s `TailnetBinding`,
  * restated here because this module is read by the renderer, which may not load that one.
  */
 const RemoteTailnetSchema = z
@@ -187,7 +187,7 @@ export type RemotesTailnetBindingResult = z.infer<typeof RemotesTailnetBindingRe
 
 /**
  * The field edits that put a remote, and its pool membership, into a config document (#1233,
- * #1229): `@orca/core`'s planner, re-exported here for the app's renderer, which may not import
+ * #1229): `@orrery/core`'s planner, re-exported here for the app's renderer, which may not import
  * core (ADR 0008). The same edits the CLI and the daemon plan.
  */
 export {
@@ -197,4 +197,4 @@ export {
   remoteIdFor,
   type RemoteConfigEdit,
   type RemoteConfigPlan,
-} from "@orca/core/schemas";
+} from "@orrery/core/schemas";

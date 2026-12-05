@@ -6,7 +6,7 @@
  * the draft; `Release (publish final)` refuses a draft without that record.
  *
  * Before this runs, the workflow verifies both installers' signatures and fills
- * `ORCA_UPGRADE_WORKSPACE` with `orca demo`, run by the previous release's own CLI (built
+ * `ORRERY_UPGRADE_WORKSPACE` with `orrery demo`, run by the previous release's own CLI (built
  * from its tag): runs, a plan, decisions and protected run records, encrypted under the
  * store's private execution key, as a person upgrading has on disk.
  *
@@ -41,16 +41,16 @@ function required(name: string): string {
   return value;
 }
 
-const FROM = required("ORCA_UPGRADE_FROM");
-const FROM_INSTALLER = required("ORCA_UPGRADE_FROM_INSTALLER");
-const FROM_EPOCH = required("ORCA_UPGRADE_FROM_EPOCH");
-const TO = required("ORCA_UPGRADE_TO");
-const TO_INSTALLER = required("ORCA_UPGRADE_TO_INSTALLER");
-const WORKSPACE = required("ORCA_UPGRADE_WORKSPACE");
-const STORE = join(WORKSPACE, ".orca");
+const FROM = required("ORRERY_UPGRADE_FROM");
+const FROM_INSTALLER = required("ORRERY_UPGRADE_FROM_INSTALLER");
+const FROM_EPOCH = required("ORRERY_UPGRADE_FROM_EPOCH");
+const TO = required("ORRERY_UPGRADE_TO");
+const TO_INSTALLER = required("ORRERY_UPGRADE_TO_INSTALLER");
+const WORKSPACE = required("ORRERY_UPGRADE_WORKSPACE");
+const STORE = join(WORKSPACE, ".orrery");
 
 interface ConnectionWindow {
-  orca: { connection: { read(): { state: string } } };
+  orrery: { connection: { read(): { state: string } } };
 }
 
 /** Run the installer silently and wait for it, as the per-user NSIS installer allows. */
@@ -63,14 +63,14 @@ async function install(installer: string): Promise<void> {
   expect(stdout.trim(), `${installer} exit code`).toBe("0");
 }
 
-/** The per-user ORCA install as Apps & features shows it: its version and its executable. */
+/** The per-user Orrery install as Apps & features shows it: its version and its executable. */
 async function installed(): Promise<{ version: string; exe: string }> {
   const { stdout } = await execute("powershell", [
     "-NoProfile",
     "-Command",
     "$e = Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' | " +
-      "Where-Object DisplayName -like 'ORCA*' | Select-Object -First 1; " +
-      // electron-builder writes no InstallLocation; DisplayIcon is "<install dir>\ORCA.exe,0".
+      "Where-Object DisplayName -like 'Orrery*' | Select-Object -First 1; " +
+      // electron-builder writes no InstallLocation; DisplayIcon is "<install dir>\Orrery.exe,0".
       "\"$($e.DisplayVersion)`n$(($e.DisplayIcon -replace ',\\d+$', '').Trim('\"'))\"",
   ]);
   const [version = "", exe = ""] = stdout.trim().split(/\r?\n/);
@@ -78,9 +78,9 @@ async function installed(): Promise<{ version: string; exe: string }> {
 }
 
 /** The installed build's bundled daemon, which is the whole CLI. */
-const bundleOf = (exe: string) => join(dirname(exe), "resources", "daemon", "orca-daemon.mjs");
+const bundleOf = (exe: string) => join(dirname(exe), "resources", "daemon", "orrery-daemon.mjs");
 
-/** `orca <args>` through an installed build's own Electron, run as Node, in `cwd`. */
+/** `orrery <args>` through an installed build's own Electron, run as Node, in `cwd`. */
 async function cli(
   exe: string,
   bundle: string,
@@ -99,10 +99,10 @@ async function cli(
   return { code, stdout, stderr };
 }
 
-/** The run ids `orca runs` lists, sorted. */
+/** The run ids `orrery runs` lists, sorted. */
 async function runIds(exe: string, bundle: string): Promise<string[]> {
   const result = await cli(exe, bundle, WORKSPACE, ["runs"]);
-  expect(result.code, `orca runs: ${result.stderr}`).toBe(0);
+  expect(result.code, `orrery runs: ${result.stderr}`).toBe(0);
   return result.stdout
     .split(/\r?\n/)
     .map((line) => line.trim().split(/\s+/)[0] ?? "")
@@ -125,11 +125,11 @@ let port = 9351;
  * outlives the app), until its connection to the bundled daemon is live.
  */
 async function launch(exe: string, label: string): Promise<Launched> {
-  const profile = await mkdtemp(join(tmpdir(), `orca-upgrade-${label}-`));
+  const profile = await mkdtemp(join(tmpdir(), `orrery-upgrade-${label}-`));
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
-  env.ORCA_WORKSPACE = WORKSPACE;
-  for (const key of ["ELECTRON_RUN_AS_NODE", "ORCA_DAEMON_URL", "ORCA_UPDATE_URL", "ORCA_UPDATE_TOKEN_FILE"])
+  env.ORRERY_WORKSPACE = WORKSPACE;
+  for (const key of ["ELECTRON_RUN_AS_NODE", "ORRERY_DAEMON_URL", "ORRERY_UPDATE_URL", "ORRERY_UPDATE_TOKEN_FILE"])
     delete env[key];
   const debugPort = port++;
   const child = spawn(exe, [`--user-data-dir=${profile}`, `--remote-debugging-port=${debugPort}`], {
@@ -153,7 +153,7 @@ async function launch(exe: string, label: string): Promise<Launched> {
   const context = browser!.contexts()[0]!;
   const page = context.pages()[0] ?? (await context.waitForEvent("page", { timeout: 60_000 }));
   await page.waitForFunction(
-    () => (window as unknown as ConnectionWindow).orca?.connection.read().state === "live",
+    () => (window as unknown as ConnectionWindow).orrery?.connection.read().state === "live",
     undefined,
     { timeout: 90_000 },
   );
@@ -227,7 +227,7 @@ test(`the previous release (${FROM}) installs and opens the workspace it wrote`,
   fromMarker = (await exists(join(STORE, "store-format.json"))) ? await readMarker(STORE) : undefined;
   if (fromMarker) expect(fromMarker).toMatchObject({ format: 1, epoch: FROM_EPOCH, writtenBy: FROM });
   // Kept for the rollback check: installing the candidate replaces it.
-  fromBundle = join(await mkdtemp(join(tmpdir(), "orca-upgrade-from-")), "orca-daemon.mjs");
+  fromBundle = join(await mkdtemp(join(tmpdir(), "orrery-upgrade-from-")), "orrery-daemon.mjs");
   await copyFile(bundleOf(exe), fromBundle);
 });
 
@@ -242,7 +242,7 @@ test(`the candidate (${TO}) installs over it and opens the same store in place`,
     epoch,
     `the candidate's store format is the previous release's (${FROM_EPOCH}); a format change needs #897 and a new check`,
   ).toBe(FROM_EPOCH);
-  expect(format.code, `orca store format: ${format.stdout}${format.stderr}`).toBe(0);
+  expect(format.code, `orrery store format: ${format.stdout}${format.stderr}`).toBe(0);
 
   const app = await launch(exe, TO);
   await stop(app);
@@ -285,18 +285,18 @@ test(`the previous release's daemon still reads the stamped store`, async () => 
 
 test("the candidate refuses a store stamped by a newer format and changes nothing", async () => {
   const { exe } = await installed();
-  const copy = await mkdtemp(join(tmpdir(), "orca-upgrade-newer-"));
-  await mkdir(join(copy, ".orca"));
-  await cp(STORE, join(copy, ".orca"), { recursive: true });
-  const marker = await readMarker(join(copy, ".orca"));
+  const copy = await mkdtemp(join(tmpdir(), "orrery-upgrade-newer-"));
+  await mkdir(join(copy, ".orrery"));
+  await cp(STORE, join(copy, ".orrery"), { recursive: true });
+  const marker = await readMarker(join(copy, ".orrery"));
   await writeFile(
-    join(copy, ".orca", "store-format.json"),
+    join(copy, ".orrery", "store-format.json"),
     JSON.stringify({ ...marker, epoch: "upgrade-check-future-v1", writtenBy: "99.0.0" }, null, 2) + "\n",
   );
-  const before = await digestTree(join(copy, ".orca"));
+  const before = await digestTree(join(copy, ".orrery"));
   const result = await cli(exe, bundleOf(exe), copy, ["runs"]);
   expect(result.code).not.toBe(0);
   expect(result.stderr).toContain("error [STORE_FORMAT]");
   expect(result.stderr).toContain('"reason": "NEWER"');
-  expect(await digestTree(join(copy, ".orca"))).toEqual(before);
+  expect(await digestTree(join(copy, ".orrery"))).toEqual(before);
 });

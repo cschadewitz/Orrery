@@ -1,8 +1,8 @@
 {
-  "name": "@orca/design",
+  "name": "@orrery/design",
   "version": "0.1.0",
   "private": true,
-  "description": "ORCA design system: tokens (source and generated), the CSS component layer, and the typed status/state maps the desktop app renders from.",
+  "description": "Orrery design system: tokens (source and generated), the CSS component layer, and the typed status/state maps the desktop app renders from.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

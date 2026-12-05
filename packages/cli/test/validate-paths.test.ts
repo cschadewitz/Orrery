@@ -1,7 +1,7 @@
 /** The validate adapter preserves platform-absolute arguments verbatim at the shared loader boundary. */
 import { isAbsolute, join, posix, win32 } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { loadWorkflows, parseOrcaConfig } from "@orca/core";
+import { loadWorkflows, parseOrreryConfig } from "@orrery/core";
 import { loadConfig } from "../src/bootstrap.js";
 import { commands } from "../src/commands/index.js";
 
@@ -10,8 +10,8 @@ vi.mock("node:path", async (importOriginal) => {
   return { ...actual, isAbsolute: vi.fn(actual.isAbsolute), join: vi.fn(actual.join) };
 });
 
-vi.mock("@orca/core", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@orca/core")>();
+vi.mock("@orrery/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@orrery/core")>();
   return {
     ...actual,
     loadWorkflows: vi.fn(async () => new actual.WorkflowRegistry()),
@@ -54,7 +54,7 @@ describe.each([
   it("preserves absolute files/globs and keeps relative files/globs anchored to cwd", async () => {
     vi.mocked(isAbsolute).mockImplementation(paths.isAbsolute);
     vi.mocked(join).mockImplementation(paths.join);
-    vi.mocked(loadConfig).mockResolvedValue({ config: parseOrcaConfig({ templates: [], workflows: [] }), configDir });
+    vi.mocked(loadConfig).mockResolvedValue({ config: parseOrreryConfig({ templates: [], workflows: [] }), configDir });
     const relative = ["tiny.yaml", "./tiny.yaml", "../workflows/*.yaml"];
 
     expect(

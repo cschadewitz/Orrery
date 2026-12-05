@@ -45,9 +45,9 @@ function profile() {
     target: structuredClone(target),
     runtime: {
       node: "/opt/node/bin/node",
-      cliEntry: "/opt/orca/packages/cli/dist/main.js",
+      cliEntry: "/opt/orrery/packages/cli/dist/main.js",
       workspaceDir: "/opt/workspace",
-      orcaVersion: "0.6.0",
+      orreryVersion: "0.6.0",
       commit: "3702da5b38dc449280c2837366615de741e9c45c",
     },
     childEnvironment: { HTTPS_PROXY: "http://proxy.example:8080", NODE_EXTRA_CA_CERTS: "/opt/ca.pem" },
@@ -71,13 +71,13 @@ function discovery(p = profile()) {
   return {
     authentication: "credential",
     principalId: p.principal,
-    orcaVersion: "0.6.0",
+    orreryVersion: "0.6.0",
     target: p.target,
     scope: { ...p.scope, permissions: p.permissions },
   };
 }
 function files(p = profile(), row = record(p)) {
-  const dir = mkdtempSync(join(tmpdir(), "orca-service-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-service-"));
   dirs.push(dir);
   const paths = { profile: join(dir, "profile.json"), token: join(dir, "token"), store: join(dir, "credentials.json") };
   for (const [path, contents] of [
@@ -278,7 +278,7 @@ describe("guarded launcher", () => {
       { target: { ...second.target, workspaceId: second.target.instanceId } },
       { principalId: "other-principal" },
       { authentication: "local" },
-      { orcaVersion: "other-version" },
+      { orreryVersion: "other-version" },
       { scope: { ...scope, permissions: [...second.permissions, "plan.read"] } },
       { scope: { workflows: "*", runs: "all", permissions: second.permissions } },
     ]) {
@@ -346,7 +346,7 @@ describe("guarded launcher", () => {
   });
   it("uses no ambient credentials even if they exist in the parent", () => {
     const env = childEnvironment(profile(), token);
-    expect(Object.keys(env).sort()).toEqual(["HTTPS_PROXY", "LANG", "NODE_EXTRA_CA_CERTS", "ORCA_MCP_TOKEN"].sort());
+    expect(Object.keys(env).sort()).toEqual(["HTTPS_PROXY", "LANG", "NODE_EXTRA_CA_CERTS", "ORRERY_MCP_TOKEN"].sort());
   });
 });
 
@@ -370,7 +370,7 @@ it("service templates pin one local daemon and one downstream tunnel with bounde
 });
 
 linuxIt("service entry clears ambient tunnel and Node overrides before starting either runtime", () => {
-  const dir = mkdtempSync(join(tmpdir(), "orca-entry-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-entry-"));
   dirs.push(dir);
   const preload = join(dir, "preload.cjs");
   writeFileSync(preload, 'throw new Error("ambient preload executed");');

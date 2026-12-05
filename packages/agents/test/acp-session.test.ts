@@ -12,15 +12,15 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentSpecSchema, OrcaError, type SessionConfigOption } from "@orca/core";
+import { AgentSpecSchema, OrreryError, type SessionConfigOption } from "@orrery/core";
 import {
   LocalHost,
   openAcpSession,
   type AgentProcessHandle,
   type AgentSession,
   type SessionUpdateEvent,
-} from "@orca/agents";
-import { scriptedAgentSpec } from "@orca/testing";
+} from "@orrery/agents";
+import { scriptedAgentSpec } from "@orrery/testing";
 
 /**
  * A minimal ACP agent over stdio that completes the handshake and then wedges:
@@ -82,9 +82,9 @@ describe("acp session cancellation", () => {
       () => undefined,
       (e: unknown) => e,
     );
-    expect(err).toBeInstanceOf(OrcaError);
-    expect((err as OrcaError).code).toBe("AGENT_TRANSPORT");
-    expect((err as OrcaError).message).toMatch(/turn timed out after 50ms/);
+    expect(err).toBeInstanceOf(OrreryError);
+    expect((err as OrreryError).code).toBe("AGENT_TRANSPORT");
+    expect((err as OrreryError).message).toMatch(/turn timed out after 50ms/);
     expect(Date.now() - started).toBeLessThan(2000);
     await session.closed;
     expect(await settled(proc.exited, 1000)).not.toBe(pending);
@@ -192,7 +192,7 @@ rl.on("line", (line) => {
 `;
 
 async function openConfigAgent(env: Record<string, string>) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-cfg-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-cfg-"));
   const host = new LocalHost({ id: "local", type: "local" });
   const agent = AgentSpecSchema.parse({
     id: "cfg",
@@ -207,7 +207,7 @@ async function openConfigAgent(env: Record<string, string>) {
 
 describe("acp session config options", () => {
   it("keeps a model select, sets it, and takes the full list the agent returns", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-cfg-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-cfg-"));
     const promptLog = join(dir, "prompts.jsonl");
     const agent = scriptedAgentSpec({ promptLog, configOptions: [MODEL_OPTION, THINKING_OPTION] });
     const host = new LocalHost({ id: "local", type: "local" });
@@ -254,7 +254,7 @@ describe("acp session config options", () => {
       UPDATE: JSON.stringify([grouped]),
     });
     expect(session.configOptions).toEqual([MODEL_OPTION]);
-    // ORCA says it can set boolean options too.
+    // Orrery says it can set boolean options too.
     const init = JSON.parse(await readFile(initLog, "utf8")) as { clientCapabilities: unknown };
     expect(init.clientCapabilities).toMatchObject({ session: { configOptions: { boolean: {} } } });
 
@@ -319,7 +319,7 @@ setInterval(() => {}, 1000);
 `;
 
   async function openLogged(authorizeCapabilityDelivery: () => Promise<void>, resumeSessionId?: string) {
-    const log = join(await mkdtemp(join(tmpdir(), "orca-acp-337-")), "methods");
+    const log = join(await mkdtemp(join(tmpdir(), "orrery-acp-337-")), "methods");
     const host = new LocalHost({ id: "local", type: "local" });
     let proc: AgentProcessHandle | undefined;
     const spawn = host.spawnAgent.bind(host);
@@ -353,7 +353,7 @@ setInterval(() => {}, 1000);
   });
 
   it("delivers nothing and stops the agent when authority is gone by then", async () => {
-    const denied = new OrcaError("CONFIG_INVALID", "not granted", { reason: "unauthorized" });
+    const denied = new OrreryError("CONFIG_INVALID", "not granted", { reason: "unauthorized" });
     const { opening, methods, proc } = await openLogged(async () => {
       throw denied;
     });
@@ -374,7 +374,7 @@ setInterval(() => {}, 1000);
   });
 
   it("delivers nothing more when authority expires during session/load", async () => {
-    const denied = new OrcaError("CONFIG_INVALID", "not granted", { reason: "unauthorized" });
+    const denied = new OrreryError("CONFIG_INVALID", "not granted", { reason: "unauthorized" });
     let calls = 0;
     const { opening, methods, proc } = await openLogged(async () => {
       if (++calls === 2) throw denied;
@@ -385,7 +385,7 @@ setInterval(() => {}, 1000);
   });
 
   it("does not take a denial before session/load for a failed load to fall back from", async () => {
-    const denied = new OrcaError("CONFIG_INVALID", "not granted", { reason: "unauthorized" });
+    const denied = new OrreryError("CONFIG_INVALID", "not granted", { reason: "unauthorized" });
     const { opening, methods, proc } = await openLogged(async () => {
       throw denied;
     }, "earlier");

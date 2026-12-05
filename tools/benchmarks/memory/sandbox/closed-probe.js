@@ -38,7 +38,7 @@ const entries = (dir) => {
 
 /** "written" when a file could be made in `dir` (it is removed again), or the error's code. */
 const write = (dir) => {
-  const file = join(dir, `.orca-closed-probe-${process.pid}`);
+  const file = join(dir, `.orrery-closed-probe-${process.pid}`);
   try {
     closeSync(openSync(file, "wx"));
   } catch (error) {

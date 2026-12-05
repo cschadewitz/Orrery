@@ -228,7 +228,7 @@ export function OutputPane(props: OutputPaneProps): JSX.Element {
 
   return (
     <div
-      className={["orca-log", textClass("mono-log"), className].filter(Boolean).join(" ")}
+      className={["orrery-log", textClass("mono-log"), className].filter(Boolean).join(" ")}
       /* The region, its name and its silence, in that order — see the header. The role is
          what puts the output in a screen reader's region list; `aria-live="off"` is what
          stops the role's implicit `polite` from reading the stream out loud. */
@@ -236,11 +236,11 @@ export function OutputPane(props: OutputPaneProps): JSX.Element {
       aria-live="off"
       aria-label={label}
     >
-      <div className={`orca-pane__head ${textClass("label-strong")}`}>
+      <div className={`orrery-pane__head ${textClass("label-strong")}`}>
         <span>Output</span>
         <input
           ref={search}
-          className={`orca-input ${textClass("mono-body")} orca-step__find`}
+          className={`orrery-input ${textClass("mono-body")} orrery-step__find`}
           type="search"
           value={query}
           aria-label="Search the output held in memory"
@@ -249,14 +249,14 @@ export function OutputPane(props: OutputPaneProps): JSX.Element {
           onKeyDown={onSearchKey}
         />
         {query.trim() !== "" && (
-          <Text style="caption" className="orca-faint">
+          <Text style="caption" className="orrery-faint">
             {`${matches.length} in ${rows.length} buffered lines`}
           </Text>
         )}
       </div>
 
       <VirtualList
-        className="orca-step__stream"
+        className="orrery-step__stream"
         label={label}
         noun="line"
         scope="stream"
@@ -274,7 +274,7 @@ export function OutputPane(props: OutputPaneProps): JSX.Element {
       />
 
       {mode === "held" && (
-        <button type="button" className={`orca-jump ${textClass("caption")}`} onClick={onJumpToLatest}>
+        <button type="button" className={`orrery-jump ${textClass("caption")}`} onClick={onJumpToLatest}>
           {/* The count is the point: "go to the end" is worth less than "412 lines have
               happened since you stopped looking". */}
           {`↓ ${counted(pending, "new line")}`}
@@ -287,16 +287,16 @@ export function OutputPane(props: OutputPaneProps): JSX.Element {
 /**
  * Every row is exactly one `--row-h` tall, whichever of the three kinds it is (rule 9).
  *
- * A seam takes `.orca-timeline-rule` *instead of* `.orca-log__line`, not as well: the rule
+ * A seam takes `.orrery-timeline-rule` *instead of* `.orrery-log__line`, not as well: the rule
  * draws its hairline with `::before`/`::after` flex fills and the line is a two-column
- * grid, and the two cannot be the same box. `.orca-step__seam` is what cuts the rule's
+ * grid, and the two cannot be the same box. `.orrery-step__seam` is what cuts the rule's
  * padding back to the bound row height.
  */
 const rowClassName = (row: PaneRow, _index: number, selected: boolean): string => {
   const seam = row.kind === "paused" || row.kind === "reconnected";
   return [
-    seam ? `orca-timeline-rule ${textClass("caption")} orca-step__seam` : "orca-log__line",
-    selected ? "orca-step__line--selected" : "",
+    seam ? `orrery-timeline-rule ${textClass("caption")} orrery-step__seam` : "orrery-log__line",
+    selected ? "orrery-step__line--selected" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -324,11 +324,11 @@ function Line({ row, caret }: { row: LineRow; caret: boolean }): JSX.Element {
           `agent.update` rendered several lines, and that is the honest rendering: a line
           boundary is not a thing the wire can name, and `seq` is what a `before` cursor
           and the trim marker are both written in. */}
-      <span className="orca-log__n">{row.seq}</span>
-      <span className={`orca-log__t${row.tone === "out" ? "" : ` orca-log__t--${row.tone === "dim" ? "dim" : "err"}`}`}>
+      <span className="orrery-log__n">{row.seq}</span>
+      <span className={`orrery-log__t${row.tone === "out" ? "" : ` orrery-log__t--${row.tone === "dim" ? "dim" : "err"}`}`}>
         {row.text}
-        {row.folded > 0 && <span className={`orca-log__fold ${textClass("caption")}`}>{foldLabel(row.folded)}</span>}
-        {caret && <span className="orca-log__caret" aria-hidden="true" />}
+        {row.folded > 0 && <span className={`orrery-log__fold ${textClass("caption")}`}>{foldLabel(row.folded)}</span>}
+        {caret && <span className="orrery-log__caret" aria-hidden="true" />}
       </span>
     </>
   );
@@ -346,8 +346,8 @@ function Edge({
   if (before === undefined) {
     return (
       <>
-        <span className="orca-log__n" />
-        <Text style="caption" className="orca-faint">
+        <span className="orrery-log__n" />
+        <Text style="caption" className="orrery-faint">
           Start of this step&rsquo;s output
         </Text>
       </>
@@ -355,16 +355,16 @@ function Edge({
   }
   return (
     <>
-      <span className="orca-log__n" />
-      <span className="orca-log__t--dim">
-        <Text style="caption" className="orca-faint">
+      <span className="orrery-log__n" />
+      <span className="orrery-log__t--dim">
+        <Text style="caption" className="orrery-faint">
           {`Earlier output is on disk, from event ${before}. `}
         </Text>
-        {/* A bare button, not `.orca-btn`: this sits inside a row bound to `row-log`, and a
+        {/* A bare button, not `.orrery-btn`: this sits inside a row bound to `row-log`, and a
             control with a control height in it would be a row that grew for its content. */}
         <button
           type="button"
-          className={`orca-bare ${textClass("caption")} orca-step__more`}
+          className={`orrery-bare ${textClass("caption")} orrery-step__more`}
           onClick={() => onLoadEarlier?.()}
           {...(loading || !onLoadEarlier ? { "aria-disabled": true } : {})}
         >

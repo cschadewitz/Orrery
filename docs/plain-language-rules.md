@@ -14,7 +14,7 @@ agents:
             criterion: "Reading source, tests and docs, but never .env files, keys or credentials."
 ```
 
-A small hosted model, called the judge, runs on your own API key. When ORCA is about to read a file for an agent and none of your written rules allows it, the judge decides whether your sentence covers that read. A yes allows that one read, once. Anything else goes to you, as it would without the rule.
+A small hosted model, called the judge, runs on your own API key. When Orrery is about to read a file for an agent and none of your written rules allows it, the judge decides whether your sentence covers that read. A yes allows that one read, once. Anything else goes to you, as it would without the rule.
 
 It is off until you turn it on (`review.plainRules.enabled: true`, below). A config written before this version has no `enabled`, so nothing changes on upgrade.
 
@@ -23,10 +23,10 @@ You can also write and edit these rules in the app, on the Agents surface's perm
 ## What the judge can and cannot do
 
 - **It only adds allows, and only one call at a time.** A judge never denies anything and never saves a standing grant. Every call it does not allow goes to you.
-- **Your written rules decide first.** If any deny or ask rule matches the call anywhere in the policy, the judge is not asked. ORCA's own protected files are never opened.
-- **Only reads ORCA performs itself.** The judge may allow a read that the agent asks ORCA to do (`fs/read_text_file`), of a single regular file ORCA resolved inside the workspace and then reads, bound to that file. A read or search the agent does itself and only asks permission for goes to you, because ORCA cannot show the agent reads the file the judge was shown. Commands, writes, fetches, links and anything on a remote host go to you too.
+- **Your written rules decide first.** If any deny or ask rule matches the call anywhere in the policy, the judge is not asked. Orrery's own protected files are never opened.
+- **Only reads Orrery performs itself.** The judge may allow a read that the agent asks Orrery to do (`fs/read_text_file`), of a single regular file Orrery resolved inside the workspace and then reads, bound to that file. A read or search the agent does itself and only asks permission for goes to you, because Orrery cannot show the agent reads the file the judge was shown. Commands, writes, fetches, links and anything on a remote host go to you too.
 - **It is checked again before the call proceeds.** If the rule or the file changed while the judge was deciding, the yes no longer applies and you are asked. The ask says so.
-- **The judge sees only what it needs.** It sees your rule's sentence and ORCA's own description of the call: its kind, a label ORCA writes (such as `Read docs/a.md`) and the workspace-relative path. It never sees file contents, absolute paths, the agent's own wording or the agent's conversation. If any part of that description would contain one of the session's secret values, nothing is sent and the call goes to you. Its answers are fixed verdicts and reason codes, never free text.
+- **The judge sees only what it needs.** It sees your rule's sentence and Orrery's own description of the call: its kind, a label Orrery writes (such as `Read docs/a.md`) and the workspace-relative path. It never sees file contents, absolute paths, the agent's own wording or the agent's conversation. If any part of that description would contain one of the session's secret values, nothing is sent and the call goes to you. Its answers are fixed verdicts and reason codes, never free text.
 
 When the app asks you about a call the judge looked at, the card shows what the judge said and why.
 
@@ -34,11 +34,11 @@ When the app asks you about a call the judge looked at, the card shows what the 
 
 The judge is off for a session until all five of these are in place. The Config surface's "Plain-language rule judge" checklist shows which are done.
 
-1. **Configure the judge** in `orca.config.yaml`:
+1. **Configure the judge** in `orrery.config.yaml`:
 
    ```yaml
    secrets:
-     judge-key: { host: local, provider: env, name: ORCA_JUDGE_KEY, destination: "https://api.anthropic.com/v1/messages" }
+     judge-key: { host: local, provider: env, name: ORRERY_JUDGE_KEY, destination: "https://api.anthropic.com/v1/messages" }
    review:
      plainRules:
        enabled: true                        # your opt-in: absent or false, nothing is sent
@@ -49,24 +49,24 @@ The judge is off for a session until all five of these are in place. The Config 
          limits: { timeoutMs: 5000, maxCallsPerDay: 200 }   # the defaults
    ```
 
-   The key's secret must be pinned to the judge's exact `destination`. ORCA sends it only there, and no agent or MCP server can be given it.
+   The key's secret must be pinned to the judge's exact `destination`. Orrery sends it only there, and no agent or MCP server can be given it.
 
    `enabled: true` is your opt-in to automatic decisions, and step 5 below. Changing anything under `review.plainRules` through the app or the daemon needs the same `permissions.grant` authority as changing a plain-language rule.
-2. **Set the key** in the daemon's environment, under the variable the secret names (`ORCA_JUDGE_KEY` above).
+2. **Set the key** in the daemon's environment, under the variable the secret names (`ORRERY_JUDGE_KEY` above).
 3. **Grant disclosure.** An owner issues the credential your runs use with `--judge-disclosure`. This approves sending the call's description to that judge. Give that credential only what its runs need: keep the default `client` preset, narrow it with `--workflow-scope` and `--runs-scope owned` where you can, and don't use the `owner` preset for it. For example:
 
    ```sh
-   orca auth issue <principal> --workflow-scope <workflow> --runs-scope owned --judge-disclosure
+   orrery auth issue <principal> --workflow-scope <workflow> --runs-scope owned --judge-disclosure
    ```
 
-   See `orca auth issue --help` for the other flags. The grant names the configured destination and provider exactly. If you change either, issue a new one. The daemon must run in token mode, because the loopback mode keeps no grants.
+   See `orrery auth issue --help` for the other flags. The grant names the configured destination and provider exactly. If you change either, issue a new one. The daemon must run in token mode, because the loopback mode keeps no grants.
 4. **Create the daily budget** on the daemon's machine:
 
    ```sh
-   orca judge budget init
+   orrery judge budget init
    ```
 
-   Only this command creates the budget: opening a session never does, and until it exists nothing is sent. The budget caps the judge at `maxCallsPerDay` across restarts. The day you create it counts as spent, so the judge first answers the next UTC day. The budget needs Linux or macOS. On Windows the judge is not available in this version. If the store is restored from a backup, the budget is refused until you run `orca judge budget reset`.
+   Only this command creates the budget: opening a session never does, and until it exists nothing is sent. The budget caps the judge at `maxCallsPerDay` across restarts. The day you create it counts as spent, so the judge first answers the next UTC day. The budget needs Linux or macOS. On Windows the judge is not available in this version. If the store is restored from a backup, the budget is refused until you run `orrery judge budget reset`.
 
 5. **Turn it on** with `enabled: true` (step 1). Each run keeps the settings it started with.
 
@@ -74,32 +74,32 @@ If any step is missing, sessions open without a judge and every ask goes to you.
 
 ## Codex
 
-ORCA has not verified that the judge's decisions or advice reach you in a Codex session, and in this version you should not expect them to:
+Orrery has not verified that the judge's decisions or advice reach you in a Codex session, and in this version you should not expect them to:
 
-- With Codex's experimental hook (`nativeToolHook: experimental`), a call ORCA would ask you about is blocked, because Codex cannot pause a call for a person from a hook. No ask is shown, so there is nothing for the judge's advice to go with.
-- In Codex's default adapter mode, Codex's own review decides its approval requests. That review is a separate model call, not ORCA's judge, and it does not hand the decision to ORCA's ask.
-- On the experimental app-server driver (`driver: codex-app-server`, refused for sessions until it is qualified), ORCA's ask is reached, the judge advises on commands, and with `networkHosts` on it also advises on the network access a command ask carries, when the command itself is already allowed (you still decide). With `elicitations` or `incomingPrompts` on it also advises on an MCP server's form or a delegated run's task, never answering either. A session that asks for the judge on edits, MCP calls, outside paths or plans is refused. See [Codex through its app-server](agents/codex-app-server.md).
+- With Codex's experimental hook (`nativeToolHook: experimental`), a call Orrery would ask you about is blocked, because Codex cannot pause a call for a person from a hook. No ask is shown, so there is nothing for the judge's advice to go with.
+- In Codex's default adapter mode, Codex's own review decides its approval requests. That review is a separate model call, not Orrery's judge, and it does not hand the decision to Orrery's ask.
+- On the experimental app-server driver (`driver: codex-app-server`, refused for sessions until it is qualified), Orrery's ask is reached, the judge advises on commands, and with `networkHosts` on it also advises on the network access a command ask carries, when the command itself is already allowed (you still decide). With `elicitations` or `incomingPrompts` on it also advises on an MCP server's form or a delegated run's task, never answering either. A session that asks for the judge on edits, MCP calls, outside paths or plans is refused. See [Codex through its app-server](agents/codex-app-server.md).
 
-Opting Codex in to the hook is not evidence that the judge is available for it. ORCA adds no other route and loosens no approval to fill this gap.
+Opting Codex in to the hook is not evidence that the judge is available for it. Orrery adds no other route and loosens no approval to fill this gap.
 
 ## Claude through the Claude Agent SDK
 
 On the experimental `driver: claude-agent-sdk` route (held on its feature branch) the judge is
-not asked. Claude reads files itself there, so there is no read ORCA performs for the judge to
+not asked. Claude reads files itself there, so there is no read Orrery performs for the judge to
 allow, and every call your rules ask about goes to the run's configured answerer (a person in
 the app, or the client that started the run), never to the judge. See
 [agents/claude-agent-sdk.md](agents/claude-agent-sdk.md).
 
 ## Turning it off
 
-Set `review.plainRules.enabled: false`, or remove it. New runs get no judge and nothing is sent; a run already going keeps the settings it started with, and stops getting a judge for new sessions as soon as its settings no longer match the active configuration. To stop sends for good, also revoke every credential that carries the disclosure grant (`orca auth list`, then `orca auth revoke <credentialId>`). Issuing another credential without `--judge-disclosure` does not take the grant away from one that is still valid.
+Set `review.plainRules.enabled: false`, or remove it. New runs get no judge and nothing is sent; a run already going keeps the settings it started with, and stops getting a judge for new sessions as soon as its settings no longer match the active configuration. To stop sends for good, also revoke every credential that carries the disclosure grant (`orrery auth list`, then `orrery auth revoke <credentialId>`). Issuing another credential without `--judge-disclosure` does not take the grant away from one that is still valid.
 
 ## Experimental kinds
 
 Four more kinds of call can be shown to the judge. Each is off by default and needs its own grant (`--judge-disclosure-kind edits|mcp-calls|commands|network-hosts`):
 
 - `edits` and `commands`: the judge's view is shown with the ask as advice. You still answer.
-- `mcpCalls`: a rule naming an MCP server and tool that ORCA runs and relays can allow that one relayed call, once.
+- `mcpCalls`: a rule naming an MCP server and tool that Orrery runs and relays can allow that one relayed call, once.
 - `networkHosts`: a rule with `network` is shown to the judge for one network access an agent asks for. On routes where an allow cannot be shown to stay within the host it is advice only. The judge sees only the host and the protocol, never the path or the command the access is for. A rule can list `hosts` to name the only hosts it may be asked about; a host outside the list goes to you without contacting the judge. Where a route lets it allow, the allow is one-time, never a standing host grant. Which routes reach this kind is in the route's own page.
 
   ```yaml

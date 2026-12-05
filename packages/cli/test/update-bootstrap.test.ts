@@ -6,12 +6,12 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, expect, it, vi } from "vitest";
 import { fsyncSync } from "node:fs";
-import { ClosedUpdateWindow, enterUpdateWriter, provisionUpdateWindow } from "@orca/protocol/update-window";
-import { bootstrapLocalOwner, openAuthDirectory } from "@orca/daemon";
+import { ClosedUpdateWindow, enterUpdateWriter, provisionUpdateWindow } from "@orrery/protocol/update-window";
+import { bootstrapLocalOwner, openAuthDirectory } from "@orrery/daemon";
 import { DaemonClient } from "../../app/src/client/daemon-client.js";
 import { LocalDaemonToken } from "../../app/src/client/auth.js";
 import { randomUUID } from "node:crypto";
-import { fenceBoot, fenceDirectory, fenceHash, fenceWrite, acquireFirstRunFence } from "@orca/protocol/first-run-fence";
+import { fenceBoot, fenceDirectory, fenceHash, fenceWrite, acquireFirstRunFence } from "@orrery/protocol/first-run-fence";
 import { fencePorts, selectFenceDirectory } from "../../protocol/test/fixtures/fence-ports.js";
 
 // Only the bulk provisioning test turns flushes off: its 128 fixtures make about 1,150 synchronous
@@ -41,7 +41,7 @@ afterEach(async () => {
 type FixtureLayout = { base: string; workspace: string; control: string };
 async function fixture(beforeProvision?: (layout: FixtureLayout) => Promise<void>) {
   for (let attempt = 0; ; attempt++) {
-    const base = await mkdtemp(join(process.cwd(), "orca-cli-update-"));
+    const base = await mkdtemp(join(process.cwd(), "orrery-update-"));
     roots.push(base);
     const workspace = join(base, "workspace"),
       control = join(base, "recovery");
@@ -52,8 +52,8 @@ async function fixture(beforeProvision?: (layout: FixtureLayout) => Promise<void
     // first-run fence's port (#1088).
     await selectFenceDirectory(workspace, [], { updateWindow: true, firstRun: true });
     await selectFenceDirectory(control);
-    await mkdir(join(workspace, ".orca"), { mode: 0o700 });
-    await writeFile(join(workspace, "orca.config.yaml"), "storeDir: .orca\n", { mode: 0o600 });
+    await mkdir(join(workspace, ".orrery"), { mode: 0o700 });
+    await writeFile(join(workspace, "orrery.config.yaml"), "storeDir: .orrery\n", { mode: 0o600 });
     const layout = { base, workspace, control };
     await beforeProvision?.(layout);
     try {
@@ -209,7 +209,7 @@ it("actual auth/init CLI routes refuse before protected writes while help remain
     expect(
       promisify(execFile)(process.execPath, ["--import", "tsx", cli, ...args], {
         timeout: 10000,
-        env: { ...process.env, ORCA_UPDATE_LAUNCH: undefined, ORCA_UPDATE_ATTEMPT: undefined },
+        env: { ...process.env, ORRERY_UPDATE_LAUNCH: undefined, ORRERY_UPDATE_ATTEMPT: undefined },
       }),
     ).rejects.toThrow(),
   );
@@ -225,7 +225,7 @@ it("actual auth/init CLI routes refuse before protected writes while help remain
 it("replacement capability refuses ordinary serve and auth commands rather than weakening authentication", async () => {
   const f = await capturedFixture();
   const permit = await f.owner.beginMigration();
-  const env = { ...process.env, ORCA_UPDATE_ATTEMPT: permit.attempt, ORCA_UPDATE_LAUNCH: permit.token };
+  const env = { ...process.env, ORRERY_UPDATE_ATTEMPT: permit.attempt, ORRERY_UPDATE_LAUNCH: permit.token };
   // Each refusal is its own process and writes nothing, so they run together.
   await Promise.all(
     [
@@ -241,13 +241,13 @@ it("replacement capability refuses ordinary serve and auth commands rather than 
   expect(await readdir(f.workspace)).not.toContain("auth");
 });
 async function retainFirstRun(workspace: string) {
-  const journal = join(workspace, ".orca-first-run-ownership"),
+  const journal = join(workspace, ".orrery-first-run-ownership"),
     attempt = join(journal, "000001");
   await mkdir(journal, { mode: 0o700 });
   await mkdir(attempt, { mode: 0o700 });
   const directory = fenceDirectory(workspace),
     boot = fenceBoot();
-  fenceWrite(join(workspace, ".orca-first-run-ownership.json"), {
+  fenceWrite(join(workspace, ".orrery-first-run-ownership.json"), {
     version: 1,
     workspace: directory,
     journal: fenceDirectory(journal),
@@ -256,12 +256,12 @@ async function retainFirstRun(workspace: string) {
     version: 2,
     reservationId: randomUUID(),
     workspace: directory,
-    configHash: fenceHash(await readFile(join(workspace, "orca.config.yaml"), "utf8")),
+    configHash: fenceHash(await readFile(join(workspace, "orrery.config.yaml"), "utf8")),
     previous: null,
     launchHash: fenceHash(randomUUID()),
     fence: "kernel-lifetime-v1",
     boot,
-    store: fenceDirectory(join(workspace, ".orca")),
+    store: fenceDirectory(join(workspace, ".orrery")),
   };
   fenceWrite(join(attempt, "claim.json"), claim);
   const claimBytes = await readFile(join(attempt, "claim.json"), "utf8");
@@ -291,7 +291,7 @@ it("starts the real authenticated same-boot closed first-run child without adopt
     process.execPath,
     ["--import", "tsx", cli, "serve", "--cwd", f.workspace, "--port", "0", "--read-only", "--no-resume"],
     {
-      env: { ...process.env, ORCA_UPDATE_ATTEMPT: permit.attempt, ORCA_UPDATE_LAUNCH: permit.token },
+      env: { ...process.env, ORRERY_UPDATE_ATTEMPT: permit.attempt, ORRERY_UPDATE_LAUNCH: permit.token },
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
@@ -324,8 +324,8 @@ it("starts the real authenticated same-boot closed first-run child without adopt
     version: 1,
     target: { ...hello.identity, processId: child.pid },
     fenceId: permit.attempt,
-    directory: join(f.workspace, ".orca"),
-    epoch: "orca-file-stores-v1",
+    directory: join(f.workspace, ".orrery"),
+    epoch: "orrery-file-stores-v1",
     work: "empty",
   });
   expect(output).not.toContain(permit.token);
@@ -346,7 +346,7 @@ it("starts the real authenticated same-boot closed first-run child without adopt
 });
 it("refuses uncertified plugin startup before module execution", async () => {
   const f = await capturedFixture(async (f) => {
-    await writeFile(join(f.workspace, "orca.config.yaml"), "storeDir: .orca\nplugins: ['./plugin.mjs']\n");
+    await writeFile(join(f.workspace, "orrery.config.yaml"), "storeDir: .orrery\nplugins: ['./plugin.mjs']\n");
     await writeFile(
       join(f.workspace, "plugin.mjs"),
       "import {writeFileSync} from 'node:fs';writeFileSync(new URL('./executed',import.meta.url),'external-effect');export function register(){};",
@@ -359,7 +359,7 @@ it("refuses uncertified plugin startup before module execution", async () => {
       ["--import", "tsx", cli, "serve", "--cwd", f.workspace, "--port", "0", "--read-only", "--no-resume"],
       {
         timeout: 10000,
-        env: { ...process.env, ORCA_UPDATE_ATTEMPT: permit.attempt, ORCA_UPDATE_LAUNCH: permit.token },
+        env: { ...process.env, ORRERY_UPDATE_ATTEMPT: permit.attempt, ORRERY_UPDATE_LAUNCH: permit.token },
       },
     ),
   ).rejects.toThrow();
@@ -381,7 +381,7 @@ it("refuses a surviving first-run writer on the same boot", async () => {
         ["--import", "tsx", cli, "serve", "--cwd", f.workspace, "--port", "0", "--read-only", "--no-resume"],
         {
           timeout: 10000,
-          env: { ...process.env, ORCA_UPDATE_ATTEMPT: permit.attempt, ORCA_UPDATE_LAUNCH: permit.token },
+          env: { ...process.env, ORRERY_UPDATE_ATTEMPT: permit.attempt, ORRERY_UPDATE_LAUNCH: permit.token },
         },
       ),
     ).rejects.toThrow();

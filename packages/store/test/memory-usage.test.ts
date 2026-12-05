@@ -16,7 +16,7 @@ import {
 
 const dirs: string[] = [];
 const temp = async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-memory-usage-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-memory-usage-"));
   dirs.push(dir);
   return dir;
 };

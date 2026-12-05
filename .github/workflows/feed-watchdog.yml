@@ -12,17 +12,17 @@
 #   #877). These are offers, not what hosts run.
 #
 # rings.json is read by the separate `rings` job, in the main-only `feed-reader` environment,
-# with a bucket-scoped read-only R2 key (ORCA_FEED_READER_*; never the publishing key, which
+# with a bucket-scoped read-only R2 key (ORRERY_FEED_READER_*; never the publishing key, which
 # stays in `desktop-feed`), and handed to the canary job as a job output. The canary job never
 # sees a bucket key and the `rings` job never sees a canary. While the feed is switched on
-# (ORCA_FEED_BUCKET), a missing rings.json or a failed read fails the check rather than
+# (ORRERY_FEED_BUCKET), a missing rings.json or a failed read fails the check rather than
 # passing an empty-looking feed.
 #
 # Read-only: nothing here can write to the bucket. The canary tokens are bearer credentials,
 # so only reviewed code reads them: the canary job runs from main only, in the `feed-canary`
-# environment, which deploys from main only and holds nothing but ORCA_FEED_CANARY_TOKENS (a
+# environment, which deploys from main only and holds nothing but ORRERY_FEED_CANARY_TOKENS (a
 # JSON object of ring to a token minted with tools/deploy/feed-token.js). Never put an R2 key
-# there. The repository variable ORCA_FEED_URL is the feed's https origin; until it is set the
+# there. The repository variable ORRERY_FEED_URL is the feed's https origin; until it is set the
 # job is skipped (docs/UPDATING.md, "Feed watchdog").
 name: Desktop feed (watchdog)
 

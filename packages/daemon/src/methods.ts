@@ -10,7 +10,7 @@ import {
   ContinuationsReconcileParamsSchema,
   type ManagedDeployment,
   type StoreStatus,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { SearchScope } from "./search-model.js";
 import {
   OPERATOR_METHODS,
@@ -18,15 +18,15 @@ import {
   OperatorPreflightParamsSchema,
   OperatorArtifactParamsSchema,
   type OperatorPageParams,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 /**
  * The method table: one entry per protocol method, each validating its params with the
  * schema the protocol package publishes and returning a result the same package types.
  * The transport is deliberately unaware of what any method does; adding a method is one
- * entry here plus its schemas in `@orca/protocol`.
+ * entry here plus its schemas in `@orrery/protocol`.
  *
  * The read methods need a projection of a store, which a daemon may not have (`hello` alone
- * is a valid daemon, and is what `orca serve` outside a configured workspace can offer). So
+ * is a valid daemon, and is what `orrery serve` outside a configured workspace can offer). So
  * `MethodContext.reads` is optional and every read method starts by demanding it; a client
  * that checked `capabilities`/`methods` in the handshake never sees that error.
  *
@@ -45,35 +45,35 @@ import {
   type RunsControlSessionResult,
   type RunsLiveSessionParams,
   type RunsLiveSessionResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import {
   CONFIG_APPLY_METHOD,
   ConfigApplyParamsSchema,
   type ConfigApplyParams,
   type ConfigApplyResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 import {
   InputsReviseParamsSchema,
   InputsReplaceRevisionParamsSchema,
   InputsRevisionPendingParamsSchema,
   RevisionBoundaryViewSchema,
-} from "@orca/protocol";
-import type { RevisionInputService, RevisionAccess, RevisionBoundary } from "@orca/engine";
+} from "@orrery/protocol";
+import type { RevisionInputService, RevisionAccess, RevisionBoundary } from "@orrery/engine";
 import { revisionAuthority } from "./revision-input.js";
-import type { SubmissionAuthority } from "@orca/core";
+import type { SubmissionAuthority } from "@orrery/core";
 import {
   RequestsSubmitParamsSchema,
   RequestsAdmissionParamsSchema,
   RequestsAdmissionsParamsSchema,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import {
   RunsAdmitParamsSchema,
   AdmissionsFenceParamsSchema,
   AdmissionsFindParamsSchema,
   AdmissionsGetParamsSchema,
   AdmissionsReconcileParamsSchema,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import {
   checkAdmissionScope,
   newAdmissionFence,
@@ -100,11 +100,11 @@ import {
   RunsRestoreFilesParamsSchema,
   type RunsRestoreFilesParams,
   type RunsRestoreFilesResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { RequestSubmissionModel } from "./request-submission.js";
-import type { LiveAnswerAuthority, ExecutionResumeAuthority } from "@orca/engine";
+import type { LiveAnswerAuthority, ExecutionResumeAuthority } from "@orrery/engine";
 import type { Maintenance } from "./maintenance.js";
-import { featureEnabled, OrcaError, type MutationActor } from "@orca/core";
+import { featureEnabled, OrreryError, type MutationActor } from "@orrery/core";
 import {
   REMOTES_ENROLL_METHOD,
   MEMORY_ACCEPT_METHOD,
@@ -136,7 +136,7 @@ import {
   RemotesBindingParamsSchema,
   RemotesEnrollParamsSchema,
   RemotesListParamsSchema,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
 import {
@@ -287,14 +287,14 @@ import {
   type UnsubscribeResult,
   type WorkflowsGetResult,
   type WorkflowsListResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { ZodType } from "zod";
 import {
   WORKFLOWS_VALIDATE_INPUTS_METHOD,
   WorkflowsValidateInputsParamsSchema,
   type WorkflowsValidateInputsParams,
   type WorkflowsValidateInputsResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { WorkflowInputsModel } from "./workflow-inputs.js";
 import type { AgentModel } from "./agent-model.js";
 import type { ConfigModel } from "./config-model.js";
@@ -416,8 +416,8 @@ export interface MethodContext {
    * and the workflow scope - immediately before the simulation is created.
    */
   dryRunAuthority?: ((workflowId: string) => Promise<void>) | undefined;
-  /** ORCA's own version, reported in `hello`. */
-  orcaVersion: string;
+  /** Orrery's own version, reported in `hello`. */
+  orreryVersion: string;
   maintenance?: Maintenance | undefined;
   processId?: number | undefined;
   storeDir?: string | undefined;
@@ -442,7 +442,7 @@ export interface MethodContext {
   /**
    * The writing half. Present means this daemon drives runs - it advertises `runs.control`,
    * answers the four control methods, and holds a lease on every run it touches. Absent is
-   * `orca serve --read-only`: the methods are not in the table and not in `hello.methods`.
+   * `orrery serve --read-only`: the methods are not in the table and not in `hello.methods`.
    */
   control?: ControlModel | undefined;
   /**
@@ -473,7 +473,7 @@ export interface Method<P, R> {
 
 function reads(ctx: MethodContext): ReadModel {
   if (!ctx.reads)
-    throw new OrcaError("NOT_SUPPORTED", "this daemon serves no store: it answers 'hello' only", {
+    throw new OrreryError("NOT_SUPPORTED", "this daemon serves no store: it answers 'hello' only", {
       capabilities: [...ctx.capabilities],
     });
   return ctx.reads;
@@ -486,7 +486,7 @@ function reads(ctx: MethodContext): ReadModel {
  */
 function control(ctx: MethodContext): ControlModel {
   if (!ctx.control)
-    throw new OrcaError("NOT_SUPPORTED", "this daemon is read-only: it does not drive runs", {
+    throw new OrreryError("NOT_SUPPORTED", "this daemon is read-only: it does not drive runs", {
       capabilities: [...ctx.capabilities],
     });
   return ctx.control;
@@ -494,7 +494,7 @@ function control(ctx: MethodContext): ControlModel {
 
 function config(ctx: MethodContext): ConfigModel {
   if (!ctx.config)
-    throw new OrcaError("NOT_SUPPORTED", "this daemon serves no workspace configuration", {
+    throw new OrreryError("NOT_SUPPORTED", "this daemon serves no workspace configuration", {
       capabilities: [...ctx.capabilities],
     });
   return ctx.config;
@@ -504,7 +504,7 @@ function config(ctx: MethodContext): ConfigModel {
 function plans(ctx: MethodContext): PlanModel {
   const model = reads(ctx).plans;
   if (!model)
-    throw new OrcaError("NOT_SUPPORTED", "this daemon serves no plan: it answers the run methods only", {
+    throw new OrreryError("NOT_SUPPORTED", "this daemon serves no plan: it answers the run methods only", {
       capabilities: [...ctx.capabilities],
     });
   return model;
@@ -512,7 +512,7 @@ function plans(ctx: MethodContext): PlanModel {
 
 function planControl(ctx: MethodContext): PlanControlModel {
   if (!ctx.planControl)
-    throw new OrcaError("NOT_SUPPORTED", "this daemon is read-only: it does not write to the plan", {
+    throw new OrreryError("NOT_SUPPORTED", "this daemon is read-only: it does not write to the plan", {
       capabilities: [...ctx.capabilities],
     });
   return ctx.planControl;
@@ -520,7 +520,7 @@ function planControl(ctx: MethodContext): PlanControlModel {
 
 function agents(ctx: MethodContext): AgentModel {
   if (!ctx.agents)
-    throw new OrcaError("NOT_SUPPORTED", "this daemon has no agent registry", {
+    throw new OrreryError("NOT_SUPPORTED", "this daemon has no agent registry", {
       capabilities: [...ctx.capabilities],
     });
   return ctx.agents;
@@ -536,7 +536,7 @@ export const hello: Method<HelloParams, HelloResult> = {
     const offered = params.fallback ? [params.protocol, params.fallback] : [params.protocol];
     const negotiated = negotiateProtocol(offered, window);
     if (!negotiated) {
-      throw new OrcaError("NOT_SUPPORTED", describeProtocolRefusal(offered, window), {
+      throw new OrreryError("NOT_SUPPORTED", describeProtocolRefusal(offered, window), {
         client: params.protocol,
         ...(params.fallback ? { fallback: params.fallback } : {}),
         daemon: window.current,
@@ -545,8 +545,8 @@ export const hello: Method<HelloParams, HelloResult> = {
     }
     return {
       protocol: negotiated.protocol,
-      ...legacyVersionField(ctx.orcaVersion),
-      orcaVersion: ctx.orcaVersion,
+      ...legacyVersionField(ctx.orreryVersion),
+      orreryVersion: ctx.orreryVersion,
       ...(ctx.processId === undefined ? {} : { processId: ctx.processId }),
       ...(ctx.identity ? { identity: ctx.identity } : {}),
       ...(ctx.storeDir ? { storeDir: ctx.storeDir } : {}),
@@ -732,7 +732,7 @@ export const workflowsGet: Method<Parameters<ReadModel["workflowsGet"]>[0], Work
  * permission policy the two of them add up to (#174, #266).
  *
  * A read, so a `--read-only` daemon answers it. **It redacts nothing**: `config.text` is the
- * bytes of `orca.config.yaml`, ssh hosts, command lines and environment names included. A
+ * bytes of `orrery.config.yaml`, ssh hosts, command lines and environment names included. A
  * form that edits a file has to show the file, and a redacted text written back would
  * destroy what it hid. This read requires current config.read authority.
  */
@@ -805,7 +805,7 @@ export const journalList: Method<Parameters<PlanModel["journalList"]>[0], Journa
 export const workflowsValidateInputs: Method<WorkflowsValidateInputsParams, WorkflowsValidateInputsResult> = {
   params: WorkflowsValidateInputsParamsSchema,
   handle: (params, ctx) => {
-    if (!ctx.workflowInputs) throw new OrcaError("NOT_SUPPORTED", "this daemon serves no workflow preflight");
+    if (!ctx.workflowInputs) throw new OrreryError("NOT_SUPPORTED", "this daemon serves no workflow preflight");
     return ctx.workflowInputs.validateInputs(params);
   },
 };
@@ -874,7 +874,7 @@ export const runsStart: Method<RunsStartParams, RunsStartResult> = {
   handle: async (params, ctx) => {
     if (!ctx.admissionRetries || !ctx.admissionAuthorities) {
       if (params.idempotencyKey !== undefined)
-        throw new OrcaError("NOT_SUPPORTED", "Retry admission is not configured");
+        throw new OrreryError("NOT_SUPPORTED", "Retry admission is not configured");
       return control(ctx).startRun(params, ctx.attributeStartedRun, ctx.mutationActor);
     }
     const { idempotencyKey, ...command } = params;
@@ -884,13 +884,13 @@ export const runsStart: Method<RunsStartParams, RunsStartResult> = {
       await (await ctx.admissionAuthorities(ctx)).direct(),
     );
     if (admitted.state !== "accepted")
-      throw new OrcaError("RUN_STATE", "Run admission requires reconciliation", { ...admitted });
+      throw new OrreryError("RUN_STATE", "Run admission requires reconciliation", { ...admitted });
     return control(ctx).settleAdmitted(admitted.runId);
   },
 };
 
 /**
- * `config.set`: write `orca.config.yaml` or the ADR 0009 permission sidecar (#174, #266).
+ * `config.set`: write `orrery.config.yaml` or the ADR 0009 permission sidecar (#174, #266).
  *
  * A write, so a `--read-only` daemon does not have it. It takes no run lease and appends no
  * event: a configuration file is not a run, and a `config.set` while a run is in flight
@@ -1010,7 +1010,7 @@ export const agentsPing: Method<AgentsPingParams, AgentsPingResult> = {
  * nowhere to push to - is told exactly that instead of "unknown method".
  */
 function socketOnly(name: string): never {
-  throw new OrcaError("NOT_SUPPORTED", `'${name}' needs a connection to push on: call it over the WebSocket endpoint`, {
+  throw new OrreryError("NOT_SUPPORTED", `'${name}' needs a connection to push on: call it over the WebSocket endpoint`, {
     method: name,
   });
 }

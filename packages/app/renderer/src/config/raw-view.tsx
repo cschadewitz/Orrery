@@ -1,5 +1,5 @@
 /**
- * The document as it is on disk: the bytes, editable, in the `.orca-yaml` block.
+ * The document as it is on disk: the bytes, editable, in the `.orrery-yaml` block.
  *
  * Three things worth knowing:
  *
@@ -8,15 +8,15 @@
  *   contract in an app that has one (AGENTS.md), and nothing on this screen needs one. The
  *   `patch` write exists precisely so that the ordinary case never comes through here.
  * - **The highlight is a locator strip above the text, not a decoration inside it.** A
- *   `textarea` holds characters and cannot hold a `<span class="orca-yaml__hl">`, and
+ *   `textarea` holds characters and cannot hold a `<span class="orrery-yaml__hl">`, and
  *   painting one behind a transparent textarea means matching two boxes' metrics forever.
  *   So "show raw" scrolls here, puts the caret on the line, and draws that one line in the
- *   `.orca-yaml__hl` block with its number — which is the thing a person came for: *which*
+ *   `.orrery-yaml__hl` block with its number — which is the thing a person came for: *which*
  *   line this key is on.
  * - **Nothing is redacted, and the view says so.** `config.get` hands over the bytes,
  *   comments and ssh hosts and command lines included, because a form that edits a file has
  *   to show the file and a redacted text written back would destroy what it hid
- *   (`config.ts` in `@orca/protocol`). A person reading over a shoulder deserves to be told
+ *   (`config.ts` in `@orrery/protocol`). A person reading over a shoulder deserves to be told
  *   that, once, where they can see it.
  */
 import { useEffect, useRef, type JSX } from "react";
@@ -36,7 +36,7 @@ export interface RawViewProps {
   label: string;
   /**
    * Take the keyboard when this becomes true: a deep link naming this document
-   * (`orca://config/permissions`) landed on it, and the honest way to land on a thing is to
+   * (`orrery://config/permissions`) landed on it, and the honest way to land on a thing is to
    * put the focus in it.
    */
   autoFocus?: boolean;
@@ -67,22 +67,22 @@ export function RawView({ path, text, target, onChange, label, autoFocus = false
   }, [autoFocus, line, target, path]);
 
   return (
-    <div className="orca-config__rawview">
-      <div className="orca-config__rawhead">
-        <span className={`orca-config__path ${textClass("mono-id")}`}>{path}</span>
+    <div className="orrery-config__rawview">
+      <div className="orrery-config__rawhead">
+        <span className={`orrery-config__path ${textClass("mono-id")}`}>{path}</span>
         <Text style="caption">This is the file as it is on disk. Nothing in it is hidden or redacted.</Text>
       </div>
 
       {target !== undefined && (
-        <div className="orca-config__locator">
+        <div className="orrery-config__locator">
           <Text style="caption">
             {line === undefined
               ? `${target} is not written in this file — it would take its default.`
               : `${target} is on line ${line}.`}
           </Text>
           {line !== undefined && (
-            <pre className={`orca-yaml ${textClass("mono-log")}`} aria-label={`Line ${line}`}>
-              <span className="orca-yaml__hl">{lines[line - 1]}</span>
+            <pre className={`orrery-yaml ${textClass("mono-log")}`} aria-label={`Line ${line}`}>
+              <span className="orrery-yaml__hl">{lines[line - 1]}</span>
             </pre>
           )}
         </div>
@@ -90,7 +90,7 @@ export function RawView({ path, text, target, onChange, label, autoFocus = false
 
       <textarea
         ref={area}
-        className={`orca-yaml orca-config__editor ${textClass("mono-log")}`}
+        className={`orrery-yaml orrery-config__editor ${textClass("mono-log")}`}
         data-config-editor=""
         aria-label={label}
         value={text}

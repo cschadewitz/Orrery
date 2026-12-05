@@ -1,6 +1,6 @@
 /**
  * Recovery and resume of the Codex app-server driver (#1158) against the real pinned
- * `codex app-server` and the shared model stand-in, when ORCA_CODEX_BIN names the pinned Codex
+ * `codex app-server` and the shared model stand-in, when ORRERY_CODEX_BIN names the pinned Codex
  * (the Codex app-server protocol workflow sets it; skipped otherwise):
  *
  * - killing the app-server mid-turn fails that turn, and the next prompt runs on the same thread
@@ -12,7 +12,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed } from "vitest";
-import { AgentSpecSchema, silentLogger } from "@orca/core";
+import { AgentSpecSchema, silentLogger } from "@orrery/core";
 import {
   LocalHost,
   openCodexAppServerSession,
@@ -20,10 +20,10 @@ import {
   type AgentProcessHandle,
   type CodexSessionContinuity,
   type SessionUpdateEvent,
-} from "@orca/agents";
+} from "@orrery/agents";
 import { modelStandIn, script, shell, type ModelStandIn } from "./codex-model-stand-in.js";
 
-const CODEX = process.env.ORCA_CODEX_BIN;
+const CODEX = process.env.ORRERY_CODEX_BIN;
 
 describe.skipIf(!CODEX)("recovery and resume against the real pinned Codex", () => {
   let model: ModelStandIn;
@@ -35,7 +35,7 @@ describe.skipIf(!CODEX)("recovery and resume against the real pinned Codex", () 
   });
   afterAll(() => model?.server.close());
   beforeEach(async () => {
-    root = await realpath(await mkdtemp(join(tmpdir(), "orca-1158-")));
+    root = await realpath(await mkdtemp(join(tmpdir(), "orrery-1158-")));
     workspace = join(root, "work");
     codexHome = join(root, "codex-home");
     await mkdir(workspace);
@@ -49,7 +49,7 @@ describe.skipIf(!CODEX)("recovery and resume against the real pinned Codex", () 
         `name = "standin"`,
         `base_url = "${model.url}"`,
         `wire_api = "responses"`,
-        `env_key = "ORCA_1158_KEY"`,
+        `env_key = "ORRERY_1158_KEY"`,
       ].join("\n") + "\n",
     );
     model.outputs.length = 0;
@@ -79,7 +79,7 @@ describe.skipIf(!CODEX)("recovery and resume against the real pinned Codex", () 
         driver: "codex-app-server",
         env: {
           CODEX_HOME: codexHome,
-          ORCA_1158_KEY: "sk-orca-1158-test",
+          ORRERY_1158_KEY: "sk-orrery-1158-test",
           NO_PROXY: "127.0.0.1",
           no_proxy: "127.0.0.1",
         },
@@ -123,7 +123,7 @@ describe.skipIf(!CODEX)("recovery and resume against the real pinned Codex", () 
     const first = await open(watchedHost().host);
     const threadId = first.acpSessionId;
     try {
-      await expect(first.prompt(script(shell("echo orca-1158")), { timeoutMs: 60_000 })).resolves.toMatchObject({
+      await expect(first.prompt(script(shell("echo orrery-1158")), { timeoutMs: 60_000 })).resolves.toMatchObject({
         stopReason: "end_turn",
       });
     } finally {

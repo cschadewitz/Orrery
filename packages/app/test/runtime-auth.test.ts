@@ -5,8 +5,8 @@ import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { PROTOCOL_VERSION } from "@orca/protocol";
-import { startDaemon, bootstrapLocalOwner, openAuthDirectory, type DaemonHandle } from "@orca/daemon";
+import { PROTOCOL_VERSION } from "@orrery/protocol";
+import { startDaemon, bootstrapLocalOwner, openAuthDirectory, type DaemonHandle } from "@orrery/daemon";
 import {
   LocalDaemonToken,
   localDaemonTokenFile,
@@ -19,7 +19,7 @@ import { ConnectionMachine } from "../src/main/connection-state.js";
 
 const temporary: string[] = [];
 const directory = () => {
-  const dir = mkdtempSync(join(tmpdir(), "orca-client-auth-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-client-auth-"));
   temporary.push(dir);
   return dir;
 };
@@ -37,7 +37,7 @@ const success = () => new Response(JSON.stringify({ kind: "response", id: 1, ok:
 describe("local daemon credentials", () => {
   it("discovers the configuration directory above the chosen workspace", () => {
     const dir = directory();
-    writeFileSync(join(dir, "orca.config.yaml"), "version: 1\n");
+    writeFileSync(join(dir, "orrery.config.yaml"), "version: 1\n");
     mkdirSync(join(dir, "nested"));
     expect(localDaemonTokenFile(join(dir, "nested"))).toBe(join(dir, "auth", "local-client.token"));
   });
@@ -47,14 +47,14 @@ describe("local daemon credentials", () => {
     mkdirSync(join(dir, "auth"));
     const file = join(dir, "auth", "local-client.token");
     writeFileSync(file, "local-token\n");
-    expect(new LocalDaemonToken({ url: "https://orca.example", workspace: dir, env: {} }).read()).toBeUndefined();
-    expect(new LocalDaemonToken({ url: "https://orca.example", env: { ORCA_DAEMON_TOKEN_FILE: file } }).read()).toBe(
+    expect(new LocalDaemonToken({ url: "https://orrery.example", workspace: dir, env: {} }).read()).toBeUndefined();
+    expect(new LocalDaemonToken({ url: "https://orrery.example", env: { ORRERY_DAEMON_TOKEN_FILE: file } }).read()).toBe(
       "local-token",
     );
     const explicit = new LocalDaemonToken({
       url: "http://127.0.0.1:6722",
       tokenFile: file,
-      env: { ORCA_DAEMON_TOKEN: "explicit-token" },
+      env: { ORRERY_DAEMON_TOKEN: "explicit-token" },
     });
     expect(explicit.read()).toBe("explicit-token");
     expect(explicit.refresh()).toBe(false);
@@ -97,12 +97,12 @@ describe("local daemon credentials", () => {
 
   it("refuses plaintext remote credentials before fetch and never includes the token in errors", async () => {
     const fetchImpl = vi.fn<typeof fetch>();
-    const client = new DaemonClient("http://orca.example", fetchImpl, {
-      auth: new LocalDaemonToken({ url: "http://orca.example", env: { ORCA_DAEMON_TOKEN: "fixture-secret" } }),
+    const client = new DaemonClient("http://orrery.example", fetchImpl, {
+      auth: new LocalDaemonToken({ url: "http://orrery.example", env: { ORRERY_DAEMON_TOKEN: "fixture-secret" } }),
     });
     await expect(client.hello("test")).rejects.toThrow("require HTTPS");
     expect(fetchImpl).not.toHaveBeenCalled();
-    const malformed = new LocalDaemonToken({ url: "http://localhost", env: { ORCA_DAEMON_TOKEN: "fixture\nsecret" } });
+    const malformed = new LocalDaemonToken({ url: "http://localhost", env: { ORRERY_DAEMON_TOKEN: "fixture\nsecret" } });
     await expect(
       new DaemonClient("http://localhost", fetchImpl, { auth: malformed }).hello("test"),
     ).rejects.toMatchObject({ error: { code: "AUTH_INVALID", message: "Daemon authentication failed" } });
@@ -110,7 +110,7 @@ describe("local daemon credentials", () => {
 });
 
 /** The subprotocols a socket upgrade offers: the current names, then the pre-rename ones. */
-const currentProtocols = (token: string) => ["orca.v1", `orca.bearer.${token}`];
+const currentProtocols = (token: string) => ["orrery.v1", `orrery.bearer.${token}`];
 const legacyProtocols = (token: string) => ["orca.v1", `orca.bearer.${token}`]; // rename-keep: pre-rename subprotocols
 const offered = (token: string) => [...new Set([...currentProtocols(token), ...legacyProtocols(token)])];
 
@@ -170,7 +170,7 @@ describe("authentication reconnect", () => {
   it("makes an authentication refusal visible immediately while ordinary blips remain quiet", async () => {
     vi.useFakeTimers();
     const machine = new ConnectionMachine({
-      hello: async () => ({ protocol: PROTOCOL_VERSION, orcaVersion: "test", capabilities: [] }),
+      hello: async () => ({ protocol: PROTOCOL_VERSION, orreryVersion: "test", capabilities: [] }),
       onChange: () => {},
     });
     machine.linkChanged("live");
@@ -192,7 +192,7 @@ describe("authentication reconnect", () => {
     const machine = new ConnectionMachine({
       hello: async () => {
         if (gated) await new Promise<void>((resolve) => (answer = resolve));
-        return { protocol: PROTOCOL_VERSION, orcaVersion: "test", capabilities: [] };
+        return { protocol: PROTOCOL_VERSION, orreryVersion: "test", capabilities: [] };
       },
       onChange: () => {},
       onAuthority: (authority) => seen.push(authority),
@@ -236,7 +236,7 @@ describe("real token-mode daemon", () => {
     const auth = openAuthDirectory(join(directory(), "auth"));
     await bootstrapLocalOwner(auth);
     daemon = await startDaemon({
-      orcaVersion: "test",
+      orreryVersion: "test",
       capabilities: ["runs.subscribe"],
       source: { subscribe: () => () => {}, eventsRange: async () => [] },
       auth: {
@@ -256,7 +256,7 @@ describe("real token-mode daemon", () => {
     const client = new DaemonClient(daemon.url, fetch, {
       auth: new LocalDaemonToken({ url: daemon.url, tokenFile: auth.tokenFile, env: {} }),
     });
-    expect((await client.hello("auth-test")).orcaVersion).toBe("test");
+    expect((await client.hello("auth-test")).orreryVersion).toBe("test");
     expect(await client.maintenance({ action: "prepare", token: "fixture-update" })).toEqual({
       ready: true,
       active: [],
@@ -268,11 +268,11 @@ describe("real token-mode daemon", () => {
     await bootstrapLocalOwner(auth);
     await vi.waitFor(() => expect(states.filter((state) => state === "live")).toHaveLength(2));
     expect(states).toContain("auth-failed");
-    expect((await client.hello("after-rotation")).orcaVersion).toBe("test");
+    expect((await client.hello("after-rotation")).orreryVersion).toBe("test");
   });
 });
 
-/** Proxy refusals must be terminal authentication results even without an ORCA JSON body. */
+/** Proxy refusals must be terminal authentication results even without an Orrery JSON body. */
 describe("proxy authentication responses", () => {
   it.each(["Unauthorized", "<html>Sign in</html>"])("refreshes once after a non-JSON 401: %s", async (body) => {
     const file = join(directory(), "token");
@@ -309,7 +309,7 @@ describe("proxy authentication responses", () => {
     async ({ status, body, token, refreshable, calls }) => {
       vi.useFakeTimers();
       const machine = new ConnectionMachine({
-        hello: async () => ({ protocol: PROTOCOL_VERSION, orcaVersion: "test", capabilities: [] }),
+        hello: async () => ({ protocol: PROTOCOL_VERSION, orreryVersion: "test", capabilities: [] }),
         onChange: () => {},
       });
       machine.linkChanged("live");
@@ -396,7 +396,7 @@ describe("daemon redirects and offline retry", () => {
       );
       const refresh = vi.fn(() => true);
       const onAuthFailure = vi.fn();
-      const client = new DaemonClient("https://orca.example", fetchImpl, {
+      const client = new DaemonClient("https://orrery.example", fetchImpl, {
         auth: { read: () => "fixture-token", refresh },
         onAuthFailure,
       });
@@ -404,7 +404,7 @@ describe("daemon redirects and offline retry", () => {
         error: { code: "AUTH_FORBIDDEN", message: "Daemon RPC redirects are refused" },
       });
       expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
-        "https://orca.example/rpc",
+        "https://orrery.example/rpc",
         expect.objectContaining({ redirect: "manual" }),
       );
       expect(refresh).not.toHaveBeenCalled();

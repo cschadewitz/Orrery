@@ -167,7 +167,7 @@ def main():
                     record, out, err = run(
                         command, roots[variant], {
                             **env, "TMPDIR": str(args.scratch.resolve()),
-                            "ORCA_MCP_REQUIRE_PRODUCTION": "1",
+                            "ORRERY_MCP_REQUIRE_PRODUCTION": "1",
                         }, 600,
                     )
                     records.append({"pair": pair + 1, "order": order, "variant": variant, **record})

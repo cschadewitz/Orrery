@@ -1,6 +1,6 @@
 /* Async handle-relative private storage. Linux builds are explicit conformance fixtures. */
 #define _GNU_SOURCE
-#ifdef ORCA_STORAGE_STANDALONE
+#ifdef ORRERY_STORAGE_STANDALONE
 /* The syscall fixture compiles this exact core without a Node header download. */
 typedef void *napi_env;
 typedef void *napi_async_work;
@@ -155,7 +155,7 @@ static void release_handle(handle *h) {
   free(h);
   if (owner) release_handle(owner);
 }
-#ifndef ORCA_STORAGE_STANDALONE
+#ifndef ORRERY_STORAGE_STANDALONE
 static void finalize(napi_env env, void *data, void *hint) { (void)env; (void)hint; release_handle(data); }
 #endif
 static handle *new_handle(int fd, int kind, handle *owner) {
@@ -332,7 +332,7 @@ static void pair_execute(job *j) {
   if(!pair_path_matches(source,j->path) || !pair_path_matches(destination_fd,j->second))goto failed;
   pair_budget budget={0,0};
   if(restore && pair_clear(destination_fd,0,&budget))goto failed;
-#ifdef ORCA_PAIR_FAULTS
+#ifdef ORRERY_PAIR_FAULTS
   if(restore && j->number==1) { (void)write(STDOUT_FILENO,"PAIR_CLEAR\n",11); for(;;)pause(); }
 #endif
   budget.bytes=0;budget.entries=0;
@@ -505,7 +505,7 @@ static void execute(napi_env env, void *data) {
 
 _Static_assert(sizeof(handle)*(MAX_FILES+1)+sizeof(job)<=65536,"bounded_native_metadata");
 
-#ifndef ORCA_STORAGE_STANDALONE
+#ifndef ORRERY_STORAGE_STANDALONE
 static const napi_type_tag handle_tag = {UINT64_C(0x828e413729f04dca),UINT64_C(0x8f10cda605a307a1)};
 static handle *unwrap(napi_env env, napi_value value) {
   bool matches=false; void *pointer=NULL;
@@ -618,7 +618,7 @@ static napi_value dispatch(napi_env env,napi_callback_info info) {
         j->buffer_size>MAX_BYTES || j->offset>j->buffer_size || j->length>j->buffer_size-j->offset ||
         napi_create_reference(env,argv[5],1,&j->buffer_ref)!=napi_ok)goto invalid;
   }
-  if(napi_create_string_utf8(env,"orca-diagnostics-storage",NAPI_AUTO_LENGTH,&resource)!=napi_ok ||
+  if(napi_create_string_utf8(env,"orrery-diagnostics-storage",NAPI_AUTO_LENGTH,&resource)!=napi_ok ||
       napi_create_async_work(env,NULL,resource,execute,complete,j,&j->work)!=napi_ok || napi_queue_async_work(env,j->work)!=napi_ok)goto invalid;
   return promise;
 invalid:
@@ -652,4 +652,4 @@ static napi_value initialize(napi_env env,napi_value exports) {
 }
 NAPI_MODULE(NODE_GYP_MODULE_NAME,initialize)
 
-#endif /* ORCA_STORAGE_STANDALONE */
+#endif /* ORRERY_STORAGE_STANDALONE */

@@ -14,7 +14,7 @@ are looking at is the frame and nothing else. They are in the component table as
 | Filters | Graph-shaped, its own set | Row filters shared with Schedule; graph-only controls in a second rail |
 | Canvas width | Full window minus the inspector | Full window; no inspector, a pinned row strip instead |
 | Item detail | A relationship inspector on the right | The schedule row, pinned under the canvas, plus the explain popover |
-| Deep link | `orca://plan/deps?focus=…` | `orca://plan?mode=deps&focus=…` |
+| Deep link | `orrery://plan/deps?focus=…` | `orrery://plan?mode=deps&focus=…` |
 | Cost of getting there | A navigation step from the table | A mode switch that keeps everything |
 | Cost of leaving | Re-find your row in the table | Nothing |
 
@@ -56,7 +56,7 @@ screen now:
   applies them to the whole plan; the text field narrows what is held and the count says
   which ("3 of 9 items").
 - **The object header gained the mode variant**, which is `ObjectHeaderProps.mode` and
-  draws `.orca-seg`. In v0.5.0 it had two positions, Schedule and Journal; as of v0.6.0 it
+  draws `.orrery-seg`. In v0.5.0 it had two positions, Schedule and Journal; as of v0.6.0 it
   has **five** — Schedule, Risks, Decisions, Dependencies, Journal — each gained with the
   mode behind it (#172, #173, #171) rather than as a disabled segment.
 - **The docked panel is a Plan surface as well as a Runs surface, and Plan names what is in
@@ -70,7 +70,7 @@ screen now:
   naming what it unblocks, and then folds the waive's own answer into the table and the
   graph without a second `dependencies.list`.
 - **The explanation is the `why` beside the badge, in the one `Menu`**, listing `schedule.explain`'s
-  lines word for word. `orca://item/<slug>` lands on Plan with it open, which is what made
+  lines word for word. `orrery://item/<slug>` lands on Plan with it open, which is what made
   `Menu` take an optional controlled `open` — a link that arrives is not a click.
 
   **The lines are copied, not followed.** Choosing a row copies that line and nothing else.
@@ -83,7 +83,7 @@ screen now:
   **A failed read is not one of the lines.** A protocol error goes in the menu's `note`
   (added for this, `component-api.d.ts`) rather than into the list: a menu row is something
   a person can choose and copy, and an error folded in among the scheduler's own words
-  would leave the clipboard holding a sentence ORCA never wrote about their work item.
+  would leave the clipboard holding a sentence Orrery never wrote about their work item.
 - **The schedule table is eight columns**: classification, slug, title, request, status,
   priority, risk, claim, on fixed `col-*` tracks. The **status** column is the item's own
   stored status and is *not* the classification beside it — the classification is where the
@@ -91,10 +91,10 @@ screen now:
   routinely `pending` *and* `ready`. They are drawn so they cannot be confused: the
   classification is the tinted `ScheduleBadge` with the **why** beside it, the status is a plain
   `Chip` carrying the word and glyph from `semantics.json`'s `workItemStatus` (added for
-  this), with no tint at all — a tinted chip in ORCA means a run status.
+  this), with no tint at all — a tinted chip in Orrery means a run status.
 - **The table pages.** `items.list` answers a window, so the surface sends its own `limit`
   and walks it with `offset`; "Load more items" sits in the bar beside the count and appends
-  in place. The control is *not* a last row in the table: `.orca-list__scroller` clips what
+  in place. The control is *not* a last row in the table: `.orrery-list__scroller` clips what
   is inside it, and a row that is not a work item would be a row of a different height in a
   list whose arithmetic is `--row-h` (rule 9). The count says what is held, so "200 of 260
   items" is a fact with a control next to it rather than a number over rows that are not
@@ -105,7 +105,7 @@ screen now:
   trail whose root is not the thing the header is about is a trail that leads somewhere the
   back-press does not go. A request is a filter here, not an ancestor.
 - **`TimelineEntry` was not reused and was not promoted to `ui/`** for the plan journal,
-  though the journal is drawn on the same `.orca-timeline-entry` class. The justification
+  though the journal is drawn on the same `.orrery-timeline-entry` class. The justification
   lives with the component, in `packages/design/src/component-api.d.ts`: an event row
   carries a run status, an event kind, a sequence range and a copy menu for an event id, and
   a plan journal entry has none of the four — it has an origin (who did it) where an event
@@ -123,7 +123,7 @@ screen now:
 - **The graph** is a mode of Plan, drawn over `dependencies.list` by the same layered layout
   the workflow canvas uses (`layoutGraph`, generalised to many roots; no dagre, no ELK). Pan,
   zoom and select, never dragged, in a keyboard scope of its own, `plan-graph`. Work items,
-  decisions and external targets are nodes of their own glyph and word on one `.orca-node`
+  decisions and external targets are nodes of their own glyph and word on one `.orrery-node`
   shell (`DependencyNode`); a dependency's **kind is its stroke** (blocks solid, soft dashed,
   informs dotted, from `semantics.json`'s `dependencyKind` and the `stroke-dash-*` tokens)
   and its **state is its colour and a word** (`dependencyState`), never colour alone. The
@@ -135,22 +135,22 @@ screen now:
   row is the focused node and the reverse; the request-and-filter rail applies to the
   graph as to the table; the graph's own controls sit in a second rail that shares the
   `plan-rail` boundary; and the selected item's schedule row is pinned under the canvas.
-- **The risk matrix** (`.orca-risk`, square, no radius) is sized by the plan's own
+- **The risk matrix** (`.orrery-risk`, square, no radius) is sized by the plan's own
   `riskMatrix.scale` and banded by its own `thresholds` — the four `risk-*` grounds are the
   four core levels, not fixed 5×5 score bands, and `critical` takes the hatched
   `risk-severe` ground so it separates in greyscale. Cells above the appetite are outlined
   and a legend says so in words; every risk is labelled in place, key in mono, title in sans,
   without a tooltip. The register sits under it behind the stacked `plan-risk` splitter.
-- **The decision matrix** (`.orca-matrix`) is criteria rows with weights and direction,
+- **The decision matrix** (`.orrery-matrix`) is criteria rows with weights and direction,
   option columns with scores, the weighted totals, and the recommended column outlined in
   accent because its header is the control that decides for it. A recommendation that was
   `close` or `tie` says so beside it; a result the daemon computed on read is labelled a
   preview (`resultIsPreview`). Deciding, from a column or the palette, sends the same
-  `{ planId, key, option, rationale }` as `orca plan decide`; reopening asks once and names
+  `{ planId, key, option, rationale }` as `orrery plan decide`; reopening asks once and names
   the items whose dependencies it reopens, and never re-decides. The decision list is a
   `grid`, since its rows hold controls, over the matrix behind the stacked `plan-decision`
   splitter.
-- **`orca://plan?mode=deps&focus=<id>`** resolves, and a work item's "dependencies"
+- **`orrery://plan?mode=deps&focus=<id>`** resolves, and a work item's "dependencies"
   counterpart follows it.
 
 What is *not* built: a plan decision is still not an Attention item, because no wire field

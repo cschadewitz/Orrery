@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-/** The judge's note on a permission ask (#701): parsed strictly, worded by ORCA, shown under the command. */
+/** The judge's note on a permission ask (#701): parsed strictly, worded by Orrery, shown under the command. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
-import { JUDGE_ASK_VERDICTS, type JudgeAskNote } from "@orca/protocol";
+import { JUDGE_ASK_VERDICTS, type JudgeAskNote } from "@orrery/protocol";
 import { PermissionCard } from "../src/attention/permission-card.js";
 import { judgeAskNote, judgeNoteText } from "../src/attention/judge-note.js";
 import { PERMISSION_ASK } from "./fixtures-inputs.js";

@@ -4,8 +4,8 @@
  * interval that ignores the previous check stacks them up without bound (issue #18).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { HostFileSystem } from "@orca/agents";
-import { watchForArtifacts } from "@orca/engine";
+import type { HostFileSystem } from "@orrery/agents";
+import { watchForArtifacts } from "@orrery/engine";
 
 /** A file system whose `existsMany` takes `latencyMs` and reports overlapping calls. */
 function slowFs(

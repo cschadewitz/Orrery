@@ -44,7 +44,7 @@ const sides = {
 };
 // Operator settings must not leak into a disposable rehearsal (daemon URLs, workspaces,
 // update fences, admission files, tokens).
-const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("ORCA_")));
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("ORRERY_")));
 
 function describe(side) {
   const { checkout, node } = sides[side];

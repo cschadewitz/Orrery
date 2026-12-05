@@ -14,7 +14,7 @@ export type ReopenBinding = { state: "binding" } | { state: "bound" } | { state:
 
 /** Config's own path for a workspace, on either separator; the daemon reports the joined path. */
 export function isWorkspaceConfig(configPath: string, workspace: string): boolean {
-  return configPath === `${workspace}/orca.config.yaml` || configPath === `${workspace}\\orca.config.yaml`;
+  return configPath === `${workspace}/orrery.config.yaml` || configPath === `${workspace}\\orrery.config.yaml`;
 }
 
 /**

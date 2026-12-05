@@ -29,8 +29,8 @@ const DAY2 = Date.parse("2026-11-23T10:00:00Z");
 const DAY3 = Date.parse("2026-11-24T10:00:00Z");
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "orca-701-budget-"));
-  anchorDir = mkdtempSync(join(tmpdir(), "orca-701-anchor-"));
+  dir = mkdtempSync(join(tmpdir(), "orrery-701-budget-"));
+  anchorDir = mkdtempSync(join(tmpdir(), "orrery-701-anchor-"));
   file = join(dir, JUDGE_BUDGET_FILENAME);
   anchorFile = join(anchorDir, JUDGE_BUDGET_ANCHOR_FILENAME);
   now = DAY1;
@@ -42,8 +42,8 @@ afterEach(() => {
 
 const dirs = () => ({ stateDir: dir, anchorDir });
 const elsewhere = () => ({
-  stateDir: mkdtempSync(join(tmpdir(), "orca-701-budget-other-")),
-  anchorDir: mkdtempSync(join(tmpdir(), "orca-701-anchor-other-")),
+  stateDir: mkdtempSync(join(tmpdir(), "orrery-701-budget-other-")),
+  anchorDir: mkdtempSync(join(tmpdir(), "orrery-701-anchor-other-")),
 });
 const budget = (io?: JudgeBudgetIo) => daemonJudgeBudget(dirs(), { now: clock, ...(io ? { io } : {}) });
 const read = () => JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
@@ -197,7 +197,7 @@ describe("#701 judge budget: rollback across restarts", () => {
 
   it("a whole state directory restored without its anchor is refused after a restart", async () => {
     await initializedYesterday();
-    const saved = mkdtempSync(join(tmpdir(), "orca-701-saved-"));
+    const saved = mkdtempSync(join(tmpdir(), "orrery-701-saved-"));
     try {
       copyFileSync(file, join(saved, "budget.json"));
       expect(await budget().reserve(KEY, 3)).toBe(true);

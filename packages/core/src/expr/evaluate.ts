@@ -3,7 +3,7 @@
  * assignment, no user-defined functions; only the whitelisted built-ins below.
  */
 import { coerceWorkflowString } from "./coerce.js";
-import { OrcaError } from "../errors.js";
+import { OrreryError } from "../errors.js";
 import type { Expr } from "./ast.js";
 import { parseExpression } from "./parser.js";
 
@@ -91,7 +91,7 @@ function evalAst(e: Expr, ctx: unknown, fns: Record<string, ExprFunction>): unkn
       return e.items.map((x) => evalAst(x, ctx, fns));
     case "call": {
       const fn = fns[e.fn];
-      if (!fn) throw new OrcaError("EXPRESSION_EVAL", `unknown function ${e.fn}()`);
+      if (!fn) throw new OrreryError("EXPRESSION_EVAL", `unknown function ${e.fn}()`);
       return fn(...e.args.map((a) => evalAst(a, ctx, fns)));
     }
     case "unary": {
@@ -154,7 +154,7 @@ function evalAst(e: Expr, ctx: unknown, fns: Record<string, ExprFunction>): unkn
         case "endsWith":
           return coerceWorkflowString(l ?? "").endsWith(String(r));
       }
-      throw new OrcaError("EXPRESSION_EVAL", `unknown operator ${e.op}`);
+      throw new OrreryError("EXPRESSION_EVAL", `unknown operator ${e.op}`);
     }
   }
 }

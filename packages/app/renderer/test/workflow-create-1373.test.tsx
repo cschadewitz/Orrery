@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { WorkflowDraftListNewResult } from "@orca/protocol";
+import type { WorkflowDraftListNewResult } from "@orrery/protocol";
 import type { WorkflowDraftBridge } from "../../src/workflow-draft-bridge.js";
 import type { WorkflowStarter } from "../../src/workflow-starters.js";
 import { describeApply, deriveWorkflowId, startersSupported, workflowIdProblem } from "../src/workflow/new-workflow.js";
@@ -77,7 +77,7 @@ describe("the id a name gives", () => {
 });
 
 describe("the routes", () => {
-  it("opens the sheet from orca://workflows?new, and Launch work on a chosen workflow", () => {
+  it("opens the sheet from orrery://workflows?new, and Launch work on a chosen workflow", () => {
     expect(resolveRoute(workflowsUrl(true))).toEqual({ kind: "workflows", surface: "workflows", create: true });
     expect(resolveRoute(workflowsUrl())).toEqual({ kind: "workflows", surface: "workflows" });
     expect(resolveRoute(launchUrl("ai-sdlc"))).toEqual({ kind: "launch", surface: "runs", workflowId: "ai-sdlc" });
@@ -88,7 +88,7 @@ describe("the routes", () => {
 /** The Workflows list over a bridge that also answers `listNew` and `create`. */
 async function openList(
   listNew: WorkflowDraftListNewResult,
-  deepLink = "orca://workflows",
+  deepLink = "orrery://workflows",
   options: { starters?: readonly WorkflowStarter[]; daemon?: string; created?: unknown } = {},
 ) {
   const fake = installBridge({ deepLink });
@@ -189,7 +189,7 @@ describe("the Workflows list", () => {
   it("cannot be dismissed while the folder is being added to the configuration", async () => {
     const { fake } = await openList(
       { target: { folder: "workflows", covered: false, pattern: "workflows/*.yaml" }, drafts: [] },
-      "orca://workflows?new",
+      "orrery://workflows?new",
     );
     let read: (value: unknown) => void = () => {};
     Object.assign(fake.bridge.config, { get: vi.fn(() => new Promise((resolve) => (read = resolve))) });
@@ -235,7 +235,7 @@ describe("the Workflows list", () => {
   it("adds the folder to the configuration first when nothing covers it", async () => {
     const { fake, call } = await openList(
       { target: { folder: "workflows", covered: false, pattern: "workflows/*.yaml" }, drafts: [] },
-      "orca://workflows?new",
+      "orrery://workflows?new",
     );
     const order: string[] = [];
     const get = vi.fn(async () => {
@@ -297,7 +297,7 @@ describe("the Workflows list", () => {
   });
 
   it("starts from a standard workflow, sending its templates and naming its roles (#1377)", async () => {
-    const { call } = await openList(COVERED, "orca://workflows?new", {
+    const { call } = await openList(COVERED, "orrery://workflows?new", {
       daemon: "2.75",
       starters: [STARTER],
       created: {
@@ -333,7 +333,7 @@ describe("the Workflows list", () => {
   });
 
   it("offers no starters to an older daemon", async () => {
-    await openList(COVERED, "orca://workflows?new", { daemon: "2.74", starters: [STARTER] });
+    await openList(COVERED, "orrery://workflows?new", { daemon: "2.74", starters: [STARTER] });
     const dialog = await screen.findByRole("dialog", { name: "New workflow" });
     expect(within(dialog).queryByRole("option", { name: /Starter:/ })).toBeNull();
   });

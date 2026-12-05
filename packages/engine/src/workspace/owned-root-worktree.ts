@@ -3,8 +3,8 @@ import { execFile } from "node:child_process";
 import { lstat, mkdir, open, readFile, realpath } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { LocalHost } from "@orca/agents";
-import { OrcaError, type Workspace } from "@orca/core";
+import { LocalHost } from "@orrery/agents";
+import { OrreryError, type Workspace } from "@orrery/core";
 import { z } from "zod";
 import type { GitWorktreeProviderOptions } from "./git-worktree.js";
 import { GIT_REF, gitRefMoved, gitRefRefusal, type ProvisionInput, refAllowed } from "./provider.js";
@@ -28,7 +28,7 @@ const Receipt = z.strictObject({
 });
 type Receipt = z.infer<typeof Receipt>;
 const refuse = () =>
-  new OrcaError("RUN_STATE", "Owned root workspace is unavailable; inspect its original provisioning receipt");
+  new OrreryError("RUN_STATE", "Owned root workspace is unavailable; inspect its original provisioning receipt");
 
 async function git(cwd: string, ...args: string[]): Promise<string> {
   const result = await exec("git", args, { cwd });
@@ -142,7 +142,7 @@ export class OwnedRootWorktree {
     const repo = resolve(this.o.repo);
     const root = resolve(this.o.worktreeRoot ?? join(dirname(repo), `${basename(repo)}-worktrees`));
     const path = join(root, runId);
-    const branch = `${this.o.branchPrefix ?? "orca/"}roots/${runId}`;
+    const branch = `${this.o.branchPrefix ?? "orrery/"}roots/${runId}`;
     await noSymlinks(repo);
     await noSymlinks(root);
     if ((await git(repo, "rev-parse", "--show-toplevel")) !== repo) throw refuse();
@@ -248,7 +248,7 @@ export class OwnedRootWorktree {
     await this.admissible(ref);
     if (expected === undefined || !/^[a-f0-9]{40,64}$/.test(expected))
       throw gitRefRefusal(ref, "it was not checked before provisioning");
-    const local = `refs/orca/fetched/${runId}`;
+    const local = `refs/orrery/fetched/${runId}`;
     try {
       await this.remoteGit(repo, ref, FETCH_MS, "fetching it from", [
         "-c",
@@ -276,7 +276,7 @@ export class OwnedRootWorktree {
       });
       return { object, commit };
     } catch (error) {
-      if (error instanceof OrcaError) throw error;
+      if (error instanceof OrreryError) throw error;
       throw gitRefRefusal(ref, `fetching it from '${this.remote}' failed`);
     } finally {
       await git(repo, ...CONTAINED, "update-ref", "-d", local).catch(() => undefined);

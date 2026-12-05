@@ -2,8 +2,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { consoleLogger, FakeClock, PlanSchema } from "@orca/core";
-import { filePlanStores, InMemoryPlanJournal, JsonlPlanJournal } from "@orca/store";
+import { consoleLogger, FakeClock, PlanSchema } from "@orrery/core";
+import { filePlanStores, InMemoryPlanJournal, JsonlPlanJournal } from "@orrery/store";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -18,7 +18,7 @@ describe("plan journal", () => {
     [
       "jsonl",
       async () => {
-        const d = await mkdtemp(join(tmpdir(), "orca-plan-"));
+        const d = await mkdtemp(join(tmpdir(), "orrery-plan-"));
         dirs.push(d);
         return new JsonlPlanJournal(d, new FakeClock());
       },
@@ -61,7 +61,7 @@ describe("plan journal", () => {
     });
   }
   it("jsonl survives a restart", async () => {
-    const d = await mkdtemp(join(tmpdir(), "orca-plan-"));
+    const d = await mkdtemp(join(tmpdir(), "orrery-plan-"));
     dirs.push(d);
     await new JsonlPlanJournal(d).append({
       type: "plan.created",
@@ -78,7 +78,7 @@ describe("plan journal", () => {
     expect(e.seq).toBe(1);
   });
   it("two jsonl journals over one directory number one plan consistently", async () => {
-    const d = await mkdtemp(join(tmpdir(), "orca-plan-"));
+    const d = await mkdtemp(join(tmpdir(), "orrery-plan-"));
     dirs.push(d);
     const a = new JsonlPlanJournal(d);
     const b = new JsonlPlanJournal(d);
@@ -99,7 +99,7 @@ describe("plan journal", () => {
     expect((await a.read("plan_x")).map((e) => e.seq)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
   });
   it("jsonl journal survives a corrupt line and a torn tail instead of failing every later append", async () => {
-    const d = await mkdtemp(join(tmpdir(), "orca-plan-"));
+    const d = await mkdtemp(join(tmpdir(), "orrery-plan-"));
     dirs.push(d);
     const warnings: string[] = [];
     const j = new JsonlPlanJournal(
@@ -132,7 +132,7 @@ describe("plan journal", () => {
 
 describe("file plan stores", () => {
   it("round-trip plans, dependencies, risks and decisions through JSON files", async () => {
-    const d = await mkdtemp(join(tmpdir(), "orca-plan-"));
+    const d = await mkdtemp(join(tmpdir(), "orrery-plan-"));
     dirs.push(d);
     const s = filePlanStores(d);
     await s.plans.put(plan);

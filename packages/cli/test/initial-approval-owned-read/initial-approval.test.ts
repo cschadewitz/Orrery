@@ -5,8 +5,8 @@ import fs from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { fileStores, FileExecutionStore, lapsed } from "@orca/store";
-import { LiveHumanInput, type LiveAnswerAuthority } from "@orca/engine";
+import { fileStores, FileExecutionStore, lapsed } from "@orrery/store";
+import { LiveHumanInput, type LiveAnswerAuthority } from "@orrery/engine";
 import { CredentialStore } from "../../../daemon/src/auth/credentials.js";
 import * as daemonTransport from "../../../daemon/src/server.js";
 import * as protectedOwner from "../../../daemon/src/protected-scoped-permission-owner.js";
@@ -40,10 +40,10 @@ it("Save after the initial preview expires retires the reservation without answe
     expect(result.authorizationRefs).toEqual([]);
     expect(factoryCalls).toBe(0);
     expect(c.observed).toEqual([]);
-    const stores = fileStores(join(c.base, "workspace/.orca"));
+    const stores = fileStores(join(c.base, "workspace/.orrery"));
     expect(await stores.events.readTypes("controlled", ["human.requested"])).toHaveLength(1);
     expect(await stores.events.readTypes("controlled", ["human.answered"])).toEqual([]);
-    const document = JSON.parse(await readFile(join(c.base, "workspace/orca.permissions.json"), "utf8")) as {
+    const document = JSON.parse(await readFile(join(c.base, "workspace/orrery.permissions.json"), "utf8")) as {
       scopedRules: { records: { rule: { version: number; expiresAt: null; status: string } }[] };
     };
     expect(document.scopedRules.records).toHaveLength(1);
@@ -115,7 +115,7 @@ it.each([false, true])(
       expect(duplicate?.ok).toBe(false);
       expect(c.observed.map((effect) => effect.bytes)).toEqual(["spos"]);
       await noSavedGrant(c.base);
-      const stores = fileStores(join(c.base, "workspace/.orca"));
+      const stores = fileStores(join(c.base, "workspace/.orrery"));
       const questions = await stores.events.readTypes("controlled", ["human.requested"]);
       const answers = await stores.events.readTypes("controlled", ["human.answered"]);
       expect(questions).toHaveLength(1);
@@ -181,7 +181,7 @@ it("denying the initial query after the preview expiry creates no action, grant 
     expect(factoryCalls).toBe(0);
     expect(c.observed).toEqual([]);
     await noSavedGrant(c.base);
-    const answers = await fileStores(join(c.base, "workspace/.orca")).events.readTypes("controlled", [
+    const answers = await fileStores(join(c.base, "workspace/.orrery")).events.readTypes("controlled", [
       "human.answered",
     ]);
     expect(answers).toHaveLength(1);
@@ -262,7 +262,7 @@ it.each([
       beforeSaveChoice: async () => {
         skew = fault === "lease-expired" ? 300000 : 120000;
         if (fault === "physical-changed")
-          await fs.promises.appendFile(join(c.base, "workspace/.orca/workspace-identity/id"), "changed");
+          await fs.promises.appendFile(join(c.base, "workspace/.orrery/workspace-identity/id"), "changed");
         if (fault === "operator-revoked") {
           await revokeOperator();
         }
@@ -275,7 +275,7 @@ it.each([
           expect(persistenceRef).toBeDefined();
           const path = join(
             c.base,
-            "workspace/.orca/private-execution",
+            "workspace/.orrery/private-execution",
             `${encodeURIComponent(persistenceRef!)}.payload.json`,
           );
           const bytes = await readFile(path);
@@ -293,7 +293,7 @@ it.each([
       expect(factoryCalls).toBe(fault === "operator-revoked-after-ack" ? 1 : 0);
       expect(c.observed).toEqual([]);
       await noSavedGrant(c.base);
-      const answers = await fileStores(join(c.base, "workspace/.orca")).events.readTypes("controlled", [
+      const answers = await fileStores(join(c.base, "workspace/.orrery")).events.readTypes("controlled", [
         "human.answered",
       ]);
       expect(answers).toHaveLength(fault === "lost-ack" || fault === "operator-revoked-after-ack" ? 1 : 0);
@@ -344,7 +344,7 @@ it("the initial answer cannot create fresh authority before its final owned ackn
     // The final ACK hook runs after the registry's actual mutation callback.
     // Its mutex may be released; the real run lease must still be live, and
     // fresh authority remains forbidden until the ACK itself settles.
-    const lease = await fileStores(join(c.base, "workspace/.orca")).leases.get("run:controlled");
+    const lease = await fileStores(join(c.base, "workspace/.orrery")).leases.get("run:controlled");
     expect(lease?.guardedId).toBeTruthy();
     expect(lease && lapsed(lease, Date.now())).toBe(false);
     release();
@@ -411,7 +411,7 @@ it.each(["missing-verifier", "missing-proof", "invalid-window", "inherited-capab
       expect(factoryCalls).toBe(0);
       expect(c.observed).toEqual([]);
       expect(
-        await fileStores(join(c.base, "workspace/.orca")).events.readTypes("controlled", ["human.answered"]),
+        await fileStores(join(c.base, "workspace/.orrery")).events.readTypes("controlled", ["human.answered"]),
       ).toEqual([]);
       await noSavedGrant(c.base);
     } finally {
@@ -485,7 +485,7 @@ it("cancellation drains a started fresh capture write under the real lease befor
     expect(settled).toBe(false);
     expect(drained).toBe(false);
     expect(fs.existsSync(current.root)).toBe(true);
-    expect(fs.lstatSync(join(c.base, "workspace/.orca/leases/run%3Acontrolled.json.mutation.lock")).isDirectory()).toBe(
+    expect(fs.lstatSync(join(c.base, "workspace/.orrery/leases/run%3Acontrolled.json.mutation.lock")).isDirectory()).toBe(
       true,
     );
     expect(c.observed).toEqual([]);
@@ -493,10 +493,10 @@ it("cancellation drains a started fresh capture write under the real lease befor
     await expect(running).rejects.toThrow();
     await draining;
     expect(fs.existsSync(current.root)).toBe(false);
-    expect(fs.existsSync(join(c.base, "workspace/.orca/leases/run%3Acontrolled.json.mutation.lock"))).toBe(false);
+    expect(fs.existsSync(join(c.base, "workspace/.orrery/leases/run%3Acontrolled.json.mutation.lock"))).toBe(false);
     expect(c.observed).toEqual([]);
     expect(
-      await fileStores(join(c.base, "workspace/.orca")).events.readTypes("controlled", ["human.answered"]),
+      await fileStores(join(c.base, "workspace/.orrery")).events.readTypes("controlled", ["human.answered"]),
     ).toHaveLength(1);
     await noSavedGrant(c.base);
   } finally {

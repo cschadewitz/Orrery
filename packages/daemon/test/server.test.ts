@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HelloResultSchema, legacyVersionField, PROTOCOL_VERSION } from "@orca/protocol";
-import { dispatch, methods, startDaemon, type DaemonHandle } from "@orca/daemon";
+import { HelloResultSchema, legacyVersionField, PROTOCOL_VERSION } from "@orrery/protocol";
+import { dispatch, methods, startDaemon, type DaemonHandle } from "@orrery/daemon";
 
-const ctx = { orcaVersion: "0.1.0-test", capabilities: ["runs.read" as const] };
+const ctx = { orreryVersion: "0.1.0-test", capabilities: ["runs.read" as const] };
 
 async function rpc(d: DaemonHandle, body: unknown) {
   const res = await fetch(`${d.url}/rpc`, { method: "POST", body: JSON.stringify(body) });
@@ -38,7 +38,7 @@ describe("startDaemon", () => {
       protocol: PROTOCOL_VERSION,
       // Sent under its name from before the rename too, until 0.10.
       ...legacyVersionField("0.1.0-test"),
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       processId: process.pid,
       storeDir: "/tmp/store",
       capabilities: ["runs.read"],

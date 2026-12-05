@@ -2,16 +2,16 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { z } from "zod";
-import { OrcaError, type ActionEvidenceV1, type MutationActor } from "@orca/core";
+import { OrreryError, type ActionEvidenceV1, type MutationActor } from "@orrery/core";
 import {
   assertManagedTypedStoreBinding,
   type ManagedTypedStoreProvider,
   type ManagedTypedStoreBinding,
   type CreateScopedRule,
   type TypedSidecarSnapshot,
-} from "@orca/agents";
-import type { LiveHumanInput } from "@orca/engine";
-import { SCOPED_PERMISSION_CONTRACTS, ScopedPermissionScopeSchema, type LiveDecisionTarget } from "@orca/protocol";
+} from "@orrery/agents";
+import type { LiveHumanInput } from "@orrery/engine";
+import { SCOPED_PERMISSION_CONTRACTS, ScopedPermissionScopeSchema, type LiveDecisionTarget } from "@orrery/protocol";
 import {
   projectGuardDecision,
   type GuardDecisionProjectionInput,
@@ -69,7 +69,7 @@ export interface ScopedPermissionOwner {
   policySaved(review: RetainedScopedReview, actor: MutationActor): Promise<void>;
 }
 const stale = (): never => {
-  throw new OrcaError("CONFIG_STALE", "Scoped review is unavailable; review again.");
+  throw new OrreryError("CONFIG_STALE", "Scoped review is unavailable; review again.");
 };
 const contracts = SCOPED_PERMISSION_CONTRACTS;
 const targetSchema = contracts["scopedPermissions.review"].params;
@@ -85,7 +85,7 @@ export function scopedPermissionMethods(
   let binding: ManagedTypedStoreBinding | undefined;
   const currentStore = async () => {
     const available = await provider();
-    if (!available.available || available.contract !== "orca-typed-sidecar-v1") return stale();
+    if (!available.available || available.contract !== "orrery-typed-sidecar-v1") return stale();
     const candidate = available.binding;
     assertManagedTypedStoreBinding(candidate);
     if (candidate.store !== available.store || (binding && candidate !== binding)) stale();
@@ -307,7 +307,7 @@ export function scopedPermissionMethods(
             if (binding) await currentStore();
             return result;
           } catch {
-            throw new OrcaError(
+            throw new OrreryError(
               "CONFIG_STALE",
               "Scoped review unavailable; inspect current state before another attempt.",
             );

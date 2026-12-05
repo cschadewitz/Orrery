@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 import { EventEmitter } from "node:events";
 import type { BrowserWindow, IpcMain } from "electron";
 import { expect, it, vi } from "vitest";
-import type { OrcaBridge } from "../src/bridge.js";
+import type { OrreryBridge } from "../src/bridge.js";
 import { MacUpdateWindows } from "../src/main/mac-update-windows.js";
 import { NonceDraftGuard } from "../src/main/update-ipc.js";
 
@@ -36,7 +36,7 @@ function rig() {
     let dirty = false;
     const sent: { nonce: string; generation: number; phase: string }[] = [];
     const frame = { processId: id, routingId: 1 };
-    let bridge!: OrcaBridge;
+    let bridge!: OrreryBridge;
     const contents = Object.assign(events, {
       id,
       mainFrame: frame,
@@ -71,7 +71,7 @@ function rig() {
           invoke: async () => ({ ok: true, result: {} }),
         }),
         contextBridge: {
-          exposeInMainWorld: (_name: string, value: OrcaBridge) => {
+          exposeInMainWorld: (_name: string, value: OrreryBridge) => {
             bridge = value;
           },
         },
@@ -110,7 +110,7 @@ function rig() {
         destroyed = true;
         native.emit("closed");
       },
-      forward: () => renderer.emit("orca:macUpdate.prepare", {}, sent.at(-1)),
+      forward: () => renderer.emit("orrery:macUpdate.prepare", {}, sent.at(-1)),
     };
   }
   return { ipc, all, boundary, guard, created, window };
@@ -126,10 +126,10 @@ it("uses actual preload ownership for native freeze, scoped ACKs and stale/legac
   expect(b.freeze()).toBe(true);
   expect(a.enabled()).toBe(false);
   expect(b.enabled()).toBe(false);
-  a.renderer.emit("orca:update.prepare", {}, null);
-  a.renderer.emit("orca:update.prepare", {}, "legacy");
-  a.renderer.emit("orca:macUpdate.prepare", {}, { ...a.sent[0], phase: "release", nonce: "stale" });
-  a.renderer.emit("orca:macUpdate.prepare", {}, { ...a.sent[0], phase: "release", generation: 100 });
+  a.renderer.emit("orrery:update.prepare", {}, null);
+  a.renderer.emit("orrery:update.prepare", {}, "legacy");
+  a.renderer.emit("orrery:macUpdate.prepare", {}, { ...a.sent[0], phase: "release", nonce: "stale" });
+  a.renderer.emit("orrery:macUpdate.prepare", {}, { ...a.sent[0], phase: "release", generation: 100 });
   expect(a.freeze()).toBe(true);
   expect(a.changes).toEqual([true]);
   expect(r.boundary.beginLegacy()).toBeUndefined();
@@ -138,7 +138,7 @@ it("uses actual preload ownership for native freeze, scoped ACKs and stale/legac
   expect(b.freeze()).toBe(false);
   expect(a.enabled()).toBe(true);
   expect(b.enabled()).toBe(true);
-  expect(r.ipc.listenerCount("orca:macUpdate.prepared")).toBe(0);
+  expect(r.ipc.listenerCount("orrery:macUpdate.prepared")).toBe(0);
   a.unsubscribe();
   b.unsubscribe();
 });
@@ -149,9 +149,9 @@ it("requires the captured WebContents and main frame, ignoring child/foreign/leg
   const pending = r.guard.prepare();
   const message = a.sent[0]!;
   const ready = { ...message, ready: true };
-  r.ipc.emit("orca:macUpdate.prepared", { sender: a.contents, senderFrame: {} }, ready);
-  r.ipc.emit("orca:macUpdate.prepared", { sender: { ...a.contents }, senderFrame: a.contents.mainFrame }, ready);
-  r.ipc.emit("orca:update.prepared", { sender: a.contents, senderFrame: a.contents.mainFrame }, ready);
+  r.ipc.emit("orrery:macUpdate.prepared", { sender: a.contents, senderFrame: {} }, ready);
+  r.ipc.emit("orrery:macUpdate.prepared", { sender: { ...a.contents }, senderFrame: a.contents.mainFrame }, ready);
+  r.ipc.emit("orrery:update.prepared", { sender: a.contents, senderFrame: a.contents.mainFrame }, ready);
   expect(r.guard.valid()).toBe(false);
   a.forward();
   const prepared = await pending;
@@ -225,7 +225,7 @@ it("keeps ownership across renderer listener replacement", async () => {
   const listener = vi.fn(() => true);
   const unsubscribe = a.bridge.updates.prepare(listener);
   expect(listener).toHaveBeenCalledWith(true);
-  a.renderer.emit("orca:update.prepare", {}, null);
+  a.renderer.emit("orrery:update.prepare", {}, null);
   expect(listener).toHaveBeenCalledTimes(1);
   expect(await prepared.lease.release()).toBe("released");
   expect(listener).toHaveBeenLastCalledWith(false);
@@ -241,7 +241,7 @@ it("ignores an old lease release while its replacement owns the freeze", async (
   expect(await first.lease.release()).toBe("released");
   const second = await r.guard.prepare();
   if (second.outcome !== "ready") throw new Error("Expected ready");
-  a.renderer.emit("orca:macUpdate.prepare", {}, old);
+  a.renderer.emit("orrery:macUpdate.prepare", {}, old);
   expect(a.freeze()).toBe(true);
   expect(a.enabled()).toBe(false);
   expect(await first.lease.release()).toBe("unknown");

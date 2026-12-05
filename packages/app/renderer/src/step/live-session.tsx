@@ -9,7 +9,7 @@
  * What it shows is what `runs.liveSession` answers, read again every `LIVE_SESSION_POLL_MS`
  * while the step runs and after every control: the model, effort and permission mode, the
  * context usage Claude Code reports (its own token counts, nothing estimated here), the status
- * of ORCA's MCP servers, the background tasks, and the models and commands Claude Code lists.
+ * of Orrery's MCP servers, the background tasks, and the models and commands Claude Code lists.
  * A part the agent did not answer is named as not reported.
  *
  * The controls, each offered only when `hello.methods` lists `runs.controlSession` and the
@@ -41,7 +41,7 @@ import {
   type LiveSessionControlParam,
   type LiveSessionView,
   type ProtocolError,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useConnection, useWritability } from "../chrome/use-connection.js";
 import { Button, KeyValueList, Text, counted } from "../ui/index.js";
@@ -90,7 +90,7 @@ export function LiveSession({ runId, stepRunId, running }: LiveSessionProps): JS
   const writability = useWritability();
   const announce = useAnnounce();
   const why = writability.can ? {} : { disabledReason: writability.reason };
-  const bridge = window.orca.runs;
+  const bridge = window.orrery.runs;
   const readable = connection.methods.includes(RUNS_LIVE_SESSION_METHOD) && bridge.liveSession !== undefined;
   const controllable = connection.methods.includes(RUNS_CONTROL_SESSION_METHOD) && bridge.controlSession !== undefined;
   const shown = readable && running;
@@ -161,19 +161,19 @@ export function LiveSession({ runId, stepRunId, running }: LiveSessionProps): JS
   if (load.phase === "none") return null;
 
   return (
-    <section className="orca-live" aria-label="Live session">
-      <Text style="eyebrow" as="div" className="orca-inspector__group">
+    <section className="orrery-live" aria-label="Live session">
+      <Text style="eyebrow" as="div" className="orrery-inspector__group">
         Live session
       </Text>
 
       {load.phase === "loading" && (
-        <Text style="caption" className="orca-faint" as="div">
+        <Text style="caption" className="orrery-faint" as="div">
           Reading the agent session…
         </Text>
       )}
       {load.phase === "error" && (
-        <div className="orca-live__row">
-          <Text style="label" as="div" className="orca-step__error">
+        <div className="orrery-live__row">
+          <Text style="label" as="div" className="orrery-step__error">
             {`${load.error.code}: ${load.error.message}`}
           </Text>
           <Button size="sm" tone="ghost" onClick={refresh}>
@@ -207,7 +207,7 @@ export function LiveSession({ runId, stepRunId, running }: LiveSessionProps): JS
         <Text
           style="caption"
           as="div"
-          className={report.failed ? "orca-live__report orca-live__report--failed" : "orca-live__report"}
+          className={report.failed ? "orrery-live__report orrery-live__report--failed" : "orrery-live__report"}
         >
           {report.message}
         </Text>
@@ -279,17 +279,17 @@ function Ready({
         }}
       />
       {nextTurn && (can("model") || can("effort")) && (
-        <Text style="caption" className="orca-faint" as="div">
+        <Text style="caption" className="orrery-faint" as="div">
           A model or effort switch applies from this step's next turn and ends with the step.
         </Text>
       )}
 
       {can("model") && d.models.length > 0 && (
-        <div className="orca-live__row">
-          <label className="orca-live__control">
+        <div className="orrery-live__row">
+          <label className="orrery-live__control">
             <Text style="label">Model</Text>
             <select
-              className="orca-input"
+              className="orrery-input"
               aria-label="Model"
               value={model}
               disabled={busy}
@@ -314,11 +314,11 @@ function Ready({
       )}
 
       {can("effort") && efforts.length > 0 && (
-        <div className="orca-live__row">
-          <label className="orca-live__control">
+        <div className="orrery-live__row">
+          <label className="orrery-live__control">
             <Text style="label">Reasoning effort</Text>
             <select
-              className="orca-input"
+              className="orrery-input"
               aria-label="Reasoning effort"
               value={effort}
               disabled={busy}
@@ -344,23 +344,23 @@ function Ready({
 
       {can("steer") && (
         <form
-          className="orca-live__row"
+          className="orrery-live__row"
           aria-label="Guide the agent"
           onSubmit={(event) => {
             event.preventDefault();
             if (!busy && words !== "" && !tooLong) apply(session, { kind: "steer", text: words }, "steer");
           }}
         >
-          <label className="orca-live__control">
+          <label className="orrery-live__control">
             <Text style="label">Guidance</Text>
             <textarea
-              className="orca-input"
+              className="orrery-input"
               aria-label="Guidance"
               value={guidance}
               disabled={busy}
               onChange={(e) => setGuidance(e.target.value)}
             />
-            <Text style="caption" className={tooLong ? "orca-step__error" : "orca-faint"} as="div">
+            <Text style="caption" className={tooLong ? "orrery-step__error" : "orrery-faint"} as="div">
               {tooLong
                 ? `Too long: guidance is at most ${tokens.format(LIVE_STEER_MAX_BYTES)} bytes.`
                 : d.turnRunning
@@ -375,11 +375,11 @@ function Ready({
       )}
 
       {can("permission-mode") && (
-        <div className="orca-live__row">
-          <label className="orca-live__control">
+        <div className="orrery-live__row">
+          <label className="orrery-live__control">
             <Text style="label">Permission mode</Text>
             <select
-              className="orca-input"
+              className="orrery-input"
               aria-label="Permission mode"
               value={mode}
               disabled={busy}
@@ -404,30 +404,30 @@ function Ready({
       )}
 
       {(can("stop-task") || d.tasks.length > 0) && (
-        <Text style="eyebrow" as="div" className="orca-inspector__group">
+        <Text style="eyebrow" as="div" className="orrery-inspector__group">
           {`Background tasks (${d.tasks.length})`}
         </Text>
       )}
       {!(can("stop-task") || d.tasks.length > 0) ? null : d.tasks.length === 0 ? (
-        <Text style="caption" className="orca-faint" as="div">
+        <Text style="caption" className="orrery-faint" as="div">
           No background task is running.
         </Text>
       ) : (
-        <ul className="orca-live__list" aria-label="Background tasks">
+        <ul className="orrery-live__list" aria-label="Background tasks">
           {d.tasks.map((task) => {
             const subject = `stop:${task.taskId}`;
             return (
-              <li key={task.taskId} className="orca-live__item">
-                <Text style="mono-id" as="div" className="orca-truncate" title={task.taskId}>
+              <li key={task.taskId} className="orrery-live__item">
+                <Text style="mono-id" as="div" className="orrery-truncate" title={task.taskId}>
                   {`${task.type} · ${task.taskId}`}
                 </Text>
                 {task.description !== undefined && (
-                  <Text style="caption" className="orca-faint" as="div">
+                  <Text style="caption" className="orrery-faint" as="div">
                     {task.description}
                   </Text>
                 )}
                 {can("stop-task") && (
-                  <div className="orca-live__row">
+                  <div className="orrery-live__row">
                     {armed === subject ? (
                       <>
                         <Button size="sm" tone="ghost" onClick={() => setArmed(undefined)} autoFocus>
@@ -458,20 +458,20 @@ function Ready({
 
       {d.mcpServers.length > 0 && (
         <>
-          <Text style="eyebrow" as="div" className="orca-inspector__group">
+          <Text style="eyebrow" as="div" className="orrery-inspector__group">
             MCP servers
           </Text>
-          <ul className="orca-live__list" aria-label="MCP servers">
+          <ul className="orrery-live__list" aria-label="MCP servers">
             {d.mcpServers.map((server) => {
               const off = server.status === "disabled";
               return (
-                <li key={server.name} className="orca-live__item">
+                <li key={server.name} className="orrery-live__item">
                   <Text style="label" as="div">
                     <Text style="mono-id">{server.name}</Text>
                     {`: ${SERVER_LABEL[server.status] ?? server.status}`}
                     {server.tools !== undefined ? `, ${counted(server.tools, "tool")}` : ""}
                   </Text>
-                  <div className="orca-live__row">
+                  <div className="orrery-live__row">
                     {can("mcp-reconnect") && !off && (
                       <Button
                         size="sm"
@@ -510,17 +510,17 @@ function Ready({
 
       {d.hooks !== undefined && (
         <>
-          <Text style="eyebrow" as="div" className="orca-inspector__group">
+          <Text style="eyebrow" as="div" className="orrery-inspector__group">
             {`Hooks (${d.hooks.length})`}
           </Text>
           {d.hooks.length === 0 ? (
-            <Text style="caption" className="orca-faint" as="div">
+            <Text style="caption" className="orrery-faint" as="div">
               The agent runs no hooks.
             </Text>
           ) : (
-            <ul className="orca-live__list" aria-label="Hooks">
+            <ul className="orrery-live__list" aria-label="Hooks">
               {d.hooks.map((hook, i) => (
-                <li key={`${hook.event}:${hook.source}:${i}`} className="orca-live__item">
+                <li key={`${hook.event}:${hook.source}:${i}`} className="orrery-live__item">
                   <Text style="label" as="div">
                     <Text style="mono-id">{hook.event}</Text>
                     {` from ${hook.source}${hook.enabled ? "" : ", turned off"}`}
@@ -533,7 +533,7 @@ function Ready({
       )}
 
       {context !== undefined && context.categories.length > 0 && (
-        <details className="orca-live__details">
+        <details className="orrery-live__details">
           <summary>
             <Text style="label">Context by category</Text>
           </summary>
@@ -544,16 +544,16 @@ function Ready({
       )}
 
       {d.commands.length > 0 && (
-        <details className="orca-live__details">
+        <details className="orrery-live__details">
           <summary>
             <Text style="label">{`Commands (${d.commands.length})`}</Text>
           </summary>
-          <ul className="orca-live__list" aria-label="Commands">
+          <ul className="orrery-live__list" aria-label="Commands">
             {d.commands.map((c) => (
-              <li key={c.name} className="orca-live__item">
+              <li key={c.name} className="orrery-live__item">
                 <Text style="mono-id">{`/${c.name}${c.argumentHint ? ` ${c.argumentHint}` : ""}`}</Text>
                 {c.description !== undefined && (
-                  <Text style="caption" className="orca-faint" as="div">
+                  <Text style="caption" className="orrery-faint" as="div">
                     {c.description}
                   </Text>
                 )}
@@ -564,7 +564,7 @@ function Ready({
       )}
 
       {d.unavailable.length > 0 && (
-        <Text style="caption" className="orca-faint" as="div">
+        <Text style="caption" className="orrery-faint" as="div">
           {`Not reported in time: ${d.unavailable.map((u) => UNAVAILABLE_LABEL[u] ?? u).join(", ")}.`}
         </Text>
       )}

@@ -1,9 +1,9 @@
 /**
- * Agent questions (#1133, #1169): an ACP `elicitation/create` form, as ORCA shows it to a
+ * Agent questions (#1133, #1169): an ACP `elicitation/create` form, as Orrery shows it to a
  * person and as it checks the answer.
  *
  * An agent asks a question with a JSON Schema form (Claude's `AskUserQuestion`, Codex's
- * `request_user_input`, an MCP server's elicitation). ORCA keeps a closed subset of that
+ * `request_user_input`, an MCP server's elicitation). Orrery keeps a closed subset of that
  * schema: single choice, multiple choice, text, number and yes/no fields. A form outside the
  * subset is declined rather than shown in part, and so is a form that asks for a secret or
  * has no fields at all: a form without fields is a confirmation, the shape an approval takes,
@@ -16,9 +16,9 @@
  * Node-free: the renderer builds its form card from `ElicitationFormSchema`.
  */
 import { z } from "zod";
-import { OrcaError } from "../errors.js";
+import { OrreryError } from "../errors.js";
 
-/** Bounds on what ORCA shows and accepts; a form beyond them is declined. */
+/** Bounds on what Orrery shows and accepts; a form beyond them is declined. */
 export const ELICITATION_LIMITS = {
   fields: 20,
   options: 50,
@@ -98,7 +98,7 @@ export const ElicitationFormSchema = z
     message: "field keys must be unique",
   })
   .refine((form) => !form.fields.some((f) => f.key in Object.prototype), {
-    message: "a field key is a name ORCA reserves",
+    message: "a field key is a name Orrery reserves",
   });
 export type ElicitationForm = z.infer<typeof ElicitationFormSchema>;
 
@@ -121,7 +121,7 @@ const count = (v: unknown): number | undefined =>
 const finite = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 
 /**
- * The form ORCA shows for an agent's `requestedSchema`, or why it declines it. Fields keep the
+ * The form Orrery shows for an agent's `requestedSchema`, or why it declines it. Fields keep the
  * schema's property order. Nothing outside the subset is dropped silently: an unknown field
  * type refuses the whole form, because a form answered without one of its fields is not the
  * answer the agent asked for.
@@ -134,13 +134,13 @@ export function elicitationForm(
   if (requestedSchema.type !== undefined && requestedSchema.type !== "object")
     return { refused: "the form is not an object schema" };
   const top = unenforced(requestedSchema, FORM_KEYS);
-  if (top !== undefined) return { refused: `the form sets '${top}', which ORCA does not enforce` };
+  if (top !== undefined) return { refused: `the form sets '${top}', which Orrery does not enforce` };
   if (requestedSchema.additionalProperties !== undefined && requestedSchema.additionalProperties !== false)
     return { refused: "the form allows fields it does not name" };
   const properties = requestedSchema.properties;
   if (!isRecord(properties) || Object.keys(properties).length === 0)
-    return { refused: "the form has no fields: a confirmation is not a question ORCA answers" };
-  // `required` is validated, not filtered: a name ORCA dropped would be a field it let go empty.
+    return { refused: "the form has no fields: a confirmation is not a question Orrery answers" };
+  // `required` is validated, not filtered: a name Orrery dropped would be a field it let go empty.
   // Absent is "none required"; anything else, null included, must be the list itself.
   const listed = requestedSchema.required === undefined ? [] : requestedSchema.required;
   if (
@@ -157,7 +157,7 @@ export function elicitationForm(
     fields.push(field.field);
   }
   const parsed = ElicitationFormSchema.safeParse({ message, fields });
-  if (!parsed.success) return { refused: `the form is beyond what ORCA shows (${parsed.error.issues[0]?.message})` };
+  if (!parsed.success) return { refused: `the form is beyond what Orrery shows (${parsed.error.issues[0]?.message})` };
   return { form: parsed.data };
 }
 
@@ -169,19 +169,19 @@ function elicitationField(
   if (!isRecord(raw)) return { refused: `field '${key}' has no schema` };
   // A field name is data, never object bookkeeping: a name an object already answers to
   // (`__proto__`, `constructor`, `toString`, ...) could not round-trip through a plain map.
-  if (key in Object.prototype) return { refused: `field '${key}' has a name ORCA reserves` };
+  if (key in Object.prototype) return { refused: `field '${key}' has a name Orrery reserves` };
   // A secret is never collected through a question: the answer is recorded in the run's log.
   const meta = isRecord(raw._meta) ? raw._meta : {};
   const codex = isRecord(meta.codex) ? meta.codex : {};
   if (raw.writeOnly === true || codex.isSecret === true || raw.format === "password")
-    return { refused: `field '${key}' asks for a secret, which ORCA does not collect through a question` };
+    return { refused: `field '${key}' asks for a secret, which Orrery does not collect through a question` };
   const base = {
     key,
     required,
     ...(text(raw.title) !== undefined ? { title: text(raw.title)! } : {}),
     ...(text(raw.description) !== undefined ? { description: text(raw.description)! } : {}),
   };
-  // Every keyword left is one ORCA enforces or only shows. A constraint it would not check is
+  // Every keyword left is one Orrery enforces or only shows. A constraint it would not check is
   // refused rather than dropped: both checks of the answer read this form, not the agent's.
   const kind =
     raw.type === "string"
@@ -197,21 +197,21 @@ function elicitationField(
             : undefined;
   if (kind) {
     const extra = unenforced(raw, [...FIELD_KEYS, ...KIND_KEYS[kind]]);
-    if (extra !== undefined) return { refused: `field '${key}' sets '${extra}', which ORCA does not enforce` };
+    if (extra !== undefined) return { refused: `field '${key}' sets '${extra}', which Orrery does not enforce` };
     if (kind === "text" && raw.format !== undefined && !TEXT_FORMATS.includes(raw.format as never))
-      return { refused: `field '${key}' has a format ORCA does not check` };
-    // A bound ORCA cannot read is a bound it would not enforce.
+      return { refused: `field '${key}' has a format Orrery does not check` };
+    // A bound Orrery cannot read is a bound it would not enforce.
     for (const bound of ["minLength", "maxLength", "minItems", "maxItems"])
       if (raw[bound] !== undefined && count(raw[bound]) === undefined)
-        return { refused: `field '${key}' has a '${bound}' ORCA cannot read` };
+        return { refused: `field '${key}' has a '${bound}' Orrery cannot read` };
     for (const bound of ["minimum", "maximum"])
       if (raw[bound] !== undefined && finite(raw[bound]) === undefined)
-        return { refused: `field '${key}' has a '${bound}' ORCA cannot read` };
+        return { refused: `field '${key}' has a '${bound}' Orrery cannot read` };
     if (kind === "multi") {
-      if (!isRecord(raw.items)) return { refused: `field '${key}' is a list without options, which ORCA cannot show` };
+      if (!isRecord(raw.items)) return { refused: `field '${key}' is a list without options, which Orrery cannot show` };
       const item = unenforced(raw.items, ITEM_KEYS);
       if (item !== undefined)
-        return { refused: `field '${key}' sets '${item}' on its items, which ORCA does not enforce` };
+        return { refused: `field '${key}' sets '${item}' on its items, which Orrery does not enforce` };
       if (raw.items.type !== undefined && raw.items.type !== "string")
         return { refused: `field '${key}' lists values that are not text` };
     }
@@ -219,7 +219,7 @@ function elicitationField(
   switch (raw.type) {
     case "string": {
       const options = choices(raw);
-      if (options === null) return { refused: `field '${key}' has options ORCA cannot read` };
+      if (options === null) return { refused: `field '${key}' has options Orrery cannot read` };
       if (options)
         return {
           field: {
@@ -259,7 +259,7 @@ function elicitationField(
       };
     case "array": {
       const options = isRecord(raw.items) ? choices(raw.items) : undefined;
-      if (!options) return { refused: `field '${key}' is a list without options, which ORCA cannot show` };
+      if (!options) return { refused: `field '${key}' is a list without options, which Orrery cannot show` };
       const defaults = Array.isArray(raw.default) ? raw.default.filter((d) => typeof d === "string") : undefined;
       return {
         field: {
@@ -273,20 +273,20 @@ function elicitationField(
       };
     }
     default:
-      return { refused: `field '${key}' has a type ORCA cannot show` };
+      return { refused: `field '${key}' has a type Orrery cannot show` };
   }
 }
 
 /**
  * The options of a choice schema: titled `oneOf`/`anyOf` consts, or `enum` with optional
- * `enumNames`. Undefined when the schema offers none, null when it offers some ORCA cannot read.
+ * `enumNames`. Undefined when the schema offers none, null when it offers some Orrery cannot read.
  */
 const TEXT_FORMATS = ["email", "uri", "date", "date-time"] as const;
-/** Keywords of the form itself ORCA reads or checks. */
+/** Keywords of the form itself Orrery reads or checks. */
 const FORM_KEYS = ["type", "properties", "required", "additionalProperties", "$schema", "title", "description"];
-/** Annotations every field may carry; ORCA shows them or reads them for secrets. */
+/** Annotations every field may carry; Orrery shows them or reads them for secrets. */
 const FIELD_KEYS = ["type", "title", "description", "default", "_meta", "writeOnly"];
-/** The constraints ORCA enforces, by field kind. */
+/** The constraints Orrery enforces, by field kind. */
 const KIND_KEYS = {
   choice: ["oneOf", "anyOf", "enum", "enumNames"],
   text: ["minLength", "maxLength", "format"],
@@ -307,7 +307,7 @@ function hasChoices(raw: Json): boolean {
 }
 
 function choices(raw: Json): ElicitationOption[] | null | undefined {
-  // Each of these constrains the value on its own; with two, ORCA would show one and check one.
+  // Each of these constrains the value on its own; with two, Orrery would show one and check one.
   const encodings = [raw.oneOf, raw.anyOf, raw.enum].filter((v) => v !== undefined).length;
   if (encodings > 1 || (raw.enumNames !== undefined && raw.enum === undefined)) return null;
   for (const v of [raw.oneOf, raw.anyOf, raw.enum, raw.enumNames])
@@ -339,7 +339,7 @@ function distinct(options: ElicitationOption[]): ElicitationOption[] | null {
 }
 
 function refuse(reason: string): never {
-  throw new OrcaError("RUN_STATE", `the answer does not fit the question: ${reason}`, { reason });
+  throw new OrreryError("RUN_STATE", `the answer does not fit the question: ${reason}`, { reason });
 }
 
 /**
@@ -431,7 +431,7 @@ export function elicitationOf(context: Record<string, unknown> | undefined): Eli
   return parsed.success ? parsed.data : undefined;
 }
 
-/** The text formats ORCA offers, checked as their JSON Schema names say. */
+/** The text formats Orrery offers, checked as their JSON Schema names say. */
 function fitsFormat(format: (typeof TEXT_FORMATS)[number], s: string): boolean {
   switch (format) {
     case "email":

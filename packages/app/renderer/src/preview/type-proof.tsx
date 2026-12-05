@@ -12,7 +12,7 @@
  *
  * - **Nothing here is re-declared.** The type scale, the bundled families and the two font
  *   stacks are read out of `packages/design/tokens.json` (`type-sources.ts`); the statuses,
- *   connection states and their glyphs come from `@orca/design`'s presentation maps. A
+ *   connection states and their glyphs come from `@orrery/design`'s presentation maps. A
  *   proof surface that carries its own copy of the thing it is proving proves nothing —
  *   and `test/type-proof.test.tsx` fails if the page stops covering all of them.
  * - **Both themes at once**, as `data-theme` subtrees, the same way `#preview` does it.
@@ -38,7 +38,7 @@ import {
   type ConnectionState,
   type TextStyle,
   type ThemeId,
-} from "@orca/design";
+} from "@orrery/design";
 import { Button, ConnectionIndicator, ObjectId, StatusChip, Text, Well } from "../ui/index.js";
 import { BUNDLED_FAMILIES, FALLBACK_STACKS, TYPE_STYLES, metrics, type TypeStyle } from "./type-sources.js";
 import "./type-proof.css";
@@ -116,7 +116,7 @@ export default TypeProof;
 
 function ThemeColumn({ theme }: { theme: ThemeId }): JSX.Element {
   return (
-    <section className="type-proof__theme orca-surface" data-theme={theme} aria-label={`${theme} theme`}>
+    <section className="type-proof__theme orrery-surface" data-theme={theme} aria-label={`${theme} theme`}>
       <Text style="eyebrow">{theme}</Text>
 
       <Section title="The scale" note="Sample, then the metrics the class actually sets.">
@@ -201,12 +201,12 @@ function ThemeColumn({ theme }: { theme: ThemeId }): JSX.Element {
         <div className="type-proof__glyphs">
           {GLYPHS.map((entry) => (
             <div className="type-proof__glyph" key={entry.glyph}>
-              <span className="type-proof__glyph-large orca-text-display" aria-hidden="true">
+              <span className="type-proof__glyph-large orrery-text-display" aria-hidden="true">
                 {entry.glyph}
               </span>
               <span className="type-proof__glyph-small" aria-hidden="true">
-                <span className="orca-text-caption">{entry.glyph} sans</span>
-                <span className="orca-text-mono-log">{entry.glyph} mono</span>
+                <span className="orrery-text-caption">{entry.glyph} sans</span>
+                <span className="orrery-text-mono-log">{entry.glyph} mono</span>
               </span>
               <Text style="mono-id">{codepoint(entry.glyph)}</Text>
               <Text style="caption">{entry.names.join(", ")}</Text>
@@ -223,7 +223,7 @@ function ScaleRow({ style }: { style: TypeStyle }): JSX.Element {
     <div className="type-proof__scale-row" data-style={style.name}>
       {/* The names are read out of tokens.json, so they are plain strings at compile time.
           The cast asserts what the generator guarantees — every style in tokens.json is a
-          `TextStyle` and has an `orca-text-*` class — and the test checks the two lists
+          `TextStyle` and has an `orrery-text-*` class — and the test checks the two lists
           against each other rather than trusting the cast. */}
       <Text style={style.name as TextStyle}>{sample(style.name)}</Text>
       <Text style="caption" className="type-proof__meta">
@@ -251,7 +251,7 @@ function Section({ title, note, children }: { title: string; note?: string; chil
 }
 
 /**
- * Sample text per style — real ORCA strings, because the question is how a glyph sits
+ * Sample text per style — real Orrery strings, because the question is how a glyph sits
  * beside the words it will actually sit beside. A style with no entry still renders, with
  * a sample carrying the letterforms that go wrong first; that is deliberate, so a style
  * added to `tokens.json` appears here without an edit.

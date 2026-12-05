@@ -1,8 +1,8 @@
 /**
- * Gemini CLI as an ACP agent (`gemini --acp`): what ORCA knows about it, at which version, and
- * which of its own settings let a tool call run without ever reaching ORCA (#705, tiers A and B).
+ * Gemini CLI as an ACP agent (`gemini --acp`): what Orrery knows about it, at which version, and
+ * which of its own settings let a tool call run without ever reaching Orrery (#705, tiers A and B).
  *
- * ORCA installs no hook in Gemini CLI: `nativeToolHook: experimental` is refused for it. ORCA decides
+ * Orrery installs no hook in Gemini CLI: `nativeToolHook: experimental` is refused for it. Orrery decides
  * only the calls Gemini asks about (`session/request_permission`), and answers those with a
  * one-time option (`permissions.ts`, `orchestrator.ts`). Everything here is about the calls
  * Gemini decides alone, observed on the installed CLI by `gemini-acp-acceptance-705.test.ts`
@@ -15,9 +15,9 @@
  * - **Gemini's own grants.** "Allow for this session" (`proceed_always`) covers the whole
  *   command prefix for the rest of the session (`echo a` grants `echo b`), and
  *   `proceed_always_and_save` writes a policy file under Gemini's home that allows the prefix
- *   in every later session, even when the request did not offer it. ORCA never answers with
- *   either; a person answering through ORCA is offered one-time choices only.
- * - **Settings outside ORCA.** The user's `~/.gemini` (saved policies, `tools.allowed`,
+ *   in every later session, even when the request did not offer it. Orrery never answers with
+ *   either; a person answering through Orrery is offered one-time choices only.
+ * - **Settings outside Orrery.** The user's `~/.gemini` (saved policies, `tools.allowed`,
  *   `general.defaultApprovalMode`, extensions, trusted folders), a trusted workspace's
  *   `.gemini/settings.json`, and flags such as `--yolo` or `--approval-mode` in a trusted
  *   workspace all let calls run unasked. In a workspace Gemini does not trust it keeps its
@@ -28,7 +28,7 @@
  * and policies, system settings, extensions, trusted folders), so it cannot see what they
  * allow, and an empty list does not mean nothing does. `geminiCliLaunch` gives a profile with
  * none of the settings it knows: its own Gemini home, so what the user saved in `~/.gemini`
- * does not apply. What is in that home is the profile's owner's to keep empty; ORCA does not
+ * does not apply. What is in that home is the profile's owner's to keep empty; Orrery does not
  * check it.
  */
 import { basename } from "node:path";
@@ -40,9 +40,9 @@ export const GEMINI_CLI_AGENT_NAME = "gemini-cli";
  * Support levels, lowest first, shared with the other agents' modules and the coverage page
  * (`docs/agent-hook-coverage.md`).
  * - `source-reviewed`: read in the agent's source at the version, not run;
- * - `connectivity-tested`: an ORCA session opens, streams, is cancelled and closes on the
+ * - `connectivity-tested`: an Orrery session opens, streams, is cancelled and closes on the
  *   installed agent;
- * - `approval-tested`: on the installed agent, an ORCA allow runs once and asks again, a deny
+ * - `approval-tested`: on the installed agent, an Orrery allow runs once and asks again, a deny
  *   or a cancelled ask does not run, and the calls that never ask are listed;
  * - `execution-guard-certified`: the #706 acceptance suite passes (tier C). Nothing is yet.
  */
@@ -58,9 +58,9 @@ export interface AgentSupportEntry {
 }
 
 /**
- * The Gemini CLI versions ORCA has qualified, each installed and run by
+ * The Gemini CLI versions Orrery has qualified, each installed and run by
  * `gemini-acp-acceptance.yml` (the suite fails if the workflow's pin is not listed here).
- * Another version may change what asks; it is not refused, since ORCA installs nothing in it,
+ * Another version may change what asks; it is not refused, since Orrery installs nothing in it,
  * but it is reported as unqualified.
  */
 export const GEMINI_CLI_SUPPORT: readonly AgentSupportEntry[] = [
@@ -101,13 +101,13 @@ export function geminiOptionEffect(optionId: string): GeminiOptionEffect {
   return Object.hasOwn(OPTION_EFFECTS, optionId) ? OPTION_EFFECTS[optionId]! : "unknown";
 }
 
-/** Something in an agent's configuration that lets calls run without reaching ORCA. */
+/** Something in an agent's configuration that lets calls run without reaching Orrery. */
 export interface AgentProfileFinding {
   /** Stable id, for tests and for a UI to key on. */
   id: string;
   /**
-   * `bypass`: tool calls run that would otherwise have asked ORCA. `outside`: settings ORCA
-   * does not control apply, and may allow calls ORCA never sees.
+   * `bypass`: tool calls run that would otherwise have asked Orrery. `outside`: settings Orrery
+   * does not control apply, and may allow calls Orrery never sees.
    */
   effect: "bypass" | "outside";
   message: string;
@@ -143,11 +143,11 @@ const hasFlag = (args: readonly string[], ...flags: string[]) =>
 
 /**
  * An advisory: the known settings, among those it can inspect in an agent's command line and
- * environment, under which Gemini CLI 0.70.0 runs tool calls without asking ORCA or reads
- * settings ORCA does not control. It reads no file and runs nothing, so a setting inside a
+ * environment, under which Gemini CLI 0.70.0 runs tool calls without asking Orrery or reads
+ * settings Orrery does not control. It reads no file and runs nothing, so a setting inside a
  * settings or policy file, an extension or a trusted-folders list is not seen; an empty list
- * is not a finding that nothing bypasses ORCA. Empty for an agent that is not Gemini CLI.
- * Nothing is refused on these: they are the user's to choose, and `orca agents` shows them
+ * is not a finding that nothing bypasses Orrery. Empty for an agent that is not Gemini CLI.
+ * Nothing is refused on these: they are the user's to choose, and `orrery agents` shows them
  * so the choice is visible.
  */
 export function geminiCliFindings(agent: {
@@ -161,7 +161,7 @@ export function geminiCliFindings(agent: {
   const set = (name: string) => env[name] !== undefined && env[name] !== "";
   // Gemini forces its default mode in a workspace it does not trust (`config.ts`, observed),
   // so these bypass only where the workspace can be trusted: a trust flag, or a Gemini home
-  // or trust file ORCA does not control.
+  // or trust file Orrery does not control.
   const trustable =
     hasFlag(args, "--skip-trust") ||
     env["GEMINI_CLI_TRUST_WORKSPACE"] === "true" ||
@@ -218,14 +218,14 @@ export function geminiCliFindings(agent: {
       findings.push({
         id: name.toLowerCase().replaceAll("_", "-"),
         effect: "outside",
-        message: `${name}: Gemini reads settings from a file ORCA does not control`,
+        message: `${name}: Gemini reads settings from a file Orrery does not control`,
       });
   return findings;
 }
 
 /**
  * A launch profile for Gemini CLI with none of `geminiCliFindings`: ACP mode, default approval
- * mode, and a Gemini home of its own (`home`, a directory ORCA or the user creates for this
+ * mode, and a Gemini home of its own (`home`, a directory Orrery or the user creates for this
  * agent), so the user's saved grants, extensions and trusted folders do not apply. Credentials
  * are the caller's: `GEMINI_API_KEY` as a secret reference (#336), or a sign-in made with that
  * same home.

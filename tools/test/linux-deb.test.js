@@ -2,7 +2,7 @@
  * #853: the rc.2 Linux tarball aborted on stock Ubuntu 24.04 because Chromium's sandbox could
  * neither create a user namespace (AppArmor restricts them) nor use the SUID helper (a
  * download cannot carry root:4755). The supported install there is the .deb, whose root
- * install script loads an AppArmor profile for /opt/ORCA/orca-desktop alone. These checks hold the
+ * install script loads an AppArmor profile for /opt/Orrery/orrery-desktop alone. These checks hold the
  * packaging and the workflow's install-and-launch proof to that, with the locked builder.
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -59,12 +59,12 @@ it("builds a .deb for both architectures beside the existing Linux targets", () 
 it("has the Debian control fields fpm requires, under a lowercase package name", () => {
   // Never `orca`: Ubuntu Desktop's screen reader is package `orca` and owns /usr/bin/orca, rename-keep: the screen reader
   // so apt would take this for a version of it. Nor a declared relationship with it.
-  expect(config.deb.packageName).toBe("orca-desktop");
+  expect(config.deb.packageName).toBe("orrery-desktop");
   for (const key of ["conflicts", "replaces", "provides", "breaks"]) expect(config.deb[key]).toBeUndefined();
   // Across the rename the package replaces and conflicts with the v0.8 package, and nothing
   // else (#1091 adds it; until then there is no fpm option at all).
   const PRE_RENAME_PACKAGE = "orca-desktop"; // rename-keep: the package name up to v0.8
-  // Its other fpm argument installs /usr/bin/orca-cli (desktop-cli.test.js).
+  // Its other fpm argument installs /usr/bin/orrery (desktop-cli.test.js).
   if (config.deb.fpm !== undefined)
     expect(config.deb.fpm.filter((arg) => arg.startsWith("--"))).toEqual([
       `--replaces=${PRE_RENAME_PACKAGE}`,
@@ -74,8 +74,8 @@ it("has the Debian control fields fpm requires, under a lowercase package name",
   expect(metadata.homepage).toMatch(/^https:\/\//);
   // The install path the builder's scripts and profile name, and the binary a tester runs.
   const info = new AppInfo({ config, metadata }, undefined, config.linux);
-  expect(info.sanitizedProductName).toBe("ORCA");
-  expect(config.linux.executableName).toBe("orca-desktop");
+  expect(info.sanitizedProductName).toBe("Orrery");
+  expect(config.linux.executableName).toBe("orrery-desktop");
   // The postinst is the repository's (no setuid fallback, no cache refreshes); the postrm
   // and the AppArmor profile stay electron-builder's.
   expect(config.deb.afterInstall).toBe("build/linux/after-install.tpl");
@@ -95,10 +95,10 @@ it("installs a desktop entry, icon and command none of which the screen reader o
     info: { metadata },
     fileAssociations: [],
   });
-  expect(helper.getDesktopFileName()).toBe("orca-desktop");
+  expect(helper.getDesktopFileName()).toBe("orrery-desktop");
   const entry = await helper.computeDesktopEntry(config.linux);
-  expect(entry).toContain("Exec=/opt/ORCA/orca-desktop %U");
-  expect(entry).toContain("Icon=orca-desktop\n");
+  expect(entry).toContain("Exec=/opt/Orrery/orrery-desktop %U");
+  expect(entry).toContain("Icon=orrery-desktop\n");
 });
 
 // #1556: with only build/icon.png the .deb installed one 1024x1024 icon, a size Ubuntu 24.04's
@@ -107,7 +107,7 @@ it("installs a desktop entry, icon and command none of which the screen reader o
 it("installs the launcher icon in every standard hicolor size", async () => {
   expect(config.linux.icon).toBe("build/icons");
   const app = fileURLToPath(new URL("../../packages/app/", import.meta.url));
-  const outDir = mkdtempSync(join(tmpdir(), "orca-linux-icons-"));
+  const outDir = mkdtempSync(join(tmpdir(), "orrery-linux-icons-"));
   try {
     const result = await convertIcon({
       sources: [config.linux.icon],
@@ -132,9 +132,9 @@ it("installs the launcher icon in every standard hicolor size", async () => {
   const run = workflow.jobs.package.steps.find(
     (s) => s.name === "The .deb installs and launches sandboxed on stock Ubuntu",
   ).run;
-  expect(run).toContain("grep -qx 'Icon=orca-desktop' /usr/share/applications/orca-desktop.desktop");
+  expect(run).toContain("grep -qx 'Icon=orrery-desktop' /usr/share/applications/orrery-desktop.desktop");
   expect(run).toContain("for size in 16 24 32 48 64 128 256 512; do");
-  expect(run).toContain('test "$(dpkg -S "$icon")" = "orca-desktop: $icon"');
+  expect(run).toContain('test "$(dpkg -S "$icon")" = "orrery-desktop: $icon"');
 });
 
 it("uses electron-builder's scoped userns profile and its removal script", () => {
@@ -173,12 +173,12 @@ describe("the postinst, run against a fake root", () => {
   // only as the stubs a case asks for: `apparmor` is "absent", "disabled", "unparsable"
   // (preflight fails), "fails" (live load fails) or "loads"; `chroot` stubs ischroot true.
   const run = ({ restricted, profileLoaded = false, helperMode = 0o4755, apparmor = "absent", chroot = false }) => {
-    const root = mkdtempSync(join(tmpdir(), "orca-postinst-"));
+    const root = mkdtempSync(join(tmpdir(), "orrery-postinst-"));
     try {
       const bin = join(root, "bin");
       for (const dir of [
         "bin",
-        "opt/ORCA/resources",
+        "opt/Orrery/resources",
         "usr/bin",
         "etc/apparmor.d",
         "proc/sys/kernel",
@@ -198,29 +198,29 @@ describe("the postinst, run against a fake root", () => {
         const preflight = apparmor === "unparsable" ? "exit 1" : "exit 0";
         const replace =
           apparmor === "loads"
-            ? `echo 'orca-desktop (unconfined)' >> '${profiles}'; exit 0`
+            ? `echo 'orrery-desktop (unconfined)' >> '${profiles}'; exit 0`
             : "echo 'apparmor_parser: load failed' >&2; exit 1";
         stub(
           "apparmor_parser",
           `case "$1" in --skip-kernel-load) ${preflight} ;; --replace) ${replace} ;; esac; exit 0`,
         );
-        writeFileSync(join(root, "opt/ORCA/resources/apparmor-profile"), "profile orca-desktop {}\n");
+        writeFileSync(join(root, "opt/Orrery/resources/apparmor-profile"), "profile orrery-desktop {}\n");
       }
       if (chroot) {
         writeFileSync(join(bin, "ischroot"), `#!${join(bin, "bash")}\nexit 0\n`);
         chmodSync(join(bin, "ischroot"), 0o755);
       }
-      writeFileSync(join(root, "opt/ORCA/orca-desktop"), "");
-      writeFileSync(join(root, "opt/ORCA/chrome-sandbox"), "");
-      chmodSync(join(root, "opt/ORCA/chrome-sandbox"), helperMode);
+      writeFileSync(join(root, "opt/Orrery/orrery-desktop"), "");
+      writeFileSync(join(root, "opt/Orrery/chrome-sandbox"), "");
+      chmodSync(join(root, "opt/Orrery/chrome-sandbox"), helperMode);
       writeFileSync(join(root, "proc/sys/kernel/apparmor_restrict_unprivileged_userns"), restricted ? "1\n" : "0\n");
       writeFileSync(
         join(root, "sys/kernel/security/apparmor/profiles"),
-        profileLoaded ? "orca-desktop (unconfined)\n" : "",
+        profileLoaded ? "orrery-desktop (unconfined)\n" : "",
       );
       const script = postinstTemplate
-        .replaceAll("${executable}", "orca-desktop")
-        .replaceAll("${sanitizedProductName}", "ORCA")
+        .replaceAll("${executable}", "orrery-desktop")
+        .replaceAll("${sanitizedProductName}", "Orrery")
         .replaceAll("/usr/bin/ischroot", `${bin}/ischroot`)
         .replaceAll(/(['"( ])\/(opt|usr\/bin|etc\/apparmor\.d|proc\/sys|sys\/kernel)\//g, `$1${root}/$2/`);
       writeFileSync(join(root, "postinst"), script);
@@ -231,8 +231,8 @@ describe("the postinst, run against a fake root", () => {
       return {
         status: result.status,
         stderr: result.stderr,
-        helper: lstatSync(join(root, "opt/ORCA/chrome-sandbox")).mode & 0o7777,
-        link: readlinkSync(join(root, "usr/bin/orca-desktop")),
+        helper: lstatSync(join(root, "opt/Orrery/chrome-sandbox")).mode & 0o7777,
+        link: readlinkSync(join(root, "usr/bin/orrery-desktop")),
         root,
       };
     } finally {
@@ -244,7 +244,7 @@ describe("the postinst, run against a fake root", () => {
     const result = run({ restricted: false });
     expect(result.status).toBe(0);
     expect(result.helper).toBe(0o755);
-    expect(result.link).toBe(`${result.root}/opt/ORCA/orca-desktop`);
+    expect(result.link).toBe(`${result.root}/opt/Orrery/orrery-desktop`);
   });
 
   it("succeeds without loading anything inside a chroot, even with the restriction on", () => {
@@ -306,7 +306,7 @@ describe("the .deb step's maintainer-script guards", () => {
     return run.slice(start, end);
   };
   const gate = (files) => {
-    const dir = mkdtempSync(join(tmpdir(), "orca-deb-control-"));
+    const dir = mkdtempSync(join(tmpdir(), "orrery-deb-control-"));
     try {
       for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
       return spawnSync("bash", ["-c", `set -euo pipefail\nscripts=${dir}\n${guards()}\necho GATE-PASSED`], {
@@ -340,23 +340,23 @@ describe("the .deb step's maintainer-script guards", () => {
 });
 
 // The Electron zip unpacks 0666/0777 on the build hosts, and fpm copies modes verbatim: the
-// first hosted run of the install step refused a .deb whose /opt/ORCA/orca binary was world-writable.
+// first hosted run of the install step refused a .deb whose /opt/Orrery/orrery binary was world-writable.
 it("removes group and other write from the unpacked Linux tree before targets are built", () => {
   expect(config.afterPack).toBe("./scripts/after-pack.js");
-  const root = mkdtempSync(join(tmpdir(), "orca-linux-modes-"));
+  const root = mkdtempSync(join(tmpdir(), "orrery-linux-modes-"));
   try {
     mkdirSync(join(root, "locales"));
-    writeFileSync(join(root, "orca"), "");
+    writeFileSync(join(root, "orrery"), "");
     writeFileSync(join(root, "chrome-sandbox"), "");
     writeFileSync(join(root, "locales/en-US.pak"), "");
-    symlinkSync("orca", join(root, "link"));
-    chmodSync(join(root, "orca"), 0o777);
+    symlinkSync("orrery", join(root, "link"));
+    chmodSync(join(root, "orrery"), 0o777);
     chmodSync(join(root, "chrome-sandbox"), 0o755);
     chmodSync(join(root, "locales/en-US.pak"), 0o666);
     chmodSync(join(root, "locales"), 0o777);
     afterPack({ electronPlatformName: "linux", appOutDir: root });
     const mode = (path) => lstatSync(join(root, path)).mode & 0o7777;
-    expect(mode("orca")).toBe(0o755);
+    expect(mode("orrery")).toBe(0o755);
     expect(mode("chrome-sandbox")).toBe(0o755);
     expect(mode("locales/en-US.pak")).toBe(0o644);
     expect(mode("locales")).toBe(0o755);
@@ -374,36 +374,36 @@ it("installs the .deb and launches it sandboxed on a restricted GitHub-hosted ru
   const run = step.run;
   expect(run).toContain('apt-get install -y -q "$deb"');
   expect(run).toContain('test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1');
-  expect(run).toContain("grep -q '^orca-desktop ' /sys/kernel/security/apparmor/profiles");
+  expect(run).toContain("grep -q '^orrery-desktop ' /sys/kernel/security/apparmor/profiles");
   // The screen reader is installed first and must come through untouched.
   expect(run).toContain("apt-get install -y -q --no-install-recommends orca\n"); // rename-keep: the screen reader's package
   expect(run.match(/test "\$\(reader\)" = "\$before"/g)).toHaveLength(3);
-  // The CLI (#1207): the package's own /usr/bin/orca-cli reaches this build beside the screen
+  // The CLI (#1207): the package's own /usr/bin/orrery reaches this build beside the screen
   // reader, and goes with the package.
-  expect(run).toContain("test \"$(dpkg -S /usr/bin/orca-cli)\" = 'orca-desktop: /usr/bin/orca-cli'");
+  expect(run).toContain("test \"$(dpkg -S /usr/bin/orrery)\" = 'orrery-desktop: /usr/bin/orrery'");
   // The CLI reports the root package.json version, which a rehearsal does not restamp.
-  expect(run).toContain('test "$(orca-cli --version)" = "$CLI_VERSION"');
+  expect(run).toContain('test "$(orrery --version)" = "$CLI_VERSION"');
   expect(step.env.CLI_VERSION).toBe("${{ steps.version.outputs.cli }}");
-  expect(run).toContain("test ! -e /usr/bin/orca-cli");
+  expect(run).toContain("test ! -e /usr/bin/orrery");
   expect(step.env.VERSION).toBe("${{ steps.version.outputs.version }}");
-  expect(run).toContain('test "$(dpkg-deb -f "$deb" Package)" = orca-desktop');
+  expect(run).toContain('test "$(dpkg-deb -f "$deb" Package)" = orrery-desktop');
   // Numeric modes, special bits included, in the payload and once installed.
   expect(run).toContain("m.mode & 0o7000");
-  expect(run).toContain("test \"$(stat -c '%a %u:%g' /opt/ORCA/chrome-sandbox)\" = '755 0:0'");
+  expect(run).toContain("test \"$(stat -c '%a %u:%g' /opt/Orrery/chrome-sandbox)\" = '755 0:0'");
   expect(run).toContain("-perm /7000");
   // The generated postinst is read and held to the template's promises.
   expect(run).toContain(`grep -qx 'chmod 0755 "$HELPER"' "$scripts/postinst"`);
   expect(run).toContain("update-mime-database|update-desktop-database");
-  expect(run).toContain("grep -qx 'Exec=/opt/ORCA/orca-desktop %U' /usr/share/applications/orca-desktop.desktop");
-  expect(run).toContain("grep -qx 'StartupWMClass=orca-desktop' /usr/share/applications/orca-desktop.desktop");
+  expect(run).toContain("grep -qx 'Exec=/opt/Orrery/orrery-desktop %U' /usr/share/applications/orrery-desktop.desktop");
+  expect(run).toContain("grep -qx 'StartupWMClass=orrery-desktop' /usr/share/applications/orrery-desktop.desktop");
   expect(run).toContain('test "$(id -u)" != 0');
-  expect(run).toContain("sha256sum ORCA-*.deb");
+  expect(run).toContain("sha256sum Orrery-*.deb");
   expect(run).toContain("/ns/user");
-  // The daemon is /opt/ORCA/orca-desktop too (run as Node), so it must not be taken for the browser.
-  expect(run).toContain("*orca-daemon.mjs*) ;;");
+  // The daemon is /opt/Orrery/orrery-desktop too (run as Node), so it must not be taken for the browser.
+  expect(run).toContain("*orrery-daemon.mjs*) ;;");
   expect(run).toContain('kill -TERM "$main"');
-  expect(run).toContain("apt-get remove -y -q orca-desktop");
-  expect(run).not.toMatch(/apt-get (?:remove|purge)[^\n]* orca$/m);
+  expect(run).toContain("apt-get remove -y -q orrery-desktop");
+  expect(run).not.toMatch(/apt-get (?:remove|purge)[^\n]* orrery$/m);
   // The proof is that the package alone is enough: no sandbox bypass, no profile of the
   // job's own, no lifting the restriction. Lines that only search for those words (the
   // maintainer-script checks) are not commands that do them.
@@ -412,7 +412,7 @@ it("installs the .deb and launches it sandboxed on a restricted GitHub-hosted ru
     .filter((line) => !/\bgrep\b/.test(line))
     .join("\n");
   expect(commands).not.toMatch(
-    /--no-sandbox|ORCA_SMOKE_NO_SANDBOX|apparmor_parser|\/etc\/apparmor\.d\/[^o]|userns=0|chmod/,
+    /--no-sandbox|ORRERY_SMOKE_NO_SANDBOX|apparmor_parser|\/etc\/apparmor\.d\/[^o]|userns=0|chmod/,
   );
   const upload = steps.find((candidate) => candidate.name === "Upload the artifacts");
   expect(upload.with.path).toContain("packages/app/dist/release/*.deb");

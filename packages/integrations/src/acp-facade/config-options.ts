@@ -3,37 +3,37 @@
  * Model dropdowns, Zed) may select per session, and how a session's choices become the run's
  * `overrides` record (#186).
  *
- * Every option has a default that means "what ORCA does without the option", so a client
+ * Every option has a default that means "what Orrery does without the option", so a client
  * that never calls `session/set_config_option` gets exactly the pre-#188 behaviour.
  *
- * Models are discovered lazily (#189): `orca/model` starts from each agent's declared
+ * Models are discovered lazily (#189): `orrery/model` starts from each agent's declared
  * `AgentSpec.models`, and once a downstream session for an agent has opened, that agent's
  * own advertised options replace the declaration. Downstream options in the other reserved
- * categories are proxied as `orca/<agentId>/<configId>`.
+ * categories are proxied as `orrery/<agentId>/<configId>`.
  */
 import type * as acp from "@agentclientprotocol/sdk";
 import {
   configOptionValues,
-  OrcaError,
+  OrreryError,
   type AgentSpec,
   type RunOverrides,
   type SessionConfigOption,
   type WorkflowDefinition,
-} from "@orca/core";
+} from "@orrery/core";
 
 /** The value meaning "no selection: use the configuration". Not a valid workflow or agent id. */
-export const DEFAULT_VALUE = "orca:default";
-/** `orca/workflow`'s default: a plain prompt is submitted as a Request through the program workflow. */
-export const REQUEST_VALUE = "orca:request";
+export const DEFAULT_VALUE = "orrery:default";
+/** `orrery/workflow`'s default: a plain prompt is submitted as a Request through the program workflow. */
+export const REQUEST_VALUE = "orrery:request";
 
-export const WORKFLOW_OPTION = "orca/workflow";
-export const ITEM_WORKFLOW_OPTION = "orca/item-workflow";
-export const AGENT_OPTION_PREFIX = "orca/agent.";
-export const MODEL_OPTION = "orca/model";
-export const TEMPLATE_PACK_OPTION = "orca/template-pack";
-export const CLIENT_CWD_OPTION = "orca/use-client-cwd";
+export const WORKFLOW_OPTION = "orrery/workflow";
+export const ITEM_WORKFLOW_OPTION = "orrery/item-workflow";
+export const AGENT_OPTION_PREFIX = "orrery/agent.";
+export const MODEL_OPTION = "orrery/model";
+export const TEMPLATE_PACK_OPTION = "orrery/template-pack";
+export const CLIENT_CWD_OPTION = "orrery/use-client-cwd";
 
-/** ACP's reserved categories other than `model`, which `orca/model` already covers. */
+/** ACP's reserved categories other than `model`, which `orrery/model` already covers. */
 const PROXIED_CATEGORIES = new Set(["mode", "model_config", "thought_level"]);
 
 const NEXT_RUN = "A change made while a run is in progress applies to the next run.";
@@ -43,11 +43,11 @@ export interface FacadeSelection {
   workflow?: string;
   itemWorkflow?: string;
   roles: Record<string, string>;
-  /** `orca/model`'s value, `<agentId>/<modelId>`. */
+  /** `orrery/model`'s value, `<agentId>/<modelId>`. */
   model?: string;
   templatePack?: string;
   useClientCwd?: boolean;
-  /** Proxied downstream options, by facade option id (`orca/<agentId>/<configId>`). */
+  /** Proxied downstream options, by facade option id (`orrery/<agentId>/<configId>`). */
   agentConfig?: Record<string, string | boolean>;
 }
 
@@ -58,7 +58,7 @@ export interface ConfigOptionSources {
   templatePacks: string[];
   /** Whether the client advertised boolean config options. */
   booleans: boolean;
-  /** `orca/use-client-cwd`'s default (the facade's `useClientCwd`). */
+  /** `orrery/use-client-cwd`'s default (the facade's `useClientCwd`). */
   useClientCwd: boolean;
   /** Options each agent's downstream session advertised, once one has opened (#189). */
   discovered?: ReadonlyMap<string, readonly SessionConfigOption[]>;
@@ -144,7 +144,7 @@ function proxiedOptions(src: ConfigOptionSources, sel: FacadeSelection): acp.Ses
     for (const o of src.discovered?.get(agent.id) ?? []) {
       if (!o.category || !PROXIED_CATEGORIES.has(o.category)) continue;
       if (o.type === "boolean" && !src.booleans) continue;
-      const id = `orca/${agent.id}/${o.id}`;
+      const id = `orrery/${agent.id}/${o.id}`;
       const chosen = sel.agentConfig?.[id];
       const base = {
         id,
@@ -230,7 +230,7 @@ export function buildConfigOptions(src: ConfigOptionSources, sel: FacadeSelectio
       id: CLIENT_CWD_OPTION,
       name: "Work in the client's directory",
       category: "_workspace",
-      description: `Run in this session's working directory instead of ORCA's workspace provider. ${NEXT_RUN}`,
+      description: `Run in this session's working directory instead of Orrery's workspace provider. ${NEXT_RUN}`,
       currentValue: sel.useClientCwd ?? src.useClientCwd,
     });
   return options;
@@ -248,15 +248,15 @@ export function applyConfigOption(
 ): FacadeSelection {
   const option = options.find((o) => o.id === configId);
   if (!option)
-    throw new OrcaError("CONFIG_INVALID", `unknown config option '${configId}'`, {
+    throw new OrreryError("CONFIG_INVALID", `unknown config option '${configId}'`, {
       configId,
       known: options.map((o) => o.id),
     });
   if (option.type === "boolean") {
     if (typeof value !== "boolean")
-      throw new OrcaError("CONFIG_INVALID", `config option '${configId}' takes a boolean`, { configId });
+      throw new OrreryError("CONFIG_INVALID", `config option '${configId}' takes a boolean`, { configId });
   } else if (typeof value !== "string" || !flatValues(option.options).includes(value))
-    throw new OrcaError("CONFIG_INVALID", `'${String(value)}' is not a value of config option '${configId}'`, {
+    throw new OrreryError("CONFIG_INVALID", `'${String(value)}' is not a value of config option '${configId}'`, {
       configId,
       known: flatValues(option.options),
     });

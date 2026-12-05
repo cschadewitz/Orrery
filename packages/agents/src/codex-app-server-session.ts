@@ -1,20 +1,20 @@
 /**
  * The Codex app-server session driver (#1157): one `codex app-server` process and one Codex
- * thread, presented as an ORCA `AgentSession`, so nothing above `packages/agents` changes.
+ * thread, presented as an Orrery `AgentSession`, so nothing above `packages/agents` changes.
  *
  * **Not reachable from a run yet.** The session factory, the ACP launch and delegation still
- * refuse `driver: codex-app-server` (`codex-app-server.ts`) until ORCA's policy answers Codex's
+ * refuse `driver: codex-app-server` (`codex-app-server.ts`) until Orrery's policy answers Codex's
  * asks (#1159). Until then this opens a session only for a caller that names the thread's
  * approval policy and sandbox itself.
  *
- * - **Open:** the user's Codex CLI started as `codex app-server` on ORCA's own host
+ * - **Open:** the user's Codex CLI started as `codex app-server` on Orrery's own host
  *   (`codexAppServerLaunch`, secrets delivered as for any agent), the pinned handshake, the
  *   login check (`account/read`), then `thread/start` with the given approval policy and
  *   sandbox and the reviewer `user`, which are also the process's session flags. The session is
  *   refused, and the process stopped, when the thread comes back with another reviewer,
- *   approval policy, sandbox or working directory, when its sandbox could write a path ORCA
+ *   approval policy, sandbox or working directory, when its sandbox could write a path Orrery
  *   protects, or when Codex's effective config (read before and after the thread starts) is not
- *   ORCA's (`codex-app-server-config.ts`, #1160): ORCA never lets `auto_review` or
+ *   Orrery's (`codex-app-server-config.ts`, #1160): Orrery never lets `auto_review` or
  *   `guardian_subagent` decide an ask.
  * - **Turns:** `turn/start` per prompt; the turn ends on Codex's `turn/completed` for that turn
  *   (`completed` → `end_turn`, `interrupted` → `cancelled`, `failed` → an error with Codex's
@@ -29,7 +29,7 @@
  *   further prompt (so no restart resumes the thread); closing it is not taken as stopping it.
  * - **Failures:** a `turn/start` whose outcome is unknown (no answer in time, the connection
  *   lost, an answer without a turn id) ends the session, since Codex may be running the turn; a
- *   refusal Codex answers with an error does not. Every notification ORCA reads is checked
+ *   refusal Codex answers with an error does not. Every notification Orrery reads is checked
  *   against the pinned protocol before use: anything malformed closes the connection as
  *   `AGENT_PROTOCOL`, fails the turn and stops the process.
  * - **Events:** Codex's items and deltas become ACP session updates (`codexItemUpdate` and
@@ -43,7 +43,7 @@ import type * as acp from "@agentclientprotocol/sdk";
 import {
   newId,
   literalEnv,
-  OrcaError,
+  OrreryError,
   redactSecretValues,
   silentLogger,
   systemClock,
@@ -56,7 +56,7 @@ import {
   type PermissionExplanation,
   type SecretsConfig,
   type SessionConfigOption,
-} from "@orca/core";
+} from "@orrery/core";
 import type { AgentHost, AgentProcessHandle, ProcessExit, SpawnAgentOptions } from "./host.js";
 import { SshHost } from "./hosts/ssh-host.js";
 import {
@@ -159,7 +159,7 @@ import {
   type CodexAppServerExecutor,
 } from "./codex-app-server-exec-gate.js";
 import type { FsAuthorizationRecord, FsOutcomeRecorder, PermissionInvocation } from "./acp-session.js";
-import { answerCodexOrcaTool, codexOrcaToolSpecs, type CodexOrcaToolsOptions } from "./codex-app-server-orca-tools.js";
+import { answerCodexOrreryTool, codexOrreryToolSpecs, type CodexOrreryToolsOptions } from "./codex-app-server-orrery-tools.js";
 import { judgedAdvice, judgedLane, judgedNetworkLane, type JudgedOperation } from "./judged-lane.js";
 import {
   explainPermission,
@@ -227,12 +227,12 @@ export interface OpenCodexAppServerSessionOptions {
    */
   thread: CodexThreadPolicy;
   /**
-   * Paths no writable root of the thread may overlap: ORCA's config directory and sidecars.
+   * Paths no writable root of the thread may overlap: Orrery's config directory and sidecars.
    * The session is refused when the sandbox Codex reports could write one.
    */
   protectedPaths?: readonly string[];
   /**
-   * Who answers an ask ORCA's policy puts to a person (#1159), as on the ACP route: the chosen
+   * Who answers an ask Orrery's policy puts to a person (#1159), as on the ACP route: the chosen
    * option (`accept` or `decline`), or undefined to decline. Omitted, such an ask is declined.
    */
   askPermission?: (
@@ -242,9 +242,9 @@ export interface OpenCodexAppServerSessionOptions {
   ) => Promise<string | undefined>;
   /**
    * Puts Codex's questions and an MCP server's own form to a person (#1170), as `askElicitation`
-   * does on the ACP route (#1133): ORCA's checked form, undefined for no answer. Given, Codex is
+   * does on the ACP route (#1133): Orrery's checked form, undefined for no answer. Given, Codex is
    * offered its question tool outside Plan mode; absent, every question is answered with nothing
-   * and every form declined. ORCA's policy, its rules and the judge never answer one.
+   * and every form declined. Orrery's policy, its rules and the judge never answer one.
    */
   askElicitation?: (
     form: ElicitationForm,
@@ -254,7 +254,7 @@ export interface OpenCodexAppServerSessionOptions {
   ) => Promise<ElicitationAnswer | undefined>;
   /** Permission sidecars layered under the agent's configured rules, as on the ACP route. */
   permissionFiles?: readonly string[];
-  /** ORCA's own files, which no ask Codex makes may reach whatever the policy says (C4-01). */
+  /** Orrery's own files, which no ask Codex makes may reach whatever the policy says (C4-01). */
   policyProtectedPaths?: ProtectedPaths;
   /** The judge for plain-language rules: command advice, as on the ACP route (#701). */
   judgePermission?: JudgePermission;
@@ -262,7 +262,7 @@ export interface OpenCodexAppServerSessionOptions {
    * The experimental classes this route reads, each used only alongside `judgePermission`:
    * - `command`: advice on a command ask; a person answers.
    * - `network`: advice on the network access a command ask carries (#1184), by host and protocol, when the command
-   *   is already allowed by a typed rule. A person answers; the verdict never answers Codex, and ORCA never accepts
+   *   is already allowed by a typed rule. A person answers; the verdict never answers Codex, and Orrery never accepts
    *   the host amendment Codex proposes.
    * - `elicitation`: advice on an MCP server's own form (#1187), shown on the form; the person fills it in or not.
    * - `prompt`: advice on a delegated run's task (#1187), recorded when the step's first turn starts; the turn goes
@@ -282,25 +282,25 @@ export interface OpenCodexAppServerSessionOptions {
   /** Each ask's decision, with what decided it (#702), as on the ACP route. */
   onPermission?: (info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void;
   /**
-   * ORCA's own tools (#1173): `read_file`, `update_plan` and `report_deliverable` in the
-   * namespace `orca`, declared on `thread/start` as app-server dynamic tools (so the handshake
-   * asks for Codex's experimental API) and run by ORCA itself when Codex calls them
-   * (`codex-app-server-orca-tools.ts`). Codex keeps a thread's dynamic tools, so a resumed
+   * Orrery's own tools (#1173): `read_file`, `update_plan` and `report_deliverable` in the
+   * namespace `orrery`, declared on `thread/start` as app-server dynamic tools (so the handshake
+   * asks for Codex's experimental API) and run by Orrery itself when Codex calls them
+   * (`codex-app-server-orrery-tools.ts`). Codex keeps a thread's dynamic tools, so a resumed
    * thread has the ones the session that started it declared: without this option every call
    * is refused, and a resumed thread gets no new ones.
    *
-   * `read` admits ORCA's file read, which runs on ORCA's host outside Codex's sandbox, and is
-   * off unless given (#1638 review); it needs `orcaTools` and `recordFsOperation`, or the
+   * `read` admits Orrery's file read, which runs on Orrery's host outside Codex's sandbox, and is
+   * off unless given (#1638 review); it needs `orreryTools` and `recordFsOperation`, or the
    * session is refused before anything starts. Without it the read is not declared, and a
    * call to it is refused before anything is looked at.
    */
-  orcaTools?: { read?: boolean };
+  orreryTools?: { read?: boolean };
   /**
-   * The engine's durable record of ORCA's own file executor (#703): required for ORCA's read,
+   * The engine's durable record of Orrery's own file executor (#703): required for Orrery's read,
    * whose authorization is recorded before the I/O and its outcome after.
    */
   recordFsOperation?: (record: FsAuthorizationRecord) => Promise<FsOutcomeRecorder>;
-  /** Called with what ORCA verified of Codex's config, on open and after each restart. */
+  /** Called with what Orrery verified of Codex's config, on open and after each restart. */
   onVerifiedConfig?: (config: CodexVerifiedConfig) => void;
   /**
    * Called with each startup report Codex sends for one of the agent's MCP servers (#1163), a
@@ -320,8 +320,8 @@ export interface OpenCodexAppServerSessionOptions {
   authorizeSecretUse?: AuthorizeSecretUse | undefined;
   logger?: Logger;
   clock?: Clock;
-  /** ORCA's version, for Codex's `clientInfo`. */
-  orcaVersion?: string;
+  /** Orrery's version, for Codex's `clientInfo`. */
+  orreryVersion?: string;
   /** Per-request limit for the handshake and thread requests. Default 30 s. */
   requestTimeoutMs?: number;
   /** Overrides `agent.cancelGraceMs`. */
@@ -361,35 +361,35 @@ export interface OpenCodexAppServerSessionOptions {
   /** For tests: how long each stop signal waits for the process to exit (default 2 s). */
   exitGraceMs?: number;
   /**
-   * Handed every secret value each app-server was given, a restarted one included, before ORCA
+   * Handed every secret value each app-server was given, a restarted one included, before Orrery
    * sends it anything, so the caller can redact them from what the run records.
    */
   onSecretValues?: (values: readonly string[]) => void;
   /**
-   * ORCA's pre-tool hook (#1161), from `NativeToolHookSession.codexAppServer()` after `prepare`:
+   * Orrery's pre-tool hook (#1161), from `NativeToolHookSession.codexAppServer()` after `prepare`:
    * installed through the session flags, required by the config check as the only hook, and
-   * admitted (fail-closed line and probe) against each app-server ORCA starts before a thread
+   * admitted (fail-closed line and probe) against each app-server Orrery starts before a thread
    * starts or resumes on it. The context file's environment must reach Codex through `env`.
    */
   nativeToolHook?: CodexAppServerHook;
   /**
-   * ORCA's exec gate as the thread's only executor (#1171): attached with `environment/add` to
-   * each app-server ORCA starts, and ready, before a thread starts or resumes on it; every
+   * Orrery's exec gate as the thread's only executor (#1171): attached with `environment/add` to
+   * each app-server Orrery starts, and ready, before a thread starts or resumes on it; every
    * thread names it alone in `environments`. Codex's experimental API is asked for. The
    * caller owns the gate and its executor, and closes them after the session.
    */
   executor?: CodexAppServerExecutor;
   /** For tests: how long Codex has to report the gate's environment ready. */
   executorReadyMs?: number;
-  /** For tests: how the Codex executable is checked before ORCA starts it (#1162). */
+  /** For tests: how the Codex executable is checked before Orrery starts it (#1162). */
   imageFile?: (path: string) => Promise<ImageIdentity | { error: string }>;
-  /** For tests: how the image of the app-server ORCA started is attested (#1162). */
+  /** For tests: how the image of the app-server Orrery started is attested (#1162). */
   imageDigest?: (pid: number | undefined) => Promise<ImageIdentity | { error: string }>;
   /** For tests: this machine's `<platform>-<arch>`, the key of the verified images. */
   imageTarget?: string;
   /**
    * For tests: how the package around a verified entrypoint, and the bubblewrap Codex would
-   * find on its PATH, are checked before ORCA starts it (#1286); why not, or undefined.
+   * find on its PATH, are checked before Orrery starts it (#1286); why not, or undefined.
    */
   packageCheck?: (
     command: string,
@@ -433,23 +433,23 @@ export interface CodexFork {
 }
 
 /**
- * Refuses a fork ORCA cannot open as asked (#1175), before anything starts: a resume asked for
- * as well, an empty source or fork point, source roots ORCA was not given, or a workspace that
+ * Refuses a fork Orrery cannot open as asked (#1175), before anything starts: a resume asked for
+ * as well, an empty source or fork point, source roots Orrery was not given, or a workspace that
  * cannot be resolved or that meets the source's (two sessions must never write the same files).
  */
 export function codexForkRefusal(
   agentId: string,
   opts: { cwd: string; resumeThreadId?: string | undefined; fork: CodexFork },
-): OrcaError | undefined {
+): OrreryError | undefined {
   const refuse = (why: string, forkRefusal: string) =>
-    new OrcaError("CONFIG_INVALID", `agent ${agentId}: cannot fork a Codex thread: ${why}`, { agentId, forkRefusal });
+    new OrreryError("CONFIG_INVALID", `agent ${agentId}: cannot fork a Codex thread: ${why}`, { agentId, forkRefusal });
   const fork = opts.fork;
   if (opts.resumeThreadId?.trim()) return refuse("a session is either resumed or forked, not both", "resume-and-fork");
   if (!fork.sessionId.trim()) return refuse("the source has no thread id", "source-id");
   if (typeof fork.at !== "string" || !fork.at.trim())
     return refuse("a fork needs the fixed turn it keeps history up to", "fork-point");
   if (!fork.sourceRoots.length)
-    return refuse("ORCA does not know where the source could write", "unknown-source-roots");
+    return refuse("Orrery does not know where the source could write", "unknown-source-roots");
   return codexForkWorkspaceRefusal(agentId, [opts.cwd], fork);
 }
 
@@ -458,20 +458,20 @@ async function authorizeFork(agentId: string, fork: CodexFork): Promise<void> {
   try {
     await fork.authorize({ sessionId: fork.sessionId, at: fork.at });
   } catch (error) {
-    throw new OrcaError(
+    throw new OrreryError(
       "CONFIG_INVALID",
       `agent ${agentId}: cannot fork a Codex thread: the session is not allowed everything in the source's history`,
-      { agentId, forkRefusal: "history-authority", ...(error instanceof OrcaError ? { cause: error.code } : {}) },
+      { agentId, forkRefusal: "history-authority", ...(error instanceof OrreryError ? { cause: error.code } : {}) },
     );
   }
 }
 
 /** The fork's workspace against the source's, as `codexForkRefusal` checks it. */
-function codexForkWorkspaceRefusal(agentId: string, ours: readonly string[], fork: CodexFork): OrcaError | undefined {
+function codexForkWorkspaceRefusal(agentId: string, ours: readonly string[], fork: CodexFork): OrreryError | undefined {
   const problem = codexWorkspaceOverlap(ours, [fork.sourceCwd, ...fork.sourceRoots]);
   if (problem === undefined) return undefined;
-  const unverified = problem.startsWith("ORCA could not resolve");
-  return new OrcaError(
+  const unverified = problem.startsWith("Orrery could not resolve");
+  return new OrreryError(
     "CONFIG_INVALID",
     `agent ${agentId}: cannot fork a Codex thread: ${
       unverified ? problem : "a fork works in its own workspace, never in or around the one it branched from"
@@ -504,7 +504,7 @@ export const CODEX_RECOVERY_LIMITS: CodexRecoveryLimits = {
 };
 
 /**
- * An allow by an explicit typed rule a person wrote (the config or the sidecar), not the fallthrough or ORCA's default
+ * An allow by an explicit typed rule a person wrote (the config or the sidecar), not the fallthrough or Orrery's default
  * rules: the only allow a judge's allow of another effect of the same ask may be bundled with (Cal on #1643).
  */
 function explicitlyAllowed(explained: PermissionExplanation): boolean {
@@ -516,39 +516,39 @@ function explicitlyAllowed(explained: PermissionExplanation): boolean {
   );
 }
 
-/** One app-server process and ORCA's connection to it. */
+/** One app-server process and Orrery's connection to it. */
 interface Connection {
   proc: AgentProcessHandle;
   client: CodexAppServerClient;
   cleanup: () => Promise<void>;
   /** The account Codex reported at the handshake, or at its latest re-read. */
   account: CodexAccountIdentity;
-  /** Codex sent `account/updated` that ORCA has not re-read the account for yet. */
+  /** Codex sent `account/updated` that Orrery has not re-read the account for yet. */
   accountUpdated?: boolean;
   /** Codex reported a thread on this connection connected to an environment other than `local`. */
   foreignEnvironment?: boolean;
-  /** Codex reported ORCA's gate, the thread's only executor, disconnected (#1171). */
+  /** Codex reported Orrery's gate, the thread's only executor, disconnected (#1171). */
   executorLost?: boolean;
-  /** The verified Codex version whose image ORCA attested for this process (#1162). */
+  /** The verified Codex version whose image Orrery attested for this process (#1162). */
   imageVersion?: string;
   /** The agent's MCP servers as this process's threads are given them, secrets filled (#1163). */
   mcpServers?: Record<string, Record<string, unknown>>;
-  /** MCP servers ORCA did not configure that Codex reported starting on this connection (#1163). */
+  /** MCP servers Orrery did not configure that Codex reported starting on this connection (#1163). */
   foreignMcp?: string[];
 }
 
 /** Provider errors can carry private context: report only the failed recovery boundary, as the ACP route does. */
-function codexRecoveryFailure(reason: "missing-thread-id" | "load-failed"): OrcaError {
+function codexRecoveryFailure(reason: "missing-thread-id" | "load-failed"): OrreryError {
   return reason === "missing-thread-id"
-    ? new OrcaError("CONFIG_INVALID", "Required agent context recovery needs a nonempty resumeThreadId.", {
+    ? new OrreryError("CONFIG_INVALID", "Required agent context recovery needs a nonempty resumeThreadId.", {
         contextRecoveryReason: reason,
       })
-    : new OrcaError("AGENT_PROTOCOL", "Required agent context could not be loaded; no fresh session was opened.", {
+    : new OrreryError("AGENT_PROTOCOL", "Required agent context could not be loaded; no fresh session was opened.", {
         contextRecoveryReason: reason,
       });
 }
 
-/** How many turns a history page asks for, and how many pages ORCA reads at most. */
+/** How many turns a history page asks for, and how many pages Orrery reads at most. */
 const HISTORY_PAGE = 50;
 const HISTORY_MAX_PAGES = 200;
 
@@ -566,7 +566,7 @@ export async function codexThreadHistory(
 ): Promise<acp.SessionUpdate[]> {
   const updates: acp.SessionUpdate[] = [];
   const malformed = (what: string) =>
-    new OrcaError("AGENT_PROTOCOL", `agent ${agentId}: thread/turns/list answered with ${what}`);
+    new OrreryError("AGENT_PROTOCOL", `agent ${agentId}: thread/turns/list answered with ${what}`);
   let cursor: string | null = null;
   for (let page = 0; ; page++) {
     if (page >= HISTORY_MAX_PAGES) throw malformed(`more than ${HISTORY_MAX_PAGES} pages`);
@@ -653,7 +653,7 @@ const HANDLED_NOTIFICATIONS = new Set([
   "mcpServer/startupStatus/updated",
 ]);
 
-/** What ORCA takes from a subagent's thread (#1183): its turns and items, never its message deltas or plan. */
+/** What Orrery takes from a subagent's thread (#1183): its turns and items, never its message deltas or plan. */
 const SUBAGENT_NOTIFICATIONS = new Set([
   "item/started",
   "item/completed",
@@ -670,7 +670,7 @@ const APPROVAL_ASKS: Readonly<Record<string, unknown>> = {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** The sandbox a thread reports for each mode ORCA asks for. */
+/** The sandbox a thread reports for each mode Orrery asks for. */
 const SANDBOX_TYPES: Record<CodexThreadPolicy["sandbox"], string> = {
   "read-only": "readOnly",
   "workspace-write": "workspaceWrite",
@@ -706,7 +706,7 @@ const text = (t: string): acp.ToolCallContent => ({ type: "content", content: { 
 /**
  * The ACP update for a Codex item starting (`started`) or ending, or undefined for an item
  * that is not a tool call (messages and reasoning arrive as deltas; the user's own message and
- * Codex's bookkeeping are not reported). An item type ORCA does not know is reported as a
+ * Codex's bookkeeping are not reported). An item type Orrery does not know is reported as a
  * generic tool call, never dropped.
  */
 export function codexItemUpdate(item: ThreadItem, phase: "started" | "completed"): acp.SessionUpdate | undefined {
@@ -790,7 +790,7 @@ export function codexItemUpdate(item: ThreadItem, phase: "started" | "completed"
       return undefined;
     }
     case "dynamicToolCall": {
-      // One of ORCA's own tools (#1173), shown by its name; what it returned stays out of the
+      // One of Orrery's own tools (#1173), shown by its name; what it returned stays out of the
       // record (a read's contents are the file's).
       const name = item.namespace ? `${item.namespace}.${item.tool}` : item.tool;
       return start
@@ -798,7 +798,7 @@ export function codexItemUpdate(item: ThreadItem, phase: "started" | "completed"
             sessionUpdate: "tool_call",
             ...head,
             title: name,
-            kind: item.namespace === "orca" && item.tool === "read_file" ? "read" : "other",
+            kind: item.namespace === "orrery" && item.tool === "read_file" ? "read" : "other",
             status: "in_progress",
           }
         : { sessionUpdate: "tool_call_update", ...head, status: toolStatus(item.status) };
@@ -841,10 +841,10 @@ export interface CodexSubagent {
   turnLive?: AbortController;
 }
 
-/** Codex's `review/start` target for ORCA's review target (#1176), refusing a malformed one. */
+/** Codex's `review/start` target for Orrery's review target (#1176), refusing a malformed one. */
 export function codexReviewTarget(agentId: string, target: CodeReviewTarget): ReviewTarget {
   const bad = (why: string) =>
-    new OrcaError("NOT_SUPPORTED", `agent ${agentId}: a code review target ${why}`, { agentId });
+    new OrreryError("NOT_SUPPORTED", `agent ${agentId}: a code review target ${why}`, { agentId });
   switch (target.type) {
     case "uncommittedChanges":
       return { type: "uncommittedChanges" };
@@ -855,12 +855,12 @@ export function codexReviewTarget(agentId: string, target: CodeReviewTarget): Re
       if (!/^[0-9a-fA-F]{4,64}$/.test(target.sha)) throw bad("needs a commit sha");
       return { type: "commit", sha: target.sha, title: target.title ?? null };
     default:
-      throw bad("of a kind ORCA does not know");
+      throw bad("of a kind Orrery does not know");
   }
 }
 
 /**
- * Whether a command step may run on ORCA's decision (#1180): `allowed` only by an explicit
+ * Whether a command step may run on Orrery's decision (#1180): `allowed` only by an explicit
  * allow, from a rule a person wrote in the config or recorded in the permission sidecar, or by
  * a person's one-time allow. An allow from the policy's fallthrough, a built-in default rule or
  * a judge is `implicit-allow`, which alone never runs one. Anything else is `refused`; a deny
@@ -905,13 +905,13 @@ export function codexSubagentUpdate(update: acp.SessionUpdate, sub: Pick<CodexSu
     ...update,
     toolCallId: `${sub.threadId}:${update.toolCallId}`,
     ...(update.title ? { title: `${sub.path}: ${update.title}` } : {}),
-    _meta: { ...(update._meta ?? {}), orca: { subagent: { threadId: sub.threadId, path: sub.path } } },
+    _meta: { ...(update._meta ?? {}), orrery: { subagent: { threadId: sub.threadId, path: sub.path } } },
   } as acp.SessionUpdate;
 }
 
 /**
  * The ask a person is shown for a subagent's call (#1183): the subagent named in its title and
- * first line. Only what is shown changes; ORCA's policy decides the call's effects as they are.
+ * first line. Only what is shown changes; Orrery's policy decides the call's effects as they are.
  */
 export function codexSubagentReview(
   review: acp.RequestPermissionRequest,
@@ -924,7 +924,7 @@ export function codexSubagentReview(
       ...review.toolCall,
       title: `${sub.path}: ${review.toolCall.title ?? ""}`,
       content: [text(by), ...(review.toolCall.content ?? [])],
-      _meta: { ...(review.toolCall._meta ?? {}), orca: { subagent: { threadId: sub.threadId, path: sub.path } } },
+      _meta: { ...(review.toolCall._meta ?? {}), orrery: { subagent: { threadId: sub.threadId, path: sub.path } } },
     },
   };
 }
@@ -998,7 +998,7 @@ export function codexPlanUpdate(plan: readonly TurnPlanStep[]): acp.SessionUpdat
   };
 }
 
-/** What a finished turn tells ORCA. */
+/** What a finished turn tells Orrery. */
 export function codexStopReason(
   agentId: string,
   turn: unknown,
@@ -1013,7 +1013,7 @@ export function codexStopReason(
       : undefined;
   if (limited) throw limited;
   const error = isObject(t.error) && typeof t.error.message === "string" ? t.error.message : undefined;
-  throw new OrcaError(
+  throw new OrreryError(
     "AGENT_PROTOCOL",
     t.status === "failed"
       ? `agent ${agentId}: Codex failed the turn${error ? `: ${error}` : ""}`
@@ -1028,7 +1028,7 @@ const optionalString = (v: unknown) => v === undefined || v === null || typeof v
 const PLAN_STATUSES = new Set(["pending", "inProgress", "completed"]);
 
 /**
- * What is wrong with an item Codex sent, against the pinned protocol, for the fields ORCA reads;
+ * What is wrong with an item Codex sent, against the pinned protocol, for the fields Orrery reads;
  * undefined when nothing is. Checked before `codexItemUpdate` reads nested fields, so a
  * malformed item ends the session as a protocol failure instead of throwing in the stdio callback.
  */
@@ -1230,7 +1230,7 @@ export function declineNote(title: string, note: string): string {
 /** The command statuses that report a command ended (#1299); `completed` means it ran to its end. */
 const TERMINAL_COMMAND_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "declined"]);
 
-/** How long ORCA watches for Codex's own exit once its connection closed during the handshake. */
+/** How long Orrery watches for Codex's own exit once its connection closed during the handshake. */
 const STARTUP_EXIT_WAIT_MS = 1_000;
 
 /** The process's exit if it is observed within `ms`, otherwise undefined. */
@@ -1247,7 +1247,7 @@ async function exitedWithin(exited: Promise<ProcessExit>, ms: number): Promise<P
 }
 
 /**
- * Startup failures ORCA recognizes in Codex's stderr, each reported by a fixed reason and
+ * Startup failures Orrery recognizes in Codex's stderr, each reported by a fixed reason and
  * diagnosis. Nothing captured (text, paths, values) is ever repeated.
  */
 const CODEX_STARTUP_DIAGNOSES: readonly { pattern: RegExp; reason: string; diagnosis: string }[] = [
@@ -1272,17 +1272,17 @@ function codexStartupFailure(
   exit: ProcessExit | undefined,
   stopped: boolean,
   stderr: string,
-): OrcaError {
+): OrreryError {
   const known = CODEX_STARTUP_DIAGNOSES.find((d) => d.pattern.test(stderr));
   const how = !exit
-    ? `closed its connection before ORCA's handshake finished, and ORCA ${stopped ? "stopped it" : "attempted to stop it but did not see it exit"}`
+    ? `closed its connection before Orrery's handshake finished, and Orrery ${stopped ? "stopped it" : "attempted to stop it but did not see it exit"}`
     : exit.code !== null
-      ? `exited with code ${exit.code} before ORCA's handshake finished`
-      : `was stopped by ${exit.signal ?? "a signal"} before ORCA's handshake finished`;
+      ? `exited with code ${exit.code} before Orrery's handshake finished`
+      : `was stopped by ${exit.signal ?? "a signal"} before Orrery's handshake finished`;
   const why = known
     ? `: ${known.diagnosis}`
-    : ". ORCA does not recognize its reason and does not repeat Codex's output; run `codex app-server` as the account ORCA runs Codex as to see it";
-  return new OrcaError("AGENT_TRANSPORT", `agent ${agentId}: the Codex app-server ${how}${why}`, {
+    : ". Orrery does not recognize its reason and does not repeat Codex's output; run `codex app-server` as the account Orrery runs Codex as to see it";
+  return new OrreryError("AGENT_TRANSPORT", `agent ${agentId}: the Codex app-server ${how}${why}`, {
     agentId,
     reason: known?.reason ?? "unrecognized",
     exited: exit !== undefined,
@@ -1290,19 +1290,19 @@ function codexStartupFailure(
   });
 }
 
-/** ORCA refuses a Codex it cannot attest as a verified build for this machine (#1162). */
+/** Orrery refuses a Codex it cannot attest as a verified build for this machine (#1162). */
 function codexImageRefusal(
   agentId: string,
   target: string,
   why: string,
   details: Record<string, unknown> = {},
-): OrcaError {
+): OrreryError {
   const verified = Object.keys(CODEX_VERIFIED_IMAGES).filter((v) => CODEX_VERIFIED_IMAGES[v]![target] !== undefined);
-  return new OrcaError(
+  return new OrreryError(
     "NOT_SUPPORTED",
     `agent ${agentId}: ${why}` +
-      (verified.length ? `. ORCA verified Codex ${verified.join(", ")} for ${target}` : "") +
-      `. ORCA does not start this session.`,
+      (verified.length ? `. Orrery verified Codex ${verified.join(", ")} for ${target}` : "") +
+      `. Orrery does not start this session.`,
     { agentId, reason: "codex-image-unverified", platform: target, ...details },
   );
 }
@@ -1318,43 +1318,43 @@ export function isCodexExecutorOverride(name: string): boolean {
 
 /**
  * Open a Codex app-server session. Refused unless the spec asks for the driver and the host is
- * ORCA's own or an SSH host (#1166); every failure after the process starts stops it, with its
+ * Orrery's own or an SSH host (#1166); every failure after the process starts stops it, with its
  * exit attached.
  */
 export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionOptions): Promise<AgentSession> {
   const agent = opts.agent;
   if (!codexAppServerRequested(agent))
-    throw new OrcaError("NOT_SUPPORTED", `agent ${agent.id} does not ask for driver: codex-app-server`, {
+    throw new OrreryError("NOT_SUPPORTED", `agent ${agent.id} does not ask for driver: codex-app-server`, {
       agentId: agent.id,
     });
   // On an SSH host (#1166) only `codex app-server` runs there, checked and bound by the host
-  // before ORCA speaks to it (`codexSshLaunch`); any other host is refused.
+  // before Orrery speaks to it (`codexSshLaunch`); any other host is refused.
   const remote = opts.host.spec.type === "ssh" && opts.host instanceof SshHost ? opts.host : undefined;
   if (opts.host.spec.type !== "local" && !remote) throw codexAppServerRefused(agent, "non-local-host", opts.host.spec)!;
-  // What cannot be verified on another machine is refused there before anything starts: ORCA's
+  // What cannot be verified on another machine is refused there before anything starts: Orrery's
   // hook is admitted against a process on this machine (#1161), as on the ACP route.
   if (remote && opts.nativeToolHook)
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
-      `agent ${agent.id}: ORCA's pre-tool hook (nativeToolHook: experimental) is refused on SSH host ${remote.id}: ` +
-        `ORCA admits the hook against a process on its own machine and cannot attest it on another. Run the agent on ORCA's own machine, or without the hook.`,
+      `agent ${agent.id}: Orrery's pre-tool hook (nativeToolHook: experimental) is refused on SSH host ${remote.id}: ` +
+        `Orrery admits the hook against a process on its own machine and cannot attest it on another. Run the agent on Orrery's own machine, or without the hook.`,
       { agentId: agent.id, host: remote.id, reason: "codex-remote-hook" },
     );
-  // Codex's executor is chosen by ORCA alone (#1171 review): its own on this route, or ORCA's gate
+  // Codex's executor is chosen by Orrery alone (#1171 review): its own on this route, or Orrery's gate
   // on the exec gate route. Codex reads another one from its environment (CODEX_EXEC_SERVER_URL,
   // and the CODEX_EXEC_SERVER_NOISE_* relay settings in 0.171.0), so any CODEX_EXEC_SERVER_*
   // name in what Codex would be started with (a secret reference's name included) refuses the
   // session first, before a secret is read or anything is checked or started. On this machine
-  // Codex inherits ORCA's own environment, so that counts too.
+  // Codex inherits Orrery's own environment, so that counts too.
   const executorOverride = Object.keys({
     ...(remote ? {} : process.env),
     ...agent.env,
     ...(opts.env ?? {}),
   }).find(isCodexExecutorOverride);
   if (executorOverride)
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
-      `agent ${agent.id}: ${executorOverride} is set for Codex, which would give it an executor ORCA did not choose; unset it`,
+      `agent ${agent.id}: ${executorOverride} is set for Codex, which would give it an executor Orrery did not choose; unset it`,
       { agentId: agent.id, name: executorOverride, reason: "codex-exec-server-override" },
     );
   const policy = opts.thread as Partial<CodexThreadPolicy> | undefined;
@@ -1365,17 +1365,17 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     policy.approvalPolicy !== "on-request" ||
     !["read-only", "workspace-write"].includes(policy.sandbox as string)
   )
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
       `agent ${agent.id}: a Codex app-server session needs the approval policy on-request (Codex no longer supports untrusted) and a sandbox (read-only or workspace-write)`,
       { agentId: agent.id },
     );
-  // Codex 0.171.0's thread/fork takes no `environments`, so a fork could not be bound to ORCA's
+  // Codex 0.171.0's thread/fork takes no `environments`, so a fork could not be bound to Orrery's
   // gate (#1171): on the exec gate route a fork is refused before anything starts.
   if (opts.fork && opts.executor)
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
-      `agent ${agent.id}: a fork is not supported on the exec gate route, since Codex cannot be told to fork onto ORCA's gate`,
+      `agent ${agent.id}: a fork is not supported on the exec gate route, since Codex cannot be told to fork onto Orrery's gate`,
       { agentId: agent.id, reason: "codex-gate-fork" },
     );
   if (opts.fork) {
@@ -1387,32 +1387,32 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     throw codexRecoveryFailure("missing-thread-id");
   /**
    * Whether the handshake asks for Codex's experimental API: the one session-level switch for
-   * every feature that needs it. ORCA's own tools do (#1173): thread/start refuses dynamic
+   * every feature that needs it. Orrery's own tools do (#1173): thread/start refuses dynamic
    * tools without it in 0.171.0. So does the exec gate (#1171): environment/add, environment/status
    * and thread/start `environments` are experimental.
    */
-  const experimentalApi = opts.orcaTools !== undefined || opts.executor !== undefined;
-  // ORCA's read runs on ORCA's host, outside Codex's sandbox (#1173): only explicitly admitted,
+  const experimentalApi = opts.orreryTools !== undefined || opts.executor !== undefined;
+  // Orrery's read runs on Orrery's host, outside Codex's sandbox (#1173): only explicitly admitted,
   // and never without its durable record.
-  if (opts.orcaTools?.read && !opts.recordFsOperation)
-    throw new OrcaError(
+  if (opts.orreryTools?.read && !opts.recordFsOperation)
+    throw new OrreryError(
       "NOT_SUPPORTED",
-      `agent ${agent.id}: ORCA's file read for Codex needs the run's file-operation record, so every read is recorded before it happens`,
-      { agentId: agent.id, reason: "codex-orca-read-unrecorded" },
+      `agent ${agent.id}: Orrery's file read for Codex needs the run's file-operation record, so every read is recorded before it happens`,
+      { agentId: agent.id, reason: "codex-orrery-read-unrecorded" },
     );
-  // ORCA starts only a Codex build it verified for this machine (#1162): the file is checked
+  // Orrery starts only a Codex build it verified for this machine (#1162): the file is checked
   // before it is started, and the process it started is then attested to run that same file.
   // A machine with no verified build is refused before anything starts.
   // On an SSH host the machine is known only from the host's own report, checked as it comes.
   const imageTarget = opts.imageTarget ?? codexImageTarget();
   if (!remote && !Object.values(CODEX_VERIFIED_IMAGES).some((images) => images[imageTarget] !== undefined))
-    throw codexImageRefusal(agent.id, imageTarget, `ORCA has no verified Codex build for ${imageTarget}`);
+    throw codexImageRefusal(agent.id, imageTarget, `Orrery has no verified Codex build for ${imageTarget}`);
 
   // A read-only session runs a code review (#1176): no MCP server is started for it, since
   // neither Codex's sandbox nor an ask covers what a server or its tools do. A session that
   // names any is refused here, before a secret is read or anything starts.
   if (opts.thread.sandbox === "read-only" && agent.mcpServers.length > 0)
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
       `agent ${agent.id}: a read-only Codex app-server session starts no MCP server, and this one names ${agent.mcpServers.length}`,
       { agentId: agent.id, reason: "codex-read-only-mcp" },
@@ -1423,15 +1423,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   if (opts.executor) {
     // The gate listens on this machine's loopback: a Codex on an SSH host (#1166) cannot reach it.
     if (remote)
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
-        `agent ${agent.id}: the exec gate route runs only on ORCA's own machine, and this session is on SSH host ${remote.id}`,
+        `agent ${agent.id}: the exec gate route runs only on Orrery's own machine, and this session is on SSH host ${remote.id}`,
         { agentId: agent.id, host: remote.id, reason: "codex-gate-remote" },
       );
     if (agent.mcpServers.length > 0)
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
-        `agent ${agent.id}: on the exec gate route Codex starts no MCP server, since its calls would not pass ORCA's gate, and this agent names ${agent.mcpServers.length}`,
+        `agent ${agent.id}: on the exec gate route Codex starts no MCP server, since its calls would not pass Orrery's gate, and this agent names ${agent.mcpServers.length}`,
         { agentId: agent.id, reason: "codex-gate-mcp" },
       );
   }
@@ -1439,26 +1439,26 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   // Secrets are read where the agent runs, and reported back for redaction, on the ACP route's
   // SSH launch only; this route does not carry them to another machine yet.
   if (remote && secretPlan.deliveries.length > 0)
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
       `agent ${agent.id}: with driver: codex-app-server, secret references are not carried to SSH host ${remote.id}. ` +
-        `Set the values in the Codex login's own environment there, or run the agent on ORCA's own machine.`,
+        `Set the values in the Codex login's own environment there, or run the agent on Orrery's own machine.`,
       { agentId: agent.id, host: remote.id, reason: "codex-remote-secret" },
     );
   // Nor may a secret deliver one (already refused above by its name; kept for a plan that adds names).
   const secretOverride = secretPlan.deliveries.flatMap((d) => d.env).find(isCodexExecutorOverride);
   if (secretOverride)
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
-      `agent ${agent.id}: ${secretOverride} cannot come from a secret, since it would give Codex an executor ORCA did not choose`,
+      `agent ${agent.id}: ${secretOverride} cannot come from a secret, since it would give Codex an executor Orrery did not choose`,
       { agentId: agent.id, name: secretOverride, reason: "codex-exec-server-override" },
     );
-  // Codex's PATH decides which bubblewrap it runs (#1286): ORCA checks the PATH it starts
+  // Codex's PATH decides which bubblewrap it runs (#1286): Orrery checks the PATH it starts
   // Codex with, so no secret may set it. Refused before any value is read.
   if (secretPlan.deliveries.some((d) => d.env.includes("PATH")))
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
-      `agent ${agent.id}: a Codex app-server's PATH cannot come from a secret, since ORCA checks the PATH it starts Codex with. Set PATH as a plain value`,
+      `agent ${agent.id}: a Codex app-server's PATH cannot come from a secret, since Orrery checks the PATH it starts Codex with. Set PATH as a plain value`,
       { agentId: agent.id, reason: "codex-path-secret" },
     );
   await checkSecretUse(secretPlan, opts.host, agent.id, opts.authorizeSecretUse);
@@ -1495,12 +1495,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     throw codexImageRefusal(
       agent.id,
       imageTarget,
-      `ORCA could not resolve the Codex at its command (${error instanceof Error ? error.message : String(error)})`,
+      `Orrery could not resolve the Codex at its command (${error instanceof Error ? error.message : String(error)})`,
     );
   }
   const spec: AgentSpec = { ...secretPlan.agent, command, args: launch.args };
   /**
-   * The `PATH` Codex is started with (#1286), fixed once here: the one ORCA checks before each
+   * The `PATH` Codex is started with (#1286), fixed once here: the one Orrery checks before each
    * start, and the one each start is given explicitly (or withheld, when there is none), so a
    * restart never inherits another. A secret cannot set it (refused above).
    */
@@ -1550,16 +1550,16 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   const unsettled = new Set<string>();
   /** Woken whenever Codex reports a command started or finished. */
   const commandWaiters = new Set<() => void>();
-  /** Turns ORCA cancelled: a command Codex reports starting in one of them is never left untracked. */
+  /** Turns Orrery cancelled: a command Codex reports starting in one of them is never left untracked. */
   const cancelledTurns = new Set<string>();
   /**
    * The subagent threads Codex started for this session's thread, or for one of them (#1183),
    * by thread id. Only their notifications and asks are taken from another thread than the session's.
    */
   const subagents = new Map<string, CodexSubagent>();
-  /** Each subagent turn ORCA saw start, and the session thread's turn it was for. */
+  /** Each subagent turn Orrery saw start, and the session thread's turn it was for. */
   const subagentTurns = new Map<string, string | null>();
-  /** Stop a subagent's running turn: Codex is asked to interrupt it, and a command it starts from then on is not ORCA's to let run. */
+  /** Stop a subagent's running turn: Codex is asked to interrupt it, and a command it starts from then on is not Orrery's to let run. */
   const stopSubagentTurn = (c: Connection | undefined, sub: CodexSubagent) => {
     if (!sub.turnId || cancelledTurns.has(sub.turnId)) return;
     cancelledTurns.add(sub.turnId);
@@ -1577,7 +1577,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * further prompt, whether or not the command has since ended.
    */
   let cancelNotCarriedOut = false;
-  /** The thread's sandbox as ORCA checked it, which a command step runs in (#1180). */
+  /** The thread's sandbox as Orrery checked it, which a command step runs in (#1180). */
   let checkedSandbox: SandboxPolicy | undefined;
   /** The command step running, at most one, and never beside a turn (#1180). */
   let runningCommand: { processId: string } | undefined;
@@ -1597,14 +1597,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   /** Set while a rewind is under way: no prompt starts meanwhile (#1175). */
   let rewinding = false;
   /** Set once the session cannot take another prompt: Codex may still be running a turn. */
-  let broken: OrcaError | undefined;
+  let broken: OrreryError | undefined;
   /** The account the session started on, which every later answer is compared to. */
   const sessionAccount: { identity?: CodexAccountIdentity } = {};
   /**
-   * Set while Codex reports the user signed out or on another account, or while ORCA could not
+   * Set while Codex reports the user signed out or on another account, or while Orrery could not
    * confirm the account after Codex reported a change: new turns are refused.
    */
-  let accountProblem: OrcaError | undefined;
+  let accountProblem: OrreryError | undefined;
   /** The account re-read in progress after `account/updated`; new turns wait for it. */
   let accountCheck: Promise<void> | undefined;
   /** Bumped per account re-read, so only the latest answer counts. */
@@ -1735,19 +1735,19 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     }
     const now = codexAccountIdentity(answer);
     if (!now) {
-      c.client.closeOnProtocolError("an account/read answer with a shape ORCA does not know");
+      c.client.closeOnProtocolError("an account/read answer with a shape Orrery does not know");
       return undefined;
     }
     c.account = now;
     return now;
   };
   /** Whether `now` may run turns for a session that started on `then`; its refusal otherwise. */
-  const accountRefusal = (now: CodexAccountIdentity, then: CodexAccountIdentity): OrcaError | undefined => {
+  const accountRefusal = (now: CodexAccountIdentity, then: CodexAccountIdentity): OrreryError | undefined => {
     if (now.signedOut) return codexSignedOut(agent.id);
     const continuity = codexAccountContinuity(now, then);
     if (continuity === "different") return codexAccountSwitched(agent.id);
     if (continuity === "unverifiable")
-      logger.info("Codex reports no account id for this kind of login, so ORCA cannot confirm it is the same account", {
+      logger.info("Codex reports no account id for this kind of login, so Orrery cannot confirm it is the same account", {
         kind: now.status.kind,
       });
     return undefined;
@@ -1772,9 +1772,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         // A lost connection is the restart's to deal with: it reads the account again.
         accountProblem = c.client.closed
           ? undefined
-          : new OrcaError(
+          : new OrreryError(
               "NOT_SUPPORTED",
-              `agent ${agent.id}: Codex reported its account changed, and ORCA could not read it again. ORCA ` +
+              `agent ${agent.id}: Codex reported its account changed, and Orrery could not read it again. Orrery ` +
                 `starts no new turn until it can; start a new session.`,
               { agentId: agent.id, reason: "codex-account-unconfirmed" },
             );
@@ -1817,7 +1817,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       );
     } catch (error) {
       logger.debug("Codex reported no usage limits", {
-        code: error instanceof CodexRpcError || error instanceof OrcaError ? error.code : "unknown",
+        code: error instanceof CodexRpcError || error instanceof OrreryError ? error.code : "unknown",
       });
       return;
     }
@@ -1837,7 +1837,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     for (const snapshot of snapshots) applyLimits(c, snapshot, read);
   };
 
-  /** ORCA's policy for this agent, read again for every ask, sidecars included. */
+  /** Orrery's policy for this agent, read again for every ask, sidecars included. */
   const warnedSidecars = new Set<string>();
   const policyForAsk = () =>
     loadEffectivePermissionPolicy(
@@ -1861,7 +1861,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         });
       },
     );
-  /** Rules ORCA writes are workspace-relative; ORCA's own files go ahead of every rule (C4-01). */
+  /** Rules Orrery writes are workspace-relative; Orrery's own files go ahead of every rule (C4-01). */
   const evalScope = {
     workspaceCwd: opts.cwd,
     ...(opts.policyProtectedPaths ? { protectedPaths: opts.policyProtectedPaths } : {}),
@@ -1895,7 +1895,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     opts.judgePermission && opts.judgeKinds?.prompt && opts.incomingPrompts
       ? judgedAdvice({ judge: opts.judgeKinds.prompt, redact: (text) => redactSecretValues(text, values) })
       : undefined;
-  /** The network lane for one network effect: its typed answer is read from the effect as ORCA mapped it. */
+  /** The network lane for one network effect: its typed answer is read from the effect as Orrery mapped it. */
   const networkLane = (judge: JudgePermission, effect: CodexAskEffect) =>
     judgedNetworkLane({
       judge,
@@ -1904,7 +1904,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       redact: (text) => redactSecretValues(text, values),
     });
   /**
-   * Codex's command, file change or permission ask on `c`, decided by ORCA's policy (#1159) and
+   * Codex's command, file change or permission ask on `c`, decided by Orrery's policy (#1159) and
    * answered once: `accept`, `decline` or `cancel`, never anything Codex would remember. Only an
    * ask about the live turn is decided; any other, and one after the turn is cancelled, is
    * declined. An ask still open when a person stops the turn is answered `cancel`.
@@ -1954,7 +1954,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     if (mapping.target && (mapping.target.threadId !== from || mapping.target.turnId !== askTurn))
       return respond("decline", "not-the-live-turn");
     if ("refused" in mapping) {
-      logger.warn("Codex asked something ORCA declines without asking", { method, why: mapping.refused });
+      logger.warn("Codex asked something Orrery declines without asking", { method, why: mapping.refused });
       return respond("decline", "refused");
     }
     // An MCP ask is bound to the one call it matched (#1163): no other ask is attributed to that
@@ -1983,7 +1983,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     };
     const askFailed = (error: unknown): never => {
       const failure =
-        error instanceof Error ? error : new OrcaError("INTERNAL", "permission callback failed", {}, { cause: error });
+        error instanceof Error ? error : new OrreryError("INTERNAL", "permission callback failed", {}, { cause: error });
       // A host that cannot hold or record the ask fails the turn, as on the ACP route.
       if (active === turn && !turn.asks.signal.aborted) {
         turn.fail(failure);
@@ -2161,7 +2161,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * server's own form, from the thread `from` and its turn `askTurn`, which must be this
    * session's live turn or a subagent turn running for it (#1183). Undefined is no answer: nobody
    * to ask, the turn moved on, Codex withdrew the request (`withdrawn`), the originating call
-   * ended (`bound`), or `waitMs` ran out. Only `opts.askElicitation` answers; ORCA's policy, its
+   * ended (`bound`), or `waitMs` ran out. Only `opts.askElicitation` answers; Orrery's policy, its
    * rules and the judge are never consulted.
    *
    * A person's answer keeps its authority only while all of that still holds: `valid` says so,
@@ -2253,7 +2253,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
 
   /**
    * Codex's `request_user_input` call (#1170): its questions as one form for a person, answered
-   * in Codex's own shape. Anything but a person's answer (a decline, no answer, a question ORCA
+   * in Codex's own shape. Anything but a person's answer (a decline, no answer, a question Orrery
    * does not show, a turn that ended) answers nothing, which Codex tells the model. The answer
    * is bound to this request and its turn up to the moment it is written.
    */
@@ -2265,14 +2265,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     };
     if ("problem" in call) {
       done("refused");
-      logger.warn("Codex asked a question ORCA cannot read; it is answered with nothing", { why: call.problem });
+      logger.warn("Codex asked a question Orrery cannot read; it is answered with nothing", { why: call.problem });
       return codexQuestionResponse([], undefined);
     }
     const nothing = codexQuestionResponse(call.questions, undefined);
     const checked = codexQuestionForm(call.questions);
     if ("refused" in checked) {
       done("refused");
-      logger.warn("Codex asked a question ORCA does not show; it is answered with nothing", { why: checked.refused });
+      logger.warn("Codex asked a question Orrery does not show; it is answered with nothing", { why: checked.refused });
       return nothing;
     }
     const { answer, why, valid } = await askForm(
@@ -2291,11 +2291,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   };
 
   /**
-   * An MCP server's own form (#1170), from a server ORCA configured, put to a person in the
+   * An MCP server's own form (#1170), from a server Orrery configured, put to a person in the
    * live turn. The form names no call, so it is bound to the one call of that server Codex
    * started in that turn and has not finished: with none, or several (which one asks is
    * unknown), it is declined unasked, and the answer is given only while that very call runs.
-   * One ORCA does not show is declined, nobody asked; no answer is a cancel.
+   * One Orrery does not show is declined, nobody asked; no answer is a cancel.
    */
   const answerMcpForm = async (c: Connection, params: unknown, withdrawn: AbortSignal): Promise<unknown> => {
     const call = codexMcpForm(params, mcpNames);
@@ -2305,7 +2305,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     };
     if ("refused" in call) {
       done("refused", "MCP server form");
-      logger.warn("an MCP server asked for a form ORCA does not show; it is declined", { why: call.refused });
+      logger.warn("an MCP server asked for a form Orrery does not show; it is declined", { why: call.refused });
       return codexMcpFormResponse("decline");
     }
     const title = `${call.serverName}: form`;
@@ -2326,7 +2326,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const [key, source] = calls[0]!;
     const bound = () => active === turn && turn!.mcpCalls.get(key) === source;
     // The judge's advice on the form (#1187), shown on it: the person still fills it in or not, and no answer comes
-    // from it. Only the server's name is ORCA's own (a server ORCA configured); its message and fields are what the
+    // from it. Only the server's name is Orrery's own (a server Orrery configured); its message and fields are what the
     // server wrote, and are labelled so in what the judge is shown.
     let judged: JudgedDecision | undefined;
     // A form inside a turn that holds a protected value, or one whose step context is unknown, is not shown to the
@@ -2427,7 +2427,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   const holdForNext = (
     text: string,
     why: string,
-    stopped?: () => OrcaError | undefined,
+    stopped?: () => OrreryError | undefined,
     scope?: LiveControlScope,
   ): SteerResult => {
     const stop = stopped?.();
@@ -2441,7 +2441,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     turn: ActiveTurn,
     turnId: string,
     text: string,
-    stopped?: () => OrcaError | undefined,
+    stopped?: () => OrreryError | undefined,
     scope?: LiveControlScope,
   ): Promise<SteerResult> => {
     if (conn !== c || active !== turn || turn.cancelReason || closing || isBroken())
@@ -2482,12 +2482,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     void steerTurn(c, turn, turnId, text).catch(() => undefined);
 
   /**
-   * What ORCA's own tools (#1173) see of the session on connection `c`: its thread, the live
+   * What Orrery's own tools (#1173) see of the session on connection `c`: its thread, the live
    * turn a call names (bound to that connection), the policy as every ask reads it, and the
-   * person who answers. Undefined without `orcaTools`.
+   * person who answers. Undefined without `orreryTools`.
    */
   const judgeRead =
-    opts.judgePermission && opts.orcaTools?.read && opts.recordFsOperation && opts.host.spec.type === "local"
+    opts.judgePermission && opts.orreryTools?.read && opts.recordFsOperation && opts.host.spec.type === "local"
       ? judgedLane({
           judge: opts.judgePermission,
           reload: policyForAsk,
@@ -2495,8 +2495,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           redact: (text) => redactSecretValues(text, values),
         })
       : undefined;
-  const orcaTools = opts.orcaTools
-    ? (c: Connection): CodexOrcaToolsOptions => ({
+  const orreryTools = opts.orreryTools
+    ? (c: Connection): CodexOrreryToolsOptions => ({
         sessionId: id,
         threadId: () => threadId,
         liveTurn: async (turnId) => {
@@ -2523,7 +2523,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               ) => (judged ? opts.askPermission!(req, inv, judged) : opts.askPermission!(req, inv)),
             }
           : {}),
-        // The judged read lane (#1186): only with ORCA's read admitted, a judge given, and on this machine, whose
+        // The judged read lane (#1186): only with Orrery's read admitted, a judge given, and on this machine, whose
         // file system the targets are verified on.
         ...(judgeRead ? { judgeRead } : {}),
         onAskFailed: (turnId, error) => {
@@ -2533,11 +2533,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           turn.fail(
             error instanceof Error
               ? error
-              : new OrcaError("INTERNAL", "permission callback failed", {}, { cause: error }),
+              : new OrreryError("INTERNAL", "permission callback failed", {}, { cause: error }),
           );
           requestCancel("permission callback failed");
         },
-        ...(opts.orcaTools?.read && opts.recordFsOperation
+        ...(opts.orreryTools?.read && opts.recordFsOperation
           ? { read: { recordFsOperation: opts.recordFsOperation } }
           : {}),
         onPermission: opts.onPermission,
@@ -2565,10 +2565,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         check(codexEnvironmentProblem(params));
         return;
       case "hook/completed": {
-        // Diagnostics only (#1182): a run ORCA cannot read is not reported, and ends nothing.
+        // Diagnostics only (#1182): a run Orrery cannot read is not reported, and ends nothing.
         const r = codexHookRunReport(params);
         if (r) report(r);
-        else logger.debug("Codex reported a hook run ORCA cannot read", { agentId: agent.id });
+        else logger.debug("Codex reported a hook run Orrery cannot read", { agentId: agent.id });
         return;
       }
       case "item/agentMessage/delta":
@@ -2590,7 +2590,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         // A subagent Codex started, for this thread or one of its subagents (#1183).
         if (item.type === "subAgentActivity" && item.kind === "started" && !subagents.has(item.agentThreadId)) {
           if (subagents.size >= CODEX_SUBAGENT_LIMIT)
-            logger.warn("Codex started more subagents than ORCA follows; the rest are not followed", {
+            logger.warn("Codex started more subagents than Orrery follows; the rest are not followed", {
               agentId: agent.id,
               path: item.agentPath,
             });
@@ -2625,7 +2625,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               // Owned by the turn the event names: a later cancel never shadows an earlier one's fence.
               if (turnId !== undefined && cancelledTurns.has(turnId) && active?.turnId !== turnId) {
                 unsettled.add(key);
-                logger.warn("Codex started a command in a turn ORCA cancelled", { agentId: agent.id, item: item.id });
+                logger.warn("Codex started a command in a turn Orrery cancelled", { agentId: agent.id, item: item.id });
               } else if (active?.cancelReason && (active.turnId === undefined || active.turnId === turnId))
                 active.cancelOwned.add(key);
             }
@@ -2639,7 +2639,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           } else {
             openCommands.delete(key);
             if (active?.cancelOwned.has(key)) active.cancelEnded.set(key, item.status);
-            // A subagent's command that ran to completion after ORCA stopped its turn (#1183):
+            // A subagent's command that ran to completion after Orrery stopped its turn (#1183):
             // as for the session thread's own cancelled turn (#1299), no further prompt.
             if (
               item.status === "completed" &&
@@ -2718,7 +2718,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           !active.asks.signal.aborted &&
           (active.turnId === undefined ? root !== null : active.turnId === root);
         if (!forLiveTurn) {
-          logger.warn("Codex started a subagent turn for no running step; ORCA stops it", {
+          logger.warn("Codex started a subagent turn for no running step; Orrery stops it", {
             agentId: agent.id,
             path: sub.path,
           });
@@ -2792,20 +2792,20 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     return crashes.length;
   };
   const crashLoop = (last: Error) =>
-    new OrcaError(
+    new OrreryError(
       "AGENT_TRANSPORT",
       `agent ${agent.id}: the Codex app-server exited or failed to restart ${crashes.length} times within ` +
-        `${Math.round(limits.windowMs / 1000)}s; ORCA stops the session (last: ${last.message})`,
+        `${Math.round(limits.windowMs / 1000)}s; Orrery stops the session (last: ${last.message})`,
       { agentId: agent.id, crashes: crashes.length },
     );
 
   /**
-   * The connection ended. ORCA's own close is nothing more; a protocol error ends the session;
+   * The connection ended. Orrery's own close is nothing more; a protocol error ends the session;
    * anything else is Codex exiting or its stdio closing: the turn fails, any ask it raised goes
    * unanswered (the client never writes to a closed connection), the process is stopped, and the
    * next prompt starts a new app-server on the same thread, within the crash budget.
    */
-  const connectionClosed = (c: Connection, error: OrcaError) => {
+  const connectionClosed = (c: Connection, error: OrreryError) => {
     if (conn !== c) return;
     // The subagents' turns ran in the process that ended.
     for (const sub of subagents.values()) {
@@ -2831,7 +2831,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       return;
     }
     active?.fail(error);
-    logger.warn("Codex app-server exited; ORCA restarts it on the next prompt", {
+    logger.warn("Codex app-server exited; Orrery restarts it on the next prompt", {
       error: error.message,
       stderr: c.proc.stderrTail(),
       crashes: crashes.length,
@@ -2848,7 +2848,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
 
   /**
    * Start `codex app-server` on the SSH host (#1166): the host checks the file it finds against
-   * ORCA's pins and binds the process it starts to it before ORCA speaks to it, and the launch is
+   * Orrery's pins and binds the process it starts to it before Orrery speaks to it, and the launch is
    * owned from the spawn, so a close or cancel stops it there at any step.
    */
   const connectRemote = async (
@@ -2887,11 +2887,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       );
       if (unconfirmed !== undefined) {
         const failure =
-          unconfirmed instanceof OrcaError
+          unconfirmed instanceof OrreryError
             ? unconfirmed
-            : new OrcaError(
+            : new OrreryError(
                 "AGENT_TRANSPORT",
-                `agent ${agent.id}: ORCA could not confirm the launch on host ${host.id} stopped`,
+                `agent ${agent.id}: Orrery could not confirm the launch on host ${host.id} stopped`,
                 {
                   reason: "remote-cleanup-unconfirmed",
                 },
@@ -2901,7 +2901,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       }
       const why = stopped();
       const failure = why ?? redactError(error instanceof Error ? error : new Error(String(error)), values);
-      if (replacement && !why && failure instanceof OrcaError && failure.code === "NOT_SUPPORTED")
+      if (replacement && !why && failure instanceof OrreryError && failure.code === "NOT_SUPPORTED")
         breakSession(failure);
       throw withStartupTermination(failure, launch.handle.exited);
     }
@@ -2927,8 +2927,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         agent.id,
         imageTarget,
         "sha256" in file
-          ? "the Codex at its command is not a build ORCA verified. Set the agent's command to the native codex binary of a verified version (an npm install's codex command is a Node script, which then starts that binary)"
-          : `ORCA could not check the Codex at its command before starting it: ${file.error}`,
+          ? "the Codex at its command is not a build Orrery verified. Set the agent's command to the native codex binary of a verified version (an npm install's codex command is a Node script, which then starts that binary)"
+          : `Orrery could not check the Codex at its command before starting it: ${file.error}`,
         "sha256" in file ? { sha256: file.sha256 } : {},
       );
       if (replacement) breakSession(refusal);
@@ -2973,15 +2973,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       try {
         opts.onSecretValues([...values]);
       } catch {
-        const refusal = new OrcaError(
+        const refusal = new OrreryError(
           "AGENT_TRANSPORT",
-          `agent ${agent.id}: ORCA could not register the Codex app-server's secret values for redaction, so it stops the app-server`,
+          `agent ${agent.id}: Orrery could not register the Codex app-server's secret values for redaction, so it stops the app-server`,
           { agentId: agent.id, reason: "codex-secret-redaction" },
         );
         if (replacement) breakSession(refusal);
         return fail(refusal);
       }
-    // Corroboration, before ORCA sends it anything: the process ORCA just started runs the
+    // Corroboration, before Orrery sends it anything: the process Orrery just started runs the
     // very file checked above (same inode, same digest), read from the kernel's view of the
     // child, never from a path or a version the process reports. Otherwise it is stopped before
     // any thread starts, and a restart ends the session (#1162).
@@ -2990,7 +2990,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       "sha256" in image && image.sha256 === checked.sha256 && image.dev === checked.dev && image.ino === checked.ino;
     if (!bound) {
       // A process that exited before its image could be read gets the startup diagnosis it
-      // would have had at the handshake (a restart counts it as a crash, as before): ORCA never
+      // would have had at the handshake (a restart counts it as a crash, as before): Orrery never
       // talks to it either way.
       const exit = "error" in image ? await exitedWithin(proc.exited, STARTUP_EXIT_WAIT_MS) : undefined;
       if (exit !== undefined)
@@ -2999,8 +2999,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         agent.id,
         imageTarget,
         "sha256" in image
-          ? "the process ORCA started does not run the Codex file ORCA checked before starting it"
-          : `ORCA could not attest the Codex it started: ${image.error}`,
+          ? "the process Orrery started does not run the Codex file Orrery checked before starting it"
+          : `Orrery could not attest the Codex it started: ${image.error}`,
         "sha256" in image ? { sha256: image.sha256 } : {},
       );
       if (replacement) breakSession(refusal);
@@ -3026,7 +3026,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
 
   /**
    * The handshake on a started and attested app-server: its client, `initialize`, the version
-   * check against the attested image, the login, and ORCA's hook when installed.
+   * check against the attested image, the login, and Orrery's hook when installed.
    */
   const handshake = async (
     c: Connection,
@@ -3039,7 +3039,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const why = stopped();
     if (why) return fail(why);
     if (!proc.stdio)
-      return fail(new OrcaError("NOT_SUPPORTED", `host ${opts.host.id} cannot give an agent's raw stdio`));
+      return fail(new OrreryError("NOT_SUPPORTED", `host ${opts.host.id} cannot give an agent's raw stdio`));
     /** This connection's life: aborted when its client closes (a close, a cancel, an exit). */
     const lifetime = new AbortController();
     const client: CodexAppServerClient = new CodexAppServerClient(stdioLineTransport(proc.stdio()), {
@@ -3048,8 +3048,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       onNotification: (method, params) => {
         // Noted for a connection not yet live too: it is not published until it is re-read.
         if (method === "account/updated") c.accountUpdated = true;
-        // ORCA's checks read this machine's filesystem: a thread Codex connects anywhere else
-        // (or a connection report ORCA cannot read) fences this connection, whether it is live,
+        // Orrery's checks read this machine's filesystem: a thread Codex connects anywhere else
+        // (or a connection report Orrery cannot read) fences this connection, whether it is live,
         // opening or a replacement being resumed (#1154).
         if (
           method === "thread/environment/connected" &&
@@ -3066,7 +3066,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         }
         // The gate's environment disconnecting leaves the thread with no executor (#1171): the
         // turn in progress fails and the session ends, and nothing is tried elsewhere. Any
-        // other disconnect report is about an environment no thread of ORCA's runs on.
+        // other disconnect report is about an environment no thread of Orrery's runs on.
         if (opts.executor && method === "thread/environment/disconnected" && isCodexGateEnvironment(params)) {
           c.executorLost = true;
           if (conn === c && open) {
@@ -3075,8 +3075,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             breakSession(error);
           }
         }
-        // An MCP server ORCA did not configure fences the connection the same way (#1163); a
-        // report for one of ORCA's is the session's diagnostics.
+        // An MCP server Orrery did not configure fences the connection the same way (#1163); a
+        // report for one of Orrery's is the session's diagnostics.
         if (method === "mcpServer/startupStatus/updated" && isObject(params) && !codexMcpStartupProblem(params)) {
           const name = params.name as string;
           if (!mcpNames.has(name)) {
@@ -3114,7 +3114,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           client.closeOnProtocolError(`a ${method} notification with ${error.message}`);
         }
       },
-      // Command, file change and permission asks go through ORCA's policy (#1159). The legacy
+      // Command, file change and permission asks go through Orrery's policy (#1159). The legacy
       // v1 approvals are declined; anything else is refused.
       onServerRequest: async (method, params, request) => {
         // Codex's questions and an MCP server's own form go to a person, never the policy (#1170).
@@ -3123,14 +3123,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         if (method === "mcpServer/elicitation/request" && !isCodexMcpToolCallAsk(params))
           return formRequest(c, request.id, (withdrawn) => answerMcpForm(c, params, withdrawn));
         if (isCodexPolicyAsk(method)) return answerAsk(c, method, params);
-        // ORCA's own tools (#1173): run by ORCA, each call decided as its tool says.
-        if (method === "item/tool/call") return answerCodexOrcaTool(orcaTools?.(c), params);
+        // Orrery's own tools (#1173): run by Orrery, each call decided as its tool says.
+        if (method === "item/tool/call") return answerCodexOrreryTool(orreryTools?.(c), params);
         const answer = APPROVAL_ASKS[method];
         if (answer !== undefined) {
-          logger.warn("Codex sent a legacy approval ask; ORCA declines it", { method });
+          logger.warn("Codex sent a legacy approval ask; Orrery declines it", { method });
           return answer;
         }
-        throw new CodexRpcError(-32601, `ORCA does not answer ${method} yet`);
+        throw new CodexRpcError(-32601, `Orrery does not answer ${method} yet`);
       },
       onClose: (error) => {
         // Whatever still runs for this connection (the hook's admission, #1161) stops with it.
@@ -3142,7 +3142,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     try {
       const { version } = await initializeCodexAppServer(client, {
         agentId: agent.id,
-        orcaVersion: opts.orcaVersion ?? "0.0.0",
+        orreryVersion: opts.orreryVersion ?? "0.0.0",
         requiredMethods: opts.executor ? [...CODEX_SESSION_METHODS, ...CODEX_GATE_METHODS] : CODEX_SESSION_METHODS,
         ...(experimentalApi ? { experimentalApi: true } : {}),
       });
@@ -3158,15 +3158,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       if (login) throw login;
       const account = codexAccountIdentity(answer);
       if (!account)
-        throw new OrcaError(
+        throw new OrreryError(
           "AGENT_PROTOCOL",
-          `agent ${agent.id}: Codex answered account/read with a shape ORCA does not know`,
+          `agent ${agent.id}: Codex answered account/read with a shape Orrery does not know`,
           {
             agentId: agent.id,
           },
         );
       c.account = account;
-      // ORCA's hook, when installed, is admitted against this very process before any thread
+      // Orrery's hook, when installed, is admitted against this very process before any thread
       // starts or resumes on it; a restart that cannot be admitted ends the session (#1161).
       // The admission is bound to this connection: a close, a cancel or the process ending
       // stops the probe, and the caller's own outcome (closed, cancelled) is reported as such,
@@ -3174,20 +3174,20 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       if (opts.nativeToolHook) {
         const before = stopped();
         if (before) throw before;
-        if (lifetime.signal.aborted) throw client.closed ?? new OrcaError("AGENT_TRANSPORT", "the app-server closed");
+        if (lifetime.signal.aborted) throw client.closed ?? new OrreryError("AGENT_TRANSPORT", "the app-server closed");
         try {
           await opts.nativeToolHook.admit(proc.pid, lifetime.signal);
         } catch (error) {
           const why = stopped();
           if (why) throw why;
           if (lifetime.signal.aborted) throw client.closed ?? error;
-          if (replacement && error instanceof OrcaError && error.code === "NOT_SUPPORTED") breakSession(error);
+          if (replacement && error instanceof OrreryError && error.code === "NOT_SUPPORTED") breakSession(error);
           throw error;
         }
         const late = stopped();
         if (late) throw late;
       }
-      // ORCA's gate, the only executor the thread will have (#1171), is attached to this very
+      // Orrery's gate, the only executor the thread will have (#1171), is attached to this very
       // process and reported ready before any thread starts or resumes on it. A restart whose
       // gate cannot be attached ends the session: nothing falls back to Codex's own.
       if (opts.executor) {
@@ -3203,7 +3203,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           const why = stopped();
           if (why) throw why;
           if (lifetime.signal.aborted) throw client.closed ?? error;
-          if (replacement && error instanceof OrcaError && error.code === "NOT_SUPPORTED") breakSession(error);
+          if (replacement && error instanceof OrreryError && error.code === "NOT_SUPPORTED") breakSession(error);
           throw error;
         }
         const late = stopped();
@@ -3212,10 +3212,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       return c;
     } catch (error) {
       // Codex stopped answering before the handshake finished. Its stderr may hold the user's
-      // own profile, paths or provider diagnostics, which ORCA does not know to redact, so the
-      // failure names only a fixed diagnosis for output ORCA recognizes, and says whether the
-      // process was seen to exit on its own before ORCA stopped it.
-      if (client.closed !== undefined && error instanceof OrcaError && error.code === "AGENT_TRANSPORT") {
+      // own profile, paths or provider diagnostics, which Orrery does not know to redact, so the
+      // failure names only a fixed diagnosis for output Orrery recognizes, and says whether the
+      // process was seen to exit on its own before Orrery stopped it.
+      if (client.closed !== undefined && error instanceof OrreryError && error.code === "AGENT_TRANSPORT") {
         const exit = await exitedWithin(proc.exited, STARTUP_EXIT_WAIT_MS);
         client.close("closed after a refused open");
         return fail((stopped: boolean) => codexStartupFailure(agent.id, exit, stopped, proc.stderrTail()));
@@ -3231,16 +3231,16 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     approvalsReviewer: "user" as const,
     sandbox: opts.thread.sandbox,
   });
-  /** The thread Codex answered with, refused unless it is what ORCA asked for. */
+  /** The thread Codex answered with, refused unless it is what Orrery asked for. */
   const acceptThread = (method: string, answer: unknown, want?: string) => {
     const t = isObject(answer) ? answer : {};
     const thread = isObject(t.thread) ? t.thread : {};
     if (typeof thread.id !== "string" || !thread.id)
-      throw new OrcaError("AGENT_PROTOCOL", `agent ${agent.id}: ${method} answered without a thread id`);
+      throw new OrreryError("AGENT_PROTOCOL", `agent ${agent.id}: ${method} answered without a thread id`);
     const refuse = (what: string, got: unknown) =>
-      new OrcaError(
+      new OrreryError(
         "NOT_SUPPORTED",
-        `agent ${agent.id}: Codex ${method === "thread/start" ? "started" : method === "thread/fork" ? "forked" : "resumed"} the thread with ${what} ${JSON.stringify(got)}, not what ORCA asked for. ORCA refuses the session.`,
+        `agent ${agent.id}: Codex ${method === "thread/start" ? "started" : method === "thread/fork" ? "forked" : "resumed"} the thread with ${what} ${JSON.stringify(got)}, not what Orrery asked for. Orrery refuses the session.`,
         { agentId: agent.id, [what.replace(/ /g, "_")]: got ?? null },
       );
     if (want !== undefined && thread.id !== want) throw refuse("thread id", thread.id);
@@ -3259,24 +3259,24 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       const problem = codexGateThreadProblem(thread, opts.cwd, roots);
       if (problem)
         throw configRefusal(
-          new OrcaError(
+          new OrreryError(
             "NOT_SUPPORTED",
-            `agent ${agent.id}: ${problem}. On the exec gate route ORCA's gate is the thread's only executor; ORCA refuses the session.`,
+            `agent ${agent.id}: ${problem}. On the exec gate route Orrery's gate is the thread's only executor; Orrery refuses the session.`,
             { agentId: agent.id, reason: "codex-gate-environment" },
           ),
         );
     }
-    // On an SSH host ORCA's protected files are this machine's: the roots there are checked
+    // On an SSH host Orrery's protected files are this machine's: the roots there are checked
     // against them as here when the host shares this machine's view of its files; anything else
     // that can write is refused (`codexSshSeparation`).
     const overlap = remote ? remoteOverlap(roots) : codexWritableRootsProblem(roots, opts.protectedPaths ?? []);
     if (overlap)
       throw configRefusal(
-        new OrcaError("NOT_SUPPORTED", `agent ${agent.id}: ${overlap}. ORCA refuses the session.`, {
+        new OrreryError("NOT_SUPPORTED", `agent ${agent.id}: ${overlap}. Orrery refuses the session.`, {
           agentId: agent.id,
         }),
       );
-    // The sandbox ORCA just checked is the one a command step runs in (#1180).
+    // The sandbox Orrery just checked is the one a command step runs in (#1180).
     checkedSandbox = structuredClone(t.sandbox) as SandboxPolicy;
     return {
       id: thread.id,
@@ -3286,42 +3286,42 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     };
   };
   /**
-   * On an SSH host: why the thread's writable roots may reach ORCA's protected files, or
+   * On an SSH host: why the thread's writable roots may reach Orrery's protected files, or
    * undefined. A read-only thread has none. Otherwise the host must share this machine's kernel
-   * and mount namespace, so the roots are checked as here; on another kernel ORCA has no trusted
+   * and mount namespace, so the roots are checked as here; on another kernel Orrery has no trusted
    * evidence of where the host's storage lives, so a session there that can write is refused.
    */
   const remoteOverlap = (roots: readonly string[]): string | undefined => {
     const guarded = opts.protectedPaths ?? [];
     if (guarded.length === 0 || roots.length === 0) return undefined;
     const start = remoteStart;
-    if (!start) return `ORCA has no report from host ${opts.host.id} to check the thread's writable roots against`;
+    if (!start) return `Orrery has no report from host ${opts.host.id} to check the thread's writable roots against`;
     const separation = codexSshSeparation(opts.host.id, start.view, (opts.remoteLocalView ?? codexLocalView)());
     if (separation === "same-view") return codexWritableRootsProblem(roots, guarded);
-    return `ORCA cannot establish that the thread's writable roots on host ${opts.host.id} are apart from its protected files (${separation.problem})`;
+    return `Orrery cannot establish that the thread's writable roots on host ${opts.host.id} are apart from its protected files (${separation.problem})`;
   };
   /**
    * Refusals of what Codex would run with: its config, or the sandbox a thread came back with.
    * On a restart these stop the session; a request that failed or was cut short is not one.
    */
   function foreignEnvironmentRefusal() {
-    return new OrcaError(
+    return new OrreryError(
       "NOT_SUPPORTED",
       opts.executor
-        ? `agent ${agent.id}: Codex connected a thread to an environment other than ORCA's gate, the only executor on this route; ORCA stops the session`
-        : `agent ${agent.id}: Codex connected a thread to an environment other than this machine, whose filesystem ORCA's checks do not read; ORCA stops the session`,
+        ? `agent ${agent.id}: Codex connected a thread to an environment other than Orrery's gate, the only executor on this route; Orrery stops the session`
+        : `agent ${agent.id}: Codex connected a thread to an environment other than this machine, whose filesystem Orrery's checks do not read; Orrery stops the session`,
       { agentId: agent.id, reason: "codex-foreign-environment" },
     );
   }
   function executorLostRefusal() {
-    return new OrcaError(
+    return new OrreryError(
       "NOT_SUPPORTED",
-      `agent ${agent.id}: Codex lost its connection to ORCA's gate, the thread's only executor; ORCA stops the session rather than run anything elsewhere`,
+      `agent ${agent.id}: Codex lost its connection to Orrery's gate, the thread's only executor; Orrery stops the session rather than run anything elsewhere`,
       { agentId: agent.id, reason: "codex-executor-lost" },
     );
   }
   const configRefusals = new WeakSet<object>();
-  const configRefusal = (error: OrcaError) => {
+  const configRefusal = (error: OrreryError) => {
     configRefusals.add(error);
     return error;
   };
@@ -3344,9 +3344,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         [...mcpNames],
       );
     } catch (error) {
-      throw configRefusal(error as OrcaError);
+      throw configRefusal(error as OrreryError);
     }
-    // On the thread: the MCP servers Codex runs for it are ORCA's only (#1163). One still
+    // On the thread: the MCP servers Codex runs for it are Orrery's only (#1163). One still
     // starting is not listed yet; its startup report is checked as it comes.
     if (thread) {
       const foreign: string[] = [];
@@ -3360,7 +3360,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         const next = (answer as { nextCursor?: unknown }).nextCursor;
         if (next === null || next === undefined) break;
         if (typeof next !== "string" || page >= 20)
-          throw new OrcaError("AGENT_PROTOCOL", `agent ${agent.id}: mcpServerStatus/list did not end`, {
+          throw new OrreryError("AGENT_PROTOCOL", `agent ${agent.id}: mcpServerStatus/list did not end`, {
             agentId: agent.id,
           });
         cursor = next;
@@ -3374,7 +3374,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     logger.info("Codex's effective config verified", { ...verified });
     opts.onVerifiedConfig?.(verified);
   };
-  /** `thread/resume` of `want` on `c`, with ORCA's policy, history left to `thread/turns/list`. */
+  /** `thread/resume` of `want` on `c`, with Orrery's policy, history left to `thread/turns/list`. */
   const resumeOn = async (c: Connection, want: string) =>
     acceptThread(
       "thread/resume",
@@ -3383,7 +3383,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         ...policyParams(),
         // The gate alone, again: a resumed thread is not trusted to keep what it had (#1171).
         ...(opts.executor ? { environments: codexGateEnvironments(opts.cwd) } : {}),
-        // Servers run per thread: a resumed thread is given ORCA's again (#1163).
+        // Servers run per thread: a resumed thread is given Orrery's again (#1163).
         ...(c.mcpServers ? { config: { mcp_servers: c.mcpServers } } : {}),
         ...(model ? { model } : {}),
         excludeTurns: true,
@@ -3434,8 +3434,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         if (conn.client.closed) throw conn.client.closed;
         if (opts.requireContextRecovery) throw codexRecoveryFailure("load-failed");
         // The provider's own words stay out of the log, as out of the recovery failure.
-        logger.warn("Codex could not resume the thread; ORCA starts a new one", {
-          code: error instanceof OrcaError ? error.code : error instanceof CodexRpcError ? error.code : "unknown",
+        logger.warn("Codex could not resume the thread; Orrery starts a new one", {
+          code: error instanceof OrreryError ? error.code : error instanceof CodexRpcError ? error.code : "unknown",
         });
         opened = undefined;
         threadId = "";
@@ -3471,7 +3471,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         const ids: string[] = [];
         const history = await codexThreadHistory(conn.client, threadId, agent.id, ids);
         if (ids.at(-1) !== fork.at)
-          throw new OrcaError(
+          throw new OrreryError(
             "AGENT_PROTOCOL",
             `agent ${agent.id}: the fork does not end at the turn it was asked for`,
           );
@@ -3482,12 +3482,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         continuity = { mode: "loaded", reason: "load-supported" };
       } catch (error) {
         if (conn.client.closed) throw conn.client.closed;
-        // A thread that is not what ORCA asked for, or that meets the source's workspace, is refused as such.
-        if (error instanceof OrcaError && (error.code === "NOT_SUPPORTED" || error.code === "CONFIG_INVALID"))
+        // A thread that is not what Orrery asked for, or that meets the source's workspace, is refused as such.
+        if (error instanceof OrreryError && (error.code === "NOT_SUPPORTED" || error.code === "CONFIG_INVALID"))
           throw error;
         // Never a fresh thread instead: without the shared history it is not a fork.
         logger.warn("Codex could not fork the thread", {
-          code: error instanceof OrcaError ? error.code : error instanceof CodexRpcError ? error.code : "unknown",
+          code: error instanceof OrreryError ? error.code : error instanceof CodexRpcError ? error.code : "unknown",
         });
         throw codexRecoveryFailure("load-failed");
       }
@@ -3498,21 +3498,21 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       // project as trusted into the user's own config.toml (0.171.0
       // `thread_processor.rs`, `requested_cwd.is_some() && …`), a lasting change to their
       // profile that also puts the project's config, hooks and exec policies in force. The
-      // thread's cwd is still checked against ORCA's in the answer.
+      // thread's cwd is still checked against Orrery's in the answer.
       const { cwd: _cwd, ...startPolicy } = policyParams();
       const params: ThreadStartParams & { environments?: { environmentId: string; cwd: string }[] } = {
         ...startPolicy,
-        // ORCA's gate as the only executor (#1171), an experimental parameter.
+        // Orrery's gate as the only executor (#1171), an experimental parameter.
         ...(opts.executor ? { environments: codexGateEnvironments(opts.cwd) } : {}),
         ...(agent.defaultModel ? { model: agent.defaultModel } : {}),
-        // ORCA's MCP servers, in the request and never on the command line: their environment
+        // Orrery's MCP servers, in the request and never on the command line: their environment
         // can carry secrets (#1163).
         ...(conn.mcpServers
           ? { config: { mcp_servers: conn.mcpServers } as NonNullable<ThreadStartParams["config"]> }
           : {}),
-        // Experimental, so not in the stable types ORCA pins (#1173).
-        ...(opts.orcaTools
-          ? ({ dynamicTools: codexOrcaToolSpecs({ read: opts.orcaTools.read === true }) } as Partial<ThreadStartParams>)
+        // Experimental, so not in the stable types Orrery pins (#1173).
+        ...(opts.orreryTools
+          ? ({ dynamicTools: codexOrreryToolSpecs({ read: opts.orreryTools.read === true }) } as Partial<ThreadStartParams>)
           : {}),
       };
       if (conn.foreignEnvironment) throw foreignEnvironmentRefusal();
@@ -3532,9 +3532,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   while (conn.accountUpdated) {
     const now = await rereadAccount(conn);
     const refusal = !now
-      ? new OrcaError(
+      ? new OrreryError(
           "AGENT_TRANSPORT",
-          `agent ${agent.id}: Codex reported its account changed during the open, and ORCA could not read it again`,
+          `agent ${agent.id}: Codex reported its account changed during the open, and Orrery could not read it again`,
           { agentId: agent.id },
         )
       : now.signedOut
@@ -3572,7 +3572,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           commands: [...unsettled].map((k) => k.split("\0")[1]),
         });
       wakeRestart?.();
-      starting?.client?.close("closed by ORCA: the session closed during a restart");
+      starting?.client?.close("closed by Orrery: the session closed during a restart");
       const c = conn;
       if (c && !c.client.closed) {
         await c.client.request("thread/unsubscribe", { threadId }, { timeoutMs: 5_000 }).catch(() => undefined);
@@ -3595,11 +3595,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    */
   const stopNow = () => {
     closing = true;
-    for (const o of owned) if (o.client && !o.client.closed) o.client.close("closed by ORCA: the session stopped");
+    for (const o of owned) if (o.client && !o.client.closed) o.client.close("closed by Orrery: the session stopped");
     return terminate();
   };
   /** The session takes no further prompt, and stops. */
-  function breakSession(error: OrcaError) {
+  function breakSession(error: OrreryError) {
     broken ??= error;
     void stopNow().catch(() => undefined);
   }
@@ -3607,7 +3607,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   // Codex may have exited between its last answer and here.
   if (conn.client.closed) connectionClosed(conn, conn.client.closed);
   // The caller's word that its gate or the gate's executor is gone (#1171). Codex learns it only
-  // when it next connects, and then waits on its own retries with the turn unanswered; ORCA ends
+  // when it next connects, and then waits on its own retries with the turn unanswered; Orrery ends
   // the session at once instead, and takes no further prompt.
   // (Function declarations: `terminate` may stop watching before the open got this far.)
   function onExecutorLost() {
@@ -3627,7 +3627,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * A failed restart counts against the budget like an exit.
    */
   /** The session's failure, read fresh (TypeScript narrows `broken` across awaits). */
-  const isBroken = (): OrcaError | undefined => broken;
+  const isBroken = (): OrreryError | undefined => broken;
   /** A restart given up because its prompt was cancelled: not a crash, and the prompt ends cancelled. */
   class RestartCancelled extends Error {}
   /**
@@ -3639,9 +3639,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       await c.cleanup();
     } catch {
       breakSession(
-        new OrcaError(
+        new OrreryError(
           "AGENT_TRANSPORT",
-          `agent ${agent.id}: the Codex app-server ${which} could not be confirmed gone, so ORCA does not ` +
+          `agent ${agent.id}: the Codex app-server ${which} could not be confirmed gone, so Orrery does not ` +
             `start another on its thread and stops the session`,
           { agentId: agent.id, stderr: c.proc.stderrTail() },
         ),
@@ -3652,7 +3652,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   const restart = async (turn: ActiveTurn): Promise<Connection> => {
     const stopped = () =>
       isBroken() ??
-      (closing ? new OrcaError("RUN_STATE", "the session closed during the restart") : undefined) ??
+      (closing ? new OrreryError("RUN_STATE", "the session closed during the restart") : undefined) ??
       (turn.cancelReason ? new RestartCancelled(turn.cancelReason) : undefined);
     const n = recentCrashes();
     const wait = n === 0 ? 0 : limits.backoffMs[Math.min(n, limits.backoffMs.length) - 1]!;
@@ -3671,7 +3671,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       const refused = (error: unknown): never => {
         const why = stopped();
         if (why) throw why;
-        if (error instanceof OrcaError && configRefusals.has(error)) breakSession(error);
+        if (error instanceof OrreryError && configRefusals.has(error)) breakSession(error);
         throw error;
       };
       // The account the replacement runs on, re-read if Codex reported a change since: another
@@ -3681,7 +3681,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         while (live.accountUpdated)
           if (!(await rereadAccount(live)))
             refused(
-              new OrcaError("AGENT_TRANSPORT", `agent ${agent.id}: ORCA could not read the restarted Codex's account`),
+              new OrreryError("AGENT_TRANSPORT", `agent ${agent.id}: Orrery could not read the restarted Codex's account`),
             );
         const switched = sessionAccount.identity ? accountRefusal(live.account, sessionAccount.identity) : undefined;
         if (switched) refused(configRefusal(switched));
@@ -3720,14 +3720,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       const replacement = c ?? starting;
       if (replacement) {
         replacement.client?.close("closed after a failed restart");
-        await confirmGone(replacement, "ORCA was starting");
+        await confirmGone(replacement, "Orrery was starting");
       }
       const why = stopped();
       if (why) throw why;
       crashes.push(clock.now());
-      const failure = new OrcaError(
+      const failure = new OrreryError(
         "AGENT_TRANSPORT",
-        `agent ${agent.id}: ORCA could not restart the Codex app-server: ${(error as Error).message}`,
+        `agent ${agent.id}: Orrery could not restart the Codex app-server: ${(error as Error).message}`,
         { agentId: agent.id },
       );
       if (recentCrashes() >= limits.crashLimit) {
@@ -3742,13 +3742,13 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
 
   /**
    * Whether a cancelled turn's commands are known to have ended (#1299). Codex's `interrupted`
-   * says the turn stopped, not that a command it started did: ORCA waits up to the cancel grace
+   * says the turn stopped, not that a command it started did: Orrery waits up to the cancel grace
    * for Codex to report each command in flight at the cancel ended. One still open then may run
    * on, so the session takes no further prompt until Codex reports it ended.
    */
   /**
    * Once a turn of the session's thread ended, however it ended, the subagents still working for
-   * it are stopped (#1183): ORCA waits up to the cancel grace for Codex to report their turns and
+   * it are stopped (#1183): Orrery waits up to the cancel grace for Codex to report their turns and
    * commands ended. A command still open then may run on, so, as for a cancelled turn's (#1299),
    * the session takes no further prompt until Codex reports it ended.
    */
@@ -3761,7 +3761,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const running = subagentsOf(root);
     if (!running.length && !open().length) return;
     if (running.length)
-      logger.warn("Codex subagents were still working when the step's turn ended; ORCA stops them", {
+      logger.warn("Codex subagents were still working when the step's turn ended; Orrery stops them", {
         agentId: agent.id,
         subagents: running.map((s) => s.path),
       });
@@ -3853,7 +3853,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     const c = conn;
     if (!c) {
       wakeRestart?.();
-      starting?.client?.close("closed by ORCA: the prompt was cancelled during a restart");
+      starting?.client?.close("closed by Orrery: the prompt was cancelled during a restart");
       return;
     }
     const interrupt = () => {
@@ -3865,7 +3865,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     // Before turn/start answers there is no turn id yet; the prompt sends the interrupt then.
     interrupt();
     turn.grace = setTimeout(() => {
-      const err = new OrcaError(
+      const err = new OrreryError(
         "AGENT_TRANSPORT",
         `agent '${agent.id}' did not end its turn within ${cancelGraceMs}ms of turn/interrupt (${reason}); killing it`,
         { reason, stderr: c.proc.stderrTail() },
@@ -3881,15 +3881,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   const rewindThread = async (at: string | undefined): Promise<{ removedTurns: number }> => {
     const c = conn;
     if (!c)
-      throw new OrcaError("RUN_STATE", `agent ${agent.id}: Codex is not running for this session; it is not rewound`, {
+      throw new OrreryError("RUN_STATE", `agent ${agent.id}: Codex is not running for this session; it is not rewound`, {
         agentId: agent.id,
       });
-    // The thread's turns as Codex has them now, so no turn ORCA did not start survives the rewind.
+    // The thread's turns as Codex has them now, so no turn Orrery did not start survives the rewind.
     const ids: string[] = [];
     await codexThreadHistory(c.client, threadId, agent.id, ids);
     const keep = at === undefined ? 0 : ids.indexOf(at) + 1;
     if (keep === 0 && at !== undefined)
-      throw new OrcaError("RUN_STATE", `agent ${agent.id}: the thread has no turn ${at} to rewind to`, {
+      throw new OrreryError("RUN_STATE", `agent ${agent.id}: the thread has no turn ${at} to rewind to`, {
         agentId: agent.id,
       });
     const removed = ids.length - keep;
@@ -3898,15 +3898,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       return { removedTurns: 0 };
     }
     if (active || conn !== c || closing || broken)
-      throw new OrcaError("RUN_STATE", `agent ${agent.id}: the session changed while it was being rewound`, {
+      throw new OrreryError("RUN_STATE", `agent ${agent.id}: the session changed while it was being rewound`, {
         agentId: agent.id,
       });
     /** The revert's outcome is unknown: the thread's history is unknown, so the session stops. */
     const unknown = (what: string) => {
-      const stop = new OrcaError(
+      const stop = new OrreryError(
         "AGENT_TRANSPORT",
         `agent ${agent.id}: thread/revert got ${what}, so the thread's history is unknown; ` +
-          `ORCA stops the session and takes no further prompt on it`,
+          `Orrery stops the session and takes no further prompt on it`,
         { agentId: agent.id },
       );
       breakSession(stop);
@@ -3918,7 +3918,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     } catch (error) {
       // Codex refused: the history is as it was.
       if (error instanceof CodexRpcError)
-        throw new OrcaError("AGENT_PROTOCOL", `agent ${agent.id}: Codex refused thread/revert: ${error.message}`, {
+        throw new OrreryError("AGENT_PROTOCOL", `agent ${agent.id}: Codex refused thread/revert: ${error.message}`, {
           agentId: agent.id,
           code: error.code,
         });
@@ -3931,7 +3931,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     try {
       await codexThreadHistory(c.client, threadId, agent.id, after);
     } catch {
-      throw unknown("a history ORCA could not read back");
+      throw unknown("a history Orrery could not read back");
     }
     const kept = ids.slice(0, keep);
     if (after.length !== kept.length || after.some((id, n) => id !== kept[n]))
@@ -3945,51 +3945,51 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
 
   /**
    * A command step (#1180): `command` run with Codex's `command/exec` in the thread's own sandbox,
-   * as ORCA checked it, without a model turn. ORCA's policy decides it first, as it would the
+   * as Orrery checked it, without a model turn. Orrery's policy decides it first, as it would the
    * agent's own command, a person asked when it says ask; a command not allowed is not sent.
    * Cancelled or out of time, the command is terminated; one Codex does not report ended within
    * the cancel grace may still run, so the session takes nothing further.
    */
   const runCommand = async (command: readonly string[], options: CommandOptions): Promise<CommandResult> => {
     // command/exec runs on Codex's own executor, never through a thread's environment: on the
-    // exec gate route (#1171), where ORCA's gate is the only executor, it would bypass the gate.
+    // exec gate route (#1171), where Orrery's gate is the only executor, it would bypass the gate.
     if (opts.executor)
-      throw new OrcaError(
+      throw new OrreryError(
         "NOT_SUPPORTED",
-        `agent ${agent.id}: a command step is not supported on the exec gate route, since Codex's command/exec does not run through ORCA's gate`,
+        `agent ${agent.id}: a command step is not supported on the exec gate route, since Codex's command/exec does not run through Orrery's gate`,
         { agentId: agent.id, reason: "codex-gate-command" },
       );
     if (broken) throw broken;
-    if (closing) throw new OrcaError("RUN_STATE", "the session is closed");
-    if (active) throw new OrcaError("RUN_STATE", "a prompt turn is already active on this session");
-    if (runningCommand) throw new OrcaError("RUN_STATE", "a command step is already running on this session");
-    if (rewinding) throw new OrcaError("RUN_STATE", "the session's thread is being rewound");
+    if (closing) throw new OrreryError("RUN_STATE", "the session is closed");
+    if (active) throw new OrreryError("RUN_STATE", "a prompt turn is already active on this session");
+    if (runningCommand) throw new OrreryError("RUN_STATE", "a command step is already running on this session");
+    if (rewinding) throw new OrreryError("RUN_STATE", "the session's thread is being rewound");
     if (cancelNotCarriedOut || unsettled.size)
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_STATE",
-        `agent ${agent.id}: a command ORCA stopped may still have run or be running; ORCA runs nothing further on this session`,
+        `agent ${agent.id}: a command Orrery stopped may still have run or be running; Orrery runs nothing further on this session`,
         { agentId: agent.id, reason: "codex-cancel-unconfirmed" },
       );
     if (command.length === 0 || command.some((w) => typeof w !== "string") || !command[0])
-      throw new OrcaError("NOT_SUPPORTED", `agent ${agent.id}: a command step needs a command to run`, {
+      throw new OrreryError("NOT_SUPPORTED", `agent ${agent.id}: a command step needs a command to run`, {
         agentId: agent.id,
       });
     const c = conn;
     const sandbox = checkedSandbox;
     if (!c || !sandbox)
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_STATE",
         `agent ${agent.id}: Codex is not running for this session; a command step runs only while it is`,
         { agentId: agent.id },
       );
-    if (options.signal?.aborted) throw new OrcaError("CANCELLED", String(options.signal.reason ?? "cancelled"));
-    const processId = `orca-${randomUUID()}`;
+    if (options.signal?.aborted) throw new OrreryError("CANCELLED", String(options.signal.reason ?? "cancelled"));
+    const processId = `orrery-${randomUUID()}`;
     const mine = { processId };
     runningCommand = mine;
     const started = clock.now();
     const toolCallId = `command:${processId}`;
     try {
-      // ORCA's policy first, exactly as for the agent's own command.
+      // Orrery's policy first, exactly as for the agent's own command.
       const request = codexCommandStepRequest(id, toolCallId, command, opts.cwd);
       const title = request.toolCall.title ?? "";
       const asks = new AbortController();
@@ -4041,11 +4041,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       } finally {
         options.signal?.removeEventListener("abort", onAbort);
       }
-      if (options.signal?.aborted) throw new OrcaError("CANCELLED", String(options.signal.reason ?? "cancelled"));
+      if (options.signal?.aborted) throw new OrreryError("CANCELLED", String(options.signal.reason ?? "cancelled"));
       if (!allowed) return { outcome: "denied", decision, durationMs: clock.now() - started };
       const brokenSince = isBroken();
       if (brokenSince) throw brokenSince;
-      if (closing || conn !== c) throw new OrcaError("RUN_STATE", "the session ended before the command step ran");
+      if (closing || conn !== c) throw new OrreryError("RUN_STATE", "the session ended before the command step ran");
       emit({
         sessionUpdate: "tool_call",
         toolCallId,
@@ -4065,7 +4065,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           outputBytesCap: COMMAND_OUTPUT_CAP,
           ...(timeoutMs ? { timeoutMs } : { disableTimeout: true }),
         },
-        // Codex answers once the process exits: ORCA waits as long as Codex lets it run, and a grace.
+        // Codex answers once the process exits: Orrery waits as long as Codex lets it run, and a grace.
         { timeoutMs: (timeoutMs ?? 24 * 3600_000) + cancelGraceMs },
       );
       exec.catch(() => undefined);
@@ -4101,14 +4101,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               : { stopped: "unconfirmed", reason: "codex-cancel-unconfirmed", mayStillRun: true },
           });
           if (!ended) {
-            const error = new OrcaError(
+            const error = new OrreryError(
               "AGENT_TRANSPORT",
-              `agent ${agent.id}: Codex did not report the command step ended after ORCA stopped it; it may still be running, so ORCA stops the session`,
+              `agent ${agent.id}: Codex did not report the command step ended after Orrery stopped it; it may still be running, so Orrery stops the session`,
               { agentId: agent.id, reason: "codex-cancel-unconfirmed" },
             );
             breakSession(error);
           }
-          throw new OrcaError(
+          throw new OrreryError(
             "CANCELLED",
             ended
               ? String(options.signal?.reason ?? "cancelled")
@@ -4118,16 +4118,16 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         }
         answer = first;
       } catch (error) {
-        if (error instanceof OrcaError && error.code === "CANCELLED") throw error;
+        if (error instanceof OrreryError && error.code === "CANCELLED") throw error;
         emit({ sessionUpdate: "tool_call_update", toolCallId, status: "failed" });
         // Codex refused it: it did not run. Any other failure leaves whether it ran unknown.
         if (error instanceof CodexRpcError)
-          throw new OrcaError("AGENT_PROTOCOL", `agent ${agent.id}: Codex refused command/exec: ${error.message}`, {
+          throw new OrreryError("AGENT_PROTOCOL", `agent ${agent.id}: Codex refused command/exec: ${error.message}`, {
             code: error.code,
           });
-        const unknown = new OrcaError(
+        const unknown = new OrreryError(
           "AGENT_TRANSPORT",
-          `agent ${agent.id}: command/exec got no usable answer (${(error as Error).message}), so whether the command still runs is unknown; ORCA stops the session`,
+          `agent ${agent.id}: command/exec got no usable answer (${(error as Error).message}), so whether the command still runs is unknown; Orrery stops the session`,
           { agentId: agent.id, reason: "codex-cancel-unconfirmed" },
         );
         breakSession(unknown);
@@ -4137,7 +4137,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       }
       if (commandExecAnswerProblem(answer) !== undefined || !isObject(answer)) {
         c.client.closeOnProtocolError("a command/exec answer without its exit code and output");
-        throw new OrcaError(
+        throw new OrreryError(
           "AGENT_PROTOCOL",
           `agent ${agent.id}: command/exec answered without its exit code and output`,
         );
@@ -4167,15 +4167,15 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * applies from the next turn (`turn/start` carries it). No control here reaches the approval
    * policy, the approvals reviewer or the sandbox: those stay what `policyParams` set. There is
    * no MCP reload: Codex's `config/mcpServer/reload` reads its config at the call and starts any
-   * server added there, and ORCA cannot bind that config to what it admitted (Cal, PR 1639).
+   * server added there, and Orrery cannot bind that config to what it admitted (Cal, PR 1639).
    */
   const LIVE_PART_MS = 5_000;
   const liveConnection = (): Connection => {
     if (broken) throw broken;
-    if (closing) throw new OrcaError("RUN_STATE", "the session is closed");
+    if (closing) throw new OrreryError("RUN_STATE", "the session is closed");
     const c = conn;
     if (!c || c.client.closed || restarting)
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_STATE",
         `agent ${agent.id}: the Codex app-server is restarting; try again once it runs`,
         {
@@ -4190,11 +4190,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    */
   const stillOn = (c: Connection, scope: LiveControlScope | undefined) => {
     if (scope && !scope.held())
-      throw new OrcaError("RUN_STATE", `agent ${agent.id}: the step let go of the session; nothing was changed`, {
+      throw new OrreryError("RUN_STATE", `agent ${agent.id}: the step let go of the session; nothing was changed`, {
         agentId: agent.id,
       });
     if (conn !== c || c.client.closed || broken || closing)
-      throw new OrcaError(
+      throw new OrreryError(
         "RUN_STATE",
         `agent ${agent.id}: the session changed while the control was read; nothing was changed`,
         {
@@ -4207,10 +4207,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     try {
       return codexListedModels(await c.client.request("model/list", {}, { timeoutMs: LIVE_PART_MS }));
     } catch {
-      throw new OrcaError("AGENT_PROTOCOL", `agent ${agent.id}: Codex did not list its models`, { agentId: agent.id });
+      throw new OrreryError("AGENT_PROTOCOL", `agent ${agent.id}: Codex did not list its models`, { agentId: agent.id });
     }
   };
-  /** One page-bounded read of ORCA's MCP servers on the thread. */
+  /** One page-bounded read of Orrery's MCP servers on the thread. */
   const listMcpServers = async (c: Connection) => {
     const servers: LiveSessionDiagnostics["mcpServers"] = [];
     let cursor: string | null = null;
@@ -4235,18 +4235,18 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   const giveGuidance = (text: string, signal?: AbortSignal, scope?: LiveControlScope): Promise<SteerResult> =>
     redacted(async (): Promise<SteerResult> => {
       const words = text.trim();
-      if (!words) throw new OrcaError("NOT_SUPPORTED", "there is nothing to send: the guidance is empty");
+      if (!words) throw new OrreryError("NOT_SUPPORTED", "there is nothing to send: the guidance is empty");
       /** The caller's cancel and the session, checked again before each thing the call changes. */
-      const stopped = (): OrcaError | undefined => {
-        if (signal?.aborted) return new OrcaError("CANCELLED", String(signal.reason ?? "cancelled"));
+      const stopped = (): OrreryError | undefined => {
+        if (signal?.aborted) return new OrreryError("CANCELLED", String(signal.reason ?? "cancelled"));
         if (scope && !scope.held())
-          return new OrcaError("RUN_STATE", `agent ${agent.id}: the step let go of the session; nothing was sent`, {
+          return new OrreryError("RUN_STATE", `agent ${agent.id}: the step let go of the session; nothing was sent`, {
             agentId: agent.id,
           });
         if (broken) return broken;
-        if (closing) return new OrcaError("RUN_STATE", "the session is closed");
+        if (closing) return new OrreryError("RUN_STATE", "the session is closed");
         if (cancelNotCarriedOut || unsettled.size)
-          return new OrcaError(
+          return new OrreryError(
             "RUN_STATE",
             `agent ${agent.id}: the session takes no further prompt, so it takes no guidance`,
             { agentId: agent.id },
@@ -4273,7 +4273,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       if (!turn.turnId) {
         let onAbort: (() => void) | undefined;
         const aborted = new Promise<never>((_, reject) => {
-          onAbort = () => reject(new OrcaError("CANCELLED", String(signal?.reason ?? "cancelled")));
+          onAbort = () => reject(new OrreryError("CANCELLED", String(signal?.reason ?? "cancelled")));
           signal?.addEventListener("abort", onAbort, { once: true });
         });
         aborted.catch(() => undefined);
@@ -4360,7 +4360,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       redacted(async (): Promise<LiveSessionControlOutcome> => {
         const c = liveConnection();
         const refuse = (message: string, details: Record<string, unknown> = {}) =>
-          new OrcaError("NOT_SUPPORTED", `agent ${agent.id}: ${message}`, { agentId: agent.id, ...details });
+          new OrreryError("NOT_SUPPORTED", `agent ${agent.id}: ${message}`, { agentId: agent.id, ...details });
         switch (control.kind) {
           case "model": {
             const listed = codexVisibleModels(await listModels(c), model);
@@ -4435,14 +4435,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     rewindConversation: (at) =>
       redacted(async () => {
         if (broken) throw broken;
-        if (closing) throw new OrcaError("RUN_STATE", "the session is closed");
+        if (closing) throw new OrreryError("RUN_STATE", "the session is closed");
         // Codex would take a running turn's history away under it (0.171.0 accepts the revert).
-        if (active) throw new OrcaError("RUN_STATE", "a prompt turn is active on this session; rewind once it ends");
+        if (active) throw new OrreryError("RUN_STATE", "a prompt turn is active on this session; rewind once it ends");
         if (runningCommand)
-          throw new OrcaError("RUN_STATE", "a command step is running on this session; rewind once it ends");
-        if (rewinding) throw new OrcaError("RUN_STATE", "the session's thread is already being rewound");
+          throw new OrreryError("RUN_STATE", "a command step is running on this session; rewind once it ends");
+        if (rewinding) throw new OrreryError("RUN_STATE", "the session's thread is already being rewound");
         if (cancelNotCarriedOut || unsettled.size)
-          throw new OrcaError(
+          throw new OrreryError(
             "RUN_STATE",
             `agent ${agent.id}: the session takes no further prompt, so it is not rewound`,
             {
@@ -4460,35 +4460,35 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     prompt: (input, options: PromptOptions = {}) =>
       redacted(async (): Promise<TurnResult> => {
         if (broken) throw broken;
-        if (closing) throw new OrcaError("RUN_STATE", "the session is closed");
-        if (active) throw new OrcaError("RUN_STATE", "a prompt turn is already active on this session");
-        if (runningCommand) throw new OrcaError("RUN_STATE", "a command step is running on this session");
-        if (rewinding) throw new OrcaError("RUN_STATE", "the session's thread is being rewound");
+        if (closing) throw new OrreryError("RUN_STATE", "the session is closed");
+        if (active) throw new OrreryError("RUN_STATE", "a prompt turn is already active on this session");
+        if (runningCommand) throw new OrreryError("RUN_STATE", "a command step is running on this session");
+        if (rewinding) throw new OrreryError("RUN_STATE", "the session's thread is being rewound");
         if (cancelNotCarriedOut)
-          throw new OrcaError(
+          throw new OrreryError(
             "RUN_STATE",
-            `agent ${agent.id}: Codex ran a command to completion after ORCA cancelled its turn; ` +
-              `ORCA takes no further prompt on this session. Close it, and check what the command changed before going on`,
+            `agent ${agent.id}: Codex ran a command to completion after Orrery cancelled its turn; ` +
+              `Orrery takes no further prompt on this session. Close it, and check what the command changed before going on`,
             { agentId: agent.id, reason: "codex-cancel-not-carried-out" },
           );
         if (unsettled.size)
-          throw new OrcaError(
+          throw new OrreryError(
             "RUN_STATE",
             `agent ${agent.id}: a command from a cancelled turn may still be running (Codex has not reported it ended); ` +
-              `ORCA takes no further prompt on this session. Close it, and check the workspace before going on`,
+              `Orrery takes no further prompt on this session. Close it, and check the workspace before going on`,
             { agentId: agent.id, reason: "codex-cancel-unconfirmed", commands: unsettled.size },
           );
-        if (options.signal?.aborted) throw new OrcaError("CANCELLED", String(options.signal.reason ?? "cancelled"));
+        if (options.signal?.aborted) throw new OrreryError("CANCELLED", String(options.signal.reason ?? "cancelled"));
         // A code review (#1176) runs only on a thread that cannot write, and asks for no shape.
         const review = options.review;
         if (review && opts.thread.sandbox !== "read-only")
-          throw new OrcaError(
+          throw new OrreryError(
             "NOT_SUPPORTED",
             `agent ${agent.id}: a code review runs only in a session opened read-only; this one's sandbox is ${opts.thread.sandbox}`,
             { agentId: agent.id },
           );
         if (review && options.outputSchema)
-          throw new OrcaError("NOT_SUPPORTED", `agent ${agent.id}: a code review takes no output schema`, {
+          throw new OrreryError("NOT_SUPPORTED", `agent ${agent.id}: a code review takes no output schema`, {
             agentId: agent.id,
           });
         const reviewTarget = review ? codexReviewTarget(agent.id, review) : undefined;
@@ -4517,7 +4517,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         const blocks: acp.ContentBlock[] = typeof input === "string" ? [{ type: "text", text: input }] : [...input];
         const other = blocks.find((b) => b.type !== "text");
         if (other)
-          throw new OrcaError(
+          throw new OrreryError(
             "NOT_SUPPORTED",
             `agent ${agent.id}: the Codex app-server driver takes text prompts only, not ${other.type}`,
           );
@@ -4564,10 +4564,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         });
         /** turn/start's outcome is unknown: Codex may be running the turn, so the session stops. */
         const unknownStart = (what: string) => {
-          const error = new OrcaError(
+          const error = new OrreryError(
             "AGENT_TRANSPORT",
             `agent ${agent.id}: turn/start got ${what}, so whether Codex is running the turn is unknown; ` +
-              `ORCA stops the session and takes no further prompt on it`,
+              `Orrery stops the session and takes no further prompt on it`,
             { agentId: agent.id },
           );
           breakSession(error);
@@ -4596,7 +4596,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             const brokenSince = isBroken();
             if (brokenSince) throw brokenSince;
             if (accountProblem) throw accountProblem;
-            if (closing) throw new OrcaError("RUN_STATE", "the session is closed");
+            if (closing) throw new OrreryError("RUN_STATE", "the session is closed");
             const live = conn;
             if (live) {
               c = live;
@@ -4637,7 +4637,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
             if (turn.failed) throw error;
             // Codex answered with an error: it did not start the turn, and the session goes on.
             if (error instanceof CodexRpcError)
-              throw new OrcaError(
+              throw new OrreryError(
                 "AGENT_PROTOCOL",
                 `agent ${agent.id}: Codex refused ${review ? "review/start" : "turn/start"}: ${error.message}`,
                 {
@@ -4660,7 +4660,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           // work is for another turn is stopped before anything of it is answered (#1183).
           for (const sub of subagents.values())
             if (sub.turnId && sub.rootTurnId !== turnId && !cancelledTurns.has(sub.turnId)) {
-              logger.warn("Codex started a subagent turn for another turn than the step's; ORCA stops it", {
+              logger.warn("Codex started a subagent turn for another turn than the step's; Orrery stops it", {
                 agentId: agent.id,
                 path: sub.path,
               });
@@ -4724,7 +4724,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       redacted(async () => {
         const option = configOptions.find((o) => o.id === configId);
         if (!option || option.type !== "select" || typeof value !== "string")
-          throw new OrcaError(
+          throw new OrreryError(
             "AGENT_PROTOCOL",
             `agent '${agent.id}' has no option ${configId} that takes ${String(value)}`,
             {
@@ -4734,7 +4734,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           );
         const offered = option.options.flatMap((o) => ("group" in o ? o.options : [o])).some((o) => o.value === value);
         if (!offered)
-          throw new OrcaError("AGENT_PROTOCOL", `agent '${agent.id}' does not offer ${value} for ${configId}`, {
+          throw new OrreryError("AGENT_PROTOCOL", `agent '${agent.id}' does not offer ${value} for ${configId}`, {
             configId,
             value,
           });

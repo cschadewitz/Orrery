@@ -10,8 +10,8 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { RemoteResult } from "@orca/protocol/remote-access";
-import { CLI_ENTRY, startTestDaemon, type TestDaemon } from "@orca/testing/two-daemons";
+import type { RemoteResult } from "@orrery/protocol/remote-access";
+import { CLI_ENTRY, startTestDaemon, type TestDaemon } from "@orrery/testing/two-daemons";
 import { applyServerConfig, serverConfigEdits } from "../src/commands/remote-server-config.js";
 
 let server: TestDaemon;
@@ -67,27 +67,27 @@ describe("the server's configuration from this computer (#1233)", () => {
       id: "codex",
       name: "Codex",
       command: process.execPath,
-      args: ["/srv/orca/agents/codex/2.9.0/files/index.js"],
-      env: { CODEX_HOME: "/srv/orca/agents/codex/home" },
+      args: ["/srv/orrery/agents/codex/2.9.0/files/index.js"],
+      env: { CODEX_HOME: "/srv/orrery/agents/codex/home" },
     };
     const before = credentials().length;
     const outcome = await applyServerConfig({
       exec,
       url: server.url,
-      serverCommand: "orca",
+      serverCommand: "orrery",
       wants: { repository, agents: [agent] },
     });
     expect(outcome).toMatchObject({ left: [], credential: { revoked: true } });
     expect(["applied", "restart-required"]).toContain(outcome.kind);
-    const text = readFileSync(join(server.dir, "orca.config.yaml"), "utf8");
+    const text = readFileSync(join(server.dir, "orrery.config.yaml"), "utf8");
     expect(text.startsWith("# the server's own config")).toBe(true);
     expect(text).toContain(`repo: ${repository.workspace.repo}`);
-    expect(text).toContain("CODEX_HOME: /srv/orca/agents/codex/home");
+    expect(text).toContain("CODEX_HOME: /srv/orrery/agents/codex/home");
     // One credential for this change, labelled, short-lived and revoked.
     const issued = credentials();
     expect(issued).toHaveLength(before + 1);
     const mine = issued.at(-1)!;
-    expect(mine.label).toMatch(/^orca-host-setup-[0-9a-f]{16}$/);
+    expect(mine.label).toMatch(/^orrery-host-setup-[0-9a-f]{16}$/);
     expect(mine.revokedAt).toBeDefined();
     // Only what the change needs: no runs, secrets or anything else the owner holds.
     expect([...(mine.permissions ?? [])].sort()).toEqual(["config.read", "config.write"]);
@@ -101,7 +101,7 @@ describe("the server's configuration from this computer (#1233)", () => {
     const again = await applyServerConfig({
       exec,
       url: server.url,
-      serverCommand: "orca",
+      serverCommand: "orrery",
       wants: { repository, agents: [agent] },
     });
     // A workspace change waits for the daemon's restart: until it runs, a second run never calls
@@ -113,7 +113,7 @@ describe("the server's configuration from this computer (#1233)", () => {
     );
     expect(
       credentials().every(
-        (c) => c.revokedAt !== undefined || c.label === undefined || !c.label.startsWith("orca-host-setup-"),
+        (c) => c.revokedAt !== undefined || c.label === undefined || !c.label.startsWith("orrery-host-setup-"),
       ),
     ).toBe(true);
   }, 120_000);
@@ -121,7 +121,7 @@ describe("the server's configuration from this computer (#1233)", () => {
   it("refuses a daemon address that is not the tunnel's loopback port, before issuing anything", async () => {
     commands.length = 0;
     await expect(
-      applyServerConfig({ exec, url: "http://192.0.2.1:6722", serverCommand: "orca", wants: { agents: [] } }),
+      applyServerConfig({ exec, url: "http://192.0.2.1:6722", serverCommand: "orrery", wants: { agents: [] } }),
     ).rejects.toThrow(/loopback port/);
     expect(commands).toEqual([]);
   });
@@ -140,7 +140,7 @@ describe("the server's configuration from this computer (#1233)", () => {
           };
         },
         url: "http://127.0.0.1:1",
-        serverCommand: "orca",
+        serverCommand: "orrery",
         wants: { agents: [] },
       }),
     ).rejects.toThrow(/did not issue the credential/);
@@ -170,9 +170,9 @@ describe("an interrupted change on the server (#1233)", () => {
   const copilot = {
     id: "copilot",
     name: "Copilot",
-    command: "/srv/orca/agents/copilot/1.0.114/files/copilot",
+    command: "/srv/orrery/agents/copilot/1.0.114/files/copilot",
     args: ["--acp"],
-    env: { COPILOT_HOME: "/srv/orca/agents/copilot/home" },
+    env: { COPILOT_HOME: "/srv/orrery/agents/copilot/home" },
   };
 
   it("says when its credential could not be confirmed revoked, with when it expires", async () => {
@@ -180,7 +180,7 @@ describe("an interrupted change on the server (#1233)", () => {
       exec: async (command) =>
         command[2] === "revoke" ? { code: 1, stdout: "", serverLines: ["error"] } : exec(command),
       url: server.url,
-      serverCommand: "orca",
+      serverCommand: "orrery",
       wants: { agents: [] },
       now: () => new Date("2030-01-01T00:00:00.000Z"),
     });
@@ -199,12 +199,12 @@ describe("an interrupted change on the server (#1233)", () => {
     const first = await applyServerConfig({
       exec,
       url: server.url,
-      serverCommand: "orca",
+      serverCommand: "orrery",
       wants: { agents: [copilot] },
       fetch: lost,
     });
     expect(first).toMatchObject({ kind: "apply-unknown", credential: { revoked: true } });
-    expect(readFileSync(join(server.dir, "orca.config.yaml"), "utf8")).toContain("COPILOT_HOME");
+    expect(readFileSync(join(server.dir, "orrery.config.yaml"), "utf8")).toContain("COPILOT_HOME");
 
     // Run again: the saved file has it, the daemon does not run it. Pending, and nothing written.
     const sent: string[] = [];
@@ -215,7 +215,7 @@ describe("an interrupted change on the server (#1233)", () => {
     const again = await applyServerConfig({
       exec,
       url: server.url,
-      serverCommand: "orca",
+      serverCommand: "orrery",
       wants: { agents: [copilot] },
       fetch: watch,
     });

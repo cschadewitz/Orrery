@@ -4,14 +4,14 @@ import {
   createInactiveTypedSidecarStore,
   parseTypedCompatibilityMarkerBytes,
   type TypedCompatibilityMarker,
-} from "@orca/agents";
+} from "@orrery/agents";
 const marker: TypedCompatibilityMarker = {
   version: 1,
   workspaceRef: "synthetic:workspace",
   rootBindingRef: "synthetic:original-role-binding",
   sidecarRef: "synthetic:sidecar",
-  format: "orca-permissions-v2",
-  minimumWriterContract: "orca-typed-sidecar-v1",
+  format: "orrery-permissions-v2",
+  minimumWriterContract: "orrery-typed-sidecar-v1",
   enrollmentRef: "synthetic:enrollment",
   state: "enrolled",
 };
@@ -36,8 +36,8 @@ describe("canonical typed compatibility marker byte parser", () => {
     { ...marker, version: "1" },
     { ...marker, state: "pending" },
     { ...marker, state: "future" },
-    { ...marker, format: "orca-permissions-v3" },
-    { ...marker, minimumWriterContract: "orca-typed-sidecar-v2" },
+    { ...marker, format: "orrery-permissions-v3" },
+    { ...marker, minimumWriterContract: "orrery-typed-sidecar-v2" },
     { ...marker, future: true },
     { ...marker, workspaceRef: "" },
     { ...marker, rootBindingRef: " " },

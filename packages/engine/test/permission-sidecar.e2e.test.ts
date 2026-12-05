@@ -2,7 +2,7 @@
  * End to end for #271: a standing grant recorded while a run is in flight decides that
  * run's next tool call.
  *
- * A real scripted agent (`@orca/testing`) over a real ACP session asks twice for the same
+ * A real scripted agent (`@orrery/testing`) over a real ACP session asks twice for the same
  * tool call - the same source path, from two steps sharing one `per-run` session. The first ask
  * reaches the answerer, which answers it *and* records the rule the answer justifies, the
  * way the daemon's `inputs.answer` with `always` does. The second ask must be decided
@@ -19,7 +19,7 @@
  *   `ControlModel.recordAlways` does to the file, and `packages/daemon/test` already
  *   exercises the method around it.
  * - The session factory is built here rather than imported: it is the closure
- *   `makeSessionFactory` in `packages/cli/src/bootstrap.ts` builds, and `@orca/engine` sits
+ *   `makeSessionFactory` in `packages/cli/src/bootstrap.ts` builds, and `@orrery/engine` sits
  *   to the left of the CLI. `packages/cli/test/bootstrap-permissions.test.ts` is what holds
  *   the real one to the same shape.
  */
@@ -34,17 +34,17 @@ import {
   permissionPolicyPath,
   recordAlwaysDecision,
   type OpenSessionOptions,
-} from "@orca/agents";
-import { parseWorkflow, silentLogger, TemplateRegistry, WorkflowRegistry } from "@orca/core";
+} from "@orrery/agents";
+import { parseWorkflow, silentLogger, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
 import {
   humanInputCancelled,
   LocalWorkspaceProvider,
   Orchestrator,
   type HumanInputPort,
   type HumanInputQuery,
-} from "@orca/engine";
-import { memoryStores } from "@orca/store";
-import { scriptedAgentSpec } from "@orca/testing";
+} from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
+import { scriptedAgentSpec } from "@orrery/testing";
 
 const dirs: string[] = [];
 afterAll(async () => {
@@ -106,14 +106,14 @@ class GrantingHumanInput implements HumanInputPort {
 
 describe("a grant recorded mid-run", () => {
   it("decides the very next ask, without a second human.requested", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-sidecar-e2e-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-sidecar-e2e-"));
     dirs.push(dir);
     const file = permissionPolicyPath(dir);
     const agent = scriptedAgentSpec({
       id: "scripted",
       // Both occurrences ask; whether the second one *reaches* the port is the test.
       playbookJson: { kinds: { note: [{ askPermission: true, permissionPath: join(dir, "source.ts") }] } },
-      stateFile: join(dir, ".orca-test", "state.json"),
+      stateFile: join(dir, ".orrery-test", "state.json"),
       roles: ["builder"],
       // One session for the whole run, so the second ask is evaluated by a session that was
       // opened before the rule existed. A policy read at `session/new` could not see it.

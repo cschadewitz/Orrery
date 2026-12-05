@@ -1,7 +1,7 @@
 # First successful coding job: coordinator fixture
 
 `beta-first-job-v1` is original, synthetic code written for
-[#420](https://github.com/cschadewitz/Project_Orca/issues/420), under ORCA's repository
+[#420](https://github.com/cschadewitz/Orrery/issues/420), under Orrery's repository
 license. It contains no copied project, personal data, credentials, dependencies or
 real remote. The sole bug is a shipping threshold comparison. See the
 [acceptance checklist](../../docs/preparation/beta-first-job/acceptance.md) before
@@ -10,7 +10,7 @@ using this with a tester.
 ## Offline first
 
 Prerequisites for the **coordinator**: already available Node.js >=24 and Git >=2.28.
-Missing tools are a blocker; these scripts never install anything. From the ORCA
+Missing tools are a blocker; these scripts never install anything. From the Orrery
 checkout root:
 
 ```sh
@@ -23,7 +23,7 @@ checks that each has exactly one failing assertion, applies the
 [reference patch](../../docs/preparation/beta-first-job/reference.patch), and requires
 five passing assertions. It compares initial/final file hashes, local baseline commit
 and diff across both attempts. Exit 0 means this offline validation passed; any missing
-prerequisite, timeout or mismatch exits nonzero. It does not run ORCA, an ACP scripted
+prerequisite, timeout or mismatch exits nonzero. It does not run Orrery, an ACP scripted
 agent or a real provider. “Scripted” here means the coordinator applies the known patch.
 
 JSON stdout records both attempts, runtime/OS/architecture, exit codes, exact test
@@ -52,11 +52,11 @@ The JSON output gives canonical `root` and `workspace` paths:
 ```
 
 Only the three template files are copied into the repository. Their JavaScript uses
-CommonJS without a package manifest; run the initialized copy outside ORCA's ESM
-package, not the template files in this checkout. Do not select the ORCA
+CommonJS without a package manifest; run the initialized copy outside Orrery's ESM
+package, not the template files in this checkout. Do not select the Orrery
 checkout or `<run-root>` as the agent workspace, or attach the reference patch, this
 coordinator directory or its documentation as agent context. The patch remains in the
-ORCA checkout; the baseline history contains only broken code. This separation avoids
+Orrery checkout; the baseline history contains only broken code. This separation avoids
 accidental answer disclosure; it is not an OS access-control sandbox. The approved
 provider's file-access policy must bound access to the selected workspace.
 
@@ -85,7 +85,7 @@ PASS large subtotal
 
 After the one-character fix (`>` becomes `>=` in `shipping.js`), it exits 0,
 replaces the `FAIL` line with `PASS exact threshold`, and ends `5 passed; 0 failed`.
-The coordinator checks the result from the ORCA checkout:
+The coordinator checks the result from the Orrery checkout:
 
 ```sh
 node examples/beta-first-job/fixture.js verify '<run-root printed by init>'
@@ -94,10 +94,10 @@ node examples/beta-first-job/fixture.js verify '<run-root printed by init>'
 `verify` requires the exact reference source bytes, unchanged README/tests/sentinel,
 no additional workspace files, no symlink substitution, no remotes, no new commits,
 no staged changes and no file mode changes before executing tests.
-It prints measured output and file hashes; it does not certify agent identity, ORCA
+It prints measured output and file hashes; it does not certify agent identity, Orrery
 terminal status, permission behavior or containment of all runtime state. An equivalent
 but differently formatted fix needs manual review and does not pass this exact oracle.
-ORCA runtime state must use the separately agreed isolated store/profile; if the
+Orrery runtime state must use the separately agreed isolated store/profile; if the
 supported route requires extra workspace files, reconcile that with #386/#388 before
 execution, rather than silently weakening the oracle.
 

@@ -1,6 +1,6 @@
-# Updating ORCA
+# Updating Orrery
 
-This page is for people who install, update or operate ORCA: Windows and Linux desktop users,
+This page is for people who install, update or operate Orrery: Windows and Linux desktop users,
 the maintainers who run the update feed, and operators of managed Debian servers. It explains how
 each kind of install updates, how to run and stop the feed, how to update a server, and what
 happens to a store across versions.
@@ -91,7 +91,7 @@ From 0.8.0 the Windows app updates itself unless you turn it off (#566). Like
 | Step | Behaviour |
 | --- | --- |
 | Check and download | Two minutes after start, then every four hours, in the background. |
-| Install when idle | After 15 minutes without keyboard or mouse input, at most every five minutes. `ORCA_UPDATE_IDLE_SECONDS` can raise the 15 minutes, never lower them (only the Windows update test's loopback feed may). Uses the restart above, plus: the bundled daemon's runtime idle proof (`maintenance.runtime`) must close admission. It refuses while any request, run, callback, renewal, dispatch, continuation or recovery is active. Just before the stop the app checks again; if input returned, updates were turned off or the app began to quit, it releases admission and drafts and stops nothing. |
+| Install when idle | After 15 minutes without keyboard or mouse input, at most every five minutes. `ORRERY_UPDATE_IDLE_SECONDS` can raise the 15 minutes, never lower them (only the Windows update test's loopback feed may). Uses the restart above, plus: the bundled daemon's runtime idle proof (`maintenance.runtime`) must close admission. It refuses while any request, run, callback, renewal, dispatch, continuation or recovery is active. Just before the stop the app checks again; if input returned, updates were turned off or the app began to quit, it releases admission and drafts and stops nothing. |
 | Install on close | Closing the last window with a ready download tries the same install, without restarting the app. Once per app run. Refused, the window closes as usual. |
 | Overdue | After three days waiting for idle, **Restart to update** becomes a highlighted "waiting 3 days" button. It still kills nothing. |
 | Off switch | The palette's **Turn off automatic updates** / **Turn on** saves `updates.automatic` in the app's preferences. Off, every step is manual. |
@@ -139,15 +139,15 @@ The feed is a private Cloudflare R2 bucket behind a small Worker
 Each tester gets their own random **read-only feed token**, stored in an ACL-protected text file
 readable only by their account, Administrators and SYSTEM. Never use a GitHub token.
 
-- **Token file.** Put it at `%LOCALAPPDATA%\ORCA\feed-token.txt`, where the app looks by default.
-  Set `ORCA_UPDATE_TOKEN_FILE` only to use another path.
-- **Feed URL.** Set it in the environment ORCA inherits:
+- **Token file.** Put it at `%LOCALAPPDATA%\Orrery\feed-token.txt`, where the app looks by default.
+  Set `ORRERY_UPDATE_TOKEN_FILE` only to use another path.
+- **Feed URL.** Set it in the environment Orrery inherits:
 
   ```powershell
-  [Environment]::SetEnvironmentVariable('ORCA_UPDATE_URL', 'https://updates.example.net/', 'User')
+  [Environment]::SetEnvironmentVariable('ORRERY_UPDATE_URL', 'https://updates.example.net/', 'User')
   ```
 
-- Restart ORCA after changing environment variables. A rotated token file is used at the next
+- Restart Orrery after changing environment variables. A rotated token file is used at the next
   check.
 - URLs must be HTTPS, with no credentials, query or fragment.
 - The main process builds `NsisUpdater` with Authorization headers
@@ -182,11 +182,11 @@ The client always asks for `latest-ARCH.yml`. What that resolves to depends on i
 | `stable` | Everyone else | What **Desktop feed (promote)** moves there, never a prerelease |
 
 **Release candidates need an opt-in.** The client ignores any prerelease version (`0.7.1-rc.1`)
-unless `ORCA_UPDATE_PRERELEASE` is exactly `1`. Set it, with the token, for internal and preview
+unless `ORRERY_UPDATE_PRERELEASE` is exactly `1`. Set it, with the token, for internal and preview
 testers only:
 
 ```powershell
-[Environment]::SetEnvironmentVariable('ORCA_UPDATE_PRERELEASE', '1', 'User')
+[Environment]::SetEnvironmentVariable('ORRERY_UPDATE_PRERELEASE', '1', 'User')
 ```
 
 - A stable install is never offered an rc.
@@ -223,14 +223,14 @@ pause switch (#877).
 - A server asks for `server/latest-linux-x64.yml` and gets flat `key: value` lines naming the
   bundle, its manifest and signature, with SHA-256 digests and sizes
   ([`tools/deploy/feed-server.js`](../tools/deploy/feed-server.js)). The files are served as
-  `server/orca-server-X.Y.Z-linux-x64.tar.xz` and so on, with Range and HEAD. The feed is only
+  `server/orrery-server-X.Y.Z-linux-x64.tar.xz` and so on, with Range and HEAD. The feed is only
   transport: the server verifies the manifest's keyless signature against the pinned workflow
   identity before using anything.
 - **Tokens.** Give a server a server-only token: `node tools/deploy/feed-token.js RING --server`
   mints `{"ring": "…", "channel": "server"}`, which reads `server/` only.
 - **Publishing.** **Desktop feed (publish signed)** feeds a release's server bundle first (to the
   internal ring's servers), then its Windows installers. It downloads the bundle by the release's
-  single `orca-server-run` record, verifies it as a server does (`orca-release.py fetch-bundle`),
+  single `orrery-server-run` record, verifies it as a server does (`orrery-release.py fetch-bundle`),
   and checks the signed manifest names the tag's commit. An rc's bundle is attached shortly after
   the rc is published; until then the run fails with "retry later" and the desktop job does not
   run. Versions before 0.8.0 have no bundle and skip this.
@@ -241,11 +241,11 @@ pause switch (#877).
   ahead (the daemon accepts the previous protocol major for one release). A halt is always allowed.
 - **What "servers first" proves:** only that servers were *offered* the version first. Not that
   any server installed it. Only the server updater (#878, #879) knows what a host runs.
-- **Pause.** `ORCA_FEED_PAUSE` stops server publication and promotion (except a halt), as for
+- **Pause.** `ORRERY_FEED_PAUSE` stops server publication and promotion (except a halt), as for
   desktops.
 - **Stop.** **Server feed (stop or resume)** (`feed-server-stop.yml`, main only, `action` `stop` or
   `resume`) sets or clears `serverStop: true` in `rings.json`. While set, the Worker answers every
-  server channel file with 503 and `X-Orca-Feed-Stop: servers`, and the server updater activates
+  server channel file with 503 and `X-Orrery-Feed-Stop: servers`, and the server updater activates
   nothing, not even a staged version. Stopping is always allowed; resuming is refused while the
   feed is paused.
 - **Watchdog.** The watchdog checks each ring's server channel too (below).
@@ -258,7 +258,7 @@ pause switch (#877).
 Rings never move backwards, so a bad build is contained, then replaced by a newer fix (from T3
 Code's bad-nightly runbook, #863). First find out how far it got.
 
-1. **Pause the feed.** Set the repository variable `ORCA_FEED_PAUSE` to `true` (Settings → Secrets
+1. **Pause the feed.** Set the repository variable `ORRERY_FEED_PAUSE` to `true` (Settings → Secrets
    and variables → Actions → Variables). **Desktop feed (publish signed)** then refuses to start,
    and **Desktop feed (promote)** refuses everything except a halt. The pause is checked when a
    job starts; it does **not** stop a job already past that check. For a bad **server** bundle,
@@ -274,7 +274,7 @@ Code's bad-nightly runbook, #863). First find out how far it got.
    **Desktop feed (promote)** with that ring, the bad version and percent `0`. A halt does nothing
    where the bad version is already the full version.
 5. **Ship past a fully promoted bad build.** Release a newer fix (a patch or the next rc), sign it,
-   unpause (set `ORCA_FEED_PAUSE` to anything but `true`, or delete it), publish to `internal`,
+   unpause (set `ORRERY_FEED_PAUSE` to anything but `true`, or delete it), publish to `internal`,
    check it, then promote it in every affected ring, starting small. Until then, tell that ring's
    testers not to update.
 6. **Tell affected people what they will see.**
@@ -312,7 +312,7 @@ passes it on. It never sees a canary token or the publishing key; the canary job
 bucket key. A channel answering 404 although its ring has an offer fails, as does any offer that
 is not the ring's full or rollout version, or any offer to a ring with none.
 
-Whether the feed is on comes from the repository variable `ORCA_FEED_BUCKET`. While set, a
+Whether the feed is on comes from the repository variable `ORRERY_FEED_BUCKET`. While set, a
 missing `rings.json` or a failed read fails the run (an empty `rings.json` is valid). Before it is
 set, only servers-first is checked. A promotion landing mid-run can fail it once; rerun. The
 watchdog checks offers, never what hosts run.
@@ -328,8 +328,8 @@ To turn it on:
 4. Create a GitHub environment `feed-reader`, limited to `main`. Store an R2 token with **Object
    Read** only, on the feed bucket, as `ORCA_FEED_READER_ACCESS_KEY_ID` and <!-- rename-keep: Actions secret names -->
    `ORCA_FEED_READER_SECRET_ACCESS_KEY`. Never reuse the `desktop-feed` key. Without it the <!-- rename-keep: Actions secret names -->
-   watchdog fails once `ORCA_FEED_BUCKET` is set.
-5. Set the repository variable `ORCA_FEED_URL` to the feed's https origin. Until then the workflow
+   watchdog fails once `ORRERY_FEED_BUCKET` is set.
+5. Set the repository variable `ORRERY_FEED_URL` to the feed's https origin. Until then the workflow
    is skipped. It runs only from main.
 
 A canary token is an ordinary read token; revoke it the same way.
@@ -350,7 +350,7 @@ The feed never takes ordinary release-job builds: their Windows installers are u
 final:
 
 1. **Sign.** Staging the draft dispatches **Windows signed (spike)** for the draft's merge commit,
-   before publication (automatic while `ORCA_RELEASE_AUTO_SIGN` is `true`).
+   before publication (automatic while `ORRERY_RELEASE_AUTO_SIGN` is `true`).
 2. **Attach and accept.** **Release (attach signed installer)** attaches that run's signed x64 and
    arm64 installers and records the run (automatic under the same switch, otherwise dispatched
    with the run id). Native acceptance runs on the exact draft assets (arm64 automatically, in
@@ -363,7 +363,7 @@ final:
    - The baseline is the newest earlier published final from 0.7.1 on (`ARM64_EVIDENCE_FROM`) with
      an arm64 installer not marked x64-only, and it must itself have verified acceptance.
      Otherwise the check fails.
-   - An attached arm64 installer that is not declined (`<!-- orca-x64-only -->`) and does not
+   - An attached arm64 installer that is not declined (`<!-- orrery-x64-only -->`) and does not
      verify fails the run instead of feeding x64 alone.
    - `feed-r2.sh` lists the architectures in the snapshot's write-once `complete.json`. The Worker
      serves only those. A snapshot without the list (every version before #889, v0.7.0 included)
@@ -372,7 +372,7 @@ final:
      Changing either is a reviewed change to both, then a Worker deploy.
    - **Desktop feed (update test)** updates an installed N to N+1 through the Worker's handler, on
      x64 and on a native arm64 runner, for every feed or updater change.
-4. **Feed.** **Desktop feed (automatic)** (`feed-auto.yml`, on while `ORCA_FEED_AUTO` is `true`)
+4. **Feed.** **Desktop feed (automatic)** (`feed-auto.yml`, on while `ORRERY_FEED_AUTO` is `true`)
    dispatches **Desktop feed (publish signed)** from main when the release is published, with the
    signing run recorded in the notes, if the published installer's digest still equals the
    recorded one. A daily run retries releases published in the last 7 days. To feed by hand (for
@@ -385,7 +385,7 @@ What the feed job checks:
 - `tools/deploy/feed-source.js` refuses a version without a published, non-draft GitHub release
   (a tag is not enough) and accepts only a successful `windows-signed.yml` run from main.
 - The job downloads only the artifact for the tagged commit, re-checks each installer's
-  Authenticode signature, timestamp and publisher (`ORCA_FEED_PUBLISHER_CN`), and checks each
+  Authenticode signature, timestamp and publisher (`ORRERY_FEED_PUBLISHER_CN`), and checks each
   channel file names exactly one installer whose `files[]` entry and legacy `path`/`sha512` match
   its name, size and SHA-512, with its blockmap (`release-assets.py`, strict parsing).
 - It refuses any served installer whose SHA-256 differs from the release asset.
@@ -417,10 +417,10 @@ The Worker serves nothing of a version until its `complete.json` exists.
    only, no required reviewers (owner's decision, 2026-11-21). Store `ORCA_FEED_ACCESS_KEY_ID` and <!-- rename-keep: Actions secret names -->
    `ORCA_FEED_SECRET_ACCESS_KEY` there as **environment** secrets. Both feed workflows refuse any <!-- rename-keep: Actions secret names -->
    other ref.
-5. Set repository variables `ORCA_RELEASE_AUTO_SIGN` (`true` to sign and attach finals
-   automatically), `ORCA_FEED_AUTO` (`true` to feed published finals automatically),
-   `ORCA_FEED_ACCOUNT_ID`, `ORCA_FEED_BUCKET` and `ORCA_FEED_PUBLISHER_CN` (the exact signing
-   certificate CN, as in `WINDOWS_SIGNING_PUBLISHER_CN`). Until `ORCA_FEED_BUCKET` is set, neither
+5. Set repository variables `ORRERY_RELEASE_AUTO_SIGN` (`true` to sign and attach finals
+   automatically), `ORRERY_FEED_AUTO` (`true` to feed published finals automatically),
+   `ORRERY_FEED_ACCOUNT_ID`, `ORRERY_FEED_BUCKET` and `ORRERY_FEED_PUBLISHER_CN` (the exact signing
+   certificate CN, as in `WINDOWS_SIGNING_PUBLISHER_CN`). Until `ORRERY_FEED_BUCKET` is set, neither
    feed workflow does anything.
 6. Conditional writes need nothing by hand: every write job first runs `feed-r2.sh probe`, which
    checks R2 honours `If-None-Match` and `If-Match` on a throwaway `ci-probe/` key and stops
@@ -444,28 +444,28 @@ guarantee SmartScreen reputation. Never weaken signature checks to get a test gr
 
 ## Debian: inventory before migration
 
-Do not assume `/srv/dev/orca-live` uses systemd. Before migrating, inspect locally:
+Do not assume `/srv/dev/orrery-live` uses systemd. Before migrating, inspect locally:
 
 ```sh
-sed -n '1,200p' /srv/dev/orca-live/orca /srv/dev/orca-live/orca-acp
+sed -n '1,200p' /srv/dev/orrery-live/orrery /srv/dev/orrery-live/orrery-acp
 ps -u "$(id -u)" -o pid,ppid,args
-systemctl --user list-units --all '*orca*'
-systemctl list-units --all '*orca*'
+systemctl --user list-units --all '*orrery*'
+systemctl list-units --all '*orrery*'
 # For the actual unit, if one exists:
-systemctl --user cat orca.service
-systemctl --user show orca.service -p MainPID -p ExecStart -p WorkingDirectory -p EnvironmentFiles
+systemctl --user cat orrery.service
+systemctl --user show orrery.service -p MainPID -p ExecStart -p WorkingDirectory -p EnvironmentFiles
 ```
 
 - Also check cron, shell sessions, containers and Kepler launch settings. Record every launch path
   and every config glob pointing into the old worktree. The inventory is not complete while any
   unmanaged launcher remains.
-- The updater also checks same-user `/proc` ORCA processes and that systemd's MainPID is the exact
+- The updater also checks same-user `/proc` Orrery processes and that systemd's MainPID is the exact
   selected CLI. An unknown service or PID, unavailable `/proc`, or an old daemon without admission
   support blocks activation.
 - This is a **single-user managed deployment**, not a security boundary against someone bypassing
   the wrappers or another account writing the stores.
-- Keep `/srv/dev/orca-live` as the operator directory. Keep configs, permission sidecars,
-  credentials, `.orca`, `.orca-kepler`, task worktrees and agent installs outside `releases/`. Back
+- Keep `/srv/dev/orrery-live` as the operator directory. Keep configs, permission sidecars,
+  credentials, `.orrery`, `.orrery-kepler`, task worktrees and agent installs outside `releases/`. Back
   them up before bootstrap.
 - Never install or upgrade Claude Code or its ACP adapter as part of this procedure.
 
@@ -473,7 +473,7 @@ systemctl --user show orca.service -p MainPID -p ExecStart -p WorkingDirectory -
 
 The updater is a separate Python command on purpose: recovery must work when the selected Node
 checkout cannot start, and it owns Debian's kernel `flock` launch boundary. It is the
-`orca-release` equivalent of `orca update`.
+`orrery-release` equivalent of `orrery update`.
 
 | Stage from | Needs |
 | --- | --- |
@@ -485,29 +485,29 @@ JSON.
 
 1. Stop admitting new CLI and Kepler work through the existing launcher, let active sessions
    finish, and stop the idle daemon with its **observed** supervisor. Do not kill active work.
-2. Copy `tools/deploy/orca-release.py` from the reviewed release to
-   `/srv/dev/orca-live/orca-release.py`, outside any replaceable checkout.
+2. Copy `tools/deploy/orrery-release.py` from the reviewed release to
+   `/srv/dev/orrery-live/orrery-release.py`, outside any replaceable checkout.
 3. In both configs, replace only the shipped workflow and template prefixes with a literal
-   `${ORCA_RELEASE}`. Keep custom paths and every other key:
+   `${ORRERY_RELEASE}`. Keep custom paths and every other key:
 
    ```yaml
-   workflows: ['${ORCA_RELEASE}/workflows/**/*.yaml']
-   templates: ['${ORCA_RELEASE}/templates/**/*.md']
+   workflows: ['${ORRERY_RELEASE}/workflows/**/*.yaml']
+   templates: ['${ORRERY_RELEASE}/templates/**/*.md']
    ```
 
-4. Write `/srv/dev/orca-live/deployment.json` with the paths and service you chose. `launchAudit`
+4. Write `/srv/dev/orrery-live/deployment.json` with the paths and service you chose. `launchAudit`
    is your assertion after the inventory:
 
    ```json
    {
-     "root": "/srv/dev/orca-live",
-     "repository": "cschadewitz/Project_Orca",
-     "cwd": "/srv/dev/orca-live",
-     "cliConfig": "/srv/dev/orca-live/orca.config.yaml",
-     "daemonConfig": "/srv/dev/orca-live/orca.config.yaml",
-     "acpConfig": "/srv/dev/orca-live/orca-kepler.config.yaml",
+     "root": "/srv/dev/orrery-live",
+     "repository": "cschadewitz/Orrery",
+     "cwd": "/srv/dev/orrery-live",
+     "cliConfig": "/srv/dev/orrery-live/orrery.config.yaml",
+     "daemonConfig": "/srv/dev/orrery-live/orrery.config.yaml",
+     "acpConfig": "/srv/dev/orrery-live/orrery-kepler.config.yaml",
      "url": "http://127.0.0.1:6722",
-     "service": "orca.service",
+     "service": "orrery.service",
      "userService": true,
      "launchAudit": "all-cli-acp-and-daemon-launches-migrated"
    }
@@ -516,8 +516,8 @@ JSON.
 5. Stage the first published release:
 
    ```sh
-   python3 /srv/dev/orca-live/orca-release.py --deployment /srv/dev/orca-live/deployment.json stage v0.6.0
-   ln -s /srv/dev/orca-live/releases/v0.6.0 /srv/dev/orca-live/current
+   python3 /srv/dev/orrery-live/orrery-release.py --deployment /srv/dev/orrery-live/deployment.json stage v0.6.0
+   ln -s /srv/dev/orrery-live/releases/v0.6.0 /srv/dev/orrery-live/current
    ```
 
    Staging refuses existing directories, unpublished tags and prereleases. It clones, installs and
@@ -527,25 +527,25 @@ JSON.
 6. Replace the wrapper bodies, keeping required environment:
 
    ```sh
-   # /srv/dev/orca-live/orca
+   # /srv/dev/orrery-live/orrery
    #!/bin/sh
-   exec /usr/bin/python3 /srv/dev/orca-live/orca-release.py --deployment /srv/dev/orca-live/deployment.json cli "$@"
+   exec /usr/bin/python3 /srv/dev/orrery-live/orrery-release.py --deployment /srv/dev/orrery-live/deployment.json cli "$@"
    ```
 
-   `orca-acp` is the same with `acp` instead of `cli`. Keep Kepler pointed at that wrapper. ACP keeps
+   `orrery-acp` is the same with `acp` instead of `cli`. Keep Kepler pointed at that wrapper. ACP keeps
    its own config and store. The wrapper resolves `current` under its launch lock and runs the
-   release's recorded absolute Node. `${ORCA_RELEASE}` expands to that same directory.
-7. If systemd is the target, install as the operator's `~/.config/systemd/user/orca.service`:
+   release's recorded absolute Node. `${ORRERY_RELEASE}` expands to that same directory.
+7. If systemd is the target, install as the operator's `~/.config/systemd/user/orrery.service`:
 
    ```ini
    [Unit]
-   Description=ORCA managed daemon
+   Description=Orrery managed daemon
    After=network.target
    [Service]
    Type=simple
-   WorkingDirectory=/srv/dev/orca-live
-   EnvironmentFile=/srv/dev/orca-live/daemon.env
-   ExecStart=/usr/bin/python3 /srv/dev/orca-live/orca-release.py --deployment /srv/dev/orca-live/deployment.json daemon
+   WorkingDirectory=/srv/dev/orrery-live
+   EnvironmentFile=/srv/dev/orrery-live/daemon.env
+   ExecStart=/usr/bin/python3 /srv/dev/orrery-live/orrery-release.py --deployment /srv/dev/orrery-live/deployment.json daemon
    Restart=on-failure
    TimeoutStopSec=20
    [Install]
@@ -555,14 +555,14 @@ JSON.
    - Do not add `User=` to a user unit. For a system unit, use `User=OPERATOR`, the matching
      environment and home, and `userService: false`, with only the service-control rights needed.
    - Create `daemon.env` (mode 0600) with the agents' PATH and credentials, without shell commands
-     or mise activation. The adapter runs `.orca-release.json`'s absolute Node; review it first.
-   - Run `systemctl --user daemon-reload`, then `enable --now orca.service` only after the old
+     or mise activation. The adapter runs `.orrery-release.json`'s absolute Node; review it first.
+   - Run `systemctl --user daemon-reload`, then `enable --now orrery.service` only after the old
      supervisor is disabled. Check hello and a scripted run before reopening launches.
 
 ### Normal update
 
 ```sh
-python3 /srv/dev/orca-live/orca-release.py --deployment /srv/dev/orca-live/deployment.json update v0.6.1
+python3 /srv/dev/orrery-live/orrery-release.py --deployment /srv/dev/orrery-live/deployment.json update v0.6.1
 ```
 
 1. The tag is explicit. Nothing updates in the background unless you opt in to
@@ -578,18 +578,18 @@ python3 /srv/dev/orca-live/orca-release.py --deployment /srv/dev/orca-live/deplo
 
 ### Prebuilt server bundle
 
-For a new machine, the app's **Add a machine** and `orca remote add user@host` do the whole
+For a new machine, the app's **Add a machine** and `orrery remote add user@host` do the whole
 bootstrap from the bundle in one idempotent step, and refuse a machine with an unmanaged install
 ([daemon connections](daemon-connection.md#add-a-machine-one-step-server-setup-881)).
 
 From the 0.8 line (0.8.0's rcs on), every release publishes a signed prebuilt server,
-`orca-server-X.Y.Z-linux-x64.tar.xz`, with its manifest and signature
+`orrery-server-X.Y.Z-linux-x64.tar.xz`, with its manifest and signature
 ([RELEASING](RELEASING.md#the-server-bundle)). Staging from it needs no toolchain, clone or GitHub
 CLI:
 
 ```sh
-python3 /srv/dev/orca-live/orca-release.py --deployment /srv/dev/orca-live/deployment.json stage --bundle v0.8.0
-python3 /srv/dev/orca-live/orca-release.py --deployment /srv/dev/orca-live/deployment.json update --bundle v0.8.0
+python3 /srv/dev/orrery-live/orrery-release.py --deployment /srv/dev/orrery-live/deployment.json stage --bundle v0.8.0
+python3 /srv/dev/orrery-live/orrery-release.py --deployment /srv/dev/orrery-live/deployment.json update --bundle v0.8.0
 ```
 
 - `update --bundle` stages (or reuses a validated `releases/v0.8.0`), then activates as above.
@@ -602,7 +602,7 @@ python3 /srv/dev/orca-live/orca-release.py --deployment /srv/dev/orca-live/deplo
 **When a bundle is ready.** A final is published only with its bundle attached and recorded. An
 rc gets its bundle from a separate run shortly after (normally within half an hour; a reconcile
 retries every 6 hours). It is ready when the release notes carry one
-`<!-- orca-server-run: RUN … -->` record whose three digests match the attached files. Until then
+`<!-- orrery-server-run: RUN … -->` record whose three digests match the attached files. Until then
 `stage --bundle vX.Y.Z-rc.N` says "no complete server bundle yet; retry later".
 
 Before reading a byte of the archive, staging:
@@ -611,7 +611,7 @@ Before reading a byte of the archive, staging:
 2. fetches cosign `v3.1.4` once into `tools/` under the deployment root and checks it against the
    SHA-256 pinned in the adapter on every use (nothing on `PATH` is trusted);
 3. runs `cosign verify-blob` on the manifest, requiring a certificate for
-   `release-server-bundle.yml` on `refs/heads/main` of `cschadewitz/Project_Orca`, issuer
+   `release-server-bundle.yml` on `refs/heads/main` of `cschadewitz/Orrery`, issuer
    `https://token.actions.githubusercontent.com`, trigger `workflow_dispatch`, and a
    transparency-log entry (Sigstore's trust root is cached in `tools/sigstore`);
 4. checks the manifest's schema, name, version and platform, and the archive's exact size and
@@ -619,12 +619,12 @@ Before reading a byte of the archive, staging:
 
 A tampered archive, another signer or another version's manifest stops here, leaving an empty
 `.staging-*`. Then the archive is unpacked by hand: only regular files and directories under the
-one expected root, bounded in size. The release records `runtime/bin/node` and `orca-daemon.mjs`
-(`.orca-release.json` `"source": "bundle"`); only those two paths are ever run for a bundle
+one expected root, bounded in size. The release records `runtime/bin/node` and `orrery-daemon.mjs`
+(`.orrery-release.json` `"source": "bundle"`); only those two paths are ever run for a bundle
 release. The same version, demo, config and hello checks as a source stage run before the rename
 into `releases/vX.Y.Z`. Source and bundle releases can activate and roll back into each other.
 
-A bundle release's daemon runs as `runtime/bin/node …/orca-daemon.mjs`, so the service check
+A bundle release's daemon runs as `runtime/bin/node …/orrery-daemon.mjs`, so the service check
 follows the recorded entry. Install the updated adapter (bootstrap step 2) before the first bundle
 update.
 
@@ -637,7 +637,7 @@ From the 0.8 line a server can follow its ring on the
 ```json
 "autoUpdate": {
   "feed": "https://feed.example.org",
-  "tokenFile": "/srv/dev/orca-live/feed-token",
+  "tokenFile": "/srv/dev/orrery-live/feed-token",
   "interval": "1h",
   "maxDeferralHours": 72,
   "quietHours": "08:00-18:00",
@@ -657,13 +657,13 @@ From the 0.8 line a server can follow its ring on the
 Install the timer once, as the service user:
 
 ```sh
-python3 /srv/dev/orca-live/orca-release.py --deployment /srv/dev/orca-live/deployment.json install-timer
+python3 /srv/dev/orrery-live/orrery-release.py --deployment /srv/dev/orrery-live/deployment.json install-timer
 loginctl enable-linger "$USER"   # once, so user timers run without a login session
 ```
 
-`install-timer` writes and enables `orca-auto-update.service` and `orca-auto-update.timer` in
+`install-timer` writes and enables `orrery-auto-update.service` and `orrery-auto-update.timer` in
 `~/.config/systemd/user`. The timer runs 5 minutes after boot, then every `interval` with up to 5
-minutes' random delay, and catches up missed runs. Each run is one `orca-release.py … auto-update`;
+minutes' random delay, and catches up missed runs. Each run is one `orrery-release.py … auto-update`;
 run it by hand to check now.
 
 A run:
@@ -674,7 +674,7 @@ A run:
    `recover`. A file `auto-update.stop` in the deployment root: `stopped`, exit 0.
 3. **Reads `server/latest-linux-x64.yml`**, parsed exactly as `feed-server.js` writes it. No offer
    (404), or nothing newer than `current`: no change. Never moves backwards. The servers' stop
-   (503 with `X-Orca-Feed-Stop: servers`): `stopped`, exit 0, even for a staged release.
+   (503 with `X-Orrery-Feed-Stop: servers`): `stopped`, exit 0, even for a staged release.
 4. **Stages while work continues.** It reuses a staged `releases/vX.Y.Z` only if its receipt's
    SHA-256 and size for archive, manifest and signature all equal the channel file's. A
    same-version release without a matching receipt is refused (`failed`). Otherwise it downloads
@@ -707,26 +707,26 @@ A run:
    leftovers are kept.
 
 Every run writes `auto-update.json` in the deployment root and to the journal
-(`journalctl --user -u orca-auto-update`): time, `current`, offered version, outcome (`none`,
+(`journalctl --user -u orrery-auto-update`): time, `current`, offered version, outcome (`none`,
 `current`, `updated`, `deferred`, `overdue`, `stopped`, `withdrawn`, `rolled-back`,
 `failed-not-rolled-back`, `finalize-failed`, `refused`, `blocked`, `failed`) and a detail.
 
-To stop updates: `ORCA_FEED_PAUSE` stops new offers; the servers' stop switch also stops servers
+To stop updates: `ORRERY_FEED_PAUSE` stops new offers; the servers' stop switch also stops servers
 acting on earlier offers. For one server, create `auto-update.stop` in its deployment root (remove
-it to resume), or run `systemctl --user disable --now orca-auto-update.timer`.
+it to resume), or run `systemctl --user disable --now orrery-auto-update.timer`.
 
 ### Updating a server from the app
 
 A server the adapter launched can be updated from the desktop app over the same SSH profile
 ([daemon connections](daemon-connection.md#ssh-connection-profiles-874)). The adapter passes the
-daemon `ORCA_DEPLOYMENT_ADAPTER`, `ORCA_DEPLOYMENT_MANIFEST` and `ORCA_DEPLOYMENT_RING`, and the
+daemon `ORRERY_DEPLOYMENT_ADAPTER`, `ORRERY_DEPLOYMENT_MANIFEST` and `ORRERY_DEPLOYMENT_RING`, and the
 daemon reports them in `hello.deployment` to callers with `config.read`. A daemon started any other
 way reports nothing, and the app offers no update.
 
 What the daemon reports is a hint, never what the app runs:
 
 1. **You type the paths.** The first time, the dialog shows what the server reports and asks you to
-   type the updater path (an `orca-release.py`) and manifest path (a `.json`). It shows the exact
+   type the updater path (an `orrery-release.py`) and manifest path (a `.json`). It shows the exact
    command and runs nothing until you approve. Your typed paths must match what the server reports.
 2. **The approval is per server.** It is saved beside the profile (`server-updaters.json`) with the
    tunnel's authenticated host key and the daemon's workspace identity, and holds only while both
@@ -753,10 +753,10 @@ admission barrier. The app streams the output, then reports:
 | --- | --- |
 | Updated | The updater succeeded and a fresh authenticated hello from the same profile, host key and workspace reports the new version. |
 | Unknown | SSH was lost after the updater could have started, or it reported success but the server did not confirm the new version within about a minute. Check the server before retrying. |
-| Work is running | The barrier refused (`Daemon busy`, `Busy: admission.lock`, or an unmanaged ORCA process). Nothing was cancelled. |
+| Work is running | The barrier refused (`Daemon busy`, `Busy: admission.lock`, or an unmanaged Orrery process). Nothing was cancelled. |
 | Another update is running | `Busy: update.lock`, held by an [automatic update](#automatic-server-updates) or another operator. A timer run that finds the app's update holding the lock defers too. |
 | The server moved | `Server moved:`. Another update finished in between; check again. |
-| Failed | The updater's `orca-release:` message, and whether the previous release was restored. |
+| Failed | The updater's `orrery-release:` message, and whether the previous release was restored. |
 | SSH refused before it started | Missing ssh client, changed or missing host key, or refused key. Nothing ran. |
 
 An update from the app is a manual update: `auto-update.stop` and the feed's switches stop only
@@ -796,7 +796,7 @@ closed, checks its hello, then reopens admission. If that fails too, the journal
 launchers refuse work. After fixing the cause, run:
 
 ```sh
-python3 /srv/dev/orca-live/orca-release.py --deployment /srv/dev/orca-live/deployment.json recover
+python3 /srv/dev/orrery-live/orrery-release.py --deployment /srv/dev/orrery-live/deployment.json recover
 ```
 
 - It re-checks compatibility and health. It never deletes stores or force-kills work.
@@ -823,7 +823,7 @@ that updates first keeps its servers.
   minor than the daemon's N-1, is refused with a message naming what the daemon accepts.
 - An app on N with a daemon on N-1 reads and writes; what N added is off, and the connection bar
   says the daemon is one major behind.
-- The window is `PREVIOUS_PROTOCOL` in `@orca/protocol`. The release that bumps the major sets it
+- The window is `PREVIOUS_PROTOCOL` in `@orrery/protocol`. The release that bumps the major sets it
   to the final N-1.x; the next major replaces it. It is unset today.
 - **Within a major, an updated desktop works with older daemons.** Clients offer the oldest minor
   they need (`CLIENT_PROTOCOL`, 2.0 today). Only the daemon reads `fallback`.
@@ -838,7 +838,7 @@ promote the N desktop. Finish moving every daemon to N before the next major.
 
 ### Store format carryover
 
-From 0.7.1 every store records its format (store epoch) and the ORCA version that last wrote it in
+From 0.7.1 every store records its format (store epoch) and the Orrery version that last wrote it in
 `store-format.json`. Every command that opens the store, the app's bundled daemon included, checks
 it first (#566). Ordinary startup never converts a store:
 
@@ -846,25 +846,25 @@ it first (#566). Ordinary startup never converts a store:
 | --- | --- |
 | Its own format | Opens it. |
 | `operator-journals-v4` before the marker existed, with intact evidence a 0.7 build wrote it (`.workspace-identified` holding `1`, a valid `workspace-identity/id`, a 32-byte `private-execution/.execution-key`, none linked or foreign-owned) | Stamps the marker and opens it. Nothing else changes. |
-| The previous format, or any other unmarked store | Refuses (`CARRYOVER_REQUIRED`), changes nothing. Run `orca store carry-forward` once. The app does it itself after an in-app update ([below](#automatic-carryover-after-a-desktop-update)). |
+| The previous format, or any other unmarked store | Refuses (`CARRYOVER_REQUIRED`), changes nothing. Run `orrery store carry-forward` once. The app does it itself after an in-app update ([below](#automatic-carryover-after-a-desktop-update)). |
 | An older format | Refuses, naming the release line to open it with first. |
 | An unknown (newer) format | Refuses reads and writes, naming the version that wrote it and its backup, if any. |
-| A damaged marker | Refuses until the marker is restored or repaired with ORCA stopped. |
+| A damaged marker | Refuses until the marker is restored or repaired with Orrery stopped. |
 
-`orca store format` prints the format, whether metadata is in files or SQLite, and what startup
+`orrery store format` prints the format, whether metadata is in files or SQLite, and what startup
 would do. The supported window is this release's format and the previous one. Closed update
 validation (`serve --read-only --no-resume` under an update fence) only checks; it never writes
 the marker. `validate` does not open the store.
 
 **SQLite (#339).** A SQLite store has its own format, `operator-journals-v4-sqlite`, refused by
-builds that do not know it. `orca store sqlite convert` makes a SQLite store beside the file store
-(`.orca-sqlite`) and names it in the config, leaving the file store untouched. Older builds are
-fenced out. Stop every older ORCA first: one still running keeps writing the file store
-(`orca store format` reports this). To go back, point `storeDir` at the file store. In-place
-`orca store sqlite switch` is refused. See
+builds that do not know it. `orrery store sqlite convert` makes a SQLite store beside the file store
+(`.orrery-sqlite`) and names it in the config, leaving the file store untouched. Older builds are
+fenced out. Stop every older Orrery first: one still running keeps writing the file store
+(`orrery store format` reports this). To go back, point `storeDir` at the file store. In-place
+`orrery store sqlite switch` is refused. See
 [SQLite metadata](storage/sqlite-metadata.md#choosing-sqlite-for-a-workspace).
 
-**`orca store carry-forward`** is the explicit offline conversion. Stop every ORCA app, daemon and
+**`orrery store carry-forward`** is the explicit offline conversion. Stop every Orrery app, daemon and
 command on the workspace first. Pre-0.7.1 writers take no lock it can see, so it checks for itself
 and refuses, leaving the old format in charge, if any step fails:
 
@@ -891,7 +891,7 @@ and refuses, leaving the old format in charge, if any step fails:
 - **App workspaces** are refused (`APP_OWNED`): only the app's daemon may write them. The app
   carries them forward itself.
 - **The backup** covers the store directory only, not the config, permission sidecar or `auth/`.
-  Agents cannot read `format-backups/`. To go back: stop ORCA, move the store aside, copy the
+  Agents cannot read `format-backups/`. To go back: stop Orrery, move the store aside, copy the
   backup into its place, start the older release (not on Windows; see below). Later work is not in
   the backup.
 
@@ -913,7 +913,7 @@ one ZIP written into a slot that survived a restart:
    stamped anew.
 2. Carryover uses only a private regular slot whose identity is itself and whose `BootId` is not the
    current one. Never the slot the marker names, nor an unfinished archive. With no such slot, or no
-   readable `BootId`, it refuses (`UNDURABLE`) having copied nothing: restart Windows and start ORCA
+   readable `BootId`, it refuses (`UNDURABLE`) having copied nothing: restart Windows and start Orrery
    again. Automatic carryover keeps its handoff for that retry.
 3. Steps 1–4 above run as elsewhere. The verified copy and its manifest (naming `from`, `to` and the
    slot identity) are written over the slot as a stored ZIP, truncated, flushed, and read back entry
@@ -947,7 +947,7 @@ update, only with proof nothing else can write the store (#897):
    latest attempt must be exactly that claim, settled by that exit, or nothing is published. The
    file is created exclusively and never replaced or deleted by the updater.
 2. **On first start**, the new bundled daemon enters as the first-run writer and holds the
-   workspace's kernel-lifetime fence, which no other ORCA process can hold at once. It may carry
+   workspace's kernel-lifetime fence, which no other Orrery process can hold at once. It may carry
    the store only if its claim directly follows the record's, the record names this store, and this
    is the installed version.
 3. **The carryover** is `carry-forward` above, with the fence checked before the copy, after it,
@@ -957,14 +957,14 @@ update, only with proof nothing else can write the store (#897):
 - A finished or refused carryover spends the record, only while the fence and the exact record are
   still held. A crash is retried on the next start under the same proof, at most three times.
 - Without the record, or any part of the proof, startup refuses (`CARRYOVER_REQUIRED`) and
-  `orca store carry-forward` remains the way through.
-- **Linux `.deb`.** There is no in-app updater and no `orca` command. While running, the app reads
-  dpkg's status every 30 seconds. Once `apt` has fully installed another `orca-desktop` version, the
+  `orrery store carry-forward` remains the way through.
+- **Linux `.deb`.** There is no in-app updater and no `orrery` command. While running, the app reads
+  dpkg's status every 30 seconds. Once `apt` has fully installed another `orrery-desktop` version, the
   title bar offers **Restart to finish update** (#905). It runs the Windows sequence above, then
   starts the installed binary, whose daemon carries the store under the same proof.
   - A failure before the stop resumes the current daemon and offers the restart again.
   - The target is checked at the click, after the stop and before launch: dpkg must still report the
-    version fully installed, and `/opt/ORCA/orca-desktop` must match the package checksum. If `apt`
+    version fully installed, and `/opt/Orrery/orrery-desktop` must match the package checksum. If `apt`
     changes the package in the moment before Electron starts it, another version may start; its
     daemon cannot use the record, so it refuses an older store as after a plain reopen.
   - After the stop, the old version is never restarted (apt may have removed it). A moved target, a
@@ -978,7 +978,7 @@ update, only with proof nothing else can write the store (#897):
   selection, failed activation and recovery, protocol and capability checks, and store-epoch
   refusal.
 - After `pnpm run build`, run a compiled-daemon exercise with
-  `ORCA_INTEGRATION_NODE=$(mise which node) python3 -B tools/deploy/test_integration.py`. It uses a
+  `ORRERY_INTEGRATION_NODE=$(mise which node) python3 -B tools/deploy/test_integration.py`. It uses a
   subprocess supervisor instead of systemd and synthetic versions. It does not prove a real
   release fetch or the live service.
 - Before deployment, run a real Windows installed N-to-N+1 cycle in a disposable profile: check,

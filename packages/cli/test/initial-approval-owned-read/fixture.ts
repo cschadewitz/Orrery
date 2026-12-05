@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, vi } from "vitest";
 import { interceptReadSync } from "../intercept-read-sync.js";
-import { fileStores } from "@orca/store";
+import { fileStores } from "@orrery/store";
 import { resolveManagedRootBinding } from "../../src/typed-workspace-gate.js";
 import {
   runControlledOwnedReadTest,
@@ -30,17 +30,17 @@ export async function supervisor(
   previous?: { evidenceRef: string; assertCurrent(): undefined },
   fault?: ControlledReadTestSupervisor["fault"],
 ) {
-  const base = await mkdtemp(join(tmpdir(), "orca-controlled-test-"));
+  const base = await mkdtemp(join(tmpdir(), "orrery-controlled-test-"));
   cleanup.push(() => rm(base, { recursive: true, force: true }));
-  for (const path of ["workspace", "workspace/.orca", "workspace/.orca/workspace-identity", "control", "releases"])
+  for (const path of ["workspace", "workspace/.orrery", "workspace/.orrery/workspace-identity", "control", "releases"])
     await mkdir(join(base, path), { mode: 0o700 });
-  const id = join(base, "workspace/.orca/workspace-identity/id");
+  const id = join(base, "workspace/.orrery/workspace-identity/id");
   await writeFile(id, `${randomUUID()}\n`, { mode: 0o600 });
   const binding = resolveManagedRootBinding(
     [
       { role: "config", path: join(base, "workspace") },
-      { role: "sidecar", path: join(base, "workspace/orca.permissions.json") },
-      { role: "store", path: join(base, "workspace/.orca") },
+      { role: "sidecar", path: join(base, "workspace/orrery.permissions.json") },
+      { role: "store", path: join(base, "workspace/.orrery") },
     ],
     join(base, "control"),
     join(base, "releases"),
@@ -76,12 +76,12 @@ export async function supervisor(
       base,
       ...[
         "workspace",
-        "workspace/.orca",
-        "workspace/.orca/workspace-identity",
+        "workspace/.orrery",
+        "workspace/.orrery/workspace-identity",
         "control",
         "releases",
         "lifetime.lock",
-        "workspace/.orca/workspace-identity/id",
+        "workspace/.orrery/workspace-identity/id",
       ].map((p) => join(base, p)),
     ].map((path) => [path, identity(path)]),
   );
@@ -154,7 +154,7 @@ export async function bootstrap() {
   s.restore();
   const ref = result.authorizationRefs[0]!;
   const protectedBytes = fs.readFileSync(
-    join(s.base, "workspace/.orca/private-execution", `${encodeURIComponent(ref)}.payload.json`),
+    join(s.base, "workspace/.orrery/private-execution", `${encodeURIComponent(ref)}.payload.json`),
   );
   const grant = {
     evidenceRef: `test-supervisor-bootstrap:${digest(protectedBytes)}`,
@@ -162,7 +162,7 @@ export async function bootstrap() {
       s.check();
       assert.equal(
         digest(
-          fs.readFileSync(join(s.base, "workspace/.orca/private-execution", `${encodeURIComponent(ref)}.payload.json`)),
+          fs.readFileSync(join(s.base, "workspace/.orrery/private-execution", `${encodeURIComponent(ref)}.payload.json`)),
         ),
         digest(protectedBytes),
       );
@@ -174,14 +174,14 @@ export async function bootstrap() {
 }
 
 export async function noSavedGrant(base: string) {
-  const document = JSON.parse(await readFile(join(base, "workspace/orca.permissions.json"), "utf8")) as {
+  const document = JSON.parse(await readFile(join(base, "workspace/orrery.permissions.json"), "utf8")) as {
     scopedRules: { records: unknown[] };
   };
   expect(document.scopedRules.records).toEqual([]);
 }
 
 export async function semantics(base: string, references: string[]) {
-  const stores = fileStores(join(base, "workspace/.orca"));
+  const stores = fileStores(join(base, "workspace/.orrery"));
   return Promise.all(
     references.map(async (ref) => {
       const payload = (await stores.execution.getPayload("controlled", ref, "agent.update")) as {

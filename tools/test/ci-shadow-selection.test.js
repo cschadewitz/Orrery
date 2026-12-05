@@ -34,7 +34,7 @@ const plan = (head = command("rev-parse", "HEAD"), options = {}) =>
   createPlan({ repo: directory, base, head, candidate: head, ...options }, manifest);
 
 beforeAll(() => {
-  fixture = createGitFixture({ prefix: "orca-ci-shadow-", message: "synthetic selector scenario" });
+  fixture = createGitFixture({ prefix: "orrery-ci-shadow-", message: "synthetic selector scenario" });
   directory = fixture.directory;
   const paths = new Set([
     ...ownedManifest.edges
@@ -129,8 +129,8 @@ it("enforces a useful exact-file PR path on Node 24 while main remains full", ()
   expect(executionPlan(input, "pull_request", 22, manifest).mode).toBe("full");
   expect(executionPlan(input, "push", 24, manifest).mode).toBe("full");
   expect(executionPlan(input, "unknown", 24, manifest).mode).toBe("full");
-  const artifact = join(tmpdir(), `orca-selection-${input.candidate}.json`);
-  const reportPath = join(tmpdir(), `orca-selection-result-${input.candidate}.json`);
+  const artifact = join(tmpdir(), `orrery-selection-${input.candidate}.json`);
+  const reportPath = join(tmpdir(), `orrery-selection-result-${input.candidate}.json`);
   writeFileSync(artifact, JSON.stringify(result.plan));
   try {
     let calls = 0;
@@ -178,8 +178,8 @@ it.each(["different_tree", "same_tree"])(
     const input = eligibleCandidate();
     const { plan } = executionPlan(input, "pull_request", 24, manifest);
     expect(plan.wouldRun.tier).toBe("targeted");
-    const artifact = join(tmpdir(), `orca-moved-selection-${input.candidate}.json`);
-    const reportPath = join(tmpdir(), `orca-moved-result-${input.candidate}.json`);
+    const artifact = join(tmpdir(), `orrery-moved-selection-${input.candidate}.json`);
+    const reportPath = join(tmpdir(), `orrery-moved-result-${input.candidate}.json`);
     writeFileSync(artifact, JSON.stringify(plan));
     try {
       let calls = 0;

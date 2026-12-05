@@ -7,14 +7,14 @@ import type { MacUpdateView } from "../../../src/mac-update-contract.js";
 
 const unavailable: MacUpdateView = { phase: "unavailable" };
 export function MacUpdateControl(): JSX.Element | null {
-  const [state, setState] = useState(() => window.orca.macUpdates?.read() ?? unavailable);
+  const [state, setState] = useState(() => window.orrery.macUpdates?.read() ?? unavailable);
   const announce = useAnnounce();
   const keyboard = useKeyboard();
-  useEffect(() => window.orca.macUpdates?.subscribe(setState), []);
+  useEffect(() => window.orrery.macUpdates?.subscribe(setState), []);
   const act = useCallback(
     (action: "approve" | "defer") => {
       if (!state.offerId || !state.manifestSha256) return;
-      void window.orca.macUpdates
+      void window.orrery.macUpdates
         ?.act({ action, offerId: state.offerId, manifestSha256: state.manifestSha256 })
         .then((result) => {
           // Main pushes authoritative transitions. A late action reply cannot overwrite a newer offer/defer.

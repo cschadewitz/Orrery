@@ -1,5 +1,5 @@
 /**
- * A `.orca` store written before #220, replayed by the code that came after it.
+ * A `.orrery` store written before #220, replayed by the code that came after it.
  *
  * #220 widened two event payloads - `AgentUpdateSummary` gained `args`/`result`,
  * and `human.requested.options` stopped being `string[]` - and promised that no
@@ -14,8 +14,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { reduceRun, pendingHumanInputs } from "@orca/core";
-import { JsonlEventStore } from "@orca/store";
+import { reduceRun, pendingHumanInputs } from "@orrery/core";
+import { JsonlEventStore } from "@orrery/store";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -25,7 +25,7 @@ afterEach(async () => {
 const RUN_ID = "run_pre040";
 
 /**
- * Copied from what a v0.3.0 ORCA wrote, not generated: `options` is an array of
+ * Copied from what a v0.3.0 Orrery wrote, not generated: `options` is an array of
  * strings and the `agent.update` summary stops at `status`.
  */
 const OLD_LINES = [
@@ -39,7 +39,7 @@ const OLD_LINES = [
       workflowId: "review",
       workflowVersion: "1",
       workspace: { hostId: "local", cwd: "/w" },
-      vars: { ticket: "ORCA-1" },
+      vars: { ticket: "Orrery-1" },
     },
   },
   { id: "evt_1", seq: 1, runId: RUN_ID, at: "2026-01-02T03:04:01.000Z", type: "run.started", payload: {} },
@@ -105,7 +105,7 @@ const OLD_LINES = [
 ];
 
 async function oldStore(): Promise<JsonlEventStore> {
-  const dir = await mkdtemp(join(tmpdir(), "orca-old-store-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-old-store-"));
   dirs.push(dir);
   await mkdir(join(dir, "runs"), { recursive: true });
   await writeFile(join(dir, "runs", `${RUN_ID}.jsonl`), OLD_LINES.map((l) => JSON.stringify(l)).join("\n") + "\n");
@@ -149,7 +149,7 @@ describe("a store written before v0.4.0", () => {
   it("replays to the same run state it always did", async () => {
     const state = reduceRun(await (await oldStore()).read(RUN_ID));
     expect(state.run.status).toBe("paused");
-    expect(state.run.vars).toEqual({ ticket: "ORCA-1" });
+    expect(state.run.vars).toEqual({ ticket: "Orrery-1" });
     expect(state.steps.s_gate?.waitingOn).toBe("human-input");
     expect(state.lastSeq).toBe(7);
   });

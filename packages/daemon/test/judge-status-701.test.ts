@@ -4,11 +4,11 @@
  * re-read at each call.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { plainRuleDisclosureQuery } from "@orca/agents/review-judge";
-import { JudgeStatusResultSchema, PROTOCOL_VERSION } from "@orca/protocol";
-import { ReadModel, startDaemon, type JudgeBudgetInspection, type SecretsSource } from "@orca/daemon";
-import type { AgentHost } from "@orca/agents";
-import { HostSpecSchema } from "@orca/core";
+import { plainRuleDisclosureQuery } from "@orrery/agents/review-judge";
+import { JudgeStatusResultSchema, PROTOCOL_VERSION } from "@orrery/protocol";
+import { ReadModel, startDaemon, type JudgeBudgetInspection, type SecretsSource } from "@orrery/daemon";
+import type { AgentHost } from "@orrery/agents";
+import { HostSpecSchema } from "@orrery/core";
 import { CredentialStore, OwnershipStore, UNRESTRICTED, orchestratorResolver } from "../src/auth/index.js";
 import { judgeKeyStatus, judgeStatus } from "../src/judge-status.js";
 import { emptyFixture } from "./fixture.js";
@@ -180,7 +180,7 @@ describe("#701 judge.status over RPC", () => {
     let probes = 0;
     const daemon = await startDaemon({
       capabilities: ["runs.read"],
-      orcaVersion: "test",
+      orreryVersion: "test",
       reads: new ReadModel({ orchestrator: orc }),
       source: orc,
       secretsSource: (): SecretsSource => ({

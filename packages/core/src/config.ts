@@ -1,5 +1,5 @@
 /**
- * `orca.config.yaml` - project-level configuration.
+ * `orrery.config.yaml` - project-level configuration.
  *
  * Everything the engine needs to know about *where* agents run and *which*
  * agents fill which roles lives here, so workflow definitions stay portable
@@ -50,7 +50,7 @@ export const WorkspaceProviderConfigSchema = z.discriminatedUnion("provider", [
     repo: z.string(),
     worktreeRoot: z.string().optional(),
     baseBranch: z.string().default("main"),
-    branchPrefix: z.string().default("orca/"),
+    branchPrefix: z.string().default("orrery/"),
     /** Opt-in owned direct/root worktrees on the built-in local Linux host. */
     isolateRoots: z.boolean().optional(),
     /** The git remote a delegated run's named ref is fetched from (#883). Default `origin`. */
@@ -80,7 +80,7 @@ export type WorkspaceProviderConfig = z.infer<typeof WorkspaceProviderConfigSche
 export const HumanInputConfigSchema = z.discriminatedUnion("mode", [
   /**
    * Gates/decisions needing a human answer park the run (`run.paused`, the process exits);
-   * `orca answer <requestId> <option>` records the answer from any process and resumes it.
+   * `orrery answer <requestId> <option>` records the answer from any process and resumes it.
    * Agent `ask` permissions cannot be parked and are cancelled.
    */
   z.object({ mode: z.literal("pause") }),
@@ -96,7 +96,7 @@ export const HumanInputConfigSchema = z.discriminatedUnion("mode", [
 export type HumanInputConfig = z.infer<typeof HumanInputConfigSchema>;
 
 /** The names config discovery looks for in each directory, in order. */
-export const CONFIG_FILENAMES: readonly string[] = ["orca.config.yaml", "orca.config.yml", "orca.config.json"];
+export const CONFIG_FILENAMES: readonly string[] = ["orrery.config.yaml", "orrery.config.yml", "orrery.config.json"];
 /**
  * The same names before the rename to Orrery, read with a warning when no current one is there
  * (until 0.10). Nothing writes them.
@@ -110,7 +110,7 @@ export const LEGACY_CONFIG_FILENAMES: readonly string[] = [
 /** The config version that may hold `command` permission rules (#702). */
 export const CONFIG_COMMAND_RULES_VERSION = 2;
 
-export const OrcaConfigSchema = z
+export const OrreryConfigSchema = z
   .object({
     /**
      * 1, or 2 when an agent's permission rules use `command` (#702). Releases before 0.8 accept
@@ -119,7 +119,7 @@ export const OrcaConfigSchema = z
      */
     version: z.union([z.literal(1), z.literal(CONFIG_COMMAND_RULES_VERSION)]).default(1),
     /** Where event logs, artifacts and indexes are stored (relative to the config file). */
-    storeDir: z.string().default(".orca"),
+    storeDir: z.string().default(".orrery"),
     admissionRetry: z
       .object({
         maxClaimsPerWorkspace: z.number().int().positive().default(100_000),
@@ -156,7 +156,7 @@ export const OrcaConfigSchema = z
     secrets: SecretsConfigSchema.optional(),
     /**
      * Review judges (#701). `plainRules.judge` configures the hosted judge for plain-language
-     * permission rules; it is validated where it is used (`@orca/agents`). A session gets a judge
+     * permission rules; it is validated where it is used (`@orrery/agents`). A session gets a judge
      * only once the owner's grant and the daily budget are in place too (docs/plain-language-rules.md).
      */
     review: z
@@ -175,12 +175,12 @@ export const OrcaConfigSchema = z
             /**
              * Experimental, each off by default (#701, Cal 2026-11-23): kinds of call beyond reads and
              * searches a judge may be asked about. Each also needs its own owner disclosure grant
-             * (`orca auth issue --judge-disclosure --judge-disclosure-kind ...`).
+             * (`orrery auth issue --judge-disclosure --judge-disclosure-kind ...`).
              *
-             * - `edits`: advisory only (#701 review). A write ORCA performs itself through its file
+             * - `edits`: advisory only (#701 review). A write Orrery performs itself through its file
              *   gate, to an existing file it resolved in the workspace: the judge's view is shown with
              *   the ask, and you answer it. A path does not show what a write changes.
-             * - `mcpCalls`: a call to a tool on an MCP server ORCA runs, by a rule naming that server
+             * - `mcpCalls`: a call to a tool on an MCP server Orrery runs, by a rule naming that server
              *   and tool in `mcp`; a covered verdict allows that one call once, while it stays
              *   eligible. Agent-reported MCP calls still ask.
              * - `commands`: advisory only. The judge's view is shown with the ask, and you answer it.
@@ -220,10 +220,10 @@ export const OrcaConfigSchema = z
       .optional(),
     hosts: z.array(HostSpecSchema).default([{ id: LOCAL_HOST_ID, type: "local" }]),
     agents: z.array(AgentSpecSchema).default([]),
-    /** Other ORCA daemons that `type: orca-daemon` agents delegate steps to (#883). */
+    /** Other Orrery daemons that `type: orrery-daemon` agents delegate steps to (#883). */
     remotes: z.array(RemoteDaemonSpecSchema).default([]),
     /**
-     * Named groups of `remotes` that `type: orca-daemon` agents target with `pool:` (#1237,
+     * Named groups of `remotes` that `type: orrery-daemon` agents target with `pool:` (#1237,
      * experimental flag `tailnet-hosts`).
      */
     pools: z.array(RemotePoolSpecSchema).default([]),
@@ -241,7 +241,7 @@ export const OrcaConfigSchema = z
         itemWorkflow: z.string().default("ai-sdlc"),
       })
       .default({ workflow: "program", itemWorkflow: "ai-sdlc" }),
-    /** Long-term planning defaults applied to plans created by ORCA (see docs/PLANNING.md). */
+    /** Long-term planning defaults applied to plans created by Orrery (see docs/PLANNING.md). */
     planning: z
       .object({
         /** Plan requests join unless the request says otherwise (`--var plan=<key>`). */
@@ -268,7 +268,7 @@ export const OrcaConfigSchema = z
     memory: z
       .object({
         /**
-         * Whether entries marked `private` may be given to agent sessions in this workspace. ORCA
+         * Whether entries marked `private` may be given to agent sessions in this workspace. Orrery
          * does not know whether a repository is public, so the default is that they may not.
          */
         privateEntries: z.boolean().default(false),
@@ -281,12 +281,12 @@ export const OrcaConfigSchema = z
         /** A step's brief, pinned core included, in tokens (estimated at four characters each). */
         briefTokens: z.number().int().positive().max(8000).default(1500),
         /**
-         * Whether agent steps may search project memory mid-turn with ORCA's `memory_search` tool
+         * Whether agent steps may search project memory mid-turn with Orrery's `memory_search` tool
          * (#1398). A separate disclosure path from the brief, so off unless the owner opts in.
          */
         search: z.boolean().default(false),
         /**
-         * Whether agent steps may leave marks on the record and propose notes, with ORCA's
+         * Whether agent steps may leave marks on the record and propose notes, with Orrery's
          * `memory_mark` and `memory_propose` tools (#1401). Off unless the owner opts in.
          */
         marks: z.boolean().default(false),
@@ -416,9 +416,9 @@ export const OrcaConfigSchema = z
       });
     });
     config.agents.forEach((agent, i) => {
-      if (agent.type === "orca-daemon" && agent.pool !== undefined && !pools.has(agent.pool))
+      if (agent.type === "orrery-daemon" && agent.pool !== undefined && !pools.has(agent.pool))
         ctx.addIssue({ code: "custom", path: ["agents", i, "pool"], message: `no pools[] entry has id ${agent.pool}` });
-      if (agent.type === "orca-daemon" && agent.profile !== undefined && !remotes.has(agent.profile))
+      if (agent.type === "orrery-daemon" && agent.profile !== undefined && !remotes.has(agent.profile))
         ctx.addIssue({
           code: "custom",
           path: ["agents", i, "profile"],
@@ -426,8 +426,8 @@ export const OrcaConfigSchema = z
         });
     });
   });
-export type OrcaConfig = z.infer<typeof OrcaConfigSchema>;
+export type OrreryConfig = z.infer<typeof OrreryConfigSchema>;
 
-export function parseOrcaConfig(raw: unknown): OrcaConfig {
-  return OrcaConfigSchema.parse(raw ?? {});
+export function parseOrreryConfig(raw: unknown): OrreryConfig {
+  return OrreryConfigSchema.parse(raw ?? {});
 }

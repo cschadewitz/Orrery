@@ -1,6 +1,6 @@
 /**
  * Converting a file store into a SQLite store of its own (#339, store-convert.ts): the source is
- * left byte for byte as it was, the new store is fenced against released ORCA and runs on SQLite
+ * left byte for byte as it was, the new store is fenced against released Orrery and runs on SQLite
  * with everything in it, nothing is published unless the source stayed unchanged, and an
  * interrupted or unpublished conversion is finished or redone without ever discarding a store
  * that may have been in use. The released binaries themselves run in `tools/legacy-fence`.
@@ -23,7 +23,7 @@ import {
   SQLITE_STORE_FORMAT_EPOCH,
   SQLITE_SWITCH_DIR,
   STORE_FORMAT_EPOCH,
-} from "@orca/store";
+} from "@orrery/store";
 import {
   contents,
   expectFenced,
@@ -56,7 +56,7 @@ describe("converting a file store into a SQLite store of its own (#339)", () => 
     const { outcome, published } = await convert(dir);
     const target = convertedStoreDir(dir);
     expect(outcome).toEqual({ status: "converted", convertedDir: target });
-    expect(basename(target)).toBe(".orca-sqlite");
+    expect(basename(target)).toBe(".orrery-sqlite");
     expect(published).toEqual([target]);
     // The source: every byte, and its marker, as before.
     expect(await contents(dir)).toEqual(before);
@@ -73,7 +73,7 @@ describe("converting a file store into a SQLite store of its own (#339)", () => 
     expect(await enterStoreFormat(target, { appVersion: "0.8.0", mode: "write" })).toMatchObject({
       backend: "sqlite",
     });
-    expect(await siblings(dir)).toEqual([".orca", ".orca-sqlite"]);
+    expect(await siblings(dir)).toEqual([".orrery", ".orrery-sqlite"]);
     expect(await convertedSourceChanged(target)).toEqual({ source: dir, changed: false, present: true });
   });
 
@@ -89,7 +89,7 @@ describe("converting a file store into a SQLite store of its own (#339)", () => 
     expect(await readdir(join(target, "private-execution"))).not.toContain("tool-hooks");
   });
 
-  it("reports a write that reached the source after the conversion (a released ORCA still running there)", async () => {
+  it("reports a write that reached the source after the conversion (a released Orrery still running there)", async () => {
     const dir = await populated();
     const { published } = await convert(dir);
     await appendFile(
@@ -99,7 +99,7 @@ describe("converting a file store into a SQLite store of its own (#339)", () => 
     expect(await convertedSourceChanged(published[0]!)).toEqual({ source: dir, changed: true, present: true });
     await rm(dir, { recursive: true });
     expect(await convertedSourceChanged(published[0]!)).toEqual({ source: dir, changed: false, present: false });
-    expect(await convertedSourceChanged(dir.replace(/\.orca$/, ".none"))).toBeUndefined();
+    expect(await convertedSourceChanged(dir.replace(/\.orrery$/, ".none"))).toBeUndefined();
   });
 
   it("publishes nothing when the source changes while it is copied, and keeps a promoted store when it changes after", async () => {
@@ -117,7 +117,7 @@ describe("converting a file store into a SQLite store of its own (#339)", () => 
       }),
     ).rejects.toMatchObject(refusal("BUSY"));
     expect(published).toEqual([]);
-    expect(await siblings(dir)).toEqual([".orca"]);
+    expect(await siblings(dir)).toEqual([".orrery"]);
 
     // After the converted store takes its final name it is never removed: the change is refused
     // and the store left for the operator.
@@ -133,7 +133,7 @@ describe("converting a file store into a SQLite store of its own (#339)", () => 
       }),
     ).rejects.toMatchObject(refusal("SOURCE_CHANGED"));
     expect(published).toEqual([]);
-    expect(await siblings(after)).toEqual([".orca", ".orca-sqlite"]);
+    expect(await siblings(after)).toEqual([".orrery", ".orrery-sqlite"]);
     await expect(convert(after)).rejects.toMatchObject(refusal("SOURCE_CHANGED"));
     expect(await readStoreFormat(convertedStoreDir(after))).toMatchObject({ epoch: SQLITE_STORE_FORMAT_EPOCH });
   });
@@ -268,26 +268,26 @@ describe("converting a file store into a SQLite store of its own (#339)", () => 
     await mkdir(staging("other-store"), { recursive: true });
     await writeFile(
       join(staging("other-store"), "staging.json"),
-      JSON.stringify({ source: "/elsewhere/.orca", pid: 2 ** 22 + 7, host: hostname() }),
+      JSON.stringify({ source: "/elsewhere/.orrery", pid: 2 ** 22 + 7, host: hostname() }),
     );
     expect((await convert(dir)).outcome).toMatchObject({ status: "converted" });
     expect(await siblings(dir)).toEqual([
-      ".orca",
-      ".orca-sqlite",
-      ".orca-sqlite.staging-live",
-      ".orca-sqlite.staging-other-store",
-      ".orca-sqlite.staging-unrelated",
+      ".orrery",
+      ".orrery-sqlite",
+      ".orrery-sqlite.staging-live",
+      ".orrery-sqlite.staging-other-store",
+      ".orrery-sqlite.staging-unrelated",
     ]);
     expect(await readdir(join(staging("unrelated"), "data"))).toEqual([]);
 
     const other = await populated();
     await mkdir(convertedStoreDir(other));
     await expect(convert(other)).rejects.toMatchObject(refusal("SWITCH_REFUSED"));
-    expect(await siblings(other)).toEqual([".orca", ".orca-sqlite"]);
+    expect(await siblings(other)).toEqual([".orrery", ".orrery-sqlite"]);
     expect(await readdir(convertedStoreDir(other))).toEqual([]);
   });
 
-  it("refuses while this ORCA has the store open or a run is active, and changes nothing", async () => {
+  it("refuses while this Orrery has the store open or a run is active, and changes nothing", async () => {
     const dir = await populated();
     const before = await contents(dir);
     const hold = holdStoreWriter(dir, { appVersion: "0.8.0", purpose: "daemon" });
@@ -300,7 +300,7 @@ describe("converting a file store into a SQLite store of its own (#339)", () => 
     const lease = await leases.acquire({ resource: "run_a", holder: "test" });
     await expect(convert(dir)).rejects.toMatchObject(refusal("BUSY"));
     await leases.release(lease);
-    expect(await siblings(dir)).toEqual([".orca"]);
+    expect(await siblings(dir)).toEqual([".orrery"]);
     expect((await contents(dir))["requests.json"]).toEqual(before["requests.json"]);
   });
 
@@ -312,7 +312,7 @@ describe("converting a file store into a SQLite store of its own (#339)", () => 
     await expect(convert(unmarked)).rejects.toMatchObject(refusal("SWITCH_REFUSED"));
     const target = (await convert(dir)).published[0]!;
     expect((await convert(target)).outcome).toEqual({ status: "current", epoch: SQLITE_STORE_FORMAT_EPOCH });
-    expect(await siblings(dir)).toEqual([".orca", ".orca-sqlite"]);
+    expect(await siblings(dir)).toEqual([".orrery", ".orrery-sqlite"]);
     expect(STORE_FORMAT_EPOCH).not.toBe(SQLITE_STORE_FORMAT_EPOCH);
   });
 });

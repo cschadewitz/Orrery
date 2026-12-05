@@ -207,15 +207,15 @@ jobs:
           test -x "$exe"
           sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=1
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
-            "profile orca-electron-userns \"$exe\" flags=(unconfined) {" '  userns,' '}' \
-            | sudo tee /etc/apparmor.d/orca-electron-userns > /dev/null
-          sudo apparmor_parser -r /etc/apparmor.d/orca-electron-userns
-          sudo grep -q '^orca-electron-userns ' /sys/kernel/security/apparmor/profiles
+            "profile orrery-electron-userns \"$exe\" flags=(unconfined) {" '  userns,' '}' \
+            | sudo tee /etc/apparmor.d/orrery-electron-userns > /dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/orrery-electron-userns
+          sudo grep -q '^orrery-electron-userns ' /sys/kernel/security/apparmor/profiles
           test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1
           if unshare --user --map-root-user true 2> /dev/null; then
             echo "::error::an unrelated executable can still create user namespaces"; exit 1
           fi
-          echo "user namespaces: allowed only for $exe (profile orca-electron-userns)"
+          echo "user namespaces: allowed only for $exe (profile orrery-electron-userns)"
 
       - name: Build
         run: pnpm run build
@@ -329,7 +329,7 @@ jobs:
 
       # The self-hosted image must provide xvfb and unprivileged user namespaces.
       # Check the prerequisite without changing the host's security policy or bypassing
-      # Chromium's sandbox with `--no-sandbox` / ORCA_SMOKE_NO_SANDBOX. A GitHub-hosted
+      # Chromium's sandbox with `--no-sandbox` / ORRERY_SMOKE_NO_SANDBOX. A GitHub-hosted
       # fallback is prepared and checked after the Electron binary is on disk, below.
       - name: Check the Linux display and sandbox prerequisites
         if: runner.environment != 'github-hosted'
@@ -389,15 +389,15 @@ jobs:
           test -x "$exe"
           sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=1
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
-            "profile orca-electron-userns \"$exe\" flags=(unconfined) {" '  userns,' '}' \
-            | sudo tee /etc/apparmor.d/orca-electron-userns > /dev/null
-          sudo apparmor_parser -r /etc/apparmor.d/orca-electron-userns
-          sudo grep -q '^orca-electron-userns ' /sys/kernel/security/apparmor/profiles
+            "profile orrery-electron-userns \"$exe\" flags=(unconfined) {" '  userns,' '}' \
+            | sudo tee /etc/apparmor.d/orrery-electron-userns > /dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/orrery-electron-userns
+          sudo grep -q '^orrery-electron-userns ' /sys/kernel/security/apparmor/profiles
           test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1
           if unshare --user --map-root-user true 2> /dev/null; then
             echo "::error::an unrelated executable can still create user namespaces"; exit 1
           fi
-          echo "user namespaces: allowed only for $exe (profile orca-electron-userns)"
+          echo "user namespaces: allowed only for $exe (profile orrery-electron-userns)"
 
       # The smoke test runs the built app and the built CLI, not the sources.
       - name: Build
@@ -439,14 +439,14 @@ jobs:
           retention-days: ${{ inputs.ref && 14 || 7 }}
           if-no-files-found: ignore
 
-  # The second job diffs `#type` on the three platforms ORCA ships to. Its existing native
+  # The second job diffs `#type` on the three platforms Orrery ships to. Its existing native
   # macOS/Windows runners also run an independent built-app safeStorage acceptance test.
   # (#213). The `smoke` job above stays on Linux alone, because what it is about is the app
   # coming up at all and three runners would buy one answer three times.
   #
   # `#type` is dev-only — `renderer/src/routes.tsx` gates it behind `import.meta.env.DEV` so
   # it never reaches a shipped bundle — so the spec starts a Vite dev server and points the
-  # main process at it with `ORCA_RENDERER_URL`, exactly as `packages/app/scripts/dev.js`
+  # main process at it with `ORRERY_RENDERER_URL`, exactly as `packages/app/scripts/dev.js`
   # does. The type spec compiles main and preload itself; the separate native-intent step
   # builds the actual production renderer and CLI after preserving the type-proof report.
   type-proof:
@@ -541,15 +541,15 @@ jobs:
           test -x "$exe"
           sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=1
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
-            "profile orca-electron-userns \"$exe\" flags=(unconfined) {" '  userns,' '}' \
-            | sudo tee /etc/apparmor.d/orca-electron-userns > /dev/null
-          sudo apparmor_parser -r /etc/apparmor.d/orca-electron-userns
-          sudo grep -q '^orca-electron-userns ' /sys/kernel/security/apparmor/profiles
+            "profile orrery-electron-userns \"$exe\" flags=(unconfined) {" '  userns,' '}' \
+            | sudo tee /etc/apparmor.d/orrery-electron-userns > /dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/orrery-electron-userns
+          sudo grep -q '^orrery-electron-userns ' /sys/kernel/security/apparmor/profiles
           test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1
           if unshare --user --map-root-user true 2> /dev/null; then
             echo "::error::an unrelated executable can still create user namespaces"; exit 1
           fi
-          echo "user namespaces: allowed only for $exe (profile orca-electron-userns)"
+          echo "user namespaces: allowed only for $exe (profile orrery-electron-userns)"
 
       # Two steps for one command, for the same reason: there is no display server on a
       # Linux runner and no xvfb on the other two.
@@ -626,7 +626,7 @@ jobs:
           if-no-files-found: ignore
 
   # The installed Linux package in a real desktop session's moving parts (#857, #858): the
-  # x64 .deb this ref builds, installed through apt and launched from /opt/ORCA, under Xvfb
+  # x64 .deb this ref builds, installed through apt and launched from /opt/Orrery, under Xvfb
   # and under a headless Weston, with a session bus, a locked GNOME login keyring and the real
   # gcr unlock prompt. `packages/app/test/native-linux/README.md` says what each spec proves
   # and what it cannot (a physical GNOME Shell session, the GTK folder chooser).
@@ -676,8 +676,8 @@ jobs:
           version=$(node -p 'require("./package.json").version')
           printf 'packaging %s from %s (regression build, not the release artifact)\n' "$version" "$REF"
           pnpm run build
-          pnpm --filter @orca/app run build:daemon
-          pnpm --filter @orca/app exec electron-builder --linux deb --x64 --publish never \
+          pnpm --filter @orrery/app run build:daemon
+          pnpm --filter @orrery/app exec electron-builder --linux deb --x64 --publish never \
             -c.extraMetadata.version="$version"
 
       # The same build stamped 99.0.0, for package-restart.spec.ts (#905): apt upgrades to it
@@ -686,12 +686,12 @@ jobs:
       - name: Build a higher-version regression .deb for the upgrade check (x64)
         run: |
           set -euo pipefail
-          pnpm --filter @orca/app exec electron-builder --linux deb --x64 --publish never \
+          pnpm --filter @orrery/app exec electron-builder --linux deb --x64 --publish never \
             -c.extraMetadata.version=99.0.0 -c.directories.output=dist/release-next
-          test "$(dpkg-deb -f packages/app/dist/release-next/ORCA-99.0.0-linux-amd64.deb Version)" = 99.0.0
+          test "$(dpkg-deb -f packages/app/dist/release-next/Orrery-99.0.0-linux-amd64.deb Version)" = 99.0.0
 
       # The same refusals as desktop.yml's .deb step, before anything runs with sudo: one
-      # package, named orca-desktop, claiming nothing of the screen reader's, a payload that
+      # package, named orrery-desktop, claiming nothing of the screen reader's, a payload that
       # is root-owned with no setuid/setgid/sticky bit and nothing group- or other-writable
       # but symlinks, and the maintainer scripts APT will execute. Then the privileged install, with the userns
       # restriction on, and the package's own AppArmor profile loaded.
@@ -699,11 +699,11 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          debs=(packages/app/dist/release/ORCA-*-linux-amd64.deb)
+          debs=(packages/app/dist/release/Orrery-*-linux-amd64.deb)
           test "${#debs[@]}" = 1
           deb=$(readlink -f "${debs[0]}")
           echo "regression package (ref-built): $(sha256sum "$deb")" | tee -a "$GITHUB_STEP_SUMMARY"
-          test "$(dpkg-deb -f "$deb" Package)" = orca-desktop
+          test "$(dpkg-deb -f "$deb" Package)" = orrery-desktop
           # electron-builder writes a prerelease 0.7.0-rc.2 as Debian's 0.7.0~rc.2.
           version=$(node -p 'require("./package.json").version')
           test "$(dpkg-deb -f "$deb" Version)" = "${version/-/\~}"
@@ -735,7 +735,7 @@ jobs:
           # (build/linux/after-install.tpl): helper always 0755, never setuid; no cache
           # refreshes (dpkg triggers do that); the scoped profile, and a refusal if the
           # restriction is on and the profile could not load. postrm is electron-builder's.
-          scripts=$(mktemp -d "$RUNNER_TEMP/orca-deb-control.XXXXXX")
+          scripts=$(mktemp -d "$RUNNER_TEMP/orrery-deb-control.XXXXXX")
           dpkg-deb -e "$deb" "$scripts"
           ls -ln "$scripts"
           test "$(stat -c %a "$scripts/postinst")" = 755
@@ -748,13 +748,13 @@ jobs:
           for script in postinst postrm; do
             if ! bash -n "$scripts/$script"; then echo "::error::$script is not valid bash"; exit 1; fi
           done
-          grep -qx "EXECUTABLE='/opt/ORCA/orca-desktop'" "$scripts/postinst"
-          grep -qx "HELPER='/opt/ORCA/chrome-sandbox'" "$scripts/postinst"
+          grep -qx "EXECUTABLE='/opt/Orrery/orrery-desktop'" "$scripts/postinst"
+          grep -qx "HELPER='/opt/Orrery/chrome-sandbox'" "$scripts/postinst"
           grep -qx 'chmod 0755 "$HELPER"' "$scripts/postinst"
-          grep -q "update-alternatives --install '/usr/bin/orca-desktop' 'orca-desktop' \"\$EXECUTABLE\" 100" "$scripts/postinst"
-          grep -qx "PROFILE_TARGET='/etc/apparmor.d/orca-desktop'" "$scripts/postinst"
-          grep -q "update-alternatives --remove 'orca-desktop' '/opt/ORCA/orca-desktop'" "$scripts/postrm"
-          grep -q "APPARMOR_PROFILE_DEST='/etc/apparmor.d/orca-desktop'" "$scripts/postrm"
+          grep -q "update-alternatives --install '/usr/bin/orrery-desktop' 'orrery-desktop' \"\$EXECUTABLE\" 100" "$scripts/postinst"
+          grep -qx "PROFILE_TARGET='/etc/apparmor.d/orrery-desktop'" "$scripts/postinst"
+          grep -q "update-alternatives --remove 'orrery-desktop' '/opt/Orrery/orrery-desktop'" "$scripts/postrm"
+          grep -q "APPARMOR_PROFILE_DEST='/etc/apparmor.d/orrery-desktop'" "$scripts/postrm"
           # Code only: the template's comments name what it deliberately does not do.
           if grep -hvE '^[[:space:]]*#' "$scripts/postinst" "$scripts/postrm" \
             | grep -nE '4755|[0-7]?[4-7][0-7]{3}[^0-9]|chmod [ug]?\+s|u\+s|update-mime-database|update-desktop-database|no-sandbox|apparmor_restrict_unprivileged_userns=0'; then
@@ -769,15 +769,15 @@ jobs:
           sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=1
           sudo apt-get install -y -q "$deb"
           # The launcher icon in every hicolor size GNOME looks in (#1556), as desktop.yml's step checks.
-          grep -qx 'Icon=orca-desktop' /usr/share/applications/orca-desktop.desktop
+          grep -qx 'Icon=orrery-desktop' /usr/share/applications/orrery-desktop.desktop
           for size in 16 24 32 48 64 128 256 512; do
-            icon=/usr/share/icons/hicolor/${size}x${size}/apps/orca-desktop.png
-            test "$(dpkg -S "$icon")" = "orca-desktop: $icon"
+            icon=/usr/share/icons/hicolor/${size}x${size}/apps/orrery-desktop.png
+            test "$(dpkg -S "$icon")" = "orrery-desktop: $icon"
             test "$(file -b "$icon" | grep -o '[0-9]* x [0-9]*')" = "$size x $size"
           done
-          test "$(stat -c '%a %u:%g' /opt/ORCA/chrome-sandbox)" = '755 0:0'
-          test "$(stat -c '%a %u:%g' /opt/ORCA/orca-desktop)" = '755 0:0'
-          sudo grep -q '^orca-desktop ' /sys/kernel/security/apparmor/profiles
+          test "$(stat -c '%a %u:%g' /opt/Orrery/chrome-sandbox)" = '755 0:0'
+          test "$(stat -c '%a %u:%g' /opt/Orrery/orrery-desktop)" = '755 0:0'
+          sudo grep -q '^orrery-desktop ' /sys/kernel/security/apparmor/profiles
           test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1
           if unshare --user --map-root-user true 2> /dev/null; then
             echo "::error::an unrelated executable can still create user namespaces"; exit 1
@@ -794,12 +794,12 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          current=(packages/app/dist/release/ORCA-*-linux-amd64.deb)
-          export ORCA_NATIVE_CURRENT_DEB=$(readlink -f "${current[0]}")
-          export ORCA_NATIVE_NEXT_DEB=$(readlink -f packages/app/dist/release-next/ORCA-99.0.0-linux-amd64.deb)
+          current=(packages/app/dist/release/Orrery-*-linux-amd64.deb)
+          export ORRERY_NATIVE_CURRENT_DEB=$(readlink -f "${current[0]}")
+          export ORRERY_NATIVE_NEXT_DEB=$(readlink -f packages/app/dist/release-next/Orrery-99.0.0-linux-amd64.deb)
           pnpm run app:linux-native
 
-      # Screenshots of ORCA's own window and per-cycle timings only. The session's keyring,
+      # Screenshots of Orrery's own window and per-cycle timings only. The session's keyring,
       # profile and workspace live in a temp dir the specs delete.
       - name: Upload native Linux acceptance evidence
         if: ${{ !cancelled() }}

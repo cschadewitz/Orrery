@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 /**
- * `KeyValueList`, the one display for names and the values ORCA holds under them, and the
+ * `KeyValueList`, the one display for names and the values Orrery holds under them, and the
  * run summary it started in never scrolling sideways.
  *
  * An object variable used to be one line of compact JSON. Compact JSON has no break
  * opportunity between its tokens, so the value column's floor — `1fr`, whose minimum is the
  * widest thing in it that cannot break — was the length of the longest run of quotes, colons
- * and timestamps, the column grew past the pane, and `.orca-inspector__body` scrolled
+ * and timestamps, the column grew past the pane, and `.orrery-inspector__body` scrolled
  * sideways with the artifact chips under it. Now an object or an array is its indented JSON
  * in a sunken well under its name, clamped to a few lines with a button that opens it — and
  * the run summary, the Workflows inspector and the guided launch's review card all list
@@ -27,8 +27,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { THEMES } from "@orca/design";
-import type { ArtifactView, RunsGetResult } from "@orca/protocol";
+import { THEMES } from "@orrery/design";
+import type { ArtifactView, RunsGetResult } from "@orrery/protocol";
 import { ArtifactPanelProvider } from "../src/artifacts/panel-context.js";
 import { StepDetail } from "../src/step/step-detail.js";
 import { KeyValueList, valueText } from "../src/ui/index.js";
@@ -134,15 +134,15 @@ function standInHeights(): void {
   Object.defineProperty(window.HTMLElement.prototype, "scrollHeight", {
     configurable: true,
     get(this: HTMLElement) {
-      return this.classList.contains("orca-kv__well") ? content(this) : 0;
+      return this.classList.contains("orrery-kv__well") ? content(this) : 0;
     },
   });
   Object.defineProperty(window.HTMLElement.prototype, "clientHeight", {
     configurable: true,
     get(this: HTMLElement) {
-      if (!this.classList.contains("orca-kv__well")) return 0;
+      if (!this.classList.contains("orrery-kv__well")) return 0;
       const full = content(this);
-      return this.classList.contains("orca-kv__well--clamped") ? Math.min(full, CLAMP) : full;
+      return this.classList.contains("orrery-kv__well--clamped") ? Math.min(full, CLAMP) : full;
     },
   });
 }
@@ -168,8 +168,8 @@ afterEach(() => {
   cleanup();
   while (teardown.length) teardown.pop()?.();
   restoreHeights();
-  document.getElementById("orca-design-system")?.remove();
-  document.getElementById("orca-surface-styles")?.remove();
+  document.getElementById("orrery-design-system")?.remove();
+  document.getElementById("orrery-surface-styles")?.remove();
   setTheme(undefined);
 });
 
@@ -214,9 +214,9 @@ describe("how a value is set", () => {
 describe("a list of names and values", () => {
   it("is a description list, so each value is read as the value of its name", () => {
     const container = renderList();
-    const list = container.querySelector("dl.orca-kv")!;
+    const list = container.querySelector("dl.orrery-kv")!;
     expect(list).toBeTruthy();
-    const items = list.querySelectorAll(":scope > .orca-kv__item");
+    const items = list.querySelectorAll(":scope > .orrery-kv__item");
     expect(items).toHaveLength(Object.keys(VARS).length);
     for (const item of items) {
       expect(item.children[0]!.tagName).toBe("DT");
@@ -226,14 +226,14 @@ describe("a list of names and values", () => {
     expect([...list.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual(Object.keys(VARS));
   });
 
-  it("sets every name in mono, because a variable or a config key is an identifier ORCA produced", () => {
+  it("sets every name in mono, because a variable or a config key is an identifier Orrery produced", () => {
     renderList();
     for (const name of Object.keys(VARS)) {
       const term = nameOf(name);
       // `mono-id`: the mono style at the 12/16 the label had as `caption`, so nothing moved.
-      expect(term.classList.contains("orca-kv__name")).toBe(true);
-      expect(term.classList.contains("orca-text-mono-id")).toBe(true);
-      expect(term.classList.contains("orca-text-caption")).toBe(false);
+      expect(term.classList.contains("orrery-kv__name")).toBe(true);
+      expect(term.classList.contains("orrery-text-mono-id")).toBe(true);
+      expect(term.classList.contains("orrery-text-caption")).toBe(false);
     }
   });
 
@@ -265,24 +265,24 @@ describe("a list of names and values", () => {
     ] as const) {
       const value = valueOf(name);
       expect(value.textContent).toBe(text);
-      expect(value.classList.contains("orca-kv__value--line")).toBe(true);
-      expect(value.classList.contains("orca-text-mono-body")).toBe(true);
-      expect(value.querySelector(".orca-well")).toBeNull();
-      expect(value.closest(".orca-kv__item")!.classList.contains("orca-kv__item--block")).toBe(false);
+      expect(value.classList.contains("orrery-kv__value--line")).toBe(true);
+      expect(value.classList.contains("orrery-text-mono-body")).toBe(true);
+      expect(value.querySelector(".orrery-well")).toBeNull();
+      expect(value.closest(".orrery-kv__item")!.classList.contains("orrery-kv__item--block")).toBe(false);
     }
   });
 
   it("sets an object as its indented JSON in a sunken well under its name", () => {
     renderList();
     const value = valueOf("workItem");
-    const well = value.querySelector("pre.orca-well")!;
+    const well = value.querySelector("pre.orrery-well")!;
     expect(well).toBeTruthy();
-    expect(well.classList.contains("orca-text-mono-log")).toBe(true);
+    expect(well.classList.contains("orrery-text-mono-log")).toBe(true);
     // Verbatim and whole: the text of the well is exactly the value's indented JSON.
     expect(well.textContent).toBe(JSON.stringify(WORK_ITEM, null, 2));
     expect(well.textContent).not.toContain('{"description"');
     // Under its name across the list, not squeezed into the value column beside it.
-    expect(value.closest(".orca-kv__item")!.classList.contains("orca-kv__item--block")).toBe(true);
+    expect(value.closest(".orrery-kv__item")!.classList.contains("orrery-kv__item--block")).toBe(true);
   });
 
   it("shows a value that fits whole, with no button under it", () => {
@@ -294,12 +294,12 @@ describe("a list of names and values", () => {
   it("clamps a long value and opens it with a button whose state is aria-expanded", () => {
     renderList();
     const value = valueOf("request");
-    const well = value.querySelector<HTMLElement>("pre.orca-well")!;
+    const well = value.querySelector<HTMLElement>("pre.orrery-well")!;
     const lines = JSON.stringify(REQUEST, null, 2).split("\n").length;
     expect(lines).toBeGreaterThan(8);
 
     // Closed: clamped, and the whole value is still in the document for a screen reader.
-    expect(well.classList.contains("orca-kv__well--clamped")).toBe(true);
+    expect(well.classList.contains("orrery-kv__well--clamped")).toBe(true);
     expect(well.textContent).toBe(JSON.stringify(REQUEST, null, 2));
 
     // "Show all" to the eye; the value's name too to a list of the pane's buttons.
@@ -311,13 +311,13 @@ describe("a list of names and values", () => {
 
     fireEvent.click(button);
     expect(button.getAttribute("aria-expanded")).toBe("true");
-    expect(well.classList.contains("orca-kv__well--clamped")).toBe(false);
+    expect(well.classList.contains("orrery-kv__well--clamped")).toBe(false);
     expect(button.textContent).toBe("Show less of request");
 
     // And back: the button is the way back, so it stays while the block is open.
     fireEvent.click(button);
     expect(button.getAttribute("aria-expanded")).toBe("false");
-    expect(well.classList.contains("orca-kv__well--clamped")).toBe(true);
+    expect(well.classList.contains("orrery-kv__well--clamped")).toBe(true);
   });
 
   it("is reachable from the keyboard: the disclosure is a real button in the tab order", () => {
@@ -335,12 +335,12 @@ describe("a list of names and values", () => {
     const withheld = valueOf("token");
     expect(withheld.textContent).toBe("Withheld");
     // The interface speaking, not a value: sans, and not the line's mono.
-    expect(withheld.classList.contains("orca-text-caption")).toBe(true);
-    expect(withheld.classList.contains("orca-kv__value--line")).toBe(false);
+    expect(withheld.classList.contains("orrery-text-caption")).toBe(true);
+    expect(withheld.classList.contains("orrery-kv__value--line")).toBe(false);
     // Not in the text, not in an attribute, not visually hidden: not in the document at all.
     expect(container.innerHTML).not.toContain("sensitive-text-never-drawn");
-    // The name is still ORCA's identifier, and still mono.
-    expect(nameOf("token").classList.contains("orca-text-mono-id")).toBe(true);
+    // The name is still Orrery's identifier, and still mono.
+    expect(nameOf("token").classList.contains("orrery-text-mono-id")).toBe(true);
   });
 
   it("draws nothing for an empty record, so the caller's sentence is the only thing said", () => {
@@ -352,7 +352,7 @@ describe("a list of names and values", () => {
     installDesignSystem();
     for (const theme of THEMES) {
       const container = renderList();
-      container.classList.add("orca");
+      container.classList.add("orrery");
       setTheme(theme);
       const well = valueOf("workItem").querySelector("pre")!;
       expect(resolved(well, "background-color"), theme).toBe(expectedToken(theme, "surface-sunken"));
@@ -372,15 +372,15 @@ describe("a run's variables in the run summary", () => {
   it("lists them through the shared list, scalars on the line and names in mono", () => {
     renderSummary();
     expect(screen.getByText("Variables (7)")).toBeTruthy();
-    const list = document.querySelector(".orca-inspector__body dl.orca-kv")!;
+    const list = document.querySelector(".orrery-inspector__body dl.orrery-kv")!;
     expect(list).toBeTruthy();
-    expect(list.querySelectorAll(":scope > .orca-kv__item > dt")).toHaveLength(7);
+    expect(list.querySelectorAll(":scope > .orrery-kv__item > dt")).toHaveLength(7);
     for (const term of list.querySelectorAll("dt")) {
-      expect(term.classList.contains("orca-text-mono-id"), term.textContent ?? "").toBe(true);
+      expect(term.classList.contains("orrery-text-mono-id"), term.textContent ?? "").toBe(true);
     }
     expect(valueOf("branch").textContent).toBe("feat/sso");
-    expect(valueOf("branch").classList.contains("orca-text-mono-body")).toBe(true);
-    expect(valueOf("workItem").querySelector("pre.orca-well")!.textContent).toBe(JSON.stringify(WORK_ITEM, null, 2));
+    expect(valueOf("branch").classList.contains("orrery-text-mono-body")).toBe(true);
+    expect(valueOf("workItem").querySelector("pre.orrery-well")!.textContent).toBe(JSON.stringify(WORK_ITEM, null, 2));
     expect(within(valueOf("request")).getByRole("button", { name: "Show all of request" })).toBeTruthy();
   });
 
@@ -388,23 +388,23 @@ describe("a run's variables in the run summary", () => {
     renderSummary({ ...DETAIL, vars: {} });
     expect(screen.getByText("Variables (0)")).toBeTruthy();
     expect(screen.getByText("This run was started with none.")).toBeTruthy();
-    expect(document.querySelector("dl.orca-kv")).toBeNull();
+    expect(document.querySelector("dl.orrery-kv")).toBeNull();
   });
 
   it("draws the item where the inspector field drew it: the narrow label column and its rhythm", () => {
-    /* No visual change from the `.orca-inspector .orca-field` it was: the same two columns,
+    /* No visual change from the `.orrery-inspector .orrery-field` it was: the same two columns,
        the same gap, the same padding and hairline, and the name's inset onto the value's
        first line. Only the name's face changed, to mono, at the same 12/16. */
     installDesignSystem();
     installSurfaceStyles();
     const container = renderSummary();
-    container.classList.add("orca");
+    container.classList.add("orrery");
     // What the token is, read off the root the design system was installed on.
     const px = (token: string): string => resolved(document.documentElement, `--${token}`);
     for (const token of ["col-label-narrow", "space-1", "space-2", "text-caption-size"]) {
       expect(px(token), token).toMatch(/^\d+px$/);
     }
-    const item = valueOf("branch").closest(".orca-kv__item")!;
+    const item = valueOf("branch").closest(".orrery-kv__item")!;
     expect(resolved(item, "grid-template-columns")).toBe(`${px("col-label-narrow")} minmax(0, 1fr)`);
     expect(resolved(item, "gap")).toBe(px("space-2"));
     expect(resolved(item, "padding-top")).toBe(px("space-2"));
@@ -443,36 +443,36 @@ describe("the run summary never scrolls sideways", () => {
   it("gives the value column a floor of zero rather than its widest unbreakable value", () => {
     /* The cause. `1fr` is `minmax(auto, 1fr)`, and `auto` is the column's min-content: the
        one long line of compact JSON. Every statement of a name-and-value column says zero. */
-    for (const selector of [".orca-field", ".orca-inspector .orca-field", ".orca-kv__item"]) {
+    for (const selector of [".orrery-field", ".orrery-inspector .orrery-field", ".orrery-kv__item"]) {
       expect(declaration(componentsCssSource, selector, "grid-template-columns"), selector).toMatch(
         /minmax\(0, 1fr\)$/,
       );
     }
-    expect(declaration(componentsCssSource, ".orca-kv__item--block", "grid-template-columns")).toBe("minmax(0, 1fr)");
+    expect(declaration(componentsCssSource, ".orrery-kv__item--block", "grid-template-columns")).toBe("minmax(0, 1fr)");
   });
 
   it("lets every machine string in the pane break inside itself or truncate whole", () => {
     // A value, a name, a metric, an error: each breaks once it has no other way to fit.
-    expect(declaration(componentsCssSource, ".orca-kv__value", "overflow-wrap")).toBe("anywhere");
-    expect(declaration(componentsCssSource, ".orca-kv__value", "min-width")).toBe("0");
-    expect(declaration(componentsCssSource, ".orca-kv__name", "overflow-wrap")).toBe("anywhere");
-    expect(declaration(componentsCssSource, ".orca-inspector .orca-field__label", "overflow-wrap")).toBe("anywhere");
-    expect(declaration(stepCss, ".orca-step__metric", "overflow-wrap")).toBe("anywhere");
-    expect(declaration(stepCss, ".orca-step__error", "overflow-wrap")).toBe("anywhere");
+    expect(declaration(componentsCssSource, ".orrery-kv__value", "overflow-wrap")).toBe("anywhere");
+    expect(declaration(componentsCssSource, ".orrery-kv__value", "min-width")).toBe("0");
+    expect(declaration(componentsCssSource, ".orrery-kv__name", "overflow-wrap")).toBe("anywhere");
+    expect(declaration(componentsCssSource, ".orrery-inspector .orrery-field__label", "overflow-wrap")).toBe("anywhere");
+    expect(declaration(stepCss, ".orrery-step__metric", "overflow-wrap")).toBe("anywhere");
+    expect(declaration(stepCss, ".orrery-step__error", "overflow-wrap")).toBe("anywhere");
     // The three sunken blocks of machine text the pane can hold, alike.
-    for (const selector of [".orca-well", ".orca-tool__body", ".orca-card__cmd"]) {
+    for (const selector of [".orrery-well", ".orrery-tool__body", ".orrery-card__cmd"]) {
       expect(declaration(componentsCssSource, selector, "white-space"), selector).toBe("pre-wrap");
       expect(declaration(componentsCssSource, selector, "overflow-wrap"), selector).toBe("anywhere");
     }
   });
 
   it("clamps by line, never by a length, and clips only what the button opens", () => {
-    expect(declaration(componentsCssSource, ".orca-kv__well--clamped", "-webkit-line-clamp")).toBe("8");
+    expect(declaration(componentsCssSource, ".orrery-kv__well--clamped", "-webkit-line-clamp")).toBe("8");
     /* At the content edge, not the padding edge: `hidden` let the ninth line show through
        the well's bottom padding in Chromium. And `clip`, not `hidden`, so the closed well is
        not a scroll container that a wheel could move the value inside. */
-    expect(declaration(componentsCssSource, ".orca-kv__well--clamped", "overflow")).toBe("clip");
-    expect(declaration(componentsCssSource, ".orca-kv__well--clamped", "overflow-clip-margin")).toBe("content-box");
+    expect(declaration(componentsCssSource, ".orrery-kv__well--clamped", "overflow")).toBe("clip");
+    expect(declaration(componentsCssSource, ".orrery-kv__well--clamped", "overflow-clip-margin")).toBe("content-box");
     // Nothing in the step pane hides overflow sideways to look tidy: that would cut text off.
     for (const rule of rules(stepCss)) {
       expect(declaration(stepCss, rule.selector, "overflow-x"), rule.selector).toBeUndefined();
@@ -484,39 +484,39 @@ describe("the run summary never scrolls sideways", () => {
     const chip = screen.getByRole("button", { name: `${LONG_NAME}@v3` });
     // The whole name is the accessible name and the title; only the drawing truncates.
     expect(chip.getAttribute("title")).toBe(`${LONG_NAME}@v3`);
-    expect(chip.querySelector(".orca-ref__label")?.textContent).toBe(`${LONG_NAME}@v3`);
-    expect(chip.parentElement!.classList.contains("orca-chips")).toBe(true);
+    expect(chip.querySelector(".orrery-ref__label")?.textContent).toBe(`${LONG_NAME}@v3`);
+    expect(chip.parentElement!.classList.contains("orrery-chips")).toBe(true);
 
-    expect(declaration(componentsCssSource, ".orca-chips", "flex-wrap")).toBe("wrap");
-    expect(declaration(componentsCssSource, ".orca-chips", "min-width")).toBe("0");
-    expect(declaration(componentsCssSource, ".orca-ref", "max-width")).toBe("100%");
-    expect(declaration(componentsCssSource, ".orca-ref", "white-space")).toBe("nowrap");
-    expect(declaration(componentsCssSource, ".orca-ref__label", "min-width")).toBe("0");
-    expect(declaration(componentsCssSource, ".orca-ref__label", "overflow")).toBe("hidden");
-    expect(declaration(componentsCssSource, ".orca-ref__label", "text-overflow")).toBe("ellipsis");
+    expect(declaration(componentsCssSource, ".orrery-chips", "flex-wrap")).toBe("wrap");
+    expect(declaration(componentsCssSource, ".orrery-chips", "min-width")).toBe("0");
+    expect(declaration(componentsCssSource, ".orrery-ref", "max-width")).toBe("100%");
+    expect(declaration(componentsCssSource, ".orrery-ref", "white-space")).toBe("nowrap");
+    expect(declaration(componentsCssSource, ".orrery-ref__label", "min-width")).toBe("0");
+    expect(declaration(componentsCssSource, ".orrery-ref__label", "overflow")).toBe("hidden");
+    expect(declaration(componentsCssSource, ".orrery-ref__label", "text-overflow")).toBe("ellipsis");
   });
 
   it("resolves those rules on the rendered pane, through the real stylesheets", () => {
     installDesignSystem();
     installSurfaceStyles();
     const container = renderSummary();
-    container.classList.add("orca");
+    container.classList.add("orrery");
 
     for (const name of ["branch", "workItem", "request"]) {
-      const item = valueOf(name).closest(".orca-kv__item")!;
+      const item = valueOf(name).closest(".orrery-kv__item")!;
       expect(resolved(item, "grid-template-columns"), name).toMatch(/minmax\(0, ?1fr\)$/);
       expect(resolved(valueOf(name), "overflow-wrap"), name).toBe("anywhere");
     }
     // A scalar keeps its two columns; a block is one, across the list's width.
-    expect(resolved(valueOf("branch").closest(".orca-kv__item")!, "grid-template-columns")).not.toMatch(
+    expect(resolved(valueOf("branch").closest(".orrery-kv__item")!, "grid-template-columns")).not.toMatch(
       /^minmax\(0, ?1fr\)$/,
     );
     for (const name of ["workItem", "request"]) {
-      expect(resolved(valueOf(name).closest(".orca-kv__item")!, "grid-template-columns"), name).toMatch(
+      expect(resolved(valueOf(name).closest(".orrery-kv__item")!, "grid-template-columns"), name).toMatch(
         /^minmax\(0, ?1fr\)$/,
       );
     }
-    const label = container.querySelector(".orca-ref__label")!;
+    const label = container.querySelector(".orrery-ref__label")!;
     expect(resolved(label, "text-overflow")).toBe("ellipsis");
     expect(resolved(label.parentElement!, "max-width")).toBe("100%");
   });

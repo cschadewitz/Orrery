@@ -1,6 +1,6 @@
 /**
  * A refused turn on the Claude Agent SDK route (#1135). When safeguards flag a message, Claude
- * Code by default re-runs it on another model unasked (`switchModelsOnFlag`). ORCA turns that
+ * Code by default re-runs it on another model unasked (`switchModelsOnFlag`). Orrery turns that
  * off in the settings layer it passes, so Claude Code instead offers the switch as a dialog
  * (`request_user_dialog`, kind `refusal_fallback_prompt`) when the session declares it, and ends
  * the turn with the refusal when it does not.
@@ -14,19 +14,19 @@
  * becomes a one-question form, and only a person's pick of "retry" retries. The retry Claude Code then
  * reports must be the one the person picked (`session.ts`), or the session is stopped. The pick
  * is not a permission: the fallback model's own refusals still end the turn, and its tool calls
- * go through ORCA's rules, the judge and the tool hook as before.
+ * go through Orrery's rules, the judge and the tool hook as before.
  *
- * ORCA declares only this dialog kind; another kind Claude Code sends anyway is cancelled
+ * Orrery declares only this dialog kind; another kind Claude Code sends anyway is cancelled
  * without asking anybody.
  */
 import type * as acp from "@agentclientprotocol/sdk";
-import { ELICITATION_LIMITS, type ElicitationAnswer, type ElicitationForm } from "@orca/core";
+import { ELICITATION_LIMITS, type ElicitationAnswer, type ElicitationForm } from "@orrery/core";
 import { claudeLabel } from "./config-options.js";
 
-/** The settings ORCA passes so a flagged message is never re-run on another model unasked. */
+/** The settings Orrery passes so a flagged message is never re-run on another model unasked. */
 export const CLAUDE_REFUSAL_SETTINGS = { switchModelsOnFlag: false } as const;
 
-/** The one dialog kind ORCA renders on the Claude Agent SDK route. */
+/** The one dialog kind Orrery renders on the Claude Agent SDK route. */
 export const CLAUDE_REFUSAL_FALLBACK_DIALOG = "refusal_fallback_prompt";
 
 /** The form's one field, and the pick that retries. */
@@ -39,7 +39,7 @@ const MAX_MODEL = 200;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /**
- * The form a person answers for Claude Code's offer, or why ORCA does not show it (then
+ * The form a person answers for Claude Code's offer, or why Orrery does not show it (then
  * nobody is asked, and the turn ends with the refusal).
  */
 export function refusalFallbackForm(
@@ -170,6 +170,6 @@ export function refusalFallbackNotice(m: {
     description: local
       ? `${original} declined part of the work; that part ran on ${fallback}. The session's model is unchanged.`
       : `${original} declined the turn; it was retried on ${fallback}, which the session now runs on.`,
-    _meta: { orca: { modelFallback: { from: original, to: fallback, scope: local ? "local" : "session" } } },
+    _meta: { orrery: { modelFallback: { from: original, to: fallback, scope: local ? "local" : "session" } } },
   };
 }

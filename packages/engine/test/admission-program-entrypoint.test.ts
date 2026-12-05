@@ -3,15 +3,15 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { fileStores } from "@orca/store";
-import { OrcaError, type SubmissionAuthority } from "@orca/core";
+import { fileStores } from "@orrery/store";
+import { OrreryError, type SubmissionAuthority } from "@orrery/core";
 import { OwnershipStore } from "../../daemon/src/auth/ownership.js";
 import { ProgramService } from "../src/program/service.js";
 import { FileAdmissionStore } from "../src/program/submission-store.js";
 import { actor, admissionRuntime } from "./admission-execution-fixture.js";
 
 it("ProgramService.runSubmitted shares live work, refuses a prior attempt, and preserves explicit resume", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "orca-program-admission-fence-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-program-admission-fence-"));
   let entered!: () => void;
   const entering = new Promise<void>((resolve) => {
     entered = resolve;
@@ -30,7 +30,7 @@ it("ProgramService.runSubmitted shares live work, refuses a prior attempt, and p
     const ownership = new OwnershipStore(join(dir, "ownership.json"));
     let allowed = true;
     const check = async () => {
-      if (!allowed) throw new OrcaError("RUN_STATE", "authority revoked");
+      if (!allowed) throw new OrreryError("RUN_STATE", "authority revoked");
     };
     const authority: SubmissionAuthority = {
       workspaceId: "admission-workspace",

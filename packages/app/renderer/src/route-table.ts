@@ -1,5 +1,5 @@
 /**
- * The route table: one `orca://` URL in, one object out — and the same object whichever way
+ * The route table: one `orrery://` URL in, one object out — and the same object whichever way
  * the URL arrived.
  *
  * `palette/jump.ts` is the recognising half (a bare run id or a pasted URL becomes the
@@ -15,35 +15,35 @@
  *
  * Three things the information architecture's table got wrong, corrected here and in it:
  *
- * - **`orca://artifact/<name>@v<n>` names no run.** Versions are monotonic per (run, name),
+ * - **`orrery://artifact/<name>@v<n>` names no run.** Versions are monotonic per (run, name),
  *   so the bare form addresses nothing — the canonical form carries `?run=`, which is what
  *   **Copy link** emits, and a bare name is a palette *search* rather than a link.
- * - **`orca://item/…` names a surface that does not exist yet** (Plan is v0.5.0). It
+ * - **`orrery://item/…` names a surface that does not exist yet** (Plan is v0.5.0). It
  *   resolves, selects its surface and lands on its unbuilt state with the id shown; it is
- *   not dropped and it is not an error. `orca://workflow/…` was in the same sentence until
+ *   not dropped and it is not an error. `orrery://workflow/…` was in the same sentence until
  *   #177 built the viewer: it lands on Config, on the real surface, with `?run=` overlaying
  *   the run — while Config with no workflow named is still the unbuilt state, because
  *   Config's own screen is #180.
- * - **`orca://agent/<id>`** is added: the Agents surface shipped in v0.4.0 and the palette
+ * - **`orrery://agent/<id>`** is added: the Agents surface shipped in v0.4.0 and the palette
  *   lists agents, and every palette entry has to return a canonical URL.
- * - **`orca://config` and `orca://config/permissions`** are added with the Config surface
+ * - **`orrery://config` and `orrery://config/permissions`** are added with the Config surface
  *   (#175). The surface shows two documents, and a link to "the permission sidecar" is a
  *   link to a different object than "the configuration" — so the document is the path,
  *   defaulting to the YAML. There is no third form: a link to one *field* would be a link
  *   into a file whose keys change, and the palette's config rows name documents.
- *   `orca://config/settings` (#1365) is the same YAML shown as the settings form, and
- *   `orca://agent/<id>/permissions` opens that agent's permissions, where they are edited.
- * - **`orca://config/agents/<id>`** (#1369) is the one exception: the Config form on one
+ *   `orrery://config/settings` (#1365) is the same YAML shown as the settings form, and
+ *   `orrery://agent/<id>/permissions` opens that agent's permissions, where they are edited.
+ * - **`orrery://config/agents/<id>`** (#1369) is the one exception: the Config form on one
  *   agent's entry, scrolled to its command. An agent id is the key a workflow and a role name
  *   it by, so it is stable where a field path is not. It is where an agent card's "Check its
  *   command" goes.
  */
-import type { ConfigDocument } from "@orca/protocol";
+import type { ConfigDocument } from "@orrery/protocol";
 import type { SurfaceId } from "./chrome/surfaces.js";
 import type { Crumb, CrumbType } from "./ui/index.js";
 
 /** The scheme, once. */
-export const ORCA_SCHEME = "orca:";
+export const ORRERY_SCHEME = "orrery:";
 /** The scheme before the rename, still opened as an alias of the current one until v0.10.0. */
 const LEGACY_SCHEME = "orca:"; // rename-keep: pre-rename URL scheme, read as an alias
 
@@ -62,30 +62,30 @@ export type Route =
   | { kind: "run"; surface: "runs"; runId: string; step?: StepAddress }
   | { kind: "gate"; surface: "attention"; inputId: string }
   | { kind: "item"; surface: "plan"; itemId: string }
-  /** `orca://plan?mode=deps&focus=<id>` (#171): the Plan surface in a mode, something selected. */
+  /** `orrery://plan?mode=deps&focus=<id>` (#171): the Plan surface in a mode, something selected. */
   | { kind: "plan"; surface: "plan"; mode?: string; focus?: string }
   | { kind: "artifact"; surface: "runs"; name: string; version?: number; runId?: string }
   /** `?edit` opens the editor on the workflow's draft (#181) rather than the viewer. */
   | { kind: "workflow"; surface: "workflows"; workflowId: string; runId?: string; edit?: boolean }
-  /** `orca://workflows?new` (#1373): the Workflows list with the New workflow sheet open. */
+  /** `orrery://workflows?new` (#1373): the Workflows list with the New workflow sheet open. */
   | { kind: "workflows"; surface: "workflows"; create?: boolean }
   /**
-   * `orca://prompts[/<template id>][?workflow=<id>&step=<node>]` (#1380): the Prompts tab of
+   * `orrery://prompts[/<template id>][?workflow=<id>&step=<node>]` (#1380): the Prompts tab of
    * Workflows, a template selected, opened from a step when `fromStep` is set.
    */
   | { kind: "prompts"; surface: "workflows"; templateId?: string; create?: boolean; fromStep?: PromptStep }
-  /** `orca://agent/<id>/permissions` (#1365) opens that agent's permissions, where they are edited. */
+  /** `orrery://agent/<id>/permissions` (#1365) opens that agent's permissions, where they are edited. */
   | { kind: "agent"; surface: "agents"; agentId: string; permissions?: boolean }
   /**
-   * `orca://launch?workflow=<id>` (#1373): Launch work with that workflow chosen. On Runs since
+   * `orrery://launch?workflow=<id>` (#1373): Launch work with that workflow chosen. On Runs since
    * #1366, where its entry is: starting work is not a setting.
    */
   | { kind: "launch"; surface: "runs"; workflowId?: string }
-  /** `orca://connect` (#1371): the Agents surface with "Connect an agent" open. */
+  /** `orrery://connect` (#1371): the Agents surface with "Connect an agent" open. */
   | { kind: "connect"; surface: "agents" }
-  /** `orca://config/settings` (#1365) is the settings form rather than the YAML. */
+  /** `orrery://config/settings` (#1365) is the settings form rather than the YAML. */
   | { kind: "config"; surface: "config"; document: ConfigDocument; form?: boolean }
-  /** `orca://config/agents/<id>` (#1369): the Config form on that agent's entry. */
+  /** `orrery://config/agents/<id>` (#1369): the Config form on that agent's entry. */
   | { kind: "agent-settings"; surface: "config"; agentId: string };
 
 /** `build.2` — the node, and the attempt when one is named. */
@@ -121,7 +121,7 @@ export function resolveRoute(url: string): Route | undefined {
     return undefined;
   }
   const scheme = parsed.protocol.toLowerCase();
-  if (scheme !== ORCA_SCHEME && scheme !== LEGACY_SCHEME) return undefined;
+  if (scheme !== ORRERY_SCHEME && scheme !== LEGACY_SCHEME) return undefined;
 
   // The object *type* is the URL's host, which the parser has already lower-cased for us;
   // the id is the path, which it has left exactly as it was written.
@@ -198,7 +198,7 @@ export function resolveRoute(url: string): Route | undefined {
         kind: "prompts",
         surface: "workflows",
         ...(templateId !== "" ? { templateId } : {}),
-        // `orca://prompts?new` opens the New template sheet (#1379).
+        // `orrery://prompts?new` opens the New template sheet (#1379).
         ...(templateId === "" && parsed.searchParams.has("new") ? { create: true } : {}),
         // Opened from a step (#1380): Insert variable also offers that step's own context.
         ...(templateId !== "" && fromStep ? { fromStep } : {}),
@@ -214,7 +214,7 @@ export function resolveRoute(url: string): Route | undefined {
     case "config":
       /* The bare URL is the YAML, which is what "the configuration" means to everybody who
          is not thinking about ADR 0009. An unrecognised second segment resolves to nothing
-         rather than silently landing on the YAML: `orca://config/agents` is somebody
+         rather than silently landing on the YAML: `orrery://config/agents` is somebody
          expecting a link this app does not have. */
       if (first === undefined) return { kind: "config", surface: "config", document: "config" };
       // The settings form (#1365): where a link that means "change this setting" lands.
@@ -237,16 +237,16 @@ export const surfaceFor = (route: Route): SurfaceId => route.surface;
 
 /* ---------- the canonical URLs, which are what Copy link and the palette emit ---------- */
 
-const path = (type: string, id: string): string => `orca://${type}/${encodeURIComponent(id)}`;
+const path = (type: string, id: string): string => `orrery://${type}/${encodeURIComponent(id)}`;
 
 export const launchUrl = (workflowId?: string): string =>
-  workflowId === undefined ? "orca://launch" : `orca://launch?workflow=${encodeURIComponent(workflowId)}`;
+  workflowId === undefined ? "orrery://launch" : `orrery://launch?workflow=${encodeURIComponent(workflowId)}`;
 
 /** The Workflows list; `create` opens the New workflow sheet on it (#1373). */
-export const workflowsUrl = (create = false): string => (create ? "orca://workflows?new" : "orca://workflows");
+export const workflowsUrl = (create = false): string => (create ? "orrery://workflows?new" : "orrery://workflows");
 
 /** The Prompts tab of Workflows with its New template sheet open (#1379). */
-export const newPromptUrl = (): string => "orca://prompts?new";
+export const newPromptUrl = (): string => "orrery://prompts?new";
 
 /** A step a prompt template is opened from (#1380): a top-level node of a workflow. */
 export interface PromptStep {
@@ -260,15 +260,15 @@ export interface PromptStep {
  */
 export const promptsUrl = (templateId?: string, fromStep?: PromptStep): string =>
   templateId === undefined
-    ? "orca://prompts"
-    : `orca://prompts/${templateId.split("/").map(encodeURIComponent).join("/")}${
+    ? "orrery://prompts"
+    : `orrery://prompts/${templateId.split("/").map(encodeURIComponent).join("/")}${
         fromStep
           ? `?workflow=${encodeURIComponent(fromStep.workflowId)}&step=${encodeURIComponent(fromStep.nodeId)}`
           : ""
       }`;
 
 /** "Connect an agent" on the Agents surface (#1371). */
-export const connectAgentUrl = (): string => "orca://connect";
+export const connectAgentUrl = (): string => "orrery://connect";
 
 export const runUrl = (runId: string): string => path("run", runId);
 
@@ -285,7 +285,7 @@ export function planUrl(mode?: string, focus?: string): string {
   if (mode !== undefined) query.set("mode", mode);
   if (focus !== undefined) query.set("focus", focus);
   const text = query.toString();
-  return text === "" ? "orca://plan" : `orca://plan?${text}`;
+  return text === "" ? "orrery://plan" : `orrery://plan?${text}`;
 }
 
 export const agentUrl = (agentId: string): string => path("agent", agentId);
@@ -294,20 +294,20 @@ export const agentUrl = (agentId: string): string => path("agent", agentId);
 export const agentPermissionsUrl = (agentId: string): string => `${agentUrl(agentId)}/permissions`;
 
 /** The settings form on Config, rather than the YAML the bare config URL opens (#1365). */
-export const settingsUrl = (): string => "orca://config/settings";
+export const settingsUrl = (): string => "orrery://config/settings";
 /** The Config form on one agent's entry (#1369). */
-export const agentSettingsUrl = (agentId: string): string => `orca://config/agents/${encodeURIComponent(agentId)}`;
+export const agentSettingsUrl = (agentId: string): string => `orrery://config/agents/${encodeURIComponent(agentId)}`;
 
 /** The Config surface. The YAML is the bare URL; the ADR 0009 sidecar names itself. */
 export const configUrl = (document: ConfigDocument = "config"): string =>
-  document === "config" ? "orca://config" : path("config", document);
+  document === "config" ? "orrery://config" : path("config", document);
 
 /**
  * An artifact always carries its run. A version is monotonic per (run, name), so
  * `spec.md@v3` on its own names as many artifacts as there are runs that produced one.
  */
 export const artifactUrl = (runId: string, name: string, version?: number): string =>
-  `orca://artifact/${encodeURIComponent(version === undefined ? name : `${name}@v${version}`)}?run=${encodeURIComponent(runId)}`;
+  `orrery://artifact/${encodeURIComponent(version === undefined ? name : `${name}@v${version}`)}?run=${encodeURIComponent(runId)}`;
 
 export const workflowUrl = (workflowId: string, runId?: string): string =>
   runId === undefined
@@ -425,7 +425,7 @@ export function describeRoute(route: Route): { type: string; id: string } {
       return { type: "agent settings", id: route.agentId };
     case "config":
       return route.document === "permissions"
-        ? { type: "document", id: "orca.permissions.json" }
-        : { type: "document", id: "orca.config.yaml" };
+        ? { type: "document", id: "orrery.permissions.json" }
+        : { type: "document", id: "orrery.config.yaml" };
   }
 }

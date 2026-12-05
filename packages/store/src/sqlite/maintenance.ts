@@ -23,14 +23,14 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
   ArtifactSchema,
-  OrcaError,
-  OrcaEventSchema,
+  OrreryError,
+  OrreryEventSchema,
   PlanEventSchema,
   sha256,
   type Artifact,
-  type OrcaEvent,
+  type OrreryEvent,
   type PlanEvent,
-} from "@orca/core";
+} from "@orrery/core";
 import { withFileLock } from "../file-lock.js";
 import { FileArtifactStore } from "../artifact-store.js";
 import { fileStores } from "../document-store.js";
@@ -39,7 +39,7 @@ import { JsonlPlanJournal } from "../plan-store.js";
 import { sqlite, type SqliteOptions } from "./database.js";
 import type { SqliteCollection } from "./documents.js";
 import { insertEvent } from "./events.js";
-import { expectedSchemaObjects, ORCA_SQLITE_APPLICATION_ID, schemaObjects, SQLITE_MIGRATIONS } from "./schema.js";
+import { expectedSchemaObjects, ORRERY_SQLITE_APPLICATION_ID, schemaObjects, SQLITE_MIGRATIONS } from "./schema.js";
 import { SQLITE_METADATA_FILE, sqliteStores } from "./stores.js";
 import { recordedSqliteBinding, recordedStoreBackend } from "../store-backend.js";
 import { STORE_FORMAT_LOCK } from "../store-format-lock.js";
@@ -56,8 +56,8 @@ export interface SqliteImportReport {
   artifacts: number;
 }
 
-function conflict(what: string, details: Record<string, unknown>): OrcaError {
-  return new OrcaError(
+function conflict(what: string, details: Record<string, unknown>): OrreryError {
+  return new OrreryError(
     "STORE_FORMAT",
     `the SQLite metadata has ${what} the file store does not; refusing to import over it`,
     { reason: "IMPORT_CONFLICT", ...details },
@@ -67,7 +67,7 @@ function conflict(what: string, details: Record<string, unknown>): OrcaError {
 /** Everything the import moves, read from the file store at one point. */
 export interface SourceSnapshot {
   collections: [name: string, docs: { id: string }[]][];
-  runs: [runId: string, events: OrcaEvent[]][];
+  runs: [runId: string, events: OrreryEvent[]][];
   plans: [planId: string, events: PlanEvent[]][];
   artifacts: Artifact[];
 }
@@ -102,7 +102,7 @@ export interface SqliteImportOptions extends SqliteOptions {
 /**
  * Mirror the file-backed metadata under `dir` into `<dir>/metadata.sqlite`. Safe to rerun.
  *
- * Run it with every ORCA using the store stopped, as for `carry-forward`. The source is read
+ * Run it with every Orrery using the store stopped, as for `carry-forward`. The source is read
  * twice and the two reads must be identical, so a write that lands during the read is refused
  * rather than half-imported. Then everything is decided and applied in **one** transaction:
  * every run and plan journal is checked for history only the database has *before* anything
@@ -129,9 +129,9 @@ async function refuseWhileSwitchPending(dir: string, what: string): Promise<void
     () => true,
   );
   if (pending)
-    throw new OrcaError(
+    throw new OrreryError(
       "STORE_FORMAT",
-      `${dir} has a switch between files and SQLite that has not finished; open the store with ORCA so it is finished or undone first. Nothing was ${what}.`,
+      `${dir} has a switch between files and SQLite that has not finished; open the store with Orrery so it is finished or undone first. Nothing was ${what}.`,
       { reason: "SWITCH_PENDING", dir },
     );
 }
@@ -146,7 +146,7 @@ export async function importFileMetadataUnderFormatLock(
   await betweenSourceReads?.();
   const again = await readFileMetadata(dir);
   if (sha256(JSON.stringify(again)) !== sha256(JSON.stringify(source)))
-    throw new OrcaError("STORE_WRITE", "the file store changed while it was being imported; stop ORCA and rerun", {
+    throw new OrreryError("STORE_WRITE", "the file store changed while it was being imported; stop Orrery and rerun", {
       reason: "SOURCE_CHANGED",
       dir,
     });
@@ -182,7 +182,7 @@ export async function importFileMetadataUnderFormatLock(
         if (present.length > history.length) throw conflict("more events in a run", { runId });
         for (const row of present) {
           const expected = history[Number(row.seq)];
-          if (!expected || !isDeepStrictEqual(OrcaEventSchema.parse(JSON.parse(row.body)), expected))
+          if (!expected || !isDeepStrictEqual(OrreryEventSchema.parse(JSON.parse(row.body)), expected))
             throw conflict("a different event in a run", { runId, seq: row.seq });
         }
         appendFrom.set(runId, present.length);
@@ -273,34 +273,34 @@ async function exists(file: string): Promise<boolean> {
 }
 
 /**
- * That `db` is an ORCA metadata database at a schema this build knows: the ORCA application id,
+ * That `db` is an Orrery metadata database at a schema this build knows: the Orrery application id,
  * a schema version from 1 to the newest migration, and exactly the tables, indexes, views and
  * triggers that version's migrations create - nothing missing, nothing extra. A healthy SQLite file that is anything else
- * (another application's, an empty one, one with ORCA's version number but not its tables) is
+ * (another application's, an empty one, one with Orrery's version number but not its tables) is
  * `STORE_FORMAT`.
  */
-function checkOrcaSchema(db: import("node:sqlite").DatabaseSync, file: string): number {
+function checkOrrerySchema(db: import("node:sqlite").DatabaseSync, file: string): number {
   const applicationId = Number(
     (db.prepare("PRAGMA application_id").get() as { application_id: number }).application_id,
   );
   const schema = Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
-  if (applicationId !== ORCA_SQLITE_APPLICATION_ID)
-    throw new OrcaError("STORE_FORMAT", `${file} is not an ORCA metadata database`, {
+  if (applicationId !== ORRERY_SQLITE_APPLICATION_ID)
+    throw new OrreryError("STORE_FORMAT", `${file} is not an Orrery metadata database`, {
       reason: "FOREIGN",
       file,
       applicationId,
     });
   if (schema > SQLITE_MIGRATIONS.length)
-    throw new OrcaError("STORE_FORMAT", `${file} has SQLite metadata schema ${schema}, newer than this build`, {
+    throw new OrreryError("STORE_FORMAT", `${file} has SQLite metadata schema ${schema}, newer than this build`, {
       reason: "NEWER",
       file,
       schema,
       supported: SQLITE_MIGRATIONS.length,
     });
   if (schema < 1)
-    throw new OrcaError("STORE_FORMAT", `${file} has no ORCA metadata schema`, { reason: "FOREIGN", file, schema });
+    throw new OrreryError("STORE_FORMAT", `${file} has no Orrery metadata schema`, { reason: "FOREIGN", file, schema });
   // The exact application-owned schema, not a superset: an extra trigger or view is behaviour,
-  // not inert metadata, and a database carrying one is not an ORCA store.
+  // not inert metadata, and a database carrying one is not an Orrery store.
   const key = (o: { type: string; name: string; tbl_name: string; sql: string | null }) =>
     JSON.stringify([o.type, o.name, o.tbl_name, o.sql]);
   const present = new Set(schemaObjects(db).map(key));
@@ -312,7 +312,7 @@ function checkOrcaSchema(db: import("node:sqlite").DatabaseSync, file: string): 
     .filter((k) => !expected.has(k))
     .map((k) => (JSON.parse(k) as string[]).slice(0, 2).join(" "));
   if (missing.length || unexpected.length)
-    throw new OrcaError("STORE_FORMAT", `${file} does not have exactly the ORCA metadata schema ${schema}`, {
+    throw new OrreryError("STORE_FORMAT", `${file} does not have exactly the Orrery metadata schema ${schema}`, {
       reason: "SCHEMA_MISMATCH",
       file,
       schema,
@@ -331,12 +331,12 @@ function checkDatabaseFile(file: string): { schema: number } {
       (r) => r.integrity_check,
     );
     if (integrity.join() !== "ok")
-      throw new OrcaError("STORE_FORMAT", `${file} failed its integrity check`, {
+      throw new OrreryError("STORE_FORMAT", `${file} failed its integrity check`, {
         reason: "CORRUPT",
         file,
         integrity: integrity.slice(0, 20),
       });
-    return { schema: checkOrcaSchema(db, file) };
+    return { schema: checkOrrerySchema(db, file) };
   } finally {
     db.close();
   }
@@ -350,13 +350,13 @@ function checkDatabaseFile(file: string): { schema: number } {
  */
 export async function backupSqliteMetadata(dir: string, target: string): Promise<{ file: string; bytes: number }> {
   if (await exists(target))
-    throw new OrcaError("STORE_WRITE", `${target} already exists; a backup never overwrites a file`, {
+    throw new OrreryError("STORE_WRITE", `${target} already exists; a backup never overwrites a file`, {
       file: target,
       reason: "EXISTS",
     });
   const source = join(dir, SQLITE_METADATA_FILE);
   if (!(await exists(source)))
-    throw new OrcaError("STORE_FORMAT", `${source} does not exist; there is no SQLite metadata to back up`, {
+    throw new OrreryError("STORE_FORMAT", `${source} does not exist; there is no SQLite metadata to back up`, {
       reason: "MISSING",
       file: source,
     });
@@ -383,13 +383,13 @@ export async function backupSqliteMetadata(dir: string, target: string): Promise
     } finally {
       await handle.close();
     }
-    if (await walMode(staged)) throw new OrcaError("STORE_WRITE", `${staged} could not be sealed`, { file: staged });
+    if (await walMode(staged)) throw new OrreryError("STORE_WRITE", `${staged} could not be sealed`, { file: staged });
     checkDatabaseFile(staged);
     try {
       await link(staged, target);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      throw new OrcaError(
+      throw new OrreryError(
         "STORE_WRITE",
         `${target} appeared while backing up; nothing was replaced`,
         { file: target, reason: "EXISTS" },
@@ -453,14 +453,14 @@ export async function restoreSqliteMetadata(
   const refuseExisting = async () => {
     for (const existing of [file, `${file}-wal`, `${file}-journal`])
       if (await exists(existing))
-        throw new OrcaError("STORE_WRITE", `${existing} exists; move it aside before restoring`, {
+        throw new OrreryError("STORE_WRITE", `${existing} exists; move it aside before restoring`, {
           file: existing,
           reason: "EXISTS",
         });
   };
   for (const sidecar of [`${backup}-wal`, `${backup}-journal`])
     if (await exists(sidecar))
-      throw new OrcaError("STORE_FORMAT", `${backup} is not a sealed backup: ${sidecar} is beside it`, {
+      throw new OrreryError("STORE_FORMAT", `${backup} is not a sealed backup: ${sidecar} is beside it`, {
         reason: "NOT_SEALED",
         file: backup,
       });
@@ -491,7 +491,7 @@ async function restoreUnderFormatLock(
         await handle.close();
       }
       if (await walMode(staged))
-        throw new OrcaError("STORE_FORMAT", `${backup} is a WAL-mode database, not a sealed backup`, {
+        throw new OrreryError("STORE_FORMAT", `${backup} is a WAL-mode database, not a sealed backup`, {
           reason: "NOT_SEALED",
           file: backup,
         });
@@ -502,7 +502,7 @@ async function restoreUnderFormatLock(
         const expected = recordedSqliteBinding(dir);
         const bound = boundStoreId(staged);
         if (!expected || bound !== expected)
-          throw new OrcaError(
+          throw new OrreryError(
             "STORE_FORMAT",
             bound
               ? `${backup} is a backup of another store's metadata (database ${bound}), not this store's (${expected ?? "none recorded"}); nothing was restored`
@@ -516,7 +516,7 @@ async function restoreUnderFormatLock(
         await link(staged, file);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        throw new OrcaError(
+        throw new OrreryError(
           "STORE_WRITE",
           `${file} appeared while restoring; nothing was replaced`,
           { file, reason: "EXISTS" },
@@ -550,15 +550,15 @@ export interface SqliteVerifyReport {
 /** Check `<dir>/metadata.sqlite` and the artifact blobs it references, changing nothing. */
 export async function verifySqliteMetadata(dir: string): Promise<SqliteVerifyReport> {
   const file = join(dir, SQLITE_METADATA_FILE);
-  if (!(await exists(file))) throw new OrcaError("STORE_FORMAT", `${file} does not exist`, { reason: "MISSING", file });
+  if (!(await exists(file))) throw new OrreryError("STORE_FORMAT", `${file} does not exist`, { reason: "MISSING", file });
   // Read-only all the way down: a read-only connection (no migration, no journal-mode change,
   // nothing created), one read transaction for a consistent snapshot, and blobs only read.
   const { DatabaseSync } = sqlite();
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    const schema = checkOrcaSchema(db, file);
+    const schema = checkOrrerySchema(db, file);
     if (schema !== SQLITE_MIGRATIONS.length)
-      throw new OrcaError(
+      throw new OrreryError(
         "STORE_FORMAT",
         `${file} has SQLite metadata schema ${schema}; this build verifies ${SQLITE_MIGRATIONS.length}`,
         { reason: "OLDER", file, schema, supported: SQLITE_MIGRATIONS.length },
@@ -594,7 +594,7 @@ export async function verifySqliteMetadata(dir: string): Promise<SqliteVerifyRep
     for (const g of scan.gaps) problems.push({ kind: "eventSequenceGap", detail: { runId: g.run_id, ...g } });
     for (const g of scan.planGaps) problems.push({ kind: "planSequenceGap", detail: { planId: g.plan_id, ...g } });
     for (const row of scan.eventBodies) {
-      const parsed = OrcaEventSchema.safeParse(JSON.parse(row.body));
+      const parsed = OrreryEventSchema.safeParse(JSON.parse(row.body));
       if (!parsed.success) problems.push({ kind: "invalidEvent", detail: { body: row.body.slice(0, 200) } });
     }
     for (const row of scan.planEventBodies) {

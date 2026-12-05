@@ -6,7 +6,7 @@
  * *and* open the panel — and the chip and the panel are in different subtrees. A surface
  * that owned the state could only ever open the panel from itself, and there are already
  * three other callers coming: the attention surface's gate cards show the artifacts a
- * decision is about, the run tree's steps show what they produced, and `orca://artifact/
+ * decision is about, the run tree's steps show what they produced, and `orrery://artifact/
  * spec.md@v3` (#165) has to land on the panel from the route table, which is above every
  * surface. So the state is above every surface too.
  *

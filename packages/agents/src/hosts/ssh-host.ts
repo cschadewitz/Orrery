@@ -20,7 +20,7 @@
  */
 import { spawn } from "node:child_process";
 import { posix } from "node:path";
-import { OrcaError, literalEnv, type AgentSpec, type SshHost as SshHostSpec } from "@orca/core";
+import { OrreryError, literalEnv, type AgentSpec, type SshHost as SshHostSpec } from "@orrery/core";
 import { secretText, sourceMissing } from "../secrets.js";
 import {
   childExitStatus,
@@ -153,7 +153,7 @@ export class SshHost implements AgentHost {
     ];
     for (const name of names)
       if (!VARIABLE.test(name))
-        throw new OrcaError("CONFIG_INVALID", `environment variable name '${name}' cannot carry a secret`, {
+        throw new OrreryError("CONFIG_INVALID", `environment variable name '${name}' cannot carry a secret`, {
           hostId: this.id,
         });
     const script = `${secretPreamble(deliveries, options.withheldEnv ?? [])}cd ${shellQuote(options.cwd)} && exec ${
@@ -163,7 +163,7 @@ export class SshHost implements AgentHost {
     const values = new Map<string, string>();
     const handle = await wrapAgentProcess(child, {
       onSpawnError: (e) =>
-        new OrcaError(
+        new OrreryError(
           "AGENT_TRANSPORT",
           `cannot start ssh for host '${this.id}': ${e.message}`,
           { hostId: this.id },
@@ -234,7 +234,7 @@ export class SshHost implements AgentHost {
           // No go: the remote shell is still waiting, so the agent never starts.
           values.clear();
           finish(
-            new OrcaError(
+            new OrreryError(
               "AGENT_TRANSPORT",
               `host '${this.id}' did not report every secret it read; the agent was not started`,
               { hostId: this.id, reason: "report" },
@@ -254,12 +254,12 @@ export class SshHost implements AgentHost {
           d
             ? sourceMissing(d.id, d.source, this.id)
             : failed
-              ? new OrcaError(
+              ? new OrreryError(
                   "AGENT_TRANSPORT",
                   `host '${this.id}' could not withhold or set the agent's environment, or report a secret it read; the agent was not started`,
                   { hostId: this.id, reason: "environment" },
                 )
-              : new OrcaError(
+              : new OrreryError(
                   "AGENT_TRANSPORT",
                   `the connection to host '${this.id}' ended (exit ${code}) before the agent started`,
                   { hostId: this.id },
@@ -269,7 +269,7 @@ export class SshHost implements AgentHost {
       const timer = setTimeout(
         () =>
           finish(
-            new OrcaError("AGENT_TRANSPORT", `host '${this.id}' did not start the agent in time`, { hostId: this.id }),
+            new OrreryError("AGENT_TRANSPORT", `host '${this.id}' did not start the agent in time`, { hostId: this.id }),
           ),
         this.spec.connectTimeoutMs + 15_000,
       );
@@ -301,7 +301,7 @@ class SshFileSystem implements HostFileSystem {
   async readFile(path: string): Promise<string> {
     const r = await this.host.exec(`cat ${shellQuote(path)}`);
     if (r.code !== 0)
-      throw new OrcaError("AGENT_TRANSPORT", `ssh read failed for ${path}: ${r.stderr.trim()}`, {
+      throw new OrreryError("AGENT_TRANSPORT", `ssh read failed for ${path}: ${r.stderr.trim()}`, {
         hostId: this.host.id,
         path,
       });
@@ -311,7 +311,7 @@ class SshFileSystem implements HostFileSystem {
     const dir = posix.dirname(path);
     const r = await this.host.exec(`mkdir -p ${shellQuote(dir)} && cat > ${shellQuote(path)}`, { stdin: content });
     if (r.code !== 0)
-      throw new OrcaError("AGENT_TRANSPORT", `ssh write failed for ${path}: ${r.stderr.trim()}`, {
+      throw new OrreryError("AGENT_TRANSPORT", `ssh write failed for ${path}: ${r.stderr.trim()}`, {
         hostId: this.host.id,
         path,
       });
@@ -337,7 +337,7 @@ class SshFileSystem implements HostFileSystem {
   async mkdirp(path: string): Promise<void> {
     const r = await this.host.exec(`mkdir -p ${shellQuote(path)}`);
     if (r.code !== 0)
-      throw new OrcaError("AGENT_TRANSPORT", `ssh mkdir failed for ${path}: ${r.stderr.trim()}`, {
+      throw new OrreryError("AGENT_TRANSPORT", `ssh mkdir failed for ${path}: ${r.stderr.trim()}`, {
         hostId: this.host.id,
         path,
       });
@@ -483,9 +483,9 @@ class SftpFileSystem implements HostFileSystem {
     });
   }
 
-  private transportError(op: string, path: string, e: unknown): OrcaError {
-    if (e instanceof OrcaError) return e;
-    return new OrcaError(
+  private transportError(op: string, path: string, e: unknown): OrreryError {
+    if (e instanceof OrreryError) return e;
+    return new OrreryError(
       "AGENT_TRANSPORT",
       `ssh ${op} failed for ${path}: ${reason(e)}`,
       { hostId: this.host.id, path },
@@ -604,12 +604,12 @@ class SftpFileSystem implements HostFileSystem {
 }
 
 const VARIABLE = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const VALUE_MARKER = "__orca_secret_value__";
-const MISSING_MARKER = "__orca_secret_missing__";
-const READY = "__orca_ready__";
-const FAILED_MARKER = "__orca_secret_failed__";
+const VALUE_MARKER = "__orrery_secret_value__";
+const MISSING_MARKER = "__orrery_secret_missing__";
+const READY = "__orrery_ready__";
+const FAILED_MARKER = "__orrery_secret_failed__";
 /** What the wrapper writes to the remote shell once every report checked out. */
-const GO = "__orca_go__";
+const GO = "__orrery_go__";
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 
 /**
@@ -630,7 +630,7 @@ export function secretPreamble(deliveries: readonly SecretDelivery[], withheld: 
   if (!deliveries.length && !withheld.length) return "";
   const failed = `{ printf '\\n${FAILED_MARKER}\\n'; exit 96; }`;
   parts.push(`set +xv`, `exec 3>&2 2>/dev/null`);
-  if (deliveries.length) parts.push(`__orca_nl='\n'`, `__orca_cr=$(printf '\\r')`);
+  if (deliveries.length) parts.push(`__orrery_nl='\n'`, `__orrery_cr=$(printf '\\r')`);
   deliveries.forEach((d, i) => {
     const missing = `{ printf '\\n${MISSING_MARKER} ${i}\\n'; exit 97; }`;
     const read =
@@ -638,38 +638,38 @@ export function secretPreamble(deliveries: readonly SecretDelivery[], withheld: 
         ? `printenv ${d.source.name} && printf x`
         : `cat -- ${shellQuote(d.source.path)} && printf x`;
     parts.push(
-      `__orca_v=$(${read}) || ${missing}`,
-      `__orca_v=\${__orca_v%x}`,
+      `__orrery_v=$(${read}) || ${missing}`,
+      `__orrery_v=\${__orrery_v%x}`,
       d.source.provider === "env"
-        ? `__orca_v=\${__orca_v%"$__orca_nl"}`
-        : `case $__orca_v in *"$__orca_cr$__orca_nl") __orca_v=\${__orca_v%??};; *"$__orca_nl") __orca_v=\${__orca_v%?};; esac`,
-      `[ -n "$__orca_v" ] || ${missing}`,
-      `__orca_s${i}=$__orca_v`,
+        ? `__orrery_v=\${__orrery_v%"$__orrery_nl"}`
+        : `case $__orrery_v in *"$__orrery_cr$__orrery_nl") __orrery_v=\${__orrery_v%??};; *"$__orrery_nl") __orrery_v=\${__orrery_v%?};; esac`,
+      `[ -n "$__orrery_v" ] || ${missing}`,
+      `__orrery_s${i}=$__orrery_v`,
     );
   });
   for (const name of withheld) parts.push(`unset ${name}`, `[ -z "\${${name}+x}" ] || ${failed}`);
   deliveries.forEach((d, i) => {
     for (const name of d.env)
-      parts.push(`export ${name}="$__orca_s${i}" || ${failed}`, `[ "\${${name}-}" = "$__orca_s${i}" ] || ${failed}`);
+      parts.push(`export ${name}="$__orrery_s${i}" || ${failed}`, `[ "\${${name}-}" = "$__orrery_s${i}" ] || ${failed}`);
     // An encoder that is missing or fails, whatever it printed, leaves nothing trustworthy to
     // report: stop rather than start an agent whose value the wrapper could not redact.
     parts.push(
       // Encode, then normalize, as two steps: a pipeline's status is its last command's, so
       // the encoder's own failure is only seen when it is the last command.
-      `__orca_e=$(printf '%s' "$__orca_s${i}" | base64) || ${failed}`,
-      `__orca_e=$(printf '%s' "$__orca_e" | tr -d '\\n') || ${failed}`,
-      `[ -n "$__orca_e" ] || ${failed}`,
-      `printf '\\n${VALUE_MARKER} ${i} %s\\n' "$__orca_e"`,
+      `__orrery_e=$(printf '%s' "$__orrery_s${i}" | base64) || ${failed}`,
+      `__orrery_e=$(printf '%s' "$__orrery_e" | tr -d '\\n') || ${failed}`,
+      `[ -n "$__orrery_e" ] || ${failed}`,
+      `printf '\\n${VALUE_MARKER} ${i} %s\\n' "$__orrery_e"`,
     );
   });
   if (deliveries.length)
     parts.push(
-      `unset __orca_v __orca_e __orca_nl __orca_cr ${deliveries.map((_, i) => `__orca_s${i}`).join(" ")}`,
+      `unset __orrery_v __orrery_e __orrery_nl __orrery_cr ${deliveries.map((_, i) => `__orrery_s${i}`).join(" ")}`,
       `printf '\\n${READY}\\n'`,
       // The agent starts only once the wrapper has checked every report and says so.
-      `IFS= read -r __orca_go || exit 95`,
-      `[ "$__orca_go" = ${GO} ] || exit 95`,
-      `unset __orca_go`,
+      `IFS= read -r __orrery_go || exit 95`,
+      `[ "$__orrery_go" = ${GO} ] || exit 95`,
+      `unset __orrery_go`,
     );
   parts.push(`exec 2>&3 3>&-`);
   return parts.map((p) => `${p}; `).join("");

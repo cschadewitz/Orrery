@@ -1,5 +1,5 @@
 /**
- * `RiskMatrix` — the plan's likelihood × impact grid over `.orca-risk` (#172).
+ * `RiskMatrix` — the plan's likelihood × impact grid over `.orrery-risk` (#172).
  *
  * The grid is the plan's, not the design sketch's 5×5: `riskMatrix.scale` runs 2..10 and the
  * three thresholds that cut it into levels are the plan's own (`RiskMatrixView`). So nothing
@@ -13,14 +13,14 @@
  * - **Rows are likelihood, highest at the top; columns are impact, lowest at the left.** The
  *   worst corner is the top right, which is where a person looks for it.
  * - **The appetite line is an outline, not a colour.** Every cell whose level is above the
- *   plan's `riskAppetite` takes `.orca-risk__appetite`, so the edge of that region *is* the
+ *   plan's `riskAppetite` takes `.orrery-risk__appetite`, so the edge of that region *is* the
  *   line, and the legend under the grid says what it means in words.
  * - **Every risk is labelled in place, never in a tooltip.** A pin is a button carrying the
  *   key in mono and the title in sans (rule 8); its accessible name adds the level and the
  *   two ratings, so the cell's colour is never the only thing saying how bad it is.
  */
 import type { JSX } from "react";
-import type { RiskMatrixView, RiskView } from "@orca/protocol";
+import type { RiskMatrixView, RiskView } from "@orrery/protocol";
 import { textClass } from "./text.js";
 
 export type RiskLevel = RiskView["level"];
@@ -83,10 +83,10 @@ export function RiskMatrix({ scale, thresholds, appetite, risks, selected, onSel
   const likelihoods = range(scale).reverse();
 
   return (
-    <table className="orca-risk" aria-label="Risk matrix, likelihood by impact">
+    <table className="orrery-risk" aria-label="Risk matrix, likelihood by impact">
       <thead>
         <tr>
-          <th className={`orca-risk__rowhead ${textClass("caption")}`} scope="col">
+          <th className={`orrery-risk__rowhead ${textClass("caption")}`} scope="col">
             Likelihood
           </th>
           {impacts.map((impact) => (
@@ -99,24 +99,24 @@ export function RiskMatrix({ scale, thresholds, appetite, risks, selected, onSel
       <tbody>
         {likelihoods.map((likelihood) => (
           <tr key={likelihood}>
-            <th className={`orca-risk__rowhead ${textClass("caption")}`} scope="row">
+            <th className={`orrery-risk__rowhead ${textClass("caption")}`} scope="row">
               {likelihood}
             </th>
             {impacts.map((impact) => {
               const score = likelihood * impact;
               const level = riskLevelOf(score, thresholds);
-              const classes = [`orca-risk__cell--${RISK_BAND[level]}`];
-              if (overAppetite(level, appetite)) classes.push("orca-risk__appetite");
+              const classes = [`orrery-risk__cell--${RISK_BAND[level]}`];
+              if (overAppetite(level, appetite)) classes.push("orrery-risk__appetite");
               return (
                 <td key={impact} className={classes.join(" ")} data-level={level}>
-                  <span className={`orca-risk__score ${textClass("mono-id")}`} aria-hidden="true">
+                  <span className={`orrery-risk__score ${textClass("mono-id")}`} aria-hidden="true">
                     {score}
                   </span>
                   {(byCell.get(`${likelihood}:${impact}`) ?? []).map((risk) => (
                     <button
                       key={risk.id}
                       type="button"
-                      className={`orca-risk__pin ${textClass("caption")}`}
+                      className={`orrery-risk__pin ${textClass("caption")}`}
                       aria-pressed={risk.id === selected}
                       title={`${risk.key} ${risk.title}`}
                       aria-label={`${risk.key}, ${risk.title}, ${level}, likelihood ${likelihood}, impact ${impact}`}

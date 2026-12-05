@@ -38,7 +38,7 @@ try {
   const { createHandleRelativeStorage } = await import(
     pathToFileURL(path.join(source, "packages/app/dist/main/diagnostics/native-storage.js"))
   );
-  probe = path.join(parent, "orca-c15-probe-" + randomUUID());
+  probe = path.join(parent, "orrery-c15-probe-" + randomUUID());
   assert.equal(fs.existsSync(probe), false);
   receipt.probe = probe;
   storage = createHandleRelativeStorage(probe, backend);

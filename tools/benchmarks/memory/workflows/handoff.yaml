@@ -1,6 +1,6 @@
 # The memory benchmark's hand-off workflow (#1388): one agent does the request and a second one
 # checks and finishes it before the person sees it. With two different agents in the two roles,
-# what one of them remembers has to reach the other through the repository or through ORCA, which
+# what one of them remembers has to reach the other through the repository or through Orrery, which
 # is the case a single agent's own memory cannot cover.
 id: memory-bench-handoff
 name: Memory benchmark, two agents hand off
@@ -19,7 +19,7 @@ nodes:
     template: memory-bench/work
     produces:
       - kind: report
-        path: ".orca/memory-bench/{{ request.id }}/report.md"
+        path: ".orrery/memory-bench/{{ request.id }}/report.md"
 
   review:
     type: agent
@@ -30,7 +30,7 @@ nodes:
     produces:
       - kind: review-notes
         name: reviewNotes
-        path: ".orca/memory-bench/{{ request.id }}/review-notes.md"
+        path: ".orrery/memory-bench/{{ request.id }}/review-notes.md"
 
   accept:
     type: gate

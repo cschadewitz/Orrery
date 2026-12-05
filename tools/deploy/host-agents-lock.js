@@ -2,7 +2,7 @@
 /**
  * Regenerate the pinned agent packages a managed server can be given (#1236): one reviewed lock,
  * written twice from the same data. `tools/deploy/host-agents.lock.json` is what the server-side
- * program (`orca-host-agents.py`) checks every carried package against; it ships beside it.
+ * program (`orrery-host-agents.py`) checks every carried package against; it ships beside it.
  * `packages/protocol/src/host-agents-lock.ts` is what the client downloads and carries. A test
  * holds the two equal. Run this after changing a version below, and review
  * the diff: every tarball and its sha512 integrity come from npm's own lockfile resolution for
@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 const AGENTS = {
   codex: { version: "0.171.0", specs: ["@agentclientprotocol/codex-acp@2.9.0", "@openai/codex@0.171.0"] },
   copilot: { version: "1.0.114", specs: ["@github/copilot-linux-x64@1.0.114"] },
-  // The ACP adapter ORCA runs Claude through, and the Claude Code binary its SDK ships, unmodified.
+  // The ACP adapter Orrery runs Claude through, and the Claude Code binary its SDK ships, unmodified.
   claude: { version: "0.109.1", specs: ["@agentclientprotocol/claude-agent-acp@0.109.1"] },
 };
 
@@ -31,9 +31,9 @@ const json = join(here, "host-agents.lock.json");
 const matches = (list, value) => !list || list.includes(value);
 const lock = {};
 for (const [id, { version, specs }] of Object.entries(AGENTS)) {
-  const dir = mkdtempSync(join(tmpdir(), "orca-host-agents-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-host-agents-"));
   try {
-    writeFileSync(join(dir, "package.json"), '{"name":"orca-host-agent","private":true}\n');
+    writeFileSync(join(dir, "package.json"), '{"name":"orrery-host-agent","private":true}\n');
     execFileSync(
       "npm",
       [
@@ -73,7 +73,7 @@ for (const [id, { version, specs }] of Object.entries(AGENTS)) {
 }
 writeFileSync(
   json,
-  JSON.stringify({ schema: "orca-host-agents-lock/1", platform: "linux-x64", agents: lock }, null, 2) + "\n",
+  JSON.stringify({ schema: "orrery-host-agents-lock/1", platform: "linux-x64", agents: lock }, null, 2) + "\n",
 );
 writeFileSync(
   out,

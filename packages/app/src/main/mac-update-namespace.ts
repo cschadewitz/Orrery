@@ -11,7 +11,7 @@ import {
   updateWindowResettable,
   type UpdateWindowDurability,
   type UpdateWindowState,
-} from "@orca/protocol/update-window";
+} from "@orrery/protocol/update-window";
 import { loadDiagnosticsAddon } from "./diagnostics/native-addon.js";
 import type { NativeStorageBackend } from "./diagnostics/native-storage.js";
 

@@ -39,10 +39,10 @@ async function prepare() {
   await writeFile(join(f.dir, "plugins/m10-owned.mjs"), candidate.bundles[0].bytes);
   await writeFile(join(f.dir, "plugin-release.json"), candidate.manifestBytes);
   await writeFile(join(f.dir, "workflows/m10.yaml"), await readFile("examples/m10-plugin/workflow.yaml"));
-  const config = JSON.parse(await readFile(join(f.dir, "orca.config.yaml"), "utf8"));
+  const config = JSON.parse(await readFile(join(f.dir, "orrery.config.yaml"), "utf8"));
   // Keep the fixture's auth directory and persistent synthetic identity/grants; the launcher creates the stores.
   config.plugins = ["./plugins/m10-owned.mjs"];
-  await writeFile(join(f.dir, "orca.config.yaml"), JSON.stringify(config));
+  await writeFile(join(f.dir, "orrery.config.yaml"), JSON.stringify(config));
   // Independently maintained harness-only composition: literal pin, no runtime candidate reads.
   // This authorizes only a disposable synthetic fixture, never the checked-in UNAPPROVED launcher.
   const reference = {
@@ -56,7 +56,7 @@ async function prepare() {
     `import { serveWithInstalledPluginRelease, installProcessErrorHandlers } from ${JSON.stringify(compiledCli)};
 installProcessErrorHandlers({keepRunning:true});
 process.exitCode = await serveWithInstalledPluginRelease({
-  cwd: ${JSON.stringify(f.dir)}, configPath: ${JSON.stringify(join(f.dir, "orca.config.yaml"))},
+  cwd: ${JSON.stringify(f.dir)}, configPath: ${JSON.stringify(join(f.dir, "orrery.config.yaml"))},
   flags: {host:"127.0.0.1",port:"0"}, positionals:[],
   out: line => process.stdout.write(line+"\\n"), err: line => process.stderr.write(line+"\\n")
 }, ${JSON.stringify(reference)}).catch(() => {
@@ -70,7 +70,7 @@ process.exitCode = await serveWithInstalledPluginRelease({
 async function boot(f, launcher, value) {
   const child = spawn(process.execPath, [launcher], {
     cwd: f.dir,
-    env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8", ORCA_M10_VALUE: value },
+    env: { PATH: process.env.PATH ?? "", LANG: "C.UTF-8", ORRERY_M10_VALUE: value },
     stdio: "pipe",
   });
   let output = "";
@@ -139,7 +139,7 @@ for (const transport of transports)
     const { f, launcher } = await prepare();
     await boot(f, launcher, "old-model");
     const old = await f.connect(transport);
-    const before = await tool(old.client, "discover_orca", {});
+    const before = await tool(old.client, "discover_orrery", {});
     await f.requireProduction(ctx, old);
     const admission = await f.start(old, "m10-owned", "owned-restart-intent");
     await f.pending(old, admission.runId);
@@ -147,7 +147,7 @@ for (const transport of transports)
     await f.stop();
     await boot(f, launcher, "new-model");
     const peer = await f.connect(transport);
-    const after = await tool(peer.client, "discover_orca", {});
+    const after = await tool(peer.client, "discover_orrery", {});
     expect(after).toMatchObject({
       principalId: before.principalId,
       scope: before.scope,
@@ -210,8 +210,8 @@ it("keeps the proposed literal-pin launcher UNAPPROVED even with environment ove
     env: {
       PATH: process.env.PATH ?? "",
       ROOT_APPROVED: "true",
-      ORCA_RELEASE: "/untrusted",
-      ORCA_M10_MANIFEST_SHA256: digest(bytes),
+      ORRERY_RELEASE: "/untrusted",
+      ORRERY_M10_MANIFEST_SHA256: digest(bytes),
     },
     stdio: "pipe",
   });

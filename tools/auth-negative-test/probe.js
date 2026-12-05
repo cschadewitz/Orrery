@@ -24,10 +24,10 @@ import { isDeepStrictEqual } from "node:util";
 import { fileURLToPath } from "node:url";
 
 export const ISSUE = 392;
-export const SCHEMA = "orca.auth-negative-probe.v1";
+export const SCHEMA = "orrery.auth-negative-probe.v1";
 
 /**
- * A credential id in ORCA's shape (`[A-Za-z0-9_-]{12}`) that no daemon issues: issued ids are
+ * A credential id in Orrery's shape (`[A-Za-z0-9_-]{12}`) that no daemon issues: issued ids are
  * nine random bytes in base64url, and this one is a published constant.
  */
 export const FIXTURE_ID = "negfix392zzz";
@@ -64,7 +64,7 @@ export const MESSAGES = Object.freeze({
   AUTH_INVALID: "invalid credentials",
   AUTH_FORBIDDEN: "not permitted",
 });
-export const WWW_AUTHENTICATE = 'Bearer realm="orca"';
+export const WWW_AUTHENTICATE = 'Bearer realm="orrery"';
 
 /** The body each request carries. `hello` is read-only; a refusal never reads it at all. */
 const METHOD = "hello";
@@ -98,7 +98,7 @@ export function confirmationFor(endpoint) {
   return `auth-negative-${ISSUE}@${endpoint.host}`;
 }
 
-const APPROVAL_REF = /^https:\/\/github\.com\/cschadewitz\/Project_Orca\/(issues|pull)\/\d+#issuecomment-\d+$/;
+const APPROVAL_REF = /^https:\/\/github\.com\/cschadewitz\/Orrery\/(issues|pull)\/\d+#issuecomment-\d+$/;
 
 export function validateRunArgs({ endpoint, confirm, approvalRef, evidenceDir }) {
   const parsed = parseEndpoint(endpoint ?? "");

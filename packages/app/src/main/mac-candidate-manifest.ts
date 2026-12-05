@@ -34,7 +34,7 @@ export const NativeMacIdentitySchema = z
   .strictObject({
     schemaVersion: z.literal(1),
     releaseVersion: text.regex(semver),
-    bundleId: z.literal("com.schadewitz.orca"),
+    bundleId: z.literal("com.schadewitz.orrery"),
     platform: z.literal("darwin"),
     arch: z.literal("arm64"),
     sourceCommit: z.string().regex(/^[a-f0-9]{40}$/),
@@ -44,7 +44,7 @@ export const NativeMacIdentitySchema = z
     // Opaque plist strings: D5 version mapping is still an owner decision.
     bundleShortVersion: text,
     bundleVersion: text,
-    daemon: z.strictObject({ path: z.literal("daemon/orca-daemon.mjs"), sha256: hash, version: text }),
+    daemon: z.strictObject({ path: z.literal("daemon/orrery-daemon.mjs"), sha256: hash, version: text }),
     protocol: z.strictObject({ major: integer, minor: integer }),
     storeEpoch: text,
     toolchain: z.strictObject({
@@ -106,7 +106,7 @@ const manifestSchema = z
       new Set(paths).size === paths.length &&
       new Set(value.artifacts.map((record) => record.format)).size === 2 &&
       value.artifacts.every(
-        (record) => record.path === `ORCA-${value.identity.releaseVersion}-mac-arm64.${record.format}`,
+        (record) => record.path === `Orrery-${value.identity.releaseVersion}-mac-arm64.${record.format}`,
       ) &&
       refs.every((ref) => evidence.has(ref))
     );

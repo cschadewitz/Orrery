@@ -23,7 +23,7 @@
  * before any surface mounted an `ObjectHeader`.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
-import { CONNECTION_PRESENTATION } from "@orca/design";
+import { CONNECTION_PRESENTATION } from "@orrery/design";
 import { useTransientLayer } from "../layers-context.js";
 import { Button, Text, textClass } from "../ui/index.js";
 import { isStale, type Connection } from "../connection.js";
@@ -57,7 +57,7 @@ export function ConnectionBanner({ connection }: ConnectionBannerProps): JSX.Ele
     setBusy(true);
     setError(undefined);
     try {
-      const result = await window.orca.workspace.connectLive();
+      const result = await window.orrery.workspace.connectLive();
       if (current === attempt.current && !result.ok) setError(result.error.message);
     } catch {
       if (current === attempt.current) setError("The connection request was interrupted. Try again.");
@@ -73,10 +73,10 @@ export function ConnectionBanner({ connection }: ConnectionBannerProps): JSX.Ele
      advertise — so this bar is the only thing on screen that has to say which mode it is. */
   if (state === "file") {
     return (
-      <div className={`orca-banner ${textClass("caption")} orca-banner--stale`} role="status">
+      <div className={`orrery-banner ${textClass("caption")} orrery-banner--stale`} role="status">
         <Text style="caption">Read-only replay of</Text>
-        <span className={`orca-mono ${textClass("mono-id")}`}>{workspace.path}</span>
-        <span className="orca-spacer" />
+        <span className={`orrery-mono ${textClass("mono-id")}`}>{workspace.path}</span>
+        <span className="orrery-spacer" />
         {error && <Text style="caption">{error}</Text>}
         <Button size="sm" disabled={busy} disabledReason="Checking the daemon" onClick={() => void connect()}>
           Connect to a daemon
@@ -87,7 +87,7 @@ export function ConnectionBanner({ connection }: ConnectionBannerProps): JSX.Ele
 
   if (state === "mismatch") {
     return (
-      <div className={`orca-banner ${textClass("caption")} orca-banner--mismatch`} role="status">
+      <div className={`orrery-banner ${textClass("caption")} orrery-banner--mismatch`} role="status">
         <Text style="caption">
           {versions
             ? `This daemon speaks protocol ${versions.daemon} and this app speaks ${versions.app}. Everything on screen is readable; nothing can be sent.`
@@ -103,7 +103,7 @@ export function ConnectionBanner({ connection }: ConnectionBannerProps): JSX.Ele
      screen should never be a mystery. */
   if (state === "live" && connection.olderProtocol) {
     return (
-      <div className={`orca-banner ${textClass("caption")} orca-banner--stale`} role="status">
+      <div className={`orrery-banner ${textClass("caption")} orrery-banner--stale`} role="status">
         <Text style="caption">
           {versions
             ? `This daemon speaks protocol ${versions.daemon}, one major version behind this app's ${versions.app}. Features added since are off until the daemon is updated.`
@@ -117,7 +117,7 @@ export function ConnectionBanner({ connection }: ConnectionBannerProps): JSX.Ele
 
   /* No text and no live region: the status bar has already announced the word, and the
      rule's whole job is to mark the screen below it as last-known. */
-  return <div className="orca-stale-rule" role="presentation" />;
+  return <div className="orrery-stale-rule" role="presentation" />;
 }
 
 export interface MismatchDialogProps {
@@ -151,29 +151,29 @@ export function MismatchDialog({ connection }: MismatchDialogProps): JSX.Element
   const versions = connection.versions;
 
   return (
-    <div className="orca-dialog-layer">
+    <div className="orrery-dialog-layer">
       <div
         ref={dialog}
-        className="orca-dialog"
+        className="orrery-dialog"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="orca-mismatch-title"
+        aria-labelledby="orrery-mismatch-title"
         tabIndex={-1}
       >
-        <h2 className={`orca-dialog__title ${textClass("title")}`} id="orca-mismatch-title">
+        <h2 className={`orrery-dialog__title ${textClass("title")}`} id="orrery-mismatch-title">
           <span aria-hidden="true">{glyph}</span> {word}
         </h2>
-        <Text style="body" as="p" className="orca-dialog__body">
+        <Text style="body" as="p" className="orrery-dialog__body">
           {versions
             ? `The daemon speaks protocol ${versions.daemon}; this app speaks ${versions.app}.`
             : "The daemon speaks a protocol this app cannot type-check."}
         </Text>
-        <Text style="body" as="p" className="orca-dialog__body">
+        <Text style="body" as="p" className="orrery-dialog__body">
           Runs, steps and event logs stay readable, because the event log is the compatibility surface. Starting,
           cancelling and answering a gate are not: they need a call this app cannot type-check, and every control that
           sends one is disabled and says so. Run the two on the same version to get them back.
         </Text>
-        <div className="orca-dialog__actions">
+        <div className="orrery-dialog__actions">
           <Button tone="primary" onClick={() => setDismissed(key)}>
             Continue read-only
           </Button>

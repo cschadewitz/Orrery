@@ -1,6 +1,6 @@
 /** Bounded, allowlisted operator projections. Registration is an integrator-owned seam. */
 import { z } from "zod";
-import { ElicitationFormSchema, RunOverridesSchema, SubmissionCommandSchema } from "@orca/core/schemas";
+import { ElicitationFormSchema, RunOverridesSchema, SubmissionCommandSchema } from "@orrery/core/schemas";
 import { ValidationResultSchema, WorkflowInputSchemaViewSchema } from "./workflow-inputs.js";
 import { LiveInputViewSchema } from "./live-input.js";
 import { LEGACY_VERSION_SHAPE, readingLegacyVersion } from "./legacy-wire.js";
@@ -29,7 +29,7 @@ export const OperatorDiscoverySchema = readingLegacyVersion(
     target: OperatorTargetSchema,
     protocol: z.object({ major: z.number().int(), minor: z.number().int() }),
     /** The release the daemon runs. Sent under its old name too until 0.10 (legacy-wire.ts). */
-    orcaVersion: z.string().max(100),
+    orreryVersion: z.string().max(100),
     principalId: OperatorIdSchema,
     authentication: z.literal("credential"),
     scope: OperatorScopeSchema,

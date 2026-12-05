@@ -1,14 +1,14 @@
 /**
  * Requests and work items - the "level above" the SDLC loop.
  *
- * A Request is a large feature or system ask. ORCA decomposes it into a tree of
+ * A Request is a large feature or system ask. Orrery decomposes it into a tree of
  * WorkItems (epic -> feature -> task) with dependencies; each leaf work item is
  * driven through an SDLC workflow run.
  */
 import { z } from "zod";
 import { RunOverridesSchema } from "./run.js";
 import type { MutationActor } from "../events/events.js";
-import type { OrcaErrorCode } from "../errors.js";
+import type { OrreryErrorCode } from "../errors.js";
 import {
   DecisionInputSchema,
   DependencyRefSchema,
@@ -58,7 +58,7 @@ export type SubmissionResult =
       admissionId: string;
       requestId: string;
       runId?: string;
-      failure: { code: OrcaErrorCode; message: string; recovery: "reconcile" };
+      failure: { code: OrreryErrorCode; message: string; recovery: "reconcile" };
     };
 
 /** Verified server-side authority. Rechecks must consult live grants/revocation. */
@@ -155,7 +155,7 @@ export const WorkItemSchema = z.object({
 });
 export type WorkItem = z.infer<typeof WorkItemSchema>;
 
-/** The shape ORCA expects in a `decomposition` artifact's front matter. */
+/** The shape Orrery expects in a `decomposition` artifact's front matter. */
 export const DecompositionItemSchema = z.object({
   slug: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
   title: z.string().min(1),

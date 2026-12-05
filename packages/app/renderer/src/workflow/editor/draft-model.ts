@@ -7,7 +7,7 @@
  * YAML parsed as written, without schema defaults - because that is what the person edits
  * and what the inspector shows; the daemon validates it against the real schema.
  */
-import { draftGraphKey, type DraftGraphPath, type DraftIssue, type DraftLayout } from "@orca/protocol";
+import { draftGraphKey, type DraftGraphPath, type DraftIssue, type DraftLayout } from "@orrery/protocol";
 import {
   DEFAULT_DIRECTION,
   layoutGraph,
@@ -206,7 +206,7 @@ export const PALETTE: readonly PaletteEntry[] = [
 
 /**
  * The palette with the `custom:*` node types the configuration can run (#1376) after the
- * built-in ones: a plugin's, and the planning and program nodes ORCA ships. A custom node is
+ * built-in ones: a plugin's, and the planning and program nodes Orrery ships. A custom node is
  * added as its type alone; validation names the fields its executor wants.
  */
 export function paletteWith(customNodeTypes: readonly string[] | undefined): readonly PaletteEntry[] {

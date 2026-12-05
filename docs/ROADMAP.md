@@ -1,6 +1,6 @@
 # Roadmap and current capabilities
 
-This page is for anyone deciding what to build next or checking whether ORCA already does
+This page is for anyone deciding what to build next or checking whether Orrery already does
 something. It lists what main implements, its known limits, and the open work, with the issue that
 owns each item. Issues are the source of truth: re-read one before scheduling work, and follow
 [Contributing](../CONTRIBUTING.md) to change it.
@@ -40,7 +40,7 @@ acceptance criterion on its issue.
 
 Other standing limits:
 
-- An agent's own tools can still write ORCA's files when the config directory is its workspace
+- An agent's own tools can still write Orrery's files when the config directory is its workspace
   ([ADR 0009](adr/0009-permission-grants-in-a-workspace-sidecar.md)).
 - Watching for pushes by outside writers is incomplete.
 - A realized risk records state; it does not create a follow-up Request.
@@ -52,13 +52,13 @@ These are the owner's priorities, not dates or promises.
 
 | Outcome | Open issues |
 | --- | --- |
-| Operate ORCA safely through an MCP client | #327 MCP orchestration interface; #392 outbound MCP tunnel; #594 exact-command approval (required before the Mac beta). |
+| Operate Orrery safely through an MCP client | #327 MCP orchestration interface; #392 outbound MCP tunnel; #594 exact-command approval (required before the Mac beta). |
 | Pre-Mac preparation | #385 signing and private delivery; #416 and #469 manual and crash-surviving diagnostics (capture stays off by default). |
 | Live Apple Silicon acceptance | #602 signed delivery and packaged execution; #603 live upgrades and protected-state restore; #604 diagnostics; #390 invited journeys on a physical Mac. |
 
 Mac acceptance is a native gate: do not erase journals or reset the Keychain to get a pass.
 Linux source checks and packaging config cannot prove Gatekeeper, TCC or physical usability. The
-Mac bundle identity is `com.schadewitz.orca`; Windows keeps `dev.orca.desktop`.
+Mac bundle identity is `com.schadewitz.orrery`; Windows keeps `dev.orca.desktop`.
 
 ## Wider backlog
 
@@ -67,7 +67,7 @@ Grouped by primary ship-group label. "Needs" is a hard dependency recorded on th
 | Ship group | Issues | Order |
 | --- | --- | --- |
 | `ship-group:managed-fleet` | #223 host monitor; #103 lock liveness across pid namespaces; #342 managed hosts; #343 capacity and fencing; #344 drain and recovery | #342 needs #223; #343 needs #342; #344 needs #343. |
-| `ship-group:usage-routing` | #345 attributable usage; #346 budgets; #347 account routing | #346 needs #345; #347 needs #346. ORCA does not yet collect cost data. |
+| `ship-group:usage-routing` | #345 attributable usage; #346 budgets; #347 account routing | #346 needs #345; #347 needs #346. Orrery does not yet collect cost data. |
 | `ship-group:github-planning` | #348 tracker contract; #349 GitHub import; #350 conflict-safe outbox | #349 needs #348; #350 needs #349. |
 | `ship-group:ado-planning`, `jira-planning`, `linear-planning`, `beads-planning` | #351, #352, #353, #354 | Each needs #350; they can run in parallel. |
 

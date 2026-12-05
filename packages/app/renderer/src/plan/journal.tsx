@@ -8,7 +8,7 @@
  * four exists on a plan journal entry — a plan entry has an origin (who did it) where an
  * event has a status (what happened to it). Promoting the component would have meant every
  * one of those props becoming optional, which is two rows in one file rather than one row
- * used twice. What *is* shared is the class, `.orca-timeline-entry`, which is where the
+ * used twice. What *is* shared is the class, `.orrery-timeline-entry`, which is where the
  * grid, the row height and the truncation live.
  *
  * Its own scope (`plan-journal`): one `VirtualList` per scope, and the schedule table above
@@ -20,7 +20,7 @@
  * `shiftBy` is for a page that arrives in front of them.
  */
 import { useCallback, useEffect, useMemo, useState, type JSX } from "react";
-import type { PlanJournalEntryView } from "@orca/protocol";
+import type { PlanJournalEntryView } from "@orrery/protocol";
 import { VirtualList } from "../list/index.js";
 import { Chip, Text, Time, counted, textClass } from "../ui/index.js";
 import { newestFirst } from "./plan-model.js";
@@ -72,35 +72,35 @@ export function Journal({ entries, hasEarlier, loadingEarlier, loadEarlier, live
   );
 
   return (
-    <div className="orca-plan__journal">
-      {/* Above the scroller, not in the sticky header: `.orca-list__scroller` is an
+    <div className="orrery-plan__journal">
+      {/* Above the scroller, not in the sticky header: `.orrery-list__scroller` is an
           overflow container and a control inside one is clipped by it. */}
-      <div className="orca-plan__bar">
+      <div className="orrery-plan__bar">
         <Text style="label-strong">Journal</Text>
         {hasEarlier && (
           <button
             type="button"
-            className={`orca-btn ${textClass("caption")} orca-btn--ghost orca-btn--sm`}
+            className={`orrery-btn ${textClass("caption")} orrery-btn--ghost orrery-btn--sm`}
             onClick={loadEarlier}
             disabled={loadingEarlier}
           >
             {loadingEarlier ? "Loading earlier entries" : "Load earlier entries"}
           </button>
         )}
-        <Text style="caption" className="orca-plan__count">
+        <Text style="caption" className="orrery-plan__count">
           {counted(rows.length, "entry", "entries")}
         </Text>
       </div>
 
       <VirtualList
-        className="orca-plan__journal-list"
+        className="orrery-plan__journal-list"
         label="Plan journal"
         noun="entry"
         scope="plan-journal"
         items={rows}
         rowId={(entry) => journalRowId(entry.seq)}
         rowClassName={(_entry, _index, selected) =>
-          selected ? "orca-timeline-entry orca-timeline-entry--selected" : "orca-timeline-entry"
+          selected ? "orrery-timeline-entry orrery-timeline-entry--selected" : "orrery-timeline-entry"
         }
         renderRow={(entry) => <JournalRow entry={entry} live={live} />}
         selectedIndex={selectedIndex}
@@ -113,7 +113,7 @@ export function Journal({ entries, hasEarlier, loadingEarlier, loadEarlier, live
 /**
  * One entry: when, what the daemon says happened, and who did it.
  *
- * `summary` is the daemon's own one-line rendering — the same line `orca plan journal`
+ * `summary` is the daemon's own one-line rendering — the same line `orrery plan journal`
  * prints — and goes on screen as it arrived. The payload is not folded here: a second
  * rendering of a shape this surface would have to keep in step with `core`'s `PlanEvent`
  * union is exactly what `summary` exists instead of.
@@ -121,12 +121,12 @@ export function Journal({ entries, hasEarlier, loadingEarlier, loadEarlier, live
 function JournalRow({ entry, live }: { entry: PlanJournalEntryView; live: boolean }): JSX.Element {
   return (
     <>
-      <Time at={new Date(entry.at)} show={live ? "both" : "absolute"} className="orca-timeline-entry__time" />
+      <Time at={new Date(entry.at)} show={live ? "both" : "absolute"} className="orrery-timeline-entry__time" />
       {/* The marker column the row's grid reserves. A journal entry has no status glyph to
-          put in it — inventing one would be a status ORCA never recorded (rule 12). */}
-      <span className="orca-timeline-entry__marker" aria-hidden="true" />
-      <span className={`orca-timeline-entry__body ${textClass("label")}`}>{entry.summary}</span>
-      <span className="orca-plan__origin">
+          put in it — inventing one would be a status Orrery never recorded (rule 12). */}
+      <span className="orrery-timeline-entry__marker" aria-hidden="true" />
+      <span className={`orrery-timeline-entry__body ${textClass("label")}`}>{entry.summary}</span>
+      <span className="orrery-plan__origin">
         {/* Who wrote it: the origin's kind and its actor, which is what tells a decision a
             person made from one the decomposition made. */}
         {/* `actor` is optional on the wire, and an entry without one says only its kind

@@ -1,15 +1,15 @@
 /**
- * The app's only way to reach ORCA: request envelopes over the daemon's HTTP endpoint,
+ * The app's only way to reach Orrery: request envelopes over the daemon's HTTP endpoint,
  * results validated against the protocol schemas. Lives in the main process (the
  * renderer talks to it over IPC via the preload bridge) and imports nothing but
- * `@orca/protocol`, which the lint config enforces for the whole app package.
+ * `@orrery/protocol`, which the lint config enforces for the whole app package.
  *
  * Reads go over HTTP, one request per response. The one thing HTTP cannot do is let the
  * daemon speak first, so `subscribe()` opens a WebSocket beside it (`subscription.ts`) and
  * hands back a stream that reconnects and resumes on its own. Both halves are the same
  * daemon on the same port; a client that only reads never opens a socket.
  */
-import { PROTOCOL_VERSION } from "@orca/protocol";
+import { PROTOCOL_VERSION } from "@orrery/protocol";
 import {
   REMOTES_BINDING_METHOD,
   REMOTES_TAILNET_BINDING_METHOD,
@@ -25,8 +25,8 @@ import {
   type RemotesEnrollParams,
   type RemotesEnrollResult,
   type RemotesListResult,
-} from "@orca/protocol";
-import { RevisionResultSchema, PendingRevisionViewSchema } from "@orca/protocol";
+} from "@orrery/protocol";
+import { RevisionResultSchema, PendingRevisionViewSchema } from "@orrery/protocol";
 import {
   MEMORY_ACCEPT_METHOD,
   MEMORY_DIGEST_METHOD,
@@ -44,8 +44,8 @@ import {
   type MemoryDigestParams,
   type MemoryRejectParams,
   type MemoryUndoParams,
-} from "@orca/protocol";
-import { MaintenanceResultSchema, type MaintenanceParams, type MaintenanceResult } from "@orca/protocol";
+} from "@orrery/protocol";
+import { MaintenanceResultSchema, type MaintenanceParams, type MaintenanceResult } from "@orrery/protocol";
 import {
   ConfigApplyResultSchema,
   ConfigApplyParamsSchema,
@@ -57,7 +57,7 @@ import {
   type ConfigApplyResult,
   type WorkflowsValidateInputsParams,
   type WorkflowsValidateInputsResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { PreflightParams, PreflightResult } from "../configuration-launch-contract.js";
 
 import {
@@ -233,7 +233,7 @@ import {
   SearchResultSchema,
   type SearchParams,
   type SearchResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { appHelloOffer, appSpeaks } from "./protocol-window.js";
 import { type ZodType } from "zod";
 import {
@@ -245,7 +245,7 @@ import {
 import { DaemonSubscription, type DaemonSubscriptionOptions, type SocketFactory } from "./subscription.js";
 import { observeOwnedDiagnostic, type OwnedDiagnosticObserver } from "../main/diagnostics/source-producers.js";
 
-/** Where `orca serve` listens unless told otherwise; 6722 spells ORCA on a phone keypad. */
+/** Where `orrery serve` listens unless told otherwise; 6722 spells Orrery on a phone keypad. */
 export const DEFAULT_DAEMON_URL = "http://127.0.0.1:6722";
 
 const admissionMethod = (method: string) =>
@@ -362,7 +362,7 @@ export class DaemonClient {
         throw error;
       }
       // Proxies may reject before the daemon sees the request, with HTML/plain text rather
-      // than an ORCA envelope. Status is authoritative: never retry these as network blips
+      // than an Orrery envelope. Status is authoritative: never retry these as network blips
       // or accept an apparent successful envelope carried by a refused HTTP response.
       if (res.status >= 300 && res.status < 400) {
         void res.body?.cancel().catch(() => undefined);
@@ -482,13 +482,13 @@ export class DaemonClient {
     return this.call(MEMORY_DECLINE_PIN_METHOD, params, MemoryDeclinePinResultSchema);
   }
 
-  inputsRevise(params: import("@orca/protocol").InputsReviseParams) {
+  inputsRevise(params: import("@orrery/protocol").InputsReviseParams) {
     return this.call("inputs.revise", params, RevisionResultSchema);
   }
-  inputsRevisionPending(params: import("@orca/protocol").InputsRevisionPendingParams) {
+  inputsRevisionPending(params: import("@orrery/protocol").InputsRevisionPendingParams) {
     return this.call("inputs.revisionPending", params, PendingRevisionViewSchema);
   }
-  inputsReplaceRevision(params: import("@orca/protocol").InputsReplaceRevisionParams) {
+  inputsReplaceRevision(params: import("@orrery/protocol").InputsReplaceRevisionParams) {
     return this.call("inputs.replaceRevision", params, RevisionResultSchema);
   }
   inputsList(params: Params<InputsListParams> = {}): Promise<InputsListResult> {
@@ -525,14 +525,14 @@ export class DaemonClient {
   /**
    * One workflow's graph. `id` is a registered workflow's, or `parent::node` for a graph
    * written inline inside one; `version` may only be the version on disk, because that is
-   * the only definition ORCA keeps.
+   * the only definition Orrery keeps.
    */
   workflowsGet(params: WorkflowsGetParams): Promise<WorkflowsGetResult> {
     return this.call(WORKFLOWS_GET_METHOD, params, WorkflowsGetResultSchema);
   }
 
   /**
-   * Both configuration documents — `orca.config.yaml` and the ADR 0009 permission sidecar —
+   * Both configuration documents — `orrery.config.yaml` and the ADR 0009 permission sidecar —
    * with the schema a form renders and the effective permission policy the two add up to
    * (#174, #266).
    *
@@ -584,7 +584,7 @@ export class DaemonClient {
 
   /**
    * One item's place in the schedule, as lines. They are the scheduler's own words - the
-   * same ones `orca plan explain` prints - so the popover shows them rather than re-phrasing.
+   * same ones `orrery plan explain` prints - so the popover shows them rather than re-phrasing.
    */
   scheduleExplain(params: ScheduleExplainParams): Promise<ScheduleExplainResult> {
     return this.call(SCHEDULE_EXPLAIN_METHOD, params, ScheduleExplainResultSchema);
@@ -733,7 +733,7 @@ export class DaemonClient {
 
   /**
    * Start a run of a registered workflow (#178). `vars` is merged over the workflow's own,
-   * exactly as `orca run --var` merges them; the palette's picker sends none, so a run
+   * exactly as `orrery run --var` merges them; the palette's picker sends none, so a run
    * started from the app runs on the workflow's defaults.
    *
    * It answers as soon as the run exists — `runId` and the summary — rather than when the
@@ -839,7 +839,7 @@ export class DaemonClient {
       ...opts,
       url: this.socketUrl,
       verify: async (isCurrent) => {
-        const hello = await this.hello("orca-app/subscription", false);
+        const hello = await this.hello("orrery-app/subscription", false);
         if (!isCurrent()) return undefined;
         this.options.onHello?.(hello);
         if (!appSpeaks(hello.protocol)) {

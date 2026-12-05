@@ -2,7 +2,7 @@
 import { afterEach, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
-import { hostResourceFixture, PROTOCOL_VERSION, type OperatorDiscovery } from "@orca/protocol";
+import { hostResourceFixture, PROTOCOL_VERSION, type OperatorDiscovery } from "@orrery/protocol";
 import { createOperatorServer } from "../src/mcp/server.js";
 import type { AuthenticatedOperatorBackend, McpInput, McpOperation, McpOutput } from "../src/mcp/contracts.js";
 
@@ -17,7 +17,7 @@ afterEach(async () => {
 async function fixture(result: () => unknown) {
   let discovery: OperatorDiscovery = {
     target,
-    orcaVersion: "fixture",
+    orreryVersion: "fixture",
     protocol: PROTOCOL_VERSION,
     principalId: "caller",
     authentication: "credential",

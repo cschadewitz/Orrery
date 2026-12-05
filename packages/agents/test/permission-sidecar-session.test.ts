@@ -1,7 +1,7 @@
 /**
  * The session reads the permission sidecar *per ask* (#271).
  *
- * ADR 0009 decided that "allow always" writes a rule to `orca.permissions.json` and that the
+ * ADR 0009 decided that "allow always" writes a rule to `orrery.permissions.json` and that the
  * sidecar is read as a layer after the agent's configured rules. Until #271 only the writing
  * half ran: `openAcpSession` evaluated `agent.permissions` once, at `session/new`, so a rule
  * recorded while a run was in flight — which is when it is recorded, because somebody was
@@ -16,8 +16,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as acp from "@agentclientprotocol/sdk";
 import { describe, expect, it } from "vitest";
-import { AgentSpecSchema, type LogLevel, type Logger } from "@orca/core";
-import { LocalHost, openAcpSession, permissionPolicyPath, recordAlwaysDecision, type AgentSession } from "@orca/agents";
+import { AgentSpecSchema, type LogLevel, type Logger } from "@orrery/core";
+import { LocalHost, openAcpSession, permissionPolicyPath, recordAlwaysDecision, type AgentSession } from "@orrery/agents";
 
 /**
  * A minimal ACP agent that raises two `session/request_permission` requests for the same
@@ -122,7 +122,7 @@ async function run(opts: {
 
 describe("the sidecar decides the next ask, not the next session", () => {
   it("answers the second ask from a rule written after the first", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-perm-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-perm-"));
     const file = permissionPolicyPath(dir);
     const asked: string[] = [];
 
@@ -150,7 +150,7 @@ describe("the sidecar decides the next ask, not the next session", () => {
   });
 
   it("falls back to the configured rules when the sidecar is corrupt, and says so once", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-perm-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-perm-"));
     const file = permissionPolicyPath(dir);
     await writeFile(file, "{ this is not json", "utf8");
     const logged: Logged[] = [];

@@ -52,7 +52,7 @@ async function route(held: boolean, captured: () => void = () => {}) {
     capture: () => captured,
     connect: (check) => setup.connect(check),
   });
-  return handlers.get("orca:workspace.firstRun.choose")!({} as IpcMainInvokeEvent, undefined, 0);
+  return handlers.get("orrery:workspace.firstRun.choose")!({} as IpcMainInvokeEvent, undefined, 0);
 }
 
 it("shows the setup refusal's reason across IPC", async () => {

@@ -1,20 +1,20 @@
 /**
  * An agent's question on the real Claude ACP adapter (#1133): Claude's `AskUserQuestion`,
  * called by a model stand-in through the pinned adapter and the Claude Code it bundles, reaches
- * ORCA as a live `question` input with its form, and an answer handed to `ControlModel.answerInput`
+ * Orrery as a live `question` input with its form, and an answer handed to `ControlModel.answerInput`
  * with its live target is delivered through the real adapter and reaches the model as the tool's
  * result. Delivery only: the test injects the authorization decision, so the operator transport
  * and its grant checks are not exercised here. No account, key or model spend is involved.
  *
  * `claude-hook-acceptance.yml` installs the pinned adapter and runs this with
- * `ORCA_CLAUDE_ADAPTER` set to its entry point; without it there is nothing to run.
+ * `ORRERY_CLAUDE_ADAPTER` set to its entry point; without it there is nothing to run.
  */
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AgentRegistry, LocalHost, openAcpSession } from "@orca/agents";
+import { AgentRegistry, LocalHost, openAcpSession } from "@orrery/agents";
 import {
   AgentSpecSchema,
   ELICITATION_DECLINE,
@@ -22,14 +22,14 @@ import {
   parseWorkflow,
   TemplateRegistry,
   WorkflowRegistry,
-} from "@orca/core";
-import { ControlModel, ReadModel } from "@orca/daemon";
-import { LiveHumanInput, LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/core";
+import { ControlModel, ReadModel } from "@orrery/daemon";
+import { LiveHumanInput, LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 import { makeSessionFactory } from "../../packages/cli/src/bootstrap.ts";
 import { modelStandIn } from "../guard-qualification/connected/model-stand-in.js";
 
-const ADAPTER = process.env["ORCA_CLAUDE_ADAPTER"];
+const ADAPTER = process.env["ORRERY_CLAUDE_ADAPTER"];
 
 const ASK = {
   name: "AskUserQuestion",
@@ -54,7 +54,7 @@ describe.skipIf(ADAPTER === undefined || process.platform === "win32")(
     let root;
     let model;
     beforeAll(async () => {
-      root = realpathSync(await mkdtemp(join(tmpdir(), "orca-acp-question-")));
+      root = realpathSync(await mkdtemp(join(tmpdir(), "orrery-acp-question-")));
       await mkdir(join(root, "claude-config"), { recursive: true });
       await mkdir(join(root, "runs"), { recursive: true });
       model = await modelStandIn();
@@ -72,7 +72,7 @@ describe.skipIf(ADAPTER === undefined || process.platform === "win32")(
         args: [ADAPTER],
         env: {
           ANTHROPIC_BASE_URL: model.url,
-          ANTHROPIC_API_KEY: "sk-orca-1133-test",
+          ANTHROPIC_API_KEY: "sk-orrery-1133-test",
           CLAUDE_CONFIG_DIR: join(root, "claude-config"),
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
         },
@@ -95,7 +95,7 @@ edges: [{from: s, to: work}, {from: work, to: end}]
 `),
         ),
         templates: new TemplateRegistry(),
-        sessionFactory: makeSessionFactory({ configDir: join(root, "orca"), storeDir: ".orca" }, openAcpSession),
+        sessionFactory: makeSessionFactory({ configDir: join(root, "orrery"), storeDir: ".orrery" }, openAcpSession),
         workspaceProvider: new LocalWorkspaceProvider(join(root, "runs")),
         liveInput: { port, executionSignal: () => new AbortController().signal },
       });

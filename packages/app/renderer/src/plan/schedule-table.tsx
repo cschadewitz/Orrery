@@ -25,7 +25,7 @@
  * are all disabled is a popover focus cannot enter.
  */
 import { useCallback, useMemo, type JSX } from "react";
-import type { ItemClassification, PlanItemView } from "@orca/protocol";
+import type { ItemClassification, PlanItemView } from "@orrery/protocol";
 import { VirtualList, type MinimapKind, type VirtualListTick } from "../list/index.js";
 import { Chip, Menu, ObjectId, ScheduleBadge, StatusChip, textClass, useIdTails, type MenuItem } from "../ui/index.js";
 import { CLASSIFICATION_WORDS, classificationMark, explanationItems, workItemStatusMark } from "./plan-model.js";
@@ -89,7 +89,7 @@ export function ScheduleTable(props: ScheduleTableProps): JSX.Element {
 
   return (
     <VirtualList
-      className="orca-plan__table"
+      className="orrery-plan__table"
       label="Schedule"
       noun="work item"
       scope="list"
@@ -103,7 +103,7 @@ export function ScheduleTable(props: ScheduleTableProps): JSX.Element {
       header={<TableHead />}
       rowId={(item) => scheduleRowId(item.id)}
       rowClassName={(_item, _index, selected) =>
-        selected ? "orca-plan__row orca-plan__row--selected" : "orca-plan__row"
+        selected ? "orrery-plan__row orrery-plan__row--selected" : "orrery-plan__row"
       }
       renderRow={(item) => (
         <Row
@@ -126,13 +126,13 @@ export function ScheduleTable(props: ScheduleTableProps): JSX.Element {
 /** The column headings, in the substrate's sticky header so they stay above the rows. */
 function TableHead(): JSX.Element {
   return (
-    <span className={`orca-plan__head ${textClass("caption")}`}>
+    <span className={`orrery-plan__head ${textClass("caption")}`}>
       <span>Schedule</span>
       <span>Work item</span>
       <span>Title</span>
       <span>Request</span>
       <span>Status</span>
-      <span className="orca-plan__score">Priority</span>
+      <span className="orrery-plan__score">Priority</span>
       <span>Risk</span>
       <span>Claim</span>
     </span>
@@ -184,7 +184,7 @@ function Row({
           draw a chip with nothing inside it — so a why inside the badge ended its tint on some
           rows and not others, and the links did not line up. Both marks take the badge's
           aligned width, so every why starts at one edge. */}
-      <span className="orca-plan__cell" role="gridcell">
+      <span className="orrery-plan__cell" role="gridcell">
         {mark.kind === "badge" ? (
           <ScheduleBadge classification={mark.classification} aligned />
         ) : (
@@ -197,10 +197,10 @@ function Row({
         {why}
       </span>
 
-      <span className={`orca-plan__id ${textClass("mono-id")}`} role="gridcell">
+      <span className={`orrery-plan__id ${textClass("mono-id")}`} role="gridcell">
         {item.slug}
       </span>
-      <span className={`orca-plan__cell ${textClass("label")}`} role="gridcell">
+      <span className={`orrery-plan__cell ${textClass("label")}`} role="gridcell">
         {item.title}
       </span>
 
@@ -208,27 +208,27 @@ function Row({
           carries no request title to lead with, so the token is the whole label — the kind's
           glyph and the last six characters, the whole id on hover. The raw id truncated at its
           end to `req_01M4M9GQ7T…`, which is the timestamp every request of a session shares. */}
-      <span className="orca-plan__id" role="gridcell">
+      <span className="orrery-plan__id" role="gridcell">
         <ObjectId id={item.requestId} kind="request" tail={tailOf(item.requestId)} />
       </span>
 
       {/* The item's own status: word and glyph, in the plain chip, never the tinted one —
           a tinted chip on screen means a run status and this is not one (ui/chip.tsx). */}
-      <span className="orca-plan__cell" role="gridcell">
+      <span className="orrery-plan__cell" role="gridcell">
         <Chip {...(status.glyph === undefined ? {} : { glyph: status.glyph })}>{status.word}</Chip>
       </span>
 
-      <span className={`orca-plan__score ${textClass("mono-id")}`} title={reason} role="gridcell">
+      <span className={`orrery-plan__score ${textClass("mono-id")}`} title={reason} role="gridcell">
         {item.priority === undefined ? "" : item.priority.score.toFixed(1)}
       </span>
-      <span className="orca-plan__cell" role="gridcell">
+      <span className="orrery-plan__cell" role="gridcell">
         {item.risk.level === "none" ? null : <Chip>{`${item.risk.level} risk`}</Chip>}
       </span>
-      <span className="orca-plan__cell" role="gridcell">
+      <span className="orrery-plan__cell" role="gridcell">
         {item.claim === undefined ? null : (
           /* The run holding the claim, as its token: `PlanItemView.claim` is `{ runId }` and
              nothing else, so there is no name to lead with. A link, so it takes the accent. */
-          <button type="button" className="orca-bare orca-link" onClick={() => onOpenRun(item.claim!.runId)}>
+          <button type="button" className="orrery-bare orrery-link" onClick={() => onOpenRun(item.claim!.runId)}>
             <ObjectId id={item.claim.runId} kind="run" tail={tailOf(item.claim.runId)} />
           </button>
         )}
@@ -240,7 +240,7 @@ function Row({
 /**
  * The explanation popover. It is a `Menu` because every popover in this app is one, and
  * the lines go in as items untouched — the scheduler's own account of its decision, in the
- * same words `orca plan explain` prints, dependency and risk lines last because that is
+ * same words `orrery plan explain` prints, dependency and risk lines last because that is
  * the order `schedule.explain` returns them in.
  *
  * A read that *failed* is not one of those lines and is never rendered as one. A protocol
@@ -289,13 +289,13 @@ function Explanation({
       items={items}
       open={open}
       onOpenChange={(next) => (next ? onOpen() : onClose())}
-      triggerClassName={`orca-badge__why ${textClass("caption")}`}
+      triggerClassName={`orrery-badge__why ${textClass("caption")}`}
       onChoose={copy}
       {...(error === undefined
         ? {}
         : {
             note: (
-              <span className={`orca-menu__error ${textClass("caption")}`}>
+              <span className={`orrery-menu__error ${textClass("caption")}`}>
                 {`The scheduler could not explain this item. ${error}`}
               </span>
             ),

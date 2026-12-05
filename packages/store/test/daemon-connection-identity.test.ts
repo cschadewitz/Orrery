@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { workspaceIdentity, renewWorkspaceIdentity } from "../src/workspace-identity.js";
 const dirs: string[] = [];
 async function directory() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-identity-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-identity-"));
   dirs.push(dir);
   return dir;
 }

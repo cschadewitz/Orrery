@@ -3,12 +3,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import {
-  OrcaError,
+  OrreryError,
   strictDecisionBinding,
   type ActionEvidenceV1,
   type MutationActor,
   type StrictPermissionRule,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   assertManagedTypedStoreBinding,
   strictPermissionRuleRevision,
@@ -27,7 +27,7 @@ import {
   type ScopedSaveAuthority,
   type StandingIntentReview,
   type ScopedSaveReviewScope,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
   lapsed,
   LeaseSchema,
@@ -36,9 +36,9 @@ import {
   type ExecutionStore,
   type Lease,
   type LeaseStore,
-} from "@orca/store";
-import { ScopedPermissionScopeSchema } from "@orca/protocol";
-import type { LiveDecisionTarget, LiveHumanInput } from "@orca/engine";
+} from "@orrery/store";
+import { ScopedPermissionScopeSchema } from "@orrery/protocol";
+import type { LiveDecisionTarget, LiveHumanInput } from "@orrery/engine";
 import { ownedReadInputOptions } from "./owned-read-scoped-capture.js";
 import {
   projectGuardDecision,
@@ -91,7 +91,7 @@ const targetSchema = z.strictObject({
   requestId: z.string(),
 });
 function fail(): never {
-  throw new OrcaError("CONFIG_STALE", "Protected scoped review is unavailable.");
+  throw new OrreryError("CONFIG_STALE", "Protected scoped review is unavailable.");
 }
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const leaseEpochOf = (lease: Lease) =>
@@ -257,9 +257,9 @@ type Entry = {
   assertProofCurrent?: () => undefined;
   assertPersistenceCurrent?: () => undefined;
   assertStandingCurrent?: () => undefined;
-  standingReview?: import("@orca/agents").StandingGrantReview;
+  standingReview?: import("@orrery/agents").StandingGrantReview;
   pendingGrant?: PendingScopedGrant;
-  pendingExecution?: import("@orca/agents").PendingScopedExecution;
+  pendingExecution?: import("@orrery/agents").PendingScopedExecution;
   assertPendingExecutionReviewCurrent?: () => undefined;
   intent?: StandingGrantIntent;
   saveAuthority?: ScopedSaveAuthority;
@@ -534,24 +534,24 @@ export function protectedScopedPermissionOwner(options: ProtectedScopedPermissio
           // acquire new I/O, and every already-started operation must settle.
           while (owned.size) await Promise.allSettled([...owned]);
           if (failed) throw failure;
-          if (signal.aborted || ownedFailed) throw new OrcaError("CONFIG_STALE", "Save review is no longer current.");
+          if (signal.aborted || ownedFailed) throw new OrreryError("CONFIG_STALE", "Save review is no longer current.");
           assertEntry(entry);
           signal.throwIfAborted();
           resolve(value as T);
         } catch (error) {
-          reject(error instanceof Error ? error : new OrcaError("CONFIG_STALE", "Save review failed."));
+          reject(error instanceof Error ? error : new OrreryError("CONFIG_STALE", "Save review failed."));
         } finally {
           cleanup();
         }
       };
       const cancelled = () => {
-        void finish(false, new OrcaError("CONFIG_STALE", "Save review is no longer current."));
+        void finish(false, new OrreryError("CONFIG_STALE", "Save review is no longer current."));
       };
       const scope = Object.freeze<ScopedSaveReviewScope>({
         signal,
         withOwnedWork<R>(task: () => Promise<R>): Promise<R> {
           if (closed || signal.aborted) {
-            const refusal = Promise.reject<R>(new OrcaError("CONFIG_STALE", "Save review work is unavailable."));
+            const refusal = Promise.reject<R>(new OrreryError("CONFIG_STALE", "Save review work is unavailable."));
             void refusal.catch(() => undefined);
             return refusal;
           }

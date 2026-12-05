@@ -1,8 +1,8 @@
 /**
  * Automatic sign-in for SSH profiles (#875), main process only.
  *
- * A profile's daemon credential is issued, renewed and revoked by ORCA's own command line on
- * the server, run over the profile's already pinned SSH connection: `orca auth issue|revoke
+ * A profile's daemon credential is issued, renewed and revoked by Orrery's own command line on
+ * the server, run over the profile's already pinned SSH connection: `orrery auth issue|revoke
  * --json`. A new credential goes from that command's output into a staging keychain slot,
  * and becomes the profile's credential only once the daemon has accepted it; the one it
  * replaces is revoked after that. Tokens are never printed, logged or kept anywhere else.
@@ -26,7 +26,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { LEGACY_SERVER_COMMAND, type ConnectionProfile, type RemoteResult } from "@orca/protocol/remote-access";
+import { LEGACY_SERVER_COMMAND, type ConnectionProfile, type RemoteResult } from "@orrery/protocol/remote-access";
 import { ConnectionRefusal } from "./connection-target.js";
 
 /** How long issued credentials live, and when they are renewed. */
@@ -71,7 +71,7 @@ export class CredentialSetupRefusal extends ConnectionRefusal {
 
 /**
  * The CLI a profile's credentials are issued through. Omitted only on a profile saved before
- * 0.8.1 (the app now saves `orca-cli` explicitly), which keeps meaning `orca` (#1207).
+ * 0.8.1 (the app now saves `orrery` explicitly), which keeps meaning `orrery` (#1207).
  */
 export function serverCommand(profile: ConnectionProfile): string {
   return profile.serverCommand ?? LEGACY_SERVER_COMMAND;
@@ -81,25 +81,25 @@ function refusalMessage(code: CredentialSetupCode, profile: ConnectionProfile): 
   const command = serverCommand(profile);
   switch (code) {
     case "cli-missing":
-      return `ORCA's command line was not found on ${profile.destination} as "${command}". Install ORCA there, or set the profile's server command to its full path.`;
+      return `Orrery's command line was not found on ${profile.destination} as "${command}". Install Orrery there, or set the profile's server command to its full path.`;
     case "cli-permission":
       return `${profile.destination} refused to run "${command}" for the SSH user. Check that this user may run it, or set the profile's server command to one it may run.`;
     case "server-not-set-up":
-      return `ORCA on ${profile.destination} has no workspace to issue a credential for. Set up the daemon there, or set the profile's workspace config to the daemon's config file.`;
+      return `Orrery on ${profile.destination} has no workspace to issue a credential for. Set up the daemon there, or set the profile's workspace config to the daemon's config file.`;
     case "cli-failed":
-      return `ORCA on ${profile.destination} could not set up sign-in. Run "${command} auth list" there to check it, then connect again.`;
+      return `Orrery on ${profile.destination} could not set up sign-in. Run "${command} auth list" there to check it, then connect again.`;
     case "wrong-workspace":
       return `The daemon on ${profile.destination} port ${profile.remotePort} does not accept credentials from the workspace "${command}" uses. Set the profile's workspace config to the config file of the daemon on that port.`;
     case "credential-refused":
       return `The daemon on ${profile.destination} refused this profile's credential, and a new one could not be issued. Connect again, or import a credential.`;
     case "imported-refused":
-      return `The daemon on ${profile.destination} refused the credential imported for ${profile.name}. Import a new one, or choose "Use automatic sign-in" to have ORCA issue one.`;
+      return `The daemon on ${profile.destination} refused the credential imported for ${profile.name}. Import a new one, or choose "Use automatic sign-in" to have Orrery issue one.`;
     case "imported-reauthorize":
-      return `The host key of ${profile.destination} was reset since the credential for ${profile.name} was imported, so ORCA will not send it there. Import it again if this is the same server, or choose "Use automatic sign-in".`;
+      return `The host key of ${profile.destination} was reset since the credential for ${profile.name} was imported, so Orrery will not send it there. Import it again if this is the same server, or choose "Use automatic sign-in".`;
     case "unverified":
-      return `The daemon on ${profile.destination} port ${profile.remotePort} did not confirm which workspace it serves, so ORCA did not use the new credential. Update ORCA on the server, then connect again.`;
+      return `The daemon on ${profile.destination} port ${profile.remotePort} did not confirm which workspace it serves, so Orrery did not use the new credential. Update Orrery on the server, then connect again.`;
     case "store-failed":
-      return `ORCA could not keep a new credential for ${profile.name} in the system keychain, so it was not used. Check that the keychain is unlocked and available, then connect again.`;
+      return `Orrery could not keep a new credential for ${profile.name} in the system keychain, so it was not used. Check that the keychain is unlocked and available, then connect again.`;
   }
 }
 
@@ -110,7 +110,7 @@ export function credentialRefusal(code: CredentialSetupCode, profile: Connection
 /**
  * Who the credential is for on the server: this installation of the app, which owns the runs
  * it starts. `desktop-<hostname>-<installation id>`: the host name for people reading
- * `orca auth list`, the installation id so two installations never share a principal (and
+ * `orrery auth list`, the installation id so two installations never share a principal (and
  * so each other's runs), even on machines with the same name. Within the daemon's principal
  * rules (1-64 of letters, digits, `. _ @ -`).
  */
@@ -179,7 +179,7 @@ export function targetOf(profile: ConnectionProfile, hostKeys: string): Credenti
     server: serverKey(profile),
     hostKeys,
     // Always the command it was issued through, so it is revoked through the same one whatever
-    // the profile later says. A target saved before 0.8.1 may omit it: then it was `orca`.
+    // the profile later says. A target saved before 0.8.1 may omit it: then it was `orrery`.
     serverCommand: serverCommand(profile),
     ...(profile.serverConfig ? { serverConfig: profile.serverConfig } : {}),
   };
@@ -200,7 +200,7 @@ export function issueCommand(profile: ConnectionProfile, principal: string, expi
     "--expires-at",
     expiresAt.toISOString(),
     "--label",
-    `orca-app-${profile.id}`,
+    `orrery-app-${profile.id}`,
     ...configArgs(profile),
     "--json",
   ];
@@ -238,7 +238,7 @@ export interface Issued {
 }
 
 /**
- * What a command run by the server's ORCA CLI came to. A failure is classified from the exit
+ * What a command run by the server's Orrery CLI came to. A failure is classified from the exit
  * code and the server's error lines; neither is ever shown or logged, since a confused shell
  * could print anything.
  */
@@ -276,7 +276,7 @@ export function classifyFailure(result: RemoteResult): CredentialSetupCode {
   // The shell's own verdicts: 127 (sh) and 9009 (cmd) for no such command, 126 for not runnable.
   if (result.code === 127 || result.code === 9009 || /is not recognized as/i.test(text)) return "cli-missing";
   if (result.code === 126) return "cli-permission";
-  // ORCA ran and said why: no workspace config, or a setup that is not finished.
+  // Orrery ran and said why: no workspace config, or a setup that is not finished.
   if (/^error \[(CONFIG_[A-Z_]+|FIRST_RUN[A-Z_]*)\]/m.test(text)) return "server-not-set-up";
   // A `--config` path with no file there.
   if (/^error: ENOENT\b/m.test(text)) return "server-not-set-up";
@@ -311,7 +311,7 @@ const IssuedEntrySchema = CredentialEntrySchema.extend({
 export type IssuedEntry = z.infer<typeof IssuedEntrySchema>;
 
 /**
- * The nonsecret record of the credentials ORCA issued for a profile. `current` is the one in
+ * The nonsecret record of the credentials Orrery issued for a profile. `current` is the one in
  * the keychain slot; `next` is staged in its own slot until the daemon accepts it; `retired`
  * are replaced ones still to revoke where they were issued.
  */
@@ -335,7 +335,7 @@ const RecordSchema = z
       .optional(),
   })
   .strict()
-  // One credential is the profile's: ORCA's own, or the person's import, never both.
+  // One credential is the profile's: Orrery's own, or the person's import, never both.
   .refine((record) => !(record.current && record.imported), "A record holds one active credential");
 export type CredentialRecord = z.infer<typeof RecordSchema>;
 

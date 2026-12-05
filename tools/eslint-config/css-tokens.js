@@ -40,7 +40,7 @@ const SIZED_NUMBER = /(?:^|[^\w.#-])(-?\d*\.?\d+)(px|rem|ms|s)(?![\w-])/gi;
 const RAW_NUMBER = /^-?\d*\.?\d+$/;
 
 /** An opt-out for the rare value no token can name. Suppresses this line and the next. */
-const ALLOW_MARKER = "orca-allow-literal";
+const ALLOW_MARKER = "orrery-allow-literal";
 
 /** Values that mean "whatever the parent decided" rather than a literal choice. */
 const NEUTRAL_KEYWORDS = new Set(["auto", "inherit", "initial", "unset", "revert", "revert-layer"]);

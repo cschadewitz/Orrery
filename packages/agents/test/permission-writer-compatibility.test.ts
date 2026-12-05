@@ -4,7 +4,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readPermissionPolicyFile, recordAlwaysDecision, replacePermissionPolicyFile } from "@orca/agents";
+import { readPermissionPolicyFile, recordAlwaysDecision, replacePermissionPolicyFile } from "@orrery/agents";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -12,9 +12,9 @@ afterEach(async () => {
 });
 
 async function fixture(version: unknown = 2) {
-  const root = await mkdtemp(join(tmpdir(), "orca-writer-compat-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-writer-compat-"));
   roots.push(root);
-  const file = join(root, "orca.permissions.json");
+  const file = join(root, "orrery.permissions.json");
   // Opaque synthetic restriction: this test does not establish a typed storage schema.
   const bytes = `${JSON.stringify({ version, agents: {}, strictRules: { restriction: "must-survive" } })}\n`;
   await writeFile(file, bytes);
@@ -52,7 +52,7 @@ describe("permission writer existing-document compatibility", () => {
       }),
     ).rejects.toMatchObject({ code: "CONFIG_INVALID" });
     expect(await readFile(file, "utf8")).toBe(bytes);
-    expect(await readdir(root)).toEqual(["orca.permissions.json"]);
+    expect(await readdir(root)).toEqual(["orrery.permissions.json"]);
     expect(authorize).toHaveBeenCalledTimes(1);
   });
 

@@ -5,7 +5,7 @@
  * child exit was observed and its terminal evidence recorded in the first-run journal: the
  * journal's latest attempt must be settled by that direct-child observation, never by recovery
  * or a reboot settlement. The record binds the exact store and workspace directories, that
- * attempt's claim and the version being installed (`@orca/protocol/update-handoff`). The new
+ * attempt's claim and the version being installed (`@orrery/protocol/update-handoff`). The new
  * app's daemon may carry an older-format store forward only if its own claim directly follows
  * this one and it holds the first-run writer fence; otherwise startup keeps refusing.
  *
@@ -21,8 +21,8 @@
  * grants nothing to it.
  */
 import { z } from "zod";
-import { fenceDirectory, firstRunLayout } from "@orca/protocol/first-run-fence";
-import { publishUpdateHandoff, type UpdateHandoff } from "@orca/protocol/update-handoff";
+import { fenceDirectory, firstRunLayout } from "@orrery/protocol/first-run-fence";
+import { publishUpdateHandoff, type UpdateHandoff } from "@orrery/protocol/update-handoff";
 import { hash, inspectFirstRunOwnership, refuse } from "./ownership.js";
 
 const directChildTerminal = z.object({ observation: z.literal("direct-child-terminal") }).passthrough();
@@ -66,7 +66,7 @@ export function handOffStoreForUpdate(
   const storeDir = firstRunLayout(path).store;
   const issued: UpdateHandoff = {
     version: 1,
-    kind: "orca-update-handoff",
+    kind: "orrery-update-handoff",
     reservationId: stopped.reservationId,
     claimHash: stopped.claimHash,
     workspace: fenceDirectory(path),

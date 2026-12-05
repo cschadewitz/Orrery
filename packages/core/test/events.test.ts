@@ -8,17 +8,17 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  OrcaEventSchema,
+  OrreryEventSchema,
   reduceRun,
   toGateOption,
   toolBodyTruncated,
   toolCallBody,
   TOOL_BODY_MAX_CHARS,
-  type OrcaEvent,
-} from "@orca/core";
+  type OrreryEvent,
+} from "@orrery/core";
 
-const parse = (type: string, payload: unknown, seq = 0): OrcaEvent =>
-  OrcaEventSchema.parse({
+const parse = (type: string, payload: unknown, seq = 0): OrreryEvent =>
+  OrreryEventSchema.parse({
     id: `evt_${seq}`,
     seq,
     runId: "run_1",
@@ -82,7 +82,7 @@ describe("tool call bodies", () => {
     };
     const e = parse("agent.update", { stepRunId: "s_1", sessionId: "sess_1", update });
     expect(e.type).toBe("agent.update");
-    const summary = (e as Extract<OrcaEvent, { type: "agent.update" }>).payload.update;
+    const summary = (e as Extract<OrreryEvent, { type: "agent.update" }>).payload.update;
     expect(summary.args).toEqual({ text: '{"path":"README.md"}', length: 20 });
     expect(summary.result?.text).toHaveLength(2000);
     expect(summary.result?.length).toBe(5_000);
@@ -111,7 +111,7 @@ describe("gate options", () => {
       ],
       context: {},
     });
-    const options = (e as Extract<OrcaEvent, { type: "human.requested" }>).payload.options;
+    const options = (e as Extract<OrreryEvent, { type: "human.requested" }>).payload.options;
     expect(options[0]?.consequence).toBe("Goes to every user in production.");
     expect(options[1]?.destructive).toBe(true);
     // Nothing in wave zero produces these, but both have to be expressible: #161 needs them.
@@ -133,7 +133,7 @@ describe("gate options", () => {
 });
 
 describe("an event log written before v0.4.0", () => {
-  /** Exactly the lines a pre-#220 ORCA wrote: bare string options, a summary with no bodies. */
+  /** Exactly the lines a pre-#220 Orrery wrote: bare string options, a summary with no bodies. */
   const OLD_LOG = [
     ["run.created", { workflowId: "gated", workflowVersion: "1", workspace: { hostId: "local", cwd: "/w" }, vars: {} }],
     ["run.started", {}],
@@ -181,7 +181,7 @@ describe("an event log written before v0.4.0", () => {
   });
 
   it("replays a tool call that has no body as a tool call with nothing to expand", () => {
-    const e = parse("agent.update", OLD_LOG[4][1], 4) as Extract<OrcaEvent, { type: "agent.update" }>;
+    const e = parse("agent.update", OLD_LOG[4][1], 4) as Extract<OrreryEvent, { type: "agent.update" }>;
     expect(e.payload.update.title).toBe("Read README.md");
     expect(e.payload.update.args).toBeUndefined();
     expect(e.payload.update.result).toBeUndefined();

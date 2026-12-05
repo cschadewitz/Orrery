@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The Codex app-server protocol types ORCA builds against (#1156), one checked-in copy per
+// The Codex app-server protocol types Orrery builds against (#1156), one checked-in copy per
 // pinned Codex version under packages/agents/src/codex-protocol/<version>/.
 //
 //   node tools/codex-protocol.mjs generate --codex <path to codex>
@@ -10,11 +10,11 @@
 // reaches the output, then writes the result for the version that Codex reports:
 //
 // - every generated .ts file, with one change: a relative import gets the `.js` extension
-//   ORCA's NodeNext resolution needs (`from "./X"` -> `from "./X.js"`, `"./v2"` -> `"./v2/index.js"`);
+//   Orrery's NodeNext resolution needs (`from "./X"` -> `from "./X.js"`, `"./v2"` -> `"./v2/index.js"`);
 // - manifest.ts, the method names of each direction, read from the generated unions;
 // - experimental.ts (#1171): from a second run with --experimental, the client request methods
-//   that only the experimental API has, and the SHA-256 of each experimental type file ORCA
-//   relies on (EXPERIMENTAL_TYPE_FILES). ORCA declares its own narrow types for those calls;
+//   that only the experimental API has, and the SHA-256 of each experimental type file Orrery
+//   relies on (EXPERIMENTAL_TYPE_FILES). Orrery declares its own narrow types for those calls;
 //   the digests make any change to what the pinned Codex generates for them a drift;
 // - SHA256SUMS, one line per file, so a hand edit is caught without a Codex at hand.
 //
@@ -72,7 +72,7 @@ export function methodsOf(source) {
 const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 /**
- * The experimental type files ORCA's exec gate route (#1171) relies on: the executor
+ * The experimental type files Orrery's exec gate route (#1171) relies on: the executor
  * environment calls, and the thread shapes that carry `environments`.
  */
 export const EXPERIMENTAL_TYPE_FILES = [
@@ -100,9 +100,9 @@ export function codexVersion(codex) {
 /** Generate the checked-in form of `codex`'s protocol into `out` (created, must not exist). */
 export function generate(codex, out) {
   const version = codexVersion(codex);
-  const home = mkdtempSync(join(tmpdir(), "orca-codex-home-"));
-  const raw = mkdtempSync(join(tmpdir(), "orca-codex-ts-"));
-  const rawExperimental = mkdtempSync(join(tmpdir(), "orca-codex-ts-experimental-"));
+  const home = mkdtempSync(join(tmpdir(), "orrery-codex-home-"));
+  const raw = mkdtempSync(join(tmpdir(), "orrery-codex-ts-"));
+  const rawExperimental = mkdtempSync(join(tmpdir(), "orrery-codex-ts-experimental-"));
   try {
     const run = (args, into) => {
       const r = spawnSync(codex, ["app-server", "generate-ts", ...args, "--out", into], {
@@ -217,7 +217,7 @@ function main(argv) {
     process.stdout.write(`wrote ${relative(repoRoot, target)}\n`);
     return 0;
   }
-  const scratch = mkdtempSync(join(tmpdir(), "orca-codex-protocol-"));
+  const scratch = mkdtempSync(join(tmpdir(), "orrery-codex-protocol-"));
   try {
     generate(codex, join(scratch, version));
     const diffs = compareTrees(target, join(scratch, version));

@@ -23,7 +23,7 @@ afterEach(async () => {
   for (const dir of scratch.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 async function directory() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-builder-compat-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-builder-compat-"));
   scratch.push(dir);
   return dir;
 }

@@ -1,5 +1,5 @@
 /**
- * ORCA roles as Claude subagents through a run (#1141): an agent step's `subagents` reach its
+ * Orrery roles as Claude subagents through a run (#1141): an agent step's `subagents` reach its
  * Claude Agent SDK session with the rules of the agent filling each role, and the run log names
  * the role on each decision its subagent's calls got.
  *
@@ -12,10 +12,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentRegistry, openClaudeSdkSession, type OpenSessionOptions } from "@orca/agents";
-import { parseOrcaConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry, type OrcaEvent } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+import { AgentRegistry, openClaudeSdkSession, type OpenSessionOptions } from "@orrery/agents";
+import { parseOrreryConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry, type OrreryEvent } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 const STAND_IN = fileURLToPath(new URL("../../agents/test/fixtures/claude-sdk-stand-in.mjs", import.meta.url));
 
@@ -42,12 +42,12 @@ edges: [{ from: s, to: work }, { from: work, to: e }]
 let dir: string;
 let claude: string;
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-subagents-1141-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-subagents-1141-")));
   claude = join(dir, "claude");
   await writeFile(claude, `#!/bin/sh\nexec "${process.execPath}" "${STAND_IN}" "$@"\n`);
   await chmod(claude, 0o755);
   // Role subagents are incubating until verified against the real Claude Code.
-  vi.stubEnv("ORCA_INCUBATING", "role-subagents");
+  vi.stubEnv("ORRERY_INCUBATING", "role-subagents");
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -55,7 +55,7 @@ afterEach(async () => {
 });
 
 function orchestrator(role: string) {
-  const config = parseOrcaConfig({
+  const config = parseOrreryConfig({
     agents: [
       {
         id: "claude",
@@ -99,7 +99,7 @@ function orchestrator(role: string) {
   return { o, stores, opened };
 }
 
-describe("ORCA roles as Claude subagents through a run (#1141)", () => {
+describe("Orrery roles as Claude subagents through a run (#1141)", () => {
   it("gives the step's session the role with its agent's rules, and logs the role on its decisions", async () => {
     const { o, stores, opened } = orchestrator("reviewer");
     const state = await o.startAndRun({ workflowId: "delegating" });
@@ -116,7 +116,7 @@ describe("ORCA roles as Claude subagents through a run (#1141)", () => {
     ]);
     const events = await stores.events.read(state.run.id);
     const decisions = events.filter(
-      (e): e is Extract<OrcaEvent, { type: "agent.permission" }> => e.type === "agent.permission",
+      (e): e is Extract<OrreryEvent, { type: "agent.permission" }> => e.type === "agent.permission",
     );
     // The coder's rules allow the fetch; the reviewer's deny it, and the reviewer made the call.
     expect(decisions.map((d) => ({ decision: d.payload.decision, subagent: d.payload.subagent }))).toEqual([
@@ -135,7 +135,7 @@ describe("ORCA roles as Claude subagents through a run (#1141)", () => {
   });
 
   it("starts no session for a step with role subagents while they are incubating", async () => {
-    vi.stubEnv("ORCA_INCUBATING", "");
+    vi.stubEnv("ORRERY_INCUBATING", "");
     const { o, opened } = orchestrator("reviewer");
     const state = await o.startAndRun({ workflowId: "delegating" });
     expect(state.run.status).toBe("failed");

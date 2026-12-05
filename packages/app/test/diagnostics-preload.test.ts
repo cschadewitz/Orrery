@@ -3,17 +3,17 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { transformSync } from "esbuild";
 import { expect, it, vi } from "vitest";
-import type { OrcaBridge } from "../src/bridge.js";
+import type { OrreryBridge } from "../src/bridge.js";
 import type { DiagnosticsResult, DiagnosticsStatus } from "../src/diagnostics-contract.js";
 
 const ok = <T>(value: T): DiagnosticsResult<T> => ({ ok: true, value });
 function fixture() {
-  let bridge: OrcaBridge | undefined;
+  let bridge: OrreryBridge | undefined;
   const listeners = new Map<string, ((event: unknown, status: DiagnosticsStatus) => void)[]>();
   const invoke = vi.fn<(channel: string, params?: unknown) => Promise<DiagnosticsResult<unknown>>>();
   const electron = {
     contextBridge: {
-      exposeInMainWorld: (_name: string, value: OrcaBridge) => {
+      exposeInMainWorld: (_name: string, value: OrreryBridge) => {
         bridge = value;
       },
     },
@@ -54,7 +54,7 @@ function fixture() {
       payloadReservedBytes: 0,
       ...(handle ? { activeExportHandle: handle } : {}),
     };
-    for (const listener of listeners.get("orca:diagnostics.changed") ?? []) listener(undefined, status);
+    for (const listener of listeners.get("orrery:diagnostics.changed") ?? []) listener(undefined, status);
   };
   return { bridge: bridge.diagnostics, invoke, emit };
 }
@@ -85,7 +85,7 @@ it("exposes only export descriptors and removes every preview-content capability
   };
   f.invoke.mockResolvedValueOnce(ok(report));
   expect(await f.bridge.prepareExport("previous")).toEqual(ok(report));
-  expect(f.invoke).toHaveBeenCalledWith("orca:diagnostics.prepareExport", { source: "previous" }, 0);
+  expect(f.invoke).toHaveBeenCalledWith("orrery:diagnostics.prepareExport", { source: "previous" }, 0);
   expect(f.bridge).not.toHaveProperty("readPreviewBlock");
   expect(f.bridge).not.toHaveProperty("releasePreviewBlock");
   expect(f.bridge).not.toHaveProperty("preparePreview");
@@ -98,9 +98,9 @@ it("sends only opaque handle and destination token for explicit picker, Save and
   await f.bridge.save("frozen", "destination");
   await f.bridge.cancelExport("frozen");
   expect(f.invoke.mock.calls).toEqual([
-    ["orca:diagnostics.chooseDestination", { handle: "frozen" }, 0],
-    ["orca:diagnostics.save", { handle: "frozen", destinationToken: "destination" }, 0],
-    ["orca:diagnostics.cancelExport", { handle: "frozen" }, 0],
+    ["orrery:diagnostics.chooseDestination", { handle: "frozen" }, 0],
+    ["orrery:diagnostics.save", { handle: "frozen", destinationToken: "destination" }, 0],
+    ["orrery:diagnostics.cancelExport", { handle: "frozen" }, 0],
   ]);
 });
 

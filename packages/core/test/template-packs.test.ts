@@ -5,13 +5,13 @@
  */
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { loadTemplates, loadWorkflows, parseOrcaConfig, renderTemplate, TemplateRegistry } from "@orca/core";
+import { loadTemplates, loadWorkflows, parseOrreryConfig, renderTemplate, TemplateRegistry } from "@orrery/core";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 
 describe("template packs", () => {
   it("renders the review node from the pack and every other ai-sdlc node from the base set", async () => {
-    const config = parseOrcaConfig({});
+    const config = parseOrreryConfig({});
     const templates = await loadTemplates(config.templates, repoRoot);
     const sdlc = (await loadWorkflows(config.workflows, repoRoot)).get("ai-sdlc");
     const used = Object.values(sdlc.nodes).flatMap((n) => {

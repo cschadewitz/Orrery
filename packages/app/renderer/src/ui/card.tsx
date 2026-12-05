@@ -2,7 +2,7 @@
  * `Card` — the raised block with a left rail that an interruption arrives in.
  *
  * Three tones, and the two that are not `default` are the two interruptions the design
- * intends: a gate (a decision ORCA is waiting on) and a permission ask. Both take the
+ * intends: a gate (a decision Orrery is waiting on) and a permission ask. Both take the
  * waiting colour, because waiting is the loud status (rule 6), and both announce
  * assertively when they open — which is why `interrupt` is a prop and not a guess: a card
  * replayed in a finished run must not announce at all.
@@ -28,10 +28,10 @@ export interface CardProps {
 export function Card({ children, tone = "default", eyebrow, interrupt = false, className }: CardProps): JSX.Element {
   return (
     <section
-      className={["orca-card", tone === "default" ? "" : `orca-card--${tone}`, className].filter(Boolean).join(" ")}
+      className={["orrery-card", tone === "default" ? "" : `orrery-card--${tone}`, className].filter(Boolean).join(" ")}
       {...(interrupt ? { role: "alert", "aria-live": "assertive" as const } : {})}
     >
-      {eyebrow !== undefined && <div className={`orca-card__eyebrow ${textClass("eyebrow")}`}>{eyebrow}</div>}
+      {eyebrow !== undefined && <div className={`orrery-card__eyebrow ${textClass("eyebrow")}`}>{eyebrow}</div>}
       {children}
     </section>
   );

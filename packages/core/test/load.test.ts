@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
-import { expandPatterns, loadTemplates, loadWorkflows, parseOrcaConfig } from "@orca/core";
+import { expandPatterns, loadTemplates, loadWorkflows, parseOrreryConfig } from "@orrery/core";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const workflow = (id: string) =>
@@ -12,12 +12,12 @@ const workflow = (id: string) =>
 
 describe("glob loaders", () => {
   it("picks up .yml and nested workflows, not just top-level .yaml", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-load-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-load-"));
     await mkdir(join(dir, "workflows", "nested"), { recursive: true });
     await writeFile(join(dir, "workflows", "top.yaml"), workflow("top"));
     await writeFile(join(dir, "workflows", "alt.yml"), workflow("alt"));
     await writeFile(join(dir, "workflows", "nested", "deep.yaml"), workflow("deep"));
-    const reg = await loadWorkflows(parseOrcaConfig({}).workflows, dir);
+    const reg = await loadWorkflows(parseOrreryConfig({}).workflows, dir);
     expect(
       reg
         .list()
@@ -27,7 +27,7 @@ describe("glob loaders", () => {
   });
 
   it("loads the shipped workflows and templates with the default patterns", async () => {
-    const config = parseOrcaConfig({});
+    const config = parseOrreryConfig({});
     expect(
       (await loadWorkflows(config.workflows, repoRoot))
         .list()
@@ -43,8 +43,8 @@ describe("glob loaders", () => {
    * `DEFAULT_PERMISSION_POLICY`'s rules: they are a layer added at evaluation time, after the
    * sidecar, and a config that claimed them as its own would put them ahead of it.
    */
-  it("parses the shipped examples/orca.config.yaml, policy and all", async () => {
-    const config = parseOrcaConfig(parseYaml(await readFile(join(repoRoot, "examples", "orca.config.yaml"), "utf8")));
+  it("parses the shipped examples/orrery.config.yaml, policy and all", async () => {
+    const config = parseOrreryConfig(parseYaml(await readFile(join(repoRoot, "examples", "orrery.config.yaml"), "utf8")));
     const byId = (id: string) => config.agents.find((a) => a.id === id)!;
     // No `permissions:` block is no configured rules and no chosen fallthrough - `default`
     // absent, which is what opts the agent in to `DEFAULT_PERMISSION_POLICY` at evaluation.
@@ -60,7 +60,7 @@ describe("glob loaders", () => {
   });
 
   it("keeps literal (non-glob) patterns and resolves absolute ones", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-load-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-load-"));
     await writeFile(join(dir, "one.yaml"), workflow("one"));
     expect(await expandPatterns(["one.yaml"], dir)).toEqual([join(dir, "one.yaml")]);
     expect(await expandPatterns([join(dir, "*.yaml")], "/nowhere")).toEqual([join(dir, "one.yaml")]);

@@ -1,6 +1,6 @@
 /**
- * `DependencyNode` — one box on the plan's dependency graph (#171), over `.orca-node` and the
- * `.orca-dep--<state>` modifiers.
+ * `DependencyNode` — one box on the plan's dependency graph (#171), over `.orrery-node` and the
+ * `.orrery-dep--<state>` modifiers.
  *
  * A node is a work item, a decision or something outside the plan, and the three share one
  * shell with a different icon and word in the eyebrow — a decision is a diamond, an external
@@ -12,7 +12,7 @@
  * `aria-activedescendant`. It never drags.
  */
 import type { JSX } from "react";
-import type { DependencyState } from "@orca/design";
+import type { DependencyState } from "@orrery/design";
 import { textClass } from "./text.js";
 
 export type DependencyTarget = "item" | "decision" | "external";
@@ -48,8 +48,8 @@ export function DependencyNode({
   selected,
   onOpen,
 }: DependencyNodeProps): JSX.Element {
-  const classes = ["orca-node", "orca-dep", `orca-dep--${state}`];
-  if (selected) classes.push("orca-node--selected");
+  const classes = ["orrery-node", "orrery-dep", `orrery-dep--${state}`];
+  if (selected) classes.push("orrery-node--selected");
   const words = [state, ...(inCycle ? ["on a cycle"] : [])];
   return (
     <div
@@ -60,17 +60,17 @@ export function DependencyNode({
       className={classes.join(" ")}
       onClick={onOpen}
     >
-      <span className={`orca-node__kind ${textClass("eyebrow")}`}>
+      <span className={`orrery-node__kind ${textClass("eyebrow")}`}>
         <TargetIcon target={target} />
-        <span className="orca-node__kind-label">{TARGET_WORD[target]}</span>
+        <span className="orrery-node__kind-label">{TARGET_WORD[target]}</span>
       </span>
       {/* The workflow node's box and its rule: the name two lines at most and the meta line
           one, each cut at its end and whole in its title (and in the accessible name). */}
-      <span className={`orca-node__name ${textClass("mono-strong")}`} title={name}>
+      <span className={`orrery-node__name ${textClass("mono-strong")}`} title={name}>
         {name}
       </span>
-      <span className={`orca-node__meta ${textClass("caption")}`} title={words.join(" · ")}>
-        <span className="orca-node__fact">{words.join(" · ")}</span>
+      <span className={`orrery-node__meta ${textClass("caption")}`} title={words.join(" · ")}>
+        <span className="orrery-node__fact">{words.join(" · ")}</span>
       </span>
     </div>
   );
@@ -79,7 +79,7 @@ export function DependencyNode({
 function TargetIcon({ target }: { target: DependencyTarget }): JSX.Element {
   return (
     <svg
-      className="orca-node__icon"
+      className="orrery-node__icon"
       viewBox="0 0 16 16"
       aria-hidden="true"
       focusable="false"

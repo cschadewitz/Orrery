@@ -4,15 +4,15 @@
  *
  * A temp directory rather than a mocked filesystem: the whole of what these methods are
  * about is bytes, revisions and atomic replacement, and a fake `fs` would agree with
- * whatever this file assumed. The two documents are written and read back the way `orca
+ * whatever this file assumed. The two documents are written and read back the way `orrery
  * serve` would find them.
  */
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { recordAlwaysDecision, readPermissionPolicyFile } from "@orca/agents";
-import { DEFAULT_PERMISSION_POLICY, FakeClock } from "@orca/core";
+import { recordAlwaysDecision, readPermissionPolicyFile } from "@orrery/agents";
+import { DEFAULT_PERMISSION_POLICY, FakeClock } from "@orrery/core";
 import {
   PROTOCOL_VERSION,
   CONFIG_CHANGED,
@@ -23,7 +23,7 @@ import {
   HelloResultSchema,
   parseNotification,
   type NotificationMessage,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import {
   ConfigModel,
   Subscription,
@@ -33,11 +33,11 @@ import {
   methodsFor,
   splitPath,
   type MethodContext,
-} from "@orca/daemon";
+} from "@orrery/daemon";
 import { emptyFixture, type Fixture } from "./fixture.js";
 
 const CONFIG_WITH_COMMENT = `version: 1
-storeDir: .orca
+storeDir: .orrery
 
 # Keep me: a patch write that eats this comment is the bug this file exists for.
 hosts:
@@ -62,13 +62,13 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-/** A config directory with `orca.config.yaml` in it, unless `bare` says otherwise. */
+/** A config directory with `orrery.config.yaml` in it, unless `bare` says otherwise. */
 async function workspace(
   opts: { bare?: boolean } = {},
 ): Promise<{ dir: string; model: ConfigModel; clock: FakeClock }> {
-  const dir = await mkdtemp(join(tmpdir(), "orca-config-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-config-"));
   dirs.push(dir);
-  const configFile = join(dir, "orca.config.yaml");
+  const configFile = join(dir, "orrery.config.yaml");
   if (!opts.bare) await writeFile(configFile, CONFIG_WITH_COMMENT, "utf8");
   const clock = new FakeClock(Date.UTC(2026, 8, 21, 12, 0, 0));
   const model = new ConfigModel({
@@ -82,14 +82,14 @@ async function workspace(
 describe("config.get", () => {
   it("returns both documents, each with its own path and revision", async () => {
     const { dir, model } = await workspace();
-    await writeFile(join(dir, "orca.permissions.json"), `{ "version": 1, "agents": {} }\n`, "utf8");
+    await writeFile(join(dir, "orrery.permissions.json"), `{ "version": 1, "agents": {} }\n`, "utf8");
 
     const result = ConfigGetResultSchema.parse(await model.get());
 
-    expect(result.config.path).toBe(join(dir, "orca.config.yaml"));
+    expect(result.config.path).toBe(join(dir, "orrery.config.yaml"));
     expect(result.config.exists).toBe(true);
     expect(result.config.text).toBe(CONFIG_WITH_COMMENT);
-    expect(result.permissions.path).toBe(join(dir, "orca.permissions.json"));
+    expect(result.permissions.path).toBe(join(dir, "orrery.permissions.json"));
     expect(result.permissions.exists).toBe(true);
     // Two files, two hashes: a client can hold a stale revision of one and a fresh one of
     // the other, which is the whole reason they are not one document.
@@ -119,20 +119,20 @@ describe("config.get", () => {
       exists: false,
       revision: "",
       text: "",
-      path: join(dir, "orca.permissions.json"),
+      path: join(dir, "orrery.permissions.json"),
     });
   });
 
   it("names the file a config.set would create when there is none", async () => {
     const { dir, model } = await workspace({ bare: true });
     const result = await model.get();
-    expect(result.config).toMatchObject({ exists: false, revision: "", path: join(dir, "orca.config.yaml") });
+    expect(result.config).toMatchObject({ exists: false, revision: "", path: join(dir, "orrery.config.yaml") });
   });
 
   it("layers the sidecar's rules after the configured ones, labelled by document", async () => {
     const { dir, model } = await workspace();
     await writeFile(
-      join(dir, "orca.permissions.json"),
+      join(dir, "orrery.permissions.json"),
       JSON.stringify({
         version: 1,
         agents: {
@@ -171,7 +171,7 @@ describe("config.get", () => {
   it("leaves out a wildcard allow the sidecar holds, as evaluation does", async () => {
     const { dir, model } = await workspace();
     await writeFile(
-      join(dir, "orca.permissions.json"),
+      join(dir, "orrery.permissions.json"),
       JSON.stringify({
         version: 1,
         agents: {
@@ -203,7 +203,7 @@ describe("config.get", () => {
   it("leaves out an expired sidecar rule, as evaluation does, and reports a live one's lifetime (#702)", async () => {
     const { dir, model } = await workspace();
     await writeFile(
-      join(dir, "orca.permissions.json"),
+      join(dir, "orrery.permissions.json"),
       JSON.stringify({
         version: 1,
         agents: {
@@ -269,7 +269,7 @@ describe("the schema description", () => {
   });
 
   it("carries the schema's defaults so a form can show what a blank field means", () => {
-    expect(at("storeDir")).toMatchObject({ type: "string", required: false, default: ".orca" });
+    expect(at("storeDir")).toMatchObject({ type: "string", required: false, default: ".orrery" });
     expect(at("roles")?.type).toBe("record");
     expect(at("plugins")).toMatchObject({ type: "array", default: [] });
   });
@@ -304,7 +304,7 @@ describe("config.set on the config document", () => {
 
     expect(result.written).toBe(true);
     expect(result.document.revision).not.toBe(before.revision);
-    expect(await readFile(join(dir, "orca.config.yaml"), "utf8")).toBe("version: 1\nstoreDir: .store\n");
+    expect(await readFile(join(dir, "orrery.config.yaml"), "utf8")).toBe("version: 1\nstoreDir: .store\n");
     expect((await model.get()).config.text).toBe(result.document.text);
   });
 
@@ -318,7 +318,7 @@ describe("config.set on the config document", () => {
       patch: [{ path: "hosts[1].host", value: "build2.example" }],
     });
 
-    const text = await readFile(join(dir, "orca.config.yaml"), "utf8");
+    const text = await readFile(join(dir, "orrery.config.yaml"), "utf8");
     expect(text).toContain("# Keep me: a patch write that eats this comment is the bug this file exists for.");
     expect(text).toContain("build2.example");
     // And no default materialised: `templates`, `plugins` and the rest are still unsaid.
@@ -332,7 +332,7 @@ describe("config.set on the config document", () => {
 
     await model.set({ document: "config", expectedRevision: before.revision, patch: [{ path: "storeDir" }] });
 
-    const text = await readFile(join(dir, "orca.config.yaml"), "utf8");
+    const text = await readFile(join(dir, "orrery.config.yaml"), "utf8");
     expect(text).not.toContain("storeDir");
     expect(text).toContain("# Keep me");
   });
@@ -343,11 +343,11 @@ describe("config.set on the config document", () => {
     const result = await model.set({
       document: "config",
       expectedRevision: "",
-      patch: [{ path: "storeDir", value: ".orca" }],
+      patch: [{ path: "storeDir", value: ".orrery" }],
     });
 
     expect(result.written).toBe(true);
-    expect(await readFile(join(dir, "orca.config.yaml"), "utf8")).toContain("storeDir: .orca");
+    expect(await readFile(join(dir, "orrery.config.yaml"), "utf8")).toContain("storeDir: .orrery");
   });
 
   it("refuses an invalid host and keys the error at its path — #174's done-when", async () => {
@@ -369,7 +369,7 @@ describe("config.set on the config document", () => {
     // The second host, the field that is wrong: what #175 places the message under.
     expect(failure?.details?.errors?.map((e) => e.path)).toContain("hosts[1].type");
     // And nothing was written: a refusal leaves the file exactly as it was.
-    expect(await readFile(join(dir, "orca.config.yaml"), "utf8")).toBe(CONFIG_WITH_COMMENT);
+    expect(await readFile(join(dir, "orrery.config.yaml"), "utf8")).toBe(CONFIG_WITH_COMMENT);
   });
 
   it("reports rather than throws under validateOnly, and writes nothing", async () => {
@@ -385,7 +385,7 @@ describe("config.set on the config document", () => {
 
     expect(result.written).toBe(false);
     expect(result.validation?.errors.map((e) => e.path)).toContain("hosts[1].type");
-    expect(await readFile(join(dir, "orca.config.yaml"), "utf8")).toBe(CONFIG_WITH_COMMENT);
+    expect(await readFile(join(dir, "orrery.config.yaml"), "utf8")).toBe(CONFIG_WITH_COMMENT);
   });
 
   it("refuses a stale revision with CONFIG_STALE and both revisions", async () => {
@@ -407,7 +407,7 @@ describe("config.set on the config document", () => {
 });
 
 describe("config.set on the permissions document", () => {
-  it("round-trips the sidecar through the writer in @orca/agents", async () => {
+  it("round-trips the sidecar through the writer in @orrery/agents", async () => {
     const { dir, model } = await workspace();
     const before = await model.read("permissions");
 
@@ -421,7 +421,7 @@ describe("config.set on the permissions document", () => {
     });
 
     expect(result.written).toBe(true);
-    const doc = await readPermissionPolicyFile(join(dir, "orca.permissions.json"));
+    const doc = await readPermissionPolicyFile(join(dir, "orrery.permissions.json"));
     expect(doc.agents["claude"]?.rules).toHaveLength(1);
     // The writer canonicalises: fixed key order, two-space indent, trailing newline.
     expect(result.document.text.endsWith("\n")).toBe(true);
@@ -447,12 +447,12 @@ describe("config.set on the permissions document", () => {
     expect(failure?.details?.errors?.map((e) => e.path)).toContain("default");
     expect(failure?.details?.errors?.[0]?.message).toContain("ADR 0009");
     // Nothing written: answering one prompt must not change the answer to every other one.
-    await expect(readFile(join(dir, "orca.permissions.json"), "utf8")).rejects.toThrow();
+    await expect(readFile(join(dir, "orrery.permissions.json"), "utf8")).rejects.toThrow();
   });
 
   it("lands beside a concurrent `recordAlwaysDecision` rather than over it", async () => {
     const { dir, model } = await workspace();
-    const file = join(dir, "orca.permissions.json");
+    const file = join(dir, "orrery.permissions.json");
     await mkdir(dir, { recursive: true });
     const before = await model.read("permissions");
 
@@ -503,7 +503,7 @@ describe("config.set on the permissions document", () => {
    */
   it("refuses a save that would drop a grant recorded after the client read", async () => {
     const { dir, model } = await workspace();
-    const file = join(dir, "orca.permissions.json");
+    const file = join(dir, "orrery.permissions.json");
     await mkdir(dir, { recursive: true });
     const read = await model.read("permissions");
 
@@ -571,14 +571,14 @@ describe("two concurrent config.set on the YAML", () => {
     expect((refused[0] as PromiseRejectedResult).reason).toMatchObject({ code: "CONFIG_STALE" });
 
     // One whole write on disk, not two interleaved ones - and the comment still in it.
-    const text = await readFile(join(dir, "orca.config.yaml"), "utf8");
+    const text = await readFile(join(dir, "orrery.config.yaml"), "utf8");
     expect(text).toContain("# Keep me");
-    expect([".one", ".two"]).toContain(parseOrcaConfigStoreDir(text));
+    expect([".one", ".two"]).toContain(parseOrreryConfigStoreDir(text));
   });
 });
 
 /** `storeDir:` as the file now spells it, without parsing the whole config. */
-function parseOrcaConfigStoreDir(text: string): string | undefined {
+function parseOrreryConfigStoreDir(text: string): string | undefined {
   return /^storeDir:\s*(\S+)\s*$/m.exec(text)?.[1];
 }
 
@@ -589,7 +589,7 @@ describe("the method table", () => {
     fixture = emptyFixture();
     const { model } = await workspace();
     return {
-      orcaVersion: "0.1.0-test",
+      orreryVersion: "0.1.0-test",
       capabilities: opts.readOnly ? ["runs.read"] : ["runs.read", "runs.control"],
       reads: { runsList: () => ({}) } as never,
       config: model,
@@ -667,10 +667,10 @@ describe("config.changed", () => {
     expect(params).not.toHaveProperty("runId");
   });
 
-  it("announces a sidecar ORCA wrote itself, not only one an operator wrote", async () => {
+  it("announces a sidecar Orrery wrote itself, not only one an operator wrote", async () => {
     // The path `inputs.answer` with `always` takes: `recordAlwaysDecision` appends under its
     // own lock and knows nothing about subscriptions, so `ControlModel` calls `announce`
-    // afterwards. A config screen has to see ORCA's own grants (ADR 0009).
+    // afterwards. A config screen has to see Orrery's own grants (ADR 0009).
     const fixture = emptyFixture();
     const { dir, model } = await workspace();
     const frames: NotificationMessage[] = [];
@@ -684,7 +684,7 @@ describe("config.changed", () => {
     await subscription.start();
 
     await recordAlwaysDecision({
-      file: join(dir, "orca.permissions.json"),
+      file: join(dir, "orrery.permissions.json"),
       agentId: "claude",
       request: {
         sessionId: "s",
@@ -699,7 +699,7 @@ describe("config.changed", () => {
 
     const pushed = frames.map((f) => parseNotification(f)).filter((n) => n?.method === CONFIG_CHANGED);
     expect(pushed).toHaveLength(1);
-    expect(pushed[0]?.params).toMatchObject({ document: "permissions", path: join(dir, "orca.permissions.json") });
+    expect(pushed[0]?.params).toMatchObject({ document: "permissions", path: join(dir, "orrery.permissions.json") });
     expect((pushed[0]?.params as { revision: string }).revision).not.toBe("");
   });
 

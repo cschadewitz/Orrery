@@ -3,7 +3,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FakeClock } from "@orca/core";
+import { FakeClock } from "@orrery/core";
 import {
   FileLeaseStore,
   InMemoryLeaseStore,
@@ -12,7 +12,7 @@ import {
   ownsLease,
   type Lease,
   type LeaseStore,
-} from "@orca/store";
+} from "@orrery/store";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 async function tmp(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "orca-leases-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-leases-"));
   dirs.push(dir);
   return dir;
 }

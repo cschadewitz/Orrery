@@ -1,10 +1,10 @@
 /**
- * The orchestrator writes ORCA's own file executor's record into the run's events (#703):
+ * The orchestrator writes Orrery's own file executor's record into the run's events (#703):
  * each authorization is appended, and awaited, before the session may start the I/O, then its
  * outcome. An authorization the run has no outcome for reads as execution-unknown.
  */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry, LocalHost, type AgentSession, type OpenSessionOptions } from "@orca/agents";
+import { AgentRegistry, LocalHost, type AgentSession, type OpenSessionOptions } from "@orrery/agents";
 import {
   AgentSpecSchema,
   FakeClock,
@@ -12,9 +12,9 @@ import {
   parseWorkflow,
   TemplateRegistry,
   WorkflowRegistry,
-} from "@orca/core";
-import { autoHumanInput, LocalWorkspaceProvider, Orchestrator, type SessionFactory } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/core";
+import { autoHumanInput, LocalWorkspaceProvider, Orchestrator, type SessionFactory } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 const workflow = `
 id: fsrec
@@ -74,7 +74,7 @@ function recordingSession(seen: { authorizedBeforeIo: boolean[] }): SessionFacto
   };
 }
 
-describe("the run's record of ORCA's own file executor (#703)", () => {
+describe("the run's record of Orrery's own file executor (#703)", () => {
   it("holds each authorization and outcome, and reads one with no outcome as execution-unknown", async () => {
     const workflows = new WorkflowRegistry();
     workflows.register(parseWorkflow(workflow));

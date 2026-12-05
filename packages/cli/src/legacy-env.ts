@@ -4,6 +4,6 @@
  * environment while they load (`update-bootstrap.ts` reads the update launch variables), so a
  * call inside `main()` would come too late.
  */
-import { adoptLegacyEnv } from "@orca/core";
+import { adoptLegacyEnv } from "@orrery/core";
 
 adoptLegacyEnv();

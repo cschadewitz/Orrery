@@ -25,7 +25,7 @@ or unauthorized probes leave the previous connection and preference intact.
 Dialog probe errors are shown inline, with authentication required, invalid/revoked credentials,
 access refusal, protocol mismatch and unreachability distinguished.
 
-Precedence at launch is **ORCA_DAEMON_URL > saved endpoint or SSH profile > bundled daemon >
+Precedence at launch is **ORRERY_DAEMON_URL > saved endpoint or SSH profile > bundled daemon >
 development loopback fallback**. Config and the dialog show the source. An explicit
 environment override disables both connection changes and **Use the bundled
 daemon**; unset it and restart to enable these actions. After **Open a store…**,
@@ -44,7 +44,7 @@ when the app quits. If a bundled daemon is retained in the background, return to
 it before updating the app so the existing updater can check its active work.
 
 Credentials remain main-process-only. A URL connection uses the existing
-`ORCA_DAEMON_TOKEN_FILE` (or `ORCA_DAEMON_TOKEN`) setup from
+`ORRERY_DAEMON_TOKEN_FILE` (or `ORRERY_DAEMON_TOKEN`) setup from
 [daemon security](daemon-security.md); an SSH profile uses its keychain slot.
 Ordinary app preferences contain only the endpoint. URLs reject user information,
 query strings and fragments. Remote targets require an explicit credential and
@@ -68,7 +68,7 @@ a profile holds: there are no free-form ssh options, and no ssh config file (you
 the system's) is read. **Connect** signs in on its own the first time (see
 [Automatic sign-in](#automatic-sign-in-875)). **Import credential…** is the manual
 alternative: it opens a file picker in the main process and seals the chosen daemon
-credential (for example one printed by `orca auth issue … --preset client` on the
+credential (for example one printed by `orrery auth issue … --preset client` on the
 server) into the profile's slot in the OS keychain; the token never reaches the
 renderer, the preferences file or a log. **Connect** then probes the daemon through
 the tunnel with the same authenticated `hello`, draft check and refusal rules as a
@@ -129,10 +129,10 @@ credential.
 
 Profiles live in `<userData>/remote-daemons/` (`profiles.json`, `known_hosts/`,
 `credentials/`); the saved target is the profile's id in the app preferences, and it
-replaces a saved URL. `ORCA_DAEMON_URL` and `ORCA_DAEMON_TOKEN_FILE` keep their
+replaces a saved URL. `ORRERY_DAEMON_URL` and `ORRERY_DAEMON_TOKEN_FILE` keep their
 precedence: an environment override still pins the launch and disables profile
 switching. The tunnel and the
-credential slots live in `@orca/protocol/remote-access`, which the daemon can import
+credential slots live in `@orrery/protocol/remote-access`, which the daemon can import
 for delegation (#883). Windows uses the built-in OpenSSH client (`ssh.exe`).
 
 A profile connection to a server installed by the Debian adapter can update that server from
@@ -144,15 +144,15 @@ automatic sign-in below), never through the daemon (#879, [updating a server fro
 
 A profile with no credential gets one on its first connect, with no token to copy.
 Once the tunnel's ssh has authenticated the server against its pin, the app runs
-ORCA's own command line there over the same kind of config-free ssh:
+Orrery's own command line there over the same kind of config-free ssh:
 
 ```
 <server command> auth issue desktop-<host name>-<installation id> --preset client|viewer \
-  --expires-at <now + 90 days> --label orca-app-<profile> [--config <workspace config>] --json
+  --expires-at <now + 90 days> --label orrery-app-<profile> [--config <workspace config>] --json
 ```
 
 The principal names this installation of the app, which owns the runs it starts: the
-host name for people reading `orca auth list`, plus an installation id made once and kept
+host name for people reading `orrery auth list`, plus an installation id made once and kept
 in `<userData>/remote-daemons/installation.json`, so two installations never share a
 principal, even on machines with the same name.
 
@@ -161,11 +161,11 @@ server (and its jump host) is pinned, with `StrictHostKeyChecking=yes`, and are 
 before ssh starts otherwise. OpenSSH joins the command's words into one command text for
 the server's shell, so each word is limited to letters, digits and `. _ : / -`, which
 read as the same literal text in sh, cmd and PowerShell: no quoting, escaping or
-expansion applies. Paths on a Windows server are written with `/` (`C:/ORCA/orca.cmd`).
+expansion applies. Paths on a Windows server are written with `/` (`C:/Orrery/orrery.cmd`).
 A command's result is read only after ssh has exited and its output has drained, within
 a bound; output that does not end is a failure.
 
-- **Server command** is ORCA's CLI on the server: `orca` on the SSH user's `PATH` by
+- **Server command** is Orrery's CLI on the server: `orrery` on the SSH user's `PATH` by
   default, or a full path such as a managed install's wrapper.
 - **Workspace config** is the daemon's config file on the server, passed as `--config`.
   Without it the CLI uses the SSH user's default (a config found from the home
@@ -192,8 +192,8 @@ principal, and the daemon answers discovery for it as an authenticated credentia
 that principal, naming its workspace (the same one as before, if the profile had a
 credential). Then the workspace id is remembered, and the credential it replaces is
 revoked. A daemon that answers without that proof (one that does not authenticate
-callers, or an older ORCA) gets the credential revoked again, and the connect asks to
-update ORCA on the server. If the daemon cannot be asked (no daemon running, say), nothing
+callers, or an older Orrery) gets the credential revoked again, and the connect asks to
+update Orrery on the server. If the daemon cannot be asked (no daemon running, say), nothing
 switches: the staged credential waits for the next connect, and the one in use stays.
 If the daemon refuses a credential that was just issued, or answers from another
 workspace than before, the CLI issued it for another workspace than the daemon's on
@@ -237,9 +237,9 @@ If the daemon refuses it, the connect says so; **Use automatic sign-in** drops t
 so the next connect issues one. Importing over a credential the app had issued puts
 that one on the list to revoke.
 
-Failures name what to do: ORCA not found on the server under the server command, not
+Failures name what to do: Orrery not found on the server under the server command, not
 allowed to run it, no workspace there (or a workspace config path with no file), another
-CLI failure (run `orca auth list` on the server), the daemon on the port belonging to
+CLI failure (run `orrery auth list` on the server), the daemon on the port belonging to
 another workspace, a daemon that does not name its workspace, a refused credential that
 could not be replaced, a refused import, an import waiting for authorization after a key
 reset, and a keychain that could not keep the new credential. Server output is never shown or
@@ -252,13 +252,13 @@ logged.
   key and credential.
 - **Overlay network plus a TLS reverse proxy.** For clients that cannot use SSH:
   terminate HTTPS at a proxy you run, list it in `trustedProxies`, and connect with a
-  URL and `ORCA_DAEMON_TOKEN_FILE` (see [daemon security](daemon-security.md)).
+  URL and `ORRERY_DAEMON_TOKEN_FILE` (see [daemon security](daemon-security.md)).
 - **Your own tailnet (experimental).** The same app-managed SSH profile, with the machine
   picked from your Tailscale tailnet and bound to its node, Tailscale SSH as the login, and
   the host keys the tailnet advertises as the pin source. A Windows host logs in through its
-  own OpenSSH Server instead, limited to the Tailscale adapter. ORCA only reads your Tailscale
+  own OpenSSH Server instead, limited to the Tailscale adapter. Orrery only reads your Tailscale
   client: it hosts nothing, holds no auth key and never edits your tailnet policy
-  ([Running ORCA across machines](MULTI-MACHINE.md#using-your-own-tailnet-experimental-1225)).
+  ([Running Orrery across machines](MULTI-MACHINE.md#using-your-own-tailnet-experimental-1225)).
 - **Plain `SshHost`.** When a machine only runs agents and has no daemon of its own,
   configure it as an SSH host in the workflow config instead
   ([integrations](INTEGRATIONS.md)).
@@ -266,16 +266,16 @@ logged.
 ### Add a machine: one-step server setup (#881)
 
 A reachable Linux x64 machine with Python 3.8+ and a systemd user manager becomes a managed
-ORCA server in one step, from either side:
+Orrery server in one step, from either side:
 
 - **App:** in the connection dialog, fill in a new profile and choose **Add a machine…**, or
-  choose **Set up ORCA server** on a saved profile. The app first checks the machine and
+  choose **Set up Orrery server** on a saved profile. The app first checks the machine and
   shows what it found; once you choose **Set up**, it installs the server, points the profile
   at the managed launcher it installed, and signs in automatically (#875).
-- **CLI, from a source checkout:** `orca remote add [user@]host [--ssh-port N] [--identity FILE]
+- **CLI, from a source checkout:** `orrery remote add [user@]host [--ssh-port N] [--identity FILE]
   [--port N] [--json]`. The first run only checks, prints what it found and a confirmation
   code, and exits 3; run it again with `--confirm CODE` to set the machine up. Host keys are
-  pinned in `~/.config/orca/known_hosts/<profile>`. It issues no credential: sign in from the
+  pinned in `~/.config/orrery/known_hosts/<profile>`. It issues no credential: sign in from the
   app.
 
 **Nothing is installed on a key nobody confirmed.** The check connects without pinning a
@@ -292,13 +292,13 @@ anything and again under its lock, the setup refuses unless it runs as the confi
 account, in the confirmed canonical directory, as the confirmed kind of run (a first install
 or a repair).
 
-The setup runs `tools/deploy/orca-server-setup.py` on the server (sent over ssh as
+The setup runs `tools/deploy/orrery-server-setup.py` on the server (sent over ssh as
 `python3 -`, with the managed adapter embedded), which installs what the bootstrap in
-[UPDATING](UPDATING.md#prebuilt-server-bundle) describes under `~/.local/share/orca-server`:
-the adapter, `deployment.json`, the `orca`/`orca-acp` wrappers, this version's signed server
+[UPDATING](UPDATING.md#prebuilt-server-bundle) describes under `~/.local/share/orrery-server`:
+the adapter, `deployment.json`, the `orrery`/`orrery-acp` wrappers, this version's signed server
 bundle (verified against its pinned signer, #876) with a receipt of the whole release as
 verified (every file, link and mode),
-`current`, and the `orca.service` user unit with lingering. It then starts the unit and checks
+`current`, and the `orrery.service` user unit with lingering. It then starts the unit and checks
 the daemon's hello.
 
 Every step is idempotent, and a re-run only verifies and repairs what the setup owns:
@@ -311,13 +311,13 @@ Every step is idempotent, and a re-run only verifies and repairs what the setup 
 - A release is started only if this setup staged it from the verified bundle, for exactly the
   version asked for: the receipt of every file it holds must still match, and it must be a directory of
   `<root>/releases`. A `current` on another version, or a release the setup did not stage or
-  that changed since, is refused for separate reconciliation with `orca-release.py` (updating
+  that changed since, is refused for separate reconciliation with `orrery-release.py` (updating
   is #879's job), and nothing is started.
-- A machine with an ORCA installation the setup did not make (a launcher, unit, process or
+- A machine with an Orrery installation the setup did not make (a launcher, unit, process or
   directory) is refused with the
   [inventory guidance](UPDATING.md#debian-inventory-before-migration) and left untouched.
 - A run holds the deployment's admission lock from its first change to its end, so a second
-  setup, an update, a recovery or an ORCA command cannot run inside it; it refuses while an
+  setup, an update, a recovery or an Orrery command cannot run inside it; it refuses while an
   update holds the update lock or an interrupted activation is pending.
 - Before its first change, a run records the state it found (the unit file, whether the unit
   was enabled and running, `current`, lingering, and the files it writes in its directory) in
@@ -337,7 +337,7 @@ its lock. A failed first setup leaves no link and no enabled unit.
   confirmed directory, not taken from the server. Anything else is a mismatch: nothing is
   saved, the profile's port and pins stay as they were, and nothing signs in.
 
-A new server's `orca.config.yaml` (in that directory) lists **no workflows**, so the daemon
+A new server's `orrery.config.yaml` (in that directory) lists **no workflows**, so the daemon
 starts before any agent is configured there; the release's templates are listed. Declare the
 agents this server runs and the workflows other machines delegate to
 ([setup 4](MULTI-MACHINE.md#4-a-parent-daemon-delegating-to-remote-daemons)) before delegating work to it. The file is yours: a re-run of the
@@ -464,7 +464,7 @@ An independently operated clone must get a new workspace UUID before it is serve
 With the clone offline, use the exported store administration function:
 
 ```js
-import { renewWorkspaceIdentity } from "@orca/store";
+import { renewWorkspaceIdentity } from "@orrery/store";
 await renewWorkspaceIdentity(cloneStoreDirectory);
 ```
 

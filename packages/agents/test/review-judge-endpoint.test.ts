@@ -1,6 +1,6 @@
 /** #701 injected-endpoint adapter tests: synthetic evidence and a deterministic fake provider, with no network. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ApprovedJudgePayloadV1, JudgeRequestV1 } from "@orca/core";
+import type { ApprovedJudgePayloadV1, JudgeRequestV1 } from "@orrery/core";
 import { LOCAL_ADVICE_SCHEMA, LOCAL_EVIDENCE_SCHEMA } from "../src/review-judge/adapter.js";
 import {
   createEndpointReviewJudge,

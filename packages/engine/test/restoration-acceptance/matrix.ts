@@ -11,7 +11,7 @@ export const implementationPins = candidatePins;
 export const fixtureReviewStatus = "root-minimal-review-pending";
 /** Exact published contract references; root supplies independent review clearance separately. */
 export const provisionalContract = {
-  substrateComment: "https://github.com/cschadewitz/Project_Orca/issues/394#issuecomment-6051433591",
+  substrateComment: "https://github.com/cschadewitz/Orrery/issues/394#issuecomment-6051433591",
   jevHead: "879bedcf701f4eaad2e8da47bac8feb2444c2d9d",
   supportedRegistration: "custom-executor-only",
 } as const;

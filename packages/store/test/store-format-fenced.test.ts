@@ -15,7 +15,7 @@ import {
   type PrivateCopyBackend,
 } from "../src/index.js";
 
-const store = async () => join(await mkdtemp(join(tmpdir(), "orca-store-fenced-")), ".orca");
+const store = async () => join(await mkdtemp(join(tmpdir(), "orrery-store-fenced-")), ".orrery");
 const LOG =
   [
     {

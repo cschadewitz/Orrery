@@ -1,8 +1,8 @@
 /**
- * ORCA's own file executor is held to the policy (#703).
+ * Orrery's own file executor is held to the policy (#703).
  *
- * An agent that is given `fs/*` asks ORCA to read and write its files. Before this, those
- * requests checked the session roots and ORCA's own files and nothing else, so an agent that
+ * An agent that is given `fs/*` asks Orrery to read and write its files. Before this, those
+ * requests checked the session roots and Orrery's own files and nothing else, so an agent that
  * never sent `session/request_permission` wrote whatever the policy would have refused. Here a
  * real ACP agent over stdio makes the calls, and each is decided by the policy just before
  * the I/O: a deny refuses, an ask needs a one-time allow, and that allow is good once.
@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, type PermissionRule } from "@orca/core";
+import { AgentSpecSchema, type PermissionRule } from "@orrery/core";
 import {
   isHostFileMissing,
   LocalHost,
@@ -28,7 +28,7 @@ import {
   type FsOutcomeRecorder,
   type OpenSessionOptions,
   type PermissionRuleRecord,
-} from "@orca/agents";
+} from "@orrery/agents";
 
 /**
  * An ACP agent that performs the operations in `OPS` during each turn — `fs/*` requests and
@@ -92,7 +92,7 @@ async function temp(prefix: string): Promise<string> {
   return dir;
 }
 async function workspace(): Promise<string> {
-  const dir = await temp("orca-owned-fs-");
+  const dir = await temp("orrery-owned-fs-");
   await mkdir(join(dir, "src"));
   await writeFile(join(dir, "src", "a.ts"), "export {};\n", "utf8");
   return dir;
@@ -100,7 +100,7 @@ async function workspace(): Promise<string> {
 
 /**
  * One turn of the probing agent with `policy`. `answer` stands for the person: it gets each
- * ask ORCA puts through and returns an option id, or undefined for no answer channel at all.
+ * ask Orrery puts through and returns an option id, or undefined for no answer channel at all.
  */
 async function turn(
   dir: string,
@@ -116,7 +116,7 @@ async function turn(
   rules: (PermissionRuleRecord | undefined)[];
   asked: acp.RequestPermissionRequest[];
 }> {
-  const log = join(await temp("orca-owned-fs-log-"), "results.json");
+  const log = join(await temp("orrery-owned-fs-log-"), "results.json");
   const agent = AgentSpecSchema.parse({
     id: "prober",
     command: process.execPath,
@@ -175,7 +175,7 @@ function recorder(
   };
 }
 
-describe("the policy decides ORCA's own file executor (#703)", () => {
+describe("the policy decides Orrery's own file executor (#703)", () => {
   it("refuses a write the policy denies, though the agent never asked", async () => {
     const dir = await workspace();
     const secret = join(dir, "src", "a.ts");
@@ -322,7 +322,7 @@ describe("a read of a file that is not there", () => {
   it("is reported as an error, not as missing, when the host cannot classify the failure", async () => {
     const dir = await workspace();
     // A host whose I/O goes through its own file system (any but the local one, whose
-    // operations ORCA binds itself), standing in for an SSH host's `cat` fallback.
+    // operations Orrery binds itself), standing in for an SSH host's `cat` fallback.
     const host = new LocalHost({ id: "local", type: "local" });
     Object.defineProperty(host, "spec", { value: { id: "remote", type: "ssh" } });
     host.fs.readFile = () => Promise.reject(Object.assign(new Error("spawn ssh ENOENT"), { code: "ENOENT" }));
@@ -421,7 +421,7 @@ describe("an fs call as the policy sees it", () => {
 describe("a local fs/* request is decided by the file it reaches (#703)", () => {
   it("refuses a link inside the roots that leads outside them, existing target or not", async () => {
     const dir = await workspace();
-    const outside = await temp("orca-owned-fs-outside-");
+    const outside = await temp("orrery-owned-fs-outside-");
     const victim = join(outside, "victim.txt");
     await writeFile(victim, "safe", "utf8");
     await symlink(victim, join(dir, "src", "link.txt"));
@@ -490,7 +490,7 @@ describe("a local fs/* request is decided by the file it reaches (#703)", () => 
 
   it("matches the workspace's own rules when the workspace is reached through a linked directory", async () => {
     const real = await workspace();
-    const via = join(await temp("orca-owned-fs-via-"), "ws");
+    const via = join(await temp("orrery-owned-fs-via-"), "ws");
     await symlink(real, via);
     const { outcomes, decisions } = await turn(via, [{ write: join(via, "src", "a.ts"), content: "ok" }], {
       default: "ask",
@@ -503,7 +503,7 @@ describe("a local fs/* request is decided by the file it reaches (#703)", () => 
 
   it("resolves a target under the root it is in, as that root is written", async () => {
     const real = await workspace();
-    const via = join(await temp("orca-owned-fs-via-"), "ws");
+    const via = join(await temp("orrery-owned-fs-via-"), "ws");
     await symlink(real, via);
     const resolved = resolveOwnedFsTarget(join(via, "src", "new.ts"), [via]);
     expect(resolved).toMatchObject({ ok: true, asWritten: join(via, "src", "new.ts") });
@@ -512,7 +512,7 @@ describe("a local fs/* request is decided by the file it reaches (#703)", () => 
   });
 });
 
-describe("ORCA's own file executor records each operation before its I/O (#703)", () => {
+describe("Orrery's own file executor records each operation before its I/O (#703)", () => {
   const local = () => new LocalHost({ id: "local", type: "local" });
 
   it("records the authorization before the write starts, and the outcome after it", async () => {

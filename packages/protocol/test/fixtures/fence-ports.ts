@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { createServer } from "node:net";
-import { fenceBoot, fenceDirectory, fenceHash, fencePort } from "@orca/protocol/first-run-fence";
+import { fenceBoot, fenceDirectory, fenceHash, fencePort } from "@orrery/protocol/first-run-fence";
 
 export type FenceIdentity = ReturnType<typeof fenceDirectory>;
 

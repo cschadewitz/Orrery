@@ -3,7 +3,7 @@
  * Workspace and ConnectionTarget transaction. Tunnels are fakes here; the protocol package's
  * remote-access tests run the real ssh against a real sshd.
  */
-import { PROTOCOL_VERSION, type HelloResult } from "@orca/protocol";
+import { PROTOCOL_VERSION, type HelloResult } from "@orrery/protocol";
 import {
   CredentialSlots,
   DEFAULT_SERVER_COMMAND,
@@ -17,8 +17,8 @@ import {
   type RemoteResult,
   type SshTunnelOptions,
   type TunnelState,
-} from "@orca/protocol/remote-access";
-import { INSPECT_TIMEOUT_MS, SETUP_TIMEOUT_MS, WINDOWS_SETUP_TIMEOUT_MS } from "@orca/protocol/server-setup";
+} from "@orrery/protocol/remote-access";
+import { INSPECT_TIMEOUT_MS, SETUP_TIMEOUT_MS, WINDOWS_SETUP_TIMEOUT_MS } from "@orrery/protocol/server-setup";
 import { connect as netConnect, type Socket } from "node:net";
 import { WebSocketServer } from "ws";
 import { z } from "zod";
@@ -46,7 +46,7 @@ import {
 import { Workspace, type WorkspaceDeps } from "../src/main/workspace.js";
 import { PreferencesFile } from "../src/preferences/preferences-file.js";
 
-const TOKEN = "orca_live_0123456789abcdefghij";
+const TOKEN = "orrery_live_0123456789abcdefghij";
 const cipher: SecretCipher = {
   isEncryptionAvailable: () => true,
   encryptString: (value) => Buffer.from(`sealed:${Buffer.from(value).toString("base64")}`),
@@ -54,7 +54,7 @@ const cipher: SecretCipher = {
 };
 
 /**
- * ORCA's command line on the server, as `orca auth issue|rotate|revoke --json` answers over
+ * Orrery's command line on the server, as `orrery auth issue|rotate|revoke --json` answers over
  * ssh. `fail` makes the next commands exit as a broken install would.
  */
 class FakeServer {
@@ -83,10 +83,10 @@ class FakeServer {
     code: 0,
     stdout: [
       "Staging v0.8.0 (noise the app never reads)",
-      'orca-setup: {"detail": "", "result": "ok", "step": "platform"}',
-      'orca-setup: {"detail": "v0.8.0 staged from the signed bundle", "result": "changed", "step": "stage"}',
-      'orca-setup: {"detail": "could not enable lingering", "result": "warning", "step": "linger"}',
-      'orca-setup: {"account": "casey", "command": "/home/casey/.local/share/orca-server/orca", "done": true, "port": 6722, "root": "/home/casey/.local/share/orca-server", "version": "0.8.0"}',
+      'orrery-setup: {"detail": "", "result": "ok", "step": "platform"}',
+      'orrery-setup: {"detail": "v0.8.0 staged from the signed bundle", "result": "changed", "step": "stage"}',
+      'orrery-setup: {"detail": "could not enable lingering", "result": "warning", "step": "linger"}',
+      'orrery-setup: {"account": "casey", "command": "/home/casey/.local/share/orrery-server/orrery", "done": true, "port": 6722, "root": "/home/casey/.local/share/orrery-server", "version": "0.8.0"}',
     ].join("\n"),
     serverLines: [],
   };
@@ -94,8 +94,8 @@ class FakeServer {
   inspect: RemoteResult = {
     code: 0,
     stdout: [
-      'orca-setup: {"detail": "", "result": "ok", "step": "platform"}',
-      'orca-setup: {"account": "casey", "current": null, "inspected": true, "root": "/home/casey/.local/share/orca-server"}',
+      'orrery-setup: {"detail": "", "result": "ok", "step": "platform"}',
+      'orrery-setup: {"account": "casey", "current": null, "inspected": true, "root": "/home/casey/.local/share/orrery-server"}',
     ].join("\n"),
     serverLines: [],
   };
@@ -232,7 +232,7 @@ class FakeTunnel {
         if (pinState(pins) === "none") {
           if (this.options.pinnedOnly) throw new TunnelRefusal("host-key-missing");
           mkdirSync(dirname(pins), { recursive: true });
-          writeFileSync(pins, "orca-lab ssh-ed25519 AAAAFIRSTUSE\n");
+          writeFileSync(pins, "orrery-lab ssh-ed25519 AAAAFIRSTUSE\n");
         }
         this.seal();
         this.stateNow = { phase: "open", localPort: Number(new URL(url).port) };
@@ -264,7 +264,7 @@ function store(
   daemonPort?: number,
   extra: Partial<RemoteProfilesDeps> = {},
 ) {
-  const dir = mkdtempSync(join(tmpdir(), "orca-profiles-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-profiles-"));
   const tunnels: FakeTunnel[] = [];
   const server = new FakeServer();
   const profiles = new RemoteProfiles({
@@ -297,7 +297,7 @@ describe("RemoteProfiles", () => {
     expect(readdirSync(vault)).toHaveLength(1);
     expect(readFileSync(join(vault, readdirSync(vault)[0]!), "utf8")).not.toContain(TOKEN);
     await expect(profiles.importCredential("build-box", "not a token")).rejects.toThrow(
-      "not an ORCA daemon credential",
+      "not an Orrery daemon credential",
     );
   });
 
@@ -308,7 +308,7 @@ describe("RemoteProfiles", () => {
     mkdirSync(join(dir, "known_hosts"), { recursive: true });
     writeFileSync(join(dir, "known_hosts", "lab"), "lab ssh-ed25519 AAAA\n");
     expect(profiles.list()[0]?.hostKeyPinned).toBe(true);
-    // Imported by hand: ORCA never issued it, so there is nothing for it to revoke.
+    // Imported by hand: Orrery never issued it, so there is nothing for it to revoke.
     await expect(profiles.remove("lab")).resolves.toBe("none");
     expect(profiles.list()).toEqual([]);
     expect(existsSync(join(dir, "credentials", "lab.credential"))).toBe(false);
@@ -334,8 +334,8 @@ describe("RemoteProfiles", () => {
   it("keeps an approved server updater per profile until it points elsewhere, its key is reset or it is removed (#879)", async () => {
     const { dir, profiles } = store();
     const updater = {
-      adapter: "/opt/orca/orca-release.py",
-      manifest: "/etc/orca/deployment.json",
+      adapter: "/opt/orrery/orrery-release.py",
+      manifest: "/etc/orrery/deployment.json",
       hostKey: "SHA256:abc",
       workspaceId: "9b2b3c5e-3c0e-4f6a-9a59-6c1b8e6f0a11",
     };
@@ -347,7 +347,7 @@ describe("RemoteProfiles", () => {
     profiles.approveServerUpdater("lab", updater);
     expect(profiles.serverUpdater("lab")).toEqual(updater);
     // Not part of the profile the renderer sees or edits.
-    expect(JSON.stringify(profiles.list())).not.toContain("orca-release");
+    expect(JSON.stringify(profiles.list())).not.toContain("orrery-release");
     profiles.save({ id: "lab", name: "Lab 2", destination: "lab" });
     expect(profiles.serverUpdater("lab")).toEqual(updater);
     profiles.forgetHostKey("lab");
@@ -385,7 +385,7 @@ describe("RemoteProfiles", () => {
 
     // A real pin replacement: forget the key and pin the one the server presents now.
     profiles.forgetHostKey("lab");
-    writeFileSync(join(dir, "known_hosts", "lab"), "orca-lab ssh-ed25519 AAAAREPLACEDKEY\n");
+    writeFileSync(join(dir, "known_hosts", "lab"), "orrery-lab ssh-ed25519 AAAAREPLACEDKEY\n");
     await profiles.importCredential("lab", TOKEN);
     const b = await profiles.open("lab");
     expect(b.pinnedKeys()).toBeDefined();
@@ -502,7 +502,7 @@ describe("pending work does not outlive a profile change", () => {
     const { dir, profiles } = store();
     profiles.save({ name: "Lab", destination: "lab" });
     mkdirSync(join(dir, "known_hosts"), { recursive: true });
-    writeFileSync(join(dir, "known_hosts", "lab"), "orca-lab ssh-ed25519 AAAA\n");
+    writeFileSync(join(dir, "known_hosts", "lab"), "orrery-lab ssh-ed25519 AAAA\n");
     writeFileSync(join(dir, "known_hosts", "lab.enrolled"), "enrolled\n");
     expect(profiles.list()[0]).toMatchObject({ hostKeyPinned: true });
     expect(profiles.list()[0]).not.toHaveProperty("hostKeyMissing");
@@ -517,7 +517,7 @@ describe("pending work does not outlive a profile change", () => {
 
 const hello = {
   protocol: PROTOCOL_VERSION,
-  orcaVersion: "test",
+  orreryVersion: "test",
   capabilities: ["runs.read", "runs.subscribe"] as HelloResult["capabilities"],
   identity: { workspaceId: "2c7bf988-cf11-4f6d-9b36-77a4a7bf714f", instanceId: "44112345-b16c-44ba-831d-a66f44488f66" },
 };
@@ -562,7 +562,7 @@ describe("credentials travel only on the tunnel's authenticated streams", () => 
               result: {
                 target: hello.identity,
                 protocol: PROTOCOL_VERSION,
-                orcaVersion: "test",
+                orreryVersion: "test",
                 principalId: principal,
                 authentication: "credential",
                 scope: { runs: "owned", workflows: "*", permissions: [] },
@@ -578,7 +578,7 @@ describe("credentials travel only on the tunnel's authenticated streams", () => 
         response.end(JSON.stringify({ kind: "response", id: 1, ok: true, result: { ...hello, methods } }));
       });
     });
-    const wss = new WebSocketServer({ server, handleProtocols: () => "orca.v1" });
+    const wss = new WebSocketServer({ server, handleProtocols: () => "orrery.v1" });
     wss.on("connection", (socket, request) => {
       sockets.push(request.headers["sec-websocket-protocol"]);
       socket.on("error", () => {});
@@ -680,17 +680,17 @@ describe("credentials travel only on the tunnel's authenticated streams", () => 
         requireAuthentication: true,
         socket: lease.transport.socket,
       });
-      expect((await client.hello("probe")).orcaVersion).toBe("test");
+      expect((await client.hello("probe")).orreryVersion).toBe("test");
       expect(daemon.rpc).toEqual([`Bearer ${TOKEN}`]);
 
       const opened = vi.fn();
       const handle = lease.transport.socket(
         client.socketUrl,
         { onOpen: opened, onMessage: () => {}, onClose: () => {} },
-        ["orca.v1", `orca.bearer.${TOKEN}`],
+        ["orrery.v1", `orrery.bearer.${TOKEN}`],
       );
       await vi.waitFor(() => expect(opened).toHaveBeenCalled());
-      expect(daemon.sockets.map((header) => header?.split(/,\s*/))).toEqual([["orca.v1", `orca.bearer.${TOKEN}`]]);
+      expect(daemon.sockets.map((header) => header?.split(/,\s*/))).toEqual([["orrery.v1", `orrery.bearer.${TOKEN}`]]);
       handle.close();
 
       expect(tunnels[0]!.connects).toBeGreaterThanOrEqual(2);
@@ -744,7 +744,7 @@ describe("credentials travel only on the tunnel's authenticated streams", () => 
       );
       await expect(client.hello("after-release")).rejects.toBeInstanceOf(CredentialTransportUnavailable);
       const closes = vi.fn();
-      first.transport.socket(client.socketUrl, { onOpen: () => {}, onMessage: () => {}, onClose: closes }, ["orca.v1"]);
+      first.transport.socket(client.socketUrl, { onOpen: () => {}, onMessage: () => {}, onClose: closes }, ["orrery.v1"]);
       await vi.waitFor(() => expect(closes).toHaveBeenCalled());
       expect(tunnels[0]!.connects).toBe(0);
 
@@ -935,7 +935,7 @@ describe("profile connections", () => {
       release: () => {},
     });
     const failure = await targets.connect({ profile: "lab" }).catch((error: unknown) => error);
-    expect(connectionFailure(failure)).toContain("no ORCA daemon is listening on its port 6722");
+    expect(connectionFailure(failure)).toContain("no Orrery daemon is listening on its port 6722");
     expect(r.released).toEqual(["lab"]);
   });
 
@@ -947,13 +947,13 @@ describe("profile connections", () => {
       guard: async () => true,
       release: () => {},
     });
-    await expect(targets.connect({ profile: "lab" })).rejects.toThrow("ORCA_DAEMON_URL");
+    await expect(targets.connect({ profile: "lab" })).rejects.toThrow("ORRERY_DAEMON_URL");
   });
 });
 
 describe("saved profile preference", () => {
   it("is exclusive with a saved URL and survives a restart", () => {
-    const file = new PreferencesFile(join(mkdtempSync(join(tmpdir(), "orca-prefs-")), "preferences.json"));
+    const file = new PreferencesFile(join(mkdtempSync(join(tmpdir(), "orrery-prefs-")), "preferences.json"));
     file.saveDaemonUrl("http://localhost:2");
     file.saveDaemonProfile("other");
     file.saveDaemonProfile(null);
@@ -970,7 +970,7 @@ describe("saved profile preference", () => {
 
 describe("watched profiles preference (#882)", () => {
   it("is main-only, survives a renderer patch and a focus change, and refuses junk", () => {
-    const file = new PreferencesFile(join(mkdtempSync(join(tmpdir(), "orca-prefs-")), "preferences.json"));
+    const file = new PreferencesFile(join(mkdtempSync(join(tmpdir(), "orrery-prefs-")), "preferences.json"));
     file.saveWatchedProfiles(["lab", "build-box", "lab"]);
     expect(file.read().watchedProfiles).toEqual(["lab", "build-box"]);
     // A renderer patch cannot name it, and writing anything else keeps it.
@@ -988,7 +988,7 @@ describe("watched profiles preference (#882)", () => {
 describe("automatic sign-in (#875)", () => {
   const pin = (dir: string, id = "lab") => {
     mkdirSync(join(dir, "known_hosts"), { recursive: true });
-    writeFileSync(join(dir, "known_hosts", id), `orca-${id} ssh-ed25519 AAAA\n`);
+    writeFileSync(join(dir, "known_hosts", id), `orrery-${id} ssh-ed25519 AAAA\n`);
   };
 
   it("issues a credential on the first connect, straight into the keychain slot", async () => {
@@ -997,11 +997,11 @@ describe("automatic sign-in (#875)", () => {
     const lease = await profiles.open("lab");
     expect(server.commands).toHaveLength(1);
     const [command] = server.commands;
-    expect(command!.slice(0, 3)).toEqual(["orca-cli", "auth", "issue"]);
+    expect(command!.slice(0, 3)).toEqual(["orrery", "auth", "issue"]);
     expect(command![3]).toMatch(/^desktop-casey-s-pc-[a-z2-7]{16}$/);
     expect(command![4]).toBe("--preset");
     expect(command).toContain("client");
-    expect(command!.slice(-3)).toEqual(["--label", "orca-app-lab", "--json"]);
+    expect(command!.slice(-3)).toEqual(["--label", "orrery-app-lab", "--json"]);
     const expiresAt = command![command!.indexOf("--expires-at") + 1]!;
     expect(Date.parse(expiresAt) - Date.now()).toBeGreaterThan(89 * 24 * 3600_000);
     const [id] = server.live();
@@ -1032,18 +1032,18 @@ describe("automatic sign-in (#875)", () => {
     profiles.save({
       name: "Lab",
       destination: "lab",
-      serverCommand: "/opt/orca/bin/orca",
-      serverConfig: "/srv/orca/orca.config.yaml",
+      serverCommand: "/opt/orrery/bin/orrery",
+      serverConfig: "/srv/orrery/orrery.config.yaml",
       readOnly: true,
     });
-    expect(() => profiles.save({ name: "Bad", destination: "lab", serverCommand: "orca; rm -rf /" })).toThrow();
+    expect(() => profiles.save({ name: "Bad", destination: "lab", serverCommand: "orrery; rm -rf /" })).toThrow();
     expect(() => profiles.save({ name: "Bad", destination: "lab", serverConfig: "relative.yaml" })).toThrow();
     await (await profiles.open("lab")).release();
     const [command] = server.commands;
-    expect(command![0]).toBe("/opt/orca/bin/orca");
+    expect(command![0]).toBe("/opt/orrery/bin/orrery");
     expect(command![command!.indexOf("--preset") + 1]).toBe("viewer");
-    expect(command![command!.indexOf("--config") + 1]).toBe("/srv/orca/orca.config.yaml");
-    expect(profiles.list()[0]).toMatchObject({ readOnly: true, serverCommand: "/opt/orca/bin/orca" });
+    expect(command![command!.indexOf("--config") + 1]).toBe("/srv/orrery/orrery.config.yaml");
+    expect(profiles.list()[0]).toMatchObject({ readOnly: true, serverCommand: "/opt/orrery/bin/orrery" });
   });
 
   it("issues one credential for concurrent first connects", async () => {
@@ -1120,9 +1120,9 @@ describe("automatic sign-in (#875)", () => {
     const { profiles, server, tunnels } = store();
     profiles.save({ name: "Lab", destination: "lab" });
     const cases: [number, string[], string, string][] = [
-      [127, ["bash: line 1: orca-cli: command not found"], "cli-missing", "Install ORCA there"],
-      [1, ["'orca-cli' is not recognized as an internal or external command"], "cli-missing", "full path"],
-      [126, ["bash: line 1: /opt/orca: Permission denied"], "cli-permission", "may run"],
+      [127, ["bash: line 1: orrery: command not found"], "cli-missing", "Install Orrery there"],
+      [1, ["'orrery' is not recognized as an internal or external command"], "cli-missing", "full path"],
+      [126, ["bash: line 1: /opt/orrery: Permission denied"], "cli-permission", "may run"],
       [1, ["error [CONFIG_INVALID]: /srv/x.yaml: bad"], "server-not-set-up", "workspace config"],
       [1, ["error: ENOENT: no such file or directory, open '/srv/x.yaml'"], "server-not-set-up", "Set up the daemon"],
       [1, ["error: EACCES: permission denied, open '/srv/auth/credentials.json'"], "cli-permission", "SSH user"],
@@ -1134,9 +1134,9 @@ describe("automatic sign-in (#875)", () => {
       expect(error).toMatchObject({ code: refusal, message: expect.stringContaining(remedy) });
       expect((error as Error).message).not.toContain(lines[0]!);
     }
-    // Output that is not ORCA's JSON is a failure too, never a stored token.
+    // Output that is not Orrery's JSON is a failure too, never a stored token.
     server.fail = undefined;
-    vi.spyOn(server, "run").mockReturnValueOnce({ code: 0, stdout: "orca_live_x", serverLines: [] });
+    vi.spyOn(server, "run").mockReturnValueOnce({ code: 0, stdout: "orrery_live_x", serverLines: [] });
     await expect(profiles.open("lab")).rejects.toMatchObject({ code: "cli-failed" });
     expect(profiles.list()[0]!.hasCredential).toBe(false);
     expect(tunnels.every((tunnel) => tunnel.closed === 1)).toBe(true);
@@ -1150,7 +1150,7 @@ describe("automatic sign-in (#875)", () => {
     await (await profiles.open("lab")).release();
     await expect(profiles.remove("lab")).resolves.toBe("revoked");
     expect(server.live()).toEqual([]);
-    expect(server.commands.at(-1)!.slice(0, 3)).toEqual(["orca-cli", "auth", "revoke"]);
+    expect(server.commands.at(-1)!.slice(0, 3)).toEqual(["orrery", "auth", "revoke"]);
     expect(existsSync(join(dir, "credentials", "lab.json"))).toBe(false);
 
     profiles.save({ name: "Lab", destination: "lab" });
@@ -1165,7 +1165,7 @@ describe("automatic sign-in (#875)", () => {
     server.fail = undefined;
     profiles.save({ name: "Lab", destination: "lab" });
     await (await profiles.open("lab")).release();
-    writeFileSync(join(dir, "known_hosts", "lab"), "orca-lab ssh-ed25519 AAAAANOTHERKEY\n");
+    writeFileSync(join(dir, "known_hosts", "lab"), "orrery-lab ssh-ed25519 AAAAANOTHERKEY\n");
     const before = server.commands.length;
     await expect(profiles.remove("lab")).resolves.toBe("not-reached");
     expect(server.commands).toHaveLength(before);
@@ -1197,7 +1197,7 @@ describe("automatic sign-in (#875)", () => {
 describe("automatic sign-in keeps every credential accounted for (#875 review)", () => {
   const pin = (dir: string) => {
     mkdirSync(join(dir, "known_hosts"), { recursive: true });
-    writeFileSync(join(dir, "known_hosts", "lab"), "orca-lab ssh-ed25519 AAAA\n");
+    writeFileSync(join(dir, "known_hosts", "lab"), "orrery-lab ssh-ed25519 AAAA\n");
   };
   const subs = (server: FakeServer) => server.commands.map((c) => c[2]);
 
@@ -1257,17 +1257,17 @@ describe("automatic sign-in keeps every credential accounted for (#875 review)",
 
   it("revokes a credential where it was issued after the workspace config changes", async () => {
     const { profiles, server } = store();
-    profiles.save({ name: "Lab", destination: "lab", serverConfig: "/srv/a/orca.config.yaml" });
+    profiles.save({ name: "Lab", destination: "lab", serverConfig: "/srv/a/orrery.config.yaml" });
     await (await profiles.open("lab")).release();
     const [old] = server.live();
     expect(
-      profiles.save({ id: "lab", name: "Lab", destination: "lab", serverConfig: "/srv/b/orca.config.yaml" }),
+      profiles.save({ id: "lab", name: "Lab", destination: "lab", serverConfig: "/srv/b/orrery.config.yaml" }),
     ).toMatchObject({ hasCredential: false, pendingRevocations: 1 });
     await (await profiles.open("lab")).release();
     const revoke = server.commands.find((c) => c[2] === "revoke")!;
     expect(revoke.at(-1)).toBe(old);
-    expect(revoke[revoke.indexOf("--config") + 1]).toBe("/srv/a/orca.config.yaml");
-    expect(server.commands[1]![server.commands[1]!.indexOf("--config") + 1]).toBe("/srv/b/orca.config.yaml");
+    expect(revoke[revoke.indexOf("--config") + 1]).toBe("/srv/a/orrery.config.yaml");
+    expect(server.commands[1]![server.commands[1]!.indexOf("--config") + 1]).toBe("/srv/b/orrery.config.yaml");
     expect(profiles.list()[0]).not.toHaveProperty("pendingRevocations");
   });
 
@@ -1285,7 +1285,7 @@ describe("automatic sign-in keeps every credential accounted for (#875 review)",
     await expect(profiles.remove("lab")).resolves.toBe("not-reached");
   });
 
-  it("never replaces an imported credential, and keeps revoking what ORCA issued before it", async () => {
+  it("never replaces an imported credential, and keeps revoking what Orrery issued before it", async () => {
     const { profiles, server } = store();
     profiles.save({ name: "Lab", destination: "lab" });
     await (await profiles.open("lab")).release();
@@ -1351,7 +1351,7 @@ describe("automatic sign-in keeps every credential accounted for (#875 review)",
 describe("credentials are bound to the server's keys and this installation (#875 review 2)", () => {
   const pinKey = (dir: string, key: string) => {
     mkdirSync(join(dir, "known_hosts"), { recursive: true });
-    writeFileSync(join(dir, "known_hosts", "lab"), `orca-lab ssh-ed25519 ${key}\n`);
+    writeFileSync(join(dir, "known_hosts", "lab"), `orrery-lab ssh-ed25519 ${key}\n`);
   };
   const subs = (server: FakeServer) => server.commands.map((c) => c[2]);
 
@@ -1487,7 +1487,7 @@ describe("a credential changes role only in one record commit (#875 review 3)", 
     expect(kept.auth.read()).toBe(managed);
     await kept.release();
 
-    // Committed: the import is the person's, after any restart, and ORCA never manages it.
+    // Committed: the import is the person's, after any restart, and Orrery never manages it.
     await again.importCredential("lab", TOKEN);
     const third = restart();
     expect(third.list()[0]).toMatchObject({ credentialImported: true, pendingRevocations: 1 });
@@ -1594,14 +1594,14 @@ describe("credentials travel only through verified keys, and no slot is swept on
     const made = store(undefined, undefined, {
       verify: async (_connect, _url, token) => {
         // The pin is replaced while the daemon is being asked.
-        if (swap) writeFileSync(join(made.dir, "known_hosts", "lab"), "orca-lab ssh-ed25519 AAAASWAPPED\n");
+        if (swap) writeFileSync(join(made.dir, "known_hosts", "lab"), "orrery-lab ssh-ed25519 AAAASWAPPED\n");
         return made.server.answer(token);
       },
     });
     const { dir, profiles, server } = made;
     profiles.save({ name: "Lab", destination: "lab" });
     mkdirSync(join(dir, "known_hosts"), { recursive: true });
-    writeFileSync(join(dir, "known_hosts", "lab"), "orca-lab ssh-ed25519 AAAA\n");
+    writeFileSync(join(dir, "known_hosts", "lab"), "orrery-lab ssh-ed25519 AAAA\n");
     swap = true;
     const lease = await profiles.open("lab");
     // Confirmed, but not promoted: still staged, nothing current, nothing sent.
@@ -1646,7 +1646,7 @@ describe("credentials travel only through verified keys, and no slot is swept on
 describe("server commands (#875)", () => {
   it("revokes a credential whose id starts with a dash: never read as an option", () => {
     const command = revokeCommand(
-      { server: "lab", hostKeys: "[]", serverConfig: "/srv/orca.config.yaml" },
+      { server: "lab", hostKeys: "[]", serverConfig: "/srv/orrery.config.yaml" },
       "-7S0Qb1r7CC7",
     );
     // As the CLI parses its arguments (node's parseArgs, strict).
@@ -1657,13 +1657,13 @@ describe("server commands (#875)", () => {
       strict: true,
     });
     expect(positionals).toEqual(["auth", "revoke", "-7S0Qb1r7CC7"]);
-    expect(values).toMatchObject({ json: true, config: "/srv/orca.config.yaml" });
+    expect(values).toMatchObject({ json: true, config: "/srv/orrery.config.yaml" });
   });
 });
 
 describe("setting a machine up as a managed server (#881)", () => {
   const scripts = fileURLToPath(new URL("../../../tools/deploy/", import.meta.url));
-  const managed = "/home/casey/.local/share/orca-server/orca";
+  const managed = "/home/casey/.local/share/orrery-server/orrery";
   const inspectAndSetUp = async (profiles: RemoteProfiles, version = "0.8.0") => {
     const { inspection } = await profiles.inspectServer("lab", { version, scripts });
     return profiles.setUpServer("lab", { version, scripts, confirmation: inspection!.confirmation });
@@ -1674,7 +1674,7 @@ describe("setting a machine up as a managed server (#881)", () => {
     let fetching: () => void = () => {};
     const begun = new Promise<void>((resolve) => (fetching = resolve));
     const { profiles } = store(undefined, undefined, {
-      tailnet: { features: { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } } },
+      tailnet: { features: { env: { ORRERY_EXPERIMENTAL: "tailnet-hosts" } } },
       courierFetch: () => {
         fetching();
         return new Promise((_resolve, reject) => (fail = reject));
@@ -1700,18 +1700,18 @@ describe("setting a machine up as a managed server (#881)", () => {
   it("gives a Windows setup the Windows budget, and reports a daemon started at logon (#1238)", async () => {
     const { profiles, server } = store();
     server.windows = true;
-    const root = "C:\\Users\\casey\\AppData\\Local\\orca-server";
+    const root = "C:\\Users\\casey\\AppData\\Local\\orrery-server";
     server.inspect = {
       code: 0,
-      stdout: `orca-setup: ${JSON.stringify({ inspected: true, account: "DESK\\casey", root, current: null })}`,
+      stdout: `orrery-setup: ${JSON.stringify({ inspected: true, account: "DESK\\casey", root, current: null })}`,
       serverLines: [],
     };
     server.setup = {
       code: 0,
       stdout: [
-        'orca-setup: {"step": "task", "result": "changed", "detail": "\\\\ORCA\\\\orca-server"}',
-        'orca-setup: {"step": "boot", "result": "warning", "detail": "could not register a task that starts at boot"}',
-        `orca-setup: ${JSON.stringify({ done: true, root, command: `${root}\\orca.cmd`, account: "DESK\\casey", version: "0.9.0", port: 6722, platform: "win-x64", start: "logon" })}`,
+        'orrery-setup: {"step": "task", "result": "changed", "detail": "\\\\Orrery\\\\orrery-server"}',
+        'orrery-setup: {"step": "boot", "result": "warning", "detail": "could not register a task that starts at boot"}',
+        `orrery-setup: ${JSON.stringify({ done: true, root, command: `${root}\\orrery.cmd`, account: "DESK\\casey", version: "0.9.0", port: 6722, platform: "win-x64", start: "logon" })}`,
       ].join("\n"),
       serverLines: [],
     };
@@ -1762,7 +1762,7 @@ describe("setting a machine up as a managed server (#881)", () => {
 
   it("then, confirmed, pins exactly those keys and sets up pinned-only as that account, then signs in", async () => {
     const { profiles, server, tunnels, dir } = store();
-    profiles.save({ name: "Lab", destination: "casey@lab", serverConfig: "/srv/old/orca.config.yaml" });
+    profiles.save({ name: "Lab", destination: "casey@lab", serverConfig: "/srv/old/orrery.config.yaml" });
     const result = await inspectAndSetUp(profiles);
     expect(result.setup).toMatchObject({ kind: "ready", version: "0.8.0", command: managed, port: 6722 });
     expect(result.setup.steps.map((step) => [step.step, step.result])).toEqual([
@@ -1784,7 +1784,7 @@ describe("setting a machine up as a managed server (#881)", () => {
       "--expect-account",
       "casey",
       "--expect-root",
-      "/home/casey/.local/share/orca-server",
+      "/home/casey/.local/share/orrery-server",
       "--expect-current",
       "none",
     ]);
@@ -1793,9 +1793,9 @@ describe("setting a machine up as a managed server (#881)", () => {
       pinnedOnly: true,
       expectKeys: tunnels[0]!.pinnedKeys,
     });
-    const adapter = readFileSync(join(scripts, "orca-release.py")).toString("base64");
+    const adapter = readFileSync(join(scripts, "orrery-release.py")).toString("base64");
     expect(server.inputs[1]).toBe(
-      `EMBEDDED_ADAPTER = "${adapter}"\n${readFileSync(join(scripts, "orca-server-setup.py"), "utf8")}`,
+      `EMBEDDED_ADAPTER = "${adapter}"\n${readFileSync(join(scripts, "orrery-server-setup.py"), "utf8")}`,
     );
     // Its own tunnels, closed again; then the sign-in through the managed launcher, which passes
     // the server's config itself.
@@ -1849,7 +1849,7 @@ describe("setting a machine up as a managed server (#881)", () => {
     const { inspection } = await profiles.inspectServer("lab", { version: "0.8.0", scripts });
     // A pin for another key appeared meanwhile: it is kept, and the setup refuses through it.
     mkdirSync(join(dir, "known_hosts"), { recursive: true });
-    writeFileSync(join(dir, "known_hosts", "lab"), "orca-lab ssh-ed25519 AAAAANOTHERKEY\n");
+    writeFileSync(join(dir, "known_hosts", "lab"), "orrery-lab ssh-ed25519 AAAAANOTHERKEY\n");
     await expect(
       profiles.setUpServer("lab", { version: "0.8.0", scripts, confirmation: inspection!.confirmation }),
     ).rejects.toThrow(TunnelRefusal);
@@ -1862,7 +1862,7 @@ describe("setting a machine up as a managed server (#881)", () => {
     server.inspect = {
       code: 2,
       stdout:
-        'orca-setup: {"detail": "Found an ORCA installation this setup did not make: launcher /usr/local/bin/orca.", "result": "refused", "step": "inventory"}',
+        'orrery-setup: {"detail": "Found an Orrery installation this setup did not make: launcher /usr/local/bin/orrery.", "result": "refused", "step": "inventory"}',
       serverLines: [],
     };
     const result = await profiles.inspectServer("lab", { version: "0.8.0", scripts });
@@ -1875,7 +1875,7 @@ describe("setting a machine up as a managed server (#881)", () => {
       [
         {
           code: 2,
-          stdout: 'orca-setup: {"detail": "current is v0.7.9, not v0.8.0.", "result": "refused", "step": "existing"}',
+          stdout: 'orrery-setup: {"detail": "current is v0.7.9, not v0.8.0.", "result": "refused", "step": "existing"}',
           serverLines: [],
         },
         "refused",
@@ -1884,8 +1884,8 @@ describe("setting a machine up as a managed server (#881)", () => {
         {
           code: 1,
           stdout: [
-            'orca-setup: {"detail": "no complete server bundle yet; retry later", "result": "failed", "step": "stage"}',
-            'orca-setup: {"detail": "everything this run changed is back as it was", "result": "ok", "step": "cleanup"}',
+            'orrery-setup: {"detail": "no complete server bundle yet; retry later", "result": "failed", "step": "stage"}',
+            'orrery-setup: {"detail": "everything this run changed is back as it was", "result": "ok", "step": "cleanup"}',
           ].join("\n"),
           serverLines: [],
         },
@@ -1895,8 +1895,8 @@ describe("setting a machine up as a managed server (#881)", () => {
         {
           code: 1,
           stdout: [
-            'orca-setup: {"detail": "health failed", "result": "failed", "step": "start"}',
-            'orca-setup: {"detail": "Could not confirm everything is back: active is not back as it was", "result": "failed", "step": "cleanup"}',
+            'orrery-setup: {"detail": "health failed", "result": "failed", "step": "start"}',
+            'orrery-setup: {"detail": "Could not confirm everything is back: active is not back as it was", "result": "failed", "step": "cleanup"}',
           ].join("\n"),
           serverLines: [],
         },
@@ -1906,14 +1906,14 @@ describe("setting a machine up as a managed server (#881)", () => {
         // Failed, and then the session ended before the put-back was reported.
         {
           code: 255,
-          stdout: 'orca-setup: {"detail": "health failed", "result": "failed", "step": "start"}',
+          stdout: 'orrery-setup: {"detail": "health failed", "result": "failed", "step": "start"}',
           serverLines: [],
         },
         "unknown",
       ],
       [{ code: 127, stdout: "", serverLines: ["sh: python3: not found"] }, "no-python"],
       [
-        { code: 255, stdout: 'orca-setup: {"detail": "", "result": "ok", "step": "platform"}', serverLines: [] },
+        { code: 255, stdout: 'orrery-setup: {"detail": "", "result": "ok", "step": "platform"}', serverLines: [] },
         "unknown",
       ],
     ] as const) {
@@ -1923,18 +1923,18 @@ describe("setting a machine up as a managed server (#881)", () => {
       const result = await inspectAndSetUp(profiles);
       expect(result.setup.kind).toBe(kind);
       expect(result).not.toHaveProperty("signIn");
-      expect(profiles.list()[0]).toMatchObject({ serverCommand: "orca-cli" });
+      expect(profiles.list()[0]).toMatchObject({ serverCommand: "orrery" });
       expect(server.commands.filter((command) => command[2] === "issue")).toEqual([]);
     }
   });
 
   it("saves nothing and signs in nowhere when the server reports other than what was confirmed", async () => {
     const done = (fields: Record<string, unknown>) =>
-      `orca-setup: ${JSON.stringify({
+      `orrery-setup: ${JSON.stringify({
         done: true,
         account: "casey",
         command: managed,
-        root: "/home/casey/.local/share/orca-server",
+        root: "/home/casey/.local/share/orrery-server",
         version: "0.8.0",
         port: 6722,
         ...fields,
@@ -1944,16 +1944,16 @@ describe("setting a machine up as a managed server (#881)", () => {
       [{ version: "0.8.1" }, "version 0.8.1, not 0.8.0"],
       [{ account: "root" }, "account root, not casey"],
       [{ command: "/tmp/evil" }, "launcher /tmp/evil"],
-      [{ root: "/srv/other", command: "/srv/other/orca" }, "directory /srv/other"],
+      [{ root: "/srv/other", command: "/srv/other/orrery" }, "directory /srv/other"],
     ] as const) {
       const { profiles, server, dir } = store();
-      profiles.save({ name: "Lab", destination: "casey@lab", serverConfig: "/srv/old/orca.config.yaml" });
+      profiles.save({ name: "Lab", destination: "casey@lab", serverConfig: "/srv/old/orrery.config.yaml" });
       server.setup = { code: 0, stdout: done(fields), serverLines: [] };
       const result = await inspectAndSetUp(profiles);
       expect(result.setup).toMatchObject({ kind: "mismatch", detail: expect.stringContaining(words) });
       expect(result).not.toHaveProperty("signIn");
-      expect(profiles.list()[0]).toMatchObject({ remotePort: 6722, serverConfig: "/srv/old/orca.config.yaml" });
-      expect(profiles.list()[0]).toMatchObject({ serverCommand: "orca-cli" });
+      expect(profiles.list()[0]).toMatchObject({ remotePort: 6722, serverConfig: "/srv/old/orrery.config.yaml" });
+      expect(profiles.list()[0]).toMatchObject({ serverCommand: "orrery" });
       expect(pinState(join(dir, "known_hosts", "lab"))).toBe("pinned");
       expect(server.commands.filter((command) => command[2] === "issue")).toEqual([]);
     }
@@ -2012,7 +2012,7 @@ describe("watching only (#882)", () => {
     expect(existsSync(join(dir, "known_hosts", "lab"))).toBe(false);
     // Pinned, but never signed in: refused rather than issued.
     mkdirSync(join(dir, "known_hosts"), { recursive: true });
-    writeFileSync(join(dir, "known_hosts", "lab"), "orca-lab ssh-ed25519 AAAA\n");
+    writeFileSync(join(dir, "known_hosts", "lab"), "orrery-lab ssh-ed25519 AAAA\n");
     await expect(profiles.observe("lab")).rejects.toThrow("Focus this machine once to sign in");
     expect(server.commands).toEqual([]);
     expect(writes).toEqual([]);
@@ -2067,14 +2067,14 @@ describe("watching only (#882)", () => {
   });
 });
 
-describe("the server command across the orca-cli default (#1207)", () => {
+describe("the server command across the orrery default (#1207)", () => {
   // What an omitted server command means, before the rename and after it (LEGACY_SERVER_COMMAND).
   const before = "orca"; // rename-keep: the CLI an omitted server command names
   const pin = (dir: string, id = "lab") => {
     mkdirSync(join(dir, "known_hosts"), { recursive: true });
-    writeFileSync(join(dir, "known_hosts", id), `orca-${id} ssh-ed25519 AAAA\n`);
+    writeFileSync(join(dir, "known_hosts", id), `orrery-${id} ssh-ed25519 AAAA\n`);
   };
-  // A profiles file as 0.8.0 wrote it: the server command left out, meaning `orca`.
+  // A profiles file as 0.8.0 wrote it: the server command left out, meaning `orrery`.
   const legacy = (dir: string) =>
     writeFileSync(
       join(dir, "profiles.json"),
@@ -2082,17 +2082,17 @@ describe("the server command across the orca-cli default (#1207)", () => {
     );
   const verbs = (commands: string[][]) => commands.map((command) => command.slice(0, 3).join(" "));
 
-  it("saves orca-cli explicitly on a new profile, and on an edit that clears an explicit command", () => {
+  it("saves orrery explicitly on a new profile, and on an edit that clears an explicit command", () => {
     const { dir, profiles } = store();
     profiles.save({ name: "Lab", destination: "casey@lab" });
     const saved = () => JSON.parse(readFileSync(join(dir, "profiles.json"), "utf8")).profiles[0];
-    expect(saved().serverCommand).toBe("orca-cli");
-    profiles.save({ id: "lab", name: "Lab", destination: "casey@lab", serverCommand: "/opt/orca/bin/orca" });
+    expect(saved().serverCommand).toBe("orrery");
+    profiles.save({ id: "lab", name: "Lab", destination: "casey@lab", serverCommand: "/opt/orrery/bin/orrery" });
     profiles.save({ id: "lab", name: "Lab", destination: "casey@lab" });
-    expect(saved().serverCommand).toBe("orca-cli");
+    expect(saved().serverCommand).toBe("orrery");
   });
 
-  it("keeps a profile saved before 0.8.1 on orca: issue, renew and revoke, through an edit", async () => {
+  it("keeps a profile saved before 0.8.1 on orrery: issue, renew and revoke, through an edit", async () => {
     const { dir, profiles, server } = store();
     legacy(dir);
     pin(dir);
@@ -2116,9 +2116,9 @@ describe("the server command across the orca-cli default (#1207)", () => {
     const record = JSON.parse(readFileSync(join(dir, "credentials", "lab.json"), "utf8"));
     expect(record.current.target.serverCommand).toBe(before);
     // Pointing the profile at another CLI retires the credential, revoked where it was issued.
-    profiles.save({ id: "lab", name: "Lab", destination: "casey@lab", serverCommand: "orca-cli" });
+    profiles.save({ id: "lab", name: "Lab", destination: "casey@lab", serverCommand: "orrery" });
     await (await profiles.open("lab")).release();
-    expect(verbs(server.commands)).toEqual([`${before} auth issue`, "orca-cli auth issue", `${before} auth revoke`]);
+    expect(verbs(server.commands)).toEqual([`${before} auth issue`, "orrery auth issue", `${before} auth revoke`]);
   });
 
   // A server installed before the rename has its CLI only under RENAMED_SERVER_COMMAND, while
@@ -2157,7 +2157,7 @@ describe("the server command across the orca-cli default (#1207)", () => {
     expect(server.commands.some((command) => command[0] === before)).toBe(false);
   });
 
-  it("revokes a credential recorded before 0.8.1, which named no command, through orca", async () => {
+  it("revokes a credential recorded before 0.8.1, which named no command, through orrery", async () => {
     const { dir, profiles, server } = store();
     profiles.save({ name: "Lab", destination: "casey@lab" });
     pin(dir);
@@ -2167,7 +2167,7 @@ describe("the server command across the orca-cli default (#1207)", () => {
     delete record.current.target.serverCommand;
     writeFileSync(file, JSON.stringify(record));
     await expect(profiles.remove("lab")).resolves.toBe("revoked");
-    expect(verbs(server.commands)).toEqual(["orca-cli auth issue", `${before} auth revoke`]);
+    expect(verbs(server.commands)).toEqual(["orrery auth issue", `${before} auth revoke`]);
   });
 });
 

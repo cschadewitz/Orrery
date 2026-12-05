@@ -13,13 +13,13 @@
  */
 import { lstatSync, readdirSync, renameSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import { withFileLock } from "./file-lock.js";
 import { STORE_FORMAT_LOCK } from "./store-format-lock.js";
 import { activeStoreSwitch, beginStoreSwitch, liveStoreWriters, STORE_SWITCH_FILE } from "./store-writers.js";
 
 /** The store directory's default name, beside the config file. */
-export const STORE_DIR_NAME = ".orca";
+export const STORE_DIR_NAME = ".orrery";
 /** Its name before the rename. Moved from, and pointed back to for one release; never created. */
 export const LEGACY_STORE_DIR_NAME = ".orca"; // rename-keep: the pre-rename store directory, moved once
 
@@ -66,10 +66,10 @@ export async function adoptLegacyStoreDir(storeDir: string, options: AdoptLegacy
       // directory moves with the store, and the old path stops resolving on Windows.
       const tokens = readdirSync(lock);
       if (tokens.length !== 1 || !tokens[0]!.startsWith(`owner.${process.pid}.`))
-        throw new OrcaError("STORE_LOCK_LOST", `lock ${lock} is not held by this process`, { path: lock });
+        throw new OrreryError("STORE_LOCK_LOST", `lock ${lock} is not held by this process`, { path: lock });
       const active = activeStoreSwitch(legacy);
       if (active)
-        throw new OrcaError("STORE_FORMAT", `${legacy} is being switched by process ${active.pid} on ${active.host}`, {
+        throw new OrreryError("STORE_FORMAT", `${legacy} is being switched by process ${active.pid} on ${active.host}`, {
           reason: "SWITCHING",
           storeDir: legacy,
         });
@@ -77,7 +77,7 @@ export async function adoptLegacyStoreDir(storeDir: string, options: AdoptLegacy
       try {
         const writers = liveStoreWriters(legacy);
         if (writers.length)
-          throw new OrcaError("STORE_FORMAT", `${legacy} is open in ${writers.length} other process(es)`, {
+          throw new OrreryError("STORE_FORMAT", `${legacy} is open in ${writers.length} other process(es)`, {
             reason: "BUSY",
             storeDir: legacy,
           });

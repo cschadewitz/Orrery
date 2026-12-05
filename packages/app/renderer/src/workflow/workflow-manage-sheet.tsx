@@ -12,7 +12,7 @@
  * the same change. Past runs keep the definition they started on either way.
  */
 import { useCallback, useEffect, useRef, useState, type JSX } from "react";
-import type { WorkflowDeleteResult, WorkflowRenameResult } from "@orca/protocol";
+import type { WorkflowDeleteResult, WorkflowRenameResult } from "@orrery/protocol";
 import type { WorkflowManagePending, WorkflowManageReview } from "../../../src/workflow-manage-contract.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useTransientLayer } from "../layers-context.js";
@@ -91,7 +91,7 @@ export function WorkflowManageSheet({
       : undefined;
 
   const load = useCallback(async () => {
-    const bridge = window.orca.workflowManage;
+    const bridge = window.orrery.workflowManage;
     if (!bridge) return;
     setReview({ phase: "loading" });
     setError(undefined);
@@ -127,7 +127,7 @@ export function WorkflowManageSheet({
   const pendingLaunches = ready?.pending.ok ? ready.pending.launches : [];
 
   const act = async () => {
-    const bridge = window.orca.workflowManage;
+    const bridge = window.orrery.workflowManage;
     const reviewId = ready?.reviewId;
     if (!bridge || !ready || reviewId === undefined || blocks.length || busy) return;
     setBusy(true);
@@ -153,9 +153,9 @@ export function WorkflowManageSheet({
 
   const title = mode === "delete" ? `Delete ${workflow.name}` : `Rename ${workflow.name}`;
   return (
-    <div className="orca-dialog-layer">
+    <div className="orrery-dialog-layer">
       <form
-        className="orca-dialog orca-wfmanage"
+        className="orrery-dialog orrery-wfmanage"
         role="dialog"
         aria-modal="true"
         aria-labelledby="workflow-manage-title"
@@ -170,7 +170,7 @@ export function WorkflowManageSheet({
           id="workflow-manage-title"
           ref={heading}
           tabIndex={-1}
-          className={`orca-dialog__title ${textClass("title")}`}
+          className={`orrery-dialog__title ${textClass("title")}`}
         >
           {title}
         </h2>
@@ -185,7 +185,7 @@ export function WorkflowManageSheet({
               <input
                 {...control}
                 ref={input}
-                className={`orca-input ${textClass("mono-id")}`}
+                className={`orrery-input ${textClass("mono-id")}`}
                 value={newId}
                 disabled={busy}
                 spellCheck={false}
@@ -201,7 +201,7 @@ export function WorkflowManageSheet({
           </Text>
         )}
         {ready && (
-          <div className="orca-wfmanage__review">
+          <div className="orrery-wfmanage__review">
             <Text style="body" as="p">
               {mode === "delete"
                 ? `Deletes ${ready.daemon.path}. Past runs of this workflow stay readable.`
@@ -214,7 +214,7 @@ export function WorkflowManageSheet({
                 <Text style="caption" as="p">
                   Also updated in the same change, each workflow at its next version:
                 </Text>
-                <ul className="orca-wfmanage__list">
+                <ul className="orrery-wfmanage__list">
                   {(ready.daemon as WorkflowRenameResult).updates.map((use) => (
                     <li key={use}>{referenceLabel(use)}</li>
                   ))}
@@ -226,7 +226,7 @@ export function WorkflowManageSheet({
                 <Text style="caption" as="p">
                   {mode === "delete" ? "It cannot be deleted yet:" : "It cannot be renamed yet:"}
                 </Text>
-                <ul className="orca-wfmanage__list">
+                <ul className="orrery-wfmanage__list">
                   {blocks.map((block) => (
                     <li key={block}>{block}</li>
                   ))}
@@ -245,7 +245,7 @@ export function WorkflowManageSheet({
             {error}
           </Text>
         )}
-        <div className="orca-dialog__actions">
+        <div className="orrery-dialog__actions">
           <Button onClick={onClose} disabled={busy} disabledReason="Waiting for the daemon">
             Cancel
           </Button>

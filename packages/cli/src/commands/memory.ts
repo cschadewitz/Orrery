@@ -1,5 +1,5 @@
 /**
- * `orca memory ...` - tell ORCA to remember something, see what it holds, remove it (#1397).
+ * `orrery memory ...` - tell Orrery to remember something, see what it holds, remove it (#1397).
  * Incubating: behind the `project-memory` flag (ADR 0012).
  *
  *   memory list [--status s,...] [--json]     the entries you may see: shared ones and your own
@@ -8,20 +8,20 @@
  *   memory supersede <id> <text> --kind <kind> [...the same options]
  *   memory pin <id> [--reason text]           move an entry into the pinned core
  *   memory unpin <id> [--reason text]
- *   memory forget <id> [--yes]                forget it and purge its text from ORCA's store
+ *   memory forget <id> [--yes]                forget it and purge its text from Orrery's store
  *   memory digest [--since t] [--until t]     what was learned in a period, and what waits for you
  *   memory accept <id> [<your wording>]       accept a proposal (#1403)
  *   memory reject <id>                        reject a proposal: it is forgotten
  *   memory undo <id>                          undo a note the admission policy made active
  *   memory decline-pin <id>                   say no to a pin suggestion (#1404)
  *
- * Every command goes through the running daemon (`orca serve`), the one writer of project
+ * Every command goes through the running daemon (`orrery serve`), the one writer of project
  * memory, which decides who you are from the credential this CLI presents (the workspace's local
- * token, or `ORCA_DAEMON_TOKEN`). Nothing here writes the store itself, so a CLI beside a daemon
+ * token, or `ORRERY_DAEMON_TOKEN`). Nothing here writes the store itself, so a CLI beside a daemon
  * never makes a second writer.
  */
 import readline from "node:readline/promises";
-import { featureEnabled, MemoryStatusSchema, OrcaError, type MemoryEntry } from "@orca/core";
+import { featureEnabled, MemoryStatusSchema, OrreryError, type MemoryEntry } from "@orrery/core";
 import {
   HELLO_METHOD,
   helloOffer,
@@ -43,14 +43,14 @@ import {
   MemoryForgetResultSchema,
   MemoryListResultSchema,
   type MemoryAddParams,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { daemonCall } from "../daemon-client.js";
-import { ORCA_VERSION, type CommandContext } from "./index.js";
+import { ORRERY_VERSION, type CommandContext } from "./index.js";
 
 export const MEMORY_HELP =
-  "memory <list|show|add|supersede|pin|unpin|forget|digest|accept|reject|undo|decline-pin> ...  Project memory (incubating, flag project-memory): what ORCA remembers for agent sessions here. Through the running daemon.";
+  "memory <list|show|add|supersede|pin|unpin|forget|digest|accept|reject|undo|decline-pin> ...  Project memory (incubating, flag project-memory): what Orrery remembers for agent sessions here. Through the running daemon.";
 
-export const MEMORY_USAGE = `Incubating: needs ORCA_INCUBATING=project-memory here and on the daemon.
+export const MEMORY_USAGE = `Incubating: needs ORRERY_INCUBATING=project-memory here and on the daemon.
 
   memory list [--status proposed,active,...] [--json]
   memory show <id> [--json]
@@ -65,9 +65,9 @@ export const MEMORY_USAGE = `Incubating: needs ORCA_INCUBATING=project-memory he
   memory undo <id>
   memory decline-pin <id>
 
-The digest lists what ORCA learned and made active on its own in the period (default the last
+The digest lists what Orrery learned and made active on its own in the period (default the last
 seven days), each with its id to undo, and the proposals waiting for you to accept or reject.
-ORCA has no clock of its own yet: the digest is made when you ask for it.
+Orrery has no clock of its own yet: the digest is made when you ask for it.
 It also lists notes read and confirmed often enough to suggest pinning: pin one with memory pin,
 or decline-pin to stop suggesting it until later work confirms it again.
 Notes are made active on their own only with memory.admission: auto in the workspace config;
@@ -75,33 +75,33 @@ with the default, ask, every learned note waits for you.
 Kinds: preference, convention, lesson, person, rationale, context.
 --mine makes it your own entry (only the daemon owner has one); otherwise it is shared.
 --place defaults to project (this workspace); repo needs memory.repo in the workspace config.
-Entries are private (never written outside ORCA) unless --shareable.
+Entries are private (never written outside Orrery) unless --shareable.
 Without the daemon owner's credential an add is a proposal, and nothing else may change.
---host/--port or ORCA_DAEMON_URL choose the daemon (default 127.0.0.1:6722).`;
+--host/--port or ORRERY_DAEMON_URL choose the daemon (default 127.0.0.1:6722).`;
 
 type Call = (method: string, params: unknown) => Promise<unknown>;
 
 /** The daemon at `url`, checked once to offer project memory. */
 async function connect(ctx: CommandContext, url: string): Promise<Call> {
   const hello = (await daemonCall(ctx, url, HELLO_METHOD, {
-    client: `orca-cli/${ORCA_VERSION}`,
+    client: `orrery/${ORRERY_VERSION}`,
     ...helloOffer(),
   })) as { methods?: string[] } | undefined;
-  if (!hello) throw new OrcaError("NOT_SUPPORTED", `no daemon answers at ${url}: start one with 'orca serve'`, { url });
+  if (!hello) throw new OrreryError("NOT_SUPPORTED", `no daemon answers at ${url}: start one with 'orrery serve'`, { url });
   if (!hello.methods?.includes(MEMORY_LIST_METHOD))
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
-      `the daemon at ${url} keeps no project memory: start it with ORCA_INCUBATING=project-memory (needs a release with protocol 2.15)`,
+      `the daemon at ${url} keeps no project memory: start it with ORRERY_INCUBATING=project-memory (needs a release with protocol 2.15)`,
       { url },
     );
   const methods = new Set(hello.methods);
   return async (method, params) => {
     if (!methods.has(method))
-      throw new OrcaError("NOT_SUPPORTED", `the daemon at ${url} does not offer '${method}' (is it --read-only?)`, {
+      throw new OrreryError("NOT_SUPPORTED", `the daemon at ${url} does not offer '${method}' (is it --read-only?)`, {
         url,
       });
     const result = await daemonCall(ctx, url, method, params);
-    if (result === undefined) throw new OrcaError("NOT_SUPPORTED", `the daemon at ${url} stopped answering`, { url });
+    if (result === undefined) throw new OrreryError("NOT_SUPPORTED", `the daemon at ${url} stopped answering`, { url });
     return result;
   };
 }
@@ -110,7 +110,7 @@ const str = (ctx: CommandContext, flag: string): string | undefined =>
   typeof ctx.flags[flag] === "string" ? ctx.flags[flag] : undefined;
 
 function need(value: string | undefined, what: string): string {
-  if (!value) throw new OrcaError("CONFIG_INVALID", `memory needs ${what}`);
+  if (!value) throw new OrreryError("CONFIG_INVALID", `memory needs ${what}`);
   return value;
 }
 
@@ -168,11 +168,11 @@ function entryDetail(entry: MemoryEntry): string[] {
 async function confirmForget(ctx: CommandContext, id: string): Promise<boolean> {
   if (ctx.flags.yes) return true;
   if (!process.stdin.isTTY)
-    throw new OrcaError("CONFIG_INVALID", "memory forget asks first: pass --yes to forget without asking");
+    throw new OrreryError("CONFIG_INVALID", "memory forget asks first: pass --yes to forget without asking");
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   try {
     const answer = await rl.question(
-      `Forget ${id} and purge its text from ORCA's store? This cannot be undone. [y/N] `,
+      `Forget ${id} and purge its text from Orrery's store? This cannot be undone. [y/N] `,
     );
     return /^y(es)?$/i.test(answer.trim());
   } finally {
@@ -182,9 +182,9 @@ async function confirmForget(ctx: CommandContext, id: string): Promise<boolean> 
 
 export async function memoryCommand(ctx: CommandContext, url: string): Promise<number> {
   if (!featureEnabled("project-memory"))
-    throw new OrcaError(
+    throw new OrreryError(
       "NOT_SUPPORTED",
-      "project memory is off: it is incubating; set ORCA_INCUBATING=project-memory to try it",
+      "project memory is off: it is incubating; set ORRERY_INCUBATING=project-memory to try it",
     );
   const [sub, ...args] = ctx.positionals;
   const json = ctx.flags.json === true;
@@ -260,7 +260,7 @@ export async function memoryCommand(ctx: CommandContext, url: string): Promise<n
           : `${id} was already forgotten; purged ${result.purged} remaining copy${result.purged === 1 ? "" : "ies"} of its text`,
       );
       if (result.remains.length) {
-        ctx.out("It may remain where ORCA cannot reach:");
+        ctx.out("It may remain where Orrery cannot reach:");
         for (const line of result.remains) ctx.out(`  - ${line}`);
       }
       return 0;
@@ -288,16 +288,16 @@ export async function memoryCommand(ctx: CommandContext, url: string): Promise<n
             ? `  ${item.undoable ? "" : "(no longer undoable) "}${entryLine(item.entry)}`
             : `  ${item.entryId}  undone or forgotten`,
         );
-      if (digest.admitted.some((item) => item.undoable)) ctx.out("Undo one with: orca memory undo <id>");
+      if (digest.admitted.some((item) => item.undoable)) ctx.out("Undo one with: orrery memory undo <id>");
       ctx.out(`Waiting for you (${digest.waiting.length}):`);
       for (const entry of digest.waiting) ctx.out(`  ${entryLine(entry)}`);
       if (digest.waiting.length)
-        ctx.out("Answer with: orca memory accept <id> [your wording] | orca memory reject <id>");
+        ctx.out("Answer with: orrery memory accept <id> [your wording] | orrery memory reject <id>");
       if (digest.suggestionsUnknown !== undefined) ctx.out(`Pin suggestions: unknown, ${digest.suggestionsUnknown}`);
       else if (digest.suggestions?.length) {
         ctx.out(`Suggested for the pinned core (${digest.suggestions.length}):`);
         for (const item of digest.suggestions) ctx.out(`  ${entryLine(item.entry)}\n    ${item.reason}`);
-        ctx.out("Pin one with: orca memory pin <id> | not now: orca memory decline-pin <id>");
+        ctx.out("Pin one with: orrery memory pin <id> | not now: orrery memory decline-pin <id>");
       }
       return 0;
     }
@@ -336,6 +336,6 @@ export async function memoryCommand(ctx: CommandContext, url: string): Promise<n
       return 0;
     }
     default:
-      throw new OrcaError("CONFIG_INVALID", `unknown memory command '${sub}'; see orca memory --help`);
+      throw new OrreryError("CONFIG_INVALID", `unknown memory command '${sub}'; see orrery memory --help`);
   }
 }

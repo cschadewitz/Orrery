@@ -1,14 +1,14 @@
 /** #357 phase 1: recovery eligibility and previews are read-only, honest about effects, and fail safely. */
 import { describe, expect, it } from "vitest";
-import type { Artifact, OrcaEventInput } from "@orca/core";
-import { memoryStores, type Stores } from "@orca/store";
+import type { Artifact, OrreryEventInput } from "@orrery/core";
+import { memoryStores, type Stores } from "@orrery/store";
 import { inlineWorkflowDefinition, previewRecovery, runLeaseResource, workflowRevision } from "../src/index.js";
 
 const definition = { id: "wf", version: "1", nodes: { start: { type: "start" } }, edges: [] } as never;
 const REVISION = workflowRevision(definition);
 
 const ws = { hostId: "local", cwd: "/tmp/w" };
-/** A prompt sent to the agent: durable evidence the step may have acted outside ORCA. */
+/** A prompt sent to the agent: durable evidence the step may have acted outside Orrery. */
 const turn = (stepRunId: string) =>
   ({
     type: "agent.turn.started",
@@ -38,7 +38,7 @@ async function failedRun(
   opts: { actor?: string; stored?: boolean; revision?: string; generation?: boolean; reviewed?: boolean } = {},
 ): Promise<void> {
   const runId = "run_1";
-  const e = (event: Omit<OrcaEventInput, "runId">) => stores.events.append({ ...event, runId } as OrcaEventInput);
+  const e = (event: Omit<OrreryEventInput, "runId">) => stores.events.append({ ...event, runId } as OrreryEventInput);
   await e({
     type: "run.created",
     payload: {
@@ -184,7 +184,7 @@ describe("previewRecovery", () => {
     const fresh = memoryStores();
     // Copy the log without the artifact store contents.
     for (const event of await stores.events.read("run_1"))
-      await fresh.events.append({ type: event.type, runId: event.runId, payload: event.payload } as OrcaEventInput);
+      await fresh.events.append({ type: event.type, runId: event.runId, payload: event.payload } as OrreryEventInput);
     await fresh.workflows.put(definition);
     await fresh.execution.putGeneration("gen_1", { id: "gen_1" });
     const a = await previewRecovery(fresh, "run_1");
@@ -214,8 +214,8 @@ describe("previewRecovery", () => {
 
   it("previews resume of an interrupted run as a new attempt of the step that did not finish", async () => {
     const stores = memoryStores();
-    const e = (event: Omit<OrcaEventInput, "runId">) =>
-      stores.events.append({ ...event, runId: "run_2" } as OrcaEventInput);
+    const e = (event: Omit<OrreryEventInput, "runId">) =>
+      stores.events.append({ ...event, runId: "run_2" } as OrreryEventInput);
     await e({ type: "run.created", payload: { workflowId: "wf", workflowVersion: "1", workspace: ws, vars: {} } });
     await e({ type: "run.started", payload: {} } as never);
     await e({ type: "step.scheduled", payload: { stepRunId: "s_a", nodeId: "a", nodeType: "agent", attempt: 1 } });
@@ -239,8 +239,8 @@ describe("previewRecovery", () => {
 
   it("resume of a child checks the paused ancestor it would actually re-drive", async () => {
     const stores = memoryStores();
-    const append = (runId: string, event: Omit<OrcaEventInput, "runId">) =>
-      stores.events.append({ ...event, runId } as OrcaEventInput);
+    const append = (runId: string, event: Omit<OrreryEventInput, "runId">) =>
+      stores.events.append({ ...event, runId } as OrreryEventInput);
     // parent (paused, its fan-out step waiting on the child) -> child (paused at an agent step).
     await append("run_p", {
       type: "run.created",
@@ -293,8 +293,8 @@ describe("previewRecovery", () => {
 
   it("resume checks the unfinished children of every paused run it drives, not only the top one", async () => {
     const stores = memoryStores();
-    const append = (runId: string, event: Omit<OrcaEventInput, "runId">) =>
-      stores.events.append({ ...event, runId } as OrcaEventInput);
+    const append = (runId: string, event: Omit<OrreryEventInput, "runId">) =>
+      stores.events.append({ ...event, runId } as OrreryEventInput);
     // run_g (paused) -> run_p (paused, two children) -> run_c (asked about) and run_s (a sibling
     // whose agent sent a prompt and never finished).
     const run = async (runId: string, parent?: [string, string]) => {
@@ -350,8 +350,8 @@ describe("previewRecovery", () => {
     expect(workflowRevision(inline)).not.toBe(workflowRevision(root));
     const setup = async (stored: never) => {
       const stores = memoryStores();
-      const append = (runId: string, event: Omit<OrcaEventInput, "runId">) =>
-        stores.events.append({ ...event, runId } as OrcaEventInput);
+      const append = (runId: string, event: Omit<OrreryEventInput, "runId">) =>
+        stores.events.append({ ...event, runId } as OrreryEventInput);
       await append("run_p", {
         type: "run.created",
         payload: { workflowId: "wf2", workflowVersion: "1", workspace: ws, vars: {}, workflowStored: true },

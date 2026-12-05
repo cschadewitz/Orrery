@@ -14,7 +14,7 @@ import {
   type PolicyVerdictV1,
   type StrictPermissionRule,
   type StrictPermissionState,
-} from "@orca/core";
+} from "@orrery/core";
 
 export type ProposedModel = "rule-scoped" | "global-only" | "layered";
 export type JudgeMode = "disabled" | "advisory" | "required";

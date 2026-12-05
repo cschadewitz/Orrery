@@ -1,7 +1,7 @@
 /**
  * The title Claude's ACP adapter gives a tool call, reproduced from the tool's name and input
  * (#1119 review). A typed `titlePattern` rule is written against the title an ACP ask carries,
- * so a call that reaches ORCA another way (the Claude Agent SDK's `canUseTool` and hooks) must be
+ * so a call that reaches Orrery another way (the Claude Agent SDK's `canUseTool` and hooks) must be
  * matched against that same text, or switching routes could slip past a title-based deny.
  *
  * Reproduced exactly for the tools whose adapter title depends only on the input and the
@@ -44,7 +44,7 @@ const ADAPTER_REPORTED = new Set([
 ]);
 
 /**
- * Names ORCA's own Claude mapping (`claudeToolCall`) reads differently from the adapter's generic
+ * Names Orrery's own Claude mapping (`claudeToolCall`) reads differently from the adapter's generic
  * reporter: for these the two routes would not describe the call alike, so no title is claimed.
  */
 const MAPPED_DIFFERENTLY = new Set(["MultiEdit", "apply_patch", "view_image", "Other"]);
@@ -95,7 +95,7 @@ export function claudeAcpTitle(toolName: string, input: Record<string, unknown>,
       return `Read ${filePath ? toDisplayPath(filePath, cwd) : "File"}${range}`;
     }
     case "Write": {
-      // The adapter also takes `path` for the file; ORCA's mapping places the call by `file_path`.
+      // The adapter also takes `path` for the file; Orrery's mapping places the call by `file_path`.
       if (typeof input["file_path"] !== "string") return undefined;
       const filePath = input["file_path"];
       return filePath ? `Write ${toDisplayPath(filePath, cwd)}` : "Preparing file…";

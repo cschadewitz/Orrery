@@ -4,11 +4,11 @@
  * destination. It is not a hosted or BYOK implementation, resolves no credential and is registered nowhere.
  */
 import { createHash, randomUUID } from "node:crypto";
-import type { ApprovedJudgePayloadV1, JudgeRequestV1, JudgeResultV1, ReviewJudgeV1 } from "@orca/core";
+import type { ApprovedJudgePayloadV1, JudgeRequestV1, JudgeResultV1, ReviewJudgeV1 } from "@orrery/core";
 import { LOCAL_ADVICE_SCHEMA, LOCAL_EVIDENCE_SCHEMA } from "./adapter.js";
 
-export const ENDPOINT_REQUEST_SCHEMA = "orca-701-endpoint-request/v0";
-export const ENDPOINT_RESPONSE_SCHEMA = "orca-701-endpoint-response/v0";
+export const ENDPOINT_REQUEST_SCHEMA = "orrery-701-endpoint-request/v0";
+export const ENDPOINT_RESPONSE_SCHEMA = "orrery-701-endpoint-response/v0";
 
 /** Every execution and disclosure field; the registered ref is derived from all of them together with the limits. */
 export interface EndpointJudgeManifest {

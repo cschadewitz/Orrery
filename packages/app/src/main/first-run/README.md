@@ -14,12 +14,12 @@ A main-owned review handle names the exact canonical paths, meaningful filesyste
 identities, current user ownership, attached branch and base. The explicit Prepare
 step rechecks identity/branch/base, empty workspace and caller epoch before writing
 new files exclusively. It never initializes Git, changes the project checkout,
-overwrites selected files, normalizes `.orca` into a writable root or falls back to
+overwrites selected files, normalizes `.orrery` into a writable root or falls back to
 home. Cancel/back retains the previous selection. Wrong identity, nonempty roots,
 overlapping roots, denied access or missing Git refuse with a safe recovery message.
 
-Only the empty app workspace receives `orca.config.yaml` and `first-run/` assets.
-Fresh configuration explicitly binds the local project root, separate `.orca` store,
+Only the empty app workspace receives `orrery.config.yaml` and `first-run/` assets.
+Fresh configuration explicitly binds the local project root, separate `.orrery` store,
 empty roles/plugins/templates, the one workflow and pausing human input. Its agents are
 the person's pick in the review (#1131): one Claude agent over ACP (`claude-agent-acp`,
 selected first), one through the Claude Agent SDK (offered only when `claude` is found on
@@ -56,7 +56,7 @@ acknowledges permissions automatically. Existing protected intents remain separa
 ## Native lifecycle composition
 
 Original #564 left main/preload/Workspace unchanged under root's ownership split.
-The combined integration now registers `OrcaBridge.firstRun?: FirstRunBridge` from
+The combined integration now registers `OrreryBridge.firstRun?: FirstRunBridge` from
 `src/first-run-contract.ts` in main and preload, stages exact owned Workspace candidates,
 and removes implicit home startup. The optional bridge is now a declared contract.
 See [combined integration](../../../../../docs/archive/implementation/first-run-native-integration.md)
@@ -71,7 +71,7 @@ Compose `FirstRunSetup` with:
   Git project; workspace asks for a separate empty writable folder. Return `undefined`
   on cancellation. Never accept a renderer-supplied path.
 - `prepareConnection(path)`: a disposable **new bundled** candidate for that exact
-  workspace, with `--config <path>/orca.config.yaml`, known owned child PID in
+  workspace, with `--config <path>/orrery.config.yaml`, known owned child PID in
   `expectedProcessId`, and a token-file client (`env: {}`, authentication required).
   Reserve it against updater/connection changes, return `check`/`dispose`, preserve
   the old target until synchronous `activate(hello)`, and never probe default ports
@@ -88,7 +88,7 @@ and caller epoch, then activates. This is connection setup, never run admission.
 The candidate contract alone is not native process proof; the adapter must satisfy it.
 
 Forward `status`, `choose`, `prepare(id)` and `connect` via
-`orca:workspace.firstRun.{status,choose,prepare,connect}`. These routes intentionally
+`orrery:workspace.firstRun.{status,choose,prepare,connect}`. These routes intentionally
 use the existing workspace-transition IPC fencing rather than post-dispatch fencing
 against the old epoch. Pass a captured-epoch assertion into the three mutating methods;
 keep IPC/update guards authoritative. Before Connect, guard **other** unsent editor

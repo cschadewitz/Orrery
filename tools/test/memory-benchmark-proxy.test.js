@@ -47,7 +47,7 @@ import {
 
 const PROXY_FILE = fileURLToPath(new URL("../benchmarks/memory/provider-proxy.js", import.meta.url));
 const PRICE_FILE = fileURLToPath(new URL("../benchmarks/memory/prices.json", import.meta.url));
-const CANARY = "orca-canary-7f3a91c2e5d84b60a1c9e2f47b3d5a68";
+const CANARY = "orrery-canary-7f3a91c2e5d84b60a1c9e2f47b3d5a68";
 /** A job, as the runner names one (job.js). */
 const JOB = {
   repository: "someone/Some.Repo",
@@ -58,7 +58,7 @@ const JOB = {
   ref: "refs/heads/main",
   event: "schedule",
 };
-const scratch = await mkdtemp(join(tmpdir(), "orca-memory-proxy-test-"));
+const scratch = await mkdtemp(join(tmpdir(), "orrery-memory-proxy-test-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 
 /**
@@ -758,7 +758,7 @@ describe("memory benchmark: the provider proxy", () => {
     expect(proxy.state()).toMatchObject({ spentMicroUsd: 3 * USAGE_COST, reservedMicroUsd: 0 });
     // What was spent is far under the ceiling, and the next call's worst case still does not fit.
     const refused = await call(proxy);
-    expect(refused.headers["x-orca-provider-proxy"]).toBe("spend-ceiling");
+    expect(refused.headers["x-orrery-provider-proxy"]).toBe("spend-ceiling");
     expect(refusedAs(refused)).toEqual([403, "spend-ceiling"]);
     expect(upstream.seen).toHaveLength(3);
     // A call that caps its own output has a smaller worst case, and that one fits.

@@ -9,7 +9,7 @@ import {
   assertFenceVolume,
   FenceBootSchema,
   firstRunLayout,
-} from "@orca/protocol/first-run-fence";
+} from "@orrery/protocol/first-run-fence";
 import {
   absent,
   directory,

@@ -19,7 +19,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { stringify } from "yaml";
-import { AGENT_DETECT_PRESETS, AGENT_DETECT_PRESET_IDS, type AgentDetectPreset } from "@orca/protocol";
+import { AGENT_DETECT_PRESETS, AGENT_DETECT_PRESET_IDS, type AgentDetectPreset } from "@orrery/protocol";
 import {
   AGENT_PRESETS,
   agentChoiceProblems,
@@ -53,7 +53,7 @@ export interface ConnectAgentPanelProps {
   feed: AgentsFeed;
   live: boolean;
   onClose: () => void;
-  /** Opens an `orca://` URL: the failed test's "Edit in Config". */
+  /** Opens an `orrery://` URL: the failed test's "Edit in Config". */
   onOpen?: (url: string) => void;
   /** A test owed after a restart, taken by the Agents surface on mount. */
   resumed?: PendingConnect;
@@ -61,7 +61,7 @@ export interface ConnectAgentPanelProps {
 
 /** Which daemon connection the app is on; it changes when a restart reconnects. */
 function connectionEpoch(): number | undefined {
-  return window.orca.daemonConnection?.read().epoch;
+  return window.orrery.daemonConnection?.read().epoch;
 }
 
 export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: ConnectAgentPanelProps): JSX.Element {
@@ -155,7 +155,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   /** After an apply that needs the daemon to start again. */
   const restart = useCallback(
     async (agentId: string, label: string, confirmation?: string) => {
-      const bridge = window.orca.daemonRestart;
+      const bridge = window.orrery.daemonRestart;
       const now = bridge?.read();
       if (!bridge || !now || now.phase === "unavailable")
         return setOutcome({
@@ -266,12 +266,12 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const done = outcome?.phase === "test";
 
   return (
-    <aside className="orca-connect" aria-label="Connect an agent">
-      <div className="orca-connect__head">
+    <aside className="orrery-connect" aria-label="Connect an agent">
+      <div className="orrery-connect__head">
         <Text style="heading" as="h2">
           Connect an agent
         </Text>
-        <span className="orca-spacer" />
+        <span className="orrery-spacer" />
         <Button
           size="sm"
           tone="ghost"
@@ -282,12 +282,12 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
           {done ? "Close" : "Cancel"}
         </Button>
       </div>
-      <ol className={`orca-connect__steps ${textClass("caption")}`} aria-label="Steps">
+      <ol className={`orrery-connect__steps ${textClass("caption")}`} aria-label="Steps">
         {STEPS.map((label, at) => (
           <li
             key={label}
             {...(at === step ? { "aria-current": "step" as const } : {})}
-            className={at === step ? "orca-connect__step--current" : undefined}
+            className={at === step ? "orrery-connect__step--current" : undefined}
           >
             {at + 1}. {label}
           </li>
@@ -297,10 +297,10 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
       {showSteps && (
         <>
           {step === 0 && (
-            <fieldset className="orca-connect__section">
+            <fieldset className="orrery-connect__section">
               <legend className={textClass("label-strong")}>Which agent?</legend>
               {AGENT_PRESETS.map((choice) => (
-                <label key={choice.kind} className="orca-connect__choice">
+                <label key={choice.kind} className="orrery-connect__choice">
                   <input
                     type="radio"
                     name="connect-agent-kind"
@@ -309,7 +309,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                   />
                   <span>
                     <Text style="body-strong">{choice.label}</Text>
-                    <Text style="caption" as="span" className="orca-connect__note">
+                    <Text style="caption" as="span" className="orrery-connect__note">
                       {" "}
                       {choice.summary}
                     </Text>
@@ -320,9 +320,9 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
           )}
 
           {step === 1 && (
-            <div className="orca-connect__section">
+            <div className="orrery-connect__section">
               {preset.caution && (
-                <Text style="caption" as="p" className="orca-connect__caution" role="note">
+                <Text style="caption" as="p" className="orrery-connect__caution" role="note">
                   {preset.caution}
                 </Text>
               )}
@@ -352,7 +352,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                 <CommandLine label="Install it yourself" text={preset.install} note={preset.installNote} />
               )}
               {!preset.install && (
-                <Text style="caption" as="p" className="orca-connect__note">
+                <Text style="caption" as="p" className="orrery-connect__note">
                   Install it by following the setup steps in {preset.docs}; it is not one command.
                 </Text>
               )}
@@ -373,7 +373,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                   )}
                 </ConfigField>
               ))}
-              {preset.deviceSignIn && window.orca.agentConnect?.signIn && (
+              {preset.deviceSignIn && window.orrery.agentConnect?.signIn && (
                 /* Keyed by what it signs in: changing the agent, the command or a field ends a
                    sign-in started for the old ones. */
                 <DeviceSignIn
@@ -386,7 +386,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
               {preset.signIn && (
                 <CommandLine
                   label={
-                    preset.deviceSignIn && window.orca.agentConnect?.signIn
+                    preset.deviceSignIn && window.orrery.agentConnect?.signIn
                       ? "Or sign in yourself"
                       : "Then sign in yourself"
                   }
@@ -397,14 +397,14 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
           )}
 
           {step === 2 && (
-            <div className="orca-connect__section">
-              <fieldset className="orca-connect__section">
+            <div className="orrery-connect__section">
+              <fieldset className="orrery-connect__section">
                 <legend className={textClass("label-strong")}>Roles</legend>
-                <Text style="caption" as="p" className="orca-connect__note">
+                <Text style="caption" as="p" className="orrery-connect__note">
                   A workflow step that asks for a role gets an agent that fills it.
                 </Text>
                 {knownRoles(preset, agents, roles).map((role) => (
-                  <label key={role} className="orca-connect__choice">
+                  <label key={role} className="orrery-connect__choice">
                     <input
                       type="checkbox"
                       checked={roles.includes(role)}
@@ -415,7 +415,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                     <Text style="mono-body">{role}</Text>
                   </label>
                 ))}
-                <div className="orca-connect__row">
+                <div className="orrery-connect__row">
                   <Input aria-label="Add a role" value={newRole} placeholder="Add a role" onChange={setNewRole} />
                   <Button
                     size="sm"
@@ -440,20 +440,20 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
           )}
 
           {step === 3 && !resumed && (
-            <div className="orca-connect__section">
+            <div className="orrery-connect__section">
               <Text style="label-strong" as="p">
                 This is added under agents: in the configuration
               </Text>
-              <pre className={`orca-connect__entry ${textClass("mono-body")}`}>{stringify([entry]).trimEnd()}</pre>
+              <pre className={`orrery-connect__entry ${textClass("mono-body")}`}>{stringify([entry]).trimEnd()}</pre>
               {problems.length > 0 && (
-                <ul className={`orca-connect__problems ${textClass("caption")}`}>
+                <ul className={`orrery-connect__problems ${textClass("caption")}`}>
                   {problems.map((problem) => (
                     <li key={problem}>{problem}</li>
                   ))}
                 </ul>
               )}
               {missing && (
-                <label className="orca-connect__choice">
+                <label className="orrery-connect__choice">
                   <input type="checkbox" checked={anyway} onChange={(event) => setAnyway(event.target.checked)} />
                   <Text style="caption">
                     {typeof lookup === "object" && "where" in lookup && lookup.where.on === "daemon"
@@ -463,7 +463,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                 </label>
               )}
               {blocked && (
-                <Text style="caption" as="p" className="orca-connect__caution" role="note">
+                <Text style="caption" as="p" className="orrery-connect__caution" role="note">
                   Connecting is unavailable: {blocked}
                 </Text>
               )}
@@ -481,7 +481,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
         />
       )}
       {outcome?.phase === "policy" && (
-        <div className="orca-connect__row">
+        <div className="orrery-connect__row">
           <Button tone="primary" onClick={() => void finish(true)}>
             Confirm the permission change and save
           </Button>
@@ -491,7 +491,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
         </div>
       )}
       {outcome?.phase === "restart-confirm" && testingTarget(entry) && (
-        <div className="orca-connect__row">
+        <div className="orrery-connect__row">
           <Button
             tone="danger"
             onClick={() => void restart(entry.id as string, labelOf(entry), outcome.state.confirmation)}
@@ -513,13 +513,13 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
       )}
 
       {!outcome && (
-        <div className="orca-connect__row">
+        <div className="orrery-connect__row">
           {step > 0 && (
             <Button tone="ghost" onClick={() => setStep(step - 1)}>
               Back
             </Button>
           )}
-          <span className="orca-spacer" />
+          <span className="orrery-spacer" />
           {step < 3 ? (
             <Button tone="primary" onClick={() => setStep(step + 1)}>
               Next
@@ -575,19 +575,19 @@ function daemonPreset(command: string): AgentDetectPreset | undefined {
   return AGENT_DETECT_PRESET_IDS.find((preset) => AGENT_DETECT_PRESETS[preset] === command);
 }
 function lookupPlace(preset: AgentDetectPreset | undefined): LookupPlace | undefined {
-  if (preset && window.orca.agents.detect && window.orca.connection.read().methods?.includes("agents.detect"))
+  if (preset && window.orrery.agents.detect && window.orrery.connection.read().methods?.includes("agents.detect"))
     return { on: "daemon", preset };
-  return window.orca.agentConnect ? { on: "computer" } : undefined;
+  return window.orrery.agentConnect ? { on: "computer" } : undefined;
 }
 async function lookUp(where: LookupPlace, command: string): Promise<Lookup> {
   if (where.on === "daemon") {
-    const result = await window.orca.agents.detect!({ presets: [where.preset] });
+    const result = await window.orrery.agents.detect!({ presets: [where.preset] });
     if (!result.ok) return { state: "error", message: result.error.message };
     const found = result.result.commands.find((entry) => entry.preset === where.preset);
     if (!found) return { state: "error", message: "The daemon did not answer for this command." };
     return { state: found.state === "remote" ? "unavailable" : found.state, where };
   }
-  const result = await window.orca.agentConnect!.detect({ command });
+  const result = await window.orrery.agentConnect!.detect({ command });
   return result.ok ? { ...result.result, where } : { state: "error", message: result.error.message };
 }
 
@@ -633,7 +633,7 @@ function Input({
     <input
       {...attributes}
       {...(placeholder ? { placeholder } : {})}
-      className={`orca-input ${textClass("mono-body")}`}
+      className={`orrery-input ${textClass("mono-body")}`}
       spellCheck={false}
       autoComplete="off"
       value={value}
@@ -673,18 +673,18 @@ function LookupLine({
                 ? `Found something there, but not a file ${machine} can run.`
                 : `Not found ${here}.`;
   return (
-    <div className="orca-connect__row" role="status">
+    <div className="orrery-connect__row" role="status">
       <Text
         style="caption"
         className={
           lookup !== undefined && lookup !== "checking" && lookup.state !== "found"
-            ? "orca-connect__caution"
-            : "orca-connect__note"
+            ? "orrery-connect__caution"
+            : "orrery-connect__note"
         }
       >
         {text}
       </Text>
-      <span className="orca-spacer" />
+      <span className="orrery-spacer" />
       <Button size="sm" tone="ghost" disabled={lookup === "checking"} onClick={onRecheck}>
         {lookup === undefined ? "Look for it" : "Recheck"}
       </Button>
@@ -712,7 +712,7 @@ function DeviceSignIn({
   command: string;
   values: Readonly<Record<string, string>>;
 }): JSX.Element | null {
-  const bridge = window.orca.agentConnect;
+  const bridge = window.orrery.agentConnect;
   const [state, setState] = useState<SignIn>({ phase: "idle" });
   /* The newest start: a sign-in cancelled or replaced answers too, and is not shown. */
   const run = useRef(0);
@@ -775,23 +775,23 @@ function DeviceSignIn({
   };
 
   return (
-    <div className="orca-connect__command" role="group" aria-label={`Sign in to ${label}`}>
+    <div className="orrery-connect__command" role="group" aria-label={`Sign in to ${label}`}>
       {state.phase === "waiting" ? (
         <>
-          <div className="orca-connect__row">
+          <div className="orrery-connect__row">
             <Text style="label-strong">Sign in to {label}</Text>
-            <span className="orca-spacer" />
+            <span className="orrery-spacer" />
             <Button size="sm" tone="ghost" onClick={cancel}>
               Cancel sign-in
             </Button>
           </div>
           {state.code ? (
             <>
-              <Text style="caption" as="p" className="orca-connect__note">
+              <Text style="caption" as="p" className="orrery-connect__note">
                 Enter this code on the sign-in page:
               </Text>
-              <div className="orca-connect__row">
-                <Text style="mono-body" className="orca-connect__code" aria-label="Sign-in code">
+              <div className="orrery-connect__row">
+                <Text style="mono-body" className="orrery-connect__code" aria-label="Sign-in code">
                   {state.code}
                 </Text>
                 <Button
@@ -805,31 +805,31 @@ function DeviceSignIn({
               </div>
             </>
           ) : (
-            <Text style="caption" as="p" className="orca-connect__note" role="status">
+            <Text style="caption" as="p" className="orrery-connect__note" role="status">
               Starting {label}&apos;s sign-in…
             </Text>
           )}
           {state.attempt && state.host && (
-            <div className="orca-connect__row">
+            <div className="orrery-connect__row">
               <Button size="sm" onClick={() => void open(state.attempt!)}>
                 Open sign-in page
               </Button>
-              <Text style="caption" className="orca-connect__note">
+              <Text style="caption" className="orrery-connect__note">
                 {state.host}
               </Text>
             </div>
           )}
           {state.code && (
-            <Text style="caption" as="p" className="orca-connect__note" role="status">
+            <Text style="caption" as="p" className="orrery-connect__note" role="status">
               Waiting for you to approve it in your browser.
             </Text>
           )}
         </>
       ) : (
         <>
-          <div className="orca-connect__row">
+          <div className="orrery-connect__row">
             <Text style="label-strong">Sign in from here</Text>
-            <span className="orca-spacer" />
+            <span className="orrery-spacer" />
             <Button
               size="sm"
               disabled={problems.length > 0}
@@ -844,23 +844,23 @@ function DeviceSignIn({
             </Button>
           </div>
           {state.phase === "done" && (
-            <Text style="caption" as="p" className="orca-connect__ok" role="status">
+            <Text style="caption" as="p" className="orrery-connect__ok" role="status">
               {label} is signed in. Save and test checks the connection.
             </Text>
           )}
           {state.phase === "failed" && (
-            <Text style="caption" as="p" className="orca-connect__caution" role="status">
+            <Text style="caption" as="p" className="orrery-connect__caution" role="status">
               {state.message}
             </Text>
           )}
           {state.phase === "idle" && (
-            <Text style="caption" as="p" className="orca-connect__note">
+            <Text style="caption" as="p" className="orrery-connect__note">
               Runs {label}&apos;s own sign-in on this computer and shows its code. {label} keeps what it signs in with;
               the app stores none of it.
             </Text>
           )}
           {state.phase === "idle" && needs.length > 0 && (
-            <Text style="caption" as="p" className="orca-connect__note">
+            <Text style="caption" as="p" className="orrery-connect__note">
               {needs.join(" ")}
             </Text>
           )}
@@ -872,10 +872,10 @@ function DeviceSignIn({
 
 function CommandLine({ label, text, note }: { label: string; text: string; note?: string | undefined }): JSX.Element {
   return (
-    <div className="orca-connect__command">
-      <div className="orca-connect__row">
+    <div className="orrery-connect__command">
+      <div className="orrery-connect__row">
         <Text style="label-strong">{label}</Text>
-        <span className="orca-spacer" />
+        <span className="orrery-spacer" />
         <Button
           size="sm"
           tone="ghost"
@@ -885,9 +885,9 @@ function CommandLine({ label, text, note }: { label: string; text: string; note?
           Copy
         </Button>
       </div>
-      <pre className={`orca-connect__entry ${textClass("mono-body")}`}>{text}</pre>
+      <pre className={`orrery-connect__entry ${textClass("mono-body")}`}>{text}</pre>
       {note && (
-        <Text style="caption" as="p" className="orca-connect__note">
+        <Text style="caption" as="p" className="orrery-connect__note">
           {note}
         </Text>
       )}
@@ -910,7 +910,7 @@ function OutcomeView({
   onRetry: (outcome: Outcome) => void;
 }): JSX.Element | null {
   const editInConfig = onOpen && (
-    <Button size="sm" tone="ghost" onClick={() => onOpen("orca://config")}>
+    <Button size="sm" tone="ghost" onClick={() => onOpen("orrery://config")}>
       Edit in Settings
     </Button>
   );
@@ -930,11 +930,11 @@ function OutcomeView({
       );
     case "refused":
       return (
-        <div className="orca-connect__section" role="alert">
-          <Text style="body" as="p" className="orca-connect__caution">
+        <div className="orrery-connect__section" role="alert">
+          <Text style="body" as="p" className="orrery-connect__caution">
             {outcome.message}
           </Text>
-          <div className="orca-connect__row">
+          <div className="orrery-connect__row">
             <Button size="sm" onClick={() => onRetry(outcome)}>
               Back to the entry
             </Button>
@@ -945,7 +945,7 @@ function OutcomeView({
     case "restart-confirm": {
       const work = outcome.state.work ?? [];
       return (
-        <div className="orca-connect__section" role="status">
+        <div className="orrery-connect__section" role="status">
           <Text style="body" as="p">
             Saved and applied. Restarting the daemon to load it would interrupt {counted(work.length, "item")}:
           </Text>
@@ -959,12 +959,12 @@ function OutcomeView({
     }
     case "restart-manual":
       return (
-        <div className="orca-connect__section" role="status">
+        <div className="orrery-connect__section" role="status">
           <Text style="body" as="p">
             {outcome.message}
           </Text>
-          {outcome.command && <pre className={`orca-connect__entry ${textClass("mono-body")}`}>{outcome.command}</pre>}
-          <div className="orca-connect__row">
+          {outcome.command && <pre className={`orrery-connect__entry ${textClass("mono-body")}`}>{outcome.command}</pre>}
+          <div className="orrery-connect__row">
             <Button size="sm" onClick={() => onRetry(outcome)}>
               Test connection
             </Button>
@@ -974,8 +974,8 @@ function OutcomeView({
     case "test": {
       if (unlisted)
         return (
-          <div className="orca-connect__section" role="alert">
-            <Text style="body" as="p" className="orca-connect__caution">
+          <div className="orrery-connect__section" role="alert">
+            <Text style="body" as="p" className="orrery-connect__caution">
               The daemon does not list {outcome.label} yet. It loads a new agent when it starts again: restart it, then
               test the connection from the agent's card.
             </Text>
@@ -992,7 +992,7 @@ function OutcomeView({
         );
       if (report.outcome === "ok")
         return (
-          <Text style="body" as="p" role="status" className="orca-connect__ok">
+          <Text style="body" as="p" role="status" className="orrery-connect__ok">
             {outcome.label} is connected and ready
             {report.roundTripMs === undefined ? "." : ` (answered in ${report.roundTripMs} ms).`}
           </Text>
@@ -1005,12 +1005,12 @@ function OutcomeView({
           </Text>
         );
       return (
-        <div className="orca-connect__section" role="alert">
-          <Text style="body" as="p" className="orca-connect__caution">
+        <div className="orrery-connect__section" role="alert">
+          <Text style="body" as="p" className="orrery-connect__caution">
             Saved, but the test failed: {report.error.message} The entry is kept. Check the install and sign-in, then
             retry, or edit it in Settings.
           </Text>
-          <div className="orca-connect__row">
+          <div className="orrery-connect__row">
             <Button size="sm" onClick={() => onRetry(outcome)}>
               Retry test
             </Button>

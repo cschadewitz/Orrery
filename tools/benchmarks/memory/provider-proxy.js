@@ -123,7 +123,7 @@ export const UPSTREAM_IDLE_MS = 15 * 60 * 1000;
 export const stagedAs = (stateFile, n) => `${stateFile}.${process.pid}.${n}.next`;
 
 /** The header in which a caller says what a call is for. It is read here and never sent on. */
-export const MARK_HEADER = "x-orca-bench-mark";
+export const MARK_HEADER = "x-orrery-bench-mark";
 /** How many marks a proxy keeps a count for. A call that would be the first of one more is refused. */
 export const MAX_MARKS = 4096;
 const MAX_MARK_LENGTH = 512;
@@ -209,7 +209,7 @@ function openaiUsage(usage) {
 export const PROVIDERS = {
   anthropic: {
     host: "https://api.anthropic.com",
-    keyEnv: "ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY",
+    keyEnv: "ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY",
     paths: { "/v1/messages": { billed: true }, "/v1/messages/count_tokens": { billed: false } },
     queries: ["", "?beta=true"],
     requestHeaders: ["content-type", "accept", "anthropic-version", "anthropic-beta"],
@@ -280,7 +280,7 @@ export const PROVIDERS = {
   },
   openai: {
     host: "https://api.openai.com",
-    keyEnv: "ORCA_MEMORY_BENCH_OPENAI_API_KEY",
+    keyEnv: "ORRERY_MEMORY_BENCH_OPENAI_API_KEY",
     paths: { "/v1/responses": { billed: true } },
     queries: [""],
     requestHeaders: ["content-type", "accept", "openai-beta"],
@@ -433,7 +433,7 @@ function refusal(res, status, type, message) {
   res.writeHead(status, {
     "content-type": "application/json",
     "content-length": Buffer.byteLength(text),
-    "x-orca-provider-proxy": type,
+    "x-orrery-provider-proxy": type,
   });
   res.end(text);
 }
@@ -450,9 +450,9 @@ async function bodyOf(req) {
 }
 
 /** The only thing a stand-in proxy sends where a key goes. No provider's key has this shape. */
-export const STAND_IN_CANARY = /^orca-canary-[0-9a-f]{32}$/;
+export const STAND_IN_CANARY = /^orrery-canary-[0-9a-f]{32}$/;
 /** Where the command line reads that canary from. A provider's key is never read from it. */
-export const STAND_IN_CANARY_ENV = "ORCA_MEMORY_BENCH_STAND_IN_CANARY";
+export const STAND_IN_CANARY_ENV = "ORRERY_MEMORY_BENCH_STAND_IN_CANARY";
 
 const OPTIONS = ["provider", "prices", "ceilingMicroUsd", "socketPath", "stateFile", "job"];
 const onlyOptions = (given, more) => {
@@ -495,7 +495,7 @@ export async function startStandInProxy(options) {
   const { provider, canary, standInHost } = options;
   if (!PROVIDERS[provider]) throw new Error(`unknown provider ${JSON.stringify(provider)}`);
   if (typeof canary !== "string" || !STAND_IN_CANARY.test(canary))
-    throw new Error("a stand-in proxy sends a canary (orca-canary- and 32 hex digits) and nothing else as a key");
+    throw new Error("a stand-in proxy sends a canary (orrery-canary- and 32 hex digits) and nothing else as a key");
   if (typeof standInHost !== "string" || !/^http:\/\/127\.0\.0\.1:\d+$/.test(standInHost))
     throw new Error("a stand-in host must be http://127.0.0.1:<port>");
   return start({ ...options, credential: canary, upstream: new URL(standInHost), standIn: true });

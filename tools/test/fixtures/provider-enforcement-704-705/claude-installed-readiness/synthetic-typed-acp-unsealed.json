@@ -1,10 +1,10 @@
 {
-  "format": "orca.claude-installed-observations/1",
+  "format": "orrery.claude-installed-observations/1",
   "label": "synthetic",
   "run": {
     "runRef": "run-1",
     "provider": "claude",
-    "tool": "orca_fixture_mark",
+    "tool": "orrery_fixture_mark",
     "providerVersion": "2.1.309",
     "adapterVersion": "0.95.0",
     "actionRef": "action-1",

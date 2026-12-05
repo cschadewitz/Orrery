@@ -8,7 +8,7 @@ const read = (name) => readFileSync(`.github/workflows/${name}`, "utf8");
 describe("desktop feed workflows", () => {
   it("never feeds the unsigned release publication output", () => {
     const publish = read("release-publish.yml");
-    expect(publish).not.toMatch(/feed-r2\.sh|ORCA_FEED_|publish-feed/);
+    expect(publish).not.toMatch(/feed-r2\.sh|ORRERY_FEED_|publish-feed/);
   });
 
   it("feeds only a published release's signed artifact, after re-verifying it", () => {
@@ -123,7 +123,7 @@ describe("server bundle channel workflows (#877)", () => {
     expect(server.steps[1].with).toMatchObject({ ref: "main", "persist-credentials": false });
     const order = [
       "hasServer",
-      "python3 -I tools/deploy/orca-release.py fetch-bundle",
+      "python3 -I tools/deploy/orrery-release.py fetch-bundle",
       "refs/tags/v$VERSION^{commit}",
       "tools/deploy/feed-server.js channel",
       "tools/deploy/feed-r2.sh probe",
@@ -179,6 +179,6 @@ describe("server bundle channel workflows (#877)", () => {
       FEED_RINGS: "${{ needs.rings.outputs.rings }}",
       FEED_COMMISSIONED: "${{ (vars.ORRERY_FEED_BUCKET || vars.ORCA_FEED_BUCKET) != '' }}",
     });
-    expect(JSON.stringify(watch)).not.toMatch(/ORCA_FEED_(READER_)?(ACCESS_KEY|SECRET)/);
+    expect(JSON.stringify(watch)).not.toMatch(/ORRERY_FEED_(READER_)?(ACCESS_KEY|SECRET)/);
   });
 });

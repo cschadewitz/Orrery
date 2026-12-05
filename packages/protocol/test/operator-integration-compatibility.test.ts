@@ -1,12 +1,12 @@
 /** Protocol/store boundaries are explicit even when all optional providers are absent. */
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
-import { HelloResultSchema, PROTOCOL_VERSION, isCompatible } from "@orca/protocol";
-import { dispatch, methodsFor, type MethodContext } from "@orca/daemon";
+import { HelloResultSchema, PROTOCOL_VERSION, isCompatible } from "@orrery/protocol";
+import { dispatch, methodsFor, type MethodContext } from "@orrery/daemon";
 import { ConnectionMachine } from "../../app/src/main/connection-state.js";
 
 const previousProtocol = { major: 1, minor: 10 };
-const context: MethodContext = { orcaVersion: "operator-integration-test", capabilities: [] };
+const context: MethodContext = { orreryVersion: "operator-integration-test", capabilities: [] };
 const handshake = (protocol: typeof PROTOCOL_VERSION) =>
   dispatch(
     JSON.stringify({ kind: "request", id: "compatibility", method: "hello", params: { client: "test", protocol } }),
@@ -57,7 +57,7 @@ describe("operator integration compatibility boundary", () => {
   it("marks a protocol 1.10 daemon incompatible in the real app connection machine", () => {
     const oldHello = HelloResultSchema.parse({
       protocol: previousProtocol,
-      orcaVersion: "old-test",
+      orreryVersion: "old-test",
       capabilities: ["runs.read"],
       methods: ["hello", "runs.list"],
     });

@@ -6,12 +6,12 @@
  *
  * Stages:
  * - `incubating`: off by default. Only a developer or a test turns it on, through the
- *   `ORCA_INCUBATING` environment variable (`all`, or flag names separated by commas). Never
+ *   `ORRERY_INCUBATING` environment variable (`all`, or flag names separated by commas). Never
  *   settable from app configuration, so it is off for anyone who does not launch the process
  *   with that override. That is a default, not an authorization boundary: whoever controls the
  *   process environment can reach incubating code.
  * - `experimental`: off unless the owner opts in (the caller passes the opt-in it read, such as a
- *   config switch), or `ORCA_EXPERIMENTAL` names it. `ORCA_EXPERIMENTAL` takes names only:
+ *   config switch), or `ORRERY_EXPERIMENTAL` names it. `ORRERY_EXPERIMENTAL` takes names only:
  *   `all` is reserved to the incubating test switch, so no setting opts into experiments added
  *   after it was written.
  * - `stable`: on. The flag and its checks are removed in the next minor.
@@ -67,7 +67,7 @@ export const FEATURES: readonly FeatureFlag[] = [
     stage: "incubating",
     issue: 1141,
     summary:
-      "Let an agent step give its Claude Agent SDK agent ORCA roles as subagents, each held to its role's rules (held until verified against the real Claude Code).",
+      "Let an agent step give its Claude Agent SDK agent Orrery roles as subagents, each held to its role's rules (held until verified against the real Claude Code).",
   },
   {
     name: "session-fork",
@@ -123,8 +123,8 @@ export function featureRegistry(flags: readonly FeatureFlag[]) {
       const env = context.env ?? (typeof process === "undefined" ? {} : process.env);
       if (flag.stage === "stable") return true;
       if (flag.stage === "experimental")
-        return context.optIns?.[name] === true || named(env.ORCA_EXPERIMENTAL, name, false);
-      return named(env.ORCA_INCUBATING, name, true);
+        return context.optIns?.[name] === true || named(env.ORRERY_EXPERIMENTAL, name, false);
+      return named(env.ORRERY_INCUBATING, name, true);
     },
     /** The flags at a stage, in name order. */
     atStage: (stage: FeatureStage): FeatureFlag[] => {
@@ -134,7 +134,7 @@ export function featureRegistry(flags: readonly FeatureFlag[]) {
 }
 
 /**
- * The owner's opt-ins in a configuration (`experimental:` in `orca.config.yaml`), by flag name,
+ * The owner's opt-ins in a configuration (`experimental:` in `orrery.config.yaml`), by flag name,
  * as `FeatureContext.optIns` takes them. Anything that is not a `true` under a name reads as off.
  */
 export function experimentalOptIns(config: unknown): Record<string, boolean> {

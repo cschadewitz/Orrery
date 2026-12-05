@@ -14,7 +14,7 @@
  */
 import { lstat, readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { OrcaError, WorkflowDefinitionSchema, type WorkflowDefinition } from "@orca/core";
+import { OrreryError, WorkflowDefinitionSchema, type WorkflowDefinition } from "@orrery/core";
 
 import { readPrivateJson, writePrivateJson } from "./protected-file.js";
 import { SQLITE_LEGACY_WORKFLOWS_DIR } from "./sqlite/legacy-fence.js";
@@ -58,7 +58,7 @@ export class FileWorkflowVersionStore implements WorkflowVersionStore {
 
   /**
    * Plain snapshots written before 0.7: `workflows/`, or `workflows.sqlite/` in a store switched
-   * to SQLite, whose `workflows` is a marker that keeps released ORCA versions out (#339,
+   * to SQLite, whose `workflows` is a marker that keeps released Orrery versions out (#339,
    * sqlite/legacy-fence.ts).
    */
   private async legacyDir(): Promise<string> {
@@ -75,7 +75,7 @@ export class FileWorkflowVersionStore implements WorkflowVersionStore {
     const privateValue = await readPrivateJson(this.privateDir, fileName(id, version));
     if (privateValue !== undefined) {
       const parsed = WorkflowDefinitionSchema.safeParse(privateValue);
-      if (!parsed.success) throw new OrcaError("WORKFLOW_INVALID", "protected workflow snapshot is invalid");
+      if (!parsed.success) throw new OrreryError("WORKFLOW_INVALID", "protected workflow snapshot is invalid");
       return parsed.data;
     }
     let raw: string;
@@ -88,7 +88,7 @@ export class FileWorkflowVersionStore implements WorkflowVersionStore {
     try {
       return WorkflowDefinitionSchema.parse(JSON.parse(raw));
     } catch {
-      throw new OrcaError("WORKFLOW_INVALID", "stored workflow snapshot is invalid");
+      throw new OrreryError("WORKFLOW_INVALID", "stored workflow snapshot is invalid");
     }
   }
 

@@ -3,7 +3,7 @@ import { cp, mkdir, mkdtemp, readdir, rm, writeFile, readFile } from "node:fs/pr
 import { createServer, connect, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { fenceDirectory, fencePort } from "@orca/protocol/first-run-fence";
+import { fenceDirectory, fencePort } from "@orrery/protocol/first-run-fence";
 import {
   autobindRange,
   claimFencePorts,
@@ -19,7 +19,7 @@ afterEach(async () => {
   for (const base of bases.splice(0)) await rm(base, { recursive: true, force: true });
 });
 const base = async () => {
-  const path = await mkdtemp(join(process.cwd(), "orca-fence-ports-"));
+  const path = await mkdtemp(join(process.cwd(), "orrery-fence-ports-"));
   bases.push(path);
   return path;
 };
@@ -55,9 +55,9 @@ it("most hashed fence slots overlap Linux's default autobind range, so unselecte
 
 it("selects an empty directory whose slots, under every alias, avoid the autobind range", async () => {
   const root = await base();
-  const path = join(root, "home", "ORCA");
+  const path = join(root, "home", "Orrery");
   await mkdir(path, { recursive: true, mode: 0o700 });
-  const alias = join(root, "renamed", "ORCA");
+  const alias = join(root, "renamed", "Orrery");
   await selectFenceDirectory(path, [alias]);
   const identity = fenceDirectory(path);
   expect(clearOfAutobind(identity, [path, alias])).toBe(true);
@@ -65,7 +65,7 @@ it("selects an empty directory whose slots, under every alias, avoid the autobin
   for (const port of [...fencePorts(identity), ...fencePorts({ ...identity, path: alias })])
     expect(port < low || port > high).toBe(true);
   // Rejected directories never outlive selection.
-  expect(await readdir(join(root, "home"))).toEqual(["ORCA"]);
+  expect(await readdir(join(root, "home"))).toEqual(["Orrery"]);
 });
 
 it("selects a workspace whose first-run fence port, and on request its update-window slots, avoid autobind", async () => {

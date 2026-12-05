@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CHROME_GLYPHS, CONNECTION_PRESENTATION, RUN_STATUSES, STATUS_PRESENTATION, THEMES } from "@orca/design";
+import { CHROME_GLYPHS, CONNECTION_PRESENTATION, RUN_STATUSES, STATUS_PRESENTATION, THEMES } from "@orrery/design";
 import { TypeProof } from "../src/preview/type-proof.js";
 import { BUNDLED_FAMILIES, FALLBACK_STACKS, FONT_STACKS, TYPE_STYLES } from "../src/preview/type-sources.js";
 
@@ -82,14 +82,14 @@ describe("what the proof surface shows", () => {
   it("sets a sample in every type style tokens.json declares, in each theme", () => {
     for (const name of declaredStyles) {
       expect(markup.match(new RegExp(`data-style="${name}"`, "g")), name).toHaveLength(THEMES.length);
-      expect(markup, name).toContain(`orca-text-${name}`);
+      expect(markup, name).toContain(`orrery-text-${name}`);
     }
   });
 
   it("renders every run status as a chip, with its word and its glyph", () => {
     for (const status of RUN_STATUSES) {
       const { word, glyph } = STATUS_PRESENTATION[status];
-      expect(markup, status).toContain(`orca-chip--${status}`);
+      expect(markup, status).toContain(`orrery-chip--${status}`);
       expect(markup, status).toContain(word);
       expect(markup, status).toContain(glyph);
     }
@@ -97,7 +97,7 @@ describe("what the proof surface shows", () => {
 
   it("renders every connection state", () => {
     for (const [state, presentation] of Object.entries(CONNECTION_PRESENTATION)) {
-      expect(markup, state).toContain(`orca-conn--${state}`);
+      expect(markup, state).toContain(`orrery-conn--${state}`);
       expect(markup, state).toContain(presentation.word);
     }
   });
@@ -110,8 +110,8 @@ describe("what the proof surface shows", () => {
   });
 
   it("puts two ids side by side in mono-id, and box drawing in mono-log", () => {
-    expect(markup.match(/class="orca-text-mono-id"/g)?.length ?? 0).toBeGreaterThan(2 * THEMES.length);
-    expect(markup).toContain("orca-text-mono-log");
+    expect(markup.match(/class="orrery-text-mono-id"/g)?.length ?? 0).toBeGreaterThan(2 * THEMES.length);
+    expect(markup).toContain("orrery-text-mono-log");
     /* The rules the stream draws: a frame, a tree guide, and the reconnect seam. */
     for (const rule of ["┌─", "│", "└─", "├─", "── reconnected"]) expect(markup, rule).toContain(rule);
   });

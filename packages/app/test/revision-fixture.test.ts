@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { OpenInputView } from "@orca/protocol";
+import type { OpenInputView } from "@orrery/protocol";
 import type { AdmissionDaemon } from "./smoke/admission-daemon.js";
 import { REVISION_FIXTURE, startRevisionRun } from "./smoke/revision-daemon.js";
 

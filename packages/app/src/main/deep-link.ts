@@ -1,5 +1,5 @@
 /**
- * `orca://` URLs arriving from outside the app, from all three places an operating system
+ * `orrery://` URLs arriving from outside the app, from all three places an operating system
  * can deliver one, folded into a single queue the renderer reads.
  *
  * The three are not alike and that is the whole of this module:
@@ -20,21 +20,21 @@
  * the scheme and hangs the two events off this.
  */
 
-/** The scheme this app registers. `orca://run/…`, one object per URL. */
-export const ORCA_SCHEME = "orca";
+/** The scheme this app registers. `orrery://run/…`, one object per URL. */
+export const ORRERY_SCHEME = "orrery";
 /**
  * The scheme before the rename. Links already written down (notes, tickets, the docs'
- * "Renaming from ORCA" section) keep opening as an alias until v0.10.0. Never written.
+ * "Renaming from Orrery" section) keep opening as an alias until v0.10.0. Never written.
  */
 export const LEGACY_SCHEME = "orca"; // rename-keep: pre-rename URL scheme, read as an alias
 /** Every scheme this app opens, the current one first. */
-export const SCHEMES: readonly string[] = [...new Set([ORCA_SCHEME, LEGACY_SCHEME])];
+export const SCHEMES: readonly string[] = [...new Set([ORRERY_SCHEME, LEGACY_SCHEME])];
 
 const PREFIXES = SCHEMES.map((scheme) => `${scheme}://`);
 const isOurs = (url: string) => PREFIXES.some((prefix) => url.toLowerCase().startsWith(prefix));
 
 /**
- * The first `orca://` URL in a command line, or undefined.
+ * The first `orrery://` URL in a command line, or undefined.
  *
  * A scan rather than "the last argument": Electron's own switches and, in a development
  * build, the path of the app being run are on that command line too, and on Windows a
@@ -47,7 +47,7 @@ export function urlFromArgv(argv: readonly string[]): string | undefined {
 /**
  * The arguments `setAsDefaultProtocolClient` needs for a *development* run, where the
  * executable is Electron itself and the app is an argument to it — without them the OS
- * would register plain Electron as the handler for `orca://`. A packaged app is its own
+ * would register plain Electron as the handler for `orrery://`. A packaged app is its own
  * executable and needs none of this, which is what the undefined answer says.
  */
 export function protocolClientArgs(packaged: boolean, argv: readonly string[]): readonly string[] | undefined {

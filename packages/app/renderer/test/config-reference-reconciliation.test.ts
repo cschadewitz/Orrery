@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { configurationReferenceChoices } from "../src/config/reference-choices.js";
 import { reconcileConfigurationEdits } from "../src/config/reconciliation.js";
-import type { TemplateCatalog } from "@orca/protocol";
+import type { TemplateCatalog } from "@orrery/protocol";
 describe("configuration reference selectors", () => {
   const value = { hosts: [{ id: "local" }], agents: [{ id: "worker", models: [{ id: "model-a", name: "Model a" }] }] };
   it("uses local draft IDs and configured models without probing agents", () => {

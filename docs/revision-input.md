@@ -196,7 +196,7 @@ for an unclaimed record.
   ACP wire-refusal evidence are recorded above; the helper's negotiation tests are
   not end-to-end ACP/MCP acceptance.
 - The reserved core error is `REVISION_STALE`. Until that enum is integrated, the
-  feature service takes an injected `() => OrcaError`; fixtures use existing `RUN_STATE`
+  feature service takes an injected `() => OrreryError`; fixtures use existing `RUN_STATE`
   rather than casting a code absent from the baseline.
 
 ## Reserved integration patch and remaining combined work

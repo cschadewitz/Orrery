@@ -9,8 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { parseWorkflow } from "@orca/core";
-import { WorkflowRenameParamsSchema, type ConfigApplyResult } from "@orca/protocol";
+import { parseWorkflow } from "@orrery/core";
+import { WorkflowRenameParamsSchema, type ConfigApplyResult } from "@orrery/protocol";
 import { ConfigModel } from "../src/config-model.js";
 import { rewriteRefs, WorkflowDraftService, type DraftCaller } from "../src/workflow-drafts.js";
 
@@ -46,10 +46,10 @@ const CONFIG =
 const caller: DraftCaller = { principalId: "casey", read: async () => {}, write: async () => {} };
 
 async function fixture(options: { activation?: "invalid"; oldName?: string; config?: string } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-workflow-rename-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-workflow-rename-"));
   dirs.push(dir);
   await mkdir(join(dir, "workflows", ".layout"), { recursive: true });
-  const configFile = join(dir, "orca.config.yaml");
+  const configFile = join(dir, "orrery.config.yaml");
   await writeFile(configFile, options.config ?? CONFIG);
   const file = join(dir, "workflows", options.oldName ?? "old.yaml");
   const layout = join(dir, "workflows", ".layout", "old.json");

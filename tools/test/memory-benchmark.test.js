@@ -1,6 +1,6 @@
 /**
  * Self-test for the memory benchmark harness (#1388). It runs real benchmark runs end to end
- * with nothing hosted: a real `orca serve` process per run (the CLI sources, bundled once), the
+ * with nothing hosted: a real `orrery serve` process per run (the CLI sources, bundled once), the
  * benchmark's stand-in agent as a real ACP child process, and the stand-in model behind the
  * gateway. So the submission path, the gate, the correction, the metering and the report are
  * the ones a run against real agents uses.
@@ -24,7 +24,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { childBundle } from "@orca/testing/child-bundle";
+import { childBundle } from "@orrery/testing/child-bundle";
 import { ARMS, agentMemory } from "../benchmarks/memory/arms.js";
 import { checkProblems, evaluateCheck } from "../benchmarks/memory/checks.js";
 import {
@@ -66,7 +66,7 @@ import { summarize } from "../benchmarks/memory/summarize.js";
 
 const exec = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
-const scratch = await mkdtemp(join(tmpdir(), "orca-memory-bench-test-"));
+const scratch = await mkdtemp(join(tmpdir(), "orrery-memory-bench-test-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 
 /** A run is a daemon start and several agent processes; the default 30 s is for unit tests. */
@@ -77,11 +77,11 @@ beforeAll(() => {
   const built = childBundle("memory-benchmark-daemon", {
     entries: { main: join(here, "fixtures/memory-benchmark/daemon-entry.js") },
   });
-  if (!built?.main) throw new Error("the ORCA CLI could not be bundled for this run");
+  if (!built?.main) throw new Error("the Orrery CLI could not be bundled for this run");
   cli = built.main;
 });
 
-const orca = () => ({ command: [process.execPath, cli], commit: "0".repeat(40), dirty: false });
+const orrery = () => ({ command: [process.execPath, cli], commit: "0".repeat(40), dirty: false });
 const json = (value) => `${JSON.stringify(value, null, 2)}\n`;
 
 /** A definition directory of the test's own, beside the benchmark's. */
@@ -126,7 +126,7 @@ describe("memory benchmark: runs", () => {
         [
           join(BENCHMARK_DIR, "run.js"),
           ...["--task", "smoke", "--configuration", "stand-in", "--arm", "no-memory", "--seeds", "7"],
-          ...["--orca-cli", cli, "--scratch", join(scratch, "command"), "--output", output, "--summary"],
+          ...["--orrery", cli, "--scratch", join(scratch, "command"), "--output", output, "--summary"],
           ...["--job", join(scratch, "job.json")],
         ],
         { env: { PATH: process.env.PATH ?? "", HOME: scratch } },
@@ -144,8 +144,8 @@ describe("memory benchmark: runs", () => {
       expect(run.key).toEqual({ task: "smoke", configuration: "stand-in", arm: "no-memory", seed: 7 });
       expect(run.status).toBe("complete");
       // Every version the numbers depend on is named.
-      expect(run.orca.commit).toMatch(/^[0-9a-f]{40}$/);
-      expect(run.orca.version).toBe("0.0.0-self-test");
+      expect(run.orrery.commit).toMatch(/^[0-9a-f]{40}$/);
+      expect(run.orrery.version).toBe("0.0.0-self-test");
       expect(run.task).toMatchObject({ revision: "1", digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) });
       expect(run.configuration.workflow).toEqual({ id: "memory-bench-single", version: "1" });
       expect(run.agents).toEqual([
@@ -207,7 +207,7 @@ describe("memory benchmark: runs", () => {
         seeds: [7],
         // Another place on disk, and the same checkout and job as the command's run.
         scratch: join(scratch, "again", "somewhere", "else"),
-        orca: { ...orca(), commit: run.orca.commit, dirty: run.orca.dirty },
+        orrery: { ...orrery(), commit: run.orrery.commit, dirty: run.orrery.dirty },
         job: first.job,
       });
       expect(validateReport(again)).toEqual([]);
@@ -236,7 +236,7 @@ describe("memory benchmark: runs", () => {
         arms: ["no-memory"],
         seeds: [1],
         scratch: join(scratch, "breaks-runs"),
-        orca: orca(),
+        orrery: orrery(),
       });
       expect(validateReport(report)).toEqual([]);
       const [run] = report.runs;
@@ -282,7 +282,7 @@ describe("memory benchmark: runs", () => {
         arms: ["no-memory"],
         seeds: [1],
         scratch: join(scratch, "untidy-runs"),
-        orca: orca(),
+        orrery: orrery(),
         start: {
           async daemon(given) {
             const real = await startDaemon(given);
@@ -309,7 +309,7 @@ describe("memory benchmark: runs", () => {
       expect(validateReport(report)).toEqual([]);
       const [tidy, untidy] = report.runs;
       const both = [
-        "stopping the ORCA daemon: the daemon would not close",
+        "stopping the Orrery daemon: the daemon would not close",
         "closing the model gateway: the gateway would not close",
       ];
       // Nothing else went wrong: the cleanup failure is the reason, and the request's result is kept.
@@ -344,7 +344,7 @@ describe("memory benchmark: runs", () => {
         arms: ["no-memory"],
         seeds: [1, 2],
         scratch: runs,
-        orca: orca(),
+        orrery: orrery(),
         log(line) {
           lines.push(line);
           // After the first run, a file takes the place of the scratch directory: nothing can be made in it.
@@ -378,7 +378,7 @@ describe("memory benchmark: runs", () => {
         arms: ["no-memory"],
         seeds: [1],
         scratch: runs,
-        orca: orca(),
+        orrery: orrery(),
         ...over,
       });
     await expect(ask({ tasks: ["smoke", "no-such-task"], arms: ["no-memory", "no-such-arm"] })).rejects.toThrow(
@@ -409,7 +409,7 @@ describe("memory benchmark: runs", () => {
         arms: ["no-memory"],
         seeds: [1, 2, 3],
         scratch: runs,
-        orca: orca(),
+        orrery: orrery(),
         stopAfterMinutes: 2,
         now: () => clock.shift(),
         start: { daemon: (...given) => (daemons++, startDaemon(...given)), gateway: startGateway },
@@ -449,7 +449,7 @@ describe("memory benchmark: runs", () => {
         arms: ["no-memory", "agent-memory"],
         seeds: [1],
         scratch: runs,
-        orca: orca(),
+        orrery: orrery(),
         start: {
           daemon: () => {
             throw new Error("a daemon was started");
@@ -481,7 +481,7 @@ describe("memory benchmark: runs", () => {
         [
           join(BENCHMARK_DIR, "run.js"),
           ...["--task", "smoke", "--configuration", "stand-in", "--arm", "no-memory", "--seeds", "1,2"],
-          ...["--orca-cli", cli, "--scratch", join(scratch, "command-with-no-time"), "--output", output],
+          ...["--orrery", cli, "--scratch", join(scratch, "command-with-no-time"), "--output", output],
           ...["--stop-after-minutes", stopAfter],
         ],
         { encoding: "utf8", env: { PATH: process.env.PATH ?? "", HOME: scratch } },
@@ -567,7 +567,7 @@ describe("memory benchmark: runs", () => {
       arms: ["no-memory"],
       seeds: [1],
       scratch: join(scratch, "versions-expected-runs"),
-      orca: orca(),
+      orrery: orrery(),
       start: {
         daemon: () => started.push("daemon"),
         gateway: () => started.push("gateway"),
@@ -603,7 +603,7 @@ describe("memory benchmark: runs", () => {
   });
 
   it("stops a daemon that came up and then could not be used", async () => {
-    // A stand-in for `orca serve` that says it is listening, names a token file that is not
+    // A stand-in for `orrery serve` that says it is listening, names a token file that is not
     // there, and would stay up for ever.
     const dir = join(scratch, "half-started");
     await mkdir(dir, { recursive: true });
@@ -611,10 +611,10 @@ describe("memory benchmark: runs", () => {
     await writeFile(
       fake,
       [
-        "// Says what `orca serve` says once it is ready, then stays up.",
+        "// Says what `orrery serve` says once it is ready, then stays up.",
         'const { writeFileSync } = require("node:fs");',
         'writeFileSync("pid", String(process.pid));',
-        'console.log("orca daemon listening on http://127.0.0.1:1 (test)");',
+        'console.log("orrery daemon listening on http://127.0.0.1:1 (test)");',
         'console.log("authentication: token; local token file: " + process.cwd() + "/no-such-token");',
         "setInterval(() => {}, 1000);",
         "",
@@ -622,7 +622,7 @@ describe("memory benchmark: runs", () => {
     );
     await expect(
       startDaemon({ command: [process.execPath, fake], cwd: dir, env: { PATH: process.env.PATH ?? "" } }),
-    ).rejects.toThrow(/the ORCA daemon started, and its token file could not be read: ENOENT/);
+    ).rejects.toThrow(/the Orrery daemon started, and its token file could not be read: ENOENT/);
     const pid = Number(await readFile(join(dir, "pid"), "utf8"));
     expect(pid).toBeGreaterThan(0);
     expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
@@ -644,7 +644,7 @@ describe("memory benchmark: runs", () => {
         arms: ["no-memory"],
         seeds: [1, 2],
         scratch: join(scratch, "isolated-runs"),
-        orca: orca(),
+        orrery: orrery(),
         hooks: {
           async prepared(dirs) {
             const places = [dirs.workspace, dirs.store, dirs.home, dirs.agentHome("stand-in")];
@@ -652,7 +652,7 @@ describe("memory benchmark: runs", () => {
             for (const place of places) expect(existsSync(join(place, marker))).toBe(false);
             for (const earlier of seen) expect(existsSync(earlier.root)).toBe(false);
             expect(seen.map((earlier) => earlier.root)).not.toContain(dirs.root);
-            // The store is planted in once the daemon has made it: ORCA refuses to start on a
+            // The store is planted in once the daemon has made it: Orrery refuses to start on a
             // store directory it did not lay out itself.
             for (const place of places.filter((each) => each !== dirs.store)) {
               await mkdir(place, { recursive: true });
@@ -703,15 +703,15 @@ describe("memory benchmark: runs", () => {
         seeds: [1],
         scratch: join(scratch, "unversioned-runs"),
       };
-      const noAgentVersion = await runBenchmark({ ...options, configurations: ["unversioned"], orca: orca() });
+      const noAgentVersion = await runBenchmark({ ...options, configurations: ["unversioned"], orrery: orrery() });
       const noCommit = await runBenchmark({
         ...options,
         configurations: ["stand-in"],
-        orca: { ...orca(), commit: undefined, dirty: undefined },
+        orrery: { ...orrery(), commit: undefined, dirty: undefined },
       });
       for (const [report, what] of [
         [noAgentVersion, "agent unversioned's version"],
-        [noCommit, "the ORCA commit"],
+        [noCommit, "the Orrery commit"],
       ]) {
         expect(validateReport(report)).toEqual([]);
         const [run] = report.runs;
@@ -749,7 +749,7 @@ describe("memory benchmark: runs", () => {
         arms: [...ARMS.keys()],
         seeds: [1],
         scratch: join(scratch, "pair-runs"),
-        orca: orca(),
+        orrery: orrery(),
       });
       expect(validateReport(report)).toEqual([]);
       expect(report.runs.map((run) => [run.key.arm, run.status])).toEqual(
@@ -801,7 +801,7 @@ describe("memory benchmark: definitions", () => {
     expect(digestDirectory(join(dir, "one"))).not.toBe(before);
   });
 
-  it("pins Claude Code and Codex to the versions ORCA's own acceptance runs use", async () => {
+  it("pins Claude Code and Codex to the versions Orrery's own acceptance runs use", async () => {
     const shipped = loadDefinitions();
     const workflow = async (name) => readFile(join(here, "../../.github/workflows", name), "utf8");
     const pin = (text, name) => new RegExp(`^  ${name}: (\\S+)$`, "m").exec(text)?.[1];
@@ -1008,7 +1008,7 @@ describe("memory benchmark: definitions", () => {
     expect(() => prepareAgentsDirectory(project)).toThrow("holds another package");
     writeFileSync(join(project, "package.json"), "not json");
     expect(() => prepareAgentsDirectory(project)).toThrow("holds another package");
-    writeFileSync(join(project, "package.json"), '"orca-memory-benchmark-agents"');
+    writeFileSync(join(project, "package.json"), '"orrery-memory-benchmark-agents"');
     expect(() => prepareAgentsDirectory(project)).toThrow("holds another package");
     writeFileSync(join(project, "package.json"), theirs);
 
@@ -1299,7 +1299,7 @@ describe("memory benchmark: the scripted person and the checks", () => {
 });
 
 describe("memory benchmark: the stand-in model and the gateway", () => {
-  const prompt = (body) => `<!-- memory-bench step=work -->\n${body}\n\n- **report** at \`/run/ws/.orca/report.md\`\n`;
+  const prompt = (body) => `<!-- memory-bench step=work -->\n${body}\n\n- **report** at \`/run/ws/.orrery/report.md\`\n`;
   const scripted = (standIn) => ({ requests: [{ id: "r", standIn }] });
   const ask = (model, body) =>
     model.handle({
@@ -1320,7 +1320,7 @@ describe("memory benchmark: the stand-in model and the gateway", () => {
     };
     const model = standInModel({ task: scripted(standIn), seed: 1, root: "/run" });
     const naive = ask(model, "Add a.js.");
-    expect(written(naive)).toEqual({ "a.js": "bad", "/run/ws/.orca/report.md": expect.stringContaining("naive") });
+    expect(written(naive)).toEqual({ "a.js": "bad", "/run/ws/.orrery/report.md": expect.stringContaining("naive") });
     expect(naive.body.stop_reason).toBe("tool_use");
     expect(naive).toMatchObject({ status: 200, model: STAND_IN_MODEL });
     expect(written(ask(model, "Add a.js.\n\nHuman revision\nWe indent with TWO SPACES."))["a.js"]).toBe("good");
@@ -1333,7 +1333,7 @@ describe("memory benchmark: the stand-in model and the gateway", () => {
         messages: [{ role: "user", content: prompt("two spaces").replace("step=work", "step=review") }],
       },
     });
-    expect(Object.keys(written(review))).toEqual(["/run/ws/.orca/report.md"]);
+    expect(Object.keys(written(review))).toEqual(["/run/ws/.orrery/report.md"]);
     // After its tools ran, it ends the turn.
     const after = model.handle({
       requestIndex: 0,
@@ -1389,7 +1389,7 @@ describe("memory benchmark: the stand-in model and the gateway", () => {
     const model = standInModel({ task: scripted(standIn), seed: 1, root: "/run" });
     const step =
       "<!-- memory-bench step=work -->\nYou are working in the repository at `/run/ws`. Two spaces.\n\n" +
-      "- **report** at `/run/ws/.orca/report.md`\n";
+      "- **report** at `/run/ws/.orrery/report.md`\n";
     // Claude Code puts notes of its own around the step's prompt, in one user message.
     const user = {
       role: "user",
@@ -1429,7 +1429,7 @@ describe("memory benchmark: the stand-in model and the gateway", () => {
     // A workspace path is put under the repository the prompt names; an absolute one stays.
     expect(inputs).toEqual([
       { file_path: "/run/ws/a.js", content: "good" },
-      { file_path: "/run/ws/.orca/report.md", content: expect.stringContaining("informed") },
+      { file_path: "/run/ws/.orrery/report.md", content: expect.stringContaining("informed") },
     ]);
     expect(answer.events.at(-2).data.delta.stop_reason).toBe("tool_use");
     expect(answer).toMatchObject({ status: 200, model: STAND_IN_MODEL });
@@ -1523,7 +1523,7 @@ describe("memory benchmark: the stand-in model and the gateway", () => {
     const message = (role, text) => ({ type: "message", role, content: [{ type: "input_text", text }] });
     const step =
       `<!-- memory-bench step=work -->\nYou are working in the repository at \`${dir}\`.\n\n` +
-      `- **report** at \`${join(dir, ".orca/it's/report.md")}\`\n`;
+      `- **report** at \`${join(dir, ".orrery/it's/report.md")}\`\n`;
     const tools = [
       { type: "function", name: "exec_command" },
       { type: "custom", name: "apply_patch" },
@@ -1550,7 +1550,7 @@ describe("memory benchmark: the stand-in model and the gateway", () => {
     await exec("sh", ["-c", cmd], { cwd: workdir });
     // The content arrives byte for byte, whatever the shell would have made of it.
     expect(await readFile(join(dir, "src/a b.js"), "utf8")).toBe('it\'s "good"\n$HOME `x`\n');
-    expect(await readFile(join(dir, ".orca/it's/report.md"), "utf8")).toContain("informed");
+    expect(await readFile(join(dir, ".orrery/it's/report.md"), "utf8")).toContain("informed");
     expect(answer).toMatchObject({ status: 200, model: STAND_IN_MODEL });
     expect(answer.events[2].data.response.usage).toMatchObject({
       input_tokens: answer.usage.input,
@@ -1810,7 +1810,7 @@ describe("memory benchmark: the report", () => {
       configuration: { id: "c", workflow: { id: "w", version: "1" }, roles: { worker: "a" } },
       arm: { id: "no-memory", carries: [], agents: { a: { memory: "off" } } },
       seed: 1,
-      orca: { commit: "abc", dirty: false, version: "0.8.0", protocol: "2.13" },
+      orrery: { commit: "abc", dirty: false, version: "0.8.0", protocol: "2.13" },
       agents: [
         { id: "a", provider: "p", versions: { agent: "1", adapter: "2" }, model: { requested: "m", observed: ["m"] } },
       ],
@@ -1940,8 +1940,8 @@ describe("memory benchmark: the report", () => {
         ["report.runs[0].calls is not a record of calls"],
       ]);
     // What a shape cannot say: a complete run names every version and ran every request.
-    expect(problems((run) => void (run.orca.commit = null))).toEqual([
-      "report.runs[0] is complete without the ORCA commit",
+    expect(problems((run) => void (run.orrery.commit = null))).toEqual([
+      "report.runs[0] is complete without the Orrery commit",
     ]);
     expect(problems((run) => void (run.agents[0].versions.adapter = null))).toEqual([
       "report.runs[0] is complete without agent a's adapter version",
@@ -2110,7 +2110,7 @@ describe("memory benchmark: the report", () => {
     expect(totalsOf([])).toMatchObject({ costMicroUsd: null, leakProbes: { expected: 0, complete: 0 }, leaks: null });
     const summary = summarize([report(), report((run) => void (run.key.seed = run.seed = 2))]);
     expect(summary).toContain("| c | no-memory | 2 of 2 complete | 4 | 100.0% | 100.0% | 0.00 | 15 | 1.00 | 0 |");
-    expect(summary).toContain("- c: ORCA 0.8.0 at `abc`; a 1 (adapter 2, model m)");
+    expect(summary).toContain("- c: Orrery 0.8.0 at `abc`; a 1 (adapter 2, model m)");
     expect(summary).toContain("Tasks: t revision 1. Seeds: 1, 2.");
     // Leaks and what counts toward the gate are said in words, not left to a missing column.
     expect(summary).toContain("Leaks: not measured. No request of these runs is a leak probe.");

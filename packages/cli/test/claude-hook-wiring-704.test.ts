@@ -1,5 +1,5 @@
 /**
- * The session factory installs ORCA's Claude pre-tool hook (#704): it hands every local
+ * The session factory installs Orrery's Claude pre-tool hook (#704): it hands every local
  * session of an opted-in agent a `sessionMeta` that, once the agent turns out to be the Claude
  * ACP adapter at a verified version, writes the hook's context file into the store's private
  * directory and returns the settings that run the hook with it. Every opted-in session it
@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, SshHostSchema, silentLogger, type Logger } from "@orca/core";
+import { AgentSpecSchema, SshHostSchema, silentLogger, type Logger } from "@orrery/core";
 import {
   CLAUDE_HOOK_VERIFIED_ADAPTERS,
   CLAUDE_HOOK_VERIFIED_PAIRS,
@@ -29,13 +29,13 @@ import {
   type AgentSession,
   type HostIpcInventory,
   type OpenSessionOptions,
-} from "@orca/agents";
-import { childBundle } from "@orca/testing/child-bundle";
-import { makeSessionFactory, NATIVE_TOOL_HOOK_EXPERIMENTAL, orcaProtectedPaths } from "../src/bootstrap.js";
+} from "@orrery/agents";
+import { childBundle } from "@orrery/testing/child-bundle";
+import { makeSessionFactory, NATIVE_TOOL_HOOK_EXPERIMENTAL, orreryProtectedPaths } from "../src/bootstrap.js";
 
 const dirs: string[] = [];
 // The hook's own wiring, with project memory off; the #1399 cases below turn it on.
-beforeEach(() => vi.stubEnv("ORCA_INCUBATING", ""));
+beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", ""));
 afterEach(async () => {
   vi.unstubAllEnvs();
   for (const d of dirs.splice(0)) await rm(d, { recursive: true, force: true });
@@ -53,11 +53,11 @@ async function setup(
   agentInfo: { name: string; version: string } | undefined,
   agent: Record<string, unknown> = {},
   /** `null`: a build with no hook program. */
-  script: string | null = "/opt/orca/claude-pre-tool-hook.mjs",
+  script: string | null = "/opt/orrery/claude-pre-tool-hook.mjs",
   platform: NodeJS.Platform = "linux",
   /**
    * The runtime process the session-start attestation names, and the digest of the image
-   * ORCA finds that process running (`error`: ORCA cannot attest it); `null`, nothing (the
+   * Orrery finds that process running (`error`: Orrery cannot attest it); `null`, nothing (the
    * attestation never ran, as on the Codex path, which has no session-start hook).
    */
   runtime: { pid: number; image: { sha256: string } | { error: string } } | null = {
@@ -67,13 +67,13 @@ async function setup(
   codexOpts: {
     /** The adapter's ACP extension method, which the Codex path asks for its hook listing. */
     ext?: (method: string, params: Record<string, unknown>) => Promise<unknown>;
-    /** The Codex process ORCA finds under the agent, and the digest of the image it runs. */
+    /** The Codex process Orrery finds under the agent, and the digest of the image it runs. */
     codex?: { pid: number; image: { sha256: string } | { error: string } } | { error: string } | undefined;
     /** The program the hook command runs; the real `node` where the test runs the hook. */
     runtimeBin?: string;
-    /** The environment ORCA reads off the Codex process for its startup probe. */
+    /** The environment Orrery reads off the Codex process for its startup probe. */
     environment?: (pid: number) => Promise<NodeJS.ProcessEnv | { error: string }>;
-    /** The shell ORCA runs its startup probe in, as Codex would run the hook. */
+    /** The shell Orrery runs its startup probe in, as Codex would run the hook. */
     shell?: () => { program: string; args: string[] } | { error: string };
     /** The session's cancellation, as the ACP session hands it to `sessionMeta`. */
     signal?: AbortSignal;
@@ -94,7 +94,7 @@ async function setup(
       throw new Error(`no ${method}`);
     });
   const codex = codexOpts.codex ?? { pid: CODEX_PID, image: { sha256: CODEX_PINNED } };
-  const dir = await mkdtemp(join(tmpdir(), "orca-704-wiring-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-704-wiring-"));
   dirs.push(dir);
   let opened = 0;
   let closedByFactory = 0;
@@ -102,7 +102,7 @@ async function setup(
   const closed = new Promise<void>((r) => (resolveClosed = r));
   const seen: { options?: OpenSessionOptions; meta?: Record<string, unknown> | undefined } = {};
   const factory = makeSessionFactory(
-    { configDir: dir, storeDir: ".orca" },
+    { configDir: dir, storeDir: ".orrery" },
     async (options) => {
       opened++;
       seen.options = options;
@@ -123,7 +123,7 @@ async function setup(
       }
       return {
         closed,
-        // In Manual mode already, as ORCA runs Claude (claude-mode.ts).
+        // In Manual mode already, as Orrery runs Claude (claude-mode.ts).
         configOptions: [
           {
             id: "mode",
@@ -143,7 +143,7 @@ async function setup(
       script: script ?? undefined,
       platform,
       arch: "x64",
-      // ORCA's own evidence, faked: only the attested process under the agent ORCA started.
+      // Orrery's own evidence, faked: only the attested process under the agent Orrery started.
       imageDigest: async (pid, agentPid) => {
         if (agentPid !== AGENT_PID) return { error: "not under the agent" };
         if (runtime && pid === runtime.pid) return runtime.image;
@@ -182,7 +182,7 @@ async function setup(
       }),
       cwd: join(dir, "work"),
     });
-  const hookDir = join(dir, ".orca", "private-execution", "tool-hooks");
+  const hookDir = join(dir, ".orrery", "private-execution", "tool-hooks");
   /** The context files left behind; none, once a session is refused or closed. */
   const left = () =>
     readdir(hookDir).catch((e: NodeJS.ErrnoException) => (e.code === "ENOENT" ? [] : Promise.reject(e)));
@@ -217,19 +217,19 @@ describe("installing the hook", () => {
       permissionFiles: [permissionPolicyPath(t.dir)],
       workspaceCwd: join(t.dir, "work"),
       protectedPaths: {
-        ...orcaProtectedPaths({ configDir: t.dir, storeDir: ".orca" }),
+        ...orreryProtectedPaths({ configDir: t.dir, storeDir: ".orrery" }),
         // The hook program itself is read-only to the agent's native tools.
         readOnly: [
-          ...orcaProtectedPaths({ configDir: t.dir, storeDir: ".orca" }).readOnly,
-          "/opt/orca/claude-pre-tool-hook.mjs",
+          ...orreryProtectedPaths({ configDir: t.dir, storeDir: ".orrery" }).readOnly,
+          "/opt/orrery/claude-pre-tool-hook.mjs",
         ],
       },
       // A fresh key per session, for the Codex startup probe's receipt.
       probeKey: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
     // The context lives under a directory no agent may read (C4-01).
-    expect(orcaProtectedPaths({ configDir: t.dir, storeDir: ".orca" }).noAccess).toContain(
-      join(t.dir, ".orca", "private-execution"),
+    expect(orreryProtectedPaths({ configDir: t.dir, storeDir: ".orrery" }).noAccess).toContain(
+      join(t.dir, ".orrery", "private-execution"),
     );
     expect(t.seen.meta).toEqual({
       claudeCode: {
@@ -242,7 +242,7 @@ describe("installing the hook", () => {
                     {
                       type: "command",
                       command: "/usr/bin/node",
-                      args: ["/opt/orca/claude-pre-tool-hook.mjs", "--attest", file],
+                      args: ["/opt/orrery/claude-pre-tool-hook.mjs", "--attest", file],
                       timeout: 10,
                     },
                   ],
@@ -255,7 +255,7 @@ describe("installing the hook", () => {
                     {
                       type: "command",
                       command: "/usr/bin/node",
-                      args: ["/opt/orca/claude-pre-tool-hook.mjs", file],
+                      args: ["/opt/orrery/claude-pre-tool-hook.mjs", file],
                       timeout: 10,
                       onFailure: "block",
                     },
@@ -267,7 +267,7 @@ describe("installing the hook", () => {
         },
       },
     });
-    // ORCA serves a Claude session's MCP servers itself (#704); a Codex session keeps its own.
+    // Orrery serves a Claude session's MCP servers itself (#704); a Codex session keeps its own.
     const relay = t.seen.options?.relayMcpServers;
     expect(typeof relay).toBe("function");
     if (typeof relay === "function") {
@@ -293,7 +293,7 @@ describe("installing the hook", () => {
   });
 
   it.each([
-    ["another adapter", { name: "orca-scripted-agent", version: "1.0.0" }, "does not take ORCA's hook"],
+    ["another adapter", { name: "orrery-scripted-agent", version: "1.0.0" }, "does not take Orrery's hook"],
     ["an agent that does not say who it is", undefined, "did not say"],
     [
       "a Claude adapter older than the verified one",
@@ -316,14 +316,14 @@ describe("installing the hook", () => {
 
   it.each([
     ["did not report itself", null, "did not report itself"],
-    ["runs another image", { pid: RUNTIME_PID, image: { sha256: "0".repeat(64) } }, "is not the one ORCA verified"],
+    ["runs another image", { pid: RUNTIME_PID, image: { sha256: "0".repeat(64) } }, "is not the one Orrery verified"],
     [
-      "is not a process under the agent ORCA started",
-      { pid: RUNTIME_PID, image: { error: "process 4343 is not running under the agent ORCA started" } },
+      "is not a process under the agent Orrery started",
+      { pid: RUNTIME_PID, image: { error: "process 4343 is not running under the agent Orrery started" } },
       "could not attest",
     ],
   ] as const)("refuses the started session, before any work, when the runtime %s", async (_what, runtime, why) => {
-    const t = await setup(CLAUDE, {}, "/opt/orca/claude-pre-tool-hook.mjs", "linux", runtime);
+    const t = await setup(CLAUDE, {}, "/opt/orrery/claude-pre-tool-hook.mjs", "linux", runtime);
     await expect(t.open()).rejects.toMatchObject({ code: "NOT_SUPPORTED", message: expect.stringContaining(why) });
     expect(t.opened()).toBe(1);
     expect(t.closedByFactory()).toBe(1);
@@ -331,7 +331,7 @@ describe("installing the hook", () => {
   });
 
   it("refuses a platform the acceptance test does not cover", async () => {
-    const t = await setup(CLAUDE, {}, "/opt/orca/claude-pre-tool-hook.mjs", "win32");
+    const t = await setup(CLAUDE, {}, "/opt/orrery/claude-pre-tool-hook.mjs", "win32");
     await expect(t.open()).rejects.toMatchObject({
       code: "NOT_SUPPORTED",
       message: expect.stringContaining("not win32"),
@@ -373,7 +373,7 @@ describe("installing the hook", () => {
 
   it("installs nothing and refuses nothing unless the agent opts in", async () => {
     for (const choice of [{ nativeToolHook: "off" }, { nativeToolHook: undefined }]) {
-      for (const info of [CLAUDE, { name: "orca-scripted-agent", version: "1.0.0" }, undefined]) {
+      for (const info of [CLAUDE, { name: "orrery-scripted-agent", version: "1.0.0" }, undefined]) {
         const off = await setup(info, choice);
         await off.open();
         // Only the mode pin's note of which agent it is: no metadata reaches the agent.
@@ -386,7 +386,7 @@ describe("installing the hook", () => {
   });
 
   it("with project memory on, sets Claude Code's memory switch beside the hook's settings (#1399)", async () => {
-    vi.stubEnv("ORCA_INCUBATING", "project-memory");
+    vi.stubEnv("ORRERY_INCUBATING", "project-memory");
     try {
       const t = await setup(CLAUDE);
       const session = await t.open();
@@ -592,7 +592,7 @@ describe("installing the hook in Codex (#705)", () => {
   );
 
   it.skipIf(process.platform === "win32")("refuses when the hook does not block as Codex would run it", async () => {
-    const t = await codexSetup({}, { script: join(tmpdir(), "orca-705-no-such-hook.mjs") });
+    const t = await codexSetup({}, { script: join(tmpdir(), "orrery-705-no-such-hook.mjs") });
     await expect(t.open()).rejects.toMatchObject({
       code: "NOT_SUPPORTED",
       message: expect.stringContaining("did not block"),
@@ -603,7 +603,7 @@ describe("installing the hook in Codex (#705)", () => {
   it.skipIf(script === undefined || process.platform === "win32")(
     "runs its startup check in the environment read off the Codex process, not the daemon's",
     async () => {
-      const dir = await mkdtemp(join(tmpdir(), "orca-705-env-"));
+      const dir = await mkdtemp(join(tmpdir(), "orrery-705-env-"));
       dirs.push(dir);
       const shell = join(dir, "sh");
       const seenEnv = join(dir, "seen");
@@ -637,7 +637,7 @@ describe("installing the hook in Codex (#705)", () => {
     const started = Date.now();
     await expect(t.open()).rejects.toMatchObject({
       code: "NOT_SUPPORTED",
-      message: expect.stringMatching(/session ended before ORCA's startup checks of the hook finished/),
+      message: expect.stringMatching(/session ended before Orrery's startup checks of the hook finished/),
     });
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(await t.left()).toEqual([]);
@@ -650,7 +650,7 @@ describe("installing the hook in Codex (#705)", () => {
     const started = Date.now();
     await expect(t.open(undefined, run.signal)).rejects.toMatchObject({
       code: "CANCELLED",
-      message: expect.stringMatching(/run was cancelled while ORCA checked the agent's hook/),
+      message: expect.stringMatching(/run was cancelled while Orrery checked the agent's hook/),
     });
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(await t.left()).toEqual([]);
@@ -667,7 +667,7 @@ describe("installing the hook in Codex (#705)", () => {
     expect(await t.left()).toEqual([]);
   });
 
-  it("refuses when ORCA does not know which shell Codex would run the hook in", async () => {
+  it("refuses when Orrery does not know which shell Codex would run the hook in", async () => {
     const t = await codexSetup({}, { shell: () => ({ error: "this account's login shell is /usr/bin/fish" }) });
     await expect(t.open()).rejects.toMatchObject({
       code: "NOT_SUPPORTED",
@@ -691,7 +691,7 @@ describe("installing the hook in Codex (#705)", () => {
   it.skipIf(process.platform === "win32")(
     "says how the startup check failed, in the refusal and its details",
     async () => {
-      const t = await codexSetup({}, { script: join(tmpdir(), "orca-705-no-such-hook.mjs") });
+      const t = await codexSetup({}, { script: join(tmpdir(), "orrery-705-no-such-hook.mjs") });
       const error = (await t.open().then(
         () => ({ message: "it opened" }),
         (e: unknown) => e,
@@ -712,11 +712,11 @@ describe("installing the hook in Codex (#705)", () => {
     [
       "runs another image",
       { pid: CODEX_PID, image: { sha256: "0".repeat(64) } },
-      "is not the one ORCA verified with adapter",
+      "is not the one Orrery verified with adapter",
     ],
     [
       "cannot be attested",
-      { pid: CODEX_PID, image: { error: "process 4444 is not running under the agent ORCA started" } },
+      { pid: CODEX_PID, image: { error: "process 4444 is not running under the agent Orrery started" } },
       "could not attest",
     ],
     ["cannot be found", { error: "no Codex app-server runs under the adapter" }, "could not tell which Codex"],
@@ -740,7 +740,7 @@ describe("installing the hook in Codex (#705)", () => {
   it.skipIf(script === undefined || process.platform === "win32")(
     "with project memory on, hands Codex its memories switch in the same CODEX_CONFIG as the hook (#1399)",
     async () => {
-      vi.stubEnv("ORCA_INCUBATING", "project-memory");
+      vi.stubEnv("ORRERY_INCUBATING", "project-memory");
       try {
         const t = await codexSetup();
         const session = await t.open();

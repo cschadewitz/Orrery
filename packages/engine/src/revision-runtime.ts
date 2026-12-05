@@ -6,7 +6,7 @@ import { z } from "zod";
 import {
   applyEvent,
   newId,
-  OrcaError,
+  OrreryError,
   reduceRun,
   systemClock,
   validateWorkflowInputs,
@@ -14,10 +14,10 @@ import {
   validateRevisionCapability,
   type Clock,
   type EventJournalCorrelation,
-  type OrcaEvent,
+  type OrreryEvent,
   type RunState,
-} from "@orca/core";
-import { executionEvents, unavailable, type Stores } from "@orca/store";
+} from "@orrery/core";
+import { executionEvents, unavailable, type Stores } from "@orrery/store";
 import { RevisionDelivery, type RevisionDeliveryTarget, type RevisionHandoff } from "./revision-delivery.js";
 import {
   RunRevisionJournal,
@@ -149,13 +149,13 @@ function publicationGuardId(runId: string, entry: RevisionJournalEntry): string 
   const record = entry.kind === "commit" ? entry.change.record : entry.record;
   return versionGuardAddress(runId, record.receipt.target.destinationId, consumedVersion(entry));
 }
-function publicationUncertain(entry: RevisionJournalEntry, operationId?: string): OrcaError {
+function publicationUncertain(entry: RevisionJournalEntry, operationId?: string): OrreryError {
   const operation =
     operationId ??
     (entry.kind === "boundary"
       ? undefined
       : (entry.kind === "commit" ? entry.change.record : entry.record).provenance.operationId);
-  return new OrcaError("RUN_STATE", "Revision publication is uncertain; its authoritative marker is unavailable", {
+  return new OrreryError("RUN_STATE", "Revision publication is uncertain; its authoritative marker is unavailable", {
     reason: "revision-publication-uncertain",
     ...(operation ? { operationId: operation } : {}),
   });
@@ -180,7 +180,7 @@ function metadata(entry: RevisionJournalEntry) {
     ...(entry.kind === "commit" && entry.change.decision ? { decision: entry.change.decision } : {}),
   };
 }
-function decode(event: OrcaEvent): RevisionJournalEntry {
+function decode(event: OrreryEvent): RevisionJournalEntry {
   try {
     if (event.type !== "revision.recorded" || !event.executionPayloadRef) throw unavailable();
     const entry = envelopeSchema.parse(event.payload.entry).entry as RevisionJournalEntry;
@@ -332,7 +332,7 @@ export interface RevisionRuntimeOptions {
   /** Live execution + run/resource + revision-content authorization; never a cached grant. */
   authorizeExecution(runId: string): Promise<void>;
   clock?: Clock;
-  stale?: () => OrcaError;
+  stale?: () => OrreryError;
 }
 
 /** Observation limits refuse an uncertain read; they never describe an empty boundary. */
@@ -344,16 +344,16 @@ interface RevisionObservation {
   state: RunState;
 }
 const observationUncertain = () =>
-  new OrcaError("RUN_STATE", "Revision observation changed or is incomplete; refresh before acting", {
+  new OrreryError("RUN_STATE", "Revision observation changed or is incomplete; refresh before acting", {
     reason: "revision-observation-uncertain",
   });
 
 export function createRevisionRuntime(options: RevisionRuntimeOptions) {
   const { stores } = options;
   const clock = options.clock ?? systemClock;
-  const stale = options.stale ?? (() => new OrcaError("REVISION_STALE", "Revision destination is no longer available"));
+  const stale = options.stale ?? (() => new OrreryError("REVISION_STALE", "Revision destination is no longer available"));
   if (!stores.events.appendDurableUnique || !stores.events.synchronizeJournal)
-    throw new OrcaError("NOT_SUPPORTED", "Revision runtime requires durable protected journal publication");
+    throw new OrreryError("NOT_SUPPORTED", "Revision runtime requires durable protected journal publication");
   const contexts = new AsyncLocalStorage<RunContext>();
   const owned = new AsyncLocalStorage<{ runId: string; active: boolean }>();
   const observation = new AsyncLocalStorage<RevisionObservation>();
@@ -365,7 +365,7 @@ export function createRevisionRuntime(options: RevisionRuntimeOptions) {
     reduceRun(await executionEvents(await stores.events.read(runId), stores.execution));
   const ensureOwned = (runId: string) => {
     if (owned.getStore()?.runId !== runId || !owned.getStore()?.active)
-      throw new OrcaError("RUN_STATE", "Revision journal requires run ownership");
+      throw new OrreryError("RUN_STATE", "Revision journal requires run ownership");
   };
   const withRun = async <T>(runId: string, work: () => Promise<T>): Promise<T> => {
     if (owned.getStore()?.active) {
@@ -387,7 +387,7 @@ export function createRevisionRuntime(options: RevisionRuntimeOptions) {
     }
     const holder = `revision:${randomUUID()}`;
     const lease = await stores.leases.acquire({ resource: `run:${runId}`, holder });
-    if (lease.holder !== holder) throw new OrcaError("RUN_LEASED", "Run already has an execution owner");
+    if (lease.holder !== holder) throw new OrreryError("RUN_LEASED", "Run already has an execution owner");
     try {
       return await stores.leases.withOwnership(lease, fenced);
     } finally {
@@ -643,7 +643,7 @@ export function createRevisionRuntime(options: RevisionRuntimeOptions) {
   const journal = new RunRevisionJournal(log, stale);
   const captureObservation = async (runId: string): Promise<RevisionObservation> => {
     if (!stores.events.readObservation)
-      throw new OrcaError("NOT_SUPPORTED", "Revision observation requires a complete durable snapshot");
+      throw new OrreryError("NOT_SUPPORTED", "Revision observation requires a complete durable snapshot");
     // Only the short public append lock is held while capturing. Private originals are
     // authenticated once, through the existing shared-key/input replay batch afterward.
     const snapshot = await stores.events.readObservation(runId, REVISION_OBSERVATION_LIMITS);
@@ -664,7 +664,7 @@ export function createRevisionRuntime(options: RevisionRuntimeOptions) {
       return work();
     }
     if (!stores.execution.observe)
-      throw new OrcaError("NOT_SUPPORTED", "Revision observation requires protected identity verification");
+      throw new OrreryError("NOT_SUPPORTED", "Revision observation requires protected identity verification");
     const captured = await stores.execution.observe(() => captureObservation(runId), { maxRecords: 100_000 });
     const result = await observation.run(captured.value, work);
     await captured.value.verifyPublicUnchanged();
@@ -685,7 +685,7 @@ export function createRevisionRuntime(options: RevisionRuntimeOptions) {
       read: async (runId) => observed(runId).entries,
       status: async (runId, boundary) => statusFrom(observed(runId).state, boundary),
       append: async () => {
-        throw new OrcaError("RUN_STATE", "Revision observation cannot publish a mutation");
+        throw new OrreryError("RUN_STATE", "Revision observation cannot publish a mutation");
       },
     },
     stale,
@@ -828,7 +828,7 @@ export function createRevisionRuntime(options: RevisionRuntimeOptions) {
     fenceRetries: (claims: Pick<RegisteredRetryClaims, "execute">): RetryClaims => ({
       execute: async (operation, command, retry, authority) => {
         if (operation.kind !== "revision.submit" && operation.kind !== "revision.replace")
-          throw new OrcaError("RUN_STATE", "Retry operation is unavailable");
+          throw new OrreryError("RUN_STATE", "Retry operation is unavailable");
         // Snapshot intent before asynchronous authorization or lease acquisition. The
         // original registered operation instance is retained for the shared registry.
         const snapshot = validateRevisionCommand(command, operation.kind === "revision.replace") as typeof command;

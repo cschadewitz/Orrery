@@ -1,5 +1,5 @@
 /** Ephemeral callback state travels through the existing authorized subscription channel. */
-import { INPUT_INVALIDATED, type DaemonNotification, type LiveDecisionTarget } from "@orca/protocol";
+import { INPUT_INVALIDATED, type DaemonNotification, type LiveDecisionTarget } from "@orrery/protocol";
 /** Structurally satisfied by LiveHumanInput; no durable event-store writes or replay. */
 export interface LiveInputChangeSource {
   onInvalidated(listener: (target: LiveDecisionTarget) => void): () => void;

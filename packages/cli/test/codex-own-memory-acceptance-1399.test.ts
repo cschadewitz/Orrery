@@ -2,12 +2,12 @@
  * Codex's own memory under project memory (#1399), against the real Codex ACP adapter and the
  * real Codex it depends on, with a scripted local stand-in for the model (an OpenAI Responses
  * endpoint), so no account, key or model spend is involved. `codex-hook-acceptance.yml`
- * installs the pinned adapter and runs this with `ORCA_CODEX_ADAPTER` set to its entry point;
+ * installs the pinned adapter and runs this with `ORRERY_CODEX_ADAPTER` set to its entry point;
  * without it there is nothing to run.
  *
  * The probe: Codex's home already holds a memory summary with a canary
  * (`memories_v2/memory_summary.md`, which Codex's own memories write between sessions), and the
- * workspace's AGENTS.md holds another. A session opened through ORCA's session factory gets one
+ * workspace's AGENTS.md holds another. A session opened through Orrery's session factory gets one
  * prompt, and what Codex sent the model is searched for both canaries.
  *
  * What is observed:
@@ -21,14 +21,14 @@ import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, silentLogger } from "@orca/core";
-import { LocalHost, OWN_MEMORY_ACCEPTANCE_PAIRS, openAcpSession } from "@orca/agents";
+import { AgentSpecSchema, silentLogger } from "@orrery/core";
+import { LocalHost, OWN_MEMORY_ACCEPTANCE_PAIRS, openAcpSession } from "@orrery/agents";
 import { makeSessionFactory } from "../src/bootstrap.js";
 import { modelStandIn, script, type ModelStandIn } from "./codex-model-stand-in.js";
 
-const ADAPTER = process.env["ORCA_CODEX_ADAPTER"];
-const MEMORY_CANARY = "orca-1399-remembered-3f9b";
-const INSTRUCTION_CANARY = "orca-1399-instruction-a41c";
+const ADAPTER = process.env["ORRERY_CODEX_ADAPTER"];
+const MEMORY_CANARY = "orrery-1399-remembered-3f9b";
+const INSTRUCTION_CANARY = "orrery-1399-instruction-a41c";
 
 describe.skipIf(ADAPTER === undefined)("Codex's own memory under project memory (#1399)", () => {
   let model: ModelStandIn;
@@ -48,7 +48,7 @@ describe.skipIf(ADAPTER === undefined)("Codex's own memory under project memory 
   beforeEach(async () => {
     vi.unstubAllEnvs();
     model.requests.length = 0;
-    root = await mkdtemp(join(tmpdir(), "orca-1399-codex-"));
+    root = await mkdtemp(join(tmpdir(), "orrery-1399-codex-"));
     workspace = join(root, "work");
     codexHome = join(root, "codex-home");
     await mkdir(workspace);
@@ -64,9 +64,9 @@ describe.skipIf(ADAPTER === undefined)("Codex's own memory under project memory 
 
   /** Opens one session through the session factory, prompts it once, and returns what reached the model. */
   async function probe(opts: { flag: boolean; agent?: Record<string, unknown> }) {
-    vi.stubEnv("ORCA_INCUBATING", opts.flag ? "project-memory" : "");
+    vi.stubEnv("ORRERY_INCUBATING", opts.flag ? "project-memory" : "");
     const session = await makeSessionFactory(
-      { configDir: root, storeDir: ".orca" },
+      { configDir: root, storeDir: ".orrery" },
       openAcpSession,
     )({
       host: new LocalHost({ id: "local", type: "local" }),
@@ -80,13 +80,13 @@ describe.skipIf(ADAPTER === undefined)("Codex's own memory under project memory 
             model: "gpt-5.5",
             model_provider: "standin",
             model_providers: {
-              standin: { name: "standin", base_url: model.url, wire_api: "responses", env_key: "ORCA_1399_KEY" },
+              standin: { name: "standin", base_url: model.url, wire_api: "responses", env_key: "ORRERY_1399_KEY" },
             },
             sandbox_mode: "danger-full-access",
             approval_policy: "never",
           }),
           INITIAL_AGENT_MODE: "agent-full-access",
-          ORCA_1399_KEY: "sk-orca-1399-test",
+          ORRERY_1399_KEY: "sk-orrery-1399-test",
           NO_PROXY: "127.0.0.1",
           no_proxy: "127.0.0.1",
         },

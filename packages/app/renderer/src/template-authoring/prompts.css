@@ -1,33 +1,33 @@
 /* The Prompts tab (#1380): a list column and an editor column, each its own scroll region. */
-.orca-prompts {
+.orrery-prompts {
   display: grid;
   grid-template-columns: minmax(0, var(--sidebar-width)) minmax(0, 1fr);
   height: 100%;
   min-height: 0;
 }
-.orca-prompts__list {
+.orrery-prompts__list {
   min-height: 0;
   overflow-y: auto;
   border-right: var(--stroke-hairline) solid var(--border-hairline);
   padding: var(--space-3) 0;
 }
-.orca-prompts__group {
+.orrery-prompts__group {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   padding: 0 0 var(--space-3);
 }
-.orca-prompts__group > .orca-text-caption,
-.orca-prompts__group-title {
+.orrery-prompts__group > .orrery-text-caption,
+.orrery-prompts__group-title {
   margin: 0;
   padding: 0 var(--space-3);
 }
-.orca-prompts__rows {
+.orrery-prompts__rows {
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.orca-prompts__row {
+.orrery-prompts__row {
   width: 100%;
   border-top: 0;
   border-right: 0;
@@ -35,13 +35,13 @@
   background: transparent;
   text-align: left;
 }
-.orca-prompts__editor {
+.orrery-prompts__editor {
   min-height: 0;
   overflow-y: auto;
   padding: var(--space-4);
 }
 /* New template (#1379) above the groups. */
-.orca-prompts__actions {
+.orrery-prompts__actions {
   display: flex;
   padding: 0 var(--space-3) var(--space-3);
 }

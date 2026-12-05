@@ -10,8 +10,8 @@
  * holds even when the window has since reset. An answer serves only the attempt right after the
  * one that asked, for the same agent and threshold, so it is used at most once.
  */
-import { usageWindowsBelow, type AgentUsageWindow } from "@orca/agents";
-import type { AgentSelector, GateOptionInput } from "@orca/core";
+import { usageWindowsBelow, type AgentUsageWindow } from "@orrery/agents";
+import type { AgentSelector, GateOptionInput } from "@orrery/core";
 import { askHumanInput } from "../human-input.js";
 import type { StepContext } from "./types.js";
 

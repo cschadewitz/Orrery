@@ -9,7 +9,7 @@
 import { z } from "zod";
 
 /** The release a daemon runs, in `hello` and `operator.discover`. */
-export const VERSION_FIELD = "orcaVersion";
+export const VERSION_FIELD = "orreryVersion";
 /** Its name before the rename: sent beside it and read when it is absent, until 0.10. */
 export const LEGACY_VERSION_FIELD = "orcaVersion"; // rename-keep: the pre-rename wire field
 

@@ -43,7 +43,7 @@ const DEV_CSP = [
  */
 function htmlPlugin(): Plugin {
   return {
-    name: "orca-renderer-html",
+    name: "orrery-renderer-html",
     transformIndexHtml: {
       order: "post",
       handler(html, ctx) {
@@ -61,18 +61,18 @@ export default defineConfig({
   resolve: {
     // The same trick vitest.config.ts uses: resolve the two packages the app is allowed
     // to see (ADR 0008) to their sources, so `dev` needs no prior `tsc -b` of them.
-    // `@orca/core` is here because `@orca/protocol` type-imports the root and builds its
-    // run schemas out of the node-free `@orca/core/schemas` subpath. The subpath is listed
+    // `@orrery/core` is here because `@orrery/protocol` type-imports the root and builds its
+    // run schemas out of the node-free `@orrery/core/schemas` subpath. The subpath is listed
     // first: only its runtime code belongs in a renderer bundle.
     //
     // Anchored patterns, not bare prefixes: a prefix alias would also rewrite
-    // `@orca/design/css/tokens.css` into `…/src/index.ts/css/tokens.css`. The subpaths
+    // `@orrery/design/css/tokens.css` into `…/src/index.ts/css/tokens.css`. The subpaths
     // are meant to go through the package's own `exports` map instead.
     alias: [
-      { find: /^@orca\/protocol$/, replacement: pkg("protocol") },
-      { find: /^@orca\/design$/, replacement: pkg("design") },
-      { find: /^@orca\/core\/schemas$/, replacement: src("core", "schemas") },
-      { find: /^@orca\/core$/, replacement: pkg("core") },
+      { find: /^@orrery\/protocol$/, replacement: pkg("protocol") },
+      { find: /^@orrery\/design$/, replacement: pkg("design") },
+      { find: /^@orrery\/core\/schemas$/, replacement: src("core", "schemas") },
+      { find: /^@orrery\/core$/, replacement: pkg("core") },
     ],
   },
   server: { port: 5273, strictPort: true },

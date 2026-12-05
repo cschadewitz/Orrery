@@ -1,7 +1,7 @@
 /** Real source-owner facts, primitive-only output and no additional authorized operation. */
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import { PROTOCOL_VERSION, type HelloResult } from "@orca/protocol";
+import { PROTOCOL_VERSION, type HelloResult } from "@orrery/protocol";
 import { DaemonClient } from "../src/client/daemon-client.js";
 import { ConnectionMachine } from "../src/main/connection-state.js";
 import {
@@ -11,7 +11,7 @@ import {
 } from "../src/main/diagnostics/source-producers.js";
 import { DIAGNOSTIC_CODES } from "../src/main/diagnostics/profile.js";
 
-const hello: HelloResult = { protocol: PROTOCOL_VERSION, orcaVersion: "synthetic", capabilities: [] };
+const hello: HelloResult = { protocol: PROTOCOL_VERSION, orreryVersion: "synthetic", capabilities: [] };
 const reply = (result: unknown) => new Response(JSON.stringify({ kind: "response", id: 1, ok: true, result }));
 const fault = (code: string, details?: unknown) =>
   new Response(

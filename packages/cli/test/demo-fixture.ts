@@ -2,7 +2,7 @@
 import { stat } from "node:fs/promises";
 import { expect } from "vitest";
 import { join } from "node:path";
-import { fileStores } from "@orca/store";
+import { fileStores } from "@orrery/store";
 import { commands, type CommandContext } from "../src/commands/index.js";
 
 export function ctx(
@@ -45,8 +45,8 @@ export async function successfulDemo(c: ReturnType<typeof ctx>): Promise<void> {
   if (code !== 0) {
     const line = c.errs.find((value) => value.startsWith("demo workspace: "));
     const directory = line?.slice("demo workspace: ".length);
-    if (directory && (await exists(join(directory, ".orca")))) {
-      const stores = fileStores(join(directory, ".orca"));
+    if (directory && (await exists(join(directory, ".orrery")))) {
+      const stores = fileStores(join(directory, ".orrery"));
       for (const runId of await stores.events.listRuns()) {
         try {
           const failures = await stores.events.readTypes(runId, ["run.failed", "step.failed", "run.completed"]);

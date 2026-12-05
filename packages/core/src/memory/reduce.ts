@@ -11,7 +11,7 @@
  * shape the events about it are checked against. A placeholder is never one of the entries a
  * reader gets, and the forget removes it.
  */
-import { OrcaError } from "../errors.js";
+import { OrreryError } from "../errors.js";
 import { moreOrEquallyPrivate, type MemoryEntry, type MemoryLevel, type MemoryOrigin } from "../model/memory.js";
 import type { MemoryEvent, RedactedMemoryEntry } from "../model/memory-events.js";
 
@@ -67,7 +67,7 @@ type Held = MemoryPlaceholder & Partial<MemoryEntry>;
 
 export function applyMemoryEvent(state: MemoryState, event: MemoryEvent): MemoryState {
   const refuse = (message: string, entryId?: string): never => {
-    throw new OrcaError("MEMORY_INVALID", `memory journal #${event.seq} (${event.type}): ${message}`, {
+    throw new OrreryError("MEMORY_INVALID", `memory journal #${event.seq} (${event.type}): ${message}`, {
       seq: event.seq,
       type: event.type,
       ...(entryId ? { entryId } : {}),

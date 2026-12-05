@@ -12,16 +12,16 @@ const stanza = (pkg: string, version: string, status = "install ok installed") =
   `Package: ${pkg}\nStatus: ${status}\nPriority: optional\nArchitecture: amd64\nVersion: ${version}\nDescription: x\n continued line\n`;
 
 describe("installedDebVersion", () => {
-  it("reads the installed orca-desktop version in the app's spelling", () => {
-    const status = [stanza("orca", "3.0"), stanza("orca-desktop", "0.8.0~rc.1"), stanza("zlib1g", "1:1.3")].join("\n");
+  it("reads the installed orrery-desktop version in the app's spelling", () => {
+    const status = [stanza("orrery", "3.0"), stanza("orrery-desktop", "0.8.0~rc.1"), stanza("zlib1g", "1:1.3")].join("\n");
     expect(installedDebVersion(status)).toBe("0.8.0-rc.1");
-    expect(installedDebVersion(stanza("orca-desktop", "0.8.0"))).toBe("0.8.0");
+    expect(installedDebVersion(stanza("orrery-desktop", "0.8.0"))).toBe("0.8.0");
   });
   it("is undefined while the package is absent, half-installed or unparseable", () => {
-    expect(installedDebVersion(stanza("orca", "3.0"))).toBeUndefined();
-    expect(installedDebVersion(stanza("orca-desktop", "0.8.0", "install ok half-configured"))).toBeUndefined();
-    expect(installedDebVersion(stanza("orca-desktop", "0.8.0", "install ok unpacked"))).toBeUndefined();
-    expect(installedDebVersion(stanza("orca-desktop", "garbage"))).toBeUndefined();
+    expect(installedDebVersion(stanza("orrery", "3.0"))).toBeUndefined();
+    expect(installedDebVersion(stanza("orrery-desktop", "0.8.0", "install ok half-configured"))).toBeUndefined();
+    expect(installedDebVersion(stanza("orrery-desktop", "0.8.0", "install ok unpacked"))).toBeUndefined();
+    expect(installedDebVersion(stanza("orrery-desktop", "garbage"))).toBeUndefined();
     expect(installedDebVersion("")).toBeUndefined();
   });
 });
@@ -99,7 +99,7 @@ describe("LinuxPackageRestart", () => {
       "verify",
       "relaunch",
     ]);
-    expect(f.restart.state).toMatchObject({ phase: "restarting", message: "Starting ORCA 0.9.0" });
+    expect(f.restart.state).toMatchObject({ phase: "restarting", message: "Starting Orrery 0.9.0" });
     // Held: nothing more runs, and checks no longer change the state.
     f.install("1.0.0");
     f.restart.check();
@@ -122,7 +122,7 @@ describe("LinuxPackageRestart", () => {
     f.restart.check();
     expect(await f.restart.restart()).toMatchObject({
       phase: "error",
-      message: expect.stringContaining("reinstall ORCA 0.8.0"),
+      message: expect.stringContaining("reinstall Orrery 0.8.0"),
     });
     expect(f.relaunch).not.toHaveBeenCalled();
     expect(f.guards.resume).not.toHaveBeenCalled();
@@ -215,21 +215,21 @@ describe("LinuxPackageRestart", () => {
 describe("executableMatchesPackage", () => {
   const files = (binary: string, sums: string) => (path: string) =>
     Buffer.from(path.endsWith(".md5sums") ? sums : binary);
-  it("matches only dpkg's recorded checksum for opt/ORCA/orca-desktop", async () => {
+  it("matches only dpkg's recorded checksum for opt/Orrery/orrery-desktop", async () => {
     const { createHash } = await import("node:crypto");
     const real = createHash("md5").update("new binary").digest("hex");
-    const sums = `${"0".repeat(32)}  opt/ORCA/libffmpeg.so\n${real}  opt/ORCA/orca-desktop\n`;
-    expect(executableMatchesPackage("/opt/ORCA/orca-desktop", "x.md5sums", files("new binary", sums))).toBe(true);
-    expect(executableMatchesPackage("/opt/ORCA/orca-desktop", "x.md5sums", files("old binary", sums))).toBe(false);
+    const sums = `${"0".repeat(32)}  opt/Orrery/libffmpeg.so\n${real}  opt/Orrery/orrery-desktop\n`;
+    expect(executableMatchesPackage("/opt/Orrery/orrery-desktop", "x.md5sums", files("new binary", sums))).toBe(true);
+    expect(executableMatchesPackage("/opt/Orrery/orrery-desktop", "x.md5sums", files("old binary", sums))).toBe(false);
     expect(
       executableMatchesPackage(
-        "/opt/ORCA/orca-desktop",
+        "/opt/Orrery/orrery-desktop",
         "x.md5sums",
         files("new binary", `${"1".repeat(32)}  opt/other\n`),
       ),
     ).toBe(false);
     expect(
-      executableMatchesPackage("/opt/ORCA/orca-desktop", "x.md5sums", () => {
+      executableMatchesPackage("/opt/Orrery/orrery-desktop", "x.md5sums", () => {
         throw new Error("ENOENT");
       }),
     ).toBe(false);

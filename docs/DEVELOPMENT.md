@@ -1,6 +1,6 @@
 # Development
 
-This page is for contributors and agents who build, test or change ORCA from source. It lists
+This page is for contributors and agents who build, test or change Orrery from source. It lists
 the commands and what each one changes, the build and lint rules, how the app is tested, and
 the conventions code must follow. To review the code without setting anything up, read the
 [documentation index](README.md), [architecture](ARCHITECTURE.md) and
@@ -29,12 +29,12 @@ pnpm run test:coverage       # the same run with coverage and its thresholds
 pnpm run build               # tsc -b project references -> packages/*/dist, then the renderer
 pnpm run demo                # program run with scripted agents (from sources via tsx)
 node packages/cli/dist/main.js demo   # the same, from the compiled build
-pnpm run orca serve          # the daemon on 127.0.0.1:6722 until Ctrl-C
-pnpm --filter @orca/app dev  # the app against that daemon, renderer hot-reloading
-pnpm run build && pnpm --filter @orca/app start   # the same app from the built output
+pnpm run orrery serve          # the daemon on 127.0.0.1:6722 until Ctrl-C
+pnpm --filter @orrery/app dev  # the app against that daemon, renderer hot-reloading
+pnpm run build && pnpm --filter @orrery/app start   # the same app from the built output
 pnpm run app:smoke           # Playwright drives the built app against a demo daemon
                              # (needs the Electron binary; use xvfb-run on a headless box)
-pnpm run app:upgrade-launch  # the built app and daemon on a store ORCA 0.6.0 wrote (CI runs this)
+pnpm run app:upgrade-launch  # the built app and daemon on a store Orrery 0.6.0 wrote (CI runs this)
 pnpm run design:build        # regenerate packages/design css/tokens.css + src/tokens.ts
 pnpm run design:check        # fail if those generated files are behind (CI runs this)
 pnpm run design:fonts        # re-subset packages/design/fonts from upstream (by hand)
@@ -43,7 +43,7 @@ pnpm run design:fonts        # re-subset packages/design/fonts from upstream (by
 The app needs the Electron binary. `pnpm install` downloads it through electron's postinstall,
 which is allow-listed in `pnpm-workspace.yaml`. CI sets `ELECTRON_SKIP_BINARY_DOWNLOAD=1`
 because typecheck, lint and the renderer build do not need it. Do the same locally if you never
-launch the app. Set `ORCA_DAEMON_URL` to point the app at a daemon elsewhere.
+launch the app. Set `ORRERY_DAEMON_URL` to point the app at a daemon elsewhere.
 
 ### What each command changes
 
@@ -51,7 +51,7 @@ launch the app. Set `ORCA_DAEMON_URL` to point the app at a daemon elsewhere.
 | --- | --- |
 | Writes files | `format`, `lint:fix` |
 | Generates assets | `design:build`, `design:fonts` |
-| Starts processes; can write workspace or store data | `demo`, `serve`, app `start`/`dev`/smoke, `orca ping`, real-agent `run`/`submit` |
+| Starts processes; can write workspace or store data | `demo`, `serve`, app `start`/`dev`/smoke, `orrery ping`, real-agent `run`/`submit` |
 | Changes operator state | `answer`, `resume`, `cancel`, `claims release`, `leases break`, `config apply`, credential commands |
 | Affects external installs | Release, service, feed and signing recipes |
 
@@ -60,7 +60,7 @@ For a documentation review, check command syntax without running live, provider 
 
 ## Runtime integration checks
 
-- `orca serve` defaults to token mode. The app and CLI use the bootstrap token file. Do not turn
+- `orrery serve` defaults to token mode. The app and CLI use the bootstrap token file. Do not turn
   off authentication to make a smoke fixture pass.
 - Legacy fixtures that need it set `auth: {mode: "loopback-unauthenticated"}` explicitly.
 - The Electron smoke fixture passes its temporary workspace's token file to its RPC helper and
@@ -68,7 +68,7 @@ For a documentation review, check command syntax without running live, provider 
 - Run the combined suite and app smoke on the exact integration head before treating separate
   feature branches as accepted.
 
-CI runs the two `ORCA_RETRY_INTEGRATION=1` cases (CLI and ACP) explicitly on Node 24, with at
+CI runs the two `ORRERY_RETRY_INTEGRATION=1` cases (CLI and ACP) explicitly on Node 24, with at
 most two Vitest workers and a three-minute limit. It checks the report, so a skipped case fails.
 The CLI case uses a local authenticated daemon and a synthetic workflow; the ACP case an
 in-process client and file-backed claims. Neither needs a provider credential. They do not
@@ -133,7 +133,7 @@ bypass the checks. It runs on Tyler's runners when idle, hosted otherwise.
   acceptance.
 
 **Bundled daemon probe.** After `pnpm run build` and
-`pnpm --filter @orca/app run build:daemon`, run `node tools/probe-bundled-daemon.js`. It repeats
+`pnpm --filter @orrery/app run build:daemon`, run `node tools/probe-bundled-daemon.js`. It repeats
 the Desktop workflow's authenticated `hello` check, which `desktop.yml` runs on every platform
 before packaging; a nonzero exit fails the job. It requires authentication, checks the bundle's
 version and process and store identity, bounds transport and output, and cleans up its child
@@ -162,7 +162,7 @@ Packaging uses `electron-builder`; its daemon bundle is separate
 
 **The preload must be CommonJS (#198).** `createWindow()` sets `sandbox: true`, and Electron
 runs a sandboxed preload as a plain script. An ESM preload is refused, the error goes to the
-renderer's console, and the only symptom is `window.orca === undefined`. If you move the file:
+renderer's console, and the only symptom is `window.orrery === undefined`. If you move the file:
 
 - The source is `src/preload/index.cts`. Under `module: NodeNext` a `.cts` file emits CommonJS;
   no compiler option sets the output extension.
@@ -173,13 +173,13 @@ renderer's console, and the only symptom is `window.orca === undefined`. If you 
   `import electron = require("electron")` is what `verbatimModuleSyntax` requires for a
   CommonJS file. It has a documented `eslint-disable`.
 
-**Checking the bridge on a headless box:** run `orca demo --dir <dir> --keep`, then
-`orca --config <dir>/orca.config.yaml serve`, then launch the built app under `xvfb-run` and
+**Checking the bridge on a headless box:** run `orrery demo --dir <dir> --keep`, then
+`orrery --config <dir>/orrery.config.yaml serve`, then launch the built app under `xvfb-run` and
 check the status bar reads `connected`. `ELECTRON_RUN_AS_NODE` must not be set. `xvfb-run`
 swallows Electron's flags unless they are behind `/bin/sh -c`.
 
-**`pnpm --filter @orca/app dev`** (`packages/app/scripts/dev.js`) compiles main and preload once,
-starts the Vite dev server, and launches Electron with `ORCA_RENDERER_URL` pointing at it. The
+**`pnpm --filter @orrery/app dev`** (`packages/app/scripts/dev.js`) compiles main and preload once,
+starts the Vite dev server, and launches Electron with `ORRERY_RENDERER_URL` pointing at it. The
 main process loads that URL and opens devtools. The renderer hot-reloads; main and preload
 changes need a restart (the script's header says why).
 
@@ -191,40 +191,40 @@ in a wider policy in memory only, keyed on `ctx.server` (`htmlPlugin` in `vite.c
 `default-src 'self'` blocks `data:`. The default 4 kB limit would inline the two Noto symbol
 subsets and turn every status glyph into tofu.
 
-**What the renderer may import:** `@orca/protocol` and `@orca/design`, nothing else from the
+**What the renderer may import:** `@orrery/protocol` and `@orrery/design`, nothing else from the
 workspace (ADR 0008). `no-restricted-imports` covers `packages/app/renderer/**` and
-`packages/app/src/**`. The only other way out is `window.orca`, whose type is
+`packages/app/src/**`. The only other way out is `window.orrery`, whose type is
 `packages/app/src/bridge.ts`.
 
 **The renderer is its own TypeScript project** (`packages/app/renderer/tsconfig.json`): DOM lib,
-`jsx: react-jsx`, bundler resolution, and `@orca/*` mapped to sources so `dev` and `typecheck`
+`jsx: react-jsx`, bundler resolution, and `@orrery/*` mapped to sources so `dev` and `typecheck`
 need no prior build. Its tests live in `packages/app/renderer/test/**/*.test.{ts,tsx}` because
 they compile against that project; `vitest.config.ts` includes both globs.
 `renderer/test/harness.tsx` sets up what `main.tsx` installs above React.
 
 ### Demo workspaces
 
-`demo --dir <path>`, or `demo --keep` to keep the temp workspace, leaves an `orca.config.yaml`
+`demo --dir <path>`, or `demo --keep` to keep the temp workspace, leaves an `orrery.config.yaml`
 wired to the scripted agent and its `demo-playbook.yaml`. Then
-`orca --config <path>/orca.config.yaml run <workflow>` runs any workflow without an LLM. Edit the
+`orrery --config <path>/orrery.config.yaml run <workflow>` runs any workflow without an LLM. Edit the
 playbook to change what the agent delivers per artifact kind.
 
 To see a UI change with data on every surface, run
-`node .claude/skills/orca-demo-dev/scripts/start.mjs --seed`. It builds a demo workspace once
+`node .claude/skills/orrery-demo-dev/scripts/start.mjs --seed`. It builds a demo workspace once
 (with editable workflow copies), seeds it through the daemon with succeeded, running, failed and
-cancelled runs, waiting gates and a plan, rebuilds `@orca/design`'s dist, and starts
-`orca serve` and `pnpm --filter @orca/app dev`. `.claude/skills/orca-demo-dev/SKILL.md` lists
+cancelled runs, waiting gates and a plan, rebuilds `@orrery/design`'s dist, and starts
+`orrery serve` and `pnpm --filter @orrery/app dev`. `.claude/skills/orrery-demo-dev/SKILL.md` lists
 the flags.
 
 ## The primitive preview and the type proof
 
 `packages/app/renderer/src/ui` is the React layer over `packages/design/css/components.css`:
-thin wrappers over the `orca-*` classes with no values of their own. Build screens from these.
+thin wrappers over the `orrery-*` classes with no values of their own. Build screens from these.
 `packages/design/src/component-api.d.ts` is the signature reference; correct it in the PR that
 diverges from it.
 
 ```sh
-pnpm --filter @orca/app dev     # then open #preview in the app window
+pnpm --filter @orrery/app dev     # then open #preview in the app window
 ```
 
 **`#preview`** renders every primitive in both themes, driven by the design system's lists
@@ -292,7 +292,7 @@ correctness.
 - **Workflow expressions keep JavaScript coercion** through `coerceWorkflowString`, which has
   the one line-level `no-base-to-string` exception. Do not use it for event display; the tests
   enforce different behaviour for each.
-- **`orca/file-header-comment`** enforces the first layout convention below.
+- **`orrery/file-header-comment`** enforces the first layout convention below.
 - **Prettier** runs at `printWidth: 120` and skips `*.md` and `templates/` (`.prettierignore`).
   Prose is wrapped by hand; a template's whitespace is part of the prompt.
 - The initial reformat is one commit in `.git-blame-ignore-revs`. To skip it in `git blame`:
@@ -309,7 +309,7 @@ durations or z-values in component code; #153):
 | Half | Run by | Covers |
 | --- | --- | --- |
 | Stylesheets | `pnpm run lint:css`, chained from `lint` | every `.css` under `packages/app/renderer`, and `packages/design/css/components.css` |
-| TSX | the `orca/design-tokens-only` ESLint rule | inline `style={{ … }}` objects under `packages/app` |
+| TSX | the `orrery/design-tokens-only` ESLint rule | inline `style={{ … }}` objects under `packages/app` |
 
 - **CSS** rejects hex colours, colour functions, CSS colour names, `px`/`rem`/`ms`/`s` values and
   a `z-index` that is not `var(--z-*)`. It allows `0`, percentages and `fr`, `em`, `ch`, `vh`,
@@ -326,9 +326,9 @@ durations or z-values in component code; #153):
 
 **The fix is to add the token.** Put the value in `packages/design/tokens.json` with a `usage`
 note, run `pnpm run design:build`, and use `var(--your-token)` or `v('your-token')`. For a value
-no token could sensibly name, `/* orca-allow-literal: why */` suppresses its line and the next.
+no token could sensibly name, `/* orrery-allow-literal: why */` suppresses its line and the next.
 
-There is exactly one such note in the tree: `.orca-visually-hidden` in `components.css`
+There is exactly one such note in the tree: `.orrery-visually-hidden` in `components.css`
 (#262), on the `1px` that keeps the box in the accessibility tree. Rules for new notes:
 
 1. Reaching for the same kind of literal again means a token family is missing, not an
@@ -358,17 +358,17 @@ open coverage/index.html          # line by line
 ## Layout conventions
 
 - **One concern per file.** Every file except a pure re-export barrel starts with a comment
-  saying what it is for. `orca/file-header-comment` enforces this in `src`; tests are exempt.
+  saying what it is for. `orrery/file-header-comment` enforces this in `src`; tests are exempt.
 - **`packages/*/src/index.ts` is a package's public surface.** Tests import only that. CLI tests
   may reach into `src/commands`.
 - **`core` does no runtime I/O** except reading workflow and template files. `engine` depends on
   ports (`EventStore`, `ArtifactStore`, `AgentHost`, `AgentSession`), never on transports.
-- **The app imports only `@orca/protocol` and `@orca/design`** (`no-restricted-imports`). To give
+- **The app imports only `@orrery/protocol` and `@orrery/design`** (`no-restricted-imports`). To give
   the app something new: add the schema to `protocol`, the handler to the daemon's method
   table, the call to the app's `DaemonClient`, and expose it on the preload bridge.
 - **App preferences** (theme, per-surface density) are `packages/app/src/preferences`: plain
   Node, owned by the main process as `preferences.json` in Electron's user-data directory,
-  reached through `window.orca.preferences`. They are about the person, so they never go in the
+  reached through `window.orrery.preferences`. They are about the person, so they never go in the
   YAML. They are edited on the Config surface in a section marked as stored by the app, and save
   immediately. `Appearance.set` (`renderer/src/appearance.ts`) applies the attribute and
   persists the patch, so `data-theme`, `data-density` and the file have one owner.
@@ -389,7 +389,7 @@ open coverage/index.html          # line by line
   Sans and Mono and the two Noto symbol faces, with their OFL licences, generated by
   `tools/font-build/build-fonts.js` (`pnpm run design:fonts`) and committed. That script, not CI,
   checks glyph coverage. Read `packages/design/fonts/README.md` before adding a glyph or weight.
-- **Errors are `OrcaError` with a stable `code`.** Executors return `failed(code, …)` for expected
+- **Errors are `OrreryError` with a stable `code`.** Executors return `failed(code, …)` for expected
   failures instead of throwing. On the wire they travel as `toJSON()`, plus the three
   `PROTOCOL_*` codes for version, method and message problems.
 - **`exactOptionalPropertyTypes` is on.** Use conditional spreads (`...(x ? { x } : {})`), not
@@ -399,7 +399,7 @@ open coverage/index.html          # line by line
   [RELEASING](RELEASING.md).
 - **`tools/` scripts are plain JavaScript** run by node with no build, outside the workspace's
   `tsconfig.json`. Their tests are JavaScript in `tools/test/`, included by `vitest.config.ts`.
-  Deployment tooling also has Python (`tools/deploy/orca-release.py`), outside that suite.
+  Deployment tooling also has Python (`tools/deploy/orrery-release.py`), outside that suite.
 
 ## Testing the app
 
@@ -409,12 +409,12 @@ The renderer test kit is three modules in `packages/app/renderer/test/`:
 | --- | --- |
 | `harness.tsx` | Installs what `main.tsx` installs above React (keyboard map, layer stack, palette sources, appearance, notification stream). `installBridge()` is the short way to a fake daemon. |
 | `themes.tsx` | Mounts a component once per theme with the real CSS, and asserts on resolved colours: `inBothThemes(ui, ({ theme, container }) => …)`, then `resolved(el, "color")` against `expectedToken(theme, "status-failed")`. **Name the token; never paste the hex.** |
-| `fake-bridge.ts` | A `window.orca` that answers `hello`, the five read methods and notifications from `fixtures.ts`. It pages, filters and counts like the daemon's `ReadModel`. `fake.fail(...)`, `fake.hold(...)`, `fake.notify(...)` and `fake.calls` cover the rest. The fixtures were dumped from a real `ReadModel` and are parsed through the protocol schemas, so a protocol change breaks that file first. |
+| `fake-bridge.ts` | A `window.orrery` that answers `hello`, the five read methods and notifications from `fixtures.ts`. It pages, filters and counts like the daemon's `ReadModel`. `fake.fail(...)`, `fake.hold(...)`, `fake.notify(...)` and `fake.calls` cover the rest. The fixtures were dumped from a real `ReadModel` and are parsed through the protocol schemas, so a protocol change breaks that file first. |
 
 ### The Electron smoke test
 
 `packages/app/test/smoke/app-shell.spec.ts` launches the built app with Playwright against a
-daemon on an `orca demo` store. It checks:
+daemon on an `orrery demo` store. It checks:
 
 - the window has a bridge (what an ESM preload broke, #198);
 - `hello` reached the daemon;
@@ -424,7 +424,7 @@ daemon on an `orca demo` store. It checks:
   colour removed (#167).
 
 Each audited surface names a node only its real content produces, so the audit never runs over
-a spinner. The spec fails unless `AUDITED` names every surface in `@orca/design`'s
+a spinner. The spec fails unless `AUDITED` names every surface in `@orrery/design`'s
 `SURFACE_IDS`. It reaches each surface by the `⌘<n>` digit its position gives it.
 
 It is also the only place **scrolling is measured** (#277). `scroll-sweep.test.tsx` runs under
@@ -434,10 +434,10 @@ for every surface and for the docked panel with the Plan inspector, that the rig
 overflows, scrolls to its end, and shows its last child there. It then restores 1200×800, the
 size later specs expect.
 
-`orca demo` runs the program to completion, so it leaves no waiting gate, no failed run and one
+`orrery demo` runs the program to completion, so it leaves no waiting gate, no failed run and one
 host. `test/smoke/daemon.ts` adds a second host, a failed run and a parked gate through the
-daemon's own RPC and config file. **Do not change `orca demo` for this**; it is a first look
-at ORCA and has its own users.
+daemon's own RPC and config file. **Do not change `orrery demo` for this**; it is a first look
+at Orrery and has its own users.
 
 Run it:
 
@@ -457,7 +457,7 @@ separate `webPreferences.sandbox: true` setting also stays on, and the test chec
 faces render the same on Linux, macOS and Windows (#213). `#type` is dev-only, so this spec does
 not use the built renderer. It compiles main and preload with
 `tsc -b packages/app/tsconfig.preload.json`, starts a Vite dev server, and opens Electron at
-`ORCA_RENDERER_URL` plus `#type`, as `packages/app/scripts/dev.js` does. **The production bundle
+`ORRERY_RENDERER_URL` plus `#type`, as `packages/app/scripts/dev.js` does. **The production bundle
 must stay unchanged.** Besides the screenshots it checks that no bundled `@font-face` ended at
 `error`, and that the faces toggle changes the measured width of the declared glyphs.
 
@@ -469,7 +469,7 @@ When glyphs change, review the type-proof baselines on every platform.
 authenticated daemon on disposable data.
 
 1. The `admission-daemon.ts` fixture runs the real CLI `serve` over one agent-free start-to-end
-   workflow. It does not use `orca demo`, scripted agents or request seeding.
+   workflow. It does not use `orrery demo`, scripted agents or request seeding.
 2. Before the daemon starts, a synthetic ownership file exercises the compiled
    `OwnershipStore.record` and `flush`. Evidence is a passed stage or an allowlisted errno from
    `lastError` (else `UNKNOWN`), never a raw cause, message or path.
@@ -616,7 +616,7 @@ workflow on the exact merge commit, all three platforms included. A failed proof
 
 ### Upgrade launch check
 
-`pnpm run app:upgrade-launch` copies a store ORCA **0.6.0** wrote
+`pnpm run app:upgrade-launch` copies a store Orrery **0.6.0** wrote
 (`packages/app/test/fixtures/store-v0.6.0`) into a temp workspace, serves it with this
 checkout's daemon and opens the built app. It checks every old run is still served, the app
 handshakes, and Runs and Plan render the old data.
@@ -630,7 +630,7 @@ handshakes, and Runs and Plan render the old data.
 
 ### Native Linux acceptance
 
-`pnpm run app:linux-native` drives the **installed** `.deb` (`/opt/ORCA/orca-desktop`) in a
+`pnpm run app:linux-native` drives the **installed** `.deb` (`/opt/Orrery/orrery-desktop`) in a
 throwaway desktop session the specs start: Xvfb, headless Weston, a session bus, a locked GNOME
 keyring and the real gcr unlock prompt, answered with xdotool. It covers the window not
 reappearing on Wayland (#858) and the keyring prompt (#857). It runs as the `linux-native` job
@@ -640,7 +640,7 @@ of App smoke on hosted `ubuntu-24.04`. See
 ## Flaky tests are fixed, not waited out
 
 A test that needs a sleep or a retry is wrong. A skip without an issue never gets turned back on.
-`pnpm run lint` enforces three rules in test files (`orca/no-flaky-test-waits`, from T3 Code's
+`pnpm run lint` enforces three rules in test files (`orrery/no-flaky-test-waits`, from T3 Code's
 testing rules, #863):
 
 1. **No `waitForTimeout`.** Wait for the condition: a locator assertion, `expect.poll`, an event
@@ -677,10 +677,10 @@ multiplied. Twenty workers peak at about 7 GiB against a 16 GiB limit ([CI runne
 | `packages/engine/test/program.e2e.test.ts` | Decomposition, dependency-ordered dispatch, blocked items on failure. |
 | `packages/engine/test/containers.test.ts` | Loop, parallel, subworkflow, resume and cancel with a plugin node. |
 | `packages/engine/test/run-overrides.e2e.test.ts` | The selection record (#186), including replay after config changes. |
-| `packages/engine/test/local-workspace-branch.test.ts` | The `local` provider checking out `orca/<slug>` (#139). |
+| `packages/engine/test/local-workspace-branch.test.ts` | The `local` provider checking out `orrery/<slug>` (#139). |
 | `packages/engine/test/model-selection.e2e.test.ts` | Model overrides, re-applying after drift, and an unknown model failing before the turn (#187). |
 | `packages/engine/test/workflow-pinning.test.ts` | Resuming on a stored v1 when only v2 is on disk; version-not-found (#179). |
-| `packages/integrations/test/acp-facade.test.ts` | ORCA driven as an ACP agent, with gates forwarded as permission requests. |
+| `packages/integrations/test/acp-facade.test.ts` | Orrery driven as an ACP agent, with gates forwarded as permission requests. |
 | `packages/core/test/plan.test.ts` | The pure planning layer: grammar, risk matrix, graph, decision matrix, scheduler, signals, Mermaid. |
 | `packages/engine/test/plan.service.test.ts` | Cross-request registration, stage and decision dependencies, risk holds, `custom:plan-await`. |
 | `packages/engine/test/plan-dispatch.test.ts` | `onWaiting: wait` with `waitTimeoutMs`, and `failFast`. |
@@ -701,12 +701,12 @@ deterministic and LLM-free. Try it with
 `pnpm exec tsx packages/testing/src/scripted-agent/main.ts --playbook pb.yaml`.
 
 - **Config options.** The playbook's `configOptions` are advertised in `session/new`.
-  `scriptedAgentSpec({ configOptions })` sets them through `ORCA_CONFIG_OPTIONS_JSON`. Each
+  `scriptedAgentSpec({ configOptions })` sets them through `ORRERY_CONFIG_OPTIONS_JSON`. Each
   session has its own copy. `session/set_config_option` updates `currentValue`, returns the full
   list, and appends `{ sessionId, configId, value }` to the prompt log (#185).
 - **Drift.** An entry with `setConfig: { configId, value }` makes the agent switch its own option
   and send `config_option_update` during that turn (#187).
-- **Shared `--state`.** Each prompt with deliverables holds the `@orca/store` cross-process
+- **Shared `--state`.** Each prompt with deliverables holds the `@orrery/store` cross-process
   mutex at `<state-file>.lock` from reading state, through entry selection and the turn's
   notifications, permission requests and writes, to the final counter save. The parent
   directory is created first; a missing state file is created under the lock. A prompt without

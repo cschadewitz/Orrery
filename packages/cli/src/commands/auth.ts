@@ -1,7 +1,7 @@
 /** Local credential administration: only explicit issue/rotate output contains a bearer token. */
-import { assertNoUnownedFirstRunMutation } from "@orca/protocol/first-run-fence";
+import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { resolve } from "node:path";
-import { OrcaError, secretSource, type OrcaConfig } from "@orca/core";
+import { OrreryError, secretSource, type OrreryConfig } from "@orrery/core";
 import {
   openAuthDirectory,
   PRESETS,
@@ -17,10 +17,10 @@ import {
   DisclosureGrantSchema,
   ownerPresetPermissions,
   PermissionSchema,
-} from "@orca/daemon";
-import { isAbsoluteCommand, mcpServerDefinitionDigest, secretHostBinding, secretSourceBinding } from "@orca/agents";
-import { plainRuleDisclosureQuery, type PlainRuleActionClass } from "@orca/agents/review-judge";
-import { skillDigest } from "@orca/engine";
+} from "@orrery/daemon";
+import { isAbsoluteCommand, mcpServerDefinitionDigest, secretHostBinding, secretSourceBinding } from "@orrery/agents";
+import { plainRuleDisclosureQuery, type PlainRuleActionClass } from "@orrery/agents/review-judge";
+import { skillDigest } from "@orrery/engine";
 import { loadConfig } from "../bootstrap.js";
 import type { CommandContext } from "./index.js";
 
@@ -29,7 +29,7 @@ function expiry(ctx: CommandContext): Date | undefined {
   if (value === undefined) return undefined;
   const date = new Date(value);
   if (!Number.isFinite(date.getTime()) || date.getTime() <= Date.now())
-    throw new OrcaError("CONFIG_INVALID", "--expires-at must be a future ISO date/time");
+    throw new OrreryError("CONFIG_INVALID", "--expires-at must be a future ISO date/time");
   return date;
 }
 
@@ -38,26 +38,26 @@ function expiry(ctx: CommandContext): Date | undefined {
  * (#336). Each id must be configured and bound to that host now; the grant records its
  * provider too, so a later rebinding to another host or provider is not covered.
  */
-function secretGrant(ctx: CommandContext, config: OrcaConfig): SecretGrant | undefined {
+function secretGrant(ctx: CommandContext, config: OrreryConfig): SecretGrant | undefined {
   const values = ctx.flags.secret as string[] | undefined;
   if (!values?.length) return undefined;
   if (values.includes("*")) {
-    if (values.length > 1) throw new OrcaError("CONFIG_INVALID", "--secret '*' grants every reference; give it alone");
+    if (values.length > 1) throw new OrreryError("CONFIG_INVALID", "--secret '*' grants every reference; give it alone");
     return "*";
   }
   const grants = values.map((value) => {
     const at = value.lastIndexOf("@");
     if (at <= 0 || at === value.length - 1)
-      throw new OrcaError("CONFIG_INVALID", `--secret takes <id>@<host> or '*', not '${value}'`);
+      throw new OrreryError("CONFIG_INVALID", `--secret takes <id>@<host> or '*', not '${value}'`);
     const secret = value.slice(0, at);
     const host = value.slice(at + 1);
     const bound = config.secrets?.[secret];
-    if (!bound) throw new OrcaError("CONFIG_INVALID", `--secret names '${secret}', which is not a configured secret`);
+    if (!bound) throw new OrreryError("CONFIG_INVALID", `--secret names '${secret}', which is not a configured secret`);
     if (bound.host !== host)
-      throw new OrcaError("CONFIG_INVALID", `--secret '${secret}' is bound to host '${bound.host}', not '${host}'`);
+      throw new OrreryError("CONFIG_INVALID", `--secret '${secret}' is bound to host '${bound.host}', not '${host}'`);
     const spec = config.hosts.find((h) => h.id === host);
     if (!spec)
-      throw new OrcaError("CONFIG_INVALID", `--secret '${secret}' names host '${host}', which is not configured`);
+      throw new OrreryError("CONFIG_INVALID", `--secret '${secret}' names host '${host}', which is not configured`);
     // A secret pinned to a destination (#701) is only ever a review judge's key: its grant is
     // for that purpose, that destination and that source, so a later re-pin or a change of
     // variable is not covered, while rotating the value at the same variable is.
@@ -76,7 +76,7 @@ function secretGrant(ctx: CommandContext, config: OrcaConfig): SecretGrant | und
     };
   });
   const parsed = SecretGrantSchema.safeParse(grants);
-  if (!parsed.success) throw new OrcaError("CONFIG_INVALID", "--secret ids use letters, digits, '.', '_' and '-'");
+  if (!parsed.success) throw new OrreryError("CONFIG_INVALID", "--secret ids use letters, digits, '.', '_' and '-'");
   const seen = new Set<string>();
   return (parsed.data as Exclude<SecretGrant, "*">).filter((g) => {
     const key = `${g.secret}@${g.host}`;
@@ -93,10 +93,10 @@ function secretGrant(ctx: CommandContext, config: OrcaConfig): SecretGrant | und
  * (timeout, calls per day) change neither what is sent nor where, so they do not. No preset
  * includes it.
  */
-function disclosureGrant(ctx: CommandContext, config: OrcaConfig): DisclosureGrant | undefined {
+function disclosureGrant(ctx: CommandContext, config: OrreryConfig): DisclosureGrant | undefined {
   const kinds = (ctx.flags["judge-disclosure-kind"] as string[] | undefined) ?? [];
   if (!ctx.flags["judge-disclosure"]) {
-    if (kinds.length > 0) throw new OrcaError("CONFIG_INVALID", "--judge-disclosure-kind needs --judge-disclosure");
+    if (kinds.length > 0) throw new OrreryError("CONFIG_INVALID", "--judge-disclosure-kind needs --judge-disclosure");
     return undefined;
   }
   // Reads and searches always; each experimental kind only when named, as its own entry (#701).
@@ -104,7 +104,7 @@ function disclosureGrant(ctx: CommandContext, config: OrcaConfig): DisclosureGra
   for (const kind of kinds) {
     const actionClass = JUDGE_DISCLOSURE_KINDS[kind as keyof typeof JUDGE_DISCLOSURE_KINDS];
     if (actionClass === undefined)
-      throw new OrcaError(
+      throw new OrreryError(
         "CONFIG_INVALID",
         `--judge-disclosure-kind is one of ${Object.keys(JUDGE_DISCLOSURE_KINDS).join(", ")}`,
       );
@@ -112,7 +112,7 @@ function disclosureGrant(ctx: CommandContext, config: OrcaConfig): DisclosureGra
   }
   const queries = classes.map((actionClass) => plainRuleDisclosureQuery(config.review?.plainRules?.judge, actionClass));
   if (queries.some((query) => query === undefined))
-    throw new OrcaError(
+    throw new OrreryError(
       "CONFIG_INVALID",
       "--judge-disclosure needs a complete, valid review.plainRules.judge in the config (provider, credential, and an https destination the judge sender accepts)",
     );
@@ -121,9 +121,9 @@ function disclosureGrant(ctx: CommandContext, config: OrcaConfig): DisclosureGra
 
 /**
  * `--judge-disclosure-kind` (repeatable): an experimental class the judge may also be shown, each
- * its own grant entry and wire format (#701 per-kind switches). MCP calls are to servers ORCA
+ * its own grant entry and wire format (#701 per-kind switches). MCP calls are to servers Orrery
  * relays; network hosts are one host an agent asks to reach (host and protocol only); edits
- * (writes ORCA performs itself) and commands are advisory only, as are outside paths, plans,
+ * (writes Orrery performs itself) and commands are advisory only, as are outside paths, plans,
  * elicitations and incoming prompts (#1151, #1152).
  */
 const JUDGE_DISCLOSURE_KINDS = {
@@ -150,7 +150,7 @@ const JUDGE_DISCLOSURE_KINDS = {
  *   is its own explicit entry: one never grants the other kind, and each is given alone among
  *   the flags of its own kind.
  */
-function capabilityGrant(ctx: CommandContext, config: OrcaConfig, configDir: string): CapabilityGrant | undefined {
+function capabilityGrant(ctx: CommandContext, config: OrreryConfig, configDir: string): CapabilityGrant | undefined {
   const servers = (ctx.flags["mcp-server"] as string[] | undefined) ?? [];
   const skills = (ctx.flags.skill as string[] | undefined) ?? [];
   if (!servers.length && !skills.length) return undefined;
@@ -159,7 +159,7 @@ function capabilityGrant(ctx: CommandContext, config: OrcaConfig, configDir: str
     ["--skill", skills],
   ] as const)
     if (values.includes("*") && values.length > 1)
-      throw new OrcaError(
+      throw new OrreryError(
         "CONFIG_INVALID",
         `${flag} '*' grants every catalog ${flag === "--skill" ? "skill" : "MCP server"}; give it alone among the ${flag} flags`,
       );
@@ -167,24 +167,24 @@ function capabilityGrant(ctx: CommandContext, config: OrcaConfig, configDir: str
     if (value === "*") return { kind: "mcpServer" as const, any: true as const };
     const at = value.lastIndexOf("@");
     if (at <= 0 || at === value.length - 1)
-      throw new OrcaError("CONFIG_INVALID", `--mcp-server takes <id>@<host> or '*', not '${value}'`);
+      throw new OrreryError("CONFIG_INVALID", `--mcp-server takes <id>@<host> or '*', not '${value}'`);
     const id = value.slice(0, at);
     const host = value.slice(at + 1);
     const server = config.capabilities?.mcpServers[id];
-    if (!server) throw new OrcaError("CONFIG_INVALID", `--mcp-server names '${id}', which is not a catalog MCP server`);
+    if (!server) throw new OrreryError("CONFIG_INVALID", `--mcp-server names '${id}', which is not a catalog MCP server`);
     const spec = config.hosts.find((h) => h.id === host);
     if (!spec)
-      throw new OrcaError("CONFIG_INVALID", `--mcp-server '${id}' names host '${host}', which is not configured`);
+      throw new OrreryError("CONFIG_INVALID", `--mcp-server '${id}' names host '${host}', which is not configured`);
     if (!isAbsoluteCommand(server.command, spec.type))
-      throw new OrcaError(
+      throw new OrreryError(
         "CONFIG_INVALID",
         `--mcp-server '${id}' runs '${server.command}', which is not an absolute path: a grant for one server pins the executable itself, so give its command as an absolute path in the catalog, or grant '*'`,
       );
     // Delivery checks the executable's ownership and modes on that host; Windows has neither.
     if (spec.type === "local" && process.platform === "win32")
-      throw new OrcaError(
+      throw new OrreryError(
         "CONFIG_INVALID",
-        `--mcp-server '${id}' runs on this Windows machine, where ORCA cannot check that an executable is administrator-owned: only '*' covers a catalog server here`,
+        `--mcp-server '${id}' runs on this Windows machine, where Orrery cannot check that an executable is administrator-owned: only '*' covers a catalog server here`,
       );
     return {
       kind: "mcpServer" as const,
@@ -197,11 +197,11 @@ function capabilityGrant(ctx: CommandContext, config: OrcaConfig, configDir: str
   const skillGrants = skills.map((id) => {
     if (id === "*") return { kind: "skill" as const, any: true as const };
     const skill = config.capabilities?.skills[id];
-    if (!skill) throw new OrcaError("CONFIG_INVALID", `--skill names '${id}', which is not a catalog skill`);
+    if (!skill) throw new OrreryError("CONFIG_INVALID", `--skill names '${id}', which is not a catalog skill`);
     const digest = skillDigest(skill, configDir);
-    if ("error" in digest) throw new OrcaError("CONFIG_INVALID", `--skill '${id}': ${digest.error}`);
+    if ("error" in digest) throw new OrreryError("CONFIG_INVALID", `--skill '${id}': ${digest.error}`);
     if (skill.digest !== undefined && skill.digest !== digest.digest)
-      throw new OrcaError(
+      throw new OrreryError(
         "CONFIG_INVALID",
         `--skill '${id}' no longer matches the digest the catalog pins (found ${digest.digest}); review it and update the pin first`,
       );
@@ -209,7 +209,7 @@ function capabilityGrant(ctx: CommandContext, config: OrcaConfig, configDir: str
   });
   const parsed = CapabilityGrantSchema.safeParse([...serverGrants, ...skillGrants]);
   if (!parsed.success)
-    throw new OrcaError("CONFIG_INVALID", "--mcp-server and --skill ids use letters, digits, '.', '_' and '-'");
+    throw new OrreryError("CONFIG_INVALID", "--mcp-server and --skill ids use letters, digits, '.', '_' and '-'");
   const seen = new Set<string>();
   return (parsed.data as Exclude<CapabilityGrant, "*">).filter((g) => {
     const key = grantLabel(g);
@@ -225,7 +225,7 @@ function grantLabel(g: Exclude<CapabilityGrant, "*">[number]): string {
 
 function credentialId(value: string | undefined, sub: string): string {
   if (!value || !/^[A-Za-z0-9_-]{12}$/.test(value))
-    throw new OrcaError("CONFIG_INVALID", `auth ${sub} needs a credential id from auth list`);
+    throw new OrreryError("CONFIG_INVALID", `auth ${sub} needs a credential id from auth list`);
   return value;
 }
 
@@ -241,27 +241,27 @@ function showIssued(ctx: CommandContext, issued: { token: string; credential: Cr
 export async function authCommand(ctx: CommandContext): Promise<number> {
   const [sub = "list", value, ...extra] = ctx.positionals;
   if (!["issue", "list", "rotate", "revoke"].includes(sub))
-    throw new OrcaError("CONFIG_INVALID", "auth expects issue, list, rotate or revoke");
+    throw new OrreryError("CONFIG_INVALID", "auth expects issue, list, rotate or revoke");
   if (extra.length || (sub === "list" && value !== undefined))
-    throw new OrcaError("CONFIG_INVALID", `unexpected arguments for auth ${sub}`);
+    throw new OrreryError("CONFIG_INVALID", `unexpected arguments for auth ${sub}`);
   const { configDir, config } = await loadConfig(ctx.cwd, ctx.configPath);
   assertNoUnownedFirstRunMutation(resolve(configDir));
   const auth = openAuthDirectory(resolve(configDir, "auth"));
   switch (sub) {
     case "issue": {
-      if (!value) throw new OrcaError("CONFIG_INVALID", "auth issue needs a principal name");
+      if (!value) throw new OrreryError("CONFIG_INVALID", "auth issue needs a principal name");
       const preset = (ctx.flags.preset as PresetName | undefined) ?? "client";
       if (!PRESET_NAMES.includes(preset))
-        throw new OrcaError("CONFIG_INVALID", `--preset must be one of ${PRESET_NAMES.join(", ")}`);
+        throw new OrreryError("CONFIG_INVALID", `--preset must be one of ${PRESET_NAMES.join(", ")}`);
       const runs = (ctx.flags["runs-scope"] as ResourceScope["runs"] | undefined) ?? PRESETS[preset].scope.runs;
       if (runs !== "all" && runs !== "owned")
-        throw new OrcaError("CONFIG_INVALID", "--runs-scope must be all or owned");
+        throw new OrreryError("CONFIG_INVALID", "--runs-scope must be all or owned");
       const workflowIds = ctx.flags["workflow-scope"] as string[] | undefined;
       if (workflowIds?.some((id) => !id || id === "*"))
-        throw new OrcaError("CONFIG_INVALID", "--workflow-scope requires workflow ids; omit it for all workflows");
+        throw new OrreryError("CONFIG_INVALID", "--workflow-scope requires workflow ids; omit it for all workflows");
       const planIds = ctx.flags["plan-scope"] as string[] | undefined;
       if (planIds?.some((id) => !id || id === "*"))
-        throw new OrcaError("CONFIG_INVALID", "--plan-scope requires plan ids or keys; omit it for all plans");
+        throw new OrreryError("CONFIG_INVALID", "--plan-scope requires plan ids or keys; omit it for all plans");
       const secrets = secretGrant(ctx, config);
       const capabilities = capabilityGrant(ctx, config, configDir);
       const disclosures = disclosureGrant(ctx, config);
@@ -279,11 +279,11 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
       const only = ctx.flags.permission as string[] | undefined;
       const exact = only?.map((name) => {
         const parsed = PermissionSchema.safeParse(name);
-        if (!parsed.success) throw new OrcaError("CONFIG_INVALID", `--permission ${name} is not a permission`);
+        if (!parsed.success) throw new OrreryError("CONFIG_INVALID", `--permission ${name} is not a permission`);
         return parsed.data;
       });
       if (exact && preset === "owner")
-        throw new OrcaError("CONFIG_INVALID", "--permission narrows a bounded preset; it does not combine with owner");
+        throw new OrreryError("CONFIG_INVALID", "--permission narrows a bounded preset; it does not combine with owner");
       const issued = await auth.credentials.issue({
         principal: value,
         preset,
@@ -336,7 +336,7 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
       // Only startup can atomically publish a matching bootstrap credential and token file.
       // A separate rotate then file write could overwrite a concurrent startup's fresh token.
       if (current?.bootstrap)
-        throw new OrcaError("CONFIG_INVALID", "restart orca serve to rotate its local bootstrap credential");
+        throw new OrreryError("CONFIG_INVALID", "restart orrery serve to rotate its local bootstrap credential");
       const issued = await auth.credentials.rotate(id, {
         expiresAt: expiry(ctx) ?? (current?.expiresAt ? new Date(current.expiresAt) : undefined),
       });
@@ -345,7 +345,7 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
     }
     case "revoke": {
       const id = credentialId(value, sub);
-      if (!(await auth.credentials.revoke(id))) throw new OrcaError("CONFIG_INVALID", "no live credential has that id");
+      if (!(await auth.credentials.revoke(id))) throw new OrreryError("CONFIG_INVALID", "no live credential has that id");
       ctx.out(ctx.flags.json ? JSON.stringify({ id, revoked: true }) : `revoked ${id}`);
       return 0;
     }

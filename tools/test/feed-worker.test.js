@@ -36,10 +36,10 @@ function env(rings, extra = {}) {
     "0.7.0/latest-x64.yml": "version: 0.7.0\n",
     "0.7.0/complete.json": '{"format":1,"version":"0.7.0"}',
     "0.7.1-rc.1/complete.json": '{"format":1,"version":"0.7.1-rc.1"}',
-    "0.7.0/ORCA-0.7.0-win-x64.exe": "0123456789",
-    "0.7.0/ORCA-0.7.0-win-x64.exe.blockmap": "old-map",
+    "0.7.0/Orrery-0.7.0-win-x64.exe": "0123456789",
+    "0.7.0/Orrery-0.7.0-win-x64.exe.blockmap": "old-map",
     "0.7.1-rc.1/prerelease-x64.yml": "version: 0.7.1-rc.1\n",
-    "0.7.1-rc.1/ORCA-0.7.1-rc.1-win-x64.exe": "abcdefghij",
+    "0.7.1-rc.1/Orrery-0.7.1-rc.1-win-x64.exe": "abcdefghij",
     ...extra,
   };
   if (rings) objects["rings.json"] = JSON.stringify(rings);
@@ -69,7 +69,7 @@ describe("authentication", () => {
     ["a short token", "abc"],
   ])("refuses %s with 401 on every path and method", async (_label, token) => {
     for (const method of ["GET", "HEAD", "PUT", "DELETE"]) {
-      for (const path of ["/latest-x64.yml", "/ORCA-0.7.0-win-x64.exe", "/rings.json", "/"]) {
+      for (const path of ["/latest-x64.yml", "/Orrery-0.7.0-win-x64.exe", "/rings.json", "/"]) {
         const response = await handle(get(path, { token, method }), env(RINGS));
         expect(response.status).toBe(401);
         expect(response.headers.get("Cache-Control")).toBe("no-store");
@@ -172,18 +172,18 @@ describe("payload files", () => {
 
   it("serves installers and old blockmaps by the version in their name, with HEAD", async () => {
     const e = env(RINGS);
-    const whole = await handle(get("/ORCA-0.7.0-win-x64.exe", { token: TOKENS.stable }), e);
+    const whole = await handle(get("/Orrery-0.7.0-win-x64.exe", { token: TOKENS.stable }), e);
     expect(whole.status).toBe(200);
     expect(whole.headers.get("Accept-Ranges")).toBe("bytes");
     expect(whole.headers.get("Content-Length")).toBe("10");
     expect(await whole.text()).toBe("0123456789");
-    const map = await handle(get("/ORCA-0.7.0-win-x64.exe.blockmap", { token: TOKENS.internal }), e);
+    const map = await handle(get("/Orrery-0.7.0-win-x64.exe.blockmap", { token: TOKENS.internal }), e);
     expect(await map.text()).toBe("old-map");
-    const head = await handle(get("/ORCA-0.7.0-win-x64.exe", { token: TOKENS.stable, method: "HEAD" }), e);
+    const head = await handle(get("/Orrery-0.7.0-win-x64.exe", { token: TOKENS.stable, method: "HEAD" }), e);
     expect(head.status).toBe(200);
     expect(head.headers.get("Content-Length")).toBe("10");
     expect(await head.text()).toBe("");
-    expect((await handle(get("/ORCA-9.9.9-win-x64.exe", { token: TOKENS.stable }), e)).status).toBe(404);
+    expect((await handle(get("/Orrery-9.9.9-win-x64.exe", { token: TOKENS.stable }), e)).status).toBe(404);
   });
 
   // The Orrery rename bridge (#1311): a v0.9 snapshot names its installers `Orrery-`.
@@ -216,7 +216,7 @@ describe("payload files", () => {
     expect(range.status).toBe(206);
     expect(await range.text()).toBe("orrery");
     // The old name still works beside it, and neither name reaches a file under the other.
-    expect(await (await handle(get("/ORCA-0.7.0-win-x64.exe", { token: TOKENS.stable }), e)).text()).toBe("0123456789");
+    expect(await (await handle(get("/Orrery-0.7.0-win-x64.exe", { token: TOKENS.stable }), e)).text()).toBe("0123456789");
     const before = "/ORCA-0.8.1-win-x64.exe"; // rename-keep: the old name of a pre-rename snapshot
     expect(await (await handle(get(before, { token: TOKENS.stable }), e)).text()).toBe("pre-rename");
     for (const path of [
@@ -237,7 +237,7 @@ describe("payload files", () => {
     ["bytes=-99", 206, "0123456789", "bytes 0-9/10"],
   ])("answers %s with one range", async (range, status, body, contentRange) => {
     const response = await handle(
-      get("/ORCA-0.7.0-win-x64.exe", { token: TOKENS.stable, headers: { Range: range } }),
+      get("/Orrery-0.7.0-win-x64.exe", { token: TOKENS.stable, headers: { Range: range } }),
       env(RINGS),
     );
     expect(response.status).toBe(status);
@@ -249,7 +249,7 @@ describe("payload files", () => {
   it("answers HEAD with a range without reading the object", async () => {
     const e = env(RINGS);
     const response = await handle(
-      get("/ORCA-0.7.0-win-x64.exe", { token: TOKENS.stable, method: "HEAD", headers: { Range: "bytes=0-1" } }),
+      get("/Orrery-0.7.0-win-x64.exe", { token: TOKENS.stable, method: "HEAD", headers: { Range: "bytes=0-1" } }),
       e,
     );
     expect(response.status).toBe(206);
@@ -261,7 +261,7 @@ describe("payload files", () => {
     "answers %s with 416 so the updater falls back to a full download",
     async (range) => {
       const response = await handle(
-        get("/ORCA-0.7.0-win-x64.exe", { token: TOKENS.stable, headers: { Range: range } }),
+        get("/Orrery-0.7.0-win-x64.exe", { token: TOKENS.stable, headers: { Range: range } }),
         env(RINGS),
       );
       expect(response.status).toBe(416);
@@ -274,18 +274,18 @@ describe("snapshot completion", () => {
   it("serves nothing of a snapshot until its completion record exists", async () => {
     const partial = {
       "0.8.0/latest-x64.yml": "version: 0.8.0\n",
-      "0.8.0/ORCA-0.8.0-win-x64.exe": "partial",
-      "0.8.0/ORCA-0.8.0-win-x64.exe.blockmap": "partial-map",
+      "0.8.0/Orrery-0.8.0-win-x64.exe": "partial",
+      "0.8.0/Orrery-0.8.0-win-x64.exe.blockmap": "partial-map",
     };
     const rings = { format: 1, rings: { internal: { version: "0.8.0" } } };
     const e = env(rings, partial);
-    for (const path of ["/latest-x64.yml", "/ORCA-0.8.0-win-x64.exe", "/ORCA-0.8.0-win-x64.exe.blockmap"]) {
+    for (const path of ["/latest-x64.yml", "/Orrery-0.8.0-win-x64.exe", "/Orrery-0.8.0-win-x64.exe.blockmap"]) {
       expect((await handle(get(path, { token: TOKENS.internal }), e)).status).toBe(404);
     }
     const done = env(rings, { ...partial, "0.8.0/complete.json": "{}" });
-    expect((await handle(get("/ORCA-0.8.0-win-x64.exe", { token: TOKENS.internal }), done)).status).toBe(200);
+    expect((await handle(get("/Orrery-0.8.0-win-x64.exe", { token: TOKENS.internal }), done)).status).toBe(200);
     // Completed historical snapshots stay reachable for differential downloads.
-    expect((await handle(get("/ORCA-0.7.0-win-x64.exe.blockmap", { token: TOKENS.internal }), done)).status).toBe(200);
+    expect((await handle(get("/Orrery-0.7.0-win-x64.exe.blockmap", { token: TOKENS.internal }), done)).status).toBe(200);
   });
 });
 
@@ -294,10 +294,10 @@ describe("served architectures", () => {
   // writes one for a release whose arm64 installer passed native acceptance, #889) serves them.
   const ARM_OBJECTS = {
     "0.7.0/latest-arm64.yml": "version: 0.7.0\n",
-    "0.7.0/ORCA-0.7.0-win-arm64.exe": "armarmarm0",
-    "0.7.0/ORCA-0.7.0-win-arm64.exe.blockmap": "arm-map",
+    "0.7.0/Orrery-0.7.0-win-arm64.exe": "armarmarm0",
+    "0.7.0/Orrery-0.7.0-win-arm64.exe.blockmap": "arm-map",
     "0.7.1-rc.1/prerelease-arm64.yml": "version: 0.7.1-rc.1\n",
-    "0.7.1-rc.1/ORCA-0.7.1-rc.1-win-arm64.exe": "armarmarm1",
+    "0.7.1-rc.1/Orrery-0.7.1-rc.1-win-arm64.exe": "armarmarm1",
   };
   const BOTH = {
     ...ARM_OBJECTS,
@@ -307,9 +307,9 @@ describe("served architectures", () => {
   const ARM_PATHS = [
     ["/latest-arm64.yml", TOKENS.stable],
     ["/latest-arm64.yml", TOKENS.internal],
-    ["/ORCA-0.7.0-win-arm64.exe", TOKENS.stable],
-    ["/ORCA-0.7.0-win-arm64.exe.blockmap", TOKENS.stable],
-    ["/ORCA-0.7.1-rc.1-win-arm64.exe", TOKENS.internal],
+    ["/Orrery-0.7.0-win-arm64.exe", TOKENS.stable],
+    ["/Orrery-0.7.0-win-arm64.exe.blockmap", TOKENS.stable],
+    ["/Orrery-0.7.1-rc.1-win-arm64.exe", TOKENS.internal],
   ];
 
   it("can serve x64 and arm64", async () => {
@@ -324,14 +324,14 @@ describe("served architectures", () => {
     expect(await (await handle(get("/latest-arm64.yml", { token: TOKENS.internal }), e)).text()).toBe(
       "version: 0.7.1-rc.1\n",
     );
-    expect(await (await handle(get("/ORCA-0.7.0-win-arm64.exe", { token: TOKENS.stable }), e)).text()).toBe(
+    expect(await (await handle(get("/Orrery-0.7.0-win-arm64.exe", { token: TOKENS.stable }), e)).text()).toBe(
       "armarmarm0",
     );
-    const map = await handle(get("/ORCA-0.7.0-win-arm64.exe.blockmap", { token: TOKENS.internal }), e);
+    const map = await handle(get("/Orrery-0.7.0-win-arm64.exe.blockmap", { token: TOKENS.internal }), e);
     expect(map.status).toBe(200);
     expect(await map.text()).toBe("arm-map");
     const range = await handle(
-      get("/ORCA-0.7.0-win-arm64.exe", { token: TOKENS.stable, method: "HEAD", headers: { Range: "bytes=0-1" } }),
+      get("/Orrery-0.7.0-win-arm64.exe", { token: TOKENS.stable, method: "HEAD", headers: { Range: "bytes=0-1" } }),
       e,
     );
     expect(range.status).toBe(206);
@@ -358,12 +358,12 @@ describe("served architectures", () => {
     }
     const e = env(RINGS, { ...ARM_OBJECTS, ...records });
     expect(await (await handle(get("/latest-x64.yml", { token: TOKENS.stable }), e)).text()).toBe("version: 0.7.0\n");
-    expect(await (await handle(get("/ORCA-0.7.0-win-x64.exe", { token: TOKENS.stable }), e)).text()).toBe("0123456789");
-    expect((await handle(get("/ORCA-0.7.0-win-x64.exe.blockmap", { token: TOKENS.internal }), e)).status).toBe(200);
+    expect(await (await handle(get("/Orrery-0.7.0-win-x64.exe", { token: TOKENS.stable }), e)).text()).toBe("0123456789");
+    expect((await handle(get("/Orrery-0.7.0-win-x64.exe.blockmap", { token: TOKENS.internal }), e)).status).toBe(200);
   });
 
   it("answers 404 for any other architecture without reading the bucket", async () => {
-    for (const path of ["/latest-ia32.yml", "/latest-arm.yml", "/ORCA-0.7.0-win-ia32.exe", "/ORCA-0.7.0-win-arm.exe"]) {
+    for (const path of ["/latest-ia32.yml", "/latest-arm.yml", "/Orrery-0.7.0-win-ia32.exe", "/Orrery-0.7.0-win-arm.exe"]) {
       const e = env(RINGS, BOTH);
       const response = await handle(get(path, { token: TOKENS.stable }), e);
       expect(response.status, path).toBe(404);
@@ -406,7 +406,7 @@ describe("parseRange", () => {
 describe("server bundle channel (#877)", () => {
   const SERVER_TOKEN = "q".repeat(43);
   const files = (version) => {
-    const stem = `orca-server-${version}-linux-x64`;
+    const stem = `orrery-server-${version}-linux-x64`;
     return {
       [`server/${version}/${stem}.tar.xz`]: `archive ${version} bytes`,
       [`server/${version}/${stem}.manifest.json`]: `{"version":"${version}"}`,
@@ -493,7 +493,7 @@ describe("server bundle channel (#877)", () => {
     expect(await range.text()).toBe("orrery");
     // Still the old name beside it; neither name reaches the other's files.
     expect(
-      (await handle(get("/server/orca-server-0.8.0-rc.1-linux-x64.tar.xz", { token: SERVER_TOKEN }), e)).status,
+      (await handle(get("/server/orrery-server-0.8.0-rc.1-linux-x64.tar.xz", { token: SERVER_TOKEN }), e)).status,
     ).toBe(200);
     const before = "/server/orca-server-0.8.1-linux-x64.tar.xz"; // rename-keep: a pre-rename bundle's old name
     expect(await (await handle(get(before, { token: SERVER_TOKEN }), e)).text()).toBe("pre-rename archive");
@@ -507,7 +507,7 @@ describe("server bundle channel (#877)", () => {
 
   it("serves the bundle, manifest and signature by the version in their name, with HEAD and Range", async () => {
     const e = serverEnv();
-    const stem = "/server/orca-server-0.8.0-rc.1-linux-x64";
+    const stem = "/server/orrery-server-0.8.0-rc.1-linux-x64";
     const archive = await handle(get(`${stem}.tar.xz`, { token: SERVER_TOKEN }), e);
     expect(archive.status).toBe(200);
     expect(archive.headers.get("Content-Type")).toBe("application/octet-stream");
@@ -548,20 +548,20 @@ describe("server bundle channel (#877)", () => {
       else e.FEED.objects.set(`server/${version}/complete.json`, Buffer.from(record));
       expect((await handle(get("/server/latest-linux-x64.yml", { token: SERVER_TOKEN }), e)).status).toBe(404);
       expect(
-        (await handle(get(`/server/orca-server-${version}-linux-x64.tar.xz`, { token: SERVER_TOKEN }), e)).status,
+        (await handle(get(`/server/orrery-server-${version}-linux-x64.tar.xz`, { token: SERVER_TOKEN }), e)).status,
       ).toBe(404);
     }
     // The desktop completion record never stands in for the server one.
     const e = serverEnv(SERVER_RINGS, { [`${version}/complete.json`]: `{"format":1,"version":"${version}"}` });
     e.FEED.objects.delete(`server/${version}/complete.json`);
     expect(
-      (await handle(get(`/server/orca-server-${version}-linux-x64.tar.xz`, { token: SERVER_TOKEN }), e)).status,
+      (await handle(get(`/server/orrery-server-${version}-linux-x64.tar.xz`, { token: SERVER_TOKEN }), e)).status,
     ).toBe(404);
   });
 
   it("keeps a server-only token out of the desktop channel", async () => {
     const e = serverEnv();
-    for (const path of ["/latest-x64.yml", "/ORCA-0.7.0-win-x64.exe", "/ORCA-0.7.0-win-x64.exe.blockmap"])
+    for (const path of ["/latest-x64.yml", "/Orrery-0.7.0-win-x64.exe", "/Orrery-0.7.0-win-x64.exe.blockmap"])
       expect((await handle(get(path, { token: SERVER_TOKEN }), e)).status).toBe(404);
     // A desktop token of the same ring still reads it.
     expect((await handle(get("/latest-x64.yml", { token: TOKENS.preview }), e)).status).toBe(200);
@@ -576,7 +576,7 @@ describe("server bundle channel (#877)", () => {
       expect((await handle(get(path, { token: "r".repeat(43) }), odd)).status).toBe(401);
     const anonymous = await handle(get("/server/latest-linux-x64.yml"), e);
     expect(anonymous.status).toBe(401);
-    expect(anonymous.headers.get("WWW-Authenticate")).toBe('Bearer realm="orca-feed"');
+    expect(anonymous.headers.get("WWW-Authenticate")).toBe('Bearer realm="orrery-feed"');
     expect((await handle(get("/server/latest-linux-x64.yml", { token: SERVER_TOKEN, method: "POST" }), e)).status).toBe(
       405,
     );
@@ -591,12 +591,12 @@ describe("server bundle channel (#877)", () => {
     const e = serverEnv();
     for (const path of [
       "/server/latest-linux-arm64.yml",
-      "/server/orca-server-0.8.0-rc.1-linux-arm64.tar.xz",
+      "/server/orrery-server-0.8.0-rc.1-linux-arm64.tar.xz",
       "/server/0.8.0-rc.1/complete.json",
-      "/server/orca-server-0.8.0-rc.1-linux-x64.zip",
+      "/server/orrery-server-0.8.0-rc.1-linux-x64.zip",
       "/server/rings.json",
       "/server/server/latest-linux-x64.yml",
-      "/server/orca-server-0.8.0-..-linux-x64.tar.xz",
+      "/server/orrery-server-0.8.0-..-linux-x64.tar.xz",
     ])
       expect((await handle(get(path, { token: TOKENS.internal }), e)).status, path).toBe(404);
   });
@@ -619,9 +619,9 @@ describe("server bundle channel (#877)", () => {
     expect((await handle(get("/server/latest-linux-x64.yml"), e)).status).toBe(401);
     const desktop = await handle(get("/latest-x64.yml", { token: TOKENS.preview }), e);
     expect(desktop.status).toBe(200);
-    expect(desktop.headers.get("X-Orca-Feed-Stop")).toBeNull();
+    expect(desktop.headers.get("X-Orrery-Feed-Stop")).toBeNull();
     // Without the switch, nothing carries the header.
     const served = await handle(get("/server/latest-linux-x64.yml", { token: TOKENS.internal }), serverEnv());
-    expect(served.headers.get("X-Orca-Feed-Stop")).toBeNull();
+    expect(served.headers.get("X-Orrery-Feed-Stop")).toBeNull();
   });
 });

@@ -5,7 +5,7 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, realpath, readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
-import { RuntimeMaintenanceTargetSchema } from "@orca/protocol";
+import { RuntimeMaintenanceTargetSchema } from "@orrery/protocol";
 import { DaemonClient } from "../client/daemon-client.js";
 import { LocalDaemonToken } from "../client/auth.js";
 import { startBundledDaemon, type DaemonChild } from "./daemon-process.js";
@@ -207,7 +207,7 @@ export function createManagedMacNativeProviders(options: {
     if (!supported()) return undefined;
     const executable = options.executable(),
       root = dirname(dirname(dirname(executable)));
-    return canonical(executable) && root.endsWith("/ORCA.app") && executable === join(root, "Contents/MacOS/ORCA")
+    return canonical(executable) && root.endsWith("/Orrery.app") && executable === join(root, "Contents/MacOS/Orrery")
       ? root
       : undefined;
   };
@@ -374,15 +374,15 @@ export function createManagedMacNativeProviders(options: {
         await image(root, identity.candidate.manifestSha256, policy, signal);
         if (signal.aborted) return undefined;
         const workspace = dirname(identity.storeDir);
-        if (identity.storeDir !== join(workspace, ".orca")) return undefined;
+        if (identity.storeDir !== join(workspace, ".orrery")) return undefined;
         let receipt: z.infer<typeof startupReceipt> | undefined,
           client: DaemonClient | undefined,
           invalidReceipt = false;
         const daemon = await start({
-          entry: join(root, "Contents/Resources/daemon/orca-daemon.mjs"),
-          execPath: join(root, "Contents/MacOS/ORCA"),
+          entry: join(root, "Contents/Resources/daemon/orrery-daemon.mjs"),
+          execPath: join(root, "Contents/MacOS/Orrery"),
           cwd: workspace,
-          configPath: join(workspace, "orca.config.yaml"),
+          configPath: join(workspace, "orrery.config.yaml"),
           args: ["--read-only", "--no-resume"],
           closedUpdate: permit,
           startTimeoutMs: 30000,
@@ -421,7 +421,7 @@ export function createManagedMacNativeProviders(options: {
               requireAuthentication: true,
             });
             try {
-              const hello = await macAbortable(() => client!.hello("orca-app/closed-startup", false), signal);
+              const hello = await macAbortable(() => client!.hello("orrery-app/closed-startup", false), signal);
               return (
                 hello.processId === child!.pid &&
                 hello.identity?.instanceId === receipt.target.instanceId &&
@@ -454,7 +454,7 @@ export function createManagedMacNativeProviders(options: {
           fenceId: captured.fenceId,
           async hello(signal) {
             if (!current(signal)) throw unavailable();
-            return macAbortable(() => authenticated.hello("orca-app/closed-verification", false), signal);
+            return macAbortable(() => authenticated.hello("orrery-app/closed-verification", false), signal);
           },
           async image(signal) {
             if (!current(signal)) return { outcome: "unknown" };

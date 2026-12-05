@@ -8,8 +8,8 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-/** `@orca/app`, sanitized, plus `-updater` (test/windows-uninstall-cache.test.ts). */
-export const UPDATER_CACHE: string = "@orcaapp-updater";
+/** `@orrery/app`, sanitized, plus `-updater` (test/windows-uninstall-cache.test.ts). */
+export const UPDATER_CACHE: string = "@orreryapp-updater";
 /** The same before the rename. */
 export const LEGACY_UPDATER_CACHE: string = "@orcaapp-updater"; // rename-keep: the cache a pre-rename install left
 

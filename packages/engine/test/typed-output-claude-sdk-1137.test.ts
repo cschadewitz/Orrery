@@ -5,10 +5,10 @@
  * Steps without `output` open without a schema.
  */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry, type AgentSession, type OpenSessionOptions } from "@orca/agents";
-import { FakeClock, parseOrcaConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+import { AgentRegistry, type AgentSession, type OpenSessionOptions } from "@orrery/agents";
+import { FakeClock, parseOrreryConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 const workflow = `
 id: typed-own-session
@@ -41,7 +41,7 @@ edges: [{ from: s, to: first }, { from: first, to: verdict }, { from: verdict, t
 
 describe("a typed step result on a driver that takes the schema at start (#1137)", () => {
   it("opens the typed step's own session with its schema, and the other steps' sessions without one", async () => {
-    const config = parseOrcaConfig({
+    const config = parseOrreryConfig({
       agents: [{ id: "claude", command: "unused", roles: ["coder"], sessionMode: "per-run" }],
     });
     const workflows = new WorkflowRegistry();

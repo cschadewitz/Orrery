@@ -2,7 +2,7 @@
  * Offline GitHub Copilot CLI ACP fixtures (#709).
  *
  * Nothing here starts a process. `ScriptedCopilotPeer` is two in-memory pipes that speak
- * newline-delimited JSON-RPC to ORCA's real `openAcpSession`, through a `LocalHost` whose
+ * newline-delimited JSON-RPC to Orrery's real `openAcpSession`, through a `LocalHost` whose
  * `spawnAgent` is replaced. Every wire value that stands in for Copilot is labelled in
  * `FIXTURE_PROVENANCE`: registry-probed values come from the pinned ACP registry protocol
  * matrix, documented ones from the pinned vendor docs or changelog, and everything else is
@@ -15,8 +15,8 @@
 import { isAbsolute } from "node:path";
 import { PassThrough } from "node:stream";
 import { vi } from "vitest";
-import { literalEnv, type AgentSpec } from "@orca/core";
-import { LocalHost, stdioAcpStream, type ProcessExit } from "@orca/agents";
+import { literalEnv, type AgentSpec } from "@orrery/core";
+import { LocalHost, stdioAcpStream, type ProcessExit } from "@orrery/agents";
 
 export const COPILOT_VERSION = "1.0.103";
 export const COPILOT_SESSION_ID = "copilot-fixture-session-1";
@@ -76,11 +76,11 @@ type Handler = (message: WireMessage, peer: ScriptedCopilotPeer) => void;
 
 /** A Copilot-shaped ACP agent with no process behind it. */
 export class ScriptedCopilotPeer {
-  /** What ORCA reads: the agent's stdout. */
+  /** What Orrery reads: the agent's stdout. */
   readonly agentStdout = new PassThrough();
-  /** What ORCA writes: the agent's stdin. */
+  /** What Orrery writes: the agent's stdin. */
   readonly agentStdin = new PassThrough();
-  /** Every message ORCA sent, in order. */
+  /** Every message Orrery sent, in order. */
   readonly fromClient: WireMessage[] = [];
   private buffered = "";
   private nextId = 9000;
@@ -130,7 +130,7 @@ export class ScriptedCopilotPeer {
     this.notify("session/update", { sessionId, update });
   }
 
-  /** An agent-to-client request; resolves with ORCA's response message. */
+  /** An agent-to-client request; resolves with Orrery's response message. */
   request(method: string, params: Record<string, unknown>): Promise<WireMessage> {
     const id = this.nextId++;
     const answered = new Promise<WireMessage>((resolve) => this.responses.set(id, resolve));
@@ -147,7 +147,7 @@ export class ScriptedCopilotPeer {
     return this.request("session/request_permission", { sessionId, toolCall, options });
   }
 
-  /** The first message ORCA sent with `method` at or after `from`, waiting for it if need be. */
+  /** The first message Orrery sent with `method` at or after `from`, waiting for it if need be. */
   waitFor(method: string, from = 0): Promise<WireMessage> {
     const match = (m: WireMessage) => m.method === method;
     const seen = this.fromClient.slice(from).find(match);
@@ -176,7 +176,7 @@ export class ScriptedCopilotPeer {
   }
 }
 
-/** A local host whose `spawnAgent` hands ORCA the peer's pipes instead of a child process. */
+/** A local host whose `spawnAgent` hands Orrery the peer's pipes instead of a child process. */
 export function scriptedHost(peer: ScriptedCopilotPeer) {
   const host = new LocalHost({ id: "local", type: "local" });
   let exit!: (e: ProcessExit) => void;
@@ -230,7 +230,7 @@ const FALSEY = new Set(["false", "0", "no", "off", "n", ""]);
 const flagName = (arg: string) => arg.split("=", 1)[0]!;
 
 /**
- * Problems with a Copilot ACP profile as ORCA's LocalHost would launch it: the agent's
+ * Problems with a Copilot ACP profile as Orrery's LocalHost would launch it: the agent's
  * `env` laid over `ambient` (the daemon's own environment), exactly as `spawnAgent` merges
  * them. An empty list is not a qualification; it only means none of these known hazards.
  */
@@ -248,7 +248,7 @@ export function copilotProfileFindings(spec: AgentSpec, ambient: Record<string, 
 
   const flags = spec.args.map(flagName);
   for (const required of REQUIRED_ARGS) if (!flags.includes(required)) findings.push(`args: missing ${required}`);
-  if (flags.includes("--port")) findings.push("args: --port selects TCP; ORCA speaks stdio");
+  if (flags.includes("--port")) findings.push("args: --port selects TCP; Orrery speaks stdio");
   for (const flag of GRANTING_FLAGS) if (flags.includes(flag)) findings.push(`args: ${flag} grants or widens approval`);
   const mode = spec.args.findIndex((a) => a === "--mode" || a.startsWith("--mode="));
   if (mode >= 0) {
@@ -264,7 +264,7 @@ export function copilotProfileFindings(spec: AgentSpec, ambient: Record<string, 
   if (!env.COPILOT_HOME || !isAbsolute(env.COPILOT_HOME))
     findings.push("env: COPILOT_HOME is not an isolated absolute path");
   for (const name of TOKEN_VARIABLES) {
-    if (spec.env[name] !== undefined) findings.push(`env: ${name} written into ORCA configuration`);
+    if (spec.env[name] !== undefined) findings.push(`env: ${name} written into Orrery configuration`);
     else if (ambient[name]) findings.push(`env: ${name} inherited from the daemon overrides the chosen login`);
   }
   return findings;

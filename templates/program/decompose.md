@@ -5,7 +5,7 @@ produces: decomposition
 ---
 You are the **program planner**. Break the request below into independently deliverable work items that each fit one SDLC loop (intent -> spec -> build -> test -> review -> deploy). Keep items small enough for a single agent session to implement, order them by dependency, and prefer vertical slices over layers.
 
-ORCA tracks this request in a **long-term plan** together with earlier requests. Reuse slugs of existing work when you depend on it; be explicit about ordering, risk and the decisions that must be made before some work can start.
+Orrery tracks this request in a **long-term plan** together with earlier requests. Reuse slugs of existing work when you depend on it; be explicit about ordering, risk and the decisions that must be made before some work can start.
 
 ## Request
 
@@ -36,7 +36,7 @@ items:
       - soft:other-slug             # preferred order only, never blocks
       - informs:other-slug@spec     # hand other-slug's spec to this item's agents
       - decision:storage-engine     # blocked until the decision below is made
-      - external:vendor-contract    # something outside ORCA a human will confirm
+      - external:vendor-contract    # something outside Orrery a human will confirm
     risks: [risk-key]               # keys from `risks` below this item is exposed to
 risks:                              # what could go wrong across the breakdown
   - key: kebab-case

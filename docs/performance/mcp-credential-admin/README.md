@@ -5,7 +5,7 @@ Scope: the production test fixture's credential-admin subprocess imports emitted
 Every issue/revoke still launches its own Node process and calls the same
 `openAuthDirectory`. No runtime, workflow, selector, timeout or existing assertion
 is changed. Implementation was explicitly authorized after the investigation in
-[#510](https://github.com/cschadewitz/Project_Orca/issues/510#issuecomment-6032859261).
+[#510](https://github.com/cschadewitz/Orrery/issues/510#issuecomment-6032859261).
 
 ## Experiment contract (written before measurements)
 
@@ -138,7 +138,7 @@ pair sums two such observed intervals. Thus **39.4% is a reduction in recorded
 supervisor elapsed, not pure credential-operation or child-process latency**;
 variant-dependent polling quantization can affect that percentage. The raw values
 remain unchanged. This caveat was identified by the
-[independent review](https://github.com/cschadewitz/Project_Orca/pull/512#pullrequestreview-5440095899).
+[independent review](https://github.com/cschadewitz/Orrery/pull/512#pullrequestreview-5440095899).
 The three-pair suite result remains descriptive and subject to the variance above.
 
 The initial login PATH still exposed Node 24.19.0 / pnpm 11.19.0. Official Node
@@ -153,7 +153,7 @@ template was edited; a setup export cannot override later login-shell PATH reset
 - Whole-repository typecheck, lint, format, design freshness and diff checks: passed.
 - Clean builds on Node 22.23.3 and 24.21.0 with pnpm 12.4.2: passed; all measured
   hashes match. The renderer's existing large-chunk advisory remains.
-- Explicit `ORCA_RETRY_INTEGRATION=1` CLI/ACP acceptance: both named files, **2/2
+- Explicit `ORRERY_RETRY_INTEGRATION=1` CLI/ACP acceptance: both named files, **2/2
   cases passed with zero skips on each Node**. Both emitted CLI demos passed.
 - Node 22 full ordinary: **4,726 passed, 1 failed, 3 existing opt-in skips**, 340
   files / 4,730 discovered cases, exit 1, **1,024.221 seconds**.

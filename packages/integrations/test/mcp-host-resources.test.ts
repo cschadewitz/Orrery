@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
-import { hostResourceFixture, workstreamSummaryFixture, PROTOCOL_VERSION, ResponseMessageSchema } from "@orca/protocol";
+import { hostResourceFixture, workstreamSummaryFixture, PROTOCOL_VERSION, ResponseMessageSchema } from "@orrery/protocol";
 import {
   CredentialStore,
   OwnershipStore,
@@ -10,7 +10,7 @@ import {
   type HostResourceReadSource,
   type ResourceResolver,
   type Permission,
-} from "@orca/daemon";
+} from "@orrery/daemon";
 import { DaemonOperatorBackend } from "../src/mcp/backend.js";
 import { createOperatorServer } from "../src/mcp/server.js";
 
@@ -31,7 +31,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 async function socketCall(url: string, token: string) {
-  const ws = new WebSocket(url, ["orca.v1", `orca.bearer.${token}`]);
+  const ws = new WebSocket(url, ["orrery.v1", `orrery.bearer.${token}`]);
   await new Promise<void>((resolve, reject) => {
     ws.onopen = () => resolve();
     ws.onerror = () => reject(new Error("fixture socket failed"));
@@ -71,7 +71,7 @@ async function fixture(mount = true, mode: "token" | "loopback-unauthenticated" 
   const source: HostResourceReadSource = { snapshot };
   const daemon = await startDaemon({
     identity: target,
-    orcaVersion: "fixture",
+    orreryVersion: "fixture",
     capabilities: ["operator.hostResources"],
     ...(mount ? { hostResourceSource: source } : {}),
     source: { subscribe: () => () => {}, eventsRange: async () => [] },

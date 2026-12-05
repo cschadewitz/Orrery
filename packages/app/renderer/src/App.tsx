@@ -71,7 +71,7 @@ const NO_CRUMBS: readonly Crumb[] = [];
 
 export function App(): JSX.Element {
   const [active, setActive] = useState<SurfaceId>(() => takeResumeSurface() ?? DEFAULT_SURFACE);
-  /* Where a URL led. The route table resolves every `orca://` URL — a cold start's, an
+  /* Where a URL led. The route table resolves every `orrery://` URL — a cold start's, an
      `open-url`, a second launch's, and the palette's jump row — and this is the one place
      the answer is held, so all four select the same object (#165). */
   const [route, setRoute] = useState<Route | undefined>(undefined);
@@ -200,8 +200,8 @@ export function App(): JSX.Element {
   }, []);
 
   /**
-   * Open an `orca://` URL. The surface is selected first and always — including for
-   * `orca://item/…` and `orca://workflow/…`, whose surfaces do not exist until v0.5.0 and
+   * Open an `orrery://` URL. The surface is selected first and always — including for
+   * `orrery://item/…` and `orrery://workflow/…`, whose surfaces do not exist until v0.5.0 and
    * v0.6.0, because landing on an unbuilt surface with the id in hand is honest and
    * dropping the link is not (docs/design/10-information-architecture.md).
    *
@@ -275,7 +275,7 @@ export function App(): JSX.Element {
 
   const activeSurface = SURFACES.find((s) => s.id === active) ?? SURFACES[0]!;
   const gridPanel = panelOpen && !panelOverlay;
-  const bodyClassName = gridPanel ? "orca-body orca-body--panel" : "orca-body";
+  const bodyClassName = gridPanel ? "orrery-body orrery-body--panel" : "orrery-body";
 
   /* Only the overlaid panel is transient: as a grid column it is part of the layout, and
      Esc must not close what a person put there to read alongside the pane. */
@@ -285,9 +285,9 @@ export function App(): JSX.Element {
      provider is a wrap, and re-indenting the whole tree to nest it would make every line
      of the chrome a line this change touched. */
   const chrome = (
-    <div className="orca-window">
+    <div className="orrery-window">
       <TitleBar
-        platform={window.orca.platform}
+        platform={window.orrery.platform}
         waitingCount={waitingCount}
         onOpenAttention={() => selectSurface("attention")}
         onOpenPalette={palette.openPalette}
@@ -377,11 +377,11 @@ export function App(): JSX.Element {
                 onCrumbs={setCrumbs}
                 open={openRunRoute}
                 onOpen={navigate}
-                {...(window.orca.guidedLaunch ? { onLaunch: () => navigate(launchUrl()) } : {})}
+                {...(window.orrery.guidedLaunch ? { onLaunch: () => navigate(launchUrl()) } : {})}
               />
             )
           ) : activeSurface.id === "plan" ? (
-            /* `orca://item/<slug-or-id>` lands here with the item selected and its
+            /* `orrery://item/<slug-or-id>` lands here with the item selected and its
                explanation open, which is the information architecture's promise for that
                URL and was the one line in it that named an unbuilt surface. */
             <PlanSurface
@@ -408,7 +408,7 @@ export function App(): JSX.Element {
             />
           ) : activeSurface.id === "workflows" ? (
             /* Workflows has its own place in the rail since the editor (#181): with no
-               workflow named it is the list of them, and `orca://workflow/…` - a link, the
+               workflow named it is the list of them, and `orrery://workflow/…` - a link, the
                run header's "the workflow it executes", the palette, a row of the list - is
                the viewer, or the editor with `?edit`. Keyed by the workflow, so following a
                link from one workflow to another starts the viewer afresh. */
@@ -490,7 +490,7 @@ export function App(): JSX.Element {
       <PaletteObjectSources onOpen={navigate} />
       {/* And the one write that belongs to no surface: start a run of any registered
           workflow, from wherever a person is standing (#178). */}
-      {window.orca.guidedLaunch && <PaletteGuidedLaunch onOpen={navigate} />}
+      {window.orrery.guidedLaunch && <PaletteGuidedLaunch onOpen={navigate} />}
       <PaletteStartRun onOpen={navigate} />
       <PaletteConnectAgent onOpen={navigate} />
       <PaletteNewWorkflow onOpen={navigate} />
@@ -506,7 +506,7 @@ export function App(): JSX.Element {
 
   /* Two wraps, for the same reason: both are held above every surface because more than one
      surface reaches them. The docked panel's artifact, so that a chip on a step, a gate card
-     and an `orca://artifact/spec.md@v3` deep link can all put one there — opening the panel
+     and an `orrery://artifact/spec.md@v3` deep link can all put one there — opening the panel
      itself stays the chrome's, which is what `onOpen` hands over. And the waiting feed, so
      that a step parked on a gate renders the *same* card the Attention list does without a
      second `inputs.list` and a second opinion about the one count (#161). */
@@ -532,7 +532,7 @@ export function App(): JSX.Element {
 }
 
 /**
- * Every `orca://` URL the main process has for this window: the one it was opened for, then
+ * Every `orrery://` URL the main process has for this window: the one it was opened for, then
  * every one that arrives while it is open.
  *
  * The cold-start URL is *taken* rather than read, and taken before subscribing, for the
@@ -541,9 +541,9 @@ export function App(): JSX.Element {
  */
 function useDeepLinks(navigate: (url: string) => void): void {
   useEffect(() => {
-    const waiting = window.orca.deepLink.take();
+    const waiting = window.orrery.deepLink.take();
     if (waiting !== undefined) navigate(waiting);
-    return window.orca.deepLink.subscribe(navigate);
+    return window.orrery.deepLink.subscribe(navigate);
   }, [navigate]);
 }
 
@@ -597,7 +597,7 @@ function LinkNotice({
       return (
         <Landing onDismiss={onDismiss}>
           <Text style="caption">This app does not know how to open</Text>
-          <span className={`orca-mono ${textClass("mono-id")}`}>{problem.url}</span>
+          <span className={`orrery-mono ${textClass("mono-id")}`}>{problem.url}</span>
         </Landing>
       );
     case "missing":
@@ -633,9 +633,9 @@ function Landing({
   onDismiss: () => void;
 }): JSX.Element {
   return (
-    <div className={`orca-banner ${textClass("caption")}${stale ? " orca-banner--stale" : ""}`} role="status">
+    <div className={`orrery-banner ${textClass("caption")}${stale ? " orrery-banner--stale" : ""}`} role="status">
       {children}
-      <span className="orca-spacer" />
+      <span className="orrery-spacer" />
       <Button size="sm" tone="ghost" onClick={onDismiss}>
         Dismiss
       </Button>

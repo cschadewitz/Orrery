@@ -6,8 +6,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkConsolidation, memoryEntries, memorySessionPlace, OrcaError, RequestSchema } from "@orca/core";
-import { fileStores, memoryStores, openUserMemoryHome, type Stores } from "@orca/store";
+import { checkConsolidation, memoryEntries, memorySessionPlace, OrreryError, RequestSchema } from "@orrery/core";
+import { fileStores, memoryStores, openUserMemoryHome, type Stores } from "@orrery/store";
 import {
   briefScope,
   createMemoryService,
@@ -82,8 +82,8 @@ const code = async (promise: Promise<unknown>) => {
   try {
     await promise;
   } catch (error) {
-    expect(error).toBeInstanceOf(OrcaError);
-    return (error as OrcaError).details?.reason ?? (error as OrcaError).code;
+    expect(error).toBeInstanceOf(OrreryError);
+    return (error as OrreryError).details?.reason ?? (error as OrreryError).code;
   }
   throw new Error("expected a refusal");
 };
@@ -102,7 +102,7 @@ const service = (stores: Stores, extra: Partial<ConstructorParameters<typeof Mem
   return made;
 };
 
-beforeEach(() => vi.stubEnv("ORCA_INCUBATING", "project-memory"));
+beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "project-memory"));
 afterEach(() => {
   for (const made of services) made.close();
   services = [];
@@ -484,7 +484,7 @@ describe("an agent's proposal (#1401)", () => {
 describe("where an entry is kept", () => {
   let dir: string;
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "orca-memory-service-"));
+    dir = await mkdtemp(join(tmpdir(), "orrery-memory-service-"));
   });
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
@@ -544,7 +544,7 @@ describe("one writer, and only with the flag on", () => {
   });
 
   it("is not constructed with the flag off", () => {
-    vi.stubEnv("ORCA_INCUBATING", "");
+    vi.stubEnv("ORRERY_INCUBATING", "");
     const stores = sealedStores();
     expect(
       createMemoryService({
@@ -555,7 +555,7 @@ describe("one writer, and only with the flag on", () => {
         people,
       }),
     ).toBe(undefined);
-    vi.stubEnv("ORCA_INCUBATING", "project-memory");
+    vi.stubEnv("ORRERY_INCUBATING", "project-memory");
     const made = createMemoryService({
       journal: stores.memory,
       events: stores.events,
@@ -820,7 +820,7 @@ describe("consolidation (#1402)", () => {
   describe("on disk, across a restart", () => {
     let dir: string;
     beforeEach(async () => {
-      dir = await mkdtemp(join(tmpdir(), "orca-consolidation-"));
+      dir = await mkdtemp(join(tmpdir(), "orrery-consolidation-"));
     });
     afterEach(async () => {
       await rm(dir, { recursive: true, force: true });

@@ -29,13 +29,13 @@ function fixture() {
     kind: "candidate",
     sourceCommit: source.sourceCommit,
     appVersion: source.releaseVersion,
-    bundleId: "com.schadewitz.orca",
+    bundleId: "com.schadewitz.orrery",
     expectedTeamId: "Q2FP9UY5T4",
     platform: "darwin",
     arch: "arm64",
     protocol: source.protocol,
     buildId: "gha:12:3:mac-arm64",
-    workflowRef: "cschadewitz/Project_Orca/.github/workflows/controlled.yml@refs/heads/controlled",
+    workflowRef: "cschadewitz/Orrery/.github/workflows/controlled.yml@refs/heads/controlled",
     workflowSha: "b".repeat(40),
     bundleShortVersion: "0.0.0",
     bundleVersion: "0007.02",
@@ -43,7 +43,7 @@ function fixture() {
   };
   const env = {
     GITHUB_ACTIONS: "true",
-    GITHUB_REPOSITORY: "cschadewitz/Project_Orca",
+    GITHUB_REPOSITORY: "cschadewitz/Orrery",
     GITHUB_SHA: source.sourceCommit,
     GITHUB_RUN_ID: "12",
     GITHUB_RUN_ATTEMPT: "3",
@@ -55,7 +55,7 @@ function fixture() {
     CFBundleShortVersionString: policy.bundleShortVersion,
     CFBundleVersion: policy.bundleVersion,
     LSMinimumSystemVersion: policy.minimumMacOS,
-    CFBundleExecutable: "ORCA",
+    CFBundleExecutable: "Orrery",
   };
   return { source, policy, env, plist };
 }
@@ -110,7 +110,7 @@ it("production assembly uses the existing delivery-v1 fields and authenticated c
     source,
     metadata: checkPackagedFacts(policy, source, plist, source.releaseVersion, "14.7.1", "16.1"),
     compiledProtocol: source.protocol,
-    hello: { authenticated: true, orcaVersion: source.releaseVersion, protocol: source.protocol },
+    hello: { authenticated: true, orreryVersion: source.releaseVersion, protocol: source.protocol },
     daemonBytes,
     expectedDaemonSha256: createHash("sha256").update(daemonBytes).digest("hex"),
     toolchain: { electron: "44.4.5", electronBuilder: "26.15.3", node: "24.19.0", pnpm: "12.4.2" },
@@ -136,26 +136,26 @@ it("actual producer refuses Linux before reading or writing nonexistent selected
   await expect(
     produceCandidateIdentity({
       policy: fixture().policy,
-      app: "/nonexistent/ORCA.app",
+      app: "/nonexistent/Orrery.app",
       output: "/nonexistent/receipt",
     }),
   ).rejects.toThrow("NATIVE_ARM64_REQUIRED");
 });
 
 it("real locked ASAR parsing checks fresh bytes and complete compiled-file coverage", async () => {
-  const base = mkdtempSync(join(tmpdir(), "orca-candidate-asar-"));
+  const base = mkdtempSync(join(tmpdir(), "orrery-candidate-asar-"));
   scratch.push(base);
   const compiled = join(base, "compiled");
-  const app = join(base, "ORCA.app");
+  const app = join(base, "Orrery.app");
   const protocolRoot = join(base, "protocol");
   mkdirSync(join(compiled, "dist/main"), { recursive: true });
   mkdirSync(join(app, "Contents/Resources"), { recursive: true });
   writeFileSync(join(compiled, "package.json"), JSON.stringify({ version: "0.0.0-controlled" }));
   writeFileSync(join(compiled, "dist/main/index.js"), "// controlled inert compiled bytes\n");
-  mkdirSync(join(compiled, "node_modules/@orca/protocol/dist"), { recursive: true });
+  mkdirSync(join(compiled, "node_modules/@orrery/protocol/dist"), { recursive: true });
   mkdirSync(join(protocolRoot, "dist"), { recursive: true });
   writeFileSync(join(protocolRoot, "dist/index.js"), "// controlled compiled protocol\n");
-  writeFileSync(join(compiled, "node_modules/@orca/protocol/dist/index.js"), "// controlled compiled protocol\n");
+  writeFileSync(join(compiled, "node_modules/@orrery/protocol/dist/index.js"), "// controlled compiled protocol\n");
   const appRequire = createRequire(new URL("../../packages/app/package.json", import.meta.url));
   const builderRequire = createRequire(appRequire.resolve("electron-builder"));
   const asar = createRequire(builderRequire.resolve("app-builder-lib"))("@electron/asar");

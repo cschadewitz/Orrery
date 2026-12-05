@@ -1,5 +1,5 @@
 #!/bin/bash
-# ORCA's Debian postinst (#853), in place of electron-builder's after-install.tpl. It differs
+# Orrery's Debian postinst (#853), in place of electron-builder's after-install.tpl. It differs
 # in three ways, each deliberate:
 #   - chrome-sandbox is never made setuid. electron-builder's template falls back to
 #     `chmod 4755` when a root-run `unshare --user` probe fails; this package supports only

@@ -78,7 +78,7 @@
 #                                       prereleases) that has no server record
 #
 # With SERVER_PLATFORM=win-x64 the four server commands work on the Windows x64 server bundle
-# (#1238, incubating) instead: its files, its record (orca-server-win-x64-run), its receipt
+# (#1238, incubating) instead: its files, its record (orrery-server-win-x64-run), its receipt
 # (bound to the platform) and Release (Windows server bundle), release-server-bundle-windows.yml,
 # from the 0.9 line (WIN_SERVER_FROM). publish accepts a final without it, or with all of it and
 # its receipt; never with part of it.
@@ -92,10 +92,10 @@ set -euo pipefail
 fail() { echo "::error::$*" >&2; exit 1; }
 # Notes go to stderr and the summary: `select`'s stdout is the step's GITHUB_OUTPUT.
 note() { echo "$*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" >&2; }
-MARK_RE='<!-- orca-signed-run: [0-9]+ sha256:[0-9a-f]{64} -->'
-ARM_RE='<!-- orca-signed-run-arm64: [0-9]+ sha256:[0-9a-f]{64} -->'
-ACCEPT_RE='<!-- orca-arm64-accepted: [0-9]+ sha256:[0-9a-f]{64} -->'
-X64_ONLY='<!-- orca-x64-only -->'
+MARK_RE='<!-- orrery-signed-run: [0-9]+ sha256:[0-9a-f]{64} -->'
+ARM_RE='<!-- orrery-signed-run-arm64: [0-9]+ sha256:[0-9a-f]{64} -->'
+ACCEPT_RE='<!-- orrery-arm64-accepted: [0-9]+ sha256:[0-9a-f]{64} -->'
+X64_ONLY='<!-- orrery-x64-only -->'
 # The server bundle starts with the 0.8 release line (#876 is in the 0.8.0 milestone): every
 # 0.8.0 release candidate and every final from 0.8.0 on. Releases before it (0.7.x) keep
 # their approved desktop asset set and are never dispatched, reconciled or gated for it.
@@ -110,7 +110,7 @@ WIN_SERVER_FROM=0.9.0
 # Each one's record token is not a substring of the other's, so neither is ever mistaken for it.
 SP=${SERVER_PLATFORM:-linux-x64}
 case "$SP" in linux-x64 | win-x64) ;; *) fail "SERVER_PLATFORM must be linux-x64 or win-x64" ;; esac
-server_token() { if [[ "$SP" == win-x64 ]]; then echo orca-server-win-x64-run; else echo orca-server-run; fi; }
+server_token() { if [[ "$SP" == win-x64 ]]; then echo orrery-server-win-x64-run; else echo orrery-server-run; fi; }
 server_re() { echo "<!-- $(server_token): [0-9]+ sha256:[0-9a-f]{64} sha256:[0-9a-f]{64} sha256:[0-9a-f]{64} -->"; }
 server_from() { if [[ "$SP" == win-x64 ]]; then echo "$WIN_SERVER_FROM"; else echo "$SERVER_FROM"; fi; }
 server_label() { if [[ "$SP" == win-x64 ]]; then echo "Windows server bundle"; else echo "server bundle"; fi; }
@@ -126,13 +126,13 @@ server_applies() {
 }
 # The three server bundle files, in record order: archive, manifest, signature.
 server_names() {
-  local s="orca-server-$1-$SP" ext=tar.xz
+  local s="orrery-server-$1-$SP" ext=tar.xz
   [[ "$SP" != win-x64 ]] || ext=zip
   echo "$s.$ext $s.manifest.json $s.manifest.json.sigstore.json"
 }
 # release-upgrade-check.yml's pass: its run, the x64 installer it checked and the release it
 # upgraded from.
-UPGRADE_RE='<!-- orca-upgrade-check: [0-9]+ sha256:[0-9a-f]{64} from v[0-9]+\.[0-9]+\.[0-9]+ -->'
+UPGRADE_RE='<!-- orrery-upgrade-check: [0-9]+ sha256:[0-9a-f]{64} from v[0-9]+\.[0-9]+\.[0-9]+ -->'
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # records RE: the body's records matching RE, one per line (read from stdin).
 records() { grep -oE "$1" || true; }
@@ -188,7 +188,7 @@ latest_baseline() {
   [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Latest is '$tag', not a final"
   base_sha=$(gh api "repos/$REPO/commits/$tag" --jq .sha) || fail "could not resolve $tag to a commit"
   [[ "$base_sha" =~ ^[0-9a-f]{40}$ ]] || fail "$tag resolves to '$base_sha', not a commit"
-  base_exe=$(jq -r --arg e "ORCA-${tag#v}-win-x64.exe" '[.assets[] | select(.name == $e) | .digest] | .[0] // ""' <<<"$json")
+  base_exe=$(jq -r --arg e "Orrery-${tag#v}-win-x64.exe" '[.assets[] | select(.name == $e) | .digest] | .[0] // ""' <<<"$json")
   [[ "$base_exe" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "Latest $tag has no Windows x64 installer to upgrade from"
   echo "$(jq -r .id <<<"$json") ${tag#v} $base_sha $base_exe"
 }
@@ -233,8 +233,8 @@ validate() {
   names=$(jq -r --arg s "$server" '($s | split(" ")) as $server
     | [.assets[].name | select(. as $n | $server | index($n) | not)] | sort | join(" ")' <<<"$json")
   case "$names" in
-    "ORCA-$version-linux-amd64.deb" | "ORCA-$version-linux-amd64.deb ORCA-$version-win-x64.exe") ;;
-    "ORCA-$version-linux-amd64.deb ORCA-$version-win-arm64.exe ORCA-$version-win-x64.exe") ;;
+    "Orrery-$version-linux-amd64.deb" | "Orrery-$version-linux-amd64.deb Orrery-$version-win-x64.exe") ;;
+    "Orrery-$version-linux-amd64.deb Orrery-$version-win-arm64.exe Orrery-$version-win-x64.exe") ;;
     *) fail "release $id has unexpected assets: $names" ;;
   esac
   recorded=$(jq -r '.body // ""' <<<"$json" | records "$MARK_RE")
@@ -285,7 +285,7 @@ server_state() {
 receipt_hash() {
   local platform=""
   [[ "$SP" != win-x64 ]] || platform=" platform=$SP"
-  printf 'orca-server-receipt/1%s release=%s version=%s sha=%s files=%s' "$platform" "$1" "$2" "$3" "$4" |
+  printf 'orrery-server-receipt/1%s release=%s version=%s sha=%s files=%s' "$platform" "$1" "$2" "$3" "$4" |
     sha256sum | awk '{print "sha256:" $1}'
 }
 # server_receipt_job ID VERSION SHA DIGESTS: the name of the run's receipt job.
@@ -344,7 +344,7 @@ server_receipt() {
     fail "could not read release $id's server manifest; nothing written"
   [[ "sha256:$(sha256sum "$tmp/manifest.json" | cut -d' ' -f1)" == "$(awk '{print $2}' <<<"$want")" ]] ||
     fail "release $id's server manifest bytes are not the recorded ones"
-  jq -e --arg p "$SP" --arg v "$version" --arg s "$sha" --arg a "${names[0]}" --arg d "$(awk '{print $1}' <<<"$want")"     '.schema == "orca-server-bundle/1" and .version == $v and .sourceSha == $s and .platform == $p
+  jq -e --arg p "$SP" --arg v "$version" --arg s "$sha" --arg a "${names[0]}" --arg d "$(awk '{print $1}' <<<"$want")"     '.schema == "orrery-server-bundle/1" and .version == $v and .sourceSha == $s and .platform == $p
      and .archive.name == $a and ("sha256:" + .archive.sha256) == $d' "$tmp/manifest.json" >/dev/null ||
     fail "release $id's server manifest is not for v$version at $sha with the attached archive"
   rm -rf "$tmp"
@@ -496,15 +496,15 @@ case "${1:-}" in
   attach)
     [[ $# -eq 6 || $# -eq 7 ]] || fail "usage: release-attach.sh attach ID SHA VERSION RUN_ID FILE [ARM64_FILE]"
     id=$2 sha=$3 version=$4 run=$5 file=$6 arm_file=${7:-}
-    name="ORCA-$version-win-x64.exe" arm_name="ORCA-$version-win-arm64.exe"
+    name="Orrery-$version-win-x64.exe" arm_name="Orrery-$version-win-arm64.exe"
     [[ "$(basename "$file")" == "$name" ]] || fail "$file is not $name"
     want="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
-    marker="<!-- orca-signed-run: $run $want -->"
+    marker="<!-- orrery-signed-run: $run $want -->"
     arm_want="" arm_marker=""
     if [[ -n "$arm_file" ]]; then
       [[ "$(basename "$arm_file")" == "$arm_name" ]] || fail "$arm_file is not $arm_name"
       arm_want="sha256:$(sha256sum "$arm_file" | cut -d' ' -f1)"
-      arm_marker="<!-- orca-signed-run-arm64: $run $arm_want -->"
+      arm_marker="<!-- orrery-signed-run-arm64: $run $arm_want -->"
     fi
     # An operator's x64-only decision stands: arm64 is neither recorded nor uploaded again.
     if [[ -n "$arm_file" && "$(gh api "repos/$REPO/releases/$id" --jq '.body // ""')" == *"$X64_ONLY"* ]]; then
@@ -600,7 +600,7 @@ case "${1:-}" in
       arm=$(records "$ARM_RE" <<<"$body")
       [[ $(grep -c . <<<"$arm") -eq 1 ]] || { note "$name (release $id): no single arm64 signing record; nothing to accept."; continue; }
       digest=$(awk '{print $4}' <<<"$arm")
-      asset=$(jq -r --arg n "ORCA-$version-win-arm64.exe" --arg d "$digest" \
+      asset=$(jq -r --arg n "Orrery-$version-win-arm64.exe" --arg d "$digest" \
         '[.assets[] | select(.name == $n and .digest == $d) | .id] | if length == 1 then .[0] else "" end' <<<"$json")
       [[ -n "$asset" ]] || { note "$name (release $id): the recorded arm64 installer is not attached yet."; continue; }
       if [[ -n "$(records "$ACCEPT_RE" <<<"$body")" ]]; then
@@ -616,8 +616,8 @@ case "${1:-}" in
     [[ $# -eq 6 && "$2" =~ ^[0-9]+$ && "$3" =~ ^[0-9a-f]{40}$ && "$5" =~ ^[0-9]+$ && "$6" =~ ^sha256:[0-9a-f]{64}$ ]] ||
       fail "usage: release-attach.sh accept ID SHA VERSION RUN_ID DIGEST"
     id=$2 sha=$3 version=$4 run=$5 digest=$6
-    arm_name="ORCA-$version-win-arm64.exe"
-    marker="<!-- orca-arm64-accepted: $run $digest -->"
+    arm_name="Orrery-$version-win-arm64.exe"
+    marker="<!-- orrery-arm64-accepted: $run $digest -->"
     check_accept() {
       local body arm accepted
       body=$(validate "$id" "$sha" "$version" "" "") || exit 1
@@ -648,7 +648,7 @@ case "${1:-}" in
   x64-only)
     [[ $# -eq 4 && "$2" =~ ^[0-9]+$ && "$3" =~ ^[0-9a-f]{40}$ && "$4" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
       fail "usage: release-attach.sh x64-only ID SHA VERSION"
-    id=$2 sha=$3 version=$4 arm_name="ORCA-$4-win-arm64.exe"
+    id=$2 sha=$3 version=$4 arm_name="Orrery-$4-win-arm64.exe"
     # The decision first, so a concurrent attach or reconcile honors it before the asset goes.
     body=$(validate "$id" "$sha" "$version" "" "")
     if ! grep -qF "$X64_ONLY" <<<"$body"; then
@@ -674,7 +674,7 @@ case "${1:-}" in
     records=$(jq -r '.body // ""' <<<"$json" | grep -oE "$MARK_RE" || true)
     [[ $(grep -c . <<<"$records") -eq 1 ]] || fail "release $id has no single signing record; attach its installer first"
     validate "$id" "$sha" "$version" "$records" "" >/dev/null
-    exe_name="ORCA-$version-win-x64.exe"
+    exe_name="Orrery-$version-win-x64.exe"
     exe=$(jq -r --arg e "$exe_name" '[.assets[] | select(.name == $e) | .digest] | .[0] // ""' <<<"$json")
     asset=$(jq -r --arg e "$exe_name" '[.assets[] | select(.name == $e) | .id] | .[0] // ""' <<<"$json")
     [[ -n "$exe" && "$exe" == "$(awk '{print $4}' <<<"$records")" && "$asset" =~ ^[0-9]+$ ]] ||
@@ -694,16 +694,16 @@ case "${1:-}" in
     [[ $(grep -c . <<<"$records") -eq 1 && "$(awk '{print $4}' <<<"$records")" == "$exe" ]] ||
       fail "release $id's signing record is not the checked installer $exe; nothing written"
     body=$(validate "$id" "$sha" "$version" "$records" "")
-    have=$(gh api "repos/$REPO/releases/$id" --jq ".assets[] | select(.name == \"ORCA-$version-win-x64.exe\") | .digest")
+    have=$(gh api "repos/$REPO/releases/$id" --jq ".assets[] | select(.name == \"Orrery-$version-win-x64.exe\") | .digest")
     [[ "$have" == "$exe" ]] || fail "release $id's installer is $have, not the checked $exe; nothing written"
-    marker="<!-- orca-upgrade-check: $run $exe from v$from -->"
+    marker="<!-- orrery-upgrade-check: $run $exe from v$from -->"
     # One upgrade record: the newest pass replaces any earlier one.
     body=$(grep -vE "^$UPGRADE_RE\$" <<<"$body" || true)
     jq -n --arg body "$body"$'\n\n'"$marker" '{body: $body}' |
       gh api -X PATCH "repos/$REPO/releases/$id" --input - >/dev/null
     check=$(gh api "repos/$REPO/releases/$id" --jq "[.draft, ((.body // \"\") | contains(\"$marker\"))] | map(tostring) | join(\" \")")
     [[ "$check" == "true true" ]] || fail "draft $id does not read back with its upgrade record ($check)"
-    note "Recorded upgrade check run $run for ORCA-$version-win-x64.exe (\`$exe\`) from v$from on draft v$version (release \`$id\`)."
+    note "Recorded upgrade check run $run for Orrery-$version-win-x64.exe (\`$exe\`) from v$from on draft v$version (release \`$id\`)."
     ;;
   upgrade-reconcile)
     # Bounded, idempotent recovery for the x64 upgrade check: dispatch it for every final draft
@@ -726,7 +726,7 @@ case "${1:-}" in
       signed=$(records "$MARK_RE" <<<"$body")
       [[ $(grep -c . <<<"$signed") -eq 1 ]] || continue
       exe=$(awk '{print $4}' <<<"$signed")
-      attached=$(jq -r --arg n "ORCA-${name#v}-win-x64.exe" '[.assets[] | select(.name == $n) | .digest] | .[0] // ""' <<<"$json")
+      attached=$(jq -r --arg n "Orrery-${name#v}-win-x64.exe" '[.assets[] | select(.name == $n) | .digest] | .[0] // ""' <<<"$json")
       [[ "$attached" == "$exe" ]] || continue
       if grep -qF " $exe from $latest -->" <<<"$(records "$UPGRADE_RE" <<<"$body")"; then continue; fi
       title="Release (upgrade check) of draft $id"
@@ -750,7 +750,7 @@ case "${1:-}" in
       fail "usage: release-attach.sh publish ID VERSION SHA DEB_SHA256 EXE_SHA256"
     id=$2 version=$3 sha=$4 deb="sha256:${5#sha256:}" exe="sha256:${6#sha256:}"
     [[ "$deb" =~ ^sha256:[0-9a-f]{64}$ && "$exe" =~ ^sha256:[0-9a-f]{64}$ ]] || fail "digests must be SHA-256 hex"
-    deb_name="ORCA-$version-linux-amd64.deb" exe_name="ORCA-$version-win-x64.exe"
+    deb_name="Orrery-$version-linux-amd64.deb" exe_name="Orrery-$version-win-x64.exe"
     # Never move Latest backwards or sideways.
     rc=0
     latest=$(lookup "repos/$REPO/releases/latest" .tag_name) || rc=$?
@@ -793,7 +793,7 @@ case "${1:-}" in
     # arm64: either the recorded installer of the same signing run with verified native
     # acceptance (its run and evidence, tools/deploy/feed-arches.js), or an explicit x64-only
     # decision with no arm64 installer attached.
-    arm_name="ORCA-$version-win-arm64.exe"
+    arm_name="Orrery-$version-win-arm64.exe"
     arm=$(jq -r --arg n "$arm_name" '[.assets[] | select(.name == $n) | .digest] | .[0] // ""' <<<"$json")
     arm_records=$(records "$ARM_RE" <<<"$body")
     if grep -qF "$X64_ONLY" <<<"$body"; then

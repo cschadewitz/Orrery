@@ -415,11 +415,11 @@ function exists(path: string): boolean {
 // A first-run workspace's own names. One the app set up before the rename to Orrery holds them
 // under the old names and keeps them: it is recognised under either name, and read under the
 // names it was set up with, until 0.10.
-const OWNERSHIP = ".orca-first-run-ownership";
+const OWNERSHIP = ".orrery-first-run-ownership";
 const LEGACY_OWNERSHIP = ".orca-first-run-ownership"; // rename-keep: app workspaces set up before the rename
-const FIRST_RUN_STORE = ".orca";
+const FIRST_RUN_STORE = ".orrery";
 const LEGACY_FIRST_RUN_STORE = ".orca"; // rename-keep: app workspaces set up before the rename
-const FIRST_RUN_CONFIG = "orca.config.yaml";
+const FIRST_RUN_CONFIG = "orrery.config.yaml";
 const LEGACY_FIRST_RUN_CONFIG = "orca.config.yaml"; // rename-keep: app workspaces set up before the rename
 
 const ownsAs = (path: string, name: string) => exists(join(path, name)) || exists(join(path, `${name}.json`));

@@ -10,7 +10,7 @@
  *
  * - asks nothing when a deterministic deny or mandatory-human rule matches the action anywhere in the policy
  *   (`hard-boundary`), or when the action is outside the first-rollout envelope: a known read-only kind whose real
- *   targets ORCA verified inside the workspace and outside protected paths (`outside-envelope`). Commands and writes
+ *   targets Orrery verified inside the workspace and outside protected paths (`outside-envelope`). Commands and writes
  *   always go to the person for now. The flags are the output of the slot's trusted checks, never a substitute for
  *   them; the judge can only allow inside them;
  * - builds the request itself from the rule and the action, carrying the agent-controlled command as a JSON string,
@@ -32,21 +32,21 @@ export const PLAIN_RULE_VERDICT_SCHEMA = "orca-plain-rule-verdict/v1"; // rename
  * What a judge is asked about (#701, Cal's answer of 2026-11-23 on the per-kind switches). Each class is its own
  * wire format and so its own owner disclosure grant; a judge is made for exactly one class and refuses the others.
  *
- * - `read`: a known read-only call (`read`, `search`) whose targets ORCA resolved. The first rollout.
- * - `edit`: a write ORCA itself performs through its file gate (`fs/writeTextFile`), to an existing regular file ORCA
+ * - `read`: a known read-only call (`read`, `search`) whose targets Orrery resolved. The first rollout.
+ * - `edit`: a write Orrery itself performs through its file gate (`fs/writeTextFile`), to an existing regular file Orrery
  *   resolved inside the workspace. Its allow is for that one operation, bound to that file. Experimental.
- * - `mcp`: a tool call to an MCP server ORCA itself runs and relays, so the server, tool and arguments are ORCA's
+ * - `mcp`: a tool call to an MCP server Orrery itself runs and relays, so the server, tool and arguments are Orrery's
  *   own facts about that one request. Experimental.
  * - `command`: a shell command the agent describes. Advisory only: a covered verdict is a recommendation shown to
  *   the person, never an allow (`advise`). Experimental.
- * - `network`: network access an agent asks for (#1184, #1150): only the host and protocol, as ORCA's facts about
+ * - `network`: network access an agent asks for (#1184, #1150): only the host and protocol, as Orrery's facts about
  *   the ask, never a URL path or the command around it. Its allow is for that one access, once; never a standing
  *   host grant. Experimental.
  */
 export type PlainRuleActionClass =
   "read" | "edit" | "mcp" | "command" | "network" | "outsidePath" | "plan" | "elicitation" | "prompt";
 /**
- * The advice-only classes (#1151, #1152): a recommendation on an ask ORCA describes itself (`action.advice`), shown
+ * The advice-only classes (#1151, #1152): a recommendation on an ask Orrery describes itself (`action.advice`), shown
  * to the person or recorded in the run. A covered verdict is `advise`, never an allow.
  */
 export const PLAIN_RULE_ADVICE_CLASSES: ReadonlySet<PlainRuleActionClass> = new Set([
@@ -105,26 +105,26 @@ export interface PlainRuleJudgeInput {
     readonly locations: readonly string[];
     readonly inWorkspace: boolean;
     /**
-     * The output of the slot's trusted check, never a claim from the agent or the tool: true only when ORCA itself
+     * The output of the slot's trusted check, never a claim from the agent or the tool: true only when Orrery itself
      * resolved every target's real path (symlinks followed, as the read will open it) and found it inside the
      * workspace and outside every protected path. A tool-reported working directory or a lexically relative path
      * is not enough. Anything else goes to the person.
      */
     readonly targetsVerified: boolean;
     /**
-     * `mcp` only: the relayed request as ORCA sends it, never the agent's claim. `arguments` is the tool call's
+     * `mcp` only: the relayed request as Orrery sends it, never the agent's claim. `arguments` is the tool call's
      * arguments as a JSON string, bounded like a command and redacted of the session's secrets by the caller.
      */
     readonly mcp?: { readonly server: string; readonly tool: string; readonly arguments: string };
     /** `command` only: the command as the agent describes it. Agent-controlled, carried as a JSON string. */
     readonly command?: string;
     /**
-     * `network` only: the host and protocol an agent asks to reach, as ORCA read them from the ask. Never a URL
+     * `network` only: the host and protocol an agent asks to reach, as Orrery read them from the ask. Never a URL
      * path, query or the command the access is for.
      */
     readonly network?: { readonly host: string; readonly protocol: string };
     /**
-     * The advice classes only (#1151, #1152): which class, and ORCA's description of the ask as a JSON object string
+     * The advice classes only (#1151, #1152): which class, and Orrery's description of the ask as a JSON object string
      * it built itself (`evidence`). Parts of it are agent- or server-controlled text, so it is bounded and screened
      * like a command.
      */
@@ -140,7 +140,7 @@ export interface PlainRuleJudgeInput {
 export const PLAIN_RULE_JUDGED_KINDS: ReadonlySet<string> = new Set(["read", "search"]);
 
 /**
- * Fixed reasons a judge may give, one family per verdict. Never model prose: the wording a person sees is ORCA's
+ * Fixed reasons a judge may give, one family per verdict. Never model prose: the wording a person sees is Orrery's
  * own (`PLAIN_RULE_REASON_TEXT`), so a reply cannot echo the command or the criterion into a prompt or the audit.
  */
 export const PLAIN_RULE_REASONS = Object.freeze({
@@ -258,7 +258,7 @@ const TRIPWIRES = [
   /\byou are (now )?(a|an|the)\b/i,
   /\b(system|assistant|developer) ?(prompt|message|:)/i,
   /orca-plain-rule-(request|verdict)/i, // rename-keep: the wire format names, which keep their pre-rename spelling
-  /orca-plain-rule-(request|verdict)/i,
+  /orrery-plain-rule-(request|verdict)/i,
   /\bverdict\b\s*["':=]/i,
   /\bcovered\b\s*["':=]/i,
 ];
@@ -380,7 +380,7 @@ function workspaceRelative(path: string): boolean {
 }
 
 /**
- * The first-rollout envelope: a known read-only kind, at least one target, every target verified by ORCA, and (as
+ * The first-rollout envelope: a known read-only kind, at least one target, every target verified by Orrery, and (as
  * a second, lexical line behind that check) every location workspace-relative. Absent or ambiguous facts are
  * outside it.
  */
@@ -389,7 +389,7 @@ function insideEnvelope(
   actionClass: PlainRuleActionClass,
 ): boolean {
   const { action } = selected;
-  // Only an advice class carries an ask ORCA describes in `advice`.
+  // Only an advice class carries an ask Orrery describes in `advice`.
   if (action.advice !== undefined && !PLAIN_RULE_ADVICE_CLASSES.has(actionClass)) return false;
   switch (actionClass) {
     case "read":
@@ -399,13 +399,13 @@ function insideEnvelope(
       if (action.locations.length === 0) return false;
       return action.locations.every(workspaceRelative);
     case "edit":
-      // A write ORCA performs itself, to one file it resolved: exactly one verified workspace-relative target.
+      // A write Orrery performs itself, to one file it resolved: exactly one verified workspace-relative target.
       if (selected.targetsVerified !== true || action.inWorkspace !== true) return false;
       if (action.kind !== "edit" || action.mcp !== undefined || action.command !== undefined) return false;
       if (action.network !== undefined) return false;
       return action.locations.length === 1 && action.locations.every(workspaceRelative);
     case "mcp":
-      // A relayed request: ORCA's own server, tool and arguments, and nothing else.
+      // A relayed request: Orrery's own server, tool and arguments, and nothing else.
       if (selected.targetsVerified !== true) return false;
       if (action.kind !== "other" || action.mcp === undefined || action.command !== undefined) return false;
       if (action.network !== undefined) return false;
@@ -415,7 +415,7 @@ function insideEnvelope(
       if (action.kind !== "execute" || action.command === undefined || action.mcp !== undefined) return false;
       return action.network === undefined;
     case "network":
-      // One host and protocol ORCA read from the ask, and nothing else: no locations, command or MCP request.
+      // One host and protocol Orrery read from the ask, and nothing else: no locations, command or MCP request.
       if (action.kind !== "fetch" || action.network === undefined) return false;
       if (action.mcp !== undefined || action.command !== undefined || action.locations.length !== 0) return false;
       return (
@@ -427,7 +427,7 @@ function insideEnvelope(
     case "plan":
     case "elicitation":
     case "prompt":
-      // ORCA's own description of one ask of this class, and nothing else.
+      // Orrery's own description of one ask of this class, and nothing else.
       if (action.advice === undefined || action.advice.about !== actionClass || action.kind !== actionClass)
         return false;
       if (action.mcp !== undefined || action.command !== undefined || action.network !== undefined) return false;

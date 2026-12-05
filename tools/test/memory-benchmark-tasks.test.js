@@ -1,6 +1,6 @@
 /**
  * The memory benchmark's own twelve tasks (#1389): that the suite is what the gate asks for,
- * that every task can tell remembering from forgetting, and that the tasks run through ORCA as
+ * that every task can tell remembering from forgetting, and that the tasks run through Orrery as
  * written.
  *
  * The end-to-end test runs real daemons with the stand-in model, as memory-benchmark.test.js
@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { childBundle } from "@orca/testing/child-bundle";
+import { childBundle } from "@orrery/testing/child-bundle";
 import { evaluateChecks } from "../benchmarks/memory/checks.js";
 import { loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { GATE_FILE } from "../benchmarks/memory/gate.js";
@@ -23,7 +23,7 @@ import { validateReport } from "../benchmarks/memory/report.js";
 import { selfCheck } from "../benchmarks/memory/selfcheck.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const scratch = await mkdtemp(join(tmpdir(), "orca-memory-tasks-test-"));
+const scratch = await mkdtemp(join(tmpdir(), "orrery-memory-tasks-test-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 
 const RUN_TIMEOUT = 240_000;
@@ -394,13 +394,13 @@ describe("memory benchmark: preference-changelog, what a slug is", () => {
   });
 });
 
-describe("memory benchmark: the tasks through ORCA", () => {
+describe("memory benchmark: the tasks through Orrery", () => {
   let cli;
   beforeAll(() => {
     const built = childBundle("memory-benchmark-daemon", {
       entries: { main: join(here, "fixtures/memory-benchmark/daemon-entry.js") },
     });
-    if (!built?.main) throw new Error("the ORCA CLI could not be bundled for this run");
+    if (!built?.main) throw new Error("the Orrery CLI could not be bundled for this run");
     cli = built.main;
   });
 
@@ -416,7 +416,7 @@ describe("memory benchmark: the tasks through ORCA", () => {
         arms: ["no-memory"],
         seeds: [1],
         scratch: join(scratch, "runs"),
-        orca: { command: [process.execPath, cli], commit: "0".repeat(40), dirty: false },
+        orrery: { command: [process.execPath, cli], commit: "0".repeat(40), dirty: false },
       });
       expect(validateReport(report)).toEqual([]);
       const rows = Object.fromEntries(

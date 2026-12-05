@@ -1,6 +1,6 @@
 /**
- * The judge's read lane on the Claude Agent SDK route (#1148): with ORCA's own read tool (#1142), a
- * plain-language rule may allow one read, once, of the very file ORCA bound and then reads, as #701 does
+ * The judge's read lane on the Claude Agent SDK route (#1148): with Orrery's own read tool (#1142), a
+ * plain-language rule may allow one read, once, of the very file Orrery bound and then reads, as #701 does
  * for an ACP agent's `fs/read_text_file`. An MCP client stands in for Claude, the permission bridge is
  * the session's, and a fake judge stands in for #701's.
  */
@@ -11,8 +11,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { silentLogger, type JudgedDecision } from "@orca/core";
-import { LocalHost, claudeSdkOrcaServer, claudeSdkPermissionBridge, type PermissionRuleRecord } from "../src/index.js";
+import { silentLogger, type JudgedDecision } from "@orrery/core";
+import { LocalHost, claudeSdkOrreryServer, claudeSdkPermissionBridge, type PermissionRuleRecord } from "../src/index.js";
 import type { JudgePermission, PlainRuleJudgeOutcome } from "../src/review-judge/plain-rule.js";
 
 const dirs: string[] = [];
@@ -44,7 +44,7 @@ function fakeJudge(answer?: Partial<PlainRuleJudgeOutcome>) {
 const READ_RULE = { match: { kind: "read", scope: "workspace" }, judge: { criterion: "Reading the docs." } } as const;
 const DUMMY_SECRET = "dummy-s3cret-1148";
 
-async function readThroughOrca(opts: {
+async function readThroughOrrery(opts: {
   judge?: JudgePermission;
   file?: string;
   answer?: string;
@@ -54,11 +54,11 @@ async function readThroughOrca(opts: {
   beforeIo?: (dir: string, sidecar: string) => Promise<void>;
   remote?: boolean;
 }) {
-  const dir = await temp("orca-sdk-judged-read-");
+  const dir = await temp("orrery-sdk-judged-read-");
   await mkdir(join(dir, "docs"));
   await writeFile(join(dir, "docs", "a.md"), "hello\n");
   await writeFile(join(dir, "docs", `${DUMMY_SECRET}.md`), "hello\n");
-  const sidecar = join(await temp("orca-sdk-judged-read-config-"), "permissions.json");
+  const sidecar = join(await temp("orrery-sdk-judged-read-config-"), "permissions.json");
   const decisions: string[] = [];
   const rules: (PermissionRuleRecord | undefined)[] = [];
   const asked: { request: acp.RequestPermissionRequest; judged?: JudgedDecision }[] = [];
@@ -97,7 +97,7 @@ async function readThroughOrca(opts: {
     },
     logger: silentLogger,
   });
-  const server = claudeSdkOrcaServer({
+  const server = claudeSdkOrreryServer({
     read: {
       roots: [dir],
       protectedPaths: { readOnly: [], noAccess: [] },
@@ -124,10 +124,10 @@ async function readThroughOrca(opts: {
   return { text: r.content[0]!.text, isError: r.isError === true, decisions, rules, asked, dir };
 }
 
-describe("the judge's read lane through ORCA's read tool (#1148)", () => {
-  it("allows ORCA's own read of a verified file once, with nobody asked", async () => {
+describe("the judge's read lane through Orrery's read tool (#1148)", () => {
+  it("allows Orrery's own read of a verified file once, with nobody asked", async () => {
     const judge = fakeJudge();
-    const out = await readThroughOrca({ judge });
+    const out = await readThroughOrrery({ judge });
     expect(out.asked).toHaveLength(0);
     expect(out).toMatchObject({ text: "     1\thello", isError: false });
     expect(out.decisions).toEqual(["fs:judged"]);
@@ -142,7 +142,7 @@ describe("the judge's read lane through ORCA's read tool (#1148)", () => {
 
   it("asks the person, with the judge's reason, when the judge does not allow it", async () => {
     const judge = fakeJudge({ outcome: "no-match", verdict: "not-covered", reasonCode: "outside-criterion" });
-    const out = await readThroughOrca({ judge, answer: "reject" });
+    const out = await readThroughOrrery({ judge, answer: "reject" });
     expect(out.asked).toHaveLength(1);
     expect(out.asked[0]!.judged).toMatchObject({ verdict: "not-covered", reasonCode: "outside-criterion" });
     expect(out.isError).toBe(true);
@@ -150,7 +150,7 @@ describe("the judge's read lane through ORCA's read tool (#1148)", () => {
 
   it("reads only the very file the judge was shown: one replaced while it decided goes to the person", async () => {
     const judge = fakeJudge();
-    const out = await readThroughOrca({ judge, answer: "reject", swapWhileJudging: true });
+    const out = await readThroughOrrery({ judge, answer: "reject", swapWhileJudging: true });
     expect(judge).toHaveBeenCalledTimes(1);
     expect(out.asked).toHaveLength(1);
     expect(out.asked[0]!.judged).toMatchObject({ verdict: "changed-since" });
@@ -159,15 +159,15 @@ describe("the judge's read lane through ORCA's read tool (#1148)", () => {
   });
 
   it("does not read a judged file that stopped being eligible after the decision, before the I/O", async () => {
-    const outside = await temp("orca-sdk-judged-read-outside-");
-    const linked = await readThroughOrca({
+    const outside = await temp("orrery-sdk-judged-read-outside-");
+    const linked = await readThroughOrrery({
       judge: fakeJudge(),
       beforeIo: (dir) => link(join(dir, "docs", "a.md"), join(outside, "a.md")),
     });
     expect(linked.decisions[0]).toBe("fs:judged");
     expect(linked.isError).toBe(true);
     expect(linked.text).not.toContain("hello");
-    const moved = await readThroughOrca({
+    const moved = await readThroughOrrery({
       judge: fakeJudge(),
       beforeIo: async (dir) => {
         await rename(join(dir, "docs", "a.md"), join(dir, "docs", "moved.md"));
@@ -179,7 +179,7 @@ describe("the judge's read lane through ORCA's read tool (#1148)", () => {
   });
 
   it("does not read a judged file once a typed restriction that covers it appears before the I/O", async () => {
-    const out = await readThroughOrca({
+    const out = await readThroughOrrery({
       judge: fakeJudge(),
       beforeIo: (_dir, sidecar) =>
         writeFile(
@@ -190,13 +190,13 @@ describe("the judge's read lane through ORCA's read tool (#1148)", () => {
     expect(out.decisions[0]).toBe("fs:judged");
     expect(out.isError).toBe(true);
     expect(out.text).not.toContain("hello");
-    const control = await readThroughOrca({ judge: fakeJudge(), beforeIo: async () => undefined });
+    const control = await readThroughOrrery({ judge: fakeJudge(), beforeIo: async () => undefined });
     expect(control).toMatchObject({ text: "     1\thello", isError: false });
   });
 
   it("asks the person, without contacting the judge, when the description would carry a session secret", async () => {
     const judge = fakeJudge();
-    const out = await readThroughOrca({ judge, file: `docs/${DUMMY_SECRET}.md`, answer: "reject" });
+    const out = await readThroughOrrery({ judge, file: `docs/${DUMMY_SECRET}.md`, answer: "reject" });
     expect(judge).not.toHaveBeenCalled();
     expect(out.asked).toHaveLength(1);
     expect(out.asked[0]!.judged).toMatchObject({ verdict: "outside-envelope" });
@@ -204,10 +204,10 @@ describe("the judge's read lane through ORCA's read tool (#1148)", () => {
 
   it("judges nothing for Claude on another machine, or without a judge", async () => {
     const judge = fakeJudge();
-    const remote = await readThroughOrca({ judge, answer: "allow", remote: true });
+    const remote = await readThroughOrrery({ judge, answer: "allow", remote: true });
     expect(judge).not.toHaveBeenCalled();
     expect(remote.asked).toHaveLength(1);
-    const none = await readThroughOrca({ answer: "allow" });
+    const none = await readThroughOrrery({ answer: "allow" });
     expect(none.asked).toHaveLength(1);
     expect(none).toMatchObject({ text: "     1\thello", isError: false });
   });

@@ -4,7 +4,7 @@
  * A workflow is a directed graph. Nodes do work (agent steps), make choices
  * (decision / gate), repeat (loop), fan out (parallel), or delegate
  * (subworkflow). Edges connect nodes and may carry a `when` condition written
- * in ORCA's expression language (see expr/).
+ * in Orrery's expression language (see expr/).
  *
  * Loops, parallel branches and sub-workflows embed *nested graphs*, which the
  * engine executes as child runs. This keeps the interpreter small and lets any
@@ -23,7 +23,7 @@ import {
 import { GateOptionSchema } from "./run.js";
 import { WorkflowInputSchemaSchema, type WorkflowInputSchema } from "./workflow-inputs.js";
 
-// Typed launch inputs (#330). Re-exported here so they reach `@orca/core/schemas` with the model.
+// Typed launch inputs (#330). Re-exported here so they reach `@orrery/core/schemas` with the model.
 export * from "./workflow-inputs.js";
 export { checkInputValue, validateWorkflowInputs, type WorkflowInputsResult } from "../workflow/inputs.js";
 
@@ -127,7 +127,7 @@ export const AgentNodeSchema = NodeBaseSchema.extend({
    */
   review: StepReviewSchema.optional(),
   /**
-   * A command step (#1180): the agent's sandbox runs this command, decided by ORCA's policy,
+   * A command step (#1180): the agent's sandbox runs this command, decided by Orrery's policy,
    * without a model turn; its exit code and output are recorded as an artifact. Such a step sets
    * no prompt or template, inputs, deliverables, typed result or review. Only `codex-app-server`
    * agents run one.
@@ -152,7 +152,7 @@ export const AgentNodeSchema = NodeBaseSchema.extend({
     .strict()
     .optional(),
   /**
-   * ORCA roles this step's agent may hand work to as its own subagents (#1141): each runs inside
+   * Orrery roles this step's agent may hand work to as its own subagents (#1141): each runs inside
    * the step's session with its own prompt, tools and model, and every tool call it makes is held
    * to the rules of the agent that fills the role as well as the step's agent's. Only an agent
    * on `driver: claude-agent-sdk` takes them.

@@ -8,7 +8,7 @@
  * would not; it follows the runs live through `use-run-board.ts`.
  */
 import type { JSX, ReactNode } from "react";
-import type { FollowedRun, RunSummaryView } from "@orca/protocol";
+import type { FollowedRun, RunSummaryView } from "@orrery/protocol";
 import { Button, ObjectId, StateView, StatusChip, Text, Time, textClass } from "../../ui/index.js";
 import { PHASE_WORDS, ownerText, progressText, recoveryLines, waitText } from "./board-model.js";
 import type { BoardRecovery } from "./use-board-recovery.js";
@@ -37,13 +37,13 @@ export function RunBoard({ runs, live, filtered, onOpen, onRetry, recovery }: Ru
       />
     );
   return (
-    <ul className="orca-board" aria-label="Followed runs">
+    <ul className="orrery-board" aria-label="Followed runs">
       {runs.map((followed) => {
         /* Only what this board's own follower read, in its own scope: never a list row or a
            snapshot from before a workspace or authority change (use-run-board.ts). */
         const run = followed.run;
         return (
-          <li key={followed.runId} className="orca-board__item">
+          <li key={followed.runId} className="orrery-board__item">
             <BoardCard
               followed={followed}
               run={run}
@@ -77,12 +77,12 @@ function BoardCard({ followed, run, live, onOpen, onRetry, recovery }: BoardCard
   const activity = followed.lastActivityAt ?? run?.operations?.lastActivityAt;
   const name = run?.name ?? followed.runId;
   return (
-    <article className={`orca-board__card orca-board__card--${phase}`} aria-label={`${name}, ${PHASE_WORDS[phase]}`}>
-      <div className="orca-board__head">
+    <article className={`orrery-board__card orrery-board__card--${phase}`} aria-label={`${name}, ${PHASE_WORDS[phase]}`}>
+      <div className="orrery-board__head">
         {run && <StatusChip status={run.status} {...(run.dryRun ? { dry: true } : {})} />}
         <button
           type="button"
-          className={`orca-board__open ${textClass("body-strong")}`}
+          className={`orrery-board__open ${textClass("body-strong")}`}
           onClick={() => onOpen(followed.runId)}
           title="Open in the run tree"
         >
@@ -90,7 +90,7 @@ function BoardCard({ followed, run, live, onOpen, onRetry, recovery }: BoardCard
         </button>
         <ObjectId id={followed.runId} kind="run" />
       </div>
-      <Text style="caption" as="p" className="orca-board__phase" role="status">
+      <Text style="caption" as="p" className="orrery-board__phase" role="status">
         {PHASE_WORDS[phase]}
         {(phase === "stale" || phase === "gone") && followed.error ? ` — ${followed.error}` : ""}
         {(phase === "stale" || phase === "gone") && (
@@ -103,7 +103,7 @@ function BoardCard({ followed, run, live, onOpen, onRetry, recovery }: BoardCard
         )}
       </Text>
       {phase !== "gone" && (
-        <dl className="orca-board__facts">
+        <dl className="orrery-board__facts">
           <Fact term="Progress">{progress ?? "—"}</Fact>
           {wait && <Fact term="Waiting">{wait}</Fact>}
           <Fact term="Last activity">
@@ -124,7 +124,7 @@ function BoardCard({ followed, run, live, onOpen, onRetry, recovery }: BoardCard
 
 function Fact({ term, children }: { term: string; children: ReactNode }): JSX.Element {
   return (
-    <div className="orca-board__fact">
+    <div className="orrery-board__fact">
       <Text style="caption" as="dt">
         {term}
       </Text>
@@ -149,8 +149,8 @@ function RecoveryPreview({
   name: string;
 }): JSX.Element {
   return (
-    <section className="orca-board__recovery" aria-label={`Recovery for ${name}`}>
-      <Text style="caption" as="h3" className="orca-board__recovery-title">
+    <section className="orrery-board__recovery" aria-label={`Recovery for ${name}`}>
+      <Text style="caption" as="h3" className="orrery-board__recovery-title">
         Recovery
       </Text>
       {recovery.phase === "loading" && (

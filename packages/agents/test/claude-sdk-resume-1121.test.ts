@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import {
   openClaudeSdkSession,
   startupTermination,
@@ -31,7 +31,7 @@ let transcripts: string;
 let log: string;
 const sessions: AgentSession[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-resume-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-resume-")));
   claude = join(dir, "claude");
   transcripts = join(dir, "transcripts");
   log = join(dir, "stand-in.log");
@@ -68,7 +68,7 @@ const failure = (p: Promise<unknown>) =>
     () => {
       throw new Error("expected the open to fail");
     },
-    (e: unknown) => e as OrcaError,
+    (e: unknown) => e as OrreryError,
   );
 
 async function history(session: AgentSession): Promise<string[]> {
@@ -88,7 +88,7 @@ async function launches(): Promise<string[][]> {
 }
 
 describe("Claude Agent SDK resume and context recovery (#1121)", () => {
-  it("gives a new session a Claude Code session id of ORCA's choosing, and says it is fresh", async () => {
+  it("gives a new session a Claude Code session id of Orrery's choosing, and says it is fresh", async () => {
     const { session, continuity } = await open();
     expect(session.acpSessionId).toMatch(UUID);
     expect(continuity).toEqual([{ mode: "fresh", reason: "new" }]);
@@ -122,7 +122,7 @@ describe("Claude Agent SDK resume and context recovery (#1121)", () => {
   it("refuses a required recovery with no session id before anything starts", async () => {
     for (const resumeSessionId of [undefined, "", "   "]) {
       const error = await failure(open({ requireContextRecovery: true, resumeSessionId }));
-      expect(error).toBeInstanceOf(OrcaError);
+      expect(error).toBeInstanceOf(OrreryError);
       expect(error.code).toBe("CONFIG_INVALID");
       expect(error.details).toMatchObject({ contextRecoveryReason: "missing-session-id" });
     }

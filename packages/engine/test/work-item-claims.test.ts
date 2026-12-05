@@ -3,7 +3,7 @@
  * records the branch as `claimed` instead of spawning a second child run for it.
  */
 import { describe, expect, it } from "vitest";
-import { AgentRegistry, LocalHost } from "@orca/agents";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
 import {
   FakeClock,
   parseWorkflow,
@@ -11,9 +11,9 @@ import {
   WorkItemSchema,
   TemplateRegistry,
   WorkflowRegistry,
-  type OrcaError,
+  type OrreryError,
   type RunState,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   LocalWorkspaceProvider,
   Orchestrator,
@@ -22,8 +22,8 @@ import {
   completed,
   definePlugin,
   type OrchestratorOptions,
-} from "@orca/engine";
-import { memoryStores, type Stores } from "@orca/store";
+} from "@orrery/engine";
+import { memoryStores, type Stores } from "@orrery/store";
 
 /** Branch bodies block here until `release()` is called, so both dispatchers are in flight at once. */
 let entered = 0;
@@ -231,7 +231,7 @@ describe("work item claims", () => {
     for (let reviews = 0; !state; reviews++) {
       expect(reviews).toBeLessThan(3);
       state = await second.orchestrator.run(runId).catch(async (e: unknown) => {
-        const refusal = e as OrcaError;
+        const refusal = e as OrreryError;
         if (refusal.code !== "EFFECT_REVIEW_REQUIRED") throw e;
         const { runId: child, stepRunId } = refusal.details as { runId: string; stepRunId: string };
         await second.orchestrator.reviewEffect(child, stepRunId, "run-again");

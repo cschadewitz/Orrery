@@ -14,7 +14,7 @@
  * templates were already in the workspace and are kept rather than replaced.
  */
 import { useEffect, useRef, useState, type JSX } from "react";
-import type { WorkflowCreateSource, WorkflowCreateTarget } from "@orca/protocol";
+import type { WorkflowCreateSource, WorkflowCreateTarget } from "@orrery/protocol";
 import type { WorkflowStarter } from "../../../src/workflow-starters.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useTransientLayer } from "../layers-context.js";
@@ -95,7 +95,7 @@ export function NewWorkflowSheet({
   const create = async () => {
     setTouched(true);
     if (busy || idProblem !== undefined || nameProblem !== undefined) return;
-    const bridge = window.orca.workflowDrafts;
+    const bridge = window.orrery.workflowDrafts;
     if (!bridge) return;
     setBusy(true);
     setError(undefined);
@@ -131,22 +131,22 @@ export function NewWorkflowSheet({
 
   if (kept !== undefined)
     return (
-      <div className="orca-dialog-layer">
-        <div className="orca-dialog orca-newwf" role="dialog" aria-modal="true" aria-labelledby="new-workflow-title">
-          <h2 id="new-workflow-title" className={`orca-dialog__title ${textClass("title")}`}>
+      <div className="orrery-dialog-layer">
+        <div className="orrery-dialog orrery-newwf" role="dialog" aria-modal="true" aria-labelledby="new-workflow-title">
+          <h2 id="new-workflow-title" className={`orrery-dialog__title ${textClass("title")}`}>
             New workflow
           </h2>
           <Text style="body" as="p">
             {`Created a draft of ${name.trim()}. These prompt templates were already in the workspace and are kept as they are:`}
           </Text>
-          <ul className="orca-newwf__kept">
+          <ul className="orrery-newwf__kept">
             {kept.map((template) => (
               <li key={template} className={textClass("mono-id")}>
                 {template}
               </li>
             ))}
           </ul>
-          <div className="orca-dialog__actions">
+          <div className="orrery-dialog__actions">
             <Button tone="primary" onClick={() => onCreated(id)}>
               Open the editor
             </Button>
@@ -156,9 +156,9 @@ export function NewWorkflowSheet({
     );
 
   return (
-    <div className="orca-dialog-layer">
+    <div className="orrery-dialog-layer">
       <form
-        className="orca-dialog orca-newwf"
+        className="orrery-dialog orrery-newwf"
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-workflow-title"
@@ -167,7 +167,7 @@ export function NewWorkflowSheet({
           void create();
         }}
       >
-        <h2 id="new-workflow-title" className={`orca-dialog__title ${textClass("title")}`}>
+        <h2 id="new-workflow-title" className={`orrery-dialog__title ${textClass("title")}`}>
           New workflow
         </h2>
         <ConfigField label="Name" path="name" {...(touched && nameProblem ? { error: nameProblem } : {})}>
@@ -175,7 +175,7 @@ export function NewWorkflowSheet({
             <input
               {...control}
               ref={input}
-              className={`orca-input ${textClass("body")}`}
+              className={`orrery-input ${textClass("body")}`}
               value={name}
               disabled={busy}
               onChange={(event) => {
@@ -194,7 +194,7 @@ export function NewWorkflowSheet({
           {(control) => (
             <input
               {...control}
-              className={`orca-input ${textClass("mono-id")}`}
+              className={`orrery-input ${textClass("mono-id")}`}
               value={id}
               disabled={busy}
               spellCheck={false}
@@ -209,7 +209,7 @@ export function NewWorkflowSheet({
           {(control) => (
             <select
               {...control}
-              className={`orca-input ${textClass("body")}`}
+              className={`orrery-input ${textClass("body")}`}
               value={source}
               disabled={busy}
               onChange={(event) => setSource(event.target.value)}
@@ -229,7 +229,7 @@ export function NewWorkflowSheet({
           )}
         </ConfigField>
         {chosenStarter && (
-          <div className="orca-newwf__starter">
+          <div className="orrery-newwf__starter">
             <Text style="caption" as="p">
               {chosenStarter.roles.length
                 ? `Its steps ask for these agent roles, and each needs an agent in the configuration: ${chosenStarter.roles.join(", ")}.`
@@ -247,8 +247,8 @@ export function NewWorkflowSheet({
           only you can edit.
         </Text>
         {!target.covered && target.pattern !== undefined && (
-          <div className="orca-newwf__register">
-            <label className={`orca-newwf__check ${textClass("body")}`}>
+          <div className="orrery-newwf__register">
+            <label className={`orrery-newwf__check ${textClass("body")}`}>
               <input
                 type="checkbox"
                 checked={addFolder}
@@ -271,7 +271,7 @@ export function NewWorkflowSheet({
             {error}
           </Text>
         )}
-        <div className="orca-dialog__actions">
+        <div className="orrery-dialog__actions">
           <Button onClick={onClose} disabled={busy} disabledReason="Creating the draft">
             Cancel
           </Button>

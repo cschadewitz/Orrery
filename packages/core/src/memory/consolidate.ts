@@ -22,7 +22,7 @@
  * whether it becomes active is the admission policy's (#1403).
  */
 import { z } from "zod";
-import type { OrcaEvent } from "../events/events.js";
+import type { OrreryEvent } from "../events/events.js";
 import {
   MemoryKindSchema,
   MemoryTopicSchema,
@@ -42,7 +42,7 @@ export const MEMORY_EVIDENCE_TYPES = [
   "decision.resolved",
   "artifact.rejected",
   "plan.signals.rejected",
-] as const satisfies readonly OrcaEvent["type"][];
+] as const satisfies readonly OrreryEvent["type"][];
 
 /** The longest text one item of evidence keeps. */
 export const MEMORY_EVIDENCE_ITEM_CHARS = 1_000;
@@ -55,7 +55,7 @@ export const MEMORY_CONSOLIDATION_MAX_CANDIDATES = 20;
 /**
  * Whose words an item holds. `person`: a person typed them (an answer's note or free text, a
  * review note, a request written by hand). `agent`: an agent (a mark, a question it asked).
- * `system`: ORCA or a workflow (a failure, a decision, a refusal, a gate's question).
+ * `system`: Orrery or a workflow (a failure, a decision, a refusal, a gate's question).
  * `external`: text from elsewhere (a request taken from an issue or another tool).
  */
 export type MemoryEvidenceOrigin = "person" | "agent" | "system" | "external";
@@ -94,7 +94,7 @@ const size = (item: MemoryEvidence) => item.text.length + (item.context?.length 
 
 /**
  * The evidence of a request: `request` (its title and body: a person's words only when it was
- * written by hand in ORCA and `requestBy` names the verified person who started its run) and `events`, the events of its runs (any order; other types are
+ * written by hand in Orrery and `requestBy` names the verified person who started its run) and `events`, the events of its runs (any order; other types are
  * ignored). Bounded by `maxChars`: a person's words are kept first, then agents', then the rest,
  * each oldest first, and what does not fit is counted in `omitted`.
  */
@@ -103,7 +103,7 @@ export function memoryEvidence(
     readonly request?: Request | undefined;
     /** The person the request's run works for, from its sealed actor; absent: nobody verified. */
     readonly requestBy?: string | undefined;
-    readonly events: readonly OrcaEvent[];
+    readonly events: readonly OrreryEvent[];
   },
   options: { readonly maxChars?: number } = {},
 ): MemoryEvidenceResult {
@@ -119,7 +119,7 @@ export function memoryEvidence(
       at: request.createdAt,
       text: clip(`${request.title}\n\n${request.body}`.trim()),
     });
-  const questions = new Map<string, Extract<OrcaEvent, { type: "human.requested" }>>();
+  const questions = new Map<string, Extract<OrreryEvent, { type: "human.requested" }>>();
   for (const event of input.events)
     if (event.type === "human.requested") questions.set(`${event.runId}\0${event.payload.requestId}`, event);
   for (const event of input.events) {
@@ -157,8 +157,8 @@ function digest(text: string): string {
 }
 
 function evidenceOf(
-  event: OrcaEvent,
-  questions: ReadonlyMap<string, Extract<OrcaEvent, { type: "human.requested" }>>,
+  event: OrreryEvent,
+  questions: ReadonlyMap<string, Extract<OrreryEvent, { type: "human.requested" }>>,
 ): MemoryEvidence | undefined {
   const base = { id: event.id, kind: event.type, at: event.at, runId: event.runId };
   switch (event.type) {

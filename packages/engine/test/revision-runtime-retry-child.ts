@@ -3,8 +3,8 @@
  * started as `writer <dir> <command-json>`, `reader <dir>` or `observer <dir>`, and each mode
  * talks to the test through stdout lines and, where it waits to be released, one line on stdin.
  */
-import { OrcaError } from "@orca/core";
-import { fileStores } from "@orca/store";
+import { OrreryError } from "@orrery/core";
+import { fileStores } from "@orrery/store";
 import type { RevisionCommand } from "../../core/src/model/revision-input.js";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
 import { RegisteredRetryClaims } from "../src/admission-retry.js";
@@ -20,8 +20,8 @@ if (mode === "writer") {
   // A second writer for the same key: it announces when it starts contending for the run's
   // lease, answers its first submit, then submits again once the test says to.
   const faults = {
-    conflict: () => new OrcaError("RETRY_CONFLICT", "conflict"),
-    limit: () => new OrcaError("RETRY_LIMIT", "limit"),
+    conflict: () => new OrreryError("RETRY_CONFLICT", "conflict"),
+    limit: () => new OrreryError("RETRY_LIMIT", "limit"),
   };
   const claimStore = new FileRetryClaimStore({ storeDir: dir, execution: stores.execution, faults });
   let claimCalls = 0;
@@ -36,7 +36,7 @@ if (mode === "writer") {
     journal: runtime.journal,
     retries: runtime.fenceRetries(claims),
     assertRetryFence: runtime.assertRetryFence,
-    stale: () => new OrcaError("REVISION_STALE", "stale"),
+    stale: () => new OrreryError("REVISION_STALE", "stale"),
     access: {
       principalId: "user",
       workspaceId: "workspace",

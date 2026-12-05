@@ -17,7 +17,7 @@ afterEach(async () => {
 async function fixture(bootstrap?: { ordinaryAllowed: boolean; existingWorkAllowed?: boolean }) {
   const f = await runtimeMaintenanceFixture({ gated: true });
   closers.push(f.close);
-  const directory = await mkdtemp(join(tmpdir(), "orca-wiring-token-"));
+  const directory = await mkdtemp(join(tmpdir(), "orrery-wiring-token-"));
   closers.push(() => rm(directory, { recursive: true }));
   const tokenFile = join(directory, "owner.token");
   await writeFile(tokenFile, f.owner.token, { mode: 0o600 });

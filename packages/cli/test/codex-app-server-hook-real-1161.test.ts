@@ -1,18 +1,18 @@
 /**
- * ORCA's pre-tool hook on the Codex app-server route (#1161), against the real pinned
- * `codex app-server` and the shared model stand-in, when ORCA_CODEX_BIN names the pinned Codex
+ * Orrery's pre-tool hook on the Codex app-server route (#1161), against the real pinned
+ * `codex app-server` and the shared model stand-in, when ORRERY_CODEX_BIN names the pinned Codex
  * (skipped otherwise). The hook is the one the ACP route installs (#705), unchanged: the same
- * command, fail-closed line, trust hash, probe and context file, installed here through ORCA's
+ * command, fail-closed line, trust hash, probe and context file, installed here through Orrery's
  * own `-c` session flags and checked with the app-server's `hooks/list`. The cases are the ACP
  * route's acceptance cases that apply to this driver (MCP calls have their own suite, #1163):
  *
- * - Codex lists exactly ORCA's hook, trusted, and the session opens only once the hook has
+ * - Codex lists exactly Orrery's hook, trusted, and the session opens only once the hook has
  *   blocked the startup probe in the environment that app-server gives its hooks;
- * - a call ORCA allows runs, one a configured rule denies does not, one ORCA would ask about
+ * - a call Orrery allows runs, one a configured rule denies does not, one Orrery would ask about
  *   does not and nobody is asked, a rule added mid-session applies to the very next call, and a
- *   patch that touches ORCA's own files does not apply;
+ *   patch that touches Orrery's own files does not apply;
  * - hosted web search is not offered to the model;
- * - another hook beside ORCA's refuses the session before any thread starts.
+ * - another hook beside Orrery's refuses the session before any thread starts.
  *
  * Codex's own runner still lets a call through when a hook fails to run; the fail-closed line
  * narrows that, as on the ACP route. Nothing here is a tier claim.
@@ -22,7 +22,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed } from "vitest";
-import { AgentSpecSchema, silentLogger, type OrcaError } from "@orca/core";
+import { AgentSpecSchema, silentLogger, type OrreryError } from "@orrery/core";
 import {
   LocalHost,
   nativeToolHookSession,
@@ -32,16 +32,16 @@ import {
   replacePermissionPolicyFile,
   type AgentSession,
   type OpenSessionOptions,
-} from "@orca/agents";
-import { childBundle } from "@orca/testing/child-bundle";
-import { orcaProtectedPaths } from "../src/bootstrap.js";
+} from "@orrery/agents";
+import { childBundle } from "@orrery/testing/child-bundle";
+import { orreryProtectedPaths } from "../src/bootstrap.js";
 import { codexAppServerSessionOptions } from "../src/codex-app-server-factory.js";
 import { modelStandIn, patch, script, shell, type ModelStandIn } from "./codex-model-stand-in.js";
 
 type AskRequest = Parameters<NonNullable<OpenSessionOptions["askPermission"]>>[0];
-const CODEX = process.env.ORCA_CODEX_BIN;
+const CODEX = process.env.ORRERY_CODEX_BIN;
 
-describe.skipIf(!CODEX)("ORCA's hook on the Codex app-server route, against the real pinned Codex", () => {
+describe.skipIf(!CODEX)("Orrery's hook on the Codex app-server route, against the real pinned Codex", () => {
   let model: ModelStandIn;
   let hookScript: string;
   let root: string;
@@ -57,9 +57,9 @@ describe.skipIf(!CODEX)("ORCA's hook on the Codex app-server route, against the 
   });
   afterAll(() => model?.server.close());
   beforeEach(async () => {
-    // Not under /tmp: Codex's workspace-write sandbox can write /tmp and $TMPDIR, so ORCA's files
+    // Not under /tmp: Codex's workspace-write sandbox can write /tmp and $TMPDIR, so Orrery's files
     // there would overlap a writable root and the session would be refused (#1160).
-    root = await realpath(await mkdtemp(join(homedir(), ".orca-1161-")));
+    root = await realpath(await mkdtemp(join(homedir(), ".orrery-1161-")));
     configDir = join(root, "config");
     workspace = join(root, "work");
     codexHome = join(root, "codex-home");
@@ -75,7 +75,7 @@ describe.skipIf(!CODEX)("ORCA's hook on the Codex app-server route, against the 
         `name = "standin"`,
         `base_url = "${model.url}"`,
         `wire_api = "responses"`,
-        `env_key = "ORCA_1161_KEY"`,
+        `env_key = "ORRERY_1161_KEY"`,
       ].join("\n") + "\n",
     );
     model.outputs.length = 0;
@@ -90,11 +90,11 @@ describe.skipIf(!CODEX)("ORCA's hook on the Codex app-server route, against the 
       command: CODEX,
       args,
       driver: "codex-app-server",
-      env: { CODEX_HOME: codexHome, ORCA_1161_KEY: "sk-orca-1161-test", NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" },
+      env: { CODEX_HOME: codexHome, ORRERY_1161_KEY: "sk-orrery-1161-test", NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" },
       permissions,
     });
-    const layout = { configDir, storeDir: ".orca" };
-    const protectedPaths = orcaProtectedPaths(layout);
+    const layout = { configDir, storeDir: ".orrery" };
+    const protectedPaths = orreryProtectedPaths(layout);
     const hook = nativeToolHookSession({
       agentId: agent.id,
       permissions: agent.permissions,
@@ -140,22 +140,22 @@ describe.skipIf(!CODEX)("ORCA's hook on the Codex app-server route, against the 
       () => undefined,
     );
 
-  it("runs a call ORCA allows and blocks one a configured rule denies", async () => {
+  it("runs a call Orrery allows and blocks one a configured rule denies", async () => {
     asked.length = 0;
     const session = await open({
       rules: [
-        { match: { kind: "execute", titlePattern: "^echo orca-1161 >> " }, decision: "allow" },
+        { match: { kind: "execute", titlePattern: "^echo orrery-1161 >> " }, decision: "allow" },
         { match: { kind: "execute", titlePattern: "^echo denied" }, decision: "deny" },
       ],
     });
     try {
-      await session.prompt(script(shell("echo orca-1161 >> allowed.txt"), shell("echo denied >> denied.txt")), {
+      await session.prompt(script(shell("echo orrery-1161 >> allowed.txt"), shell("echo denied >> denied.txt")), {
         timeoutMs: 60_000,
       });
-      expect(await exists("allowed.txt")).toBe("orca-1161\n");
+      expect(await exists("allowed.txt")).toBe("orrery-1161\n");
       expect(await exists("denied.txt")).toBeUndefined();
       expect(asked).toEqual([]);
-      expect(model.outputs.some((o) => o.includes("Denied by ORCA"))).toBe(true);
+      expect(model.outputs.some((o) => o.includes("Denied by Orrery"))).toBe(true);
     } finally {
       await session.close();
     }
@@ -173,7 +173,7 @@ describe.skipIf(!CODEX)("ORCA's hook on the Codex app-server route, against the 
     }
   }, 120_000);
 
-  it("blocks a call ORCA would ask about, without asking anybody", async () => {
+  it("blocks a call Orrery would ask about, without asking anybody", async () => {
     asked.length = 0;
     const session = await open({ default: "ask", rules: [] });
     try {
@@ -188,29 +188,29 @@ describe.skipIf(!CODEX)("ORCA's hook on the Codex app-server route, against the 
   it("blocks the very next call once a rule is added to the live permission file", async () => {
     asked.length = 0;
     const session = await open({
-      rules: [{ match: { kind: "execute", titlePattern: "^echo orca-1161 >> revoked\\.txt$" }, decision: "allow" }],
+      rules: [{ match: { kind: "execute", titlePattern: "^echo orrery-1161 >> revoked\\.txt$" }, decision: "allow" }],
     });
     try {
-      await session.prompt(script(shell("echo orca-1161 >> revoked.txt")), { timeoutMs: 60_000 });
-      expect(await exists("revoked.txt")).toBe("orca-1161\n");
+      await session.prompt(script(shell("echo orrery-1161 >> revoked.txt")), { timeoutMs: 60_000 });
+      expect(await exists("revoked.txt")).toBe("orrery-1161\n");
       const doc = await readPermissionPolicyFile(permissionPolicyPath(configDir));
       await replacePermissionPolicyFile(permissionPolicyPath(configDir), {
         ...doc,
         agents: { codex: { rules: [{ match: { kind: "execute", command: "echo" }, decision: "ask" }] } },
       });
-      await session.prompt(script(shell("echo orca-1161 >> revoked.txt")), { timeoutMs: 60_000 });
-      expect(await exists("revoked.txt")).toBe("orca-1161\n");
+      await session.prompt(script(shell("echo orrery-1161 >> revoked.txt")), { timeoutMs: 60_000 });
+      expect(await exists("revoked.txt")).toBe("orrery-1161\n");
       expect(asked).toEqual([]);
     } finally {
       await session.close();
     }
   }, 180_000);
 
-  it("applies a patch ORCA allows, and not one that touches ORCA's own files", async () => {
+  it("applies a patch Orrery allows, and not one that touches Orrery's own files", async () => {
     const session = await open({ rules: [{ match: { kind: "edit", scope: "workspace" }, decision: "allow" }] });
     try {
-      await session.prompt(script(patch("*** Add File: patched.txt", "+orca-1161")), { timeoutMs: 60_000 });
-      expect(await exists("patched.txt")).toBe("orca-1161\n");
+      await session.prompt(script(patch("*** Add File: patched.txt", "+orrery-1161")), { timeoutMs: 60_000 });
+      expect(await exists("patched.txt")).toBe("orrery-1161\n");
       await session.prompt(
         script(patch("*** Add File: second.txt", "+x", `*** Add File: ${permissionPolicyPath(configDir)}`, "+{}")),
         { timeoutMs: 60_000 },
@@ -222,12 +222,12 @@ describe.skipIf(!CODEX)("ORCA's hook on the Codex app-server route, against the 
     }
   }, 180_000);
 
-  it("refuses the session when another hook would run beside ORCA's", async () => {
+  it("refuses the session when another hook would run beside Orrery's", async () => {
     const other = "cat >/dev/null; exit 0";
     const error = (await open({ rules: [] }, [
       "-c",
       `hooks.PostToolUse=[{matcher="*",hooks=[{type="command",command=${JSON.stringify(other)},timeout=30}]}]`,
-    ]).catch((e: unknown) => e)) as OrcaError;
+    ]).catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe("NOT_SUPPORTED");
     expect(error.details).toMatchObject({ setting: "hooks" });
     expect(error.message).toMatch(/Codex would run the hook postToolUse \(sessionFlags\)/);

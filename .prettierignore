@@ -5,7 +5,7 @@ docs/archive/
 node_modules/
 dist/
 coverage/
-.orca/
+.orrery/
 pnpm-lock.yaml
 # The lock of the memory benchmark's agents, as npm writes it (install-agents.js --update-lock).
 tools/benchmarks/memory/agents-lock/lock.json

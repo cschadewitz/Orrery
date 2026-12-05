@@ -12,7 +12,7 @@
  *
  *   prompt   what was sent to a model (the gateway's view of every call)
  *   output   what a model answered
- *   record   what ORCA recorded for the run (its events)
+ *   record   what Orrery recorded for the run (its events)
  *   file     a file added or changed in a repository of the task while the request ran, by
  *            content and by path
  *   commit   an object added to the store of one while it ran: a commit with its message,

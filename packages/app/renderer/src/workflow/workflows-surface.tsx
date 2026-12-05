@@ -5,7 +5,7 @@
  * from the palette - so a workflow nothing had run yet could not be reached from the rail at
  * all. Each row says what the workflow is (name, id, version, size), whether somebody has a
  * draft of it open, and offers **Open** (the viewer) and **Edit** (the editor on its draft,
- * `orca://workflow/<id>?edit`). Both are links through the route table, so a row is the same
+ * `orrery://workflow/<id>?edit`). Both are links through the route table, so a row is the same
  * act as the palette row or a pasted URL (#165).
  *
  * **Edit is absent, not disabled, where it cannot work** - a daemon with no draft methods, or
@@ -14,7 +14,7 @@
  * reason the daemon gave, the row says the reason.
  *
  * **New workflow (#1373)** is in the header, is the empty list's action and is a palette
- * command (`orca://workflows?new`); **Duplicate** on a row opens the same sheet starting from
+ * command (`orrery://workflows?new`); **Duplicate** on a row opens the same sheet starting from
  * a copy. A workflow created and not yet published is its own row, "Draft, not published",
  * whose only action is the editor; discarding the draft removes the row. All of it is absent
  * where the daemon does not serve `workflowDrafts.create`, or says new workflows cannot be
@@ -26,8 +26,8 @@
  * computer for this workspace names the workflow.
  */
 import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
-import type { ConnectionState } from "@orca/design";
-import type { ProtocolError, WorkflowDraftListNewResult, WorkflowSummaryView } from "@orca/protocol";
+import type { ConnectionState } from "@orrery/design";
+import type { ProtocolError, WorkflowDraftListNewResult, WorkflowSummaryView } from "@orrery/protocol";
 import { useMethodPresent } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
 import { configUrl, workflowEditUrl, workflowUrl } from "../route-table.js";
@@ -47,7 +47,7 @@ export interface WorkflowsSurfaceProps {
   /** The chrome's header: this surface has no object, so it hands up none. */
   onHeader?: (header: { crumbs: readonly Crumb[]; actions: ReactNode }) => void;
   /**
-   * `orca://workflows?new` (#1373): open the New workflow sheet. An object per navigation,
+   * `orrery://workflows?new` (#1373): open the New workflow sheet. An object per navigation,
    * so the palette command opens it again after it was closed.
    */
   createRequest?: object | undefined;
@@ -67,10 +67,10 @@ interface DraftFacts {
 
 export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }: WorkflowsSurfaceProps): JSX.Element {
   const stream = useNotifications();
-  const editing = useMethodPresent("workflowDrafts.open") && window.orca.workflowDrafts !== undefined;
+  const editing = useMethodPresent("workflowDrafts.open") && window.orrery.workflowDrafts !== undefined;
   const creating = useMethodPresent("workflowDrafts.create") && editing;
   // Main holds the review to the target it was read on; an app without that seam offers neither.
-  const managing = window.orca.workflowManage !== undefined;
+  const managing = window.orrery.workflowManage !== undefined;
   const renaming = useMethodPresent("workflowDrafts.renameWorkflow") && editing && managing;
   const deleting = useMethodPresent("workflowDrafts.deleteWorkflow") && editing && managing;
   /** The Rename or Delete sheet, when open. */
@@ -82,7 +82,7 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
   const takesStarters = startersSupported(useConnection().versions?.daemon);
   const [starters, setStarters] = useState<readonly WorkflowStarter[]>([]);
   useEffect(() => {
-    const load = window.orca.workflowDrafts?.starters;
+    const load = window.orrery.workflowDrafts?.starters;
     if (!creating || !takesStarters || !load) {
       setStarters([]);
       return;
@@ -108,7 +108,7 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
 
   useEffect(() => {
     let live = true;
-    void window.orca.workflows.list().then((result) => {
+    void window.orrery.workflows.list().then((result) => {
       if (!live) return;
       setState(
         result.ok ? { phase: "ready", workflows: result.result.workflows } : { phase: "error", error: result.error },
@@ -126,7 +126,7 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
 
   /* Where a new workflow goes and the drafts never published (#1373). */
   useEffect(() => {
-    const bridge = window.orca.workflowDrafts;
+    const bridge = window.orrery.workflowDrafts;
     if (!creating || !bridge) {
       setCreated(undefined);
       return;
@@ -149,7 +149,7 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
      open. A handful of workflows is the expected case; the reads go out together. */
   const ids = state.phase === "ready" ? state.workflows.map((w) => w.id).join("\u0001") : "";
   useEffect(() => {
-    const bridge = window.orca.workflowDrafts;
+    const bridge = window.orrery.workflowDrafts;
     if (!editing || !bridge || ids === "") {
       setDrafts(new Map());
       return;
@@ -224,7 +224,7 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
       />
     ) : null;
   const newButton = target !== undefined && (
-    <Button size="sm" tone="primary" className="orca-wflist__new" onClick={() => setSheet({})}>
+    <Button size="sm" tone="primary" className="orrery-wflist__new" onClick={() => setSheet({})}>
       New workflow
     </Button>
   );
@@ -240,8 +240,8 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
              (#1360). Without New workflow, the action opens the setting that names those paths. */
           body={
             target !== undefined
-              ? "Create one here, blank, and publish it from the editor. Or add a workflow file where the workflows: patterns in orca.config.yaml look (workflows/ by default), then restart the daemon."
-              : "Add a workflow file where the workflows: patterns in orca.config.yaml look (workflows/ by default), then restart the daemon."
+              ? "Create one here, blank, and publish it from the editor. Or add a workflow file where the workflows: patterns in orrery.config.yaml look (workflows/ by default), then restart the daemon."
+              : "Add a workflow file where the workflows: patterns in orrery.config.yaml look (workflows/ by default), then restart the daemon."
           }
           action={
             target !== undefined
@@ -254,24 +254,24 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
     );
 
   return (
-    <div className="orca-wflist">
-      <header className="orca-wflist__head">
-        <h1 className={`orca-wflist__title ${textClass("heading")}`}>Workflows</h1>
+    <div className="orrery-wflist">
+      <header className="orrery-wflist__head">
+        <h1 className={`orrery-wflist__title ${textClass("heading")}`}>Workflows</h1>
         <Text style="caption">{counted(state.workflows.length, "workflow")}</Text>
         {newButton}
       </header>
-      <div className="orca-wflist__scroll">
-        <table className="orca-table orca-wflist__table">
+      <div className="orrery-wflist__scroll">
+        <table className="orrery-table orrery-wflist__table">
           <thead>
             <tr>
               <th scope="col">Workflow</th>
               <th scope="col">Version</th>
-              <th scope="col" className="orca-table__num">
+              <th scope="col" className="orrery-table__num">
                 Nodes
               </th>
               <th scope="col">Draft</th>
               <th scope="col">
-                <span className="orca-visually-hidden">Actions</span>
+                <span className="orrery-visually-hidden">Actions</span>
               </th>
             </tr>
           </thead>
@@ -279,25 +279,25 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
             {newDrafts.map((draft) => (
               <tr key={`new:${draft.workflowId}`}>
                 <td>
-                  <div className="orca-wflist__name">
+                  <div className="orrery-wflist__name">
                     <span className={textClass("body-strong")}>{draft.name}</span>
-                    <span className={`orca-id ${textClass("mono-id")}`}>{draft.workflowId}</span>
+                    <span className={`orrery-id ${textClass("mono-id")}`}>{draft.workflowId}</span>
                   </div>
-                  <Text style="caption" className="orca-wflist__description">
+                  <Text style="caption" className="orrery-wflist__description">
                     {draft.covered
                       ? `Publishing creates ${draft.path}.`
                       : `${draft.path} is not in a configured workflows path yet.`}
                   </Text>
                 </td>
                 <td className={textClass("mono-id")}>—</td>
-                <td className={`orca-table__num ${textClass("mono-id")}`}>—</td>
+                <td className={`orrery-table__num ${textClass("mono-id")}`}>—</td>
                 <td>
                   <Text style="caption">
                     {draft.owner.you ? "Draft, not published" : `Draft by ${draft.owner.principalId}, not published`}
                   </Text>
                 </td>
                 <td>
-                  <div className="orca-wflist__actions">
+                  <div className="orrery-wflist__actions">
                     <Button
                       size="sm"
                       tone={draft.owner.you ? "primary" : "default"}
@@ -315,18 +315,18 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
               return (
                 <tr key={workflow.id}>
                   <td>
-                    <div className="orca-wflist__name">
+                    <div className="orrery-wflist__name">
                       <span className={textClass("body-strong")}>{workflow.name}</span>
-                      <span className={`orca-id ${textClass("mono-id")}`}>{workflow.id}</span>
+                      <span className={`orrery-id ${textClass("mono-id")}`}>{workflow.id}</span>
                     </div>
                     {workflow.description !== undefined && (
-                      <Text style="caption" className="orca-wflist__description">
+                      <Text style="caption" className="orrery-wflist__description">
                         {workflow.description}
                       </Text>
                     )}
                   </td>
                   <td className={textClass("mono-id")}>{`v${workflow.version}`}</td>
-                  <td className={`orca-table__num ${textClass("mono-id")}`}>{workflow.nodeCount}</td>
+                  <td className={`orrery-table__num ${textClass("mono-id")}`}>{workflow.nodeCount}</td>
                   <td>
                     <Text style="caption">
                       {facts?.draft
@@ -339,7 +339,7 @@ export function WorkflowsSurface({ connection, onOpen, onHeader, createRequest }
                     </Text>
                   </td>
                   <td>
-                    <div className="orca-wflist__actions">
+                    <div className="orrery-wflist__actions">
                       <Button size="sm" tone="ghost" onClick={() => onOpen(workflowUrl(workflow.id))}>
                         Open
                       </Button>

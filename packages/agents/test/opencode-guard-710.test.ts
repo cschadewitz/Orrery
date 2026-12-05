@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, OrcaError, type AgentSpec } from "@orca/core";
+import { AgentSpecSchema, OrreryError, type AgentSpec } from "@orrery/core";
 import {
   OPENCODE_IMAGES,
   openCodeBoundedAnswer,
@@ -26,7 +26,7 @@ import {
   type AgentHost,
   type AgentSession,
   type OpenSessionOptions,
-} from "@orca/agents";
+} from "@orrery/agents";
 
 const packet = new URL("../../../docs/preparation/opencode-acp-710/", import.meta.url);
 const LINUX = OPENCODE_IMAGES["linux-x64"]!.sha256;
@@ -42,7 +42,7 @@ async function isolatedConfig(): Promise<Record<string, unknown>> {
 
 /** A profile root with a stand-in executable and the reviewed config, and the agent that uses it. */
 async function profile(overrides: Partial<Record<string, unknown>> = {}, config?: Record<string, unknown>) {
-  const root = await mkdtemp(join(tmpdir(), "orca-opencode-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-opencode-"));
   roots.push(root);
   await mkdir(join(root, "bin"));
   const command = join(root, "bin", "opencode");
@@ -94,13 +94,13 @@ const guard = (digest = LINUX, managed: string[] = []) =>
     managedConfig: async () => managed,
   });
 
-async function refusal(promise: Promise<unknown>): Promise<OrcaError> {
+async function refusal(promise: Promise<unknown>): Promise<OrreryError> {
   const error = await promise.then(
     () => undefined,
     (e: unknown) => e,
   );
-  expect(error).toBeInstanceOf(OrcaError);
-  return error as OrcaError;
+  expect(error).toBeInstanceOf(OrreryError);
+  return error as OrreryError;
 }
 
 describe("which agents are OpenCode", () => {
@@ -172,7 +172,7 @@ describe("launch profile", () => {
       expect(openCodeProfileProblems(agent, {}, "local", platform, arch).join("\n")).toMatch(/is supported on/);
   });
 
-  it("requires ORCA's own policy to deny the subagent launch the #140 defaults would allow", () => {
+  it("requires Orrery's own policy to deny the subagent launch the #140 defaults would allow", () => {
     const bare = AgentSpecSchema.parse({ id: "o", command: "/x/opencode" });
     expect(openCodePolicyProblems(bare)).toHaveLength(1);
     const askAll = AgentSpecSchema.parse({ id: "o", command: "/x/opencode", permissions: { default: "ask" } });
@@ -264,7 +264,7 @@ describe("OpenCode's own configuration", () => {
 
 describe("the profile's own configuration directories", () => {
   async function dirs() {
-    const root = await mkdtemp(join(tmpdir(), "orca-opencode-dirs-"));
+    const root = await mkdtemp(join(tmpdir(), "orrery-opencode-dirs-"));
     roots.push(root);
     const env = { HOME: join(root, "home"), XDG_CONFIG_HOME: join(root, "xdg") };
     await mkdir(join(env.XDG_CONFIG_HOME, "opencode", "node_modules"), { recursive: true });
@@ -451,7 +451,7 @@ describe("the actual start", () => {
     const { agent, spawn, start } = await started();
     expect((await refusal(start({ cwd: "/elsewhere" }))).message).toMatch(/cwd: the directory changed/);
     const moved = { ...agent, env: { ...agent.env, HOME: "/tmp/other-home" } } as AgentSpec;
-    expect((await refusal(start({}, moved))).message).toMatch(/HOME changed between ORCA's check and the start/);
+    expect((await refusal(start({}, moved))).message).toMatch(/HOME changed between Orrery's check and the start/);
     expect((await refusal(start({ env: { XDG_CONFIG_HOME: "/tmp/x" } }))).message).toMatch(/XDG_CONFIG_HOME changed/);
     expect(spawn).not.toHaveBeenCalled();
   });

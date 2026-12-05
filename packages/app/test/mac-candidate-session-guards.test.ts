@@ -26,7 +26,7 @@ afterEach(async () => {
 });
 async function fixture() {
   const f = await macUpdateRehearsal();
-  const root = await mkdtemp(join(tmpdir(), "orca-candidate-composition-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-candidate-composition-"));
   const check = vi.fn(async (_prepared: MacCandidatePrepared): Promise<"refused" | "unknown"> => "unknown");
   const session = createMacCandidateSession({
     workspace: f.workspace,

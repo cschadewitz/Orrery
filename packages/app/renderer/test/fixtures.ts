@@ -29,7 +29,7 @@ import type {
   RunSummaryView,
   RunsEventsResult,
   RunsGetResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 
 /** The fixture clock's epoch, and the daemon's `asOf` for every result below. */
 export const START = Date.UTC(2026, 2, 1, 9, 0, 0);
@@ -38,7 +38,7 @@ export const AS_OF = "2026-03-01T09:00:40.000Z";
 /** Second `n` of the fixture clock. */
 const at = (n: number): string => new Date(START + n * 1000).toISOString();
 
-const WORKSPACE = { hostId: "local", cwd: "/work/orca", repo: "orca", branch: "main" } as const;
+const WORKSPACE = { hostId: "local", cwd: "/work/orrery", repo: "orrery", branch: "main" } as const;
 
 const WI = {
   "wi-1": { id: "wi-1", slug: "auth-api", title: "Add the SSO callback", status: "in-progress" },
@@ -59,8 +59,8 @@ const WI = {
  */
 export const HELLO: HelloResult = {
   protocol: { major: 1, minor: 7 },
-  orcaVersion: "0.2.0-test",
-  storeDir: "/work/orca/.orca",
+  orreryVersion: "0.2.0-test",
+  storeDir: "/work/orrery/.orrery",
   capabilities: ["runs.read", "runs.control", "plan.read", "plan.write"],
   methods: [
     "hello",
@@ -117,8 +117,8 @@ export const HELLO: HelloResult = {
  */
 export const HELLO_READ_ONLY: HelloResult = {
   protocol: { major: 1, minor: 0 },
-  orcaVersion: "0.2.0-test",
-  storeDir: "/work/other/.orca",
+  orreryVersion: "0.2.0-test",
+  storeDir: "/work/other/.orrery",
   capabilities: ["runs.read"],
   /* `config.get` is a read and is here; `config.set` is a write and is not, which is the
      whole of what a read-only daemon's configuration screen is. */
@@ -205,7 +205,7 @@ const ART_SPEC = {
   version: 1,
   mediaType: "text/markdown",
   size: 128,
-  path: "/work/orca/.orca/artifacts/art-spec.md",
+  path: "/work/orrery/.orrery/artifacts/art-spec.md",
   createdAt: at(9),
   producedByStepRunId: "s-build-2",
 } as const;
@@ -217,7 +217,7 @@ const ART_REVIEW = {
   version: 1,
   mediaType: "text/markdown",
   size: 128,
-  path: "/work/orca/.orca/artifacts/art-review.md",
+  path: "/work/orrery/.orrery/artifacts/art-review.md",
   createdAt: at(27),
   producedByStepRunId: "s-write",
 } as const;
@@ -372,9 +372,9 @@ export const RUN_DETAILS: Readonly<Record<string, RunsGetResult>> = {
   },
 };
 
-type OrcaEvent = RunsEventsResult["events"][number];
+type OrreryEvent = RunsEventsResult["events"][number];
 /** One event without the three fields the store stamps on: `id`, `seq` and `at`. */
-type EventSeed = { [K in OrcaEvent["type"]]: [K, Extract<OrcaEvent, { type: K }>["payload"]] }[OrcaEvent["type"]];
+type EventSeed = { [K in OrreryEvent["type"]]: [K, Extract<OrreryEvent, { type: K }>["payload"]] }[OrreryEvent["type"]];
 
 /**
  * Stamp a run's log: `seq` is the index (the store numbers per run) and `at` walks the
@@ -382,12 +382,12 @@ type EventSeed = { [K in OrcaEvent["type"]]: [K, Extract<OrcaEvent, { type: K }>
  * `[type, payload]` pair belongs together — the tuple type above already made the pair
  * check out, but TypeScript will not push that through a discriminated union in a `map`.
  */
-const log = (runId: string, from: number, seeds: readonly EventSeed[]): OrcaEvent[] =>
+const log = (runId: string, from: number, seeds: readonly EventSeed[]): OrreryEvent[] =>
   seeds.map(
-    ([type, payload], i) => ({ id: `evt-${runId}-${i}`, seq: i, runId, at: at(from + i), type, payload }) as OrcaEvent,
+    ([type, payload], i) => ({ id: `evt-${runId}-${i}`, seq: i, runId, at: at(from + i), type, payload }) as OrreryEvent,
   );
 
-export const EVENTS: Readonly<Record<string, readonly OrcaEvent[]>> = {
+export const EVENTS: Readonly<Record<string, readonly OrreryEvent[]>> = {
   "run-parent": log("run-parent", 1, [
     [
       "run.created",

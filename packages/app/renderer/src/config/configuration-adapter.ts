@@ -11,8 +11,8 @@ import {
   type ConfigGetResult,
   type ConfigSetParams,
   type ConfigValidationError,
-} from "@orca/protocol";
-import type { OrcaBridge, BridgeResult } from "../../../src/bridge.js";
+} from "@orrery/protocol";
+import type { OrreryBridge, BridgeResult } from "../../../src/bridge.js";
 import type {
   ConfigurationPorts,
   ConfigCandidate,
@@ -30,7 +30,7 @@ export const sameEditorTarget = (a: EditorTarget | undefined, b: EditorTarget | 
   a.workspaceId === b.workspaceId &&
   a.instanceId === b.instanceId &&
   a.epoch === b.epoch;
-export function currentEditorTarget(bridge: OrcaBridge): EditorTarget | undefined {
+export function currentEditorTarget(bridge: OrreryBridge): EditorTarget | undefined {
   const observed = bridge.daemonConnection?.read();
   return observed?.identity ? { ...observed.identity, epoch: observed.epoch } : undefined;
 }
@@ -156,7 +156,7 @@ export class ConfigurationAdapter implements ConfigurationPorts {
   private retained: { review: ConfigReview; text: string; parsed: unknown } | undefined;
   constructor(
     readonly target: EditorTarget,
-    private readonly bridge: OrcaBridge,
+    private readonly bridge: OrreryBridge,
     private readonly base: () => ConfigGetResult,
     private readonly access: (action: "validate" | "save" | "apply") => string | undefined,
   ) {}
@@ -281,7 +281,7 @@ export class ConfigurationAdapter implements ConfigurationPorts {
     return result;
   }
   /** Session validation must reuse the exact lowered private bytes. */
-  async validateText(params: ConfigSetParams): Promise<BridgeResult<import("@orca/protocol").ConfigSetResult>> {
+  async validateText(params: ConfigSetParams): Promise<BridgeResult<import("@orrery/protocol").ConfigSetResult>> {
     this.assert("validate");
     const retained = this.retained;
     if (

@@ -1,8 +1,8 @@
 /** Real owned file and lease/delivery integration; controlled installation and policy are explicit synthetic assumptions. */
 import fs from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
-import { memoryStores } from "@orca/store";
-import type { ExecutionReceiptV1, PendingReviewV1 } from "@orca/core";
+import { memoryStores } from "@orrery/store";
+import type { ExecutionReceiptV1, PendingReviewV1 } from "@orrery/core";
 import { askHumanInput, type HumanInputQuery } from "../src/human-input.js";
 import { LiveHumanInput } from "../src/live-input.js";
 import {

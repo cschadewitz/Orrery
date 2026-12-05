@@ -2,11 +2,11 @@
  * Reading the user's own tailnet (#1225), Node-only like `remote-access`: never exported from
  * the renderer protocol barrel, because it runs the Tailscale CLI and writes pin files.
  *
- * Tailscale finds and vouches; ORCA reaches and authorizes. This module only *reads* the
+ * Tailscale finds and vouches; Orrery reaches and authorizes. This module only *reads* the
  * Tailscale client the user already signed in to, by its fixed install path (never `PATH`), with
  * `tailscale status --json`. It never runs `up`, `set`, `serve` or anything that changes the
  * client or the tailnet, holds no auth key, and has no coordination-server, admin-API or OAuth
- * code. The transport stays the app-owned SSH tunnel and every daemon call still needs an ORCA
+ * code. The transport stays the app-owned SSH tunnel and every daemon call still needs an Orrery
  * credential: tailnet membership is never authorization.
  *
  * Three parts:
@@ -32,10 +32,10 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { dirname } from "node:path";
-import { featureEnabled, type FeatureContext } from "@orca/core";
+import { featureEnabled, type FeatureContext } from "@orrery/core";
 
 /** For the desktop app's main process, which records its own opt-ins (its preferences) at start. */
-export { setProcessOptIns } from "@orca/core";
+export { setProcessOptIns } from "@orrery/core";
 import {
   markPinEnrolled,
   pinState,
@@ -54,7 +54,7 @@ export const TAILNET_FLAG = "tailnet-hosts";
  * its own switch (Config, App preferences) and says so itself.
  */
 export const TAILNET_TURN_ON =
-  "Turn on the experimental tailnet-hosts feature: experimental: { tailnet-hosts: true } in orca.config.yaml (the daemon reads it when it starts), or ORCA_EXPERIMENTAL=tailnet-hosts.";
+  "Turn on the experimental tailnet-hosts feature: experimental: { tailnet-hosts: true } in orrery.config.yaml (the daemon reads it when it starts), or ORRERY_EXPERIMENTAL=tailnet-hosts.";
 
 /** Whether the `tailnet-hosts` flag is on here (off by default: experimental). */
 export function tailnetEnabled(features?: FeatureContext): boolean {
@@ -79,7 +79,7 @@ const STATUS_TIMEOUT_MS = 5_000;
 // Snapshot
 // ---------------------------------------------------------------------------------------
 
-/** One machine on the tailnet, as ORCA shows and binds it. All text is untrusted display text. */
+/** One machine on the tailnet, as Orrery shows and binds it. All text is untrusted display text. */
 export interface TailnetPeer {
   /** The stable node ID (`ID` in the status JSON): what a profile is bound to. */
   nodeId: string;
@@ -103,7 +103,7 @@ export interface TailnetPeer {
   sshHostKeys: string[];
   /** Runs the Tailscale SSH server: it advertises host keys (Tailscale's own signal for this). */
   tailscaleSsh: boolean;
-  /** Whether ORCA can set up a daemon host there: Linux, or Windows (#1238). */
+  /** Whether Orrery can set up a daemon host there: Linux, or Windows (#1238). */
   hostSupported: boolean;
 }
 
@@ -439,10 +439,10 @@ export function tailnetPresence(snapshot: TailnetSnapshot, binding: TailnetBindi
 /**
  * Whose approval pages a tailnet connection passes on (#1228): Tailscale's coordination server,
  * or, for a self-hosted control plane such as Headscale, the one https origin named explicitly in
- * `ORCA_TAILNET_LOGIN_ORIGIN`. Nothing is taken from a server's own banner.
+ * `ORRERY_TAILNET_LOGIN_ORIGIN`. Nothing is taken from a server's own banner.
  */
 export function tailnetLoginOrigins(env: Record<string, string | undefined> = process.env): string[] {
-  const named = env.ORCA_TAILNET_LOGIN_ORIGIN?.trim();
+  const named = env.ORRERY_TAILNET_LOGIN_ORIGIN?.trim();
   if (!named) return [...TAILSCALE_LOGIN_ORIGINS];
   try {
     const url = new URL(named);
@@ -575,7 +575,7 @@ export class AdvertisedPinRefused extends Error {
 
 /**
  * Seed a profile's pin file with the node's advertised host keys, under the alias ssh checks it
- * by (`HostKeyAlias`, `orca-<profile id>`), and mark it enrolled. Only into a pin file that was
+ * by (`HostKeyAlias`, `orrery-<profile id>`), and mark it enrolled. Only into a pin file that was
  * never enrolled (`pinState` `none`): an existing pin is never replaced from the tailnet, since a
  * changed key must stay a refusal the person resolves. From then on the tunnel runs with
  * `StrictHostKeyChecking=yes`, so a server that presents any other key is refused by ssh itself.
@@ -603,7 +603,7 @@ export function writeAdvertisedPin(
   const keys = peer.sshHostKeys.map((key) => parseAdvertisedHostKey(key));
   if (keys.some((key, index) => key === undefined || key !== peer.sshHostKeys[index]))
     throw new AdvertisedPinRefused(
-      `${peer.dnsName} advertises a host key ORCA cannot use: confirm its fingerprint instead`,
+      `${peer.dnsName} advertises a host key Orrery cannot use: confirm its fingerprint instead`,
     );
   if (pinState(knownHostsFile) !== "none")
     throw new AdvertisedPinRefused(
@@ -727,8 +727,8 @@ export async function checkIngressTailscale(options: ReadTailnetOptions = {}): P
 /**
  * The one root command that points `tailscale serve` at the ingress socket: HTTPS on 443, a
  * single mount (`/`, so no other mount's capabilities can apply), in the background so it
- * survives restarts. ORCA prints it; the owner (or a setup step that already runs as root)
- * runs it. ORCA never edits tailnet policy.
+ * survives restarts. Orrery prints it; the owner (or a setup step that already runs as root)
+ * runs it. Orrery never edits tailnet policy.
  */
 export function tailscaleServeArgs(socketPath: string, appCapability?: string): string[] {
   return [

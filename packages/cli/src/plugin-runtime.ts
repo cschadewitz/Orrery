@@ -8,16 +8,16 @@ import {
   PluginRestorationIdentitySchema,
   PluginRestorationRecordsSchema,
   pluginRestorationRefusal,
-  type OrcaPlugin,
+  type OrreryPlugin,
   type PluginRestorationData,
   type PluginRestorationRecord,
   type NodeExecutorRegistry,
   type PluginRestorationIdentityVerifier,
-} from "@orca/engine";
+} from "@orrery/engine";
 
 export interface LoadedRestorationPlugin {
   spec: string;
-  plugin: OrcaPlugin;
+  plugin: OrreryPlugin;
   /** Resolved local entry bytes are an additional check, not a dependency identity. */
   entry?: { url: string; digest: string };
   executors: string[];

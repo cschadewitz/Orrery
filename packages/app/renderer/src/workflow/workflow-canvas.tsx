@@ -4,7 +4,7 @@
  * and collapsing a `subworkflow` or `parallel` node's children. Nothing that changes the
  * file happens by dragging on the canvas." (docs/design/70-workflow-editing.md.)
  *
- * **Edges are SVG, nodes are HTML.** One `<svg>` behind the boxes carries every `.orca-edge`
+ * **Edges are SVG, nodes are HTML.** One `<svg>` behind the boxes carries every `.orrery-edge`
  * path; the boxes themselves are `WorkflowNode`s absolutely positioned over it. That split
  * is deliberate: an edge is geometry and an SVG path is the only honest way to draw one,
  * while a node is text in two type styles with a status chip in it — everything `<text>` is
@@ -14,7 +14,7 @@
  * nodes, exactly as a run tree is a `tree` of steps: sixteen tab stops would be sixteen
  * presses to cross one graph. Selection and focus are different things and both stay legible
  * (RULES.md rule 10) — the ring is on the viewport, the selected node takes
- * `.orca-node--selected`.
+ * `.orrery-node--selected`.
  *
  * **Every `option` is inside a `listbox`, and every wrapper between them says it is scenery.**
  * The boxes are positioned by three nested divs — the scene that is panned and zoomed, the
@@ -50,8 +50,8 @@
  * button would be the canvas's `Enter`, and the map would win.
  */
 import { useCallback, useEffect, useMemo, useRef, type JSX, type PointerEvent as ReactPointerEvent } from "react";
-import { GRAPH_GEOMETRY } from "@orca/design";
-import type { WorkflowNodeView, WorkflowView } from "@orca/protocol";
+import { GRAPH_GEOMETRY } from "@orrery/design";
+import type { WorkflowNodeView, WorkflowView } from "@orrery/protocol";
 import { useKeyboard } from "../keyboard-context.js";
 import { scopeProps } from "../keyboard-map.js";
 import {
@@ -235,11 +235,11 @@ export function WorkflowCanvas({
     .flatMap((placed) => (placed.node.nested ?? []).map((nested) => ({ owner: placed.node, nested })));
 
   return (
-    <div className="orca-wfcanvas" data-direction={direction}>
-      <div className="orca-wfcanvas__stage">
+    <div className="orrery-wfcanvas" data-direction={direction}>
+      <div className="orrery-wfcanvas__stage">
         <div
           ref={canvas.ref}
-          className="orca-wfcanvas__viewport"
+          className="orrery-wfcanvas__viewport"
           {...scopeProps("workflow")}
           role="listbox"
           aria-label={label}
@@ -253,14 +253,14 @@ export function WorkflowCanvas({
           onPointerCancel={onPointerUp}
         >
           <div
-            className={`orca-wfcanvas__scene${canvas.eased ? " orca-wfcanvas__scene--eased" : ""}`}
+            className={`orrery-wfcanvas__scene${canvas.eased ? " orrery-wfcanvas__scene--eased" : ""}`}
             role="presentation"
             style={{ transform: canvas.transform }}
           >
             <Graph layout={layout} overlay={overlay} selected={selected} onSelect={onSelect} expanded={expanded} />
           </div>
         </div>
-        <div className="orca-wfcanvas__corner">
+        <div className="orrery-wfcanvas__corner">
           {graphView.minimap && (
             <GraphMinimap
               content={content}
@@ -293,18 +293,18 @@ export function WorkflowCanvas({
       {groups.map(({ owner, nested }) => (
         <section
           key={nested.id}
-          className="orca-wfcanvas__group"
+          className="orrery-wfcanvas__group"
           {...scopeProps("workflow")}
           /* Named by the graph, not just by the container: a `parallel` has one group box
              per branch, and two regions called "Inside Fan out the pieces" would be two
              things a screen reader could not tell apart. */
           aria-label={`Inside ${owner.name ?? owner.id}: ${nested.id}`}
         >
-          <header className="orca-wfcanvas__group-head">
-            <span className={`orca-id ${textClass("mono-id")}`}>{nested.id}</span>
+          <header className="orrery-wfcanvas__group-head">
+            <span className={`orrery-id ${textClass("mono-id")}`}>{nested.id}</span>
             <Text style="caption">{countLabel(nested)}</Text>
           </header>
-          <div className="orca-wfcanvas__scene" role="presentation">
+          <div className="orrery-wfcanvas__scene" role="presentation">
             <Graph
               layout={layoutWorkflow(nested, METRICS, direction)}
               overlay={overlay}
@@ -347,13 +347,13 @@ function Graph({ layout, overlay, selected, onSelect, expanded, owns }: GraphPro
 
   return (
     <div
-      className="orca-wfcanvas__plane"
+      className="orrery-wfcanvas__plane"
       {...(owns ? { role: "listbox", "aria-label": owns.label } : { role: "presentation" })}
       {...(mine && selected !== undefined ? { "aria-activedescendant": nodeDomId(selected) } : {})}
       style={{ width: `${width}px`, height: `${height}px` }}
     >
       <svg
-        className="orca-wfcanvas__edges"
+        className="orrery-wfcanvas__edges"
         viewBox={`${-PAD} ${-PAD} ${width} ${height}`}
         width={width}
         height={height}
@@ -361,13 +361,13 @@ function Graph({ layout, overlay, selected, onSelect, expanded, owns }: GraphPro
         focusable="false"
       >
         {layout.edges.map((placed) => {
-          const classes = ["orca-edge"];
+          const classes = ["orrery-edge"];
           // With a run overlaid an edge is either one the run took or one it did not; with
           // no run there is no such fact, and the edge is drawn plain.
           // By the pair, not by the layout's key: a traversal names the ends it came over and
           // cannot say which of two parallel edges it was.
-          if (overlay) classes.push(overlay.edges.has(placed.pair) ? "orca-edge--active" : "orca-edge--untaken");
-          if (placed.isBack) classes.push("orca-edge--back");
+          if (overlay) classes.push(overlay.edges.has(placed.pair) ? "orrery-edge--active" : "orrery-edge--untaken");
+          if (placed.isBack) classes.push("orrery-edge--back");
           const label = placed.edge.label ?? placed.edge.when;
           return (
             <g key={placed.key}>
@@ -376,7 +376,7 @@ function Graph({ layout, overlay, selected, onSelect, expanded, owns }: GraphPro
                   the protocol says a `when` is, and why it is mono. */}
               {label !== undefined && (
                 <text
-                  className={`orca-edge__label ${textClass("mono-id")}`}
+                  className={`orrery-edge__label ${textClass("mono-id")}`}
                   x={placed.labelX}
                   y={placed.labelY}
                   transform={labelTransform(placed)}
@@ -393,7 +393,7 @@ function Graph({ layout, overlay, selected, onSelect, expanded, owns }: GraphPro
       {layout.nodes.map((placed) => (
         <div
           key={placed.node.id}
-          className="orca-wfcanvas__box"
+          className="orrery-wfcanvas__box"
           role="presentation"
           style={{ left: `${placed.x + PAD}px`, top: `${placed.y + PAD}px` }}
         >
@@ -414,7 +414,7 @@ function Graph({ layout, overlay, selected, onSelect, expanded, owns }: GraphPro
 }
 
 /** The DOM id of a node's box. Prefixed, because a node id is a string an author chose. */
-export const nodeDomId = (nodeId: string): string => `orca-wfnode-${nodeId}`;
+export const nodeDomId = (nodeId: string): string => `orrery-wfnode-${nodeId}`;
 
 /** `3 nodes` — what a group box's header says it is holding, counted rather than estimated. */
 export const countLabel = (workflow: WorkflowView): string => counted(workflow.nodes.length, "node");

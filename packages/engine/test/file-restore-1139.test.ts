@@ -20,17 +20,17 @@ import {
   type FileRewindPreview,
   type OpenSessionOptions,
   type PromptOptions,
-} from "@orca/agents";
+} from "@orrery/agents";
 import {
-  OrcaError,
-  parseOrcaConfig,
+  OrreryError,
+  parseOrreryConfig,
   parseWorkflow,
   TemplateRegistry,
   WorkflowRegistry,
-  type OrcaEventInput,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, previewRecovery } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+  type OrreryEventInput,
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, previewRecovery } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 import { uncheckpointedCalls } from "../src/file-restore.js";
 
 const WORKFLOW = `
@@ -66,7 +66,7 @@ interface Behaviour {
 }
 
 function setup() {
-  const dir = mkdtempSync(join(tmpdir(), "orca-1139-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-1139-"));
   dirs.push(dir);
   const a = join(dir, "a.ts");
   const notes = join(dir, "notes.md");
@@ -84,7 +84,7 @@ function setup() {
     preview: async () => ({ canRewind: true, files: [a, notes], insertions: 3, deletions: 1 }),
     rewind: async () => (putBack(), { canRewind: true, skippedLinks: 0 }),
   };
-  const config = parseOrcaConfig({ agents: [{ id: "claude", command: "unused", roles: ["coder"] }] });
+  const config = parseOrreryConfig({ agents: [{ id: "claude", command: "unused", roles: ["coder"] }] });
   const stores = memoryStores();
   const opened: Opened[] = [];
   const factory = { fail: undefined as Error | undefined, checkpoints: true };
@@ -151,7 +151,7 @@ type App = ReturnType<typeof setup>;
 async function interrupted(app: App, checkpoint: boolean = true): Promise<string> {
   writeFileSync(app.a, "export const a = 1;\n");
   const runId = await app.orchestrator.startRun({ workflowId: "single" });
-  const e = (event: Omit<OrcaEventInput, "runId">) => app.stores.events.append({ ...event, runId } as OrcaEventInput);
+  const e = (event: Omit<OrreryEventInput, "runId">) => app.stores.events.append({ ...event, runId } as OrreryEventInput);
   await e({ type: "run.started", payload: {} } as never);
   await e({ type: "step.scheduled", payload: { stepRunId: "s_w", nodeId: "work", nodeType: "agent", attempt: 1 } });
   await e({ type: "step.started", payload: { stepRunId: "s_w", inputArtifactIds: [] } });
@@ -372,7 +372,7 @@ describe("restoring an interrupted step's files (#1139)", () => {
     expect((await app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE)).restore.outcome).toBe("restored");
   });
 
-  it("refuses when Claude Code would put back a file ORCA never saw an edit of", async () => {
+  it("refuses when Claude Code would put back a file Orrery never saw an edit of", async () => {
     const app = setup();
     const runId = await interrupted(app);
     const stranger = join(app.dir, "stranger.txt");
@@ -417,7 +417,7 @@ describe("restoring an interrupted step's files (#1139)", () => {
   it("a session that will not resume throws, with nothing written or recorded", async () => {
     const app = setup();
     const runId = await interrupted(app);
-    app.factory.fail = new OrcaError("AGENT_TRANSPORT", "agent claude: could not load the earlier session");
+    app.factory.fail = new OrreryError("AGENT_TRANSPORT", "agent claude: could not load the earlier session");
     await expect(app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE)).rejects.toMatchObject({
       code: "AGENT_TRANSPORT",
     });
@@ -429,7 +429,7 @@ describe("restoring an interrupted step's files (#1139)", () => {
     const app = setup();
     const runId = await interrupted(app);
     app.behaviour.rewind = async () => {
-      throw new OrcaError("AGENT_TRANSPORT", "Claude Code exited");
+      throw new OrreryError("AGENT_TRANSPORT", "Claude Code exited");
     };
     const { restore } = await app.orchestrator.restoreFiles(runId, "s_w", EXCLUSIVE);
     expect(restore).toMatchObject({
@@ -485,7 +485,7 @@ describe("restoring an interrupted step's files (#1139)", () => {
     const runId = await interrupted(app);
     expect((await app.orchestrator.restoreFiles(runId, "s_w")).restore).toMatchObject({
       outcome: "refused",
-      reason: expect.stringMatching(/ORCA cannot keep other writers out of the workspace/),
+      reason: expect.stringMatching(/Orrery cannot keep other writers out of the workspace/),
     });
     expect(app.opened).toEqual([]);
     expect(await restoreEvents(app, runId)).toEqual([]);

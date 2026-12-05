@@ -1,5 +1,5 @@
 /**
- * `orca remote add <machine> --tailnet` (#1225): the machine comes from this computer's own
+ * `orrery remote add <machine> --tailnet` (#1225): the machine comes from this computer's own
  * tailnet, ssh is checked against the host keys the tailnet advertises (#1227), and the profile
  * is bound to the node. The transport is a fake that behaves like the real one about pins.
  */
@@ -14,8 +14,8 @@ import {
   TunnelRefusal,
   type RemoteResult,
   type SshTunnelOptions,
-} from "@orca/protocol/remote-access";
-import type { ReadTailnetOptions } from "@orca/protocol/tailnet";
+} from "@orrery/protocol/remote-access";
+import type { ReadTailnetOptions } from "@orrery/protocol/tailnet";
 import { remoteCommand } from "../src/commands/remote.js";
 import type { CommandContext } from "../src/commands/index.js";
 
@@ -32,7 +32,7 @@ const dirs: string[] = [];
 let config: string;
 const saved = process.env.XDG_CONFIG_HOME;
 const temp = () => {
-  const dir = mkdtempSync(join(tmpdir(), "orca-remote-tailnet-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-remote-tailnet-"));
   dirs.push(dir);
   return dir;
 };
@@ -48,8 +48,8 @@ afterEach(() => {
 
 function scripts(): string {
   const dir = temp();
-  writeFileSync(join(dir, "orca-server-setup.py"), "print('setup')\n");
-  writeFileSync(join(dir, "orca-release.py"), "print('adapter')\n");
+  writeFileSync(join(dir, "orrery-server-setup.py"), "print('setup')\n");
+  writeFileSync(join(dir, "orrery-release.py"), "print('adapter')\n");
   return dir;
 }
 
@@ -66,14 +66,14 @@ function ctx(positionals: string[], flags: CommandContext["flags"] = {}) {
   return { context, lines, errs };
 }
 
-const line = (value: unknown) => `orca-setup: ${JSON.stringify(value)}`;
+const line = (value: unknown) => `orrery-setup: ${JSON.stringify(value)}`;
 const INSPECTED: RemoteResult = {
   code: 0,
   serverLines: [],
-  stdout: line({ inspected: true, account: "dev", root: "/home/dev/.local/share/orca-server", current: null }),
+  stdout: line({ inspected: true, account: "dev", root: "/home/dev/.local/share/orrery-server", current: null }),
 };
 
-function tailnet(peer: Record<string, unknown>, env: Record<string, string> = { ORCA_EXPERIMENTAL: "tailnet-hosts" }) {
+function tailnet(peer: Record<string, unknown>, env: Record<string, string> = { ORRERY_EXPERIMENTAL: "tailnet-hosts" }) {
   const options: ReadTailnetOptions = {
     features: { env },
     cliPath: "/fake/tailscale",
@@ -116,7 +116,7 @@ function fakeServer(key = KEY) {
         if (pinState(pins) === "none") {
           if (options.pinnedOnly) throw new TunnelRefusal("host-key-missing");
           mkdirSync(dirname(pins), { recursive: true });
-          writeFileSync(pins, `orca-build-1 ${key}\n`);
+          writeFileSync(pins, `orrery-build-1 ${key}\n`);
         }
         if (!readFileSync(pins, "utf8").includes(key)) throw new TunnelRefusal("host-key-changed");
         sealed = tunnelKeyIdentity(pins, false);
@@ -129,7 +129,7 @@ function fakeServer(key = KEY) {
   return { make, opened };
 }
 
-describe("orca remote add --tailnet", () => {
+describe("orrery remote add --tailnet", () => {
   it("is refused while the tailnet-hosts flag is off", async () => {
     const { make } = fakeServer();
     const { context } = ctx(["add", "build-1"], { tailnet: true });
@@ -160,7 +160,7 @@ describe("orca remote add --tailnet", () => {
       /Host key: ssh-ed25519 SHA256:\S+ \(advertised by your tailnet's coordination server\)/,
     );
     expect(errs.at(-1)).not.toContain("ssh-keygen");
-    expect(existsSync(join(config, "orca", "known_hosts", "build-1"))).toBe(false);
+    expect(existsSync(join(config, "orrery", "known_hosts", "build-1"))).toBe(false);
   });
 
   it("refuses a server that presents a key its tailnet does not advertise", async () => {
@@ -194,7 +194,7 @@ describe("orca remote add --tailnet", () => {
       tailnet: tailnet({ OS: "windows", sshHostKeys: undefined }),
     });
     expect(errs.join("\n")).toContain(
-      "run the line orca remote windows-ssh prints on it, in an administrator PowerShell",
+      "run the line orrery remote windows-ssh prints on it, in an administrator PowerShell",
     );
     expect(errs.join("\n")).not.toContain("sudo tailscale");
     expect(lines.join("\n")).toMatch(/\(not pinned yet\)/);
@@ -202,12 +202,12 @@ describe("orca remote add --tailnet", () => {
 
   it("prints the Windows OpenSSH bootstrap line bound to this checkout's own copy (#1238)", async () => {
     const dir = scripts();
-    writeFileSync(join(dir, "orca-windows-ssh.ps1"), "Write-Host 'bootstrap'\n");
+    writeFileSync(join(dir, "orrery-windows-ssh.ps1"), "Write-Host 'bootstrap'\n");
     const { context, lines, errs } = ctx(["windows-ssh"]);
     expect(await remoteCommand(context, { scripts: dir, version: "0.9.0" })).toBe(0);
     const sha = createHash("sha256").update("Write-Host 'bootstrap'\n").digest("hex").toUpperCase();
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain("/v0.9.0/tools/deploy/orca-windows-ssh.ps1");
+    expect(lines[0]).toContain("/v0.9.0/tools/deploy/orrery-windows-ssh.ps1");
     expect(lines[0]).toContain(`$h -eq '${sha}'`);
     expect(errs.join("\n")).toContain(sha);
     expect(errs.join("\n")).toContain("asks before making any");

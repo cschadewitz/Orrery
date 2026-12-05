@@ -7,8 +7,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import type { WorkflowDeleteResult, WorkflowRenameResult } from "@orca/protocol";
-import type { OrcaBridge } from "../../src/bridge.js";
+import type { WorkflowDeleteResult, WorkflowRenameResult } from "@orrery/protocol";
+import type { OrreryBridge } from "../../src/bridge.js";
 import type { WorkflowManageRequest } from "../../src/workflow-manage-contract.js";
 import type { RetainedLaunch } from "../../src/configuration-launch-contract.js";
 import type { WorkflowDraftBridge } from "../../src/workflow-draft-bridge.js";
@@ -79,7 +79,7 @@ async function openList(options: {
   /** Leave main's seam out, as an app that cannot bind a review would. */
   seam?: boolean;
 }) {
-  const fake = installBridge({ deepLink: "orca://workflows" });
+  const fake = installBridge({ deepLink: "orrery://workflows" });
   teardown.push(fake.install());
   const current = fake.bridge.connection.read();
   // An explicit list: an empty one counts every write as served.
@@ -142,7 +142,7 @@ async function openList(options: {
       },
     };
   });
-  const actOn = vi.fn<NonNullable<OrcaBridge["workflowManage"]>["act"]>(async (reviewId) => ({
+  const actOn = vi.fn<NonNullable<OrreryBridge["workflowManage"]>["act"]>(async (reviewId) => ({
     ok: true,
     result: { done: true, result: daemonFor(requests.get(reviewId)!, true) },
   }));
@@ -153,7 +153,7 @@ async function openList(options: {
   return { fake, review, actOn };
 }
 
-const row = async (id: string) => (await screen.findByText(id, { selector: ".orca-id" })).closest("tr")!;
+const row = async (id: string) => (await screen.findByText(id, { selector: ".orrery-id" })).closest("tr")!;
 
 describe("the Workflows list's Rename and Delete", () => {
   it("are absent where the daemon does not serve them, or main cannot bind a review", async () => {

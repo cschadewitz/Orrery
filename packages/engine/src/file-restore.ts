@@ -1,6 +1,6 @@
 /**
  * Restoring an interrupted step's files to its file checkpoint (#1139): an operator's explicit
- * action (`runs.restoreFiles`, `orca recovery restore-files`), separate from the step's effect
+ * action (`runs.restoreFiles`, `orrery recovery restore-files`), separate from the step's effect
  * review, which never touches a file.
  *
  * A step whose agent keeps Claude Code's file checkpoints (`claudeCode.fileCheckpoints: on`,
@@ -12,7 +12,7 @@
  *    which files winding back would put back;
  * 2. reads each of them: unless every one still holds exactly what Claude's last edit of it left,
  *    nothing is restored and nothing is written, since Claude Code winds back all or nothing and
- *    would overwrite somebody's later change, or a change ORCA never saw;
+ *    would overwrite somebody's later change, or a change Orrery never saw;
  * 3. records `step.files.restore.started`, so that a lost answer or a failed append can never
  *    lead to a second restore, and reads each file once more after that record is durable, at
  *    the handoff: a file that changed meanwhile withdraws the restore (`withdrawn`, recorded)
@@ -21,17 +21,17 @@
  *    only for a file that holds what it held before the step's first edit of it (or is gone, if
  *    the step created it), `unconfirmed` otherwise, whatever Claude Code said.
  *
- * Claude Code writes the files in place, and nothing ORCA holds (the run lease included) keeps
+ * Claude Code writes the files in place, and nothing Orrery holds (the run lease included) keeps
  * another writer out of the workspace. The last check narrows the window to the rewind itself but
  * cannot close it: an edit made while Claude Code writes may be overwritten without detection.
  * The readings after the rewind say which bytes are there, not what happened on the way, so
  * `restored` does not prove nobody edited a file meanwhile; only an edit whose bytes survive
  * shows (`unconfirmed`). So a restore runs only when the operator states that nothing else
- * writes these files until it ends (`exclusive`); ORCA does not promise it.
+ * writes these files until it ends (`exclusive`); Orrery does not promise it.
  *
  * Calls no checkpoint covers (a shell command, an MCP tool) are listed as not restored.
  */
-import { fileDigest, type AgentRegistry, type AgentSession, type AuthorizeSecretUse } from "@orca/agents";
+import { fileDigest, type AgentRegistry, type AgentSession, type AuthorizeSecretUse } from "@orrery/agents";
 import {
   describeError,
   type Clock,
@@ -40,10 +40,10 @@ import {
   type Logger,
   type MutationActor,
   type NotRestoredCall,
-  type OrcaEvent,
-  type OrcaEventInput,
+  type OrreryEvent,
+  type OrreryEventInput,
   type StepRun,
-} from "@orca/core";
+} from "@orrery/core";
 import type { SessionFactory } from "./orchestrator.js";
 
 /** Tool kinds whose calls change no file, or change files only through Claude's edit tools. */
@@ -56,7 +56,7 @@ const COMMAND_MAX = 200;
  * that was refused is listed too: whether it ran is not something the log can say for every
  * route, and listing it is the side that never claims a file is restored when it is not.
  */
-export function uncheckpointedCalls(events: readonly OrcaEvent[], stepRunId: string): NotRestoredCall[] {
+export function uncheckpointedCalls(events: readonly OrreryEvent[], stepRunId: string): NotRestoredCall[] {
   const calls = new Map<string, NotRestoredCall>();
   let anonymous = 0;
   for (const e of events) {
@@ -89,12 +89,12 @@ function commandOf(args: string | undefined): string | undefined {
 
 /**
  * Per file the step's edit tools touched: what it held before the step's first edit of it
- * (`first`, when that edit's `before` was recorded) and the last content ORCA saw of it (`last`,
+ * (`first`, when that edit's `before` was recorded) and the last content Orrery saw of it (`last`,
  * from an edit's `after`, or from a `before` whose call never reported: then the file is ours
  * only if that call did not change it).
  */
 export function observedFiles(
-  events: readonly OrcaEvent[],
+  events: readonly OrreryEvent[],
   stepRunId: string,
 ): Map<string, { first: string | undefined; last: string }> {
   const files = new Map<string, { first: string | undefined; last: string }>();
@@ -112,7 +112,7 @@ const comparable = (digest: string | undefined): digest is string =>
   digest !== undefined && (digest.startsWith("sha256:") || digest === "absent");
 
 export interface StepFileRestoreOptions {
-  events: readonly OrcaEvent[];
+  events: readonly OrreryEvent[];
   step: StepRun;
   agents: AgentRegistry;
   sessionFactory: SessionFactory;
@@ -120,13 +120,13 @@ export interface StepFileRestoreOptions {
   /** Who asked, recorded on `step.files.restore.started`. */
   actor?: MutationActor | undefined;
   /**
-   * The operator states that nothing else writes the step's files until the restore ends. ORCA
+   * The operator states that nothing else writes the step's files until the restore ends. Orrery
    * cannot keep other writers out of a workspace; without this, nothing is restored.
    */
   exclusive?: boolean | undefined;
   /** Appends one event to the run's log (under the caller's lease). */
   append(
-    event: Omit<Extract<OrcaEventInput, { type: "step.files.restore.started" | "step.files.restored" }>, "runId">,
+    event: Omit<Extract<OrreryEventInput, { type: "step.files.restore.started" | "step.files.restored" }>, "runId">,
   ): Promise<unknown>;
   logger: Logger;
   clock: Clock;
@@ -151,9 +151,9 @@ export async function restoreStepFiles(o: StepFileRestoreOptions): Promise<FileR
   });
   if (o.exclusive !== true)
     return refused(
-      "Claude Code puts the files back in place and ORCA cannot keep other writers out of the workspace; restore only when nothing else is editing these files, and say so (exclusive)",
+      "Claude Code puts the files back in place and Orrery cannot keep other writers out of the workspace; restore only when nothing else is editing these files, and say so (exclusive)",
     );
-  // The ORCA session whose turn named the checkpoint, and where it ran.
+  // The Orrery session whose turn named the checkpoint, and where it ran.
   const turn = o.events.find(
     (e) =>
       e.type === "agent.turn.started" &&
@@ -168,7 +168,7 @@ export async function restoreStepFiles(o: StepFileRestoreOptions): Promise<FileR
     const { agent } = o.agents.resolve({ id: opened.payload.agentId });
     const host = o.agents.host(opened.payload.hostId);
     if (host.spec.type !== "local")
-      return refused(`the step ran on host ${host.id}, where ORCA cannot read the files to check them`);
+      return refused(`the step ran on host ${host.id}, where Orrery cannot read the files to check them`);
     // Claude Code's session, resumed and nothing else: no MCP server, nobody to ask, no turn.
     session = await o.sessionFactory({
       host,

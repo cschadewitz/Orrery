@@ -4,8 +4,8 @@
  * sends one.
  */
 import { rm } from "node:fs/promises";
-import { parseWorkflow, WorkflowRegistry, type OrcaEvent } from "@orca/core";
-import { memoryStores, type EventStore } from "@orca/store";
+import { parseWorkflow, WorkflowRegistry, type OrreryEvent } from "@orrery/core";
+import { memoryStores, type EventStore } from "@orrery/store";
 import { afterAll, expect, it } from "vitest";
 import { harness } from "./helpers.js";
 
@@ -27,7 +27,7 @@ nodes:
     prompt: "Write the note."
     completion: { maxAttempts: 2 }
     produces:
-      - { kind: note, path: ".orca/note.md" }
+      - { kind: note, path: ".orrery/note.md" }
   done: { type: end, outcome: success }
 edges:
   - { from: start, to: build }
@@ -41,7 +41,7 @@ function observed(events: EventStore, sync: boolean, promptsSent: () => Promise<
     append: (input) => events.append(input),
     ...(sync
       ? {
-          synchronizeEvent: async (event: OrcaEvent) => {
+          synchronizeEvent: async (event: OrreryEvent) => {
             synced.push({ type: event.type, prompts: await promptsSent() });
             return events.synchronizeEvent!(event);
           },

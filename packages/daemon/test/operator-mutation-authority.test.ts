@@ -6,7 +6,7 @@ import {
   PROTOCOL_VERSION,
   type HelloResult,
   type OperatorMutationName,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { operatorMutationParams, operatorTarget } from "../../protocol/test/fixtures/operator-mutations.js";
 import { dispatch } from "../src/server.js";
 import type { MethodContext, MethodTable } from "../src/methods.js";
@@ -35,7 +35,7 @@ const grants: Record<OperatorMutationName, readonly Permission[]> = {
   "operator.revise": ["inputs.answer", "runs.control"],
 };
 const names = Object.keys(grants) as OperatorMutationName[];
-const ctx: MethodContext = { orcaVersion: "authority-test", capabilities: [] };
+const ctx: MethodContext = { orreryVersion: "authority-test", capabilities: [] };
 const meta = { transport: "http" as const };
 const principal = (permissions: readonly Permission[]): Principal => ({
   id: "authenticated-operator",
@@ -123,7 +123,7 @@ describe("operator mutation operation authority", () => {
     const { authorizer } = setup();
     const helloResult: HelloResult = {
       protocol: PROTOCOL_VERSION,
-      orcaVersion: "authority-test",
+      orreryVersion: "authority-test",
       capabilities: [...names],
       methods: [...names],
     };

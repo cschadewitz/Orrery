@@ -10,8 +10,8 @@ afterEach(cleanup);
 const NOTICE: LinuxUpdateNotice = {
   current: "0.7.0",
   version: "0.7.1",
-  releaseUrl: "https://github.com/cschadewitz/Project_Orca/releases/tag/v0.7.1",
-  installCommand: "sudo apt install ./ORCA-0.7.1-linux-amd64.deb",
+  releaseUrl: "https://github.com/cschadewitz/Orrery/releases/tag/v0.7.1",
+  installCommand: "sudo apt install ./Orrery-0.7.1-linux-amd64.deb",
 };
 
 function mount(platform: string, initial: LinuxUpdateNotice | null) {
@@ -35,7 +35,7 @@ function mount(platform: string, initial: LinuxUpdateNotice | null) {
   };
   const mounted = render(
     <h.Providers>
-      <div className="orca-window">
+      <div className="orrery-window">
         <UpdateControl />
       </div>
     </h.Providers>,
@@ -50,12 +50,12 @@ it.each(["light", "dark"] as const)("shows the Linux notice only when a newer re
   try {
     expect(screen.queryByRole("button")).toBeNull();
     view.push(NOTICE);
-    fireEvent.click(screen.getByRole("button", { name: "ORCA 0.7.1 is available" }));
+    fireEvent.click(screen.getByRole("button", { name: "Orrery 0.7.1 is available" }));
     expect(screen.getByText(NOTICE.installCommand)).toBeTruthy();
     expect(screen.getByText(/You have 0\.7\.0/)).toBeTruthy();
     fireEvent.click(screen.getByRole("menuitem", { name: "Copy install command" }));
     await vi.waitFor(() => expect(view.act).toHaveBeenLastCalledWith("copy"));
-    fireEvent.click(screen.getByRole("button", { name: "ORCA 0.7.1 is available" }));
+    fireEvent.click(screen.getByRole("button", { name: "Orrery 0.7.1 is available" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Open release page" }));
     await vi.waitFor(() => expect(view.act).toHaveBeenLastCalledWith("open"));
     // Current again: the notice goes away.
@@ -85,7 +85,7 @@ it("once apt upgraded the package, offers to restart into it instead of the noti
     Promise.resolve({ ok: true as const, result: { ...ready, phase: "restarting" as const } }),
   );
   try {
-    window.orca.linuxRestart = {
+    window.orrery.linuxRestart = {
       read: () => null,
       restart,
       subscribe: (listener) => {
@@ -96,17 +96,17 @@ it("once apt upgraded the package, offers to restart into it instead of the noti
     view.mounted.unmount();
     view.mounted = render(
       <view.h.Providers>
-        <div className="orca-window">
+        <div className="orrery-window">
           <UpdateControl />
         </div>
       </view.h.Providers>,
     );
-    expect(screen.getByRole("button", { name: "ORCA 0.7.1 is available" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Orrery 0.7.1 is available" })).toBeTruthy();
     act(() => push(ready));
-    expect(screen.queryByRole("button", { name: "ORCA 0.7.1 is available" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Orrery 0.7.1 is available" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Restart to finish update to 0.7.1" }));
     await vi.waitFor(() => expect(restart).toHaveBeenCalledOnce());
-    act(() => push({ ...ready, phase: "restarting", message: "Starting ORCA 0.7.1" }));
+    act(() => push({ ...ready, phase: "restarting", message: "Starting Orrery 0.7.1" }));
     expect(screen.getByRole("button", { name: "Preparing restart" }).getAttribute("aria-disabled")).toBe("true");
   } finally {
     view.mounted.unmount();

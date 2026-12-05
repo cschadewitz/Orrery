@@ -6,7 +6,7 @@
  * launches hundreds. `childBundle` builds an entry once per test run with esbuild and hands
  * back the file to run with plain `node`, so every launch is still a fresh, real process.
  *
- * The run directory comes from `ORCA_TEST_BUNDLE_DIR`, which the root Vitest `globalSetup`
+ * The run directory comes from `ORRERY_TEST_BUNDLE_DIR`, which the root Vitest `globalSetup`
  * creates for each run and removes after it, so a bundle is never older than the run using
  * it. Without that variable (a test started some other way, or production) `childBundle`
  * returns `undefined` and the caller keeps launching through tsx. Builds are lazy: a run
@@ -14,7 +14,7 @@
  *
  * What a bundle changes for the code in it: `import.meta.url` is the bundle's, not the
  * source file's, so an entry that finds files relative to itself must take their paths as
- * arguments. Native addons cannot be bundled. Everything else - `@orca/*` through the repo
+ * arguments. Native addons cannot be bundled. Everything else - `@orrery/*` through the repo
  * tsconfig's paths, and npm dependencies - is inlined, because the bundle lives outside the
  * repository and could not resolve them.
  */
@@ -24,7 +24,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The run's bundle directory, set by the root Vitest `globalSetup`. */
-export const CHILD_BUNDLE_DIR_ENV = "ORCA_TEST_BUNDLE_DIR";
+export const CHILD_BUNDLE_DIR_ENV = "ORRERY_TEST_BUNDLE_DIR";
 
 export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
@@ -33,7 +33,7 @@ export interface ChildBundleOptions {
   entries: Record<string, string>;
   /**
    * Share modules between entries in common chunks, for entries that load each other at run
-   * time and must see one copy of a module (one `@orca/core`, so `instanceof` holds).
+   * time and must see one copy of a module (one `@orrery/core`, so `instanceof` holds).
    */
   splitting?: boolean;
   /** Modules left to Node's resolution at run time. */
@@ -65,7 +65,7 @@ export function childBundle(name: string, options: ChildBundleOptions): Record<s
   return files;
 }
 
-/** zod's ESM root entry, found through `@orca/core`, which declares zod. */
+/** zod's ESM root entry, found through `@orrery/core`, which declares zod. */
 function zodEntry(): string {
   const manifest = createRequire(join(repoRoot, "packages", "core", "package.json")).resolve("zod/package.json");
   return join(dirname(manifest), "index.js");
@@ -97,12 +97,12 @@ function build(outdir: string, options: ChildBundleOptions): void {
       tsconfig: join(repoRoot, "tsconfig.json"),
       // CommonJS dependencies inlined into ESM still call `require`.
       banner: {
-        js: "import { createRequire as __orcaCreateRequire } from 'node:module'; const require = __orcaCreateRequire(import.meta.url);",
+        js: "import { createRequire as __orreryCreateRequire } from 'node:module'; const require = __orreryCreateRequire(import.meta.url);",
       },
       external: ["bufferutil", "utf-8-validate", ...(options.external ?? [])],
       // zod 4's root export and `zod/v4` are the same API, but the ACP SDK imports the
       // subpath. When a bundle's graph makes esbuild wrap zod for lazy initialisation (as
-      // `@orca/core` does through the repo's own `zod` imports), the eager SDK modules that
+      // `@orrery/core` does through the repo's own `zod` imports), the eager SDK modules that
       // reach zod through `zod/v4` run before zod has initialised ("Class is not a
       // constructor"). Pointing the subpath at the root entry gives both one module and one
       // init call.

@@ -37,7 +37,7 @@ const scheduled = readFileSync(join(repo, SCHEDULED_WORKFLOW), "utf8");
 const standIn = readFileSync(join(repo, ".github/workflows/memory-benchmark-stand-in.yml"), "utf8");
 const job = jobSteps(workflow);
 const checks = jobSteps(checksWorkflow);
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-gate-job-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-gate-job-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 let places = 0;
 const place = () => runner(join(scratch, `place-${places++}`), repo);
@@ -86,7 +86,7 @@ describe("memory benchmark: the job that asks the gate, by its text", () => {
     const text = commands(workflow);
     // One job, on GitHub's own runner, with a limit of its own, and with this condition.
     expect(text.match(/^jobs:\n((?: {2}\S.*\n)+)/m)?.[1]).toBe("  gate:\n");
-    const onMain = "github.repository == 'cschadewitz/Project_Orca' && github.ref == 'refs/heads/main'";
+    const onMain = "github.repository == 'cschadewitz/Orrery' && github.ref == 'refs/heads/main'";
     expect(text.match(/^ {2}gate:\n((?: {4}.*\n)+? {4}steps:\n)/m)?.[1]).toBe(
       [
         "    name: memory benchmark, the gate over the history",

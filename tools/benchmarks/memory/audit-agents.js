@@ -171,7 +171,7 @@ const ofCheckout = () => {
  * own: `{ output, status }`, or `{ why }` where it gave no answer that is read.
  */
 function ask(lock, { npm, deadlineMs, env }) {
-  const work = mkdtempSync(join(tmpdir(), "orca-memory-benchmark-audit-"));
+  const work = mkdtempSync(join(tmpdir(), "orrery-memory-benchmark-audit-"));
   try {
     const { args, cwd, env: handed } = invocation(work, env);
     for (const dir of [PLACES.cwd, "config", PLACES.cache, PLACES.home]) mkdirSync(join(work, dir));

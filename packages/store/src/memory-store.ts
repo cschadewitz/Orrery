@@ -10,8 +10,8 @@
  *
  * Files on every durable backend: `<store>/memory/<journalId>.jsonl`, sequenced on disk by
  * `JsonlLogDir`, also on a store whose metadata is in SQLite. A new table there would need a
- * schema migration, and a released ORCA refuses a database newer than its own schema; a new
- * directory is one an older ORCA never opens. Nothing reads or writes this journal unless the
+ * schema migration, and a released Orrery refuses a database newer than its own schema; a new
+ * directory is one an older Orrery never opens. Nothing reads or writes this journal unless the
  * flag is on.
  *
  * Purge (#1394) is the one change that is not an append: it rewrites each event that carries a
@@ -24,7 +24,7 @@ import {
   applyMemoryEvent,
   MemoryEventSchema,
   newId,
-  OrcaError,
+  OrreryError,
   redactMemoryEvent,
   reduceMemory,
   systemClock,
@@ -35,7 +35,7 @@ import {
   type MemoryEventInput,
   type MemoryPurgeEventType,
   type MemoryState,
-} from "@orca/core";
+} from "@orrery/core";
 import { redactExecutionValue } from "./execution-store.js";
 import { JsonlLogDir } from "./jsonl-log.js";
 import { FileMemoryUsage, InMemoryMemoryUsage, type MemoryUsageLog } from "./memory-usage.js";
@@ -188,10 +188,10 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
     try {
       snapshot = structuredClone(input);
     } catch (error) {
-      throw new OrcaError("MEMORY_INVALID", "a memory event is plain data", { journalId }, { cause: error });
+      throw new OrreryError("MEMORY_INVALID", "a memory event is plain data", { journalId }, { cause: error });
     }
     if (snapshot.type !== "memory.consolidated")
-      throw new OrcaError("MEMORY_INVALID", "only a consolidation is appended once by its key", { journalId });
+      throw new OrreryError("MEMORY_INVALID", "only a consolidation is appended once by its key", { journalId });
     const key = snapshot.payload.key;
     if (options.secrets?.length) snapshot = redactMemoryText(snapshot, options.secrets);
     const existing = (event: MemoryEvent) =>
@@ -217,7 +217,7 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
         if (!(error instanceof SequenceMoved)) throw error;
       }
     }
-    throw new OrcaError("RETRY_CONFLICT", `memory journal ${journalId} kept moving under this append; try again`, {
+    throw new OrreryError("RETRY_CONFLICT", `memory journal ${journalId} kept moving under this append; try again`, {
       journalId,
     });
   }
@@ -233,7 +233,7 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
     try {
       snapshot = structuredClone(input);
     } catch (error) {
-      throw new OrcaError("MEMORY_INVALID", "a memory event is plain data", { journalId }, { cause: error });
+      throw new OrreryError("MEMORY_INVALID", "a memory event is plain data", { journalId }, { cause: error });
     }
     refusePurgeOnly(journalId, snapshot);
     if (options.secrets?.length) snapshot = redactMemoryText(snapshot, options.secrets);
@@ -257,7 +257,7 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
         if (!(error instanceof SequenceMoved)) throw error;
       }
     }
-    throw new OrcaError("RETRY_CONFLICT", `memory journal ${journalId} kept moving under this append; try again`, {
+    throw new OrreryError("RETRY_CONFLICT", `memory journal ${journalId} kept moving under this append; try again`, {
       journalId,
     });
   }
@@ -268,7 +268,7 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
     await this.rewrite(journalId, (events) => {
       const before = reduceMemory(events);
       if (!before.forgotten[entryId])
-        throw new OrcaError(
+        throw new OrreryError(
           "MEMORY_INVALID",
           `memory journal ${journalId}: entry ${entryId} is not forgotten; forget it before purging it`,
           { journalId, entryId },
@@ -282,7 +282,7 @@ export abstract class BaseMemoryJournal implements MemoryJournal {
       if (count === 0) return undefined;
       // A purge removes content and changes nothing a reader sees.
       if (!isDeepStrictEqual(reduceMemory(purged), before))
-        throw new OrcaError("INTERNAL", `memory journal ${journalId}: purging ${entryId} would change its entries`, {
+        throw new OrreryError("INTERNAL", `memory journal ${journalId}: purging ${entryId} would change its entries`, {
           journalId,
           entryId,
         });
@@ -324,12 +324,12 @@ export function redactMemoryText(input: MemoryEventInput, secrets: readonly unkn
 function refusePurgeOnly(journalId: string, event: { type?: unknown }): void {
   const type = event.type;
   if (typeof type === "string" && PURGE_ONLY.has(type))
-    throw new OrcaError("MEMORY_INVALID", `a ${type} event is written by a purge, never appended`, { journalId, type });
+    throw new OrreryError("MEMORY_INVALID", `a ${type} event is written by a purge, never appended`, { journalId, type });
 }
 
 function checkJournalId(journalId: string): string {
   if (!JOURNAL_ID.test(journalId) || WINDOWS_DEVICE.test(journalId))
-    throw new OrcaError(
+    throw new OrreryError(
       "MEMORY_INVALID",
       `"${journalId}" is not a memory journal id (lower-case letters, digits, "_" and "-")`,
       { journalId },
@@ -403,7 +403,7 @@ export class JsonlMemoryJournal extends BaseMemoryJournal {
       findExisting: (raw) => {
         const parsed = MemoryEventSchema.safeParse(raw);
         if (!parsed.success)
-          throw new OrcaError("MEMORY_INVALID", `memory journal ${journalId} holds a line that is not an event`, {
+          throw new OrreryError("MEMORY_INVALID", `memory journal ${journalId} holds a line that is not an event`, {
             journalId,
           });
         return existing(parsed.data) ? parsed.data : undefined;

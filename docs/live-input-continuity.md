@@ -46,7 +46,7 @@ unauthorized, expired or owner-unavailable response never writes policy.
 
 The offered live choices contain only ACP `allow_once` and `reject_once` options.
 Agent-side remembered options (`allow_always` and `reject_always`) are not offered
-or accepted, even if their IDs are guessed. ORCA's explicit standing-rule action
+or accepted, even if their IDs are guessed. Orrery's explicit standing-rule action
 remains a separate authorized write. Acceptance also rechecks the initiating
 actor's execution authority inside the original lease mutex; the background poll
 continues to expire idle asks when no responder arrives.

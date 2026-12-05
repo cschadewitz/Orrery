@@ -4,10 +4,10 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it } from "vitest";
-import { AgentRegistry, LocalHost } from "@orca/agents";
-import { parseWorkflow, TemplateRegistry, WorkflowRegistry, validateWorkflowInputs } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput, workflowRevision } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
+import { parseWorkflow, TemplateRegistry, WorkflowRegistry, validateWorkflowInputs } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput, workflowRevision } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 import {
   FIRST_RUN_SAMPLE,
   FIRST_RUN_SAMPLE_ASSETS,
@@ -40,7 +40,7 @@ it("pins the normalized workflow and each task/instruction/result/accepted #420 
   );
 });
 it("completes the real start/set/end interpreter with no agent and leaves selected project bytes unchanged", async () => {
-  const root = await mkdtemp(join(tmpdir(), "orca-agent-free-sample-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-agent-free-sample-"));
   try {
     const sentinel = join(root, "sentinel.txt");
     await writeFile(sentinel, "unchanged project\n");

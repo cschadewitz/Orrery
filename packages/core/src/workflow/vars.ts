@@ -1,7 +1,7 @@
 /**
  * Node `vars` share one convention across every node type that carries them
  * (set, agent, subworkflow): a string value starting with "=" is an expression
- * in ORCA's expression language, anything else is a literal. Keeping the rule
+ * in Orrery's expression language, anything else is a literal. Keeping the rule
  * in one place stops executors from drifting apart - an unevaluated "=..."
  * silently reaches prompts and artifact paths as literal text.
  */

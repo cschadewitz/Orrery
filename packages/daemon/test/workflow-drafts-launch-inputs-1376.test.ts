@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { DraftOperationSchema, type ConfigApplyResult } from "@orca/protocol";
+import { DraftOperationSchema, type ConfigApplyResult } from "@orrery/protocol";
 import { ConfigModel } from "../src/config-model.js";
 import { validateDraft, WorkflowDraftService, type DraftCaller } from "../src/workflow-drafts.js";
 
@@ -41,10 +41,10 @@ edges:
 const casey: DraftCaller = { principalId: "casey", read: async () => {}, write: async () => {} };
 
 async function fixture(customNodeTypes?: () => readonly string[] | undefined) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-launch-inputs-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-launch-inputs-"));
   dirs.push(dir);
   await mkdir(join(dir, "workflows"));
-  await writeFile(join(dir, "orca.config.yaml"), "workflows: ['workflows/*.yaml']\ntemplates: []\n");
+  await writeFile(join(dir, "orrery.config.yaml"), "workflows: ['workflows/*.yaml']\ntemplates: []\n");
   await writeFile(join(dir, "workflows", "release.yaml"), RELEASE);
   const config = new ConfigModel({ configDir: dir });
   const readConfig = async () => {

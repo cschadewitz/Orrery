@@ -1,6 +1,6 @@
 /** Nonsecret target contract shared by main, preload and the connection dialog. */
-import type { ConnectionState } from "@orca/design";
-import type { DisplayStatus, HostWorkflowsView, RunOperationsView, SessionSlotsSummary } from "@orca/protocol";
+import type { ConnectionState } from "@orrery/design";
+import type { DisplayStatus, HostWorkflowsView, RunOperationsView, SessionSlotsSummary } from "@orrery/protocol";
 
 export interface DaemonIdentity {
   workspaceId: string;
@@ -33,7 +33,7 @@ export interface RemoteProfileView extends RemoteProfileHop {
   /** One jump host, with its own pinned host key. */
   jump?: RemoteProfileHop;
   remotePort: number;
-  /** The server's ORCA CLI for automatic sign-in (#875). Absent: `orca` on the server's PATH. */
+  /** The server's Orrery CLI for automatic sign-in (#875). Absent: `orrery` on the server's PATH. */
   serverCommand?: string;
   /** The daemon's workspace config on the server. Absent: the CLI's own default. */
   serverConfig?: string;
@@ -44,9 +44,9 @@ export interface RemoteProfileView extends RemoteProfileHop {
   hasCredential: boolean;
   /** When the automatically issued credential expires; it is renewed well before. */
   credentialExpiresAt?: string;
-  /** The credential was imported by hand, so ORCA cannot renew or revoke it. */
+  /** The credential was imported by hand, so Orrery cannot renew or revoke it. */
   credentialImported?: true;
-  /** Replaced credentials ORCA issued that are not revoked on the server yet. */
+  /** Replaced credentials Orrery issued that are not revoked on the server yet. */
   pendingRevocations?: number;
   hostKeyPinned: boolean;
   /** A pin was enrolled and is now missing, empty or unreadable: connects fail closed until it is forgotten. */
@@ -68,7 +68,7 @@ export interface RemoteProfileInput extends RemoteProfileHop {
 
 /**
  * What removing a profile did to its credential on the server: revoked there, not reached
- * (it stays valid there until it expires), or there was none ORCA had issued.
+ * (it stays valid there until it expires), or there was none Orrery had issued.
  */
 export type ProfileRemoval = { revoke: "revoked" | "not-reached" | "none" };
 
@@ -141,7 +141,7 @@ export interface TailnetMachineView {
   tailscaleSsh: boolean;
   /** Shared in from another tailnet: its host keys are confirmed by hand. */
   sharedIn: boolean;
-  /** ORCA can set up a server there: Linux or Windows (#1238). */
+  /** Orrery can set up a server there: Linux or Windows (#1238). */
   hostSupported: boolean;
   /**
    * A Windows machine (#1238): the line that turns its OpenSSH Server on, which the person runs
@@ -186,7 +186,7 @@ export interface HostRepositoryView {
   problem?: string;
 }
 
-export type { HostWorkflowOfferView, HostWorkflowTemplateView, HostWorkflowsView } from "@orca/protocol";
+export type { HostWorkflowOfferView, HostWorkflowTemplateView, HostWorkflowsView } from "@orrery/protocol";
 
 /**
  * What copying a workflow came to (#1235): the server paths that now hold exactly the offered
@@ -197,11 +197,11 @@ export interface HostWorkflowCopyView {
   notInstalled: { dest: string; reason: string }[];
 }
 
-/** One agent ORCA can put on a managed server (#1236), and its state there. */
+/** One agent Orrery can put on a managed server (#1236), and its state there. */
 export interface HostAgentView {
   agent: string;
   name: string;
-  /** The version this ORCA pins. */
+  /** The version this Orrery pins. */
   version: string;
   /** That exact install is on the server, unchanged since it was installed. */
   installed: boolean;
@@ -210,7 +210,7 @@ export interface HostAgentView {
   problem?: string;
   /**
    * `device-code`: Sign in runs the agent's own sign-in there. `yourself`: the person signs it
-   * in on that machine (Claude Code); ORCA never takes part.
+   * in on that machine (Claude Code); Orrery never takes part.
    */
   signIn: "device-code" | "yourself";
   /** For `yourself`, once installed: what to run on that machine to sign it in. */
@@ -246,7 +246,7 @@ export interface RemoteProfilesBridge {
    */
   inspectServer?(this: void, id: string): Promise<ProfileResult<ServerInspectionResultView>>;
   /**
-   * Make the profile's machine a managed ORCA server, or verify and repair it (#881), then sign
+   * Make the profile's machine a managed Orrery server, or verify and repair it (#881), then sign
    * in, exactly as confirmed (`inspectServer`'s confirmation, used once). Runs for minutes.
    */
   setUpServer?(

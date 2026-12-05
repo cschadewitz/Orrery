@@ -276,7 +276,7 @@ jobs:
         if: needs.changes.outputs.code != 'false'
         timeout-minutes: 3
         env:
-          ORCA_RETRY_INTEGRATION: "1"
+          ORRERY_RETRY_INTEGRATION: "1"
         run: |
           pnpm exec vitest run \
             packages/cli/test/admission-retry-wiring.test.ts \
@@ -319,14 +319,14 @@ jobs:
           SHADOW_BASE: ${{ github.event.pull_request.base.sha }}
           SHADOW_HEAD: ${{ github.event.pull_request.head.sha }}
           SHADOW_NODE: ${{ matrix.node }}
-          ORCA_MCP_REQUIRE_PRODUCTION: "1"
+          ORRERY_MCP_REQUIRE_PRODUCTION: "1"
 
       - name: Test with coverage
         if: needs.changes.outputs.code != 'false' && steps.selection.outputs.mode != 'targeted' && env.TESTS_DEFERRED != 'true'
         # Explicit `run` forwards reporter flags to Vitest through pnpm.
         run: pnpm run test:coverage --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/full-suite.json"
         env:
-          ORCA_MCP_REQUIRE_PRODUCTION: "1"
+          ORRERY_MCP_REQUIRE_PRODUCTION: "1"
 
       # Both still run when the thresholds fail: a red build is exactly when the numbers
       # are worth reading. `hashFiles` keeps them quiet when coverage never ran at all.
@@ -350,14 +350,14 @@ jobs:
         run: |
           echo "::warning title=Coverage upload failed::Could not upload the coverage report. See the job summary for coverage results when available."
 
-      # vitest resolves @orca/* to packages/*/src via aliases, so it never exercises the
+      # vitest resolves @orrery/* to packages/*/src via aliases, so it never exercises the
       # emitted dist graph. This catches broken exports maps and missing project references.
       - name: Smoke test the compiled build
         if: needs.changes.outputs.code != 'false'
         run: node packages/cli/dist/main.js demo
 
       # The upgrade launch check (#863): this commit's built daemon and app, opened on a store
-      # ORCA 0.6.0 wrote (packages/app/test/fixtures/store-v0.6.0). Every other launch of the
+      # Orrery 0.6.0 wrote (packages/app/test/fixtures/store-v0.6.0). Every other launch of the
       # app is in app-smoke.yml, which runs only for releases, so without this an app that no
       # longer starts, or no longer reads an upgrading person's store, is found at release.
       # Pull requests run it when they touch what ships or the fixture; main always does.
@@ -416,15 +416,15 @@ jobs:
           test -x "$exe"
           sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=1
           printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
-            "profile orca-electron-userns \"$exe\" flags=(unconfined) {" '  userns,' '}' \
-            | sudo tee /etc/apparmor.d/orca-electron-userns > /dev/null
-          sudo apparmor_parser -r /etc/apparmor.d/orca-electron-userns
-          sudo grep -q '^orca-electron-userns ' /sys/kernel/security/apparmor/profiles
+            "profile orrery-electron-userns \"$exe\" flags=(unconfined) {" '  userns,' '}' \
+            | sudo tee /etc/apparmor.d/orrery-electron-userns > /dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/orrery-electron-userns
+          sudo grep -q '^orrery-electron-userns ' /sys/kernel/security/apparmor/profiles
           test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1
           if unshare --user --map-root-user true 2> /dev/null; then
             echo "::error::an unrelated executable can still create user namespaces"; exit 1
           fi
-          echo "user namespaces: allowed only for $exe (profile orca-electron-userns)"
+          echo "user namespaces: allowed only for $exe (profile orrery-electron-userns)"
 
       - name: Upgrade launch check
         if: steps.launch.outputs.run == 'true'

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { ConfigSetParamsSchema } from "@orca/protocol";
+import { ConfigSetParamsSchema } from "@orrery/protocol";
 import { lowerConfigEdits } from "../src/config-collection-edits.js";
 
 const source = `# header unchanged

@@ -1,7 +1,7 @@
 /** Human-readable rendering of events and run state for the terminal. */
-import { EventPayload, pendingHumanInputs, type HumanInputRequest, type OrcaEvent, type RunState } from "@orca/core";
+import { EventPayload, pendingHumanInputs, type HumanInputRequest, type OrreryEvent, type RunState } from "@orrery/core";
 
-export function formatEvent(e: Pick<OrcaEvent, "at" | "runId"> & { type: string; payload: unknown }): string {
+export function formatEvent(e: Pick<OrreryEvent, "at" | "runId"> & { type: string; payload: unknown }): string {
   const t = e.at.slice(11, 19);
   const p = new EventPayload(e.payload);
   switch (e.type) {
@@ -83,7 +83,7 @@ export function formatEvent(e: Pick<OrcaEvent, "at" | "runId"> & { type: string;
 /** Which agent (and model, when recorded) opened a session for each step, from `agent.session.opened`. */
 export type StepAgents = ReadonlyMap<string, { agentId: string; model?: string }>;
 
-export function stepAgents(events: readonly OrcaEvent[]): StepAgents {
+export function stepAgents(events: readonly OrreryEvent[]): StepAgents {
   const byStep = new Map<string, { agentId: string; model?: string }>();
   for (const e of events)
     if (e.type === "agent.session.opened")
@@ -143,8 +143,8 @@ export function formatPaused(runId: string, pending: HumanInputRequest[]): strin
   for (const h of pending) lines.push(`  ${formatPendingInput(h)}`);
   const example = pending[0];
   lines.push(
-    // Ids, not labels: `orca answer` records what it is given, and the id is what a re-run compares against.
-    `answer with: orca answer ${example?.id ?? "<requestId>"} ${example?.options.length ? `<${example.options.map((o) => o.id).join("|")}>` : "<answer>"}   (records the answer and resumes the run)`,
+    // Ids, not labels: `orrery answer` records what it is given, and the id is what a re-run compares against.
+    `answer with: orrery answer ${example?.id ?? "<requestId>"} ${example?.options.length ? `<${example.options.map((o) => o.id).join("|")}>` : "<answer>"}   (records the answer and resumes the run)`,
   );
   return lines.join("\n");
 }

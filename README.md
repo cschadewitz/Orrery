@@ -1,9 +1,9 @@
-# ORCA
+# Orrery
 
-This page is for anyone new to the repository. It says what ORCA does, how to run it on your
+This page is for anyone new to the repository. It says what Orrery does, how to run it on your
 machine in a few minutes, and where to read next.
 
-ORCA is orchestration for coding agents. It sits one level above individual agents. You give
+Orrery is orchestration for coding agents. It sits one level above individual agents. You give
 it a large feature or system request. It:
 
 1. breaks the request into work items;
@@ -13,14 +13,14 @@ it a large feature or system request. It:
    loop: Plan → Design → Build → Test → Review → Deploy.
 
 Each step hands **artifacts** (intent.md, spec.md, plan.md, a test report, a review, …) to the
-next agent. A step's prompt is rendered from a **template plus the previous artifacts**. ORCA
+next agent. A step's prompt is rendered from a **template plus the previous artifacts**. Orrery
 watches the agent, collects and validates the artifact it produced, and moves to the next node
 of a **workflow graph** you define. Graphs can have decisions, loops, parallel branches,
 sub-workflows and human gates.
 
 An agent is anything that speaks the [Agent Client Protocol (ACP)](https://agentclientprotocol.com),
 such as Claude Code, Codex, Gemini CLI or OpenCode. It can run locally or on another machine
-over SSH. ORCA can also act as an ACP agent itself, so GitKraken Kepler, Zed or any ACP client
+over SSH. Orrery can also act as an ACP agent itself, so GitKraken Kepler, Zed or any ACP client
 can drive it. T3 Code is not an ACP client, so the T3 Code integration does not work yet
 ([INTEGRATIONS](docs/INTEGRATIONS.md)).
 
@@ -43,22 +43,22 @@ can drive it. T3 Code is not an ACP client, so the T3 Code integration does not 
 mise install                            # Node 24 and pnpm 12
 pnpm install --frozen-lockfile
 pnpm test                               # unit and end-to-end tests; a scripted ACP agent, no LLM
-pnpm run orca validate --mermaid        # validate and draw the shipped workflows
-pnpm run demo --dir /tmp/orca-demo      # a full program run with scripted agents
+pnpm run orrery validate --mermaid        # validate and draw the shipped workflows
+pnpm run demo --dir /tmp/orrery-demo      # a full program run with scripted agents
 ```
 
 The demo prints the run tree. Without `--dir` or `--keep` it deletes its temporary workspace
 afterwards. Pick a new `--dir`: the demo changes files and runs agents there.
 
-`orca run` and `orca submit` need agents, so they need an `orca.config.yaml`. Without one
+`orrery run` and `orrery submit` need agents, so they need an `orrery.config.yaml`. Without one
 they stop at `WORKFLOW_INVALID`. The demo leaves a config with scripted agents in its
 workspace, so you can run single workflows from there:
 
 ```bash
-pnpm run orca --config /tmp/orca-demo/orca.config.yaml run ai-sdlc --var 'workItem={"slug":"x","title":"X","description":"Implement X"}'
-pnpm run orca --config /tmp/orca-demo/orca.config.yaml runs
-pnpm run orca --config /tmp/orca-demo/orca.config.yaml claims
-pnpm run orca --config /tmp/orca-demo/orca.config.yaml leases
+pnpm run orrery --config /tmp/orrery-demo/orrery.config.yaml run ai-sdlc --var 'workItem={"slug":"x","title":"X","description":"Implement X"}'
+pnpm run orrery --config /tmp/orrery-demo/orrery.config.yaml runs
+pnpm run orrery --config /tmp/orrery-demo/orrery.config.yaml claims
+pnpm run orrery --config /tmp/orrery-demo/orrery.config.yaml leases
 ```
 
 Answering a gate, releasing a claim and breaking a lease change state. Check the workspace and
@@ -67,10 +67,10 @@ host.
 
 ## Using real agents
 
-1. Create `orca.config.yaml` from `examples/orca.config.yaml`. List your hosts, agents and
+1. Create `orrery.config.yaml` from `examples/orrery.config.yaml`. List your hosts, agents and
    roles.
-2. Run `orca ping <agent>` to check the ACP handshake. It works over SSH too.
-3. Run `orca submit "Add SSO" --body-file req.md`.
+2. Run `orrery ping <agent>` to check the ACP handshake. It works over SSH too.
+3. Run `orrery submit "Add SSO" --body-file req.md`.
 
 Choose agents and models per run with flags, not config edits. All flags below work on `run`,
 `submit` and `plan dispatch` unless noted.
@@ -83,7 +83,7 @@ Choose agents and models per run with flags, not config edits. All flags below w
 | `--template-pack <name>` | Renders prompts from `templates/<name>/`. The shipped `strict` pack is the example. |
 
 An unknown role, agent, model or workflow is refused before the run starts, with the known
-values listed. `orca agents` lists each agent's declared models.
+values listed. `orrery agents` lists each agent's declared models.
 
 ### Default permissions
 
@@ -93,7 +93,7 @@ workspace. A shell command, or anything outside the workspace, is `ask` (#140).
 Rules are matched in this order:
 
 1. the agent's own `rules:`;
-2. grants recorded in `orca.permissions.json` when someone answered "always";
+2. grants recorded in `orrery.permissions.json` when someone answered "always";
 3. the defaults above.
 
 Writing `default:` at all turns the defaults off. `permissions: { default: allow }` is a
@@ -102,8 +102,8 @@ in the workspace. See "Permissions" in [WORKFLOWS](docs/WORKFLOWS.md).
 
 ## The desktop app
 
-Run `pnpm run orca serve` with `pnpm --filter @orca/app dev` beside it. To use a daemon
-elsewhere, set `ORCA_DAEMON_URL`. **File ▸ Open a store…** opens a workspace read-only.
+Run `pnpm run orrery serve` with `pnpm --filter @orrery/app dev` beside it. To use a daemon
+elsewhere, set `ORRERY_DAEMON_URL`. **File ▸ Open a store…** opens a workspace read-only.
 
 | Surface | What you do there |
 | --- | --- |
@@ -111,7 +111,7 @@ elsewhere, set `ORCA_DAEMON_URL`. **File ▸ Open a store…** opens a workspace
 | Runs | Run tree, event timeline, step detail, artifacts. |
 | Plan | The schedule with the scheduler's reasons, requests, journal, dependency graph, risk matrix and decision matrix. |
 | Agents | Health cards, and each agent's permission policy. |
-| Config | `orca.config.yaml` as a form beside the raw file, with the permission sidecar as a second document. |
+| Config | `orrery.config.yaml` as a form beside the raw file, with the permission sidecar as a second document. |
 | Workflows | Viewer, drafts, visual editor, validation and publishing. |
 
 The command palette (answer, cancel, resume, start a run, waive, decide, reopen, update a
@@ -125,18 +125,18 @@ risk, release a claim) works across them.
   Workflow gates park and resume separately. Sessions are not recovered after a daemon restart
   ([live input continuity](docs/live-input-continuity.md)).
 
-`orca serve` uses token authentication by default. The source-built app can read the token from
-`ORCA_DAEMON_TOKEN_FILE`. Remote connections need explicit credentials and HTTPS
+`orrery serve` uses token authentication by default. The source-built app can read the token from
+`ORRERY_DAEMON_TOKEN_FILE`. Remote connections need explicit credentials and HTTPS
 ([daemon connections](docs/daemon-connection.md)).
 
 ## Other ways in
 
-- **From an ACP client** (Kepler, Zed, …): register `orca acp` as an agent command. Prompts
+- **From an ACP client** (Kepler, Zed, …): register `orrery acp` as an agent command. Prompts
   become Requests, and progress streams back as ACP plan and tool-call updates
   ([INTEGRATIONS](docs/INTEGRATIONS.md)).
 - **From an assistant over MCP:** the [inbound MCP operator](docs/mcp-operator.md) lets an
   authorized assistant inspect and operate work through the daemon. It is separate from the MCP
-  servers ORCA offers to agents.
+  servers Orrery offers to agents.
 
 ## The long-term plan
 
@@ -144,10 +144,10 @@ Requests add to one plan. Work items can depend on each other across requests, o
 or on something external. Risks are scored on a likelihood × impact matrix and can hold work
 for a person. Decisions use weighted decision matrices before the work that needs them starts.
 
-- Inspect and steer: `orca plan show | schedule | explain <slug> | risks | decisions | graph |
+- Inspect and steer: `orrery plan show | schedule | explain <slug> | risks | decisions | graph |
   journal | depend | waive | satisfy | decide | risk`.
-- Resume deferred work: `orca plan dispatch`.
-- Resume a run after a crash: `orca resume <runId>`.
+- Resume deferred work: `orrery plan dispatch`.
+- Resume a run after a crash: `orrery resume <runId>`.
 
 See [PLANNING](docs/PLANNING.md).
 
@@ -159,10 +159,10 @@ See [PLANNING](docs/PLANNING.md).
 | `packages/store` | Persistence: event log, content-addressed artifact store, document and plan stores, journal, claim store. |
 | `packages/agents` | Hosts (local, SSH), ACP client sessions, permission policies. |
 | `packages/engine` | The orchestrator, node executors, program service, `PlanService` and plan nodes, workspace providers, plugin API. |
-| `packages/integrations` | ORCA as an ACP agent, Kepler task awareness, T3 Code adapter (groundwork), the `custom:jev-eval` plugin (proof of concept). |
-| `packages/cli` | The `orca` command line and config bootstrap. |
+| `packages/integrations` | Orrery as an ACP agent, Kepler task awareness, T3 Code adapter (groundwork), the `custom:jev-eval` plugin (proof of concept). |
+| `packages/cli` | The `orrery` command line and config bootstrap. |
 | `packages/protocol` | The wire contract between daemon and clients. Zod schemas; depends on `core` only. |
-| `packages/daemon` | `orca serve`: `POST /rpc` plus `WS /socket` for pushes. |
+| `packages/daemon` | `orrery serve`: `POST /rpc` plus `WS /socket` for pushes. |
 | `packages/app` | The Electron desktop app. Imports only `protocol` and `design`. |
 | `packages/design` | The design system as code: tokens, generator, CSS component layer, contrast tests. |
 | `packages/testing` | A scripted ACP agent for tests and the demo. |
@@ -179,7 +179,7 @@ planning, read [PLANNING](docs/PLANNING.md), then `packages/core/src/plan/schedu
 
 ## Status
 
-[![CI](https://github.com/cschadewitz/Project_Orca/actions/workflows/ci.yml/badge.svg)](https://github.com/cschadewitz/Project_Orca/actions/workflows/ci.yml)
+[![CI](https://github.com/cschadewitz/Orrery/actions/workflows/ci.yml/badge.svg)](https://github.com/cschadewitz/Orrery/actions/workflows/ci.yml)
 
 The [capability ledger](docs/ROADMAP.md) says what works, what is limited and which issue owns
 each gap. The [CHANGELOG](CHANGELOG.md) lists what each release shipped. Upgrade the daemon and

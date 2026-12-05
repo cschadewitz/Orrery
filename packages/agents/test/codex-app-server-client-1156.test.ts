@@ -1,12 +1,12 @@
 /**
- * ORCA's `codex app-server` client (#1156) against a scripted peer: the handshake, requests and
+ * Orrery's `codex app-server` client (#1156) against a scripted peer: the handshake, requests and
  * answers, asks from Codex answered, overload retried with backoff and jitter, timeouts, an
  * unknown Codex version or a missing method refused, and every malformed message closing the
  * connection rather than being guessed at. Plus the stdio line framing.
  */
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import type { OrcaError } from "@orca/core";
+import type { OrreryError } from "@orrery/core";
 import {
   CODEX_APP_SERVER_PINNED,
   CODEX_CLIENT_NAME,
@@ -50,7 +50,7 @@ function peer() {
     line: (line: string) => lineListener(line),
     say: (message: unknown) => lineListener(JSON.stringify(message)),
     hangUp: (error?: Error) => closeListener(error),
-    /** Wait until ORCA has sent `n` messages in all. */
+    /** Wait until Orrery has sent `n` messages in all. */
     async until(n: number) {
       while (sent.length < n) await new Promise<void>((r) => waiters.push(r));
       return sent[n - 1]!;
@@ -62,23 +62,23 @@ const client = (p: ReturnType<typeof peer>, options: CodexAppServerClientOptions
   new CodexAppServerClient(p.transport, { sleep: async () => {}, ...options });
 
 const INIT_ANSWER = {
-  userAgent: "orca/0.171.0 (Ubuntu 24.4.0; x86_64) linux (orca; 0.9.0)",
+  userAgent: "orrery/0.171.0 (Ubuntu 24.4.0; x86_64) linux (orrery; 0.9.0)",
   codexHome: "/home/u/.codex",
   platformFamily: "unix",
   platformOs: "linux",
 };
 
 describe("the handshake", () => {
-  it("sends initialize with ORCA's clientInfo and no experimental API, then initialized", async () => {
+  it("sends initialize with Orrery's clientInfo and no experimental API, then initialized", async () => {
     const p = peer();
     const c = client(p);
-    const done = initializeCodexAppServer(c, { agentId: "codex", orcaVersion: "0.9.0" });
+    const done = initializeCodexAppServer(c, { agentId: "codex", orreryVersion: "0.9.0" });
     const init = await p.until(1);
     expect(init).toEqual({
       id: 1,
       method: "initialize",
       params: {
-        clientInfo: { name: "orca", title: "ORCA", version: "0.9.0" },
+        clientInfo: { name: "orrery", title: "Orrery", version: "0.9.0" },
         capabilities: { experimentalApi: false, requestAttestation: false },
       },
     });
@@ -93,11 +93,11 @@ describe("the handshake", () => {
     expect(p.closed).toBe(false);
   });
 
-  it("asks for the experimental API only when told to, and passes the notifications ORCA opts out of", async () => {
+  it("asks for the experimental API only when told to, and passes the notifications Orrery opts out of", async () => {
     const p = peer();
     const done = initializeCodexAppServer(client(p), {
       agentId: "codex",
-      orcaVersion: "0.9.0",
+      orreryVersion: "0.9.0",
       experimentalApi: true,
       optOutNotificationMethods: ["thread/started"],
     });
@@ -109,14 +109,14 @@ describe("the handshake", () => {
   });
 
   it("refuses a Codex that is not a pinned version, before initialized", async () => {
-    for (const userAgent of ["orca/0.170.0 (x)", "orca/0.171.1", "other/0.171.0", "orca/latest", ""]) {
+    for (const userAgent of ["orrery/0.170.0 (x)", "orrery/0.171.1", "other/0.171.0", "orrery/latest", ""]) {
       const p = peer();
-      const done = initializeCodexAppServer(client(p), { agentId: "codex", orcaVersion: "0.9.0" });
+      const done = initializeCodexAppServer(client(p), { agentId: "codex", orreryVersion: "0.9.0" });
       await p.until(1);
       p.say({ id: 1, result: { ...INIT_ANSWER, userAgent } });
-      const error = (await done.catch((e: unknown) => e)) as OrcaError;
+      const error = (await done.catch((e: unknown) => e)) as OrreryError;
       expect(error.code, userAgent).toBe("NOT_SUPPORTED");
-      expect(error.message).toMatch(/ORCA runs this driver only with Codex 0\.171\.0\. Install a supported Codex\./);
+      expect(error.message).toMatch(/Orrery runs this driver only with Codex 0\.171\.0\. Install a supported Codex\./);
       expect(p.sent).toHaveLength(1);
       expect(p.closed).toBe(true);
     }
@@ -126,7 +126,7 @@ describe("the handshake", () => {
     const p = peer();
     const done = initializeCodexAppServer(client(p), {
       agentId: "codex",
-      orcaVersion: "0.9.0",
+      orreryVersion: "0.9.0",
       requiredMethods: ["thread/start", "thread/revert", "thread/rollback", "environment/add"],
     });
     await p.until(1);
@@ -145,7 +145,7 @@ describe("the handshake", () => {
     const p = peer();
     const done = initializeCodexAppServer(client(p), {
       agentId: "codex",
-      orcaVersion: "0.9.0",
+      orreryVersion: "0.9.0",
       experimentalApi: true,
       requiredMethods: ["thread/start", "environment/add", "environment/status"],
     });
@@ -159,7 +159,7 @@ describe("the handshake", () => {
   it("refuses an initialize answer that is not the generated shape", async () => {
     for (const result of [null, {}, { ...INIT_ANSWER, codexHome: 1 }, { userAgent: INIT_ANSWER.userAgent }]) {
       const p = peer();
-      const done = initializeCodexAppServer(client(p), { agentId: "codex", orcaVersion: "0.9.0" });
+      const done = initializeCodexAppServer(client(p), { agentId: "codex", orreryVersion: "0.9.0" });
       await p.until(1);
       p.say({ id: 1, result });
       await expect(done).rejects.toMatchObject({ code: "AGENT_PROTOCOL" });
@@ -167,10 +167,10 @@ describe("the handshake", () => {
     }
   });
 
-  it("reads the version only from ORCA's own prefix", () => {
-    expect(codexVersionFromUserAgent("orca/0.171.0 (Ubuntu)")).toBe("0.171.0");
-    expect(codexVersionFromUserAgent("orca/0.171.0")).toBe("0.171.0");
-    expect(codexVersionFromUserAgent("orca/0.171.0-alpha.1 (x)")).toBeUndefined();
+  it("reads the version only from Orrery's own prefix", () => {
+    expect(codexVersionFromUserAgent("orrery/0.171.0 (Ubuntu)")).toBe("0.171.0");
+    expect(codexVersionFromUserAgent("orrery/0.171.0")).toBe("0.171.0");
+    expect(codexVersionFromUserAgent("orrery/0.171.0-alpha.1 (x)")).toBeUndefined();
     expect(codexVersionFromUserAgent(`${CODEX_CLIENT_NAME}x/0.171.0`)).toBeUndefined();
     expect(Object.keys(CODEX_APP_SERVER_PINNED)).toEqual(["0.171.0"]);
   });
@@ -243,7 +243,7 @@ describe("requests and answers", () => {
       const c = client(p, { requestTimeoutMs: 1000 });
       const r = c.request("turn/start", {}).catch((e: unknown) => e);
       await vi.advanceTimersByTimeAsync(1000);
-      const error = (await r) as OrcaError;
+      const error = (await r) as OrreryError;
       expect(error.code).toBe("AGENT_TRANSPORT");
       expect(error.message).toBe(
         "codex app-server did not answer turn/start within 1000 ms; whether it acted on it is unknown",
@@ -279,7 +279,7 @@ describe("asks and notifications from Codex", () => {
   async function ready(options: CodexAppServerClientOptions = {}) {
     const p = peer();
     const c = client(p, options);
-    const done = initializeCodexAppServer(c, { agentId: "codex", orcaVersion: "0.9.0" });
+    const done = initializeCodexAppServer(c, { agentId: "codex", orreryVersion: "0.9.0" });
     await p.until(1);
     p.say({ id: 1, result: INIT_ANSWER });
     await done;
@@ -328,7 +328,7 @@ describe("asks and notifications from Codex", () => {
     p.say({ id: 8, method: "item/fileChange/requestApproval", params: {} });
     expect(await p.until(4)).toEqual({
       id: 8,
-      error: { code: -32603, message: "ORCA could not answer item/fileChange/requestApproval" },
+      error: { code: -32603, message: "Orrery could not answer item/fileChange/requestApproval" },
     });
   });
 
@@ -338,7 +338,7 @@ describe("asks and notifications from Codex", () => {
     p.say({ id: 9, method: "made/up", params: {} });
     expect(await p.until(3)).toEqual({
       id: 9,
-      error: { code: JSONRPC_METHOD_NOT_FOUND, message: "ORCA does not handle made/up" },
+      error: { code: JSONRPC_METHOD_NOT_FOUND, message: "Orrery does not handle made/up" },
     });
     expect(onServerRequest).not.toHaveBeenCalled();
     const bare = await ready();
@@ -380,7 +380,7 @@ describe("asks and notifications from Codex", () => {
     p.say({ method: "item/started", params: {} });
     await expect(pending).rejects.toMatchObject({ code: "AGENT_PROTOCOL" });
     expect(c.closed?.message).toBe(
-      "codex app-server sent a item/started notification ORCA could not read (cannot read it); ORCA closed the connection",
+      "codex app-server sent a item/started notification Orrery could not read (cannot read it); Orrery closed the connection",
     );
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(p.closed).toBe(true);
@@ -408,11 +408,11 @@ describe("a malformed message closes the connection", () => {
       await p.until(1);
       p.line(line);
       await expect(pending).rejects.toMatchObject({ code: "AGENT_PROTOCOL" });
-      expect(c.closed?.message).toMatch(/ORCA closed the connection$/);
+      expect(c.closed?.message).toMatch(/Orrery closed the connection$/);
       expect(p.closed).toBe(true);
     });
 
-  it("a malformed error answer fails only that request, as ORCA's protocol error and not as Codex's refusal", async () => {
+  it("a malformed error answer fails only that request, as Orrery's protocol error and not as Codex's refusal", async () => {
     const p = peer();
     const c = client(p);
     const r = c.request("account/read", {});

@@ -7,10 +7,10 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { parseOrcaConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orca/engine";
-import { fileStores } from "@orca/store";
+import { AgentRegistry } from "@orrery/agents";
+import { parseOrreryConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
+import { fileStores } from "@orrery/store";
 import {
   ControlModel,
   CredentialStore,
@@ -20,7 +20,7 @@ import {
   ReadModel,
   startDaemon,
   WorkflowInputsModel,
-} from "@orca/daemon";
+} from "@orrery/daemon";
 
 // Every third tail character is i/l/o/u: no ULID or hex digest can contain a window of it.
 const TOKEN = "SYNTHETIC-CANARY-WIRETOKEN-c6uP1lW8oJ4iN7uZ";
@@ -63,7 +63,7 @@ class SocketClient {
     });
   }
   static async open(url: string, token: string): Promise<SocketClient> {
-    const socket = new WebSocket(url, ["orca.v1", `orca.bearer.${token}`]);
+    const socket = new WebSocket(url, ["orrery.v1", `orrery.bearer.${token}`]);
     await new Promise<void>((resolve, reject) => {
       socket.addEventListener("open", () => resolve(), { once: true });
       socket.addEventListener("error", () => reject(new Error("socket open failed")), { once: true });
@@ -90,7 +90,7 @@ const completedEvent = (frame: Frame) =>
 
 describe("authenticated wire", () => {
   it("serves withheld previews, value-free refusals and value-free preflight", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-wire-canary-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-wire-canary-"));
     closers.push(() => rm(dir, { recursive: true, force: true }));
     const pad = "p".repeat(400 - TOKEN.lastIndexOf("-") - 1 - 10);
     const workflows = new WorkflowRegistry().register(
@@ -122,7 +122,7 @@ edges: [{ from: s, to: cut }, { from: cut, to: yaml }, { from: yaml, to: e }]
       stores: fileStores(dir),
       workflows,
       agents: AgentRegistry.fromConfig(
-        parseOrcaConfig({ agents: [{ id: "fake", command: "unused" }], roles: { builder: "fake" } }),
+        parseOrreryConfig({ agents: [{ id: "fake", command: "unused" }], roles: { builder: "fake" } }),
       ),
       templates: new TemplateRegistry(),
       humanInput: new PausingHumanInput(),
@@ -149,7 +149,7 @@ edges: [{ from: s, to: cut }, { from: cut, to: yaml }, { from: yaml, to: e }]
     const credentials = new CredentialStore();
     const token = (await credentials.issue({ principal: "canary-test", preset: "owner" })).token;
     const daemon = await startDaemon({
-      orcaVersion: "integration",
+      orreryVersion: "integration",
       reads,
       control: new ControlModel({ orchestrator, reads }),
       source: orchestrator,

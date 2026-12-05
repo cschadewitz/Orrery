@@ -7,7 +7,7 @@ import {
   OperatorDiscoverySchema,
   PROTOCOL_VERSION,
   REVISION_METHODS,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { hello, methodsFor, type MethodContext } from "../src/methods.js";
 import { OperatorReadModel } from "../src/operator-read-model.js";
 import { Authorizer, OwnershipStore, bindPrincipal, type Permission, type Principal } from "../src/auth/index.js";
@@ -28,7 +28,7 @@ const principal = (permissions: readonly Permission[]): Principal => ({
   permissions: new Set(permissions),
 });
 const context = (overrides: Partial<MethodContext> = {}): MethodContext => ({
-  orcaVersion: "integration-test",
+  orreryVersion: "integration-test",
   // Deliberately stale flags must not fabricate implementations.
   capabilities: [...optional],
   ...overrides,
@@ -41,7 +41,7 @@ async function discovery(ctx: MethodContext) {
 function operatorReads(methods: readonly string[]) {
   const model = new OperatorReadModel({
     target,
-    orcaVersion: "integration-test",
+    orreryVersion: "integration-test",
     protocol: PROTOCOL_VERSION,
     current: async () => principal(["runs.read", "artifacts.read"]),
     allowsRun: async () => true,
@@ -182,7 +182,7 @@ describe("operator runtime integration discovery", () => {
     const discover = async (grants: Permission[]) =>
       new OperatorReadModel({
         target,
-        orcaVersion: "integration-test",
+        orreryVersion: "integration-test",
         protocol: PROTOCOL_VERSION,
         current: async () => principal(grants),
         allowsRun: async () => true,

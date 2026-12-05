@@ -1,8 +1,8 @@
 # Working in this repo
 
-This file is for any agent working in this repo: Claude Code, Codex, Gemini CLI, or ORCA
+This file is for any agent working in this repo: Claude Code, Codex, Gemini CLI, or Orrery
 driving itself. It lists the rules you must follow before you plan issues or touch the UI.
-ORCA is an orchestration runtime for coding agents.
+Orrery is an orchestration runtime for coding agents.
 
 Read next:
 
@@ -38,7 +38,7 @@ work.
 Read **[docs/design/RULES.md](docs/design/RULES.md)** first. It is short and binding. The
 reasoning is in `docs/design/README.md`; the numbered files next to it specify each surface.
 
-The design system as code is the `@orca/design` package (`packages/design`):
+The design system as code is the `@orrery/design` package (`packages/design`):
 
 ```
 packages/design/
@@ -57,14 +57,14 @@ packages/design/
 The three rules that cause the most rework:
 
 1. **No literal colours, sizes, radii or durations in component code.** Use a token:
-   `var(--status-failed)` in CSS, `v('status-failed')` from `@orca/design` in TypeScript. If
+   `var(--status-failed)` in CSS, `v('status-failed')` from `@orrery/design` in TypeScript. If
    no token fits, add one to `packages/design/tokens.json` and rebuild. `pnpm run lint`
    enforces this in the renderer's CSS and in inline `style={{ … }}` objects.
    `docs/DEVELOPMENT.md` lists what it rejects and the one escape hatch.
 2. **`css/tokens.css` and `src/tokens.ts` are generated.** Edit `tokens.json` or
    `semantics.json`, then run `pnpm run design:build`. CI rejects stale generated files.
 3. **There are eight run statuses. Each always renders a glyph and a word.** Import
-   `RunStatus` and `STATUS_PRESENTATION` from `@orca/design`. Never re-declare the list. Never
+   `RunStatus` and `STATUS_PRESENTATION` from `@orrery/design`. Never re-declare the list. Never
    rely on colour alone. Glyphs come from a bundled symbol face, not Plex or the OS. A new
    glyph in `semantics.json` also goes into `tools/font-build/build-fonts.js`; then run
    `pnpm run design:fonts`.
@@ -85,13 +85,13 @@ pnpm run app:smoke      # Playwright drives the built app against a demo daemon
 ### Start from what exists
 
 - The component layer is `packages/design/css/components.css`: token-bound classes such as
-  `orca-tree-row`, `orca-chip`, `orca-card` and `orca-node`.
+  `orrery-tree-row`, `orrery-chip`, `orrery-card` and `orrery-node`.
   `packages/design/src/component-api.d.ts` says what props each React primitive exposes. Build
   on these; do not re-derive values.
 - Before inventing a component, check `docs/design/`. Most are already specified.
 - Screens live in `packages/app/renderer`: React, bundled by Vite. `tokens.css` and
   `components.css` are imported at the top of `renderer/src/main.tsx`.
-  `pnpm --filter @orca/app dev` runs it with hot reload. `docs/DEVELOPMENT.md` ("The renderer
+  `pnpm --filter @orrery/app dev` runs it with hot reload. `docs/DEVELOPMENT.md` ("The renderer
   build") has the rest.
 - The primitives are in `renderer/src/ui`: `StatusChip`, `Button`, `Chip`, `Card`, `Well`,
   `Text`, `Duration`, `Time`, `ConfigField`, `ObjectHeader`, `ObjectId`, `KeyValueList`,
@@ -101,16 +101,16 @@ pnpm run app:smoke      # Playwright drives the built app against a demo daemon
 - See every primitive in both themes at `#preview` in a dev build. `#type` shows the bundled
   faces and glyphs.
 - If an implementation must diverge from `component-api.d.ts`, fix that file in the same PR.
-- The app (`packages/app`, renderer included) may import only `@orca/protocol` and
-  `@orca/design` from the workspace. Everything it knows about a run comes over the wire from
+- The app (`packages/app`, renderer included) may import only `@orrery/protocol` and
+  `@orrery/design` from the workspace. Everything it knows about a run comes over the wire from
   the daemon (ADR 0008).
 
 ### Type size comes from a type class (#211)
 
-- `components.css` sets no `font-size`. An element gets its size from an extra `.orca-text-*`
-  class (`orca-text-caption`, `orca-text-mono-log`, …). Every rule in `components.css` has a
+- `components.css` sets no `font-size`. An element gets its size from an extra `.orrery-text-*`
+  class (`orrery-text-caption`, `orrery-text-mono-log`, …). Every rule in `components.css` has a
   `/* type: <style> */` note naming the one it expects.
-- Put both classes on the element. `class="orca-chip"` alone inherits the shell's 14px.
+- Put both classes on the element. `class="orrery-chip"` alone inherits the shell's 14px.
 - The component class still sets sans or mono, weight and colour.
 - Nothing in a component class may override the type class. A `<button>`'s `font: inherit`
   reset lives in a zero-specificity `:where()` rule, never in the class's own rule
@@ -128,9 +128,9 @@ pnpm run app:smoke      # Playwright drives the built app against a demo daemon
 - **Text that does not fit has one answer** (RULES.md rule 15):
   - A chip, badge, pill, button or crumb part is one line and as wide as its text.
   - A count is `counted(n, "change")`. It agrees with its noun and never splits from it.
-  - A bar is one line. Its lowest-priority sentence is the `.orca-truncate` that gives way,
+  - A bar is one line. Its lowest-priority sentence is the `.orrery-truncate` that gives way,
     with the whole text in `title`.
-  - Chips in a card or panel go in `.orca-chips`, which wraps. A row never wraps.
+  - Chips in a card or panel go in `.orrery-chips`, which wraps. A row never wraps.
 
 ### Do not drop focus
 
@@ -141,14 +141,14 @@ panel, `DraftBar`'s `returnFocus`, and the workflow editor's delete.
 
 ### Say where your screen scrolls
 
-The window will not scroll for you. `body` is `overflow: hidden` and `.orca-window` is a fixed
+The window will not scroll for you. `body` is `overflow: hidden` and `.orrery-window` is a fixed
 three-row grid. A box that outgrows its share is clipped and unreachable, with no sign of
 failure (#275).
 
 The shell already handles two cases:
 
-- `.orca-main` and `.orca-panel` are `min-height: 0`, so a surface is bounded by the window.
-- `.orca-panel__body` is the dock's scroll region. Panel content scrolls without its own
+- `.orrery-main` and `.orrery-panel` are `min-height: 0`, so a surface is bounded by the window.
+- `.orrery-panel__body` is the dock's scroll region. Panel content scrolls without its own
   scroller.
 
 You choose one of two shapes:
@@ -158,7 +158,7 @@ You choose one of two shapes:
 | A stack of content | At its root: `flex: 1` plus `overflow-y: auto` | Attention |
 | Its own split layout | Bound the columns; scroll the region with the long content | Runs, Plan, Config, Agents, workflow viewer |
 
-- Never both. Never put a scroller inside `.orca-list__scroller`; the virtualiser windows rows
+- Never both. Never put a scroller inside `.orrery-list__scroller`; the virtualiser windows rows
   against that box.
 - `scroll-sweep.test.tsx` walks every surface in `SURFACES` and fails on one that declares
   neither.
@@ -208,7 +208,7 @@ You choose one of two shapes:
 
 ### Lists do not poll. The daemon pushes.
 
-- `window.orca.notifications.subscribe` is the raw envelope stream. Wrap it with
+- `window.orrery.notifications.subscribe` is the raw envelope stream. Wrap it with
   `createNotificationStream` (`renderer/src/notifications.ts`) and listen to one method:
   `run.changed`, `step.changed`, `agent.update`, `input.opened`, `input.answered`,
   `event.appended` or `agent.changed`, with an optional `runId` filter.
@@ -229,8 +229,8 @@ You choose one of two shapes:
 
 ### The connection is a separate pushed channel
 
-- `window.orca.connection` has `read()` for the snapshot and `subscribe()` for changes. It
-  carries `{ state, since, eventCursor?, versions?, orcaVersion?, capabilities? }`, where
+- `window.orrery.connection` has `read()` for the snapshot and `subscribe()` for changes. It
+  carries `{ state, since, eventCursor?, versions?, orreryVersion?, capabilities? }`, where
   `state` is one of the design's five.
 - Do not derive a connection state from a failed call. Do not send your own `hello`. The main
   process owns the state machine (`src/main/connection-state.ts`), the one place that maps
@@ -285,7 +285,7 @@ Rules:
 | --- | --- |
 | `renderer/src/runs/` | The model surface: arithmetic in a plain module with a plain test, data in one hook, selection and keys in another, markup from `ui/`. Three lists: `runs/tree/` over `runs/timeline/` on the left, `step/` on the right with `artifacts/` in the dock. One directory per thing. Filtering is a filter, not a search: status is a `runs.list` parameter the daemon applies to the whole store; text filters what is held; the count says which ("3 of 7 runs"). |
 | `renderer/src/attention/` | The first surface that writes. Cards are not rows, so they are not virtualised (what is bounded is the number of things blocked on a person). The failed runs below them are a `VirtualList`. `card-model.ts` holds the safety rules: which option gets which digit (never `1` for the destructive one) and what an "always" answer may promise once the daemon says what it wrote. The same cards mount inline in step detail (`attention/inline-asks.tsx`) over the same feed: one read, one component, one count. |
-| `renderer/src/config/` | The first that edits a file. `config-model.ts` maps schema to sections, draft to patch, and an error to its field. One hook holds both documents and their drafts. Permission rows are a `map`, not a `VirtualList`, because one agent has few rules; they are still `--row-h` tall and never wrap (rule 9). Its save bar (`.orca-draftbar`) is reused by the workflow editor. |
+| `renderer/src/config/` | The first that edits a file. `config-model.ts` maps schema to sections, draft to patch, and an error to its field. One hook holds both documents and their drafts. Permission rows are a `map`, not a `VirtualList`, because one agent has few rules; they are still `--row-h` tall and never wrap (rule 9). Its save bar (`.orrery-draftbar`) is reused by the workflow editor. |
 
 Two rules from Config for anything that writes a document:
 
@@ -318,7 +318,7 @@ Two rules from Config for anything that writes a document:
 
 ## When the data is not there
 
-ORCA cannot supply a run completion percentage, an estimated time remaining, or agent cost.
+Orrery cannot supply a run completion percentage, an estimated time remaining, or agent cost.
 Do not approximate them and do not add a placeholder. Say so in the PR.
 `docs/design/60-implementation.md` has the standing list.
 

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, expect, it, vi } from "vitest";
-import { builtinExecutors } from "@orca/engine";
+import { builtinExecutors } from "@orrery/engine";
 import {
   loadInstalledPluginRelease,
   type InstalledPluginRelease,
@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 async function fixture(count = 1) {
-  const root = await realpath(await mkdtemp(join(tmpdir(), "orca-plugin-release-")));
+  const root = await realpath(await mkdtemp(join(tmpdir(), "orrery-plugin-release-")));
   dirs.push(root);
   const plugins = Array.from({ length: count }, (_, index) => ({
     spec: `./plugin-${index}.mjs`,

@@ -1,6 +1,6 @@
 /**
  * The package around a verified Codex entrypoint, and any bubblewrap on Codex's PATH, checked
- * before ORCA starts it (#1286), on small fixture files: no Codex.
+ * before Orrery starts it (#1286), on small fixture files: no Codex.
  */
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
@@ -22,7 +22,7 @@ const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 let root: string;
 beforeEach(async () => {
-  root = await realpath(await mkdtemp(join(tmpdir(), "orca-1286-")));
+  root = await realpath(await mkdtemp(join(tmpdir(), "orrery-1286-")));
   return () => rm(root, { recursive: true, force: true });
 });
 
@@ -68,7 +68,7 @@ describe("checkCodexPackage", () => {
   it("refuses a file that differs from its pin", async () => {
     await build({ ...FILES, "codex-resources/bwrap": "another bwrap" });
     await expect(check()).resolves.toBe(
-      "the package's codex-resources/bwrap is not the file ORCA verified for Codex 1.0.0",
+      "the package's codex-resources/bwrap is not the file Orrery verified for Codex 1.0.0",
     );
   });
 
@@ -105,7 +105,7 @@ describe("checkCodexPackage", () => {
   it("refuses a version or target with no pinned files", async () => {
     await build();
     await expect(checkCodexPackage(entrypoint(), "1.0.0", "linux-arm64", { pins: PINS })).resolves.toBe(
-      "ORCA has no pinned package files for Codex 1.0.0 on linux-arm64",
+      "Orrery has no pinned package files for Codex 1.0.0 on linux-arm64",
     );
   });
 
@@ -116,12 +116,12 @@ describe("checkCodexPackage", () => {
     ).resolves.toBeUndefined();
     await expect(
       checkCodexPreflight(entrypoint(), "1.0.0", "linux-x64", undefined, { pins: PINS, timeoutMs: 0 }),
-    ).resolves.toBe("ORCA's check of the Codex package did not finish within 0 ms");
+    ).resolves.toBe("Orrery's check of the Codex package did not finish within 0 ms");
   });
 });
 
 describe("boundedCheck", () => {
-  const LATE = "ORCA's check of the Codex package did not finish within 20 ms";
+  const LATE = "Orrery's check of the Codex package did not finish within 20 ms";
 
   it("refuses once the deadline passes, and a result that arrives later never counts", async () => {
     let finish!: (v: string | undefined) => void;
@@ -136,7 +136,7 @@ describe("boundedCheck", () => {
   it("does not start the check at all when the deadline has already passed", async () => {
     let started = false;
     const work = async () => ((started = true), undefined);
-    await expect(boundedCheck(0, work)).resolves.toBe("ORCA's check of the Codex package did not finish within 0 ms");
+    await expect(boundedCheck(0, work)).resolves.toBe("Orrery's check of the Codex package did not finish within 0 ms");
     expect(started).toBe(false);
   });
 
@@ -150,9 +150,9 @@ describe("boundedCheck", () => {
     const stopped = AbortSignal.abort();
     await expect(
       checkCodexPackage(join(root, "bin", "codex"), "0.171.0", "linux-x64", { signal: stopped }),
-    ).rejects.toThrow("ORCA's check was stopped");
+    ).rejects.toThrow("Orrery's check was stopped");
     await writeFile(join(root, "bin", "bwrap"), "");
-    await expect(checkSystemBwrap(join(root, "bin"), { signal: stopped })).rejects.toThrow("ORCA's check was stopped");
+    await expect(checkSystemBwrap(join(root, "bin"), { signal: stopped })).rejects.toThrow("Orrery's check was stopped");
   });
 });
 
@@ -188,7 +188,7 @@ describe("checkSystemBwrap", () => {
     expect(existsSync(`${entry}/bwrap`)).toBe(true);
     expect(existsSync(join(root, "bin", "bwrap"))).toBe(false);
     await expect(checkSystemBwrap(`/usr/bin:${entry}`)).resolves.toBe(
-      `Codex's PATH has the entry ${JSON.stringify(entry)}, which ORCA cannot check as Codex would look it up (an empty, relative, "." or ".." entry). Give Codex a PATH of absolute directories`,
+      `Codex's PATH has the entry ${JSON.stringify(entry)}, which Orrery cannot check as Codex would look it up (an empty, relative, "." or ".." entry). Give Codex a PATH of absolute directories`,
     );
   });
 
@@ -199,7 +199,7 @@ describe("checkSystemBwrap", () => {
     ["an empty PATH", "", ""],
   ])("refuses %s rather than guess how it resolves", async (_, path, entry) => {
     await expect(checkSystemBwrap(path)).resolves.toMatch(
-      `Codex's PATH has the entry ${JSON.stringify(entry)}, which ORCA cannot check`,
+      `Codex's PATH has the entry ${JSON.stringify(entry)}, which Orrery cannot check`,
     );
   });
 
@@ -219,7 +219,7 @@ describe("checkSystemBwrap", () => {
     try {
       // Root reads through a mode-0 directory: then the file is found, and refused as the user's.
       await expect(checkSystemBwrap(join(root, "locked"))).resolves.toMatch(
-        process.getuid?.() === 0 ? /is not root's alone/ : /^ORCA could not check the bubblewrap at/,
+        process.getuid?.() === 0 ? /is not root's alone/ : /^Orrery could not check the bubblewrap at/,
       );
     } finally {
       await chmod(join(root, "locked"), 0o755);
@@ -296,7 +296,7 @@ describe("checkSystemBwrap", () => {
     it("refuses a lookup that follows more links than Linux would", async () => {
       const fs = fixture({ ...ROOT_TREE, "/opt/loop": { uid: 0, link: "/opt/loop" } });
       await expect(checkSystemBwrap("/opt/loop", { fs })).resolves.toBe(
-        "ORCA could not check the bubblewrap at /opt/loop/bwrap on Codex's PATH (more than 40 links on the way)",
+        "Orrery could not check the bubblewrap at /opt/loop/bwrap on Codex's PATH (more than 40 links on the way)",
       );
     });
   });

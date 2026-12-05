@@ -11,8 +11,8 @@
  *
  * A row's scoped claim (`scoped`) on the receipt's route moves with it, in the same edit: its
  * pin becomes the receipt's and its receipts the receipt, so the claim never points at a build
- * or a file the row no longer holds. Only the ORCA build may move a claim: the build and the
- * hook program ORCA built from it. A receipt for another agent version, adapter, host, adapter
+ * or a file the row no longer holds. Only the Orrery build may move a claim: the build and the
+ * hook program Orrery built from it. A receipt for another agent version, adapter, host, adapter
  * package or agent runtime than the claim pins is refused here; re-scoping is a reviewed edit.
  * Nothing else in the claim changes, and the checker then judges it against the new receipt.
  *
@@ -68,7 +68,7 @@ export function recordReceipts(matrix, receipts, read = (f) => JSON.parse(readFi
       if (moved.length > 0)
         throw new Error(
           `${file}: the scoped claim on ${receipt.route} pins another ${moved.join(", ")}; ` +
-            "only a new ORCA build moves a claim, so re-scope it in a reviewed change",
+            "only a new Orrery build moves a claim, so re-scope it in a reviewed change",
         );
       row.scoped.pin = structuredClone(pin);
       row.scoped.receipts = [file];
@@ -78,8 +78,8 @@ export function recordReceipts(matrix, receipts, read = (f) => JSON.parse(readFi
 }
 
 /**
- * What a scoped claim's pin must keep when a receipt moves it: everything but the ORCA build and
- * what ORCA built from it (the hook program, or on the SDK route the bridge's code).
+ * What a scoped claim's pin must keep when a receipt moves it: everything but the Orrery build and
+ * what Orrery built from it (the hook program, or on the SDK route the bridge's code).
  */
 const claimFollowsBuild = (shape) => [
   ...shape.versions.map((v) => [v, (p) => p[v]]),

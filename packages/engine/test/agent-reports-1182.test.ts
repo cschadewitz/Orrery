@@ -1,24 +1,24 @@
 /**
  * What an agent reports itself beside its tool calls, through a run (#1182): hook runs (a
  * failed pre-tool hook marked as a possible fail-open) and applied file diffs, kept only when the agent
- * keeps diagnostics, stamped by ORCA, redacted of the run's secret values, bounded, and marked
+ * keeps diagnostics, stamped by Orrery, redacted of the run's secret values, bounded, and marked
  * as agent-reported.
  */
 import { describe, expect, it, vi } from "vitest";
-import { AgentRegistry, type AgentReportInput, type AgentSession, type OpenSessionOptions } from "@orca/agents";
+import { AgentRegistry, type AgentReportInput, type AgentSession, type OpenSessionOptions } from "@orrery/agents";
 import {
   AGENT_REPORT_LIMITS,
   FakeClock,
-  parseOrcaConfig,
+  parseOrreryConfig,
   parseWorkflow,
   TemplateRegistry,
   WorkflowRegistry,
   type AgentReportTelemetry,
   type DiagnosticsRecord,
   type Logger,
-} from "@orca/core";
-import { agentReportRecords, attachAgentReports, LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+} from "@orrery/core";
+import { agentReportRecords, attachAgentReports, LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 const VALUE = "ghp_agent-report-synthetic-secret-1182";
 const NOW = "2026-12-02T10:00:00.000Z";
@@ -57,7 +57,7 @@ const REPORTS: AgentReportInput[] = [
 ];
 
 function setup(diagnostics: Record<string, unknown> | undefined) {
-  const config = parseOrcaConfig({
+  const config = parseOrreryConfig({
     agents: [{ id: "codex", command: "unused", roles: ["coder"], ...(diagnostics ? { diagnostics } : {}) }],
   });
   const workflows = new WorkflowRegistry();
@@ -113,7 +113,7 @@ describe("agent-reported diagnostics through a run (#1182)", () => {
     }
   });
 
-  it("records a failed pre-tool hook as a possible fail-open and a file's diff, redacted and stamped by ORCA", async () => {
+  it("records a failed pre-tool hook as a possible fail-open and a file's diff, redacted and stamped by Orrery", async () => {
     const { orchestrator, stores } = setup({ toolCalls: "keep", retainDays: 7 });
     const { run } = await orchestrator.startAndRun({ workflowId: "single" });
     expect(run.status).toBe("completed");

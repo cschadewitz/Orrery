@@ -2,8 +2,8 @@
  * Carrying an older-format store forward (#566): a verified whole-store backup and a read
  * check under the new readers, both done before the current format is stamped.
  *
- * Two callers run this. The explicit `orca store carry-forward`, with the person stating every
- * other ORCA process is stopped; and the desktop app's bundled daemon on the first start after an
+ * Two callers run this. The explicit `orrery store carry-forward`, with the person stating every
+ * other Orrery process is stopped; and the desktop app's bundled daemon on the first start after an
  * update, only while it holds the store's exclusive writer fence (`fence`, #897), which is checked
  * before the copy, after it, after the read check and just before the marker. Neither assumes
  * the store is quiet: pre-0.7.1 writers hold no lock this code can see, so quiescence is checked
@@ -45,7 +45,7 @@ const BACKUP_NAME = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z-from-[a-z0-9-]{
 const SCRATCH_NAME = /^\.(partial|validate)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /**
- * Windows backup slots (#910), under `format-backups/`. Created whenever a Windows ORCA opens the
+ * Windows backup slots (#910), under `format-backups/`. Created whenever a Windows Orrery opens the
  * store for writing, each holding its {@link SlotIdentity}; usable once Windows has restarted
  * since (the boot that created it is no longer the current one), which proves its directory
  * entry is on disk.
@@ -83,14 +83,14 @@ export function windowsBootId(): number | undefined {
   }
 }
 
-/** The desktop updater's handoff record (`@orca/protocol/update-handoff`, #897). */
+/** The desktop updater's handoff record (`@orrery/protocol/update-handoff`, #897). */
 export const STORE_UPDATE_HANDOFF_FILE = "update-handoff.json";
 
 /** Never copied or compared: the backups themselves, locks, update-window guards, the marker, the
  * updater's handoff (rewritten by the carrying daemon itself before it copies), and who has the
  * store open (store-writers.ts), which says nothing about its data. */
 /**
- * ORCA's private directory for its pre-tool hook's per-session files (#704, #1000): each open
+ * Orrery's private directory for its pre-tool hook's per-session files (#704, #1000): each open
  * session's context file and its telemetry spool, whose lines are not yet redacted. They are
  * transient, belong to sessions of this process only, and are never part of a store copy: a
  * backup, a carryover or a conversion leaves the directory out whole.
@@ -319,7 +319,7 @@ async function backupRoot(storeDir: string, privacy: PrivateCopyBackend): Promis
   if (!info.isDirectory() || !(await privacy.privateRoot(root).catch(() => false)))
     throw new CarryoverRefused(
       "BACKUPS_UNSAFE",
-      `${root} is not a private directory owned by this user, so no backup was written. Fix or move it aside, then start ORCA again.`,
+      `${root} is not a private directory owned by this user, so no backup was written. Fix or move it aside, then start Orrery again.`,
     );
   return root;
 }
@@ -327,7 +327,7 @@ async function backupRoot(storeDir: string, privacy: PrivateCopyBackend): Promis
 const busy = () =>
   new CarryoverRefused(
     "BUSY",
-    "Another ORCA process changed this store while it was being backed up before the format change. Nothing was carried forward. Stop every other ORCA app, daemon and command using this workspace, then start ORCA again.",
+    "Another Orrery process changed this store while it was being backed up before the format change. Nothing was carried forward. Stop every other Orrery app, daemon and command using this workspace, then start Orrery again.",
   );
 
 /**
@@ -374,7 +374,7 @@ export async function stageCarryover(
   if (live.length)
     throw new CarryoverRefused(
       "BUSY",
-      `Run ${live[0]!.resource} is still being interpreted by pid ${live[0]!.pid} on ${live[0]!.host}. The store format changes only once no run is active. Let it finish or stop it, then start ORCA again.`,
+      `Run ${live[0]!.resource} is still being interpreted by pid ${live[0]!.pid} on ${live[0]!.host}. The store format changes only once no run is active. Let it finish or stop it, then start Orrery again.`,
     );
   const root = await backupRoot(storeDir, privacy);
   const partial = join(root, `.partial-${randomUUID()}`);
@@ -401,7 +401,7 @@ export async function stageCarryover(
       if (error instanceof CarryoverRefused) throw error;
       throw new CarryoverRefused(
         "UNREADABLE",
-        `This store could not be read by this ORCA before its format was changed, so nothing was changed: ${(error as Error).message}. Open it with the ORCA version that last wrote it, or restore a complete backup.`,
+        `This store could not be read by this Orrery before its format was changed, so nothing was changed: ${(error as Error).message}. Open it with the Orrery version that last wrote it, or restore a complete backup.`,
       );
     } finally {
       await rm(validate, { recursive: true, force: true });
@@ -609,7 +609,7 @@ export async function ensureBackupSlots(
       try {
         await createDurable(path, "");
       } catch (error) {
-        // Another ORCA may have created it meanwhile; it is checked below either way.
+        // Another Orrery may have created it meanwhile; it is checked below either way.
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       }
     const info = await lstat(path);
@@ -687,7 +687,7 @@ export interface RecoveryRecord {
  * slot. Every slot is examined before anything is returned:
  *
  * - `newer`: a record converting to an epoch outside `history` or after `current`, written by a
- *   newer ORCA. It takes precedence over everything else: the store must not be opened.
+ *   newer Orrery. It takes precedence over everything else: the store must not be opened.
  * - `pending`: every record whose `from` is what the marker says now (or "unmarked" with no
  *   marker) and whose `to` is not: unfinished, as the marker may have been lost after it. More
  *   than one is ambiguous, and the caller refuses.

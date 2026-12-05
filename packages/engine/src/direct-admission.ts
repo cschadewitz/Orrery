@@ -2,8 +2,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { OrcaError, OrcaEventSchema, RunOriginSchema } from "@orca/core";
-import type { MutationActor } from "@orca/core";
+import { OrreryError, OrreryEventSchema, RunOriginSchema } from "@orrery/core";
+import type { MutationActor } from "@orrery/core";
 import type {
   DirectAdmissionAuthority,
   DirectAdmissionCommand,
@@ -85,7 +85,7 @@ type Material = z.infer<typeof MaterialSchema>;
 const REFUSED_WORKFLOW = "orca:refused-admission"; // rename-keep: recorded in stored run inputs and compared on read
 const refusalId = (binding: { materialId: string }) => `${binding.materialId}-refused`;
 const RefusalSchema = z.strictObject({ code: z.literal("GIT_REF_MOVED"), message: z.string().min(1) });
-const unavailable = () => new OrcaError("RUN_STATE", "Direct admission is unavailable");
+const unavailable = () => new OrreryError("RUN_STATE", "Direct admission is unavailable");
 /** A fence's receipt, bound like any admission: stable for its operation, so a replay answers the same. */
 async function fenced(context: RetryContext): Promise<DirectAdmissionResult> {
   const admissionId = `fence_${context.operationId}`;
@@ -114,7 +114,7 @@ export class DirectAdmissionService {
         kind: "run.admit",
         canonicalize: (input: DirectAdmissionCommand) => {
           const parsed = DirectAdmissionCommandSchema.safeParse(input);
-          if (!parsed.success) throw new OrcaError("WORKFLOW_INPUT_INVALID", "Invalid direct admission");
+          if (!parsed.success) throw new OrreryError("WORKFLOW_INPUT_INVALID", "Invalid direct admission");
           return JSON.parse(
             canonicalJson(
               {
@@ -186,7 +186,7 @@ export class DirectAdmissionService {
       ...(expectedConfigGeneration ? { expectedConfigGeneration } : {}),
     });
     if (!launch.admissionRunIds)
-      throw new OrcaError("NOT_SUPPORTED", "Direct launch provider must support reserved run identities");
+      throw new OrreryError("NOT_SUPPORTED", "Direct launch provider must support reserved run identities");
     const checked = await launch.validateStartRun(this.launchOptions(command, this.authority().actor));
     const gitRefObject = checked ? checked.gitRefObject : undefined;
     // A ref is admitted only with the object it named: there is nothing else to bind creation to.
@@ -265,7 +265,7 @@ export class DirectAdmissionService {
     if (!stores.events.synchronizeEvent) throw unavailable();
     const original = await stores.events.synchronizeEvent(first);
     const payload = original.payload;
-    const parsed = OrcaEventSchema.safeParse(original);
+    const parsed = OrreryEventSchema.safeParse(original);
     const correlation = z.object({ directAdmissionId: z.string() }).safeParse(payload);
     if (
       !parsed.success ||
@@ -445,7 +445,7 @@ export class DirectAdmissionService {
       await this.authority().verifyRunAdmitted!(binding.data.runId);
       await this.authority().authorize(command);
     } catch {
-      throw new OrcaError("RUN_STATE", "Direct admission acceptance is unavailable; inspect the original admission", {
+      throw new OrreryError("RUN_STATE", "Direct admission acceptance is unavailable; inspect the original admission", {
         operationId,
         admissionId: accepted.data.admissionId,
         runId: accepted.data.runId,

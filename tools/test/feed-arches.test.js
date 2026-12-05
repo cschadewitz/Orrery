@@ -18,15 +18,15 @@ const OTHER = `sha256:${"b".repeat(64)}`;
 const X64 = `sha256:${"c".repeat(64)}`;
 const SHA = "d".repeat(40);
 const REPO = "o/r";
-const signed = (digest, run = 7) => `<!-- orca-signed-run-arm64: ${run} ${digest} -->`;
-const accepted = (digest, run = 9) => `<!-- orca-arm64-accepted: ${run} ${digest} -->`;
+const signed = (digest, run = 7) => `<!-- orrery-signed-run-arm64: ${run} ${digest} -->`;
+const accepted = (digest, run = 9) => `<!-- orrery-arm64-accepted: ${run} ${digest} -->`;
 
 function release({ arm = ARM, body = [signed(ARM), accepted(ARM)], version = "0.9.1" } = {}) {
   const assets = [
-    { id: 1, name: `ORCA-${version}-linux-amd64.deb`, digest: OTHER },
-    { id: 2, name: `ORCA-${version}-win-x64.exe`, digest: X64 },
+    { id: 1, name: `Orrery-${version}-linux-amd64.deb`, digest: OTHER },
+    { id: 2, name: `Orrery-${version}-win-x64.exe`, digest: X64 },
   ];
-  if (arm !== null) assets.push({ id: 3, name: `ORCA-${version}-win-arm64.exe`, digest: arm });
+  if (arm !== null) assets.push({ id: 3, name: `Orrery-${version}-win-arm64.exe`, digest: arm });
   return {
     id: 42,
     tag_name: `v${version}`,
@@ -35,7 +35,7 @@ function release({ arm = ARM, body = [signed(ARM), accepted(ARM)], version = "0.
     prerelease: false,
     published_at: "2026-11-30T00:00:00Z",
     assets,
-    body: [`notes`, `<!-- orca-signed-run: 7 ${X64} -->`, ...body].join("\n\n"),
+    body: [`notes`, `<!-- orrery-signed-run: 7 ${X64} -->`, ...body].join("\n\n"),
   };
 }
 const run = (over = {}) => ({
@@ -135,7 +135,7 @@ describe("baseline", () => {
   });
 
   it("skips releases marked x64-only", () => {
-    const releases = [accepted06("0.8.9", X64), published("0.9.0", ARM, { body: "<!-- orca-x64-only -->" })];
+    const releases = [accepted06("0.8.9", X64), published("0.9.0", ARM, { body: "<!-- orrery-x64-only -->" })];
     expect(baseline("0.9.1", releases, { repo: REPO, run: prior })).toEqual({
       version: "0.8.9",
       digest: X64,
@@ -247,7 +247,7 @@ describe("acceptanceProblem", () => {
     ["evidence of other bytes", { evidence: evidence({ digest: OTHER }) }, /digest/],
     [
       "an x64-only decision",
-      { release: release({ body: [signed(ARM), accepted(ARM), "<!-- orca-x64-only -->"] }) },
+      { release: release({ body: [signed(ARM), accepted(ARM), "<!-- orrery-x64-only -->"] }) },
       /x64-only/,
     ],
   ])("refuses %s", (_label, over, problem) => {
@@ -264,9 +264,9 @@ describe("feedArches", () => {
     [
       "no arm64 installer (every release before #889)",
       { release: release({ arm: null, body: [] }) },
-      /has no ORCA-0.9.1-win-arm64.exe/,
+      /has no Orrery-0.9.1-win-arm64.exe/,
     ],
-    ["an x64-only decision", { release: release({ body: ["<!-- orca-x64-only -->"] }) }, /x64-only/],
+    ["an x64-only decision", { release: release({ body: ["<!-- orrery-x64-only -->"] }) }, /x64-only/],
     ["a prerelease", { version: "0.9.1-rc.1" }, /prerelease/],
   ])("serves x64 alone with %s", (_label, over, reason) => {
     const result = feedArches(input(over));

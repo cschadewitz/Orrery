@@ -1,19 +1,19 @@
 /**
  * The T3 Code adapter against a fake RPC: what it dispatches, how thread events
- * become ORCA session updates, and when a turn is considered finished. The real
+ * become Orrery session updates, and when a turn is considered finished. The real
  * WebSocket envelope is not implemented (UnimplementedT3CodeRpc), so this is
  * where the adapter's behaviour is pinned down.
  */
 import { describe, expect, it, vi } from "vitest";
-import type { AgentSpec } from "@orca/core";
-import type { AgentHost } from "@orca/agents";
+import type { AgentSpec } from "@orrery/core";
+import type { AgentHost } from "@orrery/agents";
 import {
   openT3CodeSession,
   T3_WS_METHODS,
   UnimplementedT3CodeRpc,
   type T3CodeRpc,
   type T3ThreadEvent,
-} from "@orca/integrations";
+} from "@orrery/integrations";
 
 /** Records every dispatched command and hands the test the event callback the adapter subscribed with. */
 function fakeRpc() {
@@ -59,7 +59,7 @@ describe("openT3CodeSession", () => {
     const session = await open(rpc);
     expect(calls[0]).toMatchObject({
       method: T3_WS_METHODS.dispatchCommand,
-      payload: { type: "thread.create", projectId: "proj_1", title: "orca t3", runtimeMode: "full-access" },
+      payload: { type: "thread.create", projectId: "proj_1", title: "orrery t3", runtimeMode: "full-access" },
     });
     expect(calls[1]).toMatchObject({
       method: T3_WS_METHODS.subscribeThread,

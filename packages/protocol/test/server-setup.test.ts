@@ -56,7 +56,7 @@ describe("server setup confirmation (#881)", () => {
       profile,
       keys: JSON.stringify([KEY, null]),
       account: "dev",
-      root: "/home/dev/.local/share/orca-server",
+      root: "/home/dev/.local/share/orrery-server",
       current: null as string | null,
       version: "0.8.0",
       scope: "install" as const,
@@ -69,7 +69,7 @@ describe("server setup confirmation (#881)", () => {
       { ...base, profile: { ...profile, jump: { destination: "gw" } } },
       { ...base, keys: JSON.stringify([KEY, KEY]) },
       { ...base, account: "root" },
-      { ...base, root: "/srv/orca-server" },
+      { ...base, root: "/srv/orrery-server" },
       { ...base, current: "0.8.0" },
       { ...base, version: "0.8.1" },
       { ...base, scope: "install-and-sign-in" as const },
@@ -89,7 +89,7 @@ describe("server setup confirmation (#881)", () => {
       "6722",
       "--inspect",
     ]);
-    const root = "/home/dev/.local/share/orca-server";
+    const root = "/home/dev/.local/share/orrery-server";
     const as = (account: string, at = root, current: string | null = null) =>
       setupCommand("0.8.0", 6722, { account, root: at, current });
     expect(as("dev")).toEqual([
@@ -118,8 +118,8 @@ describe("server setup confirmation (#881)", () => {
   });
 
   it("reads an inspection, and nothing else as one", () => {
-    const line = (value: unknown) => `orca-setup: ${JSON.stringify(value)}`;
-    const inspected = { inspected: true, account: "dev", root: "/home/dev/.local/share/orca-server", current: null };
+    const line = (value: unknown) => `orrery-setup: ${JSON.stringify(value)}`;
+    const inspected = { inspected: true, account: "dev", root: "/home/dev/.local/share/orrery-server", current: null };
     expect(readInspection({ code: 0, serverLines: [], stdout: line(inspected) })).toMatchObject({
       kind: "inspected",
       inspected,
@@ -139,7 +139,7 @@ describe("server setup confirmation (#881)", () => {
   });
 
   it("calls a failure failed only once its put-back is confirmed", () => {
-    const line = (value: unknown) => `orca-setup: ${JSON.stringify(value)}`;
+    const line = (value: unknown) => `orrery-setup: ${JSON.stringify(value)}`;
     const failed = line({ step: "start", result: "failed", detail: "unhealthy" });
     const read = (...lines: string[]) => readSetup({ code: 1, serverLines: [], stdout: lines.join("\n") });
     expect(read(failed, line({ step: "cleanup", result: "ok", detail: "" }))).toMatchObject({
@@ -159,11 +159,11 @@ describe("server setup confirmation (#881)", () => {
   });
 
   it("accepts a ready result only as exactly the setup confirmed", () => {
-    const root = "/home/dev/.local/share/orca-server";
+    const root = "/home/dev/.local/share/orrery-server";
     const ready = {
       kind: "ready" as const,
       steps: [],
-      command: `${root}/orca`,
+      command: `${root}/orrery`,
       version: "0.8.0",
       port: 6722,
       account: "dev",
@@ -176,14 +176,14 @@ describe("server setup confirmation (#881)", () => {
       { version: "0.8.1" },
       { account: "root" },
       { root: "/tmp/x" },
-      { command: "/tmp/orca" },
-      { command: `${root}/../orca` },
+      { command: "/tmp/orrery" },
+      { command: `${root}/../orrery` },
     ])
       expect(confirmedResult({ ...ready, ...changed }, expected).kind).toBe("mismatch");
   });
 
   it("accepts the launcher a server set up before the rename keeps, derived from the same directory", () => {
-    const root = "/home/dev/.local/share/orca-server";
+    const root = "/home/dev/.local/share/orrery-server";
     const expected = { version: "0.9.0", port: 6722, account: "dev", root };
     const ready = { kind: "ready" as const, steps: [], version: "0.9.0", port: 6722, account: "dev", root };
     for (const command of [managedLauncher(root), `${root}/${LEGACY_LAUNCHER}`])
@@ -204,8 +204,8 @@ describe("server setup confirmation (#881)", () => {
 
 describe("a Windows server (#1238)", () => {
   const account = "DESK-1\\casey";
-  const root = "C:\\Users\\casey\\AppData\\Local\\orca-server";
-  const line = (value: unknown) => `orca-setup: ${JSON.stringify(value)}`;
+  const root = "C:\\Users\\casey\\AppData\\Local\\orrery-server";
+  const line = (value: unknown) => `orrery-setup: ${JSON.stringify(value)}`;
   const result = (stdout: string, code = 0): RemoteResult => ({ code, stdout, serverLines: [] });
 
   it("is told apart by its own answer to ver", async () => {
@@ -261,14 +261,14 @@ describe("a Windows server (#1238)", () => {
     const confirmed = { account, root, current: null };
     expect(setupInvocation("windows", DEPLOY, "0.9.0", 6722, confirmed).timeoutMs).toBe(WINDOWS_SETUP_TIMEOUT_MS);
     expect(inspectInvocation("windows", DEPLOY, "0.9.0", 6722).timeoutMs).toBe(INSPECT_TIMEOUT_MS);
-    const linux = { account: "casey", root: "/home/casey/.local/share/orca-server", current: null };
+    const linux = { account: "casey", root: "/home/casey/.local/share/orrery-server", current: null };
     expect(setupInvocation("linux", DEPLOY, "0.9.0", 6722, linux).timeoutMs).toBe(SETUP_TIMEOUT_MS);
     expect(inspectInvocation("linux", DEPLOY, "0.9.0", 6722).timeoutMs).toBe(INSPECT_TIMEOUT_MS);
     expect(SETUP_TIMEOUT_MS).toBe(30 * 60_000);
     expect(WINDOWS_SETUP_TIMEOUT_MS).toBeGreaterThan(SETUP_TIMEOUT_MS);
   });
 
-  it("gives a Windows OpenSSH bootstrap line that runs the download only if it is this ORCA's own copy", () => {
+  it("gives a Windows OpenSSH bootstrap line that runs the download only if it is this Orrery's own copy", () => {
     const { command, url, sha256 } = windowsSshBootstrap(DEPLOY, "0.9.0");
     const own = createHash("sha256")
       .update(readFileSync(join(DEPLOY, WINDOWS_SSH_SCRIPT)))
@@ -276,7 +276,7 @@ describe("a Windows server (#1238)", () => {
       .toUpperCase();
     expect(sha256).toBe(own);
     expect(url).toBe(
-      "https://raw.githubusercontent.com/cschadewitz/Project_Orca/v0.9.0/tools/deploy/orca-windows-ssh.ps1",
+      "https://raw.githubusercontent.com/cschadewitz/Orrery/v0.9.0/tools/deploy/orrery-windows-ssh.ps1",
     );
     // Fetched into memory, checked, and exactly those bytes run: no file to swap, never `iex`.
     expect(command).not.toMatch(/\biex\b|Invoke-Expression|-OutFile|\$env:TEMP|-File /);
@@ -288,14 +288,14 @@ describe("a Windows server (#1238)", () => {
     expect(check).toBeGreaterThan(fetch);
     // A failed download runs nothing, and says so; so do other bytes.
     expect(command).toContain(
-      "} catch { $b = $null; Write-Host ('Could not download orca-windows-ssh.ps1, so nothing was run: '",
+      "} catch { $b = $null; Write-Host ('Could not download orrery-windows-ssh.ps1, so nothing was run: '",
     );
     expect(command).toContain(
-      "elseif ($null -ne $b) { Write-Host 'Not the orca-windows-ssh.ps1 this ORCA ships, so nothing was run.' }",
+      "elseif ($null -ne $b) { Write-Host 'Not the orrery-windows-ssh.ps1 this Orrery ships, so nothing was run.' }",
     );
     expect(() => windowsSshBootstrap(DEPLOY, "0.9.0", "https://x/'; calc; '")).toThrow(/Not an address/);
     // Another copy, another digest: the line is bound to the bytes shipped beside it.
-    const other = mkdtempSync(join(tmpdir(), "orca-windows-ssh-"));
+    const other = mkdtempSync(join(tmpdir(), "orrery-windows-ssh-"));
     try {
       writeFileSync(join(other, WINDOWS_SSH_SCRIPT), "Write-Host 'something else'\n");
       expect(windowsSshBootstrap(other, "0.9.0").sha256).not.toBe(own);
@@ -309,7 +309,7 @@ describe("a Windows server (#1238)", () => {
     const done = (start?: string) => ({
       code: 0,
       serverLines: [],
-      stdout: `orca-setup: ${JSON.stringify({ done: true, root, command: `${root}\\orca.cmd`, account, version: "0.9.0", port: 6722, ...(start ? { start } : {}) })}`,
+      stdout: `orrery-setup: ${JSON.stringify({ done: true, root, command: `${root}\\orrery.cmd`, account, version: "0.9.0", port: 6722, ...(start ? { start } : {}) })}`,
     });
     expect(readSetup(done("logon"))).toMatchObject({ kind: "ready", startsAt: "logon" });
     expect(readSetup(done("boot"))).not.toHaveProperty("startsAt");
@@ -327,7 +327,7 @@ describe("a Windows server (#1238)", () => {
       "/home/casey",
       "C:\\Users\\..\\Public",
       "C:\\Users\\o'brien",
-      "\\\\host\\share\\orca",
+      "\\\\host\\share\\orrery",
       "C:/Users/casey",
     ])
       expect(() => run({ account, root: bad, current: null })).toThrow(/Not a setup directory/);
@@ -343,14 +343,14 @@ describe("a Windows server (#1238)", () => {
     expect(readInspection(result(line(found)), "linux").kind).toBe("unknown");
     expect(
       readInspection(
-        result(line({ ...found, account: "casey", root: "/home/casey/.local/share/orca-server" })),
+        result(line({ ...found, account: "casey", root: "/home/casey/.local/share/orrery-server" })),
         "windows",
       ).kind,
     ).toBe("unknown");
   });
 
   it("refuses at inspection a directory no server command can name, before anything is installed", () => {
-    const spaced = "C:\\Users\\Casey S\\AppData\\Local\\orca-server";
+    const spaced = "C:\\Users\\Casey S\\AppData\\Local\\orrery-server";
     const outcome = readInspection(
       result(line({ inspected: true, account: "DESK-1\\Casey S", root: spaced, current: null })),
       "windows",
@@ -360,15 +360,15 @@ describe("a Windows server (#1238)", () => {
   });
 
   it("derives the launcher from the confirmed directory, and names it with / as a server command", () => {
-    expect(managedLauncher(root, "windows")).toBe(`${root}\\orca.cmd`);
-    expect(launcherCommand(root, "windows")).toBe("C:/Users/casey/AppData/Local/orca-server/orca.cmd");
-    expect(launcherCommand("/home/casey/.local/share/orca-server")).toBe("/home/casey/.local/share/orca-server/orca");
+    expect(managedLauncher(root, "windows")).toBe(`${root}\\orrery.cmd`);
+    expect(launcherCommand(root, "windows")).toBe("C:/Users/casey/AppData/Local/orrery-server/orrery.cmd");
+    expect(launcherCommand("/home/casey/.local/share/orrery-server")).toBe("/home/casey/.local/share/orrery-server/orrery");
     const ready = readSetup(
       result(
         line({
           done: true,
           root,
-          command: `${root}\\orca.cmd`,
+          command: `${root}\\orrery.cmd`,
           account,
           version: "0.9.0",
           port: 6722,
@@ -384,9 +384,9 @@ describe("a Windows server (#1238)", () => {
   });
 
   it("discovers a Windows server: asks which system it is, then inspects it with the Windows setup", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "orca-discover-windows-"));
+    const dir = mkdtempSync(join(tmpdir(), "orrery-discover-windows-"));
     const pins = join(dir, "pins");
-    writeFileSync(pins, `orca-lab ${KEY}\n`);
+    writeFileSync(pins, `orrery-lab ${KEY}\n`);
     const ran: { command: readonly string[]; input?: string }[] = [];
     try {
       const discovery = await discoverServer({

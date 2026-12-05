@@ -90,18 +90,18 @@ describe("stepVariables", () => {
 describe("the route from a step", () => {
   it("carries the workflow and step, and drops ids that are not ids", () => {
     const url = promptsUrl("sdlc/build", { workflowId: "build", nodeId: "build" });
-    expect(url).toBe("orca://prompts/sdlc/build?workflow=build&step=build");
+    expect(url).toBe("orrery://prompts/sdlc/build?workflow=build&step=build");
     expect(resolveRoute(url)).toEqual({
       kind: "prompts",
       surface: "workflows",
       templateId: "sdlc/build",
       fromStep: { workflowId: "build", nodeId: "build" },
     });
-    expect(resolveRoute("orca://prompts/sdlc/build?workflow=Bad!&step=build")).toEqual({
+    expect(resolveRoute("orrery://prompts/sdlc/build?workflow=Bad!&step=build")).toEqual({
       kind: "prompts",
       surface: "workflows",
       templateId: "sdlc/build",
     });
-    expect(resolveRoute("orca://prompts?workflow=build&step=build")).toEqual({ kind: "prompts", surface: "workflows" });
+    expect(resolveRoute("orrery://prompts?workflow=build&step=build")).toEqual({ kind: "prompts", surface: "workflows" });
   });
 });

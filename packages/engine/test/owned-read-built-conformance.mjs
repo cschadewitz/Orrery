@@ -152,7 +152,7 @@ try {
         coverageAndState: complete(true),
         mandatoryHuman: complete(false),
         profile: complete({
-          profileRef: "orca-owned-file-read-v1",
+          profileRef: "orrery-owned-file-read-v1",
           minimumCoverage: "policy-per-ask",
           facts: {
             rawDuplicateKeyValidation: "complete-or-absent",

@@ -40,7 +40,7 @@ const fencedCopy = (source: string, path: string, aliases: readonly string[] = [
   copyToFenceDirectory(source, path, (from, to) => cp(from, to, { recursive: true }), aliases);
 async function fixture(count = 1) {
   for (let attempt = 0; ; attempt++) {
-    const base = await mkdtemp(join(process.cwd(), "orca-update-window-"));
+    const base = await mkdtemp(join(process.cwd(), "orrery-update-window-"));
     roots.push(base);
     const control = join(base, "control"),
       data = Array.from({ length: count }, (_, i) => join(base, "data-" + i));
@@ -304,7 +304,7 @@ async function recreate(path: string) {
 /** A home holding the control namespace, the app root and one enrolled workspace. */
 async function home() {
   for (let attempt = 0; ; attempt++) {
-    const base = await mkdtemp(join(process.cwd(), "orca-update-home-"));
+    const base = await mkdtemp(join(process.cwd(), "orrery-update-home-"));
     roots.push(base);
     const at = (dir: string) => ({ control: join(dir, "control"), app: join(dir, "app"), ws: join(dir, "ws") });
     const paths = at(join(base, "home")),

@@ -3,7 +3,7 @@ import { mkdtemp, open, readFile, readdir, rm, stat, writeFile } from "node:fs/p
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { OrcaEvent, OrcaEventInput } from "@orca/core";
+import type { OrreryEvent, OrreryEventInput } from "@orrery/core";
 import { InMemoryEventStore } from "../src/event-store.js";
 import { FileExecutionStore } from "../src/execution-store.js";
 import { JsonlEventStore } from "../src/jsonl-event-store.js";
@@ -25,10 +25,10 @@ const createdInput = {
     workspace: { hostId: "host", cwd: "/workspace" },
     vars: { secret: "synthetic-private-value" },
   },
-} satisfies OrcaEventInput;
+} satisfies OrreryEventInput;
 
 async function fixture(protectedRun = false) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-admission-sync-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-admission-sync-"));
   dirs.push(dir);
   const publicEvents = new JsonlEventStore(dir);
   const execution = new FileExecutionStore(dir);
@@ -89,7 +89,7 @@ describe("exact existing-event synchronization", () => {
   ])("refuses a different %s without changing history", async (_label, change) => {
     const { events, file, started } = await fixture();
     const before = await snapshot(file);
-    await expect(events.synchronizeEvent({ ...started, ...change } as OrcaEvent)).rejects.toMatchObject({
+    await expect(events.synchronizeEvent({ ...started, ...change } as OrreryEvent)).rejects.toMatchObject({
       code: "RUN_STATE",
     });
     expect(await snapshot(file)).toEqual(before);

@@ -2,7 +2,7 @@
 /** Mounted definition invalidations must not own an editor's local text or draft revision. */
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { NotificationMessage, WorkflowsGetResult } from "@orca/protocol";
+import type { NotificationMessage, WorkflowsGetResult } from "@orrery/protocol";
 import type { BridgeResult } from "../../src/bridge.js";
 import type { DaemonConnectionBridge, DaemonTargetSnapshot } from "../../src/daemon-connection.js";
 import { App } from "../src/App.js";
@@ -26,7 +26,7 @@ const definition = (id = "ai-sdlc", version = "2"): BridgeResult<WorkflowsGetRes
   ok: true,
   result: { workflow: { ...WORKFLOW_VIEWS[id]!, version }, asOf: "2026-10-25T20:00:00Z" },
 });
-function setup(url = "orca://workflow/ai-sdlc") {
+function setup(url = "orrery://workflow/ai-sdlc") {
   const fake = installBridge({ deepLink: url });
   teardown.push(fake.install());
   const drafts = draftBridge(fake);
@@ -146,7 +146,7 @@ it("starts a different workflow afresh and ignores the old workflow's delayed an
         : definition(id, "3"),
   });
   await act(async () => fake.notify(changed()));
-  await act(async () => fake.link("orca://workflow/sdlc"));
+  await act(async () => fake.link("orrery://workflow/sdlc"));
   await screen.findByText("sdlc v3");
   expect(input.isConnected).toBe(false);
   await act(async () => answer(definition("ai-sdlc", "99")));
@@ -156,7 +156,7 @@ it("starts a different workflow afresh and ignores the old workflow's delayed an
 });
 
 it("keeps viewer selection and the run's recorded pin while refreshing the current definition", async () => {
-  const { fake, h } = setup("orca://workflow/sdlc?run=run-parent");
+  const { fake, h } = setup("orrery://workflow/sdlc?run=run-parent");
   renderChrome(h);
   const canvas = await screen.findByRole("listbox", { name: /graph$/ });
   fireEvent.click(within(canvas).getByRole("option", { name: /gate, Approve spec/ }));
@@ -311,7 +311,7 @@ it.each(["review", "publish"] as const)(
 );
 
 it("still gates editing on the initial definition read", async () => {
-  const { fake, drafts, h } = setup("orca://workflow/ai-sdlc?edit");
+  const { fake, drafts, h } = setup("orrery://workflow/ai-sdlc?edit");
   fake.fail("workflows.get", { code: "AUTH_FORBIDDEN", message: "Read refused." });
   renderChrome(h);
   await screen.findByText("Could not load the workflow");

@@ -14,9 +14,9 @@ import {
   plainRuleDisclosureQuery,
   secretJudgeCredentials,
   type PlainRuleActionClass,
-} from "@orca/agents/review-judge";
-import type { HostSpec, OrcaConfig } from "@orca/core";
-import type { JudgeBudgetStatus, JudgeGrantStatus, JudgeKeyState, JudgeKind, JudgeStatusResult } from "@orca/protocol";
+} from "@orrery/agents/review-judge";
+import type { HostSpec, OrreryConfig } from "@orrery/core";
+import type { JudgeBudgetStatus, JudgeGrantStatus, JudgeKeyState, JudgeKind, JudgeStatusResult } from "@orrery/protocol";
 import { disclosureGrantEntry, type Principal } from "./auth/principal.js";
 import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { PLAIN_RULE_JUDGE_ACTIVE } from "./plain-rule-judge.js";
@@ -40,7 +40,7 @@ const KINDS: readonly {
 
 export interface JudgeStatusInputs {
   /** The active generation's configuration. */
-  readonly config: Pick<OrcaConfig, "review"> | undefined;
+  readonly config: Pick<OrreryConfig, "review"> | undefined;
   /**
    * Whether the configured key could be used and is there now (`judgeKeyStatus`), or `withheld`
    * when the caller may not see that secret reference (`secrets.read` and its grant).
@@ -110,7 +110,7 @@ export type JudgeKeyStatus = JudgeKeyState;
  * presence (set and non-empty). Never called for a caller who may not see the reference.
  */
 export async function judgeKeyStatus(
-  config: Pick<OrcaConfig, "review" | "secrets" | "hosts"> | undefined,
+  config: Pick<OrreryConfig, "review" | "secrets" | "hosts"> | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<JudgeKeyState> {
   const judge = config?.review?.plainRules?.judge;

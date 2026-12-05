@@ -1,7 +1,7 @@
 /**
  * #710 OpenCode 1.19.4 source-function tests. Each case runs a digest-checked upstream excerpt
  * with synthetic dependencies (opencode-acp-710-source.ts). This is source review made
- * executable — not a fixture simulation of ORCA, not an installed-provider observation, and
+ * executable — not a fixture simulation of Orrery, not an installed-provider observation, and
  * not an execution-guard result for any provider/tool/version/host tuple.
  */
 import { readFileSync } from "node:fs";
@@ -132,7 +132,7 @@ describe("ACP permission bridge (acp/permission.ts)", () => {
   });
 });
 
-describe("native kinds as ORCA sees them (acp/tool.ts)", () => {
+describe("native kinds as Orrery sees them (acp/tool.ts)", () => {
   it.each([
     ["bash", "execute"],
     ["edit", "edit"],
@@ -142,7 +142,7 @@ describe("native kinds as ORCA sees them (acp/tool.ts)", () => {
     ["glob", "search"],
     ["grep", "search"],
     ["webfetch", "fetch"],
-    // A subagent launch arrives as "think" — which ORCA's #140 defaults allow unasked.
+    // A subagent launch arrives as "think" — which Orrery's #140 defaults allow unasked.
     ["task", "think"],
     ["external_directory", "other"],
     ["websearch", "other"],

@@ -1,2 +1,2 @@
 /** First-run validates saved configuration with the same node-free domain schema as the daemon. */
-export { OrcaConfigSchema as FirstRunConfigSchema } from "@orca/core/schemas";
+export { OrreryConfigSchema as FirstRunConfigSchema } from "@orrery/core/schemas";

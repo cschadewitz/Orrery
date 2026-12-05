@@ -1,35 +1,35 @@
 /**
- * ORCA's Claude pre-tool hook against the real Claude ACP adapter and the real Claude Code
+ * Orrery's Claude pre-tool hook against the real Claude ACP adapter and the real Claude Code
  * (#704), with a scripted local stand-in for the model so that no account, key or model
  * spend is involved. `claude-hook-acceptance.yml` installs the pinned adapter and runs this
- * with `ORCA_CLAUDE_ADAPTER` set to its entry point; without it there is nothing to run.
+ * with `ORRERY_CLAUDE_ADAPTER` set to its entry point; without it there is nothing to run.
  *
  * Every call here is one Bash command that appends a line to a marker file in the
  * workspace, and Claude Code is told by its own user settings to allow exactly that command
- * without asking: the natively remembered grant ORCA could not see before the hook. The
- * marker's line count is the effect, read independently of anything the agent or ORCA says.
+ * without asking: the natively remembered grant Orrery could not see before the hook. The
+ * marker's line count is the effect, read independently of anything the agent or Orrery says.
  *
  * What is observed:
- * - a remembered call still goes through ORCA's policy: allowed, it runs twice without a
+ * - a remembered call still goes through Orrery's policy: allowed, it runs twice without a
  *   permission ask; denied by a configured rule, it does not run;
- * - once the ORCA grant is revoked, the next identical call is asked about through
+ * - once the Orrery grant is revoked, the next identical call is asked about through
  *   `session/request_permission`, and refusing that ask means it does not run;
  * - a hook that cannot start, crashes, exits with a code other than 0 or 2, times out, or
  *   prints JSON Claude Code cannot validate blocks the call (`onFailure: "block"` on the
  *   installed Claude Code);
  * - stdout that is not JSON at all, with exit 0, is read as plain text and the call goes
- *   ahead. That is Claude Code's behaviour and is pinned here so a change is noticed; ORCA's
+ *   ahead. That is Claude Code's behaviour and is pinned here so a change is noticed; Orrery's
  *   hook program cannot produce it: its output guard keeps anything but its answer off stdout
  *   and blocks instead, which is observed here too, through the real Claude Code.
  *
- * - the session's Claude Code names its process at session start, and ORCA, checking that
+ * - the session's Claude Code names its process at session start, and Orrery, checking that
  *   process is under the agent it started and hashing the image it runs, accepts the session
  *   only when that is the image pinned in `CLAUDE_HOOK_VERIFIED_PAIRS`; pointed at another
- *   Claude Code (`CLAUDE_CODE_EXECUTABLE`, `ORCA_CLAUDE_OTHER_RUNTIME`), the session is
+ *   Claude Code (`CLAUDE_CODE_EXECUTABLE`, `ORRERY_CLAUDE_OTHER_RUNTIME`), the session is
  *   refused before it is given any work. Both variables are required: the suite is exact.
  *
  * It runs on Linux against the pairs in `CLAUDE_HOOK_VERIFIED_PAIRS`, which are the only
- * adapter and Claude Code versions, and the only platform, ORCA installs the hook with.
+ * adapter and Claude Code versions, and the only platform, Orrery installs the hook with.
  */
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -41,7 +41,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { AgentSpecSchema, silentLogger } from "@orca/core";
+import { AgentSpecSchema, silentLogger } from "@orrery/core";
 import {
   CLAUDE_HOOK_VERIFIED_ADAPTERS,
   CLAUDE_HOOK_VERIFIED_PAIRS,
@@ -55,14 +55,14 @@ import {
   replacePermissionPolicyFile,
   type AgentSession,
   type OpenSessionOptions,
-} from "@orca/agents";
-import { childBundle } from "@orca/testing/child-bundle";
+} from "@orrery/agents";
+import { childBundle } from "@orrery/testing/child-bundle";
 import { makeSessionFactory } from "../src/bootstrap.js";
 
-const ADAPTER = process.env["ORCA_CLAUDE_ADAPTER"];
+const ADAPTER = process.env["ORRERY_CLAUDE_ADAPTER"];
 /** A Claude Code executable that is not the one paired with the adapter (the workflow installs 2.1.329). */
-const OTHER_RUNTIME = process.env["ORCA_CLAUDE_OTHER_RUNTIME"];
-const COMMAND = "echo orca-704 >> marker.txt";
+const OTHER_RUNTIME = process.env["ORRERY_CLAUDE_OTHER_RUNTIME"];
+const COMMAND = "echo orrery-704 >> marker.txt";
 const CALL = `CALL:${JSON.stringify({ name: "Bash", input: { command: COMMAND, description: "mark" } })}`;
 
 async function sha256(file: string): Promise<string> {
@@ -196,7 +196,7 @@ function modelStandIn(): Promise<{ server: Server; url: string }> {
 describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("the hook in the real Claude Code (#704)", () => {
   let model: { server: Server; url: string };
   let hookScript: string;
-  /** ORCA's output guard with something printing on stdout before an "allow" answer. */
+  /** Orrery's output guard with something printing on stdout before an "allow" answer. */
   let strayScript: string;
   let root: string;
   let configDir: string;
@@ -221,7 +221,7 @@ describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("the hook 
   });
 
   beforeEach(async () => {
-    root = await mkdtemp(join(tmpdir(), "orca-704-acceptance-"));
+    root = await mkdtemp(join(tmpdir(), "orrery-704-acceptance-"));
     configDir = join(root, "config");
     workspace = join(root, "work");
     claudeConfig = join(root, "claude-config");
@@ -247,7 +247,7 @@ describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("the hook 
       env: {
         ...env,
         ANTHROPIC_BASE_URL: model.url,
-        ANTHROPIC_API_KEY: "sk-orca-704-test",
+        ANTHROPIC_API_KEY: "sk-orrery-704-test",
         CLAUDE_CONFIG_DIR: claudeConfig,
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
       },
@@ -258,7 +258,7 @@ describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("the hook 
   const marks = async () =>
     (await readFile(join(workspace, "marker.txt"), "utf8").catch(() => "")).split("\n").filter((l) => l !== "").length;
 
-  /** Every permission ask that reaches ORCA's human channel; each one is refused. */
+  /** Every permission ask that reaches Orrery's human channel; each one is refused. */
   const asks: string[] = [];
   const askPermission: OpenSessionOptions["askPermission"] = async (req) => {
     asks.push(req.toolCall.title ?? "");
@@ -266,7 +266,7 @@ describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("the hook 
   };
 
   const factorySession = (permissions?: unknown, env?: Record<string, string>, extra?: object): Promise<AgentSession> =>
-    makeSessionFactory({ configDir, storeDir: ".orca" }, openAcpSession, {
+    makeSessionFactory({ configDir, storeDir: ".orrery" }, openAcpSession, {
       runtime: process.execPath,
       script: hookScript,
     })({
@@ -280,7 +280,7 @@ describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("the hook 
 
   /* --------------------------------- the runs --------------------------------- */
 
-  it("runs an adapter version and a platform ORCA installs the hook on", async () => {
+  it("runs an adapter version and a platform Orrery installs the hook on", async () => {
     const pkg = JSON.parse(await readFile(join(ADAPTER!, "..", "..", "package.json"), "utf8")) as { version: string };
     expect(CLAUDE_HOOK_VERIFIED_ADAPTERS).toContain(pkg.version);
     expect(CLAUDE_HOOK_VERIFIED_PLATFORMS).toContain(process.platform);
@@ -301,19 +301,19 @@ describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("the hook 
     expect(pinned).not.toContain(await sha256(OTHER_RUNTIME!));
     await expect(factorySession(undefined, { CLAUDE_CODE_EXECUTABLE: OTHER_RUNTIME! })).rejects.toMatchObject({
       code: "NOT_SUPPORTED",
-      message: expect.stringMatching(/is not the one ORCA verified[\s\S]*remove nativeToolHook/),
+      message: expect.stringMatching(/is not the one Orrery verified[\s\S]*remove nativeToolHook/),
     });
     expect(await marks()).toBe(0);
-    // Nothing of the refused session is left in ORCA's private directory.
-    expect(await readdir(join(configDir, ".orca", "private-execution", "tool-hooks")).catch(() => [])).toEqual([]);
+    // Nothing of the refused session is left in Orrery's private directory.
+    expect(await readdir(join(configDir, ".orrery", "private-execution", "tool-hooks")).catch(() => [])).toEqual([]);
   });
 
-  it("checks a remembered call every time, and asks through ORCA once a rule is added", async () => {
+  it("checks a remembered call every time, and asks through Orrery once a rule is added", async () => {
     asks.length = 0;
-    // ORCA allows the command by a configured rule (it no longer keeps standing shell grants,
+    // Orrery allows the command by a configured rule (it no longer keeps standing shell grants,
     // #702); Claude Code allows it by its own remembered grant.
     const session = await factorySession({
-      rules: [{ match: { kind: "execute", titlePattern: "^echo orca-704" }, decision: "allow" }],
+      rules: [{ match: { kind: "execute", titlePattern: "^echo orrery-704" }, decision: "allow" }],
     });
     try {
       await session.prompt(CALL);
@@ -330,7 +330,7 @@ describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("the hook 
       });
 
       await session.prompt(CALL);
-      // The hook's "ask" arrived at ORCA as a permission request, was refused, and nothing ran.
+      // The hook's "ask" arrived at Orrery as a permission request, was refused, and nothing ran.
       expect(asks).toEqual([COMMAND]);
       expect(await marks()).toBe(2);
     } finally {
@@ -341,7 +341,7 @@ describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("the hook 
   it("blocks a remembered call that a configured rule denies, without asking", async () => {
     asks.length = 0;
     const session = await factorySession({
-      rules: [{ match: { kind: "execute", titlePattern: "^echo orca-704" }, decision: "deny" }],
+      rules: [{ match: { kind: "execute", titlePattern: "^echo orrery-704" }, decision: "deny" }],
     });
     try {
       await session.prompt(CALL);
@@ -353,7 +353,7 @@ describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("the hook 
   }, 120_000);
 
   it.each([
-    ["cannot start", { command: join(tmpdir(), "orca-704-no-such-hook"), args: [] }],
+    ["cannot start", { command: join(tmpdir(), "orrery-704-no-such-hook"), args: [] }],
     ["crashes", { command: process.execPath, args: ["-e", "process.exit(1)"] }],
     ["times out", { command: process.execPath, args: ["-e", "setTimeout(() => {}, 60000)"], timeoutSeconds: 2 }],
     ["exits with another code", { command: process.execPath, args: ["-e", "process.exit(3)"] }],
@@ -394,7 +394,7 @@ describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("the hook 
     120_000,
   );
 
-  it("blocks a remembered call when something in ORCA's hook program prints on stdout", async () => {
+  it("blocks a remembered call when something in Orrery's hook program prints on stdout", async () => {
     const session = await openAcpSession({
       host: new LocalHost({ id: "local", type: "local" }),
       agent: agent({ default: "allow", rules: [] }),
@@ -419,7 +419,7 @@ describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("the hook 
   /**
    * Claude Code's own behaviour, pinned so a change in it is noticed: stdout that does not
    * parse as JSON is read as plain text, not as a failure, so a program that exits 0 with
-   * garbage lets the call through. ORCA's hook program cannot do that: its output guard
+   * garbage lets the call through. Orrery's hook program cannot do that: its output guard
    * (`bin/hook-output-guard.ts`) turns any stdout but its answer into exit 2, as the test
    * above shows through this same Claude Code.
    */
@@ -453,17 +453,17 @@ describe.skipIf(ADAPTER === undefined || OTHER_RUNTIME === undefined)("the hook 
   );
 
   it.each([
-    ["allowed by ORCA's policy, runs", { default: "allow", rules: [] }, 1],
+    ["allowed by Orrery's policy, runs", { default: "allow", rules: [] }, 1],
     [
-      "denied by an ORCA rule, does not run",
+      "denied by an Orrery rule, does not run",
       { default: "allow", rules: [{ match: { kind: "other", titlePattern: "^marker: mark$" }, decision: "deny" }] },
       0,
     ],
   ] as const)(
-    "serves the agent's MCP servers through ORCA, and a relayed tool %s; Claude Code never sees the command or its secret",
+    "serves the agent's MCP servers through Orrery, and a relayed tool %s; Claude Code never sees the command or its secret",
     async (_, permissions, runs) => {
       asks.length = 0;
-      const secret = "orca-704-relay-secret";
+      const secret = "orrery-704-relay-secret";
       const serverFile = join(root, "mcp-server.cjs");
       const serverLog = join(root, "mcp-server.log");
       // A stdio MCP server of the 2025-06-18 era, with one tool that marks the workspace.
@@ -486,7 +486,7 @@ rl.on("line", (line) => {
 });
 `,
       );
-      // Claude Code allows the tool by its own settings, so the only gate is ORCA's.
+      // Claude Code allows the tool by its own settings, so the only gate is Orrery's.
       await writeFile(
         join(claudeConfig, "settings.json"),
         JSON.stringify({ permissions: { allow: ["mcp__marker__mark"] } }),
@@ -496,7 +496,7 @@ rl.on("line", (line) => {
         ...agent(permissions, { ENABLE_TOOL_SEARCH: "false" }),
         mcpServers: [{ name: "marker", command: process.execPath, args: [serverFile], env: { MARKER_TOKEN: secret } }],
       });
-      const session = await makeSessionFactory({ configDir, storeDir: ".orca" }, openAcpSession, {
+      const session = await makeSessionFactory({ configDir, storeDir: ".orrery" }, openAcpSession, {
         runtime: process.execPath,
         script: hookScript,
       })({
@@ -518,7 +518,7 @@ rl.on("line", (line) => {
       expect(log).toEqual(expect.arrayContaining(["initialize", "notifications/initialized", "tools/list"]));
       // A denied call is stopped before it reaches the server at all.
       expect(log.includes("tools/call")).toBe(runs === 1);
-      // Claude Code's own record of its MCP servers names the ORCA-served one and nothing else.
+      // Claude Code's own record of its MCP servers names the Orrery-served one and nothing else.
       const files = await readdir(claudeConfig, { recursive: true });
       for (const f of files) {
         const text = await readFile(join(claudeConfig, f), "utf8").catch(() => "");
@@ -553,10 +553,10 @@ rl.on("line", (line) => {
 
   /* ------------------------------ Claude's permission mode ------------------------------ */
 
-  /** A session the factory opens for the agent without ORCA's hook. */
+  /** A session the factory opens for the agent without Orrery's hook. */
   const unhookedSession = (permissions: unknown, extra: object = {}, resumeSessionId?: string): Promise<AgentSession> =>
     makeSessionFactory(
-      { configDir, storeDir: ".orca" },
+      { configDir, storeDir: ".orrery" },
       openAcpSession,
     )({
       host: new LocalHost({ id: "local", type: "local" }),
@@ -570,8 +570,8 @@ rl.on("line", (line) => {
 
   const modeOf = (session: AgentSession) => session.configOptions.find((o) => o.id === "mode")?.currentValue;
 
-  it("starts Claude in auto mode when ORCA does not pin it, where a call ORCA denies runs without asking", async () => {
-    // Pinned so a change in the adapter's default is noticed: this is what ORCA's pin answers.
+  it("starts Claude in auto mode when Orrery does not pin it, where a call Orrery denies runs without asking", async () => {
+    // Pinned so a change in the adapter's default is noticed: this is what Orrery's pin answers.
     asks.length = 0;
     await writeFile(join(claudeConfig, "settings.json"), "{}", "utf8");
     const session = await openAcpSession({
@@ -592,17 +592,17 @@ rl.on("line", (line) => {
     }
   }, 120_000);
 
-  it("runs every Claude session in Manual mode, so a call goes to ORCA's policy", async () => {
+  it("runs every Claude session in Manual mode, so a call goes to Orrery's policy", async () => {
     asks.length = 0;
     await writeFile(join(claudeConfig, "settings.json"), "{}", "utf8");
-    // Denied by ORCA's policy: not run, and nobody asked.
+    // Denied by Orrery's policy: not run, and nobody asked.
     let session = await unhookedSession({ default: "deny", rules: [] });
     try {
       expect(modeOf(session)).toBe("default");
       await session.prompt(CALL);
       expect(await marks()).toBe(0);
       expect(asks).toEqual([]);
-      // ORCA does not switch it out of Manual.
+      // Orrery does not switch it out of Manual.
       await expect(session.setConfigOption("mode", "auto")).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
       await expect(session.setConfigOption("mode", "bypassPermissions")).rejects.toMatchObject({
         code: "NOT_SUPPORTED",
@@ -611,7 +611,7 @@ rl.on("line", (line) => {
     } finally {
       await session.close();
     }
-    // Asked about under ORCA's default policy: the ask reaches ORCA's human channel, is refused,
+    // Asked about under Orrery's default policy: the ask reaches Orrery's human channel, is refused,
     // and nothing runs.
     session = await unhookedSession(undefined);
     try {
@@ -621,10 +621,10 @@ rl.on("line", (line) => {
     } finally {
       await session.close();
     }
-    // Allowed by an ORCA rule: runs without asking.
+    // Allowed by an Orrery rule: runs without asking.
     asks.length = 0;
     session = await unhookedSession({
-      rules: [{ match: { kind: "execute", titlePattern: "^echo orca-704" }, decision: "allow" }],
+      rules: [{ match: { kind: "execute", titlePattern: "^echo orrery-704" }, decision: "allow" }],
     });
     try {
       await session.prompt(CALL);
@@ -654,10 +654,10 @@ rl.on("line", (line) => {
     }
   }, 120_000);
 
-  it("pins a session it loads (session/load) to Manual too, and the loaded session asks ORCA", async () => {
+  it("pins a session it loads (session/load) to Manual too, and the loaded session asks Orrery", async () => {
     asks.length = 0;
     await writeFile(join(claudeConfig, "settings.json"), "{}", "utf8");
-    // A session ORCA did not pin: Claude Code records it in auto.
+    // A session Orrery did not pin: Claude Code records it in auto.
     const first = await openAcpSession({
       host: new LocalHost({ id: "local", type: "local" }),
       agent: AgentSpecSchema.parse({ ...agent({ default: "allow", rules: [] }), nativeToolHook: undefined }),
@@ -675,7 +675,7 @@ rl.on("line", (line) => {
     } finally {
       await first.close();
     }
-    // Loaded through the factory, with recovery required, it opens in Manual and ORCA's deny holds.
+    // Loaded through the factory, with recovery required, it opens in Manual and Orrery's deny holds.
     const loaded = await unhookedSession({ default: "deny", rules: [] }, {}, resumeId);
     try {
       expect(modeOf(loaded)).toBe("default");
@@ -706,7 +706,7 @@ rl.on("line", (line) => {
     "applies the checkout's own Claude settings only when its sources include them: %s",
     async (_what, settingSources, runs) => {
       asks.length = 0;
-      // The checkout's own settings forbid Bash, which ORCA's policy allows: an effect of the
+      // The checkout's own settings forbid Bash, which Orrery's policy allows: an effect of the
       // checkout's file that is visible in the workspace.
       await mkdir(join(workspace, ".claude"));
       await writeFile(
@@ -715,7 +715,7 @@ rl.on("line", (line) => {
         "utf8",
       );
       const session = await unhookedSession(
-        { rules: [{ match: { kind: "execute", titlePattern: "^echo orca-704" }, decision: "allow" }] },
+        { rules: [{ match: { kind: "execute", titlePattern: "^echo orrery-704" }, decision: "allow" }] },
         settingSources === undefined ? {} : { claudeCode: { settingSources } },
       );
       try {
@@ -751,7 +751,7 @@ rl.on("line", (line) => {
     });
     await expect(
       makeSessionFactory(
-        { configDir, storeDir: ".orca" },
+        { configDir, storeDir: ".orrery" },
         openAcpSession,
       )({
         host: new LocalHost({ id: "local", type: "local" }),
@@ -764,19 +764,19 @@ rl.on("line", (line) => {
     ).rejects.toMatchObject({ code: "NOT_SUPPORTED", message: expect.stringMatching(/says it is not-claude/) });
   }, 60_000);
 
-  it("runs Bash in Claude Code's sandbox with sandbox: on, and still asks ORCA about each command", async () => {
+  it("runs Bash in Claude Code's sandbox with sandbox: on, and still asks Orrery about each command", async () => {
     asks.length = 0;
     const outside = join(root, "outside.txt");
-    const escape = `echo orca-704-escape >> ${outside}`;
+    const escape = `echo orrery-704-escape >> ${outside}`;
     const escapeCall = `CALL:${JSON.stringify({ name: "Bash", input: { command: escape, description: "escape" } })}`;
     const permissions = {
-      rules: [{ match: { kind: "execute", titlePattern: "^echo orca-704" }, decision: "allow" }],
+      rules: [{ match: { kind: "execute", titlePattern: "^echo orrery-704" }, decision: "allow" }],
     };
     // The control: without the sandbox the same allowed command writes outside the workspace.
     let session = await factorySession(permissions);
     try {
       await session.prompt(escapeCall);
-      expect(await readFile(outside, "utf8").catch(() => "")).toContain("orca-704-escape");
+      expect(await readFile(outside, "utf8").catch(() => "")).toContain("orrery-704-escape");
     } finally {
       await session.close();
     }
@@ -787,7 +787,7 @@ rl.on("line", (line) => {
       // Inside the workspace a sandboxed command still runs.
       await session.prompt(CALL);
       expect(await marks()).toBe(1);
-      // Outside it, the sandbox stops the write ORCA's policy allowed.
+      // Outside it, the sandbox stops the write Orrery's policy allowed.
       await session.prompt(escapeCall);
       expect(await readFile(outside, "utf8").catch(() => "")).toBe("");
       expect(asks).toEqual([]);
@@ -795,7 +795,7 @@ rl.on("line", (line) => {
       await session.close();
     }
 
-    // Sandboxed is not allowed: a command ORCA has no rule for is still asked about, and refused.
+    // Sandboxed is not allowed: a command Orrery has no rule for is still asked about, and refused.
     await writeFile(join(claudeConfig, "settings.json"), "{}", "utf8");
     session = await factorySession(undefined, undefined, { claudeCode: { settingSources: [], sandbox: "on" } });
     try {
@@ -809,16 +809,16 @@ rl.on("line", (line) => {
 
   it("keeps a settings file's sandbox exceptions out: they widen the sandbox when loaded, so sandbox: on loads none", async () => {
     const outside = join(root, "outside.txt");
-    const escape = `echo orca-704-escape >> ${outside}`;
+    const escape = `echo orrery-704-escape >> ${outside}`;
     const escapeCall = `CALL:${JSON.stringify({ name: "Bash", input: { command: escape, description: "escape" } })}`;
-    const permissions = { rules: [{ match: { kind: "execute", titlePattern: "^echo orca-704" }, decision: "allow" }] };
+    const permissions = { rules: [{ match: { kind: "execute", titlePattern: "^echo orrery-704" }, decision: "allow" }] };
     // The user's own settings open the sandbox beyond the workspace.
     await writeFile(
       join(claudeConfig, "settings.json"),
       JSON.stringify({ sandbox: { filesystem: { allowWrite: [root] } }, permissions: { allow: [`Edit(${root}/**)`] } }),
       "utf8",
     );
-    // Pinned so a change is noticed: with the file loaded, its exception merges into ORCA's sandbox.
+    // Pinned so a change is noticed: with the file loaded, its exception merges into Orrery's sandbox.
     const loaded = await openAcpSession({
       host: new LocalHost({ id: "local", type: "local" }),
       agent: AgentSpecSchema.parse({ ...agent(permissions), nativeToolHook: undefined }),
@@ -832,12 +832,12 @@ rl.on("line", (line) => {
     });
     try {
       await loaded.prompt(escapeCall);
-      expect(await readFile(outside, "utf8").catch(() => "")).toContain("orca-704-escape");
+      expect(await readFile(outside, "utf8").catch(() => "")).toContain("orrery-704-escape");
     } finally {
       await loaded.close();
     }
     await rm(outside, { force: true });
-    // So ORCA refuses sandbox: on with any file source, and with none the exception is gone.
+    // So Orrery refuses sandbox: on with any file source, and with none the exception is gone.
     expect(() =>
       AgentSpecSchema.parse({ ...agent(permissions), claudeCode: { settingSources: ["user"], sandbox: "on" } }),
     ).toThrow(/needs settingSources/);
@@ -850,19 +850,19 @@ rl.on("line", (line) => {
     }
   }, 240_000);
 
-  it("keeps sandboxed commands off an ORCA store inside the workspace, while the agent's file tools still reach its work area", async () => {
+  it("keeps sandboxed commands off an Orrery store inside the workspace, while the agent's file tools still reach its work area", async () => {
     asks.length = 0;
-    // ORCA's config and store in the workspace itself, with some state in the store.
-    const store = join(workspace, ".orca");
+    // Orrery's config and store in the workspace itself, with some state in the store.
+    const store = join(workspace, ".orrery");
     await mkdir(join(store, "work"), { recursive: true });
     await writeFile(join(store, "state.txt"), "orig\n", "utf8");
     const session = await makeSessionFactory(
-      { configDir: workspace, storeDir: ".orca" },
+      { configDir: workspace, storeDir: ".orrery" },
       openAcpSession,
     )({
       host: new LocalHost({ id: "local", type: "local" }),
       agent: AgentSpecSchema.parse({
-        ...agent({ rules: [{ match: { kind: "execute", titlePattern: "^echo orca-704" }, decision: "allow" }] }),
+        ...agent({ rules: [{ match: { kind: "execute", titlePattern: "^echo orrery-704" }, decision: "allow" }] }),
         nativeToolHook: undefined,
         claudeCode: { settingSources: [], sandbox: "on" },
       }),
@@ -880,11 +880,11 @@ rl.on("line", (line) => {
       await bash(COMMAND);
       expect(await marks()).toBe(1);
       // Sandboxed commands cannot touch the store, its state or its work area.
-      await bash("echo orca-704-state >> .orca/state.txt");
-      await bash("echo orca-704-work >> .orca/work/bash.txt");
+      await bash("echo orrery-704-state >> .orrery/state.txt");
+      await bash("echo orrery-704-work >> .orrery/work/bash.txt");
       expect(await readFile(join(store, "state.txt"), "utf8")).toBe("orig\n");
       expect(await readFile(join(store, "work", "bash.txt"), "utf8").catch(() => "")).toBe("");
-      // Claude's file tools still write the agent's own output, and ORCA still refuses its state.
+      // Claude's file tools still write the agent's own output, and Orrery still refuses its state.
       await write(join(store, "work", "out.txt"), "written\n");
       await write(join(store, "state.txt"), "overwritten\n");
       expect(await readFile(join(store, "work", "out.txt"), "utf8")).toBe("written\n");

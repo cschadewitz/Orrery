@@ -16,8 +16,8 @@
  * - **can this app write, and if not, why not** — which is a question about the connection
  *   *and* about what the daemon said it could do.
  */
-import type { ConnectionState } from "@orca/design";
-import type { DaemonCapability } from "@orca/protocol";
+import type { ConnectionState } from "@orrery/design";
+import type { DaemonCapability } from "@orrery/protocol";
 import type { ConnectionSnapshot } from "../../src/bridge.js";
 
 /** The snapshot as the chrome holds it: `since` parsed once, `capabilities` never undefined. */
@@ -29,7 +29,7 @@ export interface Connection {
   versions?: { app: string; daemon: string };
   /** The daemon is one protocol major behind this app, inside its window (#880). */
   olderProtocol?: boolean;
-  orcaVersion?: string;
+  orreryVersion?: string;
   /** What the daemon said it can do; empty until it has said, which is not an error. */
   capabilities: readonly DaemonCapability[];
   /**
@@ -48,7 +48,7 @@ export function toConnection(snapshot: ConnectionSnapshot): Connection {
     ...(snapshot.eventCursor !== undefined ? { eventCursor: snapshot.eventCursor } : {}),
     ...(snapshot.versions !== undefined ? { versions: snapshot.versions } : {}),
     ...(snapshot.olderProtocol ? { olderProtocol: true } : {}),
-    ...(snapshot.orcaVersion !== undefined ? { orcaVersion: snapshot.orcaVersion } : {}),
+    ...(snapshot.orreryVersion !== undefined ? { orreryVersion: snapshot.orreryVersion } : {}),
   };
 }
 
@@ -96,7 +96,7 @@ export const CONTROL_CAPABILITY: DaemonCapability = "runs.control";
  * unable to write just now, and docs/design/40-connection-states.md draws them differently
  * on purpose: "writes are *absent*, not disabled — a screen with no cancel button reads as
  * a viewer; a screen with a greyed cancel button reads as broken". Those two are file mode,
- * and a daemon that never offered the control methods at all (`orca serve --read-only`
+ * and a daemon that never offered the control methods at all (`orrery serve --read-only`
  * leaves them out of the dispatch table *and* out of `hello.methods`).
  *
  * The other three — reconnecting, disconnected, a version mismatch — are a daemon that

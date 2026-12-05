@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { RunsAdmitParamsSchema, RunsAdmitResultSchema } from "@orca/protocol";
+import { RunsAdmitParamsSchema, RunsAdmitResultSchema } from "@orrery/protocol";
 import type {
   CheckoutEvidence,
   FieldShape,

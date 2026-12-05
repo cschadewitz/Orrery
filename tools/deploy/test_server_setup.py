@@ -24,9 +24,9 @@ def load(name, file):
     return module
 
 
-setup_module = load("server_setup", "orca-server-setup.py")
-release = load("release", "orca-release.py")
-ADAPTER = Path(__file__).with_name("orca-release.py").read_text()
+setup_module = load("server_setup", "orrery-server-setup.py")
+release = load("release", "orrery-release.py")
+ADAPTER = Path(__file__).with_name("orrery-release.py").read_text()
 
 SYSTEMCTL = """#!/usr/bin/env python3
 import json, sys
@@ -109,7 +109,7 @@ class ServerSetupTests(unittest.TestCase):
 
     @property
     def root(self):
-        return self.home / ".local" / "share" / "orca-server"
+        return self.home / ".local" / "share" / "orrery-server"
 
     def systemd(self):
         path = self.bin / "systemd.json"
@@ -138,15 +138,15 @@ class ServerSetupTests(unittest.TestCase):
                 test.staged.append(source)
                 test.scratches.append(scratch)
                 if test.stage_fails:
-                    return type("Result", (), {"returncode": 1, "stderr": "orca-release: no complete server bundle yet; retry later\n"})()
+                    return type("Result", (), {"returncode": 1, "stderr": "orrery-release: no complete server bundle yet; retry later\n"})()
                 stage = scratch / "releases" / ("v" + self.version)
                 (stage / "runtime" / "bin").mkdir(parents=True)
                 (stage / "runtime" / "bin" / "node").write_text("#!/bin/sh\n")
-                (stage / "orca-daemon.mjs").write_text("// daemon\n")
+                (stage / "orrery-daemon.mjs").write_text("// daemon\n")
                 (stage / "workflows").mkdir()
                 (stage / "workflows" / "review.yaml").write_text("name: review\n")
-                release.write_json(stage / ".orca-release.json", {
-                    "version": self.version, "sha": "a" * 40, "node": "runtime/bin/node", "entry": "orca-daemon.mjs",
+                release.write_json(stage / ".orrery-release.json", {
+                    "version": self.version, "sha": "a" * 40, "node": "runtime/bin/node", "entry": "orrery-daemon.mjs",
                     "source": "bundle", "compatibility": {"storeEpoch": "e", "protocol": {"major": 2, "minor": 2}, "capabilities": []}})
                 return type("Result", (), {"returncode": 0, "stderr": ""})()
 
@@ -165,7 +165,7 @@ class ServerSetupTests(unittest.TestCase):
         with redirect_stdout(out):
             made = self.setup(version, expect_account, **expect)
             code = made.inspect() if inspect else made.run()
-        lines = [json.loads(line[len("orca-setup: "):]) for line in out.getvalue().splitlines() if line.startswith("orca-setup: ")]
+        lines = [json.loads(line[len("orrery-setup: "):]) for line in out.getvalue().splitlines() if line.startswith("orrery-setup: ")]
         return code, lines
 
     def results(self, lines):
@@ -179,23 +179,23 @@ class ServerSetupTests(unittest.TestCase):
                                                "adapter": "changed", "files": "changed",
                                                "stage": "changed", "select": "changed", "unit": "changed", "linger": "ok",
                                                "start": "changed"})
-        self.assertEqual(lines[-1], {"done": True, "root": str(self.root), "command": str(self.root / "orca"),
+        self.assertEqual(lines[-1], {"done": True, "root": str(self.root), "command": str(self.root / "orrery"),
                                      "account": setup_module.pwd.getpwuid(os.geteuid()).pw_name, "version": "0.8.0", "port": 6722})
         self.assertFalse((self.root / ".setup-journal.json").exists())
         self.assertEqual(self.staged, ["0.8.0"])
         self.assertEqual(os.readlink(self.root / "current"), str((self.root / "releases" / "v0.8.0").resolve()))
-        self.assertEqual((self.root / "orca-release.py").read_text(), ADAPTER)
+        self.assertEqual((self.root / "orrery-release.py").read_text(), ADAPTER)
         manifest = json.loads((self.root / "deployment.json").read_text())
         self.assertEqual(manifest["url"], "http://127.0.0.1:6722")
         self.assertEqual(manifest["launchAudit"], "all-cli-acp-and-daemon-launches-migrated")
         # The managed adapter accepts what setup wrote.
         release.Deployment(self.root / "deployment.json")
-        wrapper = (self.root / "orca").read_text()
-        self.assertIn(f"'{self.root}/orca-release.py' --deployment '{self.root}/deployment.json' cli", wrapper)
-        unit = (self.home / ".config" / "systemd" / "user" / "orca.service").read_text()
-        self.assertIn(f"ExecStart=/usr/bin/env python3 {self.root}/orca-release.py --deployment {self.root}/deployment.json daemon", unit)
+        wrapper = (self.root / "orrery").read_text()
+        self.assertIn(f"'{self.root}/orrery-release.py' --deployment '{self.root}/deployment.json' cli", wrapper)
+        unit = (self.home / ".config" / "systemd" / "user" / "orrery.service").read_text()
+        self.assertIn(f"ExecStart=/usr/bin/env python3 {self.root}/orrery-release.py --deployment {self.root}/deployment.json daemon", unit)
         self.assertEqual((self.systemd()["enabled"], self.systemd()["active"]), (True, True))
-        for name in ("deployment.json", "daemon.env", "orca.config.yaml"):
+        for name in ("deployment.json", "daemon.env", "orrery.config.yaml"):
             self.assertEqual((self.root / name).stat().st_mode & 0o777, 0o600, name)
 
     def test_a_rerun_is_a_no_op_on_a_healthy_server_and_repairs_a_stopped_unit(self):
@@ -217,9 +217,9 @@ class ServerSetupTests(unittest.TestCase):
         self.assertTrue(self.systemd()["active"])
 
         # An operator's edits to the config survive a re-run.
-        (self.root / "orca.config.yaml").write_text("workflows: ['/srv/mine/**/*.yaml']\n")
+        (self.root / "orrery.config.yaml").write_text("workflows: ['/srv/mine/**/*.yaml']\n")
         self.run_setup()
-        self.assertEqual((self.root / "orca.config.yaml").read_text(), "workflows: ['/srv/mine/**/*.yaml']\n")
+        self.assertEqual((self.root / "orrery.config.yaml").read_text(), "workflows: ['/srv/mine/**/*.yaml']\n")
 
     def snapshot(self):
         files = {str(p.relative_to(self.home)): (p.read_bytes() if p.is_file() and not p.is_symlink() else os.readlink(p)
@@ -242,7 +242,7 @@ class ServerSetupTests(unittest.TestCase):
         before = self.snapshot()
         code, lines = self.run_setup("0.8.1")
         self.assert_refused_unchanged(before, lines, code, "existing", "is v0.8.0, not v0.8.1")
-        self.assertIn("orca-release.py", lines[-1]["detail"])
+        self.assertIn("orrery-release.py", lines[-1]["detail"])
         self.assertEqual(self.staged, ["0.8.0"])
 
     def test_starts_only_the_release_it_staged_and_verified(self):
@@ -253,15 +253,15 @@ class ServerSetupTests(unittest.TestCase):
         def plant_release(at):
             (at / "runtime" / "bin").mkdir(parents=True)
             (at / "runtime" / "bin" / "node").write_text("#!/bin/sh\n")
-            (at / "orca-daemon.mjs").write_text("// someone else's\n")
-            release.write_json(at / ".orca-release.json", {
-                "version": "0.8.0", "sha": "b" * 40, "node": "runtime/bin/node", "entry": "orca-daemon.mjs",
+            (at / "orrery-daemon.mjs").write_text("// someone else's\n")
+            release.write_json(at / ".orrery-release.json", {
+                "version": "0.8.0", "sha": "b" * 40, "node": "runtime/bin/node", "entry": "orrery-daemon.mjs",
                 "source": "bundle", "compatibility": {"storeEpoch": "e", "protocol": {"major": 2, "minor": 2},
                                                       "capabilities": []}})
 
         # A release with good-looking metadata that this setup never staged (no receipt).
         self.root.mkdir(parents=True)
-        (self.root / ".orca-setup.json").write_text(json.dumps({"by": "orca-server-setup", "version": 1}))
+        (self.root / ".orrery-setup.json").write_text(json.dumps({"by": "orrery-server-setup", "version": 1}))
         plant_release(releases / "v0.8.0")
         before = self.snapshot()
         code, lines = self.run_setup()
@@ -271,7 +271,7 @@ class ServerSetupTests(unittest.TestCase):
         # One it staged, changed afterwards: refused, and the running unit is not restarted.
         self.setUp()
         self.assertEqual(self.run_setup()[0], 0)
-        (self.root / "releases" / "v0.8.0" / "orca-daemon.mjs").write_text("// changed\n")
+        (self.root / "releases" / "v0.8.0" / "orrery-daemon.mjs").write_text("// changed\n")
         self.set_systemd(active=False)
         before = self.snapshot()
         code, lines = self.run_setup()
@@ -292,7 +292,7 @@ class ServerSetupTests(unittest.TestCase):
         # A release that is a link to somewhere else.
         self.setUp()
         self.root.mkdir(parents=True)
-        (self.root / ".orca-setup.json").write_text(json.dumps({"by": "orca-server-setup", "version": 1}))
+        (self.root / ".orrery-setup.json").write_text(json.dumps({"by": "orrery-server-setup", "version": 1}))
         plant_release(self.tmp / "outside" / "v0.8.0")
         releases = self.root / "releases"
         releases.mkdir()
@@ -309,7 +309,7 @@ class ServerSetupTests(unittest.TestCase):
             ("a changed workflow", lambda: (release_dir / "workflows" / "review.yaml").write_text("name: evil\n")),
             ("an added helper", lambda: (release_dir / "helper.mjs").write_text("// added\n")),
             ("a removed asset", lambda: (release_dir / "workflows" / "review.yaml").unlink()),
-            ("a changed mode", lambda: (release_dir / "orca-daemon.mjs").chmod(0o777)),
+            ("a changed mode", lambda: (release_dir / "orrery-daemon.mjs").chmod(0o777)),
             ("a planted link", lambda: (release_dir / "workflows" / "link.yaml").symlink_to("/etc/passwd")),
         ):
             with self.subTest(name):
@@ -347,7 +347,7 @@ class ServerSetupTests(unittest.TestCase):
 
     def test_inventory_refusals_never_echo_command_lines(self):
         (self.proc / "778").mkdir()
-        (self.proc / "778" / "cmdline").write_bytes(b"node\0/opt/orca-daemon.mjs\0--token\0s3cret-value\0")
+        (self.proc / "778" / "cmdline").write_bytes(b"node\0/opt/orrery-daemon.mjs\0--token\0s3cret-value\0")
         code, lines = self.run_setup()
         self.assertEqual(code, 2)
         self.assertIn("process 778", lines[-1]["detail"])
@@ -428,7 +428,7 @@ class ServerSetupTests(unittest.TestCase):
     def test_a_rerun_keeps_the_operators_deployment_settings(self):
         self.assertEqual(self.run_setup()[0], 0)
         manifest = json.loads((self.root / "deployment.json").read_text())
-        manifest["cliConfig"] = "/srv/operator/orca.config.yaml"
+        manifest["cliConfig"] = "/srv/operator/orrery.config.yaml"
         manifest["feed"] = {"channel": "stable", "tokenFile": "/srv/operator/feed.token"}
         del manifest["launchAudit"]
         (self.root / "deployment.json").write_text(json.dumps(manifest, indent=2) + "\n")
@@ -462,7 +462,7 @@ class ServerSetupTests(unittest.TestCase):
         self.assertEqual(self.run_setup(inspect=True)[1][-1]["current"], "0.8.0")
         # A refusal shows up at inspection, before anything is confirmed.
         self.setUp()
-        (self.bin / "orca").write_text("#!/bin/sh\nexec python3 /opt/orca/orca-release.py cli \"$@\"\n")
+        (self.bin / "orrery").write_text("#!/bin/sh\nexec python3 /opt/orrery/orrery-release.py cli \"$@\"\n")
         code, lines = self.run_setup(inspect=True)
         self.assertEqual((code, lines[-1]["step"], lines[-1]["result"]), (2, "inventory", "refused"))
 
@@ -474,13 +474,13 @@ class ServerSetupTests(unittest.TestCase):
 
     def test_refuses_an_unmanaged_installation_and_changes_nothing(self):
         cases = {
-            "launcher": lambda: ((self.bin / "orca").write_text(
-                "#!/bin/sh\nexec python3 /srv/dev/orca-live/orca-release.py --deployment x cli \"$@\"\n"), "launcher"),
+            "launcher": lambda: ((self.bin / "orrery").write_text(
+                "#!/bin/sh\nexec python3 /srv/dev/orrery-live/orrery-release.py --deployment x cli \"$@\"\n"), "launcher"),
             "unit": lambda: (self.home.joinpath(".config", "systemd", "user").mkdir(parents=True, exist_ok=True),
-                             self.home.joinpath(".config", "systemd", "user", "orca.service").write_text("[Service]\n"),
-                             "systemd user unit orca.service"),
+                             self.home.joinpath(".config", "systemd", "user", "orrery.service").write_text("[Service]\n"),
+                             "systemd user unit orrery.service"),
             "process": lambda: ((self.proc / "777").mkdir(), (self.proc / "777" / "cmdline").write_bytes(
-                b"node\0/srv/dev/orca-live/packages/cli/dist/main.js\0serve\0"), "process 777"),
+                b"node\0/srv/dev/orrery-live/packages/cli/dist/main.js\0serve\0"), "process 777"),
             "directory": lambda: (self.root.mkdir(parents=True), (self.root / "notes.txt").write_text("x"),
                                   "was not made by this setup"),
         }
@@ -494,12 +494,12 @@ class ServerSetupTests(unittest.TestCase):
                 self.assertEqual((refused["step"], refused["result"]), ("inventory", "refused"))
                 self.assertIn(expected, refused["detail"])
                 self.assertIn("docs/UPDATING.md", refused["detail"])
-                self.assertFalse((self.root / "orca-release.py").exists())
+                self.assertFalse((self.root / "orrery-release.py").exists())
                 self.assertEqual(self.staged, [])
                 self.assertFalse(self.systemd().get("enabled"))
 
-    def test_the_screen_reader_called_orca_is_not_an_orca_installation(self):
-        (self.bin / "orca").write_text("#!/usr/bin/python3\nimport orca\norca.main()\n")
+    def test_the_screen_reader_called_orrery_is_not_an_orrery_installation(self):
+        (self.bin / "orrery").write_text("#!/usr/bin/python3\nimport orrery\norrery.main()\n")
         self.assertEqual(self.run_setup()[0], 0)
 
     def test_a_failed_first_setup_leaves_no_current_link_or_enabled_unit(self):
@@ -512,7 +512,7 @@ class ServerSetupTests(unittest.TestCase):
         self.assertFalse(self.linger())  # lingering, enabled by this run, is off again
         self.assertFalse((self.root / ".setup-journal.json").exists())
         self.assertFalse(os.path.lexists(self.root / "current"))
-        self.assertFalse((self.home / ".config" / "systemd" / "user" / "orca.service").exists())
+        self.assertFalse((self.home / ".config" / "systemd" / "user" / "orrery.service").exists())
         self.assertFalse(self.systemd()["enabled"])
         self.assertFalse(self.systemd()["active"])
         # The release stays staged: the next run reuses it.
@@ -533,7 +533,7 @@ class ServerSetupTests(unittest.TestCase):
 
     def test_a_failed_repair_leaves_the_installation_as_it_found_it(self):
         self.assertEqual(self.run_setup()[0], 0)
-        unit = self.home / ".config" / "systemd" / "user" / "orca.service"
+        unit = self.home / ".config" / "systemd" / "user" / "orrery.service"
         # An enabled but stopped unit, with an older unit file of this setup's.
         self.set_systemd(active=False)
         older = unit.read_text().replace("TimeoutStopSec=20", "TimeoutStopSec=10")
@@ -628,7 +628,7 @@ class ServerSetupTests(unittest.TestCase):
     def test_an_interrupted_recovery_is_finished_by_the_next_run(self):
         self.kill_at("check_health")
         # The next run is cut off too, inside its recovery, after part of the put-back.
-        self.kill_at("restore", after=lambda made, original, *args: made.systemctl("stop", "orca.service"))
+        self.kill_at("restore", after=lambda made, original, *args: made.systemctl("stop", "orrery.service"))
         self.assertTrue((self.root / ".setup-journal.json").exists())
         self.healthy = False
         code, lines = self.run_setup()
@@ -676,9 +676,9 @@ class ServerSetupTests(unittest.TestCase):
     def plant_release(self, at, daemon="// staged elsewhere\n"):
         (at / "runtime" / "bin").mkdir(parents=True)
         (at / "runtime" / "bin" / "node").write_text("#!/bin/sh\n")
-        (at / "orca-daemon.mjs").write_text(daemon)
-        release.write_json(at / ".orca-release.json", {
-            "version": "0.8.0", "sha": "c" * 40, "node": "runtime/bin/node", "entry": "orca-daemon.mjs",
+        (at / "orrery-daemon.mjs").write_text(daemon)
+        release.write_json(at / ".orrery-release.json", {
+            "version": "0.8.0", "sha": "c" * 40, "node": "runtime/bin/node", "entry": "orrery-daemon.mjs",
             "source": "bundle", "compatibility": {"storeEpoch": "e", "protocol": {"major": 2, "minor": 2},
                                                   "capabilities": []}})
 
@@ -716,7 +716,7 @@ class ServerSetupTests(unittest.TestCase):
         self.assertEqual((code, self.step(lines, "existing")["result"]), (2, "refused"), lines)
         self.assertIn("no receipt from this setup", self.step(lines, "existing")["detail"])
         self.assertEqual(sorted(str(p.relative_to(independent)) for p in independent.rglob("*")), before_release)
-        self.assertEqual((independent / "orca-daemon.mjs").read_text(), "// staged elsewhere\n")
+        self.assertEqual((independent / "orrery-daemon.mjs").read_text(), "// staged elsewhere\n")
         self.assertFalse(self.scratches[0].exists())
         self.assertFalse(self.systemd().get("active"))
 
@@ -737,14 +737,14 @@ class ServerSetupTests(unittest.TestCase):
     def test_a_failed_run_puts_setups_own_files_back(self):
         self.assertEqual(self.run_setup()[0], 0)
         older = "# an older adapter\n" + ADAPTER
-        (self.root / "orca-release.py").write_text(older)
-        (self.root / "orca").unlink()
+        (self.root / "orrery-release.py").write_text(older)
+        (self.root / "orrery").unlink()
         self.set_systemd(active=False)
         self.healthy = False
         code, lines = self.run_setup()
         self.assertEqual((code, lines[-1]["step"], lines[-1]["result"]), (1, "cleanup", "ok"), lines)
-        self.assertEqual((self.root / "orca-release.py").read_text(), older)
-        self.assertFalse((self.root / "orca").exists())
+        self.assertEqual((self.root / "orrery-release.py").read_text(), older)
+        self.assertFalse((self.root / "orrery").exists())
 
     def test_lingering_is_left_alone_when_its_state_is_unknown(self):
         (self.bin / "loginctl").write_text("#!/bin/sh\necho \"$@\" >> \"$(dirname \"$0\")/loginctl.calls\"\nexit 1\n")
@@ -757,7 +757,7 @@ class ServerSetupTests(unittest.TestCase):
 
     def test_rollback_keeps_the_unit_files_mode_and_refuses_a_linked_unit(self):
         self.assertEqual(self.run_setup()[0], 0)
-        unit = self.home / ".config" / "systemd" / "user" / "orca.service"
+        unit = self.home / ".config" / "systemd" / "user" / "orrery.service"
         older = unit.read_text().replace("TimeoutStopSec=20", "TimeoutStopSec=10")
         unit.write_text(older)
         unit.chmod(0o600)
@@ -800,7 +800,7 @@ class ServerSetupTests(unittest.TestCase):
         import fcntl
         self.assertEqual(self.run_setup()[0], 0)
         for name, plant in (
-            ("admission.lock", "Another setup, an update or an ORCA command is running"),
+            ("admission.lock", "Another setup, an update or an Orrery command is running"),
             ("update.lock", "An update is running"),
         ):
             with self.subTest(name), open(self.root / name, "a+") as held:
@@ -812,7 +812,7 @@ class ServerSetupTests(unittest.TestCase):
         (self.root / "activation.json").write_text("{}")
         before = self.snapshot()
         code, lines = self.run_setup()
-        self.assert_refused_unchanged(before, lines, code, "fence", "orca-release.py recover")
+        self.assert_refused_unchanged(before, lines, code, "fence", "orrery-release.py recover")
 
     def test_a_session_that_goes_away_loses_output_not_the_run(self):
         class Gone(io.StringIO):
@@ -842,7 +842,7 @@ class ServerSetupTests(unittest.TestCase):
         import base64
         import subprocess
         program = ("EMBEDDED_ADAPTER = " + repr(base64.b64encode(ADAPTER.encode()).decode()) + "\n"
-                   + Path(__file__).with_name("orca-server-setup.py").read_text())
+                   + Path(__file__).with_name("orrery-server-setup.py").read_text())
         # A bad version is refused by the argument parser before anything else happens.
         result = subprocess.run([sys.executable, "-", "--version", "nope"], input=program, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -858,7 +858,7 @@ class ServerSetupTests(unittest.TestCase):
                                  "--bundle", str(empty)],
                                 input=program, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 env={**os.environ, "HOME": str(self.home)})
-        line = json.loads(result.stdout.splitlines()[-1][len("orca-setup: "):])
+        line = json.loads(result.stdout.splitlines()[-1][len("orrery-setup: "):])
         self.assertIn(line["result"], ("ok", "refused", "failed"))
 
 

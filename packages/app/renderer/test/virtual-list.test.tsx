@@ -10,7 +10,7 @@
  *
  * - **the cascade**, as a stylesheet binding `--row-h` on the scroller with a
  *   `data-density="compact"` variant, exactly as `components.css` binds it on
- *   `.orca-surface`. happy-dom does not inherit custom properties down the tree, which the
+ *   `.orrery-surface`. happy-dom does not inherit custom properties down the tree, which the
  *   real cascade does, so the binding is written onto the element the substrate reads;
  * - **the viewport**, as a `clientHeight` on the scroller element.
  *
@@ -65,7 +65,7 @@ function Fixture({
   const [selected, setSelected] = useState<number | undefined>(undefined);
 
   return (
-    <div className="orca-surface" data-surface="proof">
+    <div className="orrery-surface" data-surface="proof">
       <VirtualList
         label={label}
         items={items}
@@ -74,7 +74,7 @@ function Fixture({
         scope={scope}
         {...(ticks ? { ticks } : {})}
         rowId={(item) => item}
-        rowClassName={(_item, _index, isSelected) => `orca-tree-row${isSelected ? " orca-tree-row--selected" : ""}`}
+        rowClassName={(_item, _index, isSelected) => `orrery-tree-row${isSelected ? " orrery-tree-row--selected" : ""}`}
         renderRow={(item) => <span className="proof-row__name">{item}</span>}
         selectedIndex={selected}
         onSelect={setSelected}
@@ -98,7 +98,7 @@ function renderList(props: ListProps): Harness {
 const options = (): HTMLElement[] => screen.queryAllByRole("option");
 const listbox = (): HTMLElement => screen.getByRole("listbox", { name: "Rows" });
 const rowsElement = (): HTMLElement => listbox();
-const scroller = (): HTMLElement => document.querySelector<HTMLElement>(".orca-list__scroller")!;
+const scroller = (): HTMLElement => document.querySelector<HTMLElement>(".orrery-list__scroller")!;
 const mounted = (index: number): HTMLElement | null => document.getElementById(`row-${index}`);
 
 /** A bare key on the list, as the keyboard map reads it: `code` for letters, `key` for the rest. */
@@ -120,8 +120,8 @@ describe("a measured list", () => {
   beforeEach(() => {
     cascade = document.createElement("style");
     cascade.textContent = `
-      .orca-list__scroller { --row-h: ${ROW}px; }
-      [data-density="compact"] .orca-list__scroller { --row-h: ${COMPACT_ROW}px; }
+      .orrery-list__scroller { --row-h: ${ROW}px; }
+      [data-density="compact"] .orrery-list__scroller { --row-h: ${COMPACT_ROW}px; }
     `;
     document.head.append(cascade);
 
@@ -129,7 +129,7 @@ describe("a measured list", () => {
     Object.defineProperty(window.HTMLElement.prototype, "clientHeight", {
       configurable: true,
       get(this: HTMLElement) {
-        return this.classList.contains("orca-list__scroller") ? VIEWPORT : 0;
+        return this.classList.contains("orrery-list__scroller") ? VIEWPORT : 0;
       },
     });
   });
@@ -200,7 +200,7 @@ describe("a measured list", () => {
   it("counts a two-line row as two row heights, because it is a variant and not a row that grew", () => {
     renderList({ count: 200, variant: "two-line" });
 
-    expect(document.querySelector(".orca-list--two-line")).not.toBeNull();
+    expect(document.querySelector(".orrery-list--two-line")).not.toBeNull();
     press("End");
     expect(scroller().scrollTop).toBe(200 * ROW * 2 - VIEWPORT);
   });
@@ -218,7 +218,7 @@ describe("a measured list", () => {
       // it is there is to scroll thirty thousand rows past it.
       expect(mounted(31_234)).toBeNull();
       const failed = screen.getByRole("button", { name: "row-31234, failed" });
-      expect(failed.classList.contains("orca-minimap__tick--failed")).toBe(true);
+      expect(failed.classList.contains("orrery-minimap__tick--failed")).toBe(true);
       expect(failed.style.top).toBe(`${(31_234 / 50_000) * 100}%`);
       expect(screen.getByRole("button", { name: "row-40000, waiting" })).toBeTruthy();
     });
@@ -236,20 +236,20 @@ describe("a measured list", () => {
   describe("the sticky context header", () => {
     it("lifts only once content is actually beneath it", () => {
       renderList({ count: 50_000, header: "Today" });
-      const header = document.querySelector(".orca-pane__head")!;
+      const header = document.querySelector(".orrery-pane__head")!;
 
       // Nothing has scrolled: a shadow here would say "there is more above" when there is not.
-      expect(header.classList.contains("orca-pane__head--sticky")).toBe(false);
+      expect(header.classList.contains("orrery-pane__head--sticky")).toBe(false);
 
       scroller().scrollTop = ROW * 4;
       fireEvent.scroll(scroller());
 
-      expect(document.querySelector(".orca-pane__head")!.classList.contains("orca-pane__head--sticky")).toBe(true);
+      expect(document.querySelector(".orrery-pane__head")!.classList.contains("orrery-pane__head--sticky")).toBe(true);
     });
 
     it("takes its type class, since a component class no longer carries a size", () => {
       renderList({ count: 10, header: "Today" });
-      expect(document.querySelector(".orca-pane__head")!.classList.contains("orca-text-label-strong")).toBe(true);
+      expect(document.querySelector(".orrery-pane__head")!.classList.contains("orrery-text-label-strong")).toBe(true);
     });
   });
 
@@ -343,13 +343,13 @@ function measuredLayout(): void {
 
   beforeEach(() => {
     cascade = document.createElement("style");
-    cascade.textContent = `.orca-list__scroller { --row-h: ${ROW}px; }`;
+    cascade.textContent = `.orrery-list__scroller { --row-h: ${ROW}px; }`;
     document.head.append(cascade);
     clientHeight = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, "clientHeight");
     Object.defineProperty(window.HTMLElement.prototype, "clientHeight", {
       configurable: true,
       get(this: HTMLElement) {
-        return this.classList.contains("orca-list__scroller") ? VIEWPORT : 0;
+        return this.classList.contains("orrery-list__scroller") ? VIEWPORT : 0;
       },
     });
   });
@@ -427,7 +427,7 @@ describe("shiftBy, for a list that pages backwards", () => {
     const items = useMemo(() => Array.from({ length: 2_000 - first }, (_, i) => `row-${first + i}`), [first]);
     const [selected, setSelected] = useState<number | undefined>(undefined);
     return (
-      <div className="orca-surface" data-surface="proof">
+      <div className="orrery-surface" data-surface="proof">
         <button type="button" onClick={() => setFirst((f) => f - 100)}>
           Load earlier
         </button>
@@ -510,7 +510,7 @@ describe("follow, for a stream", () => {
     const held = useRef(onHold);
     held.current = onHold;
     return (
-      <div className="orca-surface" data-surface="proof">
+      <div className="orrery-surface" data-surface="proof">
         <VirtualList
           ref={handle ?? null}
           label="Rows"

@@ -22,14 +22,14 @@
  * the ring may hold, and its three files must be served with the listed sizes and SHA-256
  * digests, equal to that release's recorded assets. A broken server channel fails the run.
  * While rings.json sets the servers' stop switch (#878), every server channel must answer 503
- * with `X-Orca-Feed-Stop: servers`, and nothing else may.
+ * with `X-Orrery-Feed-Stop: servers`, and nothing else may.
  *
  * What each ring should be offered comes from the feed's live rings.json, which a separate job
  * of feed-watchdog.yml reads with a read-only bucket key (in the feed-reader environment, main
  * only, never in the canary job) and hands over as FEED_RINGS. Against it, an x64 or server
  * channel answering 404 for a ring that rings.json gives an offer is a failure, as is an offer
  * of anything but that ring's full or rollout version, or an offer to a ring with none. When
- * the feed is switched on (FEED_COMMISSIONED, from the ORCA_FEED_BUCKET variable) and no ring
+ * the feed is switched on (FEED_COMMISSIONED, from the ORRERY_FEED_BUCKET variable) and no ring
  * state was handed over (the read failed, or rings.json is missing), the run fails: an empty
  * ring could not be told from a broken one. An empty ring state that exists is valid.
  * Independently, a ring whose x64 desktops are offered a version from the server bundle's line
@@ -53,8 +53,8 @@ import { parseServerChannel } from "./feed-server.js";
 import { RINGS, compareVersions, hasServer, validateRings } from "./feed-worker/rings.js";
 import * as worker from "./feed-worker/worker.js";
 
-const INSTALLER_PREFIX = "ORCA";
-const STOP_HEADER = "x-orca-feed-stop";
+const INSTALLER_PREFIX = "Orrery";
+const STOP_HEADER = "x-orrery-feed-stop";
 // The Orrery rename bridge (v0.8.1): a ring may offer a release from either side of the rename,
 // so its installer carries either name, and the stop header either spelling, for one release.
 // rename-keep-start: both names on purpose
@@ -136,7 +136,7 @@ export function channelProblems(ring, arch, channel) {
   if (!/^[A-Za-z0-9+/]{86}==$/.test(entry.sha512 ?? "")) problems.push(`${where}: files[0] has no valid sha512`);
   if (!/^\d+$/.test(entry.size ?? "")) problems.push(`${where}: files[0] has no valid size`);
   if ((entry.isAdminRightsRequired ?? "false") !== "false")
-    problems.push(`${where}: files[0] requires admin rights; ORCA's installer is per-user`);
+    problems.push(`${where}: files[0] requires admin rights; Orrery's installer is per-user`);
   if (channel.path !== entry.url || channel.sha512 !== entry.sha512)
     problems.push(`${where}: legacy path/sha512 disagree with files[0]`);
   return problems;
@@ -212,7 +212,7 @@ export async function watch({
   const report = [];
   if (record) validateRings(record);
   else if (commissioned)
-    problems.push("the feed is switched on (ORCA_FEED_BUCKET) but its ring state (rings.json) was not available");
+    problems.push("the feed is switched on (ORRERY_FEED_BUCKET) but its ring state (rings.json) was not available");
   else
     report.push(
       "no ring state (the feed is off): a 404 cannot be told from an empty ring; only servers-first is checked",

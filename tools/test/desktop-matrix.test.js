@@ -91,7 +91,7 @@ it("only manual dispatch offers reduction; selection comes from the workflow's o
 });
 
 it.skipIf(process.platform === "win32")("the actual selection shell emits usable JSON and no output on refusal", () => {
-  const scratch = mkdtempSync(join(tmpdir(), "orca-desktop-matrix-"));
+  const scratch = mkdtempSync(join(tmpdir(), "orrery-desktop-matrix-"));
   const output = join(scratch, "output");
   const run = (event, platform, linuxRunner) =>
     execFileSync("bash", ["-c", selection.run], {
@@ -149,8 +149,8 @@ it("on GitHub-hosted Linux, grants user namespaces to the packaged app only", ()
   const launch = steps.find(({ name }) => name === "The packaged app starts its own daemon");
   expect(prep.if).toBe("matrix.name == 'linux' && runner.environment == 'github-hosted'");
   expect(steps.indexOf(prep)).toBeLessThan(steps.indexOf(launch));
-  expect(prep.env.ELECTRON_EXE).toBe("packages/app/dist/release/linux-unpacked/orca-desktop");
-  expect(launch.run).toContain("packages/app/dist/release/linux-unpacked/orca-desktop");
+  expect(prep.env.ELECTRON_EXE).toBe("packages/app/dist/release/linux-unpacked/orrery-desktop");
+  expect(launch.run).toContain("packages/app/dist/release/linux-unpacked/orrery-desktop");
   expect(prep.run).toContain("kernel.apparmor_restrict_unprivileged_userns=1");
   expect(prep.run).not.toMatch(/apparmor_restrict_unprivileged_userns=0/);
   expect(prep.run).toContain("apparmor_parser -r");
@@ -158,5 +158,5 @@ it("on GitHub-hosted Linux, grants user namespaces to the packaged app only", ()
   expect(launch.run).toContain(
     '[[ "$RUNNER_ENVIRONMENT" != "github-hosted" ]] && ! unshare --user --map-root-user true',
   );
-  expect(launch.run).not.toMatch(/--no-sandbox|ORCA_SMOKE_NO_SANDBOX/);
+  expect(launch.run).not.toMatch(/--no-sandbox|ORRERY_SMOKE_NO_SANDBOX/);
 });

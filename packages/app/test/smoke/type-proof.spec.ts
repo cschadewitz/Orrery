@@ -1,5 +1,5 @@
 /**
- * The type proof, photographed on every platform ORCA ships to (#213).
+ * The type proof, photographed on every platform Orrery ships to (#213).
  *
  * #144 bundled the faces and proved in `tools/font-build/build-fonts.js` that every
  * declared file contains every codepoint claimed for it. #194 built `#type`, where a person
@@ -20,8 +20,8 @@
  * `#type` correctly does not exist.
  *
  * So this one launches the same Electron main process against a Vite dev server, through
- * the seam that already exists for exactly this: `ORCA_RENDERER_URL` (`src/main/index.ts`),
- * which is how `pnpm --filter @orca/app dev` runs. `scripts/dev.js` is the working pattern
+ * the seam that already exists for exactly this: `ORRERY_RENDERER_URL` (`src/main/index.ts`),
+ * which is how `pnpm --filter @orrery/app dev` runs. `scripts/dev.js` is the working pattern
  * and this file follows it, including building main and preload with
  * `tsc -b packages/app/tsconfig.preload.json` first. **The production bundle is unchanged**
  * and must stay that way.
@@ -67,7 +67,7 @@ const appDir = resolve(fileURLToPath(new URL("../../", import.meta.url)));
 const repoRoot = resolve(fileURLToPath(new URL("../../../../", import.meta.url)));
 
 /** See `app-shell.spec.ts`: the OS sandbox needs user namespaces a plain container lacks. */
-const osSandboxArgs = process.env.ORCA_SMOKE_NO_SANDBOX ? ["--no-sandbox"] : [];
+const osSandboxArgs = process.env.ORRERY_SMOKE_NO_SANDBOX ? ["--no-sandbox"] : [];
 
 /**
  * The window is sized here rather than left at `BrowserWindow`'s 1200×800, because the two
@@ -109,8 +109,8 @@ const NO_SCROLLBARS = "html { scrollbar-width: none } ::-webkit-scrollbar { widt
  * person reads, a live duration belongs on it, and `renderer/src` is another unit's.
  */
 const NO_CLOCK = `
-.orca-conn--reconnecting > span:last-child,
-.orca-conn--disconnected > span:last-child {
+.orrery-conn--reconnecting > span:last-child,
+.orrery-conn--disconnected > span:last-child {
   visibility: hidden;
   width: 0;
   min-width: 0;
@@ -154,13 +154,13 @@ test.beforeAll(async () => {
     // See `app-shell.spec.ts`: this one makes Electron behave as a bare Node.
     if (value !== undefined && key !== "ELECTRON_RUN_AS_NODE") env[key] = value;
   }
-  env.ORCA_RENDERER_URL = `${url}#type`;
+  env.ORRERY_RENDERER_URL = `${url}#type`;
   /* A port nothing is listening on. `#type` reads no run data at all, but the main process
      still opens a connection on startup, and pointing it at a closed port is what stops a
-     developer's own `orca serve` from being quietly involved in a font test. */
-  env.ORCA_DAEMON_URL = "http://127.0.0.1:1";
+     developer's own `orrery serve` from being quietly involved in a font test. */
+  env.ORRERY_DAEMON_URL = "http://127.0.0.1:1";
 
-  userData = await mkdtemp(join(tmpdir(), "orca-type-profile-"));
+  userData = await mkdtemp(join(tmpdir(), "orrery-type-profile-"));
 
   app = await electron.launch({
     args: [
@@ -176,7 +176,7 @@ test.beforeAll(async () => {
     env,
   });
 
-  /* The app window, by URL. With `ORCA_RENDERER_URL` set, `src/main/index.ts` also opens
+  /* The app window, by URL. With `ORRERY_RENDERER_URL` set, `src/main/index.ts` also opens
      DevTools detached, so "the first window" is not necessarily the one with the page in
      it — asking for the one serving the dev server's URL is the question that has one
      answer however that changes. */
@@ -258,7 +258,7 @@ async function layoutSettled(): Promise<void> {
   while (Date.now() < deadline) {
     // The interval between samples of a stability check, not a wait for a condition: the
     // condition is three equal readings in a row, bounded by the deadline above.
-    // eslint-disable-next-line orca/no-flaky-test-waits -- a sampling interval (#863)
+    // eslint-disable-next-line orrery/no-flaky-test-waits -- a sampling interval (#863)
     await page.waitForTimeout(100);
     seen.push(await sample());
     const tail = seen.slice(-3);
@@ -281,17 +281,17 @@ async function layoutSettled(): Promise<void> {
 async function clockIsNeutralised(control = false): Promise<void> {
   /* Waited for, not assumed: `evaluateAll` does not auto-wait, and a zero count would
      otherwise read as "the markup moved" when it only meant "not painted yet". */
-  const ticker = page.locator(".orca-conn--reconnecting, .orca-conn--disconnected").first();
+  const ticker = page.locator(".orrery-conn--reconnecting, .orrery-conn--disconnected").first();
   await expect(ticker).toBeAttached();
 
   const widths = await page
-    .locator(".orca-conn--reconnecting > span:last-child, .orca-conn--disconnected > span:last-child")
+    .locator(".orrery-conn--reconnecting > span:last-child, .orrery-conn--disconnected > span:last-child")
     .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().width));
 
   /* Counted off the page rather than written here: the number of ticking rows is the number
      of theme columns times the states that carry a clock, and both are the design system's
      to change. What has to hold is that every one of them was hidden. */
-  const ticking = await page.locator(".orca-conn--reconnecting, .orca-conn--disconnected").count();
+  const ticking = await page.locator(".orrery-conn--reconnecting, .orrery-conn--disconnected").count();
 
   expect(
     widths.length,
@@ -309,7 +309,7 @@ async function clockIsNeutralised(control = false): Promise<void> {
   ).toEqual([]);
   if (control) {
     const details = page.locator(
-      ".orca-conn--reconnecting > span:last-child, .orca-conn--disconnected > span:last-child",
+      ".orrery-conn--reconnecting > span:last-child, .orrery-conn--disconnected > span:last-child",
     );
     // Exercise the minute boundary that changes a hidden clock from one unit to two.
     // Its geometry must stay absent regardless of the live ticker's current value.

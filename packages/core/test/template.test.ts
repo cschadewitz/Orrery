@@ -5,7 +5,7 @@ import {
   renderDeliverablesBlock,
   renderTemplate,
   TemplateRegistry,
-} from "@orca/core";
+} from "@orrery/core";
 
 describe("template renderer", () => {
   it("interpolates expressions, conditionals and loops", () => {

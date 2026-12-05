@@ -30,7 +30,7 @@ import { loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { lockProblems, packagesOf, readLock } from "../benchmarks/memory/install-agents.js";
 
 const program = fileURLToPath(new URL("../benchmarks/memory/audit-agents.js", import.meta.url));
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-audit-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-audit-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 let made = 0;
 const fresh = (name = "file") => join(scratch, `${name}-${++made}`);
@@ -260,7 +260,7 @@ describe("memory benchmark: the audit's program", () => {
     expect(Number(npm.seen("settings"))).toBe(0);
     const cwd = npm.seen("cwd").trim();
     const work = join(cwd, "..");
-    expect(work).toContain("orca-memory-benchmark-audit-");
+    expect(work).toContain("orrery-memory-benchmark-audit-");
     expect(cwd).toBe(join(work, "package"));
     expect(existsSync(work)).toBe(false);
     // What npm was asked: every setting that says what is audited, on the command line.
@@ -369,12 +369,12 @@ describe("memory benchmark: the audit's program", () => {
   it("hands npm two variables, PATH and a home of its own, and nothing else it was started with", () => {
     const MARKER = "a-value-that-is-not-handed-on";
     const HOSTILE = {
-      ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY: MARKER,
-      ORCA_MEMORY_BENCH_OPENAI_API_KEY: MARKER,
-      ORCA_MEMORY_BENCH_STAND_IN_CANARY: MARKER,
+      ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY: MARKER,
+      ORRERY_MEMORY_BENCH_OPENAI_API_KEY: MARKER,
+      ORRERY_MEMORY_BENCH_STAND_IN_CANARY: MARKER,
       // A name written another way is another name here, and is handed on no more than the first.
-      orca_memory_bench_anthropic_api_key: MARKER,
-      Orca_Memory_Bench_Openai_Api_Key: MARKER,
+      orrery_memory_bench_anthropic_api_key: MARKER,
+      Orrery_Memory_Bench_Openai_Api_Key: MARKER,
       GITHUB_TOKEN: MARKER,
       NPM_TOKEN: MARKER,
       NODE_AUTH_TOKEN: MARKER,
@@ -538,7 +538,7 @@ describe("memory benchmark: the audit's program", () => {
       npm.answer(report);
       const env = {
         PATH: `${join(npm.file, "..")}:${process.env.PATH}`,
-        ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY: "a-value-that-is-not-handed-on",
+        ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY: "a-value-that-is-not-handed-on",
         NODE_ENV: "production",
       };
       const ran = spawnSync(process.execPath, [program], { encoding: "utf8", env });

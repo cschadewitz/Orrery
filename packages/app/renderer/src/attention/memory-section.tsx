@@ -13,7 +13,7 @@
  * Nothing here is counted or badged: a note blocks no run (rule 6 keeps the loud channel for waits).
  */
 import { useEffect, useRef, useState, type JSX, type RefObject } from "react";
-import type { MemoryEntryView } from "@orca/protocol";
+import type { MemoryEntryView } from "@orrery/protocol";
 import { useWritability } from "../chrome/use-connection.js";
 import { useTransientLayer } from "../layers-context.js";
 import { Button, Card, ObjectId, Text, Time, counted, textClass } from "../ui/index.js";
@@ -45,7 +45,7 @@ export function MemorySection({ review }: { review: MemoryReview }): JSX.Element
       ? undefined
       : writability.reason;
   return (
-    <section className="orca-attn__section" aria-label="Memory">
+    <section className="orrery-attn__section" aria-label="Memory">
       <Text style="eyebrow" as="h2">
         Memory
       </Text>
@@ -62,7 +62,7 @@ export function MemorySection({ review }: { review: MemoryReview }): JSX.Element
           <Text style="body-strong" as="h3">
             {waiting.length === 0 ? "No notes waiting for you" : `${counted(waiting.length, "note")} waiting for you`}
           </Text>
-          <div className="orca-attn__cards">
+          <div className="orrery-attn__cards">
             {waiting.map((entry) => (
               <ProposalCard key={entry.id} entry={entry} review={review} cannot={cannot} />
             ))}
@@ -77,7 +77,7 @@ export function MemorySection({ review }: { review: MemoryReview }): JSX.Element
               With memory.admission set to ask, the default, every learned note waits for you here.
             </Text>
           )}
-          <div className="orca-attn__cards">
+          <div className="orrery-attn__cards">
             {admitted.map((item) => (
               <AdmissionCard key={`${item.entryId}@${item.at}`} item={item} review={review} cannot={cannot} />
             ))}
@@ -92,7 +92,7 @@ export function MemorySection({ review }: { review: MemoryReview }): JSX.Element
                   {`${counted(suggestions.length, "note")} suggested for the pinned core`}
                 </Text>
                 <Text style="caption">Pinned notes start every brief. Pinning one is your choice.</Text>
-                <div className="orca-attn__cards">
+                <div className="orrery-attn__cards">
                   {suggestions.map((item) => (
                     <SuggestionCard key={item.entry.id} item={item} review={review} cannot={cannotPin} />
                   ))}
@@ -157,7 +157,7 @@ function ProposalCard({
   const replaces = entry.replaces;
   return (
     <Card tone="gate" eyebrow={entryEyebrow(entry)}>
-      <div className="orca-attn__card-body">
+      <div className="orrery-attn__card-body">
         {/* A note's text is prose a person or an agent wrote about how to work, in sans. */}
         <Text style="body-strong">{entry.text}</Text>
         {entry.why && <Text style="body">{entry.why}</Text>}
@@ -174,7 +174,7 @@ function ProposalCard({
           <label className={textClass("caption")}>
             Your words
             <textarea
-              className={`orca-input ${textClass("body")}`}
+              className={`orrery-input ${textClass("body")}`}
               value={words}
               rows={3}
               onChange={(event) => setWords(event.target.value)}
@@ -247,7 +247,7 @@ function AdmissionCard({
   const reason = cannot ?? (busy ? "An answer to this note is on its way." : undefined);
   return (
     <Card eyebrow={item.entry ? entryEyebrow(item.entry) : "forgotten"}>
-      <div className="orca-attn__card-body">
+      <div className="orrery-attn__card-body">
         {item.entry ? (
           <Text style="body-strong">{item.entry.text}</Text>
         ) : (
@@ -305,7 +305,7 @@ function SuggestionCard({
   const reason = cannot ?? (busy ? "An answer to this note is on its way." : undefined);
   return (
     <Card eyebrow={entryEyebrow(entry)}>
-      <div className="orca-attn__card-body">
+      <div className="orrery-attn__card-body">
         <Text style="body-strong">{entry.text}</Text>
         <Text style="caption">
           Read {counted(item.reads, "time")} and confirmed {counted(item.confirmations, "time")}.

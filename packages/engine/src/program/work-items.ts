@@ -23,8 +23,8 @@ import {
   type RunStatus,
   type WorkItem,
   type WorkItemStatus,
-} from "@orca/core";
-import type { Stores } from "@orca/store";
+} from "@orrery/core";
+import type { Stores } from "@orrery/store";
 
 export interface WorkItemProgress {
   status: WorkItemStatus;

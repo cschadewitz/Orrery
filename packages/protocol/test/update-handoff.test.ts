@@ -20,8 +20,8 @@ import {
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 const dir = (path: string, ino: string) => ({ path, dev: "1", ino, uid: String(process.getuid?.() ?? 0) });
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "orca-handoff-"));
-  const storeDir = join(root, ".orca");
+  const root = mkdtempSync(join(tmpdir(), "orrery-handoff-"));
+  const storeDir = join(root, ".orrery");
   mkdirSync(storeDir, { mode: 0o700 });
   const workspace = dir(root, "10");
   const store = dir(storeDir, "11");

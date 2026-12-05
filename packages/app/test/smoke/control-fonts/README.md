@@ -11,7 +11,7 @@ snapshot comparisons explicitly enable it. Successful runs retain native PNGs an
 the font report under `test-results/app-smoke/`, plus the HTML report and its
 attachments under the workflow's repo-root `playwright-report/` upload path.
 
-The control aliases are `Orca Proof Sans`, `Orca Proof Mono` and `Orca Proof
+The control aliases are `Orrery Proof Sans`, `Orrery Proof Mono` and `Orrery Proof
 Supplement`. They apply only in the smoke spec's explicit control mode. The dev
 page's real fallback toggle, design tokens and product fonts are unchanged.
 Bundled screenshots retain their existing baselines. Windows/macOS retain their

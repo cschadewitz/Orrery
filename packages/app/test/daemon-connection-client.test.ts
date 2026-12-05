@@ -1,6 +1,6 @@
 /** Client-side refusal before transport and the subscription's typed handshake verifier. */
 import { expect, it, vi } from "vitest";
-import { PROTOCOL_VERSION } from "@orca/protocol";
+import { PROTOCOL_VERSION } from "@orrery/protocol";
 import { DaemonClient, DaemonClientError } from "../src/client/daemon-client.js";
 import type { DaemonSubscriptionOptions } from "../src/client/subscription.js";
 import { ConnectionMachine } from "../src/main/connection-state.js";
@@ -35,7 +35,7 @@ it("rejects an incompatible subscription hello with a typed protocol mismatch", 
   subscriptions.mockClear();
   const hello = {
     protocol: { major: PROTOCOL_VERSION.major + 1, minor: 0 },
-    orcaVersion: "incompatible-test",
+    orreryVersion: "incompatible-test",
     capabilities: ["runs.read", "runs.subscribe"],
   };
   const fetchImpl = vi.fn<typeof fetch>(
@@ -64,7 +64,7 @@ it.each([
   subscriptions.mockClear();
   const hello = {
     protocol: PROTOCOL_VERSION,
-    orcaVersion: "compatible-test",
+    orreryVersion: "compatible-test",
     capabilities: ["runs.read", "runs.subscribe"],
     ...(identity ? { identity } : {}),
   };
@@ -101,7 +101,7 @@ it.each([
   });
   const hello = {
     protocol: PROTOCOL_VERSION,
-    orcaVersion: "current",
+    orreryVersion: "current",
     capabilities: [],
   };
   try {
@@ -112,7 +112,7 @@ it.each([
     else if (boundary === "verified-hello") machine.acceptHello(hello);
     else machine.linkChanged(boundary);
     const before = machine.current;
-    answer({ ...hello, orcaVersion: "stale" });
+    answer({ ...hello, orreryVersion: "stale" });
     await Promise.resolve();
     expect(onHello).not.toHaveBeenCalled();
     expect(machine.current).toEqual(before);

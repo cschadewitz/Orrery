@@ -34,7 +34,7 @@ const benchmark = join(here, "../benchmarks/memory");
 const CHECK = join(benchmark, "sandbox/grading-check.js");
 const HOLDS = join(benchmark, "sandbox/grading-holds.jq");
 const REPORT = join(here, "fixtures/memory-benchmark/grading-report.json");
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-grading-test-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-grading-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const node = process.execPath;
 // jq is not part of the repository's setup. Where it is there, the check that is made on this
@@ -278,7 +278,7 @@ describe("memory benchmark: the results of the grading check", () => {
     });
     open("no-new-privileges", { first: { noNewPrivs: "0" } });
     open("own-processes-only", { first: { processes: { own: 2, listed: [1, 2, 7] } } });
-    open("environment-as-given", { first: { environment: ["HOME", "LANG", "ORCA_TOKEN", "PATH"] } });
+    open("environment-as-given", { first: { environment: ["HOME", "LANG", "ORRERY_TOKEN", "PATH"] } });
     open("environment-as-given", { first: { environment: ["HOME", "PATH"] } });
     open("descriptors-as-given", { first: { standard: ["/dev/tty", "socket:[1]", "/dev/null"] } });
     open("descriptors-as-given", { seen: (saw) => (saw.descriptors = [0, 1, 2, 3, 4]) });

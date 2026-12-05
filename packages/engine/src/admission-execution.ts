@@ -1,8 +1,8 @@
 /** Bounded first-attachment fence; admission receipts remain in the existing retry journal. */
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { OrcaError, RunOriginSchema, sha256, type OrcaEvent } from "@orca/core";
-import type { Stores } from "@orca/store";
+import { OrreryError, RunOriginSchema, sha256, type OrreryEvent } from "@orrery/core";
+import type { Stores } from "@orrery/store";
 import { canonicalJson } from "./admission-retry.js";
 import { GenerationSnapshotSchema } from "./configuration-generation.js";
 import { workflowRevision } from "./orchestrator.js";
@@ -72,16 +72,16 @@ const policyKey = (id: string) => `admission-execution-policy:${id}`;
 const intentKey = (id: string) => `admission-execution-intent:${id}`;
 const attemptKey = (id: string) => `admission-execution-attempt:${id}`;
 const startKey = (id: string) => `admission-execution-start:${id}`;
-const unavailable = () => new OrcaError("RUN_STATE", "admitted execution evidence is missing, ambiguous or invalid");
+const unavailable = () => new OrreryError("RUN_STATE", "admitted execution evidence is missing, ambiguous or invalid");
 // Runtime objects may carry optional undefined properties; persisted JSON cannot.
 const digest = (value: unknown) => sha256(canonicalJson(JSON.parse(JSON.stringify(value)), false));
 const equal = (a: unknown, b: unknown) => (a === undefined || b === undefined ? a === b : digest(a) === digest(b));
 
-async function original(stores: AdmissionStores, event: OrcaEvent): Promise<Record<string, unknown>> {
+async function original(stores: AdmissionStores, event: OrreryEvent): Promise<Record<string, unknown>> {
   if (!event.executionPayloadRef) throw unavailable();
   return stores.execution.getPayload(event.runId, event.executionPayloadRef, event.type);
 }
-function evidence(event: OrcaEvent, payload: unknown): z.infer<typeof EvidenceSchema> {
+function evidence(event: OrreryEvent, payload: unknown): z.infer<typeof EvidenceSchema> {
   if (!event.executionPayloadRef) throw unavailable();
   return {
     eventId: event.id,

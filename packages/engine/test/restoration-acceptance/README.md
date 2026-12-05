@@ -25,7 +25,7 @@ real seam to exist; it does not manufacture support or independent review cleara
 Combine the exact source heads in a disposable checkout before collecting evidence:
 
 ```sh
-ORCA_RESTORATION_CANDIDATE=3054319b37ae61ba22b62ba2f519dc50bf3c0ebc pnpm exec vitest run packages/engine/test/restoration-acceptance/baseline.test.ts -t 'corrected contract integration'
+ORRERY_RESTORATION_CANDIDATE=3054319b37ae61ba22b62ba2f519dc50bf3c0ebc pnpm exec vitest run packages/engine/test/restoration-acceptance/baseline.test.ts -t 'corrected contract integration'
 pnpm run typecheck
 pnpm exec eslint packages/engine/test/restoration-acceptance/baseline.test.ts packages/engine/test/restoration-acceptance/*.ts
 pnpm exec prettier --check packages/engine/test/restoration-acceptance/baseline.test.ts packages/engine/test/restoration-acceptance/*.ts
@@ -43,7 +43,7 @@ Exactly seven new files: `restoration-acceptance.test.ts`, `fixture.ts`, `harnes
 manifest, workflow, host or credential configuration is authored. Parent owns
 integration, independent review, CI and merges.
 
-Every case creates a disposable `orca-restoration-acceptance-396-*` root with a unique
+Every case creates a disposable `orrery-restoration-acceptance-396-*` root with a unique
 ownership marker, configuration, plugin entry, workspaces and protected file stores.
 Workers run production CLI bootstrap with separate module caches, PIDs and boot UUIDs.
 The harness records Node executable SHA-256/version, supplies a minimal environment,
@@ -53,8 +53,8 @@ sessions return deterministic completed turns. Fixture fetch interceptors open n
 
 Under Vitest each worker is a fresh `node` process running a bundle of `worker.ts` that
 `launch.ts` builds once per run; the JEV adapter is built into the same bundle, so a
-generated plugin and the worker share one `@orca/core`. With no run directory
-(`ORCA_TEST_BUNDLES=0`) the worker starts from its TypeScript sources through tsx instead.
+generated plugin and the worker share one `@orrery/core`. With no run directory
+(`ORRERY_TEST_BUNDLES=0`) the worker starts from its TypeScript sources through tsx instead.
 The parent hashes the Node executable once and sends its path, size and mtime with the
 hash; a worker whose own executable matches them by `stat` reports that hash, and any
 mismatch is hashed again inside the worker.

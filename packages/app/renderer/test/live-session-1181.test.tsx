@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { LiveSessionView, RunsGetResult, StepView } from "@orca/protocol";
+import type { LiveSessionView, RunsGetResult, StepView } from "@orrery/protocol";
 import { StepDetail } from "../src/step/step-detail.js";
 import { AS_OF, HELLO, RUN_DETAILS } from "./fixtures.js";
 import { harness } from "./harness.js";
@@ -68,7 +68,7 @@ function mount(options: { methods?: readonly string[]; detail?: RunsGetResult; s
     connection: {
       state: "live",
       since: AS_OF,
-      orcaVersion: HELLO.orcaVersion,
+      orreryVersion: HELLO.orreryVersion,
       capabilities: HELLO.capabilities,
       methods: [...(HELLO.methods ?? []), ...(options.methods ?? LIVE_METHODS)],
     },
@@ -121,7 +121,7 @@ describe("the live session section (#1144, #1181)", () => {
     expect(within(panel).getByText("local_bash · task-1")).toBeTruthy();
     expect(within(panel).getByText("/review <pr>")).toBeTruthy();
     expect(within(panel).getByText("800 tokens")).toBeTruthy();
-    // Only the two modes ORCA offers.
+    // Only the two modes Orrery offers.
     const modes = within(panel).getByRole("combobox", { name: "Permission mode" });
     expect([...modes.querySelectorAll("option")].map((o) => o.getAttribute("value"))).toEqual(["default", "plan"]);
   });

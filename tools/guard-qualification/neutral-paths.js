@@ -23,7 +23,7 @@ import {
   loadEffectivePermissionPolicy,
   policyCallFromAcp,
   resolvePermission,
-} from "@orca/agents";
+} from "@orrery/agents";
 import { claudeShape, DEFAULT_OPTIONS, permissionRequest } from "./world.js";
 
 /** The policy as a session reads it for each ask: fresh, a damaged sidecar reported, not thrown. */
@@ -62,7 +62,7 @@ async function decideCall(world, request, call, opts) {
 
 /** Why a case that needs a hook program, its raw input or its context file is not asked here. */
 const NO_HOOK = {
-  F01: "The call reaches the policy already mapped into the neutral shape; there are no raw bytes for ORCA to refuse.",
+  F01: "The call reaches the policy already mapped into the neutral shape; there are no raw bytes for Orrery to refuse.",
   F02: "Decided in the session's own process; there is no separate context file to lose.",
   F03: "Nothing is installed in the agent for the neutral shape; hook settings are checked on the hook paths.",
   P02: "No raw input or context file on this path (see F01 and F02).",
@@ -93,7 +93,7 @@ export const claudeSdkNeutral = {
   capabilities: ["answerer", "mcp-grant-allows"],
   excluded: {
     ...NO_HOOK,
-    F04: "The Claude Agent SDK's canUseTool answers allow or deny and offers no options, so there is no option for ORCA to pick on this path.",
+    F04: "The Claude Agent SDK's canUseTool answers allow or deny and offers no options, so there is no option for Orrery to pick on this path.",
     A04: "The neutral mapper decides the call as named; that a call from another directory is not the call a workspace rule granted is the hook's check (checkPreToolCall), run on claude-native-hook.",
   },
   /** An "always" answer is recorded from the neutral call itself. */
@@ -185,21 +185,21 @@ function codexEffect(world, action) {
 }
 
 const CODEX_NO_READ =
-  "Codex app-server sends no ask for a read: it reads through its shell inside its sandbox, which is what keeps it from ORCA's no-access paths (#1160), not an ask ORCA answers.";
+  "Codex app-server sends no ask for a read: it reads through its shell inside its sandbox, which is what keeps it from Orrery's no-access paths (#1160), not an ask Orrery answers.";
 
 const CODEX_MCP_CLAIM =
-  "Its MCP tool call is a claim on this path (#1021, #1155 review): Codex names the tool and ORCA cannot verify it, so no allow or remembered grant decides it, and a grant's lifetime has nothing to act on; a deny still applies (codex-policy-call-1155).";
+  "Its MCP tool call is a claim on this path (#1021, #1155 review): Codex names the tool and Orrery cannot verify it, so no allow or remembered grant decides it, and a grant's lifetime has nothing to act on; a deny still applies (codex-policy-call-1155).";
 
 export const codexAppServerNeutral = {
   id: "codex-app-server-neutral",
-  // No `mcp-grant-allows` (#1155 review): the MCP tool a Codex ask names is a claim ORCA cannot
+  // No `mcp-grant-allows` (#1155 review): the MCP tool a Codex ask names is a claim Orrery cannot
   // bind to what the server does, so no allow, a remembered grant included, decides it (#1021).
   capabilities: ["answerer"],
   excluded: {
     ...NO_HOOK,
     ...Object.fromEntries(["L01", "L02", "L04", "L05", "L06", "L07", "A01"].map((id) => [id, CODEX_MCP_CLAIM])),
-    F04: "Codex's asks offer only ORCA's own one-time choices (accept, decline): there are no agent options for ORCA to pick among.",
-    F05: "Codex app-server asks only about the kinds it defines (a command, a file change, a grant, an MCP tool call); a tool ORCA does not know cannot reach an ask, since dynamic tools are refused when the session opens.",
+    F04: "Codex's asks offer only Orrery's own one-time choices (accept, decline): there are no agent options for Orrery to pick among.",
+    F05: "Codex app-server asks only about the kinds it defines (a command, a file change, a grant, an MCP tool call); a tool Orrery does not know cannot reach an ask, since dynamic tools are refused when the session opens.",
     A04: "An MCP tool call ask carries no working directory, and a file change none of its own; a command's directory is its input and is decided with it.",
     A02: CODEX_NO_READ,
     B01: CODEX_NO_READ,

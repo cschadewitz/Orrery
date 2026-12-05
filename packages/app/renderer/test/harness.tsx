@@ -7,12 +7,12 @@
  *
  * - `themes.tsx` — mount a component in both themes and assert on the colour the real
  *   `tokens.css` resolves it to (docs/design/RULES.md rule 7);
- * - `fake-bridge.ts` — a `window.orca` that answers `hello`, the eight read methods and
+ * - `fake-bridge.ts` — a `window.orrery` that answers `hello`, the eight read methods and
  *   daemon notifications from `fixtures.ts`. `installBridge` below is the short way in.
  */
 import { render, type RenderResult } from "@testing-library/react";
 import type { JSX, ReactNode } from "react";
-import type { HelloResult } from "@orca/protocol";
+import type { HelloResult } from "@orrery/protocol";
 import { App } from "../src/App.js";
 import { AppearanceProvider } from "../src/appearance-context.js";
 import { installAppearance, type Appearance, type AppearanceStore } from "../src/appearance.js";
@@ -32,7 +32,7 @@ import { fakeBridge, type FakeBridge, type FakeBridgeOptions } from "./fake-brid
 
 export const LIVE: BridgeResult<HelloResult> = {
   ok: true,
-  result: { protocol: { major: 1, minor: 0 }, orcaVersion: "0.2.0-test", capabilities: [] },
+  result: { protocol: { major: 1, minor: 0 }, orreryVersion: "0.2.0-test", capabilities: [] },
 };
 
 /** Preferences that never touch disk; the chrome only reads them through `Appearance`. */
@@ -66,7 +66,7 @@ export function stubMatchMedia(width: number): void {
 }
 
 /**
- * A fake bridge on `window.orca`, with the read methods answering from `fixtures.ts`.
+ * A fake bridge on `window.orrery`, with the read methods answering from `fixtures.ts`.
  * Call the returned `install` result — see `fake-bridge.ts` — in `afterEach` to put back
  * whatever was there; a test that only needs the handshake can use `stubBridge` instead.
  */
@@ -109,7 +109,7 @@ const SILENT: NotificationSource = { subscribe: () => () => {} };
  * Everything `main.tsx` builds before `createRoot`. Call `dispose` in `afterEach`.
  *
  * Install the bridge first (`installBridge` / `stubBridge`) when the test needs
- * notifications: the stream is built over `window.orca.notifications` here, exactly as
+ * notifications: the stream is built over `window.orrery.notifications` here, exactly as
  * `main.tsx` builds it, and a harness created before there is a bridge gets a silent source
  * rather than throwing — a primitive test that only needs the keyboard map should not have
  * to stand up a daemon.
@@ -118,10 +118,10 @@ export function harness(platform = "darwin", store: AppearanceStore = memoryStor
   const keyboard = new KeyboardMap(platform);
   const layers = new LayerStack();
   const paletteSources = new PaletteSourceRegistry();
-  const notifications = createNotificationStream((window as Partial<Window>).orca?.notifications ?? SILENT);
+  const notifications = createNotificationStream((window as Partial<Window>).orrery?.notifications ?? SILENT);
   /* A memory store by default: a chrome test must not write a preferences file, and the
      bridge's own store is what a test of the *preferences* asks for by passing it in
-     (`window.orca.preferences`, which the fake bridge implements). */
+     (`window.orrery.preferences`, which the fake bridge implements). */
   const announcements = createAnnouncements();
   const appearance = installAppearance(window, store, keyboard, announcements.say);
 

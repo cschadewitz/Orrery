@@ -10,15 +10,15 @@ import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
-import { windowsPrivateChild } from "@orca/protocol/first-run-fence";
+import { windowsPrivateChild } from "@orrery/protocol/first-run-fence";
 
 assert.equal(process.platform, "win32");
 const appDir = resolve(fileURLToPath(new URL("../../", import.meta.url)));
 const repo = resolve(appDir, "../..");
 const require = createRequire(join(appDir, "package.json"));
 const installed = join(dirname(require.resolve("electron")), "dist");
-const fixtureParent = process.env.ORCA_WINDOWS_TEST_PARENT ?? tmpdir();
-const root = await mkdtemp(join(fixtureParent, "orca-win-first-run-electron-"));
+const fixtureParent = process.env.ORRERY_WINDOWS_TEST_PARENT ?? tmpdir();
+const root = await mkdtemp(join(fixtureParent, "orrery-win-first-run-electron-"));
 assert.equal(dirname(root), fixtureParent);
 const runtime = join(root, "runtime"),
   project = join(root, "project"),
@@ -43,7 +43,7 @@ const environment = () =>
   Object.fromEntries(
     Object.entries(process.env).filter(
       ([name]) =>
-        !/^(ORCA_|GIT_|ELECTRON_RUN_AS_NODE$|ANTHROPIC_|OPENAI_|AZURE_OPENAI_|GOOGLE_API_|GEMINI_|CODEX_API_|CLAUDE_)/i.test(
+        !/^(ORRERY_|GIT_|ELECTRON_RUN_AS_NODE$|ANTHROPIC_|OPENAI_|AZURE_OPENAI_|GOOGLE_API_|GEMINI_|CODEX_API_|CLAUDE_)/i.test(
           name,
         ),
     ),
@@ -74,19 +74,19 @@ async function launch() {
   check("real-Electron-runtime", actual.electron === "44.4.5");
   page = await application.firstWindow();
   page.setDefaultTimeout(20_000);
-  await page.waitForFunction(() => window.orca?.firstRun !== undefined);
+  await page.waitForFunction(() => window.orrery?.firstRun !== undefined);
   await page
     .getByRole("navigation", { name: "Surfaces" })
     .getByRole("button", { name: "Settings", exact: true })
     .click();
 }
 async function firstStatus() {
-  const response = await page.evaluate(() => window.orca.firstRun.status());
+  const response = await page.evaluate(() => window.orrery.firstRun.status());
   assert.ok(response.ok);
   return response.result;
 }
 async function runs() {
-  const response = await page.evaluate(() => window.orca.runs.list({ limit: 10 }));
+  const response = await page.evaluate(() => window.orrery.runs.list({ limit: 10 }));
   assert.ok(response.ok);
   return response.result.runs;
 }
@@ -165,7 +165,7 @@ try {
   );
   phase = "connect-and-sample";
   await section.getByRole("button", { name: "Connect selected local workspace" }).click();
-  await until(async () => (await page.evaluate(() => window.orca.connection.read())).state === "live");
+  await until(async () => (await page.evaluate(() => window.orrery.connection.read())).state === "live");
   check("owned-authenticated-daemon-live", (await firstStatus()).state === "prepared");
   await page.getByRole("navigation", { name: "Surfaces" }).getByRole("button", { name: "Runs", exact: true }).click();
   // Launch work's entry is on Runs since #1366.
@@ -194,9 +194,9 @@ try {
   const child = spawn(
     process.execPath,
     [
-      join(appDir, "dist/daemon/orca-daemon.mjs"),
+      join(appDir, "dist/daemon/orrery-daemon.mjs"),
       "--config",
-      join(workspace, "orca.config.yaml"),
+      join(workspace, "orrery.config.yaml"),
       "serve",
       "--port",
       "0",
@@ -218,7 +218,7 @@ try {
   await launch();
   check("restart-verified-selection", (await firstStatus()).state === "prepared");
   await page.getByRole("button", { name: "Connect selected local workspace" }).click();
-  await until(async () => (await page.evaluate(() => window.orca.connection.read())).state === "live");
+  await until(async () => (await page.evaluate(() => window.orrery.connection.read())).state === "live");
   const reopened = await runs();
   check(
     "restart-retains-original-run",
@@ -237,7 +237,7 @@ try {
 } finally {
   await close();
   // Only the exact mkdtemp fixture is removed. All addon/runtime copies and profiles are disposable.
-  assert.ok(root.startsWith(join(fixtureParent, "orca-win-first-run-electron-")));
+  assert.ok(root.startsWith(join(fixtureParent, "orrery-win-first-run-electron-")));
   await rm(root, { recursive: true, force: true });
   const output = join(repo, "test-results/first-run-windows-electron.json");
   await mkdir(dirname(output), { recursive: true });

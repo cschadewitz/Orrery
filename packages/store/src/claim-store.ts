@@ -15,7 +15,7 @@
  * *not* released when the child run finishes - a finished item must not be dispatched twice
  * either - and a claim outlives the process that took it. Taking an item away from a run that
  * died is therefore an explicit act (`release`), not something a competing dispatcher decides
- * on its own: the operator does it through `Orchestrator.releaseClaim` / `orca claims release`,
+ * on its own: the operator does it through `Orchestrator.releaseClaim` / `orrery claims release`,
  * which refuse while the owning run could still resume.
  */
 import { link, mkdir, readdir, readFile, unlink, writeFile } from "node:fs/promises";

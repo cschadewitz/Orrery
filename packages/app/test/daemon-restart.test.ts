@@ -1,6 +1,6 @@
 /** "Restart daemon now" after a change that needs a restart (#1368): the offer, the confirmation and the restart. */
 import { describe, expect, it, vi } from "vitest";
-import type { InputsListResult, RunsListResult } from "@orca/protocol";
+import type { InputsListResult, RunsListResult } from "@orrery/protocol";
 import {
   DaemonRestart,
   IncompleteRestartWork,
@@ -50,9 +50,9 @@ describe("DaemonRestart", () => {
   it("offers the button only for the app's own daemon, and a command for any other", () => {
     expect(rig().restart.state).toEqual({ phase: "ready" });
     expect(rig({ target: undefined }).restart.state).toEqual({ phase: "unavailable" });
-    expect(rig({ target: { kind: "external", command: "Restart orca serve." } }).restart.state).toEqual({
+    expect(rig({ target: { kind: "external", command: "Restart orrery serve." } }).restart.state).toEqual({
       phase: "external",
-      command: "Restart orca serve.",
+      command: "Restart orrery serve.",
     });
   });
 
@@ -228,7 +228,7 @@ describe("DaemonRestart", () => {
       phase: "error",
       held: true,
       message:
-        "The daemon stopped but did not come back. Quit and reopen ORCA to start it again; your saved configuration is kept.",
+        "The daemon stopped but did not come back. Quit and reopen Orrery to start it again; your saved configuration is kept.",
     });
     expect(f.calls).toEqual(["prepareDrafts", "prepareDaemon", "stopDaemon", "resume", "releaseDrafts"]);
     // Held: no second attempt, and nothing a refresh can undo.

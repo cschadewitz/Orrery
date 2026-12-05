@@ -1,5 +1,5 @@
 <#
-The OpenSSH Server bootstrap (#1238), orca-windows-ssh.ps1, without changing this machine:
+The OpenSSH Server bootstrap (#1238), orrery-windows-ssh.ps1, without changing this machine:
 
   powershell -NoProfile -ExecutionPolicy Bypass -File openssh.ps1
 
@@ -10,7 +10,7 @@ SSH is allowed over Tailscale alone. Its real read-only probe of this machine ru
 Exits non-zero on the first check that fails.
 #>
 $ErrorActionPreference = "Stop"
-$shipped = Join-Path $PSScriptRoot "..\..\orca-windows-ssh.ps1"
+$shipped = Join-Path $PSScriptRoot "..\..\orrery-windows-ssh.ps1"
 . $shipped
 
 function Assert([bool]$condition, [string]$message) { if (-not $condition) { throw "FAILED: $message" } }
@@ -29,12 +29,12 @@ Check "the state read checks the guard for sshd and the script's own rule"
   function Get-Service { [CmdletBinding()] param([string]$Name) [pscustomobject]@{ Name = $Name; StartType = "Automatic"; Status = "Running" } }
   function Get-WindowsCapability { [CmdletBinding()] param([switch]$Online, [string]$Name) [pscustomobject]@{ State = "Installed" } }
   function Get-NetAdapter { [CmdletBinding()] param([string]$Name) return $null }
-  function Get-OrcaFirewallState { return $null }
-  function Get-OrcaSshListen { return $null }
+  function Get-OrreryFirewallState { return $null }
+  function Get-OrrerySshListen { return $null }
   function Get-ScheduledTask { [CmdletBinding()] param([string]$TaskPath, [string]$TaskName) if ("$TaskPath$TaskName" -eq "$GuardPath$GuardName") { "task" } }
   function Export-ScheduledTask { [CmdletBinding()] param([string]$TaskPath, [string]$TaskName) "<Task/>" }
-  function Measure-OrcaGuard($xml, [string]$rule, [string]$service) { $script:seen += "$rule|$service"; return "ok" }
-  $state = Get-OrcaSshState
+  function Measure-OrreryGuard($xml, [string]$rule, [string]$service) { $script:seen += "$rule|$service"; return "ok" }
+  $state = Get-OrrerySshState
   Assert ($state.Guard -eq "ok" -and $script:seen.Count -eq 1 -and $script:seen[0] -eq $expected) "the guard was checked as $($script:seen -join ', '), not $expected"
 }
 
@@ -57,14 +57,14 @@ function New-Profile([string]$name, [bool]$enabled = $true, [string]$inbound = "
 $on = @((New-Profile "Domain"), (New-Profile "Public" -local "True"))
 function Get-Measured([object[]]$allowing, [object[]]$mine = @($ours), [object[]]$profiles = $on, [object[]]$blocks = @($block),
   [object[]]$edges = @($edge), [string[]]$adapters = @("Ethernet", "Wi-Fi")) {
-  return Measure-OrcaFirewall ([pscustomobject]@{ Allowing = $allowing; Ours = $mine; Block = $blocks; Edge = $edges; Adapters = $adapters; Profiles = $profiles })
+  return Measure-OrreryFirewall ([pscustomobject]@{ Allowing = $allowing; Ours = $mine; Block = $blocks; Edge = $edges; Adapters = $adapters; Profiles = $profiles })
 }
 
 try {
   Check "the real read-only probe of this machine answers every question"
-  # In its own process: in this one Get-OrcaSshState is replaced below.
+  # In its own process: in this one Get-OrrerySshState is replaced below.
   $probe = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command `
-    ". '$shipped'; Get-OrcaSshState | ConvertTo-Json -Compress -Depth 4"
+    ". '$shipped'; Get-OrrerySshState | ConvertTo-Json -Compress -Depth 4"
   Assert ($LASTEXITCODE -eq 0) "the probe failed: $probe"
   $found = ConvertFrom-Json ([string]($probe | Select-Object -Last 1))
   foreach ($name in @("Available", "Installed", "Automatic", "Running", "Tailscale")) {
@@ -76,60 +76,60 @@ try {
   Microsoft.PowerShell.Utility\Write-Host "      $([string]($probe | Select-Object -Last 1))"
   # What each rule it reads as letting SSH in looks like there, for the record.
   $detail = powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command `
-    ". '$shipped'; `$all = (Read-OrcaFirewall).Allowing; 'allowing ' + `$all.Count + ', overriding ' + @(`$all | Where-Object { `$_.Override }).Count; `$all | Where-Object { Test-OrcaRuleAllowsSsh `$_ } | Select-Object -First 2 | ConvertTo-Json -Compress; Get-NetFirewallProfile -PolicyStore ActiveStore | Select-Object Name, Enabled, DefaultInboundAction, AllowLocalFirewallRules | ConvertTo-Json -Compress"
+    ". '$shipped'; `$all = (Read-OrreryFirewall).Allowing; 'allowing ' + `$all.Count + ', overriding ' + @(`$all | Where-Object { `$_.Override }).Count; `$all | Where-Object { Test-OrreryRuleAllowsSsh `$_ } | Select-Object -First 2 | ConvertTo-Json -Compress; Get-NetFirewallProfile -PolicyStore ActiveStore | Select-Object Name, Enabled, DefaultInboundAction, AllowLocalFirewallRules | ConvertTo-Json -Compress"
   Assert ($LASTEXITCODE -eq 0) "the detail failed: $detail"
   Microsoft.PowerShell.Utility\Write-Host "      $([string]($detail -join ' '))"
 
-  if (Test-OrcaElevated) {
+  if (Test-OrreryElevated) {
     Check "the block rule, made on this machine as the bootstrap makes it, reads back as exactly its scope"
     # Under a name of its own, removed again: the address spellings Windows gives back are its own.
-    $name = "ORCA-test-block-$([guid]::NewGuid().ToString('N'))"
+    $name = "Orrery-test-block-$([guid]::NewGuid().ToString('N'))"
     try {
-      New-OrcaBlockRule $name
-      $made = @(Read-OrcaFirewallRules (Get-OrcaActiveRules @{ Name = $name }))
+      New-OrreryBlockRule $name
+      $made = @(Read-OrreryFirewallRules (Get-OrreryActiveRules @{ Name = $name }))
       Assert ($made.Count -eq 1) "found $($made.Count) rules by its name"
       Microsoft.PowerShell.Utility\Write-Host "      $(ConvertTo-Json -Compress $made[0])"
-      Assert (Test-OrcaBlockIsOurs $made[0]) "the block rule as made is not read as ours: $(ConvertTo-Json -Compress $made[0])"
+      Assert (Test-OrreryBlockIsOurs $made[0]) "the block rule as made is not read as ours: $(ConvertTo-Json -Compress $made[0])"
       Set-NetFirewallRule -Name $name -PolicyStore PersistentStore -RemoteAddress $OffTailnet[0..2]
-      $made = @(Read-OrcaFirewallRules (Get-OrcaActiveRules @{ Name = $name }))
-      Assert (-not (Test-OrcaBlockIsOurs $made[0])) "a block rule missing a range is read as ours: $(ConvertTo-Json -Compress $made[0])"
+      $made = @(Read-OrreryFirewallRules (Get-OrreryActiveRules @{ Name = $name }))
+      Assert (-not (Test-OrreryBlockIsOurs $made[0])) "a block rule missing a range is read as ours: $(ConvertTo-Json -Compress $made[0])"
     } finally {
       Remove-NetFirewallRule -Name $name -PolicyStore PersistentStore -ErrorAction SilentlyContinue
     }
-    Assert (-not (Get-OrcaActiveRules @{ Name = $name }).Count) "the test's block rule is still there"
+    Assert (-not (Get-OrreryActiveRules @{ Name = $name }).Count) "the test's block rule is still there"
 
     Check "the adapter rule, made on this machine for its adapters as the bootstrap makes it, reads back as covering them"
-    $adapters = @(Get-OrcaOtherAdapters)
+    $adapters = @(Get-OrreryOtherAdapters)
     Microsoft.PowerShell.Utility\Write-Host "      adapters: $($adapters -join ', ')"
     Assert ($adapters.Count -gt 0) "no network adapters found"
-    $name = "ORCA-test-edge-$([guid]::NewGuid().ToString('N'))"
+    $name = "Orrery-test-edge-$([guid]::NewGuid().ToString('N'))"
     try {
-      New-OrcaEdgeRule $name $adapters
-      $made = @(Read-OrcaFirewallRules (Get-OrcaActiveRules @{ Name = $name }))
+      New-OrreryEdgeRule $name $adapters
+      $made = @(Read-OrreryFirewallRules (Get-OrreryActiveRules @{ Name = $name }))
       Microsoft.PowerShell.Utility\Write-Host "      $(ConvertTo-Json -Compress $made)"
-      Assert ((Measure-OrcaEdge $made $adapters) -eq "ok") "the adapter rule as made does not cover this machine's adapters: $(ConvertTo-Json -Compress $made)"
-      Assert ((Measure-OrcaEdge $made @($adapters + "ORCA test adapter")) -eq "stale") "an adapter it does not name is taken as covered"
+      Assert ((Measure-OrreryEdge $made $adapters) -eq "ok") "the adapter rule as made does not cover this machine's adapters: $(ConvertTo-Json -Compress $made)"
+      Assert ((Measure-OrreryEdge $made @($adapters + "Orrery test adapter")) -eq "stale") "an adapter it does not name is taken as covered"
     } finally {
       Remove-NetFirewallRule -Name $name -PolicyStore PersistentStore -ErrorAction SilentlyContinue
     }
-    Assert (-not (Get-OrcaActiveRules @{ Name = $name }).Count) "the test's adapter rule is still there"
+    Assert (-not (Get-OrreryActiveRules @{ Name = $name }).Count) "the test's adapter rule is still there"
     $failed = ""
-    try { New-OrcaEdgeRule $name @() } catch { $failed = $_.Exception.Message }
-    Assert ($failed -like "*no network adapters*" -and -not (Get-OrcaActiveRules @{ Name = $name }).Count) "an adapter rule naming no adapter was made: $failed"
+    try { New-OrreryEdgeRule $name @() } catch { $failed = $_.Exception.Message }
+    Assert ($failed -like "*no network adapters*" -and -not (Get-OrreryActiveRules @{ Name = $name }).Count) "an adapter rule naming no adapter was made: $failed"
 
     Check "the guard task, registered on this machine as the bootstrap registers it, brings the adapter rule up to date as SYSTEM, and fails closed"
     # Its own rule and a service that does not exist, so nothing of this machine's is stopped.
-    $rule = "ORCA-test-edge-$([guid]::NewGuid().ToString('N'))"
-    $task = "orca-test-guard-$([guid]::NewGuid().ToString('N'))"
-    $fake = "orca-test-no-such-service"
+    $rule = "Orrery-test-edge-$([guid]::NewGuid().ToString('N'))"
+    $task = "orrery-test-guard-$([guid]::NewGuid().ToString('N'))"
+    $fake = "orrery-test-no-such-service"
     $run = {
-      $before = (Get-ScheduledTaskInfo -TaskPath "\ORCA-test\" -TaskName $task).LastRunTime
-      Start-ScheduledTask -TaskPath "\ORCA-test\" -TaskName $task
+      $before = (Get-ScheduledTaskInfo -TaskPath "\Orrery-test\" -TaskName $task).LastRunTime
+      Start-ScheduledTask -TaskPath "\Orrery-test\" -TaskName $task
       $deadline = (Get-Date).AddSeconds(90)
       do {
         Start-Sleep -Milliseconds 500
-        $info = Get-ScheduledTaskInfo -TaskPath "\ORCA-test\" -TaskName $task
-        $state = [string](Get-ScheduledTask -TaskPath "\ORCA-test\" -TaskName $task).State
+        $info = Get-ScheduledTaskInfo -TaskPath "\Orrery-test\" -TaskName $task
+        $state = [string](Get-ScheduledTask -TaskPath "\Orrery-test\" -TaskName $task).State
         # 0x41301: still running, as the result says before the state does.
         $busy = $state -eq "Running" -or $info.LastRunTime -eq $before -or [int]$info.LastTaskResult -eq 0x41301
       } while (((Get-Date) -lt $deadline) -and $busy)
@@ -137,14 +137,14 @@ try {
       return [int]$info.LastTaskResult
     }
     try {
-      Install-OrcaGuard "\ORCA-test\" $task $rule $fake
-      Assert ((Get-OrcaGuardState "\ORCA-test\" $task $rule $fake) -eq "ok") "the guard task as registered is not read as the guard"
-      Assert ((Get-OrcaGuardState "\ORCA-test\" $task $rule $Service) -eq "wrong") "a guard for another service is read as this one"
+      Install-OrreryGuard "\Orrery-test\" $task $rule $fake
+      Assert ((Get-OrreryGuardState "\Orrery-test\" $task $rule $fake) -eq "ok") "the guard task as registered is not read as the guard"
+      Assert ((Get-OrreryGuardState "\Orrery-test\" $task $rule $Service) -eq "wrong") "a guard for another service is read as this one"
       # Naming only one adapter, as if the others came later; the guard names them all.
-      New-OrcaEdgeRule $rule @($adapters[0])
+      New-OrreryEdgeRule $rule @($adapters[0])
       $result = & $run
-      $made = @(Read-OrcaFirewallRules (Get-OrcaActiveRules @{ Name = $rule }))
-      Assert ($result -eq 0 -and (Measure-OrcaEdge $made $adapters) -eq "ok") "after the guard ran (result $result): $(ConvertTo-Json -Compress $made)"
+      $made = @(Read-OrreryFirewallRules (Get-OrreryActiveRules @{ Name = $rule }))
+      Assert ($result -eq 0 -and (Measure-OrreryEdge $made $adapters) -eq "ok") "after the guard ran (result $result): $(ConvertTo-Json -Compress $made)"
       # Its rule gone: it cannot keep SSH off the other adapters, so it fails.
       Remove-NetFirewallRule -Name $rule -PolicyStore PersistentStore
       $result = & $run
@@ -152,8 +152,8 @@ try {
       # And with a service that really runs, this runner's own sshd: it is stopped, and says so.
       $sshd = Get-Service -Name $Service -ErrorAction SilentlyContinue
       if ($sshd -and [string]$sshd.Status -eq "Running") {
-        Unregister-ScheduledTask -TaskPath "\ORCA-test\" -TaskName $task -Confirm:$false
-        Install-OrcaGuard "\ORCA-test\" $task $rule $Service
+        Unregister-ScheduledTask -TaskPath "\Orrery-test\" -TaskName $task -Confirm:$false
+        Install-OrreryGuard "\Orrery-test\" $task $rule $Service
         try {
           $result = & $run
           $after = [string](Get-Service -Name $Service).Status
@@ -164,28 +164,28 @@ try {
         Assert ([string](Get-Service -Name $Service).Status -eq "Running") "this runner's sshd did not start again"
       } else { Microsoft.PowerShell.Utility\Write-Host "      no running sshd here to stop" }
     } finally {
-      Unregister-ScheduledTask -TaskPath "\ORCA-test\" -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
+      Unregister-ScheduledTask -TaskPath "\Orrery-test\" -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
       Remove-NetFirewallRule -Name $rule -PolicyStore PersistentStore -ErrorAction SilentlyContinue
     }
   }
 
   Check "the guard task's reading: exactly the guard, as SYSTEM, enabled, on all three triggers"
-  $good = [xml](Get-OrcaGuardXml)
-  Assert ((Measure-OrcaGuard $good) -eq "ok") "the guard as made is not read as the guard"
-  Assert ((Measure-OrcaGuard $null) -eq "missing") "no task is not missing"
+  $good = [xml](Get-OrreryGuardXml)
+  Assert ((Measure-OrreryGuard $good) -eq "ok") "the guard as made is not read as the guard"
+  Assert ((Measure-OrreryGuard $null) -eq "missing") "no task is not missing"
   foreach ($change in @(
       @("//*[local-name()='UserId']", "S-1-5-21-1-2-3-1001"), @("//*[local-name()='RunLevel']", "LeastPrivilege"),
       @("//*[local-name()='Arguments']", "-NoProfile -Command Start-Service sshd"), @("//*[local-name()='Command']", "C:\Users\x\powershell.exe"),
       @("//*[local-name()='Settings']/*[local-name()='Enabled']", "false"), @("//*[local-name()='EventTrigger']/*[local-name()='Enabled']", "false"),
       @("//*[local-name()='Interval']", "PT1H"), @("//*[local-name()='Subscription']", "<QueryList/>"))) {
-    $xml = [xml](Get-OrcaGuardXml)
+    $xml = [xml](Get-OrreryGuardXml)
     $xml.SelectSingleNode($change[0]).InnerText = $change[1]
-    Assert ((Measure-OrcaGuard $xml) -eq "wrong") "a guard with $($change[0]) = $($change[1]) is read as the guard"
+    Assert ((Measure-OrreryGuard $xml) -eq "wrong") "a guard with $($change[0]) = $($change[1]) is read as the guard"
   }
-  $xml = [xml](Get-OrcaGuardXml)
+  $xml = [xml](Get-OrreryGuardXml)
   $null = $xml.SelectSingleNode("//*[local-name()='BootTrigger']").ParentNode.RemoveChild($xml.SelectSingleNode("//*[local-name()='BootTrigger']"))
-  Assert ((Measure-OrcaGuard $xml) -eq "wrong") "a guard with no boot trigger is read as the guard"
-  $text = Get-OrcaGuardScript
+  Assert ((Measure-OrreryGuard $xml) -eq "wrong") "a guard with no boot trigger is read as the guard"
+  $text = Get-OrreryGuardScript
   Assert ($text -like "*`"$EdgeName`"*" -and $text -like "*-ne `"Tailscale`"*" -and $text -like "*Stop-Service -Name `"sshd`"*" -and $text -like "*exit 3*") "the guard names another rule, adapter or service: $text"
 
   Check "the adapter rule: every adapter but Tailscale's, named, and nothing else"
@@ -284,14 +284,14 @@ try {
 
   Check "the listener: only an sshd_config that listens on port 22 alone, read in full, is set up"
   foreach ($fine in @($null, "", "#Port 2222`nPort 22", "Port=22", "  port 22  ", "ListenAddress 0.0.0.0`nListenAddress ::", "ListenAddress 100.64.0.1:22", "Match Group administrators`n  AuthorizedKeysFile x")) {
-    $listen = Measure-OrcaSshListen $fine
+    $listen = Measure-OrrerySshListen $fine
     Assert (-not $listen.Problem -and ($listen.Ports -join ",") -eq "22") "'$fine' is read as: $(ConvertTo-Json -Compress $listen)"
   }
   foreach ($case in @(
       @("Port 2222", "port 2222"), @("Port 22`nPort 2200", "port 2200"), @("ListenAddress 0.0.0.0:2222", "port 2222"),
       @("ListenAddress [::]:2022", "port 2022"), @("Include C:/ProgramData/ssh/more.conf", "includes other files"),
       @("Port twenty-two", "a port this cannot read"), @("ListenAddress [fe80::1", "a listen address this cannot read"))) {
-    $listen = Measure-OrcaSshListen $case[0]
+    $listen = Measure-OrrerySshListen $case[0]
     Assert ($listen.Problem -like "*$($case[1])*") "'$($case[0])' is read as: $(ConvertTo-Json -Compress $listen)"
   }
 
@@ -333,44 +333,44 @@ try {
   function Get-NetFirewallInterfaceTypeFilter { param([Parameter(ValueFromPipeline = $true)]$rule) process { [pscustomobject]@{ InstanceID = $rule.InstanceID; InterfaceType = "Any" } } }
   function Get-NetFirewallSecurityFilter { param([Parameter(ValueFromPipeline = $true)]$rule) process { [pscustomobject]@{ InstanceID = $rule.InstanceID; OverrideBlockRules = $script:override -and $rule.Name -eq "corp-ssh" } } }
   $script:lost = $false
-  $measured = Measure-OrcaFirewall (Read-OrcaFirewall)
+  $measured = Measure-OrreryFirewall (Read-OrreryFirewall)
   Assert ($measured.Ours -eq "ok" -and $measured.Block -eq "ok" -and $measured.Edge -eq "ok" -and ($measured.Adapters -join ",") -eq "Ethernet" -and -not $measured.Others.Count -and -not $measured.Open.Count -and -not $measured.Local.Count) "the local rules alone: $(ConvertTo-Json -Compress $measured)"
   Assert (@($script:reads | Where-Object { $_ -notlike "*:ActiveStore" }).Count -eq 0) "read from another store: $($script:reads -join ', ')"
   $script:policy = $true
-  $measured = Measure-OrcaFirewall (Read-OrcaFirewall)
+  $measured = Measure-OrreryFirewall (Read-OrreryFirewall)
   Assert (($measured.Others -join ";") -eq "rule corp-ssh (corp-ssh, set by GroupPolicy)" -and -not $measured.Bypass.Count) "the policy's rule is not found: $(ConvertTo-Json -Compress $measured)"
   $script:override = $true
-  $measured = Measure-OrcaFirewall (Read-OrcaFirewall)
+  $measured = Measure-OrreryFirewall (Read-OrreryFirewall)
   Assert (($measured.Bypass -join ";") -eq "rule corp-ssh (corp-ssh, set by GroupPolicy)" -and -not $measured.Others.Count) "the policy's overriding rule is not found: $(ConvertTo-Json -Compress $measured)"
   $script:nolocal = $true
-  Assert (((Measure-OrcaFirewall (Read-OrcaFirewall)).Local -join ",") -eq "Domain") "a policy turning local rules off is not found"
+  Assert (((Measure-OrreryFirewall (Read-OrreryFirewall)).Local -join ",") -eq "Domain") "a policy turning local rules off is not found"
   # A filter that cannot be read is no answer: the reading fails, and the run refuses.
   $script:lost = $true
   $failed = ""
-  try { $null = Read-OrcaFirewall } catch { $failed = $_.Exception.Message }
+  try { $null = Read-OrreryFirewall } catch { $failed = $_.Exception.Message }
   Assert ($failed -like "*could not read the scope of the firewall rule*") "a rule with no filter was read as: $failed"
-  Assert ($null -ne (Get-OrcaFirewallState).PSObject.Properties["Error"]) "an unreadable firewall is not reported as one"
+  Assert ($null -ne (Get-OrreryFirewallState).PSObject.Properties["Error"]) "an unreadable firewall is not reported as one"
   $script:lost = $false
   # The run: installed and stopped, no rule of its own yet; a policy appears in the effective policy
   # as the firewall step runs, and the check before the start, which reads it there, stops it. A
   # policy's plain allow rule, which the block rule overrides, does not.
   function Get-Service { [CmdletBinding()] param([string]$Name) [pscustomobject]@{ StartType = "Manual"; Status = "Stopped" } }
   function Get-WindowsCapability { [CmdletBinding()] param([switch]$Online, [string]$Name) [pscustomobject]@{ State = "Installed" } }
-  function Test-OrcaElevated { return $true }
-  function Read-OrcaConsent([string]$question) { return "y" }
-  function Read-OrcaSshConfig { return $null }
-  function Get-OrcaGuardState { return $(if ($script:mine) { "ok" } else { "missing" }) }
-  function Set-OrcaSshFirewall { $script:mine = $true; $script:policy = $true; if ($script:later) { $script:nolocal = $true } }
-  function Start-OrcaSshService { $script:started = $true }
+  function Test-OrreryElevated { return $true }
+  function Read-OrreryConsent([string]$question) { return "y" }
+  function Read-OrrerySshConfig { return $null }
+  function Get-OrreryGuardState { return $(if ($script:mine) { "ok" } else { "missing" }) }
+  function Set-OrrerySshFirewall { $script:mine = $true; $script:policy = $true; if ($script:later) { $script:nolocal = $true } }
+  function Start-OrrerySshService { $script:started = $true }
   foreach ($case in @(@{ Override = $true; NoLocal = $false; Code = 1 }, @{ Override = $false; NoLocal = $true; Code = 1 }, @{ Override = $false; NoLocal = $false; Code = 0 })) {
     $script:policy = $false; $script:mine = $false; $script:started = $false
     $script:override = $case.Override; $script:nolocal = $false
     $script:reads.Clear()
-    $state = Get-OrcaSshState
+    $state = Get-OrrerySshState
     Assert ($state.Firewall.Ours -eq "missing" -and $state.Firewall.Block -eq "missing" -and $state.Firewall.Edge -eq "missing" -and -not $state.Firewall.Others.Count) "before the run: $(ConvertTo-Json -Compress $state.Firewall)"
     # Local rules are turned off only once the run is under way.
     $script:later = $case.NoLocal
-    $code = @(Invoke-OrcaWindowsSsh)[-1]
+    $code = @(Invoke-OrreryWindowsSsh)[-1]
     Assert ($code -eq $case.Code) "$(ConvertTo-Json -Compress $case): exit $code"
     Assert ($script:started -eq ($case.Code -eq 0)) "$(ConvertTo-Json -Compress $case): sshd started is $script:started"
     Assert (@($script:reads | Where-Object { $_ -notlike "*:ActiveStore" }).Count -eq 0) "read from another store: $($script:reads -join ', ')"
@@ -378,7 +378,7 @@ try {
   foreach ($name in @("Get-NetFirewallRule", "Get-NetFirewallProfile", "Get-NetFirewallPortFilter", "Get-NetFirewallInterfaceFilter",
       "Get-NetFirewallApplicationFilter", "Get-NetFirewallServiceFilter", "Get-NetFirewallAddressFilter", "Get-NetFirewallInterfaceTypeFilter",
       "Get-NetFirewallSecurityFilter", "Get-Service", "Get-WindowsCapability", "Get-NetAdapter", "Get-NetIPInterface",
-      "Test-OrcaElevated", "Read-OrcaConsent", "Read-OrcaSshConfig", "Set-OrcaSshFirewall", "Start-OrcaSshService", "Get-OrcaGuardState")) {
+      "Test-OrreryElevated", "Read-OrreryConsent", "Read-OrrerySshConfig", "Set-OrrerySshFirewall", "Start-OrrerySshService", "Get-OrreryGuardState")) {
     Remove-Item -LiteralPath "function:$name"
   }
   # The shipped ones back, for the run below to replace again.
@@ -389,27 +389,27 @@ try {
   $script:changed = New-Object Collections.ArrayList
   $script:asked = 0
   function Write-Host([string]$line) { $null = $script:said.Add($line); Microsoft.PowerShell.Utility\Write-Host "      $line" }
-  function Get-OrcaSshState { return $script:state }
-  function Test-OrcaElevated { return $script:elevated }
-  function Read-OrcaConsent([string]$question) { $script:asked++; return $script:answer }
-  function Install-OrcaSshFeature {
+  function Get-OrrerySshState { return $script:state }
+  function Test-OrreryElevated { return $script:elevated }
+  function Read-OrreryConsent([string]$question) { $script:asked++; return $script:answer }
+  function Install-OrrerySshFeature {
     $null = $script:changed.Add("feature")
     # As Windows does: the feature comes with its rule for every network, and sshd stopped.
     $script:state.Installed = $true; $script:state.Firewall.Broad = $true
   }
-  function Set-OrcaSshFirewall {
+  function Set-OrrerySshFirewall {
     $null = $script:changed.Add("firewall")
     if ($script:fail -eq "firewall") { throw "the firewall refused the rule" }
     $script:state.Firewall.Ours = "ok"; $script:state.Firewall.Block = "ok"; $script:state.Firewall.Edge = "ok"; $script:state.Guard = "ok"; $script:state.Firewall.Broad = $false
     if ($script:fail -eq "appeared") { $script:state.Firewall.Bypass = @("rule ipsec (ipsec)") }
     if ($script:fail -eq "port") { $script:state.Listen.Problem = "sshd is set to listen on port 2222" }
   }
-  function Start-OrcaSshService { $null = $script:changed.Add("service"); if ($script:fail -eq "service") { throw "the service did not start" } }
+  function Start-OrrerySshService { $null = $script:changed.Add("service"); if ($script:fail -eq "service") { throw "the service did not start" } }
 
   function New-State([bool]$installed, [bool]$automatic, [bool]$running, [string]$ours = "missing", [bool]$broad = $false,
     [string[]]$others = @(), [string[]]$open = @(), [bool]$tailscale = $true, [bool]$available = $true, [string]$listen = "",
     [string]$block = "", [string[]]$local = @(), [string[]]$bypass = @(), [string]$edge = "", [string]$guard = "") {
-    # The ORCA rules alike, unless told otherwise.
+    # The Orrery rules alike, unless told otherwise.
     if (-not $block) { $block = $ours }
     if (-not $edge) { $edge = $ours }
     if (-not $guard) { $guard = $(if ($ours -eq "ok") { "ok" } else { "missing" }) }
@@ -423,7 +423,7 @@ try {
   function Invoke-Case($state, [string]$answer = "", [bool]$elevated = $true, [string]$fail = "") {
     $script:said.Clear(); $script:changed.Clear(); $script:asked = 0
     $script:state = $state; $script:answer = $answer; $script:elevated = $elevated; $script:fail = $fail
-    return @(Invoke-OrcaWindowsSsh)[-1]
+    return @(Invoke-OrreryWindowsSsh)[-1]
   }
   $all = { $script:said -join "`n" }
   $nothing = {
@@ -444,13 +444,13 @@ try {
   $code = Invoke-Case (New-State $true $true $true -ours "ok" -edge "stale") "y"
   Assert ($code -eq 0) "exit $code"
   Assert ($script:asked -eq 1 -and ($script:changed -join ",") -eq "firewall,service") "asked $script:asked, changed $($script:changed -join ',')"
-  Assert ((& $all) -like "*Update the firewall rule `"ORCA: Block OpenSSH Server on other network adapters`"*(Ethernet, Wi-Fi)*") "it said: $(& $all)"
+  Assert ((& $all) -like "*Update the firewall rule `"Orrery: Block OpenSSH Server on other network adapters`"*(Ethernet, Wi-Fi)*") "it said: $(& $all)"
   & $nothing (Invoke-Case (New-State $true $true $true -ours "ok" -edge "stale") "y" -elevated $false) "administrator PowerShell"
 
   Check "already on with its own rules, and its guard task gone: the task is put back, asked first"
   $code = Invoke-Case (New-State $true $true $true -ours "ok" -guard "wrong") "y"
   Assert ($code -eq 0 -and $script:asked -eq 1 -and ($script:changed -join ",") -eq "firewall,service") "exit $code, asked $script:asked, changed $($script:changed -join ',')"
-  Assert ((& $all) -like "*Add the scheduled task \ORCA\orca-ssh-guard*") "it said: $(& $all)"
+  Assert ((& $all) -like "*Add the scheduled task \Orrery\orrery-ssh-guard*") "it said: $(& $all)"
   Assert (-not ((& $all) -like "*firewall rule*")) "it lists a firewall rule it already has: $(& $all)"
 
   Check "not on: refused before asking, nothing changed, when it is not elevated, has no Tailscale or no feature"
@@ -476,7 +476,7 @@ try {
     $code = Invoke-Case (New-State $false $false $false) $answer
     Assert ($code -eq 2 -and $script:asked -eq 1 -and $script:changed.Count -eq 0) "answer '$answer': exit $code, asked $script:asked, changed $($script:changed -join ', ')"
     $text = & $all
-    Assert ($text -like "*Install the OpenSSH Server Windows feature*Add the firewall rule*only over the Tailscale adapter*; add the firewall rule*ORCA: Block OpenSSH Server on other network adapters*on every network adapter but Tailscale's (Ethernet, Wi-Fi)*; add the scheduled task \ORCA\orca-ssh-guard, which runs as SYSTEM*tries to stop sshd when it cannot*; add the firewall rule*ORCA: Block OpenSSH Server outside Tailscale*from every address outside Tailscale's (100.64.0.0/10 and fd7a:115c:a1e0::/48)*disable the rule the feature adds for every network (OpenSSH-Server-In-TCP)*Check that SSH is blocked on every other network adapter and from every address outside Tailscale's, then set the sshd service to start automatically and start it*") "the steps are not all listed in order: $text"
+    Assert ($text -like "*Install the OpenSSH Server Windows feature*Add the firewall rule*only over the Tailscale adapter*; add the firewall rule*Orrery: Block OpenSSH Server on other network adapters*on every network adapter but Tailscale's (Ethernet, Wi-Fi)*; add the scheduled task \Orrery\orrery-ssh-guard, which runs as SYSTEM*tries to stop sshd when it cannot*; add the firewall rule*Orrery: Block OpenSSH Server outside Tailscale*from every address outside Tailscale's (100.64.0.0/10 and fd7a:115c:a1e0::/48)*disable the rule the feature adds for every network (OpenSSH-Server-In-TCP)*Check that SSH is blocked on every other network adapter and from every address outside Tailscale's, then set the sshd service to start automatically and start it*") "the steps are not all listed in order: $text"
     Assert ($text -like "*Windows Update maintains it*") "it does not say who maintains it: $text"
     Assert ($text -like "*Windows Update maintains it*What this does not promise:*sshd can be running before the task has run*not that it arrived over Tailscale*Windows does not promise when*last result is 1 when sshd was stopped*3 when it could not confirm sshd stopped*run this setup again*") "it does not say what it does not promise before asking: $text"
     Assert ($script:said[-1] -eq "Nothing was changed.") "the last line is '$($script:said[-1])'"
@@ -487,8 +487,8 @@ try {
     $code = Invoke-Case (New-State $false $false $false) $answer
     Assert ($code -eq 0) "answer '$answer': exit $code"
     Assert (($script:changed -join ",") -eq "feature,firewall,service") "answer '$answer': changed $($script:changed -join ',')"
-    Assert ($script:said[-1] -like "Add this machine from ORCA:*") "the last line is '$($script:said[-1])'"
-    Assert ((& $all) -like "*Windows Update maintains it*What this does not promise:*The OpenSSH Server is on. SSH is blocked on every network adapter there is now but Tailscale's*The scheduled task \ORCA\orca-ssh-guard adds adapters that appear later to that block and tries to stop sshd when it cannot.*What this does not promise:*last result is 1 when sshd was stopped*run this setup again*Add this machine from ORCA:*") "it said: $(& $all)"
+    Assert ($script:said[-1] -like "Add this machine from Orrery:*") "the last line is '$($script:said[-1])'"
+    Assert ((& $all) -like "*Windows Update maintains it*What this does not promise:*The OpenSSH Server is on. SSH is blocked on every network adapter there is now but Tailscale's*The scheduled task \Orrery\orrery-ssh-guard adds adapters that appear later to that block and tries to stop sshd when it cannot.*What this does not promise:*last result is 1 when sshd was stopped*run this setup again*Add this machine from Orrery:*") "it said: $(& $all)"
   }
 
   Check "installed but stopped, behind the feature's every-network rule: the firewall is set before sshd starts"
@@ -514,13 +514,13 @@ try {
   $code = Invoke-Case (New-State $true $false $false -others @("rule store-app (store-app)", "rule gpo (gpo, set by GroupPolicy)")) "y"
   Assert ($code -eq 0) "exit $code"
   Assert (($script:changed -join ",") -eq "firewall,service") "changed $($script:changed -join ',')"
-  Assert ((& $all) -like "*They stay as they are; the ORCA block rules keep SSH out of them on other adapters: rule store-app (store-app); rule gpo (gpo, set by GroupPolicy).*To let ORCA reach*") "it said: $(& $all)"
+  Assert ((& $all) -like "*They stay as they are; the Orrery block rules keep SSH out of them on other adapters: rule store-app (store-app); rule gpo (gpo, set by GroupPolicy).*To let Orrery reach*") "it said: $(& $all)"
 
   Check "only the block rule missing: only it is added, before sshd starts"
   $code = Invoke-Case (New-State $true $false $false -ours "ok" -block "missing") "y"
   Assert ($code -eq 0) "exit $code"
   Assert (($script:changed -join ",") -eq "firewall,service") "changed $($script:changed -join ',')"
-  Assert ((& $all) -like "*Add the firewall rule `"ORCA: Block OpenSSH Server outside Tailscale`"*") "it said: $(& $all)"
+  Assert ((& $all) -like "*Add the firewall rule `"Orrery: Block OpenSSH Server outside Tailscale`"*") "it said: $(& $all)"
   Assert (-not ((& $all) -like "*over the Tailscale adapter*")) "it lists the allow rule it already has: $(& $all)"
 
   Check "a firewall still open elsewhere after its change is caught by the check, and sshd is not started"

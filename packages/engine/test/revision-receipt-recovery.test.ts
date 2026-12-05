@@ -4,8 +4,8 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OrcaError, parseWorkflow, reduceRun, silentLogger, systemClock } from "@orca/core";
-import { executionEvents, fileStores } from "@orca/store";
+import { OrreryError, parseWorkflow, reduceRun, silentLogger, systemClock } from "@orrery/core";
+import { executionEvents, fileStores } from "@orrery/store";
 import type { RetryContext, RetryRecord } from "../../core/src/model/admission-retry.js";
 import type { RevisionCommand, RevisionReceipt } from "../../core/src/model/revision-input.js";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
@@ -23,13 +23,13 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
 });
 const faults = {
-  conflict: () => new OrcaError("RETRY_CONFLICT", "conflict"),
-  limit: () => new OrcaError("RETRY_LIMIT", "limit"),
+  conflict: () => new OrreryError("RETRY_CONFLICT", "conflict"),
+  limit: () => new OrreryError("RETRY_LIMIT", "limit"),
 };
 const uncertain = { code: "RUN_STATE", details: { reason: "revision-publication-uncertain" } };
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-revision-receipt-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-revision-receipt-"));
   dirs.push(dir);
   const stores = fileStores(dir);
   const definition = parseWorkflow(`
@@ -111,7 +111,7 @@ edges:
   const service = new RevisionInputService({
     journal: runtime.journal,
     retries: claims,
-    stale: () => new OrcaError("REVISION_STALE", "stale"),
+    stale: () => new OrreryError("REVISION_STALE", "stale"),
     access: {
       principalId: "user",
       workspaceId: "workspace",
@@ -233,7 +233,7 @@ describe("authoritative cached revision receipts", () => {
     const f = await fixture();
     const first = await f.submit();
     const effects = f.sideEffects();
-    vi.spyOn(f.stores.events, "synchronizeJournal").mockRejectedValueOnce(new OrcaError("STORE_WRITE", "sync failed"));
+    vi.spyOn(f.stores.events, "synchronizeJournal").mockRejectedValueOnce(new OrreryError("STORE_WRITE", "sync failed"));
     await expect(retry(f, first.operationId, mode)).rejects.toThrow("sync failed");
     noEffects(effects);
   });
@@ -243,9 +243,9 @@ describe("authoritative cached revision receipts", () => {
     const first = await f.submit();
     const journal = vi.spyOn(f.runtime.journal, "withRun");
     const effects = f.sideEffects();
-    f.authorize.mockRejectedValueOnce(new OrcaError("RUN_STATE", "authority revoked"));
+    f.authorize.mockRejectedValueOnce(new OrreryError("RUN_STATE", "authority revoked"));
     await expect(retry(f, first.operationId, mode)).rejects.toThrow("authority revoked");
-    f.mutate.mockRejectedValueOnce(new OrcaError("RUN_STATE", "resource revoked"));
+    f.mutate.mockRejectedValueOnce(new OrreryError("RUN_STATE", "resource revoked"));
     await expect(retry(f, first.operationId, mode)).rejects.toThrow("resource revoked");
     expect(journal).not.toHaveBeenCalled();
     noEffects(effects);
@@ -256,7 +256,7 @@ describe("authoritative cached revision receipts", () => {
     const first = await f.submit();
     const withRun = f.runtime.journal.withRun.bind(f.runtime.journal);
     vi.spyOn(f.runtime.journal, "withRun").mockImplementationOnce((runId, work) => {
-      f.mutate.mockRejectedValue(new OrcaError("RUN_STATE", "revoked while waiting"));
+      f.mutate.mockRejectedValue(new OrreryError("RUN_STATE", "revoked while waiting"));
       return withRun(runId, work);
     });
     const effects = f.sideEffects();
@@ -345,7 +345,7 @@ describe("authoritative cached revision receipts", () => {
     const factory = createRevisionInputServices({
       journal: f.runtime.journal,
       retries: claims,
-      stale: () => new OrcaError("REVISION_STALE", "stale"),
+      stale: () => new OrreryError("REVISION_STALE", "stale"),
     });
     factory.register(claims);
     const service = factory.forAccess({
@@ -360,7 +360,7 @@ describe("authoritative cached revision receipts", () => {
       replayed: true,
     });
     await expect(claims.inspect(first.operationId, f.authority)).rejects.toThrow("no authenticated scope");
-    f.mutate.mockRejectedValue(new OrcaError("RUN_STATE", "resource revoked"));
+    f.mutate.mockRejectedValue(new OrreryError("RUN_STATE", "resource revoked"));
     await expect(service.submit(f.command, { idempotencyKey: "submit" }, f.authority)).rejects.toThrow(
       "resource revoked",
     );

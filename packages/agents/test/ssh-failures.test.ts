@@ -1,12 +1,12 @@
 /** Per-command remote filesystem quoting and failures, tested without an SSH server (the SFTP path: ssh-sftp.test.ts). */
 import { afterEach, expect, it, vi } from "vitest";
-import { AgentSpecSchema, HostSpecSchema } from "@orca/core";
-import { SshHost } from "@orca/agents";
+import { AgentSpecSchema, HostSpecSchema } from "@orrery/core";
+import { SshHost } from "@orrery/agents";
 
 afterEach(() => vi.restoreAllMocks());
 const host = () =>
   new SshHost(
-    HostSpecSchema.parse({ id: "remote", type: "ssh", host: "invalid", sshBinary: "orca-no-such-ssh-binary" }) as never,
+    HostSpecSchema.parse({ id: "remote", type: "ssh", host: "invalid", sshBinary: "orrery-no-such-ssh-binary" }) as never,
     { sftp: false },
   );
 

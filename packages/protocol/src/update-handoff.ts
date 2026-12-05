@@ -52,7 +52,7 @@ export const UpdateHandoffSchema = z.strictObject({
   version: z.literal(1),
   /** Written under the current name; the old name is what the release being updated from wrote. */
   kind: z.enum([
-    "orca-update-handoff",
+    "orrery-update-handoff",
     "orca-update-handoff", // rename-keep: written by a release from before the rename, read until 0.10
   ]),
   /** The journal claim this handoff passes ownership from: the stopped daemon's, or a retry's. */

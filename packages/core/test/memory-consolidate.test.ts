@@ -12,18 +12,18 @@ import {
   type MemoryEntry,
   type MemoryEntryInput,
   type MemoryEvent,
-  type OrcaEvent,
+  type OrreryEvent,
 } from "../src/index.js";
 
 const RUN = "run_program";
 let seq = 0;
-const event = <T extends OrcaEvent["type"]>(
+const event = <T extends OrreryEvent["type"]>(
   id: string,
   type: T,
-  payload: Extract<OrcaEvent, { type: T }>["payload"],
+  payload: Extract<OrreryEvent, { type: T }>["payload"],
   at = `2026-12-02T00:00:${String(seq % 60).padStart(2, "0")}.000Z`,
   runId = RUN,
-): OrcaEvent => ({ id, seq: seq++, runId, at, type, payload }) as OrcaEvent;
+): OrreryEvent => ({ id, seq: seq++, runId, at, type, payload }) as OrreryEvent;
 
 const request = RequestSchema.parse({
   id: "req_1",
@@ -43,7 +43,7 @@ const asked = (id: string, requestId: string, options: { id: string; label: stri
     context: {},
   });
 
-const events: OrcaEvent[] = [
+const events: OrreryEvent[] = [
   asked("ev_ask1", "hr1", [
     { id: "approve", label: "Approve" },
     { id: "reject", label: "Reject" },

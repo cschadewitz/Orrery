@@ -3,7 +3,7 @@
  * How a person arrives at an object (#165, #164, #206): a pasted link, an opened store and
  * a palette entry, all through the one route table.
  *
- * Everything here is driven at the seam the real app has — `window.orca` — so a deep link
+ * Everything here is driven at the seam the real app has — `window.orrery` — so a deep link
  * that arrives on a cold start and one that arrives on an open window are the same two
  * bridge calls they are in Electron (`deepLink.take`, `deepLink.subscribe`), and file mode
  * is the workspace snapshot plus a connection state, which is exactly what the main
@@ -45,7 +45,7 @@ afterEach(() => {
 
 describe("deep links", () => {
   it("opens the URL the window was started for, before anything is subscribed", async () => {
-    mount({ deepLink: "orca://agent/claude" });
+    mount({ deepLink: "orrery://agent/claude" });
 
     await waitFor(() => expect(activeSurface()).toContain("Agents"));
     // A link that worked says nothing: the surface is the answer.
@@ -56,7 +56,7 @@ describe("deep links", () => {
     const { fake } = mount();
     await screen.findByRole("button", { name: "Attention" });
 
-    fake.link("orca://run/run-old/step/build.2");
+    fake.link("orrery://run/run-old/step/build.2");
 
     await waitFor(() => expect(activeSurface()).toContain("Runs"));
     expect(landing()).toBeUndefined();
@@ -67,7 +67,7 @@ describe("deep links", () => {
     await screen.findByRole("button", { name: "Attention" });
 
     // `run-parent`'s `build` ran twice. The attempt in the URL is the one a person meant.
-    fake.link("orca://run/run-parent/step/build.1");
+    fake.link("orrery://run/run-parent/step/build.1");
 
     const detail = await screen.findByRole("complementary", { name: "Step detail" });
     await waitFor(() => expect(detail.textContent).toContain("attempt 1"));
@@ -77,24 +77,24 @@ describe("deep links", () => {
   it("hands a linked run back to the reader until the same link is explicitly opened again", async () => {
     const { fake } = mount();
     await screen.findByRole("button", { name: "Attention" });
-    await act(async () => fake.link("orca://run/run-parent"));
+    await act(async () => fake.link("orrery://run/run-parent"));
     const tree = await screen.findByRole("tree", { name: "Run tree" });
     await waitFor(() => expect(tree.getAttribute("aria-activedescendant")).toBe("tree-row-run-parent"));
 
     fireEvent.click(document.getElementById("tree-row-run-old")!);
     await waitFor(() => expect(tree.getAttribute("aria-activedescendant")).toBe("tree-row-run-old"));
     // A chrome update must not turn the retained route into another navigation request.
-    await act(async () => fake.connect({ ...fake.connection, orcaVersion: "updated" }));
+    await act(async () => fake.connect({ ...fake.connection, orreryVersion: "updated" }));
     expect(tree.getAttribute("aria-activedescendant")).toBe("tree-row-run-old");
 
-    await act(async () => fake.link("orca://run/run-parent"));
+    await act(async () => fake.link("orrery://run/run-parent"));
     await waitFor(() => expect(tree.getAttribute("aria-activedescendant")).toBe("tree-row-run-parent"));
   });
 
   it("applies a step link once and honors the same explicit step link again", async () => {
     const { fake } = mount();
     await screen.findByRole("button", { name: "Attention" });
-    await act(async () => fake.link("orca://run/run-parent/step/build.1"));
+    await act(async () => fake.link("orrery://run/run-parent/step/build.1"));
     const detail = await screen.findByRole("complementary", { name: "Step detail" });
     await waitFor(() => expect(detail.textContent).toContain("attempt 1"));
     const tree = screen.getByRole("tree", { name: "Run tree" });
@@ -103,7 +103,7 @@ describe("deep links", () => {
     await waitFor(() => expect(document.getElementById("tree-row-run-parent/s-build-2")).toBeTruthy());
     fireEvent.click(document.getElementById("tree-row-run-parent/s-build-2")!);
     await waitFor(() => expect(detail.textContent).toContain("attempt 2"));
-    await act(async () => fake.connect({ ...fake.connection, orcaVersion: "updated" }));
+    await act(async () => fake.connect({ ...fake.connection, orreryVersion: "updated" }));
     expect(detail.textContent).toContain("attempt 2");
     await act(async () =>
       fake.notify({
@@ -122,7 +122,7 @@ describe("deep links", () => {
     );
     expect(detail.textContent).toContain("attempt 2");
 
-    await act(async () => fake.link("orca://run/run-parent/step/build.1"));
+    await act(async () => fake.link("orrery://run/run-parent/step/build.1"));
     await waitFor(() => expect(detail.textContent).toContain("attempt 1"));
   });
 
@@ -130,7 +130,7 @@ describe("deep links", () => {
     const { fake } = mount();
     await screen.findByRole("button", { name: "Attention" });
     const release = fake.hold("runs.get");
-    await act(async () => fake.link("orca://run/run-parent/step/build.1"));
+    await act(async () => fake.link("orrery://run/run-parent/step/build.1"));
     const tree = await screen.findByRole("tree", { name: "Run tree" });
     await waitFor(() => expect(tree.getAttribute("aria-activedescendant")).toBe("tree-row-run-parent"));
     // Choosing the run itself asks for its summary, superseding the pending step landing.
@@ -145,14 +145,14 @@ describe("deep links", () => {
     const { fake } = mount();
     await screen.findByRole("button", { name: "Attention" });
 
-    fake.link("orca://run/run-parent/step/build");
+    fake.link("orrery://run/run-parent/step/build");
 
     const detail = await screen.findByRole("complementary", { name: "Step detail" });
     await waitFor(() => expect(detail.textContent).toContain("attempt 2"));
   });
 
   it("takes the waiting URL once, so a reload does not drag a person back", async () => {
-    const { fake } = mount({ deepLink: "orca://run/run-old" });
+    const { fake } = mount({ deepLink: "orrery://run/run-old" });
     await waitFor(() => expect(activeSurface()).toContain("Runs"));
     expect(fake.bridge.deepLink.take()).toBeUndefined();
   });
@@ -161,7 +161,7 @@ describe("deep links", () => {
     const { fake } = mount({ connection: { state: "disconnected", since: AS_OF } });
     await screen.findByRole("button", { name: "Attention" });
 
-    fake.link("orca://run/run-old");
+    fake.link("orrery://run/run-old");
 
     await waitFor(() => expect(landing()?.textContent).toContain("No daemon is answering"));
     // On the object's own surface, with its id shown — never a blank window.
@@ -173,9 +173,9 @@ describe("deep links", () => {
     const { fake } = mount();
     await screen.findByRole("button", { name: "Attention" });
 
-    fake.link("orca://nonsense/1");
+    fake.link("orrery://nonsense/1");
 
-    await waitFor(() => expect(landing()?.textContent).toContain("orca://nonsense/1"));
+    await waitFor(() => expect(landing()?.textContent).toContain("orrery://nonsense/1"));
     fireEvent.click(within(landing()!).getByRole("button", { name: "Dismiss" }));
     await waitFor(() => expect(landing()).toBeUndefined());
   });
@@ -184,12 +184,12 @@ describe("deep links", () => {
     const { fake } = mount();
     await screen.findByRole("button", { name: "Attention" });
 
-    fake.link("orca://config/permissions");
+    fake.link("orrery://config/permissions");
 
     await waitFor(() => expect(activeSurface()).toContain("Settings"));
     // The sidecar has the keyboard: landing on a document means being in it, and a person
     // who followed that link did not ask for the YAML.
-    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("orca.permissions.json"));
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("orrery.permissions.json"));
     expect(landing()).toBeUndefined();
   });
 
@@ -197,20 +197,20 @@ describe("deep links", () => {
     const { fake } = mount();
     await screen.findByRole("button", { name: "Attention" });
 
-    // `orca://config` is the configuration, and the configuration is `orca.config.yaml`
+    // `orrery://config` is the configuration, and the configuration is `orrery.config.yaml`
     // (`route-table.ts`). Landing on a document means being in it, so the bytes take the
     // keyboard rather than the form the person did not ask for.
-    fake.link("orca://config");
+    fake.link("orrery://config");
 
     await waitFor(() => expect(activeSurface()).toContain("Settings"));
-    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("orca.config.yaml"));
+    await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("orrery.config.yaml"));
   });
 
   it("lands an item link on Plan, and says which item it is holding", async () => {
     const { fake } = mount();
     await screen.findByRole("button", { name: "Attention" });
 
-    fake.link("orca://item/wi-1");
+    fake.link("orrery://item/wi-1");
 
     await waitFor(() => expect(activeSurface()).toContain("Plan"));
     // The surface is built as of #170, so the link lands on the schedule itself. `wi-1` is
@@ -225,7 +225,7 @@ describe("deep links", () => {
     const { fake } = mount();
     await screen.findByRole("button", { name: "Attention" });
 
-    fake.link("orca://item/wi-1");
+    fake.link("orrery://item/wi-1");
     await waitFor(() => expect(landing()?.textContent).toContain("wi-1"));
     fireEvent.click(within(landing()!).getByRole("button", { name: "Dismiss" }));
 
@@ -239,11 +239,11 @@ describe("deep links", () => {
     const { fake } = mount();
     await screen.findByRole("button", { name: "Attention" });
 
-    fake.link("orca://nonsense/2");
+    fake.link("orrery://nonsense/2");
 
     await waitFor(() => expect(landing()).toBeDefined());
     // Inside the primary pane, so the rail stays flush under the title bar.
-    expect(landing()!.closest("main.orca-main")).not.toBeNull();
+    expect(landing()!.closest("main.orrery-main")).not.toBeNull();
   });
 });
 
@@ -271,7 +271,7 @@ describe("Copy link", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: /Copy link/ }));
 
     // The step's canonical form: node and attempt inside the run, per the route table.
-    expect(writeText).toHaveBeenCalledWith("orca://run/run-old/step/build");
+    expect(writeText).toHaveBeenCalledWith("orrery://run/run-old/step/build");
   });
 });
 
@@ -305,11 +305,11 @@ describe("the object header's links, in the chrome", () => {
        work item between the request and the run. happy-dom lays nothing out, so the boxes
        the header measures are given here; everything else keeps happy-dom's zero box. */
     const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-      const width = this.matches(".orca-objhead__trail")
+      const width = this.matches(".orrery-objhead__trail")
         ? 300
-        : this.hasAttribute("data-orca-crumb")
+        : this.hasAttribute("data-orrery-crumb")
           ? 200
-          : this.matches(".orca-objhead__measure-row > li:last-child")
+          : this.matches(".orrery-objhead__measure-row > li:last-child")
             ? 30
             : 0;
       return new DOMRect(0, 0, width, 0);
@@ -353,7 +353,7 @@ describe("file mode", () => {
     const banner = screen.getAllByRole("status").find((element) => element.textContent?.includes("Read-only replay"));
     expect(banner?.textContent).toContain("/work/other");
     // `◷ file mode · read-only` in the status bar, from the design's own presentation.
-    expect(document.querySelector(".orca-conn")?.textContent).toContain("file mode");
+    expect(document.querySelector(".orrery-conn")?.textContent).toContain("file mode");
 
     fireEvent.click(within(banner!).getByRole("button", { name: "Connect to a daemon" }));
     await waitFor(() => expect(fake.workspace.readOnly).toBe(false));

@@ -1,5 +1,5 @@
 /**
- * @orca/core - domain model, event schema, expression language and templating.
+ * @orrery/core - domain model, event schema, expression language and templating.
  * No I/O beyond reading template/workflow files and the JSONL file helpers; no agent or engine code.
  */
 // The domain model and event schemas, which are also the `./schemas` subpath: node-free,

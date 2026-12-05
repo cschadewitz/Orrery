@@ -39,11 +39,11 @@ afterEach(cleanup);
 
 describe("a bounded label", () => {
   /* Chips, badges and pills: one line, never narrower than their text, never squeezed. */
-  const ENCLOSING = [".orca-chip", ".orca-badge", ".orca-pinned", ".orca-titlebar__attn"];
+  const ENCLOSING = [".orrery-chip", ".orrery-badge", ".orrery-pinned", ".orrery-titlebar__attn"];
   /* Controls and key caps: one line, and a flex line never squeezes them. */
-  const CONTROLS = [".orca-btn", ".orca-kbd", ".orca-seg__btn", ".orca-menu__item"];
+  const CONTROLS = [".orrery-btn", ".orrery-kbd", ".orrery-seg__btn", ".orrery-menu__item"];
   /* Parts of a crumb, an id token, a node's flag: one line. */
-  const PARTS = [".orca-crumb__type", ".orca-crumb__version", ".orca-objid", ".orca-node__flag"];
+  const PARTS = [".orrery-crumb__type", ".orrery-crumb__version", ".orrery-objid", ".orrery-node__flag"];
 
   it.each([...ENCLOSING, ...CONTROLS, ...PARTS])("%s is one line", (selector) => {
     expect(declared(selector, "white-space")).toBe("nowrap");
@@ -54,11 +54,11 @@ describe("a bounded label", () => {
     expect(declared(selector, "flex")).toBe("none");
   });
 
-  it.each([".orca-btn", ".orca-kbd", ".orca-seg"])("%s keeps its width in a line that runs out", (selector) => {
+  it.each([".orrery-btn", ".orrery-kbd", ".orrery-seg"])("%s keeps its width in a line that runs out", (selector) => {
     expect(declared(selector, "flex")).toBe("none");
   });
 
-  it.each([".orca-ref__label", ".orca-crumb__name", ".orca-truncate"])(
+  it.each([".orrery-ref__label", ".orrery-crumb__name", ".orrery-truncate"])(
     "%s, a label allowed to outgrow its box, is cut at its end inside it",
     (selector) => {
       expect(declared(selector, "min-width")).toBe("0");
@@ -78,7 +78,7 @@ describe("a bounded label", () => {
 });
 
 describe("a bar", () => {
-  it.each([".orca-draftbar", ".orca-statusbar", ".orca-titlebar"])("%s is one line and never wraps", (selector) => {
+  it.each([".orrery-draftbar", ".orrery-statusbar", ".orrery-titlebar"])("%s is one line and never wraps", (selector) => {
     expect(declared(selector, "white-space")).toBe("nowrap");
     expect(declared(selector, "flex-wrap")).not.toBe("wrap");
   });
@@ -100,13 +100,13 @@ describe("a bar", () => {
     const bar = screen.getByRole("group", { name: "Unsaved configuration changes" });
     // The count is one unit and is not the part that is cut.
     const count = within(bar).getByText("4\u00a0changes", { normalizer: (text) => text });
-    expect(count.className).not.toContain("orca-truncate");
+    expect(count.className).not.toContain("orrery-truncate");
     // The sentences are, each whole in its title.
     const sentence = within(bar).getByText(note);
-    expect(sentence.className).toContain("orca-truncate");
+    expect(sentence.className).toContain("orrery-truncate");
     expect(sentence.getAttribute("title")).toBe(note);
     expect(within(bar).getByText("Validated: no errors.").getAttribute("title")).toBe("Validated: no errors.");
     // The buttons are controls, never the thing that gives way.
-    for (const button of within(bar).getAllByRole("button")) expect(button.className).not.toContain("orca-truncate");
+    for (const button of within(bar).getAllByRole("button")) expect(button.className).not.toContain("orrery-truncate");
   });
 });

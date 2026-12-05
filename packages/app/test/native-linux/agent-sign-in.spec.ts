@@ -1,5 +1,5 @@
 /**
- * #1372 on the installed package: in **Connect an agent**, only an agent build ORCA verified is
+ * #1372 on the installed package: in **Connect an agent**, only an agent build Orrery verified is
  * signed in from the app, and nothing else is run.
  *
  * - A GitHub Copilot CLI that is not the pinned build is refused before the person is asked:
@@ -8,7 +8,7 @@
  *   the pinned build in the same way; its command to copy names that home, and Codex still
  *   connects with both given (the connection test passes).
  *
- * Codex needs an account, so `codex-acp` here starts ORCA's scripted ACP agent. The pinned
+ * Codex needs an account, so `codex-acp` here starts Orrery's scripted ACP agent. The pinned
  * builds cannot be stood in for (their SHA-256 is the check), so the sign-in that does run is
  * covered by the unit tests against real processes (`test/local-agent-sign-in.test.ts`).
  */
@@ -83,7 +83,7 @@ test("signs in from the app only a verified build, and Codex still connects", as
     });
     await page.getByRole("navigation", { name: "Surfaces" }).getByRole("button", { name: "Agents" }).click();
     await expect(page.getByText("No agents configured")).toBeVisible({ timeout: 30_000 });
-    await page.locator(".orca-state").getByRole("button", { name: "Connect an agent" }).click();
+    await page.locator(".orrery-state").getByRole("button", { name: "Connect an agent" }).click();
     const panel = page.getByRole("complementary", { name: "Connect an agent" });
 
     // A Copilot CLI that is not the pinned build: refused before anyone is asked, never run.
@@ -94,7 +94,7 @@ test("signs in from the app only a verified build, and Codex still connects", as
     await expect(panel.getByText(`Found at ${copilot}`)).toBeVisible();
     await panel.getByLabel(/Copilot profile/).fill(copilotHome);
     await panel.getByRole("button", { name: "Sign in to GitHub Copilot CLI" }).click();
-    await expect(panel.getByText(/is not the GitHub Copilot CLI build ORCA verified/)).toBeVisible({
+    await expect(panel.getByText(/is not the GitHub Copilot CLI build Orrery verified/)).toBeVisible({
       timeout: 30_000,
     });
     await expect(panel.getByLabel("Sign-in code")).toHaveCount(0);
@@ -116,7 +116,7 @@ test("signs in from the app only a verified build, and Codex still connects", as
     await panel.getByLabel(/Codex executable/).fill(codex);
     await expect(panel.getByText(`CODEX_HOME=${codexHome} codex login`)).toBeVisible();
     await signInCodex.click();
-    await expect(panel.getByText(/is not the Codex build ORCA verified/)).toBeVisible({ timeout: 30_000 });
+    await expect(panel.getByText(/is not the Codex build Orrery verified/)).toBeVisible({ timeout: 30_000 });
     await expect(panel.getByLabel("Sign-in code")).toHaveCount(0);
     expect(await launched.app.evaluate(() => (globalThis as { signInAsked?: string[] }).signInAsked ?? [])).toEqual([]);
     await expect(readFile(codexRan, "utf8")).rejects.toThrow();

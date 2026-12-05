@@ -1,5 +1,5 @@
 /** Exact candidate ownership and cold-start policy, plus a real compiled CLI child over disposable directories. */
-import type { UpdateHandoff } from "@orca/protocol/update-handoff";
+import type { UpdateHandoff } from "@orrery/protocol/update-handoff";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -12,7 +12,7 @@ import {
   PROTOCOL_VERSION,
   discoveredOperations,
   type HelloResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { z } from "zod";
 import { DaemonClient } from "../src/client/daemon-client.js";
 import { LocalDaemonToken } from "../src/client/auth.js";
@@ -33,11 +33,11 @@ const identity = {
 };
 const hello = (path = selectedPath): HelloResult => ({
   protocol: PROTOCOL_VERSION,
-  orcaVersion: "test",
+  orreryVersion: "test",
   capabilities: ["runs.read", "runs.control", "runs.subscribe"],
   identity,
   processId: 123,
-  storeDir: join(path, ".orca"),
+  storeDir: join(path, ".orrery"),
 });
 /** The reservation the fake first-run ownership reports for every attempt. */
 const STOPPED = { reservationId: "11111111-1111-4111-8111-111111111111", claimHash: "a".repeat(64) };
@@ -110,7 +110,7 @@ it("keeps the old stream intact while a strict owned candidate fences competing 
   const candidate = await f.workspace.prepareFirstRunConnection(selectedPath);
   expect(f.start.mock.calls[0]![0]).toMatchObject({
     cwd: selectedPath,
-    configPath: join(selectedPath, "orca.config.yaml"),
+    configPath: join(selectedPath, "orrery.config.yaml"),
     readOnly: false,
   });
   expect(f.workspace.client).toBe(oldClient);
@@ -214,15 +214,15 @@ it("setup activity refuses both updater reservation paths and explicit remote pr
   expect(
     await f.workspace.captureMacUpdateTarget({ epoch: f.workspace.connectionTarget.epoch, ...identity }),
   ).toBeUndefined();
-  await expect(f.workspace.prepareFirstRunConnection(selectedPath)).rejects.toThrow("ORCA_DAEMON_URL");
+  await expect(f.workspace.prepareFirstRunConnection(selectedPath)).rejects.toThrow("ORRERY_DAEMON_URL");
   expect(f.start).not.toHaveBeenCalled();
   await f.workspace.close();
 });
-it("tells setup that ORCA_DAEMON_URL, not the selected folders, stopped Connect", async () => {
+it("tells setup that ORRERY_DAEMON_URL, not the selected folders, stopped Connect", async () => {
   const f = rig({ explicitUrl: "http://127.0.0.1:6722" });
   const refusal = await f.workspace.prepareFirstRunConnection(selectedPath).catch((error: unknown) => error);
   // What the setup card shows: the reason itself, not the generic folder refusal.
-  expect(refusalMessage(refusal)).toMatch(/^ORCA_DAEMON_URL is set\b.*Unset ORCA_DAEMON_URL, restart ORCA/);
+  expect(refusalMessage(refusal)).toMatch(/^ORRERY_DAEMON_URL is set\b.*Unset ORRERY_DAEMON_URL, restart Orrery/);
   expect(f.start).not.toHaveBeenCalled();
   await f.workspace.close();
 });
@@ -240,7 +240,7 @@ afterEach(async () => {
 it.skipIf(typeof process.getuid !== "function")(
   "prepares, authenticates and reopens a real CLI child with exact config/store/owned PID",
   async () => {
-    const root = await mkdtemp(join(process.cwd(), ".orca-first-run-owned-test-"));
+    const root = await mkdtemp(join(process.cwd(), ".orrery-first-run-owned-test-"));
     const ownerState: { workspace?: Workspace } = {};
     cleanup = async () => {
       await ownerState.workspace?.close();
@@ -327,7 +327,7 @@ it.skipIf(typeof process.getuid !== "function")(
     expect(current.allOperations).toEqual(expect.arrayContaining(current.operations));
     expect(await owner.client.hello("first-run-evidence", false)).toMatchObject({
       processId: (await start.mock.results[0]!.value).pid,
-      storeDir: join(selected, ".orca"),
+      storeDir: join(selected, ".orrery"),
       capabilities: expect.arrayContaining(["runs.control"]),
     });
     const restarted = new FirstRunSetup(deps);
@@ -377,10 +377,10 @@ it.skipIf(typeof process.getuid !== "function")(
     expect(start).toHaveBeenCalledTimes(2);
     expect(owner.currentFirstRun(selected)).toBe(true);
     expect(await readFile(deps.receiptPath, "utf8")).toBe(receiptBefore);
-    expect(await readFile(join(selected, ".orca-first-run-ownership", "000001", "terminal.json"), "utf8")).toContain(
+    expect(await readFile(join(selected, ".orrery-first-run-ownership", "000001", "terminal.json"), "utf8")).toContain(
       "direct-child-terminal",
     );
-    expect(await readdir(join(selected, ".orca-first-run-ownership", "000002"))).not.toContain("terminal.json");
+    expect(await readdir(join(selected, ".orrery-first-run-ownership", "000002"))).not.toContain("terminal.json");
     // "Restart daemon now" (#1368) takes the same path on the real child: it reads the running
     // work, stops the exact daemon and starts a fresh owned one from the saved receipt.
     expect(owner.restartTarget).toBe("owned");

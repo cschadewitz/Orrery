@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
-import { parseOrcaConfig } from "@orca/core";
+import { parseOrreryConfig } from "@orrery/core";
 import { commands } from "../src/commands/index.js";
 import { ctx, successfulDemo } from "./demo-fixture.js";
 
@@ -15,24 +15,24 @@ afterAll(async () => {
 
 // The program spawns many real scripted ACP processes. Keep the existing local
 // integration bound; performance fixes must create margin rather than raise it.
-describe("orca demo", { timeout: 60_000 }, () => {
+describe("orrery demo", { timeout: 60_000 }, () => {
   describe("the reusable demo workspace", () => {
     let dir: string;
     let configPath: string;
     // Demo setup and the README's later workflow are separate operations. Each keeps the
     // existing 60s bound, rather than charging a second workflow to the demo's deadline.
     beforeAll(async () => {
-      dir = await mkdtemp(join(tmpdir(), "orca-demo-test-"));
+      dir = await mkdtemp(join(tmpdir(), "orrery-demo-test-"));
       dirs.push(dir);
       await successfulDemo(ctx(dir, [], { dir }));
-      configPath = join(dir, "orca.config.yaml");
+      configPath = join(dir, "orrery.config.yaml");
     }, 60_000);
 
     it("writes the reusable config without changing the agent's permission defaults", async () => {
       const raw = await readFile(configPath, "utf8");
-      const config = parseOrcaConfig(parseYaml(raw));
+      const config = parseOrreryConfig(parseYaml(raw));
       expect(config.agents.map((a) => a.id)).toEqual(["scripted"]);
-      expect(config.storeDir).toBe(join(dir, ".orca"));
+      expect(config.storeDir).toBe(join(dir, ".orrery"));
 
       // The demo serialises the *parsed* AgentSpec, so whatever parsing injects it claims as
       // configured. Since #140's defaults moved out of the schema and into evaluation, there is

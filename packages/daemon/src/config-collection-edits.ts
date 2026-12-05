@@ -1,11 +1,11 @@
 /** Ordered tuple edits; source splices retain all bytes outside targeted YAML regions. */
 import { isAlias, isMap, isScalar, isSeq, parseDocument, stringify, type Node, type YAMLSeq, type YAMLMap } from "yaml";
-import { OrcaError } from "@orca/core";
-import { ConfigEditIntentSchema, type ConfigEditIntent } from "@orca/protocol";
+import { OrreryError } from "@orrery/core";
+import { ConfigEditIntentSchema, type ConfigEditIntent } from "@orrery/protocol";
 
 type Path = readonly (string | number)[];
 const refuse = (): never => {
-  throw new OrcaError(
+  throw new OrreryError(
     "CONFIG_INVALID",
     "This structured edit cannot preserve the document safely; retain the draft and use the raw editor.",
   );

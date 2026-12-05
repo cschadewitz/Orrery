@@ -1,9 +1,9 @@
 /**
- * Codex's asks through ORCA's policy (#1159) against the real pinned `codex app-server` and the
- * shared model stand-in, when ORCA_CODEX_BIN names the pinned Codex (skipped otherwise). Under
+ * Codex's asks through Orrery's policy (#1159) against the real pinned `codex app-server` and the
+ * shared model stand-in, when ORRERY_CODEX_BIN names the pinned Codex (skipped otherwise). Under
  * `on-request`, Codex asks before each command the model wants to run outside the sandbox:
  *
- * - each ask reaches ORCA's answerer with Codex's reason and directory, and an accepted command
+ * - each ask reaches Orrery's answerer with Codex's reason and directory, and an accepted command
  *   asks again on the next identical call and in a new thread (Codex stored no grant);
  * - a declined command does not run.
  */
@@ -11,8 +11,8 @@ import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed } from "vitest";
-import { AgentSpecSchema, silentLogger } from "@orca/core";
-import { LocalHost, openCodexAppServerSession, type OpenCodexAppServerSessionOptions } from "@orca/agents";
+import { AgentSpecSchema, silentLogger } from "@orrery/core";
+import { LocalHost, openCodexAppServerSession, type OpenCodexAppServerSessionOptions } from "@orrery/agents";
 
 type AskRequest = Parameters<NonNullable<OpenCodexAppServerSessionOptions["askPermission"]>>[0];
 import { modelStandIn, script, type ModelStandIn, type Step } from "./codex-model-stand-in.js";
@@ -20,13 +20,13 @@ import { modelStandIn, script, type ModelStandIn, type Step } from "./codex-mode
 /** A command the model asks to run outside the sandbox, which Codex asks about under `on-request`. */
 const escalated = (cmd: string): Step => ({
   tool: "exec_command",
-  args: { cmd, sandbox_permissions: "require_escalated", justification: "ORCA's ask bridge test" },
+  args: { cmd, sandbox_permissions: "require_escalated", justification: "Orrery's ask bridge test" },
 });
 
-const CODEX = process.env.ORCA_CODEX_BIN;
+const CODEX = process.env.ORRERY_CODEX_BIN;
 const host = () => new LocalHost({ id: "local", type: "local" });
 
-describe.skipIf(!CODEX)("asks through ORCA's policy against the real pinned Codex", () => {
+describe.skipIf(!CODEX)("asks through Orrery's policy against the real pinned Codex", () => {
   let model: ModelStandIn;
   let root: string;
   let workspace: string;
@@ -36,7 +36,7 @@ describe.skipIf(!CODEX)("asks through ORCA's policy against the real pinned Code
   });
   afterAll(() => model?.server.close());
   beforeEach(async () => {
-    root = await realpath(await mkdtemp(join(tmpdir(), "orca-1159-")));
+    root = await realpath(await mkdtemp(join(tmpdir(), "orrery-1159-")));
     workspace = join(root, "work");
     codexHome = join(root, "codex-home");
     await mkdir(workspace);
@@ -50,7 +50,7 @@ describe.skipIf(!CODEX)("asks through ORCA's policy against the real pinned Code
         `name = "standin"`,
         `base_url = "${model.url}"`,
         `wire_api = "responses"`,
-        `env_key = "ORCA_1159_KEY"`,
+        `env_key = "ORRERY_1159_KEY"`,
       ].join("\n") + "\n",
     );
     model.outputs.length = 0;
@@ -60,7 +60,7 @@ describe.skipIf(!CODEX)("asks through ORCA's policy against the real pinned Code
 
   const env = () => ({
     CODEX_HOME: codexHome,
-    ORCA_1159_KEY: "sk-orca-1159-test",
+    ORRERY_1159_KEY: "sk-orrery-1159-test",
     NO_PROXY: "127.0.0.1",
     no_proxy: "127.0.0.1",
   });
@@ -122,12 +122,12 @@ describe.skipIf(!CODEX)("asks through ORCA's policy against the real pinned Code
       await t.close();
     }
     expect(commands(second.asked)).toEqual([ran[0]]);
-    // and Codex's own config holds no rule or grant ORCA's answers made
+    // and Codex's own config holds no rule or grant Orrery's answers made
     const config = await readFile(join(codexHome, "config.toml"), "utf8");
     expect(config).not.toMatch(/prefix_rule|trust_level|allow/);
   }, 180_000);
 
-  it("does not run a command ORCA declines", async () => {
+  it("does not run a command Orrery declines", async () => {
     const declined = session(() => "decline");
     const s = await declined.opened;
     try {
@@ -140,7 +140,7 @@ describe.skipIf(!CODEX)("asks through ORCA's policy against the real pinned Code
   }, 120_000);
 
   it("tells the model why a person declined a command (#1174)", async () => {
-    const NOTE = "orca-1174: use the fixture, not the shared box";
+    const NOTE = "orrery-1174: use the fixture, not the shared box";
     const declined = session(() => "decline", NOTE);
     const s = await declined.opened;
     model.requests.length = 0;
@@ -158,7 +158,7 @@ describe.skipIf(!CODEX)("asks through ORCA's policy against the real pinned Code
     expect(model.requests[seen]).toContain("A person declined");
   }, 120_000);
   it("hands a person's guidance to the running turn before it ends (#1174)", async () => {
-    const GUIDANCE = "orca-1174: keep the change small";
+    const GUIDANCE = "orrery-1174: keep the change small";
     const running = session(() => "accept");
     const s = await running.opened;
     model.requests.length = 0;

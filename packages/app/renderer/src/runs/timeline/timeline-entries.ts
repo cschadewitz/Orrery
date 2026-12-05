@@ -22,11 +22,11 @@
  *   `step.scheduled` events in the same log and from the run's own projection; an
  *   unresolved one falls back to the step run id, which is at least addressable.
  */
-import type { RunStatus } from "@orca/design";
-import type { AgentUpdateParams, RunsEventsResult } from "@orca/protocol";
+import type { RunStatus } from "@orrery/design";
+import type { AgentUpdateParams, RunsEventsResult } from "@orrery/protocol";
 import { counted } from "../../ui/count.js";
 
-type OrcaEvent = RunsEventsResult["events"][number];
+type OrreryEvent = RunsEventsResult["events"][number];
 type AgentUpdateSummary = AgentUpdateParams["updates"][number];
 
 /**
@@ -52,7 +52,7 @@ export interface TimelineEntry {
   /** The first, when the row is coalesced. Equal to `seq` otherwise. */
   fromSeq: number;
   at: string;
-  /** The ORCA event type, verbatim: `step.started`, `agent.update`, … */
+  /** The Orrery event type, verbatim: `step.started`, `agent.update`, … */
   kind: string;
   /** One line, subject first. */
   summary: string;
@@ -68,7 +68,7 @@ export interface TimelineEntry {
 export const timelineRowId = (seq: number): string => `timeline-row-${seq}`;
 
 /** Node ids by step run id, from the `step.scheduled` events in a page. */
-export function nodeNames(events: readonly OrcaEvent[]): Map<string, string> {
+export function nodeNames(events: readonly OrreryEvent[]): Map<string, string> {
   const names = new Map<string, string>();
   for (const event of events) {
     if (event.type === "step.scheduled") names.set(event.payload.stepRunId, event.payload.nodeId);
@@ -77,7 +77,7 @@ export function nodeNames(events: readonly OrcaEvent[]): Map<string, string> {
 }
 
 /** The step run an event is about, or `undefined` for the run-level ones. */
-export function stepOf(event: OrcaEvent): string | undefined {
+export function stepOf(event: OrreryEvent): string | undefined {
   const payload = event.payload as { stepRunId?: string };
   return typeof payload.stepRunId === "string" ? payload.stepRunId : undefined;
 }
@@ -90,7 +90,7 @@ export function stepOf(event: OrcaEvent): string | undefined {
  * projection gives plus `nodeNames` over the page, so a page that does not contain the
  * `step.scheduled` still names its steps.
  */
-export function toEntries(events: readonly OrcaEvent[], names: ReadonlyMap<string, string>): TimelineEntry[] {
+export function toEntries(events: readonly OrreryEvent[], names: ReadonlyMap<string, string>): TimelineEntry[] {
   const entries: TimelineEntry[] = [];
   for (const event of events) {
     const previous = entries[entries.length - 1];
@@ -128,7 +128,7 @@ const noticeSummary = (subject: string, update: AgentUpdateSummary): string =>
   `${subject}, ${update.text ?? "agent notice"}`;
 
 /** One event as one row. */
-export function toEntry(event: OrcaEvent, names: ReadonlyMap<string, string>): TimelineEntry {
+export function toEntry(event: OrreryEvent, names: ReadonlyMap<string, string>): TimelineEntry {
   if (event.type === "agent.update" && isNotice(event.payload.update)) {
     return {
       eventId: event.id,
@@ -267,7 +267,7 @@ export function kindsOf(entries: readonly TimelineEntry[]): string[] {
 /* ---------- what a row says ---------- */
 
 /** The node the event is about, or the step run id when nothing names it, or the run. */
-function subjectOf(event: OrcaEvent, names: ReadonlyMap<string, string>): string {
+function subjectOf(event: OrreryEvent, names: ReadonlyMap<string, string>): string {
   if (event.type === "step.scheduled") return event.payload.nodeId;
   const stepRunId = stepOf(event);
   if (stepRunId === undefined) return "Run";
@@ -284,7 +284,7 @@ const said = (error: { code: string; message: string }): string => `${error.code
  * One line per event type, subject first. Sentence case, no exclamation, no emoji
  * (rule 13); nothing derived that the payload does not carry (rule 12).
  */
-export function summarise(event: OrcaEvent, subject: string): string {
+export function summarise(event: OrreryEvent, subject: string): string {
   switch (event.type) {
     case "run.created":
       return `Run created from ${event.payload.workflowId} v${event.payload.workflowVersion}`;
@@ -349,7 +349,7 @@ export function summarise(event: OrcaEvent, subject: string): string {
     case "agent.update":
       return updatesSummary(subject, 1);
     case "agent.session.controlled":
-      // ORCA's own line for a person's live control (#1144), and who asked when the log says.
+      // Orrery's own line for a person's live control (#1144), and who asked when the log says.
       return event.payload.actor === undefined
         ? `${subject} session: ${event.payload.record}`
         : `${subject} session: ${event.payload.record}, by ${event.payload.actor.principalId}`;
@@ -410,7 +410,7 @@ export function summarise(event: OrcaEvent, subject: string): string {
  * column of colour saying nothing, and the gutter exists to find the failure four thousand
  * rows down (docs/design/30-long-running-content.md).
  */
-export function statusOf(event: OrcaEvent): RunStatus | undefined {
+export function statusOf(event: OrreryEvent): RunStatus | undefined {
   switch (event.type) {
     case "run.started":
     case "step.started":

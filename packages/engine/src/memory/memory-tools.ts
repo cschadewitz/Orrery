@@ -1,8 +1,8 @@
 /**
- * ORCA's project memory tools for agent steps (incubating flag `project-memory`; ADR 0012),
- * served as one local MCP server (`orca-memory`) through ORCA's relay, so only to an agent that
+ * Orrery's project memory tools for agent steps (incubating flag `project-memory`; ADR 0012),
+ * served as one local MCP server (`orrery-memory`) through Orrery's relay, so only to an agent that
  * takes relayed servers. The session answers a call only in the live turn and records each one on
- * the step (`agent.permission`, `orca-memory: <tool>`). An explicit deny rule for a tool still
+ * the step (`agent.permission`, `orrery-memory: <tool>`). An explicit deny rule for a tool still
  * refuses it (acp-session.ts).
  *
  * - `memory_search` (#1398): asks project memory a question mid-turn. Off unless the owner opts in
@@ -19,7 +19,7 @@
  * goes on. What an agent writes is untrusted: bounded, and redacted before it is kept.
  */
 import { z } from "zod";
-import { ORCA_MEMORY_SERVER, type LocalMcpServer, type LocalMcpTool, type LocalMcpToolResult } from "@orca/agents";
+import { ORRERY_MEMORY_SERVER, type LocalMcpServer, type LocalMcpTool, type LocalMcpToolResult } from "@orrery/agents";
 import {
   MEMORY_MARK_LABEL_CHARS,
   MEMORY_MARK_LINE_CHARS,
@@ -30,11 +30,11 @@ import {
   MemoryTopicSchema,
   type MemoryKind,
   type MemorySearchResult,
-} from "@orca/core";
+} from "@orrery/core";
 import type { MemoryBriefConfig } from "./service.js";
 
 /** The server's name, as the agent sees it. */
-export const MEMORY_SEARCH_SERVER = ORCA_MEMORY_SERVER;
+export const MEMORY_SEARCH_SERVER = ORRERY_MEMORY_SERVER;
 export const MEMORY_SEARCH_TOOL = "memory_search";
 export const MEMORY_MARK_TOOL = "memory_mark";
 export const MEMORY_PROPOSE_TOOL = "memory_propose";
@@ -58,7 +58,7 @@ export interface MemoryProposal {
   topic?: string | undefined;
 }
 
-/** What steps may do with project memory, set by `orca serve` with project memory on. */
+/** What steps may do with project memory, set by `orrery serve` with project memory on. */
 export interface MemoryToolsSource {
   /** Which tools a session of a run admitted with `run` is offered, as of now. */
   offered(run: MemorySearchRun): { search: boolean; marks: boolean };
@@ -120,7 +120,7 @@ const ProposeArgs = z
 const SEARCH: LocalMcpTool = {
   name: MEMORY_SEARCH_TOOL,
   description:
-    "Search ORCA's project memory for notes about this work: conventions, preferences, lessons and " +
+    "Search Orrery's project memory for notes about this work: conventions, preferences, lessons and " +
     "earlier decisions. Returns matching notes, best first, each with its kind, trust and age.",
   inputSchema: {
     type: "object",
@@ -156,7 +156,7 @@ const MARK: LocalMcpTool = {
 const PROPOSE: LocalMcpTool = {
   name: MEMORY_PROPOSE_TOOL,
   description:
-    "Propose a note for ORCA's project memory: a convention, preference, lesson, rationale or context that " +
+    "Propose a note for Orrery's project memory: a convention, preference, lesson, rationale or context that " +
     "later work here should know. A person reviews it before any agent is told it. " +
     `At most ${MEMORY_PROPOSALS_PER_TURN} per turn.`,
   inputSchema: {
@@ -201,7 +201,7 @@ export function memoryToolsServer(handlers: MemoryToolHandlers, options: { timeo
     name: MEMORY_SEARCH_SERVER,
     serverInfo: { name: MEMORY_SEARCH_SERVER, version: "1" },
     instructions:
-      "ORCA's project memory: notes people and earlier work left for this project." +
+      "Orrery's project memory: notes people and earlier work left for this project." +
       (handlers.search ? " Search it when a convention, preference or earlier decision may bear on your work." : "") +
       (handlers.mark ? " Leave a mark when something is worth remembering; it costs little." : ""),
     timeoutMs: options.timeoutMs ?? MEMORY_SEARCH_TIMEOUT_MS,

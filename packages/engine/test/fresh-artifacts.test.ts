@@ -3,10 +3,10 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentRegistry, LocalHost, type AgentSession } from "@orca/agents";
-import { AgentSpecSchema, parseDeliverablesBlock, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+import { AgentRegistry, LocalHost, type AgentSession } from "@orrery/agents";
+import { AgentSpecSchema, parseDeliverablesBlock, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -16,7 +16,7 @@ afterEach(async () => {
 const REPORT = "---\nstatus: done\npassed: true\n---\nPreviously passing report.\n";
 
 async function setup(mode: string, backEdge: boolean, requiredContext = false) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-fresh-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-fresh-"));
   dirs.push(dir);
   await writeFile(join(dir, "report.md"), REPORT);
   const prompts: string[] = [];

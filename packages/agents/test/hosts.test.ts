@@ -1,7 +1,7 @@
 /** Host processes use Node fixtures so transport tests also exercise Windows. */
 import { describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, HostSpecSchema } from "@orca/core";
-import { AgentRegistry, decidePermission, LocalHost, shellQuote, SshHost } from "@orca/agents";
+import { AgentSpecSchema, HostSpecSchema } from "@orrery/core";
+import { AgentRegistry, decidePermission, LocalHost, shellQuote, SshHost } from "@orrery/agents";
 
 describe("hosts", () => {
   it("builds ssh arguments that tunnel the ACP stdio transport", () => {

@@ -1,13 +1,13 @@
 /**
- * The Codex app-server thread's only executor: ORCA's gate (#1171).
+ * The Codex app-server thread's only executor: Orrery's gate (#1171).
  *
  * On the exec gate route (`driver: codex-app-server` with `codexExecGate: experimental`) Codex
  * runs no command, patch or file request itself. The app-server is told of one executor
- * environment, ORCA's gate, with `environment/add`: its loopback address, which carries no
+ * environment, Orrery's gate, with `environment/add`: its loopback address, which carries no
  * secret, and a bearer token the gate checks on every connection (`openCodexExecGate` with
  * `auth: "bearer"`). The token goes to Codex only in that request, over the app-server's stdin.
  * Each thread is then started or resumed with `environments` naming that environment alone, and
- * ORCA refuses the session unless Codex's answer lists exactly that one, in the session's
+ * Orrery refuses the session unless Codex's answer lists exactly that one, in the session's
  * directory. Codex's own `local` environment stays known to Codex but attached to no thread,
  * and Codex's tools reach only a thread's attached environments.
  *
@@ -18,11 +18,11 @@
  * Codex's experimental protocol at the handshake.
  */
 import { resolve } from "node:path";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import type { CodexAppServerClient } from "./codex-app-server-client.js";
 
-/** The id ORCA gives its gate's environment in Codex. */
-export const CODEX_GATE_ENVIRONMENT = "orca-gate";
+/** The id Orrery gives its gate's environment in Codex. */
+export const CODEX_GATE_ENVIRONMENT = "orrery-gate";
 
 /** The experimental methods the route calls; the handshake refuses a protocol without them. */
 export const CODEX_GATE_METHODS = ["environment/add", "environment/status"] as const;
@@ -40,7 +40,7 @@ export interface CodexAppServerExecutor {
   lost?: AbortSignal | undefined;
 }
 
-/** How long Codex has to report the gate's environment ready, and how often ORCA asks. */
+/** How long Codex has to report the gate's environment ready, and how often Orrery asks. */
 export const CODEX_GATE_READY_MS = 10_000;
 const READY_POLL_MS = 50;
 
@@ -78,13 +78,13 @@ export async function attachCodexGateEnvironment(
   },
 ): Promise<void> {
   const refuse = (why: string) =>
-    new OrcaError(
+    new OrreryError(
       "NOT_SUPPORTED",
-      `agent ${options.agentId}: ${why}. On the exec gate route ORCA's gate is the thread's only executor, ` +
-        `so ORCA refuses the session rather than let Codex run anything elsewhere.`,
+      `agent ${options.agentId}: ${why}. On the exec gate route Orrery's gate is the thread's only executor, ` +
+        `so Orrery refuses the session rather than let Codex run anything elsewhere.`,
       { agentId: options.agentId },
     );
-  if (executor.lost?.aborted) throw refuse("ORCA's gate is gone");
+  if (executor.lost?.aborted) throw refuse("Orrery's gate is gone");
   const urlProblem = gateUrlProblem(executor.url);
   if (urlProblem) throw refuse(urlProblem);
   if (typeof executor.bearerToken !== "string" || !/^[A-Za-z0-9_-]{32,}$/.test(executor.bearerToken))
@@ -106,11 +106,11 @@ export async function attachCodexGateEnvironment(
   } catch (error) {
     stopped();
     // Codex's error may repeat what it was sent; none of it is passed on.
-    if (error instanceof OrcaError && error.code === "AGENT_TRANSPORT") throw error;
+    if (error instanceof OrreryError && error.code === "AGENT_TRANSPORT") throw error;
     throw refuse("Codex did not take the gate's environment (environment/add failed)");
   }
   if (!isObject(added) || Object.keys(added).length !== 0)
-    throw refuse("Codex answered environment/add with a shape ORCA does not know");
+    throw refuse("Codex answered environment/add with a shape Orrery does not know");
   for (;;) {
     stopped();
     let answer: unknown;
@@ -118,13 +118,13 @@ export async function attachCodexGateEnvironment(
       answer = await client.request("environment/status", { environmentId: CODEX_GATE_ENVIRONMENT });
     } catch (error) {
       stopped();
-      if (error instanceof OrcaError && error.code === "AGENT_TRANSPORT") throw error;
+      if (error instanceof OrreryError && error.code === "AGENT_TRANSPORT") throw error;
       throw refuse("Codex did not report the gate's environment (environment/status failed)");
     }
     const status = isObject(answer) ? answer.status : undefined;
     if (status === "ready") return;
     if (status !== "pending" && status !== "disconnected" && status !== "unknown")
-      throw refuse("Codex reported the gate's environment in a state ORCA does not know");
+      throw refuse("Codex reported the gate's environment in a state Orrery does not know");
     if (now() >= deadline)
       throw refuse(`the gate's environment was not ready in time (Codex reports it ${status as string})`);
     await sleep(READY_POLL_MS);

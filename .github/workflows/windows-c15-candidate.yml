@@ -56,7 +56,7 @@ jobs:
           set -euo pipefail
           node_version=$(node -p 'process.versions.node')
           case "$node_version" in *[!0-9.]*|'') exit 1 ;; esac
-          headers_scratch=$(mktemp -d "$RUNNER_TEMP/orca-c15-headers.XXXXXX")
+          headers_scratch=$(mktemp -d "$RUNNER_TEMP/orrery-c15-headers.XXXXXX")
           trap 'rm -rf -- "$headers_scratch"' EXIT
           archive="node-v${node_version}-headers.tar.gz"
           base="https://nodejs.org/download/release/v${node_version}"

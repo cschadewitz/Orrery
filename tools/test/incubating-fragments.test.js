@@ -11,8 +11,8 @@ const release = (cwd, ...args) => execFileSync("node", [RELEASE, ...args], { cwd
 
 let work;
 beforeEach(() => {
-  work = mkdtempSync(join(tmpdir(), "orca-incubating-"));
-  writeFileSync(join(work, "package.json"), `${JSON.stringify({ name: "orca", version: "0.8.0" }, null, 2)}\n`);
+  work = mkdtempSync(join(tmpdir(), "orrery-incubating-"));
+  writeFileSync(join(work, "package.json"), `${JSON.stringify({ name: "orrery", version: "0.8.0" }, null, 2)}\n`);
   writeFileSync(join(work, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n\nPending.\n\n");
   mkdirSync(join(work, "changelog.d", "incubating", "planner-v2"), { recursive: true });
   writeFileSync(join(work, "changelog.d", "12-crash.fixed.md"), "- **app:** no crash\n");

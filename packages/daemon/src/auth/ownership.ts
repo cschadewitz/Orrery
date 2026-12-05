@@ -2,8 +2,8 @@
 import { readFileSync, mkdirSync, openSync, fsyncSync, closeSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
-import { OrcaError } from "@orca/core";
-import { withFileLock } from "@orca/store";
+import { OrreryError } from "@orrery/core";
+import { withFileLock } from "@orrery/store";
 import { writePrivateFile } from "./credentials.js";
 const OwnershipFileSchema = z.object({ version: z.literal(1), runs: z.record(z.string(), z.string()) });
 interface Change {
@@ -60,7 +60,7 @@ export class OwnershipStore {
   async verify(rootRunId: string, principalId: string): Promise<void> {
     const check = () => {
       if (this.readDisk(true).get(rootRunId) !== principalId)
-        throw new OrcaError("RUN_STATE", "exact durable run ownership is unavailable");
+        throw new OrreryError("RUN_STATE", "exact durable run ownership is unavailable");
     };
     // Refuse missing files before acquiring the file mutex; pending attribution is
     // deliberately ignored even when a writer is queued in this process.
@@ -72,7 +72,7 @@ export class OwnershipStore {
       try {
         this.syncExisting(file);
       } catch (error) {
-        throw new OrcaError("STORE_WRITE", "run ownership durability could not be verified", {}, { cause: error });
+        throw new OrreryError("STORE_WRITE", "run ownership durability could not be verified", {}, { cause: error });
       }
       check();
     });
@@ -170,7 +170,7 @@ export class OwnershipStore {
       try {
         await this.writes.get(runId);
       } catch {
-        throw new OrcaError("STORE_WRITE", "run ownership could not be persisted");
+        throw new OrreryError("STORE_WRITE", "run ownership could not be persisted");
       }
       return;
     }

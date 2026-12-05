@@ -8,15 +8,15 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, vi } from "vitest";
-import { AgentRegistry } from "@orca/agents";
+import { AgentRegistry } from "@orrery/agents";
 import {
-  OrcaError,
-  parseOrcaConfig,
+  OrreryError,
+  parseOrreryConfig,
   parseWorkflow,
   silentLogger,
   TemplateRegistry,
   WorkflowRegistry,
-} from "@orca/core";
+} from "@orrery/core";
 import {
   builtinExecutors,
   CheckpointAdmissionService,
@@ -24,9 +24,9 @@ import {
   failed,
   LocalWorkspaceProvider,
   Orchestrator,
-} from "@orca/engine";
-import { FileExecutionStore, memoryStores } from "@orca/store";
-import { ControlModel, ReadModel, dispatch, methodsFor, type MethodContext } from "@orca/daemon";
+} from "@orrery/engine";
+import { FileExecutionStore, memoryStores } from "@orrery/store";
+import { ControlModel, ReadModel, dispatch, methodsFor, type MethodContext } from "@orrery/daemon";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
 import { RegisteredRetryClaims } from "../../engine/src/admission-retry.js";
 import { ConfigurationGenerations } from "../../engine/src/configuration-generation.js";
@@ -58,7 +58,7 @@ export interface FixtureOptions {
 }
 
 export async function fixture(options: FixtureOptions = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-recovery-methods-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-recovery-methods-"));
   dirs.push(dir);
   const stores = memoryStores();
   let failures = 1;
@@ -67,7 +67,7 @@ export async function fixture(options: FixtureOptions = {}) {
     agents: new AgentRegistry(),
     workflows: new WorkflowRegistry().register(definition),
     templates: new TemplateRegistry(),
-    // Fails once without saying it did nothing outside ORCA: its effect is uncertain.
+    // Fails once without saying it did nothing outside Orrery: its effect is uncertain.
     executors: builtinExecutors().register({
       type: "custom:once",
       execute: async () => (failures-- > 0 ? failed("ONCE", "not yet") : completed()),
@@ -85,7 +85,7 @@ export async function fixture(options: FixtureOptions = {}) {
     },
   });
   await generations.initialize(
-    parseOrcaConfig({ agents: [], program: { workflow: "flow", itemWorkflow: "flow" } }),
+    parseOrreryConfig({ agents: [], program: { workflow: "flow", itemWorkflow: "flow" } }),
     "t",
   );
   orchestrator.generations = generations;
@@ -93,12 +93,12 @@ export async function fixture(options: FixtureOptions = {}) {
   const owned = new Set<string>();
   orchestrator.admissionExecution = {
     authorize: async (policy) => {
-      if (!owned.has(policy.binding.runId)) throw new OrcaError("RUN_STATE", "ownership unavailable");
+      if (!owned.has(policy.binding.runId)) throw new OrreryError("RUN_STATE", "ownership unavailable");
     },
   };
   const faults = {
-    conflict: () => new OrcaError("RETRY_CONFLICT", "conflict"),
-    limit: () => new OrcaError("RETRY_LIMIT", "limit"),
+    conflict: () => new OrreryError("RETRY_CONFLICT", "conflict"),
+    limit: () => new OrreryError("RETRY_LIMIT", "limit"),
   };
   const claims = new RegisteredRetryClaims(
     new FileRetryClaimStore({ storeDir: dir, execution: new FileExecutionStore(dir), faults }),
@@ -124,7 +124,7 @@ export async function fixture(options: FixtureOptions = {}) {
     workspaceId: "workspace-test",
     check: async () => {},
     request: async () => {
-      throw new OrcaError("NOT_SUPPORTED", "no requests here");
+      throw new OrreryError("NOT_SUPPORTED", "no requests here");
     },
     direct: async () => ({
       workspaceId: "workspace-test",
@@ -137,13 +137,13 @@ export async function fixture(options: FixtureOptions = {}) {
         owned.add(runId);
       },
       verifyRunAdmitted: async (runId) => {
-        if (!owned.has(runId)) throw new OrcaError("RUN_STATE", "ownership unavailable");
+        if (!owned.has(runId)) throw new OrreryError("RUN_STATE", "ownership unavailable");
       },
     }),
   };
   const reads = new ReadModel({ orchestrator });
   const ctx: MethodContext = {
-    orcaVersion: "test",
+    orreryVersion: "test",
     capabilities: ["runs.read", "runs.control"],
     reads,
     control: new ControlModel({ orchestrator, reads }),

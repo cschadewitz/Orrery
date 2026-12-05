@@ -22,7 +22,7 @@ export async function disposableWorkspace(root: string, env: Record<string, stri
   const workspace = join(root, "work/workspace");
   await mkdir(project, { recursive: true });
   await mkdir(workspace, { recursive: true });
-  const git = ["-c", "user.name=ORCA native acceptance", "-c", "user.email=native@orca.invalid"];
+  const git = ["-c", "user.name=Orrery native acceptance", "-c", "user.email=native@orrery.invalid"];
   await execute("git", ["init", "-q", "-b", "main"], { cwd: project, env });
   await execute("git", [...git, "commit", "-q", "--allow-empty", "-m", "initial"], { cwd: project, env });
   return { project, workspace };
@@ -30,7 +30,7 @@ export async function disposableWorkspace(root: string, env: Record<string, stri
 
 /**
  * Answer the next directory choices from main. The GTK chooser is GTK's to test; what this
- * suite is about is what ORCA does with the folders a person picks.
+ * suite is about is what Orrery does with the folders a person picks.
  */
 export async function stubDirectoryChoices(app: ElectronApplication, paths: string[]): Promise<void> {
   await app.evaluate(({ dialog }, queue) => {
@@ -71,7 +71,7 @@ export async function firstRunSetup(
 export async function connected(page: Page): Promise<void> {
   await page.waitForFunction(
     () =>
-      (window as unknown as { orca?: { connection: { read(): { state: string } } } }).orca?.connection.read().state ===
+      (window as unknown as { orrery?: { connection: { read(): { state: string } } } }).orrery?.connection.read().state ===
       "live",
     undefined,
     { timeout: 30_000 },
@@ -103,11 +103,11 @@ export async function openLaunchWork(page: Page): Promise<void> {
       .evaluate(async () => {
         const bridge = (
           window as unknown as {
-            orca?: {
+            orrery?: {
               guidedLaunch?: Record<"snapshot" | "retained", () => Promise<{ ok: boolean; error?: unknown }>>;
             };
           }
-        ).orca?.guidedLaunch;
+        ).orrery?.guidedLaunch;
         const shape = async (read?: () => Promise<{ ok: boolean; error?: unknown }>) => {
           if (!read) return "absent";
           const result = await read();
@@ -148,9 +148,9 @@ export async function runs(page: Page): Promise<RunSummary[]> {
   return page.evaluate(async () => {
     const bridge = (
       window as unknown as {
-        orca: { runs: { list(params?: object): Promise<{ ok: boolean; result?: { runs: RunSummary[] } }> } };
+        orrery: { runs: { list(params?: object): Promise<{ ok: boolean; result?: { runs: RunSummary[] } }> } };
       }
-    ).orca;
+    ).orrery;
     const answer = await bridge.runs.list({});
     if (!answer.ok || !answer.result) throw new Error("runs.list failed");
     return answer.result.runs.map(({ id, workflowId, status }) => ({ id, workflowId, status }));

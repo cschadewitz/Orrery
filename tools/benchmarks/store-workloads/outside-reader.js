@@ -1,7 +1,7 @@
 /**
  * A reader of a SQLite store from outside the writing process (#339 checkpoint-under-load), run
  * as a worker thread so it really runs alongside the writer: its own connection to the same
- * `metadata.sqlite`, as another ORCA process reading the store would have (a CLI command, a
+ * `metadata.sqlite`, as another Orrery process reading the store would have (a CLI command, a
  * backup). Plain `node:sqlite`, no store package: it only reads, a tail page and the page
  * before it in one snapshot, over and over, until told to stop.
  *

@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { expect, it, vi } from "vitest";
-import { OrcaError } from "@orca/core";
-import { fileStores } from "@orca/store";
-import { startDaemon } from "@orca/daemon";
+import { OrreryError } from "@orrery/core";
+import { fileStores } from "@orrery/store";
+import { startDaemon } from "@orrery/daemon";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
 import { RegisteredRetryClaims } from "../../engine/src/admission-retry.js";
 import { DirectAdmissionService } from "../../engine/src/direct-admission.js";
@@ -24,7 +24,7 @@ function barrier() {
 }
 
 async function fixture(execute?: (runId: string) => Promise<void>) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-admission-dispatch-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-admission-dispatch-"));
   const f = await admissionRuntime(fileStores(dir));
   const ownership = new OwnershipStore(join(dir, "ownership.json"));
   const authority = {
@@ -38,8 +38,8 @@ async function fixture(execute?: (runId: string) => Promise<void>) {
     verifyRunAdmitted: (id: string) => ownership.verify(id, actor.principalId),
   };
   const faults = {
-    conflict: () => new OrcaError("RUN_STATE", "conflict"),
-    limit: () => new OrcaError("RUN_STATE", "limit"),
+    conflict: () => new OrreryError("RUN_STATE", "conflict"),
+    limit: () => new OrreryError("RUN_STATE", "limit"),
   };
   const claims = new RegisteredRetryClaims(
     new FileRetryClaimStore({ storeDir: dir, execution: f.stores.execution, faults }),
@@ -67,7 +67,7 @@ async function fixture(execute?: (runId: string) => Promise<void>) {
     executionFailed: failed,
   });
   const daemon = await startDaemon({
-    orcaVersion: "test",
+    orreryVersion: "test",
     capabilities: ["runs.read"],
     source: f.orc,
     auth: { mode: "loopback-unauthenticated" },

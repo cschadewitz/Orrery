@@ -3,8 +3,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OrcaError } from "@orca/core";
-import { fileStores } from "@orca/store";
+import { OrreryError } from "@orrery/core";
+import { fileStores } from "@orrery/store";
 import {
   publishAdmissionExecutionPolicy,
   readAdmissionExecutionStatus,
@@ -21,7 +21,7 @@ afterEach(async () => {
   for (const dir of directories.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 async function diskFixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-first-admission-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-first-admission-"));
   directories.push(dir);
   return { dir, ...(await admissionRuntime(fileStores(dir))) };
 }
@@ -96,7 +96,7 @@ it("requires a trusted authority callback and rechecks current authority after d
   let checks = 0;
   f.orc.admissionExecution = {
     authorize: async () => {
-      if (++checks === 2) throw new OrcaError("RUN_STATE", "authority revoked");
+      if (++checks === 2) throw new OrreryError("RUN_STATE", "authority revoked");
     },
   };
   await expect(f.orc.run(runId)).rejects.toThrow("authority revoked");

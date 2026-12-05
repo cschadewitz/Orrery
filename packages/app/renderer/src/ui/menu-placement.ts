@@ -77,10 +77,10 @@ export function placeMenu({ trigger, menu, viewport, scrolls = false }: MenuMeas
   return { block, inline, room: Math.max(0, Math.floor(inline === "start" ? roomFromStart : roomFromEnd)) };
 }
 
-/** The class list for a placed menu: `.orca-menu` plus a modifier per flipped axis. */
+/** The class list for a placed menu: `.orrery-menu` plus a modifier per flipped axis. */
 export function placementClass(placement: MenuPlacement): string {
-  const classes = ["orca-menu"];
-  if (placement.block === "above") classes.push("orca-menu--above");
-  if (placement.inline === "end") classes.push("orca-menu--end");
+  const classes = ["orrery-menu"];
+  if (placement.block === "above") classes.push("orrery-menu--above");
+  if (placement.inline === "end") classes.push("orrery-menu--end");
   return classes.join(" ");
 }

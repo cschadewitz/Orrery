@@ -318,7 +318,7 @@ jobs:
       - name: Retry admission acceptance (CLI and ACP)
         timeout-minutes: 3
         env:
-          ORCA_RETRY_INTEGRATION: "1"
+          ORRERY_RETRY_INTEGRATION: "1"
         run: |
           pnpm exec vitest run \
             packages/cli/test/admission-retry-wiring.test.ts \
@@ -355,7 +355,7 @@ jobs:
       - name: Test
         run: pnpm test
         env:
-          ORCA_MCP_REQUIRE_PRODUCTION: "1"
+          ORRERY_MCP_REQUIRE_PRODUCTION: "1"
 
       - name: Smoke test the compiled build
         run: node packages/cli/dist/main.js demo
@@ -490,7 +490,7 @@ jobs:
             fi
             {
               echo "Drafted v$version as release id \`$id\` at \`$SHA\` with $(basename "$deb") (\`$want\`) only. Not tagged or published."
-              echo "Next: Windows signed (spike) for \`$SHA\` (dispatched by the sign job when ORCA_RELEASE_AUTO_SIGN is on,"
+              echo "Next: Windows signed (spike) for \`$SHA\` (dispatched by the sign job when ORRERY_RELEASE_AUTO_SIGN is on,"
               echo "otherwise from main by hand), its x64 installer attached to release $id, native acceptance and"
               echo "publication (docs/RELEASING.md, \"Publishing a final\")."
             } >> "$GITHUB_STEP_SUMMARY"
@@ -531,7 +531,7 @@ jobs:
   sign:
     name: dispatch Windows signing for the final
     needs: [check, publish]
-    # Off unless ORCA_RELEASE_AUTO_SIGN is `true`. Dispatching does not bypass the signing
+    # Off unless ORRERY_RELEASE_AUTO_SIGN is `true`. Dispatching does not bypass the signing
     # environment's own protection rules: those apply to the signed run either way.
     if: ${{ !inputs.dry_run && !contains(needs.check.outputs.version, '-') && (vars.ORRERY_RELEASE_AUTO_SIGN || vars.ORCA_RELEASE_AUTO_SIGN) == 'true' }}
     runs-on: ubuntu-24.04

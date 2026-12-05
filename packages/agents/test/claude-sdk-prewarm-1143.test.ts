@@ -1,6 +1,6 @@
 /**
  * Prewarmed Claude Code processes on the Claude Agent SDK route (#1143): spares kept per agent
- * setup, claimed only by a session with the same setup and only after ORCA's own checks, with
+ * setup, claimed only by a session with the same setup and only after Orrery's own checks, with
  * every call denied until a session binds its decisions, and a cold start whenever a spare
  * cannot take the session.
  *
@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Options, SpareProcess } from "@anthropic-ai/claude-agent-sdk";
-import { AgentSpecSchema, OrcaError } from "@orca/core";
+import { AgentSpecSchema, OrreryError } from "@orrery/core";
 import {
   CLAUDE_SDK_PREWARM_MAX,
   CLAUDE_SDK_SPARE_FAILURES,
@@ -37,7 +37,7 @@ let logFile: string;
 const sessions: AgentSession[] = [];
 const pools: ClaudeSdkSparePool[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-prewarm-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-prewarm-")));
   workspace = join(dir, "ws");
   await mkdir(workspace);
   await mkdir(join(dir, "home"));
@@ -172,7 +172,7 @@ describe("spare keys and eligibility (#1143)", () => {
     expect(claudeSdkSpareIneligible({ ...ok, resume: true })).toMatch(/continues/);
     expect(claudeSdkSpareIneligible({ ...ok, remote: true })).toMatch(/another machine/);
     expect(claudeSdkSpareIneligible({ ...ok, typedResult: true })).toMatch(/typed result/);
-    expect(claudeSdkSpareIneligible({ ...ok, orcaTools: true })).toMatch(/ORCA's own tools/);
+    expect(claudeSdkSpareIneligible({ ...ok, orreryTools: true })).toMatch(/Orrery's own tools/);
     expect(claudeSdkSpareIneligible({ ...ok, subagents: true })).toMatch(/roles as subagents/);
     expect(claudeSdkSpareIneligible({ ...ok, fileCheckpoints: true })).toMatch(/file checkpoints/);
     expect(claudeSdkSpareIneligible({ ...ok, caps: true })).toMatch(/turn or budget caps/);
@@ -327,7 +327,7 @@ describe.runIf(process.platform !== "win32")("a session on a prewarmed Claude Co
       expect.arrayContaining(["--setting-sources=", "--permission-mode=default", "--strict-mcp-config"]),
     );
 
-    // Turns run, and ORCA's own policy decides its tool calls.
+    // Turns run, and Orrery's own policy decides its tool calls.
     const turn = await second.prompt("hello spare");
     expect(turn.stopReason).toBe("end_turn");
     const texts: string[] = [];
@@ -379,7 +379,7 @@ describe.runIf(process.platform !== "win32")("a session on a prewarmed Claude Co
   });
 
   it("refuses the launch, and starts nothing cold, when a refused spare cannot be confirmed stopped", async () => {
-    // A spare whose process ORCA can never see exit: its claim is refused.
+    // A spare whose process Orrery can never see exit: its claim is refused.
     let claimSent = 0;
     let rejectClaim: (e: Error) => void = () => undefined;
     const claimed = new Promise<never>((_, reject) => (rejectClaim = reject));
@@ -403,14 +403,14 @@ describe.runIf(process.platform !== "win32")("a session on a prewarmed Claude Co
     await new Promise((r) => setTimeout(r, 100));
     const refused = await open(spares).catch((e: unknown) => e);
     expect(claimSent).toBe(1);
-    expect(refused).toBeInstanceOf(OrcaError);
-    expect((refused as OrcaError).code).toBe("AGENT_TRANSPORT");
-    expect((refused as OrcaError).details).toMatchObject({
+    expect(refused).toBeInstanceOf(OrreryError);
+    expect((refused as OrreryError).code).toBe("AGENT_TRANSPORT");
+    expect((refused as OrreryError).details).toMatchObject({
       reason: "spare-cleanup-unconfirmed",
       claim: "cwd_not_found",
     });
     // Nothing of the CLI's text, and no cold Claude Code started beside the spare.
-    expect(JSON.stringify((refused as OrcaError).details)).not.toContain("SENTINEL");
+    expect(JSON.stringify((refused as OrreryError).details)).not.toContain("SENTINEL");
     expect((refused as Error).message).not.toContain("SENTINEL");
     await new Promise((r) => setTimeout(r, 300));
     expect((await starts()).length).toBe(coldStarts);
@@ -449,8 +449,8 @@ describe.runIf(process.platform !== "win32")("a session on a prewarmed Claude Co
     const next = (await parkedStarts())[1]!.pid as number;
     verified = false;
     const refused = await open(spares, { runtimeAttestation }).catch((e: unknown) => e);
-    expect(refused).toBeInstanceOf(OrcaError);
-    expect((refused as OrcaError).code).toBe("NOT_SUPPORTED");
+    expect(refused).toBeInstanceOf(OrreryError);
+    expect((refused as OrreryError).code).toBe("NOT_SUPPORTED");
     expect(await claims()).toHaveLength(1);
     await until(() => !alive(next));
   });

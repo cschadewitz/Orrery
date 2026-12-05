@@ -11,13 +11,13 @@
  * control. In file mode the button is absent instead; that is the caller's decision.
  */
 import type { ButtonHTMLAttributes, JSX, MouseEvent, ReactNode, Ref } from "react";
-import type { TextStyle } from "@orca/design";
+import type { TextStyle } from "@orrery/design";
 import { textClass } from "./text.js";
 
 export type ButtonTone = "default" | "primary" | "danger" | "ghost";
 export type ButtonSize = "sm" | "md" | "lg";
 
-/* `.orca-btn` is noted `type: label` and `.orca-btn--sm` overrides it with `type: caption`
+/* `.orrery-btn` is noted `type: label` and `.orrery-btn--sm` overrides it with `type: caption`
    (#211); the large button takes the label size too, and only its box grows. */
 const TEXT: Record<ButtonSize, TextStyle> = { sm: "caption", md: "label", lg: "label" };
 
@@ -43,10 +43,10 @@ export function Button({
   ...rest
 }: ButtonProps): JSX.Element {
   const classes = [
-    "orca-btn",
+    "orrery-btn",
     textClass(TEXT[size]),
-    tone === "default" ? "" : `orca-btn--${tone}`,
-    size === "md" ? "" : `orca-btn--${size}`,
+    tone === "default" ? "" : `orrery-btn--${tone}`,
+    size === "md" ? "" : `orrery-btn--${size}`,
     className,
   ];
 

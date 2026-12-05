@@ -41,7 +41,7 @@ async function bridged<T>(work: () => Promise<T>): Promise<BridgeResult<T>> {
 const decode = (raw: unknown): LaunchReceipt => raw as LaunchReceipt;
 
 function wire(lockOnSend: boolean) {
-  const dir = mkdtempSync(join(tmpdir(), "orca-recovery-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-recovery-"));
   dirs.push(dir);
   const key = randomBytes(32);
   const keyring = { unlocked: true };

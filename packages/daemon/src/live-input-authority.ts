@@ -1,5 +1,5 @@
 /** Execution-authority lifetimes belong to admitted runs, never to observing UI sockets. */
-import { OrcaError, type MutationActor } from "@orca/core";
+import { OrreryError, type MutationActor } from "@orrery/core";
 
 interface BoundAuthority {
   actor: MutationActor;
@@ -17,7 +17,7 @@ export class LiveExecutionAuthorities {
     revalidateMs = 1000,
   ) {
     if (!Number.isFinite(revalidateMs) || revalidateMs <= 0)
-      throw new OrcaError("CONFIG_INVALID", "authority revalidation interval must be positive");
+      throw new OrreryError("CONFIG_INVALID", "authority revalidation interval must be positive");
     this.timer = setInterval(() => this.revalidate(), revalidateMs);
     this.timer.unref();
   }
@@ -25,7 +25,7 @@ export class LiveExecutionAuthorities {
   /** Only the verified admission path calls this, after exact run ownership is durable. */
   bind(runId: string, actor: MutationActor): void {
     if (this.closed || this.runs.has(runId))
-      throw new OrcaError("RUN_STATE", "execution authority already bound or closed");
+      throw new OrreryError("RUN_STATE", "execution authority already bound or closed");
     const bound = { actor: { ...actor }, runId, abort: new AbortController() };
     this.runs.set(runId, bound);
     this.check(bound);
@@ -34,13 +34,13 @@ export class LiveExecutionAuthorities {
   /** Children retain the admitted root's authority; configuration changes cannot replace it. */
   inherit(runId: string, parentRunId: string): void {
     const parent = this.runs.get(parentRunId);
-    if (!parent || this.runs.has(runId)) throw new OrcaError("RUN_STATE", "no unambiguous parent execution authority");
+    if (!parent || this.runs.has(runId)) throw new OrreryError("RUN_STATE", "no unambiguous parent execution authority");
     this.runs.set(runId, parent);
   }
 
   signalFor(runId: string): AbortSignal {
     const bound = this.runs.get(runId);
-    if (!bound) throw new OrcaError("NOT_SUPPORTED", "live input has no verified execution authority");
+    if (!bound) throw new OrreryError("NOT_SUPPORTED", "live input has no verified execution authority");
     this.check(bound);
     return bound.abort.signal;
   }

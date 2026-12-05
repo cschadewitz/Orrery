@@ -1,6 +1,6 @@
 /** Local execution uses only authorities explicitly configured by this process. */
-import { OrcaError, type DirectAdmissionAuthority, type SubmissionAuthority } from "@orca/core";
-import type { AdmissionExecutionPolicy, Orchestrator } from "@orca/engine";
+import { OrreryError, type DirectAdmissionAuthority, type SubmissionAuthority } from "@orrery/core";
+import type { AdmissionExecutionPolicy, Orchestrator } from "@orrery/engine";
 
 type Authority = DirectAdmissionAuthority | SubmissionAuthority;
 const bindings = new WeakMap<Orchestrator, Map<string, Authority>>();
@@ -29,7 +29,7 @@ export function bindLocalAdmissionExecution(
         const identity = key(binding.kind, binding);
         const current = authorities.get(identity);
         if (!current?.verifyRunAdmitted || key(binding.kind, current) !== identity)
-          throw new OrcaError("RUN_STATE", "the original local admission authority is unavailable");
+          throw new OrreryError("RUN_STATE", "the original local admission authority is unavailable");
         const command = {
           workflowId: binding.workflow.id,
           ...(binding.requestId ? { requestId: binding.requestId } : {}),

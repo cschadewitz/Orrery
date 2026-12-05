@@ -18,7 +18,7 @@ changelog.d/198-preload-cjs.changed.md
 
 | Section | Renders under | Shape |
 | --- | --- | --- |
-| `store` | `### Store format` | Prose: what the change means for an existing `.orca` store. |
+| `store` | `### Store format` | Prose: what the change means for an existing `.orrery` store. |
 | `added` | `### Added` | Bullets. |
 | `changed` | `### Changed` | Bullets. |
 | `fixed` | `### Fixed` | Bullets. |
@@ -26,7 +26,7 @@ changelog.d/198-preload-cjs.changed.md
 The file holds the entry as written, with the area prefix the commits use:
 
 ```markdown
-- **cli:** `orca leases [list | break <runId> [--force] [--keep]]`.
+- **cli:** `orrery leases [list | break <runId> [--force] [--keep]]`.
 ```
 
 Two unrelated entries go in two files. Wrap at the same width as `CHANGELOG.md`; the text is
@@ -41,7 +41,7 @@ Inside each section, entries are grouped by area prefix. The bullet above render
 
 #### cli
 
-- `orca leases [list | break <runId> [--force] [--keep]]`.
+- `orrery leases [list | break <runId> [--force] [--keep]]`.
 ```
 
 - The prefix moves into the heading, so spell it as the commits do (`app`, `cli`, `core`,
@@ -51,7 +51,7 @@ Inside each section, entries are grouped by area prefix. The bullet above render
 - One file's bullets may have different prefixes; each goes to its own group.
 - A bullet with no prefix renders above the groups. `store` prose renders this way.
 
-**Think about `store`; do not skip it.** ORCA is event-sourced. A change to the event log, plan
+**Think about `store`; do not skip it.** Orrery is event-sourced. A change to the event log, plan
 journal, artifact index or config schema can break a store someone already has. A release with
 no `store` fragment says "No change.", which is a claim. Write the fragment when that claim would
 be false. See [Releasing](../docs/RELEASING.md).

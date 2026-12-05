@@ -56,7 +56,7 @@ const claude: HostAgentView = {
   installed: true,
   signedIn: "unknown",
   signIn: "yourself",
-  signInCommand: "CLAUDE_CONFIG_DIR=/home/a/.local/share/orca-server/agents/claude/home /home/a/claude auth login",
+  signInCommand: "CLAUDE_CONFIG_DIR=/home/a/.local/share/orrery-server/agents/claude/home /home/a/claude auth login",
 };
 
 it("installs an agent and shows the server config that runs it", async () => {

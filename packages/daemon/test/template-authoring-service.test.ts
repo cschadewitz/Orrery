@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { sha256 } from "@orca/core";
+import { sha256 } from "@orrery/core";
 import { ConfigModel } from "../src/config-model.js";
 import { TemplateAuthoringService } from "../src/template-authoring.js";
 
@@ -17,10 +17,10 @@ const nextGeneration = "22222222-2222-4222-8222-222222222222";
 const authorize = async () => {};
 
 async function fixture(afterApply?: (dir: string) => Promise<void>) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-template-authoring-service-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-template-authoring-service-"));
   dirs.push(dir);
   await mkdir(join(dir, "templates"));
-  await writeFile(join(dir, "orca.config.yaml"), "templates: ['templates/**/*.md']\nworkflows: []\n");
+  await writeFile(join(dir, "orrery.config.yaml"), "templates: ['templates/**/*.md']\nworkflows: []\n");
   const source = "---\nid: sdlc/review\n---\nReviewed instruction\n";
   await writeFile(join(dir, "templates", "review.md"), source);
   const config = new ConfigModel({ configDir: dir });
@@ -46,7 +46,7 @@ async function fixture(afterApply?: (dir: string) => Promise<void>) {
     applyLocked: async (_params, recheck) => {
       await recheck();
       activeGeneration = nextGeneration;
-      // An editor outside the ORCA writer lock can change disk immediately after activation.
+      // An editor outside the Orrery writer lock can change disk immediately after activation.
       await afterApply?.(dir);
       return { outcome: "applied", status: (await readConfig()).generation, validation: { errors: [] } };
     },
@@ -100,7 +100,7 @@ describe("bounded template authoring service", () => {
     ]);
     const current = await f.service.read(target, authorize);
     expect(current.assets[0]!.revision).not.toBe(history.entries[0]!.revision);
-    expect(await readFile(join(f.dir, ".orca-template-history.json"), "utf8")).not.toContain("instruction");
+    expect(await readFile(join(f.dir, ".orrery-template-history.json"), "utf8")).not.toContain("instruction");
   });
 
   it("reports exact-ID template partial consumers alongside catalog use sites", async () => {
@@ -119,7 +119,7 @@ describe("bounded template authoring service", () => {
 
   it("does not attribute inline prompts to malformed template sources", async () => {
     const f = await fixture();
-    await writeFile(join(f.dir, "orca.config.yaml"), "templates: ['templates/**/*.md']\nworkflows: [workflow.yaml]\n");
+    await writeFile(join(f.dir, "orrery.config.yaml"), "templates: ['templates/**/*.md']\nworkflows: [workflow.yaml]\n");
     await writeFile(join(f.dir, "templates", "review.md"), "---\nname: Missing ID\n---\nMalformed instruction\n");
     await writeFile(
       join(f.dir, "workflow.yaml"),
@@ -131,18 +131,18 @@ describe("bounded template authoring service", () => {
     expect(catalog.assets[0]!.usedBy).toEqual([]);
   });
 
-  it("reads a managed server's shipped templates through ${ORCA_RELEASE}, but writes and other variables still refuse (#1235)", async () => {
+  it("reads a managed server's shipped templates through ${ORRERY_RELEASE}, but writes and other variables still refuse (#1235)", async () => {
     const f = await fixture();
-    const release = await mkdtemp(join(tmpdir(), "orca-template-release-"));
+    const release = await mkdtemp(join(tmpdir(), "orrery-template-release-"));
     dirs.push(release);
     await mkdir(join(release, "templates"));
     const shipped = "---\nid: sdlc/design\n---\nShipped instruction\n";
     await writeFile(join(release, "templates", "design.md"), shipped);
     await writeFile(
-      join(f.dir, "orca.config.yaml"),
-      "templates: ['${ORCA_RELEASE}/templates/**/*.md']\nworkflows: []\n",
+      join(f.dir, "orrery.config.yaml"),
+      "templates: ['${ORRERY_RELEASE}/templates/**/*.md']\nworkflows: []\n",
     );
-    vi.stubEnv("ORCA_RELEASE", release);
+    vi.stubEnv("ORRERY_RELEASE", release);
     try {
       const catalog = await f.service.read(target, authorize);
       expect(catalog.assets.map((asset) => [asset.id, asset.source])).toEqual([
@@ -161,17 +161,17 @@ describe("bounded template authoring service", () => {
       };
       await expect(f.service.validate(candidate, authorize)).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
 
-      await writeFile(join(f.dir, "orca.config.yaml"), "templates: ['${HOME}/templates/**/*.md']\nworkflows: []\n");
+      await writeFile(join(f.dir, "orrery.config.yaml"), "templates: ['${HOME}/templates/**/*.md']\nworkflows: []\n");
       await expect(f.service.read(target, authorize)).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
       await writeFile(
-        join(f.dir, "orca.config.yaml"),
-        "templates: ['${ORCA_RELEASE}/templates/**/*.md']\nworkflows: ['${ORCA_RELEASE}/${OTHER}/*.yaml']\n",
+        join(f.dir, "orrery.config.yaml"),
+        "templates: ['${ORRERY_RELEASE}/templates/**/*.md']\nworkflows: ['${ORRERY_RELEASE}/${OTHER}/*.yaml']\n",
       );
       await expect(f.service.read(target, authorize)).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
-      vi.stubEnv("ORCA_RELEASE", "");
+      vi.stubEnv("ORRERY_RELEASE", "");
       await writeFile(
-        join(f.dir, "orca.config.yaml"),
-        "templates: ['${ORCA_RELEASE}/templates/**/*.md']\nworkflows: []\n",
+        join(f.dir, "orrery.config.yaml"),
+        "templates: ['${ORRERY_RELEASE}/templates/**/*.md']\nworkflows: []\n",
       );
       await expect(f.service.read(target, authorize)).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
     } finally {
@@ -212,7 +212,7 @@ describe("deleting a prompt template (#1378)", () => {
   it("refuses to delete a template a step or another template uses, naming them, and deletes nothing", async () => {
     const f = await fixture();
     await writeFile(
-      join(f.dir, "orca.config.yaml"),
+      join(f.dir, "orrery.config.yaml"),
       "templates: ['templates/**/*.md']\nworkflows: ['workflows/*.yaml']\n",
     );
     await mkdir(join(f.dir, "workflows"));
@@ -237,7 +237,7 @@ describe("deleting a prompt template (#1378)", () => {
   it("fails closed when a configured workflow cannot be parsed: no safe review, and the template stays", async () => {
     const f = await fixture();
     await writeFile(
-      join(f.dir, "orca.config.yaml"),
+      join(f.dir, "orrery.config.yaml"),
       "templates: ['templates/**/*.md']\nworkflows: ['workflows/*.yaml']\n",
     );
     await mkdir(join(f.dir, "workflows"));

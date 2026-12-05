@@ -5,7 +5,7 @@
  */
 import { rm } from "node:fs/promises";
 import { afterAll, describe, expect, it } from "vitest";
-import { parseWorkflow, WorkflowRegistry } from "@orca/core";
+import { parseWorkflow, WorkflowRegistry } from "@orrery/core";
 import { harness } from "./helpers.js";
 
 const dirs: string[] = [];
@@ -45,7 +45,7 @@ describe("artifact-present completion (e2e with scripted ACP agent)", () => {
     const h = await harness(
       { kinds: { plan: [{ delayMs: 3 * POLL_MS, body: "# Plan\n\nWritten after the first watcher tick." }] } },
       {
-        workflows: workflow("      - { kind: plan, path: .orca/plan.md, required: false }"),
+        workflows: workflow("      - { kind: plan, path: .orrery/plan.md, required: false }"),
         artifactWatchPollMs: POLL_MS,
       },
     );
@@ -58,7 +58,7 @@ describe("artifact-present completion (e2e with scripted ACP agent)", () => {
     const arts = Object.values(state.artifacts);
     expect(arts.map((a) => a.kind)).toEqual(["plan"]);
     expect(arts[0]?.path?.replaceAll("\\", "/")).toBe(
-      `${h.dir.replaceAll("\\", "/")}/.orca/.orca-attempts/${state.run.id}/${work.id}/plan.md`,
+      `${h.dir.replaceAll("\\", "/")}/.orrery/.orrery-attempts/${state.run.id}/${work.id}/plan.md`,
     );
   }, 60_000);
 
@@ -74,7 +74,7 @@ describe("artifact-present completion (e2e with scripted ACP agent)", () => {
       },
       {
         workflows: workflow(
-          "      - { kind: plan, path: .orca/plan.md }\n      - { kind: notes, path: .orca/notes.md, required: false }",
+          "      - { kind: plan, path: .orrery/plan.md }\n      - { kind: notes, path: .orrery/notes.md, required: false }",
         ),
         artifactWatchPollMs: POLL_MS,
       },

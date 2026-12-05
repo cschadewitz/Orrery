@@ -17,7 +17,7 @@
  * `page.screenshot` crops a zoomed window to the unzoomed size.
  *
  * Linux only: it needs Xvfb, dbus-daemon and gnome-keyring-daemon (`desktop.ts`). Run with
- * `pnpm run app:layout` after `pnpm run build`; as root, also set `ORCA_SMOKE_NO_SANDBOX=1`.
+ * `pnpm run app:layout` after `pnpm run build`; as root, also set `ORRERY_SMOKE_NO_SANDBOX=1`.
  */
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
@@ -28,7 +28,7 @@ import { startSeededDaemon, type SeededDaemon } from "./seeded-daemon.js";
 
 const appDir = resolve(fileURLToPath(new URL("../../", import.meta.url)));
 const keyringStore = fileURLToPath(new URL("./keyring-store.cjs", import.meta.url));
-const osSandboxArgs = process.env.ORCA_SMOKE_NO_SANDBOX ? ["--no-sandbox"] : [];
+const osSandboxArgs = process.env.ORRERY_SMOKE_NO_SANDBOX ? ["--no-sandbox"] : [];
 const OUT = process.env.LAYOUT_OUT;
 
 test.describe.configure({ mode: "serial" });
@@ -50,7 +50,7 @@ test.beforeAll(async () => {
     // `-r` runs before Playwright's own loader appends `--password-store=basic`; the switch it
     // sets is read later, so the libsecret store wins and Launch work can keep an intent.
     args: ["-r", keyringStore, ...osSandboxArgs, `--user-data-dir=${profile}`, appDir],
-    env: { ...desktop.env, ORCA_DAEMON_URL: daemon.url, ORCA_DAEMON_TOKEN_FILE: daemon.tokenFile },
+    env: { ...desktop.env, ORRERY_DAEMON_URL: daemon.url, ORRERY_DAEMON_TOKEN_FILE: daemon.tokenFile },
   });
   page = await app.firstWindow();
   await page.waitForLoadState("domcontentloaded");
@@ -144,7 +144,7 @@ const inside = (inner: Box, outer: Box) =>
 
 test("#1193 Runs keeps twenty characters of title and its toolbar at 800×600 and 150%", async () => {
   await surface("Runs");
-  await expect(page.locator(".orca-runs__tree .orca-tree-row").first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".orrery-runs__tree .orrery-tree-row").first()).toBeVisible({ timeout: 30_000 });
   for (const [width, height, zoom, name] of [
     [800, 600, 1, "1193-runs-800x600"],
     [...LARGE, 1.5, `1193-runs-${LARGE[0]}x${LARGE[1]}-150`],
@@ -155,9 +155,9 @@ test("#1193 Runs keeps twenty characters of title and its toolbar at 800×600 an
     [800, 600, 1.5, "1193-runs-800x600-150"],
   ] as const) {
     await frame(width, height, zoom);
-    await expect(page.locator(".orca-runs__tree .orca-runs__name").first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(".orrery-runs__tree .orrery-runs__name").first()).toBeVisible({ timeout: 30_000 });
     const measured = await page.evaluate(() => {
-      const names = [...document.querySelectorAll<HTMLElement>(".orca-runs__tree .orca-runs__name")];
+      const names = [...document.querySelectorAll<HTMLElement>(".orrery-runs__tree .orrery-runs__name")];
       // Twenty characters of the title's own face and size.
       const probe = document.createElement("span");
       probe.className = names[0]!.className;
@@ -167,7 +167,7 @@ test("#1193 Runs keeps twenty characters of title and its toolbar at 800×600 an
       document.body.append(probe);
       const twenty = probe.getBoundingClientRect().width;
       probe.remove();
-      const views = [...document.querySelectorAll<HTMLElement>(".orca-runs__views button")].map((button) => {
+      const views = [...document.querySelectorAll<HTMLElement>(".orrery-runs__views button")].map((button) => {
         const r = button.getBoundingClientRect();
         return { label: button.textContent ?? "", right: r.right, bottom: r.bottom };
       });
@@ -202,9 +202,9 @@ test("#1193 Runs keeps twenty characters of title and its toolbar at 800×600 an
 test("#1193 at 800×600 and 150% the step detail folds under the tree, and only once a run is selected", async () => {
   await surface("Runs");
   await frame(800, 600, 1.5);
-  const tree = page.locator(".orca-runs__tree");
-  const detail = page.locator(".orca-runs__detail");
-  await expect(tree.locator(".orca-runs__name").first()).toBeVisible({ timeout: 30_000 });
+  const tree = page.locator(".orrery-runs__tree");
+  const detail = page.locator(".orrery-runs__detail");
+  await expect(tree.locator(".orrery-runs__name").first()).toBeVisible({ timeout: 30_000 });
   await expect(detail).toBeHidden();
   // The seeded runs are still moving: a click that met a row being redrawn is tried again.
   await expect(async () => {
@@ -246,15 +246,15 @@ async function shownHeights(selector: string): Promise<{ height: number; visible
 async function selectFirstRun() {
   await expect(async () => {
     await page.getByRole("treeitem").first().click({ timeout: 2_000 });
-    await expect(page.locator(".orca-runs__detail")).toBeVisible({ timeout: 2_000 });
+    await expect(page.locator(".orrery-runs__detail")).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 30_000 });
-  await expect(page.locator(".orca-runs__timeline .orca-timeline-entry").first()).toBeAttached({ timeout: 30_000 });
+  await expect(page.locator(".orrery-runs__timeline .orrery-timeline-entry").first()).toBeAttached({ timeout: 30_000 });
 }
 
 test("#1557 the Event timeline keeps rows at 175% and in an 800 px window at 150% and 200%", async () => {
   await frame(...LARGE);
   await surface("Runs");
-  await expect(page.locator(".orca-runs__tree .orca-tree-row").first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".orrery-runs__tree .orrery-tree-row").first()).toBeVisible({ timeout: 30_000 });
   for (const [width, height, zoom, name] of [
     // Windows at 175% on a 1280×800 display: about 730×430 CSS pixels at the default size.
     [1280, 800, 1.75, "1557-runs-1280x800-175"],
@@ -266,16 +266,16 @@ test("#1557 the Event timeline keeps rows at 175% and in an 800 px window at 150
     await selectFirstRun();
     // Where the window is too short for every pane's floor, the surface scrolls as a whole; the
     // timeline is then where scrolling it brings it, and keeps its rows there.
-    await page.locator(".orca-runs__timeline-pane").evaluate((el) => el.scrollIntoView({ block: "nearest" }));
+    await page.locator(".orrery-runs__timeline-pane").evaluate((el) => el.scrollIntoView({ block: "nearest" }));
     await settled();
     await shot(name);
-    const rows = (await shownHeights(".orca-runs__timeline .orca-timeline-entry")).filter(
+    const rows = (await shownHeights(".orrery-runs__timeline .orrery-timeline-entry")).filter(
       (row) => row.visible >= row.height - 1,
     );
     expect(rows.length, `${name}: whole timeline rows on screen`).toBeGreaterThanOrEqual(2);
-    await page.locator(".orca-runs__tree").evaluate((el) => el.scrollIntoView({ block: "nearest" }));
+    await page.locator(".orrery-runs__tree").evaluate((el) => el.scrollIntoView({ block: "nearest" }));
     await settled();
-    const tree = (await shownHeights(".orca-runs__tree .orca-tree-row")).filter((row) => row.visible >= row.height - 1);
+    const tree = (await shownHeights(".orrery-runs__tree .orrery-tree-row")).filter((row) => row.visible >= row.height - 1);
     expect(tree.length, `${name}: whole tree rows on screen`).toBeGreaterThanOrEqual(1);
     await page.keyboard.press("Escape");
   }
@@ -285,7 +285,7 @@ test("#1557 the Event timeline keeps rows at 175% and in an 800 px window at 150
 test("#1558 at 800 px and 200%: nothing under the status bar, its text cut with an ellipsis, and the duration column kept", async () => {
   await frame(...LARGE);
   await surface("Runs");
-  await expect(page.locator(".orca-runs__tree .orca-tree-row").first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator(".orrery-runs__tree .orrery-tree-row").first()).toBeVisible({ timeout: 30_000 });
   for (const [width, height, zoom, name] of [
     [800, 600, 1.5, "1558-runs-800x600-150"],
     [800, 600, 2, "1558-runs-800x600-200"],
@@ -293,19 +293,19 @@ test("#1558 at 800 px and 200%: nothing under the status bar, its text cut with 
     await frame(width, height, zoom);
     // No run selected, the state the native check found clipped: a filter that matches nothing
     // drops the selection (use-run-selection.ts), and clearing it brings the runs back alone.
-    const text = page.locator(".orca-runs__text");
+    const text = page.locator(".orrery-runs__text");
     await text.fill("no-run-is-called-this");
-    await expect(page.locator(".orca-runs__tree .orca-tree-row")).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.locator(".orrery-runs__tree .orrery-tree-row")).toHaveCount(0, { timeout: 30_000 });
     await text.fill("");
-    await expect(page.locator(".orca-runs__tree .orca-tree-row").first()).toBeVisible({ timeout: 30_000 });
-    await expect(page.locator(".orca-runs__timeline-state").first()).toBeAttached({ timeout: 30_000 });
+    await expect(page.locator(".orrery-runs__tree .orrery-tree-row").first()).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator(".orrery-runs__timeline-state").first()).toBeAttached({ timeout: 30_000 });
     await shot(name);
     const measured = await page.evaluate(() => {
-      const bar = document.querySelector<HTMLElement>(".orca-statusbar")!;
+      const bar = document.querySelector<HTMLElement>(".orrery-statusbar")!;
       const barBox = bar.getBoundingClientRect();
       /* Every text-bearing element of the surface, as far as the window can show it. */
       const under: string[] = [];
-      for (const el of document.querySelectorAll<HTMLElement>(".orca-main *")) {
+      for (const el of document.querySelectorAll<HTMLElement>(".orrery-main *")) {
         if (!el.childNodes.length || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim()))
           continue;
         const r = el.getBoundingClientRect();
@@ -343,15 +343,15 @@ test("#1558 at 800 px and 200%: nothing under the status bar, its text cut with 
       }
     }
     // The duration column is still there, on screen, in the first run's row.
-    const duration = await shownHeights(".orca-runs__tree .orca-tree-row .orca-runs__dur");
+    const duration = await shownHeights(".orrery-runs__tree .orrery-tree-row .orrery-runs__dur");
     expect(duration.length, `${name}: a duration column`).toBeGreaterThan(0);
     expect(duration[0]!.visible, `${name}: the first duration on screen`).toBeGreaterThan(0);
     const column = await page
-      .locator(".orca-runs__tree .orca-tree-row .orca-runs__dur")
+      .locator(".orrery-runs__tree .orrery-tree-row .orrery-runs__dur")
       .first()
       .evaluate((el) => {
         const r = el.getBoundingClientRect();
-        const tree = el.closest<HTMLElement>(".orca-runs__tree")!;
+        const tree = el.closest<HTMLElement>(".orrery-runs__tree")!;
         let pane: HTMLElement | null = el.parentElement;
         while (pane && pane !== tree && getComputedStyle(pane).overflowX === "visible") pane = pane.parentElement;
         const edge = (pane ?? tree).getBoundingClientRect().left + (pane ?? tree).clientWidth;
@@ -377,7 +377,7 @@ test("#1559 the title bar keeps its content in its own room, and the window has 
     await frame(width, height, zoom);
     await shot(name);
     const measured = await page.evaluate(() => {
-      const bar = document.querySelector<HTMLElement>(".orca-titlebar")!;
+      const bar = document.querySelector<HTMLElement>(".orrery-titlebar")!;
       const box = bar.getBoundingClientRect();
       const style = getComputedStyle(bar);
       // The content box: inside the padding, which on Windows is the caption buttons' room.
@@ -418,7 +418,7 @@ test("#1559 the title bar keeps its content in its own room, and the window has 
 test("#1112 Plan schedule header cells never overlap", async () => {
   await frame(...LARGE);
   await surface("Plan");
-  const head = page.locator(".orca-plan__head").first();
+  const head = page.locator(".orrery-plan__head").first();
   await expect(head).toBeVisible({ timeout: 30_000 });
   const cells = await head.evaluate((el) =>
     [...el.children].map((c) => {
@@ -446,12 +446,12 @@ test("#1112 Plan schedule header cells never overlap", async () => {
 test("#1112 Risks pins stay in their cell and off the score", async () => {
   await surface("Plan");
   await press("Risks");
-  const pins = page.locator(".orca-risk__pin");
+  const pins = page.locator(".orrery-risk__pin");
   await expect(pins.first()).toBeVisible({ timeout: 30_000 });
   const measured = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>(".orca-risk__pin")].map((pin) => {
+    [...document.querySelectorAll<HTMLElement>(".orrery-risk__pin")].map((pin) => {
       const cell = pin.closest("td")!;
-      const score = cell.querySelector(".orca-risk__score");
+      const score = cell.querySelector(".orrery-risk__score");
       const box = (el: Element) => {
         const r = el.getBoundingClientRect();
         return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
@@ -470,7 +470,7 @@ test("#1112 Risks pins stay in their cell and off the score", async () => {
 test("#1112 Decisions has column headers and room for the question", async () => {
   await surface("Plan");
   await press("Decisions");
-  const head = page.locator(".orca-plan__decision-head").first();
+  const head = page.locator(".orrery-plan__decision-head").first();
   await expect(head).toBeVisible({ timeout: 30_000 });
   await expect(head.locator(":scope > span")).toHaveText([
     "Status",
@@ -481,7 +481,7 @@ test("#1112 Decisions has column headers and room for the question", async () =>
     "Supersedes",
   ]);
   const question = await page
-    .locator(".orca-plan__decision-head > span", { hasText: "Question" })
+    .locator(".orrery-plan__decision-head > span", { hasText: "Question" })
     .evaluate((el) => el.getBoundingClientRect().width / parseFloat(getComputedStyle(el).fontSize));
   await shot("1112-plan-decisions");
   // 24ch at the app's half-em `ch`: the "Ho…" column is gone.
@@ -492,16 +492,16 @@ test("#1112 at 800 the collapsed sidebar has no clipped label or sideways scroll
   await frame(800, 600);
   await surface("Runs");
   const measured = await page.evaluate(() => {
-    const sidebar = document.querySelector<HTMLElement>(".orca-sidebar")!;
-    const eyebrow = sidebar.querySelector<HTMLElement>(":scope > .orca-eyebrow");
-    const bar = document.querySelector<HTMLElement>(".orca-statusbar")!.getBoundingClientRect();
-    const body = document.querySelector<HTMLElement>(".orca-body")!.getBoundingClientRect();
-    const buttons = [...document.querySelectorAll<HTMLElement>(".orca-statusbar button")].map((b) => {
+    const sidebar = document.querySelector<HTMLElement>(".orrery-sidebar")!;
+    const eyebrow = sidebar.querySelector<HTMLElement>(":scope > .orrery-eyebrow");
+    const bar = document.querySelector<HTMLElement>(".orrery-statusbar")!.getBoundingClientRect();
+    const body = document.querySelector<HTMLElement>(".orrery-body")!.getBoundingClientRect();
+    const buttons = [...document.querySelectorAll<HTMLElement>(".orrery-statusbar button")].map((b) => {
       const r = b.getBoundingClientRect();
       return { top: r.top, bottom: r.bottom };
     });
     return {
-      collapsed: document.querySelector(".orca-body")?.getAttribute("data-sidebar"),
+      collapsed: document.querySelector(".orrery-body")?.getAttribute("data-sidebar"),
       eyebrowShown: eyebrow ? eyebrow.getClientRects().length > 0 : false,
       sideways: sidebar.scrollWidth > sidebar.clientWidth,
       bar: { top: bar.top, bottom: bar.bottom },
@@ -576,7 +576,7 @@ test("#1112 #1200 #1366 Launch work: facts on their own lines, a menu inside its
     return {
       menu: box(el.getBoundingClientRect()),
       pane: box((pane ?? document.documentElement).getBoundingClientRect()),
-      spilled: [...el.querySelectorAll<HTMLElement>(".orca-menu__label")].some(
+      spilled: [...el.querySelectorAll<HTMLElement>(".orrery-menu__label")].some(
         (label) => label.getBoundingClientRect().right > el.getBoundingClientRect().right + 0.5,
       ),
     };
@@ -587,11 +587,11 @@ test("#1112 #1200 #1366 Launch work: facts on their own lines, a menu inside its
   await page.getByRole("menuitem").first().click();
 
   // Each fact of the two cards is its own line: nothing runs into the next sentence.
-  const facts = page.locator(".orca-guided-launch__facts");
+  const facts = page.locator(".orrery-guided-launch__facts");
   await expect(facts.first()).toBeVisible({ timeout: 30_000 });
   await facts.first().scrollIntoViewIfNeeded();
   await shot("1200-launch-work-facts");
-  await expect(page.locator(".orca-guided-launch")).not.toContainText(/unavailable\.[A-Z]/);
+  await expect(page.locator(".orrery-guided-launch")).not.toContainText(/unavailable\.[A-Z]/);
   const lines = await facts.evaluateAll((cards) =>
     cards.map((card) => {
       const tops = [...card.querySelectorAll(":scope > *, :scope > * > *")]
@@ -603,7 +603,7 @@ test("#1112 #1200 #1366 Launch work: facts on their own lines, a menu inside its
   for (const count of lines) expect(count).toBeGreaterThan(2);
 
   // Override keys break between words, not inside one.
-  const paths = await page.locator(".orca-field__path").evaluateAll((els) =>
+  const paths = await page.locator(".orrery-field__path").evaluateAll((els) =>
     els.map((el) => ({
       text: el.textContent ?? "",
       lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight || "1")),
@@ -622,7 +622,7 @@ test("#1112 #1200 #1366 Launch work: facts on their own lines, a menu inside its
   await expect(form).toBeVisible();
   await form.click();
   await page.getByRole("button", { name: "Edit YAML", exact: true }).first().click();
-  const editor = page.locator(".orca-config__rawview textarea").first();
+  const editor = page.locator(".orrery-config__rawview textarea").first();
   await expect(editor).toBeVisible({ timeout: 30_000 });
   await shot("1112-config-raw-after-launch-work");
   // The file itself. The demo seed writes its config back as JSON when the daemon refuses
@@ -638,10 +638,10 @@ test("#1362 the settings form is short on the seeded workspace", async () => {
   const advanced = page.getByRole("region", { name: "Advanced" });
   await expect(advanced).toBeVisible({ timeout: 30_000 });
   // Every advanced group starts collapsed.
-  for (const toggle of await advanced.locator(".orca-config__disclosure").all())
+  for (const toggle of await advanced.locator(".orrery-config__disclosure").all())
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
   const height = await page
-    .locator(".orca-config__body")
+    .locator(".orrery-config__body")
     .first()
     .evaluate((el) => el.scrollHeight);
   test.info().annotations.push({ type: "config-form-height", description: `${height} px at 1280×900` });
@@ -654,22 +654,22 @@ test("#1362 the settings form is short on the seeded workspace", async () => {
 test("#1194 permission cards name their run and show how long they have waited", async () => {
   await frame(...LARGE);
   await surface("Attention");
-  const cards = page.locator(".orca-attn__card", { hasText: "permission" });
+  const cards = page.locator(".orrery-attn__card", { hasText: "permission" });
   await expect(cards.nth(1)).toBeVisible({ timeout: 30_000 });
-  const subtitles = await cards.locator(".orca-card__sub").allInnerTexts();
+  const subtitles = await cards.locator(".orrery-card__sub").allInnerTexts();
   // Same-shape asks from different runs no longer read the same.
   expect(new Set(subtitles).size).toBe(subtitles.length);
   // The asks have waited through the seed's settle, so every card reads a real, non-zero age
   // rather than the "waiting 0s" each poll used to reset it to. That the label keeps counting
   // between polls is `renderer/test/attention-waited-age.test.tsx`, with a fake clock.
-  const ages = await cards.locator(".orca-attn__age").evaluateAll((els) => els.map((el) => el.textContent ?? ""));
+  const ages = await cards.locator(".orrery-attn__age").evaluateAll((els) => els.map((el) => el.textContent ?? ""));
   for (const age of ages) expect(age).toMatch(/^waiting (?:[1-9]\d*s|\d+[mhd])/);
   await shot("1194-attention-permission-cards");
 });
 
 test("#1200 an agent whose command is missing says so", async () => {
   await surface("Agents");
-  const missing = page.locator(".orca-agent", { hasText: "Command not found on this host" });
+  const missing = page.locator(".orrery-agent", { hasText: "Command not found on this host" });
   await expect(missing.first()).toBeVisible({ timeout: 30_000 });
   await missing.first().scrollIntoViewIfNeeded();
   await shot("1200-agents-command-missing");
@@ -681,7 +681,7 @@ test("#1112 Workflows: a wide graph opens fitted, every node in the canvas", asy
   const row = page.locator("tr", { hasText: "wide-graph" }).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.getByRole("button", { name: "Open", exact: true }).click();
-  const canvas = page.locator(".orca-wfcanvas__viewport, [role='listbox'][aria-label$='graph']").first();
+  const canvas = page.locator(".orrery-wfcanvas__viewport, [role='listbox'][aria-label$='graph']").first();
   await expect(canvas).toBeVisible({ timeout: 30_000 });
   await settled();
   const measured = await canvas.evaluate((el) => {

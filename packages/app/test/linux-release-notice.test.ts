@@ -20,7 +20,7 @@ const release = (tag: string, extra: Record<string, unknown> = {}) => {
     tag_name: tag,
     draft: false,
     prerelease: version.includes("-"),
-    assets: [{ name: `ORCA-${version}-linux-amd64.deb` }, { name: `ORCA-${version}-win-x64.exe` }],
+    assets: [{ name: `Orrery-${version}-linux-amd64.deb` }, { name: `Orrery-${version}-win-x64.exe` }],
     ...extra,
   };
 };
@@ -41,8 +41,8 @@ it("offers the newest stable release with this machine's package, and nothing wh
   expect(newerRelease(list, "0.7.0", "x64", {})).toEqual({
     current: "0.7.0",
     version: "0.7.1",
-    releaseUrl: "https://github.com/cschadewitz/Project_Orca/releases/tag/v0.7.1",
-    installCommand: "sudo apt install ./ORCA-0.7.1-linux-amd64.deb",
+    releaseUrl: "https://github.com/cschadewitz/Orrery/releases/tag/v0.7.1",
+    installCommand: "sudo apt install ./Orrery-0.7.1-linux-amd64.deb",
   });
   expect(newerRelease(list, "0.7.1", "x64", {})).toBeUndefined();
   expect(newerRelease(list, "0.8.0", "x64", {})).toBeUndefined();
@@ -53,7 +53,7 @@ it("offers the newest stable release with this machine's package, and nothing wh
 it("offers a prerelease only to installs that opted in, as the Windows feed does", () => {
   const list = [release("v0.7.2-rc.1"), release("v0.7.1")];
   expect(newerRelease(list, "0.7.1", "x64", {})).toBeUndefined();
-  expect(newerRelease(list, "0.7.1", "x64", { ORCA_UPDATE_PRERELEASE: "1" })?.version).toBe("0.7.2-rc.1");
+  expect(newerRelease(list, "0.7.1", "x64", { ORRERY_UPDATE_PRERELEASE: "1" })?.version).toBe("0.7.2-rc.1");
   // A release GitHub marks as prerelease counts as one even with a plain tag.
   expect(newerRelease([release("v0.7.2", { prerelease: true })], "0.7.1", "x64", {})).toBeUndefined();
 });
@@ -65,9 +65,9 @@ it("skips drafts, unparseable tags and releases without a .deb for this architec
   expect(newerRelease([release("v0.7.1", { assets: [] })], "0.7.0", "x64", {})).toBeUndefined();
   expect(newerRelease([release("v0.7.1")], "0.7.0", "arm64", {})).toBeUndefined();
   expect(newerRelease([release("v0.7.1")], "0.7.0", "ia32", {})).toBeUndefined();
-  const arm = release("v0.7.1", { assets: [{ name: "ORCA-0.7.1-linux-arm64.deb" }] });
+  const arm = release("v0.7.1", { assets: [{ name: "Orrery-0.7.1-linux-arm64.deb" }] });
   expect(newerRelease([arm], "0.7.0", "arm64", {})?.installCommand).toBe(
-    "sudo apt install ./ORCA-0.7.1-linux-arm64.deb",
+    "sudo apt install ./Orrery-0.7.1-linux-arm64.deb",
   );
   for (const junk of [null, "x", { message: "rate limited" }, [null, 3, "x"]])
     expect(newerRelease(junk, "0.7.0", "x64", {})).toBeUndefined();
@@ -75,20 +75,20 @@ it("skips drafts, unparseable tags and releases without a .deb for this architec
 });
 
 it("recognises only the installed package", () => {
-  const dpkg = (path: string) => path === "/var/lib/dpkg/info/orca-desktop.list";
-  expect(isDebInstall(true, "linux", "/opt/ORCA/orca-desktop", dpkg)).toBe(true);
-  expect(isDebInstall(false, "linux", "/opt/ORCA/orca-desktop", dpkg)).toBe(false);
-  expect(isDebInstall(true, "win32", "/opt/ORCA/orca-desktop", dpkg)).toBe(false);
-  expect(isDebInstall(true, "linux", "/home/me/ORCA/orca-desktop", dpkg)).toBe(false);
-  expect(isDebInstall(true, "linux", "/opt/ORCA/orca-desktop", () => false)).toBe(false);
+  const dpkg = (path: string) => path === "/var/lib/dpkg/info/orrery-desktop.list";
+  expect(isDebInstall(true, "linux", "/opt/Orrery/orrery-desktop", dpkg)).toBe(true);
+  expect(isDebInstall(false, "linux", "/opt/Orrery/orrery-desktop", dpkg)).toBe(false);
+  expect(isDebInstall(true, "win32", "/opt/Orrery/orrery-desktop", dpkg)).toBe(false);
+  expect(isDebInstall(true, "linux", "/home/me/Orrery/orrery-desktop", dpkg)).toBe(false);
+  expect(isDebInstall(true, "linux", "/opt/Orrery/orrery-desktop", () => false)).toBe(false);
 });
 
 it("accepts only an HTTPS or loopback release URL override", () => {
   expect(releasesUrl({})).toBe(RELEASES_URL);
-  expect(releasesUrl({ ORCA_RELEASES_URL: "http://127.0.0.1:8123/releases" })).toBe("http://127.0.0.1:8123/releases");
-  expect(releasesUrl({ ORCA_RELEASES_URL: "https://mirror.example/releases" })).toBe("https://mirror.example/releases");
-  expect(releasesUrl({ ORCA_RELEASES_URL: "http://mirror.example/releases" })).toBeUndefined();
-  expect(releasesUrl({ ORCA_RELEASES_URL: "not a url" })).toBeUndefined();
+  expect(releasesUrl({ ORRERY_RELEASES_URL: "http://127.0.0.1:8123/releases" })).toBe("http://127.0.0.1:8123/releases");
+  expect(releasesUrl({ ORRERY_RELEASES_URL: "https://mirror.example/releases" })).toBe("https://mirror.example/releases");
+  expect(releasesUrl({ ORRERY_RELEASES_URL: "http://mirror.example/releases" })).toBeUndefined();
+  expect(releasesUrl({ ORRERY_RELEASES_URL: "not a url" })).toBeUndefined();
 });
 
 type Fetch = ReleaseWatchOptions["fetch"];
@@ -153,7 +153,7 @@ it("stays silent and keeps its last answer when offline or refused", async () =>
 });
 
 it("does not check at all when turned off or pointed at an unusable URL", () => {
-  for (const env of [{ ORCA_UPDATE_CHECK: "0" }, { ORCA_RELEASES_URL: "http://mirror.example/" }]) {
+  for (const env of [{ ORRERY_UPDATE_CHECK: "0" }, { ORRERY_RELEASES_URL: "http://mirror.example/" }]) {
     const fetch = fakeFetch();
     const { w, timers } = watch(fetch, env);
     w.start();
@@ -214,7 +214,7 @@ it("refuses to follow a redirect, so a hop cannot move the check off the allowed
       arch: "x64",
       fetch: (url, init) => globalThis.fetch(url, init),
       changed,
-      env: { ORCA_RELEASES_URL: `${base}/releases` },
+      env: { ORRERY_RELEASES_URL: `${base}/releases` },
     });
     await real.check();
     expect(real.notice).toBeUndefined();
@@ -225,7 +225,7 @@ it("refuses to follow a redirect, so a hop cannot move the check off the allowed
       arch: "x64",
       fetch: (url, init) => globalThis.fetch(url, init),
       changed,
-      env: { ORCA_RELEASES_URL: `${base}/moved` },
+      env: { ORRERY_RELEASES_URL: `${base}/moved` },
     });
     await direct.check();
     expect(direct.notice?.version).toBe("0.7.1");
@@ -271,8 +271,8 @@ describe("across the Orrery rename", () => {
     );
     expect(RELEASES_URLS[0]).toBe(RELEASES_URL);
     expect(releasesUrls({})).toEqual(RELEASES_URLS);
-    expect(releasesUrls({ ORCA_RELEASES_URL: "http://127.0.0.1:1/r" })).toEqual(["http://127.0.0.1:1/r"]);
-    expect(releasesUrls({ ORCA_RELEASES_URL: "http://mirror.example/r" })).toEqual([]);
+    expect(releasesUrls({ ORRERY_RELEASES_URL: "http://127.0.0.1:1/r" })).toEqual(["http://127.0.0.1:1/r"]);
+    expect(releasesUrls({ ORRERY_RELEASES_URL: "http://mirror.example/r" })).toEqual([]);
   });
 
   it("falls through to the other repository when the first refuses or redirects, and links the one that answered", async () => {

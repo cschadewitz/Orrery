@@ -113,7 +113,7 @@ describe("the agent choice (#1131)", () => {
     const sdk = within(group).getByRole("radio", { name: /Claude Agent SDK \(experimental\)/ });
     expect(sdk.getAttribute("aria-describedby")).toBeTruthy();
     expect(document.getElementById(sdk.getAttribute("aria-describedby")!)?.textContent).toMatch(
-      /ORCA never signs you in and does not check the sign-in now/,
+      /Orrery never signs you in and does not check the sign-in now/,
     );
     await act(async () => fireEvent.click(sdk));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create reviewed sample files" })));
@@ -221,7 +221,7 @@ it("reviews Windows private child creation before passing the exact review to ma
       review: {
         id: "windows-review",
         project: "C:\\Project",
-        workspace: "C:\\Parent\\orca-workspace-new",
+        workspace: "C:\\Parent\\orrery-workspace-new",
         branch: "prepared",
         baseCommit: "base",
         sample: FIRST_RUN_SAMPLE,
@@ -347,7 +347,7 @@ describe("marking the previous session ended after a restart", () => {
     expect(keep!.textContent).toBe("Keep");
     expect(document.activeElement).toBe(keep);
     expect(confirm!.textContent).toBe("✕ Confirm previous session ended");
-    expect(confirm!.className).toContain("orca-btn--danger");
+    expect(confirm!.className).toContain("orrery-btn--danger");
     expect(screen.getByText(/This cannot be undone/)).toBeTruthy();
     expect(f.h.layers.top()?.name).toBe("previous-session-confirm");
     key("Escape");
@@ -458,10 +458,10 @@ it("shows a Claude Agent SDK agent on Windows as unsupported, pointing to ACP, w
   expect(screen.queryByText(/If sign-in is required or expired/)).toBeNull();
 });
 it.each([
-  [{ state: "pinned", version: "0.171.0" } as const, /match Codex 0\.171\.0, a build ORCA pinned/],
-  [{ state: "unpinned" } as const, /not a Codex build ORCA pinned for this platform, so ORCA will not start it/],
+  [{ state: "pinned", version: "0.171.0" } as const, /match Codex 0\.171\.0, a build Orrery pinned/],
+  [{ state: "unpinned" } as const, /not a Codex build Orrery pinned for this platform, so Orrery will not start it/],
   [{ state: "unreadable" } as const, /could not be read to the end/],
-  [{ state: "no-platform-pin" } as const, /ORCA pinned no Codex build for this platform/],
+  [{ state: "no-platform-pin" } as const, /Orrery pinned no Codex build for this platform/],
 ])("labels the Codex app-server driver experimental and shows its caveats and pin (%o)", async (pin, pinText) => {
   const check = toolCheck("handshake-required");
   const review = configReview();
@@ -473,7 +473,7 @@ it.each([
   const note = await screen.findByText(/driver: codex-app-server, an experimental route that is off by default/);
   // the merged #1703 behaviour: a default-off, local-only experiment on a pinned build, not "not yet available"
   expect(note.textContent).toMatch(/opens it on this computer only, never on an SSH or other host/);
-  expect(note.textContent).toMatch(/native codex binary of a version ORCA pinned/);
+  expect(note.textContent).toMatch(/native codex binary of a version Orrery pinned/);
   expect(note.textContent).toMatch(/claims no support tier and is not a guard/);
   expect(note.textContent).toMatch(/neither checks the sign-in nor starts Codex/);
   expect(note.textContent).not.toMatch(/not yet available|until the route is qualified/);

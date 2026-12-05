@@ -44,16 +44,16 @@ class ControlledRunner:
                 return plistlib.dumps({"Size Information": {"Uncompressed Bytes": 1024 * 1024}}), b""
             if args[0] == "attach":
                 mount = Path(args[args.index("-mountpoint") + 1])
-                shutil.copytree(self.app, mount / "ORCA.app", symlinks=True)
+                shutil.copytree(self.app, mount / "Orrery.app", symlinks=True)
                 if self.bad == "layout":
                     (mount / "Other.app").mkdir()
                 return plistlib.dumps({"system-entities": [{"mount-point": str(mount)}]}), b""
         if command.endswith("ditto"):
             source, dest = map(Path, args[-2:])
             if args[0] == "-x":
-                shutil.copytree(self.app, dest / "ORCA.app", symlinks=True)
+                shutil.copytree(self.app, dest / "Orrery.app", symlinks=True)
                 if self.bad == "copy":
-                    (dest / "ORCA.app/Contents/MacOS/ORCA").write_bytes(b"changed")
+                    (dest / "Orrery.app/Contents/MacOS/Orrery").write_bytes(b"changed")
             else:
                 shutil.copytree(source, dest, symlinks=True)
         if command.endswith("lipo"):
@@ -66,8 +66,8 @@ class ControlledRunner:
                 return plistlib.dumps({"unexpected": True}) if self.bad == "entitlements" else b"", b""
             else:
                 path = Path(args[-1])
-                name = ("ORCA.app/Contents" + str(path).split("/Contents", 1)[1]
-                        if "/Contents" in str(path) else "ORCA.app" if (path / "Contents/Info.plist").is_file() else None)
+                name = ("Orrery.app/Contents" + str(path).split("/Contents", 1)[1]
+                        if "/Contents" in str(path) else "Orrery.app" if (path / "Contents/Info.plist").is_file() else None)
                 identifier = self.policy["code"].get(name, {}).get("identifier", "disk-image")
                 team = "BADTEAM" if self.bad == "team" else "Q2FP9UY5T4"
                 return b"", (f"Identifier={identifier}\nTeamIdentifier={team}\n"
@@ -80,26 +80,26 @@ class ControlledRunner:
 
 class CandidateTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix="orca-candidate-test-")
+        self.temporary = tempfile.TemporaryDirectory(prefix="orrery-candidate-test-")
         self.addCleanup(self.temporary.cleanup)
         self.base = Path(self.temporary.name)
         self.root = self.base / "delivery"
         self.root.mkdir()
         self.parent = self.base / "scratch"
         self.parent.mkdir(mode=0o700)
-        self.app = self.base / "ORCA.app"
-        shutil.copytree(SOURCE / "ORCA.app", self.app)
-        daemon = self.app / "Contents/Resources/daemon/orca-daemon.mjs.txt"
+        self.app = self.base / "Orrery.app"
+        shutil.copytree(SOURCE / "Orrery.app", self.app)
+        daemon = self.app / "Contents/Resources/daemon/orrery-daemon.mjs.txt"
         daemon.rename(daemon.with_suffix(""))
         (self.app / "Contents/MacOS").mkdir()
-        executable = self.app / "Contents/MacOS/ORCA"
+        executable = self.app / "Contents/MacOS/Orrery"
         executable.write_bytes(b"\xcf\xfa\xed\xfe" + b"\x00" * 28)
         executable.chmod(0o755)
         self.manifest = json.loads((SOURCE / "delivery/native-mac-artifact.json").read_bytes())
         self.manifest["kind"] = "candidate"
         plist_path = self.app / "Contents/Info.plist"
         app_plist = plistlib.loads(plist_path.read_bytes())
-        app_plist["CFBundleExecutable"] = "ORCA"
+        app_plist["CFBundleExecutable"] = "Orrery"
         plist_path.write_bytes(plistlib.dumps(app_plist))
         self.manifest["signing"].update(teamId="Q2FP9UY5T4", authority="Developer ID Application: Controlled Fixture (Q2FP9UY5T4)",
                                         certificateSha256=sha(b"controlled certificate"))
@@ -118,9 +118,9 @@ class CandidateTests(unittest.TestCase):
                        "minimumMacOS": self.manifest["minimumMacOS"], "signing": {key: self.manifest["signing"][key]
                        for key in ("teamId", "authority", "certificateSha256")}, "notarization": self.manifest["notarization"],
                        "code": {path: {"identifier": identifier, "hardenedRuntime": True, "entitlements": {}}
-                                for path, identifier in (("ORCA.app", "com.schadewitz.orca"),
-                                                         ("ORCA.app/Contents/Frameworks/Electron Framework.framework", "controlled.framework"),
-                                                         ("ORCA.app/Contents/MacOS/ORCA", "com.schadewitz.orca"))}}
+                                for path, identifier in (("Orrery.app", "com.schadewitz.orrery"),
+                                                         ("Orrery.app/Contents/Frameworks/Electron Framework.framework", "controlled.framework"),
+                                                         ("Orrery.app/Contents/MacOS/Orrery", "com.schadewitz.orrery"))}}
         self.save()
 
     def package(self, version):
@@ -136,7 +136,7 @@ class CandidateTests(unittest.TestCase):
         with zipfile.ZipFile(self.root / record["path"], "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for path in self.app.rglob("*"):
                 if path.is_file():
-                    info = zipfile.ZipInfo("ORCA.app/" + path.relative_to(self.app).as_posix())
+                    info = zipfile.ZipInfo("Orrery.app/" + path.relative_to(self.app).as_posix())
                     info.create_system = 3
                     info.external_attr = (stat.S_IFREG | (path.stat().st_mode & 0o777)) << 16
                     info.compress_type = zipfile.ZIP_DEFLATED
@@ -186,7 +186,7 @@ class CandidateTests(unittest.TestCase):
                 with self.subTest(bad=bad), self.assertRaises(ValueError):
                     runtime.inspect_image(saved, manifest, self.policy, self.parent, runner)
             runner.bad = None
-            (saved / "Contents/Resources/daemon/orca-daemon.mjs").write_bytes(b"changed daemon")
+            (saved / "Contents/Resources/daemon/orrery-daemon.mjs").write_bytes(b"changed daemon")
             with self.assertRaises(ValueError):
                 runtime.inspect_image(saved, manifest, self.policy, self.parent, runner)
 
@@ -261,10 +261,10 @@ class CandidateTests(unittest.TestCase):
                 self.assertEqual(list(self.parent.iterdir()), [])
 
     def test_missing_code_policy_and_wrong_packaged_version_refuse(self):
-        del self.policy["code"]["ORCA.app/Contents/MacOS/ORCA"]
+        del self.policy["code"]["Orrery.app/Contents/MacOS/Orrery"]
         with self.assertRaisesRegex(ValueError, "policy coverage"):
             self.check()
-        self.policy["code"]["ORCA.app/Contents/MacOS/ORCA"] = {"identifier": "com.schadewitz.orca", "hardenedRuntime": True, "entitlements": {}}
+        self.policy["code"]["Orrery.app/Contents/MacOS/Orrery"] = {"identifier": "com.schadewitz.orrery", "hardenedRuntime": True, "entitlements": {}}
         self.package("99.0.0")
         self.write_zip()
         self.save()
@@ -278,7 +278,7 @@ class CandidateTests(unittest.TestCase):
             self.check(runner)
         retained = list(self.parent.iterdir())
         self.assertEqual(len(retained), 1)
-        self.assertTrue((retained[0] / "mount/ORCA.app").exists())
+        self.assertTrue((retained[0] / "mount/Orrery.app").exists())
         self.assertEqual(len([call for call in runner.calls if call[1][0] == "detach"]), 1)
 
     def test_tree_bounds_aliases_special_nodes_and_symlink_cycles(self):
@@ -289,7 +289,7 @@ class CandidateTests(unittest.TestCase):
             native.inventory_tree(self.app)
 
         (self.app / "cycle").unlink()
-        os.link(self.app / "Contents/MacOS/ORCA", self.app / "hardlink")
+        os.link(self.app / "Contents/MacOS/Orrery", self.app / "hardlink")
         with self.assertRaisesRegex(ValueError, "hardlink"):
             native.inventory_tree(self.app)
 

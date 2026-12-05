@@ -10,7 +10,7 @@ import { workflowsUrl } from "../route-table.js";
 
 export function PaletteNewWorkflow({ onOpen }: { onOpen: (url: string) => void }): null {
   const keyboard = useKeyboard();
-  const present = useMethodPresent("workflowDrafts.create") && window.orca.workflowDrafts !== undefined;
+  const present = useMethodPresent("workflowDrafts.create") && window.orrery.workflowDrafts !== undefined;
   useEffect(() => {
     if (!present) return;
     return keyboard.register({

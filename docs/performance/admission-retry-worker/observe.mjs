@@ -14,7 +14,7 @@ childProcess.fork = function (modulePath, args, options) {
   });
   child.on("close", (code, signal) => {
     Object.assign(record, { code, signal, forkToCloseMs: performance.now() - begin });
-    fs.appendFileSync(process.env.ORCA_RETRY_OBSERVATIONS, JSON.stringify([record]) + "\n");
+    fs.appendFileSync(process.env.ORRERY_RETRY_OBSERVATIONS, JSON.stringify([record]) + "\n");
   });
   return child;
 };

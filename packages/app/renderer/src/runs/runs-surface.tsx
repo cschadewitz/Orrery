@@ -28,7 +28,7 @@
  *   empty" (docs/design/10-information-architecture.md). Neither row exists where the
  *   daemon has no run control.
  * - **No progress bar, no ETA, no cost.** A running run draws an indeterminate meter and
- *   that is all ORCA can honestly say (rule 12).
+ *   that is all Orrery can honestly say (rule 12).
  * - **The board is a second view of the same filter (#340).** **Tree** and **Board** swap
  *   the left column; the filters, the selection and the step detail stay. The board follows
  *   the active runs the filter shows, live, and choosing a card opens that run in the tree,
@@ -40,8 +40,8 @@
  *   page holds is read on its own and pinned, so a canonical link opens any run in the store.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
-import { CHROME_GLYPHS, STATUS_PRESENTATION, type ConnectionState } from "@orca/design";
-import { DISPLAY_STATUSES, SEARCH_METHOD, type RunSummaryView, type StepView } from "@orca/protocol";
+import { CHROME_GLYPHS, STATUS_PRESENTATION, type ConnectionState } from "@orrery/design";
+import { DISPLAY_STATUSES, SEARCH_METHOD, type RunSummaryView, type StepView } from "@orrery/protocol";
 import type { VirtualListHandle } from "../list/index.js";
 import { useAnnounce } from "../a11y/announce-context.js";
 import { useControls } from "../attention/use-controls.js";
@@ -83,7 +83,7 @@ export interface RunsSurfaceProps {
   /**
    * Where a link led: the run a URL named, and the step within it when it named one
    * (#165). It drives the selection rather than replacing it — a deep link and a keystroke
-   * put the surface in the same state, which is what makes `orca://` an address for a thing
+   * put the surface in the same state, which is what makes `orrery://` an address for a thing
    * on screen rather than a second way of looking at it.
    *
    * The step is resolved against the run's projection, so it lands once `runs.get` has
@@ -92,7 +92,7 @@ export interface RunsSurfaceProps {
    */
   open?: { runId: string; nodeId?: string; attempt?: number } | undefined;
   /**
-   * Open an `orca://` URL through the route table: where a search hit goes (#340). Without it
+   * Open an `orrery://` URL through the route table: where a search hit goes (#340). Without it
    * a hit opens its run in the tree.
    */
   onOpen?: ((url: string) => void) | undefined;
@@ -251,7 +251,7 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
     }
     /* The workflow this run executes is a counterpart rather than a crumb — the trail is
        request ▸ work item ▸ run ▸ step and a workflow is not on it — so the id travels on
-       the crumb and `counterpartUrl` turns it into `orca://workflow/<id>?run=<run>`. That
+       the crumb and `counterpartUrl` turns it into `orrery://workflow/<id>?run=<run>`. That
        menu item is the run header's link to the viewer with this run overlaid (#177).
 
        The *version* is printed on the crumb, because a run records the version it started
@@ -321,7 +321,7 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
   const [registered, setRegistered] = useState<readonly string[]>([]);
   useEffect(() => {
     let live = true;
-    void window.orca.workflows.list({}).then((result) => {
+    void window.orrery.workflows.list({}).then((result) => {
       if (live && result.ok) setRegistered(result.result.workflows.map((w) => w.id));
     });
     return () => {
@@ -362,7 +362,7 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
     (url: string) => {
       if (onOpen) onOpen(url);
       else {
-        const match = /^orca:\/\/run\/([^/?]+)/.exec(url) ?? /[?&]run=([^&]+)/.exec(url);
+        const match = /^orrery:\/\/run\/([^/?]+)/.exec(url) ?? /[?&]run=([^&]+)/.exec(url);
         if (match?.[1]) openInTree(decodeURIComponent(match[1]));
       }
     },
@@ -370,16 +370,16 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
   );
 
   return (
-    <div className="orca-runs">
+    <div className="orrery-runs">
       {/* Last-known data, said out loud: the values stay, the banner says not to trust their
           freshness (docs/design/40-connection-states.md). */}
       {!live && state.phase === "ready" && (
-        <div className={`orca-banner ${textClass("caption")} orca-banner--stale`} role="status">
+        <div className={`orrery-banner ${textClass("caption")} orrery-banner--stale`} role="status">
           <Text style="caption">Not connected — these runs are the last the daemon sent.</Text>
         </div>
       )}
 
-      <div className="orca-runs__filters">
+      <div className="orrery-runs__filters">
         {/* First in the bar: the one control here that starts something rather than filters (#1366). */}
         {onLaunch && (
           <Button size="sm" onClick={onLaunch} data-launch-entry>
@@ -387,7 +387,7 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
           </Button>
         )}
         <input
-          className={`orca-input ${textClass("mono-body")} orca-runs__text`}
+          className={`orrery-input ${textClass("mono-body")} orrery-runs__text`}
           type="search"
           value={text}
           aria-label="Filter runs"
@@ -401,14 +401,14 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
         <Menu
           label={`Filter by status, currently ${statusLabel(status)}`}
           items={STATUS_ITEMS}
-          triggerClassName={`orca-btn ${textClass("caption")} orca-btn--ghost orca-btn--sm`}
+          triggerClassName={`orrery-btn ${textClass("caption")} orrery-btn--ghost orrery-btn--sm`}
           onChoose={(item) => setStatus(item.id as StatusFilter)}
         >
           {statusLabel(status)}
           {/* The bundled symbol face has no downward triangle, and a glyph that falls back
               to the OS is the one thing docs/design forbids — so this is the crumb
               separator turned a quarter, exactly as `ObjectHeader`'s disclosure does it. */}
-          <span className="orca-runs__caret" aria-hidden="true">
+          <span className="orrery-runs__caret" aria-hidden="true">
             {CHROME_GLYPHS.crumbSeparator}
           </span>
         </Menu>
@@ -417,18 +417,18 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
             <Menu
               label={`Filter by workflow, currently ${workflowId ?? "all workflows"}`}
               items={workflowItems}
-              triggerClassName={`orca-btn ${textClass("caption")} orca-btn--ghost orca-btn--sm`}
+              triggerClassName={`orrery-btn ${textClass("caption")} orrery-btn--ghost orrery-btn--sm`}
               onChoose={(item) => setWorkflowId(item.id === ALL_WORKFLOWS ? undefined : item.id)}
             >
               {workflowId ?? "All workflows"}
-              <span className="orca-runs__caret" aria-hidden="true">
+              <span className="orrery-runs__caret" aria-hidden="true">
                 {CHROME_GLYPHS.crumbSeparator}
               </span>
             </Menu>
             <Menu
               label={`Filter by start time, currently ${sinceLabel}`}
               items={SINCE_ITEMS}
-              triggerClassName={`orca-btn ${textClass("caption")} orca-btn--ghost orca-btn--sm`}
+              triggerClassName={`orrery-btn ${textClass("caption")} orrery-btn--ghost orrery-btn--sm`}
               onChoose={(item) => {
                 const ms = SINCE_ITEMS.find((candidate) => candidate.id === item.id)?.ms;
                 setSince(
@@ -437,7 +437,7 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
               }}
             >
               {sinceLabel}
-              <span className="orca-runs__caret" aria-hidden="true">
+              <span className="orrery-runs__caret" aria-hidden="true">
                 {CHROME_GLYPHS.crumbSeparator}
               </span>
             </Menu>
@@ -457,12 +457,12 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
             </Button>
           </>
         )}
-        <div className="orca-runs__views" role="group" aria-label="View">
+        <div className="orrery-runs__views" role="group" aria-label="View">
           {(["tree", "board"] as const).map((v) => (
             <button
               key={v}
               type="button"
-              className={`orca-btn ${textClass("caption")} orca-btn--ghost orca-btn--sm`}
+              className={`orrery-btn ${textClass("caption")} orrery-btn--ghost orrery-btn--sm`}
               aria-pressed={view === v}
               onClick={() => setView(v)}
             >
@@ -473,7 +473,7 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
           {searchable ? (
             <button
               type="button"
-              className={`orca-btn ${textClass("caption")} orca-btn--ghost orca-btn--sm`}
+              className={`orrery-btn ${textClass("caption")} orrery-btn--ghost orrery-btn--sm`}
               aria-pressed={view === "search"}
               onClick={() => setView("search")}
             >
@@ -491,7 +491,7 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
           )}
         </div>
         {state.phase === "ready" && (
-          <Text style="caption" className="orca-runs__count">
+          <Text style="caption" className="orrery-runs__count">
             {countLabel(visible.length, state.total)}
           </Text>
         )}
@@ -516,8 +516,8 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
 
       {/* `data-run` lets a narrow surface fold the step detail under the tree only once there
           is something to show in it (#1193, runs.css). */}
-      <div className="orca-runs__split" data-run={detail === undefined ? undefined : ""}>
-        <div className="orca-runs__left">
+      <div className="orrery-runs__split" data-run={detail === undefined ? undefined : ""}>
+        <div className="orrery-runs__left">
           <TreeBody
             state={state}
             tree={tree}
@@ -586,7 +586,7 @@ export function RunsSurface({ connection, onCrumbs, open, onOpen, onLaunch }: Ru
             summary in the same pane, which is what makes "a run selected but no step" a
             state rather than an empty screen. With no run at all there is no projection to
             hand over, so the empty state stays. */}
-        <aside className="orca-runs__detail" aria-label="Step detail">
+        <aside className="orrery-runs__detail" aria-label="Step detail">
           {detail === undefined ? (
             <StateView kind="empty" title="Step detail" body="Select a run in the tree to see what it produced." />
           ) : (
@@ -654,7 +654,7 @@ function TreeBody(props: TreeBodyProps): JSX.Element {
         action={{ label: "Clear the filter", onClick: onClearFilter }}
       />
     ) : (
-      <StateView kind="empty" title="No runs yet" body="Start one with orca run, and it appears here as it happens." />
+      <StateView kind="empty" title="No runs yet" body="Start one with orrery run, and it appears here as it happens." />
     );
   }
 
@@ -705,7 +705,7 @@ function useRunWrites(runId: string | undefined, runName: string | undefined): v
 
   const rows = useMemo((): readonly PaletteWrite[] => {
     if (runId === undefined) return [];
-    // The id is ORCA's, so its token is set in mono wherever it is drawn (rule 8), and the
+    // The id is Orrery's, so its token is set in mono wherever it is drawn (rule 8), and the
     // full id is matched, so pasting it finds these rows.
     const token = idText(runId, { kind: "run" });
     const named = runName === undefined ? token : `${runName} ${token}`;

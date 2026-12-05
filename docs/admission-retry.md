@@ -67,7 +67,7 @@ remain available. Bound/ambiguous claims count too. No claim expires, is evicted
 or automatically releases a key. Storage grows with retained intent; each phase
 uses immutable protected snapshots, and failed publication can leave protected
 orphans. Identical repeated resolution does not write another snapshot.
-Explicit compaction/tombstones remain [#399](https://github.com/cschadewitz/Project_Orca/issues/399).
+Explicit compaction/tombstones remain [#399](https://github.com/cschadewitz/Orrery/issues/399).
 
 ## Persistence and failure ordering
 
@@ -153,7 +153,7 @@ keys are printed before submission for reuse after process loss. Keyed local
 explicit workspace/selection overrides are refused because the frozen direct
 command does not carry those options. Their unkeyed legacy path is preserved.
 
-ACP Request callers retain `orca/idempotencyKey` in prompt `_meta` across retries.
+ACP Request callers retain `orrery/idempotencyKey` in prompt `_meta` across retries.
 Keyed Request provenance uses a stable API source, so reconnecting with a new ACP
 session does not change the command. Unkeyed prompts keep legacy session provenance.
 The frozen direct command cannot represent ACP session workspace/selection; keyed
@@ -182,7 +182,7 @@ Beside the journal, a second protected file, the launch history
 (`admission-intents-history.enc`, #1019), records which review each retained guided intent
 was made from and which reviews launched work that ended. It holds review ids and review
 times only, never a command, input or scope. It is a separate file so the journal keeps the
-format ORCA 0.8 reads (retained and abandoned rows, reviews without identity): after a
+format Orrery 0.8 reads (retained and abandoned rows, reviews without identity): after a
 downgrade the older app opens the journal as before and ignores the history. The older app never
 releases a launch, so nothing it could miss becomes new work; an intent it abandons or
 retains in the meantime has no identity, and an upgraded app treats that intent like a
@@ -245,7 +245,7 @@ and optional constructor seams must not be advertised as wired capabilities.
 Feature tests exercise file-backed claims, separate process races and owner death,
 conflicts, revocation, quotas, JSON limits, binding CAS, escaped contexts, lost
 acknowledgements and Request/direct recovery. Tests gated by
-`ORCA_RETRY_INTEGRATION=1` exercise real bootstrap/HTTP/WebSocket/legacy-start/ACP
+`ORRERY_RETRY_INTEGRATION=1` exercise real bootstrap/HTTP/WebSocket/legacy-start/ACP
 wiring in an isolated checkout with the named patch applied. They deliberately
 skip on the feature branch. Final merged Node 24 coverage, compiled smoke,
 Electron App smoke, peer-story acceptance and independent review remain the

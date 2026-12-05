@@ -1,6 +1,6 @@
 /**
  * `hello` - the first exchange on every connection. The client says who it is and which
- * protocol it speaks; the daemon answers with its own version, the ORCA version it runs,
+ * protocol it speaks; the daemon answers with its own version, the Orrery version it runs,
  * where its store lives and which capabilities it offers, so a client can degrade
  * (read-only, no subscriptions, …) instead of failing on the first real call.
  */
@@ -108,7 +108,7 @@ export const PLAN_READ_METHODS = [
 /**
  * The methods behind the `runs.control` capability - the ones that write.
  *
- * `orca serve --read-only` leaves every one of them out of the dispatch table *and* out of
+ * `orrery serve --read-only` leaves every one of them out of the dispatch table *and* out of
  * `HelloResult.methods`, and drops `runs.control` from `capabilities`. That is the whole of
  * the difference: a read-only daemon answers "unknown method", it does not answer a control
  * call and then refuse it, because a client should be able to hide a button rather than
@@ -172,7 +172,7 @@ export const SUBSCRIPTION_METHODS = [SUBSCRIBE_METHOD, UNSUBSCRIBE_METHOD] as co
 
 export const HelloParamsSchema = z
   .object({
-    /** Client identity for logs and the daemon's session list, e.g. `orca-app/0.3.1`. */
+    /** Client identity for logs and the daemon's session list, e.g. `orrery-app/0.3.1`. */
     client: z.string().min(1),
     protocol: ProtocolVersionSchema,
     /**
@@ -190,7 +190,7 @@ export const HelloParamsSchema = z
   });
 export type HelloParams = z.infer<typeof HelloParamsSchema>;
 
-/** What a daemon can do; a client checks these rather than the ORCA version. */
+/** What a daemon can do; a client checks these rather than the Orrery version. */
 export const DAEMON_CAPABILITIES = [
   ...OPERATOR_METHODS,
   "operator.submitRequest",
@@ -226,7 +226,7 @@ export type DaemonCapability = z.infer<typeof DaemonCapabilitySchema>;
 /**
  * An absolute POSIX path on the daemon's machine that is safe to put, single-quoted, in a
  * remote shell command: no `..` segment, no quote, whitespace, glob or other shell character.
- * The managed updater's own paths (`/srv/dev/orca-live/...`) fit; anything else is not offered.
+ * The managed updater's own paths (`/srv/dev/orrery-live/...`) fit; anything else is not offered.
  */
 export const ServerPathSchema = z
   .string()
@@ -239,16 +239,16 @@ export const ServerRingSchema = z.enum(["internal", "preview", "stable"]);
 export type ServerRing = z.infer<typeof ServerRingSchema>;
 
 /**
- * How this daemon was installed, when the managed server updater (`orca-release.py`, Debian)
+ * How this daemon was installed, when the managed server updater (`orrery-release.py`, Debian)
  * launched it (#879). The app updates such a server by running that updater over the
  * person's own SSH connection, never through the daemon: these are the two paths to run it
  * with, and the ring it follows when its deployment names one. Absent for every other daemon
- * (a desktop's bundled daemon, a source checkout, `orca serve` by hand), which the app then
+ * (a desktop's bundled daemon, a source checkout, `orrery serve` by hand), which the app then
  * explains it cannot update.
  */
 export const ManagedDeploymentSchema = z.object({
   kind: z.literal("managed"),
-  /** The updater script: `orca-release.py`, outside the replaceable releases. */
+  /** The updater script: `orrery-release.py`, outside the replaceable releases. */
   adapter: ServerPathSchema,
   /** The deployment manifest it takes as `--deployment`. */
   manifest: ServerPathSchema,
@@ -289,10 +289,10 @@ export const HelloResultSchema = readingLegacyVersion(
     identity: z.object({ workspaceId: z.uuid(), instanceId: z.uuid() }).optional(),
     protocol: ProtocolVersionSchema,
     /** The release the daemon runs. Sent under its old name too until 0.10 (legacy-wire.ts). */
-    orcaVersion: z.string(),
+    orreryVersion: z.string(),
     /** Local supervisors bind health/admission to the process they actually own. Protocol 1.8. */
     processId: z.number().int().positive().optional(),
-    /** Absolute path of the `.orca` store the daemon serves, for a client that also reads files. */
+    /** Absolute path of the `.orrery` store the daemon serves, for a client that also reads files. */
     storeDir: z.string().optional(),
     capabilities: z.array(DaemonCapabilitySchema),
     /** Every method this daemon answers, `hello` included. Added in protocol 1.1; absent from an older daemon. */

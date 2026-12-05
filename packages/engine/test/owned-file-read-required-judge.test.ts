@@ -10,9 +10,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it, vi } from "vitest";
-import { strictDecisionBinding } from "@orca/core";
-import { fileStores } from "@orca/store";
-import type { ScopedPermissionCapturePort } from "@orca/agents";
+import { strictDecisionBinding } from "@orrery/core";
+import { fileStores } from "@orrery/store";
+import type { ScopedPermissionCapturePort } from "@orrery/agents";
 import {
   createLocalReviewJudge,
   LOCAL_EVIDENCE_SCHEMA,
@@ -31,7 +31,7 @@ it.skipIf(process.platform !== "linux").each(["not-fit", "unavailable"] as const
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2026, 0, 1));
     const f = await ownedServiceFixture();
-    const root = await mkdtemp(join(tmpdir(), "orca-required-judge-persistence-"));
+    const root = await mkdtemp(join(tmpdir(), "orrery-required-judge-persistence-"));
     const resourceReads: number[] = [];
     const nativeRead = fs.readSync;
     vi.spyOn(fs, "readSync").mockImplementation((...args: Parameters<typeof fs.readSync>) => {

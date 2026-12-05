@@ -1,5 +1,5 @@
 # The packages layer of the two-machine test image (#885), built on its own so CI can cache it
-# (.github/workflows/two-daemons.yml) and pass it to the test as ORCA_MACHINE_BASE. Dockerfile in
+# (.github/workflows/two-daemons.yml) and pass it to the test as ORRERY_MACHINE_BASE. Dockerfile in
 # this directory installs the same packages itself when its base lacks them: keep the two lists
 # the same.
 # BASE is ubuntu:24.04 pinned by digest; build-base.sh may pass the same digest from a mirror.

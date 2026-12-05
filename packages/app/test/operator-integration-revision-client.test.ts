@@ -7,7 +7,7 @@ import {
   type InputsReplaceRevisionParams,
   type PendingRevisionView,
   type RevisionResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { DaemonClient, DaemonClientError } from "../src/client/daemon-client.js";
 
 const target = {
@@ -151,7 +151,7 @@ describe("operator revision bridge client", () => {
 
   it.each(methods)("requires credentials before sending $method to a remote daemon", async ({ invoke }) => {
     const fetchImpl = vi.fn<typeof fetch>();
-    const client = new DaemonClient("https://orca.example", fetchImpl, { requireAuthentication: true });
+    const client = new DaemonClient("https://orrery.example", fetchImpl, { requireAuthentication: true });
     await expect(invoke(client)).rejects.toMatchObject({ error: { code: "AUTH_REQUIRED" } });
     expect(fetchImpl).not.toHaveBeenCalled();
   });

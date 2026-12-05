@@ -1,5 +1,5 @@
 /** Authorized app projections and protected handles; execution keys and ciphertext stay in main. */
-import type { OperatorRow, WorkflowInputSchemaView } from "@orca/protocol";
+import type { OperatorRow, WorkflowInputSchemaView } from "@orrery/protocol";
 import type {
   CheckoutEvidence,
   EditorTarget,

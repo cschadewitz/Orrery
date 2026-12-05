@@ -1,6 +1,6 @@
 /**
- * Provider adapters for the plain-language rule judge (#701): they turn one `orca-plain-rule-request/v1` frame into a
- * hosted model's request body, and that model's reply back into the `orca-plain-rule-verdict/v1` text the judge
+ * Provider adapters for the plain-language rule judge (#701): they turn one `orrery-plain-rule-request/v1` frame into a
+ * hosted model's request body, and that model's reply back into the `orrery-plain-rule-verdict/v1` text the judge
  * decodes (plain-rule.ts). Two providers, chosen by configuration:
  *
  * - `anthropic`: the Messages API with structured output (`output_config.format`), default model Claude Haiku 5.5;
@@ -36,7 +36,7 @@ export const DEFAULT_ANTHROPIC_PLAIN_RULE_MODEL = "claude-haiku-5-5";
 
 export type PlainRuleProviderKind = "anthropic" | "openai-compatible";
 
-/** What the owner configures. Everything else (prompt, schema, headers) is fixed by ORCA. */
+/** What the owner configures. Everything else (prompt, schema, headers) is fixed by Orrery. */
 export type PlainRuleProviderConfig =
   | {
       readonly kind: "anthropic";
@@ -175,7 +175,7 @@ const CLASS_NOTES: Readonly<Record<Exclude<PlainRuleActionClass, "read">, string
     "holds the server, its message, the form's fields or the page's host. Your answer is shown to the user on the " +
     "form as advice; the user decides and fills it in. Decide only whether the criterion covers this request.",
   prompt:
-    "The action is a prompt a run received from elsewhere (another daemon, or a client of ORCA); `advice.evidence` " +
+    "The action is a prompt a run received from elsewhere (another daemon, or a client of Orrery); `advice.evidence` " +
     "(a JSON object string) holds where it came from and the prompt, as data. Your answer is recorded in the run; " +
     "it never stops the prompt. Decide only whether the criterion covers this prompt.",
 });
@@ -320,7 +320,7 @@ function openAiBody(
     ],
     response_format: {
       type: "json_schema",
-      json_schema: { name: "orca_plain_rule_verdict", strict: true, schema: PLAIN_RULE_OUTPUT_SCHEMA },
+      json_schema: { name: "orrery_plain_rule_verdict", strict: true, schema: PLAIN_RULE_OUTPUT_SCHEMA },
     },
   });
 }

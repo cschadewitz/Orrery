@@ -167,7 +167,7 @@ export function githubApi({
     accept,
     authorization: `Bearer ${token}`,
     "x-github-api-version": "2022-11-28",
-    "user-agent": "orca-memory-benchmark",
+    "user-agent": "orrery-memory-benchmark",
   });
 
   /**

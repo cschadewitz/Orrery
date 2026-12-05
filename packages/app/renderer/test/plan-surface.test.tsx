@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The Plan surface (#170), through the chrome that mounts it — the sidebar button a person
- * presses, or the `orca://item/<slug>` link that lands on it.
+ * presses, or the `orrery://item/<slug>` link that lands on it.
  *
  * What is asserted is what the issue's "done when" asks for and what the design decided:
  * every classification renders, the filters are the daemon's where the wire says they are,
@@ -11,8 +11,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { rawTokens, SCHEDULE_PRESENTATION, THEMES, WORK_ITEM_STATUS_PRESENTATION } from "@orca/design";
-import type { NotificationMessage, PlanJournalEntryView } from "@orca/protocol";
+import { rawTokens, SCHEDULE_PRESENTATION, THEMES, WORK_ITEM_STATUS_PRESENTATION } from "@orrery/design";
+import type { NotificationMessage, PlanJournalEntryView } from "@orrery/protocol";
 import { commandEntries } from "../src/palette/entries.js";
 import { scheduleRowId } from "../src/plan/index.js";
 import { ITEMS_PAGE } from "../src/plan/use-plan.js";
@@ -95,12 +95,12 @@ describe("the schedule table", () => {
       const row = rows(table).find((candidate) => candidate.id === scheduleRowId(item.id))!;
       const cell = row.querySelector("[role='gridcell']")!;
       const why = within(cell as HTMLElement).getByRole("button", { name: /^Why / });
-      expect(why.closest(".orca-badge, .orca-chip"), item.slug).toBeNull();
+      expect(why.closest(".orrery-badge, .orrery-chip"), item.slug).toBeNull();
 
       const settled = item.classification === "done" || item.classification === "failed";
-      const mark = cell.querySelector(settled ? ".orca-chip" : ".orca-badge")!;
+      const mark = cell.querySelector(settled ? ".orrery-chip" : ".orrery-badge")!;
       expect(mark, item.slug).toBeTruthy();
-      expect(mark.classList.contains(settled ? "orca-chip--aligned-schedule" : "orca-badge--aligned"), item.slug).toBe(
+      expect(mark.classList.contains(settled ? "orrery-chip--aligned-schedule" : "orrery-badge--aligned"), item.slug).toBe(
         true,
       );
       // The mark comes first and the why after it, in the same cell.
@@ -121,7 +121,7 @@ describe("the schedule table", () => {
   it("carries the request and the item's own status, told apart from the classification", async () => {
     const table = await openPlan();
     // The sticky head is the substrate's, above the rows rather than inside the grid.
-    const head = document.querySelector(".orca-plan__head")!;
+    const head = document.querySelector(".orrery-plan__head")!;
     expect([...head.children].map((cell) => cell.textContent)).toEqual([
       "Schedule",
       "Work item",
@@ -134,18 +134,18 @@ describe("the schedule table", () => {
     ]);
 
     const api = rows(table).find((row) => row.id === scheduleRowId("wi-api"))!;
-    // The request, as its id token in mono: it is ORCA's own name for that object (rule 8),
+    // The request, as its id token in mono: it is Orrery's own name for that object (rule 8),
     // and no read model carries a title for it to lead with. The whole id is its title.
-    const request = within(api).getByText("req-1").closest(".orca-objid")!;
-    expect(request.className).toContain("orca-text-mono-id");
+    const request = within(api).getByText("req-1").closest(".orrery-objid")!;
+    expect(request.className).toContain("orrery-text-mono-id");
     expect(request.getAttribute("title")).toBe("req-1");
 
     // Word *and* glyph, like every status in the app (rule 4) …
     const status = WORK_ITEM_STATUS_PRESENTATION.pending;
-    const chip = within(api).getByText(status.word).closest(".orca-chip")!;
+    const chip = within(api).getByText(status.word).closest(".orrery-chip")!;
     expect(chip.textContent).toContain(status.glyph);
     // … and the plain chip, never a tinted one: a tinted chip means a run status.
-    expect(chip.className).toContain("orca-chip--plain");
+    expect(chip.className).toContain("orrery-chip--plain");
     // The classification is still its own mark, and still says a different word.
     expect(api.textContent).toContain(SCHEDULE_PRESENTATION.ready.word);
     expect(within(api).getByRole("button", { name: "Why auth-api is ready" })).toBeTruthy();
@@ -221,7 +221,7 @@ describe("the explanation", () => {
     const lines = within(menu)
       .getAllByRole("menuitem")
       .map((item) => item.textContent);
-    // `orca plan explain`'s output, word for word and in its order: the scheduler's own
+    // `orrery plan explain`'s output, word for word and in its order: the scheduler's own
     // account first, then the wave, then the risk line the CLI adds.
     expect(lines).toEqual([
       "auth-crypto: pending",
@@ -235,7 +235,7 @@ describe("the explanation", () => {
   });
 
   it("names the cycle or the missing dependency for an item that cannot run", async () => {
-    // The fixture's unschedulable case is `auth-legal`, waiting on something outside ORCA;
+    // The fixture's unschedulable case is `auth-legal`, waiting on something outside Orrery;
     // what matters is that the popover says *what* rather than that it is stuck.
     const table = await openPlan();
     const legal = rows(table).find((row) => row.id === scheduleRowId("wi-legal"))!;
@@ -254,8 +254,8 @@ describe("the explanation", () => {
   });
 
   it("opens on arrival when a link named the item", async () => {
-    // "orca://item/auth-sso-epic — plan, that work item, explanation panel open."
-    await openPlan({ deepLink: "orca://item/auth-api" });
+    // "orrery://item/auth-sso-epic — plan, that work item, explanation panel open."
+    await openPlan({ deepLink: "orrery://item/auth-api" });
     const menu = await screen.findByRole("menu", { name: "Why auth-api is ready" });
     expect(within(menu).getAllByRole("menuitem")[0]!.textContent).toBe("auth-api: pending (priority high)");
     // And the row it named is the selected one.
@@ -271,7 +271,7 @@ describe("the explanation", () => {
    * explanation re-opened under somebody who had since gone to the Journal or closed it.
    */
   it("acts on a link once, and a later frame does not drag the surface back to it", async () => {
-    await openPlan({ deepLink: "orca://item/auth-api" });
+    await openPlan({ deepLink: "orrery://item/auth-api" });
     await screen.findByRole("menu", { name: "Why auth-api is ready" });
 
     // The person closes the explanation and goes to read the journal instead.
@@ -310,7 +310,7 @@ describe("the explanation", () => {
     await waitFor(() => expect(menu.textContent).toContain("PLAN_NOT_FOUND: no plan plan-sso"));
     // … and it is not a row: there is nothing here to choose, so nothing to copy.
     expect(within(menu).queryAllByRole("menuitem")).toHaveLength(0);
-    expect(menu.querySelector(".orca-menu__error")).toBeTruthy();
+    expect(menu.querySelector(".orrery-menu__error")).toBeTruthy();
   });
 });
 
@@ -632,7 +632,7 @@ describe("paging the table", () => {
  * right after a click closed a panel that came straight back.
  */
 describe("the inspector in the dock", () => {
-  const panel = (): HTMLElement | null => document.querySelector<HTMLElement>(".orca-panel");
+  const panel = (): HTMLElement | null => document.querySelector<HTMLElement>(".orrery-panel");
 
   it("opens on a new row, and a frame that only moves the detail does not re-open it", async () => {
     const table = await openPlan();
@@ -723,7 +723,7 @@ describe("both themes", () => {
   it("binds the badge's colour to the classification's tokens, not to a hex", async () => {
     const table = await openPlan();
     installDesignSystem();
-    document.body.classList.add("orca");
+    document.body.classList.add("orrery");
 
     const badge = (slug: string, id: string): HTMLElement =>
       within(rows(table).find((row) => row.id === scheduleRowId(id))!).getByText(
@@ -737,6 +737,6 @@ describe("both themes", () => {
       );
       expect(resolved(badge("held", "wi-crypto"), "color"), theme).toBe(rawTokens[theme]["status-held"]!.toLowerCase());
     }
-    document.body.classList.remove("orca");
+    document.body.classList.remove("orrery");
   });
 });

@@ -5,7 +5,7 @@
  * judge may be shown, and whether this machine keeps the judge's daily budget and in what state.
  *
  * Each missing step is an owner step the app does not take for the owner: it names the command
- * (`orca auth issue --judge-disclosure ...`, `orca judge budget init`). Needs `config.read`.
+ * (`orrery auth issue --judge-disclosure ...`, `orrery judge budget init`). Needs `config.read`.
  */
 import { z } from "zod";
 
@@ -87,11 +87,11 @@ export const JudgeBudgetStatusSchema = z.discriminatedUnion("state", [
       reason: z.enum(["platform", "workspace", "store", "anchor", "not-separate"]),
     })
     .strict(),
-  /** Not created yet: `orca judge budget init`. */
+  /** Not created yet: `orrery judge budget init`. */
   z.object({ state: z.literal("uninitialized") }).strict(),
   /** Ready. On the day it was created it counts as spent, so the judge is first asked the next UTC day. */
   z.object({ state: z.literal("ready"), firstDaySpent: z.boolean() }).strict(),
-  /** It cannot be trusted as it is (for example after a restore): `orca judge budget reset`. */
+  /** It cannot be trusted as it is (for example after a restore): `orrery judge budget reset`. */
   z.object({ state: z.literal("refused") }).strict(),
 ]);
 export type JudgeBudgetStatus = z.infer<typeof JudgeBudgetStatusSchema>;
@@ -113,7 +113,7 @@ export const JudgeStatusResultSchema = z
     auth: z.enum(["token", "loopback"]),
     /**
      * Token mode: the caller's own principal, the one a run it starts is owned by. A grant is
-     * issued to it (`orca auth issue <principal> --judge-disclosure ...`).
+     * issued to it (`orrery auth issue <principal> --judge-disclosure ...`).
      */
     principal: z.string().min(1).optional(),
     /** One row per kind, `reads` first; empty unless `config.state` is `configured`. */
@@ -126,7 +126,7 @@ export type JudgeStatusResult = z.infer<typeof JudgeStatusResultSchema>;
 /**
  * What the judge said about a call before a person was asked (#701), on a permission ask's
  * `context.judge` (`inputs.list`, `inputs.open`). It answers nothing: it is shown with the ask.
- * The verdicts are `PlainRuleVerdict` in `@orca/agents` plus the lanes' own `changed-since`, the
+ * The verdicts are `PlainRuleVerdict` in `@orrery/agents` plus the lanes' own `changed-since`, the
  * reason codes its fixed `PLAIN_RULE_REASONS`, kept only within their verdict's family
  * (`askJudgeNote`): never model prose. A note this build does not know is not shown.
  */
@@ -141,7 +141,7 @@ export const JUDGE_ASK_VERDICTS = [
   "injection-suspected",
   "hard-boundary",
   "outside-envelope",
-  /** The judge said yes, but the rules or what the call touches changed before ORCA's check afterwards. */
+  /** The judge said yes, but the rules or what the call touches changed before Orrery's check afterwards. */
   "changed-since",
 ] as const;
 export type JudgeAskVerdict = (typeof JUDGE_ASK_VERDICTS)[number];

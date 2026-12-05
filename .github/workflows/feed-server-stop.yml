@@ -1,9 +1,9 @@
 # The servers' stop switch (#878). `stop` sets rings.json's `serverStop`: from then on the feed
-# Worker answers every server's channel file with 503 and `X-Orca-Feed-Stop: servers`, and the
-# server updater (orca-release.py auto-update) activates nothing, not even a version it was
+# Worker answers every server's channel file with 503 and `X-Orrery-Feed-Stop: servers`, and the
+# server updater (orrery-release.py auto-update) activates nothing, not even a version it was
 # offered and staged before: it only ever activates what a fresh channel file names. `resume`
 # lifts it. Use it with the pause switch while a bad server build is dealt with
-# (docs/UPDATING.md, "Pulling a bad build"): ORCA_FEED_PAUSE stops new offers, this stops
+# (docs/UPDATING.md, "Pulling a bad build"): ORRERY_FEED_PAUSE stops new offers, this stops
 # servers acting on old ones.
 #
 # Stopping is always allowed, also while the feed is paused; resuming is refused while it is.
@@ -40,7 +40,7 @@ jobs:
           ACTION: ${{ inputs.action }}
         run: |
           if [ "$PAUSE" = "true" ] && [ "$ACTION" = "resume" ]; then
-            echo "::error::the feed is paused (ORCA_FEED_PAUSE); servers stay stopped until it is lifted."
+            echo "::error::the feed is paused (ORRERY_FEED_PAUSE); servers stay stopped until it is lifted."
             exit 1
           fi
 

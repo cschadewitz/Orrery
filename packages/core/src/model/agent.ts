@@ -66,10 +66,10 @@ export const HostSpecSchema = z.discriminatedUnion("type", [LocalHostSchema, Ssh
 export type HostSpec = z.infer<typeof HostSpecSchema>;
 
 /**
- * Another ORCA daemon this one may delegate steps to (#883), as the config's `remotes[]`. The
+ * Another Orrery daemon this one may delegate steps to (#883), as the config's `remotes[]`. The
  * connection fields are the desktop app's SSH profile fields (#874): typed fields only, no
  * free-form ssh options and no ssh config file. They are checked against the shared
- * `ConnectionProfileSchema` (`@orca/protocol/remote-access`) when the daemon loads the config,
+ * `ConnectionProfileSchema` (`@orrery/protocol/remote-access`) when the daemon loads the config,
  * which stays their one definition; here they are only typed.
  */
 const RemoteHopSchema = z
@@ -87,14 +87,14 @@ export const RemoteDaemonSpecSchema = RemoteHopSchema.extend({
   jump: RemoteHopSchema.optional(),
   /** The daemon's port on the remote loopback. Default 6722. */
   remotePort: z.number().int().min(1).max(65535).optional(),
-  /** The server's ORCA CLI, a command name or an absolute path. Omitted: `orca`, as configs
-   * before 0.8.1 meant it; desktop installs provide `orca-cli`, so name it (#1207). */
+  /** The server's Orrery CLI, a command name or an absolute path. Omitted: `orrery`, as configs
+   * before 0.8.1 meant it; desktop installs provide `orrery`, so name it (#1207). */
   serverCommand: z.string().min(1).optional(),
   /** The remote daemon's workspace config, as an absolute path on the server. */
   serverConfig: z.string().min(1).optional(),
   /**
    * The file holding the bearer credential the remote daemon issued for this daemon
-   * (`orca auth issue … --json` there), relative to the config file. Default
+   * (`orrery auth issue … --json` there), relative to the config file. Default
    * `auth/remotes/<id>.token` beside the config. It is read at each session open, never logged,
    * and must not be readable by other users.
    */
@@ -119,7 +119,7 @@ export const RemoteDaemonSpecSchema = RemoteHopSchema.extend({
 export type RemoteDaemonSpec = z.infer<typeof RemoteDaemonSpecSchema>;
 
 /**
- * A named group of `remotes[]` that `type: orca-daemon` agents can target with `pool:` instead
+ * A named group of `remotes[]` that `type: orrery-daemon` agents can target with `pool:` instead
  * of one `profile:` (#1237, experimental flag `tailnet-hosts`), so adding a daemon host adds
  * capacity without rewiring agents. Each member is a `remotes[].id`, enrolled as usual.
  */
@@ -166,7 +166,7 @@ export const PermissionRuleSchema = z.object({
     /**
      * One exact tool call location path. A relative path is resolved against the run's
      * workspace, which is what makes a rule survive a fresh git worktree at a new absolute
-     * path. This is the only path form ORCA writes itself: a request to touch one file
+     * path. This is the only path form Orrery writes itself: a request to touch one file
      * justifies a grant for that file and for nothing beside it.
      */
     path: z.string().optional(),
@@ -229,7 +229,7 @@ const JudgeCriterionSchema = z.strictObject({
 
 /**
  * The relayed MCP tool a judged rule is about (#701 experimental `mcpCalls` class): the server and
- * tool as ORCA's relay names them, matched as exact identifiers rather than through the display
+ * tool as Orrery's relay names them, matched as exact identifiers rather than through the display
  * title, and the top-level argument names the judge may see. Arguments not listed are never sent.
  */
 export const JudgedMcpToolSchema = z.strictObject({
@@ -244,7 +244,7 @@ export const JUDGED_NETWORK_HOST_MAX = 253;
 
 /**
  * The network access a judged rule is about (#1184 / #1150, experimental `networkHosts` class): one host an agent
- * asks to reach, as ORCA's own facts about the ask (host and protocol), never a URL path or the command around it.
+ * asks to reach, as Orrery's own facts about the ask (host and protocol), never a URL path or the command around it.
  * `hosts`, when given, is an exact allow-list of host names the judge may be asked about at all; a host outside
  * it is never sent. A covered verdict allows that one access once, never a standing host grant.
  */
@@ -271,7 +271,7 @@ export type JudgedNetwork = z.infer<typeof JudgedNetworkSchema>;
  * - `outsidePaths`: an agent's ask to reach a path outside the workspace;
  * - `plans`: an agent's plan, put to a person for approval, beside the step's task;
  * - `elicitations`: a form or sign-in page an MCP server asks a person for;
- * - `incomingPrompts`: a prompt a run received from elsewhere (delegation, ORCA's ACP facade).
+ * - `incomingPrompts`: a prompt a run received from elsewhere (delegation, Orrery's ACP facade).
  */
 export const JUDGED_ADVICE_KINDS = ["outsidePaths", "plans", "elicitations", "incomingPrompts"] as const;
 export type JudgedAdviceKind = (typeof JUDGED_ADVICE_KINDS)[number];
@@ -312,7 +312,7 @@ export const JudgedPermissionRuleSchema = z
     path: ["advice"],
   })
   .refine((rule) => rule.advice === undefined || Object.values(rule.match).every((v) => v === undefined), {
-    // The ask is described by ORCA, not matched by the agent's title or path.
+    // The ask is described by Orrery, not matched by the agent's title or path.
     message: "an advice rule's match is empty: what it is about is `advice`",
     path: ["match"],
   })
@@ -325,7 +325,7 @@ export const JudgedPermissionRuleSchema = z
       rule.network === undefined ||
       Object.entries(rule.match).every(([k, v]) => v === undefined || (k === "kind" && v === "fetch")),
     {
-      // The host is ORCA's fact about the ask; a path, title or scope would only be the agent's words.
+      // The host is Orrery's fact about the ask; a path, title or scope would only be the agent's words.
       message: "a judged network rule's match is empty or { kind: fetch }: the host is judged from `network`",
       path: ["match"],
     },
@@ -356,7 +356,7 @@ const ConfiguredPermissionRuleSchema = z.union([
  * block, or one that leaves `default:` unset (#140).
  *
  * It is `ask` for everything except reading, searching and changing files inside the run's
- * own workspace. In particular `execute` is `ask`: ORCA sees a shell command only as the
+ * own workspace. In particular `execute` is `ask`: Orrery sees a shell command only as the
  * permission title (the agents that matter run commands in their own process rather than
  * through ACP's `terminal`), so there is nothing to scope it by, and an unattended agent
  * that may run any command may do anything at all. Reads outside the workspace are `ask`
@@ -368,12 +368,12 @@ const ConfiguredPermissionRuleSchema = z.union([
  * policy that depended on how the run was launched would mean the same config behaved two
  * ways, and the interesting cases (what may this agent touch) would be the ones you could
  * not reason about from the config alone. The opt-out is one line and it is explicit:
- * `permissions: { default: allow }` in `orca.config.yaml` restores the old behaviour for
+ * `permissions: { default: allow }` in `orrery.config.yaml` restores the old behaviour for
  * that agent, and is the right thing for a sandbox.
  *
  * These are *rules*, not a special case in the evaluator, and they are the **last** layer:
  * `effectivePermissionPolicy` appends them after the configured rules *and* after the
- * `orca.permissions.json` sidecar, which is what ADR 0009's "configuration first, then the
+ * `orrery.permissions.json` sidecar, which is what ADR 0009's "configuration first, then the
  * sidecar" requires. A configured `deny` beats them; so does a sidecar `deny`, which is the
  * point — until #140 these were folded into the parsed config by `PermissionPolicySchema`, so
  * a default `allow` on an in-workspace edit was matched before the sidecar ever got a turn
@@ -408,7 +408,7 @@ export const DEFAULT_PERMISSION_POLICY: PermissionPolicy = {
  * the order the file says it. `DEFAULT_PERMISSION_POLICY`'s rules are **not** folded in here
  * (#140) — they are the last layer, appended by `effectivePermissionPolicy`, so that a
  * sidecar `deny` still outranks a default `allow`. Injecting them here also meant anything
- * that re-serialises a parsed `AgentSpec` (`orca demo`'s generated config, `config.get`'s
+ * that re-serialises a parsed `AgentSpec` (`orrery demo`'s generated config, `config.get`'s
  * per-rule provenance) reported rules nobody had written as if they had been.
  *
  * **`default` stays optional through parsing, and that absence is load-bearing.** It is the
@@ -475,12 +475,12 @@ export function unverifiedExecuteAllowed(policy: {
 /**
  * Why a `command` rule cannot `allow` (#702 review). Shell words are display text, not what
  * runs: the program a word names, the working directory, an alias, an npm script or a
- * config file decide what a command does, and ORCA attests none of them while the agent runs
+ * config file decide what a command does, and Orrery attests none of them while the agent runs
  * the command in its own process. So a word match is a hint that can refuse or ask, never
- * proof for an automatic yes. An allow waits for an executor ORCA runs itself (#703).
+ * proof for an automatic yes. An allow waits for an executor Orrery runs itself (#703).
  */
 export const COMMAND_ALLOW_REFUSED =
-  "a command rule can deny or ask, not allow: ORCA cannot prove what a command will run from its words, so it asks each time";
+  "a command rule can deny or ask, not allow: Orrery cannot prove what a command will run from its words, so it asks each time";
 
 /**
  * A policy as written: `default` may be absent, meaning nobody chose a fallthrough. This is
@@ -513,7 +513,7 @@ export type PermissionPolicy = {
   /**
    * The judged rules (#702), apart from `rules`: nothing that decides synchronously reads
    * them, so a caller that does not know them decides exactly as if they were not there, which
-   * is never more permissive. Only the judged lane (`decideWithJudge` in `@orca/agents`) uses
+   * is never more permissive. Only the judged lane (`decideWithJudge` in `@orrery/agents`) uses
    * them, and only ever to allow one call once. Where they sit among the typed rules does not
    * change any outcome: a typed deny or ask anywhere closes the lane, and a typed allow allows
    * anyway.
@@ -557,12 +557,12 @@ export type PermissionRuleOrigin = {
 
 /**
  * Why a call was decided the way it was (#702), as `explainPermission` reports it:
- * - `protected`: it touches one of ORCA's own files, denied ahead of every rule;
+ * - `protected`: it touches one of Orrery's own files, denied ahead of every rule;
  * - `rule`: the rule at `ruleIndex` in the evaluated policy decided it;
  * - `default`: no rule matched and the policy's fallthrough decided it;
  * - `command-restricted`: commands are restricted by their words and nothing denied it, so
  *   it is asked whatever an allow would have said;
- * - `unverified-identity`: the call claims an MCP tool ORCA cannot verify (#1021), or ORCA could
+ * - `unverified-identity`: the call claims an MCP tool Orrery cannot verify (#1021), or Orrery could
  *   not reproduce how an ACP ask would describe it (#1119), and nothing denied or asked it, so it
  *   is asked whatever an allow would have said;
  * - `judged`: a judged rule's criterion covered the call, which is allowed once (#702).
@@ -572,7 +572,7 @@ export type PermissionBasis =
 
 /**
  * What the judged lane said about a call (#702). `verdict` is the judge's
- * (`PlainRuleVerdict` in `@orca/agents`), or the lane's own refusal before any call. With an
+ * (`PlainRuleVerdict` in `@orrery/agents`), or the lane's own refusal before any call. With an
  * allow, `ruleId` and `ruleRevision` name the rule that allowed.
  */
 export type JudgedDecision = {
@@ -584,7 +584,7 @@ export type JudgedDecision = {
   judgeConfigRef?: string | undefined;
   /**
    * The experimental class the judge was asked about (#701 per-kind switches); absent for a read
-   * or search. `edit` and `mcp` allows rest on ORCA's own facts about the operation.
+   * or search. `edit` and `mcp` allows rest on Orrery's own facts about the operation.
    */
   kind?: "edit" | "mcp" | "command" | "network" | JudgedAdviceClass | undefined;
   /** True when the verdict is a recommendation shown to the person, never an allow (`command`). */
@@ -604,28 +604,28 @@ export type PermissionExplanation = {
  * The written half of a permission policy
  *
  * `PermissionPolicySchema` above is loaded configuration: a person writes it into the Nth
- * element of the hand-curated `agents:` array in `orca.config.yaml`. Answering a permission
+ * element of the hand-curated `agents:` array in `orrery.config.yaml`. Answering a permission
  * prompt with "always" has to put a rule somewhere, and it cannot be there - a machine
  * appending to a hand-curated array collides with the human edits around it.
  *
  * So it goes in a sidecar file beside the config, layered over the configured rules. The
  * file is plain, readable and diffable on purpose: a standing permission grant that
  * teammates and code review can see is the safer default for something security-relevant.
- * `@orca/agents`' `permissions.ts` reads and writes it; the schema lives here because this
+ * `@orrery/agents`' `permissions.ts` reads and writes it; the schema lives here because this
  * barrel is node-free (see `schemas.ts`) and everything below is pure.
  * -------------------------------------------------------------------------- */
 
 /**
- * The sidecar's filename, beside `orca.config.yaml`. JSON rather than YAML because
- * `@orca/agents`, which owns the reading and writing, depends on `@orca/core` and the ACP
+ * The sidecar's filename, beside `orrery.config.yaml`. JSON rather than YAML because
+ * `@orrery/agents`, which owns the reading and writing, depends on `@orrery/core` and the ACP
  * SDK and nothing else; a format is not worth a dependency edge. See ADR 0009.
  */
-export const PERMISSION_POLICY_FILENAME = "orca.permissions.json";
+export const PERMISSION_POLICY_FILENAME = "orrery.permissions.json";
 /** Its name before the rename to Orrery: read when the new one is absent, until 0.10; never written. */
 export const LEGACY_PERMISSION_POLICY_FILENAME = "orca.permissions.json"; // rename-keep: pre-rename sidecar name
 
 /**
- * A rule ORCA wrote itself, in answer to one permission request. The two extra fields are
+ * A rule Orrery wrote itself, in answer to one permission request. The two extra fields are
  * provenance for whoever reads the diff; `decidePermission` ignores them.
  */
 export const RecordedPermissionRuleSchema = PermissionRuleSchema.extend({
@@ -773,7 +773,7 @@ export const MAX_PERMISSION_RULE_LIFETIME_MS = 90 * 24 * 60 * 60 * 1000;
  * `ask`, their writers refuse to append to it or replace it, and their Config surface refuses
  * to edit it. So a lifetime moves the whole file across that boundary, and an older binary
  * reopening the workspace asks rather than grants. Version 2 is not used because the inactive
- * typed scoped-rule envelope (`typed-sidecar.ts` in `@orca/agents`) already names it.
+ * typed scoped-rule envelope (`typed-sidecar.ts` in `@orrery/agents`) already names it.
  */
 export const PERMISSION_LIFETIME_VERSION = 3;
 
@@ -948,7 +948,7 @@ export function samePermissionRule(a: PermissionRule, b: PermissionRule): boolea
 /**
  * Whether a sidecar rule is a wildcard: an `allow` that does not say what it allows (C4-01).
  *
- * Every rule ORCA writes into the sidecar is derived from one answered request and scoped to
+ * Every rule Orrery writes into the sidecar is derived from one answered request and scoped to
  * it — a kind, and that file or that exact command (`derivePermissionRules`). A person editing
  * the sidecar on the Config surface narrows a kind by a path, a prefix, the workspace or a
  * title. Neither writes an `allow` that names no kind (`{}`), or names one and nothing that
@@ -960,8 +960,8 @@ export function samePermissionRule(a: PermissionRule, b: PermissionRule): boolea
  *
  * In the sidecar such a rule is far likelier to be something an agent wrote than something a
  * person meant, and it is the shape that turns one written file into "approve everything". So
- * the loader ignores it (`permissionOverlayFor` in `@orca/agents`), and a wildcard belongs in
- * `orca.config.yaml`, where a person wrote it on purpose. A `deny` or an `ask` is never a
+ * the loader ignores it (`permissionOverlayFor` in `@orrery/agents`), and a wildcard belongs in
+ * `orrery.config.yaml`, where a person wrote it on purpose. A `deny` or an `ask` is never a
  * wildcard here: ignoring one could only widen what an agent may do.
  */
 export function isWildcardPermissionRule(rule: PermissionRule): boolean {
@@ -1096,7 +1096,7 @@ export type PermissionDeriveResult =
 const VOLATILE: readonly { re: RegExp; what: string }[] = [
   {
     re: /\b(?:run|step|art|evt|sess|orc|req|wi|wf|hi|plan|dep|risk|dec|pev|tpl|host)_[0-9A-HJKMNP-TV-Z]{26}\b/,
-    what: "an ORCA id",
+    what: "an Orrery id",
   },
   { re: /\b[0-9A-HJKMNP-TV-Z]{26}\b/, what: "a ULID" },
   { re: /\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b/, what: "a UUID" },
@@ -1104,7 +1104,7 @@ const VOLATILE: readonly { re: RegExp; what: string }[] = [
   { re: /\d{4}-\d{2}-\d{2}T\d{2}[:.\-_]?\d{2}/, what: "a timestamp" },
   { re: /\b\d{10,}\b/, what: "an epoch or a pid" },
   { re: /(?:^|[\s"'`(=])\/(?:tmp|private\/tmp|private\/var\/folders|var\/folders)\//, what: "a temporary directory" },
-  { re: /(?:^|\/)\.orca\/runs\//, what: "a per-run store path" },
+  { re: /(?:^|\/)\.orrery\/runs\//, what: "a per-run store path" },
 ];
 
 function volatileIn(text: string): string | undefined {
@@ -1155,14 +1155,14 @@ export function derivePermissionRules(
 
   const parsedKind = ToolKindSchema.safeParse(facts.kind ?? "other");
   const kind: ToolKind = parsedKind.success ? parsedKind.data : "other";
-  // A claimed MCP tool is the agent's word, not a fact ORCA checked (#1021 review): it never
+  // A claimed MCP tool is the agent's word, not a fact Orrery checked (#1021 review): it never
   // becomes a standing allow, by title, path or any other scope. A standing deny is only ever
   // stricter, so it may name the claimed `server: tool`.
   if (facts.mcpClaim !== undefined && decision === "allow")
     return {
       ok: false,
       reason: "unverified-identity",
-      detail: "ORCA cannot verify which MCP server and tool the agent says this call runs, so it asks each time",
+      detail: "Orrery cannot verify which MCP server and tool the agent says this call runs, so it asks each time",
     };
   const title = (facts.mcpClaim?.identity ? mcpToolTitle(facts.mcpClaim.identity) : (facts.title ?? "")).trim();
   const paths = (facts.paths ?? []).filter((p) => p.trim() !== "");
@@ -1177,14 +1177,14 @@ export function derivePermissionRules(
 
   // `execute` is a command, not a place. Scope it to the command.
   if (kind === "execute") {
-    // A standing allow needs proof of what will run, and ORCA has none while the agent runs
+    // A standing allow needs proof of what will run, and Orrery has none while the agent runs
     // the command itself: the title and the words are display text (#702 review). So a person
     // answers each command once; a standing deny or ask is only ever stricter.
     if (decision === "allow")
       return {
         ok: false,
         reason: "unverified-command",
-        detail: "ORCA cannot prove what a shell command will run from what the agent shows, so it asks each time",
+        detail: "Orrery cannot prove what a shell command will run from what the agent shows, so it asks each time",
       };
     const command = facts.command?.trim();
     // Where the title is not the command ("Run command"), anchoring the title would catch only
@@ -1236,14 +1236,14 @@ export type McpServerConfig = z.infer<typeof McpServerConfigSchema>;
 
 /**
  * What runs a step for an agent. `acp` (the default) spawns `command` on the agent's host and
- * speaks ACP to it. `orca-daemon` (#883) delegates the step to another ORCA daemon instead: it
+ * speaks ACP to it. `orrery-daemon` (#883) delegates the step to another Orrery daemon instead: it
  * reaches the daemon named by `profile` (one of the config's `remotes`) over that profile's SSH
  * tunnel and runs `workflow` there, so the work is the remote daemon's own run, in its own run
  * list. `command`, `args`, `env` and `mcpServers` do not apply to it.
  */
-export const DAEMON_AGENT_TYPE = "orca-daemon";
+export const DAEMON_AGENT_TYPE = "orrery-daemon";
 /**
- * `orca-daemon` as configs from before the rename to Orrery spell it: accepted and read as
+ * `orrery-daemon` as configs from before the rename to Orrery spell it: accepted and read as
  * {@link DAEMON_AGENT_TYPE} until 0.10, never written.
  */
 export const LEGACY_DAEMON_AGENT_TYPE = "orca-daemon"; // rename-keep: pre-rename agent type in user configs
@@ -1253,10 +1253,10 @@ export const AgentTypeSchema = z
 export type AgentType = z.infer<typeof AgentTypeSchema>;
 
 /**
- * How ORCA drives a process agent (#1118). `acp` (the default, and the meaning of leaving it
+ * How Orrery drives a process agent (#1118). `acp` (the default, and the meaning of leaving it
  * out) speaks ACP to `command`. `claude-agent-sdk` runs Claude through the Claude Agent SDK
  * instead, against the person's own installed, unmodified `claude` (`command`, `claude` on PATH
- * when left out) and the login they made with `claude auth login`: ORCA offers no login and
+ * when left out) and the login they made with `claude auth login`: Orrery offers no login and
  * never reads Claude's credentials (#1153). `codex-app-server` starts the person's installed Codex
  * CLI as `codex app-server` and speaks its protocol (#1154). Both are experimental and off by
  * default: each needs its `experimental:` opt-in.
@@ -1279,7 +1279,7 @@ const SandboxDomainSchema = z
   })
   .max(253);
 
-/** An absolute path, as Claude Code's sandbox takes it from ORCA's settings layer. */
+/** An absolute path, as Claude Code's sandbox takes it from Orrery's settings layer. */
 const SandboxPathSchema = z
   .string()
   .min(1)
@@ -1291,11 +1291,11 @@ const SandboxPathSchema = z
  *
  * - `writePaths`: directories sandboxed commands may write beside the workspace (and the
  *   session's `additionalDirectories`), which are all they may write when left out. A path that
- *   is or holds one of ORCA's protected paths (its config, its store, its credentials) is
- *   refused when the session opens, as is any on an SSH host, where ORCA cannot check it.
+ *   is or holds one of Orrery's protected paths (its config, its store, its credentials) is
+ *   refused when the session opens, as is any on an SSH host, where Orrery cannot check it.
  * - `network.allowedDomains`: the only hosts sandboxed commands may reach. Every other host is
  *   refused, and nobody is asked (Claude Code's strict allowlist): a host a person allowed
- *   would stay allowed for the rest of the Claude session, out of ORCA's reach if its policy
+ *   would stay allowed for the rest of the Claude session, out of Orrery's reach if its policy
  *   changed, so interactive host grants are held on this route until their lifecycle is
  *   decided (#1150).
  * - `network.allowUnixSockets`: Unix sockets sandboxed commands may connect to. macOS only:
@@ -1324,21 +1324,21 @@ export const AgentSpecSchema = z
     name: z.string().optional(),
     type: AgentTypeSchema.default("acp"),
     /**
-     * Executable (resolved on the host). Required for an `acp` agent; an `orca-daemon` agent has
+     * Executable (resolved on the host). Required for an `acp` agent; an `orrery-daemon` agent has
      * no process of its own and leaves it out.
      */
     command: z.string().default(""),
-    /** `orca-daemon` only: the `remotes[].id` whose daemon runs this agent's steps. */
+    /** `orrery-daemon` only: the `remotes[].id` whose daemon runs this agent's steps. */
     profile: z.string().min(1).optional(),
     /**
-     * `orca-daemon` only, instead of `profile`: the `pools[].id` whose members run this agent's
+     * `orrery-daemon` only, instead of `profile`: the `pools[].id` whose members run this agent's
      * steps (#1237, experimental flag `tailnet-hosts`).
      */
     pool: z.string().min(1).optional(),
-    /** `orca-daemon` only: the workflow the remote daemon runs for each step. */
+    /** `orrery-daemon` only: the workflow the remote daemon runs for each step. */
     workflow: z.string().min(1).optional(),
     /**
-     * `orca-daemon` only: the remote workflow variable the step's task text is passed in.
+     * `orrery-daemon` only: the remote workflow variable the step's task text is passed in.
      * Default `prompt`.
      */
     promptVar: z
@@ -1346,7 +1346,7 @@ export const AgentSpecSchema = z
       .regex(/^[A-Za-z_][A-Za-z0-9_]*$/)
       .optional(),
     /**
-     * `orca-daemon` only: a fully qualified git branch or tag (`refs/heads/…`, `refs/tags/…`)
+     * `orrery-daemon` only: a fully qualified git branch or tag (`refs/heads/…`, `refs/tags/…`)
      * the remote run works from. The remote daemon fetches it from its workspace's fetch remote
      * into the run's own checkout (an `isolateRoots` git-worktree workspace) when its
      * administrator allows the ref (`workspace.allowedRefs`), and refuses the step otherwise.
@@ -1375,48 +1375,48 @@ export const AgentSpecSchema = z
      */
     permissions: PermissionPolicySchema.default(() => ({ rules: [] })),
     /**
-     * How ORCA drives this agent's process (#1118): `acp` when left out. See `AgentDriverSchema`.
+     * How Orrery drives this agent's process (#1118): `acp` when left out. See `AgentDriverSchema`.
      * Only for `type: acp`.
      *
      * `codex-app-server` (#1154, experimental and off by default): `command` then names the
-     * user's installed Codex CLI (`codex`, or a path to it), which ORCA starts as
+     * user's installed Codex CLI (`codex`, or a path to it), which Orrery starts as
      * `codex app-server` on the user's own `codex login` and `CODEX_HOME`, with no sign-in of
-     * ORCA's own. Refused on any host but ORCA's own (#1166) and together with `nativeToolHook`
+     * Orrery's own. Refused on any host but Orrery's own (#1166) and together with `nativeToolHook`
      * (#1161). Together with `codexExecGate: experimental` it is the exec gate route (#1171),
      * refused at the session factory.
      */
     driver: AgentDriverSchema.optional().describe(
-      "How ORCA runs this agent. acp (the default) talks to an ACP adapter such as claude-agent-acp. " +
+      "How Orrery runs this agent. acp (the default) talks to an ACP adapter such as claude-agent-acp. " +
         "claude-agent-sdk (experimental) runs your own signed-in claude through the Claude Agent SDK, " +
         "on the daemon's own computer or, with only claude on the other machine, an SSH host; not on Windows (refused there before anything starts): " +
-        "bring your own Claude subscription or API key, one subscription per person; ORCA never signs you in, " +
+        "bring your own Claude subscription or API key, one subscription per person; Orrery never signs you in, " +
         "and SDK work draws from your plan's usage limits. Leave command empty to use claude from PATH, or set its path. " +
         "codex-app-server (experimental) runs your installed Codex CLI as codex app-server, on the daemon's own computer only.",
     ),
     /**
-     * Whether ORCA installs its pre-tool hook in this agent (#704, #705), so that
+     * Whether Orrery installs its pre-tool hook in this agent (#704, #705), so that
      * `permissions` decides every tool call it hooks and not only the ones the agent asks
      * about. **Experimental and not guard-qualified**: off by default, with no agent qualified
      * by the #706 support matrix; what it covers, and what stays outside, is in
      * `docs/agent-hook-coverage.md`. Turning it on takes the explicit `experimental`, which
-     * acknowledges that. `on` is kept for a guard-qualified hook, which no agent has yet: ORCA
+     * acknowledges that. `on` is kept for a guard-qualified hook, which no agent has yet: Orrery
      * refuses a session with `on`, so a config that set it before the hook shipped stays
      * inactive (#704 review). `experimental` installs it in an agent that takes one, today the
      * Claude and Codex ACP adapters on
-     * the daemon's own host, with an adapter and runtime pair and on a platform ORCA's
+     * the daemon's own host, with an adapter and runtime pair and on a platform Orrery's
      * acceptance tests cover (`CLAUDE_HOOK_VERIFIED_PAIRS`, `CODEX_HOOK_VERIFIED_PAIRS`,
      * `*_HOOK_VERIFIED_PLATFORMS`; the runtime's image is hashed from the process the session
      * actually runs). Anywhere else (an SSH host, another adapter, an untested version,
-     * runtime or platform, a Codex that does not list the hook as trusted) ORCA refuses the
+     * runtime or platform, a Codex that does not list the hook as trusted) Orrery refuses the
      * session before giving it work, rather than run it unguarded. `off`, the meaning of
      * leaving it out, sends no hook, so calls the agent allows by its own settings or
-     * remembered grants never reach ORCA. See `docs/agent-hook-coverage.md`.
+     * remembered grants never reach Orrery. See `docs/agent-hook-coverage.md`.
      */
     nativeToolHook: z.enum(["on", "off", "experimental"]).optional(),
     /**
-     * Whether Codex runs every command, patch and file request through ORCA's gate in its
-     * executor path, into an executor in namespaces ORCA makes and checks (#1026), with nothing
-     * to fall back to. **Experimental, and refused for now**: ORCA checks the layout (its own
+     * Whether Codex runs every command, patch and file request through Orrery's gate in its
+     * executor path, into an executor in namespaces Orrery makes and checks (#1026), with nothing
+     * to fall back to. **Experimental, and refused for now**: Orrery checks the layout (its own
      * files outside every directory the agent may write), the host and the closed executor,
      * and refuses every session that asks for it with the reasons, since the route is not
      * wired into sessions yet. Never together with `nativeToolHook`. Off when left out.
@@ -1425,19 +1425,19 @@ export const AgentSpecSchema = z
     /**
      * Claude Code settings for an agent that is the Claude ACP adapter (#1134), passed to
      * Claude Code through `session/new`'s `_meta.claudeCode.options`. Left out, Claude Code
-     * loads every settings source and runs commands unsandboxed, as before. ORCA refuses the
+     * loads every settings source and runs commands unsandboxed, as before. Orrery refuses the
      * session when the agent turns out not to be the Claude adapter, rather than drop them.
-     * With `driver: claude-agent-sdk` ORCA passes them to Claude Code itself, and a
+     * With `driver: claude-agent-sdk` Orrery passes them to Claude Code itself, and a
      * `settingSources` left out loads none (#1126).
      *
      * - `settingSources`: which of Claude Code's own settings files it loads: `user`
      *   (`~/.claude/settings.json`), `project` (the checkout's `.claude/settings.json`) and
      *   `local` (`.claude/settings.local.json`). `[]` loads none of them, so a checkout cannot
-     *   add hooks, MCP servers or allow rules ORCA did not choose. Leaving out `project` also
+     *   add hooks, MCP servers or allow rules Orrery did not choose. Leaving out `project` also
      *   leaves out CLAUDE.md. Leaving out `project` or `local` turns bypass mode off too, since
      *   the adapter still reads the checkout's initial mode.
      * - `sandbox: on`: Bash commands run in Claude Code's OS sandbox, or the session fails to
-     *   start; no command may leave it, ORCA's private paths and the whole store are kept from
+     *   start; no command may leave it, Orrery's private paths and the whole store are kept from
      *   its writes, and every command is still asked about as before. It needs
      *   `settingSources: []`, since Claude Code merges sandbox exceptions from every settings
      *   file it loads. With `driver: claude-agent-sdk` it may instead be the sandbox's rules for
@@ -1447,10 +1447,10 @@ export const AgentSpecSchema = z
      * - `modelFallbackOffer` (`driver: claude-agent-sdk` only, #1135): whether Claude Code's
      *   offer to retry a flagged turn on another model is put to a person. `on` shows each
      *   eligible offer; `off` shows none, and a flagged turn ends with the refusal. Left out it
-     *   is off, and the first eligible offer asks a person once whether to turn offers on; ORCA
+     *   is off, and the first eligible offer asks a person once whether to turn offers on; Orrery
      *   remembers that answer in its store, and setting it here overrides the answer.
      * - `maxTurns`, `maxBudgetUsd` (`driver: claude-agent-sdk` only, #1138): hard caps that
-     *   Claude Code enforces itself in each session ORCA opens for this agent. `maxTurns` is
+     *   Claude Code enforces itself in each session Orrery opens for this agent. `maxTurns` is
      *   the most model turns (a model response and its tool calls) one prompt may take;
      *   `maxBudgetUsd` ends the turn once Claude Code's running estimate of its spend, in US
      *   dollars, has passed it: a stop, not a ceiling, since the call that crosses it is spent
@@ -1458,21 +1458,21 @@ export const AgentSpecSchema = z
      *   hit ends the step with `AGENT_CAP_REACHED`, the cap and the usage so far. With
      *   `sessionMode: per-step` a session is one step; with `per-run` the budget spans the
      *   steps that share the session. A step's `limits` can lower them for that step.
-     * - `read` (`driver: claude-agent-sdk` only, #1142): `orca` takes Claude Code's own `Read`
-     *   away and gives Claude ORCA's read tool in its place, so ORCA performs every file read
+     * - `read` (`driver: claude-agent-sdk` only, #1142): `orrery` takes Claude Code's own `Read`
+     *   away and gives Claude Orrery's read tool in its place, so Orrery performs every file read
      *   itself, decided by `permissions` as an ACP agent's `fs/read_text_file` is, bound to the
-     *   file it decided and recorded on the step. On ORCA's own machine only; `native`, the
+     *   file it decided and recorded on the step. On Orrery's own machine only; `native`, the
      *   meaning of leaving it out, keeps Claude Code's `Read`.
      * - `prewarm` (`driver: claude-agent-sdk` only, #1143): how many spare Claude Code
-     *   processes ORCA keeps started for this agent, 0 to 4, so that a session starts without
+     *   processes Orrery keeps started for this agent, 0 to 4, so that a session starts without
      *   waiting for Claude Code to start. Each holds about 250 MB while it waits. Left out it is
      *   0 (off). Spares are started after the agent's first session, kept only while the agent
      *   has sessions (closed after 10 minutes without one), and used only by a session with the
-     *   same setup that ORCA starts fresh on its own machine: not for a resumed session, an SSH
-     *   host, MCP servers, `read: orca`, delivered secrets, turn or budget caps (#1138) or the
+     *   same setup that Orrery starts fresh on its own machine: not for a resumed session, an SSH
+     *   host, MCP servers, `read: orrery`, delivered secrets, turn or budget caps (#1138) or the
      *   `project` and `local` settings sources.
      * - `fileCheckpoints` (`driver: claude-agent-sdk` only, #1139): `on` has Claude Code keep a
-     *   copy of each file before its edit tools (Edit, Write, NotebookEdit) change it, and ORCA
+     *   copy of each file before its edit tools (Edit, Write, NotebookEdit) change it, and Orrery
      *   record a digest of each such file before and after the edit, so that an operator can
      *   restore an interrupted step's files (`runs.restoreFiles`) to what they held when the
      *   step started, but only while every one still holds what Claude's last edit left.
@@ -1491,7 +1491,7 @@ export const AgentSpecSchema = z
         modelFallbackOffer: z.enum(["off", "on"]).optional(),
         maxTurns: z.number().int().positive().optional(),
         maxBudgetUsd: z.number().positive().finite().optional(),
-        read: z.enum(["native", "orca"]).optional(),
+        read: z.enum(["native", "orrery"]).optional(),
         prewarm: z.number().int().min(0).max(4).optional(),
         fileCheckpoints: z.enum(["off", "on"]).optional(),
       })
@@ -1545,18 +1545,18 @@ export const AgentSpecSchema = z
      */
     maxSessions: z.number().int().positive().optional(),
     /**
-     * Diagnostics ORCA keeps about this agent's work (#1000). Absent, or every option `off`,
+     * Diagnostics Orrery keeps about this agent's work (#1000). Absent, or every option `off`,
      * keeps nothing beyond the run log. See `AgentDiagnosticsSchema`.
      */
     diagnostics: AgentDiagnosticsSchema.optional(),
     /**
      * This agent's own memory while project memory is on (#1399, incubating flag
      * `project-memory`): the memory the agent product keeps for itself between sessions, such
-     * as Claude Code's auto memory or Codex's memories. With project memory on, ORCA switches it
-     * `off` where the agent has a switch ORCA knows, which is the meaning of leaving it out;
+     * as Claude Code's auto memory or Codex's memories. With project memory on, Orrery switches it
+     * `off` where the agent has a switch Orrery knows, which is the meaning of leaving it out;
      * `on` switches it on instead, for running both side by side. Instruction files in the
      * workspace (`CLAUDE.md`, `AGENTS.md`) are read either way. With the flag off this does
-     * nothing and sessions start as before. What ORCA did is recorded on each session's
+     * nothing and sessions start as before. What Orrery did is recorded on each session's
      * `agent.session.opened` event; the agents it knows are in `docs/agent-support.md`.
      */
     ownMemory: AgentOwnMemoryModeSchema.optional(),
@@ -1577,7 +1577,7 @@ export const AgentSpecSchema = z
           code: "custom",
           path: ["driver"],
           message:
-            "driver: claude-agent-sdk runs Claude on this machine; an orca-daemon agent runs the remote daemon's own agents",
+            "driver: claude-agent-sdk runs Claude on this machine; an orrery-daemon agent runs the remote daemon's own agents",
         });
       if (agent.args.length > 0)
         ctx.addIssue({
@@ -1585,7 +1585,7 @@ export const AgentSpecSchema = z
           path: ["args"],
           message: "driver: claude-agent-sdk builds Claude's arguments itself; args do not apply to it",
         });
-      // `nativeToolHook` is accepted: ORCA's hook runs in process on this route for every call,
+      // `nativeToolHook` is accepted: Orrery's hook runs in process on this route for every call,
       // whatever it says (#1123), and `on` is refused when the session opens, as on the ACP route.
       if (agent.codexExecGate === "experimental")
         ctx.addIssue({
@@ -1602,12 +1602,12 @@ export const AgentSpecSchema = z
             path: ["claudeCode", key],
             message: `claudeCode.${key} applies only to driver: claude-agent-sdk`,
           });
-      if (agent.claudeCode?.read === "orca")
+      if (agent.claudeCode?.read === "orrery")
         ctx.addIssue({
           code: "custom",
           path: ["claudeCode", "read"],
           message:
-            "read: orca needs driver: claude-agent-sdk; over ACP the Claude adapter reads files itself and never asks ORCA to",
+            "read: orrery needs driver: claude-agent-sdk; over ACP the Claude adapter reads files itself and never asks Orrery to",
         });
       // Over ACP, Claude Code's checkpoints are not offered to its client: nothing could wind back.
       if (agent.claudeCode?.fileCheckpoints === "on")
@@ -1645,20 +1645,20 @@ export const AgentSpecSchema = z
         });
       for (const key of ["profile", "pool", "workflow", "promptVar", "gitRef"] as const)
         if (agent[key] !== undefined)
-          ctx.addIssue({ code: "custom", path: [key], message: `${key} applies only to type: orca-daemon` });
+          ctx.addIssue({ code: "custom", path: [key], message: `${key} applies only to type: orrery-daemon` });
       return;
     }
     if (agent.profile === undefined && agent.pool === undefined)
       ctx.addIssue({
         code: "custom",
         path: ["profile"],
-        message: "an orca-daemon agent needs the remote profile it delegates to",
+        message: "an orrery-daemon agent needs the remote profile it delegates to",
       });
     if (agent.profile !== undefined && agent.pool !== undefined)
       ctx.addIssue({
         code: "custom",
         path: ["pool"],
-        message: "an orca-daemon agent delegates to one remote profile or one pool, not both",
+        message: "an orrery-daemon agent delegates to one remote profile or one pool, not both",
       });
     if (agent.pool !== undefined && agent.sessionMode === "per-run")
       ctx.addIssue({
@@ -1671,44 +1671,44 @@ export const AgentSpecSchema = z
       ctx.addIssue({
         code: "custom",
         path: ["workflow"],
-        message: "an orca-daemon agent needs the remote workflow it runs",
+        message: "an orrery-daemon agent needs the remote workflow it runs",
       });
     if (agent.nativeToolHook === "on" || agent.nativeToolHook === "experimental")
       ctx.addIssue({
         code: "custom",
         path: ["nativeToolHook"],
-        message: "an orca-daemon agent runs the remote daemon's own agents; ORCA's tool hook does not apply to it",
+        message: "an orrery-daemon agent runs the remote daemon's own agents; Orrery's tool hook does not apply to it",
       });
     if (agent.codexExecGate === "experimental")
       ctx.addIssue({
         code: "custom",
         path: ["codexExecGate"],
-        message: "an orca-daemon agent runs the remote daemon's own agents; ORCA's Codex gate does not apply to it",
+        message: "an orrery-daemon agent runs the remote daemon's own agents; Orrery's Codex gate does not apply to it",
       });
     if (agent.driver === "codex-app-server")
       ctx.addIssue({
         code: "custom",
         path: ["driver"],
         message:
-          "an orca-daemon agent runs the remote daemon's own agents; the Codex app-server driver does not apply to it",
+          "an orrery-daemon agent runs the remote daemon's own agents; the Codex app-server driver does not apply to it",
       });
     if (agent.mcpServers.length > 0 || agent.capabilities !== undefined)
       ctx.addIssue({
         code: "custom",
         path: [agent.mcpServers.length > 0 ? "mcpServers" : "capabilities"],
-        message: "an orca-daemon agent runs the remote daemon's own agents; give capabilities to those",
+        message: "an orrery-daemon agent runs the remote daemon's own agents; give capabilities to those",
       });
     if (agent.diagnostics?.toolCalls === "keep")
       ctx.addIssue({
         code: "custom",
         path: ["diagnostics", "toolCalls"],
-        message: "an orca-daemon agent runs the remote daemon's own agents; keep their tool calls on the remote daemon",
+        message: "an orrery-daemon agent runs the remote daemon's own agents; keep their tool calls on the remote daemon",
       });
     if (agent.ownMemory !== undefined)
       ctx.addIssue({
         code: "custom",
         path: ["ownMemory"],
-        message: "an orca-daemon agent runs the remote daemon's own agents; set ownMemory on those",
+        message: "an orrery-daemon agent runs the remote daemon's own agents; set ownMemory on those",
       });
   });
 export type AgentSpec = z.infer<typeof AgentSpecSchema>;
@@ -1723,8 +1723,8 @@ export type AgentSelector = z.infer<typeof AgentSelectorSchema>;
 
 /**
  * A session configuration option an agent advertises (ACP "Session Config Options"): a model
- * list, a mode, a reasoning level. ORCA's own shape, so the engine does not depend on the SDK's
- * — `normalizeConfigOption` in `@orca/agents` converts. An agent's legacy `modes` arrive here as
+ * list, a mode, a reasoning level. Orrery's own shape, so the engine does not depend on the SDK's
+ * — `normalizeConfigOption` in `@orrery/agents` converts. An agent's legacy `modes` arrive here as
  * one select with `category: "mode"`.
  */
 export const SessionConfigSelectOptionSchema = z.object({

@@ -42,7 +42,7 @@ it("makes exact approval and automatic restart explicit, offers defer and never 
   };
   const mounted = render(
     <h.Providers>
-      <div className="orca-window">
+      <div className="orrery-window">
         <UpdateControl />
       </div>
     </h.Providers>,

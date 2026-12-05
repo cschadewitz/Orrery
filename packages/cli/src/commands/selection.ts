@@ -4,14 +4,14 @@
  * and checked against the config before a run is started, so a typo fails with the known set
  * rather than on the first step that needs it.
  */
-import type { AgentRegistry } from "@orca/agents";
+import type { AgentRegistry } from "@orrery/agents";
 import {
-  OrcaError,
+  OrreryError,
   type AgentSelector,
   type RunOverrides,
   type TemplateRegistry,
   type WorkflowRegistry,
-} from "@orca/core";
+} from "@orrery/core";
 import type { CommandContext } from "./index.js";
 
 /** What a selection is checked against: the loaded config's agents and workflows. */
@@ -36,7 +36,7 @@ export function knownTemplatePacks(templates: TemplateRegistry): string[] {
 export function requireTemplatePack(templates: TemplateRegistry, pack: string): string[] {
   const overridden = templates.packOverrides(pack);
   if (!overridden.length)
-    throw new OrcaError("TEMPLATE_NOT_FOUND", `template pack '${pack}' overrides no template`, {
+    throw new OrreryError("TEMPLATE_NOT_FOUND", `template pack '${pack}' overrides no template`, {
       pack,
       known: knownTemplatePacks(templates),
     });
@@ -51,7 +51,7 @@ function list(v: string | boolean | string[] | undefined): string[] {
 function pair(flag: string, raw: string): [string, string] {
   const i = raw.indexOf("=");
   if (i <= 0 || i === raw.length - 1)
-    throw new OrcaError(
+    throw new OrreryError(
       "CONFIG_INVALID",
       `--${flag} expects ${flag === "agent" ? "role=agentId" : "agentId=modelId"}, got '${raw}'`,
     );
@@ -60,7 +60,7 @@ function pair(flag: string, raw: string): [string, string] {
 
 function requireAgent(agents: AgentRegistry, id: string): void {
   const known = agents.listAgents().map((a) => a.id);
-  if (!known.includes(id)) throw new OrcaError("AGENT_NOT_FOUND", `agent '${id}' not configured`, { known });
+  if (!known.includes(id)) throw new OrreryError("AGENT_NOT_FOUND", `agent '${id}' not configured`, { known });
 }
 
 /** Every role any configured agent or the config's role map names. */
@@ -131,7 +131,7 @@ export function selectionOverrides(
   for (const raw of list(ctx.flags.agent)) {
     const [role, agentId] = pair("agent", raw);
     const known = knownRoles(agents, scope.config, usedRoles);
-    if (!known.includes(role)) throw new OrcaError("AGENT_NOT_FOUND", `no agent fills role '${role}'`, { role, known });
+    if (!known.includes(role)) throw new OrreryError("AGENT_NOT_FOUND", `no agent fills role '${role}'`, { role, known });
     requireAgent(agents, agentId);
     roles[role] = agentId;
   }
@@ -156,7 +156,7 @@ export function selectionOverrides(
     if (raw.includes("=")) [agentId, modelId] = pair("model", raw);
     else {
       if (inPlay.length !== 1)
-        throw new OrcaError(
+        throw new OrreryError(
           "CONFIG_INVALID",
           `--model ${raw} needs an agent (--model <agentId>=<modelId>): ${inPlay.length ? `this run uses ${inPlay.join(", ")}` : "this run uses no agent"}`,
           { agents: inPlay },
@@ -167,7 +167,7 @@ export function selectionOverrides(
     const declared = agents.resolve(agentId).agent.models;
     // An agent that declares no models may still offer some; only a declared list can refuse.
     if (declared && !declared.some((m) => m.id === modelId))
-      throw new OrcaError("CONFIG_INVALID", `model '${modelId}' not configured for agent '${agentId}'`, {
+      throw new OrreryError("CONFIG_INVALID", `model '${modelId}' not configured for agent '${agentId}'`, {
         agent: agentId,
         known: declared.map((m) => m.id),
       });

@@ -4,7 +4,7 @@
  * Artifact visibility now includes earlier, already-finished siblings.
  */
 import { rm } from "node:fs/promises";
-import { parseWorkflow, WorkflowRegistry } from "@orca/core";
+import { parseWorkflow, WorkflowRegistry } from "@orrery/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { harness } from "./helpers.js";
 
@@ -39,13 +39,13 @@ nodes:
             inputs:
               - { kind: review, as: feedback, required: false }
             produces:
-              - { kind: code, path: ".orca/work/code.md" }
+              - { kind: code, path: ".orrery/work/code.md" }
           review:
             type: agent
             agent: scripted
             prompt: "Review iteration {{ iteration }}."
             produces:
-              - { kind: review, path: ".orca/work/review.md" }
+              - { kind: review, path: ".orrery/work/review.md" }
           be: { type: end, outcome: success }
         edges:
           - { from: bs, to: build }

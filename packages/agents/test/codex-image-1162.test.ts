@@ -1,5 +1,5 @@
 /**
- * ORCA's own evidence for the Codex it starts (#1162): the digest of its own child's image,
+ * Orrery's own evidence for the Codex it starts (#1162): the digest of its own child's image,
  * read from the kernel, and the verified builds both Codex routes share.
  */
 import { spawn } from "node:child_process";
@@ -32,7 +32,7 @@ describe("verified Codex images", () => {
 });
 
 describe.skipIf(process.platform !== "linux")("ownChildImageDigest", () => {
-  it("hashes the image the kernel runs for a child ORCA started, with that file's inode", async () => {
+  it("hashes the image the kernel runs for a child Orrery started, with that file's inode", async () => {
     const node = realpathSync(process.execPath);
     const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: "ignore" });
     await new Promise((r) => child.once("spawn", r));
@@ -54,7 +54,7 @@ describe.skipIf(process.platform !== "linux")("ownChildImageDigest", () => {
 
   it("refuses a process that is not its own child, and an unknown pid", async () => {
     expect(await ownChildImageDigest(process.pid)).toEqual({
-      error: `process ${process.pid} is not running as a child ORCA started`,
+      error: `process ${process.pid} is not running as a child Orrery started`,
     });
     expect(await ownChildImageDigest(1)).toEqual({ error: "its process id is unknown" });
     expect(await ownChildImageDigest(undefined)).toEqual({ error: "its process id is unknown" });
@@ -69,7 +69,7 @@ describe.skipIf(process.platform !== "linux")("ownChildImageDigest", () => {
 
 describe("fileImageIdentity", () => {
   it("reads a file's digest and inode, and refuses what is not a readable regular file", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "orca-1162-"));
+    const dir = mkdtempSync(join(tmpdir(), "orrery-1162-"));
     try {
       const file = join(dir, "codex");
       writeFileSync(file, "not codex");

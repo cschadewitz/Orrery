@@ -1,7 +1,7 @@
 /**
- * Delegating a step to another daemon (#883), end to end: two real `orca serve` processes
+ * Delegating a step to another daemon (#883), end to end: two real `orrery serve` processes
  * from the two-daemon fixture (#885 phase 1). Daemon `a` runs a workflow whose step's agent is
- * `type: orca-daemon`; daemon `b` runs the delegated work as its own run.
+ * `type: orrery-daemon`; daemon `b` runs the delegated work as its own run.
  *
  * - Over SSH (where sshd is installed): `a` reaches `b` through a throwaway loopback sshd with
  *   the shared `SshTunnel`, exactly as it would a remote machine, with a credential `b` issued.
@@ -20,9 +20,9 @@ import { connect, createServer, type Server, type Socket } from "node:net";
 import { hostname, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { AgentSpecSchema, isOrcaError, OrcaError, RemoteDaemonSpecSchema, silentLogger, type Logger } from "@orca/core";
-import { helloOffer } from "@orca/protocol";
-import { LocalHost } from "@orca/agents";
+import { AgentSpecSchema, isOrreryError, OrreryError, RemoteDaemonSpecSchema, silentLogger, type Logger } from "@orrery/core";
+import { helloOffer } from "@orrery/protocol";
+import { LocalHost } from "@orrery/agents";
 import {
   delegationKey,
   DelegationReceipts,
@@ -36,15 +36,15 @@ import {
   type DelegationReceipt,
   type DelegationTransport,
   type OpenDaemonSessionOptions,
-} from "@orca/daemon";
+} from "@orrery/daemon";
 import {
   CLI_ENTRY,
   loopbackSshd,
   startTestDaemon,
   type LoopbackSshd,
   type TestDaemon,
-} from "@orca/testing/two-daemons";
-import { repoRoot } from "@orca/testing/child-bundle";
+} from "@orrery/testing/two-daemons";
+import { repoRoot } from "@orrery/testing/child-bundle";
 
 const SCRIPTED = join(repoRoot, "packages", "testing", "dist", "scripted-agent", "main.js");
 const dirs: string[] = [];
@@ -55,7 +55,7 @@ afterAll(async () => {
 
 /** The remote side: a daemon with a scripted agent and the workflows it runs for a parent. */
 async function remoteDaemon(): Promise<TestDaemon> {
-  const wf = await mkdtemp(join(tmpdir(), "orca-883-remote-wf-"));
+  const wf = await mkdtemp(join(tmpdir(), "orrery-883-remote-wf-"));
   dirs.push(wf);
   // A pool step's workflow that is removed from the catalog after admission (#1237).
   writeFileSync(
@@ -181,7 +181,7 @@ edges:
     id: "scripted",
     command: process.execPath,
     args: [SCRIPTED],
-    env: { ORCA_PLAYBOOK_JSON: JSON.stringify(playbook) },
+    env: { ORRERY_PLAYBOOK_JSON: JSON.stringify(playbook) },
     permissions: { default: "allow" },
   };
   return startTestDaemon({
@@ -190,7 +190,7 @@ edges:
   });
 }
 
-/** A credential the remote issues for the parent daemon, with `orca auth issue` there. */
+/** A credential the remote issues for the parent daemon, with `orrery auth issue` there. */
 function issueCredential(remote: TestDaemon, principal: string, label?: string): string {
   const args = ["auth", "issue", principal, "--preset", "client", "--json", ...(label ? ["--label", label] : [])];
   const out = spawnSync(process.execPath, [CLI_ENTRY, ...args], {
@@ -270,8 +270,8 @@ describe("delegation over SSH (#883)", () => {
 
   beforeAll(async () => {
     // The fixture key runs what the client asked for through this script, as a login shell
-    // would: the remote's ORCA CLI, for enrollment that issues a credential (#883 part 4).
-    const bin = await mkdtemp(join(tmpdir(), "orca-883-bin-"));
+    // would: the remote's Orrery CLI, for enrollment that issues a credential (#883 part 4).
+    const bin = await mkdtemp(join(tmpdir(), "orrery-883-bin-"));
     dirs.push(bin);
     const shell = join(bin, "shell");
     writeFileSync(
@@ -281,11 +281,11 @@ describe("delegation over SSH (#883)", () => {
         mode: 0o755,
       },
     );
-    writeFileSync(join(bin, "orca"), `#!/bin/sh\nexec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`, { mode: 0o755 });
+    writeFileSync(join(bin, "orrery"), `#!/bin/sh\nexec '${process.execPath}' '${CLI_ENTRY}' "$@"\n`, { mode: 0o755 });
     sshd = await loopbackSshd({ forcedCommand: shell });
     if (!sshd) return;
     remote = await remoteDaemon();
-    parentWorkflows = await mkdtemp(join(tmpdir(), "orca-883-parent-wf-"));
+    parentWorkflows = await mkdtemp(join(tmpdir(), "orrery-883-parent-wf-"));
     dirs.push(parentWorkflows);
     for (const [id, workflow] of [
       ["delegate", "remote"],
@@ -326,8 +326,8 @@ edges:
       ...remoteSpec,
       id: "auto-box",
       name: "Auto box",
-      serverCommand: join(bin, "orca"),
-      serverConfig: join(remote.dir, "orca.config.yaml"),
+      serverCommand: join(bin, "orrery"),
+      serverConfig: join(remote.dir, "orrery.config.yaml"),
     };
     parent = await startTestDaemon({
       name: "parent",
@@ -337,9 +337,9 @@ edges:
         templates: [],
         remotes: [remoteSpec, autoSpec],
         agents: [
-          { id: "remote-auto", type: "orca-daemon", profile: "auto-box", workflow: "remote-auto" },
-          { id: "remote", type: "orca-daemon", profile: "remote-box", workflow: "remote-task" },
-          { id: "remote-gated", type: "orca-daemon", profile: "remote-box", workflow: "remote-gated" },
+          { id: "remote-auto", type: "orrery-daemon", profile: "auto-box", workflow: "remote-auto" },
+          { id: "remote", type: "orrery-daemon", profile: "remote-box", workflow: "remote-task" },
+          { id: "remote-gated", type: "orrery-daemon", profile: "remote-box", workflow: "remote-gated" },
         ],
       }),
     });
@@ -363,7 +363,7 @@ edges:
     const run = await finished(parent, await admit(parent, "delegate", { city: "Nowhere" }));
     expect(run).toMatchObject({
       status: "failed",
-      error: { code: "DELEGATION_REFUSED", message: expect.stringContaining("orca remote enroll remote-box") },
+      error: { code: "DELEGATION_REFUSED", message: expect.stringContaining("orrery remote enroll remote-box") },
     });
     // No host key was trusted on first use by the delegation.
     await expect(readFile(knownHostsPath(), "utf8")).rejects.toThrow();
@@ -612,7 +612,7 @@ edges:
     // On the remote: a client credential, owned runs only, for exactly the delegated workflow.
     expect(remoteCredentials().find((c) => c.id === first.credentialId)).toMatchObject({
       principal: `delegate-${parentWorkspace}`,
-      label: expect.stringMatching(/^orca-delegation-auto-box-[0-9a-f]{16}$/),
+      label: expect.stringMatching(/^orrery-delegation-auto-box-[0-9a-f]{16}$/),
       scope: { workflows: ["remote-auto"], runs: "owned" },
     });
     expect(revokedOnRemote(first.credentialId)).toBe(false);
@@ -652,7 +652,7 @@ edges:
     const before = await readAutoRecord();
     const recordText = await readFile(autoRecord(), "utf8");
     const known = new Set(remoteCredentials().map((c) => c.id));
-    const config = JSON.parse(await readFile(join(parent.dir, "orca.config.yaml"), "utf8")) as {
+    const config = JSON.parse(await readFile(join(parent.dir, "orrery.config.yaml"), "utf8")) as {
       remotes: unknown[];
     };
     const spec = RemoteDaemonSpecSchema.parse(config.remotes.find((r) => (r as { id: string }).id === "auto-box"));
@@ -664,7 +664,7 @@ edges:
         knownHostsFile: files.knownHostsFile,
         file: files.enrollmentFile,
         workflows: ["remote-auto"],
-        receiptsDir: join(parent.dir, ".orca", "delegations"),
+        receiptsDir: join(parent.dir, ".orrery", "delegations"),
         issue: { principal: before.principalId, rotate: true },
         beforeCommit: () => {
           throw new Error("cut off");
@@ -687,7 +687,7 @@ edges:
   it("journals the generation it replaces before committing, so a cut-off just after it is cleaned up", async (ctx) => {
     if (!sshd) return ctx.skip();
     const before = await readAutoRecord();
-    const config = JSON.parse(await readFile(join(parent.dir, "orca.config.yaml"), "utf8")) as {
+    const config = JSON.parse(await readFile(join(parent.dir, "orrery.config.yaml"), "utf8")) as {
       remotes: unknown[];
     };
     const spec = RemoteDaemonSpecSchema.parse(config.remotes.find((r) => (r as { id: string }).id === "auto-box"));
@@ -699,7 +699,7 @@ edges:
         knownHostsFile: files.knownHostsFile,
         file: files.enrollmentFile,
         workflows: ["remote-auto"],
-        receiptsDir: join(parent.dir, ".orca", "delegations"),
+        receiptsDir: join(parent.dir, ".orrery", "delegations"),
         issue: { principal: before.principalId, rotate: true },
         afterCommit: () => {
           throw new Error("cut off");
@@ -729,7 +729,7 @@ edges:
     if (!sshd) return ctx.skip();
     const current = await readAutoRecord();
     const { route, keys } = JSON.parse(await readFile(autoRecord(), "utf8")) as { route: unknown; keys: string };
-    const label = () => `orca-delegation-auto-box-${randomUUID().replace(/-/g, "").slice(0, 16)}`;
+    const label = () => `orrery-delegation-auto-box-${randomUUID().replace(/-/g, "").slice(0, 16)}`;
     // A request whose answer was lost: only its label is known here. One whose answer arrived.
     // One journaled at another workspace, and one that never reached the remote at all.
     const lost = { label: label() };
@@ -799,7 +799,7 @@ edges:
   it("refuses to re-enroll while delegations still depend on the current enrollment", async (ctx) => {
     if (!sshd) return ctx.skip();
     const before = await readAutoRecord();
-    const receipts = join(parent.dir, ".orca", "delegations");
+    const receipts = join(parent.dir, ".orrery", "delegations");
     mkdirSync(receipts, { recursive: true });
     // One it cannot read counts as running: never strand what cannot be seen.
     const stuck = join(receipts, "zz-unreadable.json");
@@ -830,7 +830,7 @@ edges:
         (r) => r.workflowId === "remote-auto",
       ).length;
       expect(now).toBe(before);
-      expect(new DelegationReceipts(join(parent.dir, ".orca", "delegations")).unsettled("auto-box")).toBe(0);
+      expect(new DelegationReceipts(join(parent.dir, ".orrery", "delegations")).unsettled("auto-box")).toBe(0);
     } finally {
       rmSync(lock, { force: true });
     }
@@ -895,7 +895,7 @@ describe("a capped remote shared by two delegating parents (#884)", () => {
     sshd = await loopbackSshd();
     if (!sshd) return;
     // The remote: `limits.maxAgentSessions: 2`, and a slow agent so that delegated work overlaps.
-    const wf = await mkdtemp(join(tmpdir(), "orca-884-remote-wf-"));
+    const wf = await mkdtemp(join(tmpdir(), "orrery-884-remote-wf-"));
     dirs.push(wf);
     writeFileSync(
       join(wf, "remote-slow.yaml"),
@@ -930,13 +930,13 @@ edges:
             id: "scripted",
             command: process.execPath,
             args: [SCRIPTED],
-            env: { ORCA_PLAYBOOK_JSON: JSON.stringify(playbook) },
+            env: { ORRERY_PLAYBOOK_JSON: JSON.stringify(playbook) },
             permissions: { default: "allow" },
           },
         ],
       }),
     });
-    const parentWf = await mkdtemp(join(tmpdir(), "orca-884-parent-wf-"));
+    const parentWf = await mkdtemp(join(tmpdir(), "orrery-884-parent-wf-"));
     dirs.push(parentWf);
     writeFileSync(
       join(parentWf, "fan.yaml"),
@@ -975,7 +975,7 @@ edges:
               remotePort: remote.port,
             },
           ],
-          agents: [{ id: "to-cap", type: "orca-daemon", profile: "cap-box", workflow: "remote-slow" }],
+          agents: [{ id: "to-cap", type: "orrery-daemon", profile: "cap-box", workflow: "remote-slow" }],
         }),
       });
       parents.push(parent);
@@ -1045,7 +1045,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
   beforeAll(async () => {
     remote = await remoteDaemon();
     token = issueCredential(remote, "parent-direct");
-    work = await mkdtemp(join(tmpdir(), "orca-883-work-"));
+    work = await mkdtemp(join(tmpdir(), "orrery-883-work-"));
     dirs.push(work);
     const discovery = (await remote.call("operator.discover", {}, token)) as {
       ok: true;
@@ -1260,7 +1260,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
   }
 
   const agentFor = (workflow: string) =>
-    AgentSpecSchema.parse({ id: "remote", type: "orca-daemon", profile: "direct", workflow });
+    AgentSpecSchema.parse({ id: "remote", type: "orrery-daemon", profile: "direct", workflow });
   const host = new LocalHost({ id: "local", type: "local" });
   const turn = (
     parentRunId: string,
@@ -1379,7 +1379,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
     // What the engine hands a fresh pool pick (`origin.checkPick`): throws once it drains.
     const beforeAdmit = () => {
       if (draining)
-        throw new OrcaError("DELEGATION_REFUSED", "Remote direct began draining from pool builders.", {
+        throw new OrreryError("DELEGATION_REFUSED", "Remote direct began draining from pool builders.", {
           reason: "member-draining",
           profile: "direct",
         });
@@ -1469,7 +1469,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
       method: "runs.admit",
       error: {
         code: "STORE_LOCK_TIMEOUT",
-        message: "lock /tmp/remote/store/.orca/admission-retries/catalog.lock still held after 100ms",
+        message: "lock /tmp/remote/store/.orrery/admission-retries/catalog.lock still held after 100ms",
       },
     };
     const path = join(work, "busy", "report.md");
@@ -1888,7 +1888,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
       binding: { ...binding, principalId: "someone-else" },
       onCapacity: (max) => void caps.push(max),
     }).catch((e: unknown) => e);
-    expect(isOrcaError(error, "DELEGATION_REFUSED")).toBe(true);
+    expect(isOrreryError(error, "DELEGATION_REFUSED")).toBe(true);
     // A daemon that is not the enrolled one never sets the cap sessions are counted against.
     expect(caps).toEqual([]);
     expect((error as { details: { reason: string } }).details.reason).toBe("scope-changed");
@@ -2233,7 +2233,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
     const error = await session
       .prompt("ignored", { timeoutMs: 30_000, turn: turn(parent, join(work, "replay", "report.md"), 1, STEP, STEP) })
       .catch((e: unknown) => e);
-    expect(isOrcaError(error, "DELEGATION_REFUSED")).toBe(true);
+    expect(isOrreryError(error, "DELEGATION_REFUSED")).toBe(true);
     expect((error as { details: { reason: string } }).details.reason).toBe("protocol");
     // Nothing was sent: no run, and the receipt still holds the admission as it was.
     expect(await runsOf("remote-task")).toHaveLength(before);
@@ -2279,7 +2279,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
     const beforeAdmit = () => {
       asked++;
       if (draining)
-        throw new OrcaError("DELEGATION_REFUSED", "Remote direct began draining from pool builders.", {
+        throw new OrreryError("DELEGATION_REFUSED", "Remote direct began draining from pool builders.", {
           reason: "member-draining",
           profile: "direct",
         });
@@ -2377,7 +2377,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
       }
     };
     scan(remote.dir);
-    expect(hits.filter((f) => !f.startsWith(".orca/artifacts/blobs/") && !f.startsWith("out/"))).toEqual([]);
+    expect(hits.filter((f) => !f.startsWith(".orrery/artifacts/blobs/") && !f.startsWith("out/"))).toEqual([]);
     await session.close();
     await proxy.close();
   }, 120_000);
@@ -2459,7 +2459,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
       protectedValues: [SECRET],
     };
     const error = await session.prompt("ignored", { timeoutMs: 30_000, turn: task }).catch((e: unknown) => e);
-    expect(isOrcaError(error, "DELEGATION_REFUSED")).toBe(true);
+    expect(isOrreryError(error, "DELEGATION_REFUSED")).toBe(true);
     expect((error as { details: { reason: string } }).details.reason).toBe("scope-changed");
     expect(proxy.state.methodsByStream.flat()).not.toContain("runs.admit");
     expect(await runsOf("remote-task")).toHaveLength(before);
@@ -2483,7 +2483,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
       protectedValues: [SECRET],
     };
     const error = await session.prompt("ignored", { timeoutMs: 30_000, turn: task }).catch((e: unknown) => e);
-    expect(isOrcaError(error, "DELEGATION_REFUSED")).toBe(true);
+    expect(isOrreryError(error, "DELEGATION_REFUSED")).toBe(true);
     expect((error as { details: { reason: string } }).details.reason).toBe("protocol");
     expect(proxy.state.rules.tamper).toBeUndefined();
     expect(await runsOf("remote-task")).toHaveLength(before);
@@ -2505,7 +2505,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
       sensitive: true,
     };
     const error = await session.prompt("ignored", { timeoutMs: 30_000, turn: task }).catch((e: unknown) => e);
-    expect(isOrcaError(error, "DELEGATION_REFUSED")).toBe(true);
+    expect(isOrreryError(error, "DELEGATION_REFUSED")).toBe(true);
     expect((error as { details: { reason: string } }).details.reason).toBe("protocol");
     expect(String((error as Error).message)).not.toContain(SECRET);
     expect(await runsOf("remote-task")).toHaveLength(before);
@@ -2519,7 +2519,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
     const receipts = new DelegationReceipts(join(work, "receipts-ref"));
     const agent = AgentSpecSchema.parse({
       id: "remote",
-      type: "orca-daemon",
+      type: "orrery-daemon",
       profile: "direct",
       workflow: "remote-task",
       gitRef: "refs/heads/feature/x",
@@ -2530,7 +2530,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
       .prompt("ignored", { timeoutMs: 30_000, turn: turn("run_ref", join(work, "ref", "report.md")) })
       .catch((e: unknown) => e);
     // The remote's workspace (a shared local checkout) gives no run a checkout of its own.
-    expect(isOrcaError(error, "DELEGATION_REFUSED")).toBe(true);
+    expect(isOrreryError(error, "DELEGATION_REFUSED")).toBe(true);
     expect((error as { details: { reason: string; gitRef: string } }).details).toMatchObject({
       reason: "git-ref",
       gitRef: "refs/heads/feature/x",
@@ -2545,7 +2545,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
     const receipts = new DelegationReceipts(join(work, "receipts-ref-moved"));
     const agent = AgentSpecSchema.parse({
       id: "remote",
-      type: "orca-daemon",
+      type: "orrery-daemon",
       profile: "direct",
       workflow: "remote-task",
       gitRef: "refs/heads/feature/x",
@@ -2570,7 +2570,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
       .catch((e: unknown) => e);
     // Refused at once (a reconcile loop would have run to the turn's 30 s deadline).
     expect(Date.now() - started).toBeLessThan(10_000);
-    expect(isOrcaError(error, "DELEGATION_REFUSED")).toBe(true);
+    expect(isOrreryError(error, "DELEGATION_REFUSED")).toBe(true);
     expect((error as Error).message).toContain(message);
     expect((error as { details: Record<string, unknown> }).details).toMatchObject({
       reason: "git-ref",
@@ -2593,10 +2593,10 @@ describe("delegation through a proxy the test controls (#883)", () => {
     expect(takesGitRef({ admitFields: ["origin"] })).toBe(false);
     expect(takesGitRef({ admitFields: ["origin", "gitRef"] })).toBe(true);
     expect(
-      AgentSpecSchema.safeParse({ id: "a", type: "orca-daemon", profile: "p", workflow: "w", gitRef: "a..b" }).success,
+      AgentSpecSchema.safeParse({ id: "a", type: "orrery-daemon", profile: "p", workflow: "w", gitRef: "a..b" }).success,
     ).toBe(false);
     expect(
-      AgentSpecSchema.safeParse({ id: "a", type: "orca-daemon", profile: "p", workflow: "w", gitRef: "main" }).success,
+      AgentSpecSchema.safeParse({ id: "a", type: "orrery-daemon", profile: "p", workflow: "w", gitRef: "main" }).success,
     ).toBe(false);
     expect(AgentSpecSchema.safeParse({ id: "a", command: "x", gitRef: "refs/heads/main" }).success).toBe(false);
   });
@@ -2637,7 +2637,7 @@ describe("delegation through a proxy the test controls (#883)", () => {
         remoteName: "ro",
         token: readOnly.token,
       }).catch((e: unknown) => e);
-      expect(isOrcaError(error, "DELEGATION_REFUSED")).toBe(true);
+      expect(isOrreryError(error, "DELEGATION_REFUSED")).toBe(true);
       expect((error as { details: { reason: string } }).details.reason).toBe("admission-closed");
     } finally {
       await readOnly.close();
@@ -2647,8 +2647,8 @@ describe("delegation through a proxy the test controls (#883)", () => {
 
 // The file's own credential check: a token readable by others is refused before it is sent.
 it("refuses a credential file other users can read", async () => {
-  const { readRemoteCredential } = await import("@orca/daemon");
-  const dir = await mkdtemp(join(tmpdir(), "orca-883-cred-"));
+  const { readRemoteCredential } = await import("@orrery/daemon");
+  const dir = await mkdtemp(join(tmpdir(), "orrery-883-cred-"));
   dirs.push(dir);
   const file = join(dir, "x.token");
   writeFileSync(file, `orca1.AAAAAAAAAAAA.${"A".repeat(43)}`);

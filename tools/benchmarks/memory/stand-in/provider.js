@@ -14,7 +14,7 @@
  * calls a proxy forwards (`POST /v1/messages`, as a body or as a stream, and
  * `POST /v1/messages/count_tokens`). What answers is the stand-in model (model.js) with no
  * task: it names the model the call asked for, as a provider does, counts a token for every
- * four characters, and for a step of the benchmark's workflows writes the files ORCA's prompt
+ * four characters, and for a step of the benchmark's workflows writes the files Orrery's prompt
  * asks the step to deliver, and nothing of any task. So what a run through it shows is the way
  * a call takes, what the proxy makes of it and what it counts, and nothing about a model.
  *
@@ -45,7 +45,7 @@
  * changes no count.
  *
  * The state holds counts under names of its own and nothing of a request: no path that was
- * asked for, no header and no body. The canary is read from `ORCA_MEMORY_BENCH_STAND_IN_CANARY`,
+ * asked for, no header and no body. The canary is read from `ORRERY_MEMORY_BENCH_STAND_IN_CANARY`,
  * the variable a stand-in proxy reads it from, and has to have its shape. It is not written or
  * logged, and what the command line says of an error is a sentence of its own with at most the
  * error's code, where that is one of a fixed list. It ends on SIGTERM or SIGINT, with 0 where
@@ -110,7 +110,7 @@ export async function startStandInProvider({
   maxBodyBytes = MAX_BODY_BYTES,
 } = {}) {
   if (typeof canary !== "string" || !STAND_IN_CANARY.test(canary))
-    throw new Refusal("a stand-in provider is given a canary (orca-canary- and 32 hex digits)");
+    throw new Refusal("a stand-in provider is given a canary (orrery-canary- and 32 hex digits)");
   if (job !== null && jobProblems(job).length > 0)
     throw new Refusal("a stand-in provider is given the job it is started in (job.js), or none");
   // The job as it was given: what its caller does to it afterwards changes no state.

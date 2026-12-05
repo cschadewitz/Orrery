@@ -1,8 +1,8 @@
 /**
  * A Windows server's setup (#1238) over a real Windows OpenSSH server: the client tells it is
- * Windows, sends `tools/deploy/orca-server-setup.ps1` through cmd.exe to Windows PowerShell on
+ * Windows, sends `tools/deploy/orrery-server-setup.ps1` through cmd.exe to Windows PowerShell on
  * standard input, and reads its lines, with the confirmed account and directory carried into the
- * script exactly. Runs when `ORCA_SSH_TUNNEL_TEST` names a Windows sshd (the SSH tunnel check's
+ * script exactly. Runs when `ORRERY_SSH_TUNNEL_TEST` names a Windows sshd (the SSH tunnel check's
  * Windows job; see remote-access.test.ts). The setup's own behaviour on Windows is the Windows
  * server bundle check's (tools/deploy/tests/windows-setup/run.ps1). On any Windows, also the line
  * that turns a Windows machine's OpenSSH Server on: it runs exactly the bytes it checked, or none.
@@ -26,14 +26,14 @@ import {
   windowsSshBootstrap,
 } from "../src/server-setup.js";
 
-const live = process.env.ORCA_SSH_TUNNEL_TEST
-  ? (JSON.parse(process.env.ORCA_SSH_TUNNEL_TEST) as { destination: string; sshPort?: number; identity: string })
+const live = process.env.ORRERY_SSH_TUNNEL_TEST
+  ? (JSON.parse(process.env.ORRERY_SSH_TUNNEL_TEST) as { destination: string; sshPort?: number; identity: string })
   : undefined;
 const DEPLOY = fileURLToPath(new URL("../../../tools/deploy/", import.meta.url));
 
 describe.skipIf(!live || process.platform !== "win32")("a Windows server's setup over a real sshd", () => {
   // A function: a skipped suite's body still runs, without `live`.
-  const dir = mkdtempSync(join(tmpdir(), "orca-windows-setup-live-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-windows-setup-live-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const base = () => ({
     profile: ConnectionProfileSchema.parse({
@@ -78,7 +78,7 @@ describe.skipIf(!live || process.platform !== "win32")("a Windows server's setup
     inspected = discovery.outcome.inspected;
     // The sshd session's own account and its own per-user directory, a first install.
     expect(inspected.account.split("\\")[1]?.toLowerCase()).toBe(live!.destination.split("@")[0]!.toLowerCase());
-    expect(inspected.root.toLowerCase()).toBe(join(process.env.LOCALAPPDATA!, "orca-server").toLowerCase());
+    expect(inspected.root.toLowerCase()).toBe(join(process.env.LOCALAPPDATA!, "orrery-server").toLowerCase());
     expect(inspected.current).toBeNull();
     // Read only: nothing was made there.
     expect(existsSync(inspected.root)).toBe(false);
@@ -114,7 +114,7 @@ describe.skipIf(!live || process.platform !== "win32")("a Windows server's setup
 
 describe.skipIf(process.platform !== "win32")("the Windows OpenSSH bootstrap line, in Windows PowerShell", () => {
   // In place of the tag's address, a local file: what the line fetches, checks and runs.
-  const dir = mkdtempSync(join(tmpdir(), "orca-windows-ssh-line-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-windows-ssh-line-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const shipped = join(dir, "shipped");
   const served = join(dir, "served.ps1");
@@ -134,16 +134,16 @@ describe.skipIf(process.platform !== "win32")("the Windows OpenSSH bootstrap lin
     const before = new Set(readdirSync(tmpdir()));
     expect(run(bootstrap())).toContain("ran the bytes it checked");
     const after = readdirSync(tmpdir());
-    expect(after.filter((name) => name.includes("orca-windows-ssh") && !before.has(name))).toEqual([]);
+    expect(after.filter((name) => name.includes("orrery-windows-ssh") && !before.has(name))).toEqual([]);
   });
 
   it("runs nothing when the fetched bytes differ, or the fetch fails", () => {
     writeFileSync(served, "Write-Host 'ran other bytes'\n");
     const other = run(bootstrap());
-    expect(other).toContain("Not the orca-windows-ssh.ps1 this ORCA ships, so nothing was run.");
+    expect(other).toContain("Not the orrery-windows-ssh.ps1 this Orrery ships, so nothing was run.");
     expect(other).not.toContain("ran");
     const missing = run(bootstrap(pathToFileURL(join(dir, "missing.ps1")).href));
-    expect(missing).toContain("Could not download orca-windows-ssh.ps1, so nothing was run:");
-    expect(missing).not.toContain("Not the orca-windows-ssh.ps1");
+    expect(missing).toContain("Could not download orrery-windows-ssh.ps1, so nothing was run:");
+    expect(missing).not.toContain("Not the orrery-windows-ssh.ps1");
   });
 });

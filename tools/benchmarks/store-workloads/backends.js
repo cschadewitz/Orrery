@@ -8,7 +8,7 @@
  * has empty in-process caches, which is what the benchmark calls a process-cold read. An in-process
  * backend shares everything, so its cold and warm reads are the same thing and are reported so.
  *
- * `api` is `{ store, core }`: the @orca/store and @orca/core modules. run.js passes the compiled
+ * `api` is `{ store, core }`: the @orrery/store and @orrery/core modules. run.js passes the compiled
  * `dist` builds; the self-test passes the sources.
  */
 import { existsSync, statSync } from "node:fs";

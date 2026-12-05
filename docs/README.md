@@ -8,14 +8,14 @@ the [archive](archive/README.md).
 
 | Document | Read it to… |
 | --- | --- |
-| [Project README](../README.md) | learn what ORCA does and run the demo |
+| [Project README](../README.md) | learn what Orrery does and run the demo |
 | [Architecture](ARCHITECTURE.md) | understand the engine, storage, ACP and MCP directions, daemon and app |
 | [Capabilities and roadmap](ROADMAP.md) | see what is implemented, what is limited and which issue owns each gap |
 | [Development](DEVELOPMENT.md) | set up tools, build, test and pick the right checks |
 | [Contributing](../CONTRIBUTING.md) | plan issues and open pull requests |
 | [Agent guidance](../AGENTS.md) | follow the rules every agent working here must follow |
 
-## Using ORCA
+## Using Orrery
 
 | Document | Read it to… |
 | --- | --- |
@@ -51,7 +51,7 @@ the [archive](archive/README.md).
 | [Recovering interrupted work](recovery.md) | preview and choose resume, new run or checkpoint |
 | [Owned root worktrees](root-worktree-isolation.md) | use opt-in local Linux isolation |
 | [Host resources](host-resources.md), [access policy proposal](host-resource-access-policy.md) | understand host measurement and its limits |
-| [MCP operator](mcp-operator.md) | let an assistant operate ORCA over MCP |
+| [MCP operator](mcp-operator.md) | let an assistant operate Orrery over MCP |
 | [MCP operator production contract](mcp-operator-production-contract.md), [acceptance](mcp-operator-production-acceptance.md) | check what the production MCP setup must prove |
 | [Maintenance MCP](maintenance-mcp.md) | understand the read-only maintenance contract |
 | [Maintenance observer runbook](maintenance-observer-runbook.md) | operate the maintenance observer |

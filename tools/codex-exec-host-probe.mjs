@@ -1,11 +1,11 @@
 /**
  * Whether this host lets the process running it make the Codex exec gate's closed executor
  * (#1026), and under which AppArmor label each part runs. For the host question of #1026:
- * which exact stock host, with ORCA's installed package and nothing else changed, gives
+ * which exact stock host, with Orrery's installed package and nothing else changed, gives
  * the daemon's own program the user namespaces that bubblewrap and `unshare` need.
  *
  *   node tools/codex-exec-host-probe.mjs <scratch-dir>
- *   ELECTRON_RUN_AS_NODE=1 /opt/ORCA/orca-desktop tools/codex-exec-host-probe.mjs <scratch-dir>
+ *   ELECTRON_RUN_AS_NODE=1 /opt/Orrery/orrery-desktop tools/codex-exec-host-probe.mjs <scratch-dir>
  *
  * The second is the identity the daemon has once the desktop app starts it: the installed
  * Electron binary run as Node (packages/app/src/main/daemon-process.ts). AppArmor attaches
@@ -96,12 +96,12 @@ if (report.unshare)
 
 // The closed executor as the gate's backend makes it, with a stand-in executor.
 const config = join(root, "config");
-const store = join(config, ".orca");
+const store = join(config, ".orrery");
 const work = join(root, "work");
 const tools = join(root, "tools");
 for (const dir of [join(config, "auth"), join(store, "work"), work, tools]) await mkdir(dir, { recursive: true });
 // A marker no command should see: the directory holding it is hidden in the namespace.
-const MARKER = `orca-hidden-marker-${process.pid}-${Date.now()}`;
+const MARKER = `orrery-hidden-marker-${process.pid}-${Date.now()}`;
 await writeFile(join(config, "auth", "owner.token"), `${MARKER}\n`);
 const program = join(tools, "executor.sh");
 await writeFile(

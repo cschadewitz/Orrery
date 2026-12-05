@@ -1,10 +1,10 @@
 /** A pinned action ID restricts ordinary answers without reading or granting a revision boundary. */
 import { afterEach, expect, it, vi } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { parseWorkflow, TemplateRegistry, WorkflowRegistry, type WorkflowDefinition } from "@orca/core";
-import { createRevisionRuntime, Orchestrator, workflowRevision } from "@orca/engine";
-import { InMemoryEventStore, memoryStores, ProtectedEventStore } from "@orca/store";
-import { HelloResultSchema, InputsListResultSchema, PROTOCOL_VERSION, type ResponseMessage } from "@orca/protocol";
+import { AgentRegistry } from "@orrery/agents";
+import { parseWorkflow, TemplateRegistry, WorkflowRegistry, type WorkflowDefinition } from "@orrery/core";
+import { createRevisionRuntime, Orchestrator, workflowRevision } from "@orrery/engine";
+import { InMemoryEventStore, memoryStores, ProtectedEventStore } from "@orrery/store";
+import { HelloResultSchema, InputsListResultSchema, PROTOCOL_VERSION, type ResponseMessage } from "@orrery/protocol";
 import { CredentialStore, OwnershipStore, orchestratorResolver, type Permission } from "../src/auth/index.js";
 import { ReadModel } from "../src/read-model.js";
 import { startDaemon } from "../src/server.js";
@@ -123,7 +123,7 @@ async function fixture(
     });
   const reader = await issue();
   const daemon = await startDaemon({
-    orcaVersion: "test",
+    orreryVersion: "test",
     capabilities: ["runs.read"],
     reads,
     auth: { mode: "token", credentials, ownership, resolver: orchestratorResolver(orc) },

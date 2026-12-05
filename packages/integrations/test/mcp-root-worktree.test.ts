@@ -30,7 +30,7 @@ it("a six-grant owned-only MCP client admits isolated direct roots without plan 
         "-qm",
         "base",
       );
-      const configPath = join(dir, "orca.config.yaml");
+      const configPath = join(dir, "orrery.config.yaml");
       const config = JSON.parse(await readFile(configPath, "utf8")) as Record<string, unknown>;
       config.workspace = { provider: "git-worktree", repo: "repo", worktreeRoot: "trees", isolateRoots: true };
       await writeFile(configPath, JSON.stringify(config));

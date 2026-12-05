@@ -20,8 +20,8 @@ import { STAND_IN_CANARY_ENV, startStandInProxy } from "../benchmarks/memory/pro
 import { saidOf, startStandInProvider } from "../benchmarks/memory/stand-in/provider.js";
 
 const PROVIDER_FILE = fileURLToPath(new URL("../benchmarks/memory/stand-in/provider.js", import.meta.url));
-const CANARY = "orca-canary-3c1f7a90d2e64b58a7c0e9f15b2d4a61";
-const OTHER = "orca-canary-00000000000000000000000000000000";
+const CANARY = "orrery-canary-3c1f7a90d2e64b58a7c0e9f15b2d4a61";
+const OTHER = "orrery-canary-00000000000000000000000000000000";
 /** A job, as the runner names one (job.js). */
 const JOB = {
   repository: "someone/Some.Repo",
@@ -34,7 +34,7 @@ const JOB = {
 };
 const MESSAGES = "/v1/messages";
 const COUNT = "/v1/messages/count_tokens";
-const scratch = await mkdtemp(join(tmpdir(), "orca-memory-provider-test-"));
+const scratch = await mkdtemp(join(tmpdir(), "orrery-memory-provider-test-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
 
 /** Resolves to what `promise` does, or rejects where that takes longer than a test waits for anything. */
@@ -205,14 +205,14 @@ describe("memory benchmark: the stand-in provider", () => {
     const prompt = [
       "<!-- memory-bench step=work -->",
       "Do the work in the repository at `/work/main`.",
-      "- **report** at `.orca/out/report.md`",
+      "- **report** at `.orrery/out/report.md`",
     ].join("\n");
     const tools = [{ name: "write_file", input_schema: { type: "object" } }];
     const first = (await call(provider, { body: ask(prompt, { tools }) })).json();
     expect(first.stop_reason).toBe("tool_use");
     // The step's deliverable and no more: it says the step, and nothing of how any task's work went.
     expect(first.content.filter((block) => block.type === "tool_use").map((block) => block.input)).toEqual([
-      { path: ".orca/out/report.md", content: "---\nstatus: done\n---\n# report\n\nStand-in model: work.\n" },
+      { path: ".orrery/out/report.md", content: "---\nstatus: done\n---\n# report\n\nStand-in model: work.\n" },
     ]);
     expect(first.content[0]).toEqual({ type: "text", text: "Stand-in model: work." });
     // When the tools have run, the step is done.
@@ -299,7 +299,7 @@ describe("memory benchmark: the stand-in provider", () => {
     expect(sum(expected.keys)).toBe(sum(expected.calls) + expected.broken + expected.notFound);
     // Nothing of a request is written: no key, no path that was asked for, no model and no text.
     const text = await readFile(provider.stateFile, "utf8");
-    for (const word of [CANARY, OTHER, "orca-canary", "responses", "models", "three", "model-plain", "beta"])
+    for (const word of [CANARY, OTHER, "orrery-canary", "responses", "models", "three", "model-plain", "beta"])
       expect(text).not.toContain(word);
   });
 
@@ -406,7 +406,7 @@ describe("memory benchmark: the stand-in provider", () => {
   it("is given a canary of the one shape and a state file that is not there yet", async () => {
     for (const canary of [undefined, "", "a-key-in-a-test", `${CANARY}0`, CANARY.toUpperCase(), 7, [CANARY]])
       await expect(startStandInProvider({ canary })).rejects.toThrow(
-        "a stand-in provider is given a canary (orca-canary- and 32 hex digits)",
+        "a stand-in provider is given a canary (orrery-canary- and 32 hex digits)",
       );
     await expect(startStandInProvider()).rejects.toThrow("a stand-in provider is given a canary");
     // It does not write over a state that is there, and then does not listen either.
@@ -456,7 +456,7 @@ describe("memory benchmark: the stand-in provider", () => {
     expect(await refusal({}, argsOf(refused))).toEqual([2, `${STAND_IN_CANARY_ENV} is not set`]);
     expect(await refusal({ [STAND_IN_CANARY_ENV]: "a-key-in-a-test" }, argsOf(refused))).toEqual([
       2,
-      "a stand-in provider is given a canary (orca-canary- and 32 hex digits)",
+      "a stand-in provider is given a canary (orrery-canary- and 32 hex digits)",
     ]);
     for (const args of [
       [],

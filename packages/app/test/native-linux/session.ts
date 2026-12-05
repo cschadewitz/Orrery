@@ -21,7 +21,7 @@ import { promisify } from "node:util";
 const execute = promisify(execFile);
 
 /** The login keyring's password. Disposable: the keyring lives in this session's temp dir. */
-export const KEYRING_PASSWORD = "orca-native-acceptance";
+export const KEYRING_PASSWORD = "orrery-native-acceptance";
 
 /** gcr-prompter's window title for the login keyring. */
 const PROMPT_TITLE = "Unlock Login Keyring";
@@ -56,7 +56,7 @@ const PROMPT_POLL_MS = 100;
  * that never takes focus, and any call can hang on an X server that has stopped answering.
  */
 const XDOTOOL_TIMEOUT_MS = 5_000;
-/** The Xvfb screen. ORCA's window does not reach its bottom-right corner. */
+/** The Xvfb screen. Orrery's window does not reach its bottom-right corner. */
 const SCREEN = { width: 1280, height: 900 };
 
 export async function requireTools(): Promise<void> {
@@ -121,7 +121,7 @@ export class NativeSession {
 
   static async start(): Promise<NativeSession> {
     await requireTools();
-    const root = await mkdtemp(join(tmpdir(), "orca-native-"));
+    const root = await mkdtemp(join(tmpdir(), "orrery-native-"));
     const home = join(root, "home");
     const runtime = join(root, "runtime");
     await mkdir(home, { recursive: true });
@@ -176,7 +176,7 @@ export class NativeSession {
     this.env.DISPLAY = `:${display}`;
     // When a focused prompt closes, the focus falls back to the root window, and a key then
     // goes to whatever window is under the pointer. The pointer starts in the middle of the
-    // screen, where ORCA's window will be. A key that just misses its prompt must reach
+    // screen, where Orrery's window will be. A key that just misses its prompt must reach
     // nothing, so the pointer waits in a corner no window covers.
     await this.xdotool("mousemove", String(SCREEN.width - 1), String(SCREEN.height - 1));
   }
@@ -225,7 +225,7 @@ export class NativeSession {
       creator.stdin!.end(KEYRING_PASSWORD);
       await until("the login keyring to be created", async () => ((await this.hasLoginKeyring()) ? true : undefined));
       // A stored item proves the keyring is usable and gives it content, as a real one has.
-      await this.secretTool(["store", "--label=orca-native-probe", "orca-native", "probe"], "probe");
+      await this.secretTool(["store", "--label=orrery-native-probe", "orrery-native", "probe"], "probe");
       await exited(creator);
     }
     this.keyring = this.track(
@@ -279,7 +279,7 @@ export class NativeSession {
   /**
    * Each prompt is followed by its X window id, never by "is a prompt showing". One ask of
    * the app's is several prompts in a row: cancel one and the keyring is asked again, for two
-   * prompts on a fresh keyring and three once ORCA's key is stored in it (as measured here).
+   * prompts on a fresh keyring and three once Orrery's key is stored in it (as measured here).
    * Each is a new window, mapped about 25 ms after the last one closed. A watcher that waits
    * for "no prompt on screen" sees that gap only if it happens to look inside it; otherwise
    * it waits out its deadline against a prompt nobody is answering. That was #1177: 10 s for
@@ -407,8 +407,8 @@ export class NativeSession {
    * pass as WAYLAND_DISPLAY; the app is then launched with `--ozone-platform=wayland`.
    */
   async startWayland(): Promise<string> {
-    if (this.weston) return "orca-native-wayland";
-    const socket = "orca-native-wayland";
+    if (this.weston) return "orrery-native-wayland";
+    const socket = "orrery-native-wayland";
     this.weston = this.track(
       spawn("weston", ["--backend=headless", `--socket=${socket}`, "--width=1280", "--height=900", "--idle-time=0"], {
         env: this.env,

@@ -5,7 +5,7 @@
  * snapshot.
  */
 import { describe, expect, it } from "vitest";
-import { toGateOption, type HumanInputRequest, type RunState } from "@orca/core";
+import { toGateOption, type HumanInputRequest, type RunState } from "@orrery/core";
 import { formatEvent, formatPaused, formatPendingInput, formatRunState } from "../src/format.js";
 
 /** Rendering accepts raw legacy payloads without pretending they passed execution validation. */
@@ -94,9 +94,9 @@ describe("formatEvent", () => {
   it("renders artifacts, plan signals and decisions", () => {
     expect(
       formatEvent(
-        ev("artifact.recorded", { artifact: { kind: "spec", name: "spec", version: 2, path: ".orca/spec.md" } }),
+        ev("artifact.recorded", { artifact: { kind: "spec", name: "spec", version: 2, path: ".orrery/spec.md" } }),
       ),
-    ).toBe(`${AT}     ⬒ artifact spec (spec v2) .orca/spec.md`);
+    ).toBe(`${AT}     ⬒ artifact spec (spec v2) .orrery/spec.md`);
     expect(formatEvent(ev("artifact.recorded", { artifact: { kind: "spec", name: "spec", version: 1 } }))).toBe(
       `${AT}     ⬒ artifact spec (spec v1) `,
     );
@@ -243,7 +243,7 @@ describe("formatRunState", () => {
       outcome: "success",
       status: "completed",
       parentRunId: "run_0",
-      workspace: { hostId: "local", cwd: "/w", branch: "orca/x" },
+      workspace: { hostId: "local", cwd: "/w", branch: "orrery/x" },
     });
     s.stepOrder = ["step_a", "step_b"];
     s.steps = {
@@ -280,7 +280,7 @@ describe("formatRunState", () => {
         kind: "spec",
         name: "spec",
         version: 1,
-        path: ".orca/spec.md",
+        path: ".orrery/spec.md",
         createdAt: "2026-01-02T03:04:05.000Z",
       },
     } as unknown as RunState["artifacts"];
@@ -291,7 +291,7 @@ describe("formatRunState", () => {
       "attempt=1 agent=claude model=opus inputs=1",
     );
     expect(lines[0]).toBe("run run_1  workflow=ai-sdlc@1  status=completed/success");
-    expect(lines[1]).toBe("workspace local:/w (orca/x)");
+    expect(lines[1]).toBe("workspace local:/w (orrery/x)");
     expect(lines[2]).toBe("parent run_0");
     expect(lines).toContain("  completed build                  agent          attempt=1 inputs=1");
     expect(lines).toContain(
@@ -299,7 +299,7 @@ describe("formatRunState", () => {
     );
     // Artifacts are listed oldest first, and an id stands in for a missing path.
     const arts = lines.slice(lines.indexOf("artifacts:") + 1);
-    expect(arts[0]).toBe("  spec             spec           v1  .orca/spec.md");
+    expect(arts[0]).toBe("  spec             spec           v1  .orrery/spec.md");
     expect(arts[1]).toBe("  review           review         v1  art_2");
   });
 
@@ -334,13 +334,13 @@ describe("formatPaused", () => {
     expect(formatPaused("run_1", [REQUEST]).split("\n")).toEqual([
       "run run_1 is paused, waiting for a human:",
       "  hi_1  run=run_1  Ship it? [ship | hold]",
-      "answer with: orca answer hi_1 <ship|hold>   (records the answer and resumes the run)",
+      "answer with: orrery answer hi_1 <ship|hold>   (records the answer and resumes the run)",
     ]);
   });
 
   it("falls back to placeholders when there is nothing pending, or nothing to choose from", () => {
-    expect(formatPaused("run_1", [])).toContain("orca answer <requestId> <answer>");
-    expect(formatPaused("run_1", [{ ...REQUEST, options: [] }])).toContain("orca answer hi_1 <answer>");
+    expect(formatPaused("run_1", [])).toContain("orrery answer <requestId> <answer>");
+    expect(formatPaused("run_1", [{ ...REQUEST, options: [] }])).toContain("orrery answer hi_1 <answer>");
   });
 });
 

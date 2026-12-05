@@ -1,14 +1,14 @@
 /** JEV adapter restoration through a provisional injected seam; all transport and authority are scripted. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentRegistry, LocalHost } from "@orca/agents";
-import { FakeClock, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
+import { FakeClock, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
 import {
   builtinExecutors,
   LocalWorkspaceProvider,
   Orchestrator,
   PausingHumanInput,
   type NodeExecutor,
-} from "@orca/engine";
+} from "@orrery/engine";
 import {
   createJevEvalRestorationAdapter,
   createRestorableJevEvalPlugin,
@@ -19,8 +19,8 @@ import {
   type JevRestorationDescriptor,
   type JevRestorationResult,
   type JevPluginRestoration,
-} from "@orca/integrations";
-import { fileStores, memoryStores, type Stores } from "@orca/store";
+} from "@orrery/integrations";
+import { fileStores, memoryStores, type Stores } from "@orrery/store";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -84,13 +84,13 @@ afterEach(() => {
 describe("JEV restoration adapter", () => {
   it("pins only non-secret defaults, including absent model, and keeps node overrides in the workflow", () => {
     const env = {
-      ORCA_JEV_MODEL: "jev-1.13.0",
+      ORRERY_JEV_MODEL: "jev-1.13.0",
       TYPESAFE_BASE_URL: "https://original.example/",
       TYPESAFE_API_KEY: KEY,
       OTHER_SECRET: KEY,
     };
     const admitted = createJevEvalRestorationAdapter({ env }, context());
-    env.ORCA_JEV_MODEL = "jev-2.0.0";
+    env.ORRERY_JEV_MODEL = "jev-2.0.0";
     env.TYPESAFE_BASE_URL = "https://new.example";
     const captured = unwrap(admitted.capture());
     expect(captured.defaults).toEqual({ model: "jev-1.13.0", baseUrl: "https://original.example" });
@@ -138,7 +138,7 @@ describe("JEV restoration adapter", () => {
   it("does not fill an absent historical model from today's environment", async () => {
     const http = fakeHttp();
     const absent = unwrap(createJevEvalRestorationAdapter({ env: {} }, context()).capture());
-    vi.stubEnv("ORCA_JEV_MODEL", "jev-9.0.0");
+    vi.stubEnv("ORRERY_JEV_MODEL", "jev-9.0.0");
     const state = await runtime(unwrap(createJevEvalRestorationAdapter({}, context()).restore(absent))).startAndRun({
       workflowId: "restore",
     });
@@ -429,7 +429,7 @@ describe("JEV restoration adapter", () => {
   });
 
   it("reconstructs an executor over reopened stores without reevaluating completed durable results", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-jev-restoration-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-jev-restoration-"));
     try {
       const http = fakeHttp();
       const first = runtime(

@@ -21,8 +21,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CourierRefused, dropCourier, fileSha256, pushCourier, type CourierTransport } from "./server-courier.js";
 
-/** Where the setup puts the server, relative to the account's home (`orca-server-setup.py`). */
-export const SERVER_ROOT_FROM_HOME = ".local/share/orca-server";
+/** Where the setup puts the server, relative to the account's home (`orrery-server-setup.py`). */
+export const SERVER_ROOT_FROM_HOME = ".local/share/orrery-server";
 /** A repository's name on the host: one path segment, never `.git`-suffixed. */
 const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 /** A branch or tag, named in full, in characters that are one remote word. */
@@ -114,7 +114,7 @@ export async function bundleRepository(
   repo: string,
   refs: readonly string[],
 ): Promise<{ dir: string; path: string; sha256: string; size: number }> {
-  const dir = mkdtempSync(join(tmpdir(), "orca-repository-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-repository-"));
   const path = join(dir, "repository.bundle");
   try {
     const made = await git(["bundle", "create", "-q", path, ...refs], repo);
@@ -159,7 +159,7 @@ export async function pushRepository(
   const located = await run(transport, ["realpath", "-e", "--", SERVER_ROOT_FROM_HOME]);
   const root = located.stdout.trim();
   if (located.code !== 0 || !ROOT.test(root))
-    throw new RepositoryRefused("This machine is not an ORCA server yet: set it up first.");
+    throw new RepositoryRefused("This machine is not an Orrery server yet: set it up first.");
   const { hub, checkout } = hostRepositoryPaths(root, options.name);
   if ((await run(transport, ["git", "--version"])).code !== 0)
     throw new RepositoryRefused("git is not installed on the server. Install it there, then push again.");
@@ -170,7 +170,7 @@ export async function pushRepository(
   for (const parent of [`${root}/repos`, `${root}/checkouts`])
     if ((await run(transport, ["realpath", "-e", "--", parent])).stdout.trim() !== parent)
       throw new RepositoryRefused(
-        `${parent} on the server is not a directory of the ORCA server's own. Nothing was changed.`,
+        `${parent} on the server is not a directory of the Orrery server's own. Nothing was changed.`,
       );
   // An existing hub is used only if it is exactly that bare repository; a new one is made there.
   if ((await run(transport, ["test", "-e", hub])).code === 0) await assertHub(transport, hub);
@@ -332,7 +332,7 @@ export async function hostRepositories(transport: CourierTransport): Promise<Hos
   const located = await run(transport, ["realpath", "-e", "--", SERVER_ROOT_FROM_HOME], LIST_TIMEOUT_MS);
   const root = located.stdout.trim();
   if (located.code !== 0 || !ROOT.test(root) || root.split("/").includes(".."))
-    throw new RepositoryRefused("This machine is not an ORCA server yet: set it up first.");
+    throw new RepositoryRefused("This machine is not an Orrery server yet: set it up first.");
   for (const parent of [`${root}/repos`, `${root}/checkouts`]) {
     const resolved = await run(transport, ["realpath", "-e", "--", parent], LIST_TIMEOUT_MS);
     if (resolved.code !== 0 || resolved.stdout.trim() !== parent) return [];

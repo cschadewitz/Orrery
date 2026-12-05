@@ -1,7 +1,7 @@
 /** Additive Request admission, separate from explicit runs.start. Registered only when wired. */
 import { z } from "zod";
-import { SubmissionCommandSchema } from "@orca/core/schemas";
-import type { SubmissionResult } from "@orca/core";
+import { SubmissionCommandSchema } from "@orrery/core/schemas";
+import type { SubmissionResult } from "@orrery/core";
 
 export const REQUESTS_SUBMIT_METHOD = "requests.submit";
 export const REQUESTS_RECONCILE_METHOD = "requests.reconcile";

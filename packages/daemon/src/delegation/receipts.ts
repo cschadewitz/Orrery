@@ -48,7 +48,7 @@ import {
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
-import { RunOriginSchema } from "@orca/core";
+import { RunOriginSchema } from "@orrery/core";
 
 /** What a receipt is bound to; see the module comment. */
 export const DelegationBindingSchema = z

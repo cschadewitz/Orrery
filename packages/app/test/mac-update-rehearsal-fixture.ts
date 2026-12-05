@@ -8,12 +8,12 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import type { BrowserWindow, IpcMain } from "electron";
 import { vi, type Mock } from "vitest";
-import { PROTOCOL_VERSION } from "@orca/protocol";
+import { PROTOCOL_VERSION } from "@orrery/protocol";
 import { runtimeMaintenanceFixture, barrier } from "../../daemon/test/runtime-maintenance-fixture.js";
 import { DaemonClient } from "../src/client/daemon-client.js";
 import { LocalDaemonToken } from "../src/client/auth.js";
 import type { DaemonSubscription } from "../src/client/subscription.js";
-import type { OrcaBridge } from "../src/bridge.js";
+import type { OrreryBridge } from "../src/bridge.js";
 import { Workspace } from "../src/main/workspace.js";
 import { MacUpdateWindows } from "../src/main/mac-update-windows.js";
 import { MacUpdateGuards } from "../src/main/mac-update-guards.js";
@@ -101,7 +101,7 @@ export function macUpdateRehearsal(
 export async function macUpdateRehearsal(
   processFixture?: Awaited<ReturnType<typeof restartFixture>>,
 ): Promise<ProcessRehearsal> {
-  const root = await mkdtemp(join(tmpdir(), "orca-mac-update-rehearsal-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-mac-update-rehearsal-"));
   const f = await (processFixture ? Promise.resolve(undefined) : runtimeMaintenanceFixture()).catch(
     async (error: unknown) => {
       await rm(root, { recursive: true, force: true });
@@ -139,7 +139,7 @@ export async function macUpdateRehearsal(
       [join(dir, "flow.yaml"), await readFile(join(dir, "flow.yaml"))],
       [join(root, "preferences.json"), Buffer.from('{"density":"compact"}\n')],
       [join(root, "draft.txt"), Buffer.from("Synthetic unsent user draft\n")],
-      [join(dir, ".orca", "rehearsal-protected-state"), Buffer.from("Synthetic retained state\n")],
+      [join(dir, ".orrery", "rehearsal-protected-state"), Buffer.from("Synthetic retained state\n")],
     ]);
     for (const [path, bytes] of preserved) await writeFile(path, bytes, { mode: 0o600 });
     const tokenFile = processFixture?.old.ready.tokenFile ?? join(root, "owner.token");
@@ -202,7 +202,7 @@ export async function macUpdateRehearsal(
       identity,
       processId: pid,
       protocol: PROTOCOL_VERSION,
-      orcaVersion: "fixture",
+      orreryVersion: "fixture",
       capabilities: [],
     });
     const target = Object.freeze({
@@ -247,7 +247,7 @@ export async function macUpdateRehearsal(
       });
       all.push(native as unknown as BrowserWindow);
       windows.track(native as unknown as BrowserWindow);
-      let bridge!: OrcaBridge;
+      let bridge!: OrreryBridge;
       runInNewContext(preload, {
         exports: {},
         process: { platform: "darwin" },
@@ -259,7 +259,7 @@ export async function macUpdateRehearsal(
             invoke: async () => ({ ok: true, result: {} }),
           }),
           contextBridge: {
-            exposeInMainWorld: (_name: string, value: OrcaBridge) => {
+            exposeInMainWorld: (_name: string, value: OrreryBridge) => {
               bridge = value;
             },
           },
@@ -289,9 +289,9 @@ export async function macUpdateRehearsal(
         dropRelease: () => {
           dropRelease = true;
         },
-        forward: () => renderer.emit("orca:macUpdate.prepare", {}, messages.at(-1)),
+        forward: () => renderer.emit("orrery:macUpdate.prepare", {}, messages.at(-1)),
         ack: (value: unknown, senderFrame: unknown = contents.mainFrame) =>
-          ipc.emit("orca:macUpdate.prepared", { sender: contents, senderFrame }, value),
+          ipc.emit("orrery:macUpdate.prepared", { sender: contents, senderFrame }, value),
         replace: () => {
           contents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
           contents.mainFrame = { processId: id, routingId: 2 };
@@ -326,7 +326,7 @@ export async function macUpdateRehearsal(
       },
     });
     const identityBytes = await readFile(
-      processFixture?.identityPath ?? new URL("ORCA.app/Contents/Resources/orca-build.json", artifacts),
+      processFixture?.identityPath ?? new URL("Orrery.app/Contents/Resources/orrery-build.json", artifacts),
     );
     const files = new Map<string, Buffer>();
     for (const record of [...manifest.artifacts, ...manifest.evidence])
@@ -418,7 +418,7 @@ export async function macUpdateRehearsal(
             headers: { authorization: `Bearer ${await readFile(tokenFile, "utf8")}` },
             body: JSON.stringify({ kind: "request", id: 1, method, params }),
           });
-          return (await response.json()) as import("@orca/protocol").ResponseMessage;
+          return (await response.json()) as import("@orrery/protocol").ResponseMessage;
         }),
       ...(f ? { runtime: f.runtime } : {}),
       close,

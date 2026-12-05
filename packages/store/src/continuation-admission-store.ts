@@ -2,7 +2,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import type { RetryClaimStore } from "../../core/src/model/admission-retry.js";
 import type { ExecutionStore } from "./execution-store.js";
 import { withFileLock } from "./file-lock.js";
@@ -32,7 +32,7 @@ export interface ContinuationLocatorStore {
   /** Candidates only. An existing locator, retry phase or cached result is never acceptance. */
   batch(): Promise<ContinuationLocator[]>;
 }
-const unavailable = () => new OrcaError("RUN_STATE", "Continuation locator is unavailable");
+const unavailable = () => new OrreryError("RUN_STATE", "Continuation locator is unavailable");
 function parseLocator(value: unknown): ContinuationLocator {
   const parsed = LocatorSchema.safeParse(value);
   if (!parsed.success) throw unavailable();

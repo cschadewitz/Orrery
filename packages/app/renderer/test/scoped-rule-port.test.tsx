@@ -2,7 +2,7 @@
 /** Actual PermissionCard + scopedRulePort. Transport, approval, disclosure and managed owners are synthetic. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { SCOPED_PERMISSION_CONTRACTS, type ScopedPermissionMethod } from "@orca/protocol";
+import { SCOPED_PERMISSION_CONTRACTS, type ScopedPermissionMethod } from "@orrery/protocol";
 import { projectGuardDecision } from "../../../protocol/src/guard-decision-projection.js";
 import type { ScopedPermissionBridge } from "../../src/scoped-permission-bridge.js";
 import { PermissionCard } from "../src/attention/permission-card.js";
@@ -80,7 +80,7 @@ function fixture(
   fake.script({
     hello: async () => ({
       ok: true,
-      result: { protocol: { major: 1, minor: 0 }, orcaVersion: "synthetic", capabilities: [], identity: target },
+      result: { protocol: { major: 1, minor: 0 }, orreryVersion: "synthetic", capabilities: [], identity: target },
     }),
   });
   const calls: { method: ScopedPermissionMethod; params: Record<string, unknown> }[] = [];
@@ -596,7 +596,7 @@ it("changing the selected input while a choice is pending drops the late acknowl
 });
 
 it.each([
-  ["no identity", { ok: true, result: { protocol: { major: 1, minor: 0 }, orcaVersion: "x", capabilities: [] } }],
+  ["no identity", { ok: true, result: { protocol: { major: 1, minor: 0 }, orreryVersion: "x", capabilities: [] } }],
   ["failed hello", { ok: false, error: { code: "AUTH_FORBIDDEN", message: "PRIVATE_TOKEN_HINT" } }],
 ] as const)("unavailable authority (%s) sends no review and no choice", async (_name, hello) => {
   const f = fixture();

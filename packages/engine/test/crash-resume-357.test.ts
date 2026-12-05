@@ -9,7 +9,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { fileStores } from "@orca/store";
+import { fileStores } from "@orrery/store";
 import { previewRecovery, runLeaseResource } from "../src/index.js";
 import { childCommand } from "./child-command.js";
 import { CRASH_WORKFLOW, crashRuntime, executions } from "./crash-resume-fixture.js";
@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 async function fixture() {
-  const dir = await mkdtemp(join(tmpdir(), "orca-crash-resume-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-crash-resume-"));
   directories.push(dir);
   const effectsFile = join(dir, "effects.log");
   const runId = await crashRuntime(fileStores(dir), effectsFile).startRun({ workflowId: CRASH_WORKFLOW });

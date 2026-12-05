@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { OrcaError } from "@orca/core";
+import type { OrreryError } from "@orrery/core";
 import { openClaudeSdkSession, type AgentSession } from "../src/index.js";
 
 const STAND_IN = fileURLToPath(new URL("./fixtures/claude-sdk-stand-in.mjs", import.meta.url));
@@ -22,7 +22,7 @@ let claude: string;
 let logFile: string;
 const sessions: AgentSession[] = [];
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-claude-sdk-caps-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-claude-sdk-caps-")));
   claude = join(dir, "claude");
   logFile = join(dir, "stand-in.log");
   await writeFile(claude, `#!/bin/sh\nexec "${process.execPath}" "${STAND_IN}" "$@"\n`);
@@ -57,7 +57,7 @@ async function argv(): Promise<string[]> {
 const failure = (p: Promise<unknown>) =>
   p.then(
     () => undefined,
-    (e: unknown) => e as OrcaError,
+    (e: unknown) => e as OrreryError,
   );
 
 describe("turn and budget caps on the Claude Agent SDK route (#1138)", () => {
@@ -107,7 +107,7 @@ describe("turn and budget caps on the Claude Agent SDK route (#1138)", () => {
     const args = await argv();
     expect(args.some((a) => a.startsWith("--max-turns"))).toBe(false);
     expect(args.some((a) => a.startsWith("--max-budget-usd"))).toBe(false);
-    // A turn limit ORCA did not set is not reported as a cap (#1120's behaviour stands).
+    // A turn limit Orrery did not set is not reported as a cap (#1120's behaviour stands).
     expect((await session.prompt("maxturns")).stopReason).toBe("max_turn_requests");
   });
 });

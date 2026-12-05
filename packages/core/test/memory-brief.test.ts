@@ -6,7 +6,7 @@ import {
   estimateTokens,
   MEMORY_CORE_BUDGET_TOKENS,
   MemoryEntrySchema,
-  OrcaError,
+  OrreryError,
   type MemoryEntry,
   type MemoryEntryInput,
 } from "../src/index.js";
@@ -71,7 +71,7 @@ describe("composeBrief", () => {
     const core = Array.from({ length: 10 }, (_, i) =>
       entry({ id: `p${i}`, level: "L3", text: words, updatedAt: `2026-11-2${i}T00:00:00.000Z` }),
     );
-    expect(() => composeBrief(core, { now: NOW, strict: true })).toThrow(OrcaError);
+    expect(() => composeBrief(core, { now: NOW, strict: true })).toThrow(OrreryError);
     const brief = composeBrief(core, { now: NOW })!;
     expect(brief.omitted.core).toBeGreaterThan(0);
     expect(brief.text).toMatch(/\(\d+ pinned notes? left out: over budget\.\)$/);
@@ -120,7 +120,7 @@ describe("composeBrief", () => {
     expect(one?.omitted.core).toBe(1);
     expect(estimateTokens(one!.text)).toBeLessThanOrEqual(120);
     expect(() => composeBrief([pinned("a"), pinned("b")], { now: NOW, budgetTokens: 120, strict: true })).toThrow(
-      OrcaError,
+      OrreryError,
     );
   });
 });

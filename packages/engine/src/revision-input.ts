@@ -3,12 +3,12 @@ import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import {
-  OrcaError,
+  OrreryError,
   redactWorkflowInputSchema,
   RevisionCapabilitySchema,
   validateWorkflowInputs,
   type MutationActor,
-} from "@orca/core";
+} from "@orrery/core";
 import type { RegisteredRetryClaims } from "./admission-retry.js";
 import type {
   RevisionBoundaryView,
@@ -109,8 +109,8 @@ export interface RevisionServiceOptions {
   /** Trusted composition asserts an already-held runtime fence; it must never acquire one here. */
   assertRetryFence?: ((runId: string) => void) | undefined;
   access: RevisionAccess;
-  /** Integrator injects OrcaError(REVISION_STALE); that enum is reserved on the frozen branch. */
-  stale: () => OrcaError;
+  /** Integrator injects OrreryError(REVISION_STALE); that enum is reserved on the frozen branch. */
+  stale: () => OrreryError;
   now?: () => string;
 }
 
@@ -138,8 +138,8 @@ export function revisionCanonical(value: unknown): JsonValue {
   if (Buffer.byteLength(JSON.stringify(canonical)) > 262144) throw invalid();
   return canonical;
 }
-function invalid(): OrcaError {
-  return new OrcaError("WORKFLOW_INPUT_INVALID", "Invalid or oversized revision input");
+function invalid(): OrreryError {
+  return new OrreryError("WORKFLOW_INPUT_INVALID", "Invalid or oversized revision input");
 }
 function keys(value: unknown, required: string[], optional: string[] = []): asserts value is Record<string, unknown> {
   if (
@@ -263,7 +263,7 @@ export class RevisionInputService {
       authority.principalId !== this.opts.access.principalId ||
       authority.workspaceId !== this.opts.access.workspaceId
     )
-      throw new OrcaError("RUN_STATE", "Revision authority does not match the authenticated service");
+      throw new OrreryError("RUN_STATE", "Revision authority does not match the authenticated service");
     await authority.authorize(command);
     await this.opts.access.mutate(command.target.runId);
   }
@@ -274,7 +274,7 @@ export class RevisionInputService {
     tx: Pick<RevisionTransaction, "boundary" | "record">,
   ) {
     const boundary = await tx.boundary(command.target.destinationId);
-    if (!boundary) throw new OrcaError("NOT_SUPPORTED", "This input has no revision destination");
+    if (!boundary) throw new OrreryError("NOT_SUPPORTED", "This input has no revision destination");
     const old = boundary.currentRevisionId ? await tx.record(boundary.currentRevisionId) : undefined;
     const expected = replace
       ? (command as ReplacePendingRevisionCommand).expectedRevision
@@ -467,7 +467,7 @@ export class RevisionInputService {
 export async function exactRevision(
   tx: RevisionTransaction,
   target: PendingRevisionTarget,
-  stale: () => OrcaError,
+  stale: () => OrreryError,
 ): Promise<RevisionRecord> {
   const record = await tx.record(target.revisionId);
   if (
@@ -499,7 +499,7 @@ export interface RevisionLog {
 export class RunRevisionJournal implements RevisionJournal {
   constructor(
     private readonly log: RevisionLog,
-    private readonly stale: () => OrcaError,
+    private readonly stale: () => OrreryError,
   ) {}
   withRun<T>(runId: string, work: (tx: RevisionTransaction) => Promise<T>): Promise<T> {
     return this.log.withRun(runId, async () => {
@@ -611,7 +611,7 @@ export function registerRevisionInputOperation<C extends RevisionCommand | Repla
           : receipt.target.expectedRevision !== command.expectedRevision ||
             receipt.attemptId !== command.target.attemptId)
       )
-        throw new OrcaError(
+        throw new OrreryError(
           "RUN_STATE",
           "Revision receipt is uncertain; its authoritative marker is unavailable or inconsistent",
           { reason: "revision-publication-uncertain", operationId },
@@ -626,7 +626,7 @@ export function createRevisionInputServices(options: Omit<RevisionServiceOptions
   const scope = new AsyncLocalStorage<RevisionAccess>();
   const current = (): RevisionAccess => {
     const access = scope.getStore();
-    if (!access) throw new OrcaError("RUN_STATE", "Revision operation has no authenticated scope");
+    if (!access) throw new OrreryError("RUN_STATE", "Revision operation has no authenticated scope");
     return access;
   };
   const service = new RevisionInputService({

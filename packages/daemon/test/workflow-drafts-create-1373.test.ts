@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
-import type { ConfigApplyResult } from "@orca/protocol";
+import type { ConfigApplyResult } from "@orrery/protocol";
 import { ConfigModel } from "../src/config-model.js";
 import { coveredBy, createTarget, WorkflowDraftService, type DraftCaller } from "../src/workflow-drafts.js";
 
@@ -51,11 +51,11 @@ const casey = caller("casey");
 const robin = caller("robin");
 
 async function fixture(options: { config?: string; activation?: "applied" | "invalid"; reject?: boolean } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-workflow-create-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-workflow-create-"));
   dirs.push(dir);
   await mkdir(join(dir, "workflows"));
   await writeFile(
-    join(dir, "orca.config.yaml"),
+    join(dir, "orrery.config.yaml"),
     options.config ??
       "workflows: ['workflows/*.yaml']\ntemplates: []\nagents:\n  - { id: claude, command: claude-agent-acp }\n",
   );
@@ -136,7 +136,7 @@ describe("where a new workflow goes", () => {
   });
 
   it("refuses a managed release", () => {
-    expect(createTarget(["${ORCA_RELEASE}/workflows/*.yaml"], "/c")).toEqual({
+    expect(createTarget(["${ORRERY_RELEASE}/workflows/*.yaml"], "/c")).toEqual({
       reason: "Workflows from a managed release are read-only here.",
     });
   });
@@ -226,7 +226,7 @@ describe("creating a workflow", () => {
   });
 
   it("is read-only for a managed release", async () => {
-    const f = await fixture({ config: "workflows: ['${ORCA_RELEASE}/workflows/*.yaml']\ntemplates: []\n" });
+    const f = await fixture({ config: "workflows: ['${ORRERY_RELEASE}/workflows/*.yaml']\ntemplates: []\n" });
     await expect(f.service.create({ workflowId: "x", name: "X" }, casey)).rejects.toThrow(/managed release/);
     expect(await f.service.listNew(casey)).toEqual({
       reason: "Workflows from a managed release are read-only here.",
@@ -320,7 +320,7 @@ describe("a never-published draft", () => {
     expect(await exists(join(f.dir, "workflows", "fresh.yaml"))).toBe(false);
 
     // Once the folder is added, the same draft publishes.
-    await writeFile(join(f.dir, "orca.config.yaml"), "workflows: ['first-run/workflow.yaml', 'workflows/*.yaml']\n");
+    await writeFile(join(f.dir, "orrery.config.yaml"), "workflows: ['first-run/workflow.yaml', 'workflows/*.yaml']\n");
     expect((await f.service.get("fresh", casey)).draft).toMatchObject({ created: { covered: true } });
     expect((await publish(f.service, "fresh")).result.version).toBe("1");
   });
@@ -380,7 +380,7 @@ describe("a never-published draft", () => {
 
   it("refuses a folder that leaves the configuration directory through a symlink, creating nothing", async () => {
     const f = await fixture({ config: "workflows: ['flows/*.yaml']\ntemplates: []\n" });
-    const outside = await mkdtemp(join(tmpdir(), "orca-workflow-outside-"));
+    const outside = await mkdtemp(join(tmpdir(), "orrery-workflow-outside-"));
     dirs.push(outside);
     await symlink(outside, join(f.dir, "flows"));
     await f.service.create({ workflowId: "fresh", name: "Fresh" }, casey);
@@ -399,7 +399,7 @@ describe("a never-published draft", () => {
   it("treats an absolute pattern inside the configuration directory as covering, whatever the working directory", async () => {
     const g = await fixture();
     const absolute = join(g.dir, "flows", "*.yaml").replaceAll("\\", "/");
-    await writeFile(join(g.dir, "orca.config.yaml"), `workflows: [${JSON.stringify(absolute)}]\ntemplates: []\n`);
+    await writeFile(join(g.dir, "orrery.config.yaml"), `workflows: [${JSON.stringify(absolute)}]\ntemplates: []\n`);
     expect(process.cwd()).not.toBe(g.dir);
     expect((await g.service.listNew(casey)).target).toEqual({ folder: "flows", covered: true });
     const draft = await g.service.create({ workflowId: "fresh", name: "Fresh" }, casey);
@@ -412,7 +412,7 @@ describe("a never-published draft", () => {
 
   it("refuses a layout folder that leaves the configuration directory through a symlink, writing nothing", async () => {
     const f = await fixture();
-    const outside = await mkdtemp(join(tmpdir(), "orca-workflow-outside-"));
+    const outside = await mkdtemp(join(tmpdir(), "orrery-workflow-outside-"));
     dirs.push(outside);
     await rm(join(f.dir, "workflows", ".layout"), { recursive: true });
     await symlink(outside, join(f.dir, "workflows", ".layout"));
@@ -426,7 +426,7 @@ describe("a never-published draft", () => {
 
   it("refuses a drafts folder that leaves the configuration directory through a symlink, writing nothing", async () => {
     const f = await fixture();
-    const outside = await mkdtemp(join(tmpdir(), "orca-workflow-outside-"));
+    const outside = await mkdtemp(join(tmpdir(), "orrery-workflow-outside-"));
     dirs.push(outside);
     await mkdir(join(outside, "new"));
     await symlink(outside, join(f.dir, ".drafts"));
@@ -559,7 +559,7 @@ describe("a workflow from a starter (#1377)", () => {
     const f = await fixture({ config: "workflows: ['workflows/*.yaml']\ntemplates: ['templates/**/*.md']\n" });
     const service = f.service as unknown as { options: { validationContext: () => unknown } };
     service.options.validationContext = () => ({ hasTemplate: () => false, hasAgent: () => true });
-    const outside = await mkdtemp(join(tmpdir(), "orca-workflow-outside-"));
+    const outside = await mkdtemp(join(tmpdir(), "orrery-workflow-outside-"));
     dirs.push(outside);
     await writeFile(join(outside, "plan.md"), "---\nid: sdlc/plan\n---\nOutside.\n");
     await mkdir(join(f.dir, "templates"));

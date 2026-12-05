@@ -5,21 +5,21 @@
  * coding agents: a Node WebSocket server wraps provider CLIs (Codex, Claude
  * Code, Cursor, OpenCode, ...) and exposes an event-sourced orchestration
  * model (projects -> threads -> turns -> checkpoints). It is not an ACP client
- * or agent, so ORCA talks to it through its WebSocket RPC instead of stdio.
+ * or agent, so Orrery talks to it through its WebSocket RPC instead of stdio.
  *
- * This adapter implements ORCA's AgentSession on top of a T3 thread:
+ * This adapter implements Orrery's AgentSession on top of a T3 thread:
  *   prompt()  -> thread.turn.start, then wait for the turn to reach a terminal state
  *   updates   -> thread.message-sent / thread.activity-appended mapped to ACP-like summaries
  *   cancel()  -> thread.turn.interrupt
  *
  * What is deliberately left open (see docs/INTEGRATIONS.md):
  *   - the concrete WebSocket transport (Effect RPC envelope, auth) - implement T3CodeRpc
- *   - workspace mapping: T3 creates a worktree per thread; ORCA's WorkspaceProvider
+ *   - workspace mapping: T3 creates a worktree per thread; Orrery's WorkspaceProvider
  *     should read `thread.meta-updated.worktreePath` to point later steps at it.
  */
 import { randomUUID } from "node:crypto";
-import type { AgentSession, OpenSessionOptions, SessionUpdateEvent, TurnResult } from "@orca/agents";
-import { newId, OrcaError, type AgentUpdateSummary } from "@orca/core";
+import type { AgentSession, OpenSessionOptions, SessionUpdateEvent, TurnResult } from "@orrery/agents";
+import { newId, OrreryError, type AgentUpdateSummary } from "@orrery/core";
 import { T3_WS_METHODS, type T3CodeRpc, type T3ModelSelection, type T3ThreadEvent } from "./contracts.js";
 
 export interface T3CodeSessionOptions {
@@ -40,7 +40,7 @@ export async function openT3CodeSession(
     type: "thread.create",
     threadId,
     projectId: o.projectId,
-    title: o.title ?? `orca ${base.agent.id}`,
+    title: o.title ?? `orrery ${base.agent.id}`,
     modelSelection: o.modelSelection,
     runtimeMode,
   });
@@ -96,13 +96,13 @@ export async function openT3CodeSession(
     // A T3 thread's model is chosen by `modelSelection` at turn start, not through ACP config options.
     configOptions: [],
     async setConfigOption(configId) {
-      throw new OrcaError("AGENT_PROTOCOL", `T3 Code threads have no session config option '${configId}'`, {
+      throw new OrreryError("AGENT_PROTOCOL", `T3 Code threads have no session config option '${configId}'`, {
         configId,
       });
     },
     closed,
     async prompt(input, options = {}) {
-      if (turnWaiter) throw new OrcaError("RUN_STATE", "a turn is already active on this T3 thread");
+      if (turnWaiter) throw new OrreryError("RUN_STATE", "a turn is already active on this T3 thread");
       const text = typeof input === "string" ? input : input.map((b) => (b.type === "text" ? b.text : "")).join("\n");
       const started = now();
       const result = new Promise<TurnResult>((resolve) => (turnWaiter = { resolve, started }));
@@ -161,9 +161,9 @@ function toSummary(e: T3ThreadEvent): AgentUpdateSummary | undefined {
 export class UnimplementedT3CodeRpc implements T3CodeRpc {
   constructor(readonly url: string) {}
   async call<T>(): Promise<T> {
-    throw new OrcaError("NOT_SUPPORTED", `T3 Code WebSocket transport for ${this.url} is not implemented yet`);
+    throw new OrreryError("NOT_SUPPORTED", `T3 Code WebSocket transport for ${this.url} is not implemented yet`);
   }
   subscribe(): () => void {
-    throw new OrcaError("NOT_SUPPORTED", `T3 Code WebSocket transport for ${this.url} is not implemented yet`);
+    throw new OrreryError("NOT_SUPPORTED", `T3 Code WebSocket transport for ${this.url} is not implemented yet`);
   }
 }

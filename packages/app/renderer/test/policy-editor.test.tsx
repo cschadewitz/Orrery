@@ -16,7 +16,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { PermissionPolicyFileSchema, type ConfigSetParams, type RecordedPermissionRule } from "@orca/protocol";
+import { PermissionPolicyFileSchema, type ConfigSetParams, type RecordedPermissionRule } from "@orrery/protocol";
 import { ConfigProvider } from "../src/config/config-context.js";
 import { PolicyPanel } from "../src/config/policy-editor.js";
 import {
@@ -529,11 +529,11 @@ describe("the policy editor", () => {
     disk.write((doc) => withRules(doc, "claude", [...rulesOf(doc, "claude"), ignored]), { push: false });
     renderPanel();
     const rows = await grants();
-    expect(rows[2]!.textContent).toContain("Ignored by ORCA: allow execute");
+    expect(rows[2]!.textContent).toContain("Ignored by Orrery: allow execute");
     expect(rows[2]!.textContent).toContain("This sidecar allow is ignored");
     const description = document.getElementById(rows[2]!.getAttribute("aria-describedby")!);
     expect(description?.textContent).toContain("Saving keeps the rule but does not make it effective");
-    expect(rows[0]!.textContent).not.toContain("Ignored by ORCA");
+    expect(rows[0]!.textContent).not.toContain("Ignored by Orrery");
     fireEvent.change(field(rows[0]!, "Path prefix"), { target: { value: "packages" } });
     fireEvent.click(await screen.findByRole("button", { name: "Save" }));
     await settled();
@@ -545,15 +545,15 @@ describe("the policy editor", () => {
     const view = renderPanel();
     const row = (await grants())[0]!;
     fireEvent.change(field(row, "Path prefix"), { target: { value: "" } });
-    expect(row.textContent).toContain("Ignored by ORCA");
+    expect(row.textContent).toContain("Ignored by Orrery");
     expect(callsTo("config.set")).toBe(0);
     view.close();
     view.reopen();
     const held = (await grants())[0]!;
-    expect(held.textContent).toContain("Ignored by ORCA");
+    expect(held.textContent).toContain("Ignored by Orrery");
     expect(field(held, "Path prefix").value).toBe("");
     fireEvent.change(field(held, "Path prefix"), { target: { value: "src/index.ts" } });
-    expect(held.textContent).not.toContain("Ignored by ORCA");
+    expect(held.textContent).not.toContain("Ignored by Orrery");
   });
 
   it("shows the configured rules read-only without a settings draft, and the written ones editable, in evaluation order", async () => {
@@ -580,11 +580,11 @@ describe("the policy editor", () => {
     expect((await panel()).textContent).toContain("Anything no rule matches: allow.");
   });
 
-  it("shows ORCA's defaults as their own group, read-only and with nowhere to edit them", async () => {
+  it("shows Orrery's defaults as their own group, read-only and with nowhere to edit them", async () => {
     renderPanel();
     await panel();
 
-    const defaults = await screen.findByRole("region", { name: "ORCA's defaults" });
+    const defaults = await screen.findByRole("region", { name: "Orrery's defaults" });
     const rows = within(defaults).getAllByRole("listitem");
     expect(rows).toHaveLength(1);
     expect(rows[0]!.textContent).toContain("allow read in the workspace");
@@ -600,7 +600,7 @@ describe("the policy editor", () => {
   });
 
   it("says nothing about the fallthrough for an agent the effective policy does not name", async () => {
-    /* The sidecar is readable and the panel opens, but ORCA has not said what this agent
+    /* The sidecar is readable and the panel opens, but Orrery has not said what this agent
        does when no rule matches — and "ask" would be the panel inventing it (rule 12). */
     renderPanel("ghost");
     const aside = await screen.findByRole("complementary", { name: "Permissions for ghost" });
@@ -620,7 +620,7 @@ describe("the policy editor", () => {
     expect(help.textContent).toContain("matches anywhere in the title");
   });
 
-  it("says that ORCA cannot count auto-approvals rather than showing a number", async () => {
+  it("says that Orrery cannot count auto-approvals rather than showing a number", async () => {
     renderPanel();
     expect((await panel()).textContent).toContain("no running total is kept");
   });
@@ -656,10 +656,10 @@ describe("the policy editor", () => {
     const written = await grants();
 
     // Status colour is the only saturation a resting screen carries (the brand book).
-    expect(aside.querySelector(".orca-btn--danger")).toBeNull();
+    expect(aside.querySelector(".orrery-btn--danger")).toBeNull();
     for (const grant of written) {
       const remove = within(grant).getByRole("button", { name: /^Remove grant / });
-      expect(remove.className).not.toContain("orca-btn--danger");
+      expect(remove.className).not.toContain("orrery-btn--danger");
       expect(grant.textContent).not.toContain("✕");
     }
   });
@@ -832,14 +832,14 @@ describe("the policy editor", () => {
     fireEvent.click(discard);
     // The newer draft becomes a wildcard while the earlier, narrowed save is in flight.
     fireEvent.change(field((await grants())[0]!, "Path prefix"), { target: { value: "" } });
-    expect((await grants())[0]!.textContent).toContain("Ignored by ORCA");
+    expect((await grants())[0]!.textContent).toContain("Ignored by Orrery");
 
     release();
     await waitFor(() => expect(onDiskFor(disk.text, "claude")[0]!.match.pathPrefix).toBe("packages"));
     await settled();
     // What was typed after Save is still the draft, one change over what was written.
     expect(field((await grants())[0]!, "Path prefix").value).toBe("");
-    expect((await grants())[0]!.textContent).toContain("Ignored by ORCA");
+    expect((await grants())[0]!.textContent).toContain("Ignored by Orrery");
     const after = await screen.findByRole("group", { name: "Unsaved configuration changes" });
     expect(after.textContent).toContain("1 change");
 
@@ -870,7 +870,7 @@ describe("the policy editor", () => {
         at: AS_OF,
         document: "permissions",
         revision: "after-always",
-        path: "/workspace/orca.permissions.json",
+        path: "/workspace/orrery.permissions.json",
       },
     });
 
@@ -973,7 +973,7 @@ describe("where focus goes when a grant leaves", () => {
         at: AS_OF,
         document: "permissions",
         revision: "rewritten",
-        path: "/workspace/orca.permissions.json",
+        path: "/workspace/orrery.permissions.json",
       },
     });
   }

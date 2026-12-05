@@ -31,7 +31,7 @@ nodes:
     template: sdlc/plan
     produces:
       - kind: intent
-        path: ".orca/work/{{ workItem.slug }}/intent.md"
+        path: ".orrery/work/{{ workItem.slug }}/intent.md"
         validate: { requiredFields: [status], minBodyLength: 40 }
 
   design:
@@ -42,7 +42,7 @@ nodes:
     inputs: [{ kind: intent }]
     produces:
       - kind: spec
-        path: ".orca/work/{{ workItem.slug }}/spec.md"
+        path: ".orrery/work/{{ workItem.slug }}/spec.md"
         validate: { requiredFields: [status, risk], fieldValues: { risk: [low, medium, high] }, minBodyLength: 80 }
 
   spec-gate:
@@ -73,9 +73,9 @@ nodes:
       - { name: review, required: false }
     produces:
       - kind: plan
-        path: ".orca/work/{{ workItem.slug }}/plan.md"
+        path: ".orrery/work/{{ workItem.slug }}/plan.md"
       - kind: implementation
-        path: ".orca/work/{{ workItem.slug }}/implementation.md"
+        path: ".orrery/work/{{ workItem.slug }}/implementation.md"
         validate: { requiredFields: [status, branch] }
     completion: { mode: turn-end, maxFollowUps: 2, maxAttempts: 2 }
 
@@ -88,7 +88,7 @@ nodes:
     produces:
       - kind: test-report
         name: testReport
-        path: ".orca/work/{{ workItem.slug }}/test-report.md"
+        path: ".orrery/work/{{ workItem.slug }}/test-report.md"
         validate: { requiredFields: [status, passed] }
 
   tests-passed:
@@ -110,7 +110,7 @@ nodes:
     inputs: [{ kind: spec }, { kind: implementation }, { name: testReport }]
     produces:
       - kind: review
-        path: ".orca/work/{{ workItem.slug }}/review.md"
+        path: ".orrery/work/{{ workItem.slug }}/review.md"
         validate: { requiredFields: [status, verdict], fieldValues: { verdict: [approve, changes-requested] } }
 
   # JEV: three narrow judgments over the four artifacts the review stage produced and consumed.
@@ -187,7 +187,7 @@ nodes:
     produces:
       - kind: deploy-report
         name: deployReport
-        path: ".orca/work/{{ workItem.slug }}/deploy-report.md"
+        path: ".orrery/work/{{ workItem.slug }}/deploy-report.md"
         validate: { requiredFields: [status] }
 
   delivery-status:

@@ -99,8 +99,8 @@ warn` passes them with a warning; `unknown: reject` refuses the launch. Choose `
 only for a workflow that is never a subworkflow of another, or whose parents carry no
 vars it does not declare.
 
-`validateWorkflowInputs(definition, suppliedVars)` in `@orca/core` (and
-`@orca/core/schemas`) is the one implementation; admission and preflight both call it. It
+`validateWorkflowInputs(definition, suppliedVars)` in `@orrery/core` (and
+`@orrery/core/schemas`) is the one implementation; admission and preflight both call it. It
 returns `{ validation: { ok, errors, warnings }, vars }`, where `vars` is empty when
 `ok` is false.
 
@@ -138,7 +138,7 @@ admitted fresh.
 ## Revisions and the same-version rule
 
 A **revision** is `sha256:` plus the SHA-256 of the definition's canonical JSON (object
-keys sorted, `undefined` members dropped), from `workflowRevision` in `@orca/engine`. It
+keys sorted, `undefined` members dropped), from `workflowRevision` in `@orrery/engine`. It
 covers everything in the definition, including the schema, defaults and vars. Version
 text alone is not identity, because a file can change without its `version` changing. The
 server computes it; a client never supplies a definition.
@@ -160,7 +160,7 @@ the complete configuration and template snapshot is #332.
 
 ## Preflight: `workflows.validateInputs`
 
-Reserved in `@orca/protocol` (`WORKFLOWS_VALIDATE_INPUTS_METHOD`). It is not yet
+Reserved in `@orrery/protocol` (`WORKFLOWS_VALIDATE_INPUTS_METHOD`). It is not yet
 registered or advertised; authorization (#328) and wiring land at integration.
 
 ```text

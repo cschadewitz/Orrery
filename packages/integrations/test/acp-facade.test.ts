@@ -1,6 +1,6 @@
 /**
  * Proxy mode: an ACP *client* (standing in for Kepler / Zed) drives
- * ORCA as an ACP *agent*, in-process via the SDK's app-to-app connection. ORCA
+ * Orrery as an ACP *agent*, in-process via the SDK's app-to-app connection. Orrery
  * in turn drives the scripted agent through a real subprocess.
  */
 import { mkdtemp, rm } from "node:fs/promises";
@@ -9,11 +9,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as acp from "@agentclientprotocol/sdk";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { AgentRegistry, LocalHost } from "@orca/agents";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
 import {
   AgentSpecSchema,
   loadTemplates,
-  parseOrcaConfig,
+  parseOrreryConfig,
   parsePromptTemplate,
   parseWorkflow,
   readJsonl,
@@ -21,11 +21,11 @@ import {
   TemplateRegistry,
   WorkflowRegistry,
   type SessionConfigOption,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, ProgramService } from "@orca/engine";
-import { buildConfigOptions, OrcaAcpAgent } from "@orca/integrations";
-import { memoryStores } from "@orca/store";
-import { scriptedAgentSpec } from "@orca/testing";
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, ProgramService } from "@orrery/engine";
+import { buildConfigOptions, OrreryAcpAgent } from "@orrery/integrations";
+import { memoryStores } from "@orrery/store";
+import { scriptedAgentSpec } from "@orrery/testing";
 
 const REPO_ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..");
 
@@ -44,7 +44,7 @@ nodes:
     type: agent
     agent: scripted
     prompt: "Write the spec."
-    produces: [{ kind: spec, path: ".orca/spec.md", validate: { requiredFields: [status] } }]
+    produces: [{ kind: spec, path: ".orrery/spec.md", validate: { requiredFields: [status] } }]
   gate: { type: gate, question: "Ship it?", options: [ship, hold] }
   done: { type: end }
   held: { type: end, outcome: failure }
@@ -90,12 +90,12 @@ async function setup(
   promptLog?: string,
   shippedTemplates = false,
 ): Promise<{ dir: string; orchestrator: Orchestrator }> {
-  const dir = await mkdtemp(join(tmpdir(), "orca-facade-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-facade-"));
   dirs.push(dir);
   const workflows = new WorkflowRegistry();
   for (const y of [MINI, ...NESTED]) workflows.register(parseWorkflow(y));
   const templates = shippedTemplates
-    ? await loadTemplates(parseOrcaConfig({}).templates, REPO_ROOT)
+    ? await loadTemplates(parseOrreryConfig({}).templates, REPO_ROOT)
     : new TemplateRegistry();
   if (!shippedTemplates) templates.register(parsePromptTemplate("---\nid: x\n---\nunused"));
   const orchestrator = new Orchestrator({
@@ -116,11 +116,11 @@ async function setup(
   return { dir, orchestrator };
 }
 
-describe("ORCA as an ACP agent", () => {
+describe("Orrery as an ACP agent", () => {
   it("turns a prompt into a workflow run and streams plan / artifact / permission updates upstream", async () => {
     const { dir, orchestrator } = await setup();
-    const facade = new OrcaAcpAgent({ orchestrator, program: new ProgramService(orchestrator) });
-    const agentApp = facade.register(acp.agent({ name: "orca-under-test" }));
+    const facade = new OrreryAcpAgent({ orchestrator, program: new ProgramService(orchestrator) });
+    const agentApp = facade.register(acp.agent({ name: "orrery-under-test" }));
 
     const updates: acp.SessionUpdate[] = [];
     const permissionRequests: acp.RequestPermissionRequest[] = [];
@@ -139,7 +139,7 @@ describe("ORCA as an ACP agent", () => {
           protocolVersion: acp.PROTOCOL_VERSION,
           clientCapabilities: {},
         });
-        expect(init.agentInfo?.name).toBe("orca");
+        expect(init.agentInfo?.name).toBe("orrery");
         const { sessionId } = await ctx.request(acp.methods.agent.session.new, { cwd: dir, mcpServers: [] });
         return ctx.request(acp.methods.agent.session.prompt, {
           sessionId,
@@ -169,7 +169,7 @@ describe("ORCA as an ACP agent", () => {
     const artifact = Object.values(state.artifacts).find((a) => a.kind === "spec")!;
     expect((artifactCalls[0] as { locations?: { path: string }[] }).locations?.[0]?.path).toBe(artifact.path);
     expect(artifact.path?.replaceAll("\\", "/")).toContain(
-      `/.orca-attempts/${state.run.id}/${artifact.producedBy.stepRunId}/spec.md`,
+      `/.orrery-attempts/${state.run.id}/${artifact.producedBy.stepRunId}/spec.md`,
     );
     // Agent chatter was relayed as message chunks.
     const text = updates
@@ -183,8 +183,8 @@ describe("ORCA as an ACP agent", () => {
 
   it("routes each concurrent session's gates to its own client, including gates raised in child runs", async () => {
     const { dir, orchestrator } = await setup();
-    const facade = new OrcaAcpAgent({ orchestrator, program: new ProgramService(orchestrator) });
-    const agentApp = facade.register(acp.agent({ name: "orca-under-test" }));
+    const facade = new OrreryAcpAgent({ orchestrator, program: new ProgramService(orchestrator) });
+    const agentApp = facade.register(acp.agent({ name: "orrery-under-test" }));
 
     const permissionRequests: acp.RequestPermissionRequest[] = [];
     const textBySession = new Map<string, string>();
@@ -233,8 +233,8 @@ describe("ORCA as an ACP agent", () => {
       .map((p) => ({ sessionId: p.sessionId, question: p.toolCall.title ?? "" }))
       .sort((x, y) => x.question.localeCompare(y.question));
     expect(routed).toEqual([
-      { sessionId: sessions.b, question: "[orca decision] Ship child?" },
-      { sessionId: sessions.a, question: "[orca decision] Ship it?" },
+      { sessionId: sessions.b, question: "[orrery decision] Ship child?" },
+      { sessionId: sessions.a, question: "[orrery decision] Ship it?" },
     ]);
     // Both runs took the "ship" branch their own client chose, and each session only heard about its own run.
     expect(textBySession.get(sessions.a!)).toMatch(/Starting Mini[\s\S]*completed \(success\)/);
@@ -264,8 +264,8 @@ describe("session config options (#188)", () => {
     agent: { configOptions?: SessionConfigOption[]; promptLog?: string; shippedTemplates?: boolean } = {},
   ): Promise<{ result: T; orchestrator: Orchestrator; updates: acp.SessionUpdate[] }> {
     const { orchestrator } = await setup(agent.configOptions, agent.promptLog, agent.shippedTemplates);
-    const agentApp = new OrcaAcpAgent({ orchestrator, program: new ProgramService(orchestrator) }).register(
-      acp.agent({ name: "orca-under-test" }),
+    const agentApp = new OrreryAcpAgent({ orchestrator, program: new ProgramService(orchestrator) }).register(
+      acp.agent({ name: "orrery-under-test" }),
     );
     const updates: acp.SessionUpdate[] = [];
     const result = await acp
@@ -291,48 +291,48 @@ describe("session config options (#188)", () => {
   it("returns every option with its default in session/new, and no boolean without the capability", async () => {
     const { result } = await drive({}, async (ctx) => open(ctx));
     expect(current(result.configOptions ?? [])).toEqual({
-      "orca/workflow": "orca:request",
-      "orca/item-workflow": "orca:default",
-      "orca/agent.builder": "orca:default",
-      "orca/model": "orca:default",
-      "orca/template-pack": "orca:default",
+      "orrery/workflow": "orrery:request",
+      "orrery/item-workflow": "orrery:default",
+      "orrery/agent.builder": "orrery:default",
+      "orrery/model": "orrery:default",
+      "orrery/template-pack": "orrery:default",
     });
-    const workflow = result.configOptions!.find((o) => o.id === "orca/workflow")!;
+    const workflow = result.configOptions!.find((o) => o.id === "orrery/workflow")!;
     expect(workflow).toMatchObject({ category: "mode" });
     expect(workflow.type === "select" && workflow.options.map((o) => ("value" in o ? o.value : o.group))).toEqual([
-      "orca:request",
+      "orrery:request",
       "mini",
       "nested-child",
       "nested",
     ]);
-    expect(result.configOptions!.find((o) => o.id === "orca/model")).toMatchObject({ category: "model" });
+    expect(result.configOptions!.find((o) => o.id === "orrery/model")).toMatchObject({ category: "model" });
     expect(workflow.description).toContain("applies to the next run");
   });
 
   it("offers boolean options only when the client advertises them", async () => {
     const { result } = await drive({ session: { configOptions: { boolean: {} } } }, async (ctx) => open(ctx));
-    expect(result.configOptions?.find((o) => o.id === "orca/use-client-cwd")).toMatchObject({
+    expect(result.configOptions?.find((o) => o.id === "orrery/use-client-cwd")).toMatchObject({
       type: "boolean",
       currentValue: true,
     });
   });
 
   it("records each choice, returns the complete list, and starts the next run with those overrides", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-facade-cfg-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-facade-cfg-"));
     dirs.push(dir);
     const { result, orchestrator, updates } = await drive({}, async (ctx, seen) => {
       const { sessionId } = await open(ctx, dir);
       const lists = [
-        await set(ctx, sessionId, "orca/item-workflow", "nested"),
-        await set(ctx, sessionId, "orca/agent.builder", "scripted"),
-        await set(ctx, sessionId, "orca/model", "orca:default"),
-        await set(ctx, sessionId, "orca/template-pack", "orca:default"),
-        await set(ctx, sessionId, "orca/workflow", "mini"),
+        await set(ctx, sessionId, "orrery/item-workflow", "nested"),
+        await set(ctx, sessionId, "orrery/agent.builder", "scripted"),
+        await set(ctx, sessionId, "orrery/model", "orrery:default"),
+        await set(ctx, sessionId, "orrery/template-pack", "orrery:default"),
+        await set(ctx, sessionId, "orrery/workflow", "mini"),
       ];
-      await expect(set(ctx, sessionId, "orca/workflow", "nope")).rejects.toMatchObject({
-        data: { configId: "orca/workflow" },
+      await expect(set(ctx, sessionId, "orrery/workflow", "nope")).rejects.toMatchObject({
+        data: { configId: "orrery/workflow" },
       });
-      await expect(set(ctx, sessionId, "orca/nope", "x")).rejects.toBeDefined();
+      await expect(set(ctx, sessionId, "orrery/nope", "x")).rejects.toBeDefined();
       for (const list of lists) expect(list.configOptions).toHaveLength(5);
       await vi.waitFor(() =>
         expect(
@@ -350,11 +350,11 @@ describe("session config options (#188)", () => {
       return { lists, prompted };
     });
     expect(current(result.lists.at(-1)!.configOptions)).toEqual({
-      "orca/workflow": "mini",
-      "orca/item-workflow": "nested",
-      "orca/agent.builder": "scripted",
-      "orca/model": "orca:default",
-      "orca/template-pack": "orca:default",
+      "orrery/workflow": "mini",
+      "orrery/item-workflow": "nested",
+      "orrery/agent.builder": "scripted",
+      "orrery/model": "orrery:default",
+      "orrery/template-pack": "orrery:default",
     });
     expect(result.prompted.stopReason).toBe("end_turn");
     const [summary] = await orchestrator.listRunSummaries();
@@ -366,7 +366,7 @@ describe("session config options (#188)", () => {
   }, 60_000);
 
   it("gives a client that never sets an option today's behaviour: no overrides recorded", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-facade-cfg-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-facade-cfg-"));
     dirs.push(dir);
     const { orchestrator } = await drive({}, async (ctx) => {
       const { sessionId } = await open(ctx, dir);
@@ -382,9 +382,9 @@ describe("session config options (#188)", () => {
   }, 60_000);
 
   it("discovers an agent's models from its first session and records the chosen one as overrides.model (#189)", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-facade-models-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-facade-models-"));
     dirs.push(dir);
-    const promptLog = join(dir, ".orca-test", "prompts.jsonl");
+    const promptLog = join(dir, ".orrery-test", "prompts.jsonl");
     const downstream: SessionConfigOption[] = [
       {
         type: "select",
@@ -423,14 +423,14 @@ describe("session config options (#188)", () => {
       {},
       async (ctx, seen) => {
         const { sessionId, configOptions } = await open(ctx, dir);
-        const before = configOptions!.find((o) => o.id === "orca/model");
+        const before = configOptions!.find((o) => o.id === "orrery/model");
         await run(ctx, sessionId);
         await vi.waitFor(() => expect(seen.some((u) => u.sessionUpdate === "config_option_update")).toBe(true));
         const update = seen.find((u) => u.sessionUpdate === "config_option_update") as {
           configOptions: acp.SessionConfigOption[];
         };
-        await set(ctx, sessionId, "orca/model", "scripted/deep");
-        await set(ctx, sessionId, "orca/scripted/effort", "high");
+        await set(ctx, sessionId, "orrery/model", "scripted/deep");
+        await set(ctx, sessionId, "orrery/scripted/effort", "high");
         await run(ctx, sessionId);
         return { before, after: update.configOptions };
       },
@@ -438,20 +438,20 @@ describe("session config options (#188)", () => {
     );
     // Nothing declared, nothing run: only the placeholder.
     expect(result.before?.type === "select" && result.before.options).toEqual([
-      { value: "orca:default", name: "Agent default" },
+      { value: "orrery:default", name: "Agent default" },
     ]);
-    const model = result.after.find((o) => o.id === "orca/model");
+    const model = result.after.find((o) => o.id === "orrery/model");
     expect(model?.type === "select" && model.options.map((o) => ("value" in o ? o.value : o.group))).toEqual([
-      "orca:default",
+      "orrery:default",
       "scripted/fast",
       "scripted/deep",
     ]);
     // Reserved categories are proxied under the agent's namespace; custom ones are not.
-    expect(result.after.find((o) => o.id === "orca/scripted/effort")).toMatchObject({
+    expect(result.after.find((o) => o.id === "orrery/scripted/effort")).toMatchObject({
       category: "thought_level",
       currentValue: "low",
     });
-    expect(result.after.some((o) => o.id === "orca/scripted/style")).toBe(false);
+    expect(result.after.some((o) => o.id === "orrery/scripted/style")).toBe(false);
     const runs = await orchestrator.listRunSummaries();
     const states = await Promise.all(runs.map((r) => orchestrator.getState(r.id)));
     expect(states.map((s) => s.run.overrides)).toContainEqual({ model: { scripted: "deep" } });
@@ -465,18 +465,18 @@ describe("session config options (#188)", () => {
   }, 60_000);
 
   it("advertises the shipped template packs and records the chosen one as overrides.templatePack", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-facade-packs-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-facade-packs-"));
     dirs.push(dir);
     const { result, orchestrator } = await drive(
       {},
       async (ctx) => {
         const { sessionId, configOptions } = await open(ctx, dir);
-        await set(ctx, sessionId, "orca/template-pack", "strict");
+        await set(ctx, sessionId, "orrery/template-pack", "strict");
         await ctx.request(acp.methods.agent.session.prompt, {
           sessionId,
           prompt: [{ type: "text", text: "/run mini" }],
         });
-        return configOptions!.find((o) => o.id === "orca/template-pack");
+        return configOptions!.find((o) => o.id === "orrery/template-pack");
       },
       { shippedTemplates: true },
     );
@@ -502,9 +502,9 @@ describe("buildConfigOptions", () => {
       },
       { roles: {} },
     );
-    const role = options.find((o) => o.id === "orca/agent.builder");
+    const role = options.find((o) => o.id === "orrery/agent.builder");
     expect(role?.type === "select" && role.options.map((o) => ("group" in o ? o.group : o.value))).toEqual([
-      "orca:default",
+      "orrery:default",
       "local",
       "box",
     ]);
@@ -517,17 +517,17 @@ describe("buildConfigOptions", () => {
       const o = buildConfigOptions(
         { workflows: [], agents, templatePacks: [], booleans: false, useClientCwd: true },
         { roles: {} },
-      ).find((x) => x.id === "orca/model");
+      ).find((x) => x.id === "orrery/model");
       return o?.type === "select" ? o.options : [];
     };
     expect(model([spec("a", [{ id: "m1", name: "M1" }]), spec("b")])).toEqual([
-      { value: "orca:default", name: "Agent default" },
+      { value: "orrery:default", name: "Agent default" },
       { value: "a/m1", name: "M1" },
     ]);
     expect(
       model([spec("a", [{ id: "m1", name: "M1" }]), spec("b", [{ id: "m2", name: "M2" }])]).map((g) =>
         "group" in g ? g.group : g.value,
       ),
-    ).toEqual(["orca:default", "a", "b"]);
+    ).toEqual(["orrery:default", "a", "b"]);
   });
 });

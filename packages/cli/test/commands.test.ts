@@ -107,13 +107,13 @@ edges:
 let dir: string;
 
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), "orca-commands-"));
+  dir = await mkdtemp(join(tmpdir(), "orrery-commands-"));
   dirs.push(dir);
   await writeFile(join(dir, "tiny.yaml"), TINY, "utf8");
   await writeFile(join(dir, "broken.yaml"), BROKEN, "utf8");
   await writeFile(join(dir, "program.yaml"), PROGRAM, "utf8");
   await writeFile(
-    join(dir, "orca.config.yaml"),
+    join(dir, "orrery.config.yaml"),
     [
       "version: 1",
       "workflows: [tiny.yaml, program.yaml]",
@@ -121,7 +121,7 @@ beforeAll(async () => {
       "program: { workflow: program, itemWorkflow: tiny }",
       "hosts:",
       "  - { id: local, type: local }",
-      "  - { id: remote, type: ssh, host: example.invalid, user: orca, port: 2222 }",
+      "  - { id: remote, type: ssh, host: example.invalid, user: orrery, port: 2222 }",
       "agents:",
       "  - { id: coder, hostId: local, roles: [build, test], command: /bin/false, args: [--acp] }",
       "roles: { build: coder }",
@@ -131,7 +131,7 @@ beforeAll(async () => {
   );
 });
 
-describe("orca validate", () => {
+describe("orrery validate", () => {
   it("validates the workflows the config names", async () => {
     const c = ctx(dir, []);
     expect(await commands.validate!.run(c)).toBe(0);
@@ -164,7 +164,7 @@ describe("orca validate", () => {
     const configDir = join(dir, "config");
     await mkdir(configDir);
     await writeFile(join(configDir, "tiny.yaml"), BROKEN, "utf8");
-    const configPath = join(configDir, "orca.config.yaml");
+    const configPath = join(configDir, "orrery.config.yaml");
     await writeFile(configPath, "version: 1\nworkflows: [t*.yaml]\ntemplates: []\n", "utf8");
 
     for (const file of ["tiny.yaml", "./tiny.yaml", "t*.yaml", join(dir, "tiny.yaml"), join(dir, "t*.yaml")]) {
@@ -186,12 +186,12 @@ describe("orca validate", () => {
   });
 
   it("loads the config's plugins so a custom node's fields are checked by its executor (#308)", async () => {
-    const pdir = await mkdtemp(join(tmpdir(), "orca-validate-plugin-"));
+    const pdir = await mkdtemp(join(tmpdir(), "orrery-validate-plugin-"));
     dirs.push(pdir);
     await writeFile(join(pdir, "plugin.mjs"), STRICT_PLUGIN, "utf8");
     await writeFile(join(pdir, "custom.yaml"), CUSTOM, "utf8");
     await writeFile(
-      join(pdir, "orca.config.yaml"),
+      join(pdir, "orrery.config.yaml"),
       'version: 1\nworkflows: [custom.yaml]\ntemplates: []\nplugins: ["./plugin.mjs"]\n',
       "utf8",
     );
@@ -208,7 +208,7 @@ describe("orca validate", () => {
   });
 
   it("validates only named files while keeping plugin workflows available as references", async () => {
-    const pdir = await mkdtemp(join(tmpdir(), "orca-validate-targets-"));
+    const pdir = await mkdtemp(join(tmpdir(), "orrery-validate-targets-"));
     dirs.push(pdir);
     await writeFile(
       join(pdir, "selected.yaml"),
@@ -226,7 +226,7 @@ describe("orca validate", () => {
       "utf8",
     );
     await writeFile(
-      join(pdir, "orca.config.yaml"),
+      join(pdir, "orrery.config.yaml"),
       'version: 1\nworkflows: [selected.yaml]\ntemplates: []\nplugins: ["./plugin.mjs"]\n',
       "utf8",
     );
@@ -241,7 +241,7 @@ describe("orca validate", () => {
   });
 });
 
-describe("orca graph", () => {
+describe("orrery graph", () => {
   it("renders a workflow file directly", async () => {
     const c = ctx(dir, ["tiny.yaml"]);
     expect(await commands.graph!.run(c)).toBe(0);
@@ -259,26 +259,26 @@ describe("orca graph", () => {
   });
 });
 
-describe("orca agents", () => {
+describe("orrery agents", () => {
   it("lists hosts, agents and roles, spelling out an ssh host's address", async () => {
     const c = ctx(dir, []);
     expect(await commands.agents!.run(c)).toBe(0);
     const text = c.lines.join("\n");
     expect(text).toMatch(/^ {2}local {10}local$/m);
-    expect(text).toMatch(/^ {2}remote {9}ssh orca@example\.invalid:2222$/m);
+    expect(text).toMatch(/^ {2}remote {9}ssh orrery@example\.invalid:2222$/m);
     expect(text).toMatch(/^ {2}coder {10}host=local {6}roles=\[build, test\] \/bin\/false --acp$/m);
     expect(text).toContain("roles: build→coder");
   });
 });
 
-describe("orca ping", () => {
+describe("orrery ping", () => {
   it("needs an agent id, and says so when the id is not configured", async () => {
     await expect(commands.ping!.run(ctx(dir, []))).rejects.toMatchObject({ code: "CONFIG_INVALID" });
     await expect(commands.ping!.run(ctx(dir, ["nobody"]))).rejects.toThrow(/nobody/);
   });
 });
 
-describe("orca run", () => {
+describe("orrery run", () => {
   it("needs a workflow id, and rejects a --var that is not key=value", async () => {
     await expect(commands.run!.run(ctx(dir, []))).rejects.toMatchObject({ code: "CONFIG_INVALID" });
     await expect(commands.run!.run(ctx(dir, ["tiny"], { var: ["oops"] }))).rejects.toMatchObject({
@@ -308,7 +308,7 @@ describe("orca run", () => {
   });
 });
 
-describe("orca runs / status / events", () => {
+describe("orrery runs / status / events", () => {
   it("lists the runs the store holds and shows one in detail", async () => {
     const list = ctx(dir, []);
     expect(await commands.runs!.run(list)).toBe(0);
@@ -336,7 +336,7 @@ describe("orca runs / status / events", () => {
   });
 });
 
-describe("orca submit", () => {
+describe("orrery submit", () => {
   it("needs a title", async () => {
     await expect(commands.submit!.run(ctx(dir, []))).rejects.toMatchObject({ code: "CONFIG_INVALID" });
   });
@@ -360,7 +360,7 @@ describe("orca submit", () => {
   });
 });
 
-describe("orca answer", () => {
+describe("orrery answer", () => {
   it("needs an answer once it has been given a request id", async () => {
     await expect(commands.answer!.run(ctx(dir, ["hi_nope"]))).rejects.toMatchObject({
       code: "CONFIG_INVALID",
@@ -369,9 +369,9 @@ describe("orca answer", () => {
   });
 });
 
-describe("orca kepler", () => {
+describe("orrery kepler", () => {
   it("reports a task directory as JSON, worktrees and all", async () => {
-    const taskDir = await mkdtemp(join(tmpdir(), "orca-kepler-"));
+    const taskDir = await mkdtemp(join(tmpdir(), "orrery-kepler-"));
     dirs.push(taskDir);
     await mkdir(join(taskDir, "repo"), { recursive: true });
     await writeFile(join(taskDir, "repo", ".git"), "gitdir: /elsewhere\n", "utf8");

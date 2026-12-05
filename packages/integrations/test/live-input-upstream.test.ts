@@ -1,6 +1,6 @@
 /** ACP targets cannot answer another generation's callback or turn disconnect into a workflow decision. */
 import { expect, it, vi } from "vitest";
-import { autoHumanInput, HumanInputPending, type HumanInputQuery } from "@orca/engine";
+import { autoHumanInput, HumanInputPending, type HumanInputQuery } from "@orrery/engine";
 import { UpstreamHumanInput, type UpstreamTarget } from "../src/acp-facade/upstream-human-input.js";
 
 const query: HumanInputQuery = {

@@ -1,5 +1,5 @@
 /**
- * `OrcaConfigSchema` described as a flat list of fields, so `config.get` can hand the app
+ * `OrreryConfigSchema` described as a flat list of fields, so `config.get` can hand the app
  * something to render a form from (#174).
  *
  * It is derived by walking the zod schema at runtime rather than written out by hand, for
@@ -21,13 +21,13 @@
  * field that is not in every branch is `required: false` - because it genuinely is not
  * required, for the branches that lack it.
  *
- * This lives in the daemon rather than in `@orca/protocol` because the protocol package may
- * only reach core through the node-free `@orca/core/schemas` subpath, and `OrcaConfigSchema`
+ * This lives in the daemon rather than in `@orrery/protocol` because the protocol package may
+ * only reach core through the node-free `@orrery/core/schemas` subpath, and `OrreryConfigSchema`
  * is not in that barrel. The protocol owns the *shape* of the description; the daemon is
  * what fills it in.
  */
-import { OrcaConfigSchema } from "@orca/core";
-import type { ConfigFieldDescription, ConfigFieldType, ConfigSchemaDescription } from "@orca/protocol";
+import { OrreryConfigSchema } from "@orrery/core";
+import type { ConfigFieldDescription, ConfigFieldType, ConfigSchemaDescription } from "@orrery/protocol";
 import type { z } from "zod";
 
 /** Enough of a zod v4 node to walk it. `def` is the classic API's view of `_zod.def`. */
@@ -49,7 +49,7 @@ interface ZodNode {
 /** The whole config schema, flattened, in declaration order. */
 export function describeConfigSchema(): ConfigSchemaDescription {
   const fields = new Map<string, ConfigFieldDescription>();
-  walk(OrcaConfigSchema, "", fields, new Set());
+  walk(OrreryConfigSchema, "", fields, new Set());
   return [...fields.values()];
 }
 
@@ -81,7 +81,7 @@ function emit(fields: Map<string, ConfigFieldDescription>, field: ConfigFieldDes
  * `pipe` with no fields under it, and a form cannot draw what it cannot see.
  * `agents[].permissions` was such a field until #140 moved the default-rule injection out of
  * `PermissionPolicySchema` and into evaluation; if a `.transform()` is ever added back to
- * `OrcaConfigSchema`, peel `def.in` here and the field will describe again.
+ * `OrreryConfigSchema`, peel `def.in` here and the field will describe again.
  */
 function unwrap(node: ZodNode): { node: ZodNode; required: boolean; hasDefault: boolean; value?: unknown } {
   let current = node;

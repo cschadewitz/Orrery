@@ -1,9 +1,9 @@
 /** Production UI bindings over the shared guarded bridge; no renderer journal or execution key. */
-import { RequestsSubmitResultSchema, RunsAdmitResultSchema, type RunsAdmitResult } from "@orca/protocol";
+import { RequestsSubmitResultSchema, RunsAdmitResultSchema, type RunsAdmitResult } from "@orrery/protocol";
 import {
   PROTECTED_STORAGE_CODE,
   type BridgeResult,
-  type OrcaBridge,
+  type OrreryBridge,
   type ProtectedStorageReason,
 } from "../../../src/bridge.js";
 import type { GuidedLaunchSnapshot, ProtectedGuidedLaunch } from "../../../src/guided-launch-bridge.js";
@@ -162,7 +162,7 @@ export function restoredLaunch(saved: ProtectedGuidedLaunch, target: LaunchTarge
   return { review, draft, intent: { id: saved.intent.intentId } };
 }
 export function productionPorts(
-  bridge: NonNullable<OrcaBridge["guidedLaunch"]>,
+  bridge: NonNullable<OrreryBridge["guidedLaunch"]>,
   binding: {
     current: () => LaunchContext;
     selectedIntent: () => string;
@@ -172,7 +172,7 @@ export function productionPorts(
   },
 ): LaunchPorts {
   const assertCurrent = (target: LaunchTarget) => {
-    const raw = window.orca.daemonConnection?.read();
+    const raw = window.orrery.daemonConnection?.read();
     if (
       !binding.live() ||
       !sameLaunchTarget(target, binding.current().target) ||

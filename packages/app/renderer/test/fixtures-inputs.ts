@@ -11,7 +11,7 @@
  * The shapes are the protocol's and are parsed against `InputsListResultSchema` in the test
  * that uses them, so a protocol change breaks this file rather than a screen test.
  */
-import type { ArtifactView, OpenInputView } from "@orca/protocol";
+import type { ArtifactView, OpenInputView } from "@orrery/protocol";
 
 /** The fixture clock, shared with `fixtures.ts` so the two can be used in one test. */
 const START = Date.UTC(2026, 2, 1, 9, 0, 0);

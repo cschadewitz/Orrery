@@ -2,7 +2,7 @@
 /** The connected server in the connection dialog: approving its updater, and "Update now" (#879). */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ConnectionSnapshot, OrcaBridge } from "../../src/bridge.js";
+import type { ConnectionSnapshot, OrreryBridge } from "../../src/bridge.js";
 import type {
   ServerUpdateBridge,
   ServerUpdateOutcome,
@@ -20,7 +20,7 @@ import { harness } from "./harness.js";
 
 afterEach(() => {
   cleanup();
-  delete (window as { orca?: unknown }).orca;
+  delete (window as { orrery?: unknown }).orrery;
 });
 
 const live = (
@@ -29,7 +29,7 @@ const live = (
   const snapshot: Record<string, unknown> = {
     state: "live",
     since: "2026-11-22T12:00:00.000Z",
-    orcaVersion: "0.7.1",
+    orreryVersion: "0.7.1",
     versions: { app: "2.2", daemon: "2.2" },
     managedServer: { ring: "preview" },
     ...extra,
@@ -38,7 +38,7 @@ const live = (
   return snapshot as unknown as ConnectionSnapshot;
 };
 
-const PATHS = { adapter: "/opt/orca/orca-release.py", manifest: "/etc/orca/deployment.json" };
+const PATHS = { adapter: "/opt/orrery/orrery-release.py", manifest: "/etc/orrery/deployment.json" };
 const PREVIEW: ServerUpdatePreview = {
   id: "preview-1",
   profile: "lab",
@@ -100,7 +100,7 @@ const type = (label: string, value: string) => fireEvent.change(screen.getByLabe
 describe("the connected server", () => {
   it("shows main's preview, and updates by naming it", async () => {
     const b = bridge();
-    render(<ServerUpdatePanel bridge={b.fake} connection={live({ orcaVersion: "0.7.0" })} />);
+    render(<ServerUpdatePanel bridge={b.fake} connection={live({ orreryVersion: "0.7.0" })} />);
     // The version shown is the preview's, from the same look as everything confirmed.
     expect(await screen.findByText("0.7.1")).toBeTruthy();
     expect(screen.queryByText("0.7.0")).toBeNull();
@@ -112,8 +112,8 @@ describe("the connected server", () => {
     fireEvent.click(screen.getByText("Update now to 0.8.0"));
     expect(b.fake.update).toHaveBeenCalledExactlyOnceWith({ preview: "preview-1" });
     expect(screen.getByText("Updating…")).toBeTruthy();
-    b.say("/opt/orca/releases/0.8.0");
-    expect(screen.getByRole("region", { name: "Server updater output" }).textContent).toBe("/opt/orca/releases/0.8.0");
+    b.say("/opt/orrery/releases/0.8.0");
+    expect(screen.getByRole("region", { name: "Server updater output" }).textContent).toBe("/opt/orrery/releases/0.8.0");
     await b.finish({ status: "updated", version: "0.8.0" });
     expect(screen.getByRole("status").textContent).toContain("now runs 0.8.0");
   });
@@ -121,14 +121,14 @@ describe("the connected server", () => {
   it("has the person enter the updater's paths, with the server's report only as a hint", async () => {
     const b = bridge({ approved: undefined, blocked: "Approve this server's updater first." });
     render(<ServerUpdatePanel bridge={b.fake} connection={live()} />);
-    expect(await screen.findByText(/The server reports: \/opt\/orca\/orca-release.py/)).toBeTruthy();
-    expect(screen.getByLabelText<HTMLInputElement>("Updater (orca-release.py)").value).toBe("");
+    expect(await screen.findByText(/The server reports: \/opt\/orrery\/orrery-release.py/)).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>("Updater (orrery-release.py)").value).toBe("");
     expect(screen.queryByText(/Update now/)).toBeNull();
     expect(screen.queryByRole("region", { name: "Command the app will run on the server" })).toBeNull();
-    type("Updater (orca-release.py)", " /opt/orca/orca-release.py ");
-    type("Deployment manifest", "/etc/orca/deployment.json");
+    type("Updater (orrery-release.py)", " /opt/orrery/orrery-release.py ");
+    type("Deployment manifest", "/etc/orrery/deployment.json");
     expect(screen.getByRole("region", { name: "Command the app will run on the server" }).textContent).toBe(
-      "python3 /opt/orca/orca-release.py --deployment /etc/orca/deployment.json update --bundle v0.8.0 --expect-current 0.7.1",
+      "python3 /opt/orrery/orrery-release.py --deployment /etc/orrery/deployment.json update --bundle v0.8.0 --expect-current 0.7.1",
     );
     fireEvent.click(screen.getByText("Approve this updater"));
     expect(b.fake.approve).toHaveBeenCalledExactlyOnceWith({ preview: "preview-1", ...PATHS });
@@ -137,15 +137,15 @@ describe("the connected server", () => {
 
   it("asks again when the server points elsewhere than approved, and shows main's refusal", async () => {
     const b = bridge({
-      declared: { ...PATHS, adapter: "/srv/orca/orca-release.py" },
+      declared: { ...PATHS, adapter: "/srv/orrery/orrery-release.py" },
       blocked: "The server reports its updater somewhere other than you approved.",
     });
     b.refuse("The server or the connection changed since this was shown.");
     render(<ServerUpdatePanel bridge={b.fake} connection={live()} />);
     expect((await screen.findByRole("alert")).textContent).toContain("somewhere other than you approved");
     expect(screen.queryByText(/Update now/)).toBeNull();
-    type("Updater (orca-release.py)", "/srv/orca/orca-release.py");
-    type("Deployment manifest", "/etc/orca/deployment.json");
+    type("Updater (orrery-release.py)", "/srv/orrery/orrery-release.py");
+    type("Deployment manifest", "/etc/orrery/deployment.json");
     fireEvent.click(screen.getByText("Approve this updater"));
     expect(await screen.findByText("The server or the connection changed since this was shown.")).toBeTruthy();
   });
@@ -160,7 +160,7 @@ describe("the connected server", () => {
     await waitFor(() => expect(b.fake.read).toHaveBeenCalled());
     expect(screen.queryByText(/Update now|Approve/)).toBeNull();
     b.set({ ...PREVIEW, targetVersion: "0.8.0-dev", approved: undefined, blocked: "not a release build" });
-    rerender(<ServerUpdatePanel bridge={b.fake} connection={live({ orcaVersion: "0.7.0" })} />);
+    rerender(<ServerUpdatePanel bridge={b.fake} connection={live({ orreryVersion: "0.7.0" })} />);
     await waitFor(() => expect(b.fake.read).toHaveBeenCalledTimes(2));
     expect(screen.queryByText(/Update now|Approve/)).toBeNull();
   });
@@ -180,12 +180,12 @@ describe("the connected server", () => {
     const { rerender } = render(<ServerUpdatePanel bridge={b.fake} connection={live({ managedServer: undefined })} />);
     expect(await screen.findByText(/outside the managed server updater/)).toBeTruthy();
     b.set({ ...PREVIEW, serverVersion: "0.8.0", blocked: "already" });
-    rerender(<ServerUpdatePanel bridge={b.fake} connection={live({ orcaVersion: "0.8.0" })} />);
+    rerender(<ServerUpdatePanel bridge={b.fake} connection={live({ orreryVersion: "0.8.0" })} />);
     expect(await screen.findByText("The same release as this app.")).toBeTruthy();
     b.set({ ...PREVIEW, serverVersion: "0.9.0", blocked: "already" });
-    rerender(<ServerUpdatePanel bridge={b.fake} connection={live({ orcaVersion: "0.9.0" })} />);
+    rerender(<ServerUpdatePanel bridge={b.fake} connection={live({ orreryVersion: "0.9.0" })} />);
     expect(await screen.findByText("Newer than this app (0.8.0).")).toBeTruthy();
-    rerender(<ServerUpdatePanel bridge={b.fake} connection={live({ orcaVersion: undefined })} />);
+    rerender(<ServerUpdatePanel bridge={b.fake} connection={live({ orreryVersion: undefined })} />);
     expect(screen.queryByText("Connected server")).toBeNull();
     b.set(undefined);
     rerender(<ServerUpdatePanel bridge={b.fake} connection={live()} />);
@@ -203,7 +203,7 @@ describe("the connected server", () => {
     const late = bridge({ approved: undefined, blocked: "Approve" });
     const second = render(<ServerUpdatePanel bridge={late.fake} connection={live()} />);
     await screen.findByText("Approve this updater");
-    type("Updater (orca-release.py)", PATHS.adapter);
+    type("Updater (orrery-release.py)", PATHS.adapter);
     type("Deployment manifest", PATHS.manifest);
     fireEvent.click(screen.getByText("Approve this updater"));
     second.unmount();
@@ -213,7 +213,7 @@ describe("the connected server", () => {
   it("follows the live connection through the bridge", async () => {
     const b = bridge();
     let push: ((snapshot: ConnectionSnapshot) => void) | undefined;
-    (window as { orca?: Partial<OrcaBridge> }).orca = {
+    (window as { orrery?: Partial<OrreryBridge> }).orrery = {
       connection: {
         read: () => live(),
         subscribe: (fn) => {
@@ -225,14 +225,14 @@ describe("the connected server", () => {
     render(<ConnectedServer bridge={b.fake} />);
     expect(await screen.findByText("Update now to 0.8.0")).toBeTruthy();
     b.set({ ...PREVIEW, serverVersion: "0.8.0", blocked: "already" });
-    act(() => push?.(live({ orcaVersion: "0.8.0" })));
+    act(() => push?.(live({ orreryVersion: "0.8.0" })));
     await waitFor(() => expect(screen.queryByText(/Update now/)).toBeNull());
   });
 });
 
 it("sits in the connection dialog for a profile connection only", async () => {
   const b = bridge();
-  (window as { orca?: Partial<OrcaBridge> }).orca = {
+  (window as { orrery?: Partial<OrreryBridge> }).orrery = {
     serverUpdate: b.fake,
     connection: { read: () => live(), subscribe: () => () => undefined },
   };

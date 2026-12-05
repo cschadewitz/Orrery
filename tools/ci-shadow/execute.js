@@ -112,7 +112,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     if (
       !CI_NODES.includes(Number(process.versions.node.split(".")[0])) ||
       Number(process.env.SHADOW_NODE) !== Number(process.versions.node.split(".")[0]) ||
-      process.env.ORCA_MCP_REQUIRE_PRODUCTION !== "1"
+      process.env.ORRERY_MCP_REQUIRE_PRODUCTION !== "1"
     )
       throw new Error("selected_runtime_or_production_requirement_mismatch");
     runSelected(input, artifact, join(temp, "full-suite.json"), process.env.VITEST_MAX_WORKERS);

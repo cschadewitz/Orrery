@@ -29,7 +29,7 @@ export const MERGED_REGION_SHA256 = {
 };
 /**
  * The same merged regions after the Orrery rename (tools/rename/codemod.mjs), re-derived with
- * mergedRegions(): only the product name changed (the `orca-decision` stage and its words). Either
+ * mergedRegions(): only the product name changed (the `orrery-decision` stage and its words). Either
  * digest is the reviewed classifier. v0.10.0, with the rename long merged, keeps only these.
  */
 export const RENAMED_REGION_SHA256 = {

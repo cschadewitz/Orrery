@@ -1,8 +1,8 @@
 /** A silent but open ACP transport must time out at either handshake boundary. */
 import { PassThrough } from "node:stream";
 import { afterEach, expect, it, vi } from "vitest";
-import { AgentSpecSchema, type Logger, silentLogger } from "@orca/core";
-import { LocalHost, openAcpSession, startupTermination, stdioAcpStream, type AgentProcessHandle } from "@orca/agents";
+import { AgentSpecSchema, type Logger, silentLogger } from "@orrery/core";
+import { LocalHost, openAcpSession, startupTermination, stdioAcpStream, type AgentProcessHandle } from "@orrery/agents";
 
 afterEach(() => vi.useRealTimers());
 

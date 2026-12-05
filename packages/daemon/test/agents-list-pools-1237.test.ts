@@ -5,15 +5,15 @@
  *
  * They are configuration and this daemon's load, so they need `config.read` beside
  * `agents.read`: a caller with only `agents.read` gets the 2.18 result, as does any caller with
- * the flag off. Every call here goes through the guard, as it does in `orca serve`.
+ * the flag off. Every call here goes through the guard, as it does in `orrery serve`.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AgentRegistry, LocalHost } from "@orca/agents";
-import { FakeClock, OrcaConfigSchema, TemplateRegistry, WorkflowRegistry, silentLogger } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orca/engine";
-import { AgentsListResultSchema, HelloResultSchema, PROTOCOL_VERSION } from "@orca/protocol";
-import { memoryStores } from "@orca/store";
-import { AgentModel, RemoteCapacity, dispatch, methodsFor, type MethodContext } from "@orca/daemon";
+import { AgentRegistry, LocalHost } from "@orrery/agents";
+import { FakeClock, OrreryConfigSchema, TemplateRegistry, WorkflowRegistry, silentLogger } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
+import { AgentsListResultSchema, HelloResultSchema, PROTOCOL_VERSION } from "@orrery/protocol";
+import { memoryStores } from "@orrery/store";
+import { AgentModel, RemoteCapacity, dispatch, methodsFor, type MethodContext } from "@orrery/daemon";
 import {
   Authorizer,
   MemoryAuditSink,
@@ -23,11 +23,11 @@ import {
   type ResourceResolver,
 } from "../src/auth/index.js";
 
-const CONFIG = OrcaConfigSchema.parse({
+const CONFIG = OrreryConfigSchema.parse({
   remotes: [
-    { id: "box-a", name: "Box A", destination: "orca@box-a" },
-    { id: "box-b", destination: "orca@box-b" },
-    { id: "box-c", destination: "orca@box-c" },
+    { id: "box-a", name: "Box A", destination: "orrery@box-a" },
+    { id: "box-b", destination: "orrery@box-b" },
+    { id: "box-c", destination: "orrery@box-c" },
   ],
   pools: [
     { id: "builders", name: "Builders", remotes: ["box-a", "box-b"], draining: ["box-a"] },
@@ -53,7 +53,7 @@ function harness(options: { pools?: boolean } = {}) {
     ...(options.pools === false ? {} : { pools: () => CONFIG }),
     remoteCap: (id) => capacity.learned(id),
   });
-  const ctx: MethodContext = { orcaVersion: "0.0.0-test", capabilities: ["runs.read"], agents };
+  const ctx: MethodContext = { orreryVersion: "0.0.0-test", capabilities: ["runs.read"], agents };
   return { orchestrator, capacity, ctx };
 }
 
@@ -100,15 +100,15 @@ const OLD_IN_USE = { total: 1, agents: { worker: 1 }, hosts: { local: 1 } };
 const hold = (h: ReturnType<typeof harness>) =>
   h.orchestrator.sessionSlots.acquire({ agentId: "worker", hostId: "local", remoteId: "box-a", caps: () => ({}) });
 
-const saved = process.env.ORCA_EXPERIMENTAL;
+const saved = process.env.ORRERY_EXPERIMENTAL;
 afterEach(() => {
-  if (saved === undefined) delete process.env.ORCA_EXPERIMENTAL;
-  else process.env.ORCA_EXPERIMENTAL = saved;
+  if (saved === undefined) delete process.env.ORRERY_EXPERIMENTAL;
+  else process.env.ORRERY_EXPERIMENTAL = saved;
 });
 
 describe("agents.list with tailnet-hosts on", () => {
   beforeEach(() => {
-    process.env.ORCA_EXPERIMENTAL = "tailnet-hosts";
+    process.env.ORRERY_EXPERIMENTAL = "tailnet-hosts";
   });
 
   it("lists each pool's members, the draining ones, the caps learned and the slots held per remote", async () => {
@@ -205,7 +205,7 @@ describe("agents.list with tailnet-hosts on", () => {
 
 describe("agents.list with tailnet-hosts off", () => {
   beforeEach(() => {
-    delete process.env.ORCA_EXPERIMENTAL;
+    delete process.env.ORRERY_EXPERIMENTAL;
   });
 
   it("sends neither pools nor per-remote use, even while a remote holds a slot", async () => {

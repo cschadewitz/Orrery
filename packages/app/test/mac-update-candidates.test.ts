@@ -57,7 +57,7 @@ function response(url: string, data: BodyInit | Uint8Array | null, status = 200)
   return value;
 }
 async function rig() {
-  const root = await mkdtemp(join(tmpdir(), "orca-mac-candidate-test-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-mac-candidate-test-"));
   roots.push(root);
   // Candidate-SHAPED synthetic metadata is used only with fake trust ports. The unchanged
   // fixture validator still rejects candidates; none of these bytes are signed artifacts.
@@ -65,7 +65,7 @@ async function rig() {
   manifest.kind = "candidate";
   manifest.signing.teamId = "Q2FP9UY5T4";
   const bytes = Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);
-  const identity = await readFile(new URL("ORCA.app/Contents/Resources/orca-build.json", fixture));
+  const identity = await readFile(new URL("Orrery.app/Contents/Resources/orrery-build.json", fixture));
   const files = new Map<string, Buffer>();
   for (const record of [...manifest.artifacts, ...manifest.evidence])
     files.set(record.path, await readFile(new URL(`delivery/${record.path}`, fixture)));

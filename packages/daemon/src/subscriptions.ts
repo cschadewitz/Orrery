@@ -21,9 +21,9 @@
  * the same run is sent, so a client appending as frames arrive sees the run's log in
  * sequence order - agent output never lands after the `step.completed` that ended it.
  */
-import type { ConfigGenerationStatus } from "@orca/protocol";
+import type { ConfigGenerationStatus } from "@orrery/protocol";
 
-import { publicEvent, type OrcaEvent } from "@orca/core";
+import { publicEvent, type OrreryEvent } from "@orrery/core";
 import {
   AGENT_CHANGED,
   AGENT_UPDATE,
@@ -38,7 +38,7 @@ import {
   type DaemonNotification,
   type NotificationMessage,
   type SubscribeParams,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { notificationsFor, planChangeKindsFor, wants } from "./notifications.js";
 import { liveInputInvalidated, type LiveInputChangeSource } from "./live-input-notifications.js";
 
@@ -51,13 +51,13 @@ export const AGENT_BATCH_MS = 100;
  * the daemon keeps one narrow seam onto the engine.
  */
 export interface SubscriptionSource {
-  subscribe(listener: (event: OrcaEvent) => void, filter?: { runId?: string | undefined }): () => void;
+  subscribe(listener: (event: OrreryEvent) => void, filter?: { runId?: string | undefined }): () => void;
   /**
    * One page of a run's log. A resume asks for everything after its cursor, which on a long
    * log is a short read near the end rather than the whole file (#208) - the reconnect after
    * a blip is the common case and it is the one that must not re-read a run.
    */
-  eventsRange(runId: string, range?: { after?: number | undefined }): Promise<OrcaEvent[]>;
+  eventsRange(runId: string, range?: { after?: number | undefined }): Promise<OrreryEvent[]>;
 }
 
 /**
@@ -71,7 +71,7 @@ export interface AgentChangeSource {
 
 /**
  * What a subscription needs to push `config.changed`: a hook that fires when one of the two
- * configuration documents is written - by `config.set`, or by ORCA itself appending a
+ * configuration documents is written - by `config.set`, or by Orrery itself appending a
  * standing grant to the sidecar (ADR 0009). `ConfigModel` is what satisfies it; stated
  * structurally for the same reason as the two above.
  */
@@ -154,7 +154,7 @@ export interface SubscriptionOptions {
   batchMs?: number | undefined;
 }
 
-type AgentUpdateEvent = Extract<OrcaEvent, { type: "agent.update" }>;
+type AgentUpdateEvent = Extract<OrreryEvent, { type: "agent.update" }>;
 
 /**
  * The agent output held for one step, waiting for its window to close. Keyed by step run id,
@@ -182,7 +182,7 @@ export class Subscription {
   private detachMemory: (() => void) | undefined;
   private detachLiveInputs: (() => void) | undefined;
   /** Events that arrived while the replay was still reading the log. */
-  private buffered: OrcaEvent[] | undefined;
+  private buffered: OrreryEvent[] | undefined;
   private stopped = false;
 
   constructor(private readonly opts: SubscriptionOptions) {
@@ -313,7 +313,7 @@ export class Subscription {
   }
 
   /** Route one event, returning how many frames it produced. */
-  private deliver(raw: OrcaEvent): number {
+  private deliver(raw: OrreryEvent): number {
     // A log written before #365 still holds credential ids on disk; no subscriber is sent one.
     const event = publicEvent(raw);
     if (this.stopped) return 0;
@@ -329,7 +329,7 @@ export class Subscription {
     // An event type newer than the subscriber's event schema would fail its parse (#357).
     if (
       notification.method === EVENT_APPENDED &&
-      !eventTypeReadable((notification.params as { event: OrcaEvent }).event.type, this.params.protocol)
+      !eventTypeReadable((notification.params as { event: OrreryEvent }).event.type, this.params.protocol)
     )
       return 0;
     this.send({ kind: "notification", method: notification.method, params: notification.params });

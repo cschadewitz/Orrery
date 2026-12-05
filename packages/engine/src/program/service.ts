@@ -1,5 +1,5 @@
 /**
- * ProgramService - the public entry point for "give ORCA a big request".
+ * ProgramService - the public entry point for "give Orrery a big request".
  * Creates the Request record and starts the program workflow, which
  * decomposes it and drives each work item through the SDLC workflow.
  */
@@ -7,7 +7,7 @@ import {
   newId,
   RequestSchema,
   SubmissionCommandSchema,
-  OrcaError,
+  OrreryError,
   succeeded,
   type Request,
   type RequestSource,
@@ -15,7 +15,7 @@ import {
   type RunState,
   type SubmissionAuthority,
   type SubmissionService,
-} from "@orca/core";
+} from "@orrery/core";
 import { isTerminal, workflowRevision, type Orchestrator } from "../orchestrator.js";
 import { RequestSubmissionService, type RequestSubmissionOptions } from "./request-submission.js";
 
@@ -57,24 +57,24 @@ export class ProgramService {
 
   async submit(
     input: SubmitRequestInput,
-    retry: import("@orca/core").RetryOptions = {},
+    retry: import("@orrery/core").RetryOptions = {},
   ): Promise<{ request: Request; runId: string; admissionId?: string }> {
     if (this.submissions) {
       if (!this.submission?.authority)
-        throw new OrcaError("NOT_SUPPORTED", "Request submission requires explicit authority");
+        throw new OrreryError("NOT_SUPPORTED", "Request submission requires explicit authority");
       const result = await this.submissions.submit(input, this.submission.authority, retry);
       if (result.state !== "accepted")
-        throw new OrcaError("RUN_STATE", "Request requires reconciliation", { ...result });
+        throw new OrreryError("RUN_STATE", "Request requires reconciliation", { ...result });
       const request = await this.orchestrator.stores.requests.get(result.requestId);
-      if (!request) throw new OrcaError("RUN_STATE", "accepted Request is unavailable", { ...result });
+      if (!request) throw new OrreryError("RUN_STATE", "accepted Request is unavailable", { ...result });
       return { request, runId: result.runId, admissionId: result.admissionId };
     }
     if (input.expectedConfigGeneration !== undefined)
-      throw new OrcaError("NOT_SUPPORTED", "configuration generation guards require the submission provider");
+      throw new OrreryError("NOT_SUPPORTED", "configuration generation guards require the submission provider");
     // Legacy embedded callers retain the old constructor until their composition root supplies
     // the durable admission store, generation provider and explicit local authority.
     if (!SubmissionCommandSchema.safeParse(input).success)
-      throw new OrcaError("WORKFLOW_INPUT_INVALID", "invalid Request submission");
+      throw new OrreryError("WORKFLOW_INPUT_INVALID", "invalid Request submission");
     const now = this.orchestrator.clock.isoNow();
     const request = RequestSchema.parse({
       id: newId("req", this.orchestrator.clock.now()),
@@ -123,7 +123,7 @@ export class ProgramService {
   ): Promise<RunState> {
     if (!this.submissions) return this.orchestrator.run(admitted.runId);
     if (!authority || !admitted.admissionId)
-      throw new OrcaError("NOT_SUPPORTED", "Request execution requires its admission and explicit authority");
+      throw new OrreryError("NOT_SUPPORTED", "Request execution requires its admission and explicit authority");
     return executeAcceptedSubmission(this.submissions, admitted.admissionId, admitted.runId, authority, (runId) =>
       this.orchestrator.run(runId),
     );
@@ -163,6 +163,6 @@ export async function executeAcceptedSubmission<T>(
 ): Promise<T> {
   const current = await service.inspect(admissionId, authority);
   if (current.state !== "accepted" || current.runId !== runId)
-    throw new OrcaError("RUN_STATE", "Request admission is not accepted for this run");
+    throw new OrreryError("RUN_STATE", "Request admission is not accepted for this run");
   return execute(runId);
 }

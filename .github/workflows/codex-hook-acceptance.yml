@@ -1,15 +1,15 @@
-# ORCA's pre-tool hook in Codex (#705) against the real Codex ACP adapter and the Codex it
+# Orrery's pre-tool hook in Codex (#705) against the real Codex ACP adapter and the Codex it
 # depends on, pinned below. A scripted local stand-in for the OpenAI Responses API answers for
 # the model, so the run needs no account, key or secret and costs nothing. It observes on the
-# installed Codex what the unit tests cannot: ORCA's hook is trusted and runs on every shell
-# call and patch, an ORCA allow runs, a deny or an ask does not, a revoked grant blocks the
-# next call, and the Codex behaviours ORCA's answers are built around (exit 1 and a silent
+# installed Codex what the unit tests cannot: Orrery's hook is trusted and runs on every shell
+# call and patch, an Orrery allow runs, a deny or an ask does not, a revoked grant blocks the
+# next call, and the Codex behaviours Orrery's answers are built around (exit 1 and a silent
 # exit 2 let a call through; typed stdin is never shown to a hook).
 #
-# CODEX_ADAPTER_VERSION and CODEX_VERSION are the one pair ORCA has verified; ORCA installs
+# CODEX_ADAPTER_VERSION and CODEX_VERSION are the one pair Orrery has verified; Orrery installs
 # the hook with that pair only, and only on Linux (CODEX_HOOK_VERIFIED_PAIRS and
 # CODEX_HOOK_VERIFIED_PLATFORMS in packages/agents/src/native-tool-hook-session.ts; the suite
-# fails if they disagree). Before creating the session, ORCA finds the Codex process the
+# fails if they disagree). Before creating the session, Orrery finds the Codex process the
 # adapter started among the agent's own processes and hashes the image it runs against the
 # digest pinned for that adapter, so the run also points the adapter at another Codex
 # (OTHER_CODEX_VERSION, via CODEX_PATH) and checks that session is refused. The suite reads
@@ -83,7 +83,7 @@ jobs:
           test "$(node -p 'require("@openai/codex/package.json").version')" = "$CODEX_VERSION"
           entry="$d/node_modules/@agentclientprotocol/codex-acp/dist/index.js"
           test -f "$entry"
-          echo "ORCA_CODEX_ADAPTER=$entry" >> "$GITHUB_ENV"
+          echo "ORRERY_CODEX_ADAPTER=$entry" >> "$GITHUB_ENV"
 
       - name: Install a Codex the adapter is not paired with
         shell: bash
@@ -97,7 +97,7 @@ jobs:
             "@openai/codex-linux-x64@npm:@openai/codex@${OTHER_CODEX_VERSION}-linux-x64"
           bin="$d/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex"
           test "$("$bin" --version)" = "codex-cli ${OTHER_CODEX_VERSION}"
-          echo "ORCA_CODEX_OTHER_RUNTIME=$bin" >> "$GITHUB_ENV"
+          echo "ORRERY_CODEX_OTHER_RUNTIME=$bin" >> "$GITHUB_ENV"
 
       - name: Run the acceptance tests
         shell: bash
@@ -113,7 +113,7 @@ jobs:
           ' "$RUNNER_TEMP/acceptance.json"
 
       # The agent's own memory under project memory (#1399): a remembered note with a canary
-      # reaches the model as the agent ships, and does not once ORCA switches the memory off.
+      # reaches the model as the agent ships, and does not once Orrery switches the memory off.
       - name: Run the own-memory probe
         shell: bash
         run: |

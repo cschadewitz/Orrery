@@ -5,10 +5,10 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import type { OrcaEventInput } from "@orca/core";
+import type { OrreryEventInput } from "@orrery/core";
 import { z } from "zod";
-import { OrcaEventSchema } from "@orca/core";
-import { PROTOCOL_VERSION, RunsEventsResultSchema, STEP_CHANGED } from "@orca/protocol";
+import { OrreryEventSchema } from "@orrery/core";
+import { PROTOCOL_VERSION, RunsEventsResultSchema, STEP_CHANGED } from "@orrery/protocol";
 import {
   CredentialStore,
   LEGACY_SOCKET_BEARER_PREFIX,
@@ -52,7 +52,7 @@ class Client {
     url: string,
     opts: { token?: string; via?: "header" | "protocol"; origin?: string } = {},
   ): Promise<Client> {
-    const protocols = opts.token && opts.via === "protocol" ? ["orca.v1", `orca.bearer.${opts.token}`] : ["orca.v1"];
+    const protocols = opts.token && opts.via === "protocol" ? ["orrery.v1", `orrery.bearer.${opts.token}`] : ["orrery.v1"];
     const headers: Record<string, string> = {};
     if (opts.token && opts.via !== "protocol") headers.authorization = `Bearer ${opts.token}`;
     if (opts.origin) headers.origin = opts.origin;
@@ -110,7 +110,7 @@ async function connect(token: string, via: "header" | "protocol" = "header"): Pr
   return c;
 }
 
-const scheduled = (runId: string, stepRunId: string): OrcaEventInput => ({
+const scheduled = (runId: string, stepRunId: string): OrreryEventInput => ({
   type: "step.scheduled",
   runId,
   payload: { stepRunId, nodeId: "n", nodeType: "agent", attempt: 1 },
@@ -153,15 +153,15 @@ describe("socket authentication", () => {
 
   it("accepts a bearer subprotocol from a header-less client, and never echoes it", async () => {
     h = await harness();
-    const ws = new globalThis.WebSocket(h.daemon.socketUrl!, ["orca.v1", `orca.bearer.${h.tokens.alice}`]);
+    const ws = new globalThis.WebSocket(h.daemon.socketUrl!, ["orrery.v1", `orrery.bearer.${h.tokens.alice}`]);
     await new Promise((resolve, reject) => {
       ws.addEventListener("open", resolve);
       ws.addEventListener("error", reject);
     });
-    expect(ws.protocol).toBe("orca.v1");
+    expect(ws.protocol).toBe("orrery.v1");
     ws.close();
     const viaHeader = await connect(h.tokens.alice);
-    expect(viaHeader.ws.protocol).toBe("orca.v1");
+    expect(viaHeader.ws.protocol).toBe("orrery.v1");
     expect((await viaHeader.call("runs.list")).ok).toBe(true);
   });
 
@@ -383,7 +383,7 @@ describe("recovery events (#357)", () => {
     // What a 2.0-2.4 client (the released v0.7.0 app) parses: the event union without the review.
     const legacyEvent = z.discriminatedUnion(
       "type",
-      OrcaEventSchema.options.filter((o) => o.shape.type.value !== "step.effect.reviewed") as never,
+      OrreryEventSchema.options.filter((o) => o.shape.type.value !== "step.effect.reviewed") as never,
     );
     const legacyPage = RunsEventsResultSchema.extend({ events: z.array(legacyEvent) });
     const review = await h.append({

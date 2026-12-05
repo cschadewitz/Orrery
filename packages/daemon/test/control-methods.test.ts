@@ -11,10 +11,10 @@ import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentRegistry, LocalHost, SshHost, type AgentSession } from "@orca/agents";
+import { AgentRegistry, LocalHost, SshHost, type AgentSession } from "@orrery/agents";
 import {
   AgentSpecSchema,
-  OrcaError,
+  OrreryError,
   RequestSchema,
   WorkItemSchema,
   SshHostSchema,
@@ -23,8 +23,8 @@ import {
   WorkflowRegistry,
   parseWorkflow,
   silentLogger,
-} from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput, runLeaseResource } from "@orca/engine";
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput, runLeaseResource } from "@orrery/engine";
 import {
   PROTOCOL_VERSION,
   AgentsListResultSchema,
@@ -43,8 +43,8 @@ import {
   RunsStartResultSchema,
   SubscribeParamsSchema,
   parseNotification,
-} from "@orca/protocol";
-import { memoryStores } from "@orca/store";
+} from "@orrery/protocol";
+import { memoryStores } from "@orrery/store";
 import {
   AgentModel,
   ConfigModel,
@@ -54,7 +54,7 @@ import {
   dispatch,
   methodsFor,
   type MethodContext,
-} from "@orca/daemon";
+} from "@orrery/daemon";
 
 const GATED = `
 id: gated
@@ -147,12 +147,12 @@ function harness() {
   const reads = new ReadModel({ orchestrator });
   const agentModel = new AgentModel({ orchestrator, reads });
   const control = new ControlModel({ orchestrator, reads });
-  // `orca serve` always builds one of these - a daemon serving a store is serving it out of
+  // `orrery serve` always builds one of these - a daemon serving a store is serving it out of
   // a config directory - so a harness without one would advertise a `hello.methods` no real
   // daemon has. It reads lazily, so an empty directory is a workspace with no config yet.
   const config = new ConfigModel({ configDir: tmpdir() });
   const ctx: MethodContext = {
-    orcaVersion: "0.4.0-test",
+    orreryVersion: "0.4.0-test",
     capabilities: ["runs.read", "runs.subscribe", "runs.control"],
     reads,
     control,
@@ -304,10 +304,10 @@ describe("config.set beside a run (#174, #266)", () => {
   it("writes the config while a run is parked mid-flight and disturbs neither", async () => {
     const h = harness();
     const { runId, requestId } = await parked(h);
-    const dir = await mkdtemp(join(tmpdir(), "orca-serve-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-serve-"));
     dirs.push(dir);
-    await writeFile(join(dir, "orca.config.yaml"), "version: 1\nstoreDir: .orca\n", "utf8");
-    const config = new ConfigModel({ configDir: dir, configFile: join(dir, "orca.config.yaml") });
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nstoreDir: .orrery\n", "utf8");
+    const config = new ConfigModel({ configDir: dir, configFile: join(dir, "orrery.config.yaml") });
     const ctx: MethodContext = { ...h.ctx, config };
 
     const before = await h.orchestrator.events(runId);
@@ -346,7 +346,7 @@ describe("config.set beside a run (#174, #266)", () => {
  */
 function refusesToDrive(orc: Orchestrator): Orchestrator {
   const boom = (runId: string): never => {
-    throw new OrcaError("RUN_LEASED", `the lease on run ${runId} was taken away while it was being interpreted here`, {
+    throw new OrreryError("RUN_LEASED", `the lease on run ${runId} was taken away while it was being interpreted here`, {
       runId,
       holder: "some-other-process",
     });
@@ -443,7 +443,7 @@ describe("hello", () => {
   /**
    * `claims.release` is in `CONTROL_METHODS` on the wire, so a daemon advertising
    * `runs.control` promises it. It used to be gated on `planControl`, which this harness -
-   * a store with runs and no plan in it, exactly what `orca serve` builds over one - does not
+   * a store with runs and no plan in it, exactly what `orrery serve` builds over one - does not
    * have, so `hello` promised a method the table would answer "unknown method" to (#169).
    */
   it("serves claims.release without a plan, because runs.control is what it is behind", async () => {
@@ -464,7 +464,7 @@ describe("hello", () => {
 
   /**
    * `hello.capabilities` and `hello.methods` are two answers to one question, and the CLI used
-   * to derive one and hardcode the other: `orca serve` advertised `plan.read`/`plan.write`
+   * to derive one and hardcode the other: `orrery serve` advertised `plan.read`/`plan.write`
    * whatever the store held. Whatever builds a context, the two have to agree.
    */
   it("advertises no plan capability when the daemon has no plan behind it", async () => {
@@ -481,7 +481,7 @@ describe("hello", () => {
 
   it("read-only: no control methods in the table, and no runs.control", async () => {
     const h = harness();
-    // What `orca serve --read-only` builds: no control model, and the capability dropped.
+    // What `orrery serve --read-only` builds: no control model, and the capability dropped.
     const ctx: MethodContext = { ...h.ctx, control: undefined, capabilities: ["runs.read", "runs.subscribe"] };
 
     const hello = HelloResultSchema.parse(
@@ -537,10 +537,10 @@ describe("agents.list and agents.ping", () => {
     h.agents
       .addAgent(AgentSpecSchema.parse({ id: "on-path", command: "node", hostId: "local" }))
       .addAgent(AgentSpecSchema.parse({ id: "absolute", command: process.execPath, hostId: "local" }))
-      .addAgent(AgentSpecSchema.parse({ id: "gone", command: "/nonexistent/orca-agent-1200", hostId: "local" }))
-      .addAgent(AgentSpecSchema.parse({ id: "nowhere", command: "orca-agent-1200-not-on-path", hostId: "local" }))
+      .addAgent(AgentSpecSchema.parse({ id: "gone", command: "/nonexistent/orrery-agent-1200", hostId: "local" }))
+      .addAgent(AgentSpecSchema.parse({ id: "nowhere", command: "orrery-agent-1200-not-on-path", hostId: "local" }))
       .addAgent(AgentSpecSchema.parse({ id: "relative", command: "./bin/agent", hostId: "local" }))
-      .addAgent(AgentSpecSchema.parse({ id: "far", command: "/nonexistent/orca-agent-1200", hostId: "build-box" }));
+      .addAgent(AgentSpecSchema.parse({ id: "far", command: "/nonexistent/orrery-agent-1200", hostId: "build-box" }));
     const list = AgentsListResultSchema.parse((await call(h.ctx, "agents.list")).result);
     const missing = (id: string) => list.agents.find((a) => a.id === id)!.commandMissing;
     expect(missing("on-path")).toBeUndefined();
@@ -573,7 +573,7 @@ describe("agents.list and agents.ping", () => {
       .addAgent(
         AgentSpecSchema.parse({
           id: "delegate",
-          type: "orca-daemon",
+          type: "orrery-daemon",
           profile: "far",
           workflow: "build",
           hostId: "local",
@@ -591,7 +591,7 @@ describe("agents.list and agents.ping", () => {
     expect(agent("own")).toMatchObject({ kind: "custom", command: "./bin/agent" });
     expect(agent("own").name).toBeUndefined();
     expect(agent("own").defaultModel).toBeUndefined();
-    expect(agent("delegate").kind).toBe("orca-daemon");
+    expect(agent("delegate").kind).toBe("orrery-daemon");
     expect(agent("delegate").command).toBeUndefined();
     const wire = JSON.stringify(result);
     expect(wire).not.toContain("--secret-flag-1369");
@@ -601,7 +601,7 @@ describe("agents.list and agents.ping", () => {
 
   it("leaves a command it could not look at unknown rather than missing (#1200)", async () => {
     // A symlink loop: stat fails with ELOOP, not ENOENT, so nothing is certain about it.
-    const dir = await mkdtemp(join(tmpdir(), "orca-1200-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-1200-"));
     try {
       await symlink(join(dir, "b"), join(dir, "a"));
       await symlink(join(dir, "a"), join(dir, "b"));

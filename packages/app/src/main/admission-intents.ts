@@ -6,7 +6,7 @@
  *
  * A second protected file beside it, the launch history (#1019), says which review each guided intent was made
  * from and which reviews already launched work that has ended. It holds review ids and times, never a command.
- * It is separate so the journal keeps the format ORCA 0.8 reads: an older app opens the journal as before and
+ * It is separate so the journal keeps the format Orrery 0.8 reads: an older app opens the journal as before and
  * does not know the history is there.
  */
 import { createHash, randomUUID } from "node:crypto";
@@ -54,18 +54,18 @@ function sameScope(a: IntentScope, b: IntentScope): boolean {
 /**
  * Why protected storage refused (#857). Electron cannot tell a cancelled unlock prompt from a
  * locked keyring, so both are `keyring-locked`: the Linux backend is a real keyring that did
- * not hand over ORCA's key. `no-keyring` is Linux's `basic_text`, which ORCA never uses.
+ * not hand over Orrery's key. `no-keyring` is Linux's `basic_text`, which Orrery never uses.
  */
 function storageFix(reason: ProtectedStorageReason, then: string): string {
   switch (reason) {
-    // Chromium asks the Linux keyring for ORCA's key once per process and keeps a refusal
+    // Chromium asks the Linux keyring for Orrery's key once per process and keeps a refusal
     // until the app exits (seen natively on the #857 recut: unlocking the keyring afterwards
     // does not help). So the way on is a restart, not an in-app retry. A fresh Ubuntu session
     // may have no login keyring yet; its prompt then asks to create one instead of unlocking.
     case "keyring-locked":
-      return `The system keyring did not give ORCA its encryption key: the keyring is locked or not set up yet, or its prompt was cancelled. ORCA can ask the keyring only once each time it starts, so quit and reopen ORCA, follow the system prompt to create or unlock your keyring, then ${then}.`;
+      return `The system keyring did not give Orrery its encryption key: the keyring is locked or not set up yet, or its prompt was cancelled. Orrery can ask the keyring only once each time it starts, so quit and reopen Orrery, follow the system prompt to create or unlock your keyring, then ${then}.`;
     case "no-keyring":
-      return `No supported system keyring (GNOME Keyring or KWallet) is available in this session, and ORCA does not store run intents in plain text. Start or unlock your desktop keyring, then quit and reopen ORCA and ${then}.`;
+      return `No supported system keyring (GNOME Keyring or KWallet) is available in this session, and Orrery does not store run intents in plain text. Start or unlock your desktop keyring, then quit and reopen Orrery and ${then}.`;
     case "unavailable":
       return `Restore the OS keychain, then ${then}.`;
   }
@@ -91,7 +91,7 @@ function storageMessage(reason: ProtectedStorageReason, stage: ProtectedStorageS
   // Reopening or unlocking does not prove the earlier launch is absent, so this stage never
   // points at a new launch. Recovery reads the journal first; only a verified absence (the
   // renderer's verified-new state) says that a new launch is safe.
-  return `Secure run-intent storage is unavailable, so ORCA cannot read its retained launches. An earlier launch may still exist; do not start new work. ${storageFix(reason, "recover the original launch. ORCA reads its retained launches first and tells you if a new launch is safe")}`;
+  return `Secure run-intent storage is unavailable, so Orrery cannot read its retained launches. An earlier launch may still exist; do not start new work. ${storageFix(reason, "recover the original launch. Orrery reads its retained launches first and tells you if a new launch is safe")}`;
 }
 /**
  * A fail-closed refusal of protected storage. The main process maps it to the `PROTECTED_STORAGE`
@@ -147,7 +147,7 @@ const alreadyLaunched = () =>
   );
 const notFresh = () =>
   new Error(
-    "ORCA cannot tell whether this review was already launched. Review the launch again to start new work. No run was submitted.",
+    "Orrery cannot tell whether this review was already launched. Review the launch again to start new work. No run was submitted.",
   );
 /**
  * The launch history (#1019), one protected file of rows:
@@ -227,7 +227,7 @@ function keyringCiphertext(bytes: Buffer): boolean {
   return LINUX_KEYRING_PREFIXES.has(bytes.subarray(0, 3).toString("latin1"));
 }
 /** What the key check encrypts. Never written anywhere. */
-const KEY_PROBE = "orca-run-intent-key-check";
+const KEY_PROBE = "orrery-run-intent-key-check";
 /**
  * The encrypted, fsynced journal file under a run-intent store (#357 shares it with recovery
  * intents). Rows are validated by the owner; only `retained` rows are ever written back.
@@ -290,7 +290,7 @@ export class ProtectedJournal<T extends { state: string }> {
     if (!keyringCiphertext(probe)) throw this.keyringRefusal();
     this.keyringKey = true;
   }
-  /** A Linux keyring that did not hand over ORCA's key, whatever the backend name says. */
+  /** A Linux keyring that did not hand over Orrery's key, whatever the backend name says. */
   private keyringRefusal(): ProtectedStorageRefusal {
     const refusal = this.refusal();
     return refusal.reason === "unavailable" ? new ProtectedStorageRefusal("keyring-locked") : refusal;
@@ -303,7 +303,7 @@ export class ProtectedJournal<T extends { state: string }> {
   }
   private async decrypt(bytes: Buffer): Promise<string> {
     if (!this.asynchronous) return this.encryption.decryptString(bytes);
-    // ORCA only ever writes this journal with a keyring key, so anything else is not its own.
+    // Orrery only ever writes this journal with a keyring key, so anything else is not its own.
     if (!keyringCiphertext(bytes)) throw invalid();
     return (await this.encryption.decryptStringAsync!(bytes)).result;
   }

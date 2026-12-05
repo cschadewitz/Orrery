@@ -1,5 +1,5 @@
 /**
- * #701 item 2: the daemon's qualified judge budget. Durable only on Linux and macOS, with an anchor directory ORCA
+ * #701 item 2: the daemon's qualified judge budget. Durable only on Linux and macOS, with an anchor directory Orrery
  * chose, physically separate from the store (real paths, and device and inode up to the root), outside every
  * supported restore, and unchanged before each reservation. Real temporary directories; no network.
  */
@@ -26,7 +26,7 @@ import {
   JUDGE_BUDGET_FILENAME,
   judgeBudgetKey,
   type JudgeBudgetIo,
-} from "@orca/agents/judge-budget";
+} from "@orrery/agents/judge-budget";
 import {
   describeJudgeBudgetUnavailable,
   judgeBudgetAnchorDir,
@@ -63,7 +63,7 @@ describe("#701 judge budget: where the anchor lives", () => {
   });
 
   it("every supported restore writes in the store or the store converted beside it", () => {
-    expect(supportedRestoreRoots("/w/.orca")).toEqual(["/w/.orca", "/w/.orca-sqlite"]);
+    expect(supportedRestoreRoots("/w/.orrery")).toEqual(["/w/.orrery", "/w/.orrery-sqlite"]);
   });
 
   it("Windows, and any other platform, is unavailable: the judge stays off there", async () => {
@@ -84,8 +84,8 @@ describe.skipIf(process.platform === "win32")("#701 judge budget: qualified on t
   const platform = process.platform;
 
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "orca-701-qualified-"));
-    storeDir = join(root, "workspace", ".orca");
+    root = mkdtempSync(join(tmpdir(), "orrery-701-qualified-"));
+    storeDir = join(root, "workspace", ".orrery");
     anchorDir = join(root, "state", "anchors", WORKSPACE);
     mkdirSync(storeDir, { recursive: true });
     now = DAY1;
@@ -168,10 +168,10 @@ describe.skipIf(process.platform === "win32")("#701 judge budget: qualified on t
 
   it("a store reached through a link is compared at its real path", async () => {
     symlinkSync(join(root, "workspace"), join(root, "ws-alias"));
-    const q = await durable({ storeDir: join(root, "ws-alias", ".orca") });
+    const q = await durable({ storeDir: join(root, "ws-alias", ".orrery") });
     expect(q.storeDir).toBe(realpathSync(storeDir));
     refused(
-      await qualify({ storeDir: join(root, "ws-alias", ".orca"), anchorDir: join(root, "workspace", ".orca", "a") }),
+      await qualify({ storeDir: join(root, "ws-alias", ".orrery"), anchorDir: join(root, "workspace", ".orrery", "a") }),
       "not-separate",
     );
   });

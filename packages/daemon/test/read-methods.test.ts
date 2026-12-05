@@ -4,10 +4,10 @@
  * the error mapping are exercised the way a client reaches them.
  */
 import { beforeAll, describe, expect, it } from "vitest";
-import { AgentRegistry, LocalHost, SshHost } from "@orca/agents";
-import { FakeClock, OrcaError, SshHostSchema, TemplateRegistry, WorkflowRegistry, silentLogger } from "@orca/core";
-import { Orchestrator } from "@orca/engine";
-import { memoryStores, type EventRange } from "@orca/store";
+import { AgentRegistry, LocalHost, SshHost } from "@orrery/agents";
+import { FakeClock, OrreryError, SshHostSchema, TemplateRegistry, WorkflowRegistry, silentLogger } from "@orrery/core";
+import { Orchestrator } from "@orrery/engine";
+import { memoryStores, type EventRange } from "@orrery/store";
 import {
   ArtifactsGetResultSchema,
   ArtifactsListResultSchema,
@@ -20,8 +20,8 @@ import {
   RunsEventsResultSchema,
   RunsGetResultSchema,
   RunsListResultSchema,
-} from "@orca/protocol";
-import { ReadModel, dispatch, methods, type MethodContext } from "@orca/daemon";
+} from "@orrery/protocol";
+import { ReadModel, dispatch, methods, type MethodContext } from "@orrery/daemon";
 import { artifactFixture, emptyFixture, fixture, PNG_BODY, START, STEP_MS, type Fixture } from "./fixture.js";
 
 let f: Fixture;
@@ -31,7 +31,7 @@ let ctx: MethodContext;
 beforeAll(async () => {
   f = await fixture();
   reads = new ReadModel({ orchestrator: f.orchestrator });
-  ctx = { orcaVersion: "0.2.0-test", capabilities: ["runs.read"], storeDir: "/work/orca/.orca", reads };
+  ctx = { orreryVersion: "0.2.0-test", capabilities: ["runs.read"], storeDir: "/work/orrery/.orrery", reads };
 });
 
 async function call(method: string, params?: unknown) {
@@ -122,7 +122,7 @@ describe("runs.get", () => {
   it("returns the tree: every attempt, its children and the branch that never ran", async () => {
     const r = RunsGetResultSchema.parse((await call("runs.get", { runId: "run-parent" })).result);
     expect(r.run.status).toBe("running");
-    expect(r.workspace.cwd).toBe("/work/orca");
+    expect(r.workspace.cwd).toBe("/work/orrery");
     expect(r.vars).toEqual({ branch: "feat/sso" });
     expect(r.steps.map((s) => [s.nodeId, s.attempt, s.status])).toEqual([
       ["build", 1, "failed"],
@@ -295,7 +295,7 @@ describe("runs.events", () => {
   });
 
   it("answers RUN_NOT_FOUND for an empty log", async () => {
-    await expect(reads.runsEvents({ runId: "run-nope", limit: 10 })).rejects.toThrow(OrcaError);
+    await expect(reads.runsEvents({ runId: "run-nope", limit: 10 })).rejects.toThrow(OrreryError);
   });
 
   /**
@@ -517,7 +517,7 @@ describe("artifacts.get", () => {
     expect(byVersion.ok).toBe(false);
     expect(byVersion.error?.code).toBe("ARTIFACT_MISSING");
 
-    await expect(artReads.artifactsGet({ runId: "run-art", name: "nothing", maxBytes: 1 })).rejects.toThrow(OrcaError);
+    await expect(artReads.artifactsGet({ runId: "run-art", name: "nothing", maxBytes: 1 })).rejects.toThrow(OrreryError);
   });
 
   it("refuses a request that addresses nothing, or both ways at once", async () => {
@@ -538,11 +538,11 @@ describe("hello", () => {
     // advertise, which is the whole of `methodsFor` (#174).
     const absent: readonly string[] = [CONFIG_GET_METHOD];
     expect(r.methods).toEqual(["hello", ...READ_METHODS.filter((m) => !absent.includes(m))]);
-    expect(r.storeDir).toBe("/work/orca/.orca");
+    expect(r.storeDir).toBe("/work/orrery/.orrery");
   });
 
   it("offers `hello` alone when the daemon serves no store", async () => {
-    const bare: MethodContext = { orcaVersion: "0.2.0-test", capabilities: [] };
+    const bare: MethodContext = { orreryVersion: "0.2.0-test", capabilities: [] };
     const res = await dispatch(
       JSON.stringify({ kind: "request", id: 1, method: "hello", params: { client: "c", protocol: PROTOCOL_VERSION } }),
       { hello: methods.hello! },
@@ -579,7 +579,7 @@ describe("inputs.list names who is blocked", () => {
       logger: silentLogger,
       clock,
     });
-    const workspace = { hostId: "build-box", cwd: "/work/orca", repo: "orca", branch: "main" };
+    const workspace = { hostId: "build-box", cwd: "/work/orrery", repo: "orrery", branch: "main" };
     const append = async (e: Parameters<typeof stores.events.append>[0]) => {
       clock.advance(STEP_MS);
       await stores.events.append(e);
@@ -601,7 +601,7 @@ describe("inputs.list names who is blocked", () => {
     await append({
       type: "agent.session.opened",
       runId: "run-ask",
-      payload: { stepRunId: "s-build", sessionId: "sess", agentId: "remote", hostId: "build-box", cwd: "/work/orca" },
+      payload: { stepRunId: "s-build", sessionId: "sess", agentId: "remote", hostId: "build-box", cwd: "/work/orrery" },
     });
     await append({
       type: "human.requested",

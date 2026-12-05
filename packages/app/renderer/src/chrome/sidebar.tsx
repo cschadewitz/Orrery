@@ -12,8 +12,8 @@ export interface SidebarProps {
 
 export function Sidebar({ active, onSelect, waitingCount }: SidebarProps): JSX.Element {
   return (
-    <div className="orca-sidebar">
-      <div className={`orca-eyebrow ${textClass("eyebrow")}`}>Surfaces</div>
+    <div className="orrery-sidebar">
+      <div className={`orrery-eyebrow ${textClass("eyebrow")}`}>Surfaces</div>
       <nav aria-label="Surfaces">
         {SURFACES.map((surface) => (
           <button
@@ -21,19 +21,19 @@ export function Sidebar({ active, onSelect, waitingCount }: SidebarProps): JSX.E
             type="button"
             className={
               surface.id === active
-                ? `orca-nav ${textClass("label")} orca-nav--active`
-                : `orca-nav ${textClass("label")}`
+                ? `orrery-nav ${textClass("label")} orrery-nav--active`
+                : `orrery-nav ${textClass("label")}`
             }
             aria-current={surface.id === active ? "page" : undefined}
             title={surface.label}
             onClick={() => onSelect(surface.id)}
           >
-            <span className="orca-nav__glyph" aria-hidden="true">
+            <span className="orrery-nav__glyph" aria-hidden="true">
               {surface.glyph}
             </span>
-            <span className="orca-nav__label">{surface.label}</span>
+            <span className="orrery-nav__label">{surface.label}</span>
             {surface.id === "attention" && waitingCount ? (
-              <span className={`orca-nav__count ${textClass("mono-id")} orca-nav__count--waiting`}>{waitingCount}</span>
+              <span className={`orrery-nav__count ${textClass("mono-id")} orrery-nav__count--waiting`}>{waitingCount}</span>
             ) : null}
           </button>
         ))}

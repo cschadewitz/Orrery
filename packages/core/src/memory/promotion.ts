@@ -5,7 +5,7 @@
  * counts that triggered it.
  *
  * Two counters per entry: how often it was read (put into a brief or a search result), kept beside
- * the journal (`@orca/store` memory-usage), and how often later work confirmed it, counted from the
+ * the journal (`@orrery/store` memory-usage), and how often later work confirmed it, counted from the
  * journal itself (`memoryConfirmations`).
  *
  * The rules, in the order they are applied:

@@ -1,9 +1,9 @@
 /**
- * #905 on the installed package: `apt` upgrades `orca-desktop` beneath the running app, and
+ * #905 on the installed package: `apt` upgrades `orrery-desktop` beneath the running app, and
  * "Restart to finish update" hands the workspace store to the installed version and starts it.
  *
- * Needs two regression packages of this ref: `ORCA_NATIVE_CURRENT_DEB` (installed before the
- * suite runs) and `ORCA_NATIVE_NEXT_DEB`, the same build stamped with a higher version. The
+ * Needs two regression packages of this ref: `ORRERY_NATIVE_CURRENT_DEB` (installed before the
+ * suite runs) and `ORRERY_NATIVE_NEXT_DEB`, the same build stamped with a higher version. The
  * spec completes first-run setup so the bundled daemon owns an app workspace, upgrades with
  * `sudo apt-get install` underneath the running app, waits for the title-bar offer, clicks it,
  * and requires:
@@ -32,8 +32,8 @@ import { commandLine, installedProcesses, launchInstalled, noneLeft } from "./ap
 import { disposableWorkspace, firstRunSetup } from "./flows.js";
 
 const execute = promisify(execFile);
-const CURRENT_DEB = process.env.ORCA_NATIVE_CURRENT_DEB;
-const NEXT_DEB = process.env.ORCA_NATIVE_NEXT_DEB;
+const CURRENT_DEB = process.env.ORRERY_NATIVE_CURRENT_DEB;
+const NEXT_DEB = process.env.ORRERY_NATIVE_NEXT_DEB;
 
 let session: NativeSession;
 
@@ -71,7 +71,7 @@ function defineUpgradeTest(): void {
     const chosen = await disposableWorkspace(session.root, session.env);
     const launched = await launchInstalled(session, profile, "x11");
     const oldPid = launched.app.process().pid!;
-    const store = join(chosen.workspace, ".orca");
+    const store = join(chosen.workspace, ".orrery");
     // One record per stopped claim: `update-handoff.json.<claimHash>`.
     const handoffPath = async () =>
       (await readdir(store).catch(() => [] as string[]))
@@ -118,7 +118,7 @@ function defineUpgradeTest(): void {
         relaunched = (await mainProcesses(oldPid))[0];
         if (!relaunched) await sleep(250);
       }
-      expect(relaunched, "a new ORCA main process after the restart").toBeDefined();
+      expect(relaunched, "a new Orrery main process after the restart").toBeDefined();
       // Its daemon spends the record it was handed, once it has proved the claim chain.
       await expect.poll(async () => ((await handoffPath()) ? "present" : "spent"), { timeout: 90_000 }).toBe("spent");
       watching = false;
@@ -130,7 +130,7 @@ function defineUpgradeTest(): void {
       });
 
       // Close the relaunched app the way a person does.
-      const [window] = await session.visibleWindows("^ORCA$");
+      const [window] = await session.visibleWindows("^Orrery$");
       if (window) await session.key(window, "ctrl+q");
       await noneLeft(30_000).catch(async (error: unknown) => {
         for (const pid of await installedProcesses()) process.kill(pid, "SIGKILL");
@@ -169,10 +169,10 @@ function defineUpgradeTest(): void {
       await expect(offer).toBeVisible({ timeout: 75_000 });
       await offer.click();
       // Refused after the stop: nothing starts, the old app stays, and the person is told how
-      // to recover without assuming this version can be reopened from /opt/ORCA.
+      // to recover without assuming this version can be reopened from /opt/Orrery.
       await expect(launched.page.getByRole("button", { name: `Restart to finish update to ${next}` })).toHaveAttribute(
         "title",
-        new RegExp(`could not be given this workspace's data safely.*reinstall ORCA ${current.replace(/\./g, "\\.")}`),
+        new RegExp(`could not be given this workspace's data safely.*reinstall Orrery ${current.replace(/\./g, "\\.")}`),
         { timeout: 30_000 },
       );
       await sleep(5_000);

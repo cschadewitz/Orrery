@@ -2,20 +2,20 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
-  OrcaError,
+  OrreryError,
   elicitationOf,
-  isOrcaError,
+  isOrreryError,
   SUBMISSION_CORRELATION_VAR,
   systemClock,
   reduceRunSummary,
   validateWorkflowInputs,
   redactWorkflowInputSchema,
-  type OrcaEvent,
+  type OrreryEvent,
   type WorkflowDefinition,
   type WorkflowInputDeclaration,
   type WorkflowInputSchema,
-} from "@orca/core";
-import { lapsed, redactExecutionValue, type EventStore, type LeaseStore } from "@orca/store";
+} from "@orrery/core";
+import { lapsed, redactExecutionValue, type EventStore, type LeaseStore } from "@orrery/store";
 import {
   launchProvenance,
   configuredGenerationSecrets,
@@ -23,7 +23,7 @@ import {
   workflowRevision,
   type ConfigurationGenerations,
   type GenerationStatus,
-} from "@orca/engine";
+} from "@orrery/engine";
 import {
   OPERATOR_QUESTION_IN_APP,
   OPERATOR_ROW_BYTES,
@@ -32,7 +32,7 @@ import {
   legacyOperations,
   legacyVersionField,
   type ArtifactsGetResult,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import {
   OperatorArtifactParamsSchema,
   OperatorConfigSchema,
@@ -51,7 +51,7 @@ import {
   type OperatorBoundaryRow,
   type OperatorRow,
   type OperatorTarget,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { holds, workflowAllowed, type Permission, type Principal } from "./auth/principal.js";
 
 export interface OperatorSnapshot {
@@ -62,7 +62,7 @@ export interface OperatorSnapshot {
 }
 export interface OperatorReadOptions {
   target: OperatorTarget;
-  orcaVersion: string;
+  orreryVersion: string;
   protocol: { major: number; minor: number };
   /** Must authenticate/current-check the original credential on every invocation. */
   current(): Promise<Principal>;
@@ -107,16 +107,16 @@ const permissions: Record<OperatorCollection, Permission> = {
 };
 const scoped = new Set<OperatorCollection>(["steps", "children", "events", "inputs", "artifacts", "provenance"]);
 const forbidden = () => new ProtocolFault("AUTH_FORBIDDEN", "Operation is not authorized");
-const unsupported = () => new OrcaError("NOT_SUPPORTED", "Operator projection is not available");
+const unsupported = () => new OrreryError("NOT_SUPPORTED", "Operator projection is not available");
 
 export class OperatorReadModel {
   // A restart deliberately invalidates cursors. This key is not an admission ledger.
   private readonly cursorKey: Uint8Array;
   constructor(private readonly options: OperatorReadOptions) {
     if (options.boundaryRow && (!options.boundaryRevision || !options.declaredRevisionActionId))
-      throw new OrcaError("CONFIG_INVALID", "Boundary projection requires pinned declaration and revision readers");
+      throw new OrreryError("CONFIG_INVALID", "Boundary projection requires pinned declaration and revision readers");
     this.cursorKey = options.cursorKey ?? randomBytes(32);
-    if (this.cursorKey.byteLength < 32) throw new OrcaError("CONFIG_INVALID", "Operator cursor key is too short");
+    if (this.cursorKey.byteLength < 32) throw new OrreryError("CONFIG_INVALID", "Operator cursor key is too short");
   }
   private stamp(): string {
     return (this.options.now?.() ?? new Date()).toISOString();
@@ -139,7 +139,7 @@ export class OperatorReadModel {
   }
   private target(target: OperatorTarget): void {
     if (target.workspaceId !== this.options.target.workspaceId || target.instanceId !== this.options.target.instanceId)
-      throw new OrcaError("RUN_STATE", "Target changed; discover the deployment again");
+      throw new OrreryError("RUN_STATE", "Target changed; discover the deployment again");
   }
   async discover(): Promise<OperatorDiscovery> {
     const p = await this.principal();
@@ -147,8 +147,8 @@ export class OperatorReadModel {
     return OperatorDiscoverySchema.parse({
       target: this.options.target,
       protocol: this.options.protocol,
-      ...legacyVersionField(this.options.orcaVersion),
-      orcaVersion: this.options.orcaVersion,
+      ...legacyVersionField(this.options.orreryVersion),
+      orreryVersion: this.options.orreryVersion,
       principalId: p.id,
       authentication: "credential",
       scope: { ...p.scope, permissions: [...p.permissions].filter((x) => holds(p, x)) },
@@ -172,9 +172,9 @@ export class OperatorReadModel {
     if (scoped.has(params.collection) && !params.runId)
       throw new ProtocolFault("PROTOCOL_MESSAGE", "This collection requires runId");
     if (params.runId && !(await this.options.allowsRun(p, params.runId)))
-      throw new OrcaError("RUN_NOT_FOUND", "Run is unavailable");
+      throw new OrreryError("RUN_NOT_FOUND", "Run is unavailable");
     if (params.workflowId && !workflowAllowed(p.scope, params.workflowId))
-      throw new OrcaError("WORKFLOW_NOT_FOUND", "Workflow is unavailable");
+      throw new OrreryError("WORKFLOW_NOT_FOUND", "Workflow is unavailable");
     if (
       ["graph", "workflows"].includes(params.collection) &&
       !params.workflowId &&
@@ -280,7 +280,7 @@ export class OperatorReadModel {
         row.live.target.stepRunId !== row.stepRunId ||
         row.live.target.requestId !== row.id)
     )
-      throw new OrcaError("RUN_STATE", "Input projection has inconsistent identity");
+      throw new OrreryError("RUN_STATE", "Input projection has inconsistent identity");
     if (row.runId && !(await this.options.allowsRun(p, row.runId))) return undefined;
     if (!row.runId && row.workflowId && !workflowAllowed(p.scope, row.workflowId)) return undefined;
     if (row.kind === "item-workflow-default" && row.workflowId && !workflowAllowed(p.scope, row.workflowId))
@@ -324,12 +324,12 @@ export class OperatorReadModel {
     const workflowId =
       params.workflowId ?? (params.purpose === "request" ? material.snapshot.config.program.workflow : undefined);
     if (!workflowId || !workflowAllowed(p.scope, workflowId))
-      throw new OrcaError("WORKFLOW_NOT_FOUND", "Workflow is unavailable");
+      throw new OrreryError("WORKFLOW_NOT_FOUND", "Workflow is unavailable");
     if ((params.request || params.overrides) && params.purpose !== "request")
       throw new ProtocolFault("PROTOCOL_MESSAGE", "Request drafts and overrides require Request preflight");
     const selectedItemWorkflow = params.overrides?.itemWorkflow ?? params.vars.itemWorkflow;
     if (typeof selectedItemWorkflow === "string" && !workflowAllowed(p.scope, selectedItemWorkflow))
-      throw new OrcaError("WORKFLOW_NOT_FOUND", "Workflow is unavailable");
+      throw new OrreryError("WORKFLOW_NOT_FOUND", "Workflow is unavailable");
     // Capture may select stored content before the active definition for an explicit version.
     // The generation guard alone therefore does not prove that our validation uses that content.
     const launch = await generations.captureLaunch({
@@ -343,7 +343,7 @@ export class OperatorReadModel {
       (d) => d.id === launch.workflow.id && d.version === launch.workflow.version,
     );
     if (!definition || workflowRevision(definition) !== launch.workflow.revision)
-      throw new OrcaError("NOT_SUPPORTED", "The captured workflow definition is unavailable for preflight validation");
+      throw new OrreryError("NOT_SUPPORTED", "The captured workflow definition is unavailable for preflight validation");
     const request = params.request
       ? submissionRequest(
           params.request,
@@ -370,7 +370,7 @@ export class OperatorReadModel {
       typeof effectiveItemWorkflow === "string" &&
       !workflowAllowed(p.scope, effectiveItemWorkflow)
     )
-      throw new OrcaError("WORKFLOW_NOT_FOUND", "Workflow is unavailable");
+      throw new OrreryError("WORKFLOW_NOT_FOUND", "Workflow is unavailable");
     const { validation, vars } = validateWorkflowInputs(definition, boundVars);
     if (params.purpose === "request")
       for (const name of ["request", SUBMISSION_CORRELATION_VAR])
@@ -390,7 +390,7 @@ export class OperatorReadModel {
         await launch.validateStartRun({ vars: supplied, ...(params.overrides ? { overrides: params.overrides } : {}) });
       } catch (error) {
         // A step whose MCP servers or skills do not resolve (#335) names its own fields.
-        const capabilityIssues = isOrcaError(error, "CONFIG_INVALID")
+        const capabilityIssues = isOrreryError(error, "CONFIG_INVALID")
           ? (error.details as { nodeId?: unknown; errors?: unknown } | undefined)
           : undefined;
         if (capabilityIssues?.nodeId !== undefined && Array.isArray(capabilityIssues.errors)) {
@@ -398,13 +398,13 @@ export class OperatorReadModel {
           for (const issue of capabilityIssues.errors as { path: string; message: string }[])
             validation.errors.push({ path: issue.path, message: issue.message });
         } else {
-          const path = isOrcaError(error, "AGENT_NOT_FOUND")
+          const path = isOrreryError(error, "AGENT_NOT_FOUND")
             ? "overrides.roles"
-            : isOrcaError(error, "AGENT_MODEL_NOT_FOUND")
+            : isOrreryError(error, "AGENT_MODEL_NOT_FOUND")
               ? "overrides.model"
-              : isOrcaError(error, "TEMPLATE_NOT_FOUND")
+              : isOrreryError(error, "TEMPLATE_NOT_FOUND")
                 ? "overrides.templatePack"
-                : isOrcaError(error, "WORKFLOW_NOT_FOUND")
+                : isOrreryError(error, "WORKFLOW_NOT_FOUND")
                   ? params.overrides?.itemWorkflow !== undefined
                     ? "overrides.itemWorkflow"
                     : Object.hasOwn(params.vars, "itemWorkflow")
@@ -447,7 +447,7 @@ export class OperatorReadModel {
     await this.unchanged(p, "runs.start");
     if (detailedChoices) await this.unchanged(p, "config.read");
     if (generations.current.snapshot.id !== material.snapshot.id)
-      throw new OrcaError("CONFIG_STALE", "Active configuration changed; refresh before launching");
+      throw new OrreryError("CONFIG_STALE", "Active configuration changed; refresh before launching");
     const secrets = configuredGenerationSecrets(material);
     const result = OperatorPreflightResultSchema.parse({
       target: this.options.target,
@@ -466,7 +466,7 @@ export class OperatorReadModel {
       asOf: this.stamp(),
     });
     if (Buffer.byteLength(JSON.stringify(result)) > OPERATOR_MAX_RESULT_BYTES / 3)
-      throw new OrcaError("NOT_SUPPORTED", "Preflight projection exceeds the operator read limit");
+      throw new OrreryError("NOT_SUPPORTED", "Preflight projection exceeds the operator read limit");
     return result;
   }
   async artifact(raw: import("zod").input<typeof OperatorArtifactParamsSchema>) {
@@ -474,10 +474,10 @@ export class OperatorReadModel {
     const params = OperatorArtifactParamsSchema.parse(raw);
     this.target(params.target);
     if (!holds(p, "runs.read") || !(await this.options.allowsRun(p, params.runId)))
-      throw new OrcaError("ARTIFACT_MISSING", "Artifact is unavailable");
+      throw new OrreryError("ARTIFACT_MISSING", "Artifact is unavailable");
     if (!this.options.artifact || !this.options.artifactRun) throw unsupported();
     if ((await this.options.artifactRun(params.artifactId)) !== params.runId)
-      throw new OrcaError("ARTIFACT_MISSING", "Artifact is unavailable");
+      throw new OrreryError("ARTIFACT_MISSING", "Artifact is unavailable");
     // The injected shared read must check exact artifact -> run before reading content and
     // apply the existing protected-artifact sensitivity policy. Never use ArtifactStore.content.
     const result = await this.options.artifact(params.runId, params.artifactId, params.maxBytes);
@@ -495,7 +495,7 @@ export class OperatorReadModel {
       !(await this.options.allowsRun(p, params.runId)) ||
       (await this.options.artifactRun(params.artifactId)) !== params.runId
     )
-      throw new OrcaError("ARTIFACT_MISSING", "Artifact is unavailable");
+      throw new OrreryError("ARTIFACT_MISSING", "Artifact is unavailable");
     return {
       target: this.options.target,
       artifact: row,
@@ -597,7 +597,7 @@ export async function eventSnapshot(events: EventStore, params: OperatorPagePara
     })(),
   };
 }
-function* eventRows(event: OrcaEvent): Generator<OperatorRow> {
+function* eventRows(event: OrreryEvent): Generator<OperatorRow> {
   const base: OperatorRow = { id: event.id, kind: event.type, runId: event.runId, seq: event.seq, at: event.at };
   const p = event.payload;
   for (const key of [
@@ -685,7 +685,7 @@ export function operatorEventCollections(options: {
   allowsRun(principal: Principal, runId: string): Promise<boolean>;
   /** The owning live input coordinator. Without it, callback identities are owner-unavailable. */
   liveRevision?: () => string;
-  liveState?: (target: import("@orca/protocol").LiveDecisionTarget) => import("@orca/protocol").LiveInputView["state"];
+  liveState?: (target: import("@orrery/protocol").LiveDecisionTarget) => import("@orrery/protocol").LiveInputView["state"];
 }): OperatorReadOptions["collections"] {
   const { events } = options;
   const leaseLapsed = async (id: string) => {
@@ -693,7 +693,7 @@ export function operatorEventCollections(options: {
     return !lease || lapsed(lease, options.leases?.clock?.now());
   };
   if (options.liveState && !options.liveRevision)
-    throw new OrcaError("CONFIG_INVALID", "Live input projection requires an invalidation revision");
+    throw new OrreryError("CONFIG_INVALID", "Live input projection requires an invalidation revision");
   return {
     events: (p) => eventSnapshot(events, p),
     steps: (p) => eventSnapshot(events, p),
@@ -889,7 +889,7 @@ export function operatorGenerationCollections(
         (d) => d.id === params.workflowId && (!params.workflowVersion || d.version === params.workflowVersion),
       );
       if (!def)
-        throw new OrcaError(
+        throw new OrreryError(
           "WORKFLOW_VERSION_NOT_FOUND",
           "Selected workflow is not available in the active generation",
         );
@@ -964,8 +964,8 @@ export function operatorGenerationCollections(
 /** Request/work-item links discovered from public run headers, not whole document dumps. */
 export function operatorLinkedDocumentCollections(options: {
   events: EventStore;
-  requests: import("@orca/store").DocumentStore<import("@orca/core").Request>;
-  items: import("@orca/store").DocumentStore<import("@orca/core").WorkItem>;
+  requests: import("@orrery/store").DocumentStore<import("@orrery/core").Request>;
+  items: import("@orrery/store").DocumentStore<import("@orrery/core").WorkItem>;
 }): OperatorReadOptions["collections"] {
   const open = async (params: OperatorPageParams): Promise<OperatorSnapshot> => {
     const documents = params.collection === "requests" ? options.requests : options.items;
@@ -1026,15 +1026,15 @@ export function operatorPinnedGraph(options: {
       return options.active(params, principal);
     }
     const [first] = await options.events.readRange(params.runId, { limit: 1 });
-    if (first?.type !== "run.created") throw new OrcaError("RUN_NOT_FOUND", "Run is unavailable");
+    if (first?.type !== "run.created") throw new OrreryError("RUN_NOT_FOUND", "Run is unavailable");
     const p = first.payload;
     if (!workflowAllowed(principal.scope, p.workflowId))
-      throw new OrcaError("WORKFLOW_NOT_FOUND", "Workflow is unavailable");
+      throw new OrreryError("WORKFLOW_NOT_FOUND", "Workflow is unavailable");
     if (
       (params.workflowId && params.workflowId !== p.workflowId) ||
       (params.workflowVersion && params.workflowVersion !== p.workflowVersion)
     )
-      throw new OrcaError("WORKFLOW_VERSION_NOT_FOUND", "Selection differs from the run's pinned workflow");
+      throw new OrreryError("WORKFLOW_VERSION_NOT_FOUND", "Selection differs from the run's pinned workflow");
     const definition = await options.definitionFor(p.workflowId, p.workflowVersion, p.workflowStored ?? false);
     const revision = `${first.id}:${p.provenance?.workflow.revision ?? p.workflowVersion}`;
     return {

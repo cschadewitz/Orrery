@@ -1,6 +1,6 @@
 /**
- * ORCA's Claude `PreToolUse` hook (#704): every tool call reaches ORCA's policy, a natively
- * remembered grant included, and a revoked ORCA grant decides the very next call.
+ * Orrery's Claude `PreToolUse` hook (#704): every tool call reaches Orrery's policy, a natively
+ * remembered grant included, and a revoked Orrery grant decides the very next call.
  *
  * Claude's own permission cache is not in this test: what it does is Claude's, and the hook
  * runs ahead of it. What is tested is what the hook answers for each call, against the same
@@ -33,8 +33,8 @@ import {
   runClaudeRuntimeAttestation,
   type ClaudeHookContext,
   type ClaudePreToolFrame,
-} from "@orca/agents";
-import { childBundle } from "@orca/testing/child-bundle";
+} from "@orrery/agents";
+import { childBundle } from "@orrery/testing/child-bundle";
 
 let root: string;
 let workspace: string;
@@ -43,7 +43,7 @@ let contextFile: string;
 let context: ClaudeHookContext;
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "orca-704-"));
+  root = await mkdtemp(join(tmpdir(), "orrery-704-"));
   configDir = join(root, "config");
   workspace = join(root, "work");
   await mkdir(configDir);
@@ -56,11 +56,11 @@ beforeEach(async () => {
     permissionFiles: [permissionPolicyPath(configDir)],
     workspaceCwd: workspace,
     protectedPaths: {
-      readOnly: [join(configDir, "orca.config.yaml"), permissionPolicyPath(configDir), join(configDir, ".orca")],
+      readOnly: [join(configDir, "orrery.config.yaml"), permissionPolicyPath(configDir), join(configDir, ".orrery")],
       noAccess: [join(configDir, "auth")],
     },
   };
-  contextFile = join(configDir, ".orca-hook-context.json");
+  contextFile = join(configDir, ".orrery-hook-context.json");
   await writeContext(context);
 });
 
@@ -129,7 +129,7 @@ describe("allow, cached repeat, revoke", () => {
     });
     expect(recorded.added).toHaveLength(1);
 
-    // The remembered repeats still run the hook, and ORCA's answer is "no decision": the call
+    // The remembered repeats still run the hook, and Orrery's answer is "no decision": the call
     // goes on to Claude's own check, which allows it from its cache.
     for (let i = 0; i < 2; i++) {
       const result = await hook(frame("mcp__github__create_issue", {}));
@@ -143,7 +143,7 @@ describe("allow, cached repeat, revoke", () => {
       agents: { claude: { rules: [] } },
     });
 
-    // The next identical call is put to ORCA again, even though Claude still remembers it.
+    // The next identical call is put to Orrery again, even though Claude still remembers it.
     const after = await hook(frame("mcp__github__create_issue", {}));
     expect(after.exitCode).toBe(0);
     expect(decisionOf(after.stdout)).toBe("ask");
@@ -164,7 +164,7 @@ describe("allow, cached repeat, revoke", () => {
     });
     const denied = await hook(frame("mcp__github__create_issue", {}));
     expect(decisionOf(denied.stdout)).toBe("deny");
-    expect(denied.stdout).toContain("Denied by ORCA");
+    expect(denied.stdout).toContain("Denied by Orrery");
   });
 
   it("never writes a standing allow for a shell command, so the next one is asked (#702 review)", async () => {
@@ -193,42 +193,42 @@ describe("decisions", () => {
     expect(decisionOf((await hook(frame("TodoWrite", { todos: [] }))).stdout)).toBe("no-decision");
   });
 
-  it("refuses ORCA's own files to native tools, whatever the rules say", async () => {
+  it("refuses Orrery's own files to native tools, whatever the rules say", async () => {
     await writeContext({ ...context, permissions: { default: "allow", rules: [] } });
     const sidecar = await hook(frame("Write", { file_path: permissionPolicyPath(configDir), content: "{}" }));
     expect(decisionOf(sidecar.stdout)).toBe("deny");
-    expect(sidecar.stdout).toContain("ORCA's own files");
+    expect(sidecar.stdout).toContain("Orrery's own files");
     expect(decisionOf((await hook(frame("Read", { file_path: join(configDir, "auth", "token") }))).stdout)).toBe(
       "deny",
     );
     // Reading the config is allowed; writing it is not.
-    expect(decisionOf((await hook(frame("Read", { file_path: join(configDir, "orca.config.yaml") }))).stdout)).toBe(
+    expect(decisionOf((await hook(frame("Read", { file_path: join(configDir, "orrery.config.yaml") }))).stdout)).toBe(
       "no-decision",
     );
   });
 
   it("resolves a relative path against the call's cwd before matching", async () => {
     await writeContext({ ...context, permissions: { default: "allow", rules: [] } });
-    const relative = await hook(frame("Write", { file_path: "../config/orca.permissions.json", content: "{}" }));
+    const relative = await hook(frame("Write", { file_path: "../config/orrery.permissions.json", content: "{}" }));
     expect(decisionOf(relative.stdout)).toBe("deny");
   });
 
   it("follows a link before `..`, as the tool's own open would", async () => {
-    // `lnk` leads into the store, so `lnk/../orca.permissions.json` is the sidecar beside it.
-    // Folded as text first it would be `work/orca.permissions.json`, which is not protected.
-    await mkdir(join(configDir, ".orca"));
-    await symlink(join(configDir, ".orca"), join(workspace, "lnk"));
+    // `lnk` leads into the store, so `lnk/../orrery.permissions.json` is the sidecar beside it.
+    // Folded as text first it would be `work/orrery.permissions.json`, which is not protected.
+    await mkdir(join(configDir, ".orrery"));
+    await symlink(join(configDir, ".orrery"), join(workspace, "lnk"));
     await writeContext({ ...context, permissions: { default: "allow", rules: [] } });
-    const write = await hook(frame("Write", { file_path: "lnk/../orca.permissions.json", content: "{}" }));
+    const write = await hook(frame("Write", { file_path: "lnk/../orrery.permissions.json", content: "{}" }));
     expect(decisionOf(write.stdout)).toBe("deny");
-    expect(write.stdout).toContain("ORCA's own files");
+    expect(write.stdout).toContain("Orrery's own files");
     // The projection keeps the path as written, joined to the cwd, for the shared checker.
     expect(
       claudeToolCall({ toolName: "Write", toolInput: { file_path: "lnk/../x" }, cwd: workspace }).locations,
     ).toEqual([{ path: `${workspace}${sep}lnk/../x` }]);
     // An absolute path through the link is the same file.
     const absolute = await hook(
-      frame("Write", { file_path: `${workspace}${sep}lnk${sep}..${sep}orca.permissions.json`, content: "{}" }),
+      frame("Write", { file_path: `${workspace}${sep}lnk${sep}..${sep}orrery.permissions.json`, content: "{}" }),
     );
     expect(decisionOf(absolute.stdout)).toBe("deny");
   });
@@ -289,8 +289,8 @@ describe("the frame and the context", () => {
       title: "Fetch https://a.example",
       kind: "fetch",
     });
-    expect(claudeToolCall(f("mcp__orca-fixture__orca_fixture_mark", {}))).toEqual({
-      title: "orca-fixture: orca_fixture_mark",
+    expect(claudeToolCall(f("mcp__orrery-fixture__orrery_fixture_mark", {}))).toEqual({
+      title: "orrery-fixture: orrery_fixture_mark",
       kind: "other",
       locations: [],
     });
@@ -307,7 +307,7 @@ describe("the frame and the context", () => {
     const result = await hook(input);
     expect(result.exitCode).toBe(2);
     expect(result.stdout).toBe("");
-    expect(result.stderr).toContain("Blocked by ORCA");
+    expect(result.stderr).toContain("Blocked by Orrery");
   });
 
   it("blocks a frame over the size limit", async () => {
@@ -369,7 +369,7 @@ describe("the frame and the context", () => {
 
 describe("settings", () => {
   it("installs one exec-form hook for every tool that blocks when it fails", () => {
-    expect(claudePreToolHookSettings({ command: "/usr/bin/node", args: ["/opt/orca/hook.js", "/x/ctx.json"] })).toEqual(
+    expect(claudePreToolHookSettings({ command: "/usr/bin/node", args: ["/opt/orrery/hook.js", "/x/ctx.json"] })).toEqual(
       {
         hooks: {
           PreToolUse: [
@@ -379,7 +379,7 @@ describe("settings", () => {
                 {
                   type: "command",
                   command: "/usr/bin/node",
-                  args: ["/opt/orca/hook.js", "/x/ctx.json"],
+                  args: ["/opt/orrery/hook.js", "/x/ctx.json"],
                   timeout: 10,
                   onFailure: "block",
                 },
@@ -428,7 +428,7 @@ describe("the runtime attestation", () => {
   });
 });
 
-describe.skipIf(process.platform !== "linux")("ORCA's own evidence for a runtime's image", () => {
+describe.skipIf(process.platform !== "linux")("Orrery's own evidence for a runtime's image", () => {
   const sha = async (file: string) =>
     createHash("sha256")
       .update(await readFile(file))
@@ -539,7 +539,7 @@ describe("the hook process's output guard", () => {
     const r = await run(name);
     expect(r.code).toBe(2);
     expect(r.stdout).toBe("");
-    expect(r.stderr).toContain("Blocked by ORCA");
+    expect(r.stderr).toContain("Blocked by Orrery");
   });
 
   it.each(["early-exit", "crash"] as const)("blocks when the process leaves without answering (%s)", async (name) => {

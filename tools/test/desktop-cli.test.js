@@ -24,25 +24,25 @@ const config = load(read("packages/app/electron-builder.yml"));
 const workflow = load(read(".github/workflows/desktop.yml"));
 
 describe("packaging", () => {
-  it("ships the Linux launcher in resources/bin and the .deb's /usr/bin/orca-cli as a package file", () => {
-    expect(config.linux.extraResources).toContainEqual({ from: "build/cli/orca-cli", to: "bin/orca-cli" });
+  it("ships the Linux launcher in resources/bin and the .deb's /usr/bin/orrery as a package file", () => {
+    expect(config.linux.extraResources).toContainEqual({ from: "build/cli/orrery", to: "bin/orrery" });
     // The rest of fpm's arguments are the rename's package relationships (linux-deb.test.js).
-    expect(config.deb.fpm.filter((arg) => !arg.startsWith("--"))).toEqual(["build/linux/orca-cli=/usr/bin/orca-cli"]);
+    expect(config.deb.fpm.filter((arg) => !arg.startsWith("--"))).toEqual(["build/linux/orrery=/usr/bin/orrery"]);
     // Not through the maintainer scripts: the postinst and postrm never name it.
-    expect(read("packages/app/build/linux/after-install.tpl")).not.toContain("orca-cli");
+    expect(read("packages/app/build/linux/after-install.tpl")).not.toContain("orrery");
     expect(config.deb.afterRemove).toBeUndefined();
   });
 
   it("ships the Windows launcher alone in resources\\bin, the PATH script beside it, and the NSIS include", () => {
-    expect(config.win.extraResources).toContainEqual({ from: "build/cli/orca-cli.cmd", to: "bin/orca-cli.cmd" });
+    expect(config.win.extraResources).toContainEqual({ from: "build/cli/orrery.cmd", to: "bin/orrery.cmd" });
     expect(config.win.extraResources).toContainEqual({
-      from: "build/win/orca-cli-path.ps1",
-      to: "installer/orca-cli-path.ps1",
+      from: "build/win/orrery-path.ps1",
+      to: "installer/orrery-path.ps1",
     });
     const intoBin = [...(config.extraResources ?? []), ...config.win.extraResources].filter((entry) =>
       String(entry.to).startsWith("bin/"),
     );
-    expect(intoBin).toEqual([{ from: "build/cli/orca-cli.cmd", to: "bin/orca-cli.cmd" }]);
+    expect(intoBin).toEqual([{ from: "build/cli/orrery.cmd", to: "bin/orrery.cmd" }]);
     expect(config.nsis.include).toBe("build/installer.nsh");
   });
 
@@ -56,35 +56,35 @@ describe("packaging", () => {
 });
 
 describe("the Linux launcher", () => {
-  const launcher = read("packages/app/build/cli/orca-cli");
+  const launcher = read("packages/app/build/cli/orrery");
   let root;
   afterEach(() => root && rmSync(root, { recursive: true, force: true }));
 
-  // An unpacked app whose `orca-desktop` reports how it was run instead of being Electron.
+  // An unpacked app whose `orrery-desktop` reports how it was run instead of being Electron.
   const fakeApp = () => {
-    root = mkdtempSync(join(tmpdir(), "orca-cli-"));
-    const app = join(root, "ORCA");
+    root = mkdtempSync(join(tmpdir(), "orrery-"));
+    const app = join(root, "Orrery");
     mkdirSync(join(app, "resources/bin"), { recursive: true });
     mkdirSync(join(app, "resources/daemon"), { recursive: true });
     writeFileSync(
-      join(app, "orca-desktop"),
+      join(app, "orrery-desktop"),
       '#!/bin/sh\nprintf "%s\\n" "node=$ELECTRON_RUN_AS_NODE" "$0" "$@"\nexit 7\n',
     );
-    chmodSync(join(app, "orca-desktop"), 0o755);
-    writeFileSync(join(app, "resources/bin/orca-cli"), launcher);
-    chmodSync(join(app, "resources/bin/orca-cli"), 0o755);
+    chmodSync(join(app, "orrery-desktop"), 0o755);
+    writeFileSync(join(app, "resources/bin/orrery"), launcher);
+    chmodSync(join(app, "resources/bin/orrery"), 0o755);
     return app;
   };
   const run = (path, args) => spawnSync(path, args, { encoding: "utf8", env: { PATH: "/usr/bin:/bin" } });
 
   it("runs the bundled CLI with the app's own binary as Node, passing arguments and exit code through", () => {
     const app = fakeApp();
-    const result = run(join(app, "resources/bin/orca-cli"), ["remote", "enroll", "a b", "--host-key", "SHA256:x"]);
+    const result = run(join(app, "resources/bin/orrery"), ["remote", "enroll", "a b", "--host-key", "SHA256:x"]);
     expect(result.status).toBe(7);
     expect(result.stdout.split("\n")).toEqual([
       "node=1",
-      join(app, "orca-desktop"),
-      join(app, "resources/daemon/orca-daemon.mjs"),
+      join(app, "orrery-desktop"),
+      join(app, "resources/daemon/orrery-daemon.mjs"),
       "remote",
       "enroll",
       "a b",
@@ -97,40 +97,40 @@ describe("the Linux launcher", () => {
   it("finds its app through a symlink, as from a link a person put on PATH", () => {
     const app = fakeApp();
     mkdirSync(join(root, "bin"));
-    symlinkSync(join(app, "resources/bin/orca-cli"), join(root, "bin/orca-cli"));
-    const result = run(join(root, "bin/orca-cli"), ["--version"]);
+    symlinkSync(join(app, "resources/bin/orrery"), join(root, "bin/orrery"));
+    const result = run(join(root, "bin/orrery"), ["--version"]);
     expect(result.stdout.split("\n").slice(0, 3)).toEqual([
       "node=1",
-      join(app, "orca-desktop"),
-      join(app, "resources/daemon/orca-daemon.mjs"),
+      join(app, "orrery-desktop"),
+      join(app, "resources/daemon/orrery-daemon.mjs"),
     ]);
   });
 
-  it("refuses, rather than guessing an app, when it is not at <app>/resources/bin/orca-cli", () => {
-    root = mkdtempSync(join(tmpdir(), "orca-cli-"));
-    writeFileSync(join(root, "orca-cli"), launcher);
-    chmodSync(join(root, "orca-cli"), 0o755);
-    const result = run(join(root, "orca-cli"), ["--version"]);
+  it("refuses, rather than guessing an app, when it is not at <app>/resources/bin/orrery", () => {
+    root = mkdtempSync(join(tmpdir(), "orrery-"));
+    writeFileSync(join(root, "orrery"), launcher);
+    chmodSync(join(root, "orrery"), 0o755);
+    const result = run(join(root, "orrery"), ["--version"]);
     expect(result.status).toBe(127);
     expect(result.stderr).toContain("the app it belongs to is unknown");
   });
 
-  it("is LF-only POSIX sh, and the .deb's /usr/bin/orca-cli execs the installed launcher", () => {
+  it("is LF-only POSIX sh, and the .deb's /usr/bin/orrery execs the installed launcher", () => {
     expect(launcher).not.toContain("\r");
     expect(launcher.startsWith("#!/bin/sh\n")).toBe(true);
     execFileSync("sh", ["-n", "-c", launcher]);
-    const usrBin = read("packages/app/build/linux/orca-cli");
+    const usrBin = read("packages/app/build/linux/orrery");
     expect(usrBin).not.toContain("\r");
-    expect(usrBin.trim().split("\n").at(-1)).toBe('exec /opt/ORCA/resources/bin/orca-cli "$@"');
+    expect(usrBin.trim().split("\n").at(-1)).toBe('exec /opt/Orrery/resources/bin/orrery "$@"');
     // The .deb's install prefix and executable, as electron-builder derives them.
-    expect(config.linux.executableName).toBe("orca-desktop");
-    expect(launcher).toContain('"$app/orca-desktop"');
+    expect(config.linux.executableName).toBe("orrery-desktop");
+    expect(launcher).toContain('"$app/orrery-desktop"');
   });
 });
 
 describe("the Windows launcher and PATH edit", () => {
-  it("runs the bundled CLI with ORCA.exe as Node and passes its exit code back", () => {
-    const cmd = read("packages/app/build/cli/orca-cli.cmd");
+  it("runs the bundled CLI with Orrery.exe as Node and passes its exit code back", () => {
+    const cmd = read("packages/app/build/cli/orrery.cmd");
     // cmd.exe needs CRLF; .gitattributes keeps it whatever the checkout.
     expect(
       cmd
@@ -144,11 +144,11 @@ describe("the Windows launcher and PATH edit", () => {
       "@echo off",
       "setlocal",
       "set ELECTRON_RUN_AS_NODE=1",
-      '"%~dp0..\\..\\ORCA.exe" "%~dp0..\\daemon\\orca-daemon.mjs" %*',
+      '"%~dp0..\\..\\Orrery.exe" "%~dp0..\\daemon\\orrery-daemon.mjs" %*',
       "endlocal & exit /b %ERRORLEVEL%",
     ]);
-    // ORCA.exe is the productName, which is what electron-builder names the Windows binary.
-    expect(config.productName).toBe("ORCA");
+    // Orrery.exe is the productName, which is what electron-builder names the Windows binary.
+    expect(config.productName).toBe("Orrery");
     expect(config.win.executableName).toBeUndefined();
     // No redirection characters in its comments.
     expect(cmd).not.toMatch(/^rem .*[<>|]/im);
@@ -157,11 +157,11 @@ describe("the Windows launcher and PATH edit", () => {
   it("adds and removes exactly the resources\\bin entry, through the shipped script, never on update", () => {
     const nsh = read("packages/app/build/installer.nsh");
     expect(nsh).toContain(
-      '-ExecutionPolicy Bypass -File "$INSTDIR\\resources\\installer\\orca-cli-path.ps1" -Action ${ACTION} -Directory "$INSTDIR\\resources\\bin"',
+      '-ExecutionPolicy Bypass -File "$INSTDIR\\resources\\installer\\orrery-path.ps1" -Action ${ACTION} -Directory "$INSTDIR\\resources\\bin"',
     );
-    expect(nsh).toMatch(/!macro customInstall\s+!insertmacro orcaCliPath "add"\s+!macroend/);
+    expect(nsh).toMatch(/!macro customInstall\s+!insertmacro orreryCliPath "add"\s+!macroend/);
     expect(nsh).toMatch(
-      /!macro customUnInstall[\s\S]*\$\{ifNot\} \$\{isUpdated\}\s+!insertmacro orcaCliPath "remove"\s+(?:(?!\$\{)[^\n]*\n\s*)*\$\{endIf\}\s+!macroend/,
+      /!macro customUnInstall[\s\S]*\$\{ifNot\} \$\{isUpdated\}\s+!insertmacro orreryCliPath "remove"\s+(?:(?!\$\{)[^\n]*\n\s*)*\$\{endIf\}\s+!macroend/,
     );
     // WM_SETTINGCHANGE to every top-level window, so new terminals see the change.
     expect(nsh).toContain('SendMessage 0xFFFF 0x1A 0 "STR:Environment" /TIMEOUT=5000');
@@ -171,12 +171,12 @@ describe("the Windows launcher and PATH edit", () => {
   });
 
   it("edits HKCU\\Environment\\Path whole, unexpanded, keeping its type and every other entry", () => {
-    const ps1 = read("packages/app/build/win/orca-cli-path.ps1");
+    const ps1 = read("packages/app/build/win/orrery-path.ps1");
     expect(ps1).toContain("[Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')");
     expect(ps1).toContain("[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames");
     expect(ps1).toContain("$key.SetValue('Path', $value + $appended, $path.Kind)");
     // Ownership: remove does nothing without the record add made, and cuts off exactly its text.
-    expect(ps1).toContain("$recordPath = 'Software\\ORCA\\orca-cli-path'");
+    expect(ps1).toContain("$recordPath = 'Software\\Orrery\\orrery-path'");
     expect(ps1).toContain("$value.EndsWith($appended, [StringComparison]::Ordinal)");
     expect(ps1).toContain("This install added nothing to the user PATH, so it was left unchanged.");
     expect(ps1).toContain("[ValidateSet('add', 'remove')]");
@@ -185,11 +185,11 @@ describe("the Windows launcher and PATH edit", () => {
 
   it("is proved on a GitHub-hosted runner: installed, run from a new terminal's PATH, uninstalled", () => {
     const step = workflow.jobs.package.steps.find(
-      (candidate) => candidate.name === "The Windows installer puts orca-cli on the user PATH and takes it off again",
+      (candidate) => candidate.name === "The Windows installer puts orrery on the user PATH and takes it off again",
     );
     expect(step.if).toBe("matrix.name == 'windows' && runner.environment == 'github-hosted'");
     expect(step.run).toContain("'/S', '/currentuser'");
-    expect(step.run).toContain("$out = orca-cli --version");
+    expect(step.run).toContain("$out = orrery --version");
     // The CLI reports the root package.json version, which a rehearsal does not restamp.
     expect(step.run).toContain("-ne $env:CLI_VERSION)");
     expect(step.env.CLI_VERSION).toBe("${{ steps.version.outputs.cli }}");
@@ -199,26 +199,26 @@ describe("the Windows launcher and PATH edit", () => {
     );
     expect(cases.if).toBe(step.if);
     expect(cases.run).toContain(
-      "packages/app/test/windows/orca-cli-path.cases.ps1 -Script packages/app/build/win/orca-cli-path.ps1",
+      "packages/app/test/windows/orrery-path.cases.ps1 -Script packages/app/build/win/orrery-path.ps1",
     );
   });
 });
 
-it("gives new app profiles orca-cli, keeps an omitted command meaning orca, and installs both names", () => {
+it("gives new app profiles orrery, keeps an omitted command meaning orrery, and installs both names", () => {
   const protocol = read("packages/protocol/src/remote-access.ts");
-  expect(protocol).toContain('export const DEFAULT_SERVER_COMMAND = "orca-cli";');
+  expect(protocol).toContain('export const DEFAULT_SERVER_COMMAND = "orrery";');
   expect(protocol).toContain('export const LEGACY_SERVER_COMMAND = "orca";'); // rename-keep: an omitted command keeps naming the old CLI
   const cli = JSON.parse(read("packages/cli/package.json"));
   // Built from entries, so the Orrery rename (both names become `orrery`) leaves no duplicate key.
   expect(cli.bin).toEqual(
     Object.fromEntries([
-      ["orca", "./dist/main.js"],
-      ["orca-cli", "./dist/main.js"],
+      ["orrery", "./dist/main.js"],
+      ["orrery", "./dist/main.js"],
     ]),
   );
   // An omitted command resolves to the legacy name only, through the one constant, never a literal.
   for (const file of ["packages/app/src/main/remote-credentials.ts", "packages/daemon/src/delegation/enrollment.ts"]) {
-    expect(read(file)).not.toMatch(/serverCommand \?\? "orca/);
+    expect(read(file)).not.toMatch(/serverCommand \?\? "orrery/);
     expect(read(file)).not.toMatch(/serverCommand \?\? DEFAULT_SERVER_COMMAND/);
   }
 });

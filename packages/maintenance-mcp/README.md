@@ -1,15 +1,15 @@
 # Independent maintenance MCP — inactive observer preparation
 
-Preparation for [#483](https://github.com/cschadewitz/Project_Orca/issues/483).
+Preparation for [#483](https://github.com/cschadewitz/Orrery/issues/483).
 The merged #485 contract now has an explicit opt-in Linux observer and inactive launcher
 preparation. **It is not activated or accepted maintenance access.** No host identity,
 service, tunnel, credential or permission is created. #483 remains open for reviewed
 service identities, real-host sources, activation and actual-client acceptance.
 
 The package depends only on the repository's already selected MCP server SDK **2.3.1**
-and Zod **4.6.7**, pinned exactly. It imports no ORCA daemon, store, engine, credentials,
+and Zod **4.6.7**, pinned exactly. It imports no Orrery daemon, store, engine, credentials,
 configuration or work-route launcher. Its separate build is
-`pnpm --filter @orca/maintenance-mcp build`.
+`pnpm --filter @orrery/maintenance-mcp build`.
 There is no executable bin, start script, populated configuration or key example.
 Importing the package has no transport or observation side effects.
 `serveMaintenanceStdio()` still uses the refusing adapter.
@@ -29,14 +29,14 @@ auto-restart or other control tools are implemented. Unknown tools fail generica
 | --- | --- | --- |
 | `maintenance_discover` | `{}` | Local contract readiness, fixed policy/hash and limits, build metadata, fresh bridge instance UUID; host boot identity unavailable |
 | `get_host_health` | `{"host":"agent-01"}` | `unavailable / not_configured`; proposed mount alias is `root` |
-| `get_service_health` | `{"host":"agent-01","service":"…"}` | `orca-daemon`: `not_supervised / not_configured`; all other aliases unavailable |
+| `get_service_health` | `{"host":"agent-01","service":"…"}` | `orrery-daemon`: `not_supervised / not_configured`; all other aliases unavailable |
 | `get_service_logs` | Same service target, optional enum `category`, optional integer `limit` (1–50, default 20) | `unavailable / not_configured` |
 
 `host` is an alias, never a DNS name to resolve. `root` is the fixed mount alias for
 Linux `statfs("/")`; there is no mount/path input. The launcher must be bound to the
 approved agent-01 deployment; local kernel data alone does not verify that alias.
 Services are exactly
-`orca-daemon`, `orca-tunnel`, `maintenance-bridge`, `maintenance-tunnel`. Category is
+`orrery-daemon`, `orrery-tunnel`, `maintenance-bridge`, `maintenance-tunnel`. Category is
 exactly `lifecycle`, `readiness`, or `resource`. There are no caller-supplied paths,
 URLs, commands, environment variables, process argv, arbitrary units, journal selectors,
 bus destinations, UIDs, regexes, time ranges or cursor inputs. Additional fields fail.
@@ -49,7 +49,7 @@ shapes, invalid counts and inconsistent capacity values are unavailable. Failed 
 have a closed reason code: `not_configured`, `busy`, `timeout`, `source_failed`,
 `oversized_source`, or `invalid_source`. Exceptions and validation errors are never echoed.
 `ok` means a valid fresh observation; service `state: failed` can still be an `ok`
-observation. Foreground ORCA is always `not_supervised`, with no PID lookup or inference.
+observation. Foreground Orrery is always `not_supervised`, with no PID lookup or inference.
 
 Discovery's build identity is package/version plus the source base revision and
 `unattested-preparation`; `deployedRevision` is null. It does **not** attest the running
@@ -72,8 +72,8 @@ bridge instance, policy, target and filters, and test revocation/restart/expiry 
 
 | Alias | Proposed manager | Proposed unit | Configured manager / UID / unit |
 | --- | --- | --- | --- |
-| `orca-daemon` | user | `orca-daemon.service` | all null; foreground ORCA is not supervised |
-| `orca-tunnel` | user | `orca-tunnel.service` | all null; unavailable |
+| `orrery-daemon` | user | `orrery-daemon.service` | all null; foreground Orrery is not supervised |
+| `orrery-tunnel` | user | `orrery-tunnel.service` | all null; unavailable |
 | `maintenance-bridge` | user | `maintenance-bridge.service` | all null; unavailable |
 | `maintenance-tunnel` | user | `maintenance-tunnel.service` | all null; unavailable |
 
@@ -81,7 +81,7 @@ These are explicit **proposals**, not assertions about agent-01. In particular, 
 basename never identifies a service globally. A production policy must pin the actual
 manager kind, numeric owner UID for each user manager, exact unit and permitted source,
 then change the policy ID. The independent maintenance service user has not been named
-or created, and may differ from the ORCA user. A user-manager observation may not fall
+or created, and may differ from the Orrery user. A user-manager observation may not fall
 back to the system manager, root's user bus, another UID, process search or a similarly
 named unit. If the approved identity is unavailable, return unavailable. A system-manager
 choice requires its own reviewed exact mapping; no system-manager authority exists here.
@@ -92,7 +92,7 @@ choice requires its own reviewed exact mapping; no system-manager authority exis
 loaded plugin and not an MCP argument. Tests inject in-memory bytes. The default
 `unavailableAdapter` performs zero I/O and returns null for every source. The optional
 `LinuxObservationAdapter` is described below. Neither the
-ORCA-dependent MCP backend nor its guarded launcher is reused.
+Orrery-dependent MCP backend nor its guarded launcher is reused.
 
 Before being connected to real sources, an adapter must enforce fixed routes and the
 read budget **during acquisition**, before allocating or decoding the full source. The
@@ -142,7 +142,7 @@ checked. Unsupported platforms, source failures and boot changes fail closed.
 
 Service/log adapters are implemented as fixed same-user source readers, but all
 configured manager/UID/unit values remain null. The public observer therefore returns
-`not_configured` for them; foreground ORCA remains `not_supervised`. The internal source
+`not_configured` for them; foreground Orrery remains `not_supervised`. The internal source
 preparation function is a trusted test/review seam, not an MCP argument or launcher flag.
 A future source policy must pin the exact user manager, positive numeric UID and fixed
 alias unit. The process UID must equal that reviewed UID. Root, system managers,
@@ -157,7 +157,7 @@ used. Query children receive only `LANG`, `LC_ALL`, the exact UID's runtime dire
 user-bus address. Missing permissions, stderr warnings, missing units, transitional
 states, target mismatch or malformed data return unavailable; no raw error is echoed.
 
-Logs require dedicated `ORCA_MAINTENANCE_*` structured journal fields. Ordinary message
+Logs require dedicated `ORRERY_MAINTENANCE_*` structured journal fields. Ordinary message
 bodies are never requested, interpreted as JSON or redacted heuristically. Readiness is
 exactly `true`/`false`, lifecycle state and resource are enums, and percentages are bounded
 decimal numbers. UID/unit/boot provenance must match every acquired record. Only typed
@@ -210,16 +210,16 @@ Host root, a compromised bridge dependency, or a malicious adapter can defeat th
 Shared service-principal access is another trust boundary, not evidence of a human caller.
 
 Initial permissions require **no** sudo, Docker socket, global `systemd-journal`/`adm`
-membership, broad filesystem/home access, SSH, arbitrary systemd D-Bus authority, ORCA
+membership, broad filesystem/home access, SSH, arbitrary systemd D-Bus authority, Orrery
 token/store access or service control. Do not create any of them to make health turn green.
 The proposed maintenance OS identity, runtime, state directory, credentials and tunnel
-must be independent of ORCA. If a cross-user journal or system-manager source cannot be
+must be independent of Orrery. If a cross-user journal or system-manager source cannot be
 observed narrowly, keep it unavailable. A later narrowly privileged observation helper
 would need separate review: fixed alias-to-manager/UID/unit map, read-only narrow protocol,
 typed projections at the privileged boundary, bounded reads, peer identity checks,
 ownership/ACL review and no generic command/path/bus selector. No privileged or cross-user helper is included here.
 
-Colocation on agent-01 can survive an ORCA daemon/store failure and SSH logout **once
+Colocation on agent-01 can survive an Orrery daemon/store failure and SSH logout **once
 independently supervised and accepted**. It cannot survive a dead agent-01, kernel,
 network, power supply or hypervisor. A separate management VM and service controls are
 future work. This inactive source package does not establish logout/reboot survival.
@@ -237,7 +237,7 @@ The logical bridge and tunnel aliases do not imply two systemd units already exi
 the bridge is a tunnel-owned child, the actual supervisor/child observation model needs
 explicit review. Verify the release artifact, launch syntax, process ownership and
 stdio lifecycle with the official client before installing a rendered launcher/profile. Do not
-reuse the ORCA MCP guarded launcher, which requires a functioning ORCA daemon/store.
+reuse the Orrery MCP guarded launcher, which requires a functioning Orrery daemon/store.
 If a private Unix-socket bridge becomes necessary, use the SDK-supported stream route
 only after validating runtime socket support, path ownership, peer access and lifecycle.
 If HTTP is selected later, separately validate exact origin/host/authentication, request
@@ -270,12 +270,12 @@ Before activation, the owner must approve a concrete reviewed implementation and
 5. Denied caller tests, existing-session and fresh-session revocation, tunnel/key rotation,
    disconnect/reconnect, stale boot/policy rejection, no cached authority past revocation.
    This package implements no tunnel revocation mechanism; evidence is still required.
-6. ORCA down/store inaccessible while bridge discovery remains ready; ORCA foreground
+6. Orrery down/store inaccessible while bridge discovery remains ready; Orrery foreground
    reports not supervised. Independent restart, SSH logout and reboot acceptance; no
    unapproved automatic service-control action or privilege escalation.
 7. Session/rate/memory/CPU/slow-reader limits and safe audit retention. Record host failure
    limitations, stop/disable the maintenance tunnel for rollback, revoke only its dedicated
-   key/association, and verify both new and existing calls fail. Preserve ORCA state and
+   key/association, and verify both new and existing calls fail. Preserve Orrery state and
    unrelated services. These are future acceptance requirements, not commands run here.
 
 ## Source validation and fixtures
@@ -294,8 +294,8 @@ node_modules/.bin/tsc -b packages/maintenance-mcp
 
 Tests cover strict schema rejection, path/unit/bus/URL injection, fake secrets and
 adversarial log bodies, bounded source bytes/records/responses, stale/future observations,
-timeouts and stuck concurrency slots, ORCA-independent readiness, negative mutation/tool
-discovery, stdio framing and the absence of ORCA runtime imports. Production Linux,
+timeouts and stuck concurrency slots, Orrery-independent readiness, negative mutation/tool
+discovery, stdio framing and the absence of Orrery runtime imports. Production Linux,
 systemd/user-bus/journal permissions, official tunnel, actual client identity, revocation,
 logout and reboot acceptance have **not run**. The opt-in Linux acquisition logic is
 tested with synthetic descriptors and query children,

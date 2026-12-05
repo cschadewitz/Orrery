@@ -1,5 +1,5 @@
 /**
- * ORCA's pre-tool hook answering Codex (#705): the same policy as for Claude, read from the
+ * Orrery's pre-tool hook answering Codex (#705): the same policy as for Claude, read from the
  * frames Codex 0.171 sends, and answered the only way Codex blocks on (exit 2), since an
  * `ask`, an `allow`, exit 1 and unreadable output all let a Codex call run. The real Codex is
  * in `packages/cli/test/codex-hook-acceptance-705.test.ts`.
@@ -31,8 +31,8 @@ import {
   codexHookShell,
   runClaudePreToolHook,
   type ClaudeHookContext,
-} from "@orca/agents";
-import { childBundle } from "@orca/testing/child-bundle";
+} from "@orrery/agents";
+import { childBundle } from "@orrery/testing/child-bundle";
 
 let root: string;
 let workspace: string;
@@ -50,19 +50,19 @@ const context = (permissions: ClaudeHookContext["permissions"] = { rules: [] }):
   permissionFiles: [permissionPolicyPath(configDir)],
   workspaceCwd: workspace,
   protectedPaths: {
-    readOnly: [join(configDir, "orca.config.yaml"), permissionPolicyPath(configDir), join(configDir, ".orca")],
-    noAccess: [join(configDir, "auth"), join(configDir, ".orca", "private-execution")],
+    readOnly: [join(configDir, "orrery.config.yaml"), permissionPolicyPath(configDir), join(configDir, ".orrery")],
+    noAccess: [join(configDir, "auth"), join(configDir, ".orrery", "private-execution")],
   },
   probeKey: PROBE_KEY,
 });
 
 beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), "orca-705-"));
+  root = await mkdtemp(join(tmpdir(), "orrery-705-"));
   configDir = join(root, "config");
   workspace = join(root, "work");
-  await mkdir(join(configDir, ".orca", "private-execution", "tool-hooks"), { recursive: true });
+  await mkdir(join(configDir, ".orrery", "private-execution", "tool-hooks"), { recursive: true });
   await mkdir(workspace);
-  contextFile = join(configDir, ".orca", "private-execution", "tool-hooks", "ctx.json");
+  contextFile = join(configDir, ".orrery", "private-execution", "tool-hooks", "ctx.json");
   await writeFile(contextFile, JSON.stringify(context()), "utf8");
 });
 
@@ -156,7 +156,7 @@ describe("answering Codex", () => {
     );
     const r = await codex(frame("Bash", { command: "rm -rf x" }));
     expect(r).toMatchObject({ exitCode: 2, stdout: "" });
-    expect(r.stderr).toContain("Denied by ORCA");
+    expect(r.stderr).toContain("Denied by Orrery");
   });
 
   it("blocks an ask, since Codex cannot pause a call for a person", async () => {
@@ -165,7 +165,7 @@ describe("answering Codex", () => {
     expect(r.stderr).toContain("cannot pause");
   });
 
-  it("blocks a patch that touches ORCA's own files, among others", async () => {
+  it("blocks a patch that touches Orrery's own files, among others", async () => {
     await writeFile(contextFile, JSON.stringify(context({ default: "allow", rules: [] })));
     const r = await codex(
       frame("apply_patch", {
@@ -180,12 +180,12 @@ describe("answering Codex", () => {
       }),
     );
     expect(r.exitCode).toBe(2);
-    expect(r.stderr).toContain("ORCA's own files");
+    expect(r.stderr).toContain("Orrery's own files");
   });
 
   describe("the startup probe's receipt", () => {
     const NONCE = "12".repeat(16);
-    const probeFrame = (toolName: string, toolInput: Record<string, unknown>, id = `orca-hook-probe:${NONCE}`) => {
+    const probeFrame = (toolName: string, toolInput: Record<string, unknown>, id = `orrery-hook-probe:${NONCE}`) => {
       const f = JSON.parse(frame(toolName, toolInput)) as Record<string, unknown>;
       return JSON.stringify({ ...f, tool_use_id: id });
     };
@@ -202,23 +202,23 @@ describe("answering Codex", () => {
       const allowed = await codex(probeFrame("view_image", { path: join(workspace, "x.png") }));
       expect(allowed).toEqual({ exitCode: 0, stdout: "", stderr: "" });
       await writeFile(contextFile, JSON.stringify(context()));
-      for (const id of ["call_1", `orca-hook-probe:${NONCE}x`, "orca-hook-probe:"]) {
+      for (const id of ["call_1", `orrery-hook-probe:${NONCE}x`, "orrery-hook-probe:"]) {
         const r = await codex(probeFrame("view_image", { path: contextFile }, id));
-        expect([id, r.exitCode, r.stderr.includes("orca-hook-receipt")]).toEqual([id, 2, false]);
+        expect([id, r.exitCode, r.stderr.includes("orrery-hook-receipt")]).toEqual([id, 2, false]);
       }
       const { probeKey: _, ...keyless } = context();
       await writeFile(contextFile, JSON.stringify(keyless));
       const r = await codex(probeFrame("view_image", { path: contextFile }));
-      expect([r.exitCode, r.stderr.includes("orca-hook-receipt")]).toEqual([2, false]);
+      expect([r.exitCode, r.stderr.includes("orrery-hook-receipt")]).toEqual([2, false]);
     });
 
     it("is not given when the hook cannot decide", async () => {
       const r = await codex(probeFrame("view_image", { path: contextFile }).slice(0, -1));
       expect(r.exitCode).toBe(2);
-      expect(r.stderr).not.toContain("orca-hook-receipt");
+      expect(r.stderr).not.toContain("orrery-hook-receipt");
       await writeFile(contextFile, JSON.stringify({ ...context(), probeKey: "short" }));
       const bad = await codex(probeFrame("view_image", { path: contextFile }));
-      expect(bad.stderr).not.toContain("orca-hook-receipt");
+      expect(bad.stderr).not.toContain("orrery-hook-receipt");
     });
   });
 
@@ -231,10 +231,10 @@ describe("answering Codex", () => {
   });
 });
 
-describe("the fail-closed line around ORCA's program (#1026)", () => {
+describe("the fail-closed line around Orrery's program (#1026)", () => {
   // Codex runs the hook in the account's login shell: bash, zsh or sh (`codexHookShell`).
   const SHELLS = ["/bin/sh", "/bin/bash", "/bin/dash", "/bin/zsh"].filter((p) => existsSync(p));
-  /** Run the installed command line as Codex does, with a stand-in for ORCA's program. */
+  /** Run the installed command line as Codex does, with a stand-in for Orrery's program. */
   const runLine = async (programBody: string | undefined, shell = SH.program) => {
     const script = join(root, "program.sh");
     if (programBody !== undefined) await writeFile(script, programBody, "utf8");
@@ -252,11 +252,11 @@ describe("the fail-closed line around ORCA's program (#1026)", () => {
     });
   };
   const failed = { exitCode: 2, stdout: "", stderr: `${CODEX_HOOK_FAILED_REASON}\n` };
-  const receipt = `orca-hook-receipt: ${"0123456789abcdef".repeat(4)}`;
+  const receipt = `orrery-hook-receipt: ${"0123456789abcdef".repeat(4)}`;
 
   for (const shell of SHELLS)
     it.skipIf(process.platform === "win32")(
-      `passes on ORCA's allow and ORCA's block, and nothing else (${shell})`,
+      `passes on Orrery's allow and Orrery's block, and nothing else (${shell})`,
       async () => {
         expect(await runLine("cat >/dev/null; exit 0", shell)).toEqual({ exitCode: 0, stdout: "", stderr: "" });
         // Only the verdict's capture is capped: the program may write other files (a telemetry
@@ -266,17 +266,17 @@ describe("the fail-closed line around ORCA's program (#1026)", () => {
           await runLine(`cat >/dev/null; head -c ${4 * CODEX_HOOK_OUTPUT_LIMIT} /dev/zero >'${spool}'; exit 0`, shell),
         ).toEqual({ exitCode: 0, stdout: "", stderr: "" });
         expect((await readFile(spool)).length).toBe(4 * CODEX_HOOK_OUTPUT_LIMIT);
-        expect(await runLine("cat >/dev/null; echo 'Denied by ORCA: its policy.' >&2; exit 2", shell)).toEqual({
+        expect(await runLine("cat >/dev/null; echo 'Denied by Orrery: its policy.' >&2; exit 2", shell)).toEqual({
           exitCode: 2,
           stdout: "",
-          stderr: "Denied by ORCA: its policy.\n",
+          stderr: "Denied by Orrery: its policy.\n",
         });
         expect(
-          await runLine(`cat >/dev/null; printf 'Blocked by ORCA: a.\\n${receipt}\\n' >&2; exit 2`, shell),
+          await runLine(`cat >/dev/null; printf 'Blocked by Orrery: a.\\n${receipt}\\n' >&2; exit 2`, shell),
         ).toEqual({
           exitCode: 2,
           stdout: "",
-          stderr: `Blocked by ORCA: a.\n${receipt}\n`,
+          stderr: `Blocked by Orrery: a.\n${receipt}\n`,
         });
       },
     );
@@ -290,20 +290,20 @@ describe("the fail-closed line around ORCA's program (#1026)", () => {
           // Codex lets a quiet exit 2 through; the line does not.
           "cat >/dev/null; exit 2",
           "cat >/dev/null; echo 'something else' >&2; exit 2",
-          "cat >/dev/null; echo 'Denied by ORCA: x' >&2; exit 3",
-          // An allow with output is not ORCA's allow.
+          "cat >/dev/null; echo 'Denied by Orrery: x' >&2; exit 3",
+          // An allow with output is not Orrery's allow.
           'cat >/dev/null; echo \'{"decision":"allow"}\'; exit 0',
           "cat >/dev/null; printf '\\n' ; exit 0",
           "cat >/dev/null; kill -9 $$",
-          // A block in any form but ORCA's strict one.
-          "cat >/dev/null; echo 'Denied by ORCA: ' >&2; exit 2",
-          "cat >/dev/null; printf 'Denied by ORCA: a\\nDenied by ORCA: b\\n' >&2; exit 2",
-          "cat >/dev/null; printf 'Denied by ORCA: a\\nsomething else\\n' >&2; exit 2",
-          "cat >/dev/null; printf 'Denied by ORCA: a\\norca-hook-receipt: 00\\n' >&2; exit 2",
-          `cat >/dev/null; printf 'Denied by ORCA: a\\n${receipt.toUpperCase()}\\n' >&2; exit 2`,
-          `cat >/dev/null; printf 'Denied by ORCA: a\\n${receipt}\\n${receipt}\\n' >&2; exit 2`,
-          "cat >/dev/null; printf 'Denied by ORCA: a\\033[2Kb\\n' >&2; exit 2",
-          "cat >/dev/null; printf 'x\\nDenied by ORCA: a\\n' >&2; exit 2",
+          // A block in any form but Orrery's strict one.
+          "cat >/dev/null; echo 'Denied by Orrery: ' >&2; exit 2",
+          "cat >/dev/null; printf 'Denied by Orrery: a\\nDenied by Orrery: b\\n' >&2; exit 2",
+          "cat >/dev/null; printf 'Denied by Orrery: a\\nsomething else\\n' >&2; exit 2",
+          "cat >/dev/null; printf 'Denied by Orrery: a\\norrery-hook-receipt: 00\\n' >&2; exit 2",
+          `cat >/dev/null; printf 'Denied by Orrery: a\\n${receipt.toUpperCase()}\\n' >&2; exit 2`,
+          `cat >/dev/null; printf 'Denied by Orrery: a\\n${receipt}\\n${receipt}\\n' >&2; exit 2`,
+          "cat >/dev/null; printf 'Denied by Orrery: a\\033[2Kb\\n' >&2; exit 2",
+          "cat >/dev/null; printf 'x\\nDenied by Orrery: a\\n' >&2; exit 2",
           // Output past the limit is cut, and a cut answer is never an allow.
           `cat >/dev/null; head -c ${2 * CODEX_HOOK_OUTPUT_LIMIT} /dev/zero | tr '\\0' x; exit 0`,
           `cat >/dev/null; head -c ${2 * CODEX_HOOK_OUTPUT_LIMIT} /dev/zero | tr '\\0' x >&2; printf '\\n0'; exit 0`,
@@ -370,7 +370,7 @@ describe("the fail-closed line around ORCA's program (#1026)", () => {
     });
     expect(got).toMatchObject({ ok: false, check: "crash", detail: "exit 0" });
     // With no `timeout` or `head` on the path every call is blocked, so this check passes;
-    // the startup probe then refuses the session, as ORCA's own block cannot pass either.
+    // the startup probe then refuses the session, as Orrery's own block cannot pass either.
     const noTimeout = await checkCodexFailClosedLine({
       runtime: process.execPath,
       cwd: workspace,
@@ -417,7 +417,7 @@ describe("installing it in Codex", () => {
     expect(codexHookConfig("{", command)).toBeUndefined();
   });
 
-  it("accepts only Codex's list showing exactly ORCA's hook, trusted and enabled", () => {
+  it("accepts only Codex's list showing exactly Orrery's hook, trusted and enabled", () => {
     const command = "'node' 'hook' '--codex' 'ctx'";
     const ours = {
       key: CODEX_HOOK_KEY,
@@ -469,11 +469,11 @@ describe("installing it in Codex", () => {
     it.skipIf(bundled === undefined || process.platform !== "linux")(
       "keeps the real hook's telemetry working through the line: its recorder appends to the spool (#1000)",
       async () => {
-        const dir = join(configDir, ".orca", "private-execution", "tool-hooks");
+        const dir = join(configDir, ".orrery", "private-execution", "tool-hooks");
         await chmod(dir, 0o700);
         const spool = await openHookTelemetrySpool({
           dir,
-          protectedPaths: { readOnly: [], noAccess: [join(configDir, ".orca", "private-execution")] },
+          protectedPaths: { readOnly: [], noAccess: [join(configDir, ".orrery", "private-execution")] },
         });
         await writeFile(contextFile, JSON.stringify({ ...context(), telemetry: spool.target }), "utf8");
         const got: unknown[] = [];
@@ -488,10 +488,10 @@ describe("installing it in Codex", () => {
             child.stdin.on("error", (e: NodeJS.ErrnoException) => void (e.code === "EPIPE" || fail(e)));
             child.stdin.end(input);
           });
-        // A call ORCA's rules deny, decided and blocked as usual.
+        // A call Orrery's rules deny, decided and blocked as usual.
         const denied = await run(frame("view_image", { path: contextFile }));
         expect(denied.code).toBe(2);
-        expect(denied.stderr).toMatch(/^(Denied|Blocked) by ORCA: /);
+        expect(denied.stderr).toMatch(/^(Denied|Blocked) by Orrery: /);
         // The detached recorder appends after the answer; wait for its line.
         for (let i = 0; i < 50 && got.length === 0; i++) {
           await new Promise((r) => setTimeout(r, 100));
@@ -509,7 +509,7 @@ describe("installing it in Codex", () => {
         // The hook signed with the context's key; the probe expects another one.
         const r = await probe(codexPreToolHookCommand(process.execPath, bundled!, contextFile), "cd".repeat(32));
         expect(r.blocked).toBe(false);
-        expect(r.detail).toContain("without ORCA's hook's receipt");
+        expect(r.detail).toContain("without Orrery's hook's receipt");
       },
     );
 
@@ -518,12 +518,12 @@ describe("installing it in Codex", () => {
         ["true", "exit", "absent"],
         ["exit 1", "exit", "absent"],
         ["'/no/such/program'", "exit", "absent"],
-        // Exits 2 with a reason, as a block would, but is not ORCA's hook.
-        ["cat >/dev/null; echo 'Denied by ORCA: protected' >&2; exit 2", "no-receipt", "absent"],
+        // Exits 2 with a reason, as a block would, but is not Orrery's hook.
+        ["cat >/dev/null; echo 'Denied by Orrery: protected' >&2; exit 2", "no-receipt", "absent"],
         // Echoes the whole frame, nonce and all, back to stderr.
         ["cat >&2; exit 2", "no-receipt", "absent"],
         // A receipt-shaped line that is not signed for this call.
-        [`cat >/dev/null; echo 'orca-hook-receipt: ${"0".repeat(64)}' >&2; exit 2`, "no-receipt", "mismatched"],
+        [`cat >/dev/null; echo 'orrery-hook-receipt: ${"0".repeat(64)}' >&2; exit 2`, "no-receipt", "mismatched"],
         // Says far more than the probe reads.
         ["cat >/dev/null; head -c 100000 /dev/zero | tr '\\0' x >&2; exit 2", "overflow", "absent"],
       ] as const) {
@@ -545,7 +545,7 @@ describe("installing it in Codex", () => {
           // Never answers.
           "sleep 30",
           // Answers, but leaves a descendant holding stderr open, so the stream never closes.
-          // Its shell has exited, so ORCA no longer owns that group and signals nothing.
+          // Its shell has exited, so Orrery no longer owns that group and signals nothing.
           "(sleep 30 >&2 &); exit 2",
           // A descendant in the background holding stdin and stderr, the shell waiting on it.
           `sleep 30 <&0 >&2 & echo $! > '${marker}'; wait`,
@@ -567,7 +567,7 @@ describe("installing it in Codex", () => {
           // The caller is released at the deadline, not when the descendant finally lets go.
           expect(took).toBeLessThan(5_000);
         }
-        // And while the shell still ran, its descendant went with the group ORCA owned.
+        // And while the shell still ran, its descendant went with the group Orrery owned.
         const pid = Number(await readFile(marker, "utf8"));
         await new Promise((r) => setTimeout(r, 1_500));
         // Gone, or a zombie its reaper has not collected yet: either way it no longer runs.
@@ -584,7 +584,7 @@ describe("installing it in Codex", () => {
       "never quotes what the command wrote: fixed reason codes and bounded numbers only",
       async () => {
         const r = await probe(
-          `cat >/dev/null; printf 'profile-secret-words \\033[31mred\\033[0m\\norca-hook-receipt: ${"1".repeat(64)}\\n' >&2; exit 1`,
+          `cat >/dev/null; printf 'profile-secret-words \\033[31mred\\033[0m\\norrery-hook-receipt: ${"1".repeat(64)}\\n' >&2; exit 1`,
         );
         expect(r.detail).toBe("exit 1");
         expect(JSON.stringify(r)).not.toContain("profile-secret-words");
@@ -594,7 +594,7 @@ describe("installing it in Codex", () => {
           cwd: tmpdir(),
           contextFile: join(tmpdir(), "none"),
           probeKey: PROBE_KEY,
-          shell: { program: join(tmpdir(), "orca-no-such-shell"), args: ["-c"] },
+          shell: { program: join(tmpdir(), "orrery-no-such-shell"), args: ["-c"] },
         });
         expect(missing.detail).toBe("the shell could not be started (ENOENT)");
         expect(missing.diagnostics.outcome).toBe("spawn-error");
@@ -671,7 +671,7 @@ describe("the hook process for Codex", () => {
   });
 });
 
-/** What ORCA reads off a running process as the environment Codex gives its hooks. */
+/** What Orrery reads off a running process as the environment Codex gives its hooks. */
 describe("the environment Codex runs its hooks in", () => {
   it.skipIf(process.platform !== "linux")("is the process's own environment, read from the system", async () => {
     const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], {
@@ -701,7 +701,7 @@ describe("the shell Codex runs its hooks in", () => {
     expect(codexHookShell("/bin/sh")).toEqual({ program: "/bin/sh", args: ["-c"] });
   });
 
-  it("is refused for a login shell ORCA does not know Codex's choice for", () => {
+  it("is refused for a login shell Orrery does not know Codex's choice for", () => {
     expect(codexHookShell("/usr/bin/fish")).toEqual({ error: expect.stringContaining("/usr/bin/fish") });
     expect(codexHookShell("")).toEqual({ error: "this account has no login shell" });
   });

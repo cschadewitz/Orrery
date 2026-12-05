@@ -8,8 +8,8 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { SecretCipher, SshTunnel, SshTunnelOptions } from "@orca/protocol/remote-access";
-import type { ReadTailnetOptions } from "@orca/protocol/tailnet";
+import type { SecretCipher, SshTunnel, SshTunnelOptions } from "@orrery/protocol/remote-access";
+import type { ReadTailnetOptions } from "@orrery/protocol/tailnet";
 
 type FeatureContext = NonNullable<ReadTailnetOptions["features"]>;
 import { RemoteProfiles } from "../src/main/remote-profiles.js";
@@ -28,7 +28,7 @@ function ed25519Key(): string {
 }
 const hostKey = ed25519Key();
 
-const ON = { env: { ORCA_EXPERIMENTAL: "tailnet-hosts" } };
+const ON = { env: { ORRERY_EXPERIMENTAL: "tailnet-hosts" } };
 const binding = { node: "nBuild1", name: "build-1.example-tailnet.ts.net" };
 
 function tailnet(peers: Record<string, unknown>[], features: FeatureContext = ON): ReadTailnetOptions {
@@ -60,7 +60,7 @@ afterEach(() => {
 });
 
 function store(options: ReadTailnetOptions, onLoginApproval?: (id: string, url: string) => void) {
-  const dir = mkdtempSync(join(tmpdir(), "orca-tailnet-profiles-"));
+  const dir = mkdtempSync(join(tmpdir(), "orrery-tailnet-profiles-"));
   dirs.push(dir);
   const seen: SshTunnelOptions[] = [];
   const profiles = new RemoteProfiles({

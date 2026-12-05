@@ -13,7 +13,7 @@
  *
  * One answer per shape:
  *
- * - **A run of chips wraps.** `.orca-chips` is the one class for it, and a card or a panel
+ * - **A run of chips wraps.** `.orrery-chips` is the one class for it, and a card or a panel
  *   composes it. A row may not (RULES.md rule 9), and no row holds a list of chips.
  * - **A machine string that cannot wrap truncates at its end** — the brand book's "machine
  *   strings stay verbatim … truncate at the end" — and the element carries the whole string
@@ -98,7 +98,7 @@ afterEach(() => {
 
 describe("a run of chips", () => {
   it("wraps, and lets its parent's width decide rather than holding the parent open", () => {
-    const chips = rule(componentsCssSource, ".orca-chips", "components.css");
+    const chips = rule(componentsCssSource, ".orrery-chips", "components.css");
     expect(declaration(chips, "display")).toBe("flex");
     expect(declaration(chips, "flex-wrap")).toBe("wrap");
     /* A flex or grid item's automatic minimum is its content's. Without this, a run of chips
@@ -113,11 +113,11 @@ describe("a run of chips", () => {
        is the place the next one that does not wrap will come from. */
     const copies = sources([".css"]).flatMap((s) =>
       rules(s.text)
-        .filter((r) => /\.orca-[a-z-]+__chips\b/.test(r.selector))
+        .filter((r) => /\.orrery-[a-z-]+__chips\b/.test(r.selector))
         .map((r) => `${s.name} — ${r.selector}`),
     );
     expect(copies).toEqual([]);
-    const retired = /orca-plan__chips|orca-step__chips/;
+    const retired = /orrery-plan__chips|orrery-step__chips/;
     expect(
       sources([".tsx", ".ts"])
         .filter((s) => retired.test(s.text))
@@ -125,7 +125,7 @@ describe("a run of chips", () => {
     ).toEqual([]);
 
     // And the card's roles say only where they sit; how they lay out is the shared class.
-    const roles = rule(componentsCssSource, ".orca-agent__roles", "components.css");
+    const roles = rule(componentsCssSource, ".orrery-agent__roles", "components.css");
     expect(declaration(roles, "display")).toBeUndefined();
     expect(declaration(roles, "grid-column")).toBe("2 / -1");
   });
@@ -134,20 +134,20 @@ describe("a run of chips", () => {
     render(<AgentCard agent={changed("claude", { id: "scripted", roles: SEVEN_ROLES })} live={false} />);
 
     const card = screen.getByRole("article", { name: "ok, scripted" });
-    const runs = card.querySelectorAll(".orca-agent__roles");
+    const runs = card.querySelectorAll(".orrery-agent__roles");
     expect(runs).toHaveLength(1);
-    expect(runs[0]!.classList.contains("orca-chips")).toBe(true);
+    expect(runs[0]!.classList.contains("orrery-chips")).toBe(true);
     /* Every role, in config order, and nothing standing in for any of them: a workflow picks
        an agent by role, so the one hidden behind a "+3" is the one somebody was looking for.
        A card is not a row, so it takes the extra line instead. */
-    expect([...runs[0]!.querySelectorAll(".orca-chip")].map((chip) => chip.textContent)).toEqual(SEVEN_ROLES);
+    expect([...runs[0]!.querySelectorAll(".orrery-chip")].map((chip) => chip.textContent)).toEqual(SEVEN_ROLES);
     expect(runs[0]!.textContent).not.toMatch(/\+\d/);
   });
 });
 
 describe("the agent card's header", () => {
   it("gives the name the room it needs first, and makes the host label the one that gives way", () => {
-    const columns = declaration(rule(componentsCssSource, ".orca-agent", "components.css"), "grid-template-columns");
+    const columns = declaration(rule(componentsCssSource, ".orrery-agent", "components.css"), "grid-template-columns");
     expect(columns).toBe("auto minmax(0, max-content) minmax(0, 1fr)");
     /* A bare `1fr` is `minmax(auto, 1fr)`: its minimum is whatever is placed in it, which is
        how seven roles held the card's grid open past the card. Every flexible track states
@@ -156,7 +156,7 @@ describe("the agent card's header", () => {
   });
 
   it("keeps the name and the host on one line each, cut at their ends and whole in their titles", () => {
-    for (const selector of [".orca-agent__name", ".orca-agent__host"]) {
+    for (const selector of [".orrery-agent__name", ".orrery-agent__host"]) {
       const body = rule(componentsCssSource, selector, "components.css");
       // `scripted-slow` broke at its hyphen; an id across two lines reads as two ids.
       expect(declaration(body, "white-space"), selector).toBe("nowrap");
@@ -166,24 +166,24 @@ describe("the agent card's header", () => {
 
     render(<AgentCard agent={changed("gemini", { id: "scripted-slow" })} live={false} />);
     const card = screen.getByRole("article", { name: /scripted-slow$/ });
-    expect(card.querySelector(".orca-agent__name")?.getAttribute("title")).toBe("scripted-slow");
+    expect(card.querySelector(".orrery-agent__name")?.getAttribute("title")).toBe("scripted-slow");
     // The host and its transport, the way the card draws them, whole.
-    expect(card.querySelector(".orca-agent__host")?.getAttribute("title")).toBe("build-box · ssh");
+    expect(card.querySelector(".orrery-agent__host")?.getAttribute("title")).toBe("build-box · ssh");
   });
 });
 
 describe("a machine string with nowhere to wrap to", () => {
   /**
-   * Each of these is an id or a name ORCA produced, in a box narrower than a long one: it
+   * Each of these is an id or a name Orrery produced, in a box narrower than a long one: it
    * keeps one line — on its own rule, or on the head or button it is in — and truncates at
    * its end, which is the only place rule 8's verbatim allows outside an id's middle.
    */
   const TRUNCATING: readonly { sheet: string; selector: string; line: string }[] = [
-    { sheet: "components.css", selector: ".orca-inspector__title", line: ".orca-inspector__head" },
-    { sheet: "components.css", selector: ".orca-nodelist__name", line: ".orca-nodelist__name" },
-    { sheet: "components.css", selector: ".orca-nodelist__type", line: ".orca-nodelist__type" },
-    { sheet: "plan/plan.css", selector: ".orca-plan__filter-label", line: ".orca-plan__filter" },
-    { sheet: "config/policy.css", selector: ".orca-policy__agent", line: ".orca-policy__agent" },
+    { sheet: "components.css", selector: ".orrery-inspector__title", line: ".orrery-inspector__head" },
+    { sheet: "components.css", selector: ".orrery-nodelist__name", line: ".orrery-nodelist__name" },
+    { sheet: "components.css", selector: ".orrery-nodelist__type", line: ".orrery-nodelist__type" },
+    { sheet: "plan/plan.css", selector: ".orrery-plan__filter-label", line: ".orrery-plan__filter" },
+    { sheet: "config/policy.css", selector: ".orrery-policy__agent", line: ".orrery-policy__agent" },
   ];
 
   for (const { sheet: name, selector, line } of TRUNCATING) {
@@ -210,12 +210,12 @@ describe("a machine string with nowhere to wrap to", () => {
        shares was wider than the rail and cut to exactly that shared half. It is the id's
        token — the kind's glyph and the last six characters — with the whole id on hover. */
     const filter = screen.getByRole("button", { name: `request ${REQUEST_ID.slice(-6)}` });
-    expect(filter.querySelector(".orca-objid")?.getAttribute("title")).toBe(REQUEST_ID);
+    expect(filter.querySelector(".orrery-objid")?.getAttribute("title")).toBe(REQUEST_ID);
     expect(filter.textContent).not.toContain(REQUEST_ID);
     // The ellipsis is still the label's to draw, should a rail be narrower than a token: a
     // button's own `text-overflow` does not reach the anonymous box its text sits in.
-    expect(filter.querySelector(".orca-plan__filter-label .orca-objid__tail")?.textContent).toBe(REQUEST_ID.slice(-6));
-    expect(filter.parentElement?.classList.contains("orca-chips")).toBe(true);
+    expect(filter.querySelector(".orrery-plan__filter-label .orrery-objid__tail")?.textContent).toBe(REQUEST_ID.slice(-6));
+    expect(filter.parentElement?.classList.contains("orrery-chips")).toBe(true);
   });
 
   it("keeps each node's kind and id whole in the editor's node list", () => {
@@ -233,7 +233,7 @@ describe("a machine string with nowhere to wrap to", () => {
       />,
     );
     const outline = screen.getByRole("list", { name: "Nodes, in file order" });
-    expect(outline.querySelector(".orca-nodelist__name")?.getAttribute("title")).toBe(id);
-    expect(outline.querySelector(".orca-nodelist__type")?.getAttribute("title")).toBe(type);
+    expect(outline.querySelector(".orrery-nodelist__name")?.getAttribute("title")).toBe(id);
+    expect(outline.querySelector(".orrery-nodelist__type")?.getAttribute("title")).toBe(type);
   });
 });

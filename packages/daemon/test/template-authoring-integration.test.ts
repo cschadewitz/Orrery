@@ -3,26 +3,26 @@ import { cp, lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "nod
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadTemplates, loadWorkflows, parseOrcaConfig, sha256 } from "@orca/core";
-import { InMemoryWorkflowVersionStore } from "@orca/store";
+import { loadTemplates, loadWorkflows, parseOrreryConfig, sha256 } from "@orrery/core";
+import { InMemoryWorkflowVersionStore } from "@orrery/store";
 import {
   TemplateCatalogSchema,
   TemplateAssignmentResultSchema,
   TemplateCreateResultSchema,
   type TemplateCatalog,
   type TemplateSourceCandidate,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { ConfigurationGenerations, type GenerationSnapshot } from "../../engine/src/configuration-generation.js";
 import { launchProvenance } from "../../engine/src/configuration-provenance.js";
 import { ConfigModel } from "../src/config-model.js";
-import { ControlModel, ReadModel, startDaemon } from "@orca/daemon";
+import { ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
 import { CredentialStore, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
 import { emptyFixture } from "./fixture.js";
 import { DaemonClient } from "../../app/src/client/daemon-client.js";
 import { callTemplate } from "../../app/src/client/template-client.js";
 import { TemplateAdapter } from "../../app/renderer/src/template-authoring/adapter.js";
 import { TemplateAuthoringController } from "../../app/renderer/src/template-authoring/controller.js";
-import type { OrcaBridge } from "../../app/src/bridge.js";
+import type { OrreryBridge } from "../../app/src/bridge.js";
 import type { TemplateBridge } from "../../app/src/template-bridge.js";
 const dirs: string[] = [],
   stops: (() => Promise<void>)[] = [];
@@ -37,7 +37,7 @@ const target = {
 const authorize = async () => {};
 const flow = `# Workflow comment\nid: review-work\nname: Review work\nversion: '1'\nstart: start\nnodes:\n  start: {type: start}\n  review: {type: agent, agent: {role: reviewer}, template: sdlc/review}\n  end: {type: end}\nedges:\n  - {from: start, to: review}\n  - {from: review, to: end}\n`;
 async function fixture(transport = false, readOnly = false) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-template-integration-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-template-integration-"));
   dirs.push(dir);
   await mkdir(join(dir, "templates", "partials"), { recursive: true });
   await mkdir(join(dir, "workflows"));
@@ -49,8 +49,8 @@ async function fixture(transport = false, readOnly = false) {
   await writeFile(join(dir, "workflows", "review.yaml"), flow);
   const configText =
     "# Config comment\nagents: [{id: worker, command: synthetic, roles: [reviewer], env: {API_TOKEN: configured-secret-canary}}]\nroles: {reviewer: worker}\n";
-  await writeFile(join(dir, "orca.config.yaml"), configText);
-  const config = parseOrcaConfig({
+  await writeFile(join(dir, "orrery.config.yaml"), configText);
+  const config = parseOrreryConfig({
     agents: [
       { id: "worker", command: "synthetic", roles: ["reviewer"], env: { API_TOKEN: "configured-secret-canary" } },
     ],
@@ -96,7 +96,7 @@ async function fixture(transport = false, readOnly = false) {
     config: model,
     reads,
     ...(readOnly ? {} : { control: new ControlModel({ orchestrator, reads }) }),
-    orcaVersion: "test",
+    orreryVersion: "test",
     capabilities: [],
     auth: { mode: "token", credentials, ownership: new OwnershipStore(), resolver: orchestratorResolver(orchestrator) },
   });
@@ -109,7 +109,7 @@ async function fixture(transport = false, readOnly = false) {
   const bridge = {
     daemonConnection: { read: () => ({ identity: target, epoch }) },
     connection: { read: () => ({ state: "live", methods }) },
-  } as unknown as OrcaBridge;
+  } as unknown as OrreryBridge;
   const rpc = {
     call: async (method: string, params: unknown) => {
       try {
@@ -317,7 +317,7 @@ describe("production template authoring", () => {
     const history = await f.model.templates.history(candidate.key, target, authorize);
     expect(history.entries).toHaveLength(1);
     expect(history.entries[0]?.revision).toBe(sha256(candidate.text));
-    expect(await readFile(join(f.dir, ".orca-template-history.json"), "utf8")).not.toContain(
+    expect(await readFile(join(f.dir, ".orrery-template-history.json"), "utf8")).not.toContain(
       "Extra review instruction",
     );
   });
@@ -375,7 +375,7 @@ describe("production template authoring", () => {
   it("preview never resolves environment or agents and redacts identifiable credentials", async () => {
     const f = await fixture();
     const candidate = f.candidate(
-      f.sourceText + "\n{{ env.ORCA_TEMPLATE_TEST }} configured-secret-canary sk-abcdefghijklmnopqrstuvwxyz012345\n",
+      f.sourceText + "\n{{ env.ORRERY_TEMPLATE_TEST }} configured-secret-canary sk-abcdefghijklmnopqrstuvwxyz012345\n",
     );
     const result = await f.model.templates.preview(
       {
@@ -581,7 +581,7 @@ describe("a new prompt template (#1379)", () => {
 
   it("on a workspace with no template paths, names the pattern to add, then creates, saves and assigns one", async () => {
     const f = await fixture();
-    const configPath = join(f.dir, "orca.config.yaml");
+    const configPath = join(f.dir, "orrery.config.yaml");
     const configText = await readFile(configPath, "utf8");
     await writeFile(configPath, configText + "templates: []\n");
     const empty = await f.model.templates.read(target, authorize);
@@ -649,8 +649,8 @@ describe("a new prompt template (#1379)", () => {
     });
     // A flat pattern takes a flat id; a nested one names the recursive pattern to add.
     await writeFile(
-      join(f.dir, "orca.config.yaml"),
-      (await readFile(join(f.dir, "orca.config.yaml"), "utf8")) + "templates: ['templates/*.md']\n",
+      join(f.dir, "orrery.config.yaml"),
+      (await readFile(join(f.dir, "orrery.config.yaml"), "utf8")) + "templates: ['templates/*.md']\n",
     );
     const narrow = await f.model.templates.read(target, authorize);
     expect(narrow.createTarget).toEqual({ folder: "templates", covered: true });
@@ -738,7 +738,7 @@ describe("a new prompt template (#1379)", () => {
         "The folder templates/deep/inner/ does not exist. Create it in the workspace first, or choose an id that does not need it.",
     });
     expect(await absent(join(f.dir, "templates", "deep"))).toBe(true);
-    const outside = await mkdtemp(join(tmpdir(), "orca-template-outside-"));
+    const outside = await mkdtemp(join(tmpdir(), "orrery-template-outside-"));
     dirs.push(outside);
     await symlink(outside, join(f.dir, "templates", "linked"));
     await expect(create(f, f.catalog, "linked/escape")).rejects.toMatchObject({
@@ -757,7 +757,7 @@ describe("a new prompt template (#1379)", () => {
     const made = await create(f, f.catalog, "team/one");
     const { save: commit } = await save(f, f.catalog, made);
     await rm(join(f.dir, "templates", "team"), { recursive: true });
-    const outside = await mkdtemp(join(tmpdir(), "orca-template-outside-"));
+    const outside = await mkdtemp(join(tmpdir(), "orrery-template-outside-"));
     dirs.push(outside);
     await symlink(outside, join(f.dir, "templates", "team"));
     await expect(commit()).rejects.toMatchObject({ code: expect.stringMatching(/^CONFIG_(INVALID|STALE)$/) });

@@ -32,7 +32,7 @@ describe("paths", () => {
 
   it("reads a value out of a parsed document, and answers undefined for a key that is not there", () => {
     const parsed = CONFIG_GET.config.parsed;
-    expect(valueAt(parsed, "storeDir")).toBe(".orca");
+    expect(valueAt(parsed, "storeDir")).toBe(".orrery");
     expect(valueAt(parsed, "agents[0].id")).toBe("claude");
     expect(valueAt(parsed, "agents[1].id")).toBeUndefined();
     expect(valueAt(parsed, "humanInput.mode")).toBeUndefined();
@@ -46,7 +46,7 @@ describe("the draft", () => {
     const draft = new Map<string, unknown>([
       ["agents[0].command", "claude-code-next"],
       // Typed and typed back: not a change, and not something to send.
-      ["storeDir", ".orca"],
+      ["storeDir", ".orrery"],
     ]);
     expect(patchFrom(draft, parsed)).toEqual([{ path: "agents[0].command", value: "claude-code-next" }]);
   });
@@ -85,7 +85,7 @@ describe("the effective permission policy", () => {
     expect(policy!.default).toBe("allow");
   });
 
-  it("keeps ORCA's defaults out of the config's rules, and groups them as their own layer", () => {
+  it("keeps Orrery's defaults out of the config's rules, and groups them as their own layer", () => {
     const [policy] = agentPolicies(CONFIG_GET.effective);
     // The floor is not the config: a rule nobody wrote must not be reported as one a
     // person wrote (#140, and the bug ADR 0009's correction names).

@@ -16,19 +16,19 @@ let outside: string;
 let protectedPaths: ProtectedPaths;
 
 beforeEach(() => {
-  base = mkdtempSync(join(tmpdir(), "orca-701-targets-"));
+  base = mkdtempSync(join(tmpdir(), "orrery-701-targets-"));
   ws = join(base, "ws");
   outside = join(base, "outside");
   mkdirSync(join(ws, "src"), { recursive: true });
-  mkdirSync(join(ws, ".orca"), { recursive: true });
+  mkdirSync(join(ws, ".orrery"), { recursive: true });
   mkdirSync(join(ws, "secrets"), { recursive: true });
   mkdirSync(outside, { recursive: true });
   writeFileSync(join(ws, "src", "a.ts"), "a");
   writeFileSync(join(ws, "README.md"), "r");
-  writeFileSync(join(ws, ".orca", "orca.permissions.json"), "{}");
+  writeFileSync(join(ws, ".orrery", "orrery.permissions.json"), "{}");
   writeFileSync(join(ws, "secrets", "key.pem"), "k");
   writeFileSync(join(outside, "passwd"), "p");
-  protectedPaths = { readOnly: [join(ws, ".orca")], noAccess: [join(ws, "secrets")] };
+  protectedPaths = { readOnly: [join(ws, ".orrery")], noAccess: [join(ws, "secrets")] };
 });
 
 afterEach(() => rmSync(base, { recursive: true, force: true }));
@@ -69,13 +69,13 @@ describe("#701 plain-rule target check", () => {
 
   it("verifies one existing file for an edit, and keeps it from read-only as well as no-access paths (#701)", () => {
     expect(check({ kind: "edit" })).toMatchObject({ targetsVerified: true, locations: ["src/a.ts"] });
-    // One file per write: ORCA's file gate writes one.
+    // One file per write: Orrery's file gate writes one.
     expect(check({ kind: "edit", locations: ["src/a.ts", "README.md"] })).toMatchObject({
       reason: "too-many-locations",
     });
     // A read-only path can be read but never judged writable.
-    expect(check({ locations: [".orca/orca.permissions.json"] })).toMatchObject({ targetsVerified: true });
-    expect(check({ kind: "edit", locations: [".orca/orca.permissions.json"] })).toMatchObject({ reason: "protected" });
+    expect(check({ locations: [".orrery/orrery.permissions.json"] })).toMatchObject({ targetsVerified: true });
+    expect(check({ kind: "edit", locations: [".orrery/orrery.permissions.json"] })).toMatchObject({ reason: "protected" });
     expect(check({ kind: "edit", locations: ["secrets/key.pem"] })).toMatchObject({ reason: "protected" });
     // A new file is not an existing one: it stays with the person.
     expect(check({ kind: "edit", locations: ["src/new.ts"] })).toMatchObject({ reason: "missing" });
@@ -149,8 +149,8 @@ describe("#701 plain-rule target check", () => {
     expect(check({ protectedPaths: { readOnly: [], noAccess: ["secrets"] } })).toMatchObject({
       reason: "no-protected-paths",
     });
-    // Read-only ORCA files may be read, so they are not refused here; the rest of the policy still decides.
-    expect(check({ locations: [".orca/orca.permissions.json"] })).toMatchObject({ targetsVerified: true });
+    // Read-only Orrery files may be read, so they are not refused here; the rest of the policy still decides.
+    expect(check({ locations: [".orrery/orrery.permissions.json"] })).toMatchObject({ targetsVerified: true });
   });
 
   it("feeds the judge: an unverified target never reaches the transport", async () => {

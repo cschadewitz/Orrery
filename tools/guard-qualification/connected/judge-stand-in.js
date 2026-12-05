@@ -1,21 +1,21 @@
 /**
- * A local stand-in for the provider behind ORCA's plain-rule judge (#701), for the installed
+ * A local stand-in for the provider behind Orrery's plain-rule judge (#701), for the installed
  * Claude run's judged action (#1026). It answers each judge request in the Anthropic Messages
  * format with a verdict for every rule it was shown, `covered` or `not-covered` as the run sets,
  * and records what each request was about (its class and rule ids), never its criterion text.
  *
- * `prepare` builds the judge ORCA's own way (`preparePlainRuleJudge`), with the key in an env
- * variable read through ORCA's secret lease, a disclosure grant and an in-memory budget. The
+ * `prepare` builds the judge Orrery's own way (`preparePlainRuleJudge`), with the key in an env
+ * variable read through Orrery's secret lease, a disclosure grant and an in-memory budget. The
  * daemon's own key, grant and budget plumbing is not run here; its tests cover it.
  * No account, key or provider spend is involved.
  */
 import { once } from "node:events";
 import { createServer, request as httpRequest } from "node:http";
 import { randomUUID } from "node:crypto";
-import { preparePlainRuleJudge, secretJudgeCredentials } from "@orca/agents/review-judge";
-import { memoryJudgeBudget } from "@orca/agents/judge-budget";
+import { preparePlainRuleJudge, secretJudgeCredentials } from "@orrery/agents/review-judge";
+import { memoryJudgeBudget } from "@orrery/agents/judge-budget";
 
-/** The reply schema ORCA's judge accepts (`PLAIN_RULE_VERDICT_SCHEMA`). */
+/** The reply schema Orrery's judge accepts (`PLAIN_RULE_VERDICT_SCHEMA`). */
 const VERDICT_SCHEMA = "orca-plain-rule-verdict/v1"; // rename-keep: the judge's wire format keeps its pre-rename name
 
 export async function judgeStandIn() {
@@ -41,7 +41,7 @@ export async function judgeStandIn() {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(
         JSON.stringify({
-          id: "msg_orca_706",
+          id: "msg_orrery_706",
           type: "message",
           role: "assistant",
           model: "claude-haiku-5-5",
@@ -54,8 +54,8 @@ export async function judgeStandIn() {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const destination = `https://127.0.0.1:${server.address().port}/v1/messages`;
-  const keyEnv = `ORCA_706_JUDGE_KEY_${randomUUID().replace(/-/g, "")}`;
-  process.env[keyEnv] = `sk-orca-706-judge-${randomUUID()}`;
+  const keyEnv = `ORRERY_706_JUDGE_KEY_${randomUUID().replace(/-/g, "")}`;
+  process.env[keyEnv] = `sk-orrery-706-judge-${randomUUID()}`;
   const grant = { revision: "g1", expiresAt: "2999-01-01T00:00:00Z" };
 
   return {
@@ -71,12 +71,12 @@ export async function judgeStandIn() {
           agentId,
         }),
         disclosure: {
-          find: async (query) => ({ ...query, grantRef: "grant-orca-706", ...grant }),
+          find: async (query) => ({ ...query, grantRef: "grant-orrery-706", ...grant }),
           current: async () => grant,
           currentNow: () => grant,
         },
         budget: memoryJudgeBudget(),
-        // The stand-in speaks plain HTTP on loopback; ORCA's sender is handed this request function.
+        // The stand-in speaks plain HTTP on loopback; Orrery's sender is handed this request function.
         request: (options) => httpRequest(options),
       };
       const config = { provider: { kind: "anthropic" }, destination, credential: "judge-key" };

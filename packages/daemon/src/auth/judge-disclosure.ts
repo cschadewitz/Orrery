@@ -5,7 +5,7 @@
  * naming exactly the destination, provider version and wire format the judge asks for, on a
  * credential whose workflow scope includes the run's root workflow.
  *
- * - Owner-authoritative: grants are written only when an owner issues a credential (`orca auth
+ * - Owner-authoritative: grants are written only when an owner issues a credential (`orrery auth
  *   issue --judge-disclosure`, which derives the entry from the workspace's judge config). Nothing
  *   here can create or widen one, and no preset includes one.
  * - Current: `find`, `current` and `currentNow` all read the owner's credentials as they are at
@@ -24,12 +24,12 @@
  * are not, as the decision they repeat is already recorded.
  */
 import { createHash } from "node:crypto";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import type {
   PlainRuleDisclosureGrant,
   PlainRuleDisclosureQuery,
   PlainRuleDisclosureService,
-} from "@orca/agents/review-judge";
+} from "@orrery/agents/review-judge";
 import type { AuditSink } from "./audit.js";
 import type { CredentialStore } from "./credentials.js";
 import type { OwnershipStore } from "./ownership.js";
@@ -52,8 +52,8 @@ const grantRefOf = (credentialId: string, entry: DisclosureGrantEntry) =>
 const revisionOf = (credentialId: string, entry: DisclosureGrantEntry, expiresAt: string) =>
   `r1:${digest(["revision", credentialId, entry, expiresAt]).slice(0, 32)}`;
 
-function refuse(): OrcaError {
-  return new OrcaError("CONFIG_INVALID", "judge disclosure is not granted to this run", { reason: "unauthorized" });
+function refuse(): OrreryError {
+  return new OrreryError("CONFIG_INVALID", "judge disclosure is not granted to this run", { reason: "unauthorized" });
 }
 
 const isQuery = (q: unknown): q is PlainRuleDisclosureQuery => {

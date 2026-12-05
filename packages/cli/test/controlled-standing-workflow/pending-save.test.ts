@@ -5,8 +5,8 @@ import fs from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { fileStores } from "@orca/store";
-import { LiveHumanInput, type LiveAnswerAuthority } from "@orca/engine";
+import { fileStores } from "@orrery/store";
+import { LiveHumanInput, type LiveAnswerAuthority } from "@orrery/engine";
 import { CredentialStore } from "../../../daemon/src/auth/credentials.js";
 import * as daemonTransport from "../../../daemon/src/server.js";
 import * as protectedOwner from "../../../daemon/src/protected-scoped-permission-owner.js";
@@ -25,7 +25,7 @@ it.each(["current", "missing-reviewer", "missing-proof", "stale"] as const)(
       ...(fault === "stale"
         ? {
             beforeSaveChoice: async () =>
-              fs.promises.appendFile(join(c.base, "workspace/.orca/workspace-identity/id"), "changed"),
+              fs.promises.appendFile(join(c.base, "workspace/.orrery/workspace-identity/id"), "changed"),
           }
         : {}),
     });
@@ -59,7 +59,7 @@ it.each(["current", "missing-reviewer", "missing-proof", "stale"] as const)(
       if (fault === "current") {
         expect(saved?.ok).toBe(true);
         if (saved?.ok) expect(saved.result).toMatchObject({ outcome: "saved" });
-        const document = JSON.parse(await readFile(join(c.base, "workspace/orca.permissions.json"), "utf8")) as {
+        const document = JSON.parse(await readFile(join(c.base, "workspace/orrery.permissions.json"), "utf8")) as {
           scopedRules: { records: unknown[] };
         };
         expect(document.scopedRules.records.length).toBe(1);
@@ -69,7 +69,7 @@ it.each(["current", "missing-reviewer", "missing-proof", "stale"] as const)(
       }
       expect(c.observed).toEqual([]);
       expect(
-        await fileStores(join(c.base, "workspace/.orca")).events.readTypes("controlled", ["human.answered"]),
+        await fileStores(join(c.base, "workspace/.orrery")).events.readTypes("controlled", ["human.answered"]),
       ).toEqual([]);
     } finally {
       spy.mockRestore();
@@ -161,12 +161,12 @@ it.each([
               expect(await credentials.revoke(authority.actor.credentialId!)).toBe(true);
             }
             if (fault === "physical-changed")
-              await fs.promises.appendFile(join(c.base, "workspace/.orca/workspace-identity/id"), "changed");
+              await fs.promises.appendFile(join(c.base, "workspace/.orrery/workspace-identity/id"), "changed");
             if (fault === "refreshed-proof-mutated") {
               expect(persistenceRef).toBeDefined();
               const path = join(
                 c.base,
-                "workspace/.orca/private-execution",
+                "workspace/.orrery/private-execution",
                 `${encodeURIComponent(persistenceRef!)}.payload.json`,
               );
               const bytes = await readFile(path);
@@ -208,7 +208,7 @@ it.each([
       expect(duplicate?.ok).toBe(false);
       if (answered) expect(acceptingChecks).toBeGreaterThan(0);
       expect(reviewerCalls).toBe(0);
-      const events = await fileStores(join(c.base, "workspace/.orca")).events.readTypes("controlled", [
+      const events = await fileStores(join(c.base, "workspace/.orrery")).events.readTypes("controlled", [
         "human.answered",
       ]);
       expect(events.filter((event) => event.type === "human.answered").map((event) => event.payload.answer)).toEqual(
@@ -253,11 +253,11 @@ it.each([
           expect(await credentials.revoke(record.id)).toBe(true);
         }
         if (fault === "lease-lost")
-          await fileStores(join(c.base, "workspace/.orca")).leases.forceRelease("run:controlled");
+          await fileStores(join(c.base, "workspace/.orrery")).leases.forceRelease("run:controlled");
         if (fault === "physical-changed")
-          await fs.promises.appendFile(join(c.base, "workspace/.orca/workspace-identity/id"), "changed");
+          await fs.promises.appendFile(join(c.base, "workspace/.orrery/workspace-identity/id"), "changed");
         if (fault === "policy-changed")
-          await fs.promises.appendFile(join(c.base, "workspace/orca.permissions.json"), "\n");
+          await fs.promises.appendFile(join(c.base, "workspace/orrery.permissions.json"), "\n");
       },
     });
     try {

@@ -1,6 +1,6 @@
 /**
  * The Codex app-server driver option (#1154): `driver: codex-app-server` is accepted by config
- * only where it can mean something, the session factory opens it on ORCA's own machine only
+ * only where it can mean something, the session factory opens it on Orrery's own machine only
  * (logged as experimental and not qualified), the ACP launch and delegation refuse it before
  * anything starts, the launch finds
  * the user's own Codex CLI and passes the agent's environment through unchanged, and the login
@@ -10,7 +10,7 @@ import { chmod, mkdir, mkdtemp, realpath, rm, stat, writeFile } from "node:fs/pr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AgentSpecSchema, silentLogger, type OrcaError } from "@orca/core";
+import { AgentSpecSchema, silentLogger, type OrreryError } from "@orrery/core";
 import {
   CODEX_ACCOUNT_READ_PARAMS,
   codexAccountKind,
@@ -21,13 +21,13 @@ import {
   LocalHost,
   openAcpSession,
   type AgentHost,
-} from "@orca/agents";
-import { delegatingSessionFactory } from "@orca/daemon";
+} from "@orrery/agents";
+import { delegatingSessionFactory } from "@orrery/daemon";
 import { makeSessionFactory } from "../src/bootstrap.js";
 
 let root: string;
 beforeEach(async () => {
-  root = await realpath(await mkdtemp(join(tmpdir(), "orca-1154-")));
+  root = await realpath(await mkdtemp(join(tmpdir(), "orrery-1154-")));
 });
 afterEach(async () => {
   await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
@@ -64,9 +64,9 @@ describe("the option as config sees it", () => {
     expect(issuesOf({ id: "c", driver: "codex-app-server" })).toEqual([
       "command: driver: codex-app-server needs the Codex CLI to start (codex, or a path to it)",
     ]);
-    expect(issuesOf({ id: "c", type: "orca-daemon", profile: "p", workflow: "w", driver: "codex-app-server" })).toEqual(
+    expect(issuesOf({ id: "c", type: "orrery-daemon", profile: "p", workflow: "w", driver: "codex-app-server" })).toEqual(
       [
-        "driver: an orca-daemon agent runs the remote daemon's own agents; the Codex app-server driver does not apply to it",
+        "driver: an orrery-daemon agent runs the remote daemon's own agents; the Codex app-server driver does not apply to it",
       ],
     );
     expect(issuesOf({ id: "c", command: "codex", driver: "codex-app-server", nativeToolHook: "experimental" })).toEqual(
@@ -102,7 +102,7 @@ describe("the experimental codex-app-server flag (#1168)", () => {
   it("refuses the agent while the flag is off, before anything starts, and names the opt-in", async () => {
     const open = vi.fn();
     const { host, spawned } = watchedHost();
-    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca", experimental: () => ({}) }, open);
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orrery", experimental: () => ({}) }, open);
     const opened = factory({ host, agent: codex(), cwd: root, logger: silentLogger });
     await expect(opened).rejects.toMatchObject({
       code: "NOT_SUPPORTED",
@@ -117,7 +117,7 @@ describe("the experimental codex-app-server flag (#1168)", () => {
     const open = vi.fn(async () => {
       throw new Error("ACP opened");
     });
-    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca" }, open);
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orrery" }, open);
     await expect(
       factory({
         host: new LocalHost({ id: "local", type: "local" }),
@@ -132,7 +132,7 @@ describe("the experimental codex-app-server flag (#1168)", () => {
 describe("where a session opens, and where it is refused before anything starts", () => {
   it("the session factory, on this machine: opens the driver, never ACP, and says it is experimental", async () => {
     const open = vi.fn();
-    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca", experimental: ON }, open);
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orrery", experimental: ON }, open);
     const { host, spawned } = watchedHost();
     const warn = vi.fn();
     const logger = { ...silentLogger, warn };
@@ -142,7 +142,7 @@ describe("where a session opens, and where it is refused before anything starts"
       agent: codex({ command: join(root, "no-such-codex") }),
       cwd: root,
       logger,
-    }).catch((e: unknown) => e)) as OrcaError;
+    }).catch((e: unknown) => e)) as OrreryError;
     expect(error.code).toBe("AGENT_NOT_FOUND");
     expect(error.message).not.toMatch(/not qualified yet/);
     expect(error.message).toMatch(/no-such-codex/);
@@ -164,7 +164,7 @@ describe("where a session opens, and where it is refused before anything starts"
     await chmod(codexBin, 0o755);
     const secretFile = join(root, "secret-was-read");
     const open = vi.fn();
-    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca", experimental: ON }, open);
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orrery", experimental: ON }, open);
     const cases: { name: string; env?: Record<string, unknown>; parent?: string }[] = [
       { name: "CODEX_EXEC_SERVER_URL", env: { CODEX_EXEC_SERVER_URL: "ws://127.0.0.1:1/" } },
       { name: "codex_exec_server_url", env: { codex_exec_server_url: "ws://127.0.0.1:1/" } },
@@ -182,7 +182,7 @@ describe("where a session opens, and where it is refused before anything starts"
           agent: codex({ command: codexBin, ...(c.env ? { env: c.env } : {}) }),
           cwd: root,
           secrets: { exec: { host: "local", provider: "file", path: secretFile } },
-        } as never).catch((e: unknown) => e)) as OrcaError;
+        } as never).catch((e: unknown) => e)) as OrreryError;
         expect(error.code).toBe("NOT_SUPPORTED");
         expect(error.details).toMatchObject({ reason: "codex-exec-server-override", name: c.name });
       } finally {
@@ -197,10 +197,10 @@ describe("where a session opens, and where it is refused before anything starts"
 
   it("the session factory refuses the exec gate route (#1171) at the gate's admission, starting nothing", async () => {
     const open = vi.fn();
-    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca", experimental: ON }, open);
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orrery", experimental: ON }, open);
     const { host, spawned } = watchedHost();
     await expect(factory({ host, agent: codex({ codexExecGate: "experimental" }), cwd: root })).rejects.toThrow(
-      /has codexExecGate: experimental, and ORCA refuses the session/,
+      /has codexExecGate: experimental, and Orrery refuses the session/,
     );
     expect(open).not.toHaveBeenCalled();
     expect(spawned).not.toHaveBeenCalled();
@@ -208,7 +208,7 @@ describe("where a session opens, and where it is refused before anything starts"
 
   it("the session factory, on an SSH host: still refused until the route is qualified (#1166)", async () => {
     const open = vi.fn();
-    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca", experimental: ON }, open);
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orrery", experimental: ON }, open);
     const ssh = new LocalHost({ id: "box", type: "ssh" } as never);
     await expect(factory({ host: ssh, agent: codex(), cwd: root })).rejects.toThrow(
       /the route is not qualified yet \(#1165\)/,
@@ -218,10 +218,10 @@ describe("where a session opens, and where it is refused before anything starts"
 
   it("the session factory, on any other host: refused", async () => {
     const open = vi.fn();
-    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca", experimental: ON }, open);
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orrery", experimental: ON }, open);
     const other = new LocalHost({ id: "pod", type: "kubernetes" } as never);
     await expect(factory({ host: other, agent: codex(), cwd: root })).rejects.toThrow(
-      /runs on kubernetes host pod, and the driver runs only on ORCA's own machine or an SSH host/,
+      /runs on kubernetes host pod, and the driver runs only on Orrery's own machine or an SSH host/,
     );
     expect(open).not.toHaveBeenCalled();
   });
@@ -230,7 +230,7 @@ describe("where a session opens, and where it is refused before anything starts"
     const open = vi.fn(async () => {
       throw new Error("opened");
     });
-    const factory = makeSessionFactory({ configDir: root, storeDir: ".orca", experimental: ON }, open);
+    const factory = makeSessionFactory({ configDir: root, storeDir: ".orrery", experimental: ON }, open);
     await expect(
       factory({ host: watchedHost().host, agent: codex({ driver: "acp", command: "codex-acp" }), cwd: root }),
     ).rejects.toThrow("opened");
@@ -242,7 +242,7 @@ describe("where a session opens, and where it is refused before anything starts"
     const meta = vi.fn(async () => ({}));
     for (const withMeta of [{}, { sessionMeta: meta }])
       await expect(openAcpSession({ host, agent: codex(), cwd: root, ...withMeta })).rejects.toThrow(
-        /driver: codex-app-server, but ORCA's ACP launch would start the Codex CLI as an ACP agent, and this driver is not ACP/,
+        /driver: codex-app-server, but Orrery's ACP launch would start the Codex CLI as an ACP agent, and this driver is not ACP/,
       );
     expect(spawned).not.toHaveBeenCalled();
     expect(meta).not.toHaveBeenCalled();
@@ -253,11 +253,11 @@ describe("where a session opens, and where it is refused before anything starts"
     const remotes = vi.fn(() => []);
     const factory = delegatingSessionFactory(base, { remotes, configDir: root, receiptsDir: root });
     const agent = {
-      ...AgentSpecSchema.parse({ id: "box", type: "orca-daemon", profile: "box", workflow: "w" }),
+      ...AgentSpecSchema.parse({ id: "box", type: "orrery-daemon", profile: "box", workflow: "w" }),
       driver: "codex-app-server" as const,
     };
     await expect(factory({ host: watchedHost().host, agent, cwd: root })).rejects.toThrow(
-      /driver: codex-app-server, but it is an orca-daemon agent/,
+      /driver: codex-app-server, but it is an orrery-daemon agent/,
     );
     expect(base).not.toHaveBeenCalled();
     expect(remotes).not.toHaveBeenCalled();
@@ -311,7 +311,7 @@ describe.skipIf(process.platform === "win32")("the launch: the user's own Codex 
     ).rejects.toMatchObject({
       code: "AGENT_NOT_FOUND",
       message:
-        'agent codex has driver: codex-app-server, but ORCA found no Codex CLI at "codex" on the agent\'s PATH. ' +
+        'agent codex has driver: codex-app-server, but Orrery found no Codex CLI at "codex" on the agent\'s PATH. ' +
         "Install Codex (npm install -g @openai/codex) or set command to the path of its codex executable.",
     });
     const missing = join(root, "nowhere", "codex");
@@ -365,8 +365,8 @@ describe("the login check over account/read", () => {
     expect(error?.code).toBe("NOT_SUPPORTED");
     expect(error?.details).toEqual({ agentId: "codex", reason: "codex-login-required" });
     expect(error?.message).toBe(
-      "agent codex: Codex is not signed in. Run `codex login` as the account ORCA runs Codex as " +
-        "(with the same CODEX_HOME), then start the run again. ORCA does not sign in to Codex itself.",
+      "agent codex: Codex is not signed in. Run `codex login` as the account Orrery runs Codex as " +
+        "(with the same CODEX_HOME), then start the run again. Orrery does not sign in to Codex itself.",
     );
   });
 

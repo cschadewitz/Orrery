@@ -308,7 +308,7 @@ export function createPairTreePort(
       // Preserve root inode and its durable writer anchor; stage in a fresh sibling.
       const stage = join(
         dirname(destination),
-        ".orca-restore-" + createHash("sha256").update(destination).digest("hex").slice(0, 24),
+        ".orrery-restore-" + createHash("sha256").update(destination).digest("hex").slice(0, 24),
       );
       try {
         // Only disposable staging is replaced on resume, never either retained pair.

@@ -8,7 +8,7 @@ import { join } from "node:path";
  */
 const JOURNALS = [
   ...new Set([
-    ".orca-first-run-ownership",
+    ".orrery-first-run-ownership",
     ".orca-first-run-ownership", // rename-keep: pre-rename journal, read until 0.10
   ]),
 ];

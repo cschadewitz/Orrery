@@ -10,7 +10,7 @@ import {
   type DraftLayout,
   type DraftOperation,
   type WorkflowDraftView,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import type { WorkflowDraftBridge } from "../../src/workflow-draft-bridge.js";
 import type { FakeBridge } from "./fake-bridge.js";
 

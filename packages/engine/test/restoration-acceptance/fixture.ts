@@ -149,7 +149,7 @@ export async function runtimeSha256(expected?: RuntimeIdentity): Promise<string>
 }
 
 export async function makeFixture(kind: PluginKind = "builtin"): Promise<Fixture> {
-  const root = await mkdtemp(join(tmpdir(), "orca-restoration-acceptance-396-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-restoration-acceptance-396-"));
   const fixture = { root, owner: randomUUID(), kind };
   await writeFile(join(root, "fixture-owner.json"), JSON.stringify({ owner: fixture.owner }), { mode: 0o600 });
   await mkdir(join(root, "old-workspace"));
@@ -160,7 +160,7 @@ export async function makeFixture(kind: PluginKind = "builtin"): Promise<Fixture
 }
 
 export async function assertOwned(fixture: Pick<Fixture, "root" | "owner">): Promise<void> {
-  if (!resolve(fixture.root).startsWith(join(resolve(tmpdir()), "orca-restoration-acceptance-396-")))
+  if (!resolve(fixture.root).startsWith(join(resolve(tmpdir()), "orrery-restoration-acceptance-396-")))
     throw new Error("Fixture root is outside its disposable namespace");
   const marker = JSON.parse(await readFile(join(fixture.root, "fixture-owner.json"), "utf8")) as { owner?: unknown };
   if (marker.owner !== fixture.owner) throw new Error("Fixture ownership mismatch");
@@ -191,7 +191,7 @@ edges:
 `,
   );
   await writeFile(
-    join(fixture.root, "orca.config.json"),
+    join(fixture.root, "orrery.config.json"),
     JSON.stringify({
       workflows: ["workflow.yaml"],
       templates: [],
@@ -269,7 +269,7 @@ export async function prepareJevFixture(
   if (fixture.kind === "builtin") throw new Error("Prepare JEV from a fixture with a plugin entry");
   await configure(fixture, era);
   await writeFile(join(fixture.root, "jev-settings.json"), JSON.stringify({ era, failure }), { mode: 0o600 });
-  // Imported here, not at the top: worker.ts bundles this file, and launch.ts needs @orca/testing.
+  // Imported here, not at the top: worker.ts bundles this file, and launch.ts needs @orrery/testing.
   const { jevAdapter: adapterModule } = (await import("./launch.js")).workerLaunch();
   const source = `import {createRestorableJevEvalPlugin} from ${JSON.stringify(adapterModule)};
 import {appendFile,readFile} from "node:fs/promises";
@@ -490,9 +490,9 @@ export default {name:identity.id,register(api){
       : []),
   ];
   await writeFile(join(fixture.root, "restoration-verification.json"), JSON.stringify(verification), { mode: 0o600 });
-  const config = JSON.parse(await readFile(join(fixture.root, "orca.config.json"), "utf8")) as Record<string, unknown>;
+  const config = JSON.parse(await readFile(join(fixture.root, "orrery.config.json"), "utf8")) as Record<string, unknown>;
   config.plugins = plugins;
-  await writeFile(join(fixture.root, "orca.config.json"), JSON.stringify(config));
+  await writeFile(join(fixture.root, "orrery.config.json"), JSON.stringify(config));
   // Always park before the custom effect, independently of human-input callback support.
   await writeFile(
     join(fixture.root, "workflow.yaml"),

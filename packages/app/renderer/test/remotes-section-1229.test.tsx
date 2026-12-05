@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { RemotesListResultSchema, type RemotesEnrollParams, type RemoteView } from "@orca/protocol";
+import { RemotesListResultSchema, type RemotesEnrollParams, type RemoteView } from "@orrery/protocol";
 import type { RemoteProfileView, TailnetMachinesView } from "../../src/daemon-connection.js";
 
 const studio = {
@@ -77,7 +77,7 @@ function show(options: {
     connection: {
       state: "live",
       since: AS_OF,
-      orcaVersion: HELLO.orcaVersion,
+      orreryVersion: HELLO.orreryVersion,
       capabilities: HELLO.capabilities,
       methods: binds ? [...BOTH, "remotes.binding"] : BOTH,
     },
@@ -153,7 +153,7 @@ describe("#1229 Remote daemons from the tailnet", () => {
           destination: "casey@build-1.example-tailnet.ts.net",
           sshPort: 2222,
           remotePort: 6722,
-          serverCommand: "/home/casey/.local/share/orca-server/current/bin/orca-cli",
+          serverCommand: "/home/casey/.local/share/orrery-server/current/bin/orrery",
           tailnet: { node: "nBuild1", name: "build-1.example-tailnet.ts.net" },
           hasCredential: true,
           hostKeyPinned: true,
@@ -184,7 +184,7 @@ describe("#1229 Remote daemons from the tailnet", () => {
             name: "Build_1",
             destination: "casey@build-1.example-tailnet.ts.net",
             sshPort: 2222,
-            serverCommand: "/home/casey/.local/share/orca-server/current/bin/orca-cli",
+            serverCommand: "/home/casey/.local/share/orrery-server/current/bin/orrery",
             // Bound to the picked node: delegation dials its current address (#1229).
             tailnet: { node: "nBuild1", name: "build-1.example-tailnet.ts.net" },
           },
@@ -297,7 +297,7 @@ describe("#1229 Remote daemons from the tailnet", () => {
       remotes: [remote({ id: "gone", pinned: [KEY] })],
     });
     // The binding read answers that the remote is gone; the button stays disabled with why.
-    (window.orca.remotes as { binding: unknown }).binding = async () => ({
+    (window.orrery.remotes as { binding: unknown }).binding = async () => ({
       ok: false,
       error: { code: "CONFIG_INVALID", message: "gone" },
     });

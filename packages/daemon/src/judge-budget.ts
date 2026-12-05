@@ -2,24 +2,24 @@
  * The daemon's qualified judge budget (#701, item 2 of the activation plan): the one place that may present the
  * plain-rule judge's daily budget as durable.
  *
- * `daemonJudgeBudget` (`@orca/agents/judge-budget`, #1029) keeps the count at `<store>/review-judge/budget.json` and a high-water
+ * `daemonJudgeBudget` (`@orrery/agents/judge-budget`, #1029) keeps the count at `<store>/review-judge/budget.json` and a high-water
  * mark at `<anchor>/review-judge/budget-anchor.json`, so restoring the store from a backup cannot hand back budget
  * that was already spent. On its own it reports `durable: false`, because it only checks that the two paths are spelled
  * apart. This module enforces what that primitive cannot, at construction, and again before every reservation:
  *
  * - **A supported platform.** Linux and macOS only. Windows (and anything else) is `unavailable`: Node cannot sync a
  *   directory there, so the replacement protocol is not verified, and the judge stays off on Windows.
- * - **A per-machine anchor directory that ORCA chose,** never a configured path: a per-user state directory outside
+ * - **A per-machine anchor directory that Orrery chose,** never a configured path: a per-user state directory outside
  *   every workspace, one directory per workspace identity (`judgeBudgetAnchorDir`). It is created owner-only (0700),
  *   and refused if it is a link, not a directory, not the daemon user's, or open to anyone else.
  * - **Physically separate directories.** Both are resolved to their real paths, and the file-system identity (device
  *   and inode) of every directory from each up to the root is compared: neither directory may be, or be inside, the
  *   other. A symbolic link, a bind mount or a second name for the same directory therefore cannot place the anchor
  *   inside the store, or the store inside the anchor.
- * - **Outside every supported restore.** Every restore ORCA supports writes only inside the store or a store it
+ * - **Outside every supported restore.** Every restore Orrery supports writes only inside the store or a store it
  *   creates beside it (`supportedRestoreRoots`): carry-forward and its format backups (`<store>/format-backups/`), the
- *   SQLite switch back, `orca store sqlite restore` (`<store>/metadata.sqlite`), workspace identity repair, and
- *   `orca store sqlite convert`, which copies the store into `<store>-sqlite`. The anchor must lie outside all of them.
+ *   SQLite switch back, `orrery store sqlite restore` (`<store>/metadata.sqlite`), workspace identity repair, and
+ *   `orrery store sqlite convert`, which copies the store into `<store>-sqlite`. The anchor must lie outside all of them.
  *   Restoring any of them therefore cannot restore the anchor, and a budget rolled back with the store is refused
  *   until the owner initializes it again, which spends that day.
  * - **Checked where the ledger is written.** The budget primitive runs the storage check (`ledgerSeparated`) before it
@@ -31,10 +31,10 @@
  * - **Read-only status.** `inspectJudgeBudget` runs the same checks without creating the anchor directory or taking
  *   the lock, and reports whether the budget is uninitialized, ready, or refused.
  *
- * What `durable` claims, and its scope. A budget file put back by any restore ORCA supports, or by copying an older
+ * What `durable` claims, and its scope. A budget file put back by any restore Orrery supports, or by copying an older
  * store or budget file into place, is refused, and so is a clock moved back before a day the anchor records. This
  * holds for the supported topology: the store and the anchor directory are ordinary local directories, the anchor
- * directory is the one ORCA chose under the user's own state directory, and nothing other than ORCA rearranges their
+ * directory is the one Orrery chose under the user's own state directory, and nothing other than Orrery rearranges their
  * directories while the daemon runs. The storage check is a check at points in time (before the directories are
  * created, once the lock is held, just before each rename), not a hold on the directories: Node cannot open a
  * directory and write relative to it. So it does not claim to defend against a process of the same user swapping a
@@ -58,8 +58,8 @@ import {
   type JudgeBudget,
   type JudgeBudgetIo,
   type JudgeBudgetState,
-} from "@orca/agents/judge-budget";
-import { CONVERTED_STORE_SUFFIX } from "@orca/store";
+} from "@orrery/agents/judge-budget";
+import { CONVERTED_STORE_SUFFIX } from "@orrery/store";
 
 /** The platforms whose replacement protocol (write, sync, rename, sync the directory) is verified. */
 export const JUDGE_BUDGET_PLATFORMS: readonly NodeJS.Platform[] = Object.freeze(["linux", "darwin"]);
@@ -100,8 +100,8 @@ export interface JudgeBudgetEnvironment {
 }
 
 /**
- * Where ORCA keeps the budget anchors on this machine for this user: `$XDG_STATE_HOME` (or `~/.local/state`) on Linux,
- * `~/Library/Application Support` on macOS, then `orca-judge-budget-anchors`. `undefined` on any other platform.
+ * Where Orrery keeps the budget anchors on this machine for this user: `$XDG_STATE_HOME` (or `~/.local/state`) on Linux,
+ * `~/Library/Application Support` on macOS, then `orrery-judge-budget-anchors`. `undefined` on any other platform.
  */
 export function judgeBudgetAnchorRoot(environment: JudgeBudgetEnvironment = {}): string | undefined {
   const platform = environment.platform ?? process.platform;
@@ -124,7 +124,7 @@ export function judgeBudgetAnchorDir(
 
 /**
  * The directories a supported restore or conversion writes in, for a store at `storeDir` (a real path). The anchor
- * must be outside every one of them. Keep this list in step with `@orca/store`'s restore and convert operations.
+ * must be outside every one of them. Keep this list in step with `@orrery/store`'s restore and convert operations.
  */
 export function supportedRestoreRoots(storeDir: string): readonly string[] {
   return [storeDir, `${storeDir}${CONVERTED_STORE_SUFFIX}`];
@@ -349,7 +349,7 @@ async function locate(options: QualifiedJudgeBudgetOptions, create: boolean): Pr
 /**
  * The daemon's budget, qualified: `durable` only when every prerequisite above holds, and every locked budget
  * operation checks the storage again (`ledgerSeparated`). Creates the anchor directory if it is missing, nothing
- * else. Never throws. The owner's `orca judge budget init` and `reset` use it, so they and the daemon share the files.
+ * else. Never throws. The owner's `orrery judge budget init` and `reset` use it, so they and the daemon share the files.
  */
 export async function qualifiedJudgeBudget(options: QualifiedJudgeBudgetOptions): Promise<QualifiedJudgeBudget> {
   return qualify(options, true);
@@ -357,7 +357,7 @@ export async function qualifiedJudgeBudget(options: QualifiedJudgeBudgetOptions)
 
 /**
  * For session preparation (#701 activation review): the qualified budget only when the owner already created it
- * (`orca judge budget init`) and it is ready. Creates nothing (no anchor directory, no budget file, no lock) and
+ * (`orrery judge budget init`) and it is ready. Creates nothing (no anchor directory, no budget file, no lock) and
  * takes no lock to look; anything else is `not-ready`, and the session opens without a judge. Only a reservation,
  * at a judge call, writes the budget, and only one that already exists.
  */
@@ -415,7 +415,7 @@ export type JudgeBudgetInspection =
 
 /**
  * Read-only: whether this machine can keep the budget durably, and what the budget's files say. Creates nothing,
- * takes no lock. `ready` is the state a reservation would accept; `refused` needs `orca judge budget reset`.
+ * takes no lock. `ready` is the state a reservation would accept; `refused` needs `orrery judge budget reset`.
  */
 export async function inspectJudgeBudget(options: QualifiedJudgeBudgetOptions): Promise<JudgeBudgetInspection> {
   const located = await locate(options, false);
@@ -447,7 +447,7 @@ export async function inspectJudgeBudget(options: QualifiedJudgeBudgetOptions): 
 export function describeJudgeBudgetUnavailable(reason: JudgeBudgetUnavailableReason | "not-ready"): string {
   switch (reason) {
     case "not-ready":
-      return "The plain-language rule judge's budget has not been created, or it was refused. Run `orca judge budget status` to see which.";
+      return "The plain-language rule judge's budget has not been created, or it was refused. Run `orrery judge budget status` to see which.";
     case "platform":
       return "The plain-language rule judge's budget cannot be kept durably on this platform, so the judge is not available here. It is supported on Linux and macOS; Windows is not supported yet.";
     case "workspace":
@@ -455,7 +455,7 @@ export function describeJudgeBudgetUnavailable(reason: JudgeBudgetUnavailableRea
     case "store":
       return "The store directory is missing, is a link, or is not a directory, so the judge's budget cannot be kept there.";
     case "anchor":
-      return "ORCA could not create or trust the per-user directory that holds the judge budget's anchor. It must be a plain directory owned by you and open to no one else.";
+      return "Orrery could not create or trust the per-user directory that holds the judge budget's anchor. It must be a plain directory owned by you and open to no one else.";
     case "not-separate":
       return "The judge budget's anchor directory is inside the store (or the store is inside it), so restoring the store could roll the budget back. The anchor must be outside the store.";
   }

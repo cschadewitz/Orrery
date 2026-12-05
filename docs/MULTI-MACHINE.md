@@ -1,6 +1,6 @@
-# Running ORCA across machines
+# Running Orrery across machines
 
-ORCA can use more than one machine in four ways. They differ in where the daemon runs, where
+Orrery can use more than one machine in four ways. They differ in where the daemon runs, where
 the agents run, and which machine owns the run history. Pick the smallest one that does
 the job. They also combine: a parent daemon can delegate to one machine and run SSH-hosted
 agents on another, and the app can watch all of them.
@@ -12,25 +12,25 @@ agents on another, and the app can watch all of them.
 | [3. App watching several daemons](#3-the-app-watching-several-daemons) | one per machine, independent | each daemon's own machine | each machine | the app's SSH profiles |
 | [4. Parent delegating to remote daemons](#4-a-parent-daemon-delegating-to-remote-daemons) | a parent and one or more workers | each worker | the worker owns the work; the parent records the step | sshd on each worker, enrolled |
 
-Commands below are written as `orca-cli …`, the command line the Windows and Ubuntu desktop
+Commands below are written as `orrery …`, the command line the Windows and Ubuntu desktop
 installs put on `PATH` (#1207): on Windows the installer adds `resources\bin` under the install
 directory to your user `PATH` (open a new terminal after installing), and on Ubuntu the
-package installs `/usr/bin/orca-cli`. In a source checkout, `pnpm run orca …` runs the same CLI.
+package installs `/usr/bin/orrery`. In a source checkout, `pnpm run orrery …` runs the same CLI.
 
-The server's CLI is a remote's `serverCommand`. A profile you create in the app uses `orca-cli`
+The server's CLI is a remote's `serverCommand`. A profile you create in the app uses `orrery`
 when you leave it empty; a server made by the app's server setup uses its own launcher's full
 path. Where it is left out, in a workspace config's `remotes[]` or on a profile saved before
-0.8.1, it means `orca`, as it always has, so a remote set up earlier keeps working while its
-server still runs an older ORCA. Write `serverCommand: orca-cli` for a server with a desktop
+0.8.1, it means `orrery`, as it always has, so a remote set up earlier keeps working while its
+server still runs an older Orrery. Write `serverCommand: orrery` for a server with a desktop
 install, because on Ubuntu Desktop `orca` there is the GNOME screen reader. <!-- rename-keep: the legacy command, which is the screen reader -->
 
 ## 1. Local only
 
-The desktop app starts its bundled daemon, or you run `orca-cli serve` in a workspace. Agents
+The desktop app starts its bundled daemon, or you run `orrery serve` in a workspace. Agents
 are local processes (`hosts` omitted, or `type: local`).
 
 ```yaml
-# orca.config.yaml
+# orrery.config.yaml
 version: 1
 workflows: [workflows/*.yaml]
 agents:
@@ -43,7 +43,7 @@ Limits: one machine's CPU, memory and accounts. Nothing below is needed.
 
 ## 2. Local daemon, remote agents over SSH
 
-A machine that only runs agents does not need ORCA's daemon. Declare it as an SSH host, and
+A machine that only runs agents does not need Orrery's daemon. Declare it as an SSH host, and
 each agent session there is `ssh … -- bash -lc 'cd <cwd> && exec <agent>'`. The ssh
 child's stdin and stdout carry ACP, and files come back over SFTP. See
 [integrations](INTEGRATIONS.md#remote-agents-over-ssh) for the details.
@@ -54,19 +54,19 @@ hosts:
     type: ssh
     host: build.internal
     user: ci
-    identityFile: ~/.ssh/orca
+    identityFile: ~/.ssh/orrery
     workspaceRoot: /srv/work
     maxSessions: 3           # optional cap on sessions on that host
 agents:
   - { id: claude-remote, command: claude-code-acp, hostId: buildbox }
 ```
 
-The same host can run **`orca-cli acp`** as the agent, so that the remote machine runs a whole
-ORCA workflow for a step, without a daemon there:
+The same host can run **`orrery acp`** as the agent, so that the remote machine runs a whole
+Orrery workflow for a step, without a daemon there:
 
 ```yaml
 agents:
-  - { id: remote-orca, command: orca, args: [acp], hostId: buildbox }
+  - { id: remote-orrery, command: orrery, args: [acp], hostId: buildbox }
 ```
 
 Use this when the remote machine has no daemon and you do not want one: the work happens
@@ -74,7 +74,7 @@ inside that ssh session and ends with it. The remote keeps no daemon-owned recor
 step that another parent could reattach to. It enforces no caps of its own across parents,
 and it needs nothing but key-based ssh and the binaries on the login PATH.
 
-Limits: the repository must already be on the remote (ORCA does not sync code). A dropped
+Limits: the repository must already be on the remote (Orrery does not sync code). A dropped
 connection ends that agent session, as with any SSH-hosted agent. The run history stays on
 this machine.
 
@@ -86,7 +86,7 @@ more of them read-only. See [daemon connections](daemon-connection.md#watching-s
 
 1. Make each machine a managed server once: in the app, **Add a machine…** in the
    connection dialog. From a source checkout, use
-   `orca-cli remote add user@host` and then `orca-cli remote add user@host --confirm CODE`
+   `orrery remote add user@host` and then `orrery remote add user@host --confirm CODE`
    ([one-step setup](daemon-connection.md#add-a-machine-one-step-server-setup-881)). This
    pins the host keys you confirmed and installs the signed server bundle.
 2. Save an SSH profile for each one. The app signs in automatically
@@ -104,7 +104,7 @@ the focused machine to start or answer work there.
 
 ## 4. A parent daemon delegating to remote daemons
 
-A step whose agent is `type: orca-daemon` becomes a run on another daemon, called the worker.
+A step whose agent is `type: orrery-daemon` becomes a run on another daemon, called the worker.
 The worker runs a named workflow with its own agents, store and limits. The parent forwards
 the worker's gates, cancels the worker's run when the step is cancelled, reattaches after a
 dropped connection, and brings the step's artifacts back. The full contract is in
@@ -112,10 +112,10 @@ dropped connection, and brings the step's artifacts back. The full contract is i
 
 Worker (`build-box`), set up as in setup 3 or by hand, with its daemon on loopback port 6722.
 A server set up in one step starts with no agents and no workflows, so add them to its
-`orca.config.yaml` (under `~/.local/share/orca-server`) first:
+`orrery.config.yaml` (under `~/.local/share/orrery-server`) first:
 
 ```yaml
-# build-box: orca.config.yaml
+# build-box: orrery.config.yaml
 version: 1
 workflows: [workflows/*.yaml]          # includes `build`, the workflow parents delegate to
 agents:
@@ -127,15 +127,15 @@ limits:
 Parent:
 
 ```yaml
-# this machine: orca.config.yaml
+# this machine: orrery.config.yaml
 remotes:
   - id: build-box
     destination: ci@build-box.example
     identityFile: /home/me/.ssh/id_ed25519
-    serverCommand: orca-cli             # the worker's CLI on the ssh login's PATH (omitted: orca)
-    # serverConfig: /srv/orca/orca.config.yaml
+    serverCommand: orrery             # the worker's CLI on the ssh login's PATH (omitted: orrery)
+    # serverConfig: /srv/orrery/orrery.config.yaml
 agents:
-  - { id: remote-builder, type: orca-daemon, profile: build-box, workflow: build }
+  - { id: remote-builder, type: orrery-daemon, profile: build-box, workflow: build }
 ```
 
 One-time enrollment. First get the worker's host key fingerprint from a source you already
@@ -147,23 +147,23 @@ verified that endpoint.
 # on build-box itself (console, or a session already pinned to its key)
 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 # on the parent, in its workspace
-orca-cli remote enroll build-box --host-key SHA256:...
+orrery remote enroll build-box --host-key SHA256:...
 ```
 
-A CLI-owned workspace (one you run with `orca-cli serve`) enrolls with the command above. A
+A CLI-owned workspace (one you run with `orrery serve`) enrolls with the command above. A
 workspace the desktop app set up in first-run enrolls from the app instead: only the daemon the
-app launched may write that workspace, so its first-run fence refuses `orca-cli remote enroll`
+app launched may write that workspace, so its first-run fence refuses `orrery remote enroll`
 ("First-run mutation requires owned daemon admission"). Add the `remotes:` entry and the
-`type: orca-daemon` agent in Config > Raw, then Validate and review and Save and apply. A new remote takes effect when the app's daemon next starts, so quit
+`type: orrery-daemon` agent in Config > Raw, then Validate and review and Save and apply. A new remote takes effect when the app's daemon next starts, so quit
 and reopen the app. The remote is then listed under **Remote daemons** on the Config surface.
 Choose **Enroll**, enter the fingerprint (and the jump host's, if the route has one), and choose
 **Enroll remote**. The app's daemon pins the key and has the worker issue the credential exactly
-as `orca-cli remote enroll` does. On Windows, where the worker cannot issue the credential during
-enrollment, paste the output of `orca-cli auth issue <name> --preset client --json` from the worker
+as `orrery remote enroll` does. On Windows, where the worker cannot issue the credential during
+enrollment, paste the output of `orrery auth issue <name> --preset client --json` from the worker
 (its `serverCommand`) into the Credential field. The daemon proves it first and saves it, readable only by you, in its
 own file (`auth/remotes/<id>.<credential id>.token`) only when the enrollment commits, so a
 refused credential never replaces the one in use
-([#1206](https://github.com/cschadewitz/Project_Orca/issues/1206)).
+([#1206](https://github.com/cschadewitz/Orrery/issues/1206)).
 
 Enrollment pins exactly that host key and has the worker issue the parent a credential over
 ssh. The credential is scoped to the workflows this config delegates and to the runs the
@@ -191,8 +191,8 @@ fetch. Windows parents do not issue credentials during enrollment, so save one b
 
 | You want… | Use |
 | --- | --- |
-| an agent binary on a machine with no ORCA daemon, and history on this machine | SSH host (setup 2) |
-| a whole ORCA workflow on a machine with no daemon, for the length of one session | `orca-cli acp` on an SSH host (setup 2) |
+| an agent binary on a machine with no Orrery daemon, and history on this machine | SSH host (setup 2) |
+| a whole Orrery workflow on a machine with no daemon, for the length of one session | `orrery acp` on an SSH host (setup 2) |
 | work that survives a dropped connection, a worker that enforces its own caps for every parent, and history on the worker | daemon delegation (setup 4) |
 | to see several machines' own work side by side | the app's Machines surface (setup 3) |
 
@@ -206,24 +206,24 @@ fetch. Windows parents do not issue credentials during enrollment, so save one b
 >   the app. This turns on the app's tailnet machine list, setup, **Agents**, the Configuration
 >   offers for a managed server and **Add from your tailnet**.
 > - **A daemon, and the command line in its workspace:** `experimental: { tailnet-hosts: true }`
->   in `orca.config.yaml`, then restart the daemon (the key is not reloadable). This turns on
+>   in `orrery.config.yaml`, then restart the daemon (the key is not reloadable). This turns on
 >   pools, tailnet-bound `remotes[]` entries, `remotes.tailnetBinding`, pool use in `agents.list`,
 >   the tailnet ingress, and the command line's `--tailnet`, `--push-bundle`, `push-repo` and
->   `agent`. Outside a workspace, `ORCA_EXPERIMENTAL=tailnet-hosts` turns it on for one command.
+>   `agent`. Outside a workspace, `ORRERY_EXPERIMENTAL=tailnet-hosts` turns it on for one command.
 
 If you use [Tailscale](https://tailscale.com) (or a Headscale server), you can grow your pool of
-daemon hosts over your own tailnet. ORCA hosts nothing for this: it **reads** the Tailscale
+daemon hosts over your own tailnet. Orrery hosts nothing for this: it **reads** the Tailscale
 client you are already signed in to, by its fixed install path, and never changes it, your
 tailnet or its policy. It runs no relay or coordination server, holds no Tailscale auth key, and
-never treats tailnet membership as permission: every connection is still ORCA's own pinned SSH
-tunnel, and every daemon call still needs an ORCA credential.
+never treats tailnet membership as permission: every connection is still Orrery's own pinned SSH
+tunnel, and every daemon call still needs an Orrery credential.
 
 **Adding a host, step by step.** Each step is safe to run again:
 
 1. On the host: install Tailscale and join your tailnet with Tailscale SSH on
    (`sudo tailscale up --ssh`). A Windows host instead turns on its OpenSSH Server
    ([Windows hosts](#windows-hosts)).
-2. From your machine: set it up as a managed server (`orca-cli remote add … --tailnet`, or
+2. From your machine: set it up as a managed server (`orrery remote add … --tailnet`, or
    **Add a machine…** in the app).
 3. Put your repository there ([below](#putting-your-repository-there)).
 4. Install and sign in the agents it runs ([below](#installing-and-signing-in-agents)).
@@ -252,10 +252,10 @@ That is all. No sshd setup, no SSH keys, no GitHub access.
 **From your own machine:**
 
 ```sh
-orca-cli remote add you@build-1 --tailnet                 # inspect: prints the host key and a code
-orca-cli remote add you@build-1 --tailnet --confirm CODE  # set it up
-orca-cli remote add you@build-1 --tailnet --push-bundle --confirm CODE   # host with no internet access
-orca-cli remote enroll build-1 --tailnet                  # a remotes[] entry whose host is build-1 (setup 4)
+orrery remote add you@build-1 --tailnet                 # inspect: prints the host key and a code
+orrery remote add you@build-1 --tailnet --confirm CODE  # set it up
+orrery remote add you@build-1 --tailnet --push-bundle --confirm CODE   # host with no internet access
+orrery remote enroll build-1 --tailnet                  # a remotes[] entry whose host is build-1 (setup 4)
 ```
 
 **In the app (#1233).** Machines' **Add a machine** opens the same setup in the connection
@@ -268,7 +268,7 @@ workspace you are connected to and then enroll it.
 
 **All of it in one command (#1233).** In your workspace, the same `remote add` carries on after
 the install: `--pool ID` (or `--join`, with `--remote-id ID` to choose the id) adds the machine
-to this workspace's `remotes[]` and that pool, editing `orca.config.yaml` in place (comments
+to this workspace's `remotes[]` and that pool, editing `orrery.config.yaml` in place (comments
 kept, no YAML to copy), and enrolls it as a delegation worker with the host keys you just
 confirmed; `--repo DIR` pushes a repository there, and each `--agent ID` installs that agent and
 signs it in (Claude Code prints the command to sign it in yourself). Then it sets the server's
@@ -284,11 +284,11 @@ for a restart), nothing is written and the command says which: it never applies 
 changes along with its own.
 
 ```sh
-orca-cli remote add you@build-1 --tailnet --pool builders --repo . --agent codex                 # inspect
-orca-cli remote add you@build-1 --tailnet --pool builders --repo . --agent codex --confirm CODE  # everything
+orrery remote add you@build-1 --tailnet --pool builders --repo . --agent codex                 # inspect
+orrery remote add you@build-1 --tailnet --pool builders --repo . --agent codex --confirm CODE  # everything
 ```
 
-Each step that finishes is recorded under `~/.local/state/orca/host-setup/` (or
+Each step that finishes is recorded under `~/.local/state/orrery/host-setup/` (or
 `$XDG_STATE_HOME`), bound to the machine's node ID, the account, the directory and the host keys
 you confirmed. Run the same command again after an interruption and it carries on after the last
 finished step, without asking you to confirm again; if the machine now presents another key,
@@ -309,23 +309,23 @@ already runs a daemon.
   ID). The profile is bound to that machine's stable node ID: ssh dials its current Tailscale
   address on every connect, and a name that now belongs to a different machine is refused.
 - **Login approval.** Tailscale's default rule for your own devices asks you to approve an SSH
-  login in your browser (check mode). ORCA shows the approval link and waits for you. Only for a
+  login in your browser (check mode). Orrery shows the approval link and waits for you. Only for a
   machine on your tailnet, and only a page on Tailscale's coordination server
   (`https://login.tailscale.com`): any server can print a login banner, so a link anywhere else is
   never offered. With a self-hosted control plane such as Headscale, name its https origin in
-  `ORCA_TAILNET_LOGIN_ORIGIN`.
+  `ORRERY_TAILNET_LOGIN_ORIGIN`.
 - **Host keys.** A machine running Tailscale SSH advertises its SSH host keys to your tailnet.
-  ORCA checks the server against exactly those keys, so you do not compare a fingerprint by
+  Orrery checks the server against exactly those keys, so you do not compare a fingerprint by
   hand; you still confirm the setup. These keys are vouched for by your tailnet's coordination
   server. Tailnet Lock does **not** sign them (it signs node keys only), so they are as
   trustworthy as that server. A machine without Tailscale SSH, or one shared in from another
-  tailnet, uses the ordinary confirm-the-fingerprint flow; ORCA prints `sudo tailscale set --ssh`
+  tailnet, uses the ordinary confirm-the-fingerprint flow; Orrery prints `sudo tailscale set --ssh`
   for the first case.
 - **No internet on the host.** `--push-bundle` makes your machine fetch the signed server bundle,
   the pinned cosign and Sigstore's trusted root, and copy them over the pinned SSH connection
-  into a new directory under `~/.cache/orca-courier/` on the host, removed afterwards. The host
-  takes the carried trusted root only if this ORCA release pins its digest. When Sigstore
-  publishes a new root, an offline setup refuses until you update ORCA; one with internet access
+  into a new directory under `~/.cache/orrery-courier/` on the host, removed afterwards. The host
+  takes the carried trusted root only if this Orrery release pins its digest. When Sigstore
+  publishes a new root, an offline setup refuses until you update Orrery; one with internet access
   is unaffected.
   The host still checks the bundle's signature itself. Such a host is updated from the app, not
   by its own timer.
@@ -336,20 +336,20 @@ The host needs no git credentials and no access to where your code is hosted (#1
 
 ```sh
 cd ~/src/app
-orca-cli remote push-repo you@build-1 --tailnet                    # the current branch
-orca-cli remote push-repo you@build-1 --tailnet --ref refs/heads/release/1.2 --name app
+orrery remote push-repo you@build-1 --tailnet                    # the current branch
+orrery remote push-repo you@build-1 --tailnet --ref refs/heads/release/1.2 --name app
 ```
 
 This computer writes the branch (or each `--ref`, a full branch or tag name) into a git bundle,
 copies it over the host key `remote add` pinned, and the host fetches it into
-`~/.local/share/orca-server/repos/<name>.git`. A checkout beside it,
-`~/.local/share/orca-server/checkouts/<name>`, has that repository as `origin`. A later push
+`~/.local/share/orrery-server/repos/<name>.git`. A checkout beside it,
+`~/.local/share/orrery-server/checkouts/<name>`, has that repository as `origin`. A later push
 moves both forward. A branch the host has at a commit your push does not build on is refused,
 never overwritten, and with several refs none of them moves. A checkout with changes of its own is
 left as it is, and so is anything at that path whose `origin` is another repository. The host
 needs `git`. When there is a checkout of the pushed repository, the command prints the
 `workspace:` settings (`provider: git-worktree`, `repo:` the checkout,
-`allowedRefs:` the pushed branches) for the server's `orca.config.yaml`, so delegated steps can
+`allowedRefs:` the pushed branches) for the server's `orrery.config.yaml`, so delegated steps can
 name a pushed `gitRef`. To set them from this computer, connect the app to the machine's profile:
 Config lists the repositories pushed there, and **Use as workspace** puts those settings into
 the draft, with `baseBranch` the branch the checkout there is on, named in full (`refs/heads/…`). If the workspace is already that
@@ -363,7 +363,7 @@ While the app is connected to the machine's profile and
 its own workspace's daemon is running on this computer, Config lists that workspace's workflows.
 **Copy to configuration** copies the workflow's file, and the prompt templates it uses (with the
 partials they include) that the server does not have, over the pinned host key into
-`~/.local/share/orca-server/copied/`, each named by its id and the start of its sha256. Each file
+`~/.local/share/orrery-server/copied/`, each named by its id and the start of its sha256. Each file
 is read once on this computer and checked against what was offered; if any of them changed,
 nothing is sent. What is sent is exactly the checked bytes. A file already on the server is used
 only if it is a regular file (not a link, directory or anything else) with exactly the same bytes;
@@ -371,7 +371,7 @@ nothing there is overwritten. If some files are installed and others are not, Co
 and changes nothing in the draft. Otherwise it adds those files to the draft's `workflows:` and
 `templates:` lists. They do nothing on the
 server until you review, save and apply the draft. Config refuses, and says why, before anything
-is copied: a workflow id the server already has (ORCA cannot tell whether it is the same, and
+is copied: a workflow id the server already has (Orrery cannot tell whether it is the same, and
 never copies over it), a template the server has with other text or does not show, one neither
 side has, another copy of the same id already in the draft, a workflow it runs that the server
 does not have yet (copy that one first), and a configuration that leaves `workflows:` or
@@ -381,16 +381,16 @@ copied (#1235).
 From a terminal, in your workspace:
 
 ```sh
-orca-cli remote copy-workflows you@build-1 --tailnet --workflow review --workflow release
+orrery remote copy-workflows you@build-1 --tailnet --workflow review --workflow release
 ```
 
 This copies the same way, then writes the server's own configuration and applies it on its
-daemon, as `remote add` does for its workspace and agents: a credential the server's ORCA CLI
+daemon, as `remote add` does for its workspace and agents: a credential the server's Orrery CLI
 issues for this one change (reading and saving its configuration and listing its workflows,
 15 minutes) is used through the tunnel and revoked afterwards. A workflow one of them runs that
 the server does not have yet is copied too, before it. If any file did not arrive intact, none of
 the workflows is listed. When the server's saved configuration is not the one its daemon runs,
-nothing is copied or written. `orca-cli remote add … --tailnet --workflow ID` does the same as
+nothing is copied or written. `orrery remote add … --tailnet --workflow ID` does the same as
 part of the setup, through the connection and host keys that setup confirmed; if the server's
 directory is no longer the one confirmed, nothing is copied or changed. Running either again
 changes nothing that is already there.
@@ -400,24 +400,24 @@ changes nothing that is already there.
 The host needs no npm, no access to the npm registry and no terminal (#1236):
 
 ```sh
-orca-cli remote agent install you@build-1 --tailnet --agent codex      # or copilot, or claude
-orca-cli remote agent login you@build-1 --tailnet --agent codex
-orca-cli remote agent status you@build-1 --tailnet
+orrery remote agent install you@build-1 --tailnet --agent codex      # or copilot, or claude
+orrery remote agent login you@build-1 --tailnet --agent codex
+orrery remote agent status you@build-1 --tailnet
 ```
 
-`install` downloads the agent's pinned npm packages on this computer (the versions ORCA's
+`install` downloads the agent's pinned npm packages on this computer (the versions Orrery's
 acceptance runs use, each checked against npm's sha512 integrity, and kept in
-`~/.cache/orca/courier/agents/` so the next host needs no download), copies them over the host
-key `remote add` pinned. On the host, the program ORCA sends checks the carried list against the
-package lock shipped with this ORCA (`tools/deploy/host-agents.lock.json`), not against what was
+`~/.cache/orrery/courier/agents/` so the next host needs no download), copies them over the host
+key `remote add` pinned. On the host, the program Orrery sends checks the carried list against the
+package lock shipped with this Orrery (`tools/deploy/host-agents.lock.json`), not against what was
 carried, and every tarball against its sha512 there. It unpacks them member by member (one
 package directory, plain files and directories only, no path twice, bounded in entries and
-bytes) into `~/.local/share/orca-server/agents/<agent>/<version>`, and records every file it
+bytes) into `~/.local/share/orrery-server/agents/<agent>/<version>`, and records every file it
 wrote. No package's install script runs. Nothing installed is reused, reported as installed or
 run (status, sign-in) unless it is still exactly that record, owned by the account and closed
 to other writers, with the profile closed to other accounts. The
-command prints the `agents:` entry for the server's `orca.config.yaml`. Each agent gets its own
-profile on the host, `~/.local/share/orca-server/agents/<agent>/home` (`CODEX_HOME`,
+command prints the `agents:` entry for the server's `orrery.config.yaml`. Each agent gets its own
+profile on the host, `~/.local/share/orrery-server/agents/<agent>/home` (`CODEX_HOME`,
 `COPILOT_HOME`, `CLAUDE_CONFIG_DIR`), never the account's everyday one.
 
 `login` runs the agent's own sign-in on the host with no terminal, so it uses a device code: the
@@ -428,9 +428,9 @@ same account on several machines is between you and its provider. Codex (`codex 
 --device-auth`) and GitHub Copilot CLI (`copilot login --device-code`) are supported.
 
 Claude Code is installed the same way (the `claude-agent-acp` adapter, with the unmodified
-Claude Code binary its SDK ships), but ORCA never signs it in: `login` refuses it. You sign it
+Claude Code binary its SDK ships), but Orrery never signs it in: `login` refuses it. You sign it
 in yourself, with your own account, on the host: `install` and `status` print the one command to
-run there (over `tailscale ssh`, say), which runs its own `auth login` with its profile. ORCA
+run there (over `tailscale ssh`, say), which runs its own `auth login` with its profile. Orrery
 never reads what it writes, so `status` reports its sign-in as unknown. The host needs `python3`
 3.8.17, 3.9.17, 3.10.12, 3.11.4 or later, for safe unpacking.
 
@@ -447,7 +447,7 @@ settings. Any other agent with that id, including one you configured yourself, i
 Config says why: remove or rename it to add the installed one. Review, save and
 apply it as with any other change (#1235).
 
-The Machines surface shows the same status for each connected machine that ORCA set up (its
+The Machines surface shows the same status for each connected machine that Orrery set up (its
 profile's host key pinned and its server command the managed launcher): every agent with its
 name, kind and command as the Agents surface shows them, the version installed, and whether it is
 signed in. It reads it once while the surface is open, over the same pinned connection as
@@ -462,25 +462,25 @@ the host keys your tailnet advertises, instead of a fingerprint read off its con
 To spread steps over several hosts, group them in a pool (#1237):
 
 ```yaml
-# this machine: orca.config.yaml
+# this machine: orrery.config.yaml
 remotes:
   - id: build-1
     destination: you@build-1          # its MagicDNS name on your tailnet
     tailnet: { node: nAbC123CNTRL }   # optional: bind to the machine's stable node ID
-    serverCommand: /home/you/.local/share/orca-server/orca   # the server command `remote add` printed
+    serverCommand: /home/you/.local/share/orrery-server/orrery   # the server command `remote add` printed
   - id: build-2
     destination: you@build-2
-    serverCommand: /home/you/.local/share/orca-server/orca
+    serverCommand: /home/you/.local/share/orrery-server/orrery
 pools:
   - id: builders
     remotes: [build-1, build-2]       # tried in this order
 agents:
-  - { id: remote-builder, type: orca-daemon, pool: builders, workflow: build, sessionMode: per-step }
+  - { id: remote-builder, type: orrery-daemon, pool: builders, workflow: build, sessionMode: per-step }
 ```
 
 ```sh
-orca-cli remote enroll build-1 --tailnet
-orca-cli remote enroll build-2 --tailnet
+orrery remote enroll build-1 --tailnet
+orrery remote enroll build-2 --tailnet
 ```
 
 `--tailnet` pins exactly the keys your tailnet advertises for the machine `destination` names
@@ -500,7 +500,7 @@ binding it to another node, changes its route, so enroll it again. The zero-touc
 you; `tailscale status --json` shows a machine's node ID as `ID`. Without the `tailnet-hosts`
 feature a bound entry is refused rather than dialled at its typed host.
 
-A `type: orca-daemon` agent names either one remote (`profile:`) or a pool (`pool:`), not both.
+A `type: orrery-daemon` agent names either one remote (`profile:`) or a pool (`pool:`), not both.
 Each of a pool agent's steps goes to a member with a free slot under that worker's own session
 cap, the least used first; when every member is full the step waits with a message naming the
 pool. Once a step has gone to a member it stays there: a retried or reattached step goes back to
@@ -512,7 +512,7 @@ part of the experimental `tailnet-hosts` feature: without it, a pool agent's ste
 nothing is sent. Pools work for any enrolled remote, on a tailnet or not.
 
 **Check mode and unattended steps.** Your daemon logs in to a worker with nobody watching, so it
-cannot show a check-mode approval link the way the app and `remote add` do, and ORCA does not
+cannot show a check-mode approval link the way the app and `remote add` do, and Orrery does not
 promise that a delegated step whose login needs approval waits for it: the step can fail with a
 refused or broken connection instead. Before you rely on a worker, approve a login yourself from
 this computer, to that machine, as the account in its `remotes:` entry (connect to its profile
@@ -522,7 +522,7 @@ logins to that machine and account until the period ends; the daemon's logins co
 computer too. Under a rule that checks every time (`checkPeriod: always`), no approval carries
 over, so unattended delegation to that machine cannot work. For a worker that should take steps
 at any hour, the choice is yours to make in your policy: for example, an `accept` rule from only
-your own devices to only that host's tag and account. ORCA never changes it.
+your own devices to only that host's tag and account. Orrery never changes it.
 
 In the app, with `tailnet-hosts` on, Config › Remote daemons has **Add from your tailnet**: pick a
 machine your tailnet reports, optionally choose a pool for it, and the remote (and pool
@@ -554,7 +554,7 @@ pools:
 
 ### Trust and policy
 
-**What ORCA never does.** ORCA uses your tailnet the way you would by hand, from your own
+**What Orrery never does.** Orrery uses your tailnet the way you would by hand, from your own
 machine. It never:
 
 - hosts or operates a tailnet, coordination server, relay or tunnel service for you;
@@ -562,15 +562,15 @@ machine. It never:
 - edits your tailnet policy, or runs `tailscale up`, `set`, `serve` or `funnel` for you (it only
   prints a command for you to run on the host, such as `sudo tailscale set --ssh`);
 - exposes the daemon on your tailnet: it still listens on the host's loopback only, reached
-  through ORCA's own SSH tunnel;
+  through Orrery's own SSH tunnel;
 - copies an agent's API key, token or sign-in from your machine to a host: agents sign in on the
   host itself;
-- treats being on your tailnet as permission: every daemon call still needs an ORCA credential.
+- treats being on your tailnet as permission: every daemon call still needs an Orrery credential.
 
 **Policy notes.** The default tailnet policy lets you SSH to machines you own, with check mode
-(the browser approval above). If you tag a host (for example `tag:orca-server`), it leaves
+(the browser approval above). If you tag a host (for example `tag:orrery-server`), it leaves
 `autogroup:self`, so add a narrow SSH rule that lets only your own devices log in to that tag,
-as the account ORCA logs in as. Avoid broad rules such as `autogroup:member` as the source:
+as the account Orrery logs in as. Avoid broad rules such as `autogroup:member` as the source:
 they let everyone on your tailnet log in to the host, and from there to its agents' sign-ins.
 
 **Tailnet Lock.** Turn on [Tailnet Lock](https://tailscale.com/kb/1226/tailnet-lock) if you rely
@@ -580,19 +580,19 @@ sign the advertised SSH host keys themselves (above), so they remain as trustwor
 coordination server; Tailnet Lock narrows what that server can do on its own.
 
 **Headscale.** Discovery reads the same local client, so a Headscale tailnet lists its machines
-too. ORCA never assumes a `ts.net` name: it uses the names and node IDs your client reports.
-Set `ORCA_TAILNET_LOGIN_ORIGIN` to your control plane's https origin so a check-mode approval
+too. Orrery never assumes a `ts.net` name: it uses the names and node IDs your client reports.
+Set `ORRERY_TAILNET_LOGIN_ORIGIN` to your control plane's https origin so a check-mode approval
 link from it is shown. Whether Tailscale SSH works and machines advertise their host keys
 depends on your Headscale version, so check both before you rely on them; where a machine
-advertises no keys, ORCA falls back to confirming the fingerprint by hand. The advertised keys
+advertises no keys, Orrery falls back to confirming the fingerprint by hand. The advertised keys
 are then as trustworthy as your Headscale server.
 
 **Machines shared in from another tailnet.** A machine someone shares with you is listed, but
-its advertised keys come from another tailnet's coordination server, so ORCA does not pin them:
+its advertised keys come from another tailnet's coordination server, so Orrery does not pin them:
 you confirm the fingerprint by hand (`remote add`), or enroll with `--host-key`. Tailscale SSH
 to a shared machine follows the owner's policy, not yours.
 
-**One tailnet at a time.** ORCA reads the tailnet this computer's Tailscale client is signed in
+**One tailnet at a time.** Orrery reads the tailnet this computer's Tailscale client is signed in
 to now. A profile bound to a machine on another tailnet does not connect while you are switched
 away; switch back with `tailscale switch`.
 
@@ -605,12 +605,12 @@ everything above that does not say "tailnet" works the same.
 A client that cannot run SSH can reach a Linux daemon host over HTTPS through
 `tailscale serve` (#1644, #1645). The daemon opens a second listener on a private Unix socket;
 serve terminates TLS with the tailnet's certificate and proxies to it. The loopback API and SSH
-profiles are unchanged, and every request still needs an ORCA credential. The rules are in
+profiles are unchanged, and every request still needs an Orrery credential. The rules are in
 [daemon security](daemon-security.md#tailnet-ingress-behind-tailscale-serve-linux).
 
 Needs the `tailnet-hosts` flag, a running `tailscaled` on the host that is a release build of
 1.104.4 or a later 1.104.x with the `tailscale` CLI on the same release (other releases are not
-vetted yet; `orca serve` checks the running daemon with `tailscale version --daemon --json` and
+vetted yet; `orrery serve` checks the running daemon with `tailscale version --daemon --json` and
 refuses to open the ingress otherwise), and MagicDNS with HTTPS certificates turned on for your
 tailnet.
 
@@ -619,16 +619,16 @@ port 443 on this machine: if `tailscale serve status` or `tailscale funnel statu
 on 443 that is not this daemon, stop and resolve that first rather than replacing it.
 
 ```sh
-mkdir -m 0700 -p ~/.orca-ingress
-orca serve --tailnet-ingress ~/.orca-ingress/daemon.sock
-# orca serve prints this once it listens; run it once, as root (it survives restarts):
-sudo /usr/bin/tailscale serve --bg --https=443 unix:/home/you/.orca-ingress/daemon.sock
+mkdir -m 0700 -p ~/.orrery-ingress
+orrery serve --tailnet-ingress ~/.orrery-ingress/daemon.sock
+# orrery serve prints this once it listens; run it once, as root (it survives restarts):
+sudo /usr/bin/tailscale serve --bg --https=443 unix:/home/you/.orrery-ingress/daemon.sock
 # a credential for the client, shown once:
-orca auth issue laptop --preset client --expires-at 2027-06-01T00:00:00Z
+orrery auth issue laptop --preset client --expires-at 2027-06-01T00:00:00Z
 ```
 
 On the client, connect to `https://<machine>.<tailnet>.ts.net` as a URL connection, with the
-credential in a file named by `ORCA_DAEMON_TOKEN_FILE` (mode `0600`), as for any remote URL
+credential in a file named by `ORRERY_DAEMON_TOKEN_FILE` (mode `0600`), as for any remote URL
 ([daemon connection](daemon-connection.md)).
 
 Three separate things let a client in, and each is needed:
@@ -637,17 +637,17 @@ Three separate things let a client in, and each is needed:
    host. Keep it to a narrow, named group rather than everyone in the tailnet.
 2. **Optional app capability (tailnet policy).** A second grant that tells serve which of those
    devices carry a capability under a domain you control. It gives no network access by itself.
-   Start the daemon with `--tailnet-app-capability example.com/cap/orca` (the printed serve
+   Start the daemon with `--tailnet-app-capability example.com/cap/orrery` (the printed serve
    command then adds `--accept-app-caps`) and the daemon refuses requests without it.
-3. **The ORCA credential.** Always required. Tailnet membership and the capability only narrow
+3. **The Orrery credential.** Always required. Tailnet membership and the capability only narrow
    who may try; they never replace the credential.
 
 ```json
-"groups": { "group:orca-clients": ["you@example.com"] },
-"tagOwners": { "tag:orca-server": ["you@example.com"] },
+"groups": { "group:orrery-clients": ["you@example.com"] },
+"tagOwners": { "tag:orrery-server": ["you@example.com"] },
 "grants": [
-  { "src": ["group:orca-clients"], "dst": ["tag:orca-server"], "ip": ["tcp:443"] },
-  { "src": ["group:orca-clients"], "dst": ["tag:orca-server"], "app": { "example.com/cap/orca": [{}] } }
+  { "src": ["group:orrery-clients"], "dst": ["tag:orrery-server"], "ip": ["tcp:443"] },
+  { "src": ["group:orrery-clients"], "dst": ["tag:orrery-server"], "app": { "example.com/cap/orrery": [{}] } }
 ]
 ```
 
@@ -661,23 +661,23 @@ Things to know:
 ### Windows hosts
 
 Tailscale SSH has no Windows server, so a Windows x64 host uses the OpenSSH Server that Windows
-itself ships (#1238). ORCA does not bundle, update or reconfigure it: Windows Update installs and
+itself ships (#1238). Orrery does not bundle, update or reconfigure it: Windows Update installs and
 updates it, and you maintain nothing for it beyond Windows Update.
 
 **On the Windows host**, install Tailscale and sign in to your tailnet. Then turn its OpenSSH
-Server on with the line your own ORCA gives you, run once in an administrator PowerShell there:
+Server on with the line your own Orrery gives you, run once in an administrator PowerShell there:
 
 - In the desktop app, **Add a machine…** shows it when you pick a Windows machine, with what it
   does, and copies it for you.
-- From a source checkout, `orca-cli remote windows-ssh` prints it (`--json` for the command and
+- From a source checkout, `orrery remote windows-ssh` prints it (`--json` for the command and
   digest alone).
 
-The line fetches `tools/deploy/orca-windows-ssh.ps1` from your ORCA version's tag into memory,
-checks its SHA-256 against the copy your ORCA install ships, and runs exactly those bytes only if
+The line fetches `tools/deploy/orrery-windows-ssh.ps1` from your Orrery version's tag into memory,
+checks its SHA-256 against the copy your Orrery install ships, and runs exactly those bytes only if
 they match. Nothing is written to disk on the way, so nothing can replace the file between the
 check and the run. A failed download, or bytes that differ, run nothing, and the line says
-which. To read the script first, it is in your ORCA install's `resources/server-setup/` folder, and it runs the same
-way with `powershell -NoProfile -ExecutionPolicy Bypass -File orca-windows-ssh.ps1`.
+which. To read the script first, it is in your Orrery install's `resources/server-setup/` folder, and it runs the same
+way with `powershell -NoProfile -ExecutionPolicy Bypass -File orrery-windows-ssh.ps1`.
 
 - If the OpenSSH Server is already installed, starts automatically and is running, it changes
   nothing, its firewall rules included, and says so. It does not then claim SSH is limited to
@@ -688,17 +688,17 @@ way with `powershell -NoProfile -ExecutionPolicy Bypass -File orca-windows-ssh.p
   1. Install the OpenSSH Server Windows feature from Windows Update. Its `sshd` service stays
      stopped.
   2. Allow inbound SSH (TCP 22) over the Tailscale adapter, with the firewall rule
-     "ORCA: OpenSSH Server over Tailscale". Block inbound SSH on every other network adapter the
-     machine has, named one by one, with the rule "ORCA: Block OpenSSH Server on other network
+     "Orrery: OpenSSH Server over Tailscale". Block inbound SSH on every other network adapter the
+     machine has, named one by one, with the rule "Orrery: Block OpenSSH Server on other network
      adapters". Block it from every address outside Tailscale's (`100.64.0.0/10` and
-     `fd7a:115c:a1e0::/48`) on any adapter, with the rule "ORCA: Block OpenSSH Server outside
+     `fd7a:115c:a1e0::/48`) on any adapter, with the rule "Orrery: Block OpenSSH Server outside
      Tailscale". Disable the rule the feature adds for every network (`OpenSSH-Server-In-TCP`).
   3. Check that SSH is then blocked on every other adapter, and only then set `sshd` to start
      automatically and start it.
 - A Windows Firewall block rule wins over every allow rule, so other rules that allow inbound
   connections, such as the ones Windows adds for its own apps, cannot open SSH on another
   adapter. It lists them and leaves them as they are.
-- Adapters come and go (a new VPN, say), so it also adds the scheduled task `\ORCA\orca-ssh-guard`,
+- Adapters come and go (a new VPN, say), so it also adds the scheduled task `\Orrery\orrery-ssh-guard`,
   which runs as SYSTEM at startup, whenever a network connects and every minute. It brings the
   adapter rule up to the adapters there are, and tries to stop `sshd` when it cannot. The task carries its
   script itself, so there is no file anyone else could change, and nothing in it needs maintaining.
@@ -722,14 +722,14 @@ way with `powershell -NoProfile -ExecutionPolicy Bypass -File orca-windows-ssh.p
   1. In an administrator PowerShell, run `Stop-Service sshd`, then check that
      `(Get-Service sshd).Status` is `Stopped`. If it won't stop, stop here and change no rule.
   2. Remove only the rule the refusal named, and only if it is one of this setup's own (its
-     name starts with `ORCA-OpenSSH-Server-`): `Remove-NetFirewallRule -Name <that name>`. If
+     name starts with `Orrery-OpenSSH-Server-`): `Remove-NetFirewallRule -Name <that name>`. If
      the named rule is anything else, stop here and change no policy.
   3. Run the setup line again. It puts the rule back and starts `sshd` only once it has
      checked that the block holds.
 - It refuses, changing nothing, outside an administrator session, without the Tailscale
   adapter, on a Windows too old to have the feature (before Windows 10 1809 or Windows Server
   2019), or when the block would not hold: a firewall profile that is off or does not block
-  inbound connections by default, a policy that turns local firewall rules off (the ORCA rules
+  inbound connections by default, a policy that turns local firewall rules off (the Orrery rules
   would not apply), an enabled rule that allows SSH and lets connections past block rules
   (`OverrideBlockRules`; it changes no rule it did not make), a rule by one of its own names
   with another scope, or a firewall it cannot read. It also refuses an `sshd_config` that
@@ -738,7 +738,7 @@ way with `powershell -NoProfile -ExecutionPolicy Bypass -File orca-windows-ssh.p
   changes only local rules.
 - A step that fails stops the run before `sshd` is started; run it again to finish.
 
-**From your own machine**, add it as above (`orca-cli remote add you@desk-1 --tailnet`, or **Add
+**From your own machine**, add it as above (`orrery remote add you@desk-1 --tailnet`, or **Add
 a machine…**). Its host key is not advertised by your tailnet, so you compare the fingerprint by
 hand before you confirm, as for any first-seen key. Signing in uses the key or password your
 Windows account accepts over SSH. For an administrator account, Windows reads its keys from
@@ -746,9 +746,9 @@ Windows account accepts over SSH. For an administrator account, Windows reads it
 `.ssh\authorized_keys`.
 
 The setup then runs as that account and needs no administrator rights of its own: it installs
-under `%LOCALAPPDATA%\orca-server`, downloads and verifies the signed Windows server bundle on
+under `%LOCALAPPDATA%\orrery-server`, downloads and verifies the signed Windows server bundle on
 the host (`--push-bundle` is Linux only for now), and registers the scheduled task
-`\ORCA\orca-server`.
+`\Orrery\orrery-server`.
 - **At boot, or at logon.** Where the account may register a task that starts at boot, the
   daemon runs whether or not anyone is logged on. Otherwise the task starts when the account
   logs on, and the setup says so; setting it up again while the account is an administrator
@@ -759,12 +759,12 @@ the host (`--push-bundle` is Linux only for now), and registers the scheduled ta
 
 If you would rather not turn on the Windows OpenSSH Server, a WSL 2 distribution such as Ubuntu
 can join your tailnet as a Linux machine of its own, with `sudo tailscale up --ssh` inside it.
-ORCA then sets it up by the Linux path above and does not know it runs under Windows. WSL runs
+Orrery then sets it up by the Linux path above and does not know it runs under Windows. WSL runs
 the Windows host's own architecture, so on an x64 Windows host the distribution is a Linux x64
 machine; the server bundle is Linux x64 only, so a distribution on an Arm64 Windows host cannot be
 set up. The distribution is a tailnet node of its own, and your tailnet's access rules and
 Tailscale SSH rules must allow your login to it: turning on Tailscale SSH there grants no access by
-itself. ORCA does not build for or test this setup, and it has costs you take on yourself:
+itself. Orrery does not build for or test this setup, and it has costs you take on yourself:
 
 - Tailscale's own guide for WSL 2 recommends running Tailscale on the Windows host only, and
   says WSL 2's default interface MTU (1280) is too small for Tailscale until you raise it.
@@ -793,8 +793,8 @@ request that touches the daemon, CLI, protocol, host or delegation code:
   parents together never exceeding the worker's cap of 2.
 
 To run the container test locally: `pnpm run build`, then
-`ORCA_TWO_MACHINES=1 pnpm exec vitest run packages/cli/test/delegation-machines-885.test.ts`
-with Docker running. `ORCA_SERVER_BUNDLE` reuses a built bundle, and `ORCA_MACHINE_BASE` names
+`ORRERY_TWO_MACHINES=1 pnpm exec vitest run packages/cli/test/delegation-machines-885.test.ts`
+with Docker running. `ORRERY_SERVER_BUNDLE` reuses a built bundle, and `ORRERY_MACHINE_BASE` names
 a base image that already has the packages, for a host without the Ubuntu archive.
 Both jobs run on pull requests that change the paths listed in that workflow:
 the daemon, CLI, protocol, engine, core, store and agent sources, the testing fixtures, the

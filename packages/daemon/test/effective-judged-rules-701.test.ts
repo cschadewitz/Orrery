@@ -7,9 +7,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { FakeClock } from "@orca/core";
-import { ConfigGetResultSchema } from "@orca/protocol";
-import { ConfigModel } from "@orca/daemon";
+import { FakeClock } from "@orrery/core";
+import { ConfigGetResultSchema } from "@orrery/protocol";
+import { ConfigModel } from "@orrery/daemon";
 
 const CONFIG = `version: 1
 agents:
@@ -31,12 +31,12 @@ afterEach(async () => {
 
 describe("the effective policy's plain-language rules", () => {
   it("lists configured and saved judged rules apart from the typed ones, without an expired one", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-effective-judged-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-effective-judged-"));
     dirs.push(dir);
-    const configFile = join(dir, "orca.config.yaml");
+    const configFile = join(dir, "orrery.config.yaml");
     await writeFile(configFile, CONFIG, "utf8");
     await writeFile(
-      join(dir, "orca.permissions.json"),
+      join(dir, "orrery.permissions.json"),
       JSON.stringify({
         version: 4,
         agents: {
@@ -86,9 +86,9 @@ describe("the effective policy's plain-language rules", () => {
   });
 
   it("lists an MCP tool rule with its server, tool and shown arguments (#701 experimental class)", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-effective-judged-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-effective-judged-"));
     dirs.push(dir);
-    const configFile = join(dir, "orca.config.yaml");
+    const configFile = join(dir, "orrery.config.yaml");
     await writeFile(
       configFile,
       `${CONFIG}        - mcp: { server: notes, tool: search, arguments: [query] }\n          match: {}\n          judge: { criterion: "Searching notes." }\n`,

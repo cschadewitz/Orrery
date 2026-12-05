@@ -2,12 +2,12 @@
 
 **Current main, 4 October 2026:** `94a02bd3f5421991f4a8b7a5c6f352151dc5fbbb`
 includes the production handlers and the 60-case compiled matrix below. Its
-[CI run](https://github.com/cschadewitz/Project_Orca/actions/runs/37163133592)
-passed on Node 22 and 24, with `ORCA_MCP_REQUIRE_PRODUCTION=1` in both jobs;
+[CI run](https://github.com/cschadewitz/Orrery/actions/runs/37163133592)
+passed on Node 22 and 24, with `ORRERY_MCP_REQUIRE_PRODUCTION=1` in both jobs;
 missing aliases therefore fail rather than skip. This is reference-client and
 compiled-daemon evidence, not proof of the full actual-Cal or deployed-host
-acceptance. The first actual-Cal authenticated `discover_orca` observation recorded
-in [#327](https://github.com/cschadewitz/Project_Orca/issues/327) used older
+acceptance. The first actual-Cal authenticated `discover_orrery` observation recorded
+in [#327](https://github.com/cschadewitz/Orrery/issues/327) used older
 agent-01 runtime `3702da5b38dc449280c2837366615de741e9c45c`; it does not
 validate this current-main binary on that host.
 
@@ -25,7 +25,7 @@ reference-client evidence; it does not change the historical 60-case counts belo
 complete actual-Cal acceptance. After a fresh build, run it explicitly with:
 
 ```sh
-ORCA_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-preflight.test.ts --maxWorkers=1
+ORRERY_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-preflight.test.ts --maxWorkers=1
 ```
 
 ## Execution
@@ -44,14 +44,14 @@ pnpm exec eslint packages/integrations/test/mcp-operator-production-*.ts
 pnpm exec prettier --check packages/integrations/test/mcp-operator-production-*.ts docs/mcp-operator-production-acceptance.md
 
 # Current-main acceptance: missing production mounts are failures, never skips.
-ORCA_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-{lifecycle,recovery,authority}.test.ts --maxWorkers=1
+ORRERY_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-{lifecycle,recovery,authority}.test.ts --maxWorkers=1
 
 # Machine-readable evidence, without adding generated reports to the branch.
-ORCA_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-{lifecycle,recovery,authority}.test.ts --maxWorkers=1 --reporter=json --outputFile=/tmp/orca-mcp-production-results.json
+ORRERY_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-{lifecycle,recovery,authority}.test.ts --maxWorkers=1 --reporter=json --outputFile=/tmp/orrery-mcp-production-results.json
 
 # Select one row by its stable ID, e.g. response loss or exact live identity.
-ORCA_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-recovery.test.ts -t R01 --maxWorkers=1
-ORCA_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-authority.test.ts -t A04 --maxWorkers=1
+ORRERY_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-recovery.test.ts -t R01 --maxWorkers=1
+ORRERY_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-authority.test.ts -t A04 --maxWorkers=1
 ```
 
 Loopback listeners and child processes must be permitted by the runner. A sandbox
@@ -64,14 +64,14 @@ failures stay red; the harness does not skip them.
 ## Runtime and isolation
 
 `mcp-operator-production-fixture.ts` creates a new temporary config, disk store,
-auth directory and workflows for every test. It runs compiled `orca serve` with
+auth directory and workflows for every test. It runs compiled `orrery serve` with
 token authentication and port zero. A separate compiled credential-store process
 issues/revokes only synthetic fixture credentials. The persistent test principal
 is separate from the daemon's bootstrap credential so restarting or opening a
 second daemon cannot accidentally rotate the test caller. No host/workspace
 credentials or access policy are read or changed.
 
-The stdio client launches compiled `orca mcp`. The HTTP client sends real
+The stdio client launches compiled `orrery mcp`. The HTTP client sends real
 Streamable HTTP requests over a loopback private bridge into the compiled
 `createOperatorHttpHandler`, with its fixed HTTPS origin and the caller's bearer
 credential. The bridge adapts Node HTTP requests to Fetch requests; it neither
@@ -92,7 +92,7 @@ while a credential is revoked; a process is killed/restarted; two daemon process
 write one store; or one protected payload file is temporarily moved. Response-loss
 tests retain the original real receipt for correlation and count forwarded writes
 to detect automatic adapter retries. Test cleanup closes clients/listeners/processes
-and removes synthetic state. The process environment excludes ambient ORCA settings,
+and removes synthetic state. The process environment excludes ambient Orrery settings,
 agent credentials and `NODE_OPTIONS`.
 
 Settled assertions first use bounded `runs.events` reads with the same peer token
@@ -173,7 +173,7 @@ and confirmation behavior. The observed Cal discovery on the older runtime prove
 one authenticated read for that principal and scope only. #327's remaining
 pre-existing-run, Request/direct-run, cancel/recovery, exact gate-negative,
 denial/truncation/secret-fixture and follow-up cases require actual-client evidence
-under [#393](https://github.com/cschadewitz/Project_Orca/issues/393).
+under [#393](https://github.com/cschadewitz/Orrery/issues/393).
 
 The ten aliases are exercised positively by A11 and these MCP cases:
 
@@ -205,12 +205,12 @@ from the frozen base in this isolated checkout:
 | Prettier on the five owned files | — | — | — | Passed. |
 
 The full matrix took 185.45 seconds; the strict diagnostic took 6.80 seconds.
-Local machine-readable reports are `/tmp/orca-327-production-results.json` and
-`/tmp/orca-327-strict-results.json` (generated evidence, not committed fixtures).
+Local machine-readable reports are `/tmp/orrery-327-production-results.json` and
+`/tmp/orrery-327-strict-results.json` (generated evidence, not committed fixtures).
 The diagnostic used:
 
 ```sh
-ORCA_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-lifecycle.test.ts -t L01 --maxWorkers=1
+ORRERY_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-lifecycle.test.ts -t L01 --maxWorkers=1
 ```
 
 In that initial run, F rows establish fixture readiness only. L/R/A bodies remained unexecuted because
@@ -260,14 +260,14 @@ remain blocked. An intermediate readiness-development run had 12 passes, four
 fixture failures and 44 dependency skips: it incorrectly expected preparation MCP
 live-owner hooks and a single child event rather than spawn/finish rows. Those
 assumptions were corrected before the final run; production ownership assertions
-remain in A04. Reports are `/tmp/orca-327-review-production-results.json`,
-`/tmp/orca-327-review-a01-results.json` and `/tmp/orca-327-review-strict-results.json`.
-The earlier development report is `/tmp/orca-327-review-development-results.json`.
+remain in A04. Reports are `/tmp/orrery-327-review-production-results.json`,
+`/tmp/orrery-327-review-a01-results.json` and `/tmp/orrery-327-review-strict-results.json`.
+The earlier development report is `/tmp/orrery-327-review-development-results.json`.
 These are generated local evidence, not committed fixtures. Targeted strict commands:
 
 ```sh
-ORCA_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-authority.test.ts -t A01 --maxWorkers=1
-ORCA_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-{lifecycle,recovery,authority}.test.ts -t 'L03|L04|R03|A10|A12' --maxWorkers=1
+ORRERY_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-authority.test.ts -t A01 --maxWorkers=1
+ORRERY_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-{lifecycle,recovery,authority}.test.ts -t 'L03|L04|R03|A10|A12' --maxWorkers=1
 ```
 
 GitHub CI currently has no run for this preparation-target PR: `ci.yml` only
@@ -329,7 +329,7 @@ does not establish that this intermittent defect is fixed.
 ### Exact composed execution evidence (2026-10-03)
 
 Runtime baseline: `951950dbf685bd3b9054a8399346eed15b403b4c` (#434), built in
-`/tmp/orca-431-validation`. Only the four C test files from the C commit containing
+`/tmp/orrery-431-validation`. Only the four C test files from the C commit containing
 this document were overlaid. Node `24.21.0`, pnpm `12.4.2`. No composed runtime
 source was imported into the C branch. The PR records the full C commit SHA.
 
@@ -354,10 +354,10 @@ Commands (from the composed validation worktree, except C lint/format checks):
 ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install --frozen-lockfile
 pnpm exec tsc -b tsconfig.build.json
 pnpm exec tsc --noEmit
-ORCA_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-{lifecycle,recovery,authority}.test.ts --maxWorkers=1 --reporter=default --reporter=json --outputFile.json=/tmp/orca-431-final-results.json
-ORCA_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-lifecycle.test.ts -t L03 --maxWorkers=1 --reporter=default --reporter=json --outputFile.json=/tmp/orca-431-continuation-results.json
+ORRERY_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-{lifecycle,recovery,authority}.test.ts --maxWorkers=1 --reporter=default --reporter=json --outputFile.json=/tmp/orrery-431-final-results.json
+ORRERY_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-lifecycle.test.ts -t L03 --maxWorkers=1 --reporter=default --reporter=json --outputFile.json=/tmp/orrery-431-continuation-results.json
 # Reproduction uses the same L03 command with a fresh fixture and output filename:
-ORCA_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-lifecycle.test.ts -t L03 --maxWorkers=1 --reporter=default --reporter=json --outputFile.json=/tmp/orca-431-continuation-repeat-1.json
+ORRERY_MCP_REQUIRE_PRODUCTION=1 pnpm exec vitest run packages/integrations/test/mcp-operator-production-lifecycle.test.ts -t L03 --maxWorkers=1 --reporter=default --reporter=json --outputFile.json=/tmp/orrery-431-continuation-repeat-1.json
 pnpm exec eslint packages/integrations/test/mcp-operator-production-*.ts
 pnpm exec prettier --check packages/integrations/test/mcp-operator-production-*.ts docs/mcp-operator-production-acceptance.md
 git diff --check
@@ -368,7 +368,7 @@ five-file Prettier and whitespace checks pass. An offline install lacked a cache
 tarball; the authorized frozen install succeeded. An attempted Vitest `--repeat=3`
 command was rejected before executing tests; the bounded shell-loop reproduction
 stopped after its first run failed. Neither setup failure contributes test counts.
-Reports and logs live under `/tmp/orca-431-*`; generated evidence is not committed.
+Reports and logs live under `/tmp/orrery-431-*`; generated evidence is not committed.
 
 ### Continuation settlement correction (#443)
 

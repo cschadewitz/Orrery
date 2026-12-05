@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AGENTS_DETECT_METHOD, AGENT_DETECT_PRESET_IDS, AGENT_METHODS, AgentsDetectParamsSchema } from "@orca/protocol";
+import { AGENTS_DETECT_METHOD, AGENT_DETECT_PRESET_IDS, AGENT_METHODS, AgentsDetectParamsSchema } from "@orrery/protocol";
 
 const spawned = vi.hoisted(() => ({ calls: 0 }));
 vi.mock("node:child_process", async (original) => {
@@ -52,7 +52,7 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 async function bin() {
-  const root = await mkdtemp(join(tmpdir(), "orca-agent-detect-"));
+  const root = await mkdtemp(join(tmpdir(), "orrery-agent-detect-"));
   dirs.push(root);
   const dir = join(root, "bin");
   await mkdir(dir);

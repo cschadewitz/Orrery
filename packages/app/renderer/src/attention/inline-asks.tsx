@@ -21,7 +21,7 @@ import { Button, Text } from "../ui/index.js";
 import { GateCard } from "./gate-card.js";
 import { PermissionCard } from "./permission-card.js";
 import { QuestionCard } from "./question-card.js";
-import { elicitationOf } from "@orca/protocol";
+import { elicitationOf } from "@orrery/protocol";
 import type { AttentionFeed } from "./use-attention.js";
 import { useControls, type Controls } from "./use-controls.js";
 
@@ -69,7 +69,7 @@ export function StepAsks({ runId, stepRunId }: StepAsksProps): JSX.Element | nul
   const { controls } = inline;
   const cannotWrite = writability.can ? undefined : writability.reason;
   return (
-    <div className="orca-step__asks">
+    <div className="orrery-step__asks">
       {revisions?.answerNotice && (
         <div role="status">
           <Text style="caption">{revisions.answerNotice}</Text>

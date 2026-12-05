@@ -1,5 +1,5 @@
 /** Guided launch state machine with immutable review, target fences and opaque protected intents. */
-import { RequestsSubmitParamsSchema, RunsAdmitParamsSchema } from "@orca/protocol";
+import { RequestsSubmitParamsSchema, RunsAdmitParamsSchema } from "@orrery/protocol";
 import { LaunchPortFailure } from "./contracts.js";
 import { inputSensitive } from "./input-model.js";
 import { launchSelectionProvenance } from "../../../src/launch-provenance.js";

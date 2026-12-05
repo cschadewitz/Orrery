@@ -2,8 +2,8 @@
 import { mkdir, open } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { isOrcaError, OrcaError } from "@orca/core";
-import { InMemoryDocumentStore, JsonFileDocumentStore, withFileLock, type DocumentStore } from "@orca/store";
+import { isOrreryError, OrreryError } from "@orrery/core";
+import { InMemoryDocumentStore, JsonFileDocumentStore, withFileLock, type DocumentStore } from "@orrery/store";
 
 export const AdmissionSchema = z.object({
   id: z.string(),
@@ -50,8 +50,8 @@ export class FileAdmissionStore implements AdmissionStore {
       });
     } catch (error) {
       if (actionFailed) throw error;
-      throw new OrcaError(
-        isOrcaError(error, "STORE_LOCK_TIMEOUT") ? "STORE_LOCK_TIMEOUT" : "STORE_WRITE",
+      throw new OrreryError(
+        isOrreryError(error, "STORE_LOCK_TIMEOUT") ? "STORE_LOCK_TIMEOUT" : "STORE_WRITE",
         "Request admission lock is unavailable",
       );
     }

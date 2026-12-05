@@ -6,11 +6,11 @@
  * state from them (failing, never truncating, when it is too big), sends the node's versioned
  * questions to a pinned model, validates every field of the response, and records the answers
  * with the provenance of what was judged - artifact ids, hashes and versions, the resolved
- * model, token usage - and never a credential. What to *do* with an answer is ORCA's:
+ * model, token usage - and never a credential. What to *do* with an answer is Orrery's:
  * thresholds, arithmetic and routing stay in `decision` nodes and expressions, which read the
  * result as `steps.<node>.result.data.answers.<id>`.
  */
-import { describeError, serializeFrontMatter, type NodeIssue } from "@orca/core";
+import { describeError, serializeFrontMatter, type NodeIssue } from "@orrery/core";
 import {
   completed,
   failed,
@@ -18,7 +18,7 @@ import {
   type ResolvedArtifact as CoreResolved,
   type StepContext,
   type StepOutcome,
-} from "@orca/engine";
+} from "@orrery/engine";
 import { JevHttpProvider } from "./http-provider.js";
 import { JevEvalNodeSchema, type JevEvalNode } from "./node.js";
 import { JevProviderError, type JevAnswer, type JevProvider, type JevRequest, type JevUsage } from "./types.js";
@@ -29,7 +29,7 @@ export interface JevEvalOptions {
   provider?: JevProvider;
   /** Default pinned model when a node names none. */
   model?: string;
-  /** For the HTTP provider; default `TYPESAFE_API_KEY` / `TYPESAFE_BASE_URL` / `ORCA_JEV_MODEL` from `env`. */
+  /** For the HTTP provider; default `TYPESAFE_API_KEY` / `TYPESAFE_BASE_URL` / `ORRERY_JEV_MODEL` from `env`. */
   apiKey?: string;
   baseUrl?: string;
   env?: Record<string, string | undefined>;
@@ -161,9 +161,9 @@ export function jevEvalExecutor(options: JevEvalOptions = {}): NodeExecutor {
   }
 
   function modelFor(node: JevEvalNode): string {
-    const model = node.model ?? options.model ?? env.ORCA_JEV_MODEL;
+    const model = node.model ?? options.model ?? env.ORRERY_JEV_MODEL;
     if (!model)
-      fail("JEV_NOT_CONFIGURED", "no model: set `model:` on the node, the plugin's `model`, or ORCA_JEV_MODEL", false);
+      fail("JEV_NOT_CONFIGURED", "no model: set `model:` on the node, the plugin's `model`, or ORRERY_JEV_MODEL", false);
     if (MODEL_ALIASES.has(model))
       fail("WORKFLOW_INVALID", `model '${model}' is an alias; pin a version such as jev-1.13.0`, false);
     return model;
@@ -269,7 +269,7 @@ export function jevEvalExecutor(options: JevEvalOptions = {}): NodeExecutor {
     const name = node.produces.name ?? ctx.nodeId;
     const content = serializeFrontMatter({ data: { ...data }, body: renderBody(data) });
     const artifact = await ctx.recordArtifact(
-      { kind: node.produces.kind, name, path: `.orca/runs/${ctx.run.id}/${name}.md`, required: true },
+      { kind: node.produces.kind, name, path: `.orrery/runs/${ctx.run.id}/${name}.md`, required: true },
       content,
       { parents: data.inputs.map((i) => i.artifactId) },
     );
@@ -287,7 +287,7 @@ export function jevEvalExecutor(options: JevEvalOptions = {}): NodeExecutor {
 
   /**
    * The node's fields, or what is wrong with them. One parse for both moments it matters:
-   * `validate` at load time (#308), where `orca validate` and bootstrap refuse the workflow,
+   * `validate` at load time (#308), where `orrery validate` and bootstrap refuse the workflow,
    * and `execute`, where a node that got past neither still fails before the provider is
    * called. A pinned alias is a node-level mistake too, so it is reported here rather than
    * left for `modelFor` to find at run time.
@@ -327,7 +327,7 @@ export function jevEvalExecutor(options: JevEvalOptions = {}): NodeExecutor {
       } catch (e) {
         if (!(e instanceof EvalFailure)) throw e;
         const { code, message, retryable, details, sent } = e.failure;
-        // Before the request is sent nothing outside ORCA happened. After it nothing is claimed:
+        // Before the request is sent nothing outside Orrery happened. After it nothing is claimed:
         // the node may only permit asking again within its budget (#357).
         if (node.onError === "fail" || code === "WORKFLOW_INVALID")
           return failed(code, message, details, retryable, !sent ? "none" : node.repeatable ? "repeatable" : undefined);

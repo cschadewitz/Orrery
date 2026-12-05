@@ -3,11 +3,11 @@
 **Status:** accepted (incubating behind the `project-memory` flag, #1387)
 
 ## Context
-ORCA keeps what happened (the run event log, ADR 0001), what is being done and why (the plan,
+Orrery keeps what happened (the run event log, ADR 0001), what is being done and why (the plan,
 ADR 0006/0007), hand‑off artifacts (ADR 0002) and procedure (workflows, rules). It has no place
 for what was learned across unrelated requests: a preference, a convention, a lesson, how a
-person likes to work. Coding agents keep their own memory, outside ORCA, per agent and per
-machine. ORCA's orchestrator is a deterministic engine, so "the coordinator remembers" means a
+person likes to work. Coding agents keep their own memory, outside Orrery, per agent and per
+machine. Orrery's orchestrator is a deterministic engine, so "the coordinator remembers" means a
 store the engine owns and a brief it composes when it opens an agent session.
 
 Memory also carries risk the plan does not: a user's preferences must not reach another user's
@@ -38,7 +38,7 @@ runs, and what was learned in one repository must not leak into another.
     now; the owner is stored on every entry from the first version, so per‑person memory is
     additive later.
     A user's entries placed everywhere live outside every workspace store, in that OS account's
-    **user‑memory home** (`orca-user-memory` in its state directory: `$XDG_STATE_HOME` or
+    **user‑memory home** (`orrery-user-memory` in its state directory: `$XDG_STATE_HOME` or
     `~/.local/state`, `~/Library/Application Support`, `%LOCALAPPDATA%`). The home has its own
     identity and owner‑only permissions, laid out like a store's workspace identity, is bound to
     the principal it was first opened for, and keeps only that principal's entries placed
@@ -53,7 +53,7 @@ runs, and what was learned in one repository must not leak into another.
     you trust, kept where only its owner can read it. A restore returns to the time of the
     backup, so one taken before a forget brings that entry back; a purge of the journal does not
     reach a backup made before it.
-  - **Place**: `everywhere`, a `project` (an ORCA workspace, by its workspace identity) or a
+  - **Place**: `everywhere`, a `project` (an Orrery workspace, by its workspace identity) or a
     `repo` (the remote the workspace's checkout fetches from).
     Two remotes are one repo only where a rule establishes it. A host with a documented
     repository identity merges the spellings it documents: on github.com a repo is
@@ -89,7 +89,7 @@ runs, and what was learned in one repository must not leak into another.
   credential on a principal that also holds an owner credential. A run whose root credential is
   revoked or rotated (the local bootstrap credential is, at every daemon start) reads shared
   entries only from then on. A run that works for nobody (a bounded client's, one the CLI started
-  in process, a run delegated from another daemon) reads shared entries only. ORCA has no trigger
+  in process, a run delegated from another daemon) reads shared entries only. Orrery has no trigger
   that starts runs by itself yet; such a run would be a root with no actor, and read shared
   entries only. A person's explicit entry is active at once with trust `stated`; any other actor
   may only propose a shared entry. A repo entry is placed only in the repository the workspace's
@@ -110,7 +110,7 @@ runs, and what was learned in one repository must not leak into another.
   text, footer included; a token is estimated as four characters, an estimate rather than a bound
   for every tokenizer. A core over its budget keeps what fits and says how many pinned notes it
   left out. Each line shows kind, trust, age and source. Private entries are left out unless the
-  workspace sets `memory.privateEntries`: ORCA does not know whether a repository is public. A
+  workspace sets `memory.privateEntries`: Orrery does not know whether a repository is public. A
   step's scope is never wider than both the settings its run was admitted under and the live
   ones: a repo only when both name the same one, private entries only when both allow them, the
   smaller budget. The brief never passes through the template engine: a template that places
@@ -119,15 +119,15 @@ runs, and what was learned in one repository must not leak into another.
   withheld from the public preview whole, and a turn records the entries given (id and revision)
   and the brief's hash only when its prompt held the brief (not a follow-up), never the text, so
   a forgotten entry leaves no text in a past run. A retried or resumed step composes a fresh
-  brief. A delegated worker (`orca-daemon`) is told nothing (#1410). The judge's request never
+  brief. A delegated worker (`orrery-daemon`) is told nothing (#1410). The judge's request never
   carries the brief.
-- **Search: what a step can ask** (#1398). ORCA's own `memory_search` tool, served as a local
+- **Search: what a step can ask** (#1398). Orrery's own `memory_search` tool, served as a local
   MCP server through the relay a hooked session's servers use, so only to an agent that takes
   relayed servers. It is a separate disclosure path from the brief (it can find notes the brief
   left out for budget, and be called repeatedly), so it is off until the owner sets
   `memory.search`, admitted and live like the other settings. It searches what the step's brief
   could draw on, nothing wider, with lexical ranking, a result limit, a size cap and a deadline.
-  The opt-in allows it by default; an explicit deny rule for `orca-memory: memory_search` still
+  The opt-in allows it by default; an explicit deny rule for `orrery-memory: memory_search` still
   refuses it, and no other local tool shares the exception. A call needs the live turn and is
   recorded on the step; a failure or timeout answers a tool error and never ends the turn. Event-log
   search waits for per-event read checks, payload redaction, an index and a benchmark result
@@ -173,13 +173,13 @@ runs, and what was learned in one repository must not leak into another.
   kept beside the journal with the counters and holds until later work confirms the note again.
   The counters also rank notes in a brief. The thresholds are
   configuration, to be tuned against the benchmark.
-- **ORCA is the source of truth in ORCA sessions.** Agent auto memory is turned off where the
+- **Orrery is the source of truth in Orrery sessions.** Agent auto memory is turned off where the
   driver allows; repository instruction files are still read.
 - **The judge does not read memory.** The plain‑language rule judge sees the written rule and
   the call only.
 - **Experimental until a benchmark says otherwise.** Everything ships dark behind
   `project-memory`. A benchmark built first (#1388–#1392) compares no memory, agent memory,
-  ORCA memory and both; the flag becomes `stable` only when its written gate (#1391) passes.
+  Orrery memory and both; the flag becomes `stable` only when its written gate (#1391) passes.
 
 ## Consequences
 + The two‑axis guarantee is one pure function, tested over every combination of owner, place,

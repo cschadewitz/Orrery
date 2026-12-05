@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ORCA design system — token build.
+ * Orrery design system — token build.
  *
  *   pnpm run design:build            write css/tokens.css and src/tokens.ts
  *   pnpm run design:check            exit 1 if they are out of date (for CI)
@@ -71,7 +71,7 @@ function buildCss() {
   const fonts = Object.entries(T.type.families)
     .map(([k, v]) => `  --font-${k}: ${v};`)
     .join("\n");
-  /* The scale reaches CSS as the `.orca-text-*` classes below; an element takes one and the
+  /* The scale reaches CSS as the `.orrery-text-*` classes below; an element takes one and the
      style has a single definition. These two custom properties per style are for the rules
      that need a size without the rest of it — the shell root, a glyph sized off the scale —
      so those do not have to write the number out (#211). */
@@ -93,7 +93,7 @@ function buildCss() {
       ];
       if (s.letterSpacing) lines.push(`  letter-spacing: ${s.letterSpacing};`);
       if (s.fontStyle) lines.push(`  font-style: ${s.fontStyle};`);
-      out.push(`.orca-text-${s.name} {\n${lines.join("\n")}\n}\n`);
+      out.push(`.orrery-text-${s.name} {\n${lines.join("\n")}\n}\n`);
     }
   }
 
@@ -351,7 +351,7 @@ ${presentation(S.surface, true)}
 export type ObjectKind = ${union(Object.keys(S.objectKind))};
 export const OBJECT_KINDS: readonly ObjectKind[] = [${Object.keys(S.objectKind).map(quote).join(", ")}] as const;
 /**
- * The kinds of object whose ids ORCA shows a person, and how an id of each is drawn: the
+ * The kinds of object whose ids Orrery shows a person, and how an id of each is drawn: the
  * id's own \`prefix\` (\`run_\`, \`wi_\` …, without the underscore), the \`word\` that names the
  * kind in an accessible name ("run 7X8PXX"), and the \`glyph\` drawn in front of an id's
  * tail. A kind glyph is never a status and is only ever drawn in front of an id tail

@@ -17,7 +17,7 @@ const changed: FirstRunStatus = {
   reason: UNBOUND,
   changedConfiguration: { workspace: "/work/app" },
 };
-const saved = { revision: "sha256:saved", path: "/work/app/orca.config.yaml" };
+const saved = { revision: "sha256:saved", path: "/work/app/orrery.config.yaml" };
 
 function bridge(status: FirstRunStatus, revision = saved.revision, overrides: Partial<FirstRunBridge> = {}) {
   const firstRun = {
@@ -51,7 +51,7 @@ describe("binding a saved configuration for reopening", () => {
   it("binds nothing for another workspace's configuration, a bound workspace or no setup bridge", async () => {
     const other = bridge(changed);
     expect(
-      await bindSavedConfigurationForReopening(other, { ...saved, path: "/elsewhere/orca.config.yaml" }),
+      await bindSavedConfigurationForReopening(other, { ...saved, path: "/elsewhere/orrery.config.yaml" }),
     ).toBeUndefined();
     const prepared = bridge({ state: "prepared", project: "/p", workspace: "/work/app", sample: FIRST_RUN_SAMPLE });
     expect(await bindSavedConfigurationForReopening(prepared, saved)).toBeUndefined();
@@ -96,16 +96,16 @@ describe("binding a saved configuration for reopening", () => {
   });
 
   it("matches the workspace's own file on either separator", () => {
-    expect(isWorkspaceConfig("/work/app/orca.config.yaml", "/work/app")).toBe(true);
-    expect(isWorkspaceConfig("C:\\work\\app\\orca.config.yaml", "C:\\work\\app")).toBe(true);
-    expect(isWorkspaceConfig("/work/app/sub/orca.config.yaml", "/work/app")).toBe(false);
+    expect(isWorkspaceConfig("/work/app/orrery.config.yaml", "/work/app")).toBe(true);
+    expect(isWorkspaceConfig("C:\\work\\app\\orrery.config.yaml", "C:\\work\\app")).toBe(true);
+    expect(isWorkspaceConfig("/work/app/sub/orrery.config.yaml", "/work/app")).toBe(false);
   });
 });
 
 describe("the first screen without a daemon", () => {
   afterEach(cleanup);
 
-  it("says why the workspace did not reopen and opens Config instead of advising orca serve", async () => {
+  it("says why the workspace did not reopen and opens Config instead of advising orrery serve", async () => {
     const fake = fakeBridge();
     Object.assign(fake.bridge, { firstRun: bridge(changed) });
     const restore = fake.install();
@@ -114,7 +114,7 @@ describe("the first screen without a daemon", () => {
       render(<NoDaemonView title="No daemon to ask" onRetry={() => undefined} onOpenConfig={onOpenConfig} />);
       expect(await screen.findByText("Workspace did not reopen")).toBeTruthy();
       expect(screen.getByText(UNBOUND)).toBeTruthy();
-      expect(screen.queryByText(/orca serve/)).toBeNull();
+      expect(screen.queryByText(/orrery serve/)).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
       expect(onOpenConfig).toHaveBeenCalledOnce();
     } finally {
@@ -123,12 +123,12 @@ describe("the first screen without a daemon", () => {
   });
 
   it("keeps the command-line advice for a daemon named outside the app", () => {
-    const fake = fakeBridge({ workspace: { path: "/srv/orca", readOnly: false, source: "env" } });
+    const fake = fakeBridge({ workspace: { path: "/srv/orrery", readOnly: false, source: "env" } });
     Object.assign(fake.bridge, { firstRun: bridge(changed) });
     const restore = fake.install();
     try {
       render(<NoDaemonView title="No daemon to ask" onRetry={() => undefined} />);
-      expect(screen.getByText("Start one with orca serve, then try again.")).toBeTruthy();
+      expect(screen.getByText("Start one with orrery serve, then try again.")).toBeTruthy();
     } finally {
       restore();
     }
@@ -146,11 +146,11 @@ describe("the first screen without a daemon", () => {
   /* #1109 item 1: every surface's "no daemon" screen, not only Attention's, points a desktop
      user at Project setup. Only `NoDaemonView` keeps the command-line advice, for a daemon
      named outside the app. */
-  it("leaves the orca serve advice to NoDaemonView alone", () => {
+  it("leaves the orrery serve advice to NoDaemonView alone", () => {
     const root = join(dirname(fileURLToPath(import.meta.url)), "..", "src");
     const sources = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".tsx"));
     const advising = sources.filter((file) =>
-      readFileSync(join(root, file), "utf8").includes("orca serve, then try again"),
+      readFileSync(join(root, file), "utf8").includes("orrery serve, then try again"),
     );
     expect(advising).toEqual([join("first-run", "no-daemon-view.tsx")]);
   });

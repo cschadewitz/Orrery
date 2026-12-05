@@ -8,7 +8,7 @@
  * prompts are in the dry run panel.
  */
 import type { JSX } from "react";
-import type { WorkflowDraftDryRunResult } from "@orca/protocol";
+import type { WorkflowDraftDryRunResult } from "@orrery/protocol";
 import { Button, Text, Well, counted } from "../../ui/index.js";
 
 type Prompts = NonNullable<WorkflowDraftDryRunResult["simulatedPrompts"]>;
@@ -57,15 +57,15 @@ export function StepPromptPreview({ nodeId, source }: { nodeId: string; source: 
             visits.length > 1 ? ` This is the first of ${counted(visits.length, "visit")}.` : ""
           }${first.truncated ? " Cut short at the dry run's size bound." : ""}`;
   return (
-    <div className="orca-inspector__step-prompt">
-      <div className="orca-inspector__group">Prompt this step sends</div>
+    <div className="orrery-inspector__step-prompt">
+      <div className="orrery-inspector__group">Prompt this step sends</div>
       <Text style="caption">{caption}</Text>
       {first !== undefined && (
         <Well style="mono-body" label={`Prompt for ${nodeId}`}>
           {first.text}
         </Well>
       )}
-      <div className="orca-wfedit__row">
+      <div className="orrery-wfedit__row">
         <Button
           size="sm"
           onClick={source.onPreview}

@@ -1,5 +1,5 @@
 /** Serialized Electron observer, shared verbatim with its production-error-shape regression tests. */
-import type { RevisionResult } from "@orca/protocol";
+import type { RevisionResult } from "@orrery/protocol";
 
 export interface RevisionSmokeProbe {
   methods: string[];
@@ -18,7 +18,7 @@ export interface RevisionSmokeProbe {
   delayedReadCount: number;
 }
 export interface RevisionSmokeMain {
-  orcaRevisionSmoke: RevisionSmokeProbe;
+  orreryRevisionSmoke: RevisionSmokeProbe;
 }
 
 /**
@@ -48,7 +48,7 @@ export function installRevisionSmokeObservation({ app }: { app: { getAppPath(): 
     releasePendingReads: [],
     delayedReadCount: 0,
   };
-  (globalThis as unknown as RevisionSmokeMain).orcaRevisionSmoke = probe;
+  (globalThis as unknown as RevisionSmokeMain).orreryRevisionSmoke = probe;
   // eslint-disable-next-line @typescript-eslint/unbound-method
   const original = DaemonClient.prototype.call;
   DaemonClient.prototype.call = async function (

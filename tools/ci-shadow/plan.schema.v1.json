@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:orca:ci-shadow-plan:1",
+  "$id": "urn:orrery:ci-shadow-plan:1",
   "description": "Advisory only. Validate by trusted recomputation against current exact identities; shape alone grants no authority.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "artifact": {
-      "const": "orca-ci-shadow-plan"
+      "const": "orrery-ci-shadow-plan"
     },
     "schemaVersion": {
       "const": 1

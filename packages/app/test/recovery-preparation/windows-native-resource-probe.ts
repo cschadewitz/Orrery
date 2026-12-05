@@ -19,7 +19,7 @@ import { SyntheticKeys, value } from "./implementation-fixture.js";
 
 assert.equal(process.platform, "win32");
 const parent = resolve(process.argv[2]!);
-const base = await mkdtemp(join(parent, "orca-win-task12-"));
+const base = await mkdtemp(join(parent, "orrery-win-task12-"));
 assert.equal(dirname(base), parent);
 const root = join(base, "private");
 const child = fork(fileURLToPath(new URL("./windows-native-probe.ts", import.meta.url)), ["child-checkpoint", root], {

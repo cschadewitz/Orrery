@@ -8,7 +8,7 @@
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import type { ConfigGetResult, TemplateCatalog, TemplateDeleteResult } from "@orca/protocol";
+import type { ConfigGetResult, TemplateCatalog, TemplateDeleteResult } from "@orrery/protocol";
 import type { TemplateBridge } from "../../src/template-bridge.js";
 import { ConfigProvider } from "../src/config/config-context.js";
 import { promptsUrl, resolveRoute } from "../src/route-table.js";
@@ -226,7 +226,7 @@ describe("deleting a prompt template (#1378)", () => {
     const publishes = f.calls.filter((c) => c.method === "templates.publish");
     expect(publishes.map((c) => c.params.expectedCatalogRevision)).toEqual(["catalog-2", "catalog-2"]);
     expect(f.opened.at(-1)).toBe(promptsUrl());
-    await waitFor(() => expect(screen.queryByText("review", { selector: ".orca-tree-row__name" })).toBeNull());
+    await waitFor(() => expect(screen.queryByText("review", { selector: ".orrery-tree-row__name" })).toBeNull());
   });
 
   it("holds the delete back while something uses the template, naming it", async () => {
@@ -259,7 +259,7 @@ describe("deleting a prompt template (#1378)", () => {
     let dialog = await screen.findByRole("dialog", { name: "Delete review" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    fireEvent.click(await screen.findByText("intro", { selector: ".orca-tree-row__name" }));
+    fireEvent.click(await screen.findByText("intro", { selector: ".orrery-tree-row__name" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete intro" }));
     dialog = await screen.findByRole("dialog", { name: "Delete intro" });
     await within(dialog).findByText(/Deletes templates\/intro.md/);

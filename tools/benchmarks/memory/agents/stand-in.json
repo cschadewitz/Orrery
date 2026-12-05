@@ -6,11 +6,11 @@
   "command": "{node}",
   "args": ["{benchmark}/stand-in/agent.js"],
   "env": {
-    "ORCA_BENCH_MODEL_URL": "{gatewayUrl}",
-    "ORCA_BENCH_MODEL_TOKEN": "{gatewayToken}",
-    "ORCA_BENCH_MODEL": "{model}"
+    "ORRERY_BENCH_MODEL_URL": "{gatewayUrl}",
+    "ORRERY_BENCH_MODEL_TOKEN": "{gatewayToken}",
+    "ORRERY_BENCH_MODEL": "{model}"
   },
-  "model": "orca-memory-bench-stand-in-1",
+  "model": "orrery-memory-bench-stand-in-1",
   "versions": {
     "agent": {
       "command": ["{node}", "{benchmark}/stand-in/agent.js", "--version"]

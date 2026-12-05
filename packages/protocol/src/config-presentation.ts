@@ -125,7 +125,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "humanInput.option": hidden("Automatic option"),
 
   // Agents.
-  agents: basic("Agents", "The coding agents ORCA starts. Each needs an id and a command.", { addLabel: "Add agent" }),
+  agents: basic("Agents", "The coding agents Orrery starts. Each needs an id and a command.", { addLabel: "Add agent" }),
   "agents[].id": basic("Agent id", "How workflows and roles refer to this agent."),
   "agents[].name": basic("Display name"),
   "agents[].command": basic("Command", "The program that starts the agent, found on its host."),
@@ -195,13 +195,13 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "agents[].claudeCode.read": advanced(
     "agent-extras",
     "Who reads files",
-    "Claude Agent SDK only: ORCA reads Claude's files itself, or Claude Code does. Claude Code when not set.",
-    { choices: { native: "Claude Code", orca: "ORCA" } },
+    "Claude Agent SDK only: Orrery reads Claude's files itself, or Claude Code does. Claude Code when not set.",
+    { choices: { native: "Claude Code", orrery: "Orrery" } },
   ),
   "agents[].claudeCode.prewarm": advanced(
     "agent-extras",
     "Spare Claude Code processes",
-    "Claude Agent SDK only: how many Claude Code processes ORCA keeps started ahead of a session, up to 4. None when not set.",
+    "Claude Agent SDK only: how many Claude Code processes Orrery keeps started ahead of a session, up to 4. None when not set.",
   ),
   "agents[].claudeCode.fileCheckpoints": advanced(
     "agent-extras",
@@ -212,7 +212,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "agents[].driver": advanced(
     "agent-extras",
     "Driver",
-    "How ORCA talks to this agent. The ACP adapter when not set. The other two are experimental and refused until their experimental feature is turned on: the Claude Agent SDK runs on this computer or an SSH host, not on Windows; the Codex app-server runs on this computer only.",
+    "How Orrery talks to this agent. The ACP adapter when not set. The other two are experimental and refused until their experimental feature is turned on: the Claude Agent SDK runs on this computer or an SSH host, not on Windows; the Codex app-server runs on this computer only.",
 
     {
       choices: {
@@ -252,7 +252,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "workspace.baseBranch": basic("Base branch", "Work items branch from here. main when not set."),
   "workspace.hostId": advanced("workspace-extras", "Host", "Where the workspace lives. This computer when not set."),
   "workspace.worktreeRoot": advanced("workspace-extras", "Worktree folder", "Where work-item worktrees are made."),
-  "workspace.branchPrefix": advanced("workspace-extras", "Branch prefix", "orca/ when not set."),
+  "workspace.branchPrefix": advanced("workspace-extras", "Branch prefix", "orrery/ when not set."),
   "workspace.isolateRoots": advanced("workspace-extras", "Isolate worktrees", "Linux, this computer only."),
   "workspace.fetchRemote": advanced("workspace-extras", "Fetch remote", "origin when not set."),
   "workspace.allowedRefs": advanced(
@@ -263,7 +263,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "workspace.taskDir": hidden("Kepler task folder", "workspace-extras"),
 
   // Hosts.
-  hosts: advanced("hosts", "SSH hosts", "Computers ORCA reaches over SSH to run agents and workspaces on.", {
+  hosts: advanced("hosts", "SSH hosts", "Computers Orrery reaches over SSH to run agents and workspaces on.", {
     addLabel: "Add SSH host",
   }),
   "hosts[].id": advanced("hosts", "Host id"),
@@ -282,7 +282,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "hosts[].connectTimeoutMs": hidden("Connect time limit", "hosts"),
 
   // Remote daemons.
-  remotes: advanced("remotes", "Remote daemons", "Other ORCA daemons that delegating agents send steps to."),
+  remotes: advanced("remotes", "Remote daemons", "Other Orrery daemons that delegating agents send steps to."),
   "remotes[].id": advanced("remotes", "Remote id"),
   "remotes[].name": advanced("remotes", "Name"),
   "remotes[].destination": advanced("remotes", "SSH destination"),

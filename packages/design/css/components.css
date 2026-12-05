@@ -1,16 +1,16 @@
-/* ORCA — reference implementation of the component library.
+/* Orrery — reference implementation of the component library.
    Token-bound classes only: no hardcoded colour, size, radius or duration.
    Every rule here compiles against tokens.css.
 
    No rule here writes a type size. The scale lives in tokens.json and reaches CSS as the
-   `.orca-text-*` classes tokens.css emits, so a style has one definition rather than two: a
+   `.orrery-text-*` classes tokens.css emits, so a style has one definition rather than two: a
    component class carries the ground, the box, the weight and the track (sans or mono), and
    the element it sits on also carries its type class. A `type:` note on a rule names the
-   class the caller adds — `type: label` means `orca-text-label` (issue 211). The two rules
+   class the caller adds — `type: label` means `orrery-text-label` (issue 211). The two rules
    that need a size without the rest of a style reference `--text-*-size`; a glyph sized as a
    glyph references `--icon-*`.
 
-   There is one `orca-allow-literal` note left, on `.orca-visually-hidden` (#262), and it is
+   There is one `orrery-allow-literal` note left, on `.orrery-visually-hidden` (#262), and it is
    the permanent kind this paragraph asks for rather than a finding waiting on a token.
    #211 removed 140 literals and left 38 of these
    notes, #240 took five more, and #244 took the last 32 — because they were never 32
@@ -26,7 +26,7 @@
 
 /* The shell root is the one place that cannot take a type class: everything inside it
    inherits from here, so the body style is referenced rather than composed. */
-.orca {
+.orrery {
   font-family: var(--font-sans);
   font-size: var(--text-body-size);
   line-height: var(--text-body-line-height);
@@ -34,29 +34,29 @@
   background: var(--surface-canvas);
   -webkit-font-smoothing: antialiased;
 }
-.orca *,
-.orca *::before,
-.orca *::after {
+.orrery *,
+.orrery *::before,
+.orrery *::after {
   box-sizing: border-box;
 }
 
-.orca-surface {
+.orrery-surface {
   --row-h: var(--row-comfortable);
   background: var(--surface-base);
   color: var(--ink-primary);
 }
-.orca-surface[data-density="compact"] {
+.orrery-surface[data-density="compact"] {
   --row-h: var(--row-compact);
 }
 
-.orca-pane {
+.orrery-pane {
   background: var(--surface-base);
   border: var(--stroke-hairline) solid var(--border-hairline);
   border-radius: var(--radius-md);
   overflow: hidden;
 }
 /* type: label-strong */
-.orca-pane__head {
+.orrery-pane__head {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -72,15 +72,15 @@
    lift with nothing beneath it, which says "there is more above" when there is not — and
    with the shadow bundled into `--sticky`, the only way to say that was to stop the header
    being sticky, which is a different statement (#240). */
-.orca-pane__head--sticky {
+.orrery-pane__head--sticky {
   position: sticky;
   top: 0;
   z-index: var(--z-sticky);
 }
-.orca-pane__head--lifted {
+.orrery-pane__head--lifted {
   box-shadow: var(--shadow-sticky);
 }
-.orca-spacer {
+.orrery-spacer {
   flex: 1 1 auto;
 }
 
@@ -100,13 +100,13 @@
    3. A bar stays one line. The title bar, the object header, the status bar and the draft
       bar are a fixed height: their controls and counts keep their width, and when the bar
       runs out of room the lowest-priority text in it, a caption or a summary that carries
-      `.orca-truncate`, is cut at its end with the whole of it in `title`. Rows never wrap
+      `.orrery-truncate`, is cut at its end with the whole of it in `title`. Rows never wrap
       either (rule 9). What wraps is a run of things in a panel or a card, between whole
-      items: `.orca-chips`, a filter rail. */
+      items: `.orrery-chips`, a filter rail. */
 
 /* The text in a bar or a row that gives way when there is no room: cut at its end, the whole
    of it in the element's `title`, which the caller sets. */
-.orca-truncate {
+.orrery-truncate {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -114,11 +114,11 @@
   white-space: nowrap;
 }
 
-.orca-mono {
+.orrery-mono {
   font-family: var(--font-mono);
 }
 /* type: mono-id */
-.orca-id {
+.orrery-id {
   font-family: var(--font-mono);
   color: var(--ink-secondary);
 }
@@ -132,65 +132,65 @@
    It never truncates and never wraps: a row is one line (RULES.md rule 9), and a tail cut
    short is a different id. */
 /* type: mono-id */
-.orca-objid {
+.orrery-objid {
   font-family: var(--font-mono);
   white-space: nowrap;
   flex: none;
 }
 /* The kind glyph, at the size a status glyph takes in a chip, from the bundled symbol face
    that leads the mono stack. Decoration: the kind's word is in the text, visually hidden. */
-.orca-objid__kind {
+.orrery-objid__kind {
   font-size: var(--icon-sm);
   line-height: 1;
   margin-inline-end: var(--space-1);
 }
-.orca-objid--faint {
+.orrery-objid--faint {
   color: var(--ink-tertiary);
 }
 /* The verbatim form (`variant="full"`): the head recedes and the tail is lifted, so the short
    form a row showed can be found at the end of the long one. Nothing is cut or re-cased —
    a machine string stays verbatim. */
-.orca-objid--full {
+.orrery-objid--full {
   white-space: normal;
   overflow-wrap: anywhere;
   color: var(--ink-secondary);
 }
-.orca-objid--full .orca-objid__tail {
+.orrery-objid--full .orrery-objid__tail {
   color: var(--ink-primary);
   font-weight: 500;
 }
 /* A name and its token on one line: the name is the elastic part, cut at its end; the token
-   after it keeps its width (`.orca-objid` is `flex: none`). The name is sans — it is what a
+   after it keeps its width (`.orrery-objid` is `flex: none`). The name is sans — it is what a
    person calls the object — and takes its type from where it is put. */
-.orca-objid-named {
+.orrery-objid-named {
   display: inline-flex;
   align-items: baseline;
   gap: var(--space-2);
   min-width: 0;
   max-width: 100%;
 }
-.orca-objid-named__name {
+.orrery-objid-named__name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.orca-muted {
+.orrery-muted {
   color: var(--ink-secondary);
 }
-.orca-faint {
+.orrery-faint {
   color: var(--ink-tertiary);
 }
 /* type: eyebrow */
-.orca-eyebrow {
+.orrery-eyebrow {
   text-transform: uppercase;
   color: var(--ink-tertiary);
 }
 
-/* A sunken block for text ORCA produced: a command, a payload, a handshake result. Carries
-   the ground and the shape only — the caller adds the type style (`orca-text-mono-log`),
+/* A sunken block for text Orrery produced: a command, a payload, a handshake result. Carries
+   the ground and the shape only — the caller adds the type style (`orrery-text-mono-log`),
    because a well around prose and a well around a log are the same box. */
-.orca-well {
+.orrery-well {
   background: var(--surface-sunken);
   border-radius: var(--radius-sm);
   padding: var(--space-2) var(--space-3);
@@ -201,8 +201,8 @@
 
 /* ---------- focus + selection ---------- */
 
-.orca :focus-visible,
-.orca-focus {
+.orrery :focus-visible,
+.orrery-focus {
   outline: var(--stroke-focus) solid var(--border-focus);
   outline-offset: var(--stroke-hairline);
   border-radius: var(--radius-xs);
@@ -223,9 +223,9 @@
    `margin: -1px` the snippet is usually copied with compensates for an in-flow variant this
    rule does not have, and is left out rather than carried along unexamined.
 
-   The one exemption below is the only `orca-allow-literal` in this file, and it is the
+   The one exemption below is the only `orrery-allow-literal` in this file, and it is the
    permanent kind the header describes: no token could sensibly name 1px-of-nothing. */
-.orca-visually-hidden {
+.orrery-visually-hidden {
   position: absolute;
   /* Pinned to its containing block's corner rather than left at its place in the flow. Left
      there, a hidden label inside a pane that scrolls sideways sat past the window's edge, and
@@ -234,7 +234,7 @@
   inset-block-start: 0;
   inset-inline-start: 0;
   /* The note covers this line and the next, which is the whole of the exemption. */
-  width: 1px; /* orca-allow-literal: the smallest rendered box, which is not a size — no token could sensibly name it, and a rung that did would name a family with one invisible member. Callers take the class, never these two numbers. */
+  width: 1px; /* orrery-allow-literal: the smallest rendered box, which is not a size — no token could sensibly name it, and a rung that did would name a family with one invisible member. Callers take the class, never these two numbers. */
   height: 1px;
   padding: 0;
   border: 0;
@@ -253,13 +253,13 @@
    `min-width: 0` is the other half of that. A flex or grid item's automatic minimum is its
    content's, so a run of chips placed in one is still allowed to hold its parent open; with
    it, the parent's width decides and the wrap does the rest. The chips themselves never
-   shrink (`.orca-chip` below), so the only thing a run of them cannot fit is one chip wider
+   shrink (`.orrery-chip` below), so the only thing a run of them cannot fit is one chip wider
    than the whole box.
 
    Not for rows. A row is fixed height and never wraps (RULES.md rule 9), so chips inside one
    are a fixed column each, and a list of them would have to show what fits and name the rest
    in its accessible name instead. No row carries a list of chips today. */
-.orca-chips {
+.orrery-chips {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -278,7 +278,7 @@
    column, never its chip, and never stretches one. Chips that must line up down a list take
    the `--aligned` variant below; a surface does not size a chip. */
 /* type: caption, at medium */
-.orca-chip {
+.orrery-chip {
   display: inline-flex;
   align-items: center;
   gap: var(--space-0-5);
@@ -291,54 +291,54 @@
   flex: none;
   min-width: max-content;
 }
-.orca-chip__glyph {
+.orrery-chip__glyph {
   font-size: var(--icon-sm);
   line-height: 1;
 }
-.orca-chip--running {
+.orrery-chip--running {
   color: var(--status-running);
   background: var(--status-running-bg);
 }
-.orca-chip--waiting {
+.orrery-chip--waiting {
   color: var(--status-waiting);
   background: var(--status-waiting-bg);
 }
-.orca-chip--succeeded {
+.orrery-chip--succeeded {
   color: var(--status-succeeded);
   background: var(--status-succeeded-bg);
 }
-.orca-chip--failed {
+.orrery-chip--failed {
   color: var(--status-failed);
   background: var(--status-failed-bg);
 }
-.orca-chip--cancelled {
+.orrery-chip--cancelled {
   color: var(--status-cancelled);
   background: var(--status-cancelled-bg);
 }
-.orca-chip--blocked {
+.orrery-chip--blocked {
   color: var(--status-blocked);
   background: var(--status-blocked-bg);
 }
-.orca-chip--held {
+.orrery-chip--held {
   color: var(--status-held);
   background: var(--status-held-bg);
 }
-.orca-chip--stale {
+.orrery-chip--stale {
   color: var(--status-stale);
   background: var(--status-stale-bg);
   border-style: dashed;
   border-color: var(--status-stale);
 }
-.orca-chip--cancelled .orca-chip__label {
+.orrery-chip--cancelled .orrery-chip__label {
   text-decoration: line-through;
   text-decoration-thickness: var(--stroke-hairline);
 }
-.orca-chip--plain {
+.orrery-chip--plain {
   color: var(--ink-secondary);
   background: transparent;
   border-color: var(--border-control);
 }
-.orca-chip--glyph-only {
+.orrery-chip--glyph-only {
   width: var(--badge-sm);
   padding: 0;
   justify-content: center;
@@ -359,55 +359,55 @@
    as written and `ch` resolves on the element that uses it, in that element's face: a box
    that wants this width has to be set in the chip's type (caption, at medium) for `ch` to
    mean the same zero it means here. */
-.orca {
+.orrery {
   --chip-aligned-width: calc(
     10ch + var(--icon-sm) + var(--space-0-5) + 2 * var(--space-1-5) + 2 * var(--stroke-hairline)
   );
 }
-.orca-chip--aligned {
+.orrery-chip--aligned {
   width: var(--chip-aligned-width);
 }
 /* The one column that mixes chips and schedule badges (`StatusChip`'s `aligned="schedule"`):
    the plan's schedule column, where a settled item draws its outcome as a chip and every
    other item draws an aligned badge. The chip takes the badge's floor there, so the **why**
    after either one starts at one edge. Still a `width`, so the base rule's minimum wins. */
-.orca-chip--aligned-schedule {
+.orrery-chip--aligned-schedule {
   width: var(--badge-aligned-width);
 }
 
-.orca-dot {
+.orrery-dot {
   width: var(--mark-md);
   height: var(--mark-md);
   border-radius: var(--radius-full);
   display: inline-block;
   flex: none;
 }
-.orca-dot--running {
+.orrery-dot--running {
   background: var(--status-running);
-  animation: orca-pulse var(--duration-pulse) var(--ease-linear) infinite;
+  animation: orrery-pulse var(--duration-pulse) var(--ease-linear) infinite;
 }
-.orca-dot--waiting {
+.orrery-dot--waiting {
   background: var(--status-waiting);
 }
-.orca-dot--succeeded {
+.orrery-dot--succeeded {
   background: var(--status-succeeded);
 }
-.orca-dot--failed {
+.orrery-dot--failed {
   background: var(--status-failed);
 }
-.orca-dot--cancelled {
+.orrery-dot--cancelled {
   background: var(--status-cancelled);
 }
-.orca-dot--blocked {
+.orrery-dot--blocked {
   background: var(--status-blocked);
 }
-.orca-dot--held {
+.orrery-dot--held {
   background: var(--status-held);
 }
-.orca-dot--stale {
+.orrery-dot--stale {
   background: var(--status-stale);
 }
-@keyframes orca-pulse {
+@keyframes orrery-pulse {
   0%,
   100% {
     opacity: 1;
@@ -424,7 +424,7 @@
    a screen reader, and each draws nothing a button draws. This is that reset, once, so no
    surface writes `appearance: none` in its own stylesheet again (#240). It strips the
    chrome and nothing else — the focus ring is `:focus-visible`'s and stays. */
-.orca-bare {
+.orrery-bare {
   appearance: none;
   padding: 0;
   border: 0;
@@ -435,28 +435,28 @@
 /* Every control class's font reset, in one place and at zero specificity. A <button> or an
    <input> takes the user agent's font rather than the page's, so each of these resets it — and
    written in the class's own rule, at a class's specificity and later in the cascade than
-   tokens.css, that `font: inherit` beat the `orca-text-*` class on the same element. Every
+   tokens.css, that `font: inherit` beat the `orrery-text-*` class on the same element. Every
    button, menu item, nav item and segmented button was the shell's 14/20 body instead of the
-   13/18 label it is noted as, the badge's why 14px instead of caption, and a `.orca-bare`
+   13/18 label it is noted as, the badge's why 14px instead of caption, and a `.orrery-bare`
    button set in `mono-id` was sans, so the cascade broke rule 8. Inside `:where()` the reset
    still beats the user agent, as any author rule does, and loses to any type class. A control
    class added later keeps to this: its `font` reset goes in this list, never in its own rule
    (`font-reset.test.ts`). The crumbs' is beside the object header's rules. */
 :where(
-  .orca-bare,
-  .orca-btn,
-  .orca-badge__why,
-  .orca-nav,
-  .orca-crumb__more,
-  .orca-menu__item,
-  .orca-palette__input,
-  .orca-seg__btn
+  .orrery-bare,
+  .orrery-btn,
+  .orrery-badge__why,
+  .orrery-nav,
+  .orrery-crumb__more,
+  .orrery-menu__item,
+  .orrery-palette__input,
+  .orrery-seg__btn
 ) {
   font: inherit;
 }
 
 /* type: label */
-.orca-btn {
+.orrery-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -472,56 +472,56 @@
   /* A control keeps its width: a bar that runs out of room gives up its caption, not this. */
   flex: none;
 }
-.orca-btn:hover {
+.orrery-btn:hover {
   background: var(--surface-hover);
   border-color: var(--border-strong);
 }
-.orca-btn:active {
+.orrery-btn:active {
   background: var(--surface-active);
 }
-.orca-btn--lg {
+.orrery-btn--lg {
   height: var(--control-lg);
   padding: 0 var(--space-3);
 }
 /* type: caption */
-.orca-btn--sm {
+.orrery-btn--sm {
   height: var(--control-sm);
   padding: 0 var(--space-2);
 }
-.orca-btn--primary {
+.orrery-btn--primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
   font-weight: 500;
 }
-.orca-btn--primary:hover {
+.orrery-btn--primary:hover {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
 }
-.orca-btn--danger {
+.orrery-btn--danger {
   color: var(--status-failed);
   border-color: var(--status-failed);
   background: var(--surface-base);
 }
-.orca-btn--danger:hover {
+.orrery-btn--danger:hover {
   background: var(--status-failed-bg);
 }
-.orca-btn--ghost {
+.orrery-btn--ghost {
   border-color: transparent;
   background: transparent;
   color: var(--ink-secondary);
 }
-.orca-btn--ghost:hover {
+.orrery-btn--ghost:hover {
   background: var(--surface-hover);
   color: var(--ink-primary);
 }
-.orca-btn[aria-disabled="true"] {
+.orrery-btn[aria-disabled="true"] {
   opacity: var(--opacity-disabled);
   cursor: not-allowed;
 }
 
 /* type: mono-id */
-.orca-kbd {
+.orrery-kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -541,11 +541,11 @@
 
 /* ---------- run tree ---------- */
 
-.orca-tree {
+.orrery-tree {
   display: flex;
   flex-direction: column;
 }
-.orca-tree-row {
+.orrery-tree-row {
   --level: 0;
   position: relative;
   display: flex;
@@ -559,24 +559,24 @@
   cursor: default;
   white-space: nowrap;
 }
-.orca-tree-row:hover {
+.orrery-tree-row:hover {
   background: var(--surface-hover);
 }
-.orca-tree-row--selected {
+.orrery-tree-row--selected {
   background: var(--surface-selected);
   border-left-color: var(--accent);
 }
-.orca-tree-row--waiting {
+.orrery-tree-row--waiting {
   border-left-color: var(--status-waiting);
   background: var(--status-waiting-bg);
 }
-.orca-tree-row--failed {
+.orrery-tree-row--failed {
   border-left-color: var(--status-failed);
 }
-.orca-tree-row--running {
+.orrery-tree-row--running {
   border-left-color: var(--status-running);
 }
-.orca-tree-row__twisty {
+.orrery-tree-row__twisty {
   width: var(--icon-md);
   height: var(--icon-md);
   flex: none;
@@ -586,24 +586,24 @@
   color: var(--ink-tertiary);
   font-size: var(--icon-sm);
 }
-.orca-tree-row__twisty--empty {
+.orrery-tree-row__twisty--empty {
   visibility: hidden;
 }
 /* type: mono-strong */
-.orca-tree-row__name {
+.orrery-tree-row__name {
   font-family: var(--font-mono);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 /* type: label */
-.orca-tree-row__note {
+.orrery-tree-row__note {
   color: var(--ink-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
 }
 /* type: caption */
-.orca-tree-row__meta {
+.orrery-tree-row__meta {
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -611,14 +611,14 @@
   color: var(--ink-secondary);
 }
 /* type: mono-id */
-.orca-tree-row__dur {
+.orrery-tree-row__dur {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 /* The guide down a nested subtree is a hairline border, not a box-drawing vertical: at
    mono-log's line height `│` leaves a gap at every line boundary, so a glyph guide reads as
    dashed (#212, docs/design/30-long-running-content.md). */
-.orca-tree-guide {
+.orrery-tree-guide {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -626,10 +626,10 @@
   border-left: var(--stroke-hairline) solid var(--graph-edge);
   opacity: 0.5;
 }
-.orca-tree-row--run .orca-tree-row__name {
+.orrery-tree-row--run .orrery-tree-row__name {
   font-weight: 500;
 }
-.orca-tree-row--group {
+.orrery-tree-row--group {
   background: var(--surface-canvas);
 }
 
@@ -638,7 +638,7 @@
 /* The substrate's own geometry (packages/app/renderer/src/list). No height, colour or
    radius is written here: `--row-h` stays the one statement of a row's height, which is
    what lets the substrate read it back out of the cascade. */
-.orca-list {
+.orrery-list {
   display: flex;
   flex: 1;
   min-height: 0;
@@ -647,7 +647,7 @@
 /* The element that scrolls, and so the element `--row-h` is read from and `clientHeight`
    measured on. `overflow-anchor` off: the spacers above and below the window change height
    on every scroll, and a browser trying to keep its own anchor in place would fight them. */
-.orca-list__scroller {
+.orrery-list__scroller {
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -658,16 +658,16 @@
 /* The rows themselves are the listbox: the sticky header is a sibling above it, so a
    listbox's children stay options. The two spacers are its padding rather than two more
    elements, for the same reason. */
-.orca-list__rows {
+.orrery-list__rows {
   display: block;
 }
 
 /* Two lines is a declared variant, never a row that grew (RULES.md rule 9): exactly two
    `--row-h`, the bound height doubled and never restated. It hangs off the substrate's own
-   row class rather than `.orca-tree-row--two-line`, because the substrate does not know
+   row class rather than `.orrery-tree-row--two-line`, because the substrate does not know
    which row class the surface passed — and off the list root rather than the row, because
    a list is one shape or the other and the window arithmetic counts it that way. */
-.orca-list--two-line .orca-list__row {
+.orrery-list--two-line .orrery-list__row {
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -677,7 +677,7 @@
 }
 
 /* the status minimap in the scrollbar gutter */
-.orca-minimap {
+.orrery-minimap {
   position: relative;
   width: var(--space-2);
   background: var(--surface-canvas);
@@ -689,7 +689,7 @@
    and transparent, centred on the row it names, and the visible mark is drawn by `::before`
    at `mark-sm`. A 4×3px target was the old answer and it was not one (#240). Ticks close
    together therefore overlap; the later one wins, which is the right loss to take. */
-.orca-minimap__tick {
+.orrery-minimap__tick {
   position: absolute;
   left: 0;
   right: 0;
@@ -699,41 +699,41 @@
   align-items: center;
   background: none;
 }
-.orca-minimap__tick::before {
+.orrery-minimap__tick::before {
   content: "";
   flex: 1;
   height: var(--mark-sm);
   background: currentcolor;
 }
-.orca-minimap__tick--failed {
+.orrery-minimap__tick--failed {
   color: var(--status-failed);
 }
-.orca-minimap__tick--waiting {
+.orrery-minimap__tick--waiting {
   color: var(--status-waiting);
 }
-.orca-minimap__tick--blocked {
+.orrery-minimap__tick--blocked {
   color: var(--status-blocked);
 }
 /* Where the rendered window is, so a gutter over fifty thousand rows says where you are as
    well as where the trouble is. Taller than a status tick rather than only a different
    colour — position is not a status and must not read as one. */
-.orca-minimap__tick--current {
+.orrery-minimap__tick--current {
   color: var(--accent);
 }
-.orca-minimap__tick--current::before {
+.orrery-minimap__tick--current::before {
   height: var(--space-2);
 }
 
 /* ---------- event timeline ---------- */
 
-.orca-timeline {
+.orrery-timeline {
   display: flex;
   flex-direction: column;
 }
 /* A row, not a baseline grid. The timeline is virtualised over `--row-h` like every other
    list in the app, so its height is the bound row height and its cells centre inside that
    rather than sitting on a sub-grid of their own (#240). */
-.orca-timeline-entry {
+.orrery-timeline-entry {
   display: grid;
   grid-template-columns: var(--col-time) var(--icon-md) 1fr auto;
   align-items: center;
@@ -742,55 +742,55 @@
   padding: 0 var(--space-3);
   border-left: var(--stroke-rail) solid transparent;
 }
-.orca-timeline-entry:hover {
+.orrery-timeline-entry:hover {
   background: var(--surface-hover);
 }
-.orca-timeline-entry--selected {
+.orrery-timeline-entry--selected {
   background: var(--surface-selected);
   border-left-color: var(--accent);
 }
 /* type: mono-id */
-.orca-timeline-entry__time {
+.orrery-timeline-entry__time {
   font-family: var(--font-mono);
   color: var(--ink-tertiary);
   font-variant-numeric: tabular-nums;
 }
-.orca-timeline-entry__marker {
+.orrery-timeline-entry__marker {
   font-size: var(--icon-sm);
   text-align: center;
 }
 /* type: label */
-.orca-timeline-entry__body {
+.orrery-timeline-entry__body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 /* type: mono-id */
-.orca-timeline-entry__kind {
+.orrery-timeline-entry__kind {
   font-family: var(--font-mono);
   color: var(--ink-tertiary);
 }
-.orca-timeline-entry--waiting {
+.orrery-timeline-entry--waiting {
   background: var(--status-waiting-bg);
   border-left-color: var(--status-waiting);
 }
-.orca-timeline-entry--failed .orca-timeline-entry__marker {
+.orrery-timeline-entry--failed .orrery-timeline-entry__marker {
   color: var(--status-failed);
 }
-.orca-timeline-entry--running .orca-timeline-entry__marker {
+.orrery-timeline-entry--running .orrery-timeline-entry__marker {
   color: var(--status-running);
 }
 /* type: caption */
 /* The seam either side of the label is a hairline border, not a run of `─` (#212). */
-.orca-timeline-rule {
+.orrery-timeline-rule {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3);
   color: var(--ink-tertiary);
 }
-.orca-timeline-rule::before,
-.orca-timeline-rule::after {
+.orrery-timeline-rule::before,
+.orrery-timeline-rule::after {
   content: "";
   height: 0;
   border-top: var(--stroke-hairline) solid var(--border-hairline);
@@ -802,10 +802,10 @@
 /* A line of log is a row, so the pane binds `--row-h` to the line height the type scale
    already decided and the list substrate reads it straight back out of the cascade — one
    statement of how tall a line is, in `tokens.json`, where `mono-log` lives. The scroll is
-   the substrate's (`.orca-list__scroller`), not this element's: a log with its own
+   the substrate's (`.orrery-list__scroller`), not this element's: a log with its own
    `overflow` would be a second scroller inside the one doing the windowing. */
 /* type: mono-log */
-.orca-log {
+.orrery-log {
   --row-h: var(--row-log);
   position: relative;
   display: flex;
@@ -819,7 +819,7 @@
    long its text is cannot be virtualised at all. A line longer than the pane collapses to
    a count of what was left off (docs/design/30-long-running-content.md) rather than wrapping
    into a second row nothing has accounted for. */
-.orca-log__line {
+.orrery-log__line {
   display: grid;
   grid-template-columns: var(--col-lineno) 1fr;
   gap: var(--space-2);
@@ -828,25 +828,25 @@
   align-items: center;
   white-space: pre;
 }
-.orca-log__line:hover {
+.orrery-log__line:hover {
   background: var(--surface-hover);
 }
-.orca-log__n {
+.orrery-log__n {
   color: var(--ink-tertiary);
   text-align: right;
   user-select: none;
   font-variant-numeric: tabular-nums;
 }
-.orca-log__t {
+.orrery-log__t {
   color: var(--ink-primary);
 }
-.orca-log__t--dim {
+.orrery-log__t--dim {
   color: var(--ink-secondary);
 }
-.orca-log__t--err {
+.orrery-log__t--err {
   color: var(--status-failed);
 }
-.orca-log__caret {
+.orrery-log__caret {
   display: inline-block;
   width: var(--mark-md);
   /* Cut to the mono-log cell — one hairline proud of the glyph, so the cursor stays visible
@@ -854,9 +854,9 @@
   height: calc(var(--text-mono-log-size) + var(--stroke-hairline));
   vertical-align: calc(-1 * var(--space-0-5));
   background: var(--status-running);
-  animation: orca-blink var(--duration-pulse) var(--ease-linear) infinite;
+  animation: orrery-blink var(--duration-pulse) var(--ease-linear) infinite;
 }
-@keyframes orca-blink {
+@keyframes orrery-blink {
   0%,
   45% {
     opacity: 1;
@@ -866,7 +866,7 @@
     opacity: 0;
   }
 }
-.orca-log__fold {
+.orrery-log__fold {
   color: var(--ink-tertiary);
   border: var(--stroke-hairline) dashed var(--border-control);
   border-radius: var(--radius-xs);
@@ -874,7 +874,7 @@
   display: inline-block;
 }
 /* type: caption */
-.orca-jump {
+.orrery-jump {
   position: absolute;
   left: 50%;
   bottom: var(--space-3);
@@ -895,16 +895,16 @@
 
 /* ---------- tool call row ---------- */
 
-.orca-tool {
+.orrery-tool {
   border: var(--stroke-hairline) solid var(--border-hairline);
   border-radius: var(--radius-md);
   background: var(--surface-base);
   overflow: hidden;
 }
-.orca-tool + .orca-tool {
+.orrery-tool + .orrery-tool {
   margin-top: var(--space-1);
 }
-.orca-tool__head {
+.orrery-tool__head {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -912,22 +912,22 @@
   padding: var(--space-1) var(--space-2);
   cursor: default;
 }
-.orca-tool__head:hover {
+.orrery-tool__head:hover {
   background: var(--surface-hover);
 }
-.orca-tool__icon {
+.orrery-tool__icon {
   width: var(--icon-md);
   height: var(--icon-md);
   flex: none;
   color: var(--ink-tertiary);
 }
 /* type: mono-strong */
-.orca-tool__name {
+.orrery-tool__name {
   font-family: var(--font-mono);
   font-weight: 500;
 }
 /* type: mono-id */
-.orca-tool__arg {
+.orrery-tool__arg {
   font-family: var(--font-mono);
   color: var(--ink-secondary);
   overflow: hidden;
@@ -936,7 +936,7 @@
   min-width: 0;
 }
 /* type: caption */
-.orca-tool__meta {
+.orrery-tool__meta {
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -944,12 +944,12 @@
   color: var(--ink-tertiary);
   font-variant-numeric: tabular-nums;
 }
-/* Breaks inside a token as well as at spaces, as `.orca-well` does. The body is a call's
+/* Breaks inside a token as well as at spaces, as `.orrery-well` does. The body is a call's
    arguments and result verbatim, which are usually compact JSON with no space between its
-   tokens, and `.orca-tool` clips: a token wider than the pane was not wrapped, it was cut off
+   tokens, and `.orrery-tool` clips: a token wider than the pane was not wrapped, it was cut off
    at the card's edge. */
 /* type: mono-log */
-.orca-tool__body {
+.orrery-tool__body {
   border-top: var(--stroke-hairline) solid var(--border-hairline);
   background: var(--surface-sunken);
   padding: var(--space-2) var(--space-3);
@@ -957,41 +957,41 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.orca-tool--failed {
+.orrery-tool--failed {
   border-color: var(--status-failed);
 }
-.orca-tool--failed .orca-tool__head {
+.orrery-tool--failed .orrery-tool__head {
   background: var(--status-failed-bg);
 }
-.orca-tool--pending .orca-tool__head {
+.orrery-tool--pending .orrery-tool__head {
   background: var(--status-running-bg);
 }
-.orca-tool--awaiting {
+.orrery-tool--awaiting {
   border-color: var(--status-waiting);
 }
 
 /* ---------- gate / permission cards ---------- */
 
-.orca-card {
+.orrery-card {
   background: var(--surface-raised);
   border: var(--stroke-hairline) solid var(--border-control);
   border-left: var(--stroke-rail) solid var(--border-control);
   border-radius: var(--radius-md);
   padding: var(--space-3) var(--space-4);
 }
-.orca-card--gate {
+.orrery-card--gate {
   border-left-color: var(--status-waiting);
   background: var(--status-waiting-bg);
   border-color: var(--status-waiting);
 }
-.orca-card--permission {
+.orrery-card--permission {
   border-left-color: var(--status-waiting);
   background: var(--surface-raised);
   border-color: var(--status-waiting);
   box-shadow: var(--shadow-popover);
 }
 /* type: eyebrow */
-.orca-card__eyebrow {
+.orrery-card__eyebrow {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -1000,15 +1000,15 @@
   margin-bottom: var(--space-2);
 }
 /* type: body-strong */
-.orca-card__q {
+.orrery-card__q {
   margin: 0 0 var(--space-1);
 }
 /* type: caption */
-.orca-card__sub {
+.orrery-card__sub {
   color: var(--ink-secondary);
   margin: 0 0 var(--space-3);
 }
-.orca-card__refs {
+.orrery-card__refs {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
@@ -1017,12 +1017,12 @@
 /* A reference to an artifact by name and version: one line, `badge-md` tall, and as wide as
    its name up to the width of the box it is in — never wider. An artifact name is as long
    as its author made it, and a chip with no ceiling was a chip wider than the narrow pane it
-   sat in, which held a run of `.orca-chips` open past that pane and scrolled the pane
-   sideways. Past the ceiling the name truncates at its end inside `.orca-ref__label`, and the
+   sat in, which held a run of `.orrery-chips` open past that pane and scrolled the pane
+   sideways. Past the ceiling the name truncates at its end inside `.orrery-ref__label`, and the
    caller puts the whole name in the chip's title; the accessible name is the whole text
    either way. */
 /* type: mono-id */
-.orca-ref {
+.orrery-ref {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
@@ -1037,38 +1037,38 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.orca-ref__label {
+.orrery-ref__label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.orca-card__options {
+.orrery-card__options {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
 }
 /* type: caption */
-.orca-card__hint {
+.orrery-card__hint {
   color: var(--ink-secondary);
   margin-top: var(--space-2);
 }
 /* What an agent sent with a permission ask, such as Claude's plan (#1135): indentation and
-   line breaks kept and long lines wrapped (`.orca-well`), in a box that scrolls by itself, so
+   line breaks kept and long lines wrapped (`.orrery-well`), in a box that scrolls by itself, so
    a plan of any length leaves the answer on screen. */
-.orca-card__detail {
+.orrery-card__detail {
   max-height: var(--card-detail-max-height);
   overflow-y: auto;
   margin-bottom: var(--space-3);
 }
-.orca-card__detail-note {
+.orrery-card__detail-note {
   margin: 0 0 var(--space-3);
 }
 
-/* Breaks inside a token as well as at spaces, as `.orca-well` does: a path or a flag with no
+/* Breaks inside a token as well as at spaces, as `.orrery-well` does: a path or a flag with no
    space in it is wider than an inline card in a narrow pane, and ran out past the card. */
 /* type: mono-log */
-.orca-card__cmd {
+.orrery-card__cmd {
   font-family: var(--font-mono);
   background: var(--surface-sunken);
   border-radius: var(--radius-sm);
@@ -1080,19 +1080,19 @@
 
 /* ---------- attention list ---------- */
 
-.orca-attn {
+.orrery-attn {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
-/* A row, and so `--row-h` tall and never wrapping (RULES.md rule 9), like `.orca-tree-row`
-   and `.orca-plan__row`. It is the row of the Attention surface's failed and running lists,
+/* A row, and so `--row-h` tall and never wrapping (RULES.md rule 9), like `.orrery-tree-row`
+   and `.orrery-plan__row`. It is the row of the Attention surface's failed and running lists,
    which are `VirtualList`s — and the virtualiser reads a row's height back off this very
    token (`renderer/src/list/row-height.ts`), so a padded row whose height did not match it
    was a row the window arithmetic was wrong about (#278). Block padding is therefore the
    token's job and not a value of its own; the inline padding stays, because that is the
    row's indent and not its height. */
-.orca-attn__row {
+.orrery-attn__row {
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -1105,11 +1105,11 @@
   border-radius: var(--radius-sm);
   background: var(--surface-base);
 }
-.orca-attn__row--failed {
+.orrery-attn__row--failed {
   border-left-color: var(--status-failed);
 }
 /* type: mono-id */
-.orca-attn__age {
+.orrery-attn__age {
   font-family: var(--font-mono);
   color: var(--ink-secondary);
   font-variant-numeric: tabular-nums;
@@ -1117,11 +1117,11 @@
 
 /* ---------- schedule badge ---------- */
 
-/* A badge is never narrower than its word, for the chip's reason (`.orca-chip` above): a
+/* A badge is never narrower than its word, for the chip's reason (`.orrery-chip` above): a
    minimum beats any width a column hands it, and `flex: none` keeps a row that runs out of
    room from squeezing it. */
 /* type: caption, at medium */
-.orca-badge {
+.orrery-badge {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
@@ -1136,7 +1136,7 @@
 }
 /* A column of schedule badges (`ScheduleBadge`'s `aligned`), on the chip column's terms: a
    floor written as the width, defined once on the shell root, so the settled rows' chips in
-   the same column (`.orca-chip--aligned-schedule`) read the same number rather than a copy.
+   the same column (`.orrery-chip--aligned-schedule`) read the same number rather than a copy.
 
    The floor is the longest schedule word's room plus exactly the badge's other parts. The
    longest word is "waiting on deps", 86.4px of Plex at caption, medium — longer than
@@ -1144,37 +1144,37 @@
    faces, which carry no "0", so `ch` falls back to half an em (6px at caption), and the word
    is 14.4 of those. Fifteen hold every schedule word. As with the chip, `ch` resolves on the
    element that uses the property, so a box that wants this width is set in caption. */
-.orca {
+.orrery {
   --badge-aligned-width: calc(15ch + var(--icon-sm) + var(--space-1) + 2 * var(--space-2) + 2 * var(--stroke-hairline));
 }
-.orca-badge--aligned {
+.orrery-badge--aligned {
   width: var(--badge-aligned-width);
 }
-.orca-badge--ready {
+.orrery-badge--ready {
   color: var(--status-succeeded);
   background: var(--status-succeeded-bg);
 }
-.orca-badge--running {
+.orrery-badge--running {
   color: var(--status-running);
   background: var(--status-running-bg);
 }
-.orca-badge--waiting {
+.orrery-badge--waiting {
   color: var(--status-blocked);
   background: var(--status-blocked-bg);
 }
-.orca-badge--held {
+.orrery-badge--held {
   color: var(--status-held);
   background: var(--status-held-bg);
 }
-.orca-badge--unschedulable {
+.orrery-badge--unschedulable {
   color: var(--status-cancelled);
   background: var(--status-cancelled-bg);
   border-color: var(--status-cancelled);
   border-style: dashed;
 }
 /* The classification's glyph: a badge says its class in shape and word, never in tint
-   alone (RULES.md rule 4), exactly as `.orca-chip__glyph` does for a run status. */
-.orca-badge__glyph {
+   alone (RULES.md rule 4), exactly as `.orrery-chip__glyph` does for a run status. */
+.orrery-badge__glyph {
   font-size: var(--icon-sm);
   line-height: 1;
 }
@@ -1183,7 +1183,7 @@
    after "why" on a classified row and before it on a settled one, whose outcome chip had the
    why beside it — so the links did not line up down the schedule column. */
 /* type: caption */
-.orca-badge__why {
+.orrery-badge__why {
   margin-left: var(--space-2);
   /* It is a <button>: it opens the explanation popover, it does not navigate. */
   border: 0;
@@ -1198,12 +1198,12 @@
 /* ---------- tables ---------- */
 
 /* type: label */
-.orca-table {
+.orrery-table {
   width: 100%;
   border-collapse: collapse;
 }
 /* type: caption, at medium */
-.orca-table th {
+.orrery-table th {
   text-align: left;
   font-weight: 500;
   color: var(--ink-secondary);
@@ -1211,79 +1211,79 @@
   border-bottom: var(--stroke-hairline) solid var(--border-control);
   white-space: nowrap;
 }
-.orca-table td {
+.orrery-table td {
   padding: var(--space-2) var(--space-3);
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
   vertical-align: middle;
 }
-.orca-table tbody tr:hover {
+.orrery-table tbody tr:hover {
   background: var(--surface-hover);
 }
-.orca-table tr[aria-selected="true"] {
+.orrery-table tr[aria-selected="true"] {
   background: var(--surface-selected);
 }
-.orca-table__num {
+.orrery-table__num {
   text-align: right;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
 /* decision matrix */
-.orca-matrix td.orca-matrix__win {
+.orrery-matrix td.orrery-matrix__win {
   background: var(--accent-subtle);
   font-weight: 500;
 }
 /* The recommended column, outlined in accent from its header to its total (#173): its header
    is the control that decides for it, so it is interactive and accent is its colour (rule 5).
    The ground alone was a tint; the outline is what still reads with the hue gone. */
-.orca-matrix th.orca-matrix__win,
-.orca-matrix td.orca-matrix__win {
+.orrery-matrix th.orrery-matrix__win,
+.orrery-matrix td.orrery-matrix__win {
   box-shadow:
     inset var(--stroke-hairline) 0 0 0 var(--accent),
     inset calc(-1 * var(--stroke-hairline)) 0 0 0 var(--accent);
 }
-.orca-matrix th.orca-matrix__win {
+.orrery-matrix th.orrery-matrix__win {
   background: var(--accent-subtle);
 }
-.orca-matrix__score {
+.orrery-matrix__score {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
 }
-.orca-matrix__bar {
+.orrery-matrix__bar {
   height: var(--space-1);
   border-radius: var(--radius-full);
   background: var(--graph-edge);
   display: inline-block;
 }
-.orca-matrix__bar--win {
+.orrery-matrix__bar--win {
   background: var(--accent);
 }
 /* type: mono-id */
-.orca-matrix__w {
+.orrery-matrix__w {
   color: var(--ink-tertiary);
   font-family: var(--font-mono);
 }
 
 /* ---------- risk matrix ---------- */
 
-.orca-risk {
+.orrery-risk {
   border-collapse: collapse;
   table-layout: fixed;
 }
 /* type: caption, at medium */
-.orca-risk th {
+.orrery-risk th {
   font-weight: 500;
   color: var(--ink-secondary);
   padding: var(--space-1) var(--space-2);
   text-align: center;
   border: 0;
 }
-.orca-risk th.orca-risk__rowhead {
+.orrery-risk th.orrery-risk__rowhead {
   text-align: right;
   width: var(--col-matrix-axis);
 }
-.orca-risk td {
+.orrery-risk td {
   border: var(--stroke-hairline) solid var(--surface-base);
   /* A fixed plot area rather than a row, so neither of these follows --row-h. */
   height: var(--risk-cell-height);
@@ -1295,16 +1295,16 @@
   vertical-align: top;
   position: relative;
 }
-.orca-risk__cell--low {
+.orrery-risk__cell--low {
   background: var(--risk-low);
 }
-.orca-risk__cell--moderate {
+.orrery-risk__cell--moderate {
   background: var(--risk-moderate);
 }
-.orca-risk__cell--high {
+.orrery-risk__cell--high {
   background: var(--risk-high);
 }
-.orca-risk__cell--severe {
+.orrery-risk__cell--severe {
   background: var(--risk-severe);
   /* Rule 4 hatches the top band so severity is never carried by colour alone, which makes
      this geometry rather than decoration — hence a token and not the exemption #244 offered.
@@ -1317,7 +1317,7 @@
   );
 }
 /* type: mono-id */
-.orca-risk__score {
+.orrery-risk__score {
   position: absolute;
   top: var(--space-0-5);
   right: var(--space-1);
@@ -1325,7 +1325,7 @@
   color: var(--ink-secondary);
 }
 /* type: caption */
-.orca-risk__pin {
+.orrery-risk__pin {
   display: block;
   margin-bottom: var(--space-0-5);
   background: var(--surface-raised);
@@ -1346,7 +1346,7 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.orca-risk__appetite {
+.orrery-risk__appetite {
   outline: var(--stroke-rail) solid var(--status-failed);
   outline-offset: calc(-1 * var(--space-0-5));
 }
@@ -1375,7 +1375,7 @@
    8px it is 100px and the box would be the next step, 112px — every node on every graph a
    sixth taller for 4px of air. Anything that adds to the sum now costs a whole step;
    `renderer/test/graph-node-box.test.tsx` adds it up from the tokens and says so. */
-.orca-node {
+.orrery-node {
   display: inline-flex;
   flex-direction: column;
   justify-content: center;
@@ -1391,7 +1391,7 @@
 /* One line. A plugin's `custom:` kind can be wider than the box; it is cut at its end rather
    than pushing the name down, the way the editor's node list cuts it. */
 /* type: eyebrow */
-.orca-node__kind {
+.orrery-node__kind {
   display: flex;
   align-items: center;
   gap: var(--space-1);
@@ -1403,7 +1403,7 @@
 }
 /* The kind's word, in an element of its own because `text-overflow` does not reach the
    anonymous box a flex container puts bare text in. */
-.orca-node__kind-label {
+.orrery-node__kind-label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1413,7 +1413,7 @@
    a word wider than the whole box, which would otherwise run off the first line with no mark
    that it had; either way the cut is at the end and the start of the name stays whole. */
 /* type: mono-strong */
-.orca-node__name {
+.orrery-node__name {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -1428,7 +1428,7 @@
    rather than characters, so there is no bundled face for them and no glyph token. Its stroke
    is the brand book's for inline icons, `stroke-icon`, as the canvas controls' is: the hairline
    is a separator's width, and a 1px diamond or gate beside 12px type read as a sketch of one. */
-.orca-node__icon {
+.orrery-node__icon {
   width: var(--icon-md);
   height: var(--icon-md);
   flex: none;
@@ -1437,11 +1437,11 @@
   stroke-linecap: round;
 }
 /* One line: the status chip, then the facts — "attempt 2", "3 nested graphs", "open · on a
-   cycle". The chip never shrinks (`.orca-chip`) and nor do the facts before the last; the
+   cycle". The chip never shrinks (`.orrery-chip`) and nor do the facts before the last; the
    last is the one that gives way, cut at its end, so the line keeps its start and the whole
    of it is in the meta line's `title`. */
 /* type: caption */
-.orca-node__meta {
+.orrery-node__meta {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -1451,12 +1451,12 @@
   white-space: nowrap;
   color: var(--ink-secondary);
 }
-.orca-node__fact {
+.orrery-node__fact {
   flex: none;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.orca-node__fact:last-child {
+.orrery-node__fact:last-child {
   flex-shrink: 1;
   min-width: 0;
 }
@@ -1464,120 +1464,120 @@
    their height: at the full box a full radius draws a lozenge three times the height of the
    word in it, the heaviest shape on a canvas where these two are the lightest marks. The
    canvas centres a pill in its slot, so its middle is the slot's and its edges meet it there. */
-.orca-node--start,
-.orca-node--end {
+.orrery-node--start,
+.orrery-node--end {
   border-radius: var(--radius-full);
   min-width: 0;
   height: auto;
   max-height: var(--node-h);
   align-items: center;
 }
-.orca-node--decision {
+.orrery-node--decision {
   border-style: solid;
   border-color: var(--border-strong);
 }
-.orca-node--gate {
+.orrery-node--gate {
   border-color: var(--status-waiting);
 }
-.orca-node--parallel {
+.orrery-node--parallel {
   /* The sheet stacked behind a parallel node, offset by the sliver of it that shows — which is
      a mark's thickness — and edged with one hairline like every other container. */
   box-shadow:
     var(--mark-sm) var(--mark-sm) 0 0 var(--surface-base),
     var(--mark-sm) var(--mark-sm) 0 var(--stroke-hairline) var(--border-control);
 }
-.orca-node--subworkflow {
+.orrery-node--subworkflow {
   border-style: double;
   border-width: var(--stroke-double);
 }
-.orca-node--loop {
+.orrery-node--loop {
   border-style: dashed;
 }
-.orca-node--ran {
+.orrery-node--ran {
   border-color: var(--border-strong);
   border-width: var(--stroke-edge-active);
 }
-.orca-node--current {
+.orrery-node--current {
   border-color: var(--status-running);
   border-width: var(--stroke-edge-active);
   background: var(--status-running-bg);
 }
-.orca-node--waiting {
+.orrery-node--waiting {
   border-color: var(--status-waiting);
   border-width: var(--stroke-edge-active);
   background: var(--status-waiting-bg);
 }
-.orca-node--failed {
+.orrery-node--failed {
   border-color: var(--status-failed);
   border-width: var(--stroke-edge-active);
   background: var(--status-failed-bg);
 }
-.orca-node--untaken {
+.orrery-node--untaken {
   opacity: var(--opacity-untaken);
 }
-.orca-edge {
+.orrery-edge {
   stroke: var(--graph-edge);
   stroke-width: var(--stroke-hairline);
   fill: none;
 }
-.orca-edge--active {
+.orrery-edge--active {
   stroke: var(--graph-edge-active);
   stroke-width: var(--stroke-edge-active);
 }
-.orca-edge--untaken {
+.orrery-edge--untaken {
   stroke: var(--graph-edge);
   opacity: var(--opacity-untaken);
   stroke-dasharray: var(--stroke-dash-untaken);
 }
 /* type: mono-id */
-.orca-edge__label {
+.orrery-edge__label {
   font-family: var(--font-mono);
   fill: var(--ink-secondary);
 }
 
-.orca-dep {
+.orrery-dep {
   border-radius: var(--radius-md);
 }
-.orca-dep--blocks {
+.orrery-dep--blocks {
   border-color: var(--status-blocked);
 }
-.orca-dep--satisfied {
+.orrery-dep--satisfied {
   border-color: var(--status-succeeded);
 }
-.orca-dep--waived {
+.orrery-dep--waived {
   border-style: dashed;
   color: var(--ink-secondary);
 }
-.orca-dep--failed {
+.orrery-dep--failed {
   border-color: var(--status-failed);
 }
-.orca-dep--open {
+.orrery-dep--open {
   border-color: var(--border-control);
 }
 
 /* Dependency edges on the plan graph (#171). Kind is the stroke (semantics `dependencyKind`:
    blocks solid, soft dashed, informs dotted) and state is the colour (`dependencyState`), so
    the two facts never share a channel (rule 4). */
-.orca-dep-edge--soft {
+.orrery-dep-edge--soft {
   stroke-dasharray: var(--stroke-dash-soft);
 }
-.orca-dep-edge--informs {
+.orrery-dep-edge--informs {
   stroke-dasharray: var(--stroke-dash-informs);
   stroke-linecap: round;
 }
-.orca-dep-edge--open,
-.orca-dep-edge--waived {
+.orrery-dep-edge--open,
+.orrery-dep-edge--waived {
   stroke: var(--graph-edge);
 }
-.orca-dep-edge--satisfied {
+.orrery-dep-edge--satisfied {
   stroke: var(--graph-edge-active);
 }
-.orca-dep-edge--failed {
+.orrery-dep-edge--failed {
   stroke: var(--status-failed);
 }
 /* A `blocks` edge on a cycle: nothing on it can ever start. Heavier as well as coloured, so
    it still stands out with the hue gone. */
-.orca-dep-edge--cycle {
+.orrery-dep-edge--cycle {
   stroke: var(--status-failed);
   stroke-width: var(--stroke-edge-active);
 }
@@ -1594,7 +1594,7 @@
 
    Neither track has a content minimum. A bare `1fr` is `minmax(auto, 1fr)`, so whatever sat
    in it — the roles, which span it — could hold the card's grid open wider than the card. */
-.orca-agent {
+.orrery-agent {
   display: grid;
   grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr);
   gap: var(--space-2) var(--space-3);
@@ -1607,14 +1607,14 @@
 /* Never contacted since the daemon started — health is tracked in process and not persisted
    (#222), so this is the honest state of every agent on a fresh daemon. It is drawn as a
    quieter card rather than a worse one: nothing is known, which is not the same as bad. */
-.orca-agent--unknown {
+.orrery-agent--unknown {
   border-style: dashed;
   color: var(--ink-secondary);
 }
-.orca-agent--degraded {
+.orrery-agent--degraded {
   border-color: var(--status-waiting);
 }
-.orca-agent--down {
+.orrery-agent--down {
   border-color: var(--status-failed);
   background: var(--status-failed-bg);
 }
@@ -1622,29 +1622,29 @@
    together and the card's tinted border is the third channel. The values are the ones
    `AGENT_HEALTH_PRESENTATION` names, so the two cannot drift (#278).
    type: caption */
-.orca-agent__health {
+.orrery-agent__health {
   display: inline-flex;
   align-items: baseline;
   gap: var(--space-1);
   white-space: nowrap;
 }
-.orca-agent__health--unknown {
+.orrery-agent__health--unknown {
   color: var(--ink-tertiary);
 }
-.orca-agent__health--ok {
+.orrery-agent__health--ok {
   color: var(--status-succeeded);
 }
-.orca-agent__health--degraded {
+.orrery-agent__health--degraded {
   color: var(--status-waiting);
 }
-.orca-agent__health--down {
+.orrery-agent__health--down {
   color: var(--status-failed);
 }
 /* Never wrapped, because an id broken across two lines is two ids. Only a name wider than the
    whole card truncates, and then at its end (rule 8's verbatim, the brand book's "truncate at
    the end"), with the whole id in the element's title and the card's accessible name. */
 /* type: mono-strong */
-.orca-agent__name {
+.orrery-agent__name {
   font-family: var(--font-mono);
   font-weight: 500;
   overflow: hidden;
@@ -1654,21 +1654,21 @@
 /* Set against the card's far edge, and the part of the header that gives way: it truncates
    at its end, whole in its title. */
 /* type: caption */
-.orca-agent__host {
+.orrery-agent__host {
   color: var(--ink-secondary);
   text-align: end;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Where the roles sit, under the name. How they lay out is `.orca-chips`, which the markup
+/* Where the roles sit, under the name. How they lay out is `.orrery-chips`, which the markup
    composes with this: a run of them wraps inside the card rather than running past it. A card
    is not a row, so it may take another line (rule 9 is about rows). */
-.orca-agent__roles {
+.orrery-agent__roles {
   grid-column: 2 / -1;
 }
 /* type: caption */
-.orca-agent__claim {
+.orrery-agent__claim {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
@@ -1678,7 +1678,7 @@
   color: var(--ink-secondary);
 }
 /* type: mono-id */
-.orca-agent__metric {
+.orrery-agent__metric {
   font-family: var(--font-mono);
   color: var(--ink-secondary);
   font-variant-numeric: tabular-nums;
@@ -1692,7 +1692,7 @@
    column wider than its container. The run summary's variables did, and scrolled the step
    detail pane sideways. The value's own box is what wraps or truncates it; the column is the
    column's share of the width and never its content's. */
-.orca-field {
+.orrery-field {
   display: grid;
   grid-template-columns: var(--col-label) minmax(0, 1fr);
   gap: var(--space-3);
@@ -1701,7 +1701,7 @@
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
 }
 /* type: label-strong */
-.orca-field__label {
+.orrery-field__label {
   font-weight: 500;
   /* Held to its column, so a long key beneath it truncates rather than widening the label. */
   min-width: 0;
@@ -1711,7 +1711,7 @@
   padding-top: calc((var(--control-md) - var(--text-label-line-height)) / 2);
 }
 /* type: mono-id */
-.orca-field__path {
+.orrery-field__path {
   font-family: var(--font-mono);
   color: var(--ink-tertiary);
   display: block;
@@ -1723,25 +1723,25 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.orca-field__control {
+.orrery-field__control {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   min-width: 0;
 }
 /* type: body. A boolean setting (#1363): a native switch and its On or Off beside it. */
-.orca-field__switch {
+.orrery-field__switch {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   color: var(--ink-primary);
 }
-.orca-field__switch > input {
+.orrery-field__switch > input {
   margin: 0;
   accent-color: var(--accent);
 }
 /* type: mono-body */
-.orca-input {
+.orrery-input {
   height: var(--control-md);
   padding: 0 var(--space-2);
   border: var(--stroke-hairline) solid var(--border-control);
@@ -1750,22 +1750,22 @@
   color: var(--ink-primary);
   font-family: var(--font-mono);
 }
-.orca-input:hover {
+.orrery-input:hover {
   border-color: var(--border-strong);
 }
-.orca-input--invalid {
+.orrery-input--invalid {
   border-color: var(--status-failed);
 }
 /* type: caption */
-.orca-field__help {
+.orrery-field__help {
   color: var(--ink-secondary);
 }
 /* type: caption */
-.orca-field__error {
+.orrery-field__error {
   color: var(--status-failed);
 }
 /* type: mono-id */
-.orca-field__raw {
+.orrery-field__raw {
   align-self: start;
   font-family: var(--font-mono);
   color: var(--accent);
@@ -1777,7 +1777,7 @@
   padding: 0;
 }
 /* type: mono-log */
-.orca-yaml {
+.orrery-yaml {
   background: var(--surface-sunken);
   border-radius: var(--radius-sm);
   padding: var(--space-2) var(--space-3);
@@ -1785,16 +1785,16 @@
   white-space: pre;
   overflow-x: auto;
 }
-.orca-yaml__key {
+.orrery-yaml__key {
   color: var(--status-running);
 }
-.orca-yaml__str {
+.orrery-yaml__str {
   color: var(--status-succeeded);
 }
-.orca-yaml__cm {
+.orrery-yaml__cm {
   color: var(--ink-tertiary);
 }
-.orca-yaml__hl {
+.orrery-yaml__hl {
   background: var(--accent-subtle);
   display: inline-block;
   width: 100%;
@@ -1802,7 +1802,7 @@
 
 /* ---------- a name and its value ---------- */
 
-/* `KeyValueList`: names and the values ORCA holds under them, read in a detail pane — a
+/* `KeyValueList`: names and the values Orrery holds under them, read in a detail pane — a
    run's variables, a node's configuration, the variables a launch will send. One display,
    so the three read alike. It is the inspector field's geometry without its control: the
    name in the inspector's narrower label column, the value beside it, a hairline under each.
@@ -1813,10 +1813,10 @@
    thing in it that cannot break: one long unbroken value then set the column, and the pane,
    wider than the pane. The list is not a list of rows (rule 9): an item is as tall as its
    value, and every machine string in it breaks inside itself rather than running past it. */
-.orca-kv {
+.orrery-kv {
   margin: 0;
 }
-.orca-kv__item {
+.orrery-kv__item {
   display: grid;
   grid-template-columns: var(--col-label-narrow) minmax(0, 1fr);
   gap: var(--space-2);
@@ -1824,43 +1824,43 @@
   padding: var(--space-2) 0;
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
 }
-/* The name is an identifier ORCA produced — a variable, a config key — so it is mono (rule 8),
+/* The name is an identifier Orrery produced — a variable, a config key — so it is mono (rule 8),
    at the label's 12/16 so the switch from `caption` moved nothing, and medium so it is told
    from the mono value beside it by more than position. Inset to sit on the first line of a
    `mono-body` value. Its column is fixed, so a name longer than the column breaks rather
    than widening it: between its words where it has them (the component marks each camelCase
    hump with a `<wbr>`), and inside a word only where it does not. */
 /* type: mono-id */
-.orca-kv__name {
+.orrery-kv__name {
   margin: 0;
   padding-top: var(--space-1);
   font-family: var(--font-mono);
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.orca-kv__value {
+.orrery-kv__value {
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 /* type: mono-body */
-.orca-kv__value--line {
+.orrery-kv__value--line {
   font-family: var(--font-mono);
 }
 /* A value the caller may not show, said in a word. The interface speaking, so sans; and the
    name's 12/16 box and inset, so the two sit on one line. */
 /* type: caption */
-.orca-kv__value--withheld {
+.orrery-kv__value--withheld {
   padding-top: var(--space-1);
   color: var(--ink-secondary);
 }
-/* An object or an array is a block of indented JSON in a `.orca-well`, under its name across
+/* An object or an array is a block of indented JSON in a `.orrery-well`, under its name across
    the list's whole width rather than in the value column, which at a pane's narrowest is too
    few characters wide for one indented key. */
-.orca-kv__item--block {
+.orrery-kv__item--block {
   grid-template-columns: minmax(0, 1fr);
 }
-.orca-kv__item--block > .orca-kv__value {
+.orrery-kv__item--block > .orrery-kv__value {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
@@ -1877,7 +1877,7 @@
    through the well's bottom padding as the top half of a line. `clip` rather than `hidden`
    also leaves the well something that is not a scroll container, so nothing can scroll a
    value inside its own box while it is closed. */
-.orca-kv__well--clamped {
+.orrery-kv__well--clamped {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 8;
@@ -1885,19 +1885,19 @@
   overflow-clip-margin: content-box;
 }
 /* Show all / Show less: under the block, at its start — it is about the block, not the pane. */
-.orca-kv__more {
+.orrery-kv__more {
   align-self: flex-start;
 }
 
 /* ---------- artifact panel ---------- */
 
-.orca-artifact {
+.orrery-artifact {
   display: flex;
   flex-direction: column;
   height: 100%;
   background: var(--surface-base);
 }
-.orca-artifact__head {
+.orrery-artifact__head {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -1905,11 +1905,11 @@
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
 }
 /* type: mono-strong */
-.orca-artifact__name {
+.orrery-artifact__name {
   font-family: var(--font-mono);
   font-weight: 500;
 }
-.orca-vers {
+.orrery-vers {
   display: inline-flex;
   align-items: center;
   border: var(--stroke-hairline) solid var(--border-control);
@@ -1917,7 +1917,7 @@
   overflow: hidden;
 }
 /* type: mono-id */
-.orca-vers__btn {
+.orrery-vers__btn {
   /* The group is the pointer target; a segment is a division of it, so control-xs is the one
      rung permitted below hit-min and only here (#244). */
   height: var(--control-xs);
@@ -1928,43 +1928,43 @@
   font-family: var(--font-mono);
   cursor: pointer;
 }
-.orca-vers__btn + .orca-vers__btn {
+.orrery-vers__btn + .orrery-vers__btn {
   border-left: var(--stroke-hairline) solid var(--border-hairline);
 }
-.orca-vers__btn[aria-pressed="true"] {
+.orrery-vers__btn[aria-pressed="true"] {
   background: var(--accent-subtle);
   color: var(--accent);
   font-weight: 500;
 }
 /* type: caption */
-.orca-artifact__prov {
+.orrery-artifact__prov {
   padding: var(--space-2) var(--space-3);
   color: var(--ink-secondary);
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
   background: var(--surface-canvas);
 }
 /* type: mono-body */
-.orca-artifact__body {
+.orrery-artifact__body {
   padding: var(--space-3);
   overflow: auto;
   font-family: var(--font-mono);
   max-width: var(--measure-prose);
 }
-.orca-diff__line {
+.orrery-diff__line {
   display: block;
   padding: 0 var(--space-2);
   white-space: pre-wrap;
 }
-.orca-diff__line--add {
+.orrery-diff__line--add {
   background: var(--diff-add-bg);
 }
-.orca-diff__line--del {
+.orrery-diff__line--del {
   background: var(--diff-remove-bg);
 }
 
 /* ---------- shell ---------- */
 
-.orca-window {
+.orrery-window {
   display: grid;
   /* The chrome's min-content width must not widen the single surface column
      beyond a narrow/zoomed viewport. Surfaces own their bounded scroll regions. */
@@ -1979,7 +1979,7 @@
   background: var(--surface-canvas);
 }
 /* type: label */
-.orca-titlebar {
+.orrery-titlebar {
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -1998,17 +1998,17 @@
   overflow: clip;
   overflow-clip-margin: content-box;
 }
-.orca-titlebar [data-app-region="no-drag"] {
+.orrery-titlebar [data-app-region="no-drag"] {
   -webkit-app-region: no-drag;
 }
-.orca-titlebar[data-platform="darwin"] {
+.orrery-titlebar[data-platform="darwin"] {
   padding-left: var(--titlebar-inset-traffic-lights);
 }
 /* On Windows the caption buttons' room is the one the OS reports for the overlay
    (`titlebar-area-*`), which follows the display scale and the page zoom; the token is the
    fallback where the overlay reports nothing. A fixed inset was right at 100% and short of
    the buttons once the page was zoomed (#1559). */
-.orca-titlebar[data-platform="win32"] {
+.orrery-titlebar[data-platform="win32"] {
   padding-right: calc(
     100vw - env(titlebar-area-x, 0vw) - env(titlebar-area-width, calc(100vw - var(--titlebar-inset-caption-buttons)))
   );
@@ -2016,10 +2016,10 @@
 /* A narrow bar (a small window, or a large display scale or zoom) stops drawing the palette
    button's word and keeps its shortcut chip (#1559). The word stays in the button's name, so a
    screen reader still hears "Commands": it is taken out of the flow and given no box, the way
-   `.orca-visually-hidden` does it, rather than `display: none`. The brand and the waiting pill
+   `.orrery-visually-hidden` does it, rather than `display: none`. The brand and the waiting pill
    never give way. */
 @container titlebar (max-width: 30em) {
-  .orca-titlebar__palette-word {
+  .orrery-titlebar__palette-word {
     position: absolute;
     inset-block-start: 0;
     inset-inline-start: 0;
@@ -2031,13 +2031,13 @@
   }
 }
 /* type: label-strong, over-weighted and tracked out for the brand mark */
-.orca-titlebar__brand {
+.orrery-titlebar__brand {
   flex: none;
   font-weight: 600;
   letter-spacing: 0.04em;
 }
 /* type: caption, at medium */
-.orca-titlebar__attn {
+.orrery-titlebar__attn {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
@@ -2055,11 +2055,11 @@
   min-width: max-content;
 }
 /* type: mono-id */
-.orca-statusbar {
+.orrery-statusbar {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  /* A bar is one line; the read-only reason is what gives way (`.orca-truncate`). */
+  /* A bar is one line; the read-only reason is what gives way (`.orrery-truncate`). */
   white-space: nowrap;
   min-width: 0;
   min-height: var(--bar-status);
@@ -2074,12 +2074,12 @@
    the default and a dragged width is an override of it, never a second default. The `auto`
    tracks are the splitters, which are absent below their breakpoints — the collapsed rule
    below goes back to two tracks because nothing is there to size. */
-.orca-body {
+.orrery-body {
   display: grid;
   grid-template-columns: var(--pane-sidebar, var(--sidebar-width)) auto minmax(0, 1fr);
   min-height: 0;
 }
-.orca-body--panel {
+.orrery-body--panel {
   grid-template-columns: var(--pane-sidebar, var(--sidebar-width)) auto minmax(0, 1fr) auto var(
       --pane-panel,
       var(--panel-width)
@@ -2090,10 +2090,10 @@
    dragged width that does not fight it — the collapsed track ignores `--pane-sidebar`, and
    `App` renders no splitter to drag. The hairline is the sidebar's again while there is no
    splitter to draw it. */
-.orca-body[data-sidebar="collapsed"] {
+.orrery-body[data-sidebar="collapsed"] {
   grid-template-columns: var(--sidebar-width-collapsed) minmax(0, 1fr);
 }
-.orca-body[data-sidebar="collapsed"] .orca-sidebar {
+.orrery-body[data-sidebar="collapsed"] .orrery-sidebar {
   border-right: var(--stroke-hairline) solid var(--border-hairline);
   /* Icons only, so nothing in it is wider than the track: no sideways scrollbar under the
      glyphs (#1112). */
@@ -2101,17 +2101,17 @@
 }
 /* The "Surfaces" heading does not fit an icon-wide track and was cut to "SURFAC" (#1112). The
    nav keeps its accessible name, `aria-label="Surfaces"`, so the heading goes with the labels. */
-.orca-body[data-sidebar="collapsed"] .orca-sidebar > .orca-eyebrow {
+.orrery-body[data-sidebar="collapsed"] .orrery-sidebar > .orrery-eyebrow {
   display: none;
 }
 /* Below the panel breakpoint (BREAKPOINTS['bp-panel-overlay']): the panel floats over the
    primary pane instead of taking a grid column. Its width is the token's, for the same
    reason — an overlay is the layout the window is too narrow for, so it is not a boundary a
    person is offered. */
-.orca-body[data-panel="overlay"] {
+.orrery-body[data-panel="overlay"] {
   position: relative;
 }
-.orca-body[data-panel="overlay"] .orca-panel {
+.orrery-body[data-panel="overlay"] .orrery-panel {
   position: absolute;
   inset-block: 0;
   right: 0;
@@ -2134,64 +2134,64 @@
    The line is centred in the gutter and thickens to the rail width on hover and through a
    drag, which is the whole of the affordance: accent means interactive (rule 5), and a
    boundary a person is holding is as interactive as it gets. */
-.orca-splitter {
+.orrery-splitter {
   position: relative;
   /* A grid item takes its `auto` track and a flex item would otherwise shrink out of it: the
-     workflow inspector's boundary sits in a flex row (`.orca-wf__body`), the other four in
+     workflow inspector's boundary sits in a flex row (`.orrery-wf__body`), the other four in
      grids, and one class has to hold its thickness in both. */
   flex: none;
   border: none;
   padding: 0;
   background: none;
   /* A drag is the pointer's, so the browser must not also read it as a scroll or a pan —
-     including the canvas pan of an `.orca-wfcanvas__viewport` next door. */
+     including the canvas pan of an `.orrery-wfcanvas__viewport` next door. */
   touch-action: none;
 }
-.orca-splitter::after {
+.orrery-splitter::after {
   content: "";
   position: absolute;
   background: var(--border-hairline);
 }
-.orca-splitter[aria-orientation="vertical"] {
+.orrery-splitter[aria-orientation="vertical"] {
   width: var(--splitter-thickness);
   cursor: col-resize;
 }
-.orca-splitter[aria-orientation="vertical"]::after {
+.orrery-splitter[aria-orientation="vertical"]::after {
   inset-block: 0;
   left: 50%;
   width: var(--stroke-hairline);
   transform: translateX(-50%);
 }
-.orca-splitter[aria-orientation="horizontal"] {
+.orrery-splitter[aria-orientation="horizontal"] {
   height: var(--splitter-thickness);
   cursor: row-resize;
 }
-.orca-splitter[aria-orientation="horizontal"]::after {
+.orrery-splitter[aria-orientation="horizontal"]::after {
   inset-inline: 0;
   top: 50%;
   height: var(--stroke-hairline);
   transform: translateY(-50%);
 }
-.orca-splitter:hover::after,
-.orca-splitter[data-dragging]::after,
-.orca-splitter:focus-visible::after {
+.orrery-splitter:hover::after,
+.orrery-splitter[data-dragging]::after,
+.orrery-splitter:focus-visible::after {
   background: var(--accent);
 }
-.orca-splitter[aria-orientation="vertical"]:hover::after,
-.orca-splitter[aria-orientation="vertical"][data-dragging]::after {
+.orrery-splitter[aria-orientation="vertical"]:hover::after,
+.orrery-splitter[aria-orientation="vertical"][data-dragging]::after {
   width: var(--stroke-rail);
 }
-.orca-splitter[aria-orientation="horizontal"]:hover::after,
-.orca-splitter[aria-orientation="horizontal"][data-dragging]::after {
+.orrery-splitter[aria-orientation="horizontal"]:hover::after,
+.orrery-splitter[aria-orientation="horizontal"][data-dragging]::after {
   height: var(--stroke-rail);
 }
-.orca-sidebar {
+.orrery-sidebar {
   background: var(--surface-canvas);
   padding: var(--space-2);
   overflow: auto;
 }
 /* type: label */
-.orca-nav {
+.orrery-nav {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -2205,34 +2205,34 @@
   color: var(--ink-secondary);
   cursor: default;
 }
-.orca-nav:hover {
+.orrery-nav:hover {
   background: var(--surface-hover);
 }
-.orca-nav--active {
+.orrery-nav--active {
   background: var(--accent-subtle);
   color: var(--accent);
   font-weight: 500;
 }
-.orca-nav__glyph {
+.orrery-nav__glyph {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
   width: var(--icon-md);
 }
-.orca-body[data-sidebar="collapsed"] .orca-nav {
+.orrery-body[data-sidebar="collapsed"] .orrery-nav {
   justify-content: center;
 }
-.orca-body[data-sidebar="collapsed"] .orca-nav__label,
-.orca-body[data-sidebar="collapsed"] .orca-nav__count {
+.orrery-body[data-sidebar="collapsed"] .orrery-nav__label,
+.orrery-body[data-sidebar="collapsed"] .orrery-nav__count {
   display: none;
 }
 /* type: mono-id */
-.orca-nav__count {
+.orrery-nav__count {
   margin-left: auto;
   font-family: var(--font-mono);
 }
-.orca-nav__count--waiting {
+.orrery-nav__count--waiting {
   color: var(--status-waiting);
   font-weight: 500;
 }
@@ -2246,7 +2246,7 @@
    No border on either side: both of the pane's boundaries are splitters now and a splitter
    draws the hairline (#276). The one that was here was drawn whether or not the panel was
    open, so with the dock shut it was a line against the window edge. */
-.orca-main {
+.orrery-main {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -2256,32 +2256,32 @@
 /* The dock: a head that stays put over a body that scrolls. `overflow: hidden` here is the
    clip that keeps the enter animation and the overlay's shadow inside the column — it is
    not a scroll region, and before #275 it was the reason a panel body taller than the
-   window simply disappeared. The scroll is `.orca-panel__body`'s, one level in, so whatever
+   window simply disappeared. The scroll is `.orrery-panel__body`'s, one level in, so whatever
    a surface hands the dock scrolls without knowing it is in a dock. */
-.orca-panel {
+.orrery-panel {
   display: flex;
   flex-direction: column;
   background: var(--surface-base);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  animation: orca-panel-enter var(--duration-medium) var(--ease-entrance);
+  animation: orrery-panel-enter var(--duration-medium) var(--ease-entrance);
 }
 /* A bar is its height and nothing else: scoped to the dock rather than written on
-   `.orca-pane__head`, which is also the virtual list's sticky context header and is not a
+   `.orrery-pane__head`, which is also the virtual list's sticky context header and is not a
    flex item there. */
-.orca-panel > .orca-pane__head {
+.orrery-panel > .orrery-pane__head {
   flex: none;
 }
 /* The one scroll region in the dock, and the reason a surface's panel content needs none of
-   its own. A block rather than a flex column: `.orca-artifact` is `height: 100%` and reads
+   its own. A block rather than a flex column: `.orrery-artifact` is `height: 100%` and reads
    that off this box, and a panel body that is a stack of prose should size to its prose. */
-.orca-panel__body {
+.orrery-panel__body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
 }
-@keyframes orca-panel-enter {
+@keyframes orrery-panel-enter {
   from {
     opacity: 0;
     transform: translateX(var(--space-2));
@@ -2293,7 +2293,7 @@
 }
 
 /* object header */
-.orca-objhead {
+.orrery-objhead {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -2303,11 +2303,11 @@
 }
 /* The mode control and the actions keep their width; the trail takes what is left and is
    the one thing in the header that gives way (`ui/crumb-elision.ts`). */
-.orca-objhead > * {
+.orrery-objhead > * {
   flex: none;
 }
 /* type: label */
-.orca-crumb {
+.orrery-crumb {
   display: inline-flex;
   align-items: baseline;
   gap: var(--space-1);
@@ -2326,39 +2326,39 @@
    fold has (the order is `ui/crumb-elision.ts`'s). The type label, the id token and the
    version beside it are `flex: none`: a tail cut short is a different id. Its type is the
    crumb's. */
-.orca-crumb__name {
+.orrery-crumb__name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.orca-crumb--current {
+.orrery-crumb--current {
   color: var(--ink-primary);
   font-weight: 500;
   cursor: default;
 }
 /* type: eyebrow */
-.orca-crumb__type {
+.orrery-crumb__type {
   flex: none;
   white-space: nowrap;
   text-transform: uppercase;
   color: var(--ink-tertiary);
 }
 /* type: mono-id — the run's workflow and the version it is pinned to, `ai-sdlc v11` (#177) */
-.orca-crumb__version {
+.orrery-crumb__version {
   flex: none;
   white-space: nowrap;
   color: var(--ink-secondary);
 }
 /* type: caption */
-.orca-crumb__sep {
+.orrery-crumb__sep {
   flex: none;
   color: var(--ink-tertiary);
 }
 /* The trail is an <ol>; the crumbs carry their own separators. It takes the header's room
    from zero, so its width *is* the room the crumbs have — which is what is measured to
    decide what folds into `…`. Not a clip: a crumb's menu hangs out of it. */
-.orca-objhead__trail {
+.orrery-objhead__trail {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
@@ -2366,13 +2366,13 @@
   padding: 0;
   list-style: none;
 }
-.orca-objhead > .orca-objhead__trail {
+.orrery-objhead > .orrery-objhead__trail {
   flex: 1 1 0;
   min-width: 0;
 }
 /* One crumb and the counterpart menu it opens; the menu is positioned against this. A crumb
    keeps its width: what gives way first is the middle of the trail, folded into `…`. */
-.orca-objhead__crumb {
+.orrery-objhead__crumb {
   position: relative;
   display: inline-flex;
   align-items: baseline;
@@ -2383,15 +2383,15 @@
    header names that object whole (its selected row, its detail pane), and the root may be
    named nowhere else; one cut name also means no crumb is ever squeezed past what its name
    can give. */
-.orca-objhead__crumb--current {
+.orrery-objhead__crumb--current {
   flex: 0 1 auto;
   min-width: 0;
 }
-.orca-objhead__crumb > .orca-menu-anchor {
+.orrery-objhead__crumb > .orrery-menu-anchor {
   flex: none;
 }
 /* type: label */
-.orca-objhead__elision {
+.orrery-objhead__elision {
   display: inline-flex;
   justify-content: center;
   /* A glyph is narrower than a pointer target; the control is not. */
@@ -2404,18 +2404,18 @@
 }
 /* A crumb and the `…` are <button>s, which take the user agent's font rather than the page's,
    so each needs a font reset — and the reset is here, inside `:where()`, rather than in their
-   rules. A `font: inherit` in `.orca-crumb` had a class's specificity and came later in the
-   cascade than tokens.css, so it beat the `orca-text-label` on the same element and every
+   rules. A `font: inherit` in `.orrery-crumb` had a class's specificity and came later in the
+   cascade than tokens.css, so it beat the `orrery-text-label` on the same element and every
    crumb, the `…` with them, was the shell's 14/20 body instead of the 13/18 label it is
    noted as. At zero specificity the reset still beats the user agent, as any author rule
    does, and loses to the type class, which is the order wanted. */
-:where(.orca-crumb, .orca-objhead__elision) {
+:where(.orrery-crumb, .orrery-objhead__elision) {
   font: inherit;
 }
 /* Where the header measures what it would take to unfold: the folded crumbs and a `…`, laid
    out at their natural width, unseen and out of reach (`inert`, `aria-hidden`). The box is
    empty-sized and clips, so a row wider than the pane scrolls nothing. */
-.orca-objhead__measure {
+.orrery-objhead__measure {
   position: absolute;
   width: 0;
   height: 0;
@@ -2423,7 +2423,7 @@
   visibility: hidden;
   pointer-events: none;
 }
-.orca-objhead__measure-row {
+.orrery-objhead__measure-row {
   display: flex;
   width: max-content;
   margin: 0;
@@ -2432,7 +2432,7 @@
 }
 /* The disclosure is the crumb separator turned a quarter: the bundled symbol face carries
    ▸ and no downward triangle, and an unbundled glyph falls back per platform. */
-.orca-crumb__more {
+.orrery-crumb__more {
   border: 0;
   background: none;
   padding: 0;
@@ -2441,12 +2441,12 @@
   cursor: pointer;
   line-height: 1;
 }
-.orca-crumb__more > span {
+.orrery-crumb__more > span {
   display: inline-block;
   transform: rotate(90deg);
 }
-.orca-crumb__more:hover,
-.orca-crumb__more[aria-expanded="true"] {
+.orrery-crumb__more:hover,
+.orrery-crumb__more[aria-expanded="true"] {
   color: var(--accent);
 }
 
@@ -2456,17 +2456,17 @@
    pair is for. It stood on `surface-overlay` until the design-conformance review — the scrim
    token, a translucent wash that is meant to sit *behind* a modal and never carry text — so
    every menu in the app was see-through grey and the list under it showed through its items.
-   The two scrims below (`.orca-dialog-layer`, `.orca-palette-layer`) are the only grounds
+   The two scrims below (`.orrery-dialog-layer`, `.orrery-palette-layer`) are the only grounds
    that token is for. */
 
 /* The trigger and its popover. The menu is positioned against this, so any control can
    carry one without the surface around it needing a stacking context of its own. */
-.orca-menu-anchor {
+.orrery-menu-anchor {
   position: relative;
   display: inline-flex;
   align-items: baseline;
 }
-.orca-menu {
+.orrery-menu {
   position: absolute;
   top: 100%;
   left: 0;
@@ -2489,17 +2489,17 @@
 /* Flipped rather than clipped: a control near the bottom of the window hangs its menu
    above itself, and a crumb near the right edge aligns the menu's trailing edge instead.
    Which one applies is decided in `ui/menu-placement.ts`. */
-.orca-menu--above {
+.orrery-menu--above {
   top: auto;
   bottom: 100%;
   margin: 0 0 var(--space-1);
 }
-.orca-menu--end {
+.orrery-menu--end {
   left: auto;
   right: 0;
 }
 /* type: label */
-.orca-menu__item {
+.orrery-menu__item {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -2514,11 +2514,11 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.orca-menu__item:hover {
+.orrery-menu__item:hover {
   background: var(--surface-hover);
 }
 /* The label is what gives way in an item; the glyph and the trailing meta keep their width. */
-.orca-menu__label {
+.orrery-menu__label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2528,10 +2528,10 @@
    that has already happened — and the item leads with the failed run's `✕` so the colour is
    never the only channel (RULES.md rule 4). The menu never focuses one on open and a caller
    never lists one first (`ui/menu.tsx`). */
-.orca-menu__item--danger {
+.orrery-menu__item--danger {
   color: var(--status-failed);
 }
-.orca-menu__glyph {
+.orrery-menu__glyph {
   flex: none;
   font-size: var(--icon-sm);
   line-height: 1;
@@ -2541,17 +2541,17 @@
    sentence (the brand book's uppercase is never for one) and never an id, which uppercase
    would re-capitalise: a sentence a menu has to say is the menu's `note`. */
 /* type: eyebrow */
-.orca-menu__type {
+.orrery-menu__type {
   margin-left: auto;
   text-transform: uppercase;
   color: var(--ink-tertiary);
 }
 /* The same trailing meta when it is machine text (`MenuItem.hintMachine`) — an intent id, a
-   workflow's `id · vN · N nodes`, `orca://`. Mono and verbatim, never re-cased: the eyebrow's
+   workflow's `id · vN · N nodes`, `orrery://`. Mono and verbatim, never re-cased: the eyebrow's
    uppercase turned `ai-sdlc` into `AI-SDLC` and an id into a different-looking id. An id
    token in it is drawn as one (`MachineText`). */
 /* type: mono-id */
-.orca-menu__machine {
+.orrery-menu__machine {
   flex: none;
   margin-left: auto;
   font-family: var(--font-mono);
@@ -2560,7 +2560,7 @@
 /* A note the popover makes rather than a choice it offers: no hover, no pointer, no
    height rung, and it wraps, because what it says is a sentence and not a row. */
 /* type: caption */
-.orca-menu__note {
+.orrery-menu__note {
   /* The width the menu already sets as its floor: a note widens nothing. */
   max-width: var(--panel-width);
   padding: var(--space-2);
@@ -2568,36 +2568,36 @@
   white-space: normal;
 }
 /* type: caption */
-.orca-menu__error {
+.orrery-menu__error {
   color: var(--status-failed);
 }
 
 /* connection indicator */
 /* type: mono-id */
-.orca-conn {
+.orrery-conn {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
   font-family: var(--font-mono);
 }
-.orca-conn--live {
+.orrery-conn--live {
   color: var(--status-succeeded);
 }
-.orca-conn--reconnecting {
+.orrery-conn--reconnecting {
   color: var(--status-waiting);
 }
-.orca-conn--disconnected,
-.orca-conn--file {
+.orrery-conn--disconnected,
+.orrery-conn--file {
   color: var(--status-stale);
 }
-.orca-conn--mismatch {
+.orrery-conn--mismatch {
   color: var(--status-blocked);
 }
 /* `flex: none` because a banner is an interruption of fixed height above the body it
    interrupts: stacked in a column with a growing surface below, a banner that stretched
    would take the space the surface needs. */
 /* type: caption */
-.orca-banner {
+.orrery-banner {
   display: flex;
   flex: none;
   align-items: center;
@@ -2605,26 +2605,26 @@
   padding: var(--space-2) var(--space-4);
   border-bottom: var(--stroke-hairline) solid var(--border-hairline);
 }
-.orca-banner--stale {
+.orrery-banner--stale {
   background: var(--status-stale-bg);
   color: var(--ink-primary);
   border-bottom-color: var(--status-stale);
   border-bottom-style: dashed;
 }
-.orca-banner--mismatch {
+.orrery-banner--mismatch {
   background: var(--status-blocked-bg);
   color: var(--ink-primary);
 }
-.orca-stale-value {
+.orrery-stale-value {
   opacity: var(--opacity-stale);
 }
 
 /* The thinnest interruption there is: a rule, not a row of words, marking the screen below
-   it as last-known (docs/design/40-connection-states.md, "Reconnecting"). `.orca-banner--stale`
+   it as last-known (docs/design/40-connection-states.md, "Reconnecting"). `.orrery-banner--stale`
    above is the same fact at a different weight, and the wrong one for a blip. It sits hard
    against the top of the content area with nothing around it — a margin would turn a rule
    back into a banner. */
-.orca-stale-rule {
+.orrery-stale-rule {
   flex: none;
   height: var(--stroke-rail);
   background: var(--status-stale);
@@ -2636,7 +2636,7 @@
    matters, and there is no reading position behind it to preserve. The palette below is the
    other modal in the system, and its width, top offset and enter animation are all about
    ⌘K — so this is written out rather than borrowing a class whose name would be a lie. */
-.orca-dialog-layer {
+.orrery-dialog-layer {
   position: fixed;
   inset: 0;
   z-index: var(--z-palette);
@@ -2646,7 +2646,7 @@
   padding: var(--space-4);
   background: var(--surface-overlay);
 }
-.orca-dialog {
+.orrery-dialog {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -2660,16 +2660,16 @@
   box-shadow: var(--shadow-modal);
 }
 /* type: title */
-.orca-dialog__title {
+.orrery-dialog__title {
   margin: 0;
   color: var(--status-blocked);
 }
 /* type: body */
-.orca-dialog__body {
+.orrery-dialog__body {
   margin: 0;
   color: var(--ink-primary);
 }
-.orca-dialog__actions {
+.orrery-dialog__actions {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
@@ -2680,7 +2680,7 @@
 /* The scrim and the palette are one fixed layer: the scrim dismisses on click, the palette
    is laid out against the top of the window rather than centred, so ⌘K does not move the
    reading position of what is behind it. */
-.orca-palette-layer {
+.orrery-palette-layer {
   position: fixed;
   inset: 0;
   z-index: var(--z-palette);
@@ -2689,9 +2689,9 @@
   align-items: flex-start;
   padding-top: var(--palette-offset-top);
   background: var(--surface-overlay);
-  animation: orca-palette-enter var(--duration-medium) var(--ease-entrance);
+  animation: orrery-palette-enter var(--duration-medium) var(--ease-entrance);
 }
-.orca-palette {
+.orrery-palette {
   width: var(--palette-width);
   max-width: 100%;
   background: var(--surface-raised);
@@ -2701,7 +2701,7 @@
   overflow: hidden;
 }
 /* type: body */
-.orca-palette__input {
+.orrery-palette__input {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -2714,13 +2714,13 @@
   background: none;
   color: var(--ink-primary);
 }
-.orca-palette__input::placeholder {
+.orrery-palette__input::placeholder {
   color: var(--ink-tertiary);
 }
 /* The field draws the system's ring, like everything else (#260).
 
    This rule used to be `outline: none`, on the argument that "the ring belongs to the
-   palette, not to the field inside it" — but `.orca-palette` never drew one, so ⌘K put
+   palette, not to the field inside it" — but `.orrery-palette` never drew one, so ⌘K put
    focus somewhere with no focus indicator at all. Rule 10 allows suppressing the ring only
    against a compensating affordance, and the way to make that true again was to draw the
    compensating ring on the container or to stop suppressing this one. Stopping is the
@@ -2728,25 +2728,25 @@
    spec keys it, rather than a second ring on `:focus-within` that would draw itself after a
    mouse click too and would have to be kept in step with the first by hand.
 
-   The only palette-specific part is the offset. `.orca-palette` clips its content, and this
+   The only palette-specific part is the offset. `.orrery-palette` clips its content, and this
    field spans the overlay's full width, so a ring offset *outwards* would have three of its
    four sides clipped away. Inset by its own width it sits wholly inside the field: the same
    token, the same 2px, and visible the whole way round. */
-.orca-palette__input:focus-visible {
+.orrery-palette__input:focus-visible {
   outline-offset: calc(-1 * var(--stroke-focus));
 }
-.orca-palette__list {
+.orrery-palette__list {
   max-height: var(--palette-max-height);
   margin: 0;
   padding: 0 0 var(--space-1);
   list-style: none;
   overflow-y: auto;
 }
-.orca-palette__group {
+.orrery-palette__group {
   padding: var(--space-2) var(--space-3) var(--space-1);
 }
 /* type: label */
-.orca-palette__row {
+.orrery-palette__row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -2756,29 +2756,29 @@
   color: var(--ink-primary);
   cursor: default;
 }
-.orca-palette__row:hover {
+.orrery-palette__row:hover {
   background: var(--surface-hover);
 }
 /* Selection, not focus: focus stays in the field so typing keeps filtering, so the active
    row gets the selection treatment — surface-selected and the accent rail
    (docs/design/50-accessibility-and-keyboard.md, "Focus"). */
-.orca-palette__row--active {
+.orrery-palette__row--active {
   background: var(--surface-selected);
   border-left-color: var(--accent);
 }
-.orca-palette__row[aria-disabled="true"] {
+.orrery-palette__row[aria-disabled="true"] {
   opacity: var(--opacity-disabled);
   cursor: not-allowed;
 }
 /* A destructive command (#178). The tone is on the label rather than on the whole row: the
    row is still a row, and a filled red band in a list of commands would read as an error
    that has already happened rather than as an act that has not. */
-.orca-palette__row--danger .orca-palette__label {
+.orrery-palette__row--danger .orrery-palette__label {
   color: var(--status-failed);
 }
 /* The word *and* the glyph, never the colour alone (docs/design/RULES.md rule 4): the same
    ✕ the failed run carries, at the chip's glyph size, leading the label it belongs to. */
-.orca-palette__row--danger .orca-palette__glyph {
+.orrery-palette__row--danger .orrery-palette__glyph {
   flex: none;
   font-size: var(--icon-sm);
   line-height: 1;
@@ -2787,30 +2787,30 @@
 /* Chosen once, asking. The rail says it as well as the colour does, because the rail is
    what the eye is already on — it is what marks the selected row — and because colour is
    never the only carrier of a state (docs/design/RULES.md rule 4). */
-.orca-palette__row--armed {
+.orrery-palette__row--armed {
   background: var(--surface-selected);
   border-left-color: var(--status-failed);
 }
-.orca-palette__picker {
+.orrery-palette__picker {
   display: flex;
   flex-direction: column;
   padding: var(--space-2) var(--space-3) var(--space-3);
 }
 /* type: label */
-.orca-palette__picker-trigger {
+.orrery-palette__picker-trigger {
   display: flex;
   align-items: center;
   height: var(--control-md);
   color: var(--ink-primary);
   text-align: left;
 }
-.orca-palette__label {
+.orrery-palette__label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 /* type: caption */
-.orca-palette__detail {
+.orrery-palette__detail {
   color: var(--ink-tertiary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2818,22 +2818,22 @@
 }
 /* Why a row cannot be run, and the row's key: both sit hard right, and a row has one or
    the other, never both. */
-.orca-palette__why,
-.orca-palette__row .orca-kbd {
+.orrery-palette__why,
+.orrery-palette__row .orrery-kbd {
   margin-left: auto;
   flex: none;
 }
 /* type: caption */
-.orca-palette__why {
+.orrery-palette__why {
   color: var(--ink-tertiary);
 }
 /* type: caption */
-.orca-palette__note {
+.orrery-palette__note {
   padding: var(--space-1) var(--space-3) var(--space-2);
   color: var(--ink-tertiary);
 }
 /* type: caption */
-.orca-palette__hint {
+.orrery-palette__hint {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -2842,7 +2842,7 @@
   border-top: var(--stroke-hairline) solid var(--border-hairline);
   color: var(--ink-tertiary);
 }
-@keyframes orca-palette-enter {
+@keyframes orrery-palette-enter {
   from {
     opacity: 0;
   }
@@ -2852,20 +2852,20 @@
 }
 
 /* meters */
-.orca-meter {
+.orrery-meter {
   height: var(--mark-sm);
   border-radius: var(--radius-full);
   background: var(--border-hairline);
   overflow: hidden;
 }
-.orca-meter__fill {
+.orrery-meter__fill {
   height: 100%;
   width: 34%;
   background: var(--status-running);
   border-radius: var(--radius-full);
-  animation: orca-indet var(--duration-pulse) var(--ease-standard) infinite;
+  animation: orrery-indet var(--duration-pulse) var(--ease-standard) infinite;
 }
-@keyframes orca-indet {
+@keyframes orrery-indet {
   0% {
     transform: translateX(-100%);
   }
@@ -2876,7 +2876,7 @@
 
 /* ---------- empty / loading / error / disconnected states ---------- */
 
-.orca-state {
+.orrery-state {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2890,40 +2890,40 @@
 }
 /* A glyph, not a type style: it is set at the title size and nothing else about title
    applies to it. */
-.orca-state__glyph {
+.orrery-state__glyph {
   font-size: var(--text-title-size);
   color: var(--ink-tertiary);
 }
 /* type: heading */
-.orca-state__title {
+.orrery-state__title {
   font-weight: 600;
 }
 /* type: label */
-.orca-state__body {
+.orrery-state__body {
   color: var(--ink-secondary);
   max-width: 44ch;
 }
-.orca-state--error .orca-state__glyph {
+.orrery-state--error .orrery-state__glyph {
   color: var(--status-failed);
 }
-.orca-state--disconnected .orca-state__glyph {
+.orrery-state--disconnected .orrery-state__glyph {
   color: var(--status-stale);
 }
 /* 'loading' draws these instead of a glyph: the shape of the content that is coming. */
-.orca-state__skeleton {
+.orrery-state__skeleton {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
   width: var(--measure-prose);
   max-width: 100%;
 }
-.orca-skeleton {
+.orrery-skeleton {
   background: var(--border-hairline);
   border-radius: var(--radius-xs);
   height: var(--mark-skeleton);
-  animation: orca-shimmer var(--duration-pulse) var(--ease-linear) infinite;
+  animation: orrery-shimmer var(--duration-pulse) var(--ease-linear) infinite;
 }
-@keyframes orca-shimmer {
+@keyframes orrery-shimmer {
   0%,
   100% {
     opacity: 1;
@@ -2934,13 +2934,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .orca *,
-  .orca *::before,
-  .orca *::after {
+  .orrery *,
+  .orrery *::before,
+  .orrery *::after {
     animation: none !important;
     transition: none !important;
   }
-  .orca-dot--running {
+  .orrery-dot--running {
     box-shadow: 0 0 0 var(--stroke-rail) var(--status-running-bg);
   }
 }
@@ -2951,13 +2951,13 @@
    because the two quietest decisions in the system are the two that stop being legible first.
    Deliberately a rebinding of two custom properties on the shell root rather than a set of
    overrides — no new palette is introduced, both themes keep their own values, and no rule
-   below has to know the preference exists. The root is `<body class="orca">`, so a popover in
+   below has to know the preference exists. The root is `<body class="orrery">`, so a popover in
    a portal is inside it too; the second selector is for a `data-theme` subtree, which declares
    these two properties on itself and would otherwise shadow the rebinding — that is how the
    preview galleries show both themes at once, and the preference has to be visible there. */
 @media (prefers-contrast: more) {
-  .orca,
-  .orca [data-theme] {
+  .orrery,
+  .orrery [data-theme] {
     --border-hairline: var(--border-control);
     --ink-tertiary: var(--ink-secondary);
   }
@@ -2965,7 +2965,7 @@
 
 /* ---------- segmented mode toggle ---------- */
 
-.orca-seg {
+.orrery-seg {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -2975,7 +2975,7 @@
   height: var(--control-md);
 }
 /* type: label */
-.orca-seg__btn {
+.orrery-seg__btn {
   height: 100%;
   padding: 0 var(--space-2-5);
   border: 0;
@@ -2984,14 +2984,14 @@
   cursor: pointer;
   white-space: nowrap;
 }
-.orca-seg__btn + .orca-seg__btn {
+.orrery-seg__btn + .orrery-seg__btn {
   border-left: var(--stroke-hairline) solid var(--border-hairline);
 }
-.orca-seg__btn:hover {
+.orrery-seg__btn:hover {
   background: var(--surface-hover);
   color: var(--ink-primary);
 }
-.orca-seg__btn[aria-pressed="true"] {
+.orrery-seg__btn[aria-pressed="true"] {
   background: var(--accent-subtle);
   color: var(--accent);
   font-weight: 500;
@@ -2999,11 +2999,11 @@
 
 /* ---------- workflow editor: node list, ports, draft diff ---------- */
 
-.orca-nodelist {
+.orrery-nodelist {
   display: flex;
   flex-direction: column;
 }
-.orca-nodelist__row {
+.orrery-nodelist__row {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -3012,10 +3012,10 @@
   border-left: var(--stroke-rail) solid transparent;
   cursor: default;
 }
-.orca-nodelist__row:hover {
+.orrery-nodelist__row:hover {
   background: var(--surface-hover);
 }
-.orca-nodelist__row--selected {
+.orrery-nodelist__row--selected {
   background: var(--surface-selected);
   border-left-color: var(--accent);
 }
@@ -3026,7 +3026,7 @@
    to the built-in kinds, an id in a sidebar — truncate at their end, whole in their titles.
    The id is the elastic part; the meta beside it keeps its width. */
 /* type: eyebrow */
-.orca-nodelist__type {
+.orrery-nodelist__type {
   text-transform: uppercase;
   color: var(--ink-tertiary);
   width: var(--col-node-kind);
@@ -3036,7 +3036,7 @@
   white-space: nowrap;
 }
 /* type: mono-strong */
-.orca-nodelist__name {
+.orrery-nodelist__name {
   font-family: var(--font-mono);
   font-weight: 500;
   min-width: 0;
@@ -3045,13 +3045,13 @@
   white-space: nowrap;
 }
 /* type: caption */
-.orca-nodelist__meta {
+.orrery-nodelist__meta {
   margin-left: auto;
   color: var(--ink-secondary);
   flex: none;
   white-space: nowrap;
 }
-.orca-nodelist__grip {
+.orrery-nodelist__grip {
   color: var(--ink-tertiary);
   font-size: var(--icon-sm);
   cursor: grab;
@@ -3062,36 +3062,36 @@
    offset, which on a canvas whose one tab stop is the viewport meant the ring appeared to be
    on a node that could not have it — two different facts drawn as one. The rail is an inset
    shadow rather than a border so a selected node does not change size. */
-.orca-node--selected {
+.orrery-node--selected {
   background: var(--surface-selected);
   box-shadow: inset var(--stroke-rail) 0 0 0 var(--accent);
 }
-.orca-node--added {
+.orrery-node--added {
   border-color: var(--status-succeeded);
   border-width: var(--stroke-edge-active);
   background: var(--status-succeeded-bg);
 }
-.orca-node--changed {
+.orrery-node--changed {
   border-color: var(--accent);
   border-width: var(--stroke-edge-active);
   background: var(--accent-subtle);
 }
-.orca-node--removed {
+.orrery-node--removed {
   border-color: var(--status-failed);
   border-style: dashed;
   background: var(--status-failed-bg);
   opacity: var(--opacity-stale);
 }
-.orca-node--removed .orca-node__name {
+.orrery-node--removed .orrery-node__name {
   text-decoration: line-through;
   text-decoration-thickness: var(--stroke-hairline);
 }
-.orca-node--invalid {
+.orrery-node--invalid {
   border-color: var(--status-failed);
   border-width: var(--stroke-edge-active);
 }
 /* type: eyebrow */
-.orca-node__flag {
+.orrery-node__flag {
   position: absolute;
   top: calc(-1 * var(--space-2));
   right: calc(-1 * var(--space-1-5));
@@ -3102,7 +3102,7 @@
   color: var(--ink-secondary);
   white-space: nowrap;
 }
-.orca-port {
+.orrery-port {
   width: var(--mark-port);
   height: var(--mark-port);
   border-radius: var(--radius-full);
@@ -3110,11 +3110,11 @@
   border: var(--stroke-hairline) solid var(--border-control);
   display: inline-block;
 }
-.orca-port--armed {
+.orrery-port--armed {
   background: var(--accent);
   border-color: var(--accent);
 }
-.orca-edge--draft {
+.orrery-edge--draft {
   stroke: var(--accent);
   stroke-width: var(--stroke-edge-active);
   stroke-dasharray: var(--stroke-dash-draft);
@@ -3122,7 +3122,7 @@
 
 /* ---------- inspector ---------- */
 
-.orca-inspector {
+.orrery-inspector {
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -3130,7 +3130,7 @@
 }
 /* One line: a chip, the thing's name, and a word about it. The words beside the title are
    short and fixed, so `nowrap` keeps them whole and the title is the one part that gives way. */
-.orca-inspector__head {
+.orrery-inspector__head {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -3142,25 +3142,25 @@
    made them. Wrapped, an id with a hyphen in it broke into two that read as two things, and
    one without ran out past the pane. It truncates at its end instead, whole in its title. */
 /* type: mono-strong */
-.orca-inspector__title {
+.orrery-inspector__title {
   font-family: var(--font-mono);
   font-weight: 500;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.orca-inspector__body {
+.orrery-inspector__body {
   padding: 0 var(--space-3);
   overflow: auto;
 }
 /* type: eyebrow */
-.orca-inspector__group {
+.orrery-inspector__group {
   padding: var(--space-3) 0 var(--space-1);
   text-transform: uppercase;
   color: var(--ink-tertiary);
 }
-.orca-inspector .orca-field {
-  /* The same column as .orca-field's, at the inspector's width — one column, two widths. */
+.orrery-inspector .orrery-field {
+  /* The same column as .orrery-field's, at the inspector's width — one column, two widths. */
   grid-template-columns: var(--col-label-narrow) minmax(0, 1fr);
   gap: var(--space-2);
   padding: var(--space-2) 0;
@@ -3169,44 +3169,44 @@
    under the value beside it instead, and past the pane when it was long enough. It breaks
    inside the word once it has no other way to fit. */
 /* type: caption */
-.orca-inspector .orca-field__label {
+.orrery-inspector .orrery-field__label {
   padding-top: var(--space-1);
   overflow-wrap: anywhere;
 }
 
 /* ---------- validation + dry run ---------- */
 
-.orca-validation {
+.orrery-validation {
   border-top: var(--stroke-hairline) solid var(--border-hairline);
   background: var(--surface-base);
 }
 /* type: caption */
-.orca-validation__row {
+.orrery-validation__row {
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-3);
   border-left: var(--stroke-rail) solid transparent;
 }
-.orca-validation__row:hover {
+.orrery-validation__row:hover {
   background: var(--surface-hover);
 }
-.orca-validation__row--error {
+.orrery-validation__row--error {
   border-left-color: var(--status-failed);
 }
-.orca-validation__row--error .orca-validation__glyph {
+.orrery-validation__row--error .orrery-validation__glyph {
   color: var(--status-failed);
 }
-.orca-validation__row--warn {
+.orrery-validation__row--warn {
   border-left-color: var(--status-waiting);
 }
-.orca-validation__row--warn .orca-validation__glyph {
+.orrery-validation__row--warn .orrery-validation__glyph {
   color: var(--status-waiting);
 }
-.orca-validation__row--ok .orca-validation__glyph {
+.orrery-validation__row--ok .orrery-validation__glyph {
   color: var(--status-succeeded);
 }
-.orca-validation__where {
+.orrery-validation__where {
   font-family: var(--font-mono);
   color: var(--accent);
   cursor: pointer;
@@ -3215,9 +3215,9 @@
 /* ---------- draft bar ---------- */
 
 /* One line (rule 15): the count and the buttons keep their width, and the note, the message
-   and a conflict carry `.orca-truncate` and give way first, whole in their `title`. The count
+   and a conflict carry `.orrery-truncate` and give way first, whole in their `title`. The count
    is one unit (`changeLabel`), so "4 changes" never breaks between the number and the noun. */
-.orca-draftbar {
+.orrery-draftbar {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -3227,12 +3227,12 @@
   background: var(--accent-subtle);
   border-top: var(--stroke-hairline) solid var(--accent);
 }
-.orca-draftbar--blocked {
+.orrery-draftbar--blocked {
   background: var(--status-failed-bg);
   border-top-color: var(--status-failed);
 }
 /* type: caption, at medium */
-.orca-pinned {
+.orrery-pinned {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
@@ -3256,7 +3256,7 @@
 /* ---------- graph filter rail ---------- */
 
 /* type: caption */
-.orca-graphctl {
+.orrery-graphctl {
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -3266,35 +3266,35 @@
   background: var(--surface-base);
   color: var(--ink-secondary);
 }
-.orca-graphctl__set {
+.orrery-graphctl__set {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
 }
 /* type: caption */
-.orca-legend {
+.orrery-legend {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
   color: var(--ink-secondary);
 }
-.orca-legend__swatch {
+.orrery-legend__swatch {
   width: var(--mark-swatch);
   height: 0;
   border-top: var(--stroke-rail) solid var(--graph-edge);
   display: inline-block;
 }
-.orca-legend__swatch--active {
+.orrery-legend__swatch--active {
   border-top-color: var(--graph-edge-active);
 }
-.orca-legend__swatch--soft {
+.orrery-legend__swatch--soft {
   border-top-style: dashed;
 }
 /* The back edge's own stroke: dotted, never the dash an untaken edge takes (rule 4). */
-.orca-legend__swatch--back {
+.orrery-legend__swatch--back {
   border-top-style: dotted;
 }
-.orca-legend__swatch--informs {
+.orrery-legend__swatch--informs {
   border-top-style: dotted;
 }
 
@@ -3304,7 +3304,7 @@
    direction and minimap toggles, all ghost buttons so none competes with the drawing. It
    floats over the drawing, so it stands on surface-raised — with a hairline and no shadow:
    structure, not shadow, and a menu opened over the canvas has to be the one shadow on screen. */
-.orca-canvasctl {
+.orrery-canvasctl {
   display: inline-flex;
   align-items: center;
   gap: var(--space-0-5);
@@ -3314,18 +3314,18 @@
   border-radius: var(--radius-sm);
 }
 /* An icon button is square: the small control's height, both ways. */
-.orca-canvasctl__icon-btn {
+.orrery-canvasctl__icon-btn {
   width: var(--control-sm);
   padding: 0;
 }
 /* The zoom level, which is also the way back to 100%. Tabular figures, so 75% and 150% do
    not shift the buttons beside them by a digit's difference in width. */
 /* type: caption */
-.orca-canvasctl__level {
+.orrery-canvasctl__level {
   font-variant-numeric: tabular-nums;
 }
 /* Inline SVG on the 16px grid, in the button's ink (the brand book's iconography rule). */
-.orca-canvasctl__icon {
+.orrery-canvasctl__icon {
   width: var(--icon-md);
   height: var(--icon-md);
   flex: none;
@@ -3336,7 +3336,7 @@
   stroke-linejoin: round;
 }
 /* Zoom on one side, the view of the graph on the other. */
-.orca-canvasctl__rule {
+.orrery-canvasctl__rule {
   align-self: stretch;
   width: 0;
   margin: var(--space-0-5);
@@ -3346,16 +3346,16 @@
 /* ---------- graph minimap ---------- */
 
 /* The whole drawing, small, over the canvas controls: boxes in their tone and a rectangle
-   for what the canvas shows. Not `.orca-minimap`, the list's status gutter. It floats, so
+   for what the canvas shows. Not `.orrery-minimap`, the list's status gutter. It floats, so
    surface-raised with a hairline and no shadow, as the controls under it. */
-.orca-graphmap {
+.orrery-graphmap {
   display: block;
   background: var(--surface-raised);
   border: var(--stroke-hairline) solid var(--border-hairline);
   border-radius: var(--radius-sm);
   overflow: hidden;
 }
-.orca-graphmap__svg {
+.orrery-graphmap__svg {
   display: block;
   width: var(--minimap-w);
   height: var(--minimap-h);
@@ -3364,42 +3364,42 @@
 }
 /* A node is a box and a colour, nothing more; the canvas beside it carries the glyph and the
    word (rule 4). border-control holds 3:1 on surface-raised in both themes. */
-.orca-graphmap__node {
+.orrery-graphmap__node {
   fill: var(--border-control);
 }
-.orca-graphmap__node--strong {
+.orrery-graphmap__node--strong {
   fill: var(--border-strong);
 }
-.orca-graphmap__node--running {
+.orrery-graphmap__node--running {
   fill: var(--status-running);
 }
-.orca-graphmap__node--waiting {
+.orrery-graphmap__node--waiting {
   fill: var(--status-waiting);
 }
-.orca-graphmap__node--failed {
+.orrery-graphmap__node--failed {
   fill: var(--status-failed);
 }
 /* At this size a box is a chip's scale, which is the one scale success is allowed (rule 6):
    the editor's added node, and a plan dependency that is satisfied. */
-.orca-graphmap__node--succeeded {
+.orrery-graphmap__node--succeeded {
   fill: var(--status-succeeded);
 }
-.orca-graphmap__node--faint {
+.orrery-graphmap__node--faint {
   opacity: var(--opacity-untaken);
 }
 /* The selection is accent, as it is everywhere (rule 5). */
-.orca-graphmap__node--selected {
+.orrery-graphmap__node--selected {
   fill: var(--accent);
 }
 /* What the canvas shows: an accent frame, because it is the thing on the minimap a person
    drags. Unfilled, so the boxes under it stay visible. */
-.orca-graphmap__view {
+.orrery-graphmap__view {
   fill: none;
   stroke: var(--accent);
   stroke-width: var(--stroke-rail);
   pointer-events: all;
   cursor: grab;
 }
-.orca-graphmap__svg:active .orca-graphmap__view {
+.orrery-graphmap__svg:active .orrery-graphmap__view {
   cursor: grabbing;
 }

@@ -1,6 +1,6 @@
 /**
  * The Codex app-server driver on an SSH host (#1166): only `codex app-server` runs there,
- * started over the host's SSH configuration, checked and bound by the host before ORCA speaks
+ * started over the host's SSH configuration, checked and bound by the host before Orrery speaks
  * to it, owned by a supervisor there and stopped with a confirmation.
  *
  * `ssh` here is a stand-in that records its arguments, drops everything up to `--` and runs the
@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AgentSpecSchema, HostSpecSchema, OrcaError, silentLogger } from "@orca/core";
+import { AgentSpecSchema, HostSpecSchema, OrreryError, silentLogger } from "@orrery/core";
 import {
   CODEX_SSH_LAUNCH_VARIABLE,
   SshHost,
@@ -64,7 +64,7 @@ async function remotePackage(): Promise<void> {
 }
 
 beforeEach(async () => {
-  dir = realpathSync(await mkdtemp(join(tmpdir(), "orca-codex-ssh-")));
+  dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-codex-ssh-")));
   ws = join(dir, "remote-ws");
   await mkdir(ws);
   await mkdir(join(dir, "remote-bin"));
@@ -73,7 +73,7 @@ beforeEach(async () => {
   await remotePackage();
   const answers = {
     initialize: {
-      userAgent: "orca/0.171.0 (test)",
+      userAgent: "orrery/0.171.0 (test)",
       codexHome: join(dir, ".codex"),
       platformFamily: "unix",
       platformOs: "linux",
@@ -98,7 +98,7 @@ beforeEach(async () => {
   };
   await writeFile(join(dir, "answers.json"), JSON.stringify(answers));
   const ssh = join(dir, "ssh");
-  // Like ssh, it holds the only ends of ORCA's pipes: when it dies the connection is gone,
+  // Like ssh, it holds the only ends of Orrery's pipes: when it dies the connection is gone,
   // while what it started there runs on.
   await writeFile(
     ssh,
@@ -108,7 +108,7 @@ const { spawn } = require("node:child_process");
 const args = process.argv.slice(2);
 const line = args.join(" ");
 appendFileSync(${JSON.stringify(sshLog)}, line.replace(/\\n/g, " ") + "\\n");
-if (!line.includes("orca_relay") && line.includes("orca_stop") && existsSync(${JSON.stringify(join(dir, "no-stop"))})) process.exit(255);
+if (!line.includes("orrery_relay") && line.includes("orrery_stop") && existsSync(${JSON.stringify(join(dir, "no-stop"))})) process.exit(255);
 const remote = args.slice(args.indexOf("--") + 1).join(" ");
 const child = spawn("bash", ["-c", remote], {
   env: { PATH: ${JSON.stringify(`${join(dir, "remote-bin")}:/usr/bin:/bin`)}, HOME: ${JSON.stringify(dir)} },
@@ -144,7 +144,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-const SECRET_VALUE = "sk-orca-1166-it's $HOME";
+const SECRET_VALUE = "sk-orrery-1166-it's $HOME";
 
 const agent = (more: Record<string, unknown> = {}) =>
   AgentSpecSchema.parse({
@@ -154,10 +154,10 @@ const agent = (more: Record<string, unknown> = {}) =>
     driver: "codex-app-server",
     hostId: "build-box",
     env: {
-      ORCA_STAND_IN_ANSWERS: join(dir, "answers.json"),
-      ORCA_STAND_IN_LOG: standInLog,
-      ORCA_STAND_IN_ECHO: "ORCA_1166_KEY",
-      ORCA_1166_KEY: SECRET_VALUE,
+      ORRERY_STAND_IN_ANSWERS: join(dir, "answers.json"),
+      ORRERY_STAND_IN_LOG: standInLog,
+      ORRERY_STAND_IN_ECHO: "ORRERY_1166_KEY",
+      ORRERY_1166_KEY: SECRET_VALUE,
     },
     ...more,
   });
@@ -203,7 +203,7 @@ const errorOf = async (p: Promise<unknown>) =>
   (await p.then(
     () => undefined,
     (e: unknown) => e,
-  )) as OrcaError;
+  )) as OrreryError;
 
 describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (#1166)", () => {
   it("runs a turn there, with the environment over stdin and nothing of it in any argument list", async () => {
@@ -216,22 +216,22 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
     await expect(session.prompt("hi")).resolves.toMatchObject({ stopReason: "end_turn" });
     expect(texts.join("")).toContain("hello from the host");
     const [started] = await standInEntries();
-    // The host started the checked file with ORCA's policy as session flags, then app-server,
+    // The host started the checked file with Orrery's policy as session flags, then app-server,
     // in the working directory there, with the agent's variable from stdin.
     expect(started).toMatchObject({
       argv: expect.arrayContaining(["-c", 'approval_policy="on-request"', "app-server"]) as unknown,
-      env: { ORCA_1166_KEY: SECRET_VALUE },
+      env: { ORRERY_1166_KEY: SECRET_VALUE },
       cwd: ws,
     });
-    expect(await readFile(sshLog, "utf8")).not.toContain("sk-orca-1166");
+    expect(await readFile(sshLog, "utf8")).not.toContain("sk-orrery-1166");
     expect(marked()).not.toHaveLength(0);
     await session.close();
     await session.terminated;
     // Closed means stopped there: nothing of the launch runs, confirmed over its own connection.
     expect(marked()).toEqual([]);
     const lines = (await readFile(sshLog, "utf8")).trim().split("\n");
-    expect(lines.some((l) => l.includes("orca_relay"))).toBe(true);
-    expect(lines.filter((l) => !l.includes("orca_relay") && l.includes("orca_stop")).length).toBeGreaterThan(0);
+    expect(lines.some((l) => l.includes("orrery_relay"))).toBe(true);
+    expect(lines.filter((l) => !l.includes("orrery_relay") && l.includes("orrery_stop")).length).toBeGreaterThan(0);
   });
 
   it("reaps what the app-server left there when the connection is lost, and confirms it", async () => {
@@ -241,8 +241,8 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
       command: codexBin,
       args: [join(dir, "remote-codex", "stand-in.sh"), "app-server"],
       cwd: ws,
-      env: { ...agent().env, ORCA_STAND_IN_CHILD: "1" },
-      imageRefusal: (_t, why) => new OrcaError("NOT_SUPPORTED", why),
+      env: { ...agent().env, ORRERY_STAND_IN_CHILD: "1" },
+      imageRefusal: (_t, why) => new OrreryError("NOT_SUPPORTED", why),
       pins,
     });
     await launch.ready;
@@ -260,7 +260,7 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
     const error = await errorOf(session.close());
     expect(error).toMatchObject({ code: "AGENT_TRANSPORT", details: { reason: "remote-cleanup-unconfirmed" } });
     await rm(join(dir, "no-stop"));
-    // the host's own watchdog (heartbeat gone, input ended) is what remains; here ORCA retries
+    // the host's own watchdog (heartbeat gone, input ended) is what remains; here Orrery retries
     const launch = codexSshLaunch({
       host,
       agentId: "codex",
@@ -268,7 +268,7 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
       args: [join(dir, "remote-codex", "stand-in.sh")],
       cwd: ws,
       env: agent().env as Record<string, string>,
-      imageRefusal: (_t, why) => new OrcaError("NOT_SUPPORTED", why),
+      imageRefusal: (_t, why) => new OrreryError("NOT_SUPPORTED", why),
       pins,
     });
     await launch.ready;
@@ -276,34 +276,34 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
     await launch.handle.exited;
   });
 
-  it("checks the roots against ORCA's protected paths where the host shares this machine's view of its files", async () => {
-    const error = await errorOf(open({ protectedPaths: [join(ws, ".orca")] }));
+  it("checks the roots against Orrery's protected paths where the host shares this machine's view of its files", async () => {
+    const error = await errorOf(open({ protectedPaths: [join(ws, ".orrery")] }));
     expect(error.message).toContain(
-      `the thread could write ${ws}, which overlaps ORCA's protected ${join(ws, ".orca")}`,
+      `the thread could write ${ws}, which overlaps Orrery's protected ${join(ws, ".orrery")}`,
     );
     // apart from the roots (this test's directory is under /tmp, itself a root): the session opens
-    await (await open({ protectedPaths: ["/orca-1166-nowhere/config"] })).close();
+    await (await open({ protectedPaths: ["/orrery-1166-nowhere/config"] })).close();
   });
 
-  it("refuses when it cannot tell the roots apart from ORCA's protected paths", async () => {
+  it("refuses when it cannot tell the roots apart from Orrery's protected paths", async () => {
     const local = () => ({
       bootId: readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim(),
       mntNs: "mnt:[0]",
     });
-    const error = await errorOf(open({ protectedPaths: ["/orca-1166-nowhere/config"], remoteLocalView: local }));
+    const error = await errorOf(open({ protectedPaths: ["/orrery-1166-nowhere/config"], remoteLocalView: local }));
     expect(error.message).toContain(
-      "ORCA cannot establish that the thread's writable roots on host build-box are apart from its protected files (host build-box runs on ORCA's own kernel in another mount namespace",
+      "Orrery cannot establish that the thread's writable roots on host build-box are apart from its protected files (host build-box runs on Orrery's own kernel in another mount namespace",
     );
     expect(marked()).toEqual([]);
   });
 
   it("refuses a session that can write on another kernel, and opens a read-only one there", async () => {
     // A synthetic host on another kernel: its storage could be anything, so nothing tells its
-    // roots apart from ORCA's protected files.
+    // roots apart from Orrery's protected files.
     const elsewhere = () => ({ bootId: "another-kernel", mntNs: "mnt:[1]" });
-    const error = await errorOf(open({ protectedPaths: ["/orca-1166-nowhere/config"], remoteLocalView: elsewhere }));
+    const error = await errorOf(open({ protectedPaths: ["/orrery-1166-nowhere/config"], remoteLocalView: elsewhere }));
     expect(error.message).toContain(
-      "ORCA cannot establish that the thread's writable roots on host build-box are apart from its protected files (host build-box runs another kernel",
+      "Orrery cannot establish that the thread's writable roots on host build-box are apart from its protected files (host build-box runs another kernel",
     );
     expect(marked()).toEqual([]);
     const answers = JSON.parse(await readFile(join(dir, "answers.json"), "utf8")) as {
@@ -314,7 +314,7 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
     answers["config/read"] = configRead({ sandbox_mode: "read-only" });
     await writeFile(join(dir, "answers.json"), JSON.stringify(answers));
     const session = await open({
-      protectedPaths: ["/orca-1166-nowhere/config"],
+      protectedPaths: ["/orrery-1166-nowhere/config"],
       remoteLocalView: elsewhere,
       thread: { approvalPolicy: "on-request", sandbox: "read-only" },
     });
@@ -329,7 +329,7 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
       args: [join(dir, "remote-codex", "stand-in.sh")],
       cwd: ws,
       env: agent().env as Record<string, string>,
-      imageRefusal: (_t, why) => new OrcaError("NOT_SUPPORTED", why),
+      imageRefusal: (_t, why) => new OrreryError("NOT_SUPPORTED", why),
       pins,
     });
     await launch.ready;
@@ -349,7 +349,7 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
 
   it("starts no replacement while the lost app-server's stop is unconfirmed, and ends the session", async () => {
     const session = await open({
-      agent: agent({ env: { ...agent().env, ORCA_STAND_IN_LINGER: "1" } }),
+      agent: agent({ env: { ...agent().env, ORRERY_STAND_IN_LINGER: "1" } }),
       remoteHeartbeat: { intervalMs: 500, timeoutS: 2, graceS: 1 },
     });
     // The connection is lost as a dropped network would lose it: ssh here dies, Codex there runs on.
@@ -358,7 +358,7 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
       .find((e) => {
         try {
           const cmd = readFileSync(`/proc/${e}/cmdline`, "utf8");
-          return cmd.includes(join(dir, "ssh")) && cmd.includes("orca_relay");
+          return cmd.includes(join(dir, "ssh")) && cmd.includes("orrery_relay");
         } catch {
           return false;
         }
@@ -368,12 +368,12 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
     // A prompt in flight as the connection drops fails with it; the next one would restart Codex.
     await errorOf(session.prompt("again"));
     const error = await errorOf(session.prompt("and again"));
-    expect(error).toBeInstanceOf(OrcaError);
-    expect(error.message).toContain("could not be confirmed gone, so ORCA does not start another on its thread");
+    expect(error).toBeInstanceOf(OrreryError);
+    expect(error.message).toContain("could not be confirmed gone, so Orrery does not start another on its thread");
     expect((await standInEntries()).filter((e) => "argv" in e)).toHaveLength(1);
     expect(marked().length).toBeGreaterThan(0);
     await rm(join(dir, "no-stop"));
-    // What ORCA could not stop, the host's own watchdog does once the input ended.
+    // What Orrery could not stop, the host's own watchdog does once the input ended.
     await expect.poll(() => marked(), { timeout: 15_000 }).toEqual([]);
   });
 
@@ -383,7 +383,7 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
         open({ remotePins: { ...pins, images: { "0.171.0": { [TARGET]: "0".repeat(64) } } } }),
       );
       expect(error).toMatchObject({ code: "NOT_SUPPORTED", details: { reason: "codex-image-unverified" } });
-      expect(error.message).toContain("on host build-box is not a build ORCA verified");
+      expect(error.message).toContain("on host build-box is not a build Orrery verified");
       expect(await standInEntries()).toEqual([]);
       expect(marked()).toEqual([]);
     });
@@ -392,7 +392,7 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
       await writeFile(join(dir, "remote-codex", "codex-package.json"), "{}\n");
       const error = await errorOf(open());
       expect(error.message).toContain(
-        "the package's codex-package.json on host build-box is not the file ORCA verified",
+        "the package's codex-package.json on host build-box is not the file Orrery verified",
       );
       expect(await standInEntries()).toEqual([]);
     });
@@ -413,7 +413,7 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
       await chmod(script, 0o755);
       const error = await errorOf(open({ remotePins: { ...pins, images: { "0.171.0": { [TARGET]: sha(script) } } } }));
       expect(error.message).toContain("does not run the Codex file the host checked before starting it");
-      // killed before ORCA said anything to it
+      // killed before Orrery said anything to it
       expect((await standInEntries()).filter((e) => "method" in e)).toEqual([]);
       expect(marked()).toEqual([]);
     });
@@ -429,7 +429,7 @@ describe.skipIf(process.platform !== "linux")("Codex app-server on an SSH host (
       expect(error).toMatchObject({ code: "CONFIG_INVALID" });
     });
 
-    it("ORCA's hook, before ssh runs", async () => {
+    it("Orrery's hook, before ssh runs", async () => {
       const hook = { sessionFlags: [], command: "x", admit: async () => undefined } as never;
       const error = await errorOf(open({ nativeToolHook: hook }));
       expect(error).toMatchObject({ code: "NOT_SUPPORTED", details: { reason: "codex-remote-hook" } });
@@ -458,7 +458,7 @@ describe("the host's report (#1166)", () => {
   const b64 = (s: string) => Buffer.from(s).toString("base64");
   const read = (lines: string[]): CodexSshReport => {
     const report: CodexSshReport = { files: new Map() };
-    for (const l of lines) expect(codexSshReportLine(`ORCA-CODEX-SSH ${l}`, report)).not.toBe(false);
+    for (const l of lines) expect(codexSshReportLine(`Orrery-CODEX-SSH ${l}`, report)).not.toBe(false);
     return report;
   };
   const good = [
@@ -483,12 +483,12 @@ describe("the host's report (#1166)", () => {
   it("refuses another machine, an unpinned build, a command outside bin, and a report that lacks a check", () => {
     const verdict = (lines: string[]) => codexSshVerdict("h", read(lines), PINS, paths);
     expect(verdict(["target Darwin arm64", ...good.slice(1)])).toMatchObject({
-      refusal: "ORCA has no verified Codex build for host h (Darwin-arm64)",
+      refusal: "Orrery has no verified Codex build for host h (Darwin-arm64)",
     });
     expect(
       verdict([good[0]!, `entry ${b64("/opt/codex/bin/codex")} ${"c".repeat(64)} 1 2`, ...good.slice(2)]),
     ).toMatchObject({
-      refusal: expect.stringContaining("is not a build ORCA verified") as unknown,
+      refusal: expect.stringContaining("is not a build Orrery verified") as unknown,
     });
     expect(
       verdict([good[0]!, `entry ${b64("/opt/codex/codex")} ${"a".repeat(64)} 1 2`, ...good.slice(2)]),
@@ -496,7 +496,7 @@ describe("the host's report (#1166)", () => {
       refusal: "its command on host h is not the bin/codex of a Codex package",
     });
     expect(verdict(good.filter((l) => !l.startsWith("bwrap")))).toMatchObject({
-      refusal: "host h did not report every check ORCA asked for",
+      refusal: "host h did not report every check Orrery asked for",
     });
     expect(verdict([...good.filter((l) => !l.startsWith("bwrap")), `bwrap entry ${b64("")}`])).toMatchObject({
       refusal: expect.stringContaining('has the entry ""') as unknown,
@@ -506,10 +506,10 @@ describe("the host's report (#1166)", () => {
   it("refuses a line it does not know, a repeated one, and text that is not base64", () => {
     const report: CodexSshReport = { files: new Map() };
     expect(codexSshReportLine("hello", report)).toBe(false);
-    expect(codexSshReportLine("ORCA-CODEX-SSH target Linux x86_64", report)).toBe(true);
-    expect(codexSshReportLine("ORCA-CODEX-SSH target Linux x86_64", report)).toBe(false);
-    expect(codexSshReportLine("ORCA-CODEX-SSH cwd not*base64", report)).toBe(false);
-    expect(codexSshReportLine("ORCA-CODEX-SSH end", report)).toBe("end");
+    expect(codexSshReportLine("Orrery-CODEX-SSH target Linux x86_64", report)).toBe(true);
+    expect(codexSshReportLine("Orrery-CODEX-SSH target Linux x86_64", report)).toBe(false);
+    expect(codexSshReportLine("Orrery-CODEX-SSH cwd not*base64", report)).toBe(false);
+    expect(codexSshReportLine("Orrery-CODEX-SSH end", report)).toBe("end");
   });
 
   it("puts names, the directory, the command and its arguments in the script, quoted, and no value", () => {
@@ -527,8 +527,8 @@ describe("the host's report (#1166)", () => {
     expect(script).toContain("unset TOKEN || exit 125");
     expect(script).toContain(`cd '/work/o'\\''brien' 2>/dev/null || exit 122`);
     expect(script).toContain(`command -v -- '/opt/co dex/bin/codex'`);
-    expect(script).toContain(`exec "$orca_exe" -c 'approval_policy="on-request"' app-server`);
-    expect(script).toContain("case $orca_n in FOO) ;;");
+    expect(script).toContain(`exec "$orrery_exe" -c 'approval_policy="on-request"' app-server`);
+    expect(script).toContain("case $orrery_n in FOO) ;;");
     expect(() =>
       codexSshRemoteScript({
         agentId: "a",
@@ -544,7 +544,7 @@ describe("the host's report (#1166)", () => {
   });
 });
 
-describe("telling an SSH host's writable roots apart from ORCA's protected files (#1166)", () => {
+describe("telling an SSH host's writable roots apart from Orrery's protected files (#1166)", () => {
   const here = { bootId: "here", mntNs: "mnt:[1]" };
 
   it("is the same view on this kernel in this mount namespace: the local check applies", () => {
@@ -560,13 +560,13 @@ describe("telling an SSH host's writable roots apart from ORCA's protected files
     });
   });
 
-  it("is never separate on another kernel: ORCA has no trusted evidence of where that storage is", () => {
+  it("is never separate on another kernel: Orrery has no trusted evidence of where that storage is", () => {
     expect(codexSshSeparation("h", { bootId: "there", mntNs: "mnt:[1]" }, here)).toEqual({
       problem: expect.stringContaining("runs another kernel") as unknown,
     });
   });
 
-  it("is unknown when ORCA cannot read its own machine's view", () => {
+  it("is unknown when Orrery cannot read its own machine's view", () => {
     expect(codexSshSeparation("h", { bootId: "here", mntNs: "mnt:[1]" }, undefined)).toMatchObject({
       problem: expect.stringContaining("cannot read its own machine") as unknown,
     });

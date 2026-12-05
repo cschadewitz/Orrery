@@ -9,14 +9,14 @@ import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AgentRegistry } from "@orca/agents";
-import { OrcaError, parseOrcaConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { LocalWorkspaceProvider, Orchestrator } from "@orca/engine";
-import { memoryStores, type Stores } from "@orca/store";
+import { AgentRegistry } from "@orrery/agents";
+import { OrreryError, parseOrreryConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { memoryStores, type Stores } from "@orrery/store";
 
 const SCRIPTED = resolve(__dirname, "../../testing/dist/scripted-agent/main.js");
-const VAR = "ORCA_363_DEPLOY_TOKEN";
-const OTHER_VAR = "ORCA_363_OTHER_TOKEN";
+const VAR = "ORRERY_363_DEPLOY_TOKEN";
+const OTHER_VAR = "ORRERY_363_OTHER_TOKEN";
 
 const workflow = `
 id: deploy
@@ -48,7 +48,7 @@ type SecretUse = NonNullable<ConstructorParameters<typeof Orchestrator>[0]["secr
 
 let work: string;
 beforeEach(async () => {
-  work = await mkdtemp(join(tmpdir(), "orca-363-boundary-"));
+  work = await mkdtemp(join(tmpdir(), "orrery-363-boundary-"));
   process.env[VAR] = "rotate-v1-value";
   process.env[OTHER_VAR] = "other-secret-value";
 });
@@ -59,7 +59,7 @@ afterEach(async () => {
 });
 
 function setup(secretUse: SecretUse, stores: Stores = memoryStores()) {
-  const config = parseOrcaConfig({
+  const config = parseOrreryConfig({
     secrets: {
       "deploy-a": { host: "local", provider: "env", name: VAR },
       "deploy-b": { host: "local", provider: "env", name: OTHER_VAR },
@@ -74,7 +74,7 @@ function setup(secretUse: SecretUse, stores: Stores = memoryStores()) {
         sessionMode: "per-run",
         permissions: { default: "allow" },
         env: {
-          ORCA_PLAYBOOK_JSON: JSON.stringify({ kinds: { report: [{ body: "token={env:DEPLOY_TOKEN}" }] } }),
+          ORRERY_PLAYBOOK_JSON: JSON.stringify({ kinds: { report: [{ body: "token={env:DEPLOY_TOKEN}" }] } }),
         },
       },
     ],
@@ -119,7 +119,7 @@ async function record(stores: Stores, runId: string): Promise<string> {
 const sessionsOpened = async (stores: Stores, runId: string) =>
   (await stores.events.read(runId)).filter((e) => e.type === "agent.session.opened").length;
 
-const denial = () => new OrcaError("CONFIG_INVALID", "use of secret 'deploy-a' is not granted to this run");
+const denial = () => new OrreryError("CONFIG_INVALID", "use of secret 'deploy-a' is not granted to this run");
 
 describe("secret launch inputs at the secret-use boundary (#363)", () => {
   it("reads a rotated value at the next step, in a process of its own", async () => {

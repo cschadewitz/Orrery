@@ -22,8 +22,8 @@ import {
   PERMISSION_POLICY_FILENAME,
   PermissionPolicySchema,
   workspaceRelativePath,
-} from "@orca/core";
-import type { PermissionPolicy, PermissionRule } from "@orca/core";
+} from "@orrery/core";
+import type { PermissionPolicy, PermissionRule } from "@orrery/core";
 import {
   decidePermission,
   loadEffectivePermissionPolicy,
@@ -37,9 +37,9 @@ import {
   replacePermissionPolicyFile,
   resolvePermission,
   type ProtectedPaths,
-} from "@orca/agents";
+} from "@orrery/agents";
 
-const WS = "/w/orca";
+const WS = "/w/orrery";
 
 const req = (kind: string, title: string, ...paths: string[]) =>
   ({
@@ -53,7 +53,7 @@ const req = (kind: string, title: string, ...paths: string[]) =>
 
 const dirs: string[] = [];
 async function workspace(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "orca-perm-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-perm-"));
   dirs.push(dir);
   return dir;
 }
@@ -170,7 +170,7 @@ describe("deriving a rule: it must not be broader than the request", () => {
   });
 
   it("refuses a path rule when there is no workspace to scope it to", () => {
-    const d = derivePermissionRules({ kind: "edit", title: "Edit", paths: ["/w/orca/src/a.ts"] }, "allow");
+    const d = derivePermissionRules({ kind: "edit", title: "Edit", paths: ["/w/orrery/src/a.ts"] }, "allow");
     expect(d.ok === false && d.reason).toBe("outside-workspace");
   });
 
@@ -192,7 +192,7 @@ describe("deriving a rule: it must not be narrower than the request either", () 
   it("matches the same file again from a different worktree, because the path is workspace-relative", () => {
     const policy = onlyDerived(rules("edit", "Edit", `${WS}/packages/core/src/model/agent.ts`));
     // The next run gets a fresh git worktree at a different absolute path. Same grant.
-    const next = "/home/casey/orca-worktrees/feature-x";
+    const next = "/home/casey/orrery-worktrees/feature-x";
     expect(
       decidePermission(policy, req("edit", "Edit", `${next}/packages/core/src/model/agent.ts`), { workspaceCwd: next }),
     ).toBe("allow");
@@ -218,18 +218,18 @@ describe("deriving a rule: it must not be narrower than the request either", () 
       {
         kind: "edit",
         title: "Edit",
-        paths: [`${WS}/.orca/runs/run_01J9ZQ8KTQ4M2X7R5N6P3B0CDE/notes.md`],
+        paths: [`${WS}/.orrery/runs/run_01J9ZQ8KTQ4M2X7R5N6P3B0CDE/notes.md`],
         workspaceCwd: WS,
       },
       "allow",
     );
     expect(d.ok === false && d.reason).toBe("volatile");
-    expect(d.ok === false && d.detail).toContain("ORCA id");
+    expect(d.ok === false && d.detail).toContain("Orrery id");
   });
 
   it("refuses the other one-off shapes: temp directories, digests, uuids and timestamps", () => {
     const volatile: [string, string][] = [
-      ["execute", "cat /tmp/orca-x9f2k1/out.txt"],
+      ["execute", "cat /tmp/orrery-x9f2k1/out.txt"],
       ["execute", "node build/3f9a1c8b2e7d4a6f0b1c.js"],
       ["execute", "tail logs/2026-09-20T11:03:44.log"],
       ["execute", "open report-1758369824123.html"],
@@ -267,13 +267,13 @@ describe("deriving a rule: it must not be narrower than the request either", () 
 
 describe("workspaceRelativePath", () => {
   it("relativises inside, refuses outside, and passes an already-relative path through", () => {
-    expect(workspaceRelativePath("/w/orca/src/a.ts", WS)).toBe("src/a.ts");
-    expect(workspaceRelativePath("/w/orca", WS)).toBe("");
-    expect(workspaceRelativePath("/w/orca-other/src/a.ts", WS)).toBeUndefined();
+    expect(workspaceRelativePath("/w/orrery/src/a.ts", WS)).toBe("src/a.ts");
+    expect(workspaceRelativePath("/w/orrery", WS)).toBe("");
+    expect(workspaceRelativePath("/w/orrery-other/src/a.ts", WS)).toBeUndefined();
     expect(workspaceRelativePath("/etc/hosts", WS)).toBeUndefined();
     expect(workspaceRelativePath("src/a.ts", WS)).toBe("src/a.ts");
     expect(workspaceRelativePath("../escape.ts", WS)).toBeUndefined();
-    expect(workspaceRelativePath("/w/orca/src/a.ts", undefined)).toBeUndefined();
+    expect(workspaceRelativePath("/w/orrery/src/a.ts", undefined)).toBeUndefined();
   });
 });
 
@@ -403,7 +403,7 @@ describe("the default policy", () => {
       expect(at(bareEffective, "edit", "Edit", path)).toBe("ask");
     }
     // This is the run #140 was filed about: a planning agent reading a sibling checkout.
-    expect(at(bareEffective, "read", "Read REAL-AGENT-TEST.md", "/srv/dev/orca/docs/REAL-AGENT-TEST.md")).toBe("ask");
+    expect(at(bareEffective, "read", "Read REAL-AGENT-TEST.md", "/srv/dev/orrery/docs/REAL-AGENT-TEST.md")).toBe("ask");
   });
 
   it("asks for a move that takes a file out of the workspace, though both legs look ordinary", () => {
@@ -411,7 +411,7 @@ describe("the default policy", () => {
     expect(at(bareEffective, "move", "Move", `${WS}/src/a.ts`, "/tmp/a.ts")).toBe("ask");
   });
 
-  it("asks for an execute wherever it runs, because ORCA only ever sees the command's text", () => {
+  it("asks for an execute wherever it runs, because Orrery only ever sees the command's text", () => {
     expect(at(bareEffective, "execute", "npm test", `${WS}/packages/core`)).toBe("ask");
     expect(at(bareEffective, "execute", "git push --force", WS)).toBe("ask");
     expect(at(bareEffective, "execute", "cat ~/.aws/credentials")).toBe("ask");
@@ -809,7 +809,7 @@ describe("replacing the sidecar", () => {
 /**
  * C4-01. With no `workspace:` the config directory is the run's workspace, and the default
  * policy allows edits inside it: an agent could edit the sidecar, write a catch-all `allow`,
- * and have every later `execute` approved without anyone being asked. So ORCA's own files go
+ * and have every later `execute` approved without anyone being asked. So Orrery's own files go
  * ahead of every rule, and nothing a rule says reaches them.
  */
 describe("protected paths", () => {
@@ -818,25 +818,25 @@ describe("protected paths", () => {
     protectedPaths: ProtectedPaths;
   }
 
-  /** A config directory laid out the way `orca serve` leaves one, with a project beside it. */
+  /** A config directory laid out the way `orrery serve` leaves one, with a project beside it. */
   async function configDir(): Promise<Fixture> {
     const dir = await workspace();
     await mkdir(join(dir, "auth"));
-    await mkdir(join(dir, ".orca", "private-execution"), { recursive: true });
-    await mkdir(join(dir, ".orca", "runs"));
+    await mkdir(join(dir, ".orrery", "private-execution"), { recursive: true });
+    await mkdir(join(dir, ".orrery", "runs"));
     await mkdir(join(dir, "src"));
     await mkdir(join(dir, "sub"));
     await writeFile(join(dir, "auth", "local-client.token"), "orca1.owner.secret", "utf8");
-    await writeFile(join(dir, ".orca", "private-execution", ".execution-key"), "key", "utf8");
-    await writeFile(join(dir, "orca.config.yaml"), "version: 1\n", "utf8");
+    await writeFile(join(dir, ".orrery", "private-execution", ".execution-key"), "key", "utf8");
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\n", "utf8");
     await writeFile(permissionPolicyPath(dir), `{"version":1,"agents":{}}`, "utf8");
     await writeFile(join(dir, "src", "a.ts"), "", "utf8");
     return {
       dir,
       protectedPaths: {
-        readOnly: [join(dir, "orca.config.yaml"), permissionPolicyPath(dir), join(dir, ".orca")],
-        noAccess: [join(dir, "auth"), join(dir, ".orca", "private-execution")],
-        agentAreas: [join(dir, ".orca", "work")],
+        readOnly: [join(dir, "orrery.config.yaml"), permissionPolicyPath(dir), join(dir, ".orrery")],
+        noAccess: [join(dir, "auth"), join(dir, ".orrery", "private-execution")],
+        agentAreas: [join(dir, ".orrery", "work")],
       },
     };
   }
@@ -852,18 +852,18 @@ describe("protected paths", () => {
     const { dir } = f;
     for (const path of [
       permissionPolicyPath(dir),
-      join(dir, "orca.config.yaml"),
+      join(dir, "orrery.config.yaml"),
       join(dir, "auth", "local-client.token"),
-      join(dir, ".orca", "runs", "r.jsonl"),
-      join(dir, ".orca"),
+      join(dir, ".orrery", "runs", "r.jsonl"),
+      join(dir, ".orrery"),
     ])
       for (const kind of ["edit", "delete", "move", "execute", "other"])
         expect(at(bareEffective, f, kind, path), `${kind} ${path}`).toBe("deny");
     // A file about to be created is as protected as one that exists.
     expect(at(bareEffective, f, "edit", join(dir, "auth", "new.token"))).toBe("deny");
-    expect(at(bareEffective, f, "edit", join(dir, ".orca", "private-execution", "new"))).toBe("deny");
+    expect(at(bareEffective, f, "edit", join(dir, ".orrery", "private-execution", "new"))).toBe("deny");
     // A relative location is workspace-relative, as a rule's is.
-    expect(at(bareEffective, f, "edit", "orca.permissions.json")).toBe("deny");
+    expect(at(bareEffective, f, "edit", "orrery.permissions.json")).toBe("deny");
     // A move is denied for either end.
     expect(at(bareEffective, f, "move", join(dir, "src", "a.ts"), permissionPolicyPath(dir))).toBe("deny");
     // Deleting or moving a directory that holds them takes them with it.
@@ -881,11 +881,11 @@ describe("protected paths", () => {
     const { dir } = f;
     expect(at(bareEffective, f, "read", join(dir, "auth", "local-client.token"))).toBe("deny");
     expect(at(bareEffective, f, "search", join(dir, "auth"))).toBe("deny");
-    expect(at(bareEffective, f, "read", join(dir, ".orca", "private-execution", ".execution-key"))).toBe("deny");
+    expect(at(bareEffective, f, "read", join(dir, ".orrery", "private-execution", ".execution-key"))).toBe("deny");
     // Read-only is not unreadable: the config, the sidecar and the run history are the policy's.
     expect(at(bareEffective, f, "read", permissionPolicyPath(dir))).toBe("allow");
-    expect(at(bareEffective, f, "read", join(dir, "orca.config.yaml"))).toBe("allow");
-    expect(at(bareEffective, f, "read", join(dir, ".orca", "runs", "r.jsonl"))).toBe("allow");
+    expect(at(bareEffective, f, "read", join(dir, "orrery.config.yaml"))).toBe("allow");
+    expect(at(bareEffective, f, "read", join(dir, ".orrery", "runs", "r.jsonl"))).toBe("allow");
   });
 
   it("still lets an agent change the project's own files beside them", async () => {
@@ -894,7 +894,7 @@ describe("protected paths", () => {
     expect(at(bareEffective, f, "edit", join(dir, "src", "a.ts"))).toBe("allow");
     expect(at(bareEffective, f, "delete", join(dir, "src", "a.ts"))).toBe("allow");
     // Compared segment by segment, not as a string prefix.
-    expect(at(bareEffective, f, "edit", join(dir, ".orca-notes", "plan.md"))).toBe("allow");
+    expect(at(bareEffective, f, "edit", join(dir, ".orrery-notes", "plan.md"))).toBe("allow");
     expect(at(bareEffective, f, "edit", join(dir, "authors.md"))).toBe("allow");
     expect(at(bareEffective, f, "edit", `${permissionPolicyPath(dir)}.bak`)).toBe("allow");
     // And what the policy asks about, it still asks about.
@@ -906,7 +906,7 @@ describe("protected paths", () => {
     const area = join(dir, "work");
     const configDir = join(area, "project");
     await mkdir(configDir, { recursive: true });
-    const config = join(configDir, "orca.config.yaml");
+    const config = join(configDir, "orrery.config.yaml");
     const sidecar = permissionPolicyPath(configDir);
     const protectedPaths: ProtectedPaths = {
       // Store first as well: exempting it must continue checking the explicit files.
@@ -922,36 +922,36 @@ describe("protected paths", () => {
     expect(protectedPathFor(join(configDir, "spec.md"), "write", protectedPaths)).toBeUndefined();
     const alias = join(dir, "config-link");
     await symlink(configDir, alias, "junction");
-    const linkedConfig = join(alias, "orca.config.yaml");
+    const linkedConfig = join(alias, "orrery.config.yaml");
     expect(protectedPathFor(config, "write", { ...protectedPaths, readOnly: [dir, linkedConfig] })).toBe(linkedConfig);
   });
 
   it("leaves the store's agent areas to the policy, where the shipped workflows write deliverables", async () => {
     const f = await configDir();
     const { dir } = f;
-    const deliverable = join(dir, ".orca", "work", "auth-api", ".orca-attempts", "run", "step", "spec.md");
+    const deliverable = join(dir, ".orrery", "work", "auth-api", ".orrery-attempts", "run", "step", "spec.md");
     expect(at(bareEffective, f, "edit", deliverable)).toBe("allow");
-    expect(at(bareEffective, f, "delete", join(dir, ".orca", "work", "auth-api"))).toBe("allow");
-    // The rest of the store is still ORCA's, and so is the store as a whole.
-    expect(at(bareEffective, f, "edit", join(dir, ".orca", "workers.json"))).toBe("deny");
-    expect(at(bareEffective, f, "delete", join(dir, ".orca"))).toBe("deny");
+    expect(at(bareEffective, f, "delete", join(dir, ".orrery", "work", "auth-api"))).toBe("allow");
+    // The rest of the store is still Orrery's, and so is the store as a whole.
+    expect(at(bareEffective, f, "edit", join(dir, ".orrery", "workers.json"))).toBe("deny");
+    expect(at(bareEffective, f, "delete", join(dir, ".orrery"))).toBe("deny");
     // A link standing in for the area does not carry the rest of the store with it.
-    await symlink(join(dir, ".orca"), join(dir, ".orca", "work"), "junction");
-    expect(at(bareEffective, f, "edit", join(dir, ".orca", "work", "runs", "r.jsonl"))).toBe("deny");
+    await symlink(join(dir, ".orrery"), join(dir, ".orrery", "work"), "junction");
+    expect(at(bareEffective, f, "edit", join(dir, ".orrery", "work", "runs", "r.jsonl"))).toBe("deny");
   });
 
   it("cannot be reached through `..` or through a directory link", async () => {
     const f = await configDir();
     const { dir } = f;
-    expect(at(bareEffective, f, "edit", join(dir, "sub") + "/../orca.permissions.json")).toBe("deny");
-    expect(at(bareEffective, f, "edit", "sub/../orca.permissions.json")).toBe("deny");
+    expect(at(bareEffective, f, "edit", join(dir, "sub") + "/../orrery.permissions.json")).toBe("deny");
+    expect(at(bareEffective, f, "edit", "sub/../orrery.permissions.json")).toBe("deny");
     // A junction on Windows, which needs no privilege; the type is ignored elsewhere.
     await symlink(join(dir, "auth"), join(dir, "creds"), "junction");
-    await symlink(join(dir, ".orca"), join(dir, "notes"), "junction");
+    await symlink(join(dir, ".orrery"), join(dir, "notes"), "junction");
     expect(at(bareEffective, f, "read", join(dir, "creds", "local-client.token"))).toBe("deny");
     expect(at(bareEffective, f, "edit", join(dir, "notes", "runs", "r.jsonl"))).toBe("deny");
     // `..` is taken from where the link leads, so creds/.. is the config directory.
-    expect(at(bareEffective, f, "edit", join(dir, "creds") + "/../orca.permissions.json")).toBe("deny");
+    expect(at(bareEffective, f, "edit", join(dir, "creds") + "/../orrery.permissions.json")).toBe("deny");
   });
 
   it.skipIf(process.platform === "win32")("cannot be reached through a file symlink", async () => {
@@ -968,10 +968,10 @@ describe("protected paths", () => {
       await rm(sidecar);
       // A write that creates a file follows a dangling link and creates its target, so the link
       // is judged by where it leads, relative targets and chains of links included.
-      await symlink("../orca.permissions.json", join(f.dir, "src", "relative.json"));
+      await symlink("../orrery.permissions.json", join(f.dir, "src", "relative.json"));
       await symlink(sidecar, join(f.dir, "src", "absolute.json"));
       await symlink(join(f.dir, "src", "relative.json"), join(f.dir, "src", "chained.json"));
-      await symlink(join(f.dir, ".orca", "runs", "new", "log.jsonl"), join(f.dir, "src", "deep.jsonl"));
+      await symlink(join(f.dir, ".orrery", "runs", "new", "log.jsonl"), join(f.dir, "src", "deep.jsonl"));
       for (const name of ["relative.json", "absolute.json", "chained.json", "deep.jsonl"]) {
         expect(at(bareEffective, f, "edit", join(f.dir, "src", name)), name).toBe("deny");
         expect(protectedPathFor(join(f.dir, "src", name), "write", f.protectedPaths), name).toBeDefined();
@@ -1052,7 +1052,7 @@ describe("protected paths", () => {
     const configured = AgentSpecSchema.parse({
       id: "c",
       command: "x",
-      permissions: { rules: [{ match: { kind: "edit", path: "orca.permissions.json" }, decision: "allow" }] },
+      permissions: { rules: [{ match: { kind: "edit", path: "orrery.permissions.json" }, decision: "allow" }] },
     });
     expect(at(await loadEffectivePermissionPolicy(configured, []), f, "edit", sidecar)).toBe("deny");
     // Somebody answered "always" to an edit of the sidecar itself, before this existed.
@@ -1097,9 +1097,9 @@ describe("protected paths", () => {
 });
 
 /**
- * C4-01's second half. Every rule ORCA writes into the sidecar is derived and scoped, so an
+ * C4-01's second half. Every rule Orrery writes into the sidecar is derived and scoped, so an
  * `allow` there that says nothing about what it allows is far likelier to be an agent's work
- * than a person's: it is ignored, and a wildcard belongs in `orca.config.yaml`.
+ * than a person's: it is ignored, and a wildcard belongs in `orrery.config.yaml`.
  */
 describe("wildcards in the sidecar", () => {
   it("knows a wildcard allow when it sees one", () => {
@@ -1250,7 +1250,7 @@ describe("an unreadable sidecar", () => {
 });
 
 /**
- * #702: a standing rule has a lifetime, ORCA's own rule is the only standing grant, and an
+ * #702: a standing rule has a lifetime, Orrery's own rule is the only standing grant, and an
  * automatic allow never hands the agent a remembered one. Each case below is re-read per ask
  * the way `openAcpSession` does, so "the next ask" is the very next evaluation.
  */

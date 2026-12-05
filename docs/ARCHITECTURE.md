@@ -1,8 +1,8 @@
 # Architecture
 
-This page is for developers who want to understand how ORCA is built before they change it. It
+This page is for developers who want to understand how Orrery is built before they change it. It
 covers the package layers, how a run executes, how one agent hands work to the next, the
-planning layer, storage, and how ORCA reaches agents and other machines. It describes the
+planning layer, storage, and how Orrery reaches agents and other machines. It describes the
 source. For what is accepted on real installs, see the [capability ledger](ROADMAP.md).
 
 ## Goals
@@ -11,7 +11,7 @@ source. For what is accepted on real installs, see the [capability ledger](ROADM
    the AI-native SDLC loop. People handle gates, not the next prompt.
 2. **Artifacts, not transcripts, cross step boundaries.** Every step ends with a durable
    artifact, usually Markdown with YAML front matter, kept in a content-addressed store. The
-   next step's prompt is `template ⊕ artifacts`. ORCA does not commit artifacts to git by
+   next step's prompt is `template ⊕ artifacts`. Orrery does not commit artifacts to git by
    itself.
 3. **Watch and hand off.** Watch each agent session, detect completion, validate the promised
    artifacts, and move to the next node.
@@ -46,7 +46,7 @@ Dependencies point only right or down.
 | `agents` | Hosts, ACP sessions, permission policies. |
 | `engine` | The orchestrator and executors. Uses the ports in `store` and `agents`. It opens a real ACP session by default unless a session factory is injected; the CLI injects its configured one, and tests use in-memory stores and a scripted agent. |
 | `protocol` | The wire contract: Zod schemas, the envelope, the `hello` handshake, and the read models. It maps the engine's statuses onto the eight the design system draws. Depends only on `core`. |
-| `daemon` | Serves the protocol in front of the engine. Depends on `engine`, `store` and `agents`. `orca serve` starts it. |
+| `daemon` | Serves the protocol in front of the engine. Depends on `engine`, `store` and `agents`. `orrery serve` starts it. |
 | `app` | The Electron app. Depends only on `protocol` and `design`; lint enforces this. A remote daemon uses the same code path as a local one (ADR 0008). |
 | `design` | Tokens, the CSS component layer and status maps. No dependencies. The specs it implements are in `docs/design/`. |
 
@@ -57,10 +57,10 @@ Dependencies point only right or down.
   access control. See [daemon security](daemon-security.md).
 - **Discovery is not authority.** `hello.methods` reflects installed providers, read-only mode
   and the caller's grants. Every call still checks operation and resource permission.
-- **Read-only.** `orca serve --read-only` leaves out run, config and plan write methods.
+- **Read-only.** `orrery serve --read-only` leaves out run, config and plan write methods.
   Supervisor maintenance admission is separate and still works when authorized.
 - **One writer per run.** The daemon drives runs under a lease held as
-  `orca-serve@<host>:<pid>`.
+  `orrery-serve@<host>:<pid>`.
 - **Versions.** The [protocol reference](../packages/protocol/README.md) is the current method
   inventory and version history. Upgrade daemon and clients together.
 
@@ -100,13 +100,13 @@ IPC. The renderer turns it into a typed stream with `createNotificationStream`.
 | --- | --- |
 | Workflows | Served as a display graph (#174): nodes, edges with conditions, inline `loop` and `parallel` graphs under `parent::node` ids. `runs.get` adds a `traversal` so the viewer can overlay a run (#177). |
 | Workflow versions | `startRun` stores the definition a run starts on and marks the run `workflowStored` (#179). Resume loads the stored copy first. New launches refuse changed content under an existing `(id, version)`; bump the version. A run whose version is neither stored nor on disk refuses to resume with `WORKFLOW_VERSION_NOT_FOUND`. `workflows.get({ id, version })` can serve an old version; `pinned` and `workflowPinned` say so. |
-| Configuration | Two documents (#174, #266): `orca.config.yaml` and the permission sidecar `orca.permissions.json`, each with path, raw text and a content-hash revision. `config.get` also returns the config schema and the effective permission policy. `config.set` writes one document, refuses a stale revision with `CONFIG_STALE` under the write lock, and edits YAML through the comment-preserving `yaml` `Document`. Sidecar writes go through `@orca/agents`' lock. Reading needs `config.read`; writing needs `config.write`. |
+| Configuration | Two documents (#174, #266): `orrery.config.yaml` and the permission sidecar `orrery.permissions.json`, each with path, raw text and a content-hash revision. `config.get` also returns the config schema and the effective permission policy. `config.set` writes one document, refuses a stale revision with `CONFIG_STALE` under the write lock, and edits YAML through the comment-preserving `yaml` `Document`. Sidecar writes go through `@orrery/agents`' lock. Reading needs `config.read`; writing needs `config.write`. |
 | Activation | Saving does not activate. `config.apply` activates roles, program defaults and workflow and template assets for new admissions, and emits `workflows.changed`. Agent, host and workspace settings need a restart. Admitted work keeps its captured generation. Sidecars stay live. See [configuration generations](configuration-generations.md). |
 | Plan | Served over `PlanService` (#169). Reads (`plans.list`, `plan.get`, `items.list`, `schedule.get`, `schedule.explain`, `dependencies.list`, `risks.list`, `decisions.list`, `journal.list`) need `plan.read`. Writes (`dependencies.waive`, `decisions.decide`, `decisions.reopen`, `risks.update`) need `plan.write`. `claims.release` needs its own permission. [`operations.ts`](../packages/daemon/src/auth/operations.ts) is authoritative. |
 
 Plan reads come from one projection (`daemon/src/plan-model.ts`): one snapshot and one
 `computeSchedule` per call. `schedule.explain` returns `core`'s `explainWorkItem` lines, the
-same text `orca plan explain` prints. A plan write takes no lease and journals through
+same text `orrery plan explain` prints. A plan write takes no lease and journals through
 `PlanService`'s per-plan lock with `PlanOrigin { kind: "human", actor }`. Plan documents and
 their journal are not one atomic transaction.
 
@@ -120,7 +120,7 @@ A **run** is one token walking a **graph** from `start` to an `end` node
    `step.inputs` for each artifact it resolves, which records what the step read;
 3. appends `step.completed` or `step.failed`. A retryable failure is retried up to the node's
    `maxAttempts` (agent nodes may set `completion.maxAttempts`), unless the attempt may have
-   acted outside ORCA ([recovery](recovery.md));
+   acted outside Orrery ([recovery](recovery.md));
 4. **routes**: the first outgoing edge whose `when` is truthy wins, otherwise the single
    unconditional edge;
 5. ends the run with `run.completed` when the step's result carries an `outcome`. The `end`
@@ -132,7 +132,7 @@ runs**, each with its own log and id, and wait for them. Inline nested graphs ge
 parent on resume.
 
 Every transition is an **event** (`packages/core/src/events/events.ts`). Run state is a pure
-projection (`reduce.ts`). On resume ORCA re-reduces the log: a completed last step is routed
+projection (`reduce.ts`). On resume Orrery re-reduces the log: a completed last step is routed
 onward; an interrupted one is tried again. An interrupted container re-attaches to the child
 runs it recorded (`child.spawned` has a per-branch key), reuses finished ones and resumes the
 rest. Only branches that never started get a new child run.
@@ -146,8 +146,8 @@ rest. Only branches that never started get a new child run.
    item, never fan-out branches. The newest version wins ([data model](DATA-MODEL.md)).
 2. **Render the prompt** from the template (`templates/…md`) and the step context, then append
    the **deliverables block**: a list for people and an HTML-comment YAML block giving each
-   required artifact's absolute path and validation rules. ORCA inserts
-   `.orca-attempts/<runId>/<stepRunId>/` before each filename. A retry has a new step id, so an
+   required artifact's absolute path and validation rules. Orrery inserts
+   `.orrery-attempts/<runId>/<stepRunId>/` before each filename. A retry has a new step id, so an
    old report cannot count for a new attempt.
 3. **Open an ACP session** on the agent's host, or reuse one with `sessionMode: per-run`. See
    [Agent selection and sessions](#agent-selection-and-sessions).
@@ -175,19 +175,19 @@ That is the hand-off.
   the log, a replay picks the same agents even if config changed. Child runs inherit it unless
   their node sets its own. An unknown agent or unfilled role is refused at `startRun` with
   `AGENT_NOT_FOUND`.
-- **File access.** ORCA is the ACP client. It serves `fs/read_text_file` and
-  `fs/write_text_file`, scoped to the workspace. It never lets an agent write ORCA's config,
+- **File access.** Orrery is the ACP client. It serves `fs/read_text_file` and
+  `fs/write_text_file`, scoped to the workspace. It never lets an agent write Orrery's config,
   sidecar or store, or read `auth/`, whatever the rules say.
 - **Permissions.** `session/request_permission` is answered by the agent's policy: its
-  configured rules, then sidecar grants (ADR 0009), then ORCA's defaults unless the config sets
+  configured rules, then sidecar grants (ADR 0009), then Orrery's defaults unless the config sets
   `default:` (#140). First match wins, so a configured `deny` cannot be undone by a machine-written
   grant. The sidecar is re-read on every ask (#271). An `ask` becomes its own human-input
   request (`human.requested` / `human.answered`, one `hi_*` id each).
 - **Session config options (#185).** `AgentSession` keeps the options `session/new` advertised
-  (models, modes, reasoning level) as ORCA's `SessionConfigOption`. Legacy `modes` become one
-  select with `category: "mode"`; `configOptions` wins if both are sent. ORCA advertises that it
+  (models, modes, reasoning level) as Orrery's `SessionConfigOption`. Legacy `modes` become one
+  select with `category: "mode"`; `configOptions` wins if both are sent. Orrery advertises that it
   can set boolean options.
-- **Model (#187, `session-model.ts`).** Before any turn, ORCA sets `run.overrides.model`, else
+- **Model (#187, `session-model.ts`).** Before any turn, Orrery sets `run.overrides.model`, else
   the agent's `defaultModel`, through the `category: "model"` option. An agent that offers no
   model option can only run an id listed in its config's `models`. An id found in neither place
   fails the step with `AGENT_MODEL_NOT_FOUND`, with no retry. The applied model is recorded on
@@ -226,13 +226,13 @@ unavailable instead of taking the session over. See
 
 **Workspaces.** Each item gets a workspace from the `WorkspaceProvider`: a git worktree, a
 Kepler task worktree, or the current directory. The `local` provider is one shared checkout. In
-a git checkout, a work-item run switches it to `orca/<slug>` and records the old branch as
-`workspace.previousBranch`. ORCA does not switch back, and two items running at once in one
+a git checkout, a work-item run switches it to `orrery/<slug>` and records the old branch as
+`workspace.previousBranch`. Orrery does not switch back, and two items running at once in one
 `local` checkout switch the branch under each other. Use `git-worktree` when runs must not share
 a checkout (#139).
 
 Items waiting on other requests are deferred and picked up by `workflows/plan-resume.yaml`
-(`orca plan dispatch`). `custom:plan-dispatch` recomputes its branches from the live plan on
+(`orrery plan dispatch`). `custom:plan-dispatch` recomputes its branches from the live plan on
 every wake, over the same `FanOut` as `parallel` (`executors/containers.ts`).
 
 A `WorkItem`'s `status` is a projection of the fan-out events (`child.spawned`,
@@ -268,7 +268,7 @@ upstream artifacts in as `vars.upstream`. See [PLANNING](PLANNING.md).
 **Claims.** Each branch claims its item with an atomic create before spawning a child, so a
 second dispatcher skips items it does not own: `parallel` records `branch.skipped` with
 `reason: claimed`, and `custom:plan-dispatch` journals `dispatch.deferred`. Taking an item from a
-dead run is an operator act (`orca claims release`), refused while the owner could still resume.
+dead run is an operator act (`orrery claims release`), refused while the owner could still resume.
 
 **Logs.** The event store and the plan journal share `JsonlLogDir`. Every append takes a lock
 file and numbers the record after the last one on disk, so two processes extend one gap-free
@@ -285,8 +285,8 @@ blob that a retry reuses (#338).
 **Leases.** `run()` takes `run:<runId>` before writing, heartbeats while attached, and releases
 it when the run finishes, fails or parks. A second interpreter gets `RUN_LEASED`, naming the
 holder's pid and host. A holder that stops heartbeating, or whose process is gone on this host,
-has lapsed, and the next attach takes over. To break a live lease: `orca leases` lists them;
-`orca leases break <runId> --force` takes one and its subtree unless `--keep` is given. The
+has lapsed, and the next attach takes over. To break a live lease: `orrery leases` lists them;
+`orrery leases break <runId> --force` takes one and its subtree unless `--keep` is given. The
 broken holder stops at its next heartbeat without writing anything, and raises `RUN_LEASED`.
 Ownership checks and execution writes share one mutex, so a broken holder's next write is
 refused at once. The keeper also stops local execution at the last good heartbeat's deadline
@@ -321,7 +321,7 @@ Continuation and retry receipts build on these fences. Their ordering rules are 
 
 `packages/daemon/src/delegation` lets one daemon run a step on another (#883, #884):
 
-- An agent of `type: orca-daemon` opens no process. Its step is admitted as a run on the remote
+- An agent of `type: orrery-daemon` opens no process. Its step is admitted as a run on the remote
   daemon, reached through the same SSH tunnel as the app's profiles (`ssh -W` to the remote's
   loopback port, with enrolled host keys and credential). The parent forwards gates and cancels,
   reattaches from a durable receipt after a dropped connection, and copies artifacts back after
@@ -332,8 +332,8 @@ Continuation and retry receipts build on these fences. Their ordering rules are 
 
 ## Kepler and T3 Code
 
-ORCA is an ACP agent to the tools above it and an ACP client to the agents below it. Kepler
-launches `orca acp` like any agent; ORCA launches Claude Code or Codex on the task's worktrees.
+Orrery is an ACP agent to the tools above it and an ACP client to the agents below it. Kepler
+launches `orrery acp` like any agent; Orrery launches Claude Code or Codex on the task's worktrees.
 T3 Code speaks neither direction of ACP; the adapter is groundwork. See
 [INTEGRATIONS](INTEGRATIONS.md).
 
@@ -341,7 +341,7 @@ T3 Code speaks neither direction of ACP; the adapter is groundwork. See
 
 | Area | Summary | Details |
 | --- | --- | --- |
-| MCP operator | An inbound MCP adapter over the daemon's authenticated services. Stdio and Streamable HTTP. Write tools mount only on a writable token-mode `serve`. Different from `agents[].mcpServers`, which ORCA offers to agents. | [MCP operator](mcp-operator.md) |
+| MCP operator | An inbound MCP adapter over the daemon's authenticated services. Stdio and Streamable HTTP. Write tools mount only on a writable token-mode `serve`. Different from `agents[].mcpServers`, which Orrery offers to agents. | [MCP operator](mcp-operator.md) |
 | Desktop main process | Owns authentication, connection identity, protected retry intents and the bundled daemon. Credentials are not renderer preferences. | [Daemon connections](daemon-connection.md) |
 | Updates | Windows (NSIS) has an update driver. Managed Debian daemon updates are a supervisor operation. | [Updating](UPDATING.md), [Releasing](RELEASING.md) |
 | Host resources | Advisory measurement ports. Not transport methods; make no admission decisions. | [Host resources](host-resources.md) |

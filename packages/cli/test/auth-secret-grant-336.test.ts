@@ -1,19 +1,19 @@
-/** `orca auth issue --secret` writes a credential's secret grant (#336, part B). */
+/** `orrery auth issue --secret` writes a credential's secret grant (#336, part B). */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { secretHostBinding, secretSourceBinding } from "@orca/agents";
-import { HostSpecSchema } from "@orca/core";
-import { openAuthDirectory } from "@orca/daemon";
+import { secretHostBinding, secretSourceBinding } from "@orrery/agents";
+import { HostSpecSchema } from "@orrery/core";
+import { openAuthDirectory } from "@orrery/daemon";
 import { authCommand } from "../src/commands/auth.js";
 import type { CommandContext } from "../src/commands/index.js";
 
 let dir: string;
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "orca-auth-secret-"));
+  dir = await mkdtemp(join(tmpdir(), "orrery-auth-secret-"));
   await writeFile(
-    join(dir, "orca.config.yaml"),
+    join(dir, "orrery.config.yaml"),
     [
       "version: 1",
       "workflows: []",
@@ -22,7 +22,7 @@ beforeEach(async () => {
       "  - { id: local, type: local }",
       "  - { id: build-box, type: ssh, host: build.example }",
       "secrets:",
-      "  github-token: { host: build-box, provider: file, path: /etc/orca/gh }",
+      "  github-token: { host: build-box, provider: file, path: /etc/orrery/gh }",
       "  npm: { host: local, provider: env, name: NPM_TOKEN }",
       "  judge-key: { host: local, provider: env, name: JUDGE_KEY, destination: 'https://judge.invalid/v0' }",
       "",

@@ -11,7 +11,7 @@ import type {
   ExecutionReceiptV1,
   MutationActor,
   PolicyPortV1,
-} from "@orca/core";
+} from "@orrery/core";
 import type { HumanInputQuery } from "./human-input.js";
 import type { LiveOriginalDelivery } from "./live-input.js";
 import { assertOriginalDelivery } from "./live-input.js";
@@ -77,7 +77,7 @@ const stamp = (info: BigIntStats) => {
     throw refuse();
   return fields.join(":");
 };
-const codecVersion = "orca-owned-file-read-v1" as const;
+const codecVersion = "orrery-owned-file-read-v1" as const;
 const anchored = (snapshot: Pick<SyntheticReadOwnerSnapshot, "invocation" | "authority">) => {
   const { invocation: i, authority: a } = snapshot;
   return [
@@ -226,7 +226,7 @@ export function createOwnedFileReadServiceForTest(options: {
   const respond = options.respond.bind(options);
   const abort = new AbortController();
   let closed = false;
-  const root = fs.mkdtempSync(join(tmpdir(), "orca-owned-service-"));
+  const root = fs.mkdtempSync(join(tmpdir(), "orrery-owned-service-"));
   const path = join(root, "fixture");
   let descriptor: number | undefined;
   try {
@@ -253,7 +253,7 @@ export function createOwnedFileReadServiceForTest(options: {
       version: 1,
       coverageId: `${resourceRef}:source-v1`,
       boundaryId: codecVersion,
-      provider: "orca-owned-disposable-file-service",
+      provider: "orrery-owned-disposable-file-service",
       providerVersion: "1",
       adapterVersion: "1",
       tool: resource.operation,

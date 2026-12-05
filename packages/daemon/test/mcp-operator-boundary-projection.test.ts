@@ -7,7 +7,7 @@ import {
   type OperatorBoundaryRow,
   type OperatorPageParams,
   type OperatorRow,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { operatorProjectionFixture as f } from "../../protocol/test/fixtures/operator-mutations.js";
 
 const params: OperatorPageParams = { ...f.params, limit: 1 };
@@ -38,7 +38,7 @@ function fixture(
   }));
   const model = new OperatorReadModel({
     target: f.params.target,
-    orcaVersion: "test",
+    orreryVersion: "test",
     protocol: { major: 1, minor: 0 },
     current: async () => principal,
     allowsRun: async (_p, id) => id === "run",
@@ -180,7 +180,7 @@ describe("trusted bounded boundary projection", () => {
 
 describe("production pending-input event projection", () => {
   async function eventsFixture() {
-    const { InMemoryEventStore } = await import("@orca/store");
+    const { InMemoryEventStore } = await import("@orrery/store");
     const { operatorEventCollections } = await import("../src/operator-read-model.js");
     const events = new InMemoryEventStore();
     const schedule = (runId = "run", stepRunId = "step", nodeId = "gate") =>

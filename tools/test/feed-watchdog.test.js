@@ -8,25 +8,25 @@ const TOKENS = { internal: "i".repeat(43), stable: "s".repeat(43) };
 const sha512 = (text) => createHash("sha512").update(text).digest("base64");
 const sha256 = (text) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
 const yml = (version, arch, body) =>
-  `version: ${version}\nfiles:\n  - url: ORCA-${version}-win-${arch}.exe\n    sha512: ${sha512(body)}\n    size: ${body.length}\npath: ORCA-${version}-win-${arch}.exe\nsha512: ${sha512(body)}\nreleaseDate: '2026-11-21T00:00:00.000Z'\n`;
+  `version: ${version}\nfiles:\n  - url: Orrery-${version}-win-${arch}.exe\n    sha512: ${sha512(body)}\n    size: ${body.length}\npath: Orrery-${version}-win-${arch}.exe\nsha512: ${sha512(body)}\nreleaseDate: '2026-11-21T00:00:00.000Z'\n`;
 
 /** A fake feed and GitHub API. `offers` maps ring to version; `bodies` maps file to bytes. */
 function world({ offers = { internal: "0.7.1-rc.1", stable: "0.7.0" }, bodies = {}, releases, anonymous = 401 } = {}) {
   const files = {
-    "ORCA-0.7.0-win-x64.exe": "seven-oh",
-    "ORCA-0.7.1-rc.1-win-x64.exe": "seven-one-rc",
+    "Orrery-0.7.0-win-x64.exe": "seven-oh",
+    "Orrery-0.7.1-rc.1-win-x64.exe": "seven-one-rc",
     ...bodies,
   };
   const published = releases ?? {
     "0.7.0": {
       draft: false,
       published_at: "x",
-      assets: [{ name: "ORCA-0.7.0-win-x64.exe", digest: sha256("seven-oh") }],
+      assets: [{ name: "Orrery-0.7.0-win-x64.exe", digest: sha256("seven-oh") }],
     },
     "0.7.1-rc.1": {
       draft: false,
       published_at: "x",
-      assets: [{ name: "ORCA-0.7.1-rc.1-win-x64.exe", digest: sha256("seven-one-rc") }],
+      assets: [{ name: "Orrery-0.7.1-rc.1-win-x64.exe", digest: sha256("seven-one-rc") }],
     },
   };
   const calls = [];
@@ -46,7 +46,7 @@ function world({ offers = { internal: "0.7.1-rc.1", stable: "0.7.0" }, bodies = 
     if (channel) {
       if (channel[1] !== "x64" || !offers[ring]) return reply(404);
       const version = offers[ring];
-      return reply(200, yml(version, "x64", files[`ORCA-${version}-win-x64.exe`] ?? ""));
+      return reply(200, yml(version, "x64", files[`Orrery-${version}-win-x64.exe`] ?? ""));
     }
     if (files[name] === undefined) return reply(404);
     // Like Cloudflare: a HEAD that accepts compression gets no Content-Length.
@@ -81,7 +81,7 @@ describe("feed watchdog", () => {
     const w = world({ offers: { internal: "0.7.0", stable: "0.7.0" } });
     const record = { format: 1, rings: { internal: { version: "0.7.0" }, stable: { version: "0.7.0" } } };
     expect((await run(w, { record })).problems).toEqual([]);
-    const installer = w.calls.filter((c) => c.href.endsWith("ORCA-0.7.0-win-x64.exe"));
+    const installer = w.calls.filter((c) => c.href.endsWith("Orrery-0.7.0-win-x64.exe"));
     // One full download, and a HEAD with the other ring's own token.
     expect(installer.map((c) => c.method)).toEqual(["GET", "HEAD"]);
     expect(new Set(installer.map((c) => c.auth)).size).toBe(2);
@@ -94,7 +94,7 @@ describe("feed watchdog", () => {
     const fetch = async (url, init) =>
       init?.method === "HEAD" ? new Response(null, { status: 404 }) : w.fetch(url, init);
     const { problems } = await run({ fetch });
-    expect(problems).toContain("stable x64: HEAD ORCA-0.7.0-win-x64.exe got 404, length null");
+    expect(problems).toContain("stable x64: HEAD Orrery-0.7.0-win-x64.exe got 404, length null");
   });
 
   it("fails when the feed answers without a token", async () => {
@@ -122,11 +122,11 @@ describe("feed watchdog", () => {
       "0.7.0": {
         draft: false,
         published_at: "x",
-        assets: [{ name: "ORCA-0.7.0-win-x64.exe", digest: sha256("other") }],
+        assets: [{ name: "Orrery-0.7.0-win-x64.exe", digest: sha256("other") }],
       },
     };
     const { problems } = await run(world({ offers: { stable: "0.7.0" }, releases }));
-    expect(problems).toContain("stable x64: ORCA-0.7.0-win-x64.exe differs from the published release asset");
+    expect(problems).toContain("stable x64: Orrery-0.7.0-win-x64.exe differs from the published release asset");
   });
 
   it("fails when the served installer does not match its channel file", async () => {
@@ -137,7 +137,7 @@ describe("feed watchdog", () => {
     };
     const { problems } = await run({ fetch });
     expect(problems).toContain(
-      "stable x64: ORCA-0.7.0-win-x64.exe does not match the channel file's files[0] size and sha512",
+      "stable x64: Orrery-0.7.0-win-x64.exe does not match the channel file's files[0] size and sha512",
     );
   });
 
@@ -157,7 +157,7 @@ describe("feed watchdog", () => {
     // Even when every channel answers 404, a switched-on feed without its ring state is red.
     const on = await run(world({ offers: {} }), { commissioned: true });
     expect(on.problems).toEqual([
-      "the feed is switched on (ORCA_FEED_BUCKET) but its ring state (rings.json) was not available",
+      "the feed is switched on (ORRERY_FEED_BUCKET) but its ring state (rings.json) was not available",
     ]);
     const empty = await run(world({ offers: {} }), { commissioned: true, record: { format: 1, rings: {} } });
     expect(empty.problems).toEqual([]);
@@ -179,8 +179,8 @@ describe("channel files", () => {
   it("reads files[] as the updater does, and the legacy fields", () => {
     expect(good()).toEqual({
       version: "0.7.0",
-      files: [{ url: "ORCA-0.7.0-win-x64.exe", sha512: sha512("abc"), size: "3" }],
-      path: "ORCA-0.7.0-win-x64.exe",
+      files: [{ url: "Orrery-0.7.0-win-x64.exe", sha512: sha512("abc"), size: "3" }],
+      path: "Orrery-0.7.0-win-x64.exe",
       sha512: sha512("abc"),
       releaseDate: "2026-11-21T00:00:00.000Z",
     });
@@ -188,9 +188,9 @@ describe("channel files", () => {
   });
 
   it.each([
-    ["files[0] names another installer", (c) => (c.files[0].url = "ORCA-0.6.0-win-x64.exe"), /files\[0\] ORCA-0\.6\.0/],
+    ["files[0] names another installer", (c) => (c.files[0].url = "Orrery-0.6.0-win-x64.exe"), /files\[0\] Orrery-0\.6\.0/],
     ["files[0] has another digest", (c) => (c.files[0].sha512 = sha512("other")), /legacy path\/sha512 disagree/],
-    ["the legacy path points elsewhere", (c) => (c.path = "ORCA-0.6.0-win-x64.exe"), /legacy path\/sha512 disagree/],
+    ["the legacy path points elsewhere", (c) => (c.path = "Orrery-0.6.0-win-x64.exe"), /legacy path\/sha512 disagree/],
     ["files[0] has no size", (c) => delete c.files[0].size, /no valid size/],
     ["files[0] requires admin", (c) => (c.files[0].isAdminRightsRequired = "true"), /requires admin rights/],
     ["two installers", (c) => c.files.push({ ...c.files[0] }), /names 2 installers/],
@@ -230,7 +230,7 @@ describe("channel files", () => {
     };
     const { problems } = await run({ fetch });
     expect(problems).toContain(
-      "stable x64: ORCA-0.7.0-win-x64.exe does not match the channel file's files[0] size and sha512",
+      "stable x64: Orrery-0.7.0-win-x64.exe does not match the channel file's files[0] size and sha512",
     );
   });
 
@@ -274,7 +274,7 @@ describe("feed-watchdog.yml", () => {
     );
     expect(watch).toContain("environment: feed-canary");
     expect(watch).toContain("needs: rings");
-    expect(watch).not.toMatch(/desktop-feed|feed-reader|ORCA_FEED_(READER_)?(ACCESS_KEY|SECRET)/);
+    expect(watch).not.toMatch(/desktop-feed|feed-reader|ORRERY_FEED_(READER_)?(ACCESS_KEY|SECRET)/);
     expect(watch).toContain("FEED_CANARY_TOKENS: ${{ secrets.ORCA_FEED_CANARY_TOKENS }}");
     expect(watch).toContain("FEED_RINGS: ${{ needs.rings.outputs.rings }}");
     expect(watch).toContain("FEED_COMMISSIONED: ${{ (vars.ORRERY_FEED_BUCKET || vars.ORCA_FEED_BUCKET) != '' }}");
@@ -288,7 +288,7 @@ describe("feed-watchdog.yml", () => {
     expect(rings).toContain("environment: feed-reader");
     expect(rings).toContain("AWS_ACCESS_KEY_ID: ${{ secrets.ORCA_FEED_READER_ACCESS_KEY_ID }}");
     expect(rings).toContain("AWS_SECRET_ACCESS_KEY: ${{ secrets.ORCA_FEED_READER_SECRET_ACCESS_KEY }}");
-    expect(rings).not.toMatch(/desktop-feed|ORCA_FEED_ACCESS_KEY|ORCA_FEED_SECRET/);
+    expect(rings).not.toMatch(/desktop-feed|ORRERY_FEED_ACCESS_KEY|ORRERY_FEED_SECRET/);
     expect(rings).not.toMatch(/CANARY/);
     expect(rings).toContain('bash tools/deploy/feed-r2.sh read-rings "$RUNNER_TEMP/rings.json"');
     expect(rings).not.toMatch(/feed-r2\.sh (?!read-rings)/);
@@ -332,7 +332,7 @@ describe("canaryMapDigest", () => {
 describe("server bundle channel (#877)", () => {
   const SHA = "c".repeat(40);
   const hex = (text) => createHash("sha256").update(text).digest("hex");
-  const stem = (version) => `orca-server-${version}-linux-x64`;
+  const stem = (version) => `orrery-server-${version}-linux-x64`;
   const serverFiles = (version) => ({
     [`server/${stem(version)}.tar.xz`]: `archive ${version}`,
     [`server/${stem(version)}.manifest.json`]: `manifest ${version}`,
@@ -509,7 +509,7 @@ describe("server bundle channel (#877)", () => {
       const stop = (inner) => ({
         fetch: (url, init) =>
           String(url).endsWith("/server/latest-linux-x64.yml") && init.headers?.Authorization
-            ? new Response(null, { status: 503, headers: { "X-Orca-Feed-Stop": "servers", "Retry-After": "3600" } })
+            ? new Response(null, { status: 503, headers: { "X-Orrery-Feed-Stop": "servers", "Retry-After": "3600" } })
             : inner.fetch(url, init),
       });
       const server = { internal: { version: "0.8.0-rc.1" } };
@@ -543,12 +543,12 @@ describe("server bundle channel (#877)", () => {
     it("holds servers first without a record: desktops on a server-era version need servers on it", async () => {
       const d = world({
         offers: { internal: "0.8.0" },
-        bodies: { "ORCA-0.8.0-win-x64.exe": "eight" },
+        bodies: { "Orrery-0.8.0-win-x64.exe": "eight" },
         releases: {
           "0.8.0": {
             draft: false,
             published_at: "x",
-            assets: [{ name: "ORCA-0.8.0-win-x64.exe", digest: sha256("eight") }, ...release("0.8.0").assets],
+            assets: [{ name: "Orrery-0.8.0-win-x64.exe", digest: sha256("eight") }, ...release("0.8.0").assets],
           },
           "0.8.0-rc.1": release("0.8.0-rc.1"),
         },

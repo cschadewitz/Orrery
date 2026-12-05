@@ -206,7 +206,7 @@ jobs:
         run: pnpm run build
 
       - name: Build the bundled daemon
-        run: pnpm --filter @orca/app run build:daemon
+        run: pnpm --filter @orrery/app run build:daemon
 
       - name: The bundled daemon answers authenticated hello
         run: node tools/probe-bundled-daemon.js
@@ -219,7 +219,7 @@ jobs:
           set -euo pipefail
           node_version=$(node -p 'process.versions.node')
           case "$node_version" in *[!0-9.]*|'') exit 1 ;; esac
-          headers_scratch=$(mktemp -d "$RUNNER_TEMP/orca-win-native-headers.XXXXXX")
+          headers_scratch=$(mktemp -d "$RUNNER_TEMP/orrery-win-native-headers.XXXXXX")
           trap 'rm -rf -- "$headers_scratch"' EXIT
           archive="node-v${node_version}-headers.tar.gz"
           base="https://nodejs.org/download/release/v${node_version}"
@@ -360,7 +360,7 @@ jobs:
           channel=latest
           case "$VERSION" in *-*) channel=prerelease ;; esac
           for arch in x64 arm64; do
-            pnpm --filter @orca/app exec electron-builder --win nsis zip --"$arch" --publish never \
+            pnpm --filter @orrery/app exec electron-builder --win nsis zip --"$arch" --publish never \
               -c.extraMetadata.version="$VERSION" -c.directories.output="dist/release/$arch" \
               -c.publish.channel="$channel-$arch" \
               -c.forceCodeSigning=true \

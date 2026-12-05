@@ -8,7 +8,7 @@
  * dialog for a daemon that came back older) are facts about a screen.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PROTOCOL_VERSION, formatProtocolVersion, type HelloResult } from "@orca/protocol";
+import { PROTOCOL_VERSION, formatProtocolVersion, type HelloResult } from "@orrery/protocol";
 import type { ConnectionSnapshot } from "../src/bridge.js";
 import { DaemonSubscription, type SocketFactory } from "../src/client/subscription.js";
 import { ConnectionMachine, GIVE_UP_AT_CAP, QUIET_MS, connectionStateFor } from "../src/main/connection-state.js";
@@ -23,7 +23,7 @@ import {
 
 const hello = (overrides: Partial<HelloResult> = {}): HelloResult => ({
   protocol: PROTOCOL_VERSION,
-  orcaVersion: "0.2.0-test",
+  orreryVersion: "0.2.0-test",
   capabilities: [],
   ...overrides,
 });
@@ -109,7 +109,7 @@ describe("ConnectionMachine", () => {
     await settle();
 
     expect(machine.current.state).toBe("live");
-    expect(machine.current.orcaVersion).toBe("0.2.0-test");
+    expect(machine.current.orreryVersion).toBe("0.2.0-test");
     expect(machine.current.capabilities).toEqual([]);
     /* And what it answers, which is the only way the renderer can ask "is `config.set`
        served": a `HelloResult` never crosses the bridge, a snapshot does. */
@@ -118,20 +118,20 @@ describe("ConnectionMachine", () => {
        the status bar should say `connected` at the first of those rather than wait out an
        HTTP round trip it does not need. The second frame is the version arriving. */
     expect(pushed.map((s) => s.state)).toEqual(["live", "live"]);
-    expect(pushed.map((s) => s.orcaVersion)).toEqual([undefined, "0.2.0-test"]);
+    expect(pushed.map((s) => s.orreryVersion)).toEqual([undefined, "0.2.0-test"]);
   });
 
   it("tells the renderer only that the server is managed, and keeps where its updater is in main", async () => {
     const deployment = {
       kind: "managed" as const,
-      adapter: "/opt/orca/orca-release.py",
-      manifest: "/etc/orca/deployment.json",
+      adapter: "/opt/orrery/orrery-release.py",
+      manifest: "/etc/orrery/deployment.json",
     };
     answer = hello({ deployment: { ...deployment, ring: "stable" } });
     machine.linkChanged("live");
     await settle();
     expect(machine.current.managedServer).toEqual({ ring: "stable" });
-    expect(JSON.stringify(machine.current)).not.toContain("/opt/orca");
+    expect(JSON.stringify(machine.current)).not.toContain("/opt/orrery");
     expect(machine.managedDeployment()).toEqual({ ...deployment, ring: "stable" });
 
     machine.acceptHello(hello({ deployment }));
@@ -192,7 +192,7 @@ describe("ConnectionMachine", () => {
     await settle();
     pushed.length = 0;
 
-    answer = hello({ protocol: { major: PROTOCOL_VERSION.major + 1, minor: 0 }, orcaVersion: "9.9.9" });
+    answer = hello({ protocol: { major: PROTOCOL_VERSION.major + 1, minor: 0 }, orreryVersion: "9.9.9" });
     machine.linkChanged("reconnecting");
     machine.linkChanged("live");
     await settle();

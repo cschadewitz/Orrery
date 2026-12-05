@@ -61,10 +61,10 @@ export function defaultSelector(choices: AgentChoices | undefined): unknown {
  * exactly one of these; when any part changes the list is dropped and read again.
  */
 function catalogScope(): string | undefined {
-  const connection = window.orca.connection.read();
-  if (connection.state !== "live" || !connection.methods?.includes("templates.get") || !window.orca.templates)
+  const connection = window.orrery.connection.read();
+  if (connection.state !== "live" || !connection.methods?.includes("templates.get") || !window.orrery.templates)
     return undefined;
-  const target = currentEditorTarget(window.orca);
+  const target = currentEditorTarget(window.orrery);
   return JSON.stringify([target?.workspaceId, target?.instanceId, target?.epoch, connection.authority]);
 }
 
@@ -83,7 +83,7 @@ export function useTemplateIds(): readonly string[] | undefined {
   const [scope, setScope] = useState<string | undefined>(catalogScope);
   useEffect(() => {
     const observe = () => setScope(catalogScope());
-    const off = [window.orca.connection.subscribe(observe), window.orca.daemonConnection?.subscribe(observe)];
+    const off = [window.orrery.connection.subscribe(observe), window.orrery.daemonConnection?.subscribe(observe)];
     observe();
     return () => off.forEach((unsubscribe) => unsubscribe?.());
   }, []);
@@ -91,7 +91,7 @@ export function useTemplateIds(): readonly string[] | undefined {
     // Every change of scope, losing it included, forgets the list: a reattachment that comes
     // back to the same target and access shows nothing until its own fresh read answers.
     setHeld(undefined);
-    const transport = window.orca.templates;
+    const transport = window.orrery.templates;
     if (scope === undefined || !transport) return;
     let live = true;
     void transport

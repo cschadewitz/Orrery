@@ -13,7 +13,7 @@ const read = (relative: string) => readFileSync(new URL(relative, import.meta.ur
 it("removes the updater cache electron-builder names after the package", () => {
   const { name } = JSON.parse(read("../package.json")) as { name: string };
   const cache = `${name.replace(/[/\\:*?"<>|]/g, "").toLowerCase()}-updater`;
-  expect(cache).toBe("@orcaapp-updater");
+  expect(cache).toBe("@orreryapp-updater");
   // The app's first renamed launch tells the old cache from its own by this name.
   expect(UPDATER_CACHE).toBe(cache);
   const nsh = read("../build/installer.nsh");

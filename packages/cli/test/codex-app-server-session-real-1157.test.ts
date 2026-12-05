@@ -1,7 +1,7 @@
 /**
  * The Codex app-server session driver (#1157) against the real pinned `codex app-server` and
- * the shared model stand-in, when ORCA_CODEX_BIN names the pinned Codex (the Codex app-server
- * protocol workflow sets it, with ORCA_CODEX_ADAPTER for the ACP route; skipped otherwise):
+ * the shared model stand-in, when ORRERY_CODEX_BIN names the pinned Codex (the Codex app-server
+ * protocol workflow sets it, with ORRERY_CODEX_ADAPTER for the ACP route; skipped otherwise):
  *
  * - one turn with a command, a patch and a message reports the same sequence of session
  *   updates the ACP route (codex-acp 2.9.0 over the same Codex and the same script) reports;
@@ -11,18 +11,18 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFailed } from "vitest";
-import { AgentSpecSchema, silentLogger, type AgentUpdateSummary } from "@orca/core";
+import { AgentSpecSchema, silentLogger, type AgentUpdateSummary } from "@orrery/core";
 import {
   LocalHost,
   openAcpSession,
   openCodexAppServerSession,
   type AgentSession,
   type SessionUpdateEvent,
-} from "@orca/agents";
+} from "@orrery/agents";
 import { modelStandIn, patch, script, shell, type ModelStandIn } from "./codex-model-stand-in.js";
 
-const CODEX = process.env.ORCA_CODEX_BIN;
-const ADAPTER = process.env.ORCA_CODEX_ADAPTER;
+const CODEX = process.env.ORRERY_CODEX_BIN;
+const ADAPTER = process.env.ORRERY_CODEX_ADAPTER;
 const host = () => new LocalHost({ id: "local", type: "local" });
 
 /** What both routes are compared on: each tool call and message, in order. */
@@ -50,7 +50,7 @@ describe.skipIf(!CODEX)("the driver against the real pinned Codex", () => {
   });
   afterAll(() => model?.server.close());
   beforeEach(async () => {
-    root = await realpath(await mkdtemp(join(tmpdir(), "orca-1157-")));
+    root = await realpath(await mkdtemp(join(tmpdir(), "orrery-1157-")));
     workspace = join(root, "work");
     codexHome = join(root, "codex-home");
     await mkdir(workspace);
@@ -64,7 +64,7 @@ describe.skipIf(!CODEX)("the driver against the real pinned Codex", () => {
         `name = "standin"`,
         `base_url = "${model.url}"`,
         `wire_api = "responses"`,
-        `env_key = "ORCA_1157_KEY"`,
+        `env_key = "ORRERY_1157_KEY"`,
       ].join("\n") + "\n",
     );
     model.outputs.length = 0;
@@ -74,7 +74,7 @@ describe.skipIf(!CODEX)("the driver against the real pinned Codex", () => {
 
   const env = () => ({
     CODEX_HOME: codexHome,
-    ORCA_1157_KEY: "sk-orca-1157-test",
+    ORRERY_1157_KEY: "sk-orrery-1157-test",
     NO_PROXY: "127.0.0.1",
     no_proxy: "127.0.0.1",
   });
@@ -115,15 +115,15 @@ describe.skipIf(!CODEX)("the driver against the real pinned Codex", () => {
     }
   }
 
-  const SCRIPT = script(shell("echo orca-1157 > shell.txt"), patch("*** Add File: patched.txt", "+orca-1157"));
+  const SCRIPT = script(shell("echo orrery-1157 > shell.txt"), patch("*** Add File: patched.txt", "+orrery-1157"));
 
   it("runs a turn with a command, a patch and a message", async () => {
     const { result, events } = await run(driverSession, SCRIPT);
     expect(result.stopReason).toBe("end_turn");
-    expect(await readFile(join(workspace, "shell.txt"), "utf8")).toBe("orca-1157\n");
-    expect(await readFile(join(workspace, "patched.txt"), "utf8")).toBe("orca-1157\n");
+    expect(await readFile(join(workspace, "shell.txt"), "utf8")).toBe("orrery-1157\n");
+    expect(await readFile(join(workspace, "patched.txt"), "utf8")).toBe("orrery-1157\n");
     expect(comparable(events)).toEqual([
-      { kind: "tool_call", toolKind: "execute", status: "in_progress", title: "echo orca-1157 > shell.txt" },
+      { kind: "tool_call", toolKind: "execute", status: "in_progress", title: "echo orrery-1157 > shell.txt" },
       { kind: "tool_call_update", status: "completed" },
       { kind: "tool_call", toolKind: "edit", status: "in_progress", title: "Editing files" },
       { kind: "tool_call_update", status: "completed" },

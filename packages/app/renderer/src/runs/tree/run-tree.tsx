@@ -12,9 +12,9 @@
  *
  * Two things this file deliberately does not do:
  *
- * - **No percentage.** A running run draws an indeterminate `.orca-meter` and nothing
+ * - **No percentage.** A running run draws an indeterminate `.orrery-meter` and nothing
  *   more. A workflow graph with loops and conditional branches has no completion fraction,
- *   ORCA cannot supply one, and approximating it is what rule 12 forbids
+ *   Orrery cannot supply one, and approximating it is what rule 12 forbids
  *   (docs/design/60-implementation.md). The meter is `aria-hidden`: it says "going", which
  *   the status chip beside it already says in words.
  * - **No indent past six levels.** `--level` stops climbing at `MAX_INDENT` and the
@@ -31,7 +31,7 @@
  * can know come back through `rowProps`. Depth is now announced as well as drawn.
  */
 import { useCallback, useMemo, type CSSProperties, type JSX } from "react";
-import { CHROME_GLYPHS, STATUS_PRESENTATION } from "@orca/design";
+import { CHROME_GLYPHS, STATUS_PRESENTATION } from "@orrery/design";
 import { VirtualList, type MinimapKind, type VirtualListTick } from "../../list/index.js";
 import { Duration, StateView, StatusChip, Text, textClass } from "../../ui/index.js";
 import { forkCaption, parentIndex, treeRowId, SKIPPED_WORD, type TreeRow } from "./tree-rows.js";
@@ -140,7 +140,7 @@ export function RunTree({ tree, selectedRunId, selectedStepRunId, onSelect, onOp
     return (
       <StateView
         kind="no-results"
-        className="orca-runs__tree-state"
+        className="orrery-runs__tree-state"
         title="No failed or waiting rows"
         body="Press F to show the whole tree again."
         action={{ label: "Show every row", onClick: tree.toggleAttention }}
@@ -152,7 +152,7 @@ export function RunTree({ tree, selectedRunId, selectedStepRunId, onSelect, onOp
 
   return (
     <VirtualList
-      className="orca-runs__tree"
+      className="orrery-runs__tree"
       label="Run tree"
       noun="row"
       scope="run-tree"
@@ -168,7 +168,7 @@ export function RunTree({ tree, selectedRunId, selectedStepRunId, onSelect, onOp
         // different facts, and a screen reader says so.
         ...(row.hasChildren ? { "aria-expanded": row.expanded } : {}),
       })}
-      /* The depth `.orca-tree-row` indents by. `indent`, not `level`: it stops climbing at
+      /* The depth `.orrery-tree-row` indents by. `indent`, not `level`: it stops climbing at
          MAX_INDENT, where the sticky header takes over saying how deep the row is. */
       rowStyle={(row) => ({ "--level": row.indent })}
       items={rows}
@@ -192,9 +192,9 @@ export function RunTree({ tree, selectedRunId, selectedStepRunId, onSelect, onOp
  */
 const rowClassName = (row: TreeRow, _index: number, selected: boolean): string =>
   [
-    "orca-tree-row",
-    `orca-tree-row--${row.kind === "child-run" ? "run" : row.kind}`,
-    selected ? "orca-tree-row--selected" : "",
+    "orrery-tree-row",
+    `orrery-tree-row--${row.kind === "child-run" ? "run" : row.kind}`,
+    selected ? "orrery-tree-row--selected" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -209,15 +209,15 @@ const rowClassName = (row: TreeRow, _index: number, selected: boolean): string =
  */
 function TreeHeader({ row, filtered }: { row: TreeRow | undefined; filtered: boolean }): JSX.Element {
   return (
-    <span className="orca-runs__tree-head">
+    <span className="orrery-runs__tree-head">
       {row === undefined || row.ancestors.length === 0 ? (
         <Text style="label-strong">Run tree</Text>
       ) : (
-        <span className={`orca-id ${textClass("mono-id")}`}>
+        <span className={`orrery-id ${textClass("mono-id")}`}>
           {row.ancestors.map((name, at) => (
             <span key={`${at}-${name}`}>
               {at > 0 && (
-                <span className="orca-faint" aria-hidden="true">
+                <span className="orrery-faint" aria-hidden="true">
                   {` ${CHROME_GLYPHS.crumbSeparator} `}
                 </span>
               )}
@@ -227,7 +227,7 @@ function TreeHeader({ row, filtered }: { row: TreeRow | undefined; filtered: boo
         </span>
       )}
       {filtered && (
-        <Text style="caption" className="orca-runs__tree-filtered">
+        <Text style="caption" className="orrery-runs__tree-filtered">
           failed and waiting only
         </Text>
       )}
@@ -258,7 +258,7 @@ function RunTreeRow({ row, live, onToggle }: RunTreeRowProps): JSX.Element {
       {Array.from({ length: row.indent }, (_unused, level) => (
         <span
           key={level}
-          className="orca-tree-guide orca-runs__guide"
+          className="orrery-tree-guide orrery-runs__guide"
           aria-hidden="true"
           style={{ "--guide": level + 1 } as CSSProperties}
         />
@@ -266,10 +266,10 @@ function RunTreeRow({ row, live, onToggle }: RunTreeRowProps): JSX.Element {
       <button
         type="button"
         className={[
-          "orca-bare",
-          "orca-tree-row__twisty",
-          row.hasChildren ? "" : "orca-tree-row__twisty--empty",
-          row.expanded ? "orca-runs__twisty--open" : "",
+          "orrery-bare",
+          "orrery-tree-row__twisty",
+          row.hasChildren ? "" : "orrery-tree-row__twisty--empty",
+          row.expanded ? "orrery-runs__twisty--open" : "",
         ]
           .filter(Boolean)
           .join(" ")}
@@ -283,51 +283,51 @@ function RunTreeRow({ row, live, onToggle }: RunTreeRowProps): JSX.Element {
         }}
       >
         {/* The bundled symbol face has no downward triangle, so the open state is this
-            glyph turned a quarter — the same trick `.orca-crumb__more` uses. */}
+            glyph turned a quarter — the same trick `.orrery-crumb__more` uses. */}
         {row.hasChildren ? CHROME_GLYPHS.crumbSeparator : ""}
       </button>
 
       {row.status === undefined ? (
         /* Caption, the chip's type, so the shared column width resolves to the same pixels
-           here as on a chip (runs.css, `.orca-runs__skipped`). */
-        <span className={`orca-runs__skipped ${textClass("caption")}`}>{SKIPPED_WORD}</span>
+           here as on a chip (runs.css, `.orrery-runs__skipped`). */
+        <span className={`orrery-runs__skipped ${textClass("caption")}`}>{SKIPPED_WORD}</span>
       ) : (
         <StatusChip status={row.status} aligned {...(row.dry ? { dry: true } : {})} />
       )}
 
-      <span className={`orca-tree-row__name ${textClass("mono-strong")} orca-runs__name`}>{row.name}</span>
+      <span className={`orrery-tree-row__name ${textClass("mono-strong")} orrery-runs__name`}>{row.name}</span>
 
       {row.attempt !== undefined && (
-        <Text style="caption" className="orca-runs__attempt">
+        <Text style="caption" className="orrery-runs__attempt">
           {`attempt ${row.attempt.n} of ${row.attempt.of}`}
         </Text>
       )}
       {row.fork !== undefined && (
-        <Text style="caption" className="orca-runs__fork">
+        <Text style="caption" className="orrery-runs__fork">
           {forkCaption(row.fork)}
         </Text>
       )}
       {row.note !== undefined && (
-        <Text style="label" className="orca-tree-row__note">
+        <Text style="label" className="orrery-tree-row__note">
           {row.note}
         </Text>
       )}
       {row.loading && (
-        <Text style="caption" className="orca-runs__loading">
+        <Text style="caption" className="orrery-runs__loading">
           loading
         </Text>
       )}
 
-      <span className={`orca-tree-row__meta ${textClass("caption")}`}>
-        {/* Indeterminate, and never a percentage: ORCA has no completion fraction to give
+      <span className={`orrery-tree-row__meta ${textClass("caption")}`}>
+        {/* Indeterminate, and never a percentage: Orrery has no completion fraction to give
             (rule 12). Decorative — the chip beside it already says "running" in words. */}
         {row.meter && (
-          <span className="orca-meter orca-runs__meter" aria-hidden="true">
-            <span className="orca-meter__fill" />
+          <span className="orrery-meter orrery-runs__meter" aria-hidden="true">
+            <span className="orrery-meter__fill" />
           </span>
         )}
         <RowDuration row={row} accruing={accruing} stale={!live} />
-        <span className={`orca-id ${textClass("mono-id")} orca-runs__agent`}>{row.agent ?? ""}</span>
+        <span className={`orrery-id ${textClass("mono-id")} orrery-runs__agent`}>{row.agent ?? ""}</span>
       </span>
     </>
   );
@@ -335,7 +335,7 @@ function RunTreeRow({ row, live, onToggle }: RunTreeRowProps): JSX.Element {
 
 /** Elapsed while it runs, total once it has stopped, empty when it never started. */
 function RowDuration({ row, accruing, stale }: { row: TreeRow; accruing: boolean; stale: boolean }): JSX.Element {
-  const className = ["orca-tree-row__dur", textClass("mono-id"), "orca-runs__dur", stale ? "orca-stale-value" : ""]
+  const className = ["orrery-tree-row__dur", textClass("mono-id"), "orrery-runs__dur", stale ? "orrery-stale-value" : ""]
     .filter(Boolean)
     .join(" ");
 

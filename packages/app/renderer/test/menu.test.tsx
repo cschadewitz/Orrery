@@ -78,7 +78,7 @@ function mount(ui: ReactNode): Harness {
   return h;
 }
 
-/* A crumb's label is what a person calls the object and its id is ORCA's; the two differ,
+/* A crumb's label is what a person calls the object and its id is Orrery's; the two differ,
    which is how the header knows to draw the id as a token after the name. */
 const crumbs = [
   { type: "item", id: "wi-sso", label: "auth-sso-epic" },
@@ -116,7 +116,7 @@ describe("the crumb menu, over the Menu primitive", () => {
     expect(document.activeElement).toBe(items()[0]);
     expect(items().map((item) => item.textContent)).toEqual([
       // The label, then its machine hint (the URL scheme) with no space between in textContent.
-      "Copy link" + "orca://",
+      "Copy link" + "orrery://",
       "Copy id⬡work item wi-sso",
       "Runs that attempted thisrun",
       "Dependenciesitem",
@@ -364,7 +364,7 @@ describe("menu placement", () => {
       </Menu>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Versions" }));
-    expect(screen.getByRole("menu").className).toBe("orca-menu orca-menu--above orca-menu--end");
+    expect(screen.getByRole("menu").className).toBe("orrery-menu orrery-menu--above orrery-menu--end");
   });
 
   it("measures again when the window resizes", () => {
@@ -375,7 +375,7 @@ describe("menu placement", () => {
       </Menu>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Versions" }));
-    expect(screen.getByRole("menu").className).toBe("orca-menu");
+    expect(screen.getByRole("menu").className).toBe("orrery-menu");
 
     const before = measure.mock.calls.length;
     fireEvent.resize(window);
@@ -418,7 +418,7 @@ describe("a menu's items", () => {
       </Menu>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Versions" }));
-    expect(screen.getByRole("menu").querySelector(".orca-menu__type")?.textContent).toBe("latest");
+    expect(screen.getByRole("menu").querySelector(".orrery-menu__type")?.textContent).toBe("latest");
 
     fireEvent.click(screen.getAllByRole("menuitem")[0]!);
     expect(chosen.mock.calls[0]?.[0]).toMatchObject({ id: "v3" });
@@ -448,15 +448,15 @@ describe("a destructive item", () => {
     fireEvent.click(screen.getByRole("button", { name: "Draft" }));
 
     const discard = screen.getByRole("menuitem", { name: "Discard the draft" });
-    expect(discard.classList.contains("orca-menu__item--danger")).toBe(true);
+    expect(discard.classList.contains("orrery-menu__item--danger")).toBe(true);
     // The glyph as well as the colour (rule 4), hidden from the accessible name.
-    const glyph = discard.querySelector(".orca-menu__glyph");
+    const glyph = discard.querySelector(".orrery-menu__glyph");
     expect(glyph?.textContent).toBe("✕");
     expect(glyph?.getAttribute("aria-hidden")).toBe("true");
     // The safe item carries neither.
     const keep = screen.getByRole("menuitem", { name: "Keep the draft" });
-    expect(keep.classList.contains("orca-menu__item--danger")).toBe(false);
-    expect(keep.querySelector(".orca-menu__glyph")).toBeNull();
+    expect(keep.classList.contains("orrery-menu__item--danger")).toBe(false);
+    expect(keep.querySelector(".orrery-menu__glyph")).toBeNull();
   });
 
   it("is never where focus lands on open, so Enter there chooses the safe item", () => {
@@ -532,8 +532,8 @@ describe("a menu's hint", () => {
 
 describe("a menu's machine hint and labelled id", () => {
   it("sets an id, a version or a link in mono and leaves its case alone", () => {
-    /* The eyebrow's uppercase turned `ai-sdlc · v3` into `AI-SDLC · V3` and `orca://` into
-       `ORCA://`: machine text re-cased is a different-looking string (rule 8). */
+    /* The eyebrow's uppercase turned `ai-sdlc · v3` into `AI-SDLC · V3` and `orrery://` into
+       `Orrery://`: machine text re-cased is a different-looking string (rule 8). */
     mount(
       <Menu
         label="Workflows"
@@ -548,16 +548,16 @@ describe("a menu's machine hint and labelled id", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Workflows" }));
     const [plain, token] = screen.getAllByRole("menuitem");
-    const meta = plain!.querySelector(".orca-menu__machine")!;
+    const meta = plain!.querySelector(".orrery-menu__machine")!;
     expect(meta.textContent).toBe("ai-sdlc · v3 · 7 nodes");
-    expect(meta.className).toContain("orca-text-mono-id");
-    expect(plain!.querySelector(".orca-menu__type")).toBeNull();
+    expect(meta.className).toContain("orrery-text-mono-id");
+    expect(plain!.querySelector(".orrery-menu__type")).toBeNull();
     // An id token is drawn as one: a decorative glyph and the kind said as a word.
-    expect(token!.querySelector(".orca-objid__kind")?.getAttribute("aria-hidden")).toBe("true");
+    expect(token!.querySelector(".orrery-objid__kind")?.getAttribute("aria-hidden")).toBe("true");
     expect(screen.getByRole("menuitem", { name: "Copy id run JH7X8P" })).toBeTruthy();
 
     const css = componentsCssSource.replace(/\/\*[\s\S]*?\*\//g, "");
-    const rule = /\.orca-menu__machine\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    const rule = /\.orrery-menu__machine\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
     expect(rule).toMatch(/font-family:\s*var\(--font-mono\)/);
     expect(rule).not.toMatch(/text-transform/);
   });
@@ -580,7 +580,7 @@ describe("a menu's machine hint and labelled id", () => {
       "Database schema☰run JH7X8P",
       "Database schema☰run J0C46Q",
     ]);
-    expect(screen.getAllByRole("menuitem")[0]!.querySelector(".orca-objid")!.getAttribute("title")).toBe(
+    expect(screen.getAllByRole("menuitem")[0]!.querySelector(".orrery-objid")!.getAttribute("title")).toBe(
       "run_01M4M8A1WDAQMMX98Q6KJH7X8P",
     );
   });
@@ -602,7 +602,7 @@ describe("the menu surface", () => {
       </Providers>,
       ({ theme, container }) => {
         fireEvent.click(within(container).getByRole("button", { name: "Versions" }));
-        const surface = container.querySelector(".orca-menu")!;
+        const surface = container.querySelector(".orrery-menu")!;
         expect(resolved(surface, "background-color"), theme).toBe(expectedToken(theme, "surface-raised"));
         expect(resolved(surface, "background-color"), theme).not.toBe(expectedToken(theme, "surface-overlay"));
       },
@@ -615,7 +615,7 @@ describe("the menu surface", () => {
     const grounds = cssRules(componentsCssSource)
       .filter((rule) => /background(-color)?:\s*var\(--surface-overlay\)/.test(rule.body))
       .map((rule) => rule.selector);
-    expect(grounds.sort()).toEqual([".orca-dialog-layer", ".orca-palette-layer"]);
+    expect(grounds.sort()).toEqual([".orrery-dialog-layer", ".orrery-palette-layer"]);
     for (const sheet of rendererSources([".css"])) {
       expect(sheet.text.replace(/\/\*[\s\S]*?\*\//g, ""), sheet.name).not.toContain("--surface-overlay");
     }

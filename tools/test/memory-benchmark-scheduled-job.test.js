@@ -41,7 +41,7 @@ const standIn = readFileSync(join(repo, ".github/workflows/memory-benchmark-stan
 const runCommand = readFileSync(join(repo, "tools/benchmarks/memory/run.js"), "utf8");
 const job = jobSteps(workflow);
 const other = jobSteps(standIn);
-const scratch = mkdtempSync(join(tmpdir(), "orca-memory-scheduled-job-"));
+const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-scheduled-job-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 let places = 0;
 const place = () => runner(join(scratch, `place-${places++}`), repo);
@@ -53,7 +53,7 @@ const INSTALL = "Install the pinned agents outside the workspace, from the commi
 const ACCOUNTS = "Create the agents' account and the work's account";
 const PLANT = "Plant a device file every account may write, outside /dev";
 const BOUNDARY = "The boundary check";
-const BUILD = "Build the ORCA CLI";
+const BUILD = "Build the Orrery CLI";
 const GRADING = "The grading acceptance check";
 const COULD = "Which providers a proxy could be started for";
 const START = "Start a proxy for each provider whose key is set";
@@ -117,7 +117,7 @@ describe("memory benchmark: the scheduled job, by its text", () => {
     expect(text.match(/^ {2}linux:\n((?: {4}.*\n)+? {4}steps:\n)/m)?.[1]).toBe(
       [
         "    name: memory benchmark (linux)",
-        `    if: github.repository == 'cschadewitz/Project_Orca' && github.ref == '${SCHEDULED_REF}'`,
+        `    if: github.repository == 'cschadewitz/Orrery' && github.ref == '${SCHEDULED_REF}'`,
         "    concurrency:",
         "      group: memory-benchmark",
         "      cancel-in-progress: false",
@@ -152,7 +152,7 @@ describe("memory benchmark: the scheduled job, by its text", () => {
       "        shell: bash",
       "        env:",
       ...PROVIDER_NAMES.map((name) => `          ${KEY[name]}: \${{ secrets.${STORED(KEY[name])} }}`),
-      "          CEILING_MICRO_USD: ${{ vars.ORCA_MEMORY_BENCH_CEILING_MICRO_USD }}",
+      "          CEILING_MICRO_USD: ${{ vars.ORRERY_MEMORY_BENCH_CEILING_MICRO_USD }}",
     ]);
     // Those two lines are every place a secret is named, and the third every variable.
     expect(text.split("\n").filter((line) => /secrets/i.test(line))).toEqual(
@@ -175,7 +175,7 @@ describe("memory benchmark: the scheduled job, by its text", () => {
     expect(text).not.toMatch(/set -x|\bprintenv\b|ACTIONS_STEP_DEBUG/);
     // What is handed from step to step by GitHub: where the agents are, and whether anything runs.
     expect(text.split("\n").filter((line) => /GITHUB_ENV|GITHUB_OUTPUT|GITHUB_STATE/.test(line))).toEqual([
-      '          echo "ORCA_MEMORY_BENCH_AGENTS=$d" >> "$GITHUB_ENV"',
+      '          echo "ORRERY_MEMORY_BENCH_AGENTS=$d" >> "$GITHUB_ENV"',
       '            echo "runs=yes" >> "$GITHUB_OUTPUT"',
       '            echo "runs=no" >> "$GITHUB_OUTPUT"',
     ]);
@@ -457,7 +457,7 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
     const NO_KEY = (name) => `${name}: its key is not set, so no proxy is started for it\n`;
     const NO_USE = (name) => `${name}: no configuration could be run with it, so no proxy is started for it\n`;
     const NO_CEILING = (name) =>
-      `${name}: no spend ceiling is set (ORCA_MEMORY_BENCH_CEILING_MICRO_USD), so no proxy is started for it\n`;
+      `${name}: no spend ceiling is set (ORRERY_MEMORY_BENCH_CEILING_MICRO_USD), so no proxy is started for it\n`;
     const RUNNING = (name) => `${name}: its proxy is running\n`;
     const none = (at) => {
       expect(existsSync(join(at.seen, "anthropic.args")) || existsSync(join(at.seen, "openai.args"))).toBe(false);
@@ -653,7 +653,7 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
     const ran = (lists, { sudo = 0, jq = 0 } = {}) => {
       const at = place();
       const ended = at.bash(job.script(RUN), {
-        env: { USER: "runner", ORCA_MEMORY_BENCH_AGENTS: AGENTS },
+        env: { USER: "runner", ORRERY_MEMORY_BENCH_AGENTS: AGENTS },
         inPlace: { node: SAYS(lists), sudo: SUDO(sudo), jq: JQ(jq) },
       });
       const seen = (name) => (existsSync(join(at.seen, name)) ? readFileSync(join(at.seen, name), "utf8") : null);
@@ -673,7 +673,7 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
       "node",
       "tools/benchmarks/memory/sandbox/run-outside.js",
       "--agents-account",
-      "orca-bench",
+      "orrery-bench",
       "--trusted-account",
       "runner",
       "--read-only",
@@ -712,9 +712,9 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
       "--sandbox",
       "{state}",
       "--sandbox-account",
-      "orca-bench",
+      "orrery-bench",
       "--work-account",
-      "orca-work",
+      "orrery-work",
       "--scratch",
       "{scratch}",
       "--output",

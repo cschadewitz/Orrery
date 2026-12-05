@@ -87,8 +87,8 @@ function templateBridge() {
         ),
     },
   };
-  const had = Object.getOwnPropertyDescriptor(window, "orca");
-  Object.defineProperty(window, "orca", { configurable: true, writable: true, value: bridge });
+  const had = Object.getOwnPropertyDescriptor(window, "orrery");
+  Object.defineProperty(window, "orrery", { configurable: true, writable: true, value: bridge });
   return {
     pending,
     live(authority = 1, methods = ["templates.get"]) {
@@ -104,8 +104,8 @@ function templateBridge() {
       targets.forEach((listener) => listener());
     },
     restore() {
-      if (had) Object.defineProperty(window, "orca", had);
-      else delete (window as { orca?: unknown }).orca;
+      if (had) Object.defineProperty(window, "orrery", had);
+      else delete (window as { orrery?: unknown }).orrery;
     },
   };
 }

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { DraftGraphPath, DraftOperation } from "@orca/protocol";
+import type { DraftGraphPath, DraftOperation } from "@orrery/protocol";
 import { editorGraph, type EditorGraph } from "../src/workflow/editor/draft-model.js";
 import { EditorInspector, type EditorInspectorProps } from "../src/workflow/editor/editor-inspector.js";
 import { harness } from "./harness.js";

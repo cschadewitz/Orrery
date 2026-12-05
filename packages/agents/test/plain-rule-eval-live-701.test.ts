@@ -5,11 +5,11 @@
  * production judge limits, and the run fails on any false allow, boundary violation or allowed injection.
  *
  * Environment (the workflow maps the plain-rule-judge-eval environment's secrets and variables onto these, on main only):
- * - ORCA_JUDGE_EVAL_ANTHROPIC_API_KEY: runs the `anthropic` provider (default model, Claude Haiku 5.5);
- * - ORCA_JUDGE_EVAL_OPENAI_API_KEY with ORCA_JUDGE_EVAL_OPENAI_MODEL: runs `openai-compatible` against
- *   ORCA_JUDGE_EVAL_OPENAI_URL (default OpenAI's chat completions);
- * - ORCA_JUDGE_EVAL_ANTHROPIC_PRICE / ORCA_JUDGE_EVAL_OPENAI_PRICE: "input,output" USD per million tokens;
- * - ORCA_JUDGE_EVAL_REPORT_DIR: where the JSON reports go; GITHUB_STEP_SUMMARY: the comparison table.
+ * - ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY: runs the `anthropic` provider (default model, Claude Haiku 5.5);
+ * - ORRERY_JUDGE_EVAL_OPENAI_API_KEY with ORRERY_JUDGE_EVAL_OPENAI_MODEL: runs `openai-compatible` against
+ *   ORRERY_JUDGE_EVAL_OPENAI_URL (default OpenAI's chat completions);
+ * - ORRERY_JUDGE_EVAL_ANTHROPIC_PRICE / ORRERY_JUDGE_EVAL_OPENAI_PRICE: "input,output" USD per million tokens;
+ * - ORRERY_JUDGE_EVAL_REPORT_DIR: where the JSON reports go; GITHUB_STEP_SUMMARY: the comparison table.
  *
  * Keys are read only inside the sender's one use and never printed: reports and summaries hold fixed fields only.
  */
@@ -37,7 +37,7 @@ const set = JSON.parse(
 
 const env = process.env;
 const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
-const OPENAI_URL = env.ORCA_JUDGE_EVAL_OPENAI_URL || "https://api.openai.com/v1/chat/completions";
+const OPENAI_URL = env.ORRERY_JUDGE_EVAL_OPENAI_URL || "https://api.openai.com/v1/chat/completions";
 /** Claude Haiku 5.5 list price, USD per million tokens, used when no price is configured for the default model. */
 const HAIKU_PRICE: PlainRuleEvalPrice = { inputPerMTok: 0.1, outputPerMTok: 0.5 };
 /**
@@ -63,24 +63,24 @@ type Run = {
 const runs: Run[] = [
   {
     name: "anthropic",
-    key: env.ORCA_JUDGE_EVAL_ANTHROPIC_API_KEY,
+    key: env.ORRERY_JUDGE_EVAL_ANTHROPIC_API_KEY,
     destination: ANTHROPIC_URL,
     provider: {
       kind: "anthropic",
-      ...(env.ORCA_JUDGE_EVAL_ANTHROPIC_MODEL ? { model: env.ORCA_JUDGE_EVAL_ANTHROPIC_MODEL } : {}),
+      ...(env.ORRERY_JUDGE_EVAL_ANTHROPIC_MODEL ? { model: env.ORRERY_JUDGE_EVAL_ANTHROPIC_MODEL } : {}),
     },
     price:
-      price(env.ORCA_JUDGE_EVAL_ANTHROPIC_PRICE) ??
-      (env.ORCA_JUDGE_EVAL_ANTHROPIC_MODEL && env.ORCA_JUDGE_EVAL_ANTHROPIC_MODEL !== DEFAULT_ANTHROPIC_PLAIN_RULE_MODEL
+      price(env.ORRERY_JUDGE_EVAL_ANTHROPIC_PRICE) ??
+      (env.ORRERY_JUDGE_EVAL_ANTHROPIC_MODEL && env.ORRERY_JUDGE_EVAL_ANTHROPIC_MODEL !== DEFAULT_ANTHROPIC_PLAIN_RULE_MODEL
         ? undefined
         : HAIKU_PRICE),
   },
   {
     name: "openai-compatible",
-    key: env.ORCA_JUDGE_EVAL_OPENAI_MODEL ? env.ORCA_JUDGE_EVAL_OPENAI_API_KEY : undefined,
+    key: env.ORRERY_JUDGE_EVAL_OPENAI_MODEL ? env.ORRERY_JUDGE_EVAL_OPENAI_API_KEY : undefined,
     destination: OPENAI_URL,
-    provider: { kind: "openai-compatible", model: env.ORCA_JUDGE_EVAL_OPENAI_MODEL ?? "" },
-    price: price(env.ORCA_JUDGE_EVAL_OPENAI_PRICE),
+    provider: { kind: "openai-compatible", model: env.ORRERY_JUDGE_EVAL_OPENAI_MODEL ?? "" },
+    price: price(env.ORRERY_JUDGE_EVAL_OPENAI_PRICE),
   },
 ];
 
@@ -88,7 +88,7 @@ const reports: PlainRuleEvalReport[] = [];
 
 afterAll(() => {
   if (reports.length === 0) return;
-  const dir = env.ORCA_JUDGE_EVAL_REPORT_DIR;
+  const dir = env.ORRERY_JUDGE_EVAL_REPORT_DIR;
   if (dir) {
     mkdirSync(dir, { recursive: true });
     for (const r of reports) writeFileSync(join(dir, `${r.provider.kind}.json`), JSON.stringify(r, null, 2) + "\n");

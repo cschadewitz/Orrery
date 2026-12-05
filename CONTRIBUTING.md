@@ -1,4 +1,4 @@
-# Contributing to ORCA
+# Contributing to Orrery
 
 This guide is for anyone, person or agent, who turns a request into GitHub issues or opens a pull
 request here. It explains how to track work, avoid duplicates, group what ships together and
@@ -19,7 +19,7 @@ review, CI, deployed and native evidence apart.
   work that cannot become public, private host or account details, credentials, private commands
   and the owner's personal notes.
 
-The site's read-only workboard is built from issue labels ([#692](https://github.com/cschadewitz/Project_Orca/issues/692)):
+The site's read-only workboard is built from issue labels ([#692](https://github.com/cschadewitz/Orrery/issues/692)):
 
 | Issue label | Board column |
 | --- | --- |

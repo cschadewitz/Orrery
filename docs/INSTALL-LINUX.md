@@ -1,23 +1,23 @@
 # Installing the desktop app on Linux
 
-This page is for anyone installing the ORCA desktop app on Ubuntu or Debian. It shows how to
+This page is for anyone installing the Orrery desktop app on Ubuntu or Debian. It shows how to
 install, update and remove it, explains why the `.deb` is the only supported Linux path, and says
 what CI checks.
 
 ## Install
 
-The supported install is the **Debian package**, `ORCA-X.Y.Z-linux-amd64.deb` (or `-arm64.deb`),
+The supported install is the **Debian package**, `Orrery-X.Y.Z-linux-amd64.deb` (or `-arm64.deb`),
 installed with `apt`. It is the only Linux artifact that starts on a stock Ubuntu 24.04 or later
 with Chromium's sandbox on and the system's protections unchanged (#853).
 
 ```sh
-sudo apt install ./ORCA-X.Y.Z-linux-amd64.deb   # the ./ makes apt read the local file
-orca-desktop                                    # or open ORCA from the app menu
+sudo apt install ./Orrery-X.Y.Z-linux-amd64.deb   # the ./ makes apt read the local file
+orrery-desktop                                    # or open Orrery from the app menu
 ```
 
-To remove it: `sudo apt remove orca-desktop`. Your settings and workspaces stay where they are.
+To remove it: `sudo apt remove orrery-desktop`. Your settings and workspaces stay where they are.
 
-The package and its command are both `orca-desktop`.
+The package and its command are both `orrery-desktop`.
 <!-- rename-keep-start: these lines are about the GNOME screen reader, whose name really is orca -->
 The GNOME screen reader on Ubuntu Desktop is a different program: package `orca`, command
 `/usr/bin/orca`, installed by default. `sudo apt remove orca` removes the screen reader. The two
@@ -27,49 +27,49 @@ its files.
 
 ## The command line
 
-The package also installs ORCA's command line as **`orca-cli`** (#1207), `/usr/bin/orca-cli`:
+The package also installs Orrery's command line as **`orrery`** (#1207), `/usr/bin/orrery`:
 
 ```sh
-orca-cli --help
-orca-cli remote enroll build-box --host-key SHA256:...
+orrery --help
+orrery remote enroll build-box --host-key SHA256:...
 ```
 
 It is the same CLI the app runs as its background service, started by the installed app's own
 binary, so it is always the installed version. The docs write every command as
-`orca-cli …`, and a remote profile you create in the app uses it unless you name another
+`orrery …`, and a remote profile you create in the app uses it unless you name another
 command ([MULTI-MACHINE.md](MULTI-MACHINE.md)). From the archive, run
-`resources/bin/orca-cli` in the unpacked directory, or link it onto your `PATH`.
+`resources/bin/orrery` in the unpacked directory, or link it onto your `PATH`.
 
 ## Updating
 
 The package does not update itself. About 15 seconds after start, and every six hours after that,
-ORCA reads the project's public release list. When a newer stable release has a `.deb` for your
+Orrery reads the project's public release list. When a newer stable release has a `.deb` for your
 machine, the title bar shows **X.Y.Z available** with the release page and the command to run after
 downloading (#888):
 
 ```sh
-sudo apt install ./ORCA-X.Y.Z-linux-amd64.deb   # upgrades orca-desktop in place
+sudo apt install ./Orrery-X.Y.Z-linux-amd64.deb   # upgrades orrery-desktop in place
 ```
 
 - Nothing is downloaded or installed until you run that.
 - A failed or offline check is silent and never delays startup.
-- Release candidates are offered only with `ORCA_UPDATE_PRERELEASE=1`, as on Windows.
-- `ORCA_UPDATE_CHECK=0` turns the check off.
+- Release candidates are offered only with `ORRERY_UPDATE_PRERELEASE=1`, as on Windows.
+- `ORRERY_UPDATE_CHECK=0` turns the check off.
 - Only the installed package checks; the archive and AppImage do not.
 
-**Restart to finish update (#905).** If ORCA is open while `apt` upgrades it, the title bar shows
+**Restart to finish update (#905).** If Orrery is open while `apt` upgrades it, the title bar shows
 **Restart to finish update to X.Y.Z**. It waits until no drafts are unsaved and no run is active,
-stops ORCA's background service cleanly, hands your workspace's data to the new version, and starts
+stops Orrery's background service cleanly, hands your workspace's data to the new version, and starts
 it. Use it instead of quitting and reopening, so the new version can carry your data forward if its
 storage format changed ([how](UPDATING.md#automatic-carryover-after-a-desktop-update)).
 
 If the restart cannot finish (another `apt` run changed the package, or the workspace could not be
 handed over), it starts nothing and says so; the background service stays stopped. Quit and reopen
-ORCA. If the workspace then refuses to open because its data is in an older format, reinstall the
+Orrery. If the workspace then refuses to open because its data is in an older format, reinstall the
 version you were running and use the restart from there:
 
 ```sh
-sudo apt install --allow-downgrades ./ORCA-<previous version>-linux-amd64.deb
+sudo apt install --allow-downgrades ./Orrery-<previous version>-linux-amd64.deb
 ```
 
 ## Why the package, and not the archive
@@ -80,13 +80,13 @@ sandboxes its renderers in such a namespace. Without one it falls back to the SU
 `chrome-sandbox`, which works only when owned by root with mode `4755`.
 
 A downloaded archive can provide neither: extraction makes the helper yours and `0755`, and nothing
-in it can load an AppArmor profile. So the unpacked `orca-desktop` from the `tar.gz` aborts before
+in it can load an AppArmor profile. So the unpacked `orrery-desktop` from the `tar.gz` aborts before
 its first window with *"The SUID sandbox helper binary was found, but is not configured
 correctly"*. The AppImage hits the same rule.
 
 The package is installed by root, so its install script copies a profile to
-`/etc/apparmor.d/orca-desktop` and loads it. The profile grants `userns` to
-`/opt/ORCA/orca-desktop` and nothing else. Removing the package unloads and deletes it.
+`/etc/apparmor.d/orrery-desktop` and loads it. The profile grants `userns` to
+`/opt/Orrery/orrery-desktop` and nothing else. Removing the package unloads and deletes it.
 
 The install script is the repository's own,
 [`packages/app/build/linux/after-install.tpl`](../packages/app/build/linux/after-install.tpl),
@@ -100,18 +100,18 @@ instead of electron-builder's:
   profile is not listed afterwards, the install fails with a message. A profile an earlier version
   left loaded does not count. In a chroot, or where the restriction is off, loading is best effort.
 - **It refreshes no shared caches.** The package ships no MIME types. dpkg's own triggers rebuild
-  the desktop database; the only change is `orca-desktop.desktop` appearing and later leaving.
+  the desktop database; the only change is `orrery-desktop.desktop` appearing and later leaving.
 
 The removal script and the profile itself are electron-builder's.
 
-The profile trusts whatever binary is at `/opt/ORCA/orca-desktop`, so nothing under `/opt/ORCA` may
+The profile trusts whatever binary is at `/opt/Orrery/orrery-desktop`, so nothing under `/opt/Orrery` may
 be writable by anyone but root. The build's `afterPack` hook
 (`packages/app/scripts/linux-file-modes.js`) strips group and other write from the unpacked tree,
 and the workflow refuses a package that still has any.
 
 **Do not** work around the archive with `--no-sandbox`, by setting
 `kernel.apparmor_restrict_unprivileged_userns=0`, or with `chown root` / `chmod 4755` on the
-downloaded helper. Each weakens a protection for ORCA's renderers or for every program on the
+downloaded helper. Each weakens a protection for Orrery's renderers or for every program on the
 machine. The package needs none of them.
 
 ## The other Linux artifacts
@@ -129,16 +129,16 @@ runner with the restriction on and no profile of its own. In order, it checks:
 
 1. **The package.** Its SHA-256 is recorded. Every payload member is owned by root, with no setuid,
    setgid or sticky bit and nothing group- or other-writable.
-2. **Control fields and scripts.** The name is `orca-desktop` with no Conflicts, Breaks, Replaces or
+2. **Control fields and scripts.** The name is `orrery-desktop` with no Conflicts, Breaks, Replaces or
    Provides. postinst sets the helper to `0755`, has no setuid mode or cache refresh, and every
-   link, alternative and profile belongs to `orca-desktop`.
+   link, alternative and profile belongs to `orrery-desktop`.
 <!-- rename-keep-start: the GNOME screen reader's package name -->
 3. **Side by side.** The screen reader `orca` is installed too; its version, `/usr/bin/orca` and
    file ownership must be unchanged after both the install and the removal.
 <!-- rename-keep-end -->
 4. **The installed tree.** Helper and binary are `755 root:root`, with no special or shared-write
-   bit under `/opt/ORCA`. `/usr/bin/orca-desktop` and the desktop entry's `Exec` resolve to
-   `/opt/ORCA/orca-desktop`.
+   bit under `/opt/Orrery`. `/usr/bin/orrery-desktop` and the desktop entry's `Exec` resolve to
+   `/opt/Orrery/orrery-desktop`.
 5. **Launch.** As the runner's unprivileged account: the profile is loaded, the helper is not
    setuid, the app starts its bundled daemon, a renderer runs in its own user namespace, `SIGTERM`
    stops the app and daemon, and `apt remove` unloads the profile.

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { parseOrcaConfig, parseWorkflow, parsePromptTemplate } from "@orca/core";
-import { AgentRegistry } from "@orca/agents";
-import { InMemoryWorkflowVersionStore } from "@orca/store";
+import { parseOrreryConfig, parseWorkflow, parsePromptTemplate } from "@orrery/core";
+import { AgentRegistry } from "@orrery/agents";
+import { InMemoryWorkflowVersionStore } from "@orrery/store";
 import {
   ConfigurationGenerations,
   restartRequired,
@@ -26,7 +26,7 @@ edges:
   - {from: agent, to: done}
 `);
 const config = () =>
-  parseOrcaConfig({
+  parseOrreryConfig({
     agents: [
       { id: "a", command: "test", roles: ["builder"], env: { TOKEN: "credential-canary" }, defaultModel: "first" },
       { id: "b", command: "test", defaultModel: "second" },
@@ -437,7 +437,7 @@ it("restores legacy version-pin snapshots and rejects missing or changed protect
 it("collects configured credentials without treating transport words and settings as secret literals", async () => {
   const { generations } = await fixture();
   const agents = AgentRegistry.fromConfig(
-    parseOrcaConfig({
+    parseOrreryConfig({
       agents: [
         {
           id: "worker",
@@ -489,7 +489,7 @@ it("collects configured credentials without treating transport words and setting
 it("does not turn credential metadata or basic prose into needles while preserving actual short credentials", async () => {
   const { generations } = await fixture();
   const agents = AgentRegistry.fromConfig(
-    parseOrcaConfig({
+    parseOrreryConfig({
       agents: [
         {
           id: "worker",

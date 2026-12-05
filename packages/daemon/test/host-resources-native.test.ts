@@ -1,7 +1,7 @@
 /** Worker isolation and synchronous native-source fixtures; no actual host telemetry is read. */
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HOST_RESOURCE_LIMITS } from "@orca/protocol";
+import { HOST_RESOURCE_LIMITS } from "@orrery/protocol";
 import {
   createNativeResourceIo,
   type NativeIoRequest,

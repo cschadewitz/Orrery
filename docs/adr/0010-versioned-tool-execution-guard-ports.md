@@ -6,7 +6,7 @@
 
 ## Context
 
-ORCA already answers ACP permission asks from first-match scoped rules, rereads the
+Orrery already answers ACP permission asks from first-match scoped rules, rereads the
 sidecar per ask, protects its own paths and binds live human answers to the original
 run/session/turn/invocation under current authority. ACP asks do not mediate native
 tools that omit an ask. The existing automatic resolver can select allow_always when

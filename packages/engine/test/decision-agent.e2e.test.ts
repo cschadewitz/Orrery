@@ -6,7 +6,7 @@
  */
 import { rm } from "node:fs/promises";
 import { afterAll, describe, expect, it } from "vitest";
-import { parseWorkflow } from "@orca/core";
+import { parseWorkflow } from "@orrery/core";
 import { harness, loadShippedWorkflows } from "./helpers.js";
 
 const dirs: string[] = [];
@@ -54,7 +54,7 @@ describe("agent-sourced decision node (e2e with scripted ACP agent)", () => {
     const [decision] = Object.values(state.artifacts);
     expect(decision?.kind).toBe("decision");
     expect(decision?.path?.replaceAll("\\", "/")).toBe(
-      `${h.dir.replaceAll("\\", "/")}/.orca/runs/${state.run.id}/.orca-attempts/${state.run.id}/${decision?.producedBy.stepRunId}/ship-it-decision.md`,
+      `${h.dir.replaceAll("\\", "/")}/.orrery/runs/${state.run.id}/.orrery-attempts/${state.run.id}/${decision?.producedBy.stepRunId}/ship-it-decision.md`,
     );
     expect(decision?.producedBy).toMatchObject({ agentId: "scripted", hostId: "local" });
 

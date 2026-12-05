@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 import { beforeAll, describe, expect, it } from "vitest";
-import { evaluateStrictPermission, selectStrictPermissionOption, strictDecisionBinding } from "@orca/core";
+import { evaluateStrictPermission, selectStrictPermissionOption, strictDecisionBinding } from "@orrery/core";
 import { actionFixture, complete, NOW, stateFixture } from "../../packages/agents/test/strict-permission-fixtures.ts";
 
 const root = new URL("../../", import.meta.url);
@@ -81,12 +81,12 @@ function once(text, marker) {
 const slice = (text, start, end) => text.slice(once(text, start), once(text, end));
 
 async function pureModule(source) {
-  // Only digest-checked upstream text plus the reviewed ORCA scaffolding written in this file.
+  // Only digest-checked upstream text plus the reviewed Orrery scaffolding written in this file.
   const code = stripTypeScriptTypes(source);
   return import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
 }
 
-// ORCA test scaffolding replacing bash.ts's imports. No process, filesystem, network or shell access:
+// Orrery test scaffolding replacing bash.ts's imports. No process, filesystem, network or shell access:
 // spawn only records its arguments, so command strings stay inert data.
 const BASH_STUBS = `
 export const host = { events: [], exitCode: 0, onAccess: undefined };
@@ -145,7 +145,7 @@ function rpcModule(source) {
     "\t\tconst command = parsed as RpcCommand;",
   );
   return pureModule(`
-    // ORCA test scaffolding: output is captured in memory; nothing is written to stdout.
+    // Orrery test scaffolding: output is captured in memory; nothing is written to stdout.
     export const host = { outputs: [], onOutput: undefined };
     function output(value) { const copy = JSON.parse(JSON.stringify(value)); host.outputs.push(copy); host.onOutput?.(copy); }
     async function waitForRawStdoutBackpressure() {}
@@ -168,7 +168,7 @@ function acpModule(source, typed) {
   const functions = slice(source, "function extensionUiToolCall(", "function formatAutoRetryMessage(");
   return pureModule(`
     ${constants}
-    // ORCA test scaffolding: the upstream methods run against injected synthetic connections.
+    // Orrery test scaffolding: the upstream methods run against injected synthetic connections.
     export class FixtureSession {
       constructor(deps) { Object.assign(this, { updates: [] }, deps); }
       emit(update) { this.updates.push(update); }
@@ -238,7 +238,7 @@ function recordingCheck(decide) {
   };
 }
 
-// ORCA test-side reduced model, not a production adapter: one ACP permission request to canonical
+// Orrery test-side reduced model, not a production adapter: one ACP permission request to canonical
 // evidence. Option effects come from this synthetic table keyed by option id under the proposed
 // revision, never from the request's kind, name or text. No reviewed or landed revision exists.
 const SYNTHETIC_QUALIFIED = new Map([

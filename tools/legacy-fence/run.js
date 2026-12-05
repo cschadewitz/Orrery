@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The legacy fence of `orca store sqlite convert` (#339), checked against real released builds.
+ * The legacy fence of `orrery store sqlite convert` (#339), checked against real released builds.
  *
  * v0.7.0 and v0.6.0 open a store without reading its format marker. Converting a workspace's
  * file store makes a SQLite store of its own beside it (`<store>-sqlite`), fenced against them
@@ -18,9 +18,9 @@
  *   store. A daemon that starts there anyway (v0.6.0 opens nothing while it starts) must refuse
  *   every store request it is sent. Read-only answers are reported apart, never as refusals;
  * - the daemons that were already running keep serving the old store and change nothing in the
- *   new one, and a write a released ORCA makes to the old store afterwards is reported by
- *   `orca store format` on the new one;
- * - the shipped in-place `orca store sqlite switch` still refuses and changes nothing.
+ *   new one, and a write a released Orrery makes to the old store afterwards is reported by
+ *   `orrery store format` on the new one;
+ * - the shipped in-place `orrery store sqlite switch` still refuses and changes nothing.
  *
  *   node tools/legacy-fence/run.js --current packages/cli/dist/main.js \
  *     --legacy v0.7.0=<checkout>/packages/cli/dist/main.js --legacy v0.6.0=<...> \
@@ -56,7 +56,7 @@ const legacy = values.legacy.map((pair) => {
   const at = pair.indexOf("=");
   return { tag: pair.slice(0, at), cli: resolve(pair.slice(at + 1)) };
 });
-const scratch = mkdtempSync(join(values.scratch ? resolve(values.scratch) : tmpdir(), "orca-legacy-fence-"));
+const scratch = mkdtempSync(join(values.scratch ? resolve(values.scratch) : tmpdir(), "orrery-legacy-fence-"));
 
 /**
  * How a released build fails on a converted store, by what the fence put in its way: v0.7.0
@@ -221,7 +221,7 @@ const fail = (message) => {
   console.error(`FAIL ${message}`);
 };
 
-/** The run lines of `orca runs`, in a stable order (backends may list them differently). */
+/** The run lines of `orrery runs`, in a stable order (backends may list them differently). */
 const runLines = (output) =>
   output
     .split("\n")
@@ -243,7 +243,7 @@ function workspaceAt(dir) {
   if (opened.code !== 0) throw new Error(`the current build could not open the demo store:\n${opened.output}`);
   const runs = runLines(opened.output);
   if (!runs.length) throw new Error("the demo store has no runs");
-  const workItems = readFileSync(join(dir, ".orca", "work-items.json"), "utf8");
+  const workItems = readFileSync(join(dir, ".orrery", "work-items.json"), "utf8");
   return {
     dir,
     runs,
@@ -255,12 +255,12 @@ function workspaceAt(dir) {
 // 1. The workspace to convert, and a baseline workspace for each release.
 const target = workspaceAt(join(scratch, "workspace"));
 const workspace = target.dir;
-const source = join(workspace, ".orca");
+const source = join(workspace, ".orrery");
 const baselines = new Map(legacy.map(({ tag }) => [tag, workspaceAt(join(scratch, `baseline-${tag}`))]));
-// The workspace's config as it was, naming the file store: what a released ORCA that was already
+// The workspace's config as it was, naming the file store: what a released Orrery that was already
 // running had read.
 const oldConfig = join(scratch, "old.config.yaml");
-writeFileSync(oldConfig, readFileSync(join(workspace, "orca.config.yaml"), "utf8"));
+writeFileSync(oldConfig, readFileSync(join(workspace, "orrery.config.yaml"), "utf8"));
 
 // 2. A released daemon of each version already running on the workspace; then the conversion,
 // with the shipped CLI. It must leave the file store exactly as it was.
@@ -275,10 +275,10 @@ const sourceBefore = snapshot(source);
 const converted = cli(current, workspace, ["store", "sqlite", "convert"]);
 report.convert = converted.output.trim();
 if (converted.code !== 0) throw new Error(`convert failed:\n${converted.output}`);
-const store = join(workspace, ".orca-sqlite");
+const store = join(workspace, ".orrery-sqlite");
 const sourceChanges = diff(sourceBefore, snapshot(source));
 if (sourceChanges.length) fail(`the conversion changed the file store: ${sourceChanges.slice(0, 5).join(", ")}`);
-if (!readFileSync(join(workspace, "orca.config.yaml"), "utf8").includes(".orca-sqlite"))
+if (!readFileSync(join(workspace, "orrery.config.yaml"), "utf8").includes(".orrery-sqlite"))
   fail("the workspace's config does not name the converted store");
 
 // 3. Every released build, every command that opens the store, started after the conversion:
@@ -374,7 +374,7 @@ function firstLine(output) {
 }
 
 // 4. The daemons that were already running: they keep serving the file store, and change nothing
-// in the new one; a released ORCA's write to the file store afterwards is reported.
+// in the new one; a released Orrery's write to the file store afterwards is reported.
 report.running = [];
 for (const { tag, daemon } of running) {
   const before = snapshot(store);
@@ -412,15 +412,15 @@ if (!/CHANGED since/.test(report.drift))
 
 // 5. The shipped in-place switch still refuses, even with the opt-in an earlier draft had, and changes nothing.
 const fresh = workspaceAt(join(scratch, "refused"));
-const freshBefore = snapshot(join(fresh.dir, ".orca"));
+const freshBefore = snapshot(join(fresh.dir, ".orrery"));
 const refused = spawnSync(process.execPath, [current, "store", "sqlite", "switch"], {
   cwd: fresh.dir,
   encoding: "utf8",
-  env: { ...process.env, ORCA_IN_PLACE_SQLITE_SWITCH: "unenforced" },
+  env: { ...process.env, ORRERY_IN_PLACE_SQLITE_SWITCH: "unenforced" },
 });
 if (refused.status === 0 || !/SWITCH_REFUSED|not available/.test(`${refused.stdout}${refused.stderr}`))
-  fail(`the shipped \`orca store sqlite switch\` did not refuse: ${refused.stdout}${refused.stderr}`);
-if (diff(freshBefore, snapshot(join(fresh.dir, ".orca"))).length) fail("the refused shipped switch changed the store");
+  fail(`the shipped \`orrery store sqlite switch\` did not refuse: ${refused.stdout}${refused.stderr}`);
+if (diff(freshBefore, snapshot(join(fresh.dir, ".orrery"))).length) fail("the refused shipped switch changed the store");
 
 // 6. The current build still has everything, on SQLite.
 const after = cli(current, workspace, ["runs"]);

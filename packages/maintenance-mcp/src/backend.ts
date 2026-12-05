@@ -77,8 +77,8 @@ export class MaintenanceBackend {
         : operation === "get_service_health"
           ? { kind: "service", host: "agent-01", service: parsed.service! }
           : { kind: "logs", host: "agent-01", service: parsed.service!, windowSeconds: LIMITS.logWindowSeconds };
-    // Foreground ORCA has no approved supervisor identity. Never inspect or infer its PID.
-    if (request.kind === "service" && request.service === "orca-daemon") {
+    // Foreground Orrery has no approved supervisor identity. Never inspect or infer its PID.
+    if (request.kind === "service" && request.service === "orrery-daemon") {
       return this.finish(operation, request, "not_supervised", null, { reason: "not_configured" });
     }
     const read = await this.read(request);

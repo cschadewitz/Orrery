@@ -3,9 +3,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { FakeClock } from "@orca/core";
-import { PlanService } from "@orca/engine";
-import { fileStores } from "@orca/store";
+import { FakeClock } from "@orrery/core";
+import { PlanService } from "@orrery/engine";
+import { fileStores } from "@orrery/store";
 
 const human = { kind: "human" as const, actor: "test" };
 
@@ -16,9 +16,9 @@ afterEach(async () => {
 
 describe("PlanService over a shared store directory", () => {
   it("ensures one plan and one risk from two independent services", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "orca-plan-mp-"));
+    const dir = await mkdtemp(join(tmpdir(), "orrery-plan-mp-"));
     dirs.push(dir);
-    // Two services with their own stores over one directory: an `orca serve` beside a
+    // Two services with their own stores over one directory: an `orrery serve` beside a
     // one-shot CLI. The lookups behind ensurePlan/upsertRisk are list()+filter, so each
     // one only finds the other's record if the store re-reads the file.
     const service = () => new PlanService({ stores: fileStores(dir, new FakeClock()), clock: new FakeClock() });

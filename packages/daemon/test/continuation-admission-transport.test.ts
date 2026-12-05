@@ -3,12 +3,12 @@ import { afterEach, expect, it, vi } from "vitest";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { AgentRegistry } from "@orca/agents";
-import { OrcaError, parseOrcaConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orca/core";
-import { executionEvents, fileStores } from "@orca/store";
+import { AgentRegistry } from "@orrery/agents";
+import { OrreryError, parseOrreryConfig, parseWorkflow, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { executionEvents, fileStores } from "@orrery/store";
 import { livenessDomain, machineTag } from "../../store/src/file-lock.js";
-import { builtinExecutors, completed, LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orca/engine";
-import { ControlModel, ReadModel, startDaemon } from "@orca/daemon";
+import { builtinExecutors, completed, LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
+import { ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
 import {
   PROTOCOL_VERSION,
   OperatorDiscoverySchema,
@@ -16,7 +16,7 @@ import {
   RunsContinueResultSchema,
   RunsGetResultSchema,
   type ResponseMessage,
-} from "@orca/protocol";
+} from "@orrery/protocol";
 import { ConfigurationGenerations } from "../../engine/src/configuration-generation.js";
 import { RegisteredRetryClaims } from "../../engine/src/admission-retry.js";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
@@ -25,7 +25,7 @@ import { ContinuationAdmissionModel } from "../src/continuation-admission.js";
 import { CredentialStore, OwnershipStore, orchestratorResolver, type IssueOptions } from "../src/auth/index.js";
 import { daemonExecutionRuntime } from "../src/execution-runtime.js";
 import { createRevisionRuntime } from "../../engine/src/revision-runtime.js";
-import { scriptedAgentSpec } from "@orca/testing";
+import { scriptedAgentSpec } from "@orrery/testing";
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -44,8 +44,8 @@ function result(response: ResponseMessage): unknown {
   return response.result;
 }
 const faults = {
-  conflict: () => new OrcaError("RETRY_CONFLICT", "conflict"),
-  limit: () => new OrcaError("RETRY_LIMIT", "limit"),
+  conflict: () => new OrreryError("RETRY_CONFLICT", "conflict"),
+  limit: () => new OrreryError("RETRY_LIMIT", "limit"),
 };
 
 it.each(["http", "socket"] as const)(
@@ -87,7 +87,7 @@ it.each(["http", "socket"] as const)(
 async function fixture(
   options: { manualDispatch?: boolean; readOnly?: boolean; operator?: boolean; revision?: boolean } = {},
 ) {
-  const dir = await mkdtemp(join(tmpdir(), "orca-continuation-transport-"));
+  const dir = await mkdtemp(join(tmpdir(), "orrery-continuation-transport-"));
   cleanups.push(() => rm(dir, { recursive: true, force: true }));
   const credentialsFile = join(dir, "credentials.json"),
     ownershipFile = join(dir, "ownership.json");
@@ -134,7 +134,7 @@ edges:
   ${options.revision ? "- {from: gate, to: revise, when: \"choice == 'changes'\"}\n  - {from: revise, to: end}" : ""}
   - {from: work, to: end}
 `);
-  const config = parseOrcaConfig({ agents: options.revision ? [scriptedAgentSpec({ id: "worker" })] : [] });
+  const config = parseOrreryConfig({ agents: options.revision ? [scriptedAgentSpec({ id: "worker" })] : [] });
   async function boot(readOnly = options.readOnly ?? false) {
     const stores = fileStores(dir);
     const currentCredentials = new CredentialStore({ file: credentialsFile });
@@ -194,7 +194,7 @@ edges:
     });
     const reads = new ReadModel({ orchestrator: orc });
     const daemon = await startDaemon({
-      orcaVersion: "test",
+      orreryVersion: "test",
       capabilities: ["runs.read", "runs.subscribe", ...(readOnly ? [] : ["runs.control" as const])],
       reads,
       ...(readOnly ? {} : { control: new ControlModel({ orchestrator: orc, reads }) }),
@@ -224,7 +224,7 @@ edges:
       return (await response.json()) as ResponseMessage;
     };
     const socket = async (token = alice.token) => {
-      const ws = new WebSocket(daemon.socketUrl!, ["orca.v1", `orca.bearer.${token}`]);
+      const ws = new WebSocket(daemon.socketUrl!, ["orrery.v1", `orrery.bearer.${token}`]);
       await new Promise<void>((resolve, reject) => {
         ws.addEventListener("open", () => resolve(), { once: true });
         ws.addEventListener("error", () => reject(new Error("WebSocket failed")), { once: true });

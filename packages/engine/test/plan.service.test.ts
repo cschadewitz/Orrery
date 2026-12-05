@@ -1,8 +1,8 @@
 /** PlanService without agents: registration across requests, dependency resolution, risks, decisions, artifact intake, scheduling. */
 import { describe, expect, it } from "vitest";
-import { FakeClock, decisionBlocks, silentLogger, type Artifact, type OrcaEventInput } from "@orca/core";
-import { PlanService, planAwaitExecutor, projectWorkItems, type PlanAwaitNode, type StepContext } from "@orca/engine";
-import { memoryStores } from "@orca/store";
+import { FakeClock, decisionBlocks, silentLogger, type Artifact, type OrreryEventInput } from "@orrery/core";
+import { PlanService, planAwaitExecutor, projectWorkItems, type PlanAwaitNode, type StepContext } from "@orrery/engine";
+import { memoryStores } from "@orrery/store";
 
 const human = { kind: "human" as const, actor: "test" };
 
@@ -400,7 +400,7 @@ describe("PlanService", () => {
     ]);
     expect(journal.filter((e) => e.type === "dependency.resolved")).toHaveLength(1);
 
-    // A different choice is a real re-decision (a human overriding via `orca plan decide`) and is journalled ...
+    // A different choice is a real re-decision (a human overriding via `orrery plan decide`) and is journalled ...
     const overridden = await plan.evaluateDecision(
       p.id,
       "store",
@@ -802,7 +802,7 @@ describe("PlanService", () => {
       { kind: "decomposition" },
     );
     const [up, down] = reg.items;
-    const emitted: OrcaEventInput["type"][] = [];
+    const emitted: OrreryEventInput["type"][] = [];
     const vars: Record<string, unknown> = {};
     const node: PlanAwaitNode = { type: "custom:plan-await", phase: "build", pollMs: 10_000 };
     const ctx = {
@@ -815,7 +815,7 @@ describe("PlanService", () => {
       clock,
       logger: silentLogger,
       signal: new AbortController().signal,
-      emit: async (e: { type: OrcaEventInput["type"]; payload: { vars?: Record<string, unknown> } }) => {
+      emit: async (e: { type: OrreryEventInput["type"]; payload: { vars?: Record<string, unknown> } }) => {
         emitted.push(e.type);
         if (e.type === "vars.set") Object.assign(vars, e.payload.vars);
       },

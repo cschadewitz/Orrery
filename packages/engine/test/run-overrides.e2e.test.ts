@@ -5,9 +5,9 @@
  */
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { AgentRegistry, LocalHost, openAcpSession } from "@orca/agents";
-import { parseWorkflow, reduceRun, WorkflowRegistry } from "@orca/core";
-import { scriptedAgentSpec } from "@orca/testing";
+import { AgentRegistry, LocalHost, openAcpSession } from "@orrery/agents";
+import { parseWorkflow, reduceRun, WorkflowRegistry } from "@orrery/core";
+import { scriptedAgentSpec } from "@orrery/testing";
 import { afterAll, describe, expect, it } from "vitest";
 import { harness } from "./helpers.js";
 
@@ -27,7 +27,7 @@ nodes:
     type: agent
     agent: { role: builder }
     prompt: "child build"
-    produces: [{ kind: note, path: ".orca/child-note.md" }]
+    produces: [{ kind: note, path: ".orrery/child-note.md" }]
   done: { type: end, outcome: success }
 edges:
   - { from: start, to: build }
@@ -45,7 +45,7 @@ nodes:
     type: agent
     agent: { role: builder }
     prompt: "parent build"
-    produces: [{ kind: note, path: ".orca/parent-note.md" }]
+    produces: [{ kind: note, path: ".orrery/parent-note.md" }]
   sub: { type: subworkflow, workflow: child }
   done: { type: end, outcome: success }
 edges:
@@ -72,7 +72,7 @@ async function setup() {
   // The harness registers the scripted agent as `scripted`; add a second one as `codex`
   // and map `builder` to the first, so only an override can reach `codex`.
   const spec = (id: string) =>
-    scriptedAgentSpec({ id, playbookJson: playbook, stateFile: join(h.dir, ".orca-test", `${id}.json`) });
+    scriptedAgentSpec({ id, playbookJson: playbook, stateFile: join(h.dir, ".orrery-test", `${id}.json`) });
   h.orchestrator.agents.addAgent(spec("claude")).addAgent(spec("codex")).mapRole("builder", "claude");
   return { h, opened };
 }

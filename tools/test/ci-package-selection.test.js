@@ -24,7 +24,7 @@ const candidate = (baseRef = base) => {
   return { repo, base: baseRef, head, candidate: merge };
 };
 beforeAll(() => {
-  fixture = createGitFixture({ prefix: "orca-ci-packages-", message: "package fixture" });
+  fixture = createGitFixture({ prefix: "orrery-ci-packages-", message: "package fixture" });
   repo = fixture.directory;
   manifest = loadManifest();
   manifest.edges = [];
@@ -33,14 +33,14 @@ beforeAll(() => {
   write(MANIFEST_PATH, JSON.stringify(manifest));
   for (const [name, dependencies] of Object.entries({
     engine: {},
-    cli: { "@orca/engine": "workspace:*" },
+    cli: { "@orrery/engine": "workspace:*" },
     app: {},
     core: {},
     integrations: {},
   })) {
     write(
       `packages/${name}/package.json`,
-      JSON.stringify({ name: `@orca/${name}`, type: "module", exports: "./src/index.ts", dependencies }),
+      JSON.stringify({ name: `@orrery/${name}`, type: "module", exports: "./src/index.ts", dependencies }),
     );
     write(`packages/${name}/src/index.ts`, "/** Domain source. */\nexport const value = 1;\n");
     write(`packages/${name}/test/domain.test.ts`, "/** Domain tests. */\n");
@@ -151,12 +151,12 @@ it.each([
   ["packages/engine/src/index.ts", 'import { readFileSync } from "node:fs"; readFileSync("README.md");'],
   ["packages/engine/src/index.ts", 'import("./index.js");'],
   ["packages/engine/src/index.ts", 'import { readFileSync as load } from "node:fs"; load("README.md");'],
-  ["packages/engine/src/index.ts", "process.env.ORCA_FEATURE;"],
-  ["packages/engine/src/index.ts", 'process["env"].ORCA_FEATURE;'],
+  ["packages/engine/src/index.ts", "process.env.ORRERY_FEATURE;"],
+  ["packages/engine/src/index.ts", 'process["env"].ORRERY_FEATURE;'],
   ["packages/engine/src/index.ts", "const load = require; load('external-plugin');"],
   ["packages/engine/test/pending.test.ts", 'import { it } from "vitest"; it.todo("unbound acceptance");'],
   ["packages/engine/src/auth.ts", "export const secret = 2;"],
-  ["packages/engine/package.json", '{"name":"@orca/engine","dependencies":{}}'],
+  ["packages/engine/package.json", '{"name":"@orrery/engine","dependencies":{}}'],
   ["docs/daemon-security.md", "changed permission row"],
   ["docs/unknown.md", "new prose"],
   ["templates/prompt.md", "changed executable input"],

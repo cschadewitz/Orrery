@@ -18,7 +18,7 @@ export interface CapturedSyntheticRead {
  * conditional read, stable handle or symlink/rename race guarantee on a real filesystem.
  */
 export class SyntheticReadBoundary {
-  readonly codecVersion = "orca-synthetic-acp-read-v1" as const;
+  readonly codecVersion = "orrery-synthetic-acp-read-v1" as const;
   private readonly reads = new WeakMap<CapturedSyntheticRead, Readonly<SyntheticTextRead>>();
   private readonly readFile: AgentHost["fs"]["readFile"];
 

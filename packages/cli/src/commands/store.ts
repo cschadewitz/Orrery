@@ -1,8 +1,8 @@
 /**
- * `orca store ...` - the store's own format (#566).
+ * `orrery store ...` - the store's own format (#566).
  *
- *   store format                 print the store's recorded format and what this ORCA would do
- *   store carry-forward          convert an older-format store, with every other ORCA stopped
+ *   store format                 print the store's recorded format and what this Orrery would do
+ *   store carry-forward          convert an older-format store, with every other Orrery stopped
  *   store sqlite convert         convert the store into a SQLite store of its own beside it, and use that (#339)
  *   store sqlite switch          switch the store to SQLite in place: always refused (#339)
  *   store sqlite import          mirror the file-backed metadata into <store>/metadata.sqlite (#339)
@@ -13,7 +13,7 @@
  * Ordinary startup never converts a store from an older format; it refuses with
  * STORE_FORMAT / CARRYOVER_REQUIRED and points here. `carry-forward` is the explicit, offline
  * step: it backs the whole store up into `format-backups/`, confirms nothing else wrote
- * meanwhile and that this ORCA can read everything, and only then stamps the current format.
+ * meanwhile and that this Orrery can read everything, and only then stamps the current format.
  *
  * A store runs on the backend its format marker records (store-backend.ts). `import` builds a
  * SQLite database beside the files, as often as wanted, and the files stay the authority;
@@ -23,7 +23,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import {
   backupSqliteMetadata,
   CONVERTED_STORE_SUFFIX,
@@ -40,10 +40,10 @@ import {
   STORE_FORMAT_EPOCH,
   StoreFormatError,
   verifySqliteMetadata,
-} from "@orca/store";
-import { assertNoUnownedFirstRunMutation } from "@orca/protocol/first-run-fence";
+} from "@orrery/store";
+import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { loadConfig } from "../bootstrap.js";
-import { readOrcaVersion } from "../version.js";
+import { readOrreryVersion } from "../version.js";
 import { configRevision, otherConfigs, writeConfigStoreDir } from "../config-store-dir.js";
 import { storePrivacy } from "../store-privacy.js";
 import type { CommandContext } from "./index.js";
@@ -56,8 +56,8 @@ export async function storeCommand(ctx: CommandContext): Promise<number> {
     case "format": {
       const marker = await readStoreFormat(storeDir);
       ctx.out(`store            ${storeDir}`);
-      ctx.out(`recorded format  ${marker ? `${marker.epoch} (written by ORCA ${marker.writtenBy})` : "none"}`);
-      ctx.out(`this ORCA        ${STORE_FORMAT_EPOCH} (ORCA ${readOrcaVersion()})`);
+      ctx.out(`recorded format  ${marker ? `${marker.epoch} (written by Orrery ${marker.writtenBy})` : "none"}`);
+      ctx.out(`this Orrery        ${STORE_FORMAT_EPOCH} (Orrery ${readOrreryVersion()})`);
       ctx.out(`metadata         ${recordedStoreBackend(storeDir) === "sqlite" ? "SQLite (metadata.sqlite)" : "files"}`);
       const converted = await convertedSourceChanged(storeDir);
       if (converted)
@@ -66,12 +66,12 @@ export async function storeCommand(ctx: CommandContext): Promise<number> {
             !converted.present
               ? " (no longer there)"
               : converted.changed
-                ? " (CHANGED since: an older ORCA wrote there after the conversion, and that is not in this store)"
+                ? " (CHANGED since: an older Orrery wrote there after the conversion, and that is not in this store)"
                 : " (unchanged since)"
           }`,
         );
       try {
-        const outcome = await enterStoreFormat(storeDir, { appVersion: readOrcaVersion(), mode: "read" });
+        const outcome = await enterStoreFormat(storeDir, { appVersion: readOrreryVersion(), mode: "read" });
         ctx.out(
           `on startup       ${outcome.status === "current" ? "opens in place" : `${outcome.status}: stamps the current format`}`,
         );
@@ -85,7 +85,7 @@ export async function storeCommand(ctx: CommandContext): Promise<number> {
       refuseAppOwned(configDir, storeDir);
       const privacy = storePrivacy();
       const outcome = await carryStoreForward(storeDir, {
-        appVersion: readOrcaVersion(),
+        appVersion: readOrreryVersion(),
         ...(privacy ? { privacy } : {}),
       });
       if (outcome.status === "carried")
@@ -97,14 +97,14 @@ export async function storeCommand(ctx: CommandContext): Promise<number> {
       if (ctx.positionals[1] === "convert") return convertCommand(ctx, { configDir, configFile, raw: config.storeDir });
       return sqliteCommand(ctx, configDir, storeDir);
     default:
-      throw new OrcaError("CONFIG_INVALID", `unknown store subcommand '${sub}' (format | carry-forward | sqlite)`);
+      throw new OrreryError("CONFIG_INVALID", `unknown store subcommand '${sub}' (format | carry-forward | sqlite)`);
   }
 }
 
 /**
  * `store sqlite convert` (#339): the workspace's file store, converted into a SQLite store of its
  * own beside it (store-convert.ts), which the config then names. The file store is left as it
- * was, for any older ORCA still running against it.
+ * was, for any older Orrery still running against it.
  */
 async function convertCommand(
   ctx: CommandContext,
@@ -117,28 +117,28 @@ async function convertCommand(
   // take it back.
   const configFile = workspace.configFile;
   if (!configFile)
-    throw new OrcaError(
+    throw new OrreryError(
       "CONFIG_INVALID",
-      `no ORCA config names ${storeDir}: add ${join(workspace.configDir, "orca.config.yaml")} (with \`version: 1\`) and run the conversion again. Nothing was changed.`,
+      `no Orrery config names ${storeDir}: add ${join(workspace.configDir, "orrery.config.yaml")} (with \`version: 1\`) and run the conversion again. Nothing was changed.`,
     );
   const others = await otherConfigs(configFile);
   if (others.length)
-    throw new OrcaError(
+    throw new OrreryError(
       "CONFIG_INVALID",
-      `${configFile} has ${others.join(", ")} beside it, so which config an ORCA opens depends on how it is started: keep one and run the conversion again. Nothing was changed.`,
+      `${configFile} has ${others.join(", ")} beside it, so which config an Orrery opens depends on how it is started: keep one and run the conversion again. Nothing was changed.`,
     );
   // The config names the new store the way it named the old one: relative stays relative.
   const raw = isAbsolute(workspace.raw)
     ? convertedStoreDir(workspace.raw)
     : join(dirname(workspace.raw), `${basename(workspace.raw)}${CONVERTED_STORE_SUFFIX}`);
   if (resolve(workspace.configDir, raw) !== convertedStoreDir(storeDir))
-    throw new OrcaError("CONFIG_INVALID", `cannot name the converted store of ${storeDir} in the config (${raw})`);
+    throw new OrreryError("CONFIG_INVALID", `cannot name the converted store of ${storeDir} in the config (${raw})`);
   // The config as it is now, which must still name this store: publication is conditional on it.
   const revision = configRevision(await readFile(configFile, "utf8"));
   const privacy = storePrivacy();
   let written: string | undefined;
   const outcome = await convertStoreToSqlite(storeDir, {
-    appVersion: readOrcaVersion(),
+    appVersion: readOrreryVersion(),
     ...(privacy ? { privacy } : {}),
     publish: async () => {
       written = await writeConfigStoreDir(configFile, workspace.configDir, raw, {
@@ -156,13 +156,13 @@ async function convertCommand(
   );
   ctx.out(`${written} now names ${raw} as the store; ${storeDir} was left exactly as it was`);
   ctx.out(
-    "ORCA 0.7.0 and earlier refuse the new store. One still running keeps using the old one, and what it writes there is not in the new store: `orca store format` says if that happened",
+    "Orrery 0.7.0 and earlier refuse the new store. One still running keeps using the old one, and what it writes there is not in the new store: `orrery store format` says if that happened",
   );
   return 0;
 }
 
 /**
- * The in-place switch is not offered (#339): the legacy fence turns away a released ORCA that
+ * The in-place switch is not offered (#339): the legacy fence turns away a released Orrery that
  * starts after it, but nothing makes one that is already running (an idle daemon, a command
  * between two writes) stop, and released versions leave no trace of themselves to check for. So
  * the shipped command refuses, always; the release check of the fence switches through its own
@@ -171,7 +171,7 @@ async function convertCommand(
 function refuseInPlaceSwitch(storeDir: string): never {
   throw new StoreFormatError(
     "SWITCH_REFUSED",
-    "Switching a workspace to SQLite in place is not available: ORCA 0.7.0 and earlier do not register as the store's writers, so this ORCA cannot make sure none of them is still running against it. Use `orca store sqlite convert`, which converts into a new store and leaves this one as it is. Nothing was changed.",
+    "Switching a workspace to SQLite in place is not available: Orrery 0.7.0 and earlier do not register as the store's writers, so this Orrery cannot make sure none of them is still running against it. Use `orrery store sqlite convert`, which converts into a new store and leaves this one as it is. Nothing was changed.",
     storeDir,
   );
 }
@@ -179,7 +179,7 @@ function refuseInPlaceSwitch(storeDir: string): never {
 async function sqliteCommand(ctx: CommandContext, configDir: string, storeDir: string): Promise<number> {
   const [, action, file] = ctx.positionals;
   const needFile = () => {
-    if (!file) throw new OrcaError("CONFIG_INVALID", `store sqlite ${action} needs a file path`);
+    if (!file) throw new OrreryError("CONFIG_INVALID", `store sqlite ${action} needs a file path`);
     return resolve(ctx.cwd, file);
   };
   switch (action) {
@@ -188,12 +188,12 @@ async function sqliteCommand(ctx: CommandContext, configDir: string, storeDir: s
       return refuseInPlaceSwitch(storeDir);
     case "import": {
       if (recordedStoreBackend(storeDir) === "sqlite")
-        throw new OrcaError(
+        throw new OrreryError(
           "CONFIG_INVALID",
           `${storeDir} already runs on SQLite metadata; its file metadata is no longer current, so there is nothing to import`,
         );
       // A maintenance writer like any other: refused while a switch runs, and seen by one.
-      const hold = holdStoreWriter(storeDir, { appVersion: readOrcaVersion(), purpose: "store sqlite import" });
+      const hold = holdStoreWriter(storeDir, { appVersion: readOrreryVersion(), purpose: "store sqlite import" });
       let report: Awaited<ReturnType<typeof importFileMetadata>>;
       try {
         report = await importFileMetadata(storeDir);
@@ -217,14 +217,14 @@ async function sqliteCommand(ctx: CommandContext, configDir: string, storeDir: s
       return 0;
     }
     case "restore": {
-      const hold = holdStoreWriter(storeDir, { appVersion: readOrcaVersion(), purpose: "store sqlite restore" });
+      const hold = holdStoreWriter(storeDir, { appVersion: readOrreryVersion(), purpose: "store sqlite restore" });
       let restored: string, schema: number;
       try {
         ({ file: restored, schema } = await restoreSqliteMetadata(needFile(), storeDir));
       } finally {
         hold.release();
       }
-      ctx.out(`restored ${restored} (schema ${schema}); run 'orca store sqlite verify' next`);
+      ctx.out(`restored ${restored} (schema ${schema}); run 'orrery store sqlite verify' next`);
       return 0;
     }
     case "verify": {
@@ -247,7 +247,7 @@ async function sqliteCommand(ctx: CommandContext, configDir: string, storeDir: s
       return report.ok ? 0 : 1;
     }
     default:
-      throw new OrcaError(
+      throw new OrreryError(
         "CONFIG_INVALID",
         `unknown store sqlite action '${action ?? ""}' (switch | import | backup <file> | restore <file> | verify)`,
       );
@@ -267,7 +267,7 @@ function refuseAppOwned(configDir: string, storeDir: string): void {
     } catch {
       throw new StoreFormatError(
         "APP_OWNED",
-        `${storeDir} belongs to the ORCA desktop app, which carries it forward itself after an update. This command cannot hold the app's write fence, so it changed nothing.`,
+        `${storeDir} belongs to the Orrery desktop app, which carries it forward itself after an update. This command cannot hold the app's write fence, so it changed nothing.`,
         storeDir,
       );
     }

@@ -21,11 +21,11 @@ import {
 import { REPO_ROOT, releaseProblems } from "../guard-qualification/check-support-matrix.js";
 
 const build = "0123456789abcdef0123456789abcdef01234567";
-const receipt = { format: "orca-enforcement-receipt/1", build };
+const receipt = { format: "orrery-enforcement-receipt/1", build };
 const file = "tools/guard-qualification/receipts/claude-acp-ask.json";
 
 function repo({ bundle = true } = {}) {
-  const root = mkdtempSync(join(tmpdir(), "orca-attest-"));
+  const root = mkdtempSync(join(tmpdir(), "orrery-attest-"));
   mkdirSync(join(root, "tools/guard-qualification/receipts"), { recursive: true });
   writeFileSync(join(root, file), JSON.stringify(receipt));
   if (bundle) writeFileSync(join(root, bundlePathFor(file)), "{}");
@@ -229,7 +229,7 @@ describe("the release gate refuses a certification that is not current", () => {
 
   it("lets a package.json change only its version", () => {
     const pkg = (extra) =>
-      JSON.stringify({ name: "@orca/agents", version: "0.8.0", scripts: { build: "tsc" }, ...extra });
+      JSON.stringify({ name: "@orrery/agents", version: "0.8.0", scripts: { build: "tsc" }, ...extra });
     const files = (head) => ({
       [`${build}:packages/agents/package.json`]: pkg(),
       "HEAD:packages/agents/package.json": head,
@@ -273,7 +273,7 @@ describe("the release gate refuses a certification that is not current", () => {
   });
 
   it("accepts recording a scoped claim after its checks-only build, in a real repository", () => {
-    const root = mkdtempSync(join(tmpdir(), "orca-scoped-"));
+    const root = mkdtempSync(join(tmpdir(), "orrery-scoped-"));
     const g = (...args) =>
       execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     const at = "tools/guard-qualification/support-matrix.json";

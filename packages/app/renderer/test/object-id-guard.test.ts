@@ -31,7 +31,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { OBJECT_KIND_PRESENTATION, OBJECT_KINDS } from "@orca/design";
+import { OBJECT_KIND_PRESENTATION, OBJECT_KINDS } from "@orrery/design";
 
 // `node:path` rather than `new URL(relative, import.meta.url)` — the happy-dom trap
 // `type-notes.ts` documents.
@@ -54,7 +54,7 @@ function sources(): { name: string; text: string }[] {
   return found;
 }
 
-/** Block comments, JSX comments and line comments — but not the `//` in `orca://`. */
+/** Block comments, JSX comments and line comments — but not the `//` in `orrery://`. */
 const stripComments = (text: string): string =>
   text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
@@ -87,7 +87,7 @@ describe("a raw id rendered as a JSX child", () => {
         name: "bad.tsx",
         text: [
           "<span>{claim.owner.name ?? claim.owner.runId}</span>",
-          "<span className={`orca-plan__id`}>{item.requestId}</span>",
+          "<span className={`orrery-plan__id`}>{item.requestId}</span>",
           "<button>{item.claim!.runId}</button>",
           "<Text>Run: {entry.summary.target.runId}</Text>",
           "<Chip>{`request ${item.requestId}`}</Chip>",

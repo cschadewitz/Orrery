@@ -6,7 +6,7 @@ export function ConnectionSource({ bridge }: { bridge: DaemonConnectionBridge })
   const [target, setTarget] = useState(() => bridge.read());
   useEffect(() => bridge.subscribe(setTarget), [bridge]);
   return (
-    <div className="orca-banner">
+    <div className="orrery-banner">
       <Text style="caption">
         Daemon: {target.profile ? `${target.profile.name} (ssh ${target.profile.destination})` : target.url} · Source:{" "}
         {target.source}

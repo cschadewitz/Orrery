@@ -1,5 +1,5 @@
 /**
- * Keeping released ORCA versions that never read the format marker out of a store switched to
+ * Keeping released Orrery versions that never read the format marker out of a store switched to
  * SQLite (#339).
  *
  * v0.7.0 and v0.6.0 open a standalone store without looking at `store-format.json`, so the
@@ -8,7 +8,7 @@
  * read before they write and puts a *marker* there that is not what they expect:
  *
  * - `private-execution/.execution-key` and `private-workflows/.execution-key`: the key is
- *   hard-linked to `.execution-key.sqlite` (protected-file.ts, where this ORCA looks for it) and a
+ *   hard-linked to `.execution-key.sqlite` (protected-file.ts, where this Orrery looks for it) and a
  *   marker file that is not a 32-byte key takes its place. v0.7.0 reads these keys while it
  *   starts, finds them unreadable, and refuses (`RUN_STATE`) before its first write.
  * - the collection files (`requests.json`, `work-items.json`, `plans.json`, `dependencies.json`,
@@ -17,11 +17,11 @@
  * - the log directories (`runs`, `plans`): a marker *file*, so creating or reading anything in
  *   them fails (`EEXIST`, `ENOTDIR`); v0.6.0 opens one of these, or a collection, before its
  *   first write.
- * - `workflows` (pinned workflow versions written before 0.7, still read by this ORCA): moved to
+ * - `workflows` (pinned workflow versions written before 0.7, still read by this Orrery): moved to
  *   `workflows.sqlite` ({@link SQLITE_LEGACY_WORKFLOWS_DIR}, workflow-store.ts reads it there),
  *   with a marker file in its place.
  * - the artifact index `artifacts/index.jsonl`: a marker *directory* (`EISDIR`). The blobs beside
- *   it stay where they are; this ORCA's SQLite backend uses them.
+ *   it stay where they are; this Orrery's SQLite backend uses them.
  *
  * The other originals go to `<store>/.sqlite-switch/aside/` (keys stay as the hard link), with a
  * journal naming the switch, until the marker publishes the switch; then they are dropped, since
@@ -31,13 +31,13 @@
  *
  * The keys and the collection files are replaced by one rename each, so there is never a moment
  * when they are missing. A log directory or the artifact index is renamed aside before its
- * marker goes in; for that instant the path is absent, which matters only to a released ORCA
+ * marker goes in; for that instant the path is absent, which matters only to a released Orrery
  * started inside that instant whose earlier reads (keys, collections) did not already stop it.
  */
 import { randomUUID } from "node:crypto";
 import { link, lstat, mkdir, readFile, readdir, rename, rm, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { OrcaError } from "@orca/core";
+import { OrreryError } from "@orrery/core";
 import { createDurable, syncDirectory } from "../durable-file.js";
 import { SQLITE_KEY_FILE } from "../protected-file.js";
 
@@ -54,7 +54,7 @@ const MARKER_README = "ORCA-SQLITE-STORE.json";
 
 type FenceKind = "key" | "file" | "dir" | "relocate" | "index";
 
-/** Where a SQLite store keeps the pinned workflow versions an ORCA before 0.7 wrote to `workflows/`. */
+/** Where a SQLite store keeps the pinned workflow versions an Orrery before 0.7 wrote to `workflows/`. */
 export const SQLITE_LEGACY_WORKFLOWS_DIR = "workflows.sqlite";
 interface Fence {
   path: string;
@@ -105,7 +105,7 @@ const asideName = (path: string) => encodeURIComponent(path);
 async function kindOf(path: string): Promise<"file" | "dir" | undefined> {
   try {
     const info = await lstat(path);
-    if (info.isSymbolicLink()) throw new OrcaError("STORE_FORMAT", `${path} is a link`, { reason: "UNREADABLE" });
+    if (info.isSymbolicLink()) throw new OrreryError("STORE_FORMAT", `${path} is a link`, { reason: "UNREADABLE" });
     return info.isDirectory() ? "dir" : "file";
   } catch (error) {
     if (code(error) === "ENOENT") return undefined;
@@ -163,7 +163,7 @@ export async function readSqliteSwitchJournal(storeDir: string): Promise<SqliteS
   } catch {
     // Unreadable: reported below.
   }
-  throw new OrcaError(
+  throw new OrreryError(
     "STORE_FORMAT",
     `${join(sqliteSwitchDir(storeDir), JOURNAL)} is damaged; restore the store from its format backup.`,
     { reason: "DAMAGED", storeDir },
@@ -239,7 +239,7 @@ export async function fenceLegacyMetadata(
           if ((await kindOf(kept)) !== undefined) throw unexpected(kept);
           await rename(path, kept);
         } else if (fence.kind === "relocate" && (await kindOf(kept)) === undefined)
-          // Always there on a switched store, so this ORCA never reads the marker in its place.
+          // Always there on a switched store, so this Orrery never reads the marker in its place.
           await mkdir(kept, { mode: 0o700 });
         if (fence.kind === "index") await writeMarkerDir(path);
         else await writeMarkerFile(path);
@@ -409,16 +409,16 @@ function keptPath(storeDir: string, fence: Fence): string {
     : join(sqliteSwitchDir(storeDir), ASIDE, asideName(fence.path));
 }
 
-function unexpected(path: string): OrcaError {
-  return new OrcaError(
+function unexpected(path: string): OrreryError {
+  return new OrreryError(
     "STORE_FORMAT",
-    `${path} is not what an ORCA store keeps there, so the store was not switched. Nothing else was changed.`,
+    `${path} is not what an Orrery store keeps there, so the store was not switched. Nothing else was changed.`,
     { reason: "UNREADABLE", path },
   );
 }
 
-function conflict(storeDir: string, path: string): OrcaError {
-  return new OrcaError(
+function conflict(storeDir: string, path: string): OrreryError {
+  return new OrreryError(
     "STORE_FORMAT",
     `An interrupted switch between files and SQLite left ${path} changed since it began, so it cannot be undone automatically. Restore the store from the backup its switch took (see ${join(sqliteSwitchDir(storeDir), JOURNAL)}).`,
     { reason: "INTERRUPTED", storeDir, path },

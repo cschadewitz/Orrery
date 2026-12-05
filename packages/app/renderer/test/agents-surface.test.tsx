@@ -4,19 +4,19 @@
  * the two timestamps, the claims region, the state views, and the live path — an
  * `agent.changed` repainting one card without a second read.
  *
- * Everything goes through `window.orca`, which is the whole of "the daemon" as far as the
+ * Everything goes through `window.orrery`, which is the whole of "the daemon" as far as the
  * renderer is concerned, so a screen that asked for the wrong thing fails here rather than
  * against a real daemon three waves later.
  *
  * The dual-theme block at the bottom asserts on colours the *real* tokens.css and
- * components.css resolve, per docs/design/RULES.md rule 7. It asserts on `.orca-agent--down`
+ * components.css resolve, per docs/design/RULES.md rule 7. It asserts on `.orrery-agent--down`
  * — the design system's own class — rather than on this surface's stylesheet, which the
  * helper does not load.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { AGENT_HEALTH_PRESENTATION, THEMES } from "@orca/design";
-import type { AgentView, NotificationMessage } from "@orca/protocol";
+import { AGENT_HEALTH_PRESENTATION, THEMES } from "@orrery/design";
+import type { AgentView, NotificationMessage } from "@orrery/protocol";
 import { AgentsSurface } from "../src/agents/agents-surface.js";
 import { AGENTS, AGENTS_LIST, changed } from "./fixtures-agents.js";
 import { AS_OF } from "./fixtures.js";
@@ -44,7 +44,7 @@ const cards = (): HTMLElement[] => screen.queryAllByRole("article");
 /* By the name element, not by text: an agent's roles are on the card too, and `sandbox`
    fills a role of the same name. */
 const card = (id: string): HTMLElement => {
-  const found = cards().find((c) => c.querySelector(".orca-agent__name")?.textContent === id);
+  const found = cards().find((c) => c.querySelector(".orrery-agent__name")?.textContent === id);
   if (!found) throw new Error(`no card for ${id}`);
   return found;
 };
@@ -105,8 +105,8 @@ describe("the Agents surface", () => {
     // The state word leads the accessible name, so the card reads as "degraded, gemini".
     expect(card("gemini").getAttribute("aria-label")).toBe(`${AGENT_HEALTH_PRESENTATION.degraded.word}, gemini`);
     // And the card takes the design system's modifier, not a colour of this surface's own.
-    expect(card("gemini").classList.contains("orca-agent--degraded")).toBe(true);
-    expect(card("claude").classList.contains("orca-agent--ok")).toBe(false);
+    expect(card("gemini").classList.contains("orrery-agent--degraded")).toBe(true);
+    expect(card("claude").classList.contains("orrery-agent--ok")).toBe(false);
   });
 
   it("says what unknown means instead of leaving a blank card to read as a broken one", async () => {
@@ -179,7 +179,7 @@ describe("the Agents surface", () => {
     fake.notify(agentChanged(changed("claude", { state: "down", consecutiveFailures: 1 })));
 
     await waitFor(() => expect(card("claude").textContent).toContain(AGENT_HEALTH_PRESENTATION.down.word));
-    expect(card("claude").classList.contains("orca-agent--down")).toBe(true);
+    expect(card("claude").classList.contains("orrery-agent--down")).toBe(true);
     // The one rule this surface exists to keep: a push repaints, it does not refetch.
     expect(fake.calls.filter((c) => c.method === "agents.list")).toHaveLength(1);
     // And nothing else moved.
@@ -281,7 +281,7 @@ describe("the Agents surface in both themes", () => {
       setTheme(theme);
 
       const container = document.createElement("div");
-      container.className = "orca";
+      container.className = "orrery";
       document.body.append(container);
       render(
         <Providers>
@@ -291,9 +291,9 @@ describe("the Agents surface in both themes", () => {
       );
       await screen.findByText("4 agents on 2 hosts");
 
-      const down = container.querySelector(".orca-agent--down")!;
+      const down = container.querySelector(".orrery-agent--down")!;
       expect(resolved(down, "border-top-color"), theme).toBe(expectedToken(theme, "status-failed"));
-      const degraded = container.querySelector(".orca-agent--degraded")!;
+      const degraded = container.querySelector(".orrery-agent--degraded")!;
       expect(resolved(degraded, "border-top-color"), theme).toBe(expectedToken(theme, "status-waiting"));
 
       container.remove();
