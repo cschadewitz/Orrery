@@ -5,7 +5,8 @@
 #   CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... tools/rename/preflight.sh [--rings FILE]
 #
 # 1. Rename-Migration of both repositories is up to date with main (main has nothing it lacks).
-# 2. The bridge release (BRIDGE_VERSION, default 0.8.1) or later on every feed ring that offers a version,
+# 2. The bridge release (BRIDGE_VERSION, default 0.8.1) or later as the full stable baseline, and on
+#    every other feed ring that offers a version (never only a partial rollout),
 #    desktop and server: every install can follow the rename. The ring state is rings.json, as
 #    tools/deploy/feed-r2.sh read-rings writes it: give a copy with --rings FILE, or set the feed
 #    reader's AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / FEED_ACCOUNT_ID / FEED_BUCKET and this
@@ -57,7 +58,7 @@ for name in "$NEW_REPO" "$NEW_INFRA"; do
   fi
 done
 
-step "Feed: the bridge ($BRIDGE_VERSION or later) on every ring that offers a version"
+step "Feed: the bridge ($BRIDGE_VERSION or later) as the stable baseline and on every ring that offers a version"
 rings=""
 if [[ -n "$RINGS_FILE" ]]; then
   rings=$(node "$here/../deploy/feed-rings.js" "$RINGS_FILE" show) || bad "cannot read $RINGS_FILE"
@@ -70,33 +71,33 @@ elif [[ -n "${FEED_BUCKET:-}" && -n "${AWS_ACCESS_KEY_ID:-}" ]]; then
     bad "feed-r2.sh read-rings failed"
   fi
 else
-  todo "no ring state: pass --rings FILE (from the feed watchdog's summary, or feed-r2.sh read-rings)"
-  todo "or set the feed reader's AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, FEED_ACCOUNT_ID, FEED_BUCKET"
+  bad "no ring state: pass --rings FILE (from the feed watchdog's summary, or feed-r2.sh read-rings)"
+  say "        or set the feed reader's AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, FEED_ACCOUNT_ID, FEED_BUCKET"
 fi
 if [[ -n "$rings" ]]; then
-  # Every ring that offers a version must offer the bridge or later; a ring offering nothing has
-  # no install following it. At least one ring per channel must offer something.
+  # Stable is the supported path for desktops and servers: it must offer a full baseline (not
+  # only a partial rollout) of the bridge or later. Any other ring that offers something must do
+  # the same; a ring offering nothing has no install to follow it. The validator ends with a
+  # `done` line, so a validator that fails or stops early is never read as a pass.
   for channel in desktop server; do
-    while IFS= read -r line; do
-      case "$line" in
-        ok\ *) ok "${line#ok }" ;;
-        none\ *) say "  -     ${line#none }" ;;
-        *) bad "${line#low }" ;;
-      esac
-    done < <(node --input-type=module -e '
+    if ! verdicts=$(node --input-type=module -e '
       const { compareVersions } = await import(process.argv[1]);
       const rings = JSON.parse(process.argv[2]);
       const [channel, bridge] = [process.argv[3], process.argv[4]];
       const table = (channel === "desktop" ? rings.rings : rings.server) ?? {};
-      let offering = 0;
       for (const name of ["internal", "preview", "stable"]) {
         const ring = table[name] ?? {};
-        const offered = [ring.version, ring.rollout?.version].filter(Boolean);
-        if (!offered.length) {
-          console.log(`none ${name} ${channel}: nothing offered`);
+        const full = ring.version;
+        const partial = ring.rollout?.version;
+        if (!full && !partial) {
+          console.log(name === "stable" ? `low stable ${channel}: nothing offered; stable must offer ${bridge} or later` : `none ${name} ${channel}: nothing offered`);
           continue;
         }
-        offering++;
+        if (!full) {
+          console.log(`low ${name} ${channel}: only a partial rollout (${partial}); installs outside it get no ${bridge} baseline`);
+          continue;
+        }
+        const offered = [full, partial].filter(Boolean);
         const low = offered.reduce((a, b) => (compareVersions(a, b) < 0 ? a : b));
         console.log(
           compareVersions(low, bridge) >= 0
@@ -104,8 +105,19 @@ if [[ -n "$rings" ]]; then
             : `low ${name} ${channel} offers ${low}, not ${bridge} or later`,
         );
       }
-      if (!offering) console.log(`low no ring offers a ${channel} version`);
-    ' "$here/../deploy/feed-worker/rings.js" "$rings" "$channel" "$BRIDGE_VERSION")
+      console.log("done");
+    ' "$here/../deploy/feed-worker/rings.js" "$rings" "$channel" "$BRIDGE_VERSION" 2>&1) || [[ "$(tail -n 1 <<<"$verdicts")" != "done" ]]; then
+      bad "the $channel ring check did not complete: $(tail -n 1 <<<"$verdicts")"
+      continue
+    fi
+    while IFS= read -r line; do
+      case "$line" in
+        done) ;;
+        ok\ *) ok "${line#ok }" ;;
+        none\ *) say "  -     ${line#none }" ;;
+        *) bad "${line#low }" ;;
+      esac
+    done <<<"$verdicts"
   done
 fi
 

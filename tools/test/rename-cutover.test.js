@@ -614,30 +614,75 @@ describe.skipIf(process.platform === "win32")("cutover scripts", () => {
       expect(r.stdout).toContain("preflight: NOT ready");
     });
 
-    it("checks every ring that offers a version, not only stable", () => {
-      const file = join(dir, "rings-internal.json");
-      writeFileSync(
-        file,
-        JSON.stringify({
-          format: 1,
-          rings: { internal: { version: "0.8.2" } },
-          server: { internal: { version: "0.8.2" } },
-        }),
+    const ringFile = (state) => {
+      const file = join(dir, "rings-case.json");
+      writeFileSync(file, JSON.stringify({ format: 1, ...state }));
+      return file;
+    };
+
+    it("checks every other ring that offers a version too", () => {
+      const r = run(
+        "preflight.sh",
+        [
+          "--rings",
+          ringFile({
+            rings: { internal: { version: "0.8.2" }, stable: { version: "0.8.2" } },
+            server: { internal: { version: "0.8.2" }, stable: { version: "0.8.2" } },
+          }),
+        ],
+        world(),
       );
-      const r = run("preflight.sh", ["--rings", file], world());
       expect(r.status, r.stdout).toBe(0);
       expect(r.stdout).toContain("ok    internal desktop offers 0.8.2");
-      expect(r.stdout).toContain("-     stable server: nothing offered");
-      writeFileSync(file, JSON.stringify({ format: 1, rings: { internal: { version: "0.8.0" } }, server: {} }));
-      const low = run("preflight.sh", ["--rings", file], world());
+      expect(r.stdout).toContain("-     preview server: nothing offered");
+      const low = run(
+        "preflight.sh",
+        [
+          "--rings",
+          ringFile({
+            rings: { internal: { version: "0.8.0" }, stable: { version: "0.8.2" } },
+            server: { stable: { version: "0.8.2" } },
+          }),
+        ],
+        world(),
+      );
       expect(low.status).toBe(1);
       expect(low.stdout).toContain("internal desktop offers 0.8.0, not 0.8.1 or later");
-      expect(low.stdout).toContain("no ring offers a server version");
     });
 
-    it("says how to give it the ring state when it has none", () => {
+    it.each([
+      [
+        "stable offers nothing (only internal does)",
+        { rings: { internal: { version: "0.8.2" } }, server: { internal: { version: "0.8.2" } } },
+        "stable desktop: nothing offered; stable must offer 0.8.1 or later",
+      ],
+      [
+        "stable's server channel is only a partial rollout",
+        {
+          rings: { stable: { version: "0.8.2" } },
+          server: { stable: { rollout: { version: "0.8.2", percent: 10 } } },
+        },
+        "stable server: only a partial rollout (0.8.2); installs outside it get no 0.8.1 baseline",
+      ],
+    ])("is not ready when %s", (_label, state, message) => {
+      const r = run("preflight.sh", ["--rings", ringFile(state)], world());
+      expect(r.status).toBe(1);
+      expect(r.stdout).toContain(message);
+      expect(r.stdout).toContain("preflight: NOT ready");
+    });
+
+    it("is not ready when the ring validator fails without a verdict", () => {
+      const r = run("preflight.sh", ["--rings", rings("0.8.1")], world(), { BRIDGE_VERSION: "garbage" });
+      expect(r.status).toBe(1);
+      expect(r.stdout).toContain("the desktop ring check did not complete");
+      expect(r.stdout).toContain("preflight: NOT ready");
+    });
+
+    it("is not ready without ring evidence, and says how to give it", () => {
       const r = run("preflight.sh", [], world(), { FEED_BUCKET: "", AWS_ACCESS_KEY_ID: "" });
-      expect(r.stdout).toContain("TODO  no ring state: pass --rings FILE");
+      expect(r.status).toBe(1);
+      expect(r.stdout).toContain("FAIL  no ring state: pass --rings FILE");
+      expect(r.stdout).toContain("preflight: NOT ready");
     });
   });
 
