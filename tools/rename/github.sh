@@ -57,21 +57,29 @@ rename_repo() {
     --arg owner "$OWNER" '{owner: $owner, from: $from, to: $to, id: $id}')"
 }
 
-# The Entra app's federated credentials whose subject names an old repository, pointed at the
+# Each Entra app's federated credentials whose subject names an old repository, pointed at the
 # new name. Ids are looked up, never written down.
 federated_credentials() {
-  step "Entra app $ENTRA_APP: federated credential subjects"
+  local display
+  for display in $ENTRA_APPS; do
+    app_federated_credentials "$display"
+  done
+}
+
+app_federated_credentials() {
+  local display="$1"
+  step "Entra app $display: federated credential subjects"
   if ! command -v az >/dev/null; then
     todo "az is not installed here. Run, signed in to the tenant:"
-    say "        az ad app list --display-name $ENTRA_APP --query '[].appId' -o tsv"
+    say "        az ad app list --display-name $display --query '[].appId' -o tsv"
     say "        az ad app federated-credential list --id <appId>"
     say "        az ad app federated-credential update --id <appId> --federated-credential-id <id> \\"
     say "          --parameters '{\"subject\": \"<subject with /$OLD_INFRA@ -> /$NEW_INFRA@, /$OLD_REPO@ -> /$NEW_REPO@>\"}'"
     return 0
   fi
   local app credentials
-  app=$(az ad app list --display-name "$ENTRA_APP" --query '[0].appId' -o tsv)
-  [[ -n "$app" ]] || die "Entra app $ENTRA_APP not found (az login to the right tenant?)"
+  app=$(az ad app list --display-name "$display" --query '[0].appId' -o tsv)
+  [[ -n "$app" ]] || die "Entra app $display not found (az login to the right tenant?)"
   credentials=$(az ad app federated-credential list --id "$app" -o json)
   local count
   count=$(jq length <<<"$credentials")

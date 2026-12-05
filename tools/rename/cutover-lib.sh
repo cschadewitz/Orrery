@@ -23,6 +23,10 @@ FEED_HOST="feed.orrery-control.com"
 FEED_WORKER="orca-desktop-feed"
 PAGES_PROJECT="orrery-docs"
 ENTRA_APP="orca-infra-ci"
+# Every Entra app whose federated credentials github.sh points at the new repository names:
+# the infra app, plus any other app a workflow signs in with (the Windows signing app's
+# subject also names the repository). Space-separated display names.
+ENTRA_APPS="${CUTOVER_ENTRA_APPS:-$ENTRA_APP}"
 CF_API="${CLOUDFLARE_API_BASE:-https://api.cloudflare.com/client/v4}"
 CUTOVER_LOG="${CUTOVER_LOG:-$PWD/cutover-log.json}"
 DRY_RUN=0

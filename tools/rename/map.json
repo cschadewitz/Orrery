@@ -119,6 +119,12 @@
       "note": "Orca, OrcaError, isOrcaError; not IOrcaKey"
     },
     {
+      "from": "(?<![A-Za-z0-9_])orca-cli(?![A-Za-z0-9_])",
+      "to": "orrery",
+      "regex": true,
+      "note": "The desktop CLI on PATH (#1207) becomes plain `orrery` (Casey, 2026-12-05): `orca` was avoided only for the GNOME screen reader. orca-cli.cmd, orca-cli-path.ps1, /usr/bin/orca-cli"
+    },
+    {
       "from": "(?:(?<![A-Za-z])|(?<=\\\\[nrtb]))orca(?![a-z])",
       "to": "orrery",
       "regex": true,

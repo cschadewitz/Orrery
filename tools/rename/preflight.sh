@@ -118,11 +118,30 @@ else
   fi
 fi
 
-step "Azure: the Entra app $ENTRA_APP"
-if command -v az >/dev/null && app=$(az ad app list --display-name "$ENTRA_APP" --query '[0].appId' -o tsv 2>/dev/null) && [[ -n "$app" ]]; then
-  ok "az can read $ENTRA_APP ($app): github.sh --repos --apply-azure can update its subjects"
+step "Azure: Entra apps whose sign-in names the repositories"
+if command -v az >/dev/null && az account show >/dev/null 2>&1; then
+  for display in $ENTRA_APPS; do
+    if app=$(az ad app list --display-name "$display" --query '[0].appId' -o tsv 2>/dev/null) && [[ -n "$app" ]]; then
+      ok "az can read $display ($app): github.sh --repos --apply-azure can update its subjects"
+    else
+      bad "az cannot read $display (CUTOVER_ENTRA_APPS lists it)"
+    fi
+  done
+  # Any other app of yours with a subject naming an old repository would stop signing in to
+  # Azure after the rename (the Windows signing app, for one): list it in CUTOVER_ENTRA_APPS.
+  mine=$(az ad app list --show-mine --query '[].{appId: appId, name: displayName}' -o json 2>/dev/null) &&
+    jq -e 'type == "array"' >/dev/null 2>&1 <<<"$mine" || mine="[]"
+  for ((i = 0; i < $(jq length <<<"$mine"); i++)); do
+    app=$(jq -r ".[$i].appId" <<<"$mine")
+    display=$(jq -r ".[$i].name" <<<"$mine")
+    [[ " $ENTRA_APPS " == *" $display "* ]] && continue
+    subjects=$(az ad app federated-credential list --id "$app" --query '[].subject' -o tsv 2>/dev/null) || subjects=""
+    if grep -Eq "/($OLD_REPO|$OLD_INFRA)[@:]" <<<"$subjects"; then
+      bad "$display ($app) signs in as an old repository name: add it, CUTOVER_ENTRA_APPS=\"$ENTRA_APPS $display\""
+    fi
+  done
 else
-  todo "az cannot read $ENTRA_APP here: github.sh --repos prints the az commands to run elsewhere"
+  todo "az is not signed in here: github.sh --repos prints the az commands to run elsewhere"
 fi
 
 if ((FAILED)); then say $'\npreflight: NOT ready'; else say $'\npreflight: ready'; fi

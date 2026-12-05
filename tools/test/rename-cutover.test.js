@@ -162,6 +162,27 @@ describe.skipIf(process.platform === "win32")("cutover scripts", () => {
       ]);
     });
 
+    it("updates every app CUTOVER_ENTRA_APPS lists, the signing app too", () => {
+      const w = preCutover();
+      w.az["ad app list --display-name orca-signing"] = "app-456\n";
+      w.az["ad app federated-credential list --id app-456"] = JSON.stringify([
+        {
+          id: "cred-7",
+          name: "windows-signing",
+          issuer: "https://token.actions.githubusercontent.com",
+          subject: "repo:cschadewitz@7377200/Project_Orca@1:environment:windows-signing",
+          audiences: ["api://AzureADTokenExchange"],
+        },
+      ]);
+      const r = run("github.sh", ["--repos", "--apply-azure"], w, { CUTOVER_ENTRA_APPS: "orca-infra-ci orca-signing" });
+      expect(r.status, r.stderr + r.stdout).toBe(0);
+      const updates = r.writes.filter((c) => c[0] === "az").map((c) => [c[6], c[8], JSON.parse(c[10]).subject]);
+      expect(updates).toEqual([
+        ["app-123", "cred-9", "repo:cschadewitz@7377200/Orrery-Infra@901:environment:production"],
+        ["app-456", "cred-7", "repo:cschadewitz@7377200/Orrery@1:environment:windows-signing"],
+      ]);
+    });
+
     it("changes nothing when it already ran", () => {
       const r = run("github.sh", ["--repos", "--apply-azure"], postCutover());
       expect(r.status, r.stderr + r.stdout).toBe(0);
@@ -462,6 +483,34 @@ describe.skipIf(process.platform === "win32")("cutover scripts", () => {
       expect(r.status).toBe(1);
       expect(r.stdout).toContain(message);
       expect(r.stdout).toContain("preflight: NOT ready");
+    });
+
+    // The Windows signing app also signs in as Project_Orca: preflight finds it so github.sh is told.
+    const withSigningApp = () => {
+      const w = world();
+      w.az["ad app list --show-mine"] = JSON.stringify([
+        { appId: "app-123", name: "orca-infra-ci" },
+        { appId: "app-456", name: "orca-signing" },
+      ]);
+      w.az["ad app federated-credential list --id app-456"] =
+        "repo:cschadewitz@7377200/Project_Orca@1:environment:windows-signing\n";
+      return w;
+    };
+
+    it("is not ready when another Entra app signs in as an old repository name", () => {
+      const r = run("preflight.sh", ["--rings", rings("0.8.1")], withSigningApp());
+      expect(r.status).toBe(1);
+      expect(r.stdout).toContain(
+        'orca-signing (app-456) signs in as an old repository name: add it, CUTOVER_ENTRA_APPS="orca-infra-ci orca-signing"',
+      );
+    });
+
+    it("is ready once that app is listed in CUTOVER_ENTRA_APPS", () => {
+      const r = run("preflight.sh", ["--rings", rings("0.8.1")], withSigningApp(), {
+        CUTOVER_ENTRA_APPS: "orca-infra-ci orca-signing",
+      });
+      expect(r.status, r.stdout).toBe(0);
+      expect(r.stdout).toContain("ok    az can read orca-signing");
     });
 
     it("says how to give it the ring state when it has none", () => {
