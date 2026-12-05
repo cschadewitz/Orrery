@@ -449,6 +449,7 @@ describe.skipIf(process.platform === "win32")("cutover scripts", () => {
       expect(r.status, r.stdout).toBe(0);
       expect(r.stdout).toContain("preflight: ready");
       expect(r.stdout).toContain("ok    stable server offers 0.8.1");
+      expect(r.stdout).toContain("-     internal desktop: nothing offered");
       expect(r.writes).toEqual([]);
     });
 
@@ -457,7 +458,7 @@ describe.skipIf(process.platform === "win32")("cutover scripts", () => {
         "the bridge is not on stable",
         (w) => w,
         () => ["--rings", rings("0.8.0")],
-        "stable desktop offers 0.8.0, not 0.8.1",
+        "stable desktop offers 0.8.0, not 0.8.1 or later",
       ],
       ["servers lag", (w) => w, () => ["--rings", rings("0.8.1", "0.8.0")], "stable server offers 0.8.0"],
       [
@@ -511,6 +512,27 @@ describe.skipIf(process.platform === "win32")("cutover scripts", () => {
       });
       expect(r.status, r.stdout).toBe(0);
       expect(r.stdout).toContain("ok    az can read orca-signing");
+    });
+
+    it("checks every ring that offers a version, not only stable", () => {
+      const file = join(dir, "rings-internal.json");
+      writeFileSync(
+        file,
+        JSON.stringify({
+          format: 1,
+          rings: { internal: { version: "0.8.2" } },
+          server: { internal: { version: "0.8.2" } },
+        }),
+      );
+      const r = run("preflight.sh", ["--rings", file], world());
+      expect(r.status, r.stdout).toBe(0);
+      expect(r.stdout).toContain("ok    internal desktop offers 0.8.2");
+      expect(r.stdout).toContain("-     stable server: nothing offered");
+      writeFileSync(file, JSON.stringify({ format: 1, rings: { internal: { version: "0.8.0" } }, server: {} }));
+      const low = run("preflight.sh", ["--rings", file], world());
+      expect(low.status).toBe(1);
+      expect(low.stdout).toContain("internal desktop offers 0.8.0, not 0.8.1 or later");
+      expect(low.stdout).toContain("no ring offers a server version");
     });
 
     it("says how to give it the ring state when it has none", () => {

@@ -5,7 +5,7 @@
 #   CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... tools/rename/preflight.sh [--rings FILE]
 #
 # 1. Rename-Migration of both repositories is up to date with main (main has nothing it lacks).
-# 2. The bridge release (BRIDGE_VERSION, default 0.8.1) or later is on the feed's stable ring,
+# 2. The bridge release (BRIDGE_VERSION, default 0.8.1) or later on every feed ring that offers a version,
 #    desktop and server: every install can follow the rename. The ring state is rings.json, as
 #    tools/deploy/feed-r2.sh read-rings writes it: give a copy with --rings FILE, or set the feed
 #    reader's AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / FEED_ACCOUNT_ID / FEED_BUCKET and this
@@ -55,7 +55,7 @@ for name in "$NEW_REPO" "$NEW_INFRA"; do
   fi
 done
 
-step "Feed: the bridge ($BRIDGE_VERSION or later) on the stable ring"
+step "Feed: the bridge ($BRIDGE_VERSION or later) on every ring that offers a version"
 rings=""
 if [[ -n "$RINGS_FILE" ]]; then
   rings=$(node "$here/../deploy/feed-rings.js" "$RINGS_FILE" show) || bad "cannot read $RINGS_FILE"
@@ -72,16 +72,38 @@ else
   todo "or set the feed reader's AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, FEED_ACCOUNT_ID, FEED_BUCKET"
 fi
 if [[ -n "$rings" ]]; then
+  # Every ring that offers a version must offer the bridge or later; a ring offering nothing has
+  # no install following it. At least one ring per channel must offer something.
   for channel in desktop server; do
-    verdict=$(node --input-type=module -e '
+    while IFS= read -r line; do
+      case "$line" in
+        ok\ *) ok "${line#ok }" ;;
+        none\ *) say "  -     ${line#none }" ;;
+        *) bad "${line#low }" ;;
+      esac
+    done < <(node --input-type=module -e '
       const { compareVersions } = await import(process.argv[1]);
       const rings = JSON.parse(process.argv[2]);
-      const ring = (process.argv[3] === "desktop" ? rings.rings : rings.server ?? {}).stable ?? {};
-      const offered = [ring.version, ring.rollout?.version].filter(Boolean);
-      const low = offered.length ? offered.reduce((a, b) => (compareVersions(a, b) < 0 ? a : b)) : undefined;
-      console.log(low && compareVersions(low, process.argv[4]) >= 0 ? `ok ${offered.join(" + ")}` : `low ${low ?? "nothing"}`);
+      const [channel, bridge] = [process.argv[3], process.argv[4]];
+      const table = (channel === "desktop" ? rings.rings : rings.server) ?? {};
+      let offering = 0;
+      for (const name of ["internal", "preview", "stable"]) {
+        const ring = table[name] ?? {};
+        const offered = [ring.version, ring.rollout?.version].filter(Boolean);
+        if (!offered.length) {
+          console.log(`none ${name} ${channel}: nothing offered`);
+          continue;
+        }
+        offering++;
+        const low = offered.reduce((a, b) => (compareVersions(a, b) < 0 ? a : b));
+        console.log(
+          compareVersions(low, bridge) >= 0
+            ? `ok ${name} ${channel} offers ${offered.join(" + ")}`
+            : `low ${name} ${channel} offers ${low}, not ${bridge} or later`,
+        );
+      }
+      if (!offering) console.log(`low no ring offers a ${channel} version`);
     ' "$here/../deploy/feed-worker/rings.js" "$rings" "$channel" "$BRIDGE_VERSION")
-    if [[ "$verdict" == ok* ]]; then ok "stable $channel offers ${verdict#ok }"; else bad "stable $channel offers ${verdict#low }, not $BRIDGE_VERSION or later"; fi
   done
 fi
 
