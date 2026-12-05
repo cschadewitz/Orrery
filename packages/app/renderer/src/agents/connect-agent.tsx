@@ -82,6 +82,9 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const [newRole, setNewRole] = useState("");
   const [model, setModel] = useState("");
   const [lookup, setLookup] = useState<Lookup | undefined>(undefined);
+  /* Whether the program the command adapts (Claude Code for its ACP adapter) is on this computer,
+     looked for only after the adapter was not found there. */
+  const [adapted, setAdapted] = useState<boolean | undefined>(undefined);
   /* The newest look-up. One that settles after the command changed (typed, or replaced by
      choosing another agent) or after a newer one started says nothing about the command now in
      the field, and is dropped. */
@@ -89,6 +92,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const forgetLookup = () => {
     lookupFor.current++;
     setLookup(undefined);
+    setAdapted(undefined);
   };
   const [anyway, setAnyway] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | undefined>(
@@ -124,17 +128,30 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const check = useCallback(async () => {
     const where = lookupPlace(daemonPreset(command.trim()));
     const request = ++lookupFor.current;
+    setAdapted(undefined);
     if (!where || command.trim() === "") return setLookup(undefined);
     setLookup("checking");
     const settle = (next: Lookup) => {
       if (request === lookupFor.current) setLookup(next);
     };
+    let found: Lookup;
     try {
-      settle(await lookUp(where, command.trim()));
+      found = await lookUp(where, command.trim());
     } catch {
-      settle({ state: "error", message: "The app could not look for the command." });
+      found = { state: "error", message: "The app could not look for the command." };
     }
-  }, [command]);
+    settle(found);
+    /* Only on this computer: the app's own look-up answers for no other machine. */
+    const program = preset.adapterFor;
+    if (!program || where.on !== "computer" || found === "checking" || found.state !== "missing") return;
+    try {
+      const other = await lookUp(where, program.command);
+      if (request === lookupFor.current && other !== "checking" && other.state !== "error")
+        setAdapted(other.state === "found");
+    } catch {
+      /* Says nothing either way; the line stays as it was. */
+    }
+  }, [command, preset]);
   useEffect(() => {
     if (step === 1 && lookup === undefined && command.trim() !== "" && lookupPlace(daemonPreset(command.trim())))
       void check();
@@ -348,6 +365,13 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                 )}
               </ConfigField>
               <LookupLine lookup={lookup} command={command.trim()} onRecheck={() => void check()} />
+              {preset.adapterFor && adapted !== undefined && (
+                <Text style="caption" as="p" className="orrery-connect__note" role="status">
+                  {adapted
+                    ? `${preset.adapterFor.label} itself is installed here (${preset.adapterFor.command} was found). Only its adapter, ${command.trim()}, is missing: install it below.`
+                    : `${preset.adapterFor.label} (${preset.adapterFor.command}) was not found here either. Install it as well as the adapter.`}
+                </Text>
+              )}
               {preset.install && lookup !== "checking" && lookup?.state !== "found" && (
                 <CommandLine label="Install it yourself" text={preset.install} note={preset.installNote} />
               )}

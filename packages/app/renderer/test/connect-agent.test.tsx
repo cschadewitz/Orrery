@@ -303,6 +303,47 @@ describe("Connect an agent", () => {
     expect(within(panel()).getByRole("button", { name: "Save and test" }).getAttribute("aria-disabled")).toBeNull();
   });
 
+  it("says Claude Code is installed when only its adapter is missing on this computer", async () => {
+    studio.current = fakeStudio().port;
+    const asked: string[] = [];
+    mount({
+      detect: async ({ command }) => {
+        asked.push(command);
+        return command === "claude"
+          ? { ok: true, result: { state: "found", path: "C:\\Tools\\claude.exe" } }
+          : { ok: true, result: { state: "missing" } };
+      },
+    });
+    await open();
+    next();
+    await within(panel()).findByText("Not found on this computer.");
+    await within(panel()).findByText(
+      "Claude Code itself is installed here (claude was found). Only its adapter, claude-agent-acp, is missing: install it below.",
+    );
+    expect(asked).toEqual(["claude-agent-acp", "claude"]);
+  });
+
+  it("says Claude Code is missing too when neither is on this computer", async () => {
+    studio.current = fakeStudio().port;
+    mount({ found: false });
+    await open();
+    next();
+    await within(panel()).findByText(
+      "Claude Code (claude) was not found here either. Install it as well as the adapter.",
+    );
+  });
+
+  it("does not look for Claude Code when the adapter was found, or on the daemon's machine", async () => {
+    studio.current = fakeStudio().port;
+    const { detects } = mount({ daemon: "missing" });
+    await open();
+    next();
+    await within(panel()).findByText("Not found where the daemon runs.");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(detects).toEqual([]);
+    expect(panel().textContent).not.toContain("itself is installed here");
+  });
+
   it("shows a look-up that fails as a failure, asks once, and tries again only on Recheck", async () => {
     studio.current = fakeStudio().port;
     let calls = 0;
