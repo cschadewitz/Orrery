@@ -209,7 +209,13 @@ it("gives new app profiles orca-cli, keeps an omitted command meaning orca, and 
   expect(protocol).toContain('export const DEFAULT_SERVER_COMMAND = "orca-cli";');
   expect(protocol).toContain('export const LEGACY_SERVER_COMMAND = "orca";'); // rename-keep: an omitted command keeps naming the old CLI
   const cli = JSON.parse(read("packages/cli/package.json"));
-  expect(cli.bin).toEqual({ orca: "./dist/main.js", "orca-cli": "./dist/main.js" });
+  // Built from entries, so the Orrery rename (both names become `orrery`) leaves no duplicate key.
+  expect(cli.bin).toEqual(
+    Object.fromEntries([
+      ["orca", "./dist/main.js"],
+      ["orca-cli", "./dist/main.js"],
+    ]),
+  );
   // An omitted command resolves to the legacy name only, through the one constant, never a literal.
   for (const file of ["packages/app/src/main/remote-credentials.ts", "packages/daemon/src/delegation/enrollment.ts"]) {
     expect(read(file)).not.toMatch(/serverCommand \?\? "orca/);
