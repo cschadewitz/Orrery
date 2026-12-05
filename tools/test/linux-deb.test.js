@@ -57,10 +57,19 @@ it("builds a .deb for both architectures beside the existing Linux targets", () 
 });
 
 it("has the Debian control fields fpm requires, under a lowercase package name", () => {
-  // Never `orca`: Ubuntu Desktop's screen reader is package `orca` and owns /usr/bin/orca,
+  // Never `orca`: Ubuntu Desktop's screen reader is package `orca` and owns /usr/bin/orca, rename-keep: the screen reader
   // so apt would take this for a version of it. Nor a declared relationship with it.
   expect(config.deb.packageName).toBe("orca-desktop");
   for (const key of ["conflicts", "replaces", "provides", "breaks"]) expect(config.deb[key]).toBeUndefined();
+  // Across the rename the package replaces and conflicts with the v0.8 package, and nothing
+  // else (#1091 adds it; until then there is no fpm option at all).
+  const PRE_RENAME_PACKAGE = "orca-desktop"; // rename-keep: the package name up to v0.8
+  // Its other fpm argument installs /usr/bin/orca-cli (desktop-cli.test.js).
+  if (config.deb.fpm !== undefined)
+    expect(config.deb.fpm.filter((arg) => arg.startsWith("--"))).toEqual([
+      `--replaces=${PRE_RENAME_PACKAGE}`,
+      `--conflicts=${PRE_RENAME_PACKAGE}`,
+    ]);
   expect(config.deb.maintainer).toBeTruthy();
   expect(metadata.homepage).toMatch(/^https:\/\//);
   // The install path the builder's scripts and profile name, and the binary a tester runs.
@@ -367,7 +376,7 @@ it("installs the .deb and launches it sandboxed on a restricted GitHub-hosted ru
   expect(run).toContain('test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1');
   expect(run).toContain("grep -q '^orca-desktop ' /sys/kernel/security/apparmor/profiles");
   // The screen reader is installed first and must come through untouched.
-  expect(run).toContain("apt-get install -y -q --no-install-recommends orca\n");
+  expect(run).toContain("apt-get install -y -q --no-install-recommends orca\n"); // rename-keep: the screen reader's package
   expect(run.match(/test "\$\(reader\)" = "\$before"/g)).toHaveLength(3);
   // The CLI (#1207): the package's own /usr/bin/orca-cli reaches this build beside the screen
   // reader, and goes with the package.

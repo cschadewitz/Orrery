@@ -23,6 +23,7 @@ import {
   bootstrap,
   CONFIG_FILENAMES,
   findConfig,
+  LEGACY_CONFIG_FILENAMES,
   loadConfig,
   makeHumanInput,
   makeSessionFactory,
@@ -61,8 +62,17 @@ describe("orcaProtectedPaths", () => {
     const dir = resolve("/srv/project");
     const paths = orcaProtectedPaths({ configDir: dir, storeDir: ".orca" });
     expect(paths.readOnly).toEqual([
-      ...CONFIG_FILENAMES.map((name) => join(dir, name)),
-      join(dir, "orca.permissions.json"),
+      ...new Set([
+        ...CONFIG_FILENAMES.map((name) => join(dir, name)),
+        // Until 0.10 the names from before the rename are read, so an agent may not write them either.
+        join(dir, "orca.config.yaml"), // rename-keep: pre-rename config name, protected until 0.10
+        join(dir, "orca.config.yml"), // rename-keep: pre-rename config name, protected until 0.10
+        join(dir, "orca.config.json"), // rename-keep: pre-rename config name, protected until 0.10
+      ]),
+      ...new Set([
+        join(dir, "orca.permissions.json"),
+        join(dir, "orca.permissions.json"), // rename-keep: pre-rename sidecar, protected until 0.10
+      ]),
       join(dir, ".orca"),
     ]);
     expect(paths.noAccess).toEqual([
@@ -124,9 +134,39 @@ describe("findConfig", () => {
       true,
     );
   });
+
+  it("finds a config under its name from before the rename, with a warning, until 0.10", async () => {
+    const dir = await temp();
+    const legacy = join(dir, "orca.config.yaml"); // rename-keep: a workspace from before the rename
+    await writeFile(legacy, "version: 1\n", "utf8");
+    const warnings: string[] = [];
+    expect(await findConfig(dir, (m) => warnings.push(m))).toBe(legacy);
+    const renamed = !CONFIG_FILENAMES.includes(LEGACY_CONFIG_FILENAMES[0]!);
+    expect(warnings).toEqual(
+      renamed
+        ? [`warning: reading ${legacy}; rename it to ${CONFIG_FILENAMES[0]} (the old name is read until 0.10)`]
+        : [],
+    );
+    // The current name wins wherever both are present, and is read without a warning.
+    await writeFile(join(dir, CONFIG_FILENAMES[0]!), "version: 1\n", "utf8");
+    warnings.length = 0;
+    expect(await findConfig(dir, (m) => warnings.push(m))).toBe(join(dir, CONFIG_FILENAMES[0]!));
+    expect(warnings).toEqual([]);
+  });
 });
 
 describe("loadConfig", () => {
+  it("opens a store kept under its name from before the rename, moved to the current one when it can be", async () => {
+    const dir = await temp();
+    await writeFile(join(dir, CONFIG_FILENAMES[0]!), "version: 1\n", "utf8");
+    const legacy = join(dir, ".orca"); // rename-keep: a store from before the rename
+    await mkdir(join(legacy, "runs"), { recursive: true });
+    await writeFile(join(legacy, "runs", "run_old.jsonl"), "");
+    const { config, configDir } = await loadConfig(dir);
+    const storeDir = resolve(configDir, config.storeDir);
+    expect(await readdir(join(storeDir, "runs"))).toEqual(["run_old.jsonl"]);
+  });
+
   it("reads YAML and JSON, and reports the config directory", async () => {
     const dir = await temp();
     await writeFile(join(dir, "orca.config.yaml"), "version: 1\nstoreDir: .state\n", "utf8");

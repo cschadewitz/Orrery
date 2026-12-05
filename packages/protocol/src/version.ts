@@ -468,7 +468,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * the block marks by a field's presence (`allOperations`, `presentation`, agent card fields, the
  * dry-run prompt) need no gate. No message changes in 2.75 itself.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 75 };
+/**
+ * 2.76 is the rename to Orrery (0.9). `hello` and `operator.discover` add `orcaVersion`, the
+ * daemon's release under the product's new name, and keep sending it under the name before the
+ * rename (legacy-wire.ts); readers take either, so a 2.75 peer still finds the field it requires.
+ * The daemon also selects the socket subprotocol and reads the bearer prefix under their names
+ * from before the rename. Additions by this file's rule; nothing sent before stops being sent.
+ * 0.10 drops the old names, which is a major.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 76 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

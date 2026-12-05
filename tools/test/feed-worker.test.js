@@ -154,6 +154,22 @@ describe("channel resolution", () => {
 });
 
 describe("payload files", () => {
+  it("serves installers under either side of the Orrery rename, and no other name", async () => {
+    // rename-keep-start: both names on purpose
+    const e = env(RINGS, {
+      "0.7.0/ORCA-0.7.0-win-x64.exe": "0123456789",
+      "0.7.0/Orrery-0.7.0-win-x64.exe": "renamed!!!",
+      "0.7.0/Kepler-0.7.0-win-x64.exe": "other",
+    });
+    for (const [path, body] of [
+      ["/ORCA-0.7.0-win-x64.exe", "0123456789"],
+      ["/Orrery-0.7.0-win-x64.exe", "renamed!!!"],
+    ])
+      expect(await (await handle(get(path, { token: TOKENS.stable }), e)).text()).toBe(body);
+    expect((await handle(get("/Kepler-0.7.0-win-x64.exe", { token: TOKENS.stable }), e)).status).toBe(404);
+    // rename-keep-end
+  });
+
   it("serves installers and old blockmaps by the version in their name, with HEAD", async () => {
     const e = env(RINGS);
     const whole = await handle(get("/ORCA-0.7.0-win-x64.exe", { token: TOKENS.stable }), e);
@@ -178,6 +194,10 @@ describe("payload files", () => {
       "0.9.0/Orrery-0.9.0-win-x64.exe.blockmap": "orrery-map",
       "0.9.0/Orrery-0.9.0-win-arm64.exe": "orrery-arm",
       "0.9.0/Orrery-0.9.0-win-arm64.exe.blockmap": "orrery-arm-map",
+      // A snapshot from before the rename, which only ever has the old name (the fixtures
+      // above follow the rename, so this one is what keeps the two names apart).
+      "0.8.1/complete.json": '{"format":1,"version":"0.8.1"}',
+      "0.8.1/ORCA-0.8.1-win-x64.exe": "pre-rename", // rename-keep: a snapshot from before the rename
     });
     for (const [path, body] of [
       ["/Orrery-0.9.0-win-x64.exe", "orrery-x64"],
@@ -197,9 +217,11 @@ describe("payload files", () => {
     expect(await range.text()).toBe("orrery");
     // The old name still works beside it, and neither name reaches a file under the other.
     expect(await (await handle(get("/ORCA-0.7.0-win-x64.exe", { token: TOKENS.stable }), e)).text()).toBe("0123456789");
+    const before = "/ORCA-0.8.1-win-x64.exe"; // rename-keep: the old name of a pre-rename snapshot
+    expect(await (await handle(get(before, { token: TOKENS.stable }), e)).text()).toBe("pre-rename");
     for (const path of [
-      "/ORCA-0.9.0-win-x64.exe",
-      "/Orrery-0.7.0-win-x64.exe",
+      "/ORCA-0.9.0-win-x64.exe", // rename-keep: the old name never reaches a renamed snapshot
+      "/Orrery-0.8.1-win-x64.exe",
       "/orrery-0.9.0-win-x64.exe",
       "/ORRERY-0.9.0-win-x64.exe",
     ]) {
@@ -450,6 +472,9 @@ describe("server bundle channel (#877)", () => {
       [`server/0.9.0/${stem}.manifest.json`]: '{"version":"0.9.0"}',
       [`server/0.9.0/${stem}.manifest.json.sigstore.json`]: '{"orrery":true}',
       "server/0.9.0/complete.json": JSON.stringify({ format: 1, version: "0.9.0", platform: "linux-x64" }),
+      // A bundle from before the rename, which only ever has the old name.
+      "server/0.8.1/complete.json": JSON.stringify({ format: 1, version: "0.8.1", platform: "linux-x64" }),
+      "server/0.8.1/orca-server-0.8.1-linux-x64.tar.xz": "pre-rename archive", // rename-keep: a pre-rename bundle
     });
     for (const [suffix, body] of [
       ["tar.xz", "orrery archive"],
@@ -470,9 +495,11 @@ describe("server bundle channel (#877)", () => {
     expect(
       (await handle(get("/server/orca-server-0.8.0-rc.1-linux-x64.tar.xz", { token: SERVER_TOKEN }), e)).status,
     ).toBe(200);
+    const before = "/server/orca-server-0.8.1-linux-x64.tar.xz"; // rename-keep: a pre-rename bundle's old name
+    expect(await (await handle(get(before, { token: SERVER_TOKEN }), e)).text()).toBe("pre-rename archive");
     for (const path of [
-      "/server/orca-server-0.9.0-linux-x64.tar.xz",
-      "/server/orrery-server-0.8.0-rc.1-linux-x64.tar.xz",
+      "/server/orca-server-0.9.0-linux-x64.tar.xz", // rename-keep: the old name never reaches a renamed bundle
+      "/server/orrery-server-0.8.1-linux-x64.tar.xz",
     ]) {
       expect((await handle(get(path, { token: SERVER_TOKEN }), e)).status).toBe(404);
     }
@@ -583,7 +610,9 @@ describe("server bundle channel (#877)", () => {
     for (const token of [TOKENS.internal, TOKENS.preview, TOKENS.stable, SERVER_TOKEN]) {
       const response = await handle(get("/server/latest-linux-x64.yml", { token }), e);
       expect(response.status).toBe(503);
-      expect(response.headers.get("X-Orca-Feed-Stop")).toBe("servers");
+      // Both names, for one release: servers on either side of the Orrery rename stop.
+      expect(response.headers.get("X-Orca-Feed-Stop")).toBe("servers"); // rename-keep: the old name, on purpose
+      expect(response.headers.get("X-Orrery-Feed-Stop")).toBe("servers");
       expect(response.headers.get("Retry-After")).toBe("3600");
     }
     // Still only for authenticated callers, and the desktop channel is untouched.

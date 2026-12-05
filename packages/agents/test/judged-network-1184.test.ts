@@ -109,7 +109,7 @@ describe("the network judge class", () => {
     });
 
   it("tells the judge only the host and protocol are known", () => {
-    expect(plainRuleSystemPrompt("network")).toContain("orca-plain-rule-request/network/v1");
+    expect(plainRuleSystemPrompt("network")).toContain("orca-plain-rule-request/network/v1"); // rename-keep: the judge's wire format keeps its pre-rename name
     expect(plainRuleSystemPrompt("network")).toContain("not the path");
   });
 

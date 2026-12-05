@@ -53,11 +53,11 @@ export const DEFAULT_SERVER_COMMAND = "orca-cli";
 /**
  * What an omitted server command has always meant, and still means wherever one is omitted: a
  * profile or credential saved before 0.8.1, or a workspace config's `remotes[]` entry. Those
- * were set up against a server whose CLI answers to `orca`, and that server need not have been
+ * were set up against a server whose CLI answers to `orca`, and that server need not have been rename-keep: the legacy command
  * upgraded with the desktop. Nothing ever falls back from one name to the other: on Ubuntu
- * Desktop, `orca` is the GNOME screen reader (/usr/bin/orca).
+ * Desktop, `orca` is the GNOME screen reader (/usr/bin/orca). rename-keep: the screen reader
  */
-export const LEGACY_SERVER_COMMAND = "orca";
+export const LEGACY_SERVER_COMMAND = "orca"; // rename-keep: what an omitted server command meant before the rename, and still means
 
 const PROFILE_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const USER = "[A-Za-z0-9._][A-Za-z0-9._-]{0,63}";
@@ -358,6 +358,40 @@ export interface RemoteResult {
   stdout: string;
   /** The command's own error lines, without ssh's: to classify, never to show or log. */
   serverLines: string[];
+  /**
+   * The CLI that actually ran, when {@link withLegacyServerCommand} ran another than the one
+   * asked for: what a credential it issued must be revoked through.
+   */
+  ranAs?: string;
+}
+
+/**
+ * The name {@link DEFAULT_SERVER_COMMAND} had before the rename to Orrery: a profile the app
+ * creates now names the new CLI, and a server installed before the rename has only this one.
+ * Tried until 0.10. Never the bare {@link LEGACY_SERVER_COMMAND}: nothing falls back to that.
+ */
+export const RENAMED_SERVER_COMMAND = "orca-cli"; // rename-keep: the CLI's name on a server installed before the rename
+
+/** The shell found no such command: 127 (sh), 9009 or "is not recognized as" (cmd). */
+export function commandNotFound(result: RemoteResult): boolean {
+  return result.code === 127 || result.code === 9009 || /is not recognized as/i.test(result.serverLines.join("\n"));
+}
+
+/**
+ * `run`, which runs a server CLI command, but a command for the default CLI that the server
+ * does not have is run once more under the name from before the rename: a server set up
+ * before it has only that one. Nothing ran the first time, so nothing runs twice.
+ */
+export function withLegacyServerCommand(
+  run: (command: string[]) => Promise<RemoteResult>,
+  names: { current: string; legacy: string } = { current: DEFAULT_SERVER_COMMAND, legacy: RENAMED_SERVER_COMMAND },
+): (command: string[]) => Promise<RemoteResult> {
+  return async (command) => {
+    const result = await run(command);
+    if (command[0] !== names.current || names.current === names.legacy) return result;
+    if (!commandNotFound(result)) return result;
+    return { ...(await run([names.legacy, ...command.slice(1)])), ranAs: names.legacy };
+  };
 }
 
 /**
@@ -542,7 +576,7 @@ export function tunnelHops(profile: ConnectionProfile, knownHostsFile: string, j
   const server = {
     identityFile: profile.identityFile,
     knownHostsFile,
-    hostKeyAlias: `orca-${profile.id}`,
+    hostKeyAlias: `orca-${profile.id}`, // rename-keep: the alias existing known_hosts entries are pinned under
     stdio: `127.0.0.1:${profile.remotePort}`,
   };
   if (!profile.jump) return { daemon: { ...server, target: profile.destination, port: profile.sshPort } };
@@ -554,7 +588,7 @@ export function tunnelHops(profile: ConnectionProfile, knownHostsFile: string, j
       port: profile.jump.sshPort,
       identityFile: profile.jump.identityFile,
       knownHostsFile: `${knownHostsFile}.jump`,
-      hostKeyAlias: `orca-${profile.id}-jump`,
+      hostKeyAlias: `orca-${profile.id}-jump`, // rename-keep: the alias existing known_hosts entries are pinned under
       forward: `127.0.0.1:${jumpPort}:${hostOf(profile.destination)}:${profile.sshPort ?? 22}`,
     },
     daemon: { ...server, target: user ? `${user}@127.0.0.1` : "127.0.0.1", port: jumpPort },

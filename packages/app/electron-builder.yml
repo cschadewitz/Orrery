@@ -104,16 +104,20 @@ linux:
       to: icon.png
     # The CLI (#1207): `orca-cli`, the bundled daemon script run by this app's own binary as a
     # plain Node. The .deb links it from /usr/bin (deb.fpm below); from the archive it runs
-    # where it is. Not `orca`, for the same reason as executableName.
+    # where it is.
     - from: build/cli/orca-cli
       to: bin/orca-cli
   category: Development
   synopsis: Orchestration Runtime for Coding Agents
   # Named rather than derived: the package is `@orca/app`, and a scoped name is not a
-  # thing a binary on `$PATH` can be called. Not plain `orca`: that is the GNOME screen
-  # reader, which Ubuntu Desktop installs by default as package `orca` owning /usr/bin/orca
-  # and orca.desktop (#853 review). Every Linux identity derived from this (the .deb's
-  # /usr/bin link, AppArmor profile and desktop entry) is therefore `orca-desktop` too.
+  # thing a binary on `$PATH` can be called.
+  # rename-keep-start: these lines name the GNOME screen reader, whose package is `orca`
+  # Not a bare name another package owns: plain `orca` is the GNOME screen reader, which
+  # Ubuntu Desktop installs by default as package `orca` owning /usr/bin/orca and
+  # orca.desktop (#853 review).
+  # rename-keep-end
+  # Every Linux identity derived from this (the .deb's /usr/bin link, AppArmor profile and
+  # desktop entry) is therefore `orca-desktop` too.
   executableName: orca-desktop
   # The dock matches a window to its launcher by WM_CLASS (X11) or app_id (Wayland), and
   # Electron takes both from package.json's `desktopName`. Without it the window's class was
@@ -141,9 +145,17 @@ linux:
       arch: [x64, arm64]
 
 # Debian control fields. fpm will not build without a maintainer and a homepage; the name is
-# lowercase because Debian package names must be, whatever productName says. Never `orca`:
-# apt would take this package for a version of the screen reader and replace it. No
-# Conflicts/Replaces/Provides either: the two install side by side.
+# lowercase because Debian package names must be, whatever productName says.
+# rename-keep-start: the screen reader's package name, and the app's package before the rename
+# Never `orca`: apt would take this package for a version of the screen reader and replace
+# it, and nothing here names the screen reader, so the two install side by side.
+#
+# Up to v0.8 this package was `orca-desktop`. Replaces and Conflicts on it together make
+# dpkg and apt remove that package when this one is installed, rather than leave a second
+# copy of the app beside it. The two share no files, so Replaces alone would do nothing, and
+# nothing depends on the old name, so there is no Provides. Settings live in the home folder
+# and are left alone.
+# rename-keep-end
 deb:
   packageName: orca-desktop
   maintainer: ORCA contributors
@@ -152,11 +164,15 @@ deb:
   # no redundant cache refreshes, and a clear refusal when the AppArmor exception cannot load
   # (the file says why). The postrm and the profile itself remain electron-builder's.
   afterInstall: build/linux/after-install.tpl
-  # /usr/bin/orca-cli (#1207) as a file the package owns, so dpkg installs, upgrades and removes
-  # it with the app and `dpkg -S` names orca-desktop. It execs /opt/ORCA/resources/bin/orca-cli.
-  # The path is relative to this directory, which electron-builder always runs from (it finds
-  # this file by name there).
-  fpm: ["build/linux/orca-cli=/usr/bin/orca-cli"]
+  fpm:
+    # Across the rename the package replaces and conflicts with the v0.8 package.
+    - "--replaces=orca-desktop" # rename-keep: the pre-rename package name
+    - "--conflicts=orca-desktop" # rename-keep: the pre-rename package name
+    # /usr/bin/orca-cli (#1207) as a file the package owns, so dpkg installs, upgrades and removes
+    # it with the app and `dpkg -S` names orca-desktop. It execs /opt/ORCA/resources/bin/orca-cli.
+    # The path is relative to this directory, which electron-builder always runs from (it finds
+    # this file by name there).
+    - "build/linux/orca-cli=/usr/bin/orca-cli"
 
 mac:
   extraResources:

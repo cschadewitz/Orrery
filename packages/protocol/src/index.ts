@@ -10,6 +10,7 @@ export * from "./live-sessions.js";
 export * from "./errors.js";
 export * from "./envelope.js";
 export * from "./handshake.js";
+export * from "./legacy-wire.js";
 export * from "./status.js";
 export * from "./views.js";
 export * from "./runs.js";

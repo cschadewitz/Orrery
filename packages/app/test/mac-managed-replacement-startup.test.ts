@@ -19,7 +19,7 @@ import type { NativeStorageBackend } from "../src/main/diagnostics/native-storag
 import { SyntheticKeys } from "./recovery-preparation/implementation-fixture.js";
 import { copyToFenceDirectory, fencePorts, selectFenceDirectory } from "../../protocol/test/fixtures/fence-ports.js";
 
-const GUARD = ".orca-update-window.json";
+const GUARD = ".orca-update-window.json"; // rename-keep: mirrors protocol's update-window guard, which keeps its pre-rename name
 const bases: string[] = [];
 const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {

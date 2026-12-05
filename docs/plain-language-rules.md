@@ -123,4 +123,4 @@ Four advice kinds give the judge's recommendation on an ask that is not a tool c
 
 Which routes reach these kinds is in the route's own page. All of them also need `enabled: true`.
 
-See [experimental-kinds.md](preparation/review-judge-701/experimental-kinds.md) for the details, and [plain-language-rules.md](preparation/review-judge-701/plain-language-rules.md) for the design.
+See [experimental-kinds.md](archive/preparation/review-judge-701/experimental-kinds.md) for the details, and [plain-language-rules.md](archive/preparation/review-judge-701/plain-language-rules.md) for the design.

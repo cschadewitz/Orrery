@@ -36,6 +36,7 @@ import {
   type SecretCipher,
   type SshTunnelOptions,
   type TunnelState,
+  withLegacyServerCommand,
 } from "@orca/protocol/remote-access";
 import { OperatorDiscoverySchema } from "@orca/protocol";
 import { CredentialTransportUnavailable, type DaemonTokenSource } from "../client/auth.js";
@@ -807,7 +808,9 @@ export class RemoteProfiles {
       const keys = this.hostKeys(profile);
       const left = await this.revokeRetired(
         profile,
-        (command) => this.newTunnel(profile, true, keys).runOnce(command),
+        // Through the CLI each credential records; one recorded under today's name on a server
+        // installed before the rename (which has only the old one) falls back to that.
+        withLegacyServerCommand((command) => this.newTunnel(profile, true, keys).runOnce(command)),
         keys,
       );
       const outcome: RevokeOutcome = left === undefined ? "none" : left.length ? "not-reached" : "revoked";
@@ -845,7 +848,7 @@ export class RemoteProfiles {
         tunnel: (tunnelOptions) => (this.deps.tunnel ?? ((o) => new SshTunnel(o)))(tunnelOptions),
         version: options.version,
         scripts: options.scripts,
-        ...(advertised ? { advertised: { alias: `orca-${profile.id}`, keys: advertised } } : {}),
+        ...(advertised ? { advertised: { alias: `orca-${profile.id}`, keys: advertised } } : {}), // rename-keep: the HostKeyAlias tunnelHops pins under
       });
     } finally {
       this.serverSetups.delete(id);
@@ -1008,11 +1011,14 @@ export class RemoteProfiles {
       throw new ConnectionRefusal(
         "The profile's pinned host keys changed while its server was set up. Set it up again.",
       );
-    // Repointed only at the launcher derived here from the confirmed directory, on the same
+    // Repointed only at a launcher derived here from the confirmed directory (confirmedResult
+    // checked it: today's, or the one a server set up before the rename keeps), on the same
     // server and port (so the verified pins stay). The managed launcher passes the server's
     // config itself, so the profile names none.
     const latest = this.get(id)!;
-    const launcher = launcherCommand(pending.root, os);
+    // On Linux the launcher the setup reported (one of managedLaunchers); a Windows server is
+    // set up only under today's names, written as a server command.
+    const launcher = os === "linux" ? setup.command : launcherCommand(pending.root, os);
     // Inspection refuses a directory no server command can name, so this is never reached.
     if (launcher === undefined) throw new ConnectionRefusal(`ORCA cannot run a server from ${pending.root} yet.`);
     if (latest.serverCommand !== launcher || latest.serverConfig !== undefined) {
@@ -1336,7 +1342,7 @@ export class RemoteProfiles {
       throw new ConnectionRefusal("That profile changed; try again.");
     try {
       // The person asked for this profile to be pinned from the tailnet (Add a machine, #1227).
-      writeAdvertisedPin(this.pins(id), `orca-${id}`, resolved.peer, { source: "tailnet-advertised" });
+      writeAdvertisedPin(this.pins(id), `orca-${id}`, resolved.peer, { source: "tailnet-advertised" }); // rename-keep: the HostKeyAlias tunnelHops pins under
     } catch (error) {
       if (error instanceof AdvertisedPinRefused) throw new ConnectionRefusal(error.message);
       throw error;
@@ -1610,13 +1616,14 @@ export class RemoteProfiles {
     const profile = this.get(id);
     if (!profile) throw new ConnectionRefusal("That profile no longer exists.");
     const revision = this.revision(id);
-    const run = async (command: string[]): Promise<RemoteResult> => {
+    // A server set up before the rename has its CLI only under the old name.
+    const run = withLegacyServerCommand(async (command: string[]): Promise<RemoteResult> => {
       const result = await shared.tunnel.exec(command);
       // Nothing that started before an edit, removal or pin reset may write after it.
       if (this.revision(id) !== revision)
         throw new ConnectionRefusal("The profile changed while connecting. Connect again.");
       return result;
-    };
+    });
     const ask = (token: string, principal?: string) =>
       (this.deps.verify ?? helloVerdict)(() => shared.tunnel.connect(), url, token, principal);
 
@@ -1719,19 +1726,22 @@ export class RemoteProfiles {
   ): Promise<void> {
     const principal = principalFor(this.deps.hostname ?? osHostname(), this.installation);
     const result = await run(issueCommand(profile, principal, new Date(this.now() + this.policy.ttlMs)));
+    // Where it was issued: through the CLI that actually ran (a server installed before the
+    // rename has only the old name), so it is revoked through that one.
+    const target = { ...targetOf(profile, keys), ...(result.ranAs ? { serverCommand: result.ranAs } : {}) };
     let issued: Issued;
     try {
       issued = issuedFrom(result, profile, principal);
     } catch (error) {
       if (error instanceof StrayCredential) {
-        await run(revokeCommand(targetOf(profile, keys), error.credentialId)).catch(() => undefined);
+        await run(revokeCommand(target, error.credentialId)).catch(() => undefined);
         throw credentialRefusal("cli-failed", profile);
       }
       throw error;
     }
     const entry = {
       credentialId: issued.credentialId,
-      target: targetOf(profile, keys),
+      target,
       principal,
       ...(issued.expiresAt ? { expiresAt: issued.expiresAt } : {}),
       issuedAt: new Date(this.now()).toISOString(),

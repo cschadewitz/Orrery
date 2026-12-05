@@ -5,6 +5,7 @@ import {
   OrcaError,
   elicitationOf,
   isOrcaError,
+  SUBMISSION_CORRELATION_VAR,
   systemClock,
   reduceRunSummary,
   validateWorkflowInputs,
@@ -29,6 +30,7 @@ import {
   ProtocolFault,
   displayStatusForRun,
   legacyOperations,
+  legacyVersionField,
   type ArtifactsGetResult,
 } from "@orca/protocol";
 import {
@@ -145,6 +147,7 @@ export class OperatorReadModel {
     return OperatorDiscoverySchema.parse({
       target: this.options.target,
       protocol: this.options.protocol,
+      ...legacyVersionField(this.options.orcaVersion),
       orcaVersion: this.options.orcaVersion,
       principalId: p.id,
       authentication: "credential",
@@ -370,7 +373,7 @@ export class OperatorReadModel {
       throw new OrcaError("WORKFLOW_NOT_FOUND", "Workflow is unavailable");
     const { validation, vars } = validateWorkflowInputs(definition, boundVars);
     if (params.purpose === "request")
-      for (const name of ["request", "__orcaAdmissionId"])
+      for (const name of ["request", SUBMISSION_CORRELATION_VAR])
         if (Object.hasOwn(params.vars, name))
           validation.errors.push({ path: `vars.${name}`, message: "is supplied by Request submission" });
     // Guided choices are declared configuration reads. Dynamic ACP model discovery remains

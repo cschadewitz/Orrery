@@ -623,7 +623,7 @@ export function writeAdvertisedPin(
  * The Tailscale releases vetted to front the tailnet ingress listener (#1644) with
  * `tailscale serve` to a Unix socket. 1.104.4 carries the fixes for TS-2026-005 (Unix-socket
  * targets root-only), TS-2026-016 (Unix-socket dial guard) and TS-2026-017 (app capabilities
- * across mounts); see docs/research/tailnet-https-ingress.md. Only the 1.104 line has been
+ * across mounts); see docs/archive/research/tailnet-https-ingress.md. Only the 1.104 line has been
  * checked against the bulletins: a newer minor is unverified until this range is raised in a
  * reviewed change. It is a constant on purpose, never a setting.
  */

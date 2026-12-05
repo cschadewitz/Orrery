@@ -1,0 +1,134 @@
+{
+  "$comment": "The ORCA -> Orrery naming map. codemod.mjs and audit.mjs read only this file; change a name here, never in a script. Rules run in order, so the specific ones come first. See tools/rename/README.md.",
+  "version": 1,
+  "lineMarker": "rename-keep",
+  "blockStart": "rename-keep-start",
+  "blockEnd": "rename-keep-end",
+  "exclude": [
+    "tools/rename/**",
+    "tools/test/rename-*.test.js",
+    ".git-blame-ignore-revs",
+    "CHANGELOG.md",
+    "pnpm-lock.yaml",
+    "Current_State/**",
+    "docs/archive/**",
+    "docs/preparation/**",
+    "docs/reviews/**",
+    "docs/implementation/**",
+    "docs/research/**",
+    "docs/session-logs/**",
+    "docs/v0.5.2-*",
+    "examples/m10-plugin/candidate/**",
+    "tools/deploy/private-mcp-service/render-agent01.js",
+    "tools/deploy/private-mcp-service/orca-daemon.service.template",
+    "tools/deploy/private-mcp-service/orca-tunnel.service.template",
+    "tools/deploy/private-mcp-service/tunnel-profile.live-launcher.yaml.template",
+    "tools/deploy/test_agent01_*.py",
+    "tools/test/agent01-*.test.js",
+    "tools/test/private-candidate-onboarding.test.js",
+    "tools/guard-qualification/receipts/*.pre-rename",
+    "examples/beta-first-job/template/**",
+    "packages/app/test/fixtures/store-v*/**",
+    "packages/agents/src/codex-protocol/**"
+  ],
+  "binaryExtensions": [
+    ".png",
+    ".ico",
+    ".icns",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".otf",
+    ".node",
+    ".zip",
+    ".gz",
+    ".tgz",
+    ".pdf",
+    ".sqlite",
+    ".db"
+  ],
+  "keep": [
+    {
+      "pattern": "dev\\.orca\\.desktop",
+      "reason": "Windows NSIS upgrade GUID and AppUserModelID; changing it makes every install a second app"
+    },
+    {
+      "pattern": "orca-desktop-feed",
+      "reason": "R2 bucket and Worker name; renaming means a new bucket and token reissue"
+    },
+    { "pattern": "orca-infra-ci", "reason": "Entra app; federated credential is keyed on repo ids" },
+    {
+      "pattern": "secrets\\.ORCA_[A-Z0-9_]+",
+      "reason": "Actions secret names stay until the next key rotation (values cannot be read back)"
+    },
+    {
+      "pattern": "\\|\\| vars\\.ORCA_[A-Z0-9_]+",
+      "reason": "Workflows read `vars.ORRERY_X || vars.ORCA_X` for one release: the cutover copies the Actions variables (tools/rename/github.sh --settings) and v0.10.0 drops the legacy half"
+    },
+    { "pattern": "ORCADP01", "reason": "Persisted DPAPI wrapper header on Windows diagnostics" },
+    {
+      "pattern": "(?<![A-Za-z])orca1(?![0-9])",
+      "reason": "Daemon credential prefix orca1.<id>.<secret>; issued tokens live on remote machines"
+    },
+    {
+      "pattern": "AAAAC3NzaC1lZDI1NTE5AAAAIOrcaServerKey(?:One|Two)0*(?![A-Za-z0-9+/=])",
+      "reason": "The two ed25519 host-key fixtures in packages/cli/test/remote-add.test.ts, whose base64 merely contains the letters"
+    },
+    {
+      "pattern": "\"note\": \"targets not verified by ORCA\"",
+      "reason": "A case in the published plain-rule eval set v1 (packages/agents/test/fixtures/plain-rule-eval); its reports record the digest over these bytes"
+    }
+  ],
+  "rules": [
+    { "from": "Project_Orca_Infra", "to": "Orrery-Infra" },
+    { "from": "project_orca_infra", "to": "orrery-infra" },
+    { "from": "project-orca-infra", "to": "orrery-infra" },
+    { "from": "Project_Orca", "to": "Orrery" },
+    { "from": "project_orca", "to": "orrery" },
+    { "from": "Project ORCA", "to": "Orrery" },
+    { "from": "Project Orca", "to": "Orrery" },
+    { "from": "ORCA - Orchestration Runtime for Coding Agents", "to": "Orrery - orchestration for coding agents" },
+    { "from": "@orca/", "to": "@orrery/" },
+    {
+      "from": "@orcaapp",
+      "to": "@orreryapp",
+      "note": "electron-builder's updaterCacheDirName: package.json's name, sanitized (packages/app/build/installer.nsh)"
+    },
+    { "from": "X-Orca-", "to": "X-Orrery-" },
+    {
+      "from": "(?:(?<![A-Za-z])|(?<=-D)|(?<=\\\\[nrtb]))ORCA(?=[0-9]*_)",
+      "to": "ORRERY",
+      "regex": true,
+      "note": "env vars and constants: ORCA_X, ORCA506_X, -DORCA_X"
+    },
+    { "from": "(?<=_)ORCA(?![A-Za-z])", "to": "ORRERY", "regex": true, "note": "FAKE_ORCA, X_ORCA_HOME" },
+    {
+      "from": "(?<![A-Za-z])ORCA(?![A-Za-z])",
+      "to": "Orrery",
+      "regex": true,
+      "note": "the product name in prose and UI"
+    },
+    {
+      "from": "(?<![A-Z])Orca(?![a-z])",
+      "to": "Orrery",
+      "regex": true,
+      "note": "Orca, OrcaError, isOrcaError; not IOrcaKey"
+    },
+    {
+      "from": "(?<![A-Za-z0-9_])orca-cli(?![A-Za-z0-9_])",
+      "to": "orrery",
+      "regex": true,
+      "note": "The desktop CLI on PATH (#1207) becomes plain `orrery` (Casey, 2026-12-05): `orca` was avoided only for the GNOME screen reader. orca-cli.cmd, orca-cli-path.ps1, /usr/bin/orca-cli"
+    },
+    {
+      "from": "(?:(?<![A-Za-z])|(?<=\\\\[nrtb]))orca(?![a-z])",
+      "to": "orrery",
+      "regex": true,
+      "note": "orca, orca-x, .orca, orcaVersion, @orca, \\norca; not EditorCanvas"
+    }
+  ]
+}

@@ -1,8 +1,11 @@
 /**
- * #1207: desktop installs ship ORCA's command line as `orca-cli`, never plain `orca` (on
- * Ubuntu Desktop that is the GNOME screen reader). These checks hold the packaging, the
- * launchers and the Windows installer's PATH edit to that; the desktop workflow installs the
- * real .deb and NSIS installer on GitHub-hosted runners and runs the command from them.
+ * #1207: desktop installs put the command line on PATH under the product's own CLI name, and
+ * rename-keep-start: the GNOME screen reader's name, which the rename does not change
+ * never as plain `orca` (on Ubuntu Desktop that is the GNOME screen reader).
+ * rename-keep-end
+ * These checks hold the packaging, the launchers and the Windows installer's PATH edit to that;
+ * the desktop workflow installs the real .deb and NSIS installer on GitHub-hosted runners and
+ * runs the command from them.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -23,7 +26,8 @@ const workflow = load(read(".github/workflows/desktop.yml"));
 describe("packaging", () => {
   it("ships the Linux launcher in resources/bin and the .deb's /usr/bin/orca-cli as a package file", () => {
     expect(config.linux.extraResources).toContainEqual({ from: "build/cli/orca-cli", to: "bin/orca-cli" });
-    expect(config.deb.fpm).toEqual(["build/linux/orca-cli=/usr/bin/orca-cli"]);
+    // The rest of fpm's arguments are the rename's package relationships (linux-deb.test.js).
+    expect(config.deb.fpm.filter((arg) => !arg.startsWith("--"))).toEqual(["build/linux/orca-cli=/usr/bin/orca-cli"]);
     // Not through the maintainer scripts: the postinst and postrm never name it.
     expect(read("packages/app/build/linux/after-install.tpl")).not.toContain("orca-cli");
     expect(config.deb.afterRemove).toBeUndefined();
@@ -42,11 +46,13 @@ describe("packaging", () => {
     expect(config.nsis.include).toBe("build/installer.nsh");
   });
 
+  // rename-keep-start: plain `orca` is the GNOME screen reader on Ubuntu Desktop, whatever this product is called
   it("never names a command, link or package plain `orca`", () => {
     for (const entry of [...config.linux.extraResources, ...config.win.extraResources])
       expect(String(entry.to)).not.toMatch(/(^|\/)orca(\.cmd)?$/);
     expect(config.deb.fpm.join(" ")).not.toMatch(/\/usr\/bin\/orca(\s|$)/);
   });
+  // rename-keep-end
 });
 
 describe("the Linux launcher", () => {
@@ -201,9 +207,15 @@ describe("the Windows launcher and PATH edit", () => {
 it("gives new app profiles orca-cli, keeps an omitted command meaning orca, and installs both names", () => {
   const protocol = read("packages/protocol/src/remote-access.ts");
   expect(protocol).toContain('export const DEFAULT_SERVER_COMMAND = "orca-cli";');
-  expect(protocol).toContain('export const LEGACY_SERVER_COMMAND = "orca";');
+  expect(protocol).toContain('export const LEGACY_SERVER_COMMAND = "orca";'); // rename-keep: an omitted command keeps naming the old CLI
   const cli = JSON.parse(read("packages/cli/package.json"));
-  expect(cli.bin).toEqual({ orca: "./dist/main.js", "orca-cli": "./dist/main.js" });
+  // Built from entries, so the Orrery rename (both names become `orrery`) leaves no duplicate key.
+  expect(cli.bin).toEqual(
+    Object.fromEntries([
+      ["orca", "./dist/main.js"],
+      ["orca-cli", "./dist/main.js"],
+    ]),
+  );
   // An omitted command resolves to the legacy name only, through the one constant, never a literal.
   for (const file of ["packages/app/src/main/remote-credentials.ts", "packages/daemon/src/delegation/enrollment.ts"]) {
     expect(read(file)).not.toMatch(/serverCommand \?\? "orca/);

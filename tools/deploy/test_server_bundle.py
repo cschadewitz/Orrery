@@ -390,6 +390,18 @@ class ServerBundleTests(unittest.TestCase):
         self.assertEqual(meta["node"], sys.executable)
         self.assertEqual(meta["entry"], str(path / "packages/cli/dist/main.js"))
 
+    def test_a_release_staged_before_the_rename_is_read_by_its_own_record(self):
+        path = self.deployment.root / "releases" / "v0.7.0"
+        path.mkdir()
+        with patch.object(release, "LEGACY_RELEASE_RECORD", ".legacy-release.json"):
+            release.write_json(path / ".legacy-release.json", {"version": "0.7.0", "node": sys.executable,
+                                                                "compatibility": {}})
+            self.assertEqual(release.metadata(path)["version"], "0.7.0")
+            # Today's record, where there is one, is the one read.
+            release.write_json(path / release.RELEASE_RECORD, {"version": "0.7.1", "node": sys.executable,
+                                                               "compatibility": {}})
+            self.assertEqual(release.metadata(path)["version"], "0.7.1")
+
     # The Orrery rename bridge (v0.8.1): a release after the rename is signed by the renamed
     # repository and named after the new product. Either is accepted, each exactly.
     # rename-keep-start: these tests pin both names on purpose
@@ -492,6 +504,14 @@ class ServerBundleTests(unittest.TestCase):
         self.assertEqual(env, {"ORCA_RELEASE": "r", "ORRERY_RELEASE": "r", "ORRERY_ADMISSION_FILE": "a",
                                "ORCA_ADMISSION_FILE": "a", "HOME": "h"})
 
+    def test_bridge_reads_a_variable_set_under_either_prefix(self):
+        for name in ("ORCA_DAEMON_TOKEN", "ORRERY_DAEMON_TOKEN"):
+            other = "ORRERY_DAEMON_TOKEN" if name == "ORCA_DAEMON_TOKEN" else "ORCA_DAEMON_TOKEN"
+            self.assertEqual(release.environment_value(name, {other: "legacy"}), "legacy")
+            self.assertEqual(release.environment_value(name, {name: "new", other: "legacy"}), "new")
+            self.assertIsNone(release.environment_value(name, {"HOME": "h"}))
+
+    # rename-keep-start: the admission variables and daemon entries of either product
     def test_bridge_admission_guard_is_the_key_the_running_daemon_honors(self):
         pending = "/srv/orca/.pending-activation.json"
         good, bad = pending.encode(), b"/elsewhere"
@@ -537,6 +557,7 @@ class ServerBundleTests(unittest.TestCase):
         for record, environment, guarded in cases:
             with self.subTest(record=record, environment=environment):
                 self.assertIs(release.admission_guarded(record, environment, Path(pending)), guarded)
+    # rename-keep-end
 
     def test_bridge_reads_either_hello_version_field(self):
         meta = {"version": "0.8.0", "compatibility": {"protocol": 3, "capabilities": []}}

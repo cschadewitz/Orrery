@@ -318,7 +318,7 @@ it.skipIf(typeof process.getuid !== "function")(
     // shipped (no `allOperations`, at most 100 `operations`), and a current client sees the
     // methods added since through `allOperations`.
     const raw = await owner.client.call("operator.discover", {}, z.unknown(), false);
-    const previous = OperatorDiscoverySchema.omit({ allOperations: true }).parse(raw);
+    const previous = OperatorDiscoverySchema.out.omit({ allOperations: true }).parse(raw);
     expect(previous.operations.length).toBeLessThanOrEqual(100);
     expect(previous.operations).toContain("operator.admitRun");
     expect(previous.operations).not.toContain("templates.delete");

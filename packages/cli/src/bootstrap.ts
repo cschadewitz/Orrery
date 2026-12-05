@@ -12,7 +12,13 @@ import {
   closedUpdateOwnsConfiguredRoots,
 } from "./update-bootstrap.js";
 import { enterClosedFirstRunInspection } from "@orca/protocol/update-window";
-import { admissionRetryFaults, releaseAssets, setProcessOptIns } from "@orca/core";
+import {
+  admissionRetryFaults,
+  CONFIG_FILENAMES,
+  LEGACY_CONFIG_FILENAMES,
+  releaseAssets,
+  setProcessOptIns,
+} from "@orca/core";
 import { DIAGNOSTICS_DIR, FileRetryClaimStore, HOOK_SESSION_DIR, STORE_FORMAT_BACKUP_DIR } from "@orca/store";
 import { enterDaemonStoreFormat } from "./desktop-carryover.js";
 import {
@@ -72,6 +78,7 @@ import {
   ownMemoryLaunch,
   withProviderGuards,
   permissionPolicyPath,
+  permissionPolicyPaths,
   type AgentSession,
   type CodexExecGateAdmission,
   type HostIpcInventory,
@@ -126,6 +133,7 @@ import {
 import { KeplerTaskWorkspaceProvider } from "@orca/integrations";
 import { delegatingSessionFactory, receiptMember, RemoteCapacity, validateRemotes } from "@orca/daemon";
 import {
+  adoptLegacyStoreDir,
   fileStores,
   holdStoreWriter,
   memoryStores,
@@ -152,7 +160,12 @@ import {
   type VerifiedPluginRelease,
 } from "./plugin-release.js";
 
-export const CONFIG_FILENAMES = ["orca.config.yaml", "orca.config.yml", "orca.config.json"];
+/**
+ * The config names discovery looks for, and the names from before the rename to Orrery, which
+ * it takes when a directory has none of the current ones, with a warning, until 0.10. Until the
+ * codemod runs the two lists are equal, and `findConfig` reads each name once.
+ */
+export { CONFIG_FILENAMES, LEGACY_CONFIG_FILENAMES };
 
 export interface BootstrapOptions {
   /** Trusted composition supplies an independently approved closed-bundle release pin; never read from config/RPC/env. */
@@ -237,18 +250,24 @@ export interface OrcaApp {
   remoteCapacity?: RemoteCapacity | undefined;
 }
 
-export async function findConfig(cwd: string): Promise<string | undefined> {
+export async function findConfig(
+  cwd: string,
+  warn: (message: string) => void = (message) => void process.stderr.write(`${message}\n`),
+): Promise<string | undefined> {
   let dir = resolve(cwd);
   for (;;) {
-    for (const name of CONFIG_FILENAMES) {
+    for (const name of new Set([...CONFIG_FILENAMES, ...LEGACY_CONFIG_FILENAMES])) {
       const p = join(dir, name);
       if (
         await stat(p).then(
           (s) => s.isFile(),
           () => false,
         )
-      )
+      ) {
+        if (!CONFIG_FILENAMES.includes(name))
+          warn(`warning: reading ${p}; rename it to ${CONFIG_FILENAMES[0]} (the old name is read until 0.10)`);
         return p;
+      }
     }
     const parent = dirname(dir);
     if (parent === dir) return undefined;
@@ -259,29 +278,46 @@ export async function findConfig(cwd: string): Promise<string | undefined> {
 export async function loadConfig(
   cwd: string,
   configPath?: string,
+  options: { adoptStoreDir?: boolean } = {},
 ): Promise<{ config: OrcaConfig; configDir: string; configFile?: string }> {
   assertNoUnownedTypedWorkspace([cwd, ...(configPath ? [dirname(resolve(configPath))] : [])]);
   const file = configPath ?? (await findConfig(cwd));
   if (!file) {
-    const config = parseOrcaConfig({}),
-      configDir = resolve(cwd);
+    const configDir = resolve(cwd);
+    const config = await withAdoptedStoreDir(parseOrcaConfig({}), configDir, options.adoptStoreDir);
     await enterConfiguredUpdateBootstrap(configDir, resolve(configDir, config.storeDir));
     return { config, configDir };
   }
   const text = await readFile(file, "utf8");
   const raw = parseConfigFile(file, text);
+  let parsed: OrcaConfig;
   try {
-    // The path travels with the parsed config: `config.get`/`config.set` serve the file
-    // itself, and rediscovering it in the daemon could find a different one (#174).
-    const config = parseOrcaConfig(raw),
-      configDir = dirname(resolve(file));
-    await enterConfiguredUpdateBootstrap(configDir, resolve(configDir, config.storeDir));
-    // A command runs with the experimental features its workspace turned on (#1225).
-    setProcessOptIns(experimentalOptIns(config));
-    return { config, configDir, configFile: resolve(file) };
+    parsed = parseOrcaConfig(raw);
   } catch (e) {
     throw new OrcaError("CONFIG_INVALID", `${file}: ${(e as Error).message}`, {}, { cause: e });
   }
+  // The path travels with the parsed config: `config.get`/`config.set` serve the file
+  // itself, and rediscovering it in the daemon could find a different one (#174).
+  const configDir = dirname(resolve(file));
+  const config = await withAdoptedStoreDir(parsed, configDir, options.adoptStoreDir);
+  await enterConfiguredUpdateBootstrap(configDir, resolve(configDir, config.storeDir));
+  // A command runs with the experimental features its workspace turned on (#1225).
+  setProcessOptIns(experimentalOptIns(config));
+  return { config, configDir, configFile: resolve(file) };
+}
+
+/**
+ * Before anything opens or fences the store: a workspace from before the rename to Orrery has
+ * its store under the old default name, which `adoptLegacyStoreDir` moves to the new one once
+ * (until 0.10). When it cannot, the store is opened where it is, so `storeDir` names
+ * that directory and every `resolve(configDir, config.storeDir)` after this reaches it. Not on a
+ * closed update start, which only checks, and not when `adopt` is false (an ephemeral start).
+ */
+async function withAdoptedStoreDir(config: OrcaConfig, configDir: string, adopt = true): Promise<OrcaConfig> {
+  if (!adopt || isClosedUpdateBootstrap()) return config;
+  const storeDir = resolve(configDir, config.storeDir);
+  const opened = await adoptLegacyStoreDir(storeDir, { appVersion: storeWriterVersion() });
+  return opened === storeDir ? config : { ...config, storeDir: opened };
 }
 
 /**
@@ -834,8 +870,8 @@ export interface OrcaFileLayout {
  *
  * Read-only to an agent: every config filename ORCA would load from `configDir` — not just the
  * one there now, since an agent that could create `orca.config.yaml` beside a project with
- * none would choose the next start's policy — the file actually loaded, the permission
- * sidecar, and the store — all of it but `work/` and `program/`, where the shipped `ai-sdlc`
+ * none would choose the next start's policy, and until 0.10 the names from before the rename
+ * too — the file actually loaded, the permission sidecar under either name, and the store — all of it but `work/` and `program/`, where the shipped `ai-sdlc`
  * and `program` workflows have agents write their deliverables (`.orca/work/…`,
  * `.orca/program/…` from the workspace, which is the store when the workspace is the config
  * directory). Not even readable: `auth/`, where `orca serve` keeps the local owner token, and
@@ -849,9 +885,9 @@ export function orcaProtectedPaths(layout: OrcaFileLayout): ProtectedPaths {
   const storeDir = resolve(configDir, layout.storeDir);
   return {
     readOnly: [
-      ...CONFIG_FILENAMES.map((name) => join(configDir, name)),
+      ...[...new Set([...CONFIG_FILENAMES, ...LEGACY_CONFIG_FILENAMES])].map((name) => join(configDir, name)),
       ...(layout.configFile ? [resolve(layout.configFile)] : []),
-      permissionPolicyPath(configDir),
+      ...permissionPolicyPaths(configDir),
       storeDir,
     ],
     noAccess: [
@@ -915,8 +951,12 @@ function registeredUntilClosed(hold: StoreWriterHold | undefined, open: () => St
 export async function bootstrap(opts: BootstrapOptions = {}): Promise<OrcaApp> {
   const cwd = opts.cwd ?? process.cwd();
   const { config, configDir, configFile } = opts.config
-    ? { config: opts.config, configDir: opts.configDir ?? cwd, configFile: undefined }
-    : await loadConfig(cwd, opts.configPath);
+    ? {
+        config: await withAdoptedStoreDir(opts.config, opts.configDir ?? cwd, !opts.ephemeral),
+        configDir: opts.configDir ?? cwd,
+        configFile: undefined,
+      }
+    : await loadConfig(cwd, opts.configPath, { adoptStoreDir: !opts.ephemeral });
   // The experimental features this daemon runs with (#1225): `experimental:` waits for a restart.
   setProcessOptIns(experimentalOptIns(config));
   const firstRunLaunch = process.env.ORCA_FIRST_RUN_LAUNCH;

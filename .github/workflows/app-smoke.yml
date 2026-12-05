@@ -707,10 +707,17 @@ jobs:
           # electron-builder writes a prerelease 0.7.0-rc.2 as Debian's 0.7.0~rc.2.
           version=$(node -p 'require("./package.json").version')
           test "$(dpkg-deb -f "$deb" Version)" = "${version/-/\~}"
-          for field in Conflicts Breaks Replaces Provides Pre-Depends; do
+          for field in Breaks Provides Pre-Depends; do
             test -z "$(dpkg-deb -f "$deb" "$field")"
           done
+          # Replaces and Conflicts name only the package before the rename (or nothing, before #1091).
+          for field in Conflicts Replaces; do
+            value=$(dpkg-deb -f "$deb" "$field")
+            test -z "$value" || test "$value" = orca-desktop # rename-keep: the package name up to v0.8
+          done
+          # rename-keep-start: the GNOME screen reader's own names (package, command, desktop entry), which stay orca
           if dpkg-deb -c "$deb" | awk '{ print $NF }' | grep -E '^\./usr/bin/orca$|/orca\.desktop$|apparmor\.d/orca$|^\./usr/share/mime/'; then
+          # rename-keep-end
             echo "::error::the .deb ships a path the screen reader or the MIME database owns"; exit 1
           fi
           dpkg-deb --fsys-tarfile "$deb" | python3 -c '
@@ -753,7 +760,9 @@ jobs:
             | grep -nE '4755|[0-7]?[4-7][0-7]{3}[^0-9]|chmod [ug]?\+s|u\+s|update-mime-database|update-desktop-database|no-sandbox|apparmor_restrict_unprivileged_userns=0'; then
             echo "::error::a maintainer script can make the helper setuid, weaken the sandbox or refresh caches"; exit 1
           fi
+          # rename-keep-start: the GNOME screen reader's own names (package, command, desktop entry), which stay orca
           if grep -nE "/usr/bin/orca'|alternatives/orca'|apparmor\.d/orca'|'orca'" "$scripts/postinst" "$scripts/postrm"; then
+          # rename-keep-end
             echo "::error::a maintainer script touches the screen reader's names"; exit 1
           fi
           rm -rf "$scripts"

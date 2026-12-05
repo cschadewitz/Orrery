@@ -55,6 +55,17 @@ export const WINDOWS_SSH_SCRIPT = "orca-windows-ssh.ps1";
 /** The server's operating system, as the setup sees it: which setup runs, and in which forms. */
 export type ServerOs = "linux" | "windows";
 
+/** The prefix of each line the setup reports on. */
+export const SETUP_LINE = "orca-setup: ";
+/**
+ * A server set up before the rename to Orrery (0.8) keeps its own names: its launcher, and the
+ * lines a setup of that release reports on. Recognised until 0.10.
+ */
+// rename-keep-start: the names of a 0.8 server setup
+export const LEGACY_SETUP_LINE = "orca-setup: ";
+export const LEGACY_LAUNCHER = "orca";
+// rename-keep-end
+
 /** Setup downloads and verifies a bundle and runs its checks: minutes, not seconds. */
 export const SETUP_TIMEOUT_MS = 30 * 60_000;
 /**
@@ -372,10 +383,11 @@ function readLines(result: RemoteResult): { steps: SetupStep[]; values: unknown[
   const steps: SetupStep[] = [];
   const values: unknown[] = [];
   for (const line of result.stdout.split(/\r?\n/)) {
-    if (!line.startsWith("orca-setup: ")) continue;
+    const prefix = [SETUP_LINE, LEGACY_SETUP_LINE].find((p) => line.startsWith(p));
+    if (prefix === undefined) continue;
     let value: unknown;
     try {
-      value = JSON.parse(line.slice("orca-setup: ".length));
+      value = JSON.parse(line.slice(prefix.length));
     } catch {
       continue;
     }
@@ -446,6 +458,17 @@ export function launcherCommand(root: string, os: ServerOs = "linux"): string | 
 }
 
 /**
+ * The launchers a setup in `root` may have: today's, or, in a directory set up before the
+ * rename (which keeps its names), that one's. Both derived here; the server only picks one.
+ * A Windows server is set up from 0.9 on, after the rename, so it has only today's.
+ */
+export function managedLaunchers(root: string, os: ServerOs = "linux"): string[] {
+  const current = managedLauncher(root, os);
+  if (os === "windows") return [current];
+  return [...new Set([current, `${current.slice(0, current.lastIndexOf("/"))}/${LEGACY_LAUNCHER}`])];
+}
+
+/**
  * A ready result counts only as the setup that was confirmed: exactly the version, daemon
  * port, account and directory, and the launcher derived from that directory here. Anything
  * else is a `mismatch`, from which nothing may be saved or signed in to.
@@ -461,8 +484,8 @@ export function confirmedResult(
     outcome.port !== expected.port && `port ${outcome.port}, not ${expected.port}`,
     outcome.account !== expected.account && `account ${outcome.account}, not ${expected.account}`,
     outcome.root !== expected.root && `directory ${outcome.root}, not ${expected.root}`,
-    outcome.command !== managedLauncher(expected.root, os) &&
-      `launcher ${outcome.command}, not ${managedLauncher(expected.root, os)}`,
+    !managedLaunchers(expected.root, os).includes(outcome.command) &&
+      `launcher ${outcome.command}, not ${managedLaunchers(expected.root, os).join(" or ")}`,
   ].filter((item): item is string => typeof item === "string");
   return differs.length
     ? {

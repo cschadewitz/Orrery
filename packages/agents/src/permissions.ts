@@ -60,6 +60,8 @@ import {
   isWildcardPermissionRule,
   OrcaError,
   PERMISSION_POLICY_FILENAME,
+  LEGACY_PERMISSION_POLICY_FILENAME,
+  legacyFallbackPath,
   PermissionPolicyFileSchema,
   permissionPathForms,
   permissionPolicyFileVersion,
@@ -803,9 +805,24 @@ function pathSegments(path: string): string[] {
 
 const EMPTY_POLICY_FILE: PermissionPolicyFile = { version: 1, agents: {} };
 
-/** Where the workspace sidecar lives: beside `orca.config.yaml`, in the config directory. */
+/**
+ * Where the workspace sidecar lives: beside `orca.config.yaml`, in the config directory. A
+ * workspace that has only the sidecar's name from before the rename to Orrery is read and added
+ * to under that name until 0.10, with a warning, the same file the daemon's config editor uses;
+ * a workspace with neither gets the current name.
+ */
 export function permissionPolicyPath(configDir: string): string {
-  return join(configDir, PERMISSION_POLICY_FILENAME);
+  return legacyFallbackPath(configDir, PERMISSION_POLICY_FILENAME, LEGACY_PERMISSION_POLICY_FILENAME);
+}
+
+/**
+ * Every name the workspace sidecar may have in `configDir`, current first: what an agent must
+ * not write, since either one would be read.
+ */
+export function permissionPolicyPaths(configDir: string): [string] | [string, string] {
+  const path = join(configDir, PERMISSION_POLICY_FILENAME);
+  const legacy = join(configDir, LEGACY_PERMISSION_POLICY_FILENAME);
+  return legacy === path ? [path] : [path, legacy];
 }
 
 /**

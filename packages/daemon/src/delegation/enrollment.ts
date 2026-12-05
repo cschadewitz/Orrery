@@ -57,6 +57,7 @@ import {
   SshTunnel,
   TunnelRefusal,
   type ConnectionProfile,
+  withLegacyServerCommand,
 } from "@orca/protocol/remote-access";
 import { tailnetHostResolver } from "@orca/protocol/tailnet";
 import { DELEGATION_METHODS } from "./daemon-session.js";
@@ -924,7 +925,7 @@ async function settlePending(
   const list = async () => {
     if (listed !== undefined) return listed;
     try {
-      const result = await tunnel.exec(remoteCliCommand(options.remote, "auth", "list", "--json"), 60_000);
+      const result = await execCli(tunnel, remoteCliCommand(options.remote, "auth", "list", "--json"));
       listed = result.code === 0 ? RemoteCredentialsSchema.parse(JSON.parse(result.stdout)) : null;
     } catch {
       listed = null;
@@ -1023,6 +1024,10 @@ export function remoteCliCommand(remote: RemoteDaemonSpec, ...args: string[]): s
   ];
 }
 
+/** Run the remote's CLI; one installed before the rename has the default CLI only under its old name. */
+const execCli = (tunnel: SshTunnel, command: string[]) =>
+  withLegacyServerCommand((argv) => tunnel.exec(argv, 60_000))(command);
+
 /**
  * Have the remote's ORCA CLI issue this daemon a client credential for exactly `workflows`,
  * under a label no other credential has, over the verified tunnel. Its output is parsed, never
@@ -1055,7 +1060,7 @@ async function issueOver(
   );
   let result;
   try {
-    result = await tunnel.exec(command, 60_000);
+    result = await execCli(tunnel, command);
   } catch (error) {
     throw fail(error instanceof TunnelRefusal ? `ssh ${error.code}` : "its command could not be run");
   }
@@ -1078,9 +1083,6 @@ async function issueOver(
 
 async function revokeOver(tunnel: SshTunnel, remote: RemoteDaemonSpec, credentialId: string): Promise<void> {
   // After `--`, an id starting with `-` is never read as an option.
-  const result = await tunnel.exec(
-    [...remoteCliCommand(remote, "auth", "revoke", "--json"), "--", credentialId],
-    60_000,
-  );
+  const result = await execCli(tunnel, [...remoteCliCommand(remote, "auth", "revoke", "--json"), "--", credentialId]);
   if (result.code !== 0) throw new Error("revoke failed");
 }

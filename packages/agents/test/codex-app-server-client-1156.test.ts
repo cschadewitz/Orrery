@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { OrcaError } from "@orca/core";
 import {
   CODEX_APP_SERVER_PINNED,
+  CODEX_CLIENT_NAME,
   CODEX_OVERLOADED,
   CodexAppServerClient,
   CodexGuardedResult,
@@ -170,7 +171,7 @@ describe("the handshake", () => {
     expect(codexVersionFromUserAgent("orca/0.171.0 (Ubuntu)")).toBe("0.171.0");
     expect(codexVersionFromUserAgent("orca/0.171.0")).toBe("0.171.0");
     expect(codexVersionFromUserAgent("orca/0.171.0-alpha.1 (x)")).toBeUndefined();
-    expect(codexVersionFromUserAgent("orcax/0.171.0")).toBeUndefined();
+    expect(codexVersionFromUserAgent(`${CODEX_CLIENT_NAME}x/0.171.0`)).toBeUndefined();
     expect(Object.keys(CODEX_APP_SERVER_PINNED)).toEqual(["0.171.0"]);
   });
 });

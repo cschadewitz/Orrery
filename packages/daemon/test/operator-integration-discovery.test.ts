@@ -198,6 +198,6 @@ describe("operator runtime integration discovery", () => {
     expect(reader.allOperations).not.toContain("templates.delete");
     expect(reader.allOperations).toContain("config.get");
     // An earlier client's schema strips the new field and parses the rest.
-    expect(OperatorDiscoverySchema.omit({ allOperations: true }).parse(writer)).not.toHaveProperty("allOperations");
+    expect(OperatorDiscoverySchema.out.omit({ allOperations: true }).parse(writer)).not.toHaveProperty("allOperations");
   });
 });

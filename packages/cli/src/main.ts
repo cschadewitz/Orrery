@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 /** `orca` command line. */
+// First, before any module that reads the environment while it loads.
+import "./legacy-env.js";
 import { parseArgs } from "node:util";
 import { consoleLogger, describeError, isOrcaError, type Logger } from "@orca/core";
 import { isProtocolFault } from "@orca/protocol";
@@ -8,7 +10,7 @@ import { assertClosedUpdateCommand, enterCommandUpdateBootstrap } from "./update
 import { dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 
-const USAGE = `orca - Orchestration Runtime for Coding Agents
+const USAGE = `orca - orchestration for coding agents
 
 usage: orca <command> [options]
 

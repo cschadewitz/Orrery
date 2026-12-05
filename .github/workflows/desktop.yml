@@ -483,8 +483,10 @@ jobs:
       # profile. GitHub-hosted only: it installs into /opt and /etc with sudo, which a
       # persistent self-hosted runner must not be asked to do.
       #
+      # rename-keep-start: the GNOME screen reader's own names (package, command, desktop entry), which stay orca
       # Ubuntu Desktop ships the GNOME screen reader as package `orca` (/usr/bin/orca,
       # orca.desktop). It is installed first, and must come through the install and the
+      # rename-keep-end
       # removal of ORCA's package untouched: same version, same owner of its files.
       - name: The .deb installs and launches sandboxed on stock Ubuntu
         if: matrix.name == 'linux' && runner.environment == 'github-hosted'
@@ -520,10 +522,17 @@ jobs:
           '
           # The package's own identity, and no claim on the screen reader's.
           test "$(dpkg-deb -f "$deb" Package)" = orca-desktop
-          for field in Conflicts Breaks Replaces Provides Pre-Depends; do
+          for field in Breaks Provides Pre-Depends; do
             test -z "$(dpkg-deb -f "$deb" "$field")"
           done
+          # Replaces and Conflicts name only the package before the rename (or nothing, before #1091).
+          for field in Conflicts Replaces; do
+            value=$(dpkg-deb -f "$deb" "$field")
+            test -z "$value" || test "$value" = orca-desktop # rename-keep: the package name up to v0.8
+          done
+          # rename-keep-start: the GNOME screen reader's own names (package, command, desktop entry), which stay orca
           if dpkg-deb -c "$deb" | awk '{ print $NF }' | grep -E '^\./usr/bin/orca$|/orca\.desktop$|apparmor\.d/orca$|^\./usr/share/mime/'; then
+          # rename-keep-end
             echo "::error::the .deb ships a path the screen reader or the MIME database owns"; exit 1
           fi
 
@@ -556,15 +565,19 @@ jobs:
             | grep -nE '4755|[0-7]?[4-7][0-7]{3}[^0-9]|chmod [ug]?\+s|u\+s|update-mime-database|update-desktop-database|no-sandbox|apparmor_restrict_unprivileged_userns=0'; then
             echo "::error::a maintainer script can make the helper setuid, weaken the sandbox or refresh caches"; exit 1
           fi
+          # rename-keep-start: the GNOME screen reader's own names (package, command, desktop entry), which stay orca
           if grep -nE "/usr/bin/orca'|alternatives/orca'|apparmor\.d/orca'|'orca'" "$scripts/postinst" "$scripts/postrm"; then
+          # rename-keep-end
             echo "::error::a maintainer script touches the screen reader's names"; exit 1
           fi
           rm -rf "$scripts"
 
           test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1
           sudo apt-get update -q
+          # rename-keep-start: the GNOME screen reader's own names (package, command, desktop entry), which stay orca
           sudo apt-get install -y -q --no-install-recommends orca
           reader() { dpkg-query -W -f '${Status} ${Version}\n' orca; dpkg -S /usr/bin/orca; readlink -f /usr/bin/orca; }
+          # rename-keep-end
           before=$(reader)
           echo "screen reader: $before"
           sudo apt-get install -y -q "$deb"

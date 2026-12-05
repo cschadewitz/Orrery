@@ -124,10 +124,16 @@ export function setupScripts(): string | undefined {
   return existsSync(join(dir, SETUP_SCRIPT)) ? dir : undefined;
 }
 
-/** Where the CLI keeps the host keys it pinned: one file per server, like the app's. */
-function pinsDir(): string {
+/**
+ * Where the CLI keeps the host keys it pinned for `id`: one file per server, like the app's.
+ * Until 0.10 a server pinned only under the folder from before the rename to Orrery keeps
+ * that file, so a re-run still verifies against it; a new server is pinned under the new one.
+ */
+function pinFile(id: string): string {
   const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
-  return join(base, "orca", "known_hosts");
+  const file = join(base, "orca", "known_hosts", id);
+  const legacy = join(base, "orca", "known_hosts", id); // rename-keep: pins from before the rename, read until 0.10
+  return existsSync(file) || !existsSync(legacy) ? file : legacy;
 }
 
 function port(value: unknown, flag: string): number | undefined {
@@ -208,7 +214,7 @@ export async function remoteCommand(
     scripts,
     // A machine shared in from another tailnet is vouched for by that tailnet, not yours: confirm by hand.
     ...(peer?.sshHostKeys.length && !peer.sharedIn
-      ? { advertised: { alias: `orca-${profile.id}`, keys: peer.sshHostKeys } }
+      ? { advertised: { alias: `orca-${profile.id}`, keys: peer.sshHostKeys } } // rename-keep: the HostKeyAlias tunnelHops pins under
       : {}),
   });
   const found = discovery.outcome;
@@ -401,7 +407,7 @@ async function profileFor(ctx: CommandContext, destination: string, deps: Remote
   const profile = parsed.data;
   const base = {
     profile,
-    knownHostsFile: join(pinsDir(), profile.id),
+    knownHostsFile: pinFile(profile.id),
     ...(profile.tailnet ? { resolveHost: tailnetHostResolver(profile.tailnet, deps.tailnet) } : {}),
     // Only for a machine on the tailnet, and only a page on its control plane (#1228).
     ...(profile.tailnet
@@ -840,7 +846,7 @@ function finish(
     case "ready":
       if (!ctx.flags.json)
         ctx.out(
-          `${destination} is a managed ORCA server (v${outcome.version}). To connect and sign in, add an SSH profile for it in the desktop app with server command ${launcherCommand(outcome.root, os)}, or use Add a machine there.`,
+          `${destination} is a managed ORCA server (v${outcome.version}). To connect and sign in, add an SSH profile for it in the desktop app with server command ${os === "linux" ? outcome.command : launcherCommand(outcome.root, os)}, or use Add a machine there.`,
         );
       if (!ctx.flags.json && outcome.startsAt === "logon")
         ctx.out(
