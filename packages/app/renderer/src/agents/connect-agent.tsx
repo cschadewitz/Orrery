@@ -82,6 +82,9 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const [newRole, setNewRole] = useState("");
   const [model, setModel] = useState("");
   const [lookup, setLookup] = useState<Lookup | undefined>(undefined);
+  /* Whether the program the command adapts (Claude Code for its ACP adapter) is on this computer,
+     looked for only after the adapter was not found there. */
+  const [adapted, setAdapted] = useState<boolean | undefined>(undefined);
   /* The newest look-up. One that settles after the command changed (typed, or replaced by
      choosing another agent) or after a newer one started says nothing about the command now in
      the field, and is dropped. */
@@ -89,6 +92,7 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const forgetLookup = () => {
     lookupFor.current++;
     setLookup(undefined);
+    setAdapted(undefined);
   };
   const [anyway, setAnyway] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | undefined>(
@@ -124,17 +128,33 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
   const check = useCallback(async () => {
     const where = lookupPlace(daemonPreset(command.trim()));
     const request = ++lookupFor.current;
+    setAdapted(undefined);
     if (!where || command.trim() === "") return setLookup(undefined);
     setLookup("checking");
     const settle = (next: Lookup) => {
       if (request === lookupFor.current) setLookup(next);
     };
+    let found: Lookup;
     try {
-      settle(await lookUp(where, command.trim()));
+      found = await lookUp(where, command.trim());
     } catch {
-      settle({ state: "error", message: "The app could not look for the command." });
+      found = { state: "error", message: "The app could not look for the command." };
     }
-  }, [command]);
+    settle(found);
+    /* Only on this computer (the app's own look-up answers for no other machine), and only for
+       the preset's own adapter command: the install below cannot put the adapter at a path or
+       wrapper the person typed, so for those the line about the command is all that is said. */
+    const program = preset.adapterFor;
+    if (!program || command.trim() !== preset.command || where.on !== "computer") return;
+    if (found === "checking" || found.state !== "missing") return;
+    try {
+      const other = await lookUp(where, program.command);
+      if (request === lookupFor.current && other !== "checking" && other.state !== "error")
+        setAdapted(other.state === "found");
+    } catch {
+      /* Says nothing either way; the line stays as it was. */
+    }
+  }, [command, preset]);
   useEffect(() => {
     if (step === 1 && lookup === undefined && command.trim() !== "" && lookupPlace(daemonPreset(command.trim())))
       void check();
@@ -348,9 +368,26 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                 )}
               </ConfigField>
               <LookupLine lookup={lookup} command={command.trim()} onRecheck={() => void check()} />
-              {preset.install && lookup !== "checking" && lookup?.state !== "found" && (
-                <CommandLine label="Install it yourself" text={preset.install} note={preset.installNote} />
+              {preset.adapterFor && adapted !== undefined && (
+                <Text style="caption" as="p" className="orrery-connect__note" role="status">
+                  {adapted
+                    ? `${preset.adapterFor.label} itself is installed here (${preset.adapterFor.command} was found). Only its adapter, ${command.trim()}, is missing: install it below.`
+                    : `${preset.adapterFor.label} (${preset.adapterFor.command}) was not found here either. Install it as well as the adapter.`}
+                </Text>
               )}
+              {preset.install &&
+                lookup !== "checking" &&
+                lookup?.state !== "found" &&
+                (preset.adapterFor && command.trim() !== preset.command ? (
+                  /* The install puts the adapter on PATH under its own name; it cannot fill a
+                     path or wrapper the person typed, so that command is theirs to check. */
+                  <Text style="caption" as="p" className="orrery-connect__note">
+                    Check that {command.trim() || "the command"} is the right path or wrapper, or put back{" "}
+                    {preset.command} to see how to install the adapter.
+                  </Text>
+                ) : (
+                  <CommandLine label="Install it yourself" text={preset.install} note={preset.installNote} />
+                ))}
               {!preset.install && (
                 <Text style="caption" as="p" className="orrery-connect__note">
                   Install it by following the setup steps in {preset.docs}; it is not one command.

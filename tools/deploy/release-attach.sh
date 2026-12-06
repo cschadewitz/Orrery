@@ -345,7 +345,7 @@ server_receipt() {
   manifest_id=$(jq -r --arg n "${names[1]}" '[.assets[] | select(.name == $n) | .id] | .[0] // ""' <<<"$json")
   gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$manifest_id" >"$tmp/manifest.json" ||
     fail "could not read release $id's server manifest; nothing written"
-  [[ "sha256:$(sha256sum "$tmp/manifest.json" | cut -d' ' -f1)" == "$(awk '{print $2}' <<<"$want")" ]] ||
+  [[ "sha256:$(sha256sum <"$tmp/manifest.json" | cut -d' ' -f1)" == "$(awk '{print $2}' <<<"$want")" ]] ||
     fail "release $id's server manifest bytes are not the recorded ones"
   jq -e --arg p "$SP" --arg v "$version" --arg s "$sha" --arg a "${names[0]}" --arg d "$(awk '{print $1}' <<<"$want")"     '.schema == "orrery-server-bundle/1" and .version == $v and .sourceSha == $s and .platform == $p
      and .archive.name == $a and ("sha256:" + .archive.sha256) == $d' "$tmp/manifest.json" >/dev/null ||
@@ -369,7 +369,7 @@ case "${1:-}" in
     digests=""
     for name in "${names[@]}"; do
       [[ -f "$5/$name" && ! -L "$5/$name" ]] || fail "$5/$name is missing"
-      digests="$digests sha256:$(sha256sum "$5/$name" | cut -d' ' -f1)"
+      digests="$digests sha256:$(sha256sum <"$5/$name" | cut -d' ' -f1)"
     done
     digests=${digests# }
     printf 'digests=%s\nreceipt=%s\n' "$digests" "$(receipt_hash "$2" "$4" "$3" "$digests")"
@@ -401,7 +401,7 @@ case "${1:-}" in
     want=""
     for name in "${names[@]}"; do
       [[ -f "$dir/$name" && ! -L "$dir/$name" ]] || fail "$dir/$name is missing"
-      want="$want sha256:$(sha256sum "$dir/$name" | cut -d' ' -f1)"
+      want="$want sha256:$(sha256sum <"$dir/$name" | cut -d' ' -f1)"
     done
     want=${want# }
     marker="<!-- $(server_token): $run $want -->"
@@ -501,12 +501,12 @@ case "${1:-}" in
     id=$2 sha=$3 version=$4 run=$5 file=$6 arm_file=${7:-}
     name="Orrery-$version-win-x64.exe" arm_name="Orrery-$version-win-arm64.exe"
     [[ "$(basename "$file")" == "$name" ]] || fail "$file is not $name"
-    want="sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+    want="sha256:$(sha256sum <"$file" | cut -d' ' -f1)"
     marker="<!-- orrery-signed-run: $run $want -->"
     arm_want="" arm_marker=""
     if [[ -n "$arm_file" ]]; then
       [[ "$(basename "$arm_file")" == "$arm_name" ]] || fail "$arm_file is not $arm_name"
-      arm_want="sha256:$(sha256sum "$arm_file" | cut -d' ' -f1)"
+      arm_want="sha256:$(sha256sum <"$arm_file" | cut -d' ' -f1)"
       arm_marker="<!-- orrery-signed-run-arm64: $run $arm_want -->"
     fi
     # An operator's x64-only decision stands: arm64 is neither recorded nor uploaded again.
