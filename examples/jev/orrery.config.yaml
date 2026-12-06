@@ -16,7 +16,7 @@ hosts:
 
 agents:
   - id: claude-local
-    command: claude-code-acp
+    command: claude-agent-acp
     hostId: local
     roles: [planner, designer, builder, tester, reviewer, deployer, decomposer]
 
