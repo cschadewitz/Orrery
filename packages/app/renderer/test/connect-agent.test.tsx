@@ -293,6 +293,7 @@ describe("Connect an agent", () => {
     next();
     await within(panel()).findByText("Not found on this computer.");
     expect(panel().textContent).toContain("npm install -g @agentclientprotocol/claude-agent-acp@0.109.1");
+    expect(panel().textContent).toContain("Needs Node.js 22 or later with npm");
     expect(panel().textContent).toContain("claude /login");
     next();
     next();
@@ -301,6 +302,87 @@ describe("Connect an agent", () => {
     expect(save.getAttribute("title")).toMatch(/not found/);
     fireEvent.click(within(panel()).getByRole("checkbox", { name: /Save it anyway/ }));
     expect(within(panel()).getByRole("button", { name: "Save and test" }).getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("says Claude Code is installed when only its adapter is missing on this computer", async () => {
+    studio.current = fakeStudio().port;
+    const asked: string[] = [];
+    mount({
+      detect: async ({ command }) => {
+        asked.push(command);
+        return command === "claude"
+          ? { ok: true, result: { state: "found", path: "C:\\Tools\\claude.exe" } }
+          : { ok: true, result: { state: "missing" } };
+      },
+    });
+    await open();
+    next();
+    await within(panel()).findByText("Not found on this computer.");
+    await within(panel()).findByText(
+      "Claude Code itself is installed here (claude was found). Only its adapter, claude-agent-acp, is missing: install it below.",
+    );
+    expect(asked).toEqual(["claude-agent-acp", "claude"]);
+  });
+
+  it("says Claude Code is missing too when neither is on this computer", async () => {
+    studio.current = fakeStudio().port;
+    mount({ found: false });
+    await open();
+    next();
+    await within(panel()).findByText(
+      "Claude Code (claude) was not found here either. Install it as well as the adapter.",
+    );
+  });
+
+  it("does not look for Claude Code when the adapter is found on this computer", async () => {
+    studio.current = fakeStudio().port;
+    const { detects } = mount();
+    await open();
+    next();
+    await within(panel()).findByText("Found at /usr/local/bin/claude-agent-acp");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(detects).toEqual(["claude-agent-acp"]);
+    expect(panel().textContent).not.toContain("itself is installed here");
+  });
+
+  it("gives no install diagnosis for a command the person typed, even with Claude Code found", async () => {
+    studio.current = fakeStudio().port;
+    const asked: string[] = [];
+    mount({
+      detect: async ({ command }) => {
+        asked.push(command);
+        return command === "claude"
+          ? { ok: true, result: { state: "found", path: "/usr/bin/claude" } }
+          : { ok: true, result: { state: "missing" } };
+      },
+    });
+    await open();
+    next();
+    await within(panel()).findByText("Not found on this computer.");
+    fireEvent.change(within(panel()).getByLabelText(/^Command/), { target: { value: "/opt/claude/claude-agent-acp" } });
+    fireEvent.click(within(panel()).getByRole("button", { name: /Look for it|Recheck/ }));
+    await waitFor(() => expect(asked).toContain("/opt/claude/claude-agent-acp"));
+    await within(panel()).findByText("Not found on this computer.");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked.slice(asked.indexOf("/opt/claude/claude-agent-acp"))).toEqual(["/opt/claude/claude-agent-acp"]);
+    expect(panel().textContent).not.toContain("itself is installed here");
+    expect(panel().textContent).not.toContain("was not found here either");
+    // The stock install cannot fill a typed path, so it is not offered as the fix for one.
+    expect(panel().textContent).not.toContain("npm install -g @agentclientprotocol/claude-agent-acp");
+    expect(panel().textContent).toContain(
+      "Check that /opt/claude/claude-agent-acp is the right path or wrapper, or put back claude-agent-acp to see how to install the adapter.",
+    );
+  });
+
+  it("does not look for Claude Code on the daemon's machine", async () => {
+    studio.current = fakeStudio().port;
+    const { detects } = mount({ daemon: "missing" });
+    await open();
+    next();
+    await within(panel()).findByText("Not found where the daemon runs.");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(detects).toEqual([]);
+    expect(panel().textContent).not.toContain("itself is installed here");
   });
 
   it("shows a look-up that fails as a failure, asks once, and tries again only on Recheck", async () => {
