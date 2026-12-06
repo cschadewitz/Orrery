@@ -375,9 +375,19 @@ export function ConnectAgentPanel({ feed, live, onClose, onOpen, resumed }: Conn
                     : `${preset.adapterFor.label} (${preset.adapterFor.command}) was not found here either. Install it as well as the adapter.`}
                 </Text>
               )}
-              {preset.install && lookup !== "checking" && lookup?.state !== "found" && (
-                <CommandLine label="Install it yourself" text={preset.install} note={preset.installNote} />
-              )}
+              {preset.install &&
+                lookup !== "checking" &&
+                lookup?.state !== "found" &&
+                (preset.adapterFor && command.trim() !== preset.command ? (
+                  /* The install puts the adapter on PATH under its own name; it cannot fill a
+                     path or wrapper the person typed, so that command is theirs to check. */
+                  <Text style="caption" as="p" className="orrery-connect__note">
+                    Check that {command.trim() || "the command"} is the right path or wrapper, or put back{" "}
+                    {preset.command} to see how to install the adapter.
+                  </Text>
+                ) : (
+                  <CommandLine label="Install it yourself" text={preset.install} note={preset.installNote} />
+                ))}
               {!preset.install && (
                 <Text style="caption" as="p" className="orrery-connect__note">
                   Install it by following the setup steps in {preset.docs}; it is not one command.

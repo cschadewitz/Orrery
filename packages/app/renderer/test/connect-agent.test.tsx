@@ -293,6 +293,7 @@ describe("Connect an agent", () => {
     next();
     await within(panel()).findByText("Not found on this computer.");
     expect(panel().textContent).toContain("npm install -g @agentclientprotocol/claude-agent-acp@0.109.1");
+    expect(panel().textContent).toContain("Needs Node.js 22 or later with npm");
     expect(panel().textContent).toContain("claude /login");
     next();
     next();
@@ -366,6 +367,11 @@ describe("Connect an agent", () => {
     expect(asked.slice(asked.indexOf("/opt/claude/claude-agent-acp"))).toEqual(["/opt/claude/claude-agent-acp"]);
     expect(panel().textContent).not.toContain("itself is installed here");
     expect(panel().textContent).not.toContain("was not found here either");
+    // The stock install cannot fill a typed path, so it is not offered as the fix for one.
+    expect(panel().textContent).not.toContain("npm install -g @agentclientprotocol/claude-agent-acp");
+    expect(panel().textContent).toContain(
+      "Check that /opt/claude/claude-agent-acp is the right path or wrapper, or put back claude-agent-acp to see how to install the adapter.",
+    );
   });
 
   it("does not look for Claude Code on the daemon's machine", async () => {

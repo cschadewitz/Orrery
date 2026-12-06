@@ -156,7 +156,8 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
     absoluteCommand: false,
     commandHelp: "The adapter on the daemon's PATH, or its absolute path.",
     install: "npm install -g @agentclientprotocol/claude-agent-acp@0.109.1",
-    installNote: "Its sign-in is Claude Code's own, so Claude Code needs to be installed for it as well.",
+    installNote:
+      "Needs Node.js 22 or later with npm, which a native Claude Code install does not provide. Its sign-in is Claude Code's own, so Claude Code needs to be installed for it as well.",
     adapterFor: { command: "claude", label: "Claude Code" },
     fields: [{ key: "ANTHROPIC_API_KEY", label: "API key secret", help: SECRET_HELP, kind: "secret", required: false }],
     signIn: () => "claude /login",
