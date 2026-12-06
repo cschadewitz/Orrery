@@ -193,13 +193,13 @@ hosts:
     workspaceRoot: /srv/work
 agents:
   - id: claude-remote
-    command: claude-code-acp      # must be on PATH for a login shell on buildbox
+    command: claude-agent-acp      # must be on PATH for a login shell on buildbox
     hostId: buildbox
     roles: [builder, tester]
 ```
 
 How it works: Orrery spawns `ssh -T -o BatchMode=yes -o ConnectTimeout=20 [sshArgs…] [-p port]
-[-i identityFile] ci@build.internal -- bash -lc 'cd <cwd> && exec [env K=V …] claude-code-acp'`
+[-i identityFile] ci@build.internal -- bash -lc 'cd <cwd> && exec [env K=V …] claude-agent-acp'`
 (`bash -lc` is the default `remoteShell`); the child's stdin/stdout carry ACP's
 newline‑delimited JSON‑RPC, so the
 remote agent is indistinguishable from a local one. File access for artifact pickup and
