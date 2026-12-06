@@ -14,7 +14,7 @@ hosts:
 
 agents:
   - id: claude-local
-    command: claude-code-acp # any ACP agent binary; args are passed through
+    command: claude-agent-acp # any ACP agent binary; args are passed through
     args: []
     hostId: local
     roles: [planner, designer, reviewer, decomposer]

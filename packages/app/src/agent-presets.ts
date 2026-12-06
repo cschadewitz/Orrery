@@ -93,6 +93,12 @@ export interface AgentPreset {
   install?: string;
   /** Said beside `install` (another platform's package, what it does not cover). */
   installNote?: string;
+  /**
+   * The program the command is an adapter for, when that is a separate install (Claude Code for
+   * `claude-agent-acp`). When the adapter is not found on this computer, the sheet also looks for
+   * this one, so a person who has the program but not its adapter is told which one is missing.
+   */
+  adapterFor?: { command: string; label: string };
   /** The values the launch needs from the person. */
   fields: readonly AgentPresetField[];
   /** The agent's own sign-in, for the person to run, given the command and the field values. */
@@ -150,7 +156,9 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
     absoluteCommand: false,
     commandHelp: "The adapter on the daemon's PATH, or its absolute path.",
     install: "npm install -g @agentclientprotocol/claude-agent-acp@0.109.1",
-    installNote: "Its sign-in is Claude Code's own, so Claude Code needs to be installed for it as well.",
+    installNote:
+      "Needs Node.js 22 or later with npm, which a native Claude Code install does not provide. Its sign-in is Claude Code's own, so Claude Code needs to be installed for it as well.",
+    adapterFor: { command: "claude", label: "Claude Code" },
     fields: [{ key: "ANTHROPIC_API_KEY", label: "API key secret", help: SECRET_HELP, kind: "secret", required: false }],
     signIn: () => "claude /login",
     roles: ["builder", "reviewer"],
