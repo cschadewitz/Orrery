@@ -90,7 +90,13 @@ for the judge to allow. With the experimental kinds below turned on and granted,
 of a fetch, an MCP call, an edit, a command, an outside path, a plan, a form or a delegated task
 is shown as advice, and the run's configured answerer (a person in the app, or the client that
 started the run) still decides. The one thing the judge can allow there is a sandboxed command's
-connection to one network host, which Claude Code's sandbox then enforces (`networkHosts`). See
+connections to one network host (`networkHosts`, #1150), with Claude Code on Orrery's own machine
+and no role subagents. That allow is not one-time: Claude Code's sandbox keeps the host for the
+rest of that Claude Code process, for every sandboxed command it runs. Orrery checks the grant
+against your rules at every tool call, every ask, before every prompt and every 2 seconds while a
+turn runs; once your rules no longer support it, Orrery stops Claude Code and every command it
+started, and the next prompt starts a new Claude Code with no grants. Stopping the session ends the
+grant too. Claude's own `WebFetch` gets the judge's view as advice only. See
 [The judge on this route](agents/claude-agent-sdk.md#the-judge-on-this-route).
 
 ## Turning it off
@@ -103,7 +109,7 @@ Four more kinds of call can be shown to the judge. Each is off by default and ne
 
 - `edits` and `commands`: the judge's view is shown with the ask as advice. You still answer.
 - `mcpCalls`: a rule naming an MCP server and tool that Orrery runs and relays can allow that one relayed call, once.
-- `networkHosts`: a rule with `network` is shown to the judge for one network access an agent asks for. On routes where an allow cannot be shown to stay within the host it is advice only. The judge sees only the host and the protocol, never the path or the command the access is for. A rule can list `hosts` to name the only hosts it may be asked about; a host outside the list goes to you without contacting the judge. Where a route lets it allow, the allow is one-time, never a standing host grant. Which routes reach this kind is in the route's own page.
+- `networkHosts`: a rule with `network` is shown to the judge for one network access an agent asks for. On routes where an allow cannot be shown to stay within the host it is advice only. The judge sees only the host and the protocol, never the path or the command the access is for. A rule can list `hosts` to name the only hosts it may be asked about; a host outside the list goes to you without contacting the judge. Where a route lets it allow, the allow never becomes a standing rule, but how long it lasts depends on the route: on the Claude Agent SDK route a host the judge allows for sandboxed commands stays allowed for that Claude Code process, until Orrery restarts it because your rules no longer support the grant or the session stops (see above). Which routes reach this kind is in the route's own page.
 
   ```yaml
   - match: { kind: fetch }
