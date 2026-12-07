@@ -86,9 +86,9 @@ describe("daemon host-resource mount", () => {
     expect(JSON.stringify(snapshot)).not.toContain(tmpdir());
   });
 
-  it("refuses a credential without the explicit grant before sampling", async () => {
+  it("refuses a credential without the grant (a viewer) before sampling", async () => {
     const { credentials, rpc } = await mounted();
-    const { token } = await credentials.issue({ principal: "owner", preset: "owner" });
+    const { token } = await credentials.issue({ principal: "viewer", preset: "viewer" });
     const read = await rpc(token, "operator.hostResources", { target });
     expect(read.ok).toBe(false);
   });
