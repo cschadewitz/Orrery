@@ -11,7 +11,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HostSpecSchema } from "@orrery/core";
-import { isHostFileMissing, OwnedFsNotDispatched, SshHost, type SshHostOptions } from "@orrery/agents";
+import {
+  isHostFileMissing,
+  OwnedFsFailedWithoutEffect,
+  OwnedFsNotDispatched,
+  SshHost,
+  type SshHostOptions,
+} from "@orrery/agents";
 
 const server = fileURLToPath(new URL("./fixtures/fake-sftp-server.ts", import.meta.url));
 let root: string;
@@ -151,6 +157,30 @@ describe.skipIf(process.platform === "win32")("reading and writing on the SSH ho
       .catch((e: unknown) => e);
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(OwnedFsNotDispatched);
+    expect(await sessions()).toBe(1);
+  });
+
+  it("reports an unknown effect, never no effect, when the reply to a directory it made is lost", async () => {
+    // The server makes the directory, then the session drops before its reply.
+    const error = await owned(host({ FAKE_SFTP_WITHHOLD_REPLY_TO: "14" }))
+      .write(p("made", "new"), "new")
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(OwnedFsFailedWithoutEffect);
+    expect(error).not.toBeInstanceOf(OwnedFsNotDispatched);
+    expect(await readdir(root)).toContain("made");
+    expect(await sessions()).toBe(1);
+  });
+
+  it("reports an unknown effect, never no effect, when the reply to its exclusive create is lost", async () => {
+    // The server creates the file, then the session drops before its reply.
+    const error = await owned(host({ FAKE_SFTP_WITHHOLD_REPLY_TO: "3" }))
+      .write(p("created"), "new")
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(OwnedFsFailedWithoutEffect);
+    expect(error).not.toBeInstanceOf(OwnedFsNotDispatched);
+    expect(await readdir(root)).toContain("created");
     expect(await sessions()).toBe(1);
   });
 });

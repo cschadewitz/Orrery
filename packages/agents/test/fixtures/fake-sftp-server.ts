@@ -91,7 +91,15 @@ const str = (b: Buffer | string) => {
   const v = typeof b === "string" ? Buffer.from(b) : b;
   return Buffer.concat([u32(v.length), v]);
 };
+/**
+ * FAKE_SFTP_WITHHOLD_REPLY_TO=<packet type>: the first request of that type is carried out, then
+ * the session drops before its reply is sent (a reply lost after the effect).
+ */
+let withholdType =
+  process.env.FAKE_SFTP_WITHHOLD_REPLY_TO === undefined ? -1 : Number(process.env.FAKE_SFTP_WITHHOLD_REPLY_TO);
+let withholding = false;
 const send = (...parts: Buffer[]) => {
+  if (withholding) process.exit(1);
   const body = Buffer.concat(parts);
   process.stdout.write(Buffer.concat([u32(body.length), body]));
 };
@@ -144,6 +152,10 @@ function handle(p: Buffer): void {
     return;
   }
   const id = rd32();
+  if (type === withholdType) {
+    withholdType = -1;
+    withholding = true;
+  }
   if (dropAfter-- <= 0) process.exit(1);
   if (hangAfter-- <= 0) return;
   if (malformedAfter-- <= 0) {
