@@ -115,16 +115,20 @@ closed *probation start* on its first launch.
   the app hashes the verified file again and writes
   `<userData>/update-rollback/provenance/<version>-<arch>.json`: version, arch, SHA-512, size
   and the feed's origin (`src/main/update-provenance.ts`; wired in stage 2).
-- *Install receipt (planned: stage 2).* Right before launching the installer, the old app hashes
-  the exact file it runs and writes `install-receipts/<version>-<arch>.json`, bound to that
-  pending record's bytes.
-- *Known-good (planned: stage 3).* A healthy process with the same version and arch does not
-  show which installer produced it. The running version's record is promoted only after a
-  healthy start (verified hello, admission open) *and* when the pending record, the install
-  receipt and the installer's own copy in the updater cache (written while it installs) all
-  name the same SHA-512 and size. Missing or mismatched evidence leaves it pending: that
-  version is no rollback target, and a failure after its update repairs forward. A version
-  installed by hand has no record and never goes back.
+- *Launch receipt (planned: stage 2).* Right before launching the installer, the old app hashes
+  the exact file it runs and writes `launch-receipts/<version>-<arch>.json` under a new launch
+  id, bound to that pending record's bytes. This is **launch evidence** only: it is written
+  before the installer starts, so it shows a launch attempt, not a completed install, and not
+  that the app running later came from it. The installer's copy of itself in the updater cache
+  is not tied to a completed install either, so it proves no more.
+- *Known-good (requirement for stage 3).* Promotion needs, besides a healthy start (verified
+  hello, admission open), an **installation completion or installed-build identity record**
+  (`install-completions/<version>-<arch>.json`) that ties the running app to that launch id and
+  to the provenance's SHA-512 and size. Stage 3 must produce that record from the installation's
+  completion or from the installed build itself; how is part of that stage's review. Until it
+  exists, `promoteKnownGood` fails closed: records stay pending, no version is a rollback
+  target, and failures repair forward. Version and arch matching the running app never fill
+  the gap. A version installed by hand has no record and never goes back.
 - *At install (planned: stage 2).* NSIS leaves a copy of N's installer at
   `%LOCALAPPDATA%\@orreryapp-updater\installer.exe`. N copies it to a private directory and
   checks it against N's known-good record before the N+1 installer runs. A hash first read from

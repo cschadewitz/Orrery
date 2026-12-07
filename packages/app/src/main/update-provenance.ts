@@ -10,19 +10,20 @@
  *    host that delivers every update) and, in a signed build, against the publisher. Only after
  *    that check passes, and after this module hashes the verified file again and finds the same
  *    SHA-512, does it record version, arch, SHA-512 and size, with the feed's origin.
- * 2. **Install receipt.** Right before the old app launches an installer, it hashes the exact
- *    file and records a receipt binding it to that pending provenance.
- * 3. **Known-good.** The record for the running version is promoted when that version has run
- *    healthy on this machine and the provenance, the install receipt and the installer's own
- *    copy in the updater cache all name the same bytes. Only a known-good record can bind a
- *    predecessor installer; missing or mismatched evidence leaves it pending (repair forward).
+ * 2. **Launch receipt.** Right before the old app launches an installer, it hashes the exact
+ *    file and records a receipt binding it to that pending provenance. That is launch evidence
+ *    only: it shows a launch attempt, not a completed install or which build is running later.
+ * 3. **Known-good.** Needs an installation completion record tying the running app to that
+ *    launch and digest. Nothing produces one yet (#995 stage 3), so promotion fails closed: the
+ *    record stays pending and a failure repairs forward. Only a known-good record can bind a
+ *    predecessor installer.
  *
  * A version installed by hand from a downloaded installer has no record, so it never goes back.
  * Nothing here deletes or replaces a known-good record with different bytes, and a record is
  * written atomically (temporary file, fsync, rename), so a crash leaves the old record or the new
  * one, never half of either. Nothing calls this module yet: stage 1 of #995 is inactive.
  */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -170,12 +171,21 @@ export async function recordVerifiedDownload(
   return "recorded";
 }
 
-/** The directory under `<userData>/update-rollback` that holds install receipts. */
-export const RECEIPTS_DIR = "install-receipts";
+/** The directory under `<userData>/update-rollback` that holds launch receipts. */
+export const LAUNCH_RECEIPTS_DIR = "launch-receipts";
+/** The directory under `<userData>/update-rollback` that holds installation completion records. */
+export const COMPLETIONS_DIR = "install-completions";
 
-export const InstallReceiptSchema = z.strictObject({
+/**
+ * **Launch evidence**, not install evidence. Written before the installer starts, so it shows only
+ * that this exact file was launched for `appVersion`: not that the install completed, and not
+ * that the app running later came from it.
+ */
+export const LaunchReceiptSchema = z.strictObject({
   version: z.literal(1),
-  kind: z.literal("orrery-install-receipt"),
+  kind: z.literal("orrery-launch-receipt"),
+  /** Names this one launch, so a completion record can say it finished this launch and no other. */
+  launchId: z.uuid(),
   /** The version the installer installs. */
   appVersion: versionText,
   arch,
@@ -186,13 +196,36 @@ export const InstallReceiptSchema = z.strictObject({
   from: versionText,
   createdAt: z.iso.datetime(),
 });
-export type InstallReceipt = z.infer<typeof InstallReceiptSchema>;
+export type LaunchReceipt = z.infer<typeof LaunchReceiptSchema>;
 
-async function readReceipt(dir: string, appVersion: string, archName: string): Promise<InstallReceipt | undefined> {
+/**
+ * Ties a completed installation to one launch: what the installed build reports about itself
+ * after the installer finished. **Nothing produces this yet.** Producing it is a requirement of
+ * #995 stage 3 (docs/UPDATING.md): the record must come from the installation's completion or
+ * from the installed build's own identity, bound to the launch's `launchId` and digest. Version
+ * and arch matching the running app never stand in for it, so until it exists every promotion
+ * fails closed.
+ */
+export const InstallCompletionSchema = z.strictObject({
+  version: z.literal(1),
+  kind: z.literal("orrery-install-completion"),
+  launchId: z.uuid(),
+  appVersion: versionText,
+  arch,
+  sha512,
+  size: z.number().int().positive(),
+  completedAt: z.iso.datetime(),
+});
+export type InstallCompletion = z.infer<typeof InstallCompletionSchema>;
+
+async function readRecord<T extends { appVersion: string; arch: string }>(
+  schema: z.ZodType<T>,
+  dir: string,
+  appVersion: string,
+  archName: string,
+): Promise<T | undefined> {
   try {
-    const record = InstallReceiptSchema.parse(
-      JSON.parse(await readFile(join(dir, recordName(appVersion, archName)), "utf8")),
-    );
+    const record = schema.parse(JSON.parse(await readFile(join(dir, recordName(appVersion, archName)), "utf8")));
     return record.appVersion === appVersion && record.arch === archName ? record : undefined;
   } catch {
     return undefined;
@@ -201,74 +234,79 @@ async function readReceipt(dir: string, appVersion: string, archName: string): P
 
 /**
  * Written by the old app right before it launches the installer for `appVersion`: hashes the
- * exact file it is about to run and binds it to that version's pending provenance. Refused
- * (nothing written) when there is no provenance, the file's bytes are not the provenance's, or
- * a receipt for the same version and arch already names other bytes. Not wired yet (#995 stage 2).
+ * exact file it is about to run and binds it to that version's pending provenance, under a new
+ * launch id. Refused (nothing written) when there is no provenance, the file's bytes are not the
+ * provenance's, or a receipt for the same version and arch already names other bytes. Launch
+ * evidence only (see {@link LaunchReceiptSchema}). Not wired yet (#995 stage 2).
  */
-export async function recordInstallReceipt(
-  dirs: { provenance: string; receipts: string },
-  install: { appVersion: string; arch: string; file: string; from: string },
+export async function recordLaunchReceipt(
+  dirs: { provenance: string; launches: string },
+  launch: { appVersion: string; arch: string; file: string; from: string },
   now: () => Date = () => new Date(),
 ): Promise<RecordOutcome> {
-  if (!versionText.safeParse(install.from).success) return "refused";
-  const provenance = await readProvenance(dirs.provenance, install.appVersion, install.arch);
+  if (!versionText.safeParse(launch.from).success) return "refused";
+  const provenance = await readProvenance(dirs.provenance, launch.appVersion, launch.arch);
   if (!provenance) return "refused";
-  const digest = await fileSha512(install.file).catch(() => undefined);
-  const size = await stat(install.file).then(
+  const digest = await fileSha512(launch.file).catch(() => undefined);
+  const size = await stat(launch.file).then(
     (info) => info.size,
     () => undefined,
   );
   if (digest !== provenance.sha512 || size !== provenance.size) return "refused";
-  const existing = await readReceipt(dirs.receipts, install.appVersion, install.arch);
+  const existing = await readRecord(LaunchReceiptSchema, dirs.launches, launch.appVersion, launch.arch);
   if (existing) return existing.sha512 === digest && existing.size === size ? "unchanged" : "refused";
-  const receipt: InstallReceipt = {
+  const receipt: LaunchReceipt = {
     version: 1,
-    kind: "orrery-install-receipt",
+    kind: "orrery-launch-receipt",
+    launchId: randomUUID(),
     appVersion: provenance.appVersion,
     arch: provenance.arch,
     sha512: digest,
     size,
-    from: install.from,
+    from: launch.from,
     createdAt: now().toISOString(),
   };
   await writeAtomically(
-    dirs.receipts,
-    recordName(install.appVersion, install.arch),
+    dirs.launches,
+    recordName(launch.appVersion, launch.arch),
     `${JSON.stringify(receipt, null, 2)}\n`,
   );
   return "recorded";
 }
 
 /**
- * Promote the running version's record once it has run healthy here, but only with evidence of
- * which installer produced this install. A healthy process with the same version and arch does
- * not show that. All of these must name the same bytes (SHA-512 and size):
+ * Promote the running version's record once it has run healthy here, only when evidence ties
+ * the running app to the exact digest. A healthy process with the same version and arch does
+ * not show which installer produced it, and a launch receipt shows only a launch attempt. All of
+ * these must agree on SHA-512 and size, and the last two on the launch id:
  *
  * - the pending provenance (the authenticated feed metadata the download was verified against);
- * - the install receipt the old app wrote for the exact file it launched;
- * - `installerCopy`, the copy of itself the installer leaves in the updater's cache while it
- *   installs (`%LOCALAPPDATA%\@orreryapp-updater\installer.exe`): the bytes that actually ran.
+ * - the launch receipt the old app wrote for the exact file it launched;
+ * - an installation completion record for that launch ({@link InstallCompletionSchema}).
  *
- * Anything missing or mismatched leaves the record pending and returns undefined: this version
- * is then no rollback target, and a failure after its update repairs forward. Not wired yet
- * (#995 stage 3).
+ * Nothing writes completion records yet, so this fails closed: the record stays pending, the
+ * version is no rollback target, and a failure after its update repairs forward. Not wired yet.
  */
 export async function promoteKnownGood(
-  dirs: { provenance: string; receipts: string },
-  running: { appVersion: string; arch: string; installerCopy: string },
+  dirs: { provenance: string; launches: string; completions: string },
+  running: { appVersion: string; arch: string },
   now: () => Date = () => new Date(),
 ): Promise<InstallerProvenance | undefined> {
   const existing = await readProvenance(dirs.provenance, running.appVersion, running.arch);
   if (!existing) return undefined;
   if (existing.state === "known-good") return existing;
-  const receipt = await readReceipt(dirs.receipts, running.appVersion, running.arch);
-  if (!receipt || receipt.sha512 !== existing.sha512 || receipt.size !== existing.size) return undefined;
-  const ran = await fileSha512(running.installerCopy).catch(() => undefined);
-  const ranSize = await stat(running.installerCopy).then(
-    (info) => info.size,
-    () => undefined,
-  );
-  if (ran !== existing.sha512 || ranSize !== existing.size) return undefined;
+  const launch = await readRecord(LaunchReceiptSchema, dirs.launches, running.appVersion, running.arch);
+  const completion = await readRecord(InstallCompletionSchema, dirs.completions, running.appVersion, running.arch);
+  if (
+    !launch ||
+    !completion ||
+    launch.sha512 !== existing.sha512 ||
+    launch.size !== existing.size ||
+    completion.launchId !== launch.launchId ||
+    completion.sha512 !== existing.sha512 ||
+    completion.size !== existing.size
+  )
+    return undefined;
   const promoted: InstallerProvenance = { ...existing, state: "known-good", knownGoodAt: now().toISOString() };
   await writeAtomically(
     dirs.provenance,
