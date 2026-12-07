@@ -31,10 +31,14 @@
  * file is read or written. An existing file is bound to the identity the decision saw (checked
  * before a safe open and again on the descriptor). A new file is bound on Linux (created, with
  * any directories it needs, through the checked, open directory); a new file on macOS and
- * Windows is best effort, outside the identity-bound guarantee (#1034). A path whose identity cannot be
- * established is refused. This is still not an operating-system boundary. Remote (SSH) hosts
- * are explicitly outside it: their paths are compared as written with no identity binding
- * (#1032).
+ * Windows is best effort, outside the identity-bound guarantee (#1034). A path whose identity
+ * cannot be established is refused. This is still not an operating-system boundary. On a remote
+ * (SSH) host with `python3` the same checks run on the host in a helper sent over the
+ * connection, and the I/O there is bound as it is locally (`hosts/ssh-owned-helper.ts`, #1032),
+ * except a new file whose directories must be made first, which is best effort and recorded
+ * `unbound`. Without it the target is resolved and contained the same way over SFTP, and only
+ * an ordinary file is read or written there, but its I/O is not bound to a file's identity
+ * (`hosts/ssh-owned-fs.ts`); a host with no SFTP subsystem has its paths compared as written.
  *
  * The durable record is separate (`recordFsOperation`, `agent.fs.authorized` and
  * `agent.fs.completed`): each authorized operation is recorded, durably (the store's exact-event
