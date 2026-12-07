@@ -185,8 +185,18 @@ every later `execute` approved, because the file is re‑read per ask. Three cha
   or `unbound` on a remote host), so the evidence never presents a compatibility write as a
   bound one. A write is complete only when all of its content was written. A
   path whose identity cannot be established, or that is not an ordinary file, is
-  refused. This is still not an operating-system boundary. On a remote (SSH) host the target is
-  resolved on the host itself over SFTP (`REALPATH`, `LSTAT`, `READLINK`, the same algorithm),
+  refused. This is still not an operating-system boundary. On a remote (SSH) host with
+  `python3`, a helper sent over the ssh connection at each session start (run with
+  `python3 -I`, standard library only, nothing installed or left behind) performs the same
+  resolution, binding and descriptor-relative creation on the host, so an existing file, or a
+  new file in a directory that exists, is recorded `bound` as it is locally (#1032). A new
+  file whose directories must be made first is still created by the helper from the checked
+  directory's descriptor, but the directories it makes are checked only for type and device,
+  which does not establish that the tree stayed inside the roots, so that I/O is recorded
+  `unbound`: best effort, never proof of containment. A host where `python3` is missing, or lacks `dir_fd` or
+  `O_NOFOLLOW`, is remembered as having no helper for a while, and its I/O goes the SFTP way
+  below; an operation the helper bound is never sent the SFTP way instead. Without the helper
+  the target is resolved on the host itself over SFTP (`REALPATH`, `LSTAT`, `READLINK`, the same algorithm),
   a link that leaves the roots is refused, the policy decides both the path as written and the
   file it reaches, and only an ordinary file is read or written (`LSTAT` before the open,
   `FSTAT` on the handle; a new file `CREAT|EXCL`, each directory checked before the next is

@@ -118,13 +118,25 @@ export interface HostFileSystem {
   readonly remoteOwned?: RemoteOwnedFs;
 }
 
+/**
+ * A remote target. `bound` is present when the host's helper resolved it (#1032): the I/O is
+ * then bound to `binding`, as on a local host, or refused when nothing could be bound.
+ */
+export type RemoteOwnedTarget = OwnedFsTarget & { bound?: { binding: OwnedFsBinding | undefined } };
+
 export interface RemoteOwnedFs {
   /**
    * Where `path` lands on the host, as `resolveOwnedFsTarget` does locally. `undefined` when it
-   * cannot be resolved there at all (a host with no SFTP subsystem): the path is then used as
-   * written, as before #1032.
+   * cannot be resolved there at all (a host with no SFTP subsystem and no helper): the path is
+   * then used as written, as before #1032.
    */
-  resolve(path: string, roots: readonly string[]): Promise<OwnedFsTarget | undefined>;
+  resolve(path: string, roots: readonly string[]): Promise<RemoteOwnedTarget | undefined>;
+  /** With a helper: whether `path` still reaches exactly what `binding` was made for (`stillBound`). */
+  stillBound?(path: string, binding: OwnedFsBinding): Promise<boolean>;
+  /** With a helper: `readBound` on the host. */
+  readBound?(binding: OwnedFsBinding, options?: { singleLink?: boolean; maxBytes?: number }): Promise<string>;
+  /** With a helper: `writeBound` on the host, a new file created through the checked directory. */
+  writeBound?(binding: OwnedFsBinding, content: string): Promise<void>;
   /** Read the resolved file; a missing one is marked with `markHostFileMissing`. */
   read(io: string): Promise<string>;
   /**

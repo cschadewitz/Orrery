@@ -53,10 +53,25 @@ import {
   SSH_FXF_CREAT,
   SSH_FXF_TRUNC,
   SSH_FXF_WRITE,
+  REQUEST_TIMEOUT_MS,
   writeAll,
 } from "./sftp.js";
 import { sftpOwnedRead, sftpOwnedTarget, sftpOwnedWrite } from "./ssh-owned-fs.js";
-import { OwnedFsFailedWithoutEffect, OwnedFsNotDispatched } from "../owned-fs-io.js";
+import {
+  OwnedFsFailedWithoutEffect,
+  OwnedFsNotDispatched,
+  OwnedFsTooLarge,
+  type OwnedFsBinding,
+} from "../owned-fs-io.js";
+import {
+  helperRead,
+  helperResolve,
+  helperStillBound,
+  helperWrite,
+  OwnedHelper,
+  OwnedHelperUnavailableError,
+  ownedHelperCommand,
+} from "./ssh-owned-helper.js";
 
 /** How long to stay on the per-command path after the SFTP subsystem could not be started. */
 export const SFTP_RETRY_MS = 60_000;
@@ -77,6 +92,13 @@ export interface SshHostOptions {
   requestTimeoutMs?: number;
   /** Largest file `readFile` buffers over SFTP. Default: V8's string limit, as on the per-command path. */
   maxReadBytes?: number;
+  /**
+   * Starts the process that carries the `python3` helper for Orrery's own `fs/*` I/O (#1032).
+   * Defaults to `ssh <baseArgs> <remote shell> 'exec python3 -I -u -c …'`; tests run it locally.
+   */
+  openOwnedHelper?: () => PipedChildProcess;
+  /** `false` never starts the helper: `fs/*` I/O is only path-checked over SFTP. Default `true`. */
+  ownedHelper?: boolean;
 }
 
 export class SshHost implements AgentHost {
@@ -84,18 +106,41 @@ export class SshHost implements AgentHost {
   /** The per-command file system: the fallback, and the baseline for benchmarks. */
   readonly execFs: HostFileSystem;
   private readonly sftpFs: SftpFileSystem | undefined;
+  private readonly helper: OwnedHelper | undefined;
   constructor(
     readonly spec: SshHostSpec,
     options: SshHostOptions = {},
   ) {
-    this.execFs = new SshFileSystem(this);
+    const execFs = new SshFileSystem(this);
+    this.execFs = execFs;
     this.sftpFs = options.sftp === false ? undefined : new SftpFileSystem(this, this.execFs, options);
-    this.fs = this.sftpFs ?? this.execFs;
+    this.helper =
+      options.ownedHelper === false
+        ? undefined
+        : new OwnedHelper({
+            start:
+              options.openOwnedHelper ??
+              (() =>
+                spawn(
+                  this.spec.sshBinary,
+                  [...this.baseArgs(), ...this.remoteCommand(ownedHelperCommand(shellQuote))],
+                  {
+                    stdio: ["pipe", "pipe", "pipe"],
+                  },
+                )),
+            requestTimeoutMs: options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
+            idleMs: options.idleMs ?? SFTP_IDLE_MS,
+            retryMs: options.retryMs ?? SFTP_RETRY_MS,
+          });
+    const fs = this.sftpFs ?? execFs;
+    fs.remoteOwned = sshRemoteOwned(this, this.helper, this.sftpFs?.sftpOwned, execFs);
+    this.fs = fs;
   }
 
-  /** Close the SFTP session, if one is open. The next file call opens a new one. */
+  /** Close the SFTP and helper sessions, if open. The next file call opens new ones. */
   close(): void {
     this.sftpFs?.close();
+    this.helper?.close();
   }
   get id(): string {
     return this.spec.id;
@@ -302,7 +347,74 @@ export class SshHost implements AgentHost {
   }
 }
 
+/**
+ * Orrery's own `fs/*` I/O on this host (#1032): bound through the `python3` helper where it runs,
+ * else path-checked over SFTP, else (no SFTP subsystem) the path as written.
+ */
+function sshRemoteOwned(
+  host: SshHost,
+  helper: OwnedHelper | undefined,
+  sftp: RemoteOwnedFs | undefined,
+  exec: HostFileSystem,
+): RemoteOwnedFs {
+  const transport = (op: string, path: string, e: unknown) =>
+    e instanceof OrreryError
+      ? e
+      : new OrreryError(
+          "AGENT_TRANSPORT",
+          `ssh ${op} failed for ${path}: ${reason(e)}`,
+          { hostId: host.id, path },
+          { cause: e },
+        );
+  const passes = (e: unknown) =>
+    e instanceof OwnedFsNotDispatched ||
+    e instanceof OwnedFsFailedWithoutEffect ||
+    e instanceof OwnedFsTooLarge ||
+    isHostFileMissing(e);
+  return {
+    resolve: async (path, roots) => {
+      if (helper && !helper.unavailable) {
+        try {
+          const { target, binding } = await helperResolve(helper, path, roots);
+          return target.ok ? { ...target, bound: { binding } } : target;
+        } catch (e) {
+          if (!(e instanceof OwnedHelperUnavailableError)) throw transport("resolve", path, e);
+        }
+      }
+      return sftp ? sftp.resolve(path, roots) : undefined;
+    },
+    read: (io) => (sftp ? sftp.read(io) : exec.readFile(io)),
+    write: (io, content) => (sftp ? sftp.write(io, content) : exec.writeFile(io, content)),
+    ...(helper
+      ? {
+          stillBound: async (path: string, binding: OwnedFsBinding) => {
+            try {
+              return await helperStillBound(helper, path, binding);
+            } catch (e) {
+              throw passes(e) ? e : transport("check", path, e);
+            }
+          },
+          readBound: async (binding: OwnedFsBinding, options?: { singleLink?: boolean; maxBytes?: number }) => {
+            try {
+              return await helperRead(helper, binding, options);
+            } catch (e) {
+              throw passes(e) ? e : transport("read", binding.io, e);
+            }
+          },
+          writeBound: async (binding: OwnedFsBinding, content: string) => {
+            try {
+              await helperWrite(helper, binding, content);
+            } catch (e) {
+              throw passes(e) ? e : transport("write", binding.io, e);
+            }
+          },
+        }
+      : {}),
+  };
+}
+
 class SshFileSystem implements HostFileSystem {
+  remoteOwned?: RemoteOwnedFs;
   constructor(private readonly host: SshHost) {}
   async readFile(path: string): Promise<string> {
     const r = await this.host.exec(`cat ${shellQuote(path)}`);
@@ -374,8 +486,10 @@ class SftpFileSystem implements HostFileSystem {
     private readonly options: SshHostOptions,
   ) {}
 
+  /** Set by `SshHost`: the helper first, then `sftpOwned`. */
+  remoteOwned?: RemoteOwnedFs;
   /** Orrery's own `fs/*` I/O, path-checked on the host over SFTP (#1032, `ssh-owned-fs.ts`). */
-  readonly remoteOwned: RemoteOwnedFs = {
+  readonly sftpOwned: RemoteOwnedFs = {
     resolve: async (path, roots) => {
       try {
         return await this.run(
