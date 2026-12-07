@@ -55,6 +55,8 @@ try {
   Stop-Service sshd
   $ssh = Join-Path $env:ProgramData 'ssh'
   $key = Get-Content -Raw -Path (Join-Path $here 'orrery-test-key.pub')
+  # Windows Server 2025's sshd_config allows only the administrators and "OpenSSH Users" groups.
+  if (Get-LocalGroup -Name 'OpenSSH Users' -ErrorAction SilentlyContinue) { Add-LocalGroupMember -Group 'OpenSSH Users' -Member 'orrery' }
   $path = Join-Path $ssh 'administrators_authorized_keys'
   Set-Content -Path $path -Value $key -Encoding ascii
   icacls.exe $path /inheritance:r /grant 'SYSTEM:F' /grant '*S-1-5-32-544:F' | Out-Null
