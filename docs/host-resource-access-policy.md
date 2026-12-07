@@ -16,11 +16,18 @@ also receiving unrestricted run access.
 
 Of the presets, only `owner` includes it (Casey's decision, 2026-12-07): the owner already
 sees every run, and the load on the daemon's own machine is what it weighs before launching
-more. The local bootstrap credential the desktop app uses is issued from the owner preset at
-each daemon start, so the app sees it without a separate grant; an owner credential issued
-before this change (an SSH profile's sign-in, say) gets it when it is next issued or renewed.
-`operator`, `viewer` and `client` do not include it: those credentials, Cal's service
-principal among them, need an explicit `orrery auth issue --permission host.telemetry.read`.
+more. Only a credential *issued* from the owner preset from now on holds it:
+
+- The local bootstrap credential is issued afresh from the owner preset at each daemon start,
+  so the desktop app's connection to its own daemon has it after that daemon restarts.
+- `orrery auth issue <principal> --preset owner` issues a credential that has it.
+- `orrery auth rotate` keeps an existing credential's stored permission list, so rotating an
+  owner credential issued before this change does **not** add it. Issue a new one instead.
+- The app's SSH profile sign-ins issue `client` (or `viewer`) credentials, so a remote
+  machine reached through a profile does not offer the read to the app.
+
+`operator`, `viewer` and `client` do not include it. Those credentials, Cal's service
+principal among them, need one issued with an explicit `--permission host.telemetry.read`.
 Existing records remain explicit lists; there is no migration, wildcard expansion or owner
 fallback. Releases from 0.8.0 on already know the permission, so a credentials file that
 names it still loads after a downgrade. Only token-authenticated composition with persistent
