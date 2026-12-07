@@ -201,6 +201,7 @@ class HolderWatch {
     }
   }
 
+  /** Never throws: whatever it cannot read is `unknown`, so the typed timeout always reaches the caller. */
   async evidence(path: string): Promise<LockHolderEvidence> {
     const now = performance.now();
     const watchedMs = Math.round(now - this.since);
@@ -208,7 +209,11 @@ class HolderWatch {
     if (this.token === undefined) return unknown;
     let raw: { pid?: unknown; host?: unknown; domain?: unknown; beat?: unknown };
     try {
-      raw = JSON.parse(await readFile(join(path, this.token), "utf8")) as typeof raw;
+      const decoded: unknown = JSON.parse(await readFile(join(path, this.token), "utf8"));
+      // Only a plain object is a holder record; anything else (null, a number, an array) is
+      // malformed and stays unknown evidence.
+      if (!isRecord(decoded)) return { ...unknown, token: this.token };
+      raw = decoded;
     } catch {
       return { ...unknown, token: this.token };
     }
@@ -235,6 +240,9 @@ class HolderWatch {
     };
   }
 }
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const TOKEN = /^owner\.\d+\.[a-f0-9-]+\.json$/;
 const DEFAULT_TIMEOUT_MS = 60_000;
@@ -314,10 +322,15 @@ export async function withFileLock<T>(
   // host or pid namespace) can still see that we are alive. It is evidence for a person, never
   // a lease: no contender takes a lock because a heartbeat stopped. A touch that finds the token
   // gone (recovered by hand) is ignored here; `stillHeld` is what refuses the commit.
-  let touching: Promise<void> = Promise.resolve();
+  // At most one touch is in flight: a tick that finds one still running (a slow filesystem) is
+  // skipped, so touches never queue up and release waits for at most that one.
+  let touching: Promise<void> | undefined;
   const beat = setInterval(() => {
+    if (touching) return;
     const now = new Date();
-    touching = touching.then(() => utimes(join(path, token), now, now).catch(() => undefined));
+    touching = utimes(join(path, token), now, now)
+      .catch(() => undefined)
+      .finally(() => (touching = undefined));
   }, LOCK_HEARTBEAT_MS);
   beat.unref();
   try {
@@ -349,7 +362,10 @@ async function removeDeadOwner(path: string, options: FileLockOptions): Promise<
     const token = names[0]!;
     let raw: Partial<LockHolder> & { host?: string; domain?: unknown; machine?: unknown };
     try {
-      raw = JSON.parse(await readFile(join(path, token), "utf8")) as typeof raw;
+      const decoded: unknown = JSON.parse(await readFile(join(path, token), "utf8"));
+      // A record that is not a plain object names no holder: fail closed, never throw.
+      if (!isRecord(decoded)) return false;
+      raw = decoded;
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
       // A token torn by a power loss (often zero bytes: its data never reached the disk) names

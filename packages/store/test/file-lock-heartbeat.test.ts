@@ -155,6 +155,26 @@ describe("what a contender reports when it times out", () => {
     expect(await readFile(token, "utf8")).toBe(bytes);
   }, 15_000);
 
+  it.each([
+    ["null", "null"],
+    ["a number", "42"],
+    ["an array", "[1]"],
+    ["a string", '"holder"'],
+  ])(
+    "a holder record that is %s stays unknown evidence and still times out with the typed error",
+    async (_name, bytes) => {
+      const lock = await lockDir();
+      await mkdir(lock);
+      const token = join(lock, "owner.7.0b5e55ed-0000-4000-8000-000000000103.json");
+      await writeFile(token, bytes);
+      await expect(withFileLock(lock, async () => "written", { timeoutMs: 20 })).rejects.toMatchObject({
+        code: "STORE_LOCK_TIMEOUT",
+        details: { holder: { where: "unknown", heartbeat: "none" } },
+      });
+      expect(await readFile(token, "utf8")).toBe(bytes);
+    },
+  );
+
   it("an empty lock directory names no holder", async () => {
     const lock = await lockDir();
     await mkdir(lock);
