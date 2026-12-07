@@ -32,6 +32,8 @@ import { ConnectionRefusal } from "./connection-target.js";
 const CONNECTION_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 /** In a staging slot's name. A connection id never has a dash run (`profileIdFor`), so never this. */
 const STAGED = "--staged-";
+/** A staging slot's file, exactly: a 1-40 character id prefix, the marker, 8 hex digits. */
+const STAGED_FILE = /^[a-z0-9][a-z0-9-]{0,39}--staged-[0-9a-f]{8}\.credential$/;
 
 /** A daemon endpoint that may carry a saved credential: HTTPS, nothing secret in the URL. */
 export function httpsEndpoint(value: string): string {
@@ -110,7 +112,8 @@ export class HttpsConnections {
     // Staging slots an import left behind when the app stopped mid-import: never a live credential.
     try {
       for (const name of readdirSync(join(deps.dir, "credentials")))
-        if (name.includes(STAGED)) rmSync(join(deps.dir, "credentials", name), { force: true });
+        if (STAGED_FILE.test(name) && !this.get(name.slice(0, -".credential".length)))
+          rmSync(join(deps.dir, "credentials", name), { force: true });
     } catch {
       // No credentials yet.
     }
