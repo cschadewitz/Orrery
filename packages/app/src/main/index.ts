@@ -48,6 +48,7 @@ import {
 } from "@orrery/protocol";
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
 import { RemoteProfiles } from "./remote-profiles.js";
+import { HttpsConnections } from "./https-connections.js";
 import { AgentSignIns } from "./agent-sign-ins.js";
 import { ServerUpdater } from "./server-update.js";
 import { isUpdateAction, prepareDrafts } from "./update-ipc.js";
@@ -293,6 +294,19 @@ const remoteProfiles = new RemoteProfiles({
     const approval: LoginApprovalView = { profileId, host: new URL(url).host };
     for (const win of BrowserWindow.getAllWindows())
       if (!win.isDestroyed()) win.webContents.send("orrery:profiles.loginApproval", approval);
+  },
+});
+
+/**
+ * Saved HTTPS connections (#1646): a daemon's https URL and the credential issued for this app,
+ * sealed like a profile's. Only with the `tailnet-hosts` flag, like the ingress they reach.
+ */
+const httpsConnections = new HttpsConnections({
+  dir: join(app.getPath("userData"), "https-daemons"),
+  cipher: safeStorage,
+  inUse: (connection) => {
+    const target = workspace.connectionTarget;
+    return target.source === "saved" && !target.profile && target.url === connection.url;
   },
 });
 
@@ -1221,6 +1235,12 @@ const workspace = new Workspace({
     return id && remoteProfiles.get(id) ? id : undefined;
   })(),
   openProfile: (id) => remoteProfiles.open(id),
+  urlCredential: async (url) => (tailnetEnabled() ? httpsConnections.credentialFor(url) : undefined),
+  savedUrlHasCredential: (() => {
+    const url = preferences.read().daemonUrl;
+    const saved = url && tailnetEnabled() ? httpsConnections.byUrl(url) : undefined;
+    return saved ? httpsConnections.list().some((view) => view.id === saved.id && view.hasCredential) : false;
+  })(),
   onParked: () => refreshFleet(),
   onTarget: (target) => {
     // The first verified hello enriches the current epoch. It must not erase alerts
@@ -1671,6 +1691,55 @@ ipcMain.handle("orrery:profiles.useAutomaticSignIn", (_event, id: unknown) =>
     });
   }),
 );
+/* Saved HTTPS connections (#1646): only with the `tailnet-hosts` flag. Connecting to one is
+   `daemon.connect` with its URL; the credential is found by that URL in main. */
+function httpsResult<T>(run: () => T | Promise<T>): Promise<ProfileResult<T>> {
+  return profileResult(() => {
+    if (!tailnetEnabled()) throw new ConnectionRefusal("Saved HTTPS connections need the tailnet-hosts flag.");
+    return run();
+  });
+}
+ipcMain.handle("orrery:https.list", () => (tailnetEnabled() ? httpsConnections.list() : []));
+ipcMain.handle("orrery:https.save", (_event, input: unknown) =>
+  httpsResult(() => appWriters.run(() => httpsConnections.save(input))),
+);
+ipcMain.handle("orrery:https.remove", (_event, id: unknown) =>
+  httpsResult(() =>
+    appWriters.run(() => {
+      httpsConnections.remove(ProfileIdSchema.parse(id));
+      return null;
+    }),
+  ),
+);
+ipcMain.handle("orrery:https.forgetCredential", (_event, id: unknown) =>
+  httpsResult(() => appWriters.run(() => httpsConnections.forgetCredential(ProfileIdSchema.parse(id)))),
+);
+/** Main reads the file the person picks; the token goes from disk to the keychain slot only. */
+ipcMain.handle("orrery:https.importCredential", (event, id: unknown) =>
+  httpsResult(async () => {
+    // The picker can stay open while the connection is edited or removed: the ticket makes
+    // the write refuse unless it is still the same connection, at the same URL.
+    const ticket = httpsConnections.ticket(ProfileIdSchema.parse(id));
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const options: Electron.OpenDialogOptions = {
+      title: "Import daemon credential",
+      buttonLabel: "Import",
+      properties: ["openFile"],
+    };
+    const picked = await (window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options));
+    const path = picked.canceled ? undefined : picked.filePaths[0];
+    if (!path) return null;
+    let token: string;
+    try {
+      if (statSync(path).size > 8192) throw new Error("too large");
+      token = readFileSync(path, "utf8");
+    } catch {
+      throw new ConnectionRefusal("That file could not be read as a daemon credential.");
+    }
+    return appWriters.run(() => httpsConnections.importCredential(ticket, token));
+  }),
+);
+
 /**
  * Set up the profile's machine as a managed Orrery server (#881), at this app's own version. The
  * setup and the adapter it installs are this build's own files: shipped beside app.asar, or
