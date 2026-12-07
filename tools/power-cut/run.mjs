@@ -117,6 +117,10 @@ await boot("prepare", rawDisk(data), async () => {
      # A home for the store on the data disk, private to orrery like a profile folder (the
      # first-run boundary refuses ancestors that other accounts may change; a data drive's root
      # is the one exception it allows, as Windows creates it).
+     # Format-Volume leaves the root owned by NETWORK SERVICE (the storage service formats it),
+     # which the boundary does not trust as an owner; Disk Management and format.exe leave
+     # Administrators, as here.
+     icacls.exe D:\\ /setowner '*S-1-5-32-544' | Out-Null
      New-Item -ItemType Directory -Path D:\\home | Out-Null
      icacls.exe D:\\home /inheritance:r /grant:r 'orrery:(OI)(CI)F' 'SYSTEM:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
      Add-MpPreference -ExclusionPath 'D:\\'
