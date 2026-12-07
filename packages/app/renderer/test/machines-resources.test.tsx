@@ -148,6 +148,19 @@ describe("resources on the Machines surface (#492)", () => {
     expect(within(focused()).getByText(/^Last known reading/)).toBeTruthy();
   });
 
+  it("clears the reading when the daemon refuses the credential, on the same machine", async () => {
+    offer();
+    await renderSurface();
+    expect(rows()[0]).toMatch(/^CPU/);
+    fake.fail("operator.hostResources", { code: "AUTH_FORBIDDEN", message: "not permitted" });
+    await act(async () => {
+      fireEvent.click(within(focused()).getByRole("button", { name: "Check again" }));
+    });
+    expect(within(focused()).queryByRole("list", { name: "Resources" })).toBeNull();
+    expect(within(focused()).queryByText(/^Last known reading/)).toBeNull();
+    expect(within(focused()).getByText(/did not answer with a reading/)).toBeTruthy();
+  });
+
   it("drops a reply that lands after another daemon was focused", async () => {
     offer();
     const cpu = (ratio: number): HostResourceSnapshot => {

@@ -7,7 +7,8 @@
  * - **Bounded reads.** One read when the surface opens or the connection moves, then one every
  *   ten seconds while the window is visible and the connection is live, and when the person
  *   asks. The daemon samples no more than every five seconds and refuses a read inside that,
- *   which keeps the last reading on screen, marked as such.
+ *   which keeps the last reading on screen, marked as such. A refusal of authority (an
+ *   `AUTH_*` error) is not transient: it clears the reading, even on the same machine.
  * - **A reading belongs to the authority that received it.** Keyed like `use-pools.ts`: the
  *   connection epoch, the subscription generation and the app's grant. A new key drops what was
  *   read under the old one in the same render, and a reply is kept only if its key is still
@@ -17,7 +18,12 @@
  *   monotonic clock, so a reading that is not refreshed turns stale instead of looking current.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { advanceResourceSnapshot, type HostResourceSnapshot, type ResourceSnapshotProvenance } from "@orrery/protocol";
+import {
+  AUTH_ERROR_CODES,
+  advanceResourceSnapshot,
+  type HostResourceSnapshot,
+  type ResourceSnapshotProvenance,
+} from "@orrery/protocol";
 import type { DaemonConnectionBridge } from "../../../src/daemon-connection.js";
 import { useAuthority, useConnection, useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { ageResourceSnapshot } from "../resources/resource-model.js";
@@ -102,6 +108,12 @@ export function useHostResources(bridge: DaemonConnectionBridge): HostResourcesR
           if (currentKey(bridge) !== asked) return;
           if (!result?.ok) {
             setFailed(true);
+            // Refused authority shows nothing: what was read before the refusal is not kept as
+            // "last known". Only a transient failure (no answer, busy, timeout) keeps it.
+            if (result && (AUTH_ERROR_CODES as readonly string[]).includes(result.error.code)) {
+              heldRef.current = undefined;
+              setHeld(undefined);
+            }
             return;
           }
           const previous = heldRef.current?.key === asked ? heldRef.current : undefined;
