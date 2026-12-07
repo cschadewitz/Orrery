@@ -78,17 +78,20 @@ Orrery has not verified that the judge's decisions or advice reach you in a Code
 
 - With Codex's experimental hook (`nativeToolHook: experimental`), a call Orrery would ask you about is blocked, because Codex cannot pause a call for a person from a hook. No ask is shown, so there is nothing for the judge's advice to go with.
 - In Codex's default adapter mode, Codex's own review decides its approval requests. That review is a separate model call, not Orrery's judge, and it does not hand the decision to Orrery's ask.
-- On the experimental app-server driver (`driver: codex-app-server`, refused for sessions until it is qualified), Orrery's ask is reached, the judge advises on commands, and with `networkHosts` on it also advises on the network access a command ask carries, when the command itself is already allowed (you still decide). With `elicitations` or `incomingPrompts` on it also advises on an MCP server's form or a delegated run's task, never answering either. A session that asks for the judge on edits, MCP calls, outside paths or plans is refused. See [Codex through its app-server](agents/codex-app-server.md).
+- On the experimental app-server driver (`driver: codex-app-server`, refused for sessions unless the experimental `codex-app-server` feature is on), Orrery's ask is reached, the judge advises on commands, and with `networkHosts` on it also advises on the network access a command ask carries, when the command itself is already allowed (you still decide). With `elicitations` or `incomingPrompts` on it also advises on an MCP server's form or a delegated run's task, never answering either. A session that asks for the judge on edits, MCP calls, outside paths or plans is refused. See [Codex through its app-server](agents/codex-app-server.md).
 
 Opting Codex in to the hook is not evidence that the judge is available for it. Orrery adds no other route and loosens no approval to fill this gap.
 
 ## Claude through the Claude Agent SDK
 
-On the experimental `driver: claude-agent-sdk` route (held on its feature branch) the judge is
-not asked. Claude reads files itself there, so there is no read Orrery performs for the judge to
-allow, and every call your rules ask about goes to the run's configured answerer (a person in
-the app, or the client that started the run), never to the judge. See
-[agents/claude-agent-sdk.md](agents/claude-agent-sdk.md).
+On the experimental `driver: claude-agent-sdk` route (off unless the experimental
+`claude-agent-sdk` feature is on) Claude reads files itself, so there is no read Orrery performs
+for the judge to allow. With the experimental kinds below turned on and granted, the judge's view
+of a fetch, an MCP call, an edit, a command, an outside path, a plan, a form or a delegated task
+is shown as advice, and the run's configured answerer (a person in the app, or the client that
+started the run) still decides. The one thing the judge can allow there is a sandboxed command's
+connection to one network host, which Claude Code's sandbox then enforces (`networkHosts`). See
+[The judge on this route](agents/claude-agent-sdk.md#the-judge-on-this-route).
 
 ## Turning it off
 
