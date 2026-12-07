@@ -111,10 +111,10 @@ async function fixture(mount = true, mode: "token" | "loopback-unauthenticated" 
 }
 
 describe("injected daemon resource transport boundary", () => {
-  it("discovers a read-only mount only with its explicit grant, including through hello", async () => {
+  it("discovers a read-only mount only with the grant (explicit or the owner preset's), including through hello", async () => {
     const f = await fixture();
     for (const credential of [f.viewer, f.owner, f.host]) {
-      const allowed = credential === f.host;
+      const allowed = credential !== f.viewer;
       const hello = ResponseMessageSchema.parse(
         (await f.rpc(credential.token, "hello", { client: "test", protocol: PROTOCOL_VERSION })).body,
       );
@@ -181,7 +181,7 @@ describe("injected daemon resource transport boundary", () => {
     for (const token of [undefined, "bad-token", f.host.token]) {
       expect((await f.rpc(token, "operator.hostResources", { invalid: "SECRET" })).status).toBe(401);
     }
-    for (const token of [f.viewer.token, f.owner.token]) {
+    for (const token of [f.viewer.token]) {
       const response = await f.rpc(token, "operator.hostResources", { invalid: "SECRET" });
       expect(response.body).toMatchObject({ ok: false, error: { code: "AUTH_FORBIDDEN" } });
       expect(JSON.stringify(response)).not.toContain("SECRET");

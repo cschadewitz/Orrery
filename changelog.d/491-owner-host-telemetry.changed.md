@@ -1,0 +1,1 @@
+- **auth:** the `owner` preset now includes `host.telemetry.read`, so the desktop app's own connection and owner sign-ins can read the daemon machine's resources; `operator`, `viewer` and `client` credentials still need an explicit grant (#491).

@@ -1,9 +1,9 @@
-# Host-resource read access proposal (#491)
+# Host-resource read access policy (#491)
 
 **Policy for the mounted read.** Since #490's production mount, `orrery serve` with token
 authentication installs one on-demand collector for its own machine and offers this
 operation to credentials that hold `host.telemetry.read`. A `--unauthenticated-loopback`
-daemon never mounts it. Mounting grants nobody anything: see the presets below.
+daemon never mounts it.
 
 ## Two independent authorities
 
@@ -12,12 +12,19 @@ of the connected daemon's OS-visible machine. It reveals aggregate activity outs
 caller's runs. It does not authorize reading those runs, enumerating their identifiers,
 or receiving an Orrery-wide workstream count. It is independent of workflow/run scope:
 a restricted service principal can be deliberately granted host telemetry without
-also receiving unrestricted run access. Review must explicitly accept that disclosure.
+also receiving unrestricted run access.
 
-No preset grants this permission, including owner/bootstrap and local compatibility.
-Existing records remain explicit lists; no migration, wildcard expansion, owner fallback,
-or automatic grant to Cal or another credential is introduced. Only token-authenticated
-composition with persistent workspace identity can mount the operation.
+Of the presets, only `owner` includes it (Casey's decision, 2026-12-07): the owner already
+sees every run, and the load on the daemon's own machine is what it weighs before launching
+more. The local bootstrap credential the desktop app uses is issued from the owner preset at
+each daemon start, so the app sees it without a separate grant; an owner credential issued
+before this change (an SSH profile's sign-in, say) gets it when it is next issued or renewed.
+`operator`, `viewer` and `client` do not include it: those credentials, Cal's service
+principal among them, need an explicit `orrery auth issue --permission host.telemetry.read`.
+Existing records remain explicit lists; there is no migration, wildcard expansion or owner
+fallback. Releases from 0.8.0 on already know the permission, so a credentials file that
+names it still loads after a downgrade. Only token-authenticated composition with persistent
+workspace identity can mount the operation.
 
 Caller-visible workstreams additionally require `runs.read` and current run ownership
 and root-workflow visibility. A separately injected trusted source must enumerate only
