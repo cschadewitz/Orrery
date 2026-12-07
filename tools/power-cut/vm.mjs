@@ -244,9 +244,12 @@ export function sshClient({ key, port = 2222, controlDir }) {
     },
     async wait(vm, ms) {
       const until = Date.now() + ms;
+      let lastError = "";
       while (Date.now() < until) {
         if (!vm.running()) throw new Error("the VM stopped while waiting for SSH");
-        if (ps("Administrator", "'ready'", { timeout: 30_000 }).stdout.includes("ready")) {
+        const probe = ps("Administrator", "'ready'", { timeout: 30_000 });
+        lastError = probe.stderr.trim() || `exit ${probe.status}`;
+        if (probe.stdout.includes("ready")) {
           master("Administrator");
           master("orrery");
           await delay(2000);
@@ -255,7 +258,7 @@ export function sshClient({ key, port = 2222, controlDir }) {
         await delay(5000);
       }
       await vm.shoot("no-ssh");
-      throw new Error(`no SSH within ${Math.round(ms / 60000)} min`);
+      throw new Error(`no SSH within ${Math.round(ms / 60000)} min; last attempt: ${lastError}`);
     },
     close() {
       for (const child of masters.values()) child.kill();

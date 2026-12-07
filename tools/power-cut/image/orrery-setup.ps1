@@ -61,9 +61,9 @@ try {
   # Commands sent over SSH run in Windows PowerShell.
   New-Item -Path 'HKLM:\SOFTWARE\OpenSSH' -Force | Out-Null
   Set-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -Value "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-  if (-not (Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue)) {
-    New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 | Out-Null
-  }
+  # QEMU's user network is an unidentified (Public) network; allow SSH on every profile.
+  Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+  New-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -DisplayName 'OpenSSH Server (sshd)' -Profile Any -Enabled True -Direction Inbound -Protocol TCP -Action Allow -LocalPort 22 | Out-Null
   Start-Service sshd
 
   New-Item -ItemType Directory -Path 'C:\orrery' -Force | Out-Null
@@ -74,6 +74,9 @@ try {
   cscript.exe //NoLogo "$env:SystemRoot\System32\slmgr.vbs" /ato
   cscript.exe //NoLogo "$env:SystemRoot\System32\slmgr.vbs" /xpr
   'ok' | Set-Content -Path 'C:\orrery-setup.done' -Encoding ascii
+  $adapters = (Get-NetAdapter | ForEach-Object { "$($_.Name)=$($_.Status)/$($_.InterfaceDescription)" }) -join '; '
+  $address = (Get-NetIPAddress -AddressFamily IPv4 | ForEach-Object { $_.IPAddress }) -join ','
+  Report "ORRERY-NET adapters: $adapters; ipv4: $address; sshd: $((Get-Service sshd).Status)/$((Get-Service sshd).StartType)"
   Report 'ORRERY-SETUP-OK'
 } catch {
   Write-Output "setup failed: $_"

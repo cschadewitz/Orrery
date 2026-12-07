@@ -64,13 +64,14 @@ log(`install finished in ${installMinutes.toFixed(1)} min`);
 const serial = readFileSync(join(work, "install.serial.log"), "utf8");
 if (!serial.includes("ORRERY-SETUP-OK"))
   throw new Error(`orrery-setup.ps1 did not report success on the serial port:\n${serial.slice(-4000)}`);
+log("setup reported", serial.trim());
 
 // Boot once more: SSH must work for both users, and setup must have finished.
 const smoke = await startVm({ name: "smoke", work, os });
 const ssh = sshClient({ key, controlDir: join(work, "ssh") });
 let info;
 try {
-  await ssh.wait(smoke, 15 * 60_000);
+  await ssh.wait(smoke, 8 * 60_000);
   const setupLog = ssh.ps("Administrator", "Get-Content -Raw C:\\orrery-setup.log").stdout;
   writeFileSync(join(work, "orrery-setup.log"), setupLog);
   const done = ssh.ps("Administrator", "Test-Path C:\\orrery-setup.done").stdout.trim();
