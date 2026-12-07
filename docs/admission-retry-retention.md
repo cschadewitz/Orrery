@@ -1,0 +1,115 @@
+# Admission retry journal retention (#399)
+
+The retry journal ([Retry-safe admission](admission-retry.md)) keeps every claim for the
+workspace's lifetime and never reuses a key. This page measures what that costs, then sets
+out how retention will work. Only the measurement ships so far. The two later parts below are
+the plan, to be agreed in review before any code deletes anything.
+
+## Measuring: `orrery store retries`
+
+`orrery store retries` prints a JSON report of the journal (`FileRetryClaimStore.retention()`).
+It reads and changes nothing: it takes no lock, does not finish a pending publication, does not
+create the lookup salt and does not move the discovery cursor. Writers can change the journal
+while it is being measured, so the numbers are an estimate for a person and are never used as
+input to a cleanup.
+
+| Field | What it counts |
+| --- | --- |
+| `catalog` | claims the catalog has allocated (`total`), and whether a publication is pending |
+| `claims` | claims found through their pointers, by `phase`, operation `kind` and, for accepted claims, receipt `state`; a claim that cannot be read counts as `unreadable` |
+| `snapshots.current` | sealed record snapshots that pointers name |
+| `snapshots.superseded` | sealed snapshots nothing reads again: each earlier phase of a claim (claimed, bound) and any snapshot whose publication failed |
+| `keyMappings` | protected idempotency-key mappings, one per keyed claim |
+| `journal` | the public files: pointers, entries, catalog, cursor |
+| `quota` | the configured quotas, and the fullest workspace and principal |
+
+Every file group reports `count`, `bytes` and `allocatedBytes` (`stat.blocks`, 0 where the
+platform reports none).
+
+### What a claim costs
+
+Measured on Linux (ext4, 4 KiB blocks), with 1,000 keyed `run.admit` claims driven through
+claimed, bound and accepted the way the engine does:
+
+| | files per claim | logical bytes per claim | on disk per claim |
+| --- | --- | --- | --- |
+| current snapshot | 1 | ≈ 720 | 4 KiB |
+| superseded snapshots | 2 | ≈ 1,170 | 8 KiB |
+| key mapping | 1 | ≈ 200 | 4 KiB |
+| pointer and entry | 2 | ≈ 165 | 8 KiB |
+| **total** | **6** | **≈ 2.3 KB** | **≈ 24 KiB** |
+
+On disk the count of files matters, not their bytes. At the default quotas a single principal
+(10,000 claims) holds about 240 MiB, and a full workspace (100,000 claims) about 2.4 GiB in
+about 600,000 files. Two of every six files are superseded snapshots. Measuring the 1,000
+claims took about one second.
+
+## Plan
+
+The rules from #399 hold throughout:
+
+- No cleanup runs on its own. Nothing is enabled by an upgrade. Each part is an explicit
+  operator command, with a preview that changes nothing.
+- A key is never released. A replayed key never creates a second admission.
+- Scope, a changed payload, current authorization and ownership are checked after cleanup
+  exactly as before.
+
+### Part 2: reclaim superseded snapshots (no change to what any caller sees)
+
+A superseded snapshot is not referenced by any pointer, by the catalog's pending entry, or by a
+write still in flight. Removing it changes no answer the journal gives. This part needs:
+
+- `ExecutionStore.deleteGeneration`, narrowed so it can remove only
+  `admission-retry-<uuid>` snapshots. Key mappings, the salt and other generations stay
+  write-once.
+- The sweep takes the catalog mutex for its whole pass, so no claim can seal a snapshot without
+  publishing it. Per claim, it takes that claim's operation mutex (`write` seals and publishes
+  under it), rereads the pointer, and removes only the snapshots that pointer does not name.
+- A snapshot whose claim is unknown (sealed under the catalog mutex by a claim that crashed
+  before its pending entry was published) can never gain a pointer. Each claim gets a new
+  operation id, so under the catalog mutex it is safe to remove.
+- Work is bounded (a page of entries per call), with a resumable cursor of its own and counts
+  of what was removed.
+
+This saves about a third of the files and half of the logical bytes. The quotas stay as they are.
+
+### Part 3: tombstones for old, finished claims (the expired-key result)
+
+An eligible claim is replaced by a tombstone that keeps its identity and drops its payload:
+
+- **Eligible**, at first, only for an accepted `run.admit` or `request.submit` whose receipt is
+  `accepted`, whose run or Request has reached a terminal state, and which is older than an age
+  the operator gives (no default). Claims that are claimed, bound, prepared, a recoverable
+  failure or a fence (#883) are never eligible. Revision, continuation and recovery kinds are
+  not eligible either, because their discovery reads the full record.
+- **Tombstone**: operation id, workspace, principal, kind, the receipt's ids (admission, run or
+  Request), and a keyed digest of the canonical command (salted with the journal's lookup salt,
+  so nothing is readable from it). The key mapping stays, so the key is still taken.
+- **Replay of a compacted key**: the caller's current command is authorized first, as now. The
+  same command then gets a typed expired refusal naming the original admission and run, so
+  nothing new is admitted and the caller can find the work. A different command gets
+  `RETRY_CONFLICT` as before. Another principal's or workspace's guess misses the lookup, as now.
+  `admissions.get` and `reconcile` on a compacted id return the same expired refusal after the
+  scope check.
+- **Order per claim**, under the catalog mutex and the claim's operation mutex:
+  1. a write-ahead `compacting` entry in the catalog;
+  2. the sealed tombstone;
+  3. the pointer swap;
+  4. the quota decrement;
+  5. removal of the snapshots;
+  6. clearing the entry.
+
+  A crash at any step leaves the claim either whole or compacted, and the next pass finishes it.
+  Directory fsyncs follow the existing `publish` rules.
+- **Discovery** (`batch`, continuation discovery) skips tombstones.
+- **Quotas**: tombstones no longer count against the claim quotas. That is the operational point
+  of this part. They are counted separately in the report.
+- **Downgrade**: an older Orrery reads a tombstone pointer as an unreadable claim and refuses
+  (`RUN_STATE`). It never treats one as an absent key, so a downgrade fails closed.
+- **Backup and restore**: tombstones live in the same journal directory and protected store as
+  claims, and a whole-store backup carries both. Partial restores stay unsupported.
+
+Two points need a decision before part 3. First, whether the expired refusal is a new error code
+(clients and the protocol would learn it) or `RETRY_CONFLICT` with an `expired` detail. Second,
+whether a tombstone may ever be purged to release its key. #399 says only a separate, explicit,
+irreversible operator action may do that, and this plan leaves it out.

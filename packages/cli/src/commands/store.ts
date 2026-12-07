@@ -9,6 +9,7 @@
  *   store sqlite backup <file>   a consistent copy of the SQLite metadata, taken while it is in use
  *   store sqlite restore <file>  put a backup in place in a store that has no SQLite metadata
  *   store sqlite verify          integrity, sequence gaps and artifact references; exit 1 on a problem
+ *   store retries                measure the admission retry journal (#399); read-only, changes nothing
  *
  * Ordinary startup never converts a store from an older format; it refuses with
  * STORE_FORMAT / CARRYOVER_REQUIRED and points here. `carry-forward` is the explicit, offline
@@ -23,9 +24,11 @@
  */
 import { readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { OrreryError } from "@orrery/core";
+import { admissionRetryFaults, OrreryError } from "@orrery/core";
 import {
   backupSqliteMetadata,
+  FileExecutionStore,
+  FileRetryClaimStore,
   CONVERTED_STORE_SUFFIX,
   convertedSourceChanged,
   convertedStoreDir,
@@ -93,11 +96,26 @@ export async function storeCommand(ctx: CommandContext): Promise<number> {
       else ctx.out(`${storeDir} is already in store format ${outcome.epoch}; nothing to do`);
       return 0;
     }
+    case "retries": {
+      if (ctx.positionals.length > 1)
+        throw new OrreryError("CONFIG_INVALID", "store retries takes no arguments: it only measures");
+      const journal = new FileRetryClaimStore({
+        storeDir,
+        execution: new FileExecutionStore(storeDir),
+        faults: admissionRetryFaults,
+        limits: config.admissionRetry ?? {},
+      });
+      ctx.out(JSON.stringify(await journal.retention(), null, 2));
+      return 0;
+    }
     case "sqlite":
       if (ctx.positionals[1] === "convert") return convertCommand(ctx, { configDir, configFile, raw: config.storeDir });
       return sqliteCommand(ctx, configDir, storeDir);
     default:
-      throw new OrreryError("CONFIG_INVALID", `unknown store subcommand '${sub}' (format | carry-forward | sqlite)`);
+      throw new OrreryError(
+        "CONFIG_INVALID",
+        `unknown store subcommand '${sub}' (format | carry-forward | retries | sqlite)`,
+      );
   }
 }
 
