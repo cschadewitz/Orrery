@@ -251,8 +251,13 @@ describe("concurrent credential imports (#1646)", () => {
     const { id } = connections.save({ name: "Lab", url: URL_A });
     await connections.importCredential(connections.ticket(id), TOKEN);
     writeFileSync(join(dir, "credentials", `${id}--staged-0badf00d.credential`), "leftover");
+    // Only that exact pattern: anything else with the marker in its name is left alone.
+    for (const other of [`${id}--staged-0badf00d.credential.bak`, `${id}--staged-xyz.credential`])
+      writeFileSync(join(dir, "credentials", other), "keep");
     const reopened = new HttpsConnections({ dir, cipher, platform: "darwin" });
-    expect(readdirSync(join(dir, "credentials"))).toEqual([`${id}.credential`]);
+    expect(readdirSync(join(dir, "credentials")).sort()).toEqual(
+      [`${id}--staged-0badf00d.credential.bak`, `${id}--staged-xyz.credential`, `${id}.credential`].sort(),
+    );
     expect((await reopened.credentialFor(URL_A))?.read()).toBe(TOKEN);
   });
 });
