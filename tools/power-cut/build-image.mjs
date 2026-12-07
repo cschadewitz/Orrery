@@ -61,6 +61,9 @@ const install = await startVm({
 await install.waitExit(90 * 60_000);
 const installMinutes = (Date.now() - started) / 60000;
 log(`install finished in ${installMinutes.toFixed(1)} min`);
+const serial = readFileSync(join(work, "install.serial.log"), "utf8");
+if (!serial.includes("ORRERY-SETUP-OK"))
+  throw new Error(`orrery-setup.ps1 did not report success on the serial port:\n${serial.slice(-4000)}`);
 
 // Boot once more: SSH must work for both users, and setup must have finished.
 const smoke = await startVm({ name: "smoke", work, os });

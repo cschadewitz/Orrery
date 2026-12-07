@@ -10,6 +10,13 @@
 $ErrorActionPreference = 'Stop'
 Start-Transcript -Path 'C:\orrery-setup.log' -Force
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+# build-image.mjs reads the outcome from the VM's first serial port.
+function Report([string]$line) {
+  try {
+    $port = [System.IO.Ports.SerialPort]::new('COM1', 115200)
+    $port.Open(); $port.WriteLine($line); $port.Close()
+  } catch { Write-Output "serial: $_" }
+}
 try {
   # No background updates: they compete for the disk and can restart the VM mid-run.
   foreach ($name in 'wuauserv', 'UsoSvc') {
@@ -29,7 +36,7 @@ try {
   Add-MpPreference -ExclusionPath 'C:\orrery' -ErrorAction SilentlyContinue
 
   # The standard user that runs the probe.
-  $bytes = [byte[]]::new(24); [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+  $bytes = [byte[]]::new(24); [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
   $secret = ConvertTo-SecureString ('Aa1!' + [Convert]::ToBase64String($bytes)) -AsPlainText -Force
   New-LocalUser -Name 'orrery' -Password $secret -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
   Add-LocalGroupMember -Group 'Users' -Member 'orrery'
@@ -67,8 +74,10 @@ try {
   cscript.exe //NoLogo "$env:SystemRoot\System32\slmgr.vbs" /ato
   cscript.exe //NoLogo "$env:SystemRoot\System32\slmgr.vbs" /xpr
   'ok' | Set-Content -Path 'C:\orrery-setup.done' -Encoding ascii
+  Report 'ORRERY-SETUP-OK'
 } catch {
   Write-Output "setup failed: $_"
+  Report "ORRERY-SETUP-FAILED: $_ at line $($_.InvocationInfo.ScriptLineNumber)"
   $_ | Out-String | Set-Content -Path 'C:\orrery-setup.failed' -Encoding ascii
 } finally {
   Stop-Transcript
