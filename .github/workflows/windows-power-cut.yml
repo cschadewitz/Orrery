@@ -46,6 +46,9 @@ concurrency:
 env:
   # Windows Server 2025 evaluation ISO, English (US), from the Microsoft Evaluation Center.
   WINDOWS_ISO_URL: https://go.microsoft.com/fwlink/?linkid=2345730&clcid=0x409&culture=en-us&country=us
+  # Build 26100.32230 (2026-01 refresh). When Microsoft replaces the ISO the image build fails
+  # here, naming the new hash; check it comes from the Evaluation Center and update this pin.
+  WINDOWS_ISO_SHA256: 7b052573ba7894c9924e3e87ba732ccd354d18cb75a883efa9b900ea125bfd51
 
 jobs:
   probe:
@@ -161,6 +164,11 @@ jobs:
           echo "ISO from $final"
           ls -l /mnt/power-cut-work/windows.iso
           sha256sum /mnt/power-cut-work/windows.iso | tee /mnt/power-cut-work/windows.iso.sha256
+          actual=$(cut -d' ' -f1 /mnt/power-cut-work/windows.iso.sha256)
+          if [ "$actual" != "$WINDOWS_ISO_SHA256" ]; then
+            echo "::error::The evaluation ISO's SHA-256 is $actual, not the pinned $WINDOWS_ISO_SHA256"
+            exit 1
+          fi
 
       - name: Build the image
         if: steps.cache.outputs.cache-hit != 'true'

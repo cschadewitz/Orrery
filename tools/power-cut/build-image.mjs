@@ -11,7 +11,7 @@
  * 127.0.0.1) and image.json. Screenshots of every boot are kept in <dir>/work/screens.
  */
 import { randomBytes } from "node:crypto";
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -22,7 +22,9 @@ const { values } = parseArgs({ options: { iso: { type: "string" }, out: { type: 
 if (!values.iso || !values.out) throw new Error("usage: build-image.mjs --iso <windows.iso> --out <dir>");
 const out = values.out;
 const work = join(out, "work");
-rmSync(out, { recursive: true, force: true });
+// Empty <dir>, which may be a mount point the runner user owns but cannot remove.
+mkdirSync(out, { recursive: true });
+for (const name of readdirSync(out)) rmSync(join(out, name), { recursive: true, force: true });
 mkdirSync(work, { recursive: true });
 
 // The answer file and setup script go on a second CD; Setup finds autounattend.xml at its root.
