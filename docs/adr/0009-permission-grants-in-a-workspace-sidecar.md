@@ -169,13 +169,21 @@ every later `execute` approved, because the file is re‑read per ask. Three cha
   before the open it must still be an ordinary file with that identity, the open follows no
   final link and neither waits nor takes a terminal (`O_NOFOLLOW`, `O_NONBLOCK`, `O_NOCTTY`
   where the platform has them), and the descriptor's identity and type are compared before a
-  byte is read or written. A new file is bound only on Linux and only when its parent
-  directory exists: the parent is opened as a directory and checked by identity on the
-  descriptor, and the file is created exclusively through `/proc/self/fd/N/name`, which
-  resolves through that open directory as `openat` would; Linux without a usable
-  `/proc/self/fd` refuses a new file. Every other new file is best effort and outside the
-  identity-bound guarantee (#1034): one whose directories must be made first, and any new file
-  on macOS and Windows, where Node has no directory-bound creation. There each directory an
+  byte is read or written. A new file in a directory that exists is bound on Linux. One whose
+  directories must be made first is created the same anchored way on Linux, but recorded
+  `compatibility`, not `bound` (#1034): the directories it makes are checked only for type and
+  device, which does not prove they stay inside the authorized tree. Either way the nearest existing directory is opened as a directory and checked by
+  identity on the descriptor; each missing directory is made through the open directory above
+  it (`/proc/self/fd/N/name`, as `mkdirat` would), opened through that same directory without
+  following a link, and checked on its descriptor to be a directory on the same device; and the
+  file is created exclusively through the last open directory, as `openat` would. No name is
+  looked up from the root once the anchor is checked, so nothing is made outside it. Linux cannot
+  say whether the directory opened is the very one `mkdir` made; one put at that name in the
+  instant between is still a directory at that place under the checked anchor, and a directory
+  made may be moved elsewhere before the file is created in it, which is why such a write is not
+  counted as proof of containment. Linux without a usable `/proc/self/fd` refuses a new file.
+  Every new file on macOS and Windows is best effort and outside the identity-bound guarantee
+  (#1034), since Node has no directory-bound creation there. There each directory an
   effect happens in is checked by identity and physical path just before the effect; a change
   found before the first effect refuses the operation, and one in the instant between a check
   and its effect is found only afterwards, if at all, and then reported as an unknown effect.

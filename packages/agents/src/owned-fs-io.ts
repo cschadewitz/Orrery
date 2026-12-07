@@ -12,15 +12,20 @@
  *   open follows no final link (`O_NOFOLLOW`), never waits (`O_NONBLOCK`) and never takes a
  *   terminal (`O_NOCTTY`), where the platform has them. The descriptor is then checked to be
  *   that same ordinary file before a byte is read or written.
- * - A new file is bound only on Linux, and only when its parent directory exists: the parent
- *   is opened as a directory and checked by identity, and the file is created exclusively
- *   through `/proc/self/fd/N/name`, which the kernel resolves through that open directory, as
- *   `openat` would. Linux without a usable `/proc/self/fd` refuses a new file.
- * - Every other new file is best effort and outside the identity-bound guarantee (#1034): one
- *   whose directories must be made first, and any new file on macOS and Windows, where Node
- *   has no directory-bound creation. Each directory an effect happens in is checked just before
- *   it; a change found before the first effect refuses the operation, one after it (if found
- *   at all) is reported as an unknown effect. Nothing is removed afterwards.
+ * - A new file is bound on Linux, also when directories must be made for it first (#1034).
+ *   The nearest existing directory (the anchor) is opened and checked by identity. Each missing
+ *   directory is made through the open directory above it (`/proc/self/fd/N/name`, as `mkdirat`
+ *   would), then opened through that same directory without following a link, and checked on
+ *   its descriptor to be a directory on the same device (no mount point). The file is finally
+ *   created exclusively through the last open directory. No name is looked up from the root
+ *   after the anchor is checked, so nothing is created outside the checked anchor. Linux cannot
+ *   tell whether the directory opened is the very one `mkdir` made: one put at that name in the
+ *   instant between is still a directory at that place in the checked tree, so the file lands
+ *   where it was authorized either way. Linux without a usable `/proc/self/fd` refuses a new file.
+ * - Every new file on macOS and Windows is best effort and outside the identity-bound guarantee
+ *   (#1034), since Node has no directory-bound creation there. Each directory an effect happens
+ *   in is checked just before it; a change found before the first effect refuses the operation,
+ *   one after it (if found at all) is reported as an unknown effect. Nothing is removed afterwards.
  * - A write that fails once it may have changed something (a truncate, a write, a directory
  *   made) is not "failed": its effect is unknown, and it is not safe to retry as if nothing
  *   happened. Only `OwnedFsFailedWithoutEffect` and `OwnedFsNotDispatched` say nothing changed.
@@ -219,9 +224,15 @@ export async function writeBound(binding: OwnedFsBinding, content: string): Prom
 
 /**
  * How a write of a new file can be carried out, decided before it is authorized and recorded:
- * `bound` on Linux when its parent exists (`writeBound`); `compatibility` when directories
- * must be made first, or on macOS and Windows (`writeCompatibility`, best effort, outside the
- * identity-bound guarantee, #1034); `refused` on Linux without a usable `/proc/self/fd`.
+ * `bound` on Linux when its directory exists (`writeBound`); `compatibility` (`writeCompatibility`,
+ * best effort, outside the identity-bound guarantee, #1034) when directories must be made first,
+ * and on macOS and Windows; `refused` on Linux without a usable `/proc/self/fd`.
+ *
+ * On Linux a new file whose directories must be made first is still created anchored to the
+ * checked directory, each directory made and opened through the one above it. But the
+ * directories it makes are checked only for type and device, which does not prove they stay
+ * inside the authorized tree, so it is recorded as `compatibility`, never as proof (#1034
+ * review, as for SSH hosts in #1032).
  */
 export type OwnedFsWriteMode = "bound" | "compatibility" | "refused";
 
@@ -241,16 +252,23 @@ export function newFileMode(binding: OwnedFsBinding): OwnedFsWriteMode {
 export async function writeCompatibility(binding: OwnedFsBinding, content: string): Promise<void> {
   if (binding.exists || newFileMode(binding) !== "compatibility")
     throw new OwnedFsNotDispatched("the compatibility path is only for a new file the strict path cannot bind");
+  // Linux: anchored to the checked directory all the same, only not counted as proof.
+  if (process.platform === "linux") return createBound(binding, content);
   return createBestEffort(binding, content);
 }
 
 /**
- * Linux, the guaranteed path: the new file's parent exists and was checked. It is opened as a
- * directory, checked by identity on the descriptor, and the file is created exclusively through
- * `/proc/self/fd/N/name`, which the kernel resolves through that open directory, as `openat`
- * would. The file cannot be created anywhere but in the checked directory.
+ * Linux. The anchor (the nearest existing directory) is opened as a
+ * directory and checked by identity on the descriptor. Each missing directory is made through
+ * the open directory above it, as `mkdirat` would, and opened through it without following a
+ * link; its descriptor must show a directory on the anchor's device. The file is created
+ * exclusively through the last open directory (`/proc/self/fd/N/name`, which the kernel
+ * resolves through that descriptor). Nothing is made anywhere but under the checked anchor.
+ * With the directory already there this is the guaranteed (`bound`) path; with directories to
+ * make it is `compatibility`, since those are checked only for type and device (`newFileMode`).
  */
 async function createBound(binding: OwnedFsBinding, content: string): Promise<void> {
+  const missing = missingDirectories(binding);
   let dir: FileHandle;
   try {
     dir = await open(binding.anchor, constants.O_RDONLY | DIRECTORY | NOFOLLOW);
@@ -259,6 +277,12 @@ async function createBound(binding: OwnedFsBinding, content: string): Promise<vo
       throw new OwnedFsNotDispatched("the directory changed before the file was created");
     throw new OwnedFsFailedWithoutEffect(error);
   }
+  // Once a directory is made, no later failure is "no effect".
+  let made = false;
+  const refuse = (reason: string): never => {
+    if (made) throw new Error(`${reason}, after a directory was made for it`);
+    throw new OwnedFsNotDispatched(reason);
+  };
   try {
     const anchor = await dir.stat({ bigint: true });
     if (!anchor.isDirectory() || idOf(anchor) !== binding.identity)
@@ -266,6 +290,39 @@ async function createBound(binding: OwnedFsBinding, content: string): Promise<vo
     // The descriptor must really be reachable as that directory through /proc: else nothing is made.
     if (identityNow(`/proc/self/fd/${dir.fd}`) !== binding.identity)
       throw new OwnedFsFailedWithoutEffect(new Error("the open directory cannot be reached through /proc/self/fd"));
+    for (const name of missing) {
+      const at = `/proc/self/fd/${dir.fd}/${name}`;
+      try {
+        await mkdir(at);
+      } catch (error) {
+        // A mkdir that failed made nothing.
+        if (errorCode(error) === "EEXIST") refuse("a directory appeared before the file was created");
+        if (made) throw error;
+        throw new OwnedFsFailedWithoutEffect(error);
+      }
+      made = true;
+      let next: FileHandle;
+      try {
+        next = await open(at, constants.O_RDONLY | DIRECTORY | NOFOLLOW);
+      } catch (error) {
+        throw new Error("a directory made for the file could not be opened through the directory above it", {
+          cause: error,
+        });
+      }
+      try {
+        const stats = await next.stat({ bigint: true });
+        // A directory on the anchor's device: not a link (O_NOFOLLOW), not a mount point.
+        if (!stats.isDirectory() || stats.dev !== anchor.dev || idOf(stats) === undefined)
+          throw new Error("what was opened in place of a directory made for the file is not that directory");
+        if (identityNow(`/proc/self/fd/${next.fd}`) !== idOf(stats))
+          throw new Error("a directory made for the file cannot be reached through /proc/self/fd");
+      } catch (error) {
+        await next.close();
+        throw error;
+      }
+      await dir.close();
+      dir = next;
+    }
     let handle: FileHandle;
     try {
       handle = await open(
@@ -276,7 +333,8 @@ async function createBound(binding: OwnedFsBinding, content: string): Promise<vo
     } catch (error) {
       // An exclusive create that failed made nothing.
       if (errorCode(error) === "EEXIST" || errorCode(error) === "ELOOP")
-        throw new OwnedFsNotDispatched("a file appeared before it was created");
+        refuse("a file appeared before it was created");
+      if (made) throw error;
       throw new OwnedFsFailedWithoutEffect(error);
     }
     try {
@@ -289,15 +347,25 @@ async function createBound(binding: OwnedFsBinding, content: string): Promise<vo
   }
 }
 
+/** The names of the directories between the anchor and the new file, nearest the anchor first. */
+function missingDirectories(binding: OwnedFsBinding): string[] {
+  const missing: string[] = [];
+  for (let dir = dirname(binding.io); dir !== binding.anchor; dir = dirname(dir)) {
+    if (dirname(dir) === dir)
+      throw new OwnedFsNotDispatched("the file is not under the directory it was authorized for");
+    missing.unshift(basename(dir));
+  }
+  return missing;
+}
+
 /** Whether this process can create through `/proc/self/fd/N/name` (Linux with /proc mounted). */
 function procFdUsable(): boolean {
   return process.platform === "linux" && identityNow("/proc/self/fd") !== undefined;
 }
 
 /**
- * Best effort, outside the identity-bound guarantee (#1034): a new file whose directories must
- * be made first (any platform), or any new file on macOS and Windows, where Node offers no
- * directory-bound creation. Each directory an effect happens in is checked by identity and
+ * Best effort, outside the identity-bound guarantee (#1034): any new file on macOS and Windows,
+ * where Node offers no directory-bound creation. Each directory an effect happens in is checked by identity and
  * physical path just before the effect. A change found before the first effect refuses the
  * operation; one in the instant between a check and its effect may be found only afterwards,
  * if at all, and is then reported as an unknown effect. Nothing is cleaned up.

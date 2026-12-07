@@ -430,7 +430,8 @@ export interface FsAuthorizationRecord {
 
 /**
  * How Orrery carries out an `fs/*` operation (#703): `bound` to the checked file or directory
- * (local), `compatibility` for a new file the strict path cannot bind (best effort, outside the
+ * (local), `compatibility` for a new file the strict path cannot bind: on Linux one whose
+ * directories must be made first, on macOS and Windows any new file (best effort, outside the
  * identity-bound guarantee, #1034), `unbound` on a remote host without the `python3` helper:
  * resolved and contained on the host over SFTP, but not bound to a file's identity, or compared
  * as written on a host with no SFTP subsystem (#1032). A remote host whose helper runs is

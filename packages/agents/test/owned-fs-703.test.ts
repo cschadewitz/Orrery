@@ -706,7 +706,7 @@ describe("authority and identity survive the wait for the record (#703 review)",
     expect(await readFile(file, "utf8")).toBe("someone else's");
   });
 
-  it("creates a new file needing directories by the compatibility path, recorded as such", async () => {
+  it("creates a new file needing directories, recorded as compatibility, never bound (#1034)", async () => {
     const dir = await workspace();
     const file = join(dir, "src", "deep", "er", "new.ts");
     const records: FsOperationRecord[] = [];
