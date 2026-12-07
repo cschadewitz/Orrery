@@ -351,3 +351,21 @@ when it touched an entry they can see: a shared entry, or one of their own perso
 another person's own entry (an add, a pin, a replacement, a forget or its purge) is not sent to
 them at all, so they do not learn that it happened or when. The daemon decides this from the
 entries' owners, which never go on the wire.
+
+### Older clients and daemons
+
+Within protocol 2, both directions keep working (docs/UPDATING.md, "Protocol compatibility
+window"):
+
+- An older client (a desktop or CLI from before 2.15) talking to a daemon with project memory on
+  never calls the memory methods. A store-wide subscription it opens is still sent
+  `memory.changed`; such a client does not know the method and drops it, and its run
+  notifications carry on. Checked with the shipped 0.8.2 desktop client against a 2.76 daemon.
+- A newer client talking to a daemon from before 2.15, or one with the flag off, finds no
+  `memory.*` in `hello.methods`. `orrery memory` then says the daemon keeps no project memory and
+  sends nothing after `hello`; the app shows no memory section and never asks for a digest.
+
+`packages/cli/test/memory-serve-e2e-1397.test.ts` runs the whole path through a real
+`orrery serve`: an entry stated with `orrery memory add` reaches the next session's prompt in
+scope (a grandchild run included), a bounded client's run gets shared entries only, and after
+`orrery memory forget` the entry is gone from the next prompt.
