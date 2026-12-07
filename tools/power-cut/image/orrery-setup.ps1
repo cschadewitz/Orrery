@@ -40,6 +40,11 @@ try {
   $secret = ConvertTo-SecureString ('Aa1!' + [Convert]::ToBase64String($bytes)) -AsPlainText -Force
   New-LocalUser -Name 'orrery' -Password $secret -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
   Add-LocalGroupMember -Group 'Users' -Member 'orrery'
+  # Log on once to create the profile, where sshd's default config looks for the user's keys.
+  $credential = [pscredential]::new('orrery', $secret)
+  Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', 'exit' -Credential $credential -LoadUserProfile -WorkingDirectory 'C:\' -Wait -WindowStyle Hidden
+  $profilePath = (Get-CimInstance Win32_UserProfile | Where-Object { $_.SID -eq (Get-LocalUser orrery).SID.Value }).LocalPath
+  if (-not $profilePath) { throw 'the profile of orrery was not created' }
 
   # OpenSSH server ships with Windows Server 2025; install it only if this build lacks it.
   $capability = Get-WindowsCapability -Online -Name 'OpenSSH.Server*' | Select-Object -First 1
@@ -50,14 +55,14 @@ try {
   Stop-Service sshd
   $ssh = Join-Path $env:ProgramData 'ssh'
   $key = Get-Content -Raw -Path (Join-Path $here 'orrery-test-key.pub')
-  foreach ($file in 'administrators_authorized_keys', 'orrery_authorized_keys') {
-    $path = Join-Path $ssh $file
-    Set-Content -Path $path -Value $key -Encoding ascii
-    icacls.exe $path /inheritance:r /grant 'SYSTEM:F' /grant '*S-1-5-32-544:F' | Out-Null
-  }
-  icacls.exe (Join-Path $ssh 'orrery_authorized_keys') /grant 'orrery:R' | Out-Null
-  $config = Join-Path $ssh 'sshd_config'
-  Add-Content -Path $config -Encoding ascii -Value "`r`nMatch User orrery`r`n       AuthorizedKeysFile __PROGRAMDATA__/ssh/orrery_authorized_keys`r`n"
+  $path = Join-Path $ssh 'administrators_authorized_keys'
+  Set-Content -Path $path -Value $key -Encoding ascii
+  icacls.exe $path /inheritance:r /grant 'SYSTEM:F' /grant '*S-1-5-32-544:F' | Out-Null
+  # orrery's own key file, private to it as its profile is (orrery, SYSTEM and Administrators).
+  $userSsh = Join-Path $profilePath '.ssh'
+  New-Item -ItemType Directory -Path $userSsh -Force | Out-Null
+  Set-Content -Path (Join-Path $userSsh 'authorized_keys') -Value $key -Encoding ascii
+  icacls.exe $userSsh /setowner orrery /T | Out-Null
   # Commands sent over SSH run in Windows PowerShell.
   New-Item -Path 'HKLM:\SOFTWARE\OpenSSH' -Force | Out-Null
   Set-ItemProperty -Path 'HKLM:\SOFTWARE\OpenSSH' -Name DefaultShell -Value "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"

@@ -84,7 +84,16 @@ try {
          license = ((cscript.exe //NoLogo "$env:SystemRoot\\System32\\slmgr.vbs" /xpr) -join ' ').Trim() } | ConvertTo-Json -Compress`,
     ),
   );
-  const user = ssh.must("orrery", "whoami").trim();
+  const asUser = ssh.ps("orrery", "whoami");
+  if (asUser.status !== 0) {
+    const why = ssh.ps(
+      "Administrator",
+      `Get-WinEvent -LogName OpenSSH/Operational -MaxEvents 15 | Format-List TimeCreated, Message | Out-String -Width 200
+       icacls.exe C:\\Users\\orrery\\.ssh C:\\Users\\orrery\\.ssh\\authorized_keys`,
+    );
+    throw new Error(`SSH as orrery failed: ${asUser.stderr}\n${why.stdout}${why.stderr}`);
+  }
+  const user = asUser.stdout.trim();
   if (!/\\orrery$/i.test(user)) throw new Error(`SSH as orrery ran as ${user}`);
   // Leave the image powered off cleanly.
   ssh.ps("Administrator", "Stop-Computer -Force");
