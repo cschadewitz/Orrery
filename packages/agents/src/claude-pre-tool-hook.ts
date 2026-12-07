@@ -105,8 +105,8 @@ export interface ClaudeHookContext {
   telemetry?: HookTelemetryTarget | undefined;
   /**
    * Orrery's own project memory tools the session was offered (#1398, #1401), by name: each one
-   * the owner opted in to. A call to one is allowed unless a rule refuses it, as the relay that
-   * serves it decides; the policy's default decision does not ask a person about it.
+   * the owner opted in to, which stands in for the policy's default decision: a call to one is
+   * allowed unless a rule that matches it asks or denies, as the relay that serves it decides.
    */
   memoryTools?: string[] | undefined;
 }
@@ -458,9 +458,10 @@ export async function checkClaudePreTool(
 }
 
 /**
- * A call to one of Orrery's memory tools the session was offered: refused only by a rule (or a
- * protected location), never by the policy's default, as the relay decides it (#1398, #1401). It
- * reads nothing and runs nowhere but in Orrery, which checks the call again when it is served.
+ * A call to one of Orrery's memory tools the session was offered (#1398, #1401): the owner's opt-in
+ * stands in for the policy's default decision, so the default never asks a person about it. A rule
+ * that matches the call (or a protected location) decides it as for any tool: ask asks, deny
+ * refuses. Orrery decides the call the same way again where it serves it.
  */
 async function checkMemoryToolCall(
   context: ClaudeHookContext,
@@ -478,12 +479,9 @@ async function checkMemoryToolCall(
       ...(context.protectedPaths ? { protectedPaths: context.protectedPaths } : {}),
     },
   );
-  const refused = explained.decision === "deny" && explained.basis !== "default";
-  return {
-    decision: refused ? "deny" : "allow",
-    reason: refused && explained.basis === "protected" ? "protected" : "policy",
-    toolCall,
-  };
+  // The opt-in stands in for the policy's default only: a matching rule decides as for any tool.
+  if (explained.basis === "default") return { decision: "allow", reason: "policy", toolCall };
+  return { decision: explained.decision, reason: explained.basis === "protected" ? "protected" : "policy", toolCall };
 }
 
 /** Where a call that is already in ACP shape runs, and the ids it is recorded under. */

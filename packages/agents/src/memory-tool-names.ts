@@ -10,7 +10,7 @@ export const ORRERY_MEMORY_SERVER = "orrery-memory";
  * The local tools Orrery itself allows by default, each offered only once the owner opted in to it:
  * project memory search (#1398, `memory.search`), and marks and proposals (#1401,
  * `memory.marks`). Exactly these tools on exactly this server: any other local tool is decided by
- * Orrery's policy like a configured server's, and an explicit deny still refuses these.
+ * Orrery's policy like a configured server's, and a rule that asks about or denies one of these still decides it.
  */
 export const ORRERY_MEMORY_TOOLS = ["memory_search", "memory_mark", "memory_propose"] as const;
 export const ORRERY_MEMORY_SEARCH = { server: ORRERY_MEMORY_SERVER, tool: "memory_search" } as const;

@@ -100,6 +100,22 @@ describe("the pre-tool hook", () => {
     expect((await checkClaudePreTool(offered, call("mcp__other__memory_search"))).decision).toBe("ask");
   });
 
+  it("asks about it when a rule that matches it asks, whatever the default", async () => {
+    for (const fallback of [undefined, "allow", "deny"] as const)
+      expect(
+        await checkClaudePreTool(
+          context({
+            memoryTools: ["memory_search"],
+            permissions: {
+              ...(fallback ? { default: fallback } : {}),
+              rules: [{ match: { kind: "other", titlePattern: "^orrery-memory: memory_search$" }, decision: "ask" }],
+            },
+          }),
+          call("mcp__orrery-memory__memory_search"),
+        ),
+      ).toMatchObject({ decision: "ask", reason: "policy" });
+  });
+
   it("allows it under an explicit default deny, and refuses it by a rule that denies it", async () => {
     expect(
       (

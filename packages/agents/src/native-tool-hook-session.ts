@@ -823,7 +823,7 @@ export interface NativeToolHookSessionOptions {
   workspaceCwd: string;
   additionalDirectories?: readonly string[] | undefined;
   protectedPaths?: ProtectedPaths | undefined;
-  /** Orrery's own memory tools the session is offered (#1398, #1401), allowed unless a rule refuses them. */
+  /** Orrery's own memory tools the session is offered (#1398, #1401), allowed unless a rule asks about or denies them. */
   memoryTools?: readonly string[] | undefined;
   /** A directory only Orrery uses, protected from agents; the context file is written here. */
   contextDir: string;

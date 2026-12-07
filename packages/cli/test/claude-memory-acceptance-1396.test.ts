@@ -24,7 +24,8 @@
  * - `memory_mark` lands on the run's event log with its step and does not become a note; marks
  *   over the per-turn bound are refused as tool errors and the turn goes on (#1401);
  * - under the shipped default policy the memory tools are in the model's tool list and run without
- *   asking anyone; a rule that denies one still refuses it (#1398, #1401);
+ *   asking anyone; a rule that asks about one still puts it to a person, and a rule that denies
+ *   one still refuses it (#1398, #1401);
  * - the public run view and the step's record hold entry ids and the brief's hash, never a note's
  *   text; a run that waited while memory changed takes the same route, each step's turn records
  *   the brief it was sent, and a forgotten note leaves only its id and the hash (#1396);
@@ -458,6 +459,7 @@ async function startDaemon(opts: {
       await writeFile(join(wf, "plain.yaml"), workflowYaml("plain", "claude-plain", opts.prompt));
       await writeFile(join(wf, "defaulted.yaml"), workflowYaml("defaulted", "claude-default", opts.prompt));
       await writeFile(join(wf, "denied.yaml"), workflowYaml("denied", "claude-denies", opts.prompt));
+      await writeFile(join(wf, "asked.yaml"), workflowYaml("asked", "claude-asks", opts.prompt));
       await writeFile(join(wf, "routed.yaml"), routedYaml(opts.prompt));
       await writeFile(
         join(dir, "orrery.config.yaml"),
@@ -470,6 +472,13 @@ async function startDaemon(opts: {
             agent("claude-plain", false),
             // The shipped default policy: the agent says nothing about permissions.
             { ...agent("claude-default", true), permissions: undefined },
+            {
+              ...agent("claude-asks", true),
+              permissions: {
+                default: "allow",
+                rules: [{ match: { kind: "other", titlePattern: `^${SERVER}: memory_search$` }, decision: "ask" }],
+              },
+            },
             {
               ...agent("claude-denies", true),
               permissions: {
@@ -606,6 +615,36 @@ describe.skipIf(ADAPTER === undefined || LIVE_KEY !== undefined)(
       const decided = events.filter((e) => e.type === "agent.permission").map((e) => e.payload?.["decision"]);
       expect(decided).toContain("allow:orrery-memory");
       expect(decided.filter((d) => String(d).startsWith("ask"))).toEqual([]);
+    }, 300_000);
+
+    it("puts a memory tool to a person when a rule asks about it", async () => {
+      model.exchanges.length = 0;
+      model.script.splice(
+        0,
+        model.script.length,
+        { tool: SEARCH, input: { query: "release codename" } },
+        { tool: MARK, input: { label: "still-marks" } },
+        { text: "done" },
+      );
+      const runId = await admit(on, "asked");
+      const question = await until("the person's question", async () => {
+        const { inputs } = (await call(on, "inputs.list", { runId })) as {
+          inputs: { id: string; kind: string; question: string; live?: { target: unknown } }[];
+        };
+        return inputs.find((i) => i.kind === "permission");
+      });
+      expect(question.question).toBe(`${SERVER}: memory_search`);
+      await call(on, "inputs.answer", {
+        requestId: question.id,
+        runId,
+        optionId: "reject",
+        ...(question.live ? { live: question.live.target } : {}),
+      });
+      const { view, events } = await settle(on, runId);
+      expect((view.run as { status: string }).status, JSON.stringify(view.run)).toBe("succeeded");
+      // Refused by the person: the search never ran. The mark, which no rule asks about, did.
+      expect(everything(model.exchanges)).not.toContain(SEARCH_ONLY);
+      expect(events.filter((e) => e.type === "agent.memory.marked")).toHaveLength(1);
     }, 300_000);
 
     it("still refuses a memory tool a rule denies", async () => {
