@@ -53,7 +53,8 @@ its text.
 Searching is a separate way for memory to reach an agent, so it is off until the owner sets
 `memory.search: true`. A run gets it only when the settings it was admitted under and the live
 ones both turn it on, and each call checks again: turned off since, a call answers that search
-is off. With it on, an agent that takes the MCP servers Orrery relays to it (Claude Code today) is
+is off. With it on, an agent that takes the MCP servers Orrery relays to it (today Claude Code
+with `nativeToolHook: experimental`; without the hook its session still gets the brief) is
 given Orrery's own `memory_search` tool, on a server named `orrery-memory`. It takes `query` (1 to 500
 characters) and an optional `limit` (1 to 20, 8 by default). It searches exactly what the step's
 brief could draw on: the same run, the same place, active entries, private ones only where
@@ -66,8 +67,12 @@ seconds.
 - A call is answered only in the session's live turn, and each call is recorded on the step as
   an `agent.permission` event titled `orrery-memory: memory_search`.
 - Opting in is what allows it: a default of `ask` or `deny` in the agent's permission policy
-  does not stop it. An explicit rule that denies `orrery-memory: memory_search` does, read at the
-  call and again just before it is answered. This exception is for exactly that server and tool;
+  does not stop it, at Claude Code's own permission ask, at Orrery's pre-tool hook or where
+  Orrery serves the call, so a run never waits on a person for it. An explicit rule that denies
+  `orrery-memory: memory_search` does, read at each of those points.
+- Claude Code otherwise defers MCP tools behind its `ToolSearch` tool, which the default policy
+  asks a person about. In a session given these tools Orrery sets `ENABLE_TOOL_SEARCH=false`, so
+  they are in the model's tool list from the start. This exception is for exactly that server and tool;
   any other tool Orrery serves itself is decided by the policy like a configured server's.
 - A search that fails or runs out of time answers a tool error. The turn goes on.
 - Codex, Gemini and other agents Orrery does not relay MCP servers for are not given the tool, and

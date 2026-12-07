@@ -823,6 +823,8 @@ export interface NativeToolHookSessionOptions {
   workspaceCwd: string;
   additionalDirectories?: readonly string[] | undefined;
   protectedPaths?: ProtectedPaths | undefined;
+  /** Orrery's own memory tools the session is offered (#1398, #1401), allowed unless a rule refuses them. */
+  memoryTools?: readonly string[] | undefined;
   /** A directory only Orrery uses, protected from agents; the context file is written here. */
   contextDir: string;
   /** The runtime and the hook program, both absolute. No program: the session is refused. */
@@ -1154,6 +1156,7 @@ export function nativeToolHookSession(opts: NativeToolHookSessionOptions): Nativ
         permissionFiles: [...opts.permissionFiles],
         workspaceCwd: opts.workspaceCwd,
         ...(opts.additionalDirectories?.length ? { additionalDirectories: [...opts.additionalDirectories] } : {}),
+        ...(opts.memoryTools?.length ? { memoryTools: [...opts.memoryTools] } : {}),
         // The hook program is read-only to the agent's native tools too, beside Orrery's own files.
         protectedPaths: {
           readOnly: [...(opts.protectedPaths?.readOnly ?? []), opts.script],

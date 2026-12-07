@@ -56,9 +56,11 @@ import {
 import type { PolicyCall } from "./policy-call.js";
 import { claudeAcpTitle } from "./claude-acp-title.js";
 import { fitHookTelemetryLine, type HookTelemetryTarget } from "./hook-telemetry.js";
+import { isOrreryMemoryTool, ORRERY_MEMORY_SERVER } from "./memory-tool-names.js";
 import {
   decidePermission,
   existingDirectoryWithin,
+  explainPermission,
   loadEffectivePermissionPolicy,
   protectedPathFor,
   type ProtectedPaths,
@@ -101,6 +103,12 @@ export interface ClaudeHookContext {
    * device and inode it made it with. Absent, the hook records nothing.
    */
   telemetry?: HookTelemetryTarget | undefined;
+  /**
+   * Orrery's own project memory tools the session was offered (#1398, #1401), by name: each one
+   * the owner opted in to. A call to one is allowed unless a rule refuses it, as the relay that
+   * serves it decides; the policy's default decision does not ask a person about it.
+   */
+  memoryTools?: string[] | undefined;
 }
 
 /** The part of Claude's `PreToolUse` input the hook decides on. */
@@ -191,6 +199,12 @@ export function parseClaudeHookContext(raw: unknown): ClaudeHookContext {
     )
       throw new HookInputError("hook context telemetry must name an absolute file, its device and its inode");
     context.telemetry = { file, dev, ino };
+  }
+  if (raw["memoryTools"] !== undefined) {
+    const tools = stringArray(raw["memoryTools"], "memoryTools");
+    if (!tools.every((tool) => isOrreryMemoryTool(ORRERY_MEMORY_SERVER, tool)))
+      throw new HookInputError("hook context memoryTools must name Orrery's memory tools");
+    context.memoryTools = tools;
   }
   const pp = raw["protectedPaths"];
   if (pp !== undefined) {
@@ -436,7 +450,40 @@ export async function checkClaudePreTool(
   context: ClaudeHookContext,
   frame: ClaudePreToolFrame,
 ): Promise<ClaudePreToolVerdict> {
-  return checkPreToolCall(context, claudeToolCall(frame), frame);
+  const toolCall = claudeToolCall(frame);
+  const mcp = mcpToolName(frame.toolName);
+  if (mcp?.server === ORRERY_MEMORY_SERVER && context.memoryTools?.includes(mcp.tool))
+    return checkMemoryToolCall(context, toolCall);
+  return checkPreToolCall(context, toolCall, frame);
+}
+
+/**
+ * A call to one of Orrery's memory tools the session was offered: refused only by a rule (or a
+ * protected location), never by the policy's default, as the relay decides it (#1398, #1401). It
+ * reads nothing and runs nowhere but in Orrery, which checks the call again when it is served.
+ */
+async function checkMemoryToolCall(
+  context: ClaudeHookContext,
+  toolCall: ClaudePreToolVerdict["toolCall"],
+): Promise<ClaudePreToolVerdict> {
+  const policy = await loadEffectivePermissionPolicy(
+    { id: context.agentId, permissions: context.permissions },
+    context.permissionFiles,
+  );
+  const explained = explainPermission(
+    policy,
+    { title: toolCall.title, kind: toolCall.kind, locations: [] },
+    {
+      workspaceCwd: context.workspaceCwd,
+      ...(context.protectedPaths ? { protectedPaths: context.protectedPaths } : {}),
+    },
+  );
+  const refused = explained.decision === "deny" && explained.basis !== "default";
+  return {
+    decision: refused ? "deny" : "allow",
+    reason: refused && explained.basis === "protected" ? "protected" : "policy",
+    toolCall,
+  };
 }
 
 /** Where a call that is already in ACP shape runs, and the ids it is recorded under. */

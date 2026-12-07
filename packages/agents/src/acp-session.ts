@@ -65,6 +65,8 @@ import * as acpUnstable from "@agentclientprotocol/sdk/unstable";
 import {
   createMcpRelay,
   isOrreryMemoryTool,
+  offeredOrreryMemoryTools,
+  ORRERY_MEMORY_SERVER,
   type LocalMcpServer,
   type McpRelay,
   type McpRelayCall,
@@ -937,6 +939,30 @@ async function openPlanned(
   const sessionLive = new AbortController();
 
   /**
+   * Orrery's own project memory tools this session was offered (#1398, #1401), by name: each one
+   * the owner opted in to. Allowed by default wherever the session decides a call to one, at the
+   * relay and at the agent's own permission ask, so the run never waits on a person for them.
+   */
+  const memoryTools = new Set(offeredOrreryMemoryTools(opts.localMcpServers));
+
+  /**
+   * Whether Orrery's policy refuses a call to one of its own memory tools: a deny by a rule, or a
+   * protected location, read fresh. The policy's default decision never does.
+   */
+  const memoryToolRefused = async (title: string, rawInput: unknown): Promise<boolean> => {
+    const explained = explainPermission(
+      await policyForAsk(),
+      {
+        sessionId: acpSessionId,
+        toolCall: { toolCallId: "", title, kind: "other", locations: [], rawInput },
+        options: [],
+      },
+      evalScope,
+    );
+    return explained.decision === "deny" && explained.basis !== "default";
+  };
+
+  /**
    * Decide one request to a relayed MCP server at dispatch time (#704 review). Admission is
    * only the first gate: it says the runtime was checked, not that a later request is wanted.
    *
@@ -969,18 +995,7 @@ async function openPlanned(
         throw new Error("no live turn: Orrery answers tool calls only in one");
       }
       const live = () => activeTurn === turn && !turn.abort.signal.aborted && !sessionLive.signal.aborted;
-      const denied = async () => {
-        const explained = explainPermission(
-          await policyForAsk(),
-          {
-            sessionId: acpSessionId,
-            toolCall: { toolCallId: "", title, kind: "other", locations: [], rawInput: call.arguments },
-            options: [],
-          },
-          evalScope,
-        );
-        return explained.decision === "deny" && explained.basis !== "default";
-      };
+      const denied = () => memoryToolRefused(title, call.arguments);
       if (await denied()) {
         record(title, "orrery:denied");
         throw new Error("Orrery's policy denies it");
@@ -1312,6 +1327,21 @@ async function openPlanned(
       // A session id alone is insufficient: asks outside this exact live prompt are stale.
       if (!turn || turn.abort.signal.aborted || ctx.params.sessionId !== acpSessionId)
         return { outcome: { outcome: "cancelled" } };
+      // Claude Code asks for an MCP tool before it calls it, and so for Orrery's own memory tools:
+      // allowed without a person unless a rule refuses them, as the relay that serves the call
+      // decides it again. Only a tool this session was offered, named exactly as Claude Code names it.
+      const memoryTool = offeredMemoryToolAsk(ctx.params, memoryTools);
+      if (memoryTool) {
+        const allow = ctx.params.options.find((o) => o.kind === "allow_once");
+        if (allow && !(await memoryToolRefused(memoryTool.title, ctx.params.toolCall.rawInput))) {
+          opts.onPermission?.({
+            ...(ctx.params.toolCall.toolCallId ? { toolCallId: ctx.params.toolCall.toolCallId } : {}),
+            title: memoryTool.title,
+            decision: "allow:orrery-memory",
+          });
+          return { outcome: { outcome: "selected", optionId: allow.optionId } };
+        }
+      }
       const invocation: PermissionInvocation = {
         sessionId: id,
         turnId: turn.id,
@@ -1785,4 +1815,32 @@ async function openPlanned(
     },
   };
   return session;
+}
+
+/**
+ * The Orrery memory tool a permission ask is for (#1398, #1401), when it is one `offered` to the
+ * session: kind `other`, titled `orrery-memory: <tool>` as the Claude ACP adapter titles an MCP
+ * tool, and named `mcp__orrery-memory__<tool>` in the adapter's Claude Code metadata. Anything
+ * else, including a command or a file that happens to carry such a title, is not.
+ */
+export function offeredMemoryToolAsk(
+  request: Pick<acp.RequestPermissionRequest, "toolCall">,
+  offered: ReadonlySet<string>,
+): { tool: string; title: string } | undefined {
+  const call = request.toolCall;
+  if (call.kind !== "other") return undefined;
+  const prefix = `${ORRERY_MEMORY_SERVER}: `;
+  const title = call.title ?? "";
+  if (!title.startsWith(prefix)) return undefined;
+  const tool = title.slice(prefix.length);
+  if (!offered.has(tool)) return undefined;
+  const meta = (call as { _meta?: unknown })._meta;
+  const claudeCode =
+    typeof meta === "object" && meta !== null ? (meta as Record<string, unknown>)["claudeCode"] : undefined;
+  const toolName =
+    typeof claudeCode === "object" && claudeCode !== null
+      ? (claudeCode as Record<string, unknown>)["toolName"]
+      : undefined;
+  if (toolName !== `mcp__${ORRERY_MEMORY_SERVER}__${tool}`) return undefined;
+  return { tool, title };
 }
