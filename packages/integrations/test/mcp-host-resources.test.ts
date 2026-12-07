@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/client";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import {
+  discoveredOperations,
   hostResourceFixture,
   workstreamSummaryFixture,
   PROTOCOL_VERSION,
@@ -126,7 +127,7 @@ describe("injected daemon resource transport boundary", () => {
         expect(info.capabilities).not.toContain("runs.control");
       }
       const { backend, client } = await f.connect(credential.token);
-      expect((await backend.call("discover", {})).operations.includes("operator.hostResources")).toBe(allowed);
+      expect(discoveredOperations(await backend.call("discover", {})).includes("operator.hostResources")).toBe(allowed);
       const tool = (await client.listTools()).tools.find((t) => t.name === "get_daemon_resources");
       expect(Boolean(tool)).toBe(allowed);
       if (tool)
