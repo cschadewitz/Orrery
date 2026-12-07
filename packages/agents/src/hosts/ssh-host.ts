@@ -26,6 +26,7 @@ import {
   childExitStatus,
   collectChildProcess,
   killIfRunning,
+  isHostFileMissing,
   markHostFileMissing,
   StderrTail,
   type PipedChildProcess,
@@ -35,6 +36,7 @@ import {
   type AgentProcessHandle,
   type ExecResult,
   type HostFileSystem,
+  type RemoteOwnedFs,
   type SecretDelivery,
   type SpawnAgentOptions,
 } from "../host.js";
@@ -53,6 +55,8 @@ import {
   SSH_FXF_WRITE,
   writeAll,
 } from "./sftp.js";
+import { sftpOwnedRead, sftpOwnedTarget, sftpOwnedWrite } from "./ssh-owned-fs.js";
+import { OwnedFsFailedWithoutEffect, OwnedFsNotDispatched } from "../owned-fs-io.js";
 
 /** How long to stay on the per-command path after the SFTP subsystem could not be started. */
 export const SFTP_RETRY_MS = 60_000;
@@ -370,6 +374,45 @@ class SftpFileSystem implements HostFileSystem {
     private readonly options: SshHostOptions,
   ) {}
 
+  /** Orrery's own `fs/*` I/O, path-checked on the host over SFTP (#1032, `ssh-owned-fs.ts`). */
+  readonly remoteOwned: RemoteOwnedFs = {
+    resolve: async (path, roots) => {
+      try {
+        return await this.run(
+          (c) => sftpOwnedTarget(c, path, roots),
+          () => Promise.resolve(undefined),
+        );
+      } catch (e) {
+        throw this.transportError("resolve", path, e);
+      }
+    },
+    read: async (io) => {
+      try {
+        return await this.run(
+          (c) => sftpOwnedRead(c, io, this.options.maxReadBytes),
+          () => this.fallback.readFile(io),
+        );
+      } catch (e) {
+        if (e instanceof OwnedFsNotDispatched || isHostFileMissing(e)) throw e;
+        throw this.transportError("read", io, e);
+      }
+    },
+    write: async (io, content) => {
+      try {
+        // Never retried on a new session: a write that was under way when one dropped may
+        // have changed the file, and is not run again as if it had not.
+        return await this.run(
+          (c) => sftpOwnedWrite(c, io, content),
+          () => this.fallback.writeFile(io, content),
+          false,
+        );
+      } catch (e) {
+        if (e instanceof OwnedFsNotDispatched || e instanceof OwnedFsFailedWithoutEffect) throw e;
+        throw this.transportError("write", io, e);
+      }
+    },
+  };
+
   /** Close the session. Calls in flight on it are cancelled with the typed error, not retried. */
   close(): void {
     this.session?.client?.fail(new SftpClosedError());
@@ -512,7 +555,7 @@ class SftpFileSystem implements HostFileSystem {
    * `AGENT_TRANSPORT` and a written file's content is unspecified, as it is
    * when `cat > file` dies mid-stream on the per-command path.
    */
-  private async run<T>(op: (c: SftpClient) => Promise<T>, fallback: () => Promise<T>): Promise<T> {
+  private async run<T>(op: (c: SftpClient) => Promise<T>, fallback: () => Promise<T>, retry = true): Promise<T> {
     if (Date.now() < this.unavailableUntil) return fallback();
     this.active++;
     if (this.idleTimer) clearTimeout(this.idleTimer);
@@ -532,7 +575,7 @@ class SftpFileSystem implements HostFileSystem {
       try {
         return await op(client);
       } catch (e) {
-        if (!(e instanceof SftpConnectionError) || e instanceof SftpClosedError) throw e;
+        if (!retry || !(e instanceof SftpConnectionError) || e instanceof SftpClosedError) throw e;
         return await op(await this.client());
       }
     } finally {

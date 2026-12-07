@@ -185,9 +185,22 @@ every later `execute` approved, because the file is re‑read per ask. Three cha
   or `unbound` on a remote host), so the evidence never presents a compatibility write as a
   bound one. A write is complete only when all of its content was written. A
   path whose identity cannot be established, or that is not an ordinary file, is
-  refused. This is still not an operating-system boundary. Remote (SSH) hosts are explicitly
-  outside this: their paths are compared as written and their I/O is not identity-bound, as
-  before; verifying them is tracked separately (#1032). A reusable permit still waits for
+  refused. This is still not an operating-system boundary. On a remote (SSH) host the target is
+  resolved on the host itself over SFTP (`REALPATH`, `LSTAT`, `READLINK`, the same algorithm),
+  a link that leaves the roots is refused, the policy decides both the path as written and the
+  file it reaches, and only an ordinary file is read or written (`LSTAT` before the open,
+  `FSTAT` on the handle; a new file `CREAT|EXCL`, each directory checked before the next is
+  made in it). SFTP reports no device or inode, so this I/O is not identity-bound and its
+  containment is best effort: the open handle is not bound to the checked file or root, so a
+  file swapped for another ordinary file (or a directory moved out of the roots) between a
+  check and its effect is not caught, and such operations are recorded `unbound` (#1032). A
+  directory or exclusive create whose reply was lost is effect-unknown, never no effect: only
+  the server's own refusal shows nothing was made. Neither `unbound` way (SFTP checks, or
+  paths compared as written on a host with no SFTP subsystem) is proof of containment, and
+  nothing that needs containment proved, such as a reusable permit, may count it as such
+  (`ownedFsIoProvesTarget`). A write that was under way when the session
+  dropped is never run again on a new one. A host with no SFTP subsystem has its paths
+  compared as written, as before. A reusable permit still waits for
   physical target verification. Each operation's authorization is recorded
   (`agent.fs.authorized`) and made durable before its I/O can start: it is synced through the
   event store's exact-event barrier (`synchronizeEvent`), as a turn record is, and a store
