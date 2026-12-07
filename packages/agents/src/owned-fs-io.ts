@@ -31,8 +31,8 @@
  *   happened. Only `OwnedFsFailedWithoutEffect` and `OwnedFsNotDispatched` say nothing changed.
  *   A write is completed only when every byte of the content was written.
  * - Remote (SSH) hosts are outside this binding: their files are not on this machine. Their
- *   paths are compared as written, as `owned-fs-gate.ts` says; verifying them is tracked
- *   separately (#1032).
+ *   paths are resolved and contained on the host over SFTP, without identity binding
+ *   (`hosts/ssh-owned-fs.ts`, #1032).
  */
 import { constants, lstatSync, statSync } from "node:fs";
 import { lstat, mkdir, open, type FileHandle } from "node:fs/promises";

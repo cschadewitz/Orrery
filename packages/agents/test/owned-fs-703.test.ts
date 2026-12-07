@@ -7,13 +7,15 @@
  * real ACP agent over stdio makes the calls, and each is decided by the policy just before
  * the I/O: a deny refuses, an ask needs a one-time allow, and that allow is good once.
  */
+import { spawn } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import type * as acp from "@agentclientprotocol/sdk";
-import { AgentSpecSchema, type PermissionRule } from "@orrery/core";
+import { AgentSpecSchema, HostSpecSchema, type PermissionRule } from "@orrery/core";
 import {
   isHostFileMissing,
   LocalHost,
@@ -23,12 +25,14 @@ import {
   permissionPolicyPath,
   OwnedFsFailedWithoutEffect,
   resolveOwnedFsTarget,
+  SshHost,
   type FsAuthorizationRecord,
   type FsOperationOutcome,
   type FsOutcomeRecorder,
   type OpenSessionOptions,
   type PermissionRuleRecord,
 } from "@orrery/agents";
+import { OWNED_FS_HELPER_BOOTSTRAP } from "../src/hosts/ssh-owned-helper-script.js";
 
 /**
  * An ACP agent that performs the operations in `OPS` during each turn — `fs/*` requests and
@@ -837,5 +841,216 @@ describe("authority and identity survive the wait for the record (#703 review)",
     expect(authorized.display.startsWith("…")).toBe(true);
     expect(authorized.display.endsWith(join("directory-29", "new.ts"))).toBe(true);
     expect(authorized.display).not.toContain(dir);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("an fs/* request on an SSH host is checked on that host (#1032)", () => {
+  const sftpServer = fileURLToPath(new URL("./fixtures/fake-sftp-server.ts", import.meta.url));
+  const opened: SshHost[] = [];
+  afterEach(() => {
+    for (const h of opened.splice(0)) h.close();
+  });
+  /** An agent run locally whose file I/O goes to an SSH host's SFTP (the fixture, on this machine). */
+  /**
+   * An agent run locally whose file I/O goes to an SSH host (the fixtures, on this machine): SFTP
+   * alone, with the host's python3 helper as well when `helper` is set, or on a host without python3
+   * when it is "absent".
+   */
+  const remote = (helper: boolean | "absent" = false) => {
+    const ssh = new SshHost(
+      HostSpecSchema.parse({
+        id: "remote",
+        type: "ssh",
+        host: "invalid",
+        sshBinary: "orrery-no-such-ssh-binary",
+      }) as never,
+      {
+        openSftpChannel: () =>
+          spawn(process.execPath, ["--import", "tsx", sftpServer], {
+            stdio: ["pipe", "pipe", "pipe"],
+            env: process.env,
+          }),
+        ...(helper
+          ? {
+              openOwnedHelper: () =>
+                helper === "absent"
+                  ? spawn("sh", ["-c", "exit 127"], { stdio: ["pipe", "pipe", "pipe"] })
+                  : spawn("python3", ["-I", "-u", "-c", OWNED_FS_HELPER_BOOTSTRAP], {
+                      stdio: ["pipe", "pipe", "pipe"],
+                    }),
+            }
+          : { ownedHelper: false }),
+      },
+    );
+    opened.push(ssh);
+    const host = new LocalHost({ id: "local", type: "local" });
+    Object.defineProperty(host, "spec", { value: { id: "remote", type: "ssh" } });
+    Object.defineProperty(host, "fs", { value: ssh.fs });
+    return host;
+  };
+
+  it("refuses a link inside the roots that leads outside them, existing target or not", async () => {
+    const dir = await workspace();
+    const outside = await temp("orrery-owned-fs-outside-");
+    await writeFile(join(outside, "victim.txt"), "safe", "utf8");
+    await symlink(join(outside, "victim.txt"), join(dir, "src", "link.txt"));
+    await symlink(join(outside, "created.txt"), join(dir, "src", "dangling.txt"));
+    const records: FsOperationRecord[] = [];
+    const { outcomes } = await turn(
+      dir,
+      [
+        { write: join(dir, "src", "link.txt"), content: "pwned" },
+        { write: join(dir, "src", "dangling.txt"), content: "pwned" },
+        { read: join(dir, "src", "link.txt") },
+      ],
+      { default: "allow" },
+      undefined,
+      undefined,
+      remote(),
+      { recordFsOperation: recorder(records) },
+    );
+    for (const o of outcomes) expect(refused(o)).toBe("outside session roots once links are followed");
+    expect(records).toEqual([]);
+    expect(await readFile(join(outside, "victim.txt"), "utf8")).toBe("safe");
+    expect(existsSync(join(outside, "created.txt"))).toBe(false);
+  });
+
+  it("holds a link inside the roots to the rules for the file it reaches", async () => {
+    const dir = await workspace();
+    await symlink(join(dir, "src", "a.ts"), join(dir, "alias.ts"));
+    const { outcomes } = await turn(
+      dir,
+      [{ write: join(dir, "alias.ts"), content: "x" }],
+      {
+        default: "allow",
+        rules: [
+          { match: { kind: "edit", path: "alias.ts" }, decision: "allow" },
+          { match: { kind: "edit", path: "src/a.ts" }, decision: "deny" },
+        ],
+      },
+      undefined,
+      undefined,
+      remote(),
+    );
+    expect(refused(outcomes[0])).toMatch(/not allowed: deny/);
+    expect(await readFile(join(dir, "src", "a.ts"), "utf8")).toBe("export {};\n");
+  });
+
+  it("reads and writes ordinary files, new ones with their directories, recorded as unbound", async () => {
+    const dir = await workspace();
+    const records: FsOperationRecord[] = [];
+    const { outcomes } = await turn(
+      dir,
+      [
+        { read: join(dir, "src", "a.ts") },
+        { write: join(dir, "src", "a.ts"), content: "changed" },
+        { write: join(dir, "src", "deep", "new.ts"), content: "new" },
+      ],
+      { default: "allow" },
+      undefined,
+      undefined,
+      remote(),
+      { recordFsOperation: recorder(records) },
+    );
+    expect(outcomes[0]?.result).toEqual({ content: "export {};\n" });
+    expect(await readFile(join(dir, "src", "a.ts"), "utf8")).toBe("changed");
+    expect(await readFile(join(dir, "src", "deep", "new.ts"), "utf8")).toBe("new");
+    expect(records.filter((r) => r.phase === "authorized").map((r) => (r as { io: string }).io)).toEqual([
+      "unbound",
+      "unbound",
+      "unbound",
+    ]);
+  });
+
+  it("binds the I/O through the host's python3 helper where it runs, recorded as bound", async () => {
+    // A new file whose directories must be made first is still written by the helper, but
+    // recorded unbound: the directories it makes are not shown to stay inside the roots.
+    const dir = await workspace();
+    const outside = await temp("orrery-owned-fs-outside-");
+    await writeFile(join(outside, "victim.txt"), "safe", "utf8");
+    await symlink(join(outside, "victim.txt"), join(dir, "src", "link.txt"));
+    const records: FsOperationRecord[] = [];
+    const { outcomes } = await turn(
+      dir,
+      [
+        { read: join(dir, "src", "a.ts") },
+        { write: join(dir, "src", "a.ts"), content: "changed" },
+        { write: join(dir, "src", "deep", "er", "new.ts"), content: "new" },
+        { write: join(dir, "src", "link.txt"), content: "pwned" },
+        { read: join(dir, "src", "missing.ts") },
+        { write: join(dir, "src", "sibling.ts"), content: "sibling" },
+      ],
+      { default: "allow" },
+      undefined,
+      undefined,
+      remote(true),
+      { recordFsOperation: recorder(records) },
+    );
+    expect(outcomes[0]?.result).toEqual({ content: "export {};\n" });
+    expect(await readFile(join(dir, "src", "a.ts"), "utf8")).toBe("changed");
+    expect(await readFile(join(dir, "src", "deep", "er", "new.ts"), "utf8")).toBe("new");
+    expect(refused(outcomes[3])).toBe("outside session roots once links are followed");
+    expect(outcomes[4]?.error).toBeDefined();
+    expect(await readFile(join(outside, "victim.txt"), "utf8")).toBe("safe");
+    expect(await readFile(join(dir, "src", "sibling.ts"), "utf8")).toBe("sibling");
+    const io = records
+      .filter((r) => r.phase === "authorized")
+      .map((r) => `${(r as { display: string }).display}:${(r as { io: string }).io}`);
+    expect(io).toEqual([
+      "src/a.ts:bound",
+      "src/a.ts:bound",
+      "src/deep/er/new.ts:unbound",
+      "src/missing.ts:bound",
+      "src/sibling.ts:bound",
+    ]);
+  });
+
+  it("writes only the very file authorized through the helper: one put in its place is left alone", async () => {
+    const dir = await workspace();
+    const target = join(dir, "src", "a.ts");
+    const swapped = join(dir, "src", "swapped.ts");
+    await writeFile(swapped, "other\n", "utf8");
+    const records: FsOperationRecord[] = [];
+    const { outcomes } = await turn(
+      dir,
+      [{ write: target, content: "new" }],
+      { default: "allow" },
+      undefined,
+      undefined,
+      remote(true),
+      {
+        recordFsOperation: recorder(records, async () => {
+          await rename(target, join(dir, "src", "moved.ts"));
+          await rename(swapped, target);
+        }),
+      },
+    );
+    expect(refused(outcomes[0])).toBe("the path changed before the file I/O started");
+    expect(records.map((r) => (r.phase === "completed" ? r.outcome : r.phase))).toEqual([
+      "authorized",
+      "not-dispatched",
+    ]);
+    expect(await readFile(target, "utf8")).toBe("other\n");
+    expect(await readFile(join(dir, "src", "moved.ts"), "utf8")).toBe("export {};\n");
+  });
+
+  it("falls back to the SFTP path checks on a host without python3, recorded as unbound", async () => {
+    const dir = await workspace();
+    const records: FsOperationRecord[] = [];
+    const { outcomes } = await turn(
+      dir,
+      [{ read: join(dir, "src", "a.ts") }, { write: join(dir, "src", "deep", "new.ts"), content: "new" }],
+      { default: "allow" },
+      undefined,
+      undefined,
+      remote("absent"),
+      { recordFsOperation: recorder(records) },
+    );
+    expect(outcomes[0]?.result).toEqual({ content: "export {};\n" });
+    expect(await readFile(join(dir, "src", "deep", "new.ts"), "utf8")).toBe("new");
+    expect(records.filter((r) => r.phase === "authorized").map((r) => (r as { io: string }).io)).toEqual([
+      "unbound",
+      "unbound",
+    ]);
   });
 });
