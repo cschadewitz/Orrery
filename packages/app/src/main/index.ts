@@ -58,7 +58,6 @@ import { MacUpdateGuards } from "./mac-update-guards.js";
 import { installMacUpdateIPC } from "./mac-update-application.js";
 import { createManagedMacUpdateApplication } from "./mac-managed-update-application.js";
 import { createManagedMacNativeProviders } from "./mac-native-providers.js";
-import { PROVENANCE_DIR, recordVerifiedDownload } from "./update-provenance.js";
 import { updateDriver } from "./update-driver.js";
 import { isDebInstall, LinuxReleaseWatch } from "./linux-release-notice.js";
 import { executableMatchesPackage, LinuxPackageRestart, readInstalledDebVersion } from "./linux-package-restart.js";
@@ -102,7 +101,6 @@ import {
   type TailnetMachinesView,
 } from "../daemon-connection.js";
 import { setProcessOptIns, tailnetEnabled } from "@orrery/protocol/tailnet";
-import { updateGoBackEnabled } from "@orrery/protocol/update-go-back";
 import { windowsSshBootstrap } from "@orrery/protocol/server-setup";
 import { isLoopbackDaemon, LocalDaemonToken } from "../client/auth.js";
 import { PreferencesFile } from "../preferences/preferences-file.js";
@@ -1919,18 +1917,7 @@ const updateGuards: UpdateGuards = {
   },
 };
 const updates = new Updates(
-  updateDriver(
-    app.isPackaged,
-    process.platform,
-    process.arch,
-    // Automatic go-back (#995, incubating): keep the authenticated digest of each verified download.
-    updateGoBackEnabled()
-      ? {
-          onVerifiedDownload: (download) =>
-            recordVerifiedDownload(join(app.getPath("userData"), "update-rollback", PROVENANCE_DIR), download),
-        }
-      : {},
-  ),
+  updateDriver(app.isPackaged, process.platform, process.arch),
   app.getVersion(),
   updateGuards,
 

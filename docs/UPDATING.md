@@ -114,10 +114,17 @@ closed *probation start* on its first launch.
   feed's `latest-ARCH.yml` (HTTPS, bearer token) and, in a signed build, against the publisher,
   the app hashes the verified file again and writes
   `<userData>/update-rollback/provenance/<version>-<arch>.json`: version, arch, SHA-512, size
-  and the feed's origin (`src/main/update-provenance.ts`).
-- *Known-good.* The record for the running version becomes known-good once that version has run
-  healthy here: its bundled daemon answered a verified hello and admission opened *(planned:
-  stage 3)*. A version installed by hand has no record and never goes back.
+  and the feed's origin (`src/main/update-provenance.ts`; wired in stage 2).
+- *Install receipt (planned: stage 2).* Right before launching the installer, the old app hashes
+  the exact file it runs and writes `install-receipts/<version>-<arch>.json`, bound to that
+  pending record's bytes.
+- *Known-good (planned: stage 3).* A healthy process with the same version and arch does not
+  show which installer produced it. The running version's record is promoted only after a
+  healthy start (verified hello, admission open) *and* when the pending record, the install
+  receipt and the installer's own copy in the updater cache (written while it installs) all
+  name the same SHA-512 and size. Missing or mismatched evidence leaves it pending: that
+  version is no rollback target, and a failure after its update repairs forward. A version
+  installed by hand has no record and never goes back.
 - *At install (planned: stage 2).* NSIS leaves a copy of N's installer at
   `%LOCALAPPDATA%\@orreryapp-updater\installer.exe`. N copies it to a private directory and
   checks it against N's known-good record before the N+1 installer runs. A hash first read from

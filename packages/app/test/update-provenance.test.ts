@@ -9,11 +9,14 @@ import {
   promoteKnownGood,
   pruneProvenance,
   readProvenance,
+  recordInstallReceipt,
   recordVerifiedDownload,
 } from "../src/main/update-provenance.js";
 
 let root: string;
 let records: string;
+let dirs: { provenance: string; receipts: string };
+let cacheCopy: string;
 let installer: string;
 let digest: string;
 const at = (iso: string) => () => new Date(iso);
@@ -29,6 +32,8 @@ const download = (patch: Record<string, string> = {}) => ({
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "orrery-provenance-"));
   records = join(root, "provenance");
+  dirs = { provenance: records, receipts: join(root, "install-receipts") };
+  cacheCopy = join(root, "installer.exe");
   installer = join(root, "Orrery-0.9.1-win-x64.exe");
   writeFileSync(installer, "synthetic installer bytes");
   digest = createHash("sha512").update("synthetic installer bytes").digest("base64");
@@ -72,19 +77,70 @@ describe("installer provenance (#995)", () => {
     expect(await recordVerifiedDownload(records, download(patch))).toBe("refused");
   });
 
-  it("promotes only the running version, once, and keeps the first time", async () => {
-    expect(await promoteKnownGood(records, "0.9.1", "x64")).toBeUndefined(); // installed by hand: nothing to bind
+  /** The old app's receipt for the exact file it launched, then the installer's own cache copy. */
+  const installed = async (bytes = "synthetic installer bytes") => {
+    expect(await recordInstallReceipt(dirs, { appVersion: "0.9.1", arch: "x64", file: installer, from: "0.9.0" })).toBe(
+      "recorded",
+    );
+    writeFileSync(cacheCopy, bytes);
+  };
+  const running = {
+    appVersion: "0.9.1",
+    arch: "x64",
+    get installerCopy() {
+      return cacheCopy;
+    },
+  };
+
+  it("promotes only with a receipt and an installer copy naming the provenance's bytes", async () => {
+    expect(await promoteKnownGood(dirs, running)).toBeUndefined(); // installed by hand: nothing to bind
     await recordVerifiedDownload(records, download(), at("2026-12-07T16:00:00Z"));
-    const promoted = await promoteKnownGood(records, "0.9.1", "x64", at("2026-12-07T17:00:00Z"));
+    expect(await promoteKnownGood(dirs, running)).toBeUndefined(); // no install receipt
+    await installed();
+    const promoted = await promoteKnownGood(dirs, running, at("2026-12-07T17:00:00Z"));
     expect(promoted).toMatchObject({ state: "known-good", knownGoodAt: "2026-12-07T17:00:00.000Z" });
-    expect(await promoteKnownGood(records, "0.9.1", "x64", at("2026-12-08T00:00:00Z"))).toEqual(promoted);
+    expect(await promoteKnownGood(dirs, running, at("2026-12-08T00:00:00Z"))).toEqual(promoted);
     expect(await knownGoodProvenance(records, "0.9.1", "x64")).toEqual(promoted);
     expect(await knownGoodProvenance(records, "0.9.1", "arm64")).toBeUndefined();
   });
 
+  it("leaves the record pending when the installer that ran is not the receipt's", async () => {
+    await recordVerifiedDownload(records, download());
+    await installed("a different installer ran");
+    expect(await promoteKnownGood(dirs, running)).toBeUndefined();
+    rmSync(cacheCopy);
+    expect(await promoteKnownGood(dirs, running)).toBeUndefined();
+    expect(await readProvenance(records, "0.9.1", "x64")).toMatchObject({ state: "pending" });
+  });
+
+  it("leaves the record pending when the receipt names other bytes or does not parse", async () => {
+    await recordVerifiedDownload(records, download());
+    await installed();
+    const receipt = join(dirs.receipts, "0.9.1-x64.json");
+    const text = readFileSync(receipt, "utf8");
+    writeFileSync(receipt, text.replace(digest, createHash("sha512").update("x").digest("base64")));
+    expect(await promoteKnownGood(dirs, running)).toBeUndefined();
+    writeFileSync(receipt, "{");
+    expect(await promoteKnownGood(dirs, running)).toBeUndefined();
+    expect(await readProvenance(records, "0.9.1", "x64")).toMatchObject({ state: "pending" });
+  });
+
+  it("refuses an install receipt without provenance, for other bytes, or over a different receipt", async () => {
+    const install = { appVersion: "0.9.1", arch: "x64", file: installer, from: "0.9.0" };
+    expect(await recordInstallReceipt(dirs, install)).toBe("refused"); // no provenance
+    await recordVerifiedDownload(records, download());
+    expect(await recordInstallReceipt(dirs, { ...install, from: "../x" })).toBe("refused");
+    expect(await recordInstallReceipt(dirs, { ...install, file: join(root, "missing.exe") })).toBe("refused");
+    expect(await recordInstallReceipt(dirs, install)).toBe("recorded");
+    expect(await recordInstallReceipt(dirs, install)).toBe("unchanged");
+    writeFileSync(installer, "swapped after the download was verified");
+    expect(await recordInstallReceipt(dirs, install)).toBe("refused");
+  });
+
   it("never replaces a known-good record with other bytes", async () => {
     await recordVerifiedDownload(records, download());
-    const good = await promoteKnownGood(records, "0.9.1", "x64");
+    await installed();
+    const good = await promoteKnownGood(dirs, running);
     expect(await recordVerifiedDownload(records, download())).toBe("unchanged");
     writeFileSync(installer, "replacement bytes");
     const other = createHash("sha512").update("replacement bytes").digest("base64");
@@ -94,7 +150,8 @@ describe("installer provenance (#995)", () => {
 
   it("binds nothing from a record whose name and content disagree, or that does not parse", async () => {
     await recordVerifiedDownload(records, download());
-    await promoteKnownGood(records, "0.9.1", "x64");
+    await installed();
+    await promoteKnownGood(dirs, running);
     writeFileSync(join(records, "0.9.0-x64.json"), readFileSync(join(records, "0.9.1-x64.json")));
     expect(await knownGoodProvenance(records, "0.9.0", "x64")).toBeUndefined();
     writeFileSync(join(records, "0.9.1-x64.json"), "{");
