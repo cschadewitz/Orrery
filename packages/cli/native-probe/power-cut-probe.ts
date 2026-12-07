@@ -155,11 +155,11 @@ function buildStore(workspace: string): string {
           seq,
           runId: `run_${run}`,
           at: new Date(Date.UTC(2026, 0, 2, 3, 4, seq)).toISOString(),
-          type: seq === 0 ? "run.created" : "step.output",
+          type: seq === 0 ? "run.created" : "vars.set",
           payload:
             seq === 0
               ? { workflowId: "review", workflowVersion: "1", workspace: { hostId: "local", cwd: "/w" }, vars: {} }
-              : { text: `line ${seq} of run ${run} `.repeat(8) },
+              : { vars: { [`line${seq}`]: `line ${seq} of run ${run} `.repeat(8) } },
         }),
       );
     writeFileSync(join(store, "runs", `run_${run}.jsonl`), lines.join("\n") + "\n");
@@ -266,8 +266,17 @@ async function workload(expected: Expected) {
       seq,
       runId,
       at: new Date().toISOString(),
-      type: "step.output",
-      payload: { text: "after carry" },
+      ...(seq === 0
+        ? {
+            type: "run.created",
+            payload: {
+              workflowId: "review",
+              workflowVersion: "1",
+              workspace: { hostId: "local", cwd: "/w" },
+              vars: {},
+            },
+          }
+        : { type: "vars.set", payload: { vars: { afterCarry: true } } }),
     }) + "\n";
   await durableAppend(join(expected.store, expected.written.created), event(0, "run_after_carry"), "wx");
   await durableAppend(join(expected.store, expected.written.appended), event(200, "run_0"), "a");
