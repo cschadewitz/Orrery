@@ -1,7 +1,9 @@
 /**
- * A new file that needs directories made first is created bound on Linux (#1034): every
- * directory is made and opened through the checked, open directory above it, and the file is
- * created through the last one. Nothing is made outside the checked anchor.
+ * A new file that needs directories made first is created anchored to the checked directory on
+ * Linux (#1034): every directory is made and opened through the checked, open directory above
+ * it, and the file is created through the last one. Nothing is made outside the checked anchor.
+ * It is recorded `compatibility`, not `bound`: the directories it makes are checked only for type
+ * and device, which does not prove they stay inside the authorized tree (#1034 review).
  */
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { existsSync, realpathSync } from "node:fs";
@@ -22,7 +24,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...real, mkdir: wrapped, default: { ...real, mkdir: wrapped } };
 });
 
-const { bindOwnedFs, newFileMode, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched, writeBound } =
+const { bindOwnedFs, newFileMode, OwnedFsFailedWithoutEffect, OwnedFsNotDispatched, writeBound, writeCompatibility } =
   await import("@orrery/agents");
 
 const dirs: string[] = [];
@@ -41,13 +43,15 @@ const effectUnknown = (error: unknown) =>
   error instanceof Error && !(error instanceof OwnedFsNotDispatched) && !(error instanceof OwnedFsFailedWithoutEffect);
 
 describe.runIf(process.platform === "linux")("a new file under directories still to be made, on Linux (#1034)", () => {
-  it("is written by the bound path, directories and all", async () => {
+  it("is written anchored to the checked directory, directories and all, but never counted as bound", async () => {
     const d = await dir();
     const file = join(d, "x", "y", "new.ts");
     const binding = bindOwnedFs(file)!;
     expect(binding).toMatchObject({ exists: false, anchor: d });
-    expect(newFileMode(binding)).toBe("bound");
-    await writeBound(binding, "new");
+    expect(newFileMode(binding)).toBe("compatibility");
+    await expect(writeBound(binding, "new")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
+    expect(existsSync(join(d, "x"))).toBe(false);
+    await writeCompatibility(binding, "new");
     expect(await readFile(file, "utf8")).toBe("new");
     expect((await lstat(join(d, "x"))).isDirectory()).toBe(true);
   });
@@ -59,7 +63,7 @@ describe.runIf(process.platform === "linux")("a new file under directories still
     const binding = bindOwnedFs(join(under, "x", "new"))!;
     await rename(under, join(d, "moved"));
     await mkdir(under);
-    await expect(writeBound(binding, "new")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
+    await expect(writeCompatibility(binding, "new")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
     expect(await readdir(under)).toEqual([]);
     expect(await readdir(join(d, "moved"))).toEqual([]);
   });
@@ -73,7 +77,7 @@ describe.runIf(process.platform === "linux")("a new file under directories still
     const binding = bindOwnedFs(join(under, "x", "new"))!;
     await rm(under, { recursive: true });
     await symlink(elsewhere, under);
-    await expect(writeBound(binding, "new")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
+    await expect(writeCompatibility(binding, "new")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
     expect(await readdir(elsewhere)).toEqual([]);
   });
 
@@ -82,7 +86,7 @@ describe.runIf(process.platform === "linux")("a new file under directories still
     const binding = bindOwnedFs(join(d, "x", "new"))!;
     await mkdir(join(d, "x"));
     await writeFile(join(d, "x", "theirs"), "theirs");
-    await expect(writeBound(binding, "new")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
+    await expect(writeCompatibility(binding, "new")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
     expect(await readdir(join(d, "x"))).toEqual(["theirs"]);
   });
 
@@ -95,7 +99,7 @@ describe.runIf(process.platform === "linux")("a new file under directories still
       expect(path).toMatch(/^\/proc\/self\/fd\/\d+\/x$/);
       await mkdir(join(d, "x", "y"));
     };
-    const error = await writeBound(binding, "new").catch((e: unknown) => e);
+    const error = await writeCompatibility(binding, "new").catch((e: unknown) => e);
     expect(effectUnknown(error)).toBe(true);
     expect(await readdir(join(d, "x", "y"))).toEqual([]);
   });
@@ -110,7 +114,7 @@ describe.runIf(process.platform === "linux")("a new file under directories still
       await rename(join(d, "x"), join(d, "made"));
       await symlink(elsewhere, join(d, "x"));
     };
-    const error = await writeBound(binding, "new").catch((e: unknown) => e);
+    const error = await writeCompatibility(binding, "new").catch((e: unknown) => e);
     expect(effectUnknown(error)).toBe(true);
     expect(await readdir(elsewhere)).toEqual([]);
     expect(await readdir(join(d, "made"))).toEqual([]);
@@ -128,8 +132,19 @@ describe.runIf(process.platform === "linux")("a new file under directories still
       await rename(under, join(d, "moved"));
       await mkdir(under);
     };
-    await writeBound(binding, "new");
+    await writeCompatibility(binding, "new");
     expect(existsSync(join(under, "x"))).toBe(false);
     expect(await readFile(join(d, "moved", "x", "new"), "utf8")).toBe("new");
+  });
+});
+
+describe.runIf(process.platform === "linux")("a new file in a directory that exists, on Linux (#1034)", () => {
+  it("is the bound path, recorded as such", async () => {
+    const d = await dir();
+    const binding = bindOwnedFs(join(d, "new.ts"))!;
+    expect(newFileMode(binding)).toBe("bound");
+    await expect(writeCompatibility(binding, "x")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
+    await writeBound(binding, "new");
+    expect(await readFile(join(d, "new.ts"), "utf8")).toBe("new");
   });
 });
