@@ -2,9 +2,16 @@
 # Prepare a GitHub-hosted Ubuntu runner for the Windows power-cut test (#947): QEMU, KVM access
 # for the runner user, and room on /mnt (the runner's larger scratch disk) for the VM's disks.
 set -euo pipefail
-sudo apt-get update -qq
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-  qemu-system-x86 qemu-utils xorriso dmsetup >/dev/null
+# The runner's package mirror sometimes answers an update with partial indexes: retry.
+for attempt in 1 2 3 4; do
+  if sudo apt-get -o Acquire::Retries=3 update -qq &&
+    sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y -qq --no-install-recommends \
+      qemu-system-x86 qemu-utils xorriso dmsetup >/dev/null; then
+    break
+  fi
+  [ "$attempt" -lt 4 ] || exit 1
+  sleep $((attempt * 15))
+done
 echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-orrery-kvm.rules >/dev/null
 sudo udevadm control --reload-rules
 sudo udevadm trigger --name-match=kvm
