@@ -338,3 +338,5 @@ if (process.env.GITHUB_STEP_SUMMARY)
 process.stdout.write(lines.join("\n") + "\n");
 if (failed.length || missing.length) process.exitCode = 1;
 if (!existsSync(join(work, "report.json")) || statSync(join(work, "report.json")).size === 0) process.exitCode = 1;
+// Nothing else should keep the process alive; make sure of it.
+process.exit(process.exitCode ?? 0);

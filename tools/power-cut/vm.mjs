@@ -151,7 +151,7 @@ export async function startVm({
     running: () => !done,
     /** Wait for the guest to power itself off. */
     async waitExit(ms) {
-      const result = await Promise.race([exited, delay(ms).then(() => undefined)]);
+      const result = await Promise.race([exited, delay(ms, undefined, { ref: false })]);
       if (!result) {
         await shoot("timeout");
         child.kill("SIGKILL");

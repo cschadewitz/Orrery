@@ -104,3 +104,4 @@ try {
 const image = { ...info, installMinutes: Number(installMinutes.toFixed(1)), builtAt: new Date().toISOString() };
 writeFileSync(join(out, "image.json"), JSON.stringify(image, null, 2));
 log("image ready", image);
+process.exit(0);
