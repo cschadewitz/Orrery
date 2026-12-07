@@ -188,18 +188,37 @@ export function sshClient({ key, port = 2222, controlDir }) {
     "-o",
     "ServerAliveInterval=15",
     "-o",
-    "ControlMaster=auto",
-    "-o",
     `ControlPath=${join(controlDir, `${user}.sock`)}`,
-    "-o",
-    "ControlPersist=900",
   ];
+  /**
+   * One background master connection per user, started with its output detached: a master that
+   * `ControlMaster=auto` forks would keep the first command's pipes open, and spawnSync would wait
+   * for it. Commands use the master while it lives (`ControlMaster=no`) and connect directly when
+   * it does not, as after the VM restarts.
+   */
+  const masters = new Map();
+  const master = (user) => {
+    const existing = masters.get(user);
+    if (existing && existing.exitCode === null) return;
+    const child = spawn("ssh", [...base(user), "-o", "ControlMaster=yes", "-N", `${user}@127.0.0.1`], {
+      stdio: "ignore",
+    });
+    child.on("error", () => undefined);
+    masters.set(user, child);
+  };
+  const scpBase = (user) => [...base(user).map((a) => (a === "-p" ? "-P" : a)), "-o", "ControlMaster=no"];
   /** Run PowerShell `script` as `user`; returns { status, stdout, stderr }. */
   const ps = (user, script, { timeout = 300_000 } = {}) => {
     const encoded = Buffer.from(`$ProgressPreference = 'SilentlyContinue'\n${script}`, "utf16le").toString("base64");
     const result = spawnSync(
       "ssh",
-      [...base(user), `${user}@127.0.0.1`, `powershell.exe -NoProfile -NonInteractive -EncodedCommand ${encoded}`],
+      [
+        ...base(user),
+        "-o",
+        "ControlMaster=no",
+        `${user}@127.0.0.1`,
+        `powershell.exe -NoProfile -NonInteractive -EncodedCommand ${encoded}`,
+      ],
       { encoding: "utf8", timeout, maxBuffer: 64 << 20 },
     );
     return {
@@ -218,24 +237,29 @@ export function sshClient({ key, port = 2222, controlDir }) {
       return result.stdout;
     },
     copy(user, local, remote) {
-      run("scp", [...base(user).map((a) => (a === "-p" ? "-P" : a)), "-r", local, `${user}@127.0.0.1:${remote}`]);
+      run("scp", [...scpBase(user), "-r", local, `${user}@127.0.0.1:${remote}`], { timeout: 600_000 });
     },
     fetch(user, remote, local) {
-      run("scp", [...base(user).map((a) => (a === "-p" ? "-P" : a)), `${user}@127.0.0.1:${remote}`, local]);
+      run("scp", [...scpBase(user), `${user}@127.0.0.1:${remote}`, local], { timeout: 120_000 });
     },
     async wait(vm, ms) {
       const until = Date.now() + ms;
       while (Date.now() < until) {
         if (!vm.running()) throw new Error("the VM stopped while waiting for SSH");
-        if (ps("Administrator", "'ready'", { timeout: 30_000 }).stdout.includes("ready")) return;
+        if (ps("Administrator", "'ready'", { timeout: 30_000 }).stdout.includes("ready")) {
+          master("Administrator");
+          master("orrery");
+          await delay(2000);
+          return;
+        }
         await delay(5000);
       }
       await vm.shoot("no-ssh");
       throw new Error(`no SSH within ${Math.round(ms / 60000)} min`);
     },
     close() {
-      for (const user of ["Administrator", "orrery"])
-        spawnSync("ssh", [...base(user), "-O", "exit", `${user}@127.0.0.1`], { stdio: "ignore" });
+      for (const child of masters.values()) child.kill();
+      masters.clear();
     },
   };
 }
