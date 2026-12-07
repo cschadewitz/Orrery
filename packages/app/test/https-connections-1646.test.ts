@@ -4,8 +4,8 @@
  * through the Workspace.
  */
 import { PROTOCOL_VERSION, type HelloResult } from "@orrery/protocol";
-import type { SecretCipher } from "@orrery/protocol/remote-access";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { CredentialBindingMismatch, CredentialSlots, type SecretCipher } from "@orrery/protocol/remote-access";
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -140,6 +140,78 @@ describe("saved HTTPS connections (#1646)", () => {
     // A rename changes nothing the connection uses.
     expect(connections.save({ id, name: "Renamed", url: URL_A }).name).toBe("Renamed");
     expect((await connections.credentialFor(URL_A))?.read()).toBe(TOKEN);
+  });
+});
+
+describe("the credential is bound to its exact endpoint (#1646)", () => {
+  it("seals the endpoint with the token and opens only for that endpoint", async () => {
+    const { dir } = store();
+    const slots = new CredentialSlots(join(dir, "slots"), cipher, "darwin");
+    await slots.write("a", TOKEN, URL_A);
+    expect(await slots.read("a", URL_A)).toBe(TOKEN);
+    await expect(slots.read("a", "https://other.tailnet-1234.ts.net")).rejects.toBeInstanceOf(
+      CredentialBindingMismatch,
+    );
+    // A profile's unbound read never takes a bound slot as a bare token.
+    await expect(slots.read("a")).rejects.toThrow(/Invalid stored/);
+    await expect(slots.write("b", TOKEN, "https://x\nhttps://y")).rejects.toThrow(/binding/);
+  });
+
+  it("refuses a slot restored or copied under another connection's metadata", async () => {
+    const { dir, connections } = store();
+    const a = connections.save({ name: "A", url: URL_A });
+    const b = connections.save({ name: "B", url: "https://b.tailnet-1234.ts.net" });
+    await connections.importCredential(connections.ticket(a.id), TOKEN);
+    copyFileSync(join(dir, "credentials", `${a.id}.credential`), join(dir, "credentials", `${b.id}.credential`));
+    expect(connections.list().find((view) => view.id === b.id)?.hasCredential).toBe(true);
+    await expect(connections.credentialFor("https://b.tailnet-1234.ts.net")).rejects.toThrow(/another endpoint/);
+    // And an unbound token written straight into the slot is not taken either.
+    await new CredentialSlots(join(dir, "credentials"), cipher, "darwin").write(b.id, OTHER);
+    await expect(connections.credentialFor("https://b.tailnet-1234.ts.net")).rejects.toThrow();
+    expect((await connections.credentialFor(URL_A))?.read()).toBe(TOKEN);
+  });
+
+  it("checks the connection again after the keychain answers, and on every use", async () => {
+    // A Linux keyring whose answer waits until the test releases it.
+    let release!: () => void;
+    const gate = new Promise<void>((done) => (release = done));
+    let waiting = false;
+    const keyring: SecretCipher = {
+      ...cipher,
+      isAsyncEncryptionAvailable: async () => true,
+      encryptStringAsync: async (value) => Buffer.concat([Buffer.from("v11"), cipher.encryptString(value)]),
+      decryptStringAsync: async (value) => {
+        if (waiting) await gate;
+        return { result: cipher.decryptString(value.subarray(3)), shouldReEncrypt: false };
+      },
+    };
+    const dir = mkdtempSync(join(tmpdir(), "orrery-https-"));
+    dirs.push(dir);
+    const connections = new HttpsConnections({ dir, cipher: keyring, platform: "linux" });
+    const { id } = connections.save({ name: "Lab", url: URL_A });
+    await connections.importCredential(connections.ticket(id), TOKEN);
+
+    waiting = true;
+    const pending = connections.credentialFor(URL_A);
+    connections.forgetCredential(id);
+    await connections.importCredential(connections.ticket(id), OTHER);
+    release();
+    await expect(pending).rejects.toThrow(/changed while connecting/);
+    waiting = false;
+
+    // A source handed out stops working once the connection's credential changes underneath it.
+    const source = await connections.credentialFor(URL_A);
+    expect(source?.read()).toBe(OTHER);
+    connections.save({ id, name: "Renamed", url: URL_A });
+    expect(source?.read()).toBe(OTHER);
+    connections.forgetCredential(id);
+    expect(() => source?.read()).toThrow(/changed while connecting/);
+    await connections.importCredential(connections.ticket(id), TOKEN);
+    const moved = await connections.credentialFor(URL_A);
+    connections.save({ id, name: "Renamed", url: "https://new.tailnet-1234.ts.net" });
+    expect(() => moved?.read()).toThrow(/changed while connecting/);
+    const removed = await connections.credentialFor("https://new.tailnet-1234.ts.net");
+    expect(removed).toBeUndefined();
   });
 });
 

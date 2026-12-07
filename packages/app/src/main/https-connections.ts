@@ -8,13 +8,22 @@
  * with the OS keychain (`CredentialSlots`, the same sealing SSH profiles use) under
  * `<dir>/credentials/<id>.credential`; the renderer only learns whether one exists.
  *
- * A credential belongs to the server it was issued for, so it is bound to the URL: changing a
- * connection's URL drops it, and it is only ever sent to that exact `https://` endpoint.
+ * A credential belongs to the server it was issued for, so it is bound to the URL: the endpoint
+ * is sealed with the token and checked on every read (a slot restored or copied under another
+ * connection's metadata does not open), changing a connection's URL drops it, and it is only ever
+ * sent to that exact `https://` endpoint. A credential read for a connect is checked again after
+ * the keychain answers and on every use, so a connection changed or forgotten meanwhile is not
+ * used by a connect still pending.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { CredentialSlots, profileIdFor, type SecretCipher } from "@orrery/protocol/remote-access";
+import {
+  CredentialBindingMismatch,
+  CredentialSlots,
+  profileIdFor,
+  type SecretCipher,
+} from "@orrery/protocol/remote-access";
 import type { DaemonTokenSource } from "../client/auth.js";
 import { daemonEndpoint, type HttpsConnectionView } from "../daemon-connection.js";
 import { ConnectionRefusal } from "./connection-target.js";
@@ -76,6 +85,12 @@ export class HttpsConnections {
   private connections: HttpsConnection[];
   /** Bumped on every save or removal, so a pending import can tell its connection changed. */
   private readonly revisions = new Map<string, number>();
+  /**
+   * Bumped whenever what a connection's credential is changes: imported, forgotten, its URL
+   * changed, removed. Not on a rename. A credential handed to a connect is only good while this
+   * has not moved.
+   */
+  private readonly generations = new Map<string, number>();
 
   constructor(
     private readonly deps: {
@@ -119,8 +134,13 @@ export class HttpsConnections {
     return this.revisions.get(id) ?? 0;
   }
 
-  private bump(id: string): void {
+  private bump(id: string, credential = true): void {
     this.revisions.set(id, this.revision(id) + 1);
+    if (credential) this.generations.set(id, this.generation(id) + 1);
+  }
+
+  private generation(id: string): number {
+    return this.generations.get(id) ?? 0;
   }
 
   private view(connection: HttpsConnection): HttpsConnectionView {
@@ -167,7 +187,7 @@ export class HttpsConnections {
       // The credential was issued by the old server: never send it to the new one.
       if (moved) this.vault.remove(existing.id);
       this.persist(this.connections.map((connection) => (connection.id === existing.id ? next : connection)));
-      this.bump(existing.id);
+      this.bump(existing.id, moved);
       return this.view(next);
     }
     const taken = new Set(this.connections.map((connection) => connection.id));
@@ -201,18 +221,22 @@ export class HttpsConnections {
   async importCredential(ticket: HttpsTicket, token: string): Promise<HttpsConnectionView> {
     this.importable(ticket);
     try {
-      await this.vault.write(ticket.id, token);
+      // Sealed together with the exact endpoint it was issued for.
+      await this.vault.write(ticket.id, token, ticket.url);
     } catch (error) {
       throw new ConnectionRefusal(error instanceof Error ? error.message : "The credential could not be stored.");
     }
     // Sealing can wait on the keyring's prompt: check again, and drop what was written if the
     // connection changed meanwhile.
+    let connection: HttpsConnection;
     try {
-      return this.view(this.importable(ticket));
+      connection = this.importable(ticket);
     } catch (error) {
       this.vault.remove(ticket.id);
       throw error;
     }
+    this.bump(ticket.id);
+    return this.view(connection);
   }
 
   private importable(ticket: HttpsTicket): HttpsConnection {
@@ -242,8 +266,32 @@ export class HttpsConnections {
   async credentialFor(url: string): Promise<DaemonTokenSource | undefined> {
     const connection = this.byUrl(url);
     if (!connection || !this.vault.has(connection.id)) return undefined;
-    const token = await this.vault.read(connection.id);
+    const { id } = connection;
+    const endpoint = connection.url;
+    const generation = this.generation(id);
+    /** The connection is still the one read for: same endpoint, same credential. */
+    const current = () => {
+      const now = this.get(id);
+      if (!now || now.url !== endpoint || this.generation(id) !== generation)
+        throw new ConnectionRefusal("The saved HTTPS connection changed while connecting. Connect again.");
+    };
+    let token: string | undefined;
+    try {
+      token = await this.vault.read(id, endpoint);
+    } catch (error) {
+      if (error instanceof CredentialBindingMismatch) throw new ConnectionRefusal(error.message);
+      throw error;
+    }
+    // The keychain can take its time (a prompt on Linux): check again before anything uses it.
+    current();
     if (token === undefined) return undefined;
-    return { read: () => token, refresh: () => false };
+    const credential = token;
+    return {
+      read: () => {
+        current();
+        return credential;
+      },
+      refresh: () => false,
+    };
   }
 }
