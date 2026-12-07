@@ -163,6 +163,19 @@ static void execute(napi_env env, void *data) {
 #ifndef STATUS_OBJECT_NAME_COLLISION
 #define STATUS_OBJECT_NAME_COLLISION ((NTSTATUS)0xC0000035L)
 #endif
+#ifndef STATUS_FILE_IS_A_DIRECTORY
+#define STATUS_FILE_IS_A_DIRECTORY ((NTSTATUS)0xC00000BAL)
+#endif
+#ifndef STATUS_NOT_A_DIRECTORY
+#define STATUS_NOT_A_DIRECTORY ((NTSTATUS)0xC0000103L)
+#endif
+
+/* Something is already at the name: a file, a directory, or a link or junction (never followed). */
+static bool name_taken(NTSTATUS status) {
+  return status == STATUS_OBJECT_NAME_COLLISION || status == STATUS_FILE_IS_A_DIRECTORY ||
+         status == STATUS_NOT_A_DIRECTORY;
+}
+
 #ifndef OBJ_CASE_INSENSITIVE
 #define OBJ_CASE_INSENSITIVE 0x00000040L
 #endif
@@ -277,7 +290,7 @@ static void execute(napi_env env, void *data) {
     HANDLE next = INVALID_HANDLE_VALUE;
     NTSTATUS status = create_under(dir, job->names[i], true, &next);
     if (!NT_SUCCESS(status)) {
-      bool exists = status == STATUS_OBJECT_NAME_COLLISION;
+      bool exists = name_taken(status);
       fail(job, made, exists ? NOT_DISPATCHED : NO_EFFECT,
            exists ? "a directory appeared before the file was created" : "a directory could not be made");
       goto done;
@@ -291,7 +304,7 @@ static void execute(napi_env env, void *data) {
     HANDLE file = INVALID_HANDLE_VALUE;
     NTSTATUS status = create_under(dir, job->file, false, &file);
     if (!NT_SUCCESS(status)) {
-      bool exists = status == STATUS_OBJECT_NAME_COLLISION;
+      bool exists = name_taken(status);
       fail(job, made, exists ? NOT_DISPATCHED : NO_EFFECT,
            exists ? "a file appeared before it was created" : "the file could not be created");
       goto done;
