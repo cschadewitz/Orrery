@@ -48,7 +48,7 @@ import { createDaemonIdentity } from "./daemon-identity.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { chmod } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
-import { describeError } from "@orrery/core";
+import { describeError, describeErrorForClient } from "@orrery/core";
 import {
   isProtocolFault,
   parseMessage,
@@ -1096,7 +1096,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         try {
           body = await readBody(req);
         } catch (e) {
-          return sendJson(res, 413, { kind: "response", id: 0, ok: false, error: describeError(e) });
+          return sendJson(res, 413, { kind: "response", id: 0, ok: false, error: describeErrorForClient(e) });
         }
         // Body receipt can outlive a credential or its grants. Keep the early rejection,
         // then authenticate again at dispatch and bind only the current authority.
