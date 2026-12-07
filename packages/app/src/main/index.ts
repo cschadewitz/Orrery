@@ -173,6 +173,7 @@ const drainCompletionChannels = new Set([
   "orrery:search",
   "orrery:agents.list",
   "orrery:agents.detect",
+  "orrery:operator.hostResources",
   "orrery:workflows.list",
   "orrery:workflows.get",
   "orrery:config.get",
@@ -653,6 +654,9 @@ handle("orrery:agents.list", (params: Parameters<DaemonClient["agentsList"]>[0])
 handle("orrery:agents.ping", (params: Parameters<DaemonClient["agentsPing"]>[0]) => client().agentsPing(params));
 // Which agent commands the daemon's own machine has (#1370): a look, never a run, so a read.
 handle("orrery:agents.detect", (params: Parameters<DaemonClient["agentsDetect"]>[0]) => client().agentsDetect(params));
+handle("orrery:operator.hostResources", (params: Parameters<DaemonClient["operatorHostResources"]>[0]) =>
+  client().operatorHostResources(params),
+);
 // The workflow viewer's two reads (#174, for #177). Reads like the ones above: a
 // `--read-only` daemon answers both, because a workflow is a file and not a run.
 handle("orrery:workflows.list", (params: Parameters<DaemonClient["workflowsList"]>[0]) =>

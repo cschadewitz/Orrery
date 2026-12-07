@@ -23,6 +23,8 @@
  * (#1236, `machine-agents.tsx`), read only while this surface is open (`use-host-agents.ts`).
  * With the `tailnet-hosts` flag on, the focused machine also lists its remote pools (#1237,
  * `machine-pools.tsx`), read from it only while this surface is open (`use-pools.ts`).
+ * The focused machine also shows its own CPU, memory, swap and disk headroom (#492,
+ * `machine-resources.tsx`), read only while this surface is open (`use-host-resources.ts`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import type {
@@ -60,6 +62,8 @@ import { MachineAgentsGroup } from "./machine-agents.js";
 import { useEpoch, useHostAgents, type MachineAgents } from "./use-host-agents.js";
 import { MachinePools } from "./machine-pools.js";
 import { usePools, type PoolsRead } from "./use-pools.js";
+import { MachineResources } from "./machine-resources.js";
+import { useHostResources, type HostResourcesRead } from "./use-host-resources.js";
 import "./machines.css";
 
 export interface MachinesSurfaceProps {
@@ -106,6 +110,7 @@ function Machines({
   const snapshot = useFleet(fleet);
   const presence = useTailnetPresence(fleet);
   const pools = usePools(bridge, fleet);
+  const resources = useHostResources(bridge);
   const [profiles, setProfiles] = useState<readonly RemoteProfileView[]>([]);
   const [problem, setProblem] = useState<string>();
   const [focusing, setFocusing] = useState<string>();
@@ -212,6 +217,7 @@ function Machines({
                 if (id !== undefined) check(id);
               }}
               pools={machine.focused ? pools : undefined}
+              resources={machine.focused ? resources : undefined}
               focusing={focusing === machine.key}
               busy={focusing !== undefined}
               onFocus={() => void focus(machine)}
@@ -248,6 +254,7 @@ function MachineSection({
   agents,
   onCheckAgents,
   pools,
+  resources,
   focusing,
   busy,
   onFocus,
@@ -262,6 +269,8 @@ function MachineSection({
   onCheckAgents: () => void;
   /** The focused machine's remote pools, when the flag is on and it sends them (#1237). */
   pools: PoolsRead | undefined;
+  /** The focused machine's own resources, as its daemon observes them (#492). */
+  resources: HostResourcesRead | undefined;
   focusing: boolean;
   busy: boolean;
   onFocus: () => void;
@@ -366,6 +375,7 @@ function MachineSection({
       {agents !== undefined && (
         <MachineAgentsGroup machineName={machine.name} agents={agents} onCheck={onCheckAgents} />
       )}
+      {resources !== undefined && <MachineResources resources={resources} />}
       {pools !== undefined && <MachinePools pools={pools} />}
     </section>
   );
