@@ -1,0 +1,341 @@
+#!/usr/bin/env node
+/**
+ * The Windows power-cut test (#947). Proves that Windows store format carryover survives a power
+ * cut on NTFS, in every order Windows may leave its writes on disk.
+ *
+ *   node tools/power-cut/run.mjs --image <dir from build-image.mjs> --probe <power-cut probe bundle>
+ *     --work <dir> [--cuts 64] [--seed N] [--max-flush-points 400] [--logger auto|dm|qemu]
+ *
+ * 1. Prepare (boot 1): a fresh NTFS data disk; the probe builds an older-format store on it and
+ *    asks for carryover, which must be refused in that boot, leaving two backup slots stamped with
+ *    the boot's real BootId. The VM powers off.
+ * 2. Workload (boot 2, a cold start, so a real new BootId): every write and flush the guest
+ *    sends to the data disk is logged, by Linux dm-log-writes (or QEMU's blklogwrites driver
+ *    where the runner's kernel lacks it). The probe carries the store forward into slot 1 and
+ *    makes the new format's first writes. The VM powers off.
+ * 3. Verify (boot 3): the data disk is replayed to every flush point and to random cuts between
+ *    flushes (write-log.mjs). For each state, the disk is taken offline in the running guest,
+ *    overwritten with that state, and brought online: Windows mounts it and replays its NTFS
+ *    journal exactly as after a power cut. The probe then checks #947's invariants and starts the
+ *    carryover again, as the next Orrery start would.
+ *
+ * Writes report.json and summary.md into <work>; exits non-zero on any failed state, or when the
+ * states replayed missed a phase of the carryover (the harness then proved too little).
+ */
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { applyEntries, chooseStates, readLog } from "./write-log.mjs";
+import { log, run, sshClient, startVm } from "./vm.mjs";
+
+const { values } = parseArgs({
+  options: {
+    image: { type: "string" },
+    probe: { type: "string" },
+    work: { type: "string" },
+    cuts: { type: "string", default: "64" },
+    seed: { type: "string" },
+    "max-flush-points": { type: "string", default: "400" },
+    logger: { type: "string", default: "auto" },
+  },
+});
+if (!values.image || !values.probe || !values.work)
+  throw new Error("usage: run.mjs --image <dir> --probe <dir> --work <dir>");
+const work = resolve(values.work);
+mkdirSync(work, { recursive: true });
+const key = join(values.image, "id_ed25519");
+const seed = Number(values.seed ?? Math.floor(Math.random() * 2 ** 31));
+const DATA_BYTES = 1 << 30;
+const LOG_BYTES = 16 * 2 ** 30;
+const report = {
+  seed,
+  startedAt: new Date().toISOString(),
+  image: JSON.parse(readFileSync(join(values.image, "image.json"), "utf8")),
+};
+const save = () => writeFileSync(join(work, "report.json"), JSON.stringify(report, null, 2));
+
+// The system disk: a throwaway overlay over the cached image, kept across the three boots.
+const os = join(work, "os.qcow2");
+run("qemu-img", ["create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", resolve(values.image, "os.qcow2"), os]);
+const rawDisk = (path) => ({
+  driver: "raw",
+  "node-name": "data",
+  file: { driver: "file", filename: path, aio: "native", cache: { direct: true } },
+});
+const ssh = sshClient({ key, controlDir: join(work, "ssh") });
+const GUEST_EXPECTED = `"$env:USERPROFILE\\power-cut-expected.json"`;
+const probe = (args) =>
+  `& C:\\orrery\\probe\\bin\\node.exe C:\\orrery\\probe\\bin\\power-cut.mjs ${args}; exit $LASTEXITCODE`;
+const lastJson = (text) =>
+  JSON.parse(
+    text
+      .trim()
+      .split(/\r?\n/)
+      .filter((l) => l.startsWith("{"))
+      .at(-1) ?? "null",
+  );
+const DATA_DISK = "Get-Disk | Where-Object { $_.BusType -eq 'NVMe' -and -not $_.IsBoot -and -not $_.IsSystem }";
+
+async function boot(name, data, body) {
+  const vm = await startVm({ name, work, os, data: { blockdev: data } });
+  try {
+    await ssh.wait(vm, 15 * 60_000);
+    await body(vm);
+    ssh.ps("Administrator", "Stop-Computer -Force");
+    await vm.waitExit(10 * 60_000);
+  } finally {
+    ssh.close();
+    await vm.kill();
+  }
+}
+
+// 1. Prepare.
+const data = join(work, "data.img");
+writeFileSync(data, "");
+run("truncate", ["-s", String(DATA_BYTES), data]);
+await boot("prepare", rawDisk(data), async () => {
+  ssh.copy("Administrator", values.probe, "C:/orrery/probe");
+  ssh.must(
+    "Administrator",
+    `$ErrorActionPreference = 'Stop'
+     $disk = ${DATA_DISK}
+     if (@($disk).Count -ne 1) { throw "expected one NVMe data disk, found $(@($disk).Count)" }
+     Set-Disk -Number $disk.Number -IsOffline $false
+     Set-Disk -Number $disk.Number -IsReadOnly $false
+     Initialize-Disk -Number $disk.Number -PartitionStyle GPT
+     New-Partition -DiskNumber $disk.Number -UseMaximumSize -DriveLetter D | Format-Volume -FileSystem NTFS -NewFileSystemLabel ORRERYDATA -Confirm:$false | Out-Null
+     # A home for the store on the data disk, private to orrery like a profile folder (the
+     # first-run boundary refuses ancestors that other accounts may change; a data drive's root
+     # is the one exception it allows, as Windows creates it).
+     New-Item -ItemType Directory -Path D:\\home | Out-Null
+     icacls.exe D:\\home /inheritance:r /grant:r 'orrery:(OI)(CI)F' 'SYSTEM:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+     Add-MpPreference -ExclusionPath 'D:\\'
+     (Get-Volume -DriveLetter D).FileSystem`,
+  );
+  const prepared = ssh.ps("orrery", probe(`prepare D:\\home\\ws ${GUEST_EXPECTED}`));
+  report.prepare = lastJson(prepared.stdout);
+  log("prepare", prepared.stdout.trim(), prepared.stderr.trim());
+  if (prepared.status !== 0) throw new Error(`prepare failed:\n${prepared.stdout}\n${prepared.stderr}`);
+  ssh.fetch("orrery", "power-cut-expected.json", join(work, "expected.json"));
+});
+save();
+
+// 2. Workload, with every write logged.
+const base = join(work, "base.img");
+copyFileSync(data, base);
+const writeLog = join(work, "write.log");
+writeFileSync(writeLog, "");
+run("truncate", ["-s", String(LOG_BYTES), writeLog]);
+const dmAvailable = () => run("sudo", ["modprobe", "dm-log-writes"], { allowFailure: true }).status === 0;
+const logger = values.logger === "auto" ? (dmAvailable() ? "dm" : "qemu") : values.logger;
+report.logger = logger;
+log(`logging writes with ${logger === "dm" ? "Linux dm-log-writes" : "QEMU blklogwrites"}`);
+let loops = [];
+let blockdev;
+const mark = (name) => {
+  if (logger === "dm") run("sudo", ["dmsetup", "message", "orrery-cut", "0", "mark", name]);
+};
+if (logger === "dm") {
+  loops = [data, writeLog].map((file) => run("sudo", ["losetup", "--find", "--show", file]).stdout.trim());
+  const sectors = run("sudo", ["blockdev", "--getsz", loops[0]]).stdout.trim();
+  run("sudo", ["dmsetup", "create", "orrery-cut", "--table", `0 ${sectors} log-writes ${loops[0]} ${loops[1]}`]);
+  run("sudo", [
+    "chown",
+    process.env.USER ?? "runner",
+    "/dev/mapper/orrery-cut",
+    run("readlink", ["-f", "/dev/mapper/orrery-cut"]).stdout.trim(),
+  ]);
+  blockdev = {
+    driver: "raw",
+    "node-name": "data",
+    file: { driver: "host_device", filename: "/dev/mapper/orrery-cut", aio: "native", cache: { direct: true } },
+  };
+} else {
+  blockdev = {
+    driver: "blklogwrites",
+    "node-name": "data",
+    file: { driver: "raw", file: { driver: "file", filename: data, aio: "native", cache: { direct: true } } },
+    log: { driver: "file", filename: writeLog, cache: { direct: true } },
+    "log-sector-size": 512,
+  };
+}
+try {
+  await boot("workload", blockdev, async () => {
+    mark("workload-start");
+    const done = ssh.ps("orrery", probe(`workload ${GUEST_EXPECTED}`));
+    mark("workload-end");
+    report.workload = lastJson(done.stdout);
+    log("workload", done.stdout.trim(), done.stderr.trim());
+    if (done.status !== 0) throw new Error(`workload failed:\n${done.stdout}\n${done.stderr}`);
+  });
+} finally {
+  if (logger === "dm") {
+    run("sudo", ["dmsetup", "remove", "orrery-cut"], { allowFailure: true });
+    for (const loop of loops) run("sudo", ["losetup", "-d", loop], { allowFailure: true });
+  }
+}
+save();
+
+// 3. Replay and verify.
+const { entries, counted, sectorSize } = readLog(writeLog);
+const marks = entries.filter((e) => e.mark).map((e) => ({ index: e.index, mark: e.mark }));
+const states = chooseStates(entries, {
+  cuts: Number(values.cuts),
+  seed,
+  maxFlushPoints: Number(values["max-flush-points"]),
+  focus: logger === "dm" ? ["workload-start", "workload-end"] : undefined,
+});
+report.log = {
+  entries: entries.length,
+  counted,
+  sectorSize,
+  flushes: entries.filter((e) => e.flags & 1n).length,
+  fua: entries.filter((e) => e.flags & 2n).length,
+  bytes: entries.reduce((n, e) => n + (e.data !== undefined ? e.sectors : 0), 0),
+  marks,
+  states: states.length,
+};
+log("write log", report.log);
+save();
+
+const verifyDisk = join(work, "verify.img");
+copyFileSync(base, verifyDisk);
+const current = join(work, "current.img");
+copyFileSync(base, current);
+const logFd = openSync(writeLog, "r");
+const currentFd = openSync(current, "r+");
+let applied = 0;
+const results = [];
+/** Overwrite the verify disk in place with `current`, then apply `extra`. */
+function materialize(state) {
+  applyEntries(logFd, currentFd, entries.slice(applied, state.base));
+  applied = state.base;
+  const fd = openSync(verifyDisk, "r+");
+  try {
+    const chunk = Buffer.alloc(8 << 20);
+    for (let at = 0; at < DATA_BYTES; at += chunk.length) {
+      const got = readSync(currentFd, chunk, 0, chunk.length, at);
+      writeSync(fd, chunk, 0, got, at);
+    }
+    applyEntries(
+      logFd,
+      fd,
+      state.extra.map((i) => entries[i]),
+    );
+  } finally {
+    closeSync(fd);
+  }
+}
+await boot("verify", rawDisk(verifyDisk), async (vm) => {
+  // Windows keeps the letter D for this disk (same GPT disk and partition) across offline/online.
+  const offline = () => ssh.must("Administrator", `$d = ${DATA_DISK}; Set-Disk -Number $d.Number -IsOffline $true`);
+  const online = () =>
+    ssh.ps(
+      "Administrator",
+      `$d = ${DATA_DISK}; Set-Disk -Number $d.Number -IsOffline $false
+       for ($i = 0; $i -lt 120; $i++) { if (Test-Path 'D:\\home') { 'mounted'; exit 0 }; Start-Sleep -Milliseconds 500 }
+       Get-Volume | Format-Table -AutoSize | Out-String; exit 3`,
+      { timeout: 120_000 },
+    );
+  for (const [i, state] of states.entries()) {
+    if (!vm.running()) throw new Error("the verify VM stopped");
+    offline();
+    materialize(state);
+    const started = Date.now();
+    const mounted = online();
+    let result;
+    if (mounted.status !== 0)
+      result = { failures: [`the data volume did not mount: ${mounted.stdout} ${mounted.stderr}`] };
+    else {
+      const checked = ssh.ps("orrery", probe(`verify ${GUEST_EXPECTED}`), { timeout: 180_000 });
+      result = lastJson(checked.stdout) ?? {
+        failures: [`no result (exit ${checked.status}): ${checked.stdout} ${checked.stderr}`],
+      };
+      if (checked.status !== 0 && !result.failures?.length)
+        result.failures = [`exit ${checked.status}: ${checked.stderr}`];
+    }
+    results.push({
+      state: state.name,
+      base: state.base,
+      extra: state.extra.length,
+      ms: Date.now() - started,
+      ...result,
+    });
+    if (result.failures?.length) {
+      log(`FAIL ${state.name}`, result.failures);
+      await vm.shoot(`fail-${i}`);
+    }
+    if (i % 10 === 0 || i === states.length - 1)
+      log(
+        `${i + 1}/${states.length} ${state.name}: ${result.phase ?? "?"} ${result.outcome ?? "?"} ${(result.slots ?? []).join(",")}`,
+      );
+  }
+});
+closeSync(logFd);
+closeSync(currentFd);
+
+// Coverage: the states must reach into every phase of the carryover, or the run proves too little.
+const count = (predicate) => results.filter(predicate).length;
+const coverage = {
+  "old store, slots blank": count((r) => r.phase === "unmarked" && r.slots?.every((s) => s === "blank")),
+  "archive partly written": count((r) => r.phase === "unmarked" && r.slots?.[0] === "other"),
+  "archive complete, marker not yet on disk": count(
+    (r) => r.phase === "unmarked" && r.slots?.[0]?.startsWith("archive"),
+  ),
+  "marker on disk, before the new format's writes": count((r) => r.phase === "marked" && !r.newWrites),
+  "marker on disk, new format's writes on disk": count((r) => r.phase === "marked" && r.newWrites),
+};
+const outcomes = {};
+for (const r of results) outcomes[r.outcome ?? "none"] = (outcomes[r.outcome ?? "none"] ?? 0) + 1;
+const failed = results.filter((r) => r.failures?.length);
+const warned = results.filter((r) => r.warnings?.length);
+const missing = Object.entries(coverage)
+  .filter(([name, n]) => n === 0 && name !== "old store, slots blank")
+  .map(([name]) => name);
+Object.assign(report, {
+  finishedAt: new Date().toISOString(),
+  coverage,
+  outcomes,
+  failed: failed.length,
+  warned: warned.length,
+  missing,
+  results,
+});
+save();
+
+const lines = [
+  "## Windows power-cut test (#947)",
+  "",
+  `Image: ${report.image.product} ${report.image.installation} ${report.image.build}. Writes logged by ${logger === "dm" ? "Linux dm-log-writes" : "QEMU blklogwrites"}: ${report.log.entries} entries, ${report.log.flushes} flushes, ${report.log.fua} FUA, ${(report.log.bytes / 2 ** 20).toFixed(1)} MiB. Seed ${seed}.`,
+  "",
+  `**${results.length} disk states verified, ${failed.length} failed.** ${warned.length} with warnings.`,
+  "",
+  "| Phase reached by the cut | States |",
+  "| --- | --- |",
+  ...Object.entries(coverage).map(([name, n]) => `| ${name} | ${n} |`),
+  "",
+  "| Next start's outcome | States |",
+  "| --- | --- |",
+  ...Object.entries(outcomes).map(([name, n]) => `| ${name} | ${n} |`),
+  "",
+  ...(missing.length ? [`**Not reached:** ${missing.join("; ")}.`, ""] : []),
+  ...failed.slice(0, 20).map((r) => `- FAIL \`${r.state}\`: ${r.failures.join("; ")}`),
+  ...warned.slice(0, 10).map((r) => `- warning \`${r.state}\`: ${r.warnings.join("; ")}`),
+];
+writeFileSync(join(work, "summary.md"), lines.join("\n") + "\n");
+if (process.env.GITHUB_STEP_SUMMARY)
+  writeFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n", { flag: "a" });
+process.stdout.write(lines.join("\n") + "\n");
+if (failed.length || missing.length) process.exitCode = 1;
+if (!existsSync(join(work, "report.json")) || statSync(join(work, "report.json")).size === 0) process.exitCode = 1;
