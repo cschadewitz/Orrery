@@ -960,6 +960,8 @@ describe.skipIf(process.platform === "win32")("an fs/* request on an SSH host is
   });
 
   it("binds the I/O through the host's python3 helper where it runs, recorded as bound", async () => {
+    // A new file whose directories must be made first is still written by the helper, but
+    // recorded unbound: the directories it makes are not shown to stay inside the roots.
     const dir = await workspace();
     const outside = await temp("orrery-owned-fs-outside-");
     await writeFile(join(outside, "victim.txt"), "safe", "utf8");
@@ -973,6 +975,7 @@ describe.skipIf(process.platform === "win32")("an fs/* request on an SSH host is
         { write: join(dir, "src", "deep", "er", "new.ts"), content: "new" },
         { write: join(dir, "src", "link.txt"), content: "pwned" },
         { read: join(dir, "src", "missing.ts") },
+        { write: join(dir, "src", "sibling.ts"), content: "sibling" },
       ],
       { default: "allow" },
       undefined,
@@ -986,9 +989,17 @@ describe.skipIf(process.platform === "win32")("an fs/* request on an SSH host is
     expect(refused(outcomes[3])).toBe("outside session roots once links are followed");
     expect(outcomes[4]?.error).toBeDefined();
     expect(await readFile(join(outside, "victim.txt"), "utf8")).toBe("safe");
-    const io = records.filter((r) => r.phase === "authorized").map((r) => (r as { io: string }).io);
-    expect(io.length).toBe(4);
-    expect(new Set(io)).toEqual(new Set(["bound"]));
+    expect(await readFile(join(dir, "src", "sibling.ts"), "utf8")).toBe("sibling");
+    const io = records
+      .filter((r) => r.phase === "authorized")
+      .map((r) => `${(r as { display: string }).display}:${(r as { io: string }).io}`);
+    expect(io).toEqual([
+      "src/a.ts:bound",
+      "src/a.ts:bound",
+      "src/deep/er/new.ts:unbound",
+      "src/missing.ts:bound",
+      "src/sibling.ts:bound",
+    ]);
   });
 
   it("writes only the very file authorized through the helper: one put in its place is left alone", async () => {

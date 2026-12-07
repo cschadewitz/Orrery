@@ -17,8 +17,9 @@ export type OwnedFsIoMode = "bound" | "compatibility" | "unbound";
  * the session roots: only `bound` I/O is. `compatibility` (a new file the strict path cannot
  * bind) and `unbound` (a remote host: SFTP path and file-type checks, which do not bind the open
  * handle to the checked file or root, or a host with no SFTP subsystem, whose paths are compared
- * as written) are best effort. Anything that needs containment proved (a reusable permit, say)
- * must not count them as proof (#1032).
+ * as written, or a new file the host's helper created after making its directories, which are
+ * checked only for type and device) are best effort. Anything that needs containment proved (a
+ * reusable permit, say) must not count them as proof (#1032).
  */
 export function ownedFsIoProvesTarget(io: OwnedFsIoMode): boolean {
   return io === "bound";

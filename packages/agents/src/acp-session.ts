@@ -9,7 +9,7 @@
  * Orrery's own files are refused to both, ahead of any rule (`protectedPaths`, C4-01).
  */
 import type { AgentUsageLimits } from "./hosts/registry.js";
-import { isAbsolute, relative } from "node:path";
+import { isAbsolute, posix, relative } from "node:path";
 import { randomUUID } from "node:crypto";
 import * as acp from "@agentclientprotocol/sdk";
 import {
@@ -434,7 +434,7 @@ export interface FsAuthorizationRecord {
  * identity-bound guarantee, #1034), `unbound` on a remote host without the `python3` helper:
  * resolved and contained on the host over SFTP, but not bound to a file's identity, or compared
  * as written on a host with no SFTP subsystem (#1032). A remote host whose helper runs is
- * `bound`, as a local one.
+ * `bound`, as a local one, except a new file whose directories must be made first (`unbound`).
  */
 export type FsIoMode = "bound" | "compatibility" | "unbound";
 
@@ -1179,7 +1179,11 @@ async function openPlanned(
       if (!target.ok) return refuseTarget(path, target);
       if (target.bound) {
         // The host's helper resolved it: bound to the file, or the directory it is created
-        // under, by identity on the host, as on a local host.
+        // under, by identity on the host, as on a local host. A new file whose directories must
+        // be made first is still created by the helper, through descriptors from the checked
+        // directory, but the directories it makes are checked only for type and device, which
+        // does not show the tree stayed inside the roots: that I/O is recorded `unbound`, never
+        // as proof of containment (#1032 review).
         const binding = target.bound.binding;
         if (!binding || !remote.stillBound || !remote.readBound || !remote.writeBound)
           throw acp.RequestError.invalidParams({
@@ -1192,7 +1196,7 @@ async function openPlanned(
           resolved: target.asWritten,
           remote,
           remoteBinding: binding,
-          mode: "bound",
+          mode: binding.exists || posix.dirname(binding.io) === binding.anchor ? "bound" : "unbound",
           unchanged: async () => {
             if (!(await stillBound(path, binding)))
               throw acp.RequestError.invalidParams({ path, reason: "the path changed before the file I/O started" });

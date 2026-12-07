@@ -188,8 +188,12 @@ every later `execute` approved, because the file is re‑read per ask. Three cha
   refused. This is still not an operating-system boundary. On a remote (SSH) host with
   `python3`, a helper sent over the ssh connection at each session start (run with
   `python3 -I`, standard library only, nothing installed or left behind) performs the same
-  resolution, binding and descriptor-relative creation on the host, so that I/O is recorded
-  `bound` as it is locally (#1032). A host where `python3` is missing, or lacks `dir_fd` or
+  resolution, binding and descriptor-relative creation on the host, so an existing file, or a
+  new file in a directory that exists, is recorded `bound` as it is locally (#1032). A new
+  file whose directories must be made first is still created by the helper from the checked
+  directory's descriptor, but the directories it makes are checked only for type and device,
+  which does not establish that the tree stayed inside the roots, so that I/O is recorded
+  `unbound`: best effort, never proof of containment. A host where `python3` is missing, or lacks `dir_fd` or
   `O_NOFOLLOW`, is remembered as having no helper for a while, and its I/O goes the SFTP way
   below; an operation the helper bound is never sent the SFTP way instead. Without the helper
   the target is resolved on the host itself over SFTP (`REALPATH`, `LSTAT`, `READLINK`, the same algorithm),

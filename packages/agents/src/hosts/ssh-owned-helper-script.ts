@@ -9,7 +9,9 @@
  * (`O_NOFOLLOW | O_NONBLOCK | O_NOCTTY`) before any byte, and a new file is created through
  * descriptors from the checked anchor (`mkdir`/`open` with `dir_fd`, a same-device check, then
  * `O_CREAT | O_EXCL`). Answers carry the same codes as the native addon: 1 not dispatched,
- * 2 failed without effect, 3 effect unknown.
+ * 2 failed without effect, 3 effect unknown. The directories it makes for a new file are checked
+ * only for type and device, which does not show the tree stayed inside the roots, so such a
+ * write is recorded `unbound` (`acp-session.ts`); everything else it does is `bound`.
  *
  * Protocol: one JSON object per line each way. The helper first writes
  * `{"hello": 1, "usable": bool}`; `usable` is false where `dir_fd` or `O_NOFOLLOW` is missing,
