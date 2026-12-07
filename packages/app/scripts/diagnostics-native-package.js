@@ -18,9 +18,15 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const appRoot = fileURLToPath(new URL("../", import.meta.url));
-export const NATIVE_ADDONS = Object.freeze(["diagnostics_clock.node", "diagnostics_storage.node"]);
+export const NATIVE_ADDONS = Object.freeze(["diagnostics_clock.node", "diagnostics_storage.node", "owned_fs.node"]);
+/** The one C source each Mac addon is built from. */
+const MAC_SOURCES = Object.freeze({
+  "diagnostics_clock.node": "clock.c",
+  "diagnostics_storage.node": "storage.c",
+  "owned_fs.node": "owned-fs.c",
+});
 const addonsFor = (platform) => (platform === "win32" ? [...NATIVE_ADDONS, "first_run_windows.node"] : NATIVE_ADDONS);
-const nativeSources = ["binding.gyp", "clock-math.h", "clock.c", "storage.c"];
+const nativeSources = ["binding.gyp", "clock-math.h", "clock.c", "storage.c", "owned-fs.c"];
 const maxAddonBytes = 4 * 1024 * 1024;
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 function requireValue(condition) {
@@ -42,6 +48,7 @@ function sourceDigest(root, platform = "darwin") {
         "first-run-windows.c",
         "keys-windows.c",
         "windows-delay-load.c",
+        "owned-fs.c",
       ]
     : nativeSources) {
     digest.update(name + "\0");
@@ -183,7 +190,7 @@ export function buildNativePackage({ arch, headers, root = appRoot }) {
             "-DNAPI_VERSION=8",
             "-I",
             include,
-            join(root, "native/diagnostics", name === NATIVE_ADDONS[0] ? "clock.c" : "storage.c"),
+            join(root, "native/diagnostics", MAC_SOURCES[name]),
             "-o",
             join(scratch, name),
           ],

@@ -62,7 +62,7 @@ import { updateDriver } from "./update-driver.js";
 import { isDebInstall, LinuxReleaseWatch } from "./linux-release-notice.js";
 import { executableMatchesPackage, LinuxPackageRestart, readInstalledDebVersion } from "./linux-package-restart.js";
 import { basename, dirname, join } from "node:path";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { windowIcon } from "./window-icon.js";
 import { carryLegacyUserData } from "./legacy-user-data.js";
 import { removeLegacyUpdaterCache } from "./legacy-updater-cache.js";
@@ -153,6 +153,19 @@ const macReplacement =
         safeStorage,
       })
     : undefined;
+/**
+ * The directory-bound new-file creation addon for the daemon's own file executor on macOS and
+ * Windows (#1034), when this build carries it; without it the daemon keeps the best-effort path.
+ */
+const ownedFsAddon = (() => {
+  const path = diagnosticsAddonPath("owned_fs", {
+    platform: process.platform,
+    arch: process.arch,
+    electron: process.versions.electron !== undefined,
+    ...(process.resourcesPath ? { resourcesPath: process.resourcesPath } : {}),
+  });
+  return path !== undefined && existsSync(path) ? path : undefined;
+})();
 const ordinaryStartupAllowed = () =>
   appWriters.admitting && (!macReplacement || macReplacement.bootstrap.ordinaryAllowed);
 function assertOrdinaryStartup(): void {
@@ -1080,10 +1093,20 @@ const workspace = new Workspace({
       cwd,
       ...(switchStore ? { storeSwitch: switchStore } : {}),
       ...(configPath ? { configPath } : {}),
+      ...(macReplacement || ownedFsAddon
+        ? {
+            env: {
+              ...process.env,
+              // Directory-bound new-file creation for the daemon's own file executor (#1034).
+              ...(ownedFsAddon ? { ORRERY_OWNED_FS_ADDON: ownedFsAddon } : {}),
+            },
+          }
+        : {}),
       ...(macReplacement
         ? {
             env: {
               ...process.env,
+              ...(ownedFsAddon ? { ORRERY_OWNED_FS_ADDON: ownedFsAddon } : {}),
               ORRERY_MANAGED_UPDATE_CONTROL: join(
                 dirname(appWriterRoot),
                 basename(appWriterRoot) + "-native-replacement",

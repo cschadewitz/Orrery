@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-type Addon = "diagnostics_clock" | "diagnostics_storage";
+type Addon = "diagnostics_clock" | "diagnostics_storage" | "owned_fs";
 export interface NativeAddonRuntime {
   platform: string;
   arch: string;
@@ -13,7 +13,7 @@ export interface NativeAddonRuntime {
 
 /** Pure location seam for source/compiled/packaged acceptance. No caller-selected filename. */
 export function diagnosticsAddonPath(addon: Addon, runtime: NativeAddonRuntime): string | undefined {
-  if (addon !== "diagnostics_clock" && addon !== "diagnostics_storage") return undefined;
+  if (addon !== "diagnostics_clock" && addon !== "diagnostics_storage" && addon !== "owned_fs") return undefined;
   if (!["darwin", "win32"].includes(runtime.platform) || !["arm64", "x64"].includes(runtime.arch)) return undefined;
   if (runtime.electron) {
     const root = runtime.resourcesPath;
