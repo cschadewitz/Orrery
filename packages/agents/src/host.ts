@@ -11,6 +11,7 @@ import type { ChildProcess, ChildProcessByStdio } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import type { AgentSpec, HostSpec, SecretSource } from "@orrery/core";
+import type { OwnedFsTarget } from "./owned-fs-gate.js";
 import type { OwnedFsBinding } from "./owned-fs-io.js";
 
 /** A child spawned with `stdio: ["pipe", "pipe", "pipe"]`: all three streams present. */
@@ -109,6 +110,28 @@ export interface HostFileSystem {
     /** Compatibility, best effort and outside the guarantee: a new file `write` cannot bind. */
     writeCompatibility(binding: OwnedFsBinding, content: string): Promise<void>;
   };
+  /**
+   * Orrery's own `fs/*` I/O on a remote host, checked on that host (#1032): the path resolved
+   * physically and contained in the session roots, and only an ordinary file read or written.
+   * Not bound to a file's identity (`ssh-owned-fs.ts` says what is not covered).
+   */
+  readonly remoteOwned?: RemoteOwnedFs;
+}
+
+export interface RemoteOwnedFs {
+  /**
+   * Where `path` lands on the host, as `resolveOwnedFsTarget` does locally. `undefined` when it
+   * cannot be resolved there at all (a host with no SFTP subsystem): the path is then used as
+   * written, as before #1032.
+   */
+  resolve(path: string, roots: readonly string[]): Promise<OwnedFsTarget | undefined>;
+  /** Read the resolved file; a missing one is marked with `markHostFileMissing`. */
+  read(io: string): Promise<string>;
+  /**
+   * Write the resolved file. `OwnedFsNotDispatched` and `OwnedFsFailedWithoutEffect` say nothing
+   * changed; any other failure may have changed something.
+   */
+  write(io: string, content: string): Promise<void>;
 }
 
 export interface SpawnAgentOptions {
