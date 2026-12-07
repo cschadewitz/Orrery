@@ -27,7 +27,7 @@
  */
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { open, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { windowsDirectory, windowsPrivateChild } from "@orrery/protocol/first-run-fence";
@@ -44,6 +44,7 @@ import {
 } from "@orrery/store";
 import { snapshotStore } from "../../store/src/store-format-carryover.js";
 import { readArchive } from "../../store/src/backup-archive.js";
+import { STORE_FORMAT_LOCK } from "../../store/src/store-format-lock.js";
 import { windowsPrivateCopy } from "../src/store-privacy.js";
 
 /** What `prepare` records and the other commands read: the old store as it was before carryover. */
@@ -358,7 +359,15 @@ async function verify(expected: Expected) {
       if (!recovery.length) failures.push(`INTERRUPTED with no complete recovery record: ${result.message}`);
       if (after.marker) failures.push("INTERRUPTED but a marker was written");
       if (!newWrites && oldIntact) warnings.push("INTERRUPTED although the store is unchanged");
-    } else failures.push(`next start failed: ${result.message}`);
+    } else {
+      failures.push(`next start failed: ${result.message}`);
+      // What the lock held: its tokens' names and sizes say which holder and boot it records.
+      const lock = join(store, STORE_FORMAT_LOCK);
+      if (existsSync(lock))
+        failures.push(
+          `format lock entries: ${JSON.stringify(readdirSync(lock).map((n) => [n, statSync(join(lock, n)).size]))}`,
+        );
+    }
   }
   print({
     command: "verify",

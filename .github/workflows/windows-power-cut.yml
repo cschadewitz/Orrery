@@ -224,6 +224,7 @@ jobs:
           path: /mnt/power-cut-work/probe
 
       - name: Cut the power at every flush and between them
+        timeout-minutes: 150
         env:
           CUTS: ${{ inputs.cuts || '64' }}
           SEED: ${{ inputs.seed }}

@@ -1,0 +1,1 @@
+- **store:** on Windows, a store lock left behind by a power cut or crash is now cleared on the next start when it provably belongs to an earlier start of the same machine (Windows' boot counter and machine id), as on Linux since #1197. Before, it stayed held and every start timed out until the lock was removed by hand. Found by the new Windows power-cut test (#947).

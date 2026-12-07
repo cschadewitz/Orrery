@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { OrreryError } from "@orrery/core";
+import { windowsBootId, windowsMachineGuid } from "./windows-boot.js";
 
 export interface FileLockOptions {
   /** Retained for compatibility; a live or unknown owner is never broken by age. */
@@ -55,30 +56,45 @@ function bootOf(domain: unknown): string | null {
   return match ? match[1]!.toLowerCase() : null;
 }
 
-/** This kernel boot, as 32 hex digits for a token's name; null where no domain is established. */
+let windowsBootCache: string | null | undefined;
+/**
+ * This boot, as 32 hex digits for a token's name, or null where none is established. On Linux
+ * the kernel boot id of the liveness domain; on Windows the boot counter `BootId`, which Windows
+ * increases on every start (#947: a power cut during a carryover left the format lock held on
+ * every next start, because Windows had no boot identity here and the lock failed closed).
+ */
 function bootTag(): string | null {
+  if (process.platform === "win32") {
+    if (windowsBootCache === undefined) {
+      const id = windowsBootId();
+      windowsBootCache = id === undefined ? null : id.toString(16).padStart(32, "0");
+    }
+    return windowsBootCache;
+  }
   return bootOf(livenessDomain())?.replace(/-/g, "") ?? null;
 }
 
 let machineCache: string | null | undefined;
 /**
- * This machine, for a token's name: 16 hex digits of a digest of `/etc/machine-id` (the systemd
- * machine id, stable across boots) and the host name, or null where there is no machine id. A
- * torn token keeps only its name, and the name is all that can say the holder was this machine.
+ * This machine, for a token's name: 16 hex digits of a digest of its id and the host name, or
+ * null where there is no id. The id is `/etc/machine-id` on Linux (the systemd machine id) and
+ * `MachineGuid` on Windows, both stable across boots. A torn token keeps only its name, and the
+ * name is all that can say the holder was this machine.
  */
 export function machineTag(): string | null {
   if (machineCache !== undefined) return machineCache;
-  if (process.platform !== "linux") return (machineCache = null);
-  try {
-    const id = readFileSync("/etc/machine-id", "utf8").trim();
-    if (!/^[0-9a-f]{32}$/i.test(id)) return (machineCache = null);
-    return (machineCache = createHash("sha256")
-      .update(`${id.toLowerCase()}\n${hostname()}`)
-      .digest("hex")
-      .slice(0, 16));
-  } catch {
-    return (machineCache = null);
+  let id: string | undefined;
+  if (process.platform === "win32") id = windowsMachineGuid();
+  else if (process.platform === "linux") {
+    try {
+      id = readFileSync("/etc/machine-id", "utf8").trim();
+      if (!/^[0-9a-f]{32}$/i.test(id)) id = undefined;
+    } catch {
+      id = undefined;
+    }
   }
+  if (!id) return (machineCache = null);
+  return (machineCache = createHash("sha256").update(`${id.toLowerCase()}\n${hostname()}`).digest("hex").slice(0, 16));
 }
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -93,17 +109,16 @@ const NAMED = new RegExp(`^owner\\.\\d+\\.([0-9a-f]{32})-([0-9a-f]{16})-${UUID}\
  * Only positive identity counts. A wall clock proves nothing (corrected forward, it moves the
  * computed boot time past a live holder's timestamps), and a different boot id alone says only
  * "not this boot", not "this machine". So: a readable token, whose host the caller has already
- * matched, by the boot id in its liveness domain; a torn one only by its name, which must carry
- * both this machine's tag and another boot id. Anything less (another or unknown machine, a
- * platform without boot ids, a token from before #1197) is no, and the lock fails closed.
+ * matched, by the boot id in its liveness domain; a torn one, or a readable one with no Linux
+ * domain (Windows records none), only by its name, which must carry both this machine's tag and
+ * another boot. Anything less (another or unknown machine, a platform without boot identity, a
+ * token from before #1197) is no, and the lock fails closed.
  */
-function fromEarlierBoot(recorded: { domain: unknown } | { token: string }): boolean {
+function fromEarlierBoot(recorded: { token: string; domain?: unknown }): boolean {
   const ours = bootTag();
   if (!ours) return false;
-  if ("domain" in recorded) {
-    const theirs = bootOf(recorded.domain)?.replace(/-/g, "");
-    return theirs !== undefined && theirs !== ours;
-  }
+  const theirs = bootOf(recorded.domain)?.replace(/-/g, "");
+  if (theirs !== undefined) return theirs !== ours;
   const named = NAMED.exec(recorded.token);
   const machine = machineTag();
   return !!named && !!machine && named[2] === machine && named[1] !== ours;
@@ -219,7 +234,7 @@ async function removeDeadOwner(path: string, options: FileLockOptions): Promise<
       raw.pid! <= 0 ||
       !Number.isFinite(raw.at) ||
       // A pid from an earlier boot names nobody we can probe: it is dead, whatever runs under it now.
-      ((options.recovery === "provable" || !fromEarlierBoot({ domain: raw.domain })) && processAlive(raw.pid!))
+      ((options.recovery === "provable" || !fromEarlierBoot({ token, domain: raw.domain })) && processAlive(raw.pid!))
     )
       return false;
     const removed = await removeToken(path, token);

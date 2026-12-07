@@ -48,6 +48,9 @@ const { values } = parseArgs({
     seed: { type: "string" },
     "max-flush-points": { type: "string", default: "400" },
     logger: { type: "string", default: "auto" },
+    // Stop replaying after this many minutes, so the report still uploads inside the job limit.
+    // A run that stops early fails: it proved less than it chose to.
+    "budget-minutes": { type: "string", default: "100" },
   },
 });
 if (!values.image || !values.probe || !values.work)
@@ -250,8 +253,14 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
        Get-Volume | Format-Table -AutoSize | Out-String; exit 3`,
       { timeout: 120_000 },
     );
+  const deadline = Date.now() + Number(values["budget-minutes"]) * 60_000;
   for (const [i, state] of states.entries()) {
     if (!vm.running()) throw new Error("the verify VM stopped");
+    if (Date.now() > deadline) {
+      report.incomplete = `replay budget spent after ${i} of ${states.length} states`;
+      log(report.incomplete);
+      break;
+    }
     await offline();
     materialize(state);
     const started = Date.now();
@@ -278,6 +287,8 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
       log(`FAIL ${state.name}`, result.failures);
       await vm.shoot(`fail-${i}`);
     }
+    report.results = results;
+    save();
     if (i % 10 === 0 || i === states.length - 1)
       log(
         `${i + 1}/${states.length} ${state.name}: ${result.phase ?? "?"} ${result.outcome ?? "?"} ${(result.slots ?? []).join(",")}`,
@@ -332,6 +343,7 @@ const lines = [
   ...Object.entries(outcomes).map(([name, n]) => `| ${name} | ${n} |`),
   "",
   ...(missing.length ? [`**Not reached:** ${missing.join("; ")}.`, ""] : []),
+  ...(report.incomplete ? [`**Incomplete:** ${report.incomplete}.`, ""] : []),
   ...failed.slice(0, 20).map((r) => `- FAIL \`${r.state}\`: ${r.failures.join("; ")}`),
   ...warned.slice(0, 10).map((r) => `- warning \`${r.state}\`: ${r.warnings.join("; ")}`),
 ];
@@ -339,7 +351,7 @@ writeFileSync(join(work, "summary.md"), lines.join("\n") + "\n");
 if (process.env.GITHUB_STEP_SUMMARY)
   writeFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n", { flag: "a" });
 process.stdout.write(lines.join("\n") + "\n");
-if (failed.length || missing.length) process.exitCode = 1;
+if (failed.length || missing.length || report.incomplete) process.exitCode = 1;
 if (!existsSync(join(work, "report.json")) || statSync(join(work, "report.json")).size === 0) process.exitCode = 1;
 // Nothing else should keep the process alive; make sure of it.
 process.exit(process.exitCode ?? 0);

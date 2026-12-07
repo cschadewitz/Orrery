@@ -1,0 +1,102 @@
+/**
+ * #947: a lock left by a power cut on Windows. Windows has no Linux boot id, so a token names the
+ * Windows boot counter (`BootId`) and a tag of `MachineGuid` + host name instead. A holder from an
+ * earlier start of this machine is cleared; anything less still fails closed, as on Linux (#1197).
+ * Runs on every platform: the registry reads are replaced and `process.platform` reads "win32".
+ */
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { hostname, tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const registry = vi.hoisted(() => ({
+  bootId: 0x2a,
+  guid: "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
+}));
+vi.mock("../src/windows-boot.js", () => ({
+  windowsBootId: () => registry.bootId,
+  windowsMachineGuid: () => registry.guid,
+}));
+
+const realPlatform = process.platform;
+const tagOf = (guid: string) => createHash("sha256").update(`${guid}\n${hostname()}`).digest("hex").slice(0, 16);
+const bootName = (id: number) => id.toString(16).padStart(32, "0");
+const THIS_MACHINE = tagOf("3f2504e0-4f89-11d3-9a0c-0305e82c3301");
+const OTHER_MACHINE = tagOf("00000000-0000-4000-8000-000000000947");
+const dirs: string[] = [];
+
+beforeEach(() => {
+  vi.resetModules();
+  registry.bootId = 0x2a;
+  registry.guid = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
+  Object.defineProperty(process, "platform", { value: "win32" });
+});
+afterEach(async () => {
+  Object.defineProperty(process, "platform", { value: realPlatform });
+  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
+/** A token naming this test process: a pid that is alive here, as a reused pid is after a restart. */
+async function leftBy(bytes: string, boot: number | undefined, machine = THIS_MACHINE) {
+  const dir = await mkdtemp(join(tmpdir(), "orrery-lock-windows-"));
+  dirs.push(dir);
+  const lock = join(dir, ".store-format.lock");
+  await mkdir(lock);
+  const named = boot === undefined ? "" : `${bootName(boot)}-${machine}-`;
+  await writeFile(join(lock, `owner.${process.pid}.${named}0b5e55ed-0000-4000-8000-000000000947.json`), bytes);
+  return lock;
+}
+const holder = () => JSON.stringify({ pid: process.pid, at: Date.now(), host: hostname() });
+async function takes(lock: string, recovery?: "provable") {
+  const { withFileLock } = await import("../src/file-lock.js");
+  return withFileLock(lock, async () => "written", { timeoutMs: 30, ...(recovery ? { recovery } : {}) });
+}
+const refused = { code: "STORE_LOCK_TIMEOUT" };
+
+describe("a lock left by a power cut on Windows", () => {
+  it("clears a readable token from an earlier start of this machine whose pid is alive again", async () => {
+    await expect(takes(await leftBy(holder(), 0x29))).resolves.toBe("written");
+  });
+
+  it("clears a torn token from an earlier start of this machine", async () => {
+    await expect(takes(await leftBy("", 0x29))).resolves.toBe("written");
+  });
+
+  it("keeps a live holder of this start", async () => {
+    await expect(takes(await leftBy(holder(), 0x2a))).rejects.toMatchObject(refused);
+    await expect(takes(await leftBy("", 0x2a))).rejects.toMatchObject(refused);
+  });
+
+  it("keeps a token from another machine, or with no start in its name", async () => {
+    await expect(takes(await leftBy(holder(), 0x29, OTHER_MACHINE))).rejects.toMatchObject(refused);
+    await expect(takes(await leftBy("", 0x29, OTHER_MACHINE))).rejects.toMatchObject(refused);
+    await expect(takes(await leftBy(holder(), undefined))).rejects.toMatchObject(refused);
+  });
+
+  it("fails closed when Windows' BootId or MachineGuid cannot be read", async () => {
+    registry.bootId = undefined;
+    await expect(takes(await leftBy("", 0x29))).rejects.toMatchObject(refused);
+    vi.resetModules();
+    registry.bootId = 0x2a;
+    registry.guid = undefined;
+    await expect(takes(await leftBy("", 0x29))).rejects.toMatchObject(refused);
+  });
+
+  it("leaves it to a person under provable recovery", async () => {
+    await expect(takes(await leftBy(holder(), 0x29), "provable")).rejects.toMatchObject(refused);
+    await expect(takes(await leftBy("", 0x29), "provable")).rejects.toMatchObject(refused);
+  });
+
+  it("names this start and this machine in every new token", async () => {
+    const { withFileLock } = await import("../src/file-lock.js");
+    const dir = await mkdtemp(join(tmpdir(), "orrery-lock-windows-"));
+    dirs.push(dir);
+    const lock = join(dir, "x.lock");
+    await withFileLock(lock, async () => {
+      expect(await readdir(lock)).toEqual([
+        expect.stringMatching(new RegExp(`^owner\\.${process.pid}\\.${bootName(0x2a)}-${THIS_MACHINE}-`)),
+      ]);
+    });
+  });
+});
