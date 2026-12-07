@@ -68,25 +68,25 @@ log("setup reported", serial.trim());
 
 // Boot once more: SSH must work for both users, and setup must have finished.
 const smoke = await startVm({ name: "smoke", work, os });
-const ssh = sshClient({ key, controlDir: join(work, "ssh") });
+const ssh = sshClient({ key });
 let info;
 try {
   await ssh.wait(smoke, 8 * 60_000);
-  const setupLog = ssh.ps("Administrator", "Get-Content -Raw C:\\orrery-setup.log").stdout;
+  const setupLog = (await ssh.ps("Administrator", "Get-Content -Raw C:\\orrery-setup.log")).stdout;
   writeFileSync(join(work, "orrery-setup.log"), setupLog);
-  const done = ssh.ps("Administrator", "Test-Path C:\\orrery-setup.done").stdout.trim();
+  const done = (await ssh.ps("Administrator", "Test-Path C:\\orrery-setup.done")).stdout.trim();
   if (done !== "True") throw new Error(`orrery-setup.ps1 did not finish:\n${setupLog}`);
   info = JSON.parse(
-    ssh.must(
+    await ssh.must(
       "Administrator",
       `$v = Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion'
        [pscustomobject]@{ product = $v.ProductName; installation = $v.InstallationType; build = "$($v.CurrentBuild).$($v.UBR)"; display = $v.DisplayVersion;
          license = ((cscript.exe //NoLogo "$env:SystemRoot\\System32\\slmgr.vbs" /xpr) -join ' ').Trim() } | ConvertTo-Json -Compress`,
     ),
   );
-  const asUser = ssh.ps("orrery", "whoami");
+  const asUser = await ssh.ps("orrery", "whoami");
   if (asUser.status !== 0) {
-    const why = ssh.ps(
+    const why = await ssh.ps(
       "Administrator",
       `Get-WinEvent -LogName OpenSSH/Operational -MaxEvents 15 | Format-List TimeCreated, Message | Out-String -Width 200
        icacls.exe C:\\Users\\orrery\\.ssh C:\\Users\\orrery\\.ssh\\authorized_keys`,
@@ -96,10 +96,9 @@ try {
   const user = asUser.stdout.trim();
   if (!/\\orrery$/i.test(user)) throw new Error(`SSH as orrery ran as ${user}`);
   // Leave the image powered off cleanly.
-  ssh.ps("Administrator", "Stop-Computer -Force");
+  await ssh.powerOff();
   await smoke.waitExit(10 * 60_000);
 } finally {
-  ssh.close();
   await smoke.kill();
 }
 const image = { ...info, installMinutes: Number(installMinutes.toFixed(1)), builtAt: new Date().toISOString() };

@@ -73,7 +73,7 @@ const rawDisk = (path) => ({
   "node-name": "data",
   file: { driver: "file", filename: path, aio: "native", cache: { direct: true } },
 });
-const ssh = sshClient({ key, controlDir: join(work, "ssh") });
+const ssh = sshClient({ key });
 const GUEST_EXPECTED = `"$env:USERPROFILE\\power-cut-expected.json"`;
 const probe = (args) =>
   `& C:\\orrery\\probe\\bin\\node.exe C:\\orrery\\probe\\bin\\power-cut.mjs ${args}; exit $LASTEXITCODE`;
@@ -92,10 +92,9 @@ async function boot(name, data, body) {
   try {
     await ssh.wait(vm, 15 * 60_000);
     await body(vm);
-    ssh.ps("Administrator", "Stop-Computer -Force");
+    await ssh.powerOff();
     await vm.waitExit(10 * 60_000);
   } finally {
-    ssh.close();
     await vm.kill();
   }
 }
@@ -105,8 +104,8 @@ const data = join(work, "data.img");
 writeFileSync(data, "");
 run("truncate", ["-s", String(DATA_BYTES), data]);
 await boot("prepare", rawDisk(data), async () => {
-  ssh.copy("Administrator", values.probe, "C:/orrery/probe");
-  ssh.must(
+  await ssh.copy("Administrator", values.probe, "C:/orrery/probe");
+  await ssh.must(
     "Administrator",
     `$ErrorActionPreference = 'Stop'
      $disk = ${DATA_DISK}
@@ -123,11 +122,11 @@ await boot("prepare", rawDisk(data), async () => {
      Add-MpPreference -ExclusionPath 'D:\\'
      (Get-Volume -DriveLetter D).FileSystem`,
   );
-  const prepared = ssh.ps("orrery", probe(`prepare D:\\home\\ws ${GUEST_EXPECTED}`));
+  const prepared = await ssh.ps("orrery", probe(`prepare D:\\home\\ws ${GUEST_EXPECTED}`));
   report.prepare = lastJson(prepared.stdout);
   log("prepare", prepared.stdout.trim(), prepared.stderr.trim());
   if (prepared.status !== 0) throw new Error(`prepare failed:\n${prepared.stdout}\n${prepared.stderr}`);
-  ssh.fetch("orrery", "power-cut-expected.json", join(work, "expected.json"));
+  await ssh.fetch("orrery", "power-cut-expected.json", join(work, "expected.json"));
 });
 save();
 
@@ -173,7 +172,7 @@ if (logger === "dm") {
 try {
   await boot("workload", blockdev, async () => {
     mark("workload-start");
-    const done = ssh.ps("orrery", probe(`workload ${GUEST_EXPECTED}`));
+    const done = await ssh.ps("orrery", probe(`workload ${GUEST_EXPECTED}`));
     mark("workload-end");
     report.workload = lastJson(done.stdout);
     log("workload", done.stdout.trim(), done.stderr.trim());
@@ -250,15 +249,15 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
     );
   for (const [i, state] of states.entries()) {
     if (!vm.running()) throw new Error("the verify VM stopped");
-    offline();
+    await offline();
     materialize(state);
     const started = Date.now();
-    const mounted = online();
+    const mounted = await online();
     let result;
     if (mounted.status !== 0)
       result = { failures: [`the data volume did not mount: ${mounted.stdout} ${mounted.stderr}`] };
     else {
-      const checked = ssh.ps("orrery", probe(`verify ${GUEST_EXPECTED}`), { timeout: 180_000 });
+      const checked = await ssh.ps("orrery", probe(`verify ${GUEST_EXPECTED}`), { timeout: 180_000 });
       result = lastJson(checked.stdout) ?? {
         failures: [`no result (exit ${checked.status}): ${checked.stdout} ${checked.stderr}`],
       };

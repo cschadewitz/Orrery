@@ -167,14 +167,39 @@ export async function startVm({
   };
 }
 
-/** SSH into the guest, multiplexed over one connection per user. */
-export function sshClient({ key, port = 2222, controlDir }) {
-  mkdirSync(controlDir, { recursive: true });
-  const base = (user) => [
+/**
+ * Run `command` asynchronously and resolve when it exits (not when its pipes close, which a
+ * process it left behind could hold open), killing it after `timeout` ms.
+ */
+export function runAsync(command, args, { timeout = 300_000, input } = {}) {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { stdio: [input === undefined ? "ignore" : "pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => (stdout += chunk));
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    if (input !== undefined) child.stdin.end(input);
+    const timer = setTimeout(() => {
+      stderr += `\n[killed after ${Math.round(timeout / 1000)} s]`;
+      child.kill("SIGKILL");
+    }, timeout);
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      resolve({ status: -1, stdout, stderr: `${stderr}${error.message}` });
+    });
+    child.on("exit", (code) => {
+      clearTimeout(timer);
+      // Let buffered output arrive, then stop waiting for the pipes.
+      setTimeout(() => resolve({ status: code ?? -1, stdout, stderr }), 200);
+    });
+  });
+}
+
+/** SSH into the guest: one connection per command, every call asynchronous and bounded. */
+export function sshClient({ key, port = 2222 }) {
+  const options = [
     "-i",
     key,
-    "-p",
-    String(port),
     "-o",
     "StrictHostKeyChecking=no",
     "-o",
@@ -186,83 +211,56 @@ export function sshClient({ key, port = 2222, controlDir }) {
     "-o",
     "ConnectTimeout=10",
     "-o",
-    "ServerAliveInterval=15",
+    "ServerAliveInterval=10",
     "-o",
-    `ControlPath=${join(controlDir, `${user}.sock`)}`,
+    "ServerAliveCountMax=3",
   ];
-  /**
-   * One background master connection per user, started with its output detached: a master that
-   * `ControlMaster=auto` forks would keep the first command's pipes open, and spawnSync would wait
-   * for it. Commands use the master while it lives (`ControlMaster=no`) and connect directly when
-   * it does not, as after the VM restarts.
-   */
-  const masters = new Map();
-  const master = (user) => {
-    const existing = masters.get(user);
-    if (existing && existing.exitCode === null) return;
-    const child = spawn("ssh", [...base(user), "-o", "ControlMaster=yes", "-N", `${user}@127.0.0.1`], {
-      stdio: "ignore",
-    });
-    child.on("error", () => undefined);
-    masters.set(user, child);
-  };
-  const scpBase = (user) => [...base(user).map((a) => (a === "-p" ? "-P" : a)), "-o", "ControlMaster=no"];
-  /** Run PowerShell `script` as `user`; returns { status, stdout, stderr }. */
+  /** Run PowerShell `script` as `user`; resolves { status, stdout, stderr }. */
   const ps = (user, script, { timeout = 300_000 } = {}) => {
     const encoded = Buffer.from(`$ProgressPreference = 'SilentlyContinue'\n${script}`, "utf16le").toString("base64");
-    const result = spawnSync(
+    return runAsync(
       "ssh",
       [
-        ...base(user),
-        "-o",
-        "ControlMaster=no",
+        ...options,
+        "-p",
+        String(port),
         `${user}@127.0.0.1`,
         `powershell.exe -NoProfile -NonInteractive -EncodedCommand ${encoded}`,
       ],
-      { encoding: "utf8", timeout, maxBuffer: 64 << 20 },
+      { timeout },
     );
-    return {
-      status: result.error ? -1 : result.status,
-      stdout: result.stdout ?? "",
-      stderr: (result.stderr ?? "") + (result.error ? String(result.error) : ""),
-    };
+  };
+  const scp = async (args, timeout) => {
+    const result = await runAsync("scp", [...options, "-P", String(port), ...args], { timeout });
+    if (result.status !== 0) throw new Error(`scp ${args.join(" ")}: exit ${result.status}\n${result.stderr}`);
   };
   return {
     ps,
     /** Like `ps`, but throws on a non-zero exit. */
-    must(user, script, options) {
-      const result = ps(user, script, options);
+    async must(user, script, options) {
+      const result = await ps(user, script, options);
       if (result.status !== 0)
         throw new Error(`as ${user}: exit ${result.status}\n${script}\n${result.stdout}\n${result.stderr}`);
       return result.stdout;
     },
-    copy(user, local, remote) {
-      run("scp", [...scpBase(user), "-r", local, `${user}@127.0.0.1:${remote}`], { timeout: 600_000 });
-    },
-    fetch(user, remote, local) {
-      run("scp", [...scpBase(user), `${user}@127.0.0.1:${remote}`, local], { timeout: 120_000 });
-    },
+    copy: (user, local, remote) => scp(["-r", local, `${user}@127.0.0.1:${remote}`], 600_000),
+    fetch: (user, remote, local) => scp([`${user}@127.0.0.1:${remote}`, local], 120_000),
     async wait(vm, ms) {
       const until = Date.now() + ms;
       let lastError = "";
       while (Date.now() < until) {
         if (!vm.running()) throw new Error("the VM stopped while waiting for SSH");
-        const probe = ps("Administrator", "'ready'", { timeout: 30_000 });
+        const probe = await ps("Administrator", "'ready'", { timeout: 30_000 });
+        if (probe.stdout.includes("ready")) return;
         lastError = probe.stderr.trim() || `exit ${probe.status}`;
-        if (probe.stdout.includes("ready")) {
-          master("Administrator");
-          master("orrery");
-          await delay(2000);
-          return;
-        }
         await delay(5000);
       }
       await vm.shoot("no-ssh");
       throw new Error(`no SSH within ${Math.round(ms / 60000)} min; last attempt: ${lastError}`);
     },
-    close() {
-      for (const child of masters.values()) child.kill();
-      masters.clear();
+    /** Ask the guest to power off; the connection may drop before it answers. */
+    async powerOff() {
+      await ps("Administrator", "Stop-Computer -Force", { timeout: 60_000 });
     },
   };
 }
