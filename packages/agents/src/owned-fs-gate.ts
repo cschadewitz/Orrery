@@ -30,8 +30,9 @@
  * answer stands), and the I/O goes to the resolved file (`owned-fs-io.ts`). Only an ordinary
  * file is read or written. An existing file is bound to the identity the decision saw (checked
  * before a safe open and again on the descriptor). A new file is bound on Linux (created, with
- * any directories it needs, through the checked, open directory); a new file on macOS and
- * Windows is best effort, outside the identity-bound guarantee (#1034). A path whose identity
+ * any directories it needs, through the checked, open directory), and on macOS and Windows
+ * through the native addon (`owned-fs-native.ts`); without the addon a new file there is best
+ * effort, outside the identity-bound guarantee (#1034). A path whose identity
  * cannot be established is refused. This is still not an operating-system boundary. On a remote
  * (SSH) host with `python3` the same checks run on the host in a helper sent over the
  * connection, and the I/O there is bound as it is locally (`hosts/ssh-owned-helper.ts`, #1032),
