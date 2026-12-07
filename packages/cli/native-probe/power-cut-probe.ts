@@ -29,8 +29,8 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { open, readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { windowsPrivateChild } from "@orrery/protocol/first-run-fence";
+import { dirname, join } from "node:path";
+import { windowsDirectory, windowsPrivateChild } from "@orrery/protocol/first-run-fence";
 import {
   carryStoreForward,
   readStoreFormat,
@@ -168,11 +168,51 @@ function buildStore(workspace: string): string {
   return store;
 }
 
+/** Which ancestor the first-run boundary refuses, with its security descriptor, then rethrow. */
+function diagnose(error: unknown, path: string): never {
+  const chain: string[] = [];
+  for (let p = path; ;) {
+    chain.unshift(p);
+    const parent = dirname(p);
+    if (parent === p) break;
+    p = parent;
+  }
+  const report = chain.map((p) => {
+    if (!existsSync(p)) return { path: p, exists: false };
+    let parent = "ok";
+    try {
+      windowsDirectory(p, "parent");
+    } catch (e) {
+      parent = String(e);
+    }
+    let sddl = "unreadable";
+    try {
+      sddl = execFileSync(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-Command", `(Get-Acl -LiteralPath '${p}').Sddl`],
+        {
+          encoding: "utf8",
+        },
+      ).trim();
+    } catch {
+      // reported as unreadable
+    }
+    return { path: p, parent, sddl };
+  });
+  process.stderr.write(JSON.stringify({ report }, null, 2) + "\n");
+  throw error;
+}
+
 async function prepare(workspace: string, out: string) {
   const failures: string[] = [];
   const boot = windowsBootId();
   if (typeof boot !== "number") throw new Error("Windows BootId could not be read");
-  const store = buildStore(workspace);
+  let store: string;
+  try {
+    store = buildStore(workspace);
+  } catch (error) {
+    diagnose(error, workspace);
+  }
   const slots = STORE_FORMAT_BACKUP_SLOTS.map((name) => join(store, STORE_FORMAT_BACKUP_DIR, name));
   // In the boot that creates the slots, nothing may be carried (S3).
   const first = await carry(store, boot);
