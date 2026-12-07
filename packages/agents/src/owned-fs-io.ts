@@ -228,18 +228,24 @@ export async function writeBound(binding: OwnedFsBinding, content: string): Prom
 
 /**
  * How a write of a new file can be carried out, decided before it is authorized and recorded:
- * `bound` on Linux (`writeBound`), whether or not directories must be made first, and on macOS
- * and Windows when the native addon is loaded (`owned-fs-native.ts`); `compatibility` on macOS
- * and Windows without it (`writeCompatibility`, best effort, outside the identity-bound
- * guarantee, #1034); `refused` on Linux without a usable `/proc/self/fd`.
+ * `bound` when its directory exists: on Linux (`writeBound`), and on macOS and Windows when the
+ * native addon is loaded (`owned-fs-native.ts`); `compatibility` (`writeCompatibility`, best
+ * effort, outside the identity-bound guarantee, #1034) when directories must be made first, and
+ * on macOS and Windows without the addon; `refused` on Linux without a usable `/proc/self/fd`.
+ *
+ * A new file whose directories must be made first is still created anchored to the checked
+ * directory (Linux, or the addon), each directory made and opened through the one above it. But
+ * the directories it makes are checked only for type and device, which does not prove they stay
+ * inside the authorized tree, so it is recorded as `compatibility`, never as proof (#1034
+ * review, as for SSH hosts in #1032).
  */
 export type OwnedFsWriteMode = "bound" | "compatibility" | "refused";
 
 export function newFileMode(binding: OwnedFsBinding): OwnedFsWriteMode {
   if (binding.exists) return "bound";
-  if (process.platform === "linux") return procFdUsable() ? "bound" : "refused";
-  // macOS and Windows: bound through the desktop app's native addon when it is loaded.
-  return ownedFsNativeAddon() ? "bound" : "compatibility";
+  if (process.platform === "linux" && !procFdUsable()) return "refused";
+  const anchored = process.platform === "linux" || ownedFsNativeAddon() !== undefined;
+  return anchored && binding.anchor === dirname(binding.io) ? "bound" : "compatibility";
 }
 
 /**
@@ -249,16 +255,22 @@ export function newFileMode(binding: OwnedFsBinding): OwnedFsWriteMode {
 export async function writeCompatibility(binding: OwnedFsBinding, content: string): Promise<void> {
   if (binding.exists || newFileMode(binding) !== "compatibility")
     throw new OwnedFsNotDispatched("the compatibility path is only for a new file the strict path cannot bind");
+  // Anchored to the checked directory all the same where that can be done (Linux, or the
+  // native addon), only not counted as proof.
+  if (process.platform === "linux") return createBound(binding, content);
+  if (ownedFsNativeAddon()) return createNative(binding, content);
   return createBestEffort(binding, content);
 }
 
 /**
- * Linux, the guaranteed path. The anchor (the nearest existing directory) is opened as a
+ * Linux. The anchor (the nearest existing directory) is opened as a
  * directory and checked by identity on the descriptor. Each missing directory is made through
  * the open directory above it, as `mkdirat` would, and opened through it without following a
  * link; its descriptor must show a directory on the anchor's device. The file is created
  * exclusively through the last open directory (`/proc/self/fd/N/name`, which the kernel
  * resolves through that descriptor). Nothing is made anywhere but under the checked anchor.
+ * With the directory already there this is the guaranteed (`bound`) path; with directories to
+ * make it is `compatibility`, since those are checked only for type and device (`newFileMode`).
  */
 async function createBound(binding: OwnedFsBinding, content: string): Promise<void> {
   const missing = missingDirectories(binding);

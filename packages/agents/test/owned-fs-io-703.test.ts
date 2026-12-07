@@ -213,11 +213,10 @@ describe("new files outside the bound path (best effort, #1034)", () => {
     await writeFile(join(d, "a"), "a");
     await expect(writeCompatibility(bindOwnedFs(join(d, "a"))!, "x")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
     if (process.platform === "linux") {
-      // On Linux every new file is bound, with or without directories to make (#1034).
+      // On Linux a new file in a directory that exists is bound; one whose directories must be
+      // made first is compatibility, never bound (#1034 review).
       await expect(writeCompatibility(bindOwnedFs(join(d, "b"))!, "x")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
-      await expect(writeCompatibility(bindOwnedFs(join(d, "x", "b"))!, "x")).rejects.toBeInstanceOf(
-        OwnedFsNotDispatched,
-      );
+      await expect(writeBound(bindOwnedFs(join(d, "x", "b"))!, "x")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
       expect(existsSync(join(d, "x"))).toBe(false);
     }
     expect(existsSync(join(d, "b"))).toBe(false);

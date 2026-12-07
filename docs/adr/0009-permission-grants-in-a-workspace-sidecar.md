@@ -169,16 +169,19 @@ every later `execute` approved, because the file is re‑read per ask. Three cha
   before the open it must still be an ordinary file with that identity, the open follows no
   final link and neither waits nor takes a terminal (`O_NOFOLLOW`, `O_NONBLOCK`, `O_NOCTTY`
   where the platform has them), and the descriptor's identity and type are compared before a
-  byte is read or written. A new file is bound on Linux, also when directories must be made
-  for it first (#1034): the nearest existing directory is opened as a directory and checked by
+  byte is read or written. A new file in a directory that exists is bound on Linux. One whose
+  directories must be made first is created the same anchored way on Linux, but recorded
+  `compatibility`, not `bound` (#1034): the directories it makes are checked only for type and
+  device, which does not prove they stay inside the authorized tree. Either way the nearest existing directory is opened as a directory and checked by
   identity on the descriptor; each missing directory is made through the open directory above
   it (`/proc/self/fd/N/name`, as `mkdirat` would), opened through that same directory without
   following a link, and checked on its descriptor to be a directory on the same device; and the
   file is created exclusively through the last open directory, as `openat` would. No name is
   looked up from the root once the anchor is checked, so nothing is made outside it. Linux cannot
   say whether the directory opened is the very one `mkdir` made; one put at that name in the
-  instant between is still a directory at that place under the checked anchor, so the file lands
-  where it was authorized either way. Linux without a usable `/proc/self/fd` refuses a new file.
+  instant between is still a directory at that place under the checked anchor, and a directory
+  made may be moved elsewhere before the file is created in it, which is why such a write is not
+  counted as proof of containment. Linux without a usable `/proc/self/fd` refuses a new file.
   On macOS and Windows a new file is bound through a native addon the desktop app ships and
   names to its daemon (`owned_fs.node`, `ORRERY_OWNED_FS_ADDON`; #1034): one call, off the main
   thread, opens the anchor and checks its identity on the handle, makes each missing directory
@@ -186,9 +189,11 @@ every later `execute` approved, because the file is re‑read per ask. Three cha
   macOS that is `mkdirat`/`openat` with `O_NOFOLLOW`, with the same caveat as Linux. On Windows
   it is `NtCreateFile(FILE_CREATE)` relative to the held handle, which returns the very
   directory made, and every handle is held without delete sharing, so nothing in the chain can
-  be renamed away while the file is created. Without the addon (a build that lacks it, a
-  Windows server bundle) a new file there is best effort and outside the identity-bound
-  guarantee, since Node has no directory-bound creation. There each directory an
+  be renamed away while the file is created. As on Linux, only a new file in a directory that
+  exists is recorded `bound`; one whose directories the addon makes first is created the same
+  anchored way but recorded `compatibility`, never as proof of containment. Without the addon (a
+  build that lacks it, a Windows server bundle) a new file there is best effort and outside the
+  identity-bound guarantee, since Node has no directory-bound creation. There each directory an
   effect happens in is checked by identity and physical path just before the effect; a change
   found before the first effect refuses the operation, and one in the instant between a check
   and its effect is found only afterwards, if at all, and then reported as an unknown effect.

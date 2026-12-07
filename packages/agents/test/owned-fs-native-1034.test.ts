@@ -61,7 +61,7 @@ describe("the daemon's side of the native addon (#1034)", () => {
 
   it("takes a new file on macOS and Windows the bound way only once the addon is loaded", async () => {
     const d = await dir();
-    const binding = bindOwnedFs(join(d, "x", "new"))!;
+    const binding = bindOwnedFs(join(d, "new"))!;
     for (const platform of ["darwin", "win32"] as const) {
       await asPlatform(platform, async () => {
         setOwnedFsNativeAddonForTest(undefined);
@@ -71,6 +71,21 @@ describe("the daemon's side of the native addon (#1034)", () => {
         // The compatibility path is then refused before any change, as on Linux.
         await expect(writeCompatibility(binding, "x")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
       });
+    }
+  });
+
+  it("creates a new file whose directories must be made through the addon, but never counts it as bound", async () => {
+    const d = await dir();
+    const binding = bindOwnedFs(join(d, "x", "new"))!;
+    for (const platform of ["darwin", "win32"] as const) {
+      const calls: unknown[][] = [];
+      setOwnedFsNativeAddonForTest(standIn({ code: 0, message: "" }, calls));
+      await asPlatform(platform, async () => {
+        expect(newFileMode(binding)).toBe("compatibility");
+        await expect(writeBound(binding, "x")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
+        await writeCompatibility(binding, "x");
+      });
+      expect(calls).toHaveLength(1);
     }
   });
 
@@ -84,7 +99,7 @@ describe("the daemon's side of the native addon (#1034)", () => {
     const binding = bindOwnedFs(join(d, "x", "y", "new.ts"))!;
     const calls: unknown[][] = [];
     setOwnedFsNativeAddonForTest(standIn({ code: 0, message: "" }, calls));
-    await asPlatform("darwin", () => writeBound(binding, "ünï"));
+    await asPlatform("darwin", () => writeCompatibility(binding, "ünï"));
     expect(calls).toHaveLength(1);
     const [anchor, identity, names, file, content] = calls[0]!;
     expect([anchor, identity, names, file]).toEqual([d, binding.identity, ["x", "y"], "new.ts"]);
@@ -229,16 +244,20 @@ describe.runIf(addonPath !== undefined || required)("the native addon itself (#1
   });
 
   it.runIf(process.platform === "darwin" || process.platform === "win32")(
-    "is what the daemon's own write uses once loaded, recorded as bound",
+    "is what the daemon's own write uses once loaded: bound in a directory that exists, compatibility with directories to make",
     async () => {
       expect(loadOwnedFsNativeAddon(addonPath!)).toBe(true);
       const d = await dir();
       const file = join(d, "x", "y", "new.ts");
       const binding = bindOwnedFs(file)!;
-      expect(newFileMode(binding)).toBe("bound");
-      await writeBound(binding, "new");
+      expect(newFileMode(binding)).toBe("compatibility");
+      await writeCompatibility(binding, "new");
       expect(await readFile(file, "utf8")).toBe("new");
       expect((await lstat(join(d, "x"))).isDirectory()).toBe(true);
+      const sibling = bindOwnedFs(join(d, "x", "y", "sibling.ts"))!;
+      expect(newFileMode(sibling)).toBe("bound");
+      await writeBound(sibling, "s");
+      expect(await readFile(join(d, "x", "y", "sibling.ts"), "utf8")).toBe("s");
       // A file that appeared meanwhile is left alone and the write is not dispatched.
       const again = bindOwnedFs(join(d, "x", "other"))!;
       await writeFile(join(d, "x", "other"), "theirs");
