@@ -230,6 +230,16 @@ static napi_value call(napi_env env,napi_callback_info cb) {
       else if(errno!=ENOENT) { free(data); goto fail; }
       /* One of the short fixed names above, so name and suffix fit. */
       wcscpy(temporary,name); wcscat(temporary,L".tmp"); source=temporary;
+      /* A temporary file a killed writer left: removed only when it is a safe file of ours, else refused. */
+      HANDLE stale=relative_open(held.fd[held.count-1],temporary,GENERIC_READ|DELETE|READ_CONTROL,NT_OPEN,0,NULL,
+        FILE_SHARE_READ|FILE_SHARE_DELETE);
+      if(stale!=INVALID_HANDLE_VALUE) {
+        FILE_DISPOSITION_INFO gone={TRUE};
+        int removed=file_safe(stale,&st) &&
+          SetFileInformationByHandle(stale,FileDispositionInfo,&gone,sizeof(gone));
+        CloseHandle(stale); if(!removed) { free(data); goto fail; }
+      }
+      else if(errno!=ENOENT) { free(data); goto fail; }
     }
     fd=relative_open(held.fd[held.count-1],source,GENERIC_WRITE|DELETE|READ_CONTROL,NT_CREATE,0,&sd,FILE_SHARE_READ);
     DWORD got=0;
