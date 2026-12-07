@@ -54,6 +54,33 @@ The rules from #399 hold throughout:
 - Scope, a changed payload, current authorization and ownership are checked after cleanup
   exactly as before.
 
+### Readers outside the writer locks (parts 2 and 3)
+
+Some readers do not hold the operation mutex: `read()` (behind `admissions.get`, `operationKind`,
+recovery and continuation discovery), `find()`, the lookup that `claim` falls back to when the
+catalog mutex times out, and `orrery store retries`. Each reads the pointer and then the snapshot
+it names. A collection pass could remove that snapshot between the two reads. These rules make
+that safe:
+
+- **A snapshot goes only after the pointer that replaces it is durable.** In part 2 this holds by
+  definition, because only snapshots no pointer names are removed. In part 3, the pointer swap to
+  the tombstone (step 3 below) is published and synced before any snapshot is removed (step 5).
+  So a missing snapshot always means a newer pointer exists.
+- **Readers refresh once the snapshot is gone.** If the snapshot a pointer named is missing, the
+  reader reads the pointer again. A different snapshot, or a tombstone, resolves normally, and a
+  tombstone gives the expired result. The same snapshot still missing is `RUN_STATE`
+  unavailable. A reader repeats this only while the pointer keeps moving. Each move needs a
+  completed write, and a claim has at most four (bound, accepted, compacted, plus one repair), so
+  after four refreshes the reader also refuses. A refresh never reads a missing pointer or key
+  as "absent", so it never becomes new work.
+- **Key mappings are never removed**, so a lookup always reaches the claim's pointer.
+- **The decisive read is under the lock.** The engine already reloads the claim under its
+  operation mutex before it acts (`owned()` inside `run`). An unlocked read only routes a
+  request. It never decides an admission.
+- **An older binary** that reads a pointer during a pass does not refresh. It sees a missing
+  snapshot and refuses with `RUN_STATE`, which fails closed. Collection is an explicit operator
+  action on one Orrery version, and mixed versions writing one store stay unsupported.
+
 ### Part 2: reclaim superseded snapshots (no change to what any caller sees)
 
 A superseded snapshot is not referenced by any pointer, by the catalog's pending entry, or by a
@@ -92,18 +119,32 @@ An eligible claim is replaced by a tombstone that keeps its identity and drops i
   `admissions.get` and `reconcile` on a compacted id return the same expired refusal after the
   scope check.
 - **Order per claim**, under the catalog mutex and the claim's operation mutex:
-  1. a write-ahead `compacting` entry in the catalog;
-  2. the sealed tombstone;
-  3. the pointer swap;
-  4. the quota decrement;
-  5. removal of the snapshots;
-  6. clearing the entry.
+  1. a write-ahead `compacting` entry in the catalog, naming the operation id;
+  2. the sealed tombstone, under a fixed id per claim (`admission-retry-tomb-<operationId>`),
+     write-once, so a repeat finds and checks the same one rather than adding another;
+  3. the pointer swap to the tombstone, synced before anything is removed;
+  4. one `catalog.json` publish that moves the claim's counts from active to tombstoned and
+     clears the `compacting` entry in the same atomic replace;
+  5. removal of the claim's old snapshots. They are already unreferenced, so a crash here
+     leaves only orphans for part 2's sweep.
 
-  A crash at any step leaves the claim either whole or compacted, and the next pass finishes it.
   Directory fsyncs follow the existing `publish` rules.
 - **Discovery** (`batch`, continuation discovery) skips tombstones.
-- **Quotas**: tombstones no longer count against the claim quotas. That is the operational point
-  of this part. They are counted separately in the report.
+- **Quotas**: tombstones no longer count against the claim quotas, which is the operational
+  point of this part. The catalog keeps them in separate counters (`tombstones.total`, and per
+  workspace and principal digest). Those counters are reported but never compared with a quota
+  limit, and they never feed back into the active counts.
+- **Quota relief is crash-idempotent.** The active counts drop, and the tombstone counts rise,
+  only in step 4. That is the same atomic catalog replace that clears the `compacting` entry,
+  so the relief and the clearing happen together or not at all. A pass that finds a
+  `compacting` entry decides from durable state:
+  - pointer still the full record: redo from step 2;
+  - pointer already the tombstone: do step 4;
+  - no entry: there is nothing to relieve. The relief either already happened or never started,
+    so a repeat never relieves twice.
+
+  Counts never go below zero. A count that would is `unsupported-generation`, and the pass
+  stops without writing.
 - **Downgrade**: an older Orrery reads a tombstone pointer as an unreadable claim and refuses
   (`RUN_STATE`). It never treats one as an absent key, so a downgrade fails closed.
 - **Backup and restore**: tombstones live in the same journal directory and protected store as
