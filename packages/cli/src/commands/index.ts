@@ -25,7 +25,8 @@ import { admissionRetryOptions } from "./admission-retry.js";
 
 import { admissionsCommand } from "./admissions.js";
 import { revisionsCommand } from "./revisions.js";
-import { FileContinuationLocatorStore, openUserMemoryHome, userMemoryHomeDir, workspaceIdentity } from "@orrery/store";
+import { FileContinuationLocatorStore, workspaceIdentity } from "@orrery/store";
+import { daemonMemoryHome } from "../memory-home.js";
 import {
   localSubmissionAuthority,
   localDirectAdmissionAuthority,
@@ -1159,9 +1160,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     : loopbackCapabilityUse(LOCAL_PRINCIPAL);
   const workspaceId = await workspaceIdentity(storeDir);
   // Project memory (#1395, incubating flag `project-memory`): its one writer, constructed only
-  // with the flag on. The daemon owner's user-memory home is opened on first use, and not on
-  // Windows until the home's native protection there is verified (ADR 0012).
-  const memoryHome = process.platform === "win32" ? undefined : userMemoryHomeDir();
+  // with the flag on. The daemon owner's user-memory home is opened on first use; on Windows
+  // through the native boundary that makes it private and checks it (ADR 0012).
+  const memoryHome = daemonMemoryHome(DAEMON_OWNER_PERSON);
   app.memory = createMemoryService({
     journal: app.orchestrator.stores.memory,
     events: app.orchestrator.stores.events,
@@ -1170,7 +1171,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     // The repository only as the owner's configuration names it (ADR 0012), never the checkout's remote.
     repo: () => repoIdentity(app.generations.effectiveConfig().memory?.repo),
     people: memoryPeople(authDir?.credentials),
-    ...(memoryHome ? { home: () => openUserMemoryHome(memoryHome, DAEMON_OWNER_PERSON) } : {}),
+    ...(memoryHome ? { home: memoryHome } : {}),
   });
   // Each agent step's brief (#1396): the workspace identity, and the repo only as the owner
   // configured it, never the checkout's remote; scoped by the run's admitted settings and the
