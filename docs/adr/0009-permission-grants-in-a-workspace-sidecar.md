@@ -182,8 +182,18 @@ every later `execute` approved, because the file is re‑read per ask. Three cha
   instant between is still a directory at that place under the checked anchor, and a directory
   made may be moved elsewhere before the file is created in it, which is why such a write is not
   counted as proof of containment. Linux without a usable `/proc/self/fd` refuses a new file.
-  Every new file on macOS and Windows is best effort and outside the identity-bound guarantee
-  (#1034), since Node has no directory-bound creation there. There each directory an
+  On macOS and Windows a new file is bound through a native addon the desktop app ships and
+  names to its daemon (`owned_fs.node`, `ORRERY_OWNED_FS_ADDON`; #1034): one call, off the main
+  thread, opens the anchor and checks its identity on the handle, makes each missing directory
+  through the held directory above it and creates the file exclusively through the last one. On
+  macOS that is `mkdirat`/`openat` with `O_NOFOLLOW`, with the same caveat as Linux. On Windows
+  it is `NtCreateFile(FILE_CREATE)` relative to the held handle, which returns the very
+  directory made, and every handle is held without delete sharing, so nothing in the chain can
+  be renamed away while the file is created. As on Linux, only a new file in a directory that
+  exists is recorded `bound`; one whose directories the addon makes first is created the same
+  anchored way but recorded `compatibility`, never as proof of containment. Without the addon (a
+  build that lacks it, a Windows server bundle) a new file there is best effort and outside the
+  identity-bound guarantee, since Node has no directory-bound creation. There each directory an
   effect happens in is checked by identity and physical path just before the effect; a change
   found before the first effect refuses the operation, and one in the instant between a check
   and its effect is found only afterwards, if at all, and then reported as an unknown effect.

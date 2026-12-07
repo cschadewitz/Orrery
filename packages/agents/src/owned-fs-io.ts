@@ -22,10 +22,13 @@
  *   tell whether the directory opened is the very one `mkdir` made: one put at that name in the
  *   instant between is still a directory at that place in the checked tree, so the file lands
  *   where it was authorized either way. Linux without a usable `/proc/self/fd` refuses a new file.
- * - Every new file on macOS and Windows is best effort and outside the identity-bound guarantee
- *   (#1034), since Node has no directory-bound creation there. Each directory an effect happens
- *   in is checked just before it; a change found before the first effect refuses the operation,
- *   one after it (if found at all) is reported as an unknown effect. Nothing is removed afterwards.
+ * - On macOS and Windows a new file is bound through the desktop app's native addon when it is
+ *   loaded (`owned-fs-native.ts`, #1034): the same chain of handles from the checked anchor, in
+ *   C. Without the addon (a build without it, a Windows server bundle) a new file there is best
+ *   effort and outside the identity-bound guarantee, since Node has no directory-bound creation.
+ *   Each directory an effect happens in is checked just before it; a change found before the
+ *   first effect refuses the operation, one after it (if found at all) is reported as an unknown
+ *   effect. Nothing is removed afterwards.
  * - A write that fails once it may have changed something (a truncate, a write, a directory
  *   made) is not "failed": its effect is unknown, and it is not safe to retry as if nothing
  *   happened. Only `OwnedFsFailedWithoutEffect` and `OwnedFsNotDispatched` say nothing changed.
@@ -38,6 +41,7 @@ import { constants, lstatSync, statSync } from "node:fs";
 import { lstat, mkdir, open, type FileHandle } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { markHostFileMissing } from "./host.js";
+import { ownedFsNativeAddon } from "./owned-fs-native.js";
 import { physicalPathOf } from "./permissions.js";
 
 /** Refused before any byte was read or written. */
@@ -219,18 +223,19 @@ export async function writeBound(binding: OwnedFsBinding, content: string): Prom
   // refused, before this was called; here it is refused before any change.
   if (newFileMode(binding) !== "bound")
     throw new OwnedFsNotDispatched("this new file cannot be created bound to the checked directory");
-  return createBound(binding, content);
+  return process.platform === "linux" ? createBound(binding, content) : createNative(binding, content);
 }
 
 /**
  * How a write of a new file can be carried out, decided before it is authorized and recorded:
- * `bound` on Linux when its directory exists (`writeBound`); `compatibility` (`writeCompatibility`,
- * best effort, outside the identity-bound guarantee, #1034) when directories must be made first,
- * and on macOS and Windows; `refused` on Linux without a usable `/proc/self/fd`.
+ * `bound` when its directory exists: on Linux (`writeBound`), and on macOS and Windows when the
+ * native addon is loaded (`owned-fs-native.ts`); `compatibility` (`writeCompatibility`, best
+ * effort, outside the identity-bound guarantee, #1034) when directories must be made first, and
+ * on macOS and Windows without the addon; `refused` on Linux without a usable `/proc/self/fd`.
  *
- * On Linux a new file whose directories must be made first is still created anchored to the
- * checked directory, each directory made and opened through the one above it. But the
- * directories it makes are checked only for type and device, which does not prove they stay
+ * A new file whose directories must be made first is still created anchored to the checked
+ * directory (Linux, or the addon), each directory made and opened through the one above it. But
+ * the directories it makes are checked only for type and device, which does not prove they stay
  * inside the authorized tree, so it is recorded as `compatibility`, never as proof (#1034
  * review, as for SSH hosts in #1032).
  */
@@ -238,11 +243,9 @@ export type OwnedFsWriteMode = "bound" | "compatibility" | "refused";
 
 export function newFileMode(binding: OwnedFsBinding): OwnedFsWriteMode {
   if (binding.exists) return "bound";
-  if (process.platform === "linux") {
-    if (!procFdUsable()) return "refused";
-    if (binding.anchor === dirname(binding.io)) return "bound";
-  }
-  return "compatibility";
+  if (process.platform === "linux" && !procFdUsable()) return "refused";
+  const anchored = process.platform === "linux" || ownedFsNativeAddon() !== undefined;
+  return anchored && binding.anchor === dirname(binding.io) ? "bound" : "compatibility";
 }
 
 /**
@@ -252,8 +255,10 @@ export function newFileMode(binding: OwnedFsBinding): OwnedFsWriteMode {
 export async function writeCompatibility(binding: OwnedFsBinding, content: string): Promise<void> {
   if (binding.exists || newFileMode(binding) !== "compatibility")
     throw new OwnedFsNotDispatched("the compatibility path is only for a new file the strict path cannot bind");
-  // Linux: anchored to the checked directory all the same, only not counted as proof.
+  // Anchored to the checked directory all the same where that can be done (Linux, or the
+  // native addon), only not counted as proof.
   if (process.platform === "linux") return createBound(binding, content);
+  if (ownedFsNativeAddon()) return createNative(binding, content);
   return createBestEffort(binding, content);
 }
 
@@ -344,6 +349,42 @@ async function createBound(binding: OwnedFsBinding, content: string): Promise<vo
     }
   } finally {
     await dir.close();
+  }
+}
+
+/**
+ * macOS and Windows, the guaranteed path (#1034): the native addon does the whole creation in
+ * one call, off the main thread, through handles from the checked anchor (`owned-fs.c`). On
+ * Windows each directory is made by a handle-relative create that returns the very directory
+ * made; on macOS through `mkdirat` and `openat`, with the same caveat as Linux.
+ */
+async function createNative(binding: OwnedFsBinding, content: string): Promise<void> {
+  const addon = ownedFsNativeAddon();
+  if (!addon) throw new OwnedFsNotDispatched("this new file cannot be created bound to the checked directory");
+  const names = missingDirectories(binding);
+  let result;
+  try {
+    result = await addon.create(
+      binding.anchor,
+      binding.identity,
+      names,
+      basename(binding.io),
+      Buffer.from(content, "utf8"),
+    );
+  } catch (error) {
+    // The addon refused its arguments before queueing anything.
+    throw new OwnedFsFailedWithoutEffect(error);
+  }
+  switch (result.code) {
+    case 0:
+      return;
+    case 1:
+      throw new OwnedFsNotDispatched(result.message);
+    case 2:
+      throw new OwnedFsFailedWithoutEffect(new Error(result.message));
+    default:
+      // Anything after a directory or the file was made: the effect is unknown.
+      throw new Error(result.message || "the new file's creation stopped after it may have changed something");
   }
 }
 

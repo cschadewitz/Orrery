@@ -234,7 +234,7 @@ describe("content refusals", () => {
   it("refuses an understated EOCD count hiding a trailing traversal entry", () => {
     const bytes = windowsArchive(VERSION, "x64", source, { extra: [{ name: "../unseen", body: "x" }] });
     const count = bytes.readUInt16LE(bytes.length - 22 + 10);
-    expect(count).toBe(15);
+    expect(count).toBe(16);
     bytes.writeUInt16LE(count - 1, bytes.length - 22 + 8);
     bytes.writeUInt16LE(count - 1, bytes.length - 22 + 10);
     expect(refusal(run({ [windows]: bytes }), windows)).toMatch(/zip_directory_invalid/);

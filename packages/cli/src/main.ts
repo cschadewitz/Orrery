@@ -2,6 +2,7 @@
 /** `orrery` command line. */
 // First, before any module that reads the environment while it loads.
 import "./legacy-env.js";
+import "./owned-fs-addon-env.js";
 import { parseArgs } from "node:util";
 import { consoleLogger, describeError, isOrreryError, type Logger } from "@orrery/core";
 import { isProtocolFault } from "@orrery/protocol";
