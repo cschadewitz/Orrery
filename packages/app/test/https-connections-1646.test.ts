@@ -215,6 +215,48 @@ describe("the credential is bound to its exact endpoint (#1646)", () => {
   });
 });
 
+describe("concurrent credential imports (#1646)", () => {
+  it("a stale import neither overwrites nor removes the newer successful one", async () => {
+    // A Linux keyring that holds the first seal open until the test releases it.
+    let release!: () => void;
+    const gate = new Promise<void>((done) => (release = done));
+    let seals = 0;
+    const keyring: SecretCipher = {
+      ...cipher,
+      isAsyncEncryptionAvailable: async () => true,
+      encryptStringAsync: async (value) => {
+        if (seals++ === 0) await gate;
+        return Buffer.concat([Buffer.from("v11"), cipher.encryptString(value)]);
+      },
+      decryptStringAsync: async (value) => ({
+        result: cipher.decryptString(value.subarray(3)),
+        shouldReEncrypt: false,
+      }),
+    };
+    const dir = mkdtempSync(join(tmpdir(), "orrery-https-"));
+    dirs.push(dir);
+    const connections = new HttpsConnections({ dir, cipher: keyring, platform: "linux" });
+    const { id } = connections.save({ name: "Lab", url: URL_A });
+    const ticket = connections.ticket(id);
+    const stale = connections.importCredential(ticket, TOKEN);
+    await connections.importCredential(connections.ticket(id), OTHER);
+    release();
+    await expect(stale).rejects.toThrow(/changed while the credential was being chosen/);
+    expect((await connections.credentialFor(URL_A))?.read()).toBe(OTHER);
+    expect(readdirSync(join(dir, "credentials"))).toEqual([`${id}.credential`]);
+  });
+
+  it("clears staging slots an interrupted import left behind, and only those", async () => {
+    const { dir, connections } = store();
+    const { id } = connections.save({ name: "Lab", url: URL_A });
+    await connections.importCredential(connections.ticket(id), TOKEN);
+    writeFileSync(join(dir, "credentials", `${id}--staged-0badf00d.credential`), "leftover");
+    const reopened = new HttpsConnections({ dir, cipher, platform: "darwin" });
+    expect(readdirSync(join(dir, "credentials"))).toEqual([`${id}.credential`]);
+    expect((await reopened.credentialFor(URL_A))?.read()).toBe(TOKEN);
+  });
+});
+
 const hello = {
   protocol: PROTOCOL_VERSION,
   orreryVersion: "test",

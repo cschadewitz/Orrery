@@ -15,7 +15,8 @@
  * the keychain answers and on every use, so a connection changed or forgotten meanwhile is not
  * used by a connect still pending.
  */
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import {
@@ -29,6 +30,8 @@ import { daemonEndpoint, type HttpsConnectionView } from "../daemon-connection.j
 import { ConnectionRefusal } from "./connection-target.js";
 
 const CONNECTION_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
+/** In a staging slot's name. A connection id never has a dash run (`profileIdFor`), so never this. */
+const STAGED = "--staged-";
 
 /** A daemon endpoint that may carry a saved credential: HTTPS, nothing secret in the URL. */
 export function httpsEndpoint(value: string): string {
@@ -104,6 +107,13 @@ export class HttpsConnections {
     this.file = join(deps.dir, "connections.json");
     this.vault = new CredentialSlots(join(deps.dir, "credentials"), deps.cipher, deps.platform);
     this.connections = this.load();
+    // Staging slots an import left behind when the app stopped mid-import: never a live credential.
+    try {
+      for (const name of readdirSync(join(deps.dir, "credentials")))
+        if (name.includes(STAGED)) rmSync(join(deps.dir, "credentials", name), { force: true });
+    } catch {
+      // No credentials yet.
+    }
   }
 
   private load(): HttpsConnection[] {
@@ -220,23 +230,26 @@ export class HttpsConnections {
    */
   async importCredential(ticket: HttpsTicket, token: string): Promise<HttpsConnectionView> {
     this.importable(ticket);
+    // Sealed into a staging slot of this import's own: sealing can wait on the keyring's
+    // prompt, and nothing live is touched until the ticket still holds right before publishing.
+    const staged = `${ticket.id.slice(0, 40)}${STAGED}${randomBytes(4).toString("hex")}`;
     try {
-      // Sealed together with the exact endpoint it was issued for.
-      await this.vault.write(ticket.id, token, ticket.url);
-    } catch (error) {
-      throw new ConnectionRefusal(error instanceof Error ? error.message : "The credential could not be stored.");
+      try {
+        // Sealed together with the exact endpoint it was issued for.
+        await this.vault.write(staged, token, ticket.url);
+      } catch (error) {
+        throw new ConnectionRefusal(error instanceof Error ? error.message : "The credential could not be stored.");
+      }
+      // No await from here to the publish: the check and the swap are one step.
+      const connection = this.importable(ticket);
+      if (!this.vault.copyTo(staged, this.vault, ticket.id))
+        throw new ConnectionRefusal("The credential could not be stored.");
+      this.bump(ticket.id);
+      return this.view(connection);
+    } finally {
+      // Only this import's own staging slot: a stale import never removes a newer one's credential.
+      this.vault.remove(staged);
     }
-    // Sealing can wait on the keyring's prompt: check again, and drop what was written if the
-    // connection changed meanwhile.
-    let connection: HttpsConnection;
-    try {
-      connection = this.importable(ticket);
-    } catch (error) {
-      this.vault.remove(ticket.id);
-      throw error;
-    }
-    this.bump(ticket.id);
-    return this.view(connection);
   }
 
   private importable(ticket: HttpsTicket): HttpsConnection {
