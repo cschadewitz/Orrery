@@ -998,6 +998,8 @@ describe("the Codex image Orrery starts (#1162)", () => {
   describe("a sealed start (#1286)", () => {
     const UNSEALED =
       "/home/you, on the way to /home/you/codex/bin/codex, is not root's alone (owned by root and writable by no one else)";
+    const command = () => realpathSync(process.execPath);
+    const sealed = (ino = PINNED_IMAGE.ino) => ({ files: { [command()]: `${PINNED_IMAGE.dev}:${ino}` } });
     const capture = () => {
       const warn = vi.fn();
       const info = vi.fn();
@@ -1005,18 +1007,57 @@ describe("the Codex image Orrery starts (#1162)", () => {
       return { logger, warn, info };
     };
 
-    it("checks the verified entrypoint, and with require starts nothing for an install the user could change", async () => {
+    it("with require refuses an unprotected install before any digest is read or anything starts", async () => {
       const t = scriptedHost(BASE);
-      const installSealCheck = vi.fn(async () => UNSEALED);
-      const error = (await open(t.host, { installSealCheck, launchSeal: "require" }).catch(
+      const installSealCheck = vi.fn(async () => ({ problem: UNSEALED }));
+      const imageFile = vi.fn(async () => PINNED_IMAGE);
+      const packageCheck = vi.fn(async () => undefined);
+      const error = (await open(t.host, { installSealCheck, imageFile, packageCheck, launchSeal: "require" }).catch(
         (e: unknown) => e,
       )) as OrreryError;
-      expect(installSealCheck).toHaveBeenCalledWith(realpathSync(process.execPath), "0.171.0", expect.any(AbortSignal));
+      expect(installSealCheck).toHaveBeenCalledWith(command(), expect.any(AbortSignal));
       expect(error.code).toBe("NOT_SUPPORTED");
       expect(error.message).toContain(`the start would not be sealed: ${UNSEALED}`);
       expect(error.message).toMatch(/Install Codex where only root can change it/);
       expect(error.details).toMatchObject({ reason: "codex-install-not-sealed", check: "codex-install-seal" });
-      // Nothing started, so the host never read or delivered a secret for it.
+      // Refused before the digests: no evidence was read from an unprotected lookup.
+      expect(imageFile).not.toHaveBeenCalled();
+      expect(packageCheck).not.toHaveBeenCalled();
+      expect(t.spawnAgent).not.toHaveBeenCalled();
+    });
+
+    it("checks protection first, then the digests, then protection again, all before the start", async () => {
+      const t = scriptedHost(BASE);
+      const order: string[] = [];
+      const session = await open(t.host, {
+        launchSeal: "require",
+        installSealCheck: async () => (order.push("seal"), sealed()),
+        imageFile: async () => (order.push("digest"), PINNED_IMAGE),
+        packageCheck: async () => (order.push("package"), undefined),
+      });
+      expect(order).toEqual(["seal", "digest", "package", "seal"]);
+      expect(t.spawnAgent).toHaveBeenCalledTimes(1);
+      await session.close();
+    });
+
+    it("with require refuses when the protected install changed while the digests were read", async () => {
+      const t = scriptedHost(BASE);
+      let calls = 0;
+      const error = (await open(t.host, {
+        launchSeal: "require",
+        installSealCheck: async () => (++calls === 1 ? sealed() : sealed(4242)),
+      }).catch((e: unknown) => e)) as OrreryError;
+      expect(error.message).toMatch(/the protected install changed while Orrery checked it/);
+      expect(t.spawnAgent).not.toHaveBeenCalled();
+    });
+
+    it("with require refuses a digest read from another inode than the protected lookup reaches", async () => {
+      const t = scriptedHost(BASE);
+      const error = (await open(t.host, {
+        launchSeal: "require",
+        installSealCheck: async () => sealed(4242),
+      }).catch((e: unknown) => e)) as OrreryError;
+      expect(error.message).toMatch(/is not the file its protected lookup reaches/);
       expect(t.spawnAgent).not.toHaveBeenCalled();
     });
 
@@ -1025,7 +1066,7 @@ describe("the Codex image Orrery starts (#1162)", () => {
       const error = (await open(t.host, {
         launchSeal: "require",
         packageCheckTimeoutMs: 20,
-        installSealCheck: () => new Promise<undefined>(() => undefined),
+        installSealCheck: () => new Promise<never>(() => undefined),
       }).catch((e: unknown) => e)) as OrreryError;
       expect(error.details).toMatchObject({ reason: "codex-install-not-sealed" });
       expect(error.message).toMatch(/did not finish within 20 ms/);
@@ -1035,20 +1076,18 @@ describe("the Codex image Orrery starts (#1162)", () => {
     it("by default starts an unsealed install and says the start holds only on a trusted install", async () => {
       const t = scriptedHost(BASE);
       const { logger, warn } = capture();
-      const session = await open(t.host, { logger, installSealCheck: async () => UNSEALED });
+      const session = await open(t.host, { logger, installSealCheck: async () => ({ problem: UNSEALED }) });
       expect(t.spawnAgent).toHaveBeenCalledTimes(1);
       expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^Codex start is not sealed/), { reason: UNSEALED });
       await session.close();
     });
 
-    it("starts a root-owned install under require, and says the start is sealed", async () => {
+    it("starts a protected, bound install under require, and says the start is sealed", async () => {
       const t = scriptedHost(BASE);
       const { logger, info, warn } = capture();
-      const session = await open(t.host, { logger, launchSeal: "require", installSealCheck: async () => undefined });
+      const session = await open(t.host, { logger, launchSeal: "require", installSealCheck: async () => sealed() });
       expect(t.spawnAgent).toHaveBeenCalledTimes(1);
-      expect(info).toHaveBeenCalledWith("Codex start is sealed: its install is root's alone", {
-        command: realpathSync(process.execPath),
-      });
+      expect(info).toHaveBeenCalledWith("Codex start is sealed: its install is root's alone", { command: command() });
       expect(warn).not.toHaveBeenCalledWith(expect.stringMatching(/not sealed/), expect.anything());
       await session.close();
     });

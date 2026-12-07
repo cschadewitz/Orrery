@@ -95,6 +95,7 @@ import {
   codexImageTarget,
   boundedCheck,
   checkCodexInstallSealed,
+  type SealedInstall,
   checkCodexPackage,
   checkSystemBwrap,
   CODEX_IMAGE_CHECK_TIMEOUT_MS,
@@ -407,13 +408,15 @@ export interface OpenCodexAppServerSessionOptions {
   /**
    * Whether each local start must be sealed (#1286): the Codex entrypoint and its pinned package
    * files root's alone on every hop of their lookup, so no process of the user's own can change
-   * what Orrery checked before it starts. `require` refuses a start that is not, before anything
-   * starts or any secret is read for it. `report` (the default) starts it and logs that the start
+   * what Orrery checked before it starts. The install is checked before any digest is read and
+   * again after, and the entrypoint's digest must come from the inode its protected lookup
+   * reaches. `require` refuses a start that is not sealed, before anything starts or any secret
+   * is read for it. `report` (the default) starts it and logs that the start
    * holds only under the trusted-install assumption. Checked again at every start.
    */
   launchSeal?: "require" | "report";
   /** For tests: how a local start is checked to be sealed (#1286); why not, or undefined. */
-  installSealCheck?: (command: string, version: string, signal: AbortSignal) => Promise<string | undefined>;
+  installSealCheck?: (command: string, signal: AbortSignal) => Promise<SealedInstall | { problem: string }>;
   /** For tests: the pins an SSH host's report is checked against (#1166). */
   remotePins?: CodexSshPins;
   /** For tests: the host-side stop's heartbeat on an SSH host (#1166). */
@@ -1537,8 +1540,19 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   const packageCheck = async (entrypoint: string, version: string, signal: AbortSignal, path: string | undefined) =>
     (await checkCodexPackage(entrypoint, version, imageTarget, { signal })) ??
     (await checkSystemBwrap(path, { signal }));
-  const sealCheck = (entrypoint: string, version: string, signal: AbortSignal) =>
-    checkCodexInstallSealed(entrypoint, version, imageTarget, { signal });
+  const sealCheck = (entrypoint: string, signal: AbortSignal) =>
+    checkCodexInstallSealed(entrypoint, imageTarget, { signal });
+  /** The seal check (#1286) under its own deadline: what it found, or why not. */
+  const sealCheckWithin = async (): Promise<SealedInstall | { problem: string }> => {
+    let found: SealedInstall | undefined;
+    const problem = await boundedCheck(opts.packageCheckTimeoutMs ?? CODEX_IMAGE_CHECK_TIMEOUT_MS, async (signal) => {
+      const r = await (opts.installSealCheck ?? sealCheck)(spec.command, signal);
+      if ("problem" in r) return r.problem;
+      found = r;
+      return undefined;
+    });
+    return problem === undefined && found ? found : { problem: problem ?? "Orrery's seal check gave no result" };
+  };
   /** The `$TMPDIR` Codex sees, which a workspace-write sandbox lets it write unless excluded. */
   const fromAgent = agent.env.TMPDIR;
   const tmpdir = opts.env?.TMPDIR ?? (typeof fromAgent === "string" ? fromAgent : process.env.TMPDIR);
@@ -2935,6 +2949,26 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   };
 
   const connectLocal = async (replacement: boolean, stopped: () => Error | undefined): Promise<Connection> => {
+    // Whether the install is protected from the user's own processes (#1286), checked before
+    // any digest is read, so the digests below can be bound to it. Under `require` an install
+    // that is not is refused here, before anything else is read or started.
+    const sealedBefore = await (async (): Promise<{ install?: SealedInstall; problem?: string }> => {
+      const r = await sealCheckWithin();
+      return "problem" in r ? { problem: r.problem } : { install: r };
+    })();
+    const sealEarly = stopped();
+    if (sealEarly) throw sealEarly;
+    const sealRefusal = (why: string) => {
+      const refusal = codexImageRefusal(
+        agent.id,
+        imageTarget,
+        `the start would not be sealed: ${why}. Install Codex where only root can change it (every directory on the way, and its package files, owned by root and writable by no one else)`,
+        { check: "codex-install-seal", reason: "codex-install-not-sealed" },
+      );
+      if (replacement) breakSession(refusal);
+      return refusal;
+    };
+    if (sealedBefore.problem !== undefined && opts.launchSeal === "require") throw sealRefusal(sealedBefore.problem);
     // The executable is checked before it is started, on every start: nothing it is not runs,
     // and no secret is read for it (the host reads them as it starts the process). A restart
     // onto another build ends the session (#1162).
@@ -2970,24 +3004,22 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       if (replacement) breakSession(refusal);
       throw refusal;
     }
-    // Whether the start is sealed (#1286): only a root-owned install keeps the file checked
-    // above the file the start runs, against the user's own processes. Under its own deadline.
-    const unsealed = await boundedCheck(opts.packageCheckTimeoutMs ?? CODEX_IMAGE_CHECK_TIMEOUT_MS, (signal) =>
-      (opts.installSealCheck ?? sealCheck)(spec.command, fileVersion, signal),
-    );
-    const sealLate = stopped();
-    if (sealLate) throw sealLate;
+    // Sealed only if the install was protected before any digest was read, is the same files
+    // now, and the entrypoint's digest came from that protected inode (#1286).
+    let unsealed = sealedBefore.problem;
+    if (unsealed === undefined) {
+      const after = await sealCheckWithin();
+      const sealLate = stopped();
+      if (sealLate) throw sealLate;
+      const before = sealedBefore.install!.files;
+      if ("problem" in after) unsealed = after.problem;
+      else if (JSON.stringify(after.files) !== JSON.stringify(before))
+        unsealed = "the protected install changed while Orrery checked it";
+      else if (before[spec.command] !== `${(file as ImageIdentity).dev}:${(file as ImageIdentity).ino}`)
+        unsealed = "the Codex Orrery read for its digest is not the file its protected lookup reaches";
+    }
     if (unsealed !== undefined) {
-      if (opts.launchSeal === "require") {
-        const refusal = codexImageRefusal(
-          agent.id,
-          imageTarget,
-          `the start would not be sealed: ${unsealed}. Install Codex where only root can change it (every directory on the way, and its package files, owned by root and writable by no one else)`,
-          { check: "codex-install-seal", reason: "codex-install-not-sealed" },
-        );
-        if (replacement) breakSession(refusal);
-        throw refusal;
-      }
+      if (opts.launchSeal === "require") throw sealRefusal(unsealed);
       logger.warn("Codex start is not sealed: it holds only while no process of the user's own changes the install", {
         reason: unsealed,
       });

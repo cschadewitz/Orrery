@@ -266,7 +266,7 @@ agents:
   Codex's executable and its pinned package files, and every directory and link on the way to
   them, are owned by root and writable by no one else, as with an `npm install -g` run as root
   into `/usr/lib/node_modules`. Then no process of yours can change what Orrery checked before it
-  starts, and Orrery logs `Codex start is sealed`. Otherwise it logs `Codex start is not sealed`
+  starts. Orrery checks this before it reads any digest and again after, and the executable's digest must come from the same file the protected lookup reaches. Then Orrery logs `Codex start is sealed`. Otherwise it logs `Codex start is not sealed`
   with the first path that is yours to change, and the start holds only while you trust your own
   processes not to change the install. A session opened with `launchSeal: "require"` is refused
   instead, before anything starts or any secret is read for it.
