@@ -47,6 +47,7 @@ import {
   answerAndResume,
   startDaemon,
   createDaemonIdentity,
+  daemonHostResourceSource,
   daemonExecutionRuntime,
   bootstrapLocalOwner,
   openAuthDirectory,
@@ -1246,6 +1247,16 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       (info) => app.logger.warn("plain-language rules are not judged in this session", info),
     );
   const identity = createDaemonIdentity(workspaceId);
+  // Advisory daemon-machine resources (#490): sampled only when a credential holding
+  // `host.telemetry.read` asks, never on a timer. Token daemons only; the read refuses others.
+  const hostResources = authDir
+    ? daemonHostResourceSource({
+        daemonInstanceId: identity.instanceId,
+        storeDir,
+        workspaceDir: app.configDir,
+        tempDir: tmpdir(),
+      })
+    : undefined;
   const liveRuntime =
     !readOnly && authDir
       ? daemonExecutionRuntime({
@@ -1408,6 +1419,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     requestSubmissions,
     submissionWorkspaceId: workspaceId,
     identity,
+    ...(hostResources ? { hostResourceSource: hostResources.source } : {}),
     liveInputs: liveRuntime?.port,
     workspaceId,
     auth,
@@ -1466,6 +1478,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     if (authDir && !isClosedUpdateBootstrap()) await bootstrapLocalOwner(authDir);
   } catch (error) {
     liveRuntime?.close();
+    hostResources?.close();
     await daemon.close();
     throw error;
   }
@@ -1571,6 +1584,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   consolidator?.close();
   await recoveringContinuations;
   liveRuntime?.close();
+  hostResources?.close();
   await daemon.close();
   await continuationAdmissions?.drain();
   return 0;

@@ -1,8 +1,9 @@
 # Host-resource read access proposal (#491)
 
-**Proposed policy — requires review before production integration or any grant.**
-This draft implements an injected-source contract and authorization tests only.
-The normal daemon command does not mount a collector or this operation.
+**Policy for the mounted read.** Since #490's production mount, `orrery serve` with token
+authentication installs one on-demand collector for its own machine and offers this
+operation to credentials that hold `host.telemetry.read`. A `--unauthenticated-loopback`
+daemon never mounts it. Mounting grants nobody anything: see the presets below.
 
 ## Two independent authorities
 
@@ -90,11 +91,10 @@ method inventory, daemon mount, MCP mapping and authorization tests. #492 owns r
 adoption. Shared protocol files and barrel exports must be reconciled when these drafts
 integrate, retaining one contract. No renderer or collector files are changed here.
 
-Production collector mounting, a bounded caller-authorized runtime/parked-run index,
-integration with #495's summary collector, grant issuance/UI, actual-agent acceptance,
-Linux agent-01 observations and boot/reconnect acceptance remain separate review and
-integration work. Protocol version/closed-capability compatibility must be reviewed with
-the protocol owner before production mounting; this unmounted draft leaves version 2.0
-unchanged. Synthetic transport tests do not establish deployed access, timing
-noninterference of a future index, collection overhead or real-host acceptance.
-No credentials outside disposable tests, deployment, activation or merge is authorized.
+The production mount (#490) needs no protocol minor: `operator.hostResources` has been a
+member of the closed capability and method enums since before 0.8.0, so every client in the
+protocol window already parses it, and a daemon without the mount simply does not list it.
+A bounded caller-authorized runtime/parked-run index (so `workstreams` can carry counts),
+grant issuance/UI, actual-agent acceptance, Linux agent-01 observations and boot/reconnect
+acceptance remain separate work. Synthetic transport tests do not establish deployed access,
+timing noninterference of a future index or real-host acceptance.

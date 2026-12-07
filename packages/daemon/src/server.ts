@@ -92,7 +92,7 @@ import { prepareIngressSocket } from "./tailnet-ingress.js";
 
 export interface DaemonOptions extends MethodContext {
   runtimeIdle?: ReturnType<typeof daemonExecutionRuntime> | undefined;
-  /** Opt-in contract seam only. Normal CLI composition does not install a resource collector. */
+  /** The daemon machine's resource collector (#490); `orrery serve` installs it on token daemons. */
   hostResourceSource?: HostResourceReadSource;
   /** The live secret reference catalog and its hosts, for `secrets.list` and `secrets.check` (#336). */
   secretsSource?: () => SecretsSource;
