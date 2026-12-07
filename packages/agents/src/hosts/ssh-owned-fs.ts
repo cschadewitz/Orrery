@@ -16,8 +16,14 @@
  *   directory made for a new file is checked (`LSTAT`: a directory, not a link) before the next
  *   is made in it.
  *
- * What is not covered, and is the stated residual on these hosts only: a file swapped for
- * another ordinary file between a check and the effect. Such operations are recorded `unbound`.
+ * This containment is best effort, not proof. What is not covered, and is the stated residual on
+ * these hosts only: the open handle is not bound to the checked file or to the root, so a file
+ * swapped for another ordinary file (or a directory moved out of the roots) between a check and
+ * the effect is not caught. A host with no SFTP subsystem is weaker still: its paths are compared
+ * as written. Both are recorded `unbound`, and nothing that needs containment proved may count
+ * them as proof (`ownedFsIoProvesTarget` in `@orrery/core`). A request that may have changed
+ * the host and got no answer (the connection dropped) is effect-unknown, never no effect: only
+ * the server's own refusal shows nothing was made.
  * As on local hosts, a write that failed once it may have changed something is effect-unknown,
  * and a dropped session during an effect is never retried.
  */
@@ -165,6 +171,15 @@ export async function sftpOwnedWrite(c: SftpClient, io: string, content: string)
   await createNew(c, io, data);
 }
 
+/**
+ * A request that may have changed the host and got no answer from the server: thrown as a plain
+ * error, which the caller reports as an unknown effect, never as no effect.
+ */
+const lost = (e: unknown): Error =>
+  e instanceof Error && !(e instanceof OwnedFsFailedWithoutEffect) && !(e instanceof OwnedFsNotDispatched)
+    ? e
+    : new Error("the request's reply was lost; its effect is unknown", { cause: e });
+
 async function createNew(c: SftpClient, io: string, data: Buffer): Promise<void> {
   // The nearest existing ancestor, which must be a directory, and the names to make below it.
   const names: string[] = [];
@@ -200,7 +215,9 @@ async function createNew(c: SftpClient, io: string, data: Buffer): Promise<void>
     try {
       await c.mkdir(next);
     } catch (e) {
-      if (made) throw e;
+      // Only the server's own answer says the directory was not made: a reply lost to the
+      // connection may follow a directory that was made, so the effect is unknown.
+      if (made || !(e instanceof SftpStatusError)) throw lost(e);
       const there = await c.lstat(next).catch(() => undefined);
       if (there) refuse("a directory appeared before the file was created");
       throw new OwnedFsFailedWithoutEffect(e);
@@ -215,7 +232,9 @@ async function createNew(c: SftpClient, io: string, data: Buffer): Promise<void>
   try {
     handle = await c.open(io, SSH_FXF_WRITE | SSH_FXF_CREAT | SSH_FXF_EXCL);
   } catch (e) {
-    // An exclusive create that failed made nothing.
+    // An exclusive create the server refused made nothing; one whose reply was lost may have
+    // made the file, so its effect is unknown.
+    if (!(e instanceof SftpStatusError)) throw lost(e);
     if (
       await c.lstat(io).then(
         () => true,
