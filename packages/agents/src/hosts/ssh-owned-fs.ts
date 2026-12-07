@@ -1,6 +1,7 @@
 /**
  * Orrery's own `fs/*` I/O on an SSH host over SFTP (#1032), when no identity-bound path is
- * available there.
+ * available there: the host has no `python3` for the helper (`ssh-owned-helper.ts`), or its
+ * `python3` lacks `dir_fd` or `O_NOFOLLOW`.
  *
  * SFTP (v3, and OpenSSH's extensions) reports no device or inode, so nothing here binds I/O to
  * a file's identity. What it does instead, all on the remote host:

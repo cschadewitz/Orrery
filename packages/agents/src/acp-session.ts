@@ -431,9 +431,10 @@ export interface FsAuthorizationRecord {
 /**
  * How Orrery carries out an `fs/*` operation (#703): `bound` to the checked file or directory
  * (local), `compatibility` for a new file the strict path cannot bind (best effort, outside the
- * identity-bound guarantee, #1034), `unbound` on a remote host: resolved and contained on the
- * host over SFTP, but not bound to a file's identity, or compared as written on a host with no
- * SFTP subsystem (#1032).
+ * identity-bound guarantee, #1034), `unbound` on a remote host without the `python3` helper:
+ * resolved and contained on the host over SFTP, but not bound to a file's identity, or compared
+ * as written on a host with no SFTP subsystem (#1032). A remote host whose helper runs is
+ * `bound`, as a local one.
  */
 export type FsIoMode = "bound" | "compatibility" | "unbound";
 
@@ -1165,6 +1166,8 @@ async function openPlanned(
     binding?: OwnedFsBinding;
     /** The host-side checks of a remote host (#1032), when it resolved the path itself. */
     remote?: RemoteOwnedFs;
+    /** What the remote host's helper bound the I/O to (#1032): it then goes through `remote.*Bound`. */
+    remoteBinding?: OwnedFsBinding;
     /** How the I/O is carried out, decided before it is authorized and recorded with it. */
     mode: FsIoMode;
     unchanged: () => void | Promise<void>;
@@ -1174,6 +1177,28 @@ async function openPlanned(
       const target = remote ? await remote.resolve(path, roots) : undefined;
       if (!remote || target === undefined) return { io: path, mode: "unbound", unchanged: () => undefined };
       if (!target.ok) return refuseTarget(path, target);
+      if (target.bound) {
+        // The host's helper resolved it: bound to the file, or the directory it is created
+        // under, by identity on the host, as on a local host.
+        const binding = target.bound.binding;
+        if (!binding || !remote.stillBound || !remote.readBound || !remote.writeBound)
+          throw acp.RequestError.invalidParams({
+            path,
+            reason: "not an ordinary file, or the file's identity cannot be established",
+          });
+        const stillBound = remote.stillBound.bind(remote);
+        return {
+          io: target.io,
+          resolved: target.asWritten,
+          remote,
+          remoteBinding: binding,
+          mode: "bound",
+          unchanged: async () => {
+            if (!(await stillBound(path, binding)))
+              throw acp.RequestError.invalidParams({ path, reason: "the path changed before the file I/O started" });
+          },
+        };
+      }
       return {
         io: target.io,
         resolved: target.asWritten,
@@ -1323,7 +1348,9 @@ async function openPlanned(
           target.binding
             ? bound().read(target.binding, authorized.decision === "judged" ? { singleLink: true } : undefined)
             : target.remote
-              ? target.remote.read(file)
+              ? target.remoteBinding
+                ? target.remote.readBound!(target.remoteBinding)
+                : target.remote.read(file)
               : opts.host.fs.readFile(file),
         );
       } catch (e) {
@@ -1356,7 +1383,9 @@ async function openPlanned(
       await executeOwnedFs(path, "write", target, authorized, (file) =>
         !target.binding
           ? target.remote
-            ? target.remote.write(file, content)
+            ? target.remoteBinding
+              ? target.remote.writeBound!(target.remoteBinding, content)
+              : target.remote.write(file, content)
             : opts.host.fs.writeFile(file, content)
           : target.mode === "compatibility"
             ? bound().writeCompatibility(target.binding, content)

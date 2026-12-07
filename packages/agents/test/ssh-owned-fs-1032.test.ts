@@ -41,6 +41,8 @@ function host(env: Record<string, string> = {}, options: SshHostOptions = {}) {
           stdio: ["pipe", "pipe", "pipe"],
           env: { ...process.env, FAKE_SFTP_COUNT_FILE: counter, ...env },
         }),
+      // These tests are of the SFTP path; the helper has its own (ssh-owned-helper-1032.test.ts).
+      ownedHelper: false,
       ...options,
     },
   );
