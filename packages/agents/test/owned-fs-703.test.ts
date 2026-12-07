@@ -702,7 +702,7 @@ describe("authority and identity survive the wait for the record (#703 review)",
     expect(await readFile(file, "utf8")).toBe("someone else's");
   });
 
-  it("creates a new file needing directories by the compatibility path, recorded as such", async () => {
+  it("creates a new file needing directories, bound on Linux and by the compatibility path elsewhere (#1034)", async () => {
     const dir = await workspace();
     const file = join(dir, "src", "deep", "er", "new.ts");
     const records: FsOperationRecord[] = [];
@@ -717,7 +717,10 @@ describe("authority and identity survive the wait for the record (#703 review)",
     );
     expect(outcomes[0]?.result).toEqual({});
     expect(await readFile(file, "utf8")).toBe("new");
-    expect(records[0]).toMatchObject({ phase: "authorized", io: "compatibility" });
+    expect(records[0]).toMatchObject({
+      phase: "authorized",
+      io: process.platform === "linux" ? "bound" : "compatibility",
+    });
   });
 
   it.runIf(process.platform === "linux")(

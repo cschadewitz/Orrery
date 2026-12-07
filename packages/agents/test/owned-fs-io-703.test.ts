@@ -7,6 +7,8 @@ import { existsSync, realpathSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   bindOwnedFs,
+  newFileMode,
+  type OwnedFsBinding,
   isHostFileMissing,
   OwnedFsNotDispatched,
   readBound,
@@ -25,6 +27,10 @@ async function dir(): Promise<string> {
   dirs.push(d);
   return d;
 }
+
+/** A new file the way this platform writes it: bound on Linux, compatibility elsewhere (#1034). */
+const writeNew = (binding: OwnedFsBinding, content: string) =>
+  newFileMode(binding) === "bound" ? writeBound(binding, content) : writeCompatibility(binding, content);
 
 describe("bound I/O", () => {
   it("binds an existing file by its own identity and a new one by its nearest existing directory", async () => {
@@ -104,7 +110,7 @@ describe("bound I/O", () => {
     const binding = bindOwnedFs(join(under, "x", "y", "new"))!;
     await rename(under, join(d, "moved"));
     await mkdir(under);
-    await expect(writeCompatibility(binding, "new")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
+    await expect(writeNew(binding, "new")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
     expect(existsSync(join(under, "x"))).toBe(false);
     expect(existsSync(join(d, "moved", "x"))).toBe(false);
   });
@@ -118,7 +124,7 @@ describe("bound I/O", () => {
     const binding = bindOwnedFs(join(under, "x", "new"))!;
     await rm(under, { recursive: true });
     await symlink(elsewhere, under);
-    await expect(writeCompatibility(binding, "new")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
+    await expect(writeNew(binding, "new")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
     expect(existsSync(join(elsewhere, "x"))).toBe(false);
   });
 
@@ -126,7 +132,7 @@ describe("bound I/O", () => {
     const d = await dir();
     const binding = bindOwnedFs(join(d, "x", "new"))!;
     await mkdir(join(d, "x"));
-    await expect(writeCompatibility(binding, "new")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
+    await expect(writeNew(binding, "new")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
     expect(existsSync(join(d, "x", "new"))).toBe(false);
   });
 
@@ -195,7 +201,9 @@ describe("new files outside the bound path (best effort, #1034)", () => {
     await asPlatform("darwin", () =>
       expect(writeBound(bindOwnedFs(join(d, "new"))!, "new")).rejects.toBeInstanceOf(OwnedFsNotDispatched),
     );
-    await expect(writeBound(bindOwnedFs(join(d, "x", "new"))!, "new")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
+    await asPlatform("darwin", () =>
+      expect(writeBound(bindOwnedFs(join(d, "x", "new"))!, "new")).rejects.toBeInstanceOf(OwnedFsNotDispatched),
+    );
     expect(existsSync(join(d, "new"))).toBe(false);
     expect(existsSync(join(d, "x"))).toBe(false);
   });
@@ -204,8 +212,22 @@ describe("new files outside the bound path (best effort, #1034)", () => {
     const d = await dir();
     await writeFile(join(d, "a"), "a");
     await expect(writeCompatibility(bindOwnedFs(join(d, "a"))!, "x")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
-    await expect(writeCompatibility(bindOwnedFs(join(d, "b"))!, "x")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
+    if (process.platform === "linux") {
+      // On Linux every new file is bound, with or without directories to make (#1034).
+      await expect(writeCompatibility(bindOwnedFs(join(d, "b"))!, "x")).rejects.toBeInstanceOf(OwnedFsNotDispatched);
+      await expect(writeCompatibility(bindOwnedFs(join(d, "x", "b"))!, "x")).rejects.toBeInstanceOf(
+        OwnedFsNotDispatched,
+      );
+      expect(existsSync(join(d, "x"))).toBe(false);
+    }
     expect(existsSync(join(d, "b"))).toBe(false);
+  });
+
+  it("makes the directories a new file needs, then the file, on a platform with no directory-bound creation", async () => {
+    const d = await dir();
+    const file = join(d, "x", "y", "new");
+    await asPlatform("darwin", () => writeCompatibility(bindOwnedFs(file)!, "new"));
+    expect(await readFile(file, "utf8")).toBe("new");
   });
 
   it("creates a new file on a platform with no directory-bound creation", async () => {

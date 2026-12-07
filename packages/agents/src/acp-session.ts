@@ -429,8 +429,8 @@ export interface FsAuthorizationRecord {
 
 /**
  * How Orrery carries out an `fs/*` operation (#703): `bound` to the checked file or directory
- * (local), `compatibility` for a new file the strict path cannot bind (best effort, outside the
- * identity-bound guarantee, #1034), `unbound` on a remote host, whose paths are compared as
+ * (local), `compatibility` for a new file on macOS and Windows, where the strict path cannot
+ * bind it (best effort, outside the identity-bound guarantee, #1034), `unbound` on a remote host, whose paths are compared as
  * written (#1032).
  */
 export type FsIoMode = "bound" | "compatibility" | "unbound";
