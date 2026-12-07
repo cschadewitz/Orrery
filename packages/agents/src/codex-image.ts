@@ -286,6 +286,47 @@ export async function checkSystemBwrap(
   return undefined;
 }
 
+/**
+ * Whether no process of the user's own can change what Orrery starts for a verified Codex
+ * entrypoint (#1286): the entrypoint and every file `CODEX_VERIFIED_PACKAGE_FILES` pins for
+ * `version` on `target` are reached by a lookup whose every hop (`/`, each directory, each link
+ * and the file) is root's alone, as `checkSystemBwrap` requires of a bubblewrap on `PATH`. Then
+ * the file Orrery checked before the start is, by the kernel's permission checks, the file the
+ * start runs. Returns why not, or undefined. It does not cover the running process (a same-user
+ * process can still read its environment through `/proc`), nor the link under `$CODEX_HOME/tmp`
+ * through which Codex starts its sandbox helper.
+ *
+ * A start from sealed bytes (a memfd) cannot do this for Codex: Codex runs its own executable
+ * again by its path for every sandboxed command, which a memfd does not have, and a private
+ * namespace gives a same-user process full rights inside it. A root-owned install is the
+ * boundary the kernel keeps. Stops once `signal` fires.
+ */
+export async function checkCodexInstallSealed(
+  entrypoint: string,
+  version: string,
+  target: string,
+  {
+    signal,
+    pins = CODEX_VERIFIED_PACKAGE_FILES,
+    fs = { lstat, readlink },
+  }: { signal?: AbortSignal; pins?: typeof CODEX_VERIFIED_PACKAGE_FILES; fs?: LookupFs } = {},
+): Promise<string | undefined> {
+  live(signal, undefined);
+  const files = pins[version]?.[target];
+  if (!files) return `Orrery has no pinned package files for Codex ${version} on ${target}`;
+  if (!isAbsolute(entrypoint)) return "its command is not an absolute path";
+  const root = dirname(dirname(entrypoint));
+  for (const file of [entrypoint, ...Object.keys(files).map((f) => join(root, f))]) {
+    const unsafe = await everyHopRootOnly(file, signal, fs);
+    if (unsafe === "missing") return `Orrery found nothing at ${file}`;
+    if (unsafe !== undefined)
+      return unsafe.at === undefined
+        ? `Orrery could not check ${file} (${unsafe.why})`
+        : `${unsafe.at}, on the way to ${file}, ${unsafe.why}`;
+  }
+  return undefined;
+}
+
 /** What a lookup reads of the filesystem; tests give a fixture. */
 export interface LookupFs {
   lstat(path: string): Promise<{ uid: number; mode: number; isSymbolicLink(): boolean }>;

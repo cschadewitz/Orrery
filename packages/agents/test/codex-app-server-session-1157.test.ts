@@ -995,6 +995,65 @@ describe("the Codex image Orrery starts (#1162)", () => {
     expect(t.spawnAgent).not.toHaveBeenCalled();
   });
 
+  describe("a sealed start (#1286)", () => {
+    const UNSEALED =
+      "/home/you, on the way to /home/you/codex/bin/codex, is not root's alone (owned by root and writable by no one else)";
+    const capture = () => {
+      const warn = vi.fn();
+      const info = vi.fn();
+      const logger = { ...silentLogger, warn, info, child: () => logger } as typeof silentLogger;
+      return { logger, warn, info };
+    };
+
+    it("checks the verified entrypoint, and with require starts nothing for an install the user could change", async () => {
+      const t = scriptedHost(BASE);
+      const installSealCheck = vi.fn(async () => UNSEALED);
+      const error = (await open(t.host, { installSealCheck, launchSeal: "require" }).catch(
+        (e: unknown) => e,
+      )) as OrreryError;
+      expect(installSealCheck).toHaveBeenCalledWith(realpathSync(process.execPath), "0.171.0", expect.any(AbortSignal));
+      expect(error.code).toBe("NOT_SUPPORTED");
+      expect(error.message).toContain(`the start would not be sealed: ${UNSEALED}`);
+      expect(error.message).toMatch(/Install Codex where only root can change it/);
+      expect(error.details).toMatchObject({ reason: "codex-install-not-sealed", check: "codex-install-seal" });
+      // Nothing started, so the host never read or delivered a secret for it.
+      expect(t.spawnAgent).not.toHaveBeenCalled();
+    });
+
+    it("with require refuses a seal check that does not finish in time, starting nothing", async () => {
+      const t = scriptedHost(BASE);
+      const error = (await open(t.host, {
+        launchSeal: "require",
+        packageCheckTimeoutMs: 20,
+        installSealCheck: () => new Promise<undefined>(() => undefined),
+      }).catch((e: unknown) => e)) as OrreryError;
+      expect(error.details).toMatchObject({ reason: "codex-install-not-sealed" });
+      expect(error.message).toMatch(/did not finish within 20 ms/);
+      expect(t.spawnAgent).not.toHaveBeenCalled();
+    });
+
+    it("by default starts an unsealed install and says the start holds only on a trusted install", async () => {
+      const t = scriptedHost(BASE);
+      const { logger, warn } = capture();
+      const session = await open(t.host, { logger, installSealCheck: async () => UNSEALED });
+      expect(t.spawnAgent).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^Codex start is not sealed/), { reason: UNSEALED });
+      await session.close();
+    });
+
+    it("starts a root-owned install under require, and says the start is sealed", async () => {
+      const t = scriptedHost(BASE);
+      const { logger, info, warn } = capture();
+      const session = await open(t.host, { logger, launchSeal: "require", installSealCheck: async () => undefined });
+      expect(t.spawnAgent).toHaveBeenCalledTimes(1);
+      expect(info).toHaveBeenCalledWith("Codex start is sealed: its install is root's alone", {
+        command: realpathSync(process.execPath),
+      });
+      expect(warn).not.toHaveBeenCalledWith(expect.stringMatching(/not sealed/), expect.anything());
+      await session.close();
+    });
+  });
+
   describe("the PATH Codex is started with (#1286)", () => {
     const spawnOptions = (t: ReturnType<typeof scriptedHost>) =>
       (t.spawnAgent.mock.calls[0] as unknown[])[1] as { env?: Record<string, string>; withheldEnv?: string[] };

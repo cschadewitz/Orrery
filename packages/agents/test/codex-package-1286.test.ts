@@ -12,6 +12,7 @@ import {
   CODEX_VERIFIED_IMAGES,
   CODEX_VERIFIED_PACKAGE_FILES,
   boundedCheck,
+  checkCodexInstallSealed,
   checkCodexPackage,
   checkCodexPreflight,
   checkSystemBwrap,
@@ -313,5 +314,104 @@ describe("checkSystemBwrap", () => {
   });
   it.skipIf(!system)("accepts an installed system bubblewrap, owned by root and writable by no one else", async () => {
     await expect(checkSystemBwrap(dirname(system!))).resolves.toBeUndefined();
+  });
+});
+
+describe("checkCodexInstallSealed", () => {
+  type Node = { uid: number; mode?: number; link?: string };
+  const fixture = (nodes: Record<string, Node>): LookupFs => ({
+    lstat: async (path) => {
+      const node = nodes[path];
+      if (!node) throw Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" });
+      return { uid: node.uid, mode: node.mode ?? 0o755, isSymbolicLink: () => node.link !== undefined };
+    },
+    readlink: async (path) => nodes[path]!.link!,
+  });
+  const PINS = { "1.0.0": { "linux-x64": { "codex-resources/bwrap": sha("bwrap"), "codex-path/rg": sha("rg") } } };
+  const PKG = "/usr/lib/node_modules/codex/vendor";
+  const ROOT_INSTALL: Record<string, Node> = {
+    "/": { uid: 0 },
+    "/usr": { uid: 0 },
+    "/usr/lib": { uid: 0 },
+    "/usr/lib/node_modules": { uid: 0 },
+    "/usr/lib/node_modules/codex": { uid: 0 },
+    [PKG]: { uid: 0 },
+    [`${PKG}/bin`]: { uid: 0 },
+    [`${PKG}/bin/codex`]: { uid: 0 },
+    [`${PKG}/codex-resources`]: { uid: 0 },
+    [`${PKG}/codex-resources/bwrap`]: { uid: 0 },
+    [`${PKG}/codex-path`]: { uid: 0 },
+    [`${PKG}/codex-path/rg`]: { uid: 0 },
+    "/home": { uid: 0 },
+    "/home/you": { uid: 1000 },
+  };
+  const check = (nodes: Record<string, Node>, entrypoint = `${PKG}/bin/codex`) =>
+    checkCodexInstallSealed(entrypoint, "1.0.0", "linux-x64", { pins: PINS, fs: fixture(nodes) });
+
+  it("accepts an install that is root's alone on every hop, entrypoint and pinned files", async () => {
+    await expect(check(ROOT_INSTALL)).resolves.toBeUndefined();
+  });
+
+  it("refuses an install under the user's own directory", async () => {
+    const nodes: Record<string, Node> = { ...ROOT_INSTALL, "/home/you/codex": { uid: 1000 } };
+    for (const [path, node] of Object.entries(ROOT_INSTALL))
+      if (path.startsWith(PKG)) nodes[path.replace(PKG, "/home/you/codex")] = { ...node, uid: 1000 };
+    await expect(check(nodes, "/home/you/codex/bin/codex")).resolves.toBe(
+      "/home/you, on the way to /home/you/codex/bin/codex, is not root's alone (owned by root and writable by no one else)",
+    );
+  });
+
+  it("refuses a pinned file the user owns, though the entrypoint is root's", async () => {
+    await expect(check({ ...ROOT_INSTALL, [`${PKG}/codex-resources/bwrap`]: { uid: 1000 } })).resolves.toBe(
+      `${PKG}/codex-resources/bwrap, on the way to ${PKG}/codex-resources/bwrap, is not root's alone (owned by root and writable by no one else)`,
+    );
+  });
+
+  it("refuses a package directory others may write", async () => {
+    await expect(check({ ...ROOT_INSTALL, [`${PKG}/bin`]: { uid: 0, mode: 0o777 } })).resolves.toMatch(
+      new RegExp(`^${PKG}/bin, on the way to ${PKG}/bin/codex, is not root's alone`),
+    );
+  });
+
+  it("refuses a root-owned path that reaches the package through a link of the user's", async () => {
+    const nodes = {
+      ...ROOT_INSTALL,
+      "/opt": { uid: 0 },
+      "/opt/codex": { uid: 0, link: "/home/you/hop" },
+      "/home/you/hop": { uid: 1000, link: PKG },
+    };
+    await expect(check(nodes, "/opt/codex/bin/codex")).resolves.toMatch(
+      /^\/home\/you, on the way to \/opt\/codex\/bin\/codex/,
+    );
+  });
+
+  it("refuses a missing pinned file, a relative entrypoint, and a version with no pins", async () => {
+    const { [`${PKG}/codex-path/rg`]: _, ...rest } = ROOT_INSTALL;
+    await expect(check(rest)).resolves.toBe(`Orrery found nothing at ${PKG}/codex-path/rg`);
+    await expect(check(ROOT_INSTALL, "bin/codex")).resolves.toBe("its command is not an absolute path");
+    await expect(
+      checkCodexInstallSealed(`${PKG}/bin/codex`, "9.9.9", "linux-x64", { pins: PINS, fs: fixture(ROOT_INSTALL) }),
+    ).resolves.toBe("Orrery has no pinned package files for Codex 9.9.9 on linux-x64");
+  });
+
+  it("stops once the signal fires", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      checkCodexInstallSealed(`${PKG}/bin/codex`, "1.0.0", "linux-x64", {
+        pins: PINS,
+        fs: fixture(ROOT_INSTALL),
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow(/Orrery's check was stopped/);
+  });
+
+  it("on the real filesystem, refuses a package in a directory that is not root's alone", async () => {
+    // The test's own temporary directory: the user's, or sticky and world-writable (/tmp).
+    await mkdir(join(root, "bin"), { recursive: true });
+    await writeFile(join(root, "bin", "codex"), "codex");
+    await expect(
+      checkCodexInstallSealed(join(root, "bin", "codex"), "1.0.0", "linux-x64", { pins: PINS }),
+    ).resolves.toMatch(/is not root's alone|Orrery found nothing at/);
   });
 });

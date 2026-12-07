@@ -94,6 +94,7 @@ import {
   CODEX_VERIFIED_IMAGES,
   codexImageTarget,
   boundedCheck,
+  checkCodexInstallSealed,
   checkCodexPackage,
   checkSystemBwrap,
   CODEX_IMAGE_CHECK_TIMEOUT_MS,
@@ -403,6 +404,16 @@ export interface OpenCodexAppServerSessionOptions {
   ) => Promise<string | undefined>;
   /** For tests: the one deadline for that whole check (#1286). */
   packageCheckTimeoutMs?: number;
+  /**
+   * Whether each local start must be sealed (#1286): the Codex entrypoint and its pinned package
+   * files root's alone on every hop of their lookup, so no process of the user's own can change
+   * what Orrery checked before it starts. `require` refuses a start that is not, before anything
+   * starts or any secret is read for it. `report` (the default) starts it and logs that the start
+   * holds only under the trusted-install assumption. Checked again at every start.
+   */
+  launchSeal?: "require" | "report";
+  /** For tests: how a local start is checked to be sealed (#1286); why not, or undefined. */
+  installSealCheck?: (command: string, version: string, signal: AbortSignal) => Promise<string | undefined>;
   /** For tests: the pins an SSH host's report is checked against (#1166). */
   remotePins?: CodexSshPins;
   /** For tests: the host-side stop's heartbeat on an SSH host (#1166). */
@@ -1526,6 +1537,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
   const packageCheck = async (entrypoint: string, version: string, signal: AbortSignal, path: string | undefined) =>
     (await checkCodexPackage(entrypoint, version, imageTarget, { signal })) ??
     (await checkSystemBwrap(path, { signal }));
+  const sealCheck = (entrypoint: string, version: string, signal: AbortSignal) =>
+    checkCodexInstallSealed(entrypoint, version, imageTarget, { signal });
   /** The `$TMPDIR` Codex sees, which a workspace-write sandbox lets it write unless excluded. */
   const fromAgent = agent.env.TMPDIR;
   const tmpdir = opts.env?.TMPDIR ?? (typeof fromAgent === "string" ? fromAgent : process.env.TMPDIR);
@@ -2957,6 +2970,28 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       if (replacement) breakSession(refusal);
       throw refusal;
     }
+    // Whether the start is sealed (#1286): only a root-owned install keeps the file checked
+    // above the file the start runs, against the user's own processes. Under its own deadline.
+    const unsealed = await boundedCheck(opts.packageCheckTimeoutMs ?? CODEX_IMAGE_CHECK_TIMEOUT_MS, (signal) =>
+      (opts.installSealCheck ?? sealCheck)(spec.command, fileVersion, signal),
+    );
+    const sealLate = stopped();
+    if (sealLate) throw sealLate;
+    if (unsealed !== undefined) {
+      if (opts.launchSeal === "require") {
+        const refusal = codexImageRefusal(
+          agent.id,
+          imageTarget,
+          `the start would not be sealed: ${unsealed}. Install Codex where only root can change it (every directory on the way, and its package files, owned by root and writable by no one else)`,
+          { check: "codex-install-seal", reason: "codex-install-not-sealed" },
+        );
+        if (replacement) breakSession(refusal);
+        throw refusal;
+      }
+      logger.warn("Codex start is not sealed: it holds only while no process of the user's own changes the install", {
+        reason: unsealed,
+      });
+    } else logger.info("Codex start is sealed: its install is root's alone", { command: spec.command });
     const checked = file as ImageIdentity;
     const proc = await opts.host.spawnAgent(spec, {
       cwd: opts.cwd,
