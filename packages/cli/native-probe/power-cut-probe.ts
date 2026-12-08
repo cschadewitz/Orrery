@@ -146,6 +146,7 @@ const carry = (store: string, boot: number | undefined) =>
       reason: error instanceof StoreFormatError ? (error.details as { reason?: string })?.reason : undefined,
       code: (error as { code?: unknown } | null)?.code,
       message: String(error),
+      stack: error instanceof Error ? error.stack : undefined,
     }),
   );
 
@@ -319,6 +320,8 @@ function lockState(store: string) {
 
 async function verify(expected: Expected) {
   const failures: string[] = [];
+  /** What a failure leaves for whoever reads the report; never a failure itself. */
+  const diagnostics: string[] = [];
   const warnings: string[] = [];
   const store = expected.store;
   const before = await markerState(store);
@@ -402,6 +405,22 @@ async function verify(expected: Expected) {
       if (!newWrites && oldIntact) warnings.push("INTERRUPTED although the store is unchanged");
     } else {
       failures.push(`next start failed: ${result.message}`);
+      diagnostics.push(`stack: ${result.stack ?? "none"}`);
+      // What the backups directory held after the failed start: leftovers of the interrupted one.
+      const backups = join(store, STORE_FORMAT_BACKUP_DIR);
+      if (existsSync(backups))
+        diagnostics.push(
+          `format-backups: ${JSON.stringify(
+            readdirSync(backups).map((n) => {
+              try {
+                const info = statSync(join(backups, n));
+                return [n, info.isDirectory() ? "dir" : info.size];
+              } catch (error) {
+                return [n, String((error as NodeJS.ErrnoException).code ?? error)];
+              }
+            }),
+          )}`,
+        );
       // What the lock held: its tokens' names and sizes say which holder and boot it records.
       const lock = join(store, STORE_FORMAT_LOCK);
       if (existsSync(lock))
@@ -416,6 +435,7 @@ async function verify(expected: Expected) {
   print({
     command: "verify",
     identities: identities(),
+    ...(diagnostics.length ? { diagnostics } : {}),
     phase,
     lock: { before: lockBefore.kind, entries: lockBefore.entries, after: lockAfter.kind },
     oldIntact,
