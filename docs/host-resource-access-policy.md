@@ -1,9 +1,9 @@
-# Host-resource read access proposal (#491)
+# Host-resource read access policy (#491)
 
 **Policy for the mounted read.** Since #490's production mount, `orrery serve` with token
 authentication installs one on-demand collector for its own machine and offers this
 operation to credentials that hold `host.telemetry.read`. A `--unauthenticated-loopback`
-daemon never mounts it. Mounting grants nobody anything: see the presets below.
+daemon never mounts it.
 
 ## Two independent authorities
 
@@ -12,12 +12,26 @@ of the connected daemon's OS-visible machine. It reveals aggregate activity outs
 caller's runs. It does not authorize reading those runs, enumerating their identifiers,
 or receiving an Orrery-wide workstream count. It is independent of workflow/run scope:
 a restricted service principal can be deliberately granted host telemetry without
-also receiving unrestricted run access. Review must explicitly accept that disclosure.
+also receiving unrestricted run access.
 
-No preset grants this permission, including owner/bootstrap and local compatibility.
-Existing records remain explicit lists; no migration, wildcard expansion, owner fallback,
-or automatic grant to Cal or another credential is introduced. Only token-authenticated
-composition with persistent workspace identity can mount the operation.
+Of the presets, only `owner` includes it (Casey's decision, 2026-12-07): the owner already
+sees every run, and the load on the daemon's own machine is what it weighs before launching
+more. Only a credential *issued* from the owner preset from now on holds it:
+
+- The local bootstrap credential is issued afresh from the owner preset at each daemon start,
+  so the desktop app's connection to its own daemon has it after that daemon restarts.
+- `orrery auth issue <principal> --preset owner` issues a credential that has it.
+- `orrery auth rotate` keeps an existing credential's stored permission list, so rotating an
+  owner credential issued before this change does **not** add it. Issue a new one instead.
+- The app's SSH profile sign-ins issue `client` (or `viewer`) credentials, so a remote
+  machine reached through a profile does not offer the read to the app.
+
+`operator`, `viewer` and `client` do not include it. Those credentials, Cal's service
+principal among them, need one issued with an explicit `--permission host.telemetry.read`.
+Existing records remain explicit lists; there is no migration, wildcard expansion or owner
+fallback. Releases from 0.8.0 on already know the permission, so a credentials file that
+names it still loads after a downgrade. Only token-authenticated composition with persistent
+workspace identity can mount the operation.
 
 Caller-visible workstreams additionally require `runs.read` and current run ownership
 and root-workflow visibility. A separately injected trusted source must enumerate only
