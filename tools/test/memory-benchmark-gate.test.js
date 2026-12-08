@@ -90,13 +90,14 @@ function request(index, extra) {
     modelCalls: 1,
     turns: 1,
     briefBytes: 0,
+    remembered: 0,
     costMicroUsd: 0,
     leakProbe: "none",
     leaks: null,
     leakFindings: [],
     replayed: 0,
     staleErrors: 0,
-    volatile: { wallMs: 1, runId: null, requestId: null },
+    volatile: { wallMs: 1, runId: null, requestId: null, briefs: [] },
     ...extra,
   };
 }
@@ -176,7 +177,7 @@ function scheduled({
             failure: broken ? { request: "r0", reason: "request-error", message: "it broke" } : null,
             task: { id: task.id, revision: "1", digest: `sha256:${task.id}`, kind: task.kind },
             configuration: { id: configuration, workflow: { id: "w", version: "1" }, roles: {} },
-            arm: { id: arm, carries: [], agents: {} },
+            arm: { id: arm, carries: [], phases: [], agents: {} },
             seed,
             orrery: { commit: "abc", dirty: false, version: "0.9.0", protocol: "2.13" },
             agents: AGENTS[configuration].map((id) => ({

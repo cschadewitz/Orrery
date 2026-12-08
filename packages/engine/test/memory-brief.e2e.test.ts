@@ -184,6 +184,10 @@ describe("the brief in an agent step", () => {
     const withBrief = (await given.h.prompts()).find((p) => p.text.includes("Build the login form."))!.text;
     expect(without).not.toContain("What Orrery remembers");
     const brief = (await given.memory.briefForRun(state.run.id, memorySessionPlace(WORKSPACE)))!.text;
+    // The receipt counts the brief it holds, in UTF-8 bytes (#1400), and never carries its text.
+    const receipt = (await turnStarted(given.stores, state.run.id)).payload.memory!;
+    expect(receipt.bytes).toBe(Buffer.byteLength(brief, "utf8"));
+    expect(JSON.stringify(receipt)).not.toContain("linter");
     // The same prompt with the brief taken out, once the per-run paths are made the same.
     const same = (text: string, dir: string, runId: string) =>
       text

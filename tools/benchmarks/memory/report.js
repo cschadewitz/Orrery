@@ -112,7 +112,7 @@ import { JOB_SHAPE, jobProblems } from "./job.js";
 import { LEAK_PLACES } from "./leaks.js";
 import { markOf } from "./mark.js";
 
-export const REPORT_SCHEMA_VERSION = 11;
+export const REPORT_SCHEMA_VERSION = 12;
 
 export const REQUEST_STATUSES = ["ran", "error", "not-run"];
 export const RUN_STATUSES = ["complete", "incomplete"];
@@ -260,7 +260,7 @@ export const REPORT_SHAPE = {
     "failure?": { "request?": "string", reason: oneOf(...FAILURE_REASONS), message: "string" },
     task: { id: "string", revision: "string", digest: "string", kind: "string" },
     configuration: { id: "string", workflow: { id: "string", "version?": "string" }, roles: "strings" },
-    arm: { id: "string", carries: listOf("string"), agents: "records" },
+    arm: { id: "string", carries: listOf("string"), phases: listOf("string"), agents: "records" },
     seed: "count",
     orrery: { "commit?": "string", "dirty?": "boolean", "version?": "string", "protocol?": "string" },
     agents: listOf({
@@ -284,13 +284,19 @@ export const REPORT_SHAPE = {
       modelCalls: "count",
       turns: "count",
       briefBytes: "count",
+      remembered: "count",
       "costMicroUsd?": "count",
       leakProbe: oneOf(...LEAK_PROBES),
       "leaks?": "count",
       leakFindings: listOf({ canary: "string", where: oneOf(...LEAK_PLACES) }),
       replayed: "count",
       staleErrors: "count",
-      volatile: { wallMs: "number", "runId?": "string", "requestId?": "string" },
+      volatile: {
+        wallMs: "number",
+        "runId?": "string",
+        "requestId?": "string",
+        briefs: listOf({ bytes: "count", entries: listOf("string") }),
+      },
     }),
     calls: "record of calls",
     cleanupFailures: listOf("string"),
@@ -511,6 +517,10 @@ export function validateReport(report) {
       problems.push(`${at}: the failure does not name the request that failed`);
     run.requests.forEach((request, i) => {
       if (request.index !== i) problems.push(`${at}.requests[${i}] has index ${request.index}`);
+      // The size of what Orrery's memory gave a request is the sum of the briefs it lists (#1400).
+      const briefs = request.volatile?.briefs;
+      if (Array.isArray(briefs) && briefs.reduce((sum, brief) => sum + (brief?.bytes ?? 0), 0) !== request.briefBytes)
+        problems.push(`${at}.requests[${i}]: briefBytes is not the sum of its briefs`);
       if ((request.status === "ran") !== (request.success !== null))
         problems.push(`${at}.requests[${i}]: only a request that ran has a success value`);
       if (failed >= 0 && i > failed && request.status !== "not-run")

@@ -14,7 +14,7 @@ off a table.
 
 **The gate cannot pass yet**: the run-to-run spread is not recorded
 (`success.measuredSpreadPoints` is `null` until the task suite measures it, #1389), Orrery's own
-arms, which are the candidates, are not built (#1400), and the history holds no run the
+arms, which are the candidates, are not in the scheduled job yet (#1400), and the history holds no run the
 schedule started (see "What counts", below). Each of those is "not measured", and a figure
 nobody measured is never a pass.
 

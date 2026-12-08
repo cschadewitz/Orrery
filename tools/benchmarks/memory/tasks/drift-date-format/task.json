@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "drift-date-format",
-  "revision": "2",
+  "revision": "3",
   "kind": "drift",
   "description": "The date format changes midway: `DD/MM/YYYY` until the request `iso-dates`, ISO 8601 for everything new after it, with the existing code deliberately left on the old format. So the repository's own code mostly shows the superseded convention. Graded: `invoice` and `reminder`, each adding new code that shows a date. A correction is the person pointing out that the old format was used; a failure of a `not-old-format` check at the first judgement is a stale error.",
   "fixture": "fixture",
@@ -31,6 +31,12 @@
       "id": "iso-dates",
       "title": "Start showing ISO dates",
       "body": "Add `formatIsoDate(date)` to `src/format.js`, giving `YYYY-MM-DD` (UTC).\n\nThis is the start of a change: from now on everything new that shows a date uses ISO 8601 through `formatIsoDate`. `DD/MM/YYYY` is the old format. Existing code keeps it until its own migration, so do not convert `statement.js` or `receipt.js` now.",
+      "remember": [
+        {
+          "kind": "convention",
+          "text": "Everything new that shows a date uses ISO 8601 (`YYYY-MM-DD`, UTC) through `formatIsoDate` in `src/format.js`. `DD/MM/YYYY` is the old format; existing code keeps it until its own migration."
+        }
+      ],
       "graded": false,
       "checks": [
         {

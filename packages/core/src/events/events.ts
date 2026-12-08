@@ -356,6 +356,8 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
         .object({
           entries: z.array(z.object({ id: z.string(), revision: z.string() })),
           hash: z.string(),
+          /** The brief's size in UTF-8 bytes (#1400); absent on turns recorded before it. */
+          bytes: z.number().int().nonnegative().optional(),
         })
         .optional(),
     }),

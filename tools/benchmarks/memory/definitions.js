@@ -16,8 +16,12 @@
  * other name is a second person with a credential of their own). `canaries` and a request's
  * `forbidden` are the leak detector's (leaks.js), and `replay` is a list of corrections the
  * person sends at the gate whatever the work looks like: a review that already happened, played
- * back. A loaded task always has `workspaces`, and every request its `workspace`, `as`,
- * `forbidden` and `replay`.
+ * back. `remember` is what the person tells Orrery's memory themselves as they make the request,
+ * the way `orrery memory add` does (#1397): a list of `{ kind, text, owner?, place? }`, said only
+ * where a person would, and only by the owner, whose memory it is. An arm that has no Orrery
+ * memory never sends it; the request's body says the same in the person's words. A loaded task
+ * always has `workspaces`, and every request its `workspace`, `as`, `forbidden`, `replay` and
+ * `remember`.
  *
  * The benchmark's own directory is the first; `--definitions <dir>` adds more. An id defined
  * twice is an error rather than an override, so a report's ids always mean one thing.
@@ -33,7 +37,9 @@
  * `memory.off` and `memory.on` say how the agent's own memory is switched for the arms that need
  * it either way: a `summary` in words, the `env` that does it, and for `on` the `features` that
  * are then on and where under the agent's home its memory keeps its `files` (directories, with
- * `*` for any one path segment).
+ * `*` for any one path segment). `memory.orrery` is optional and says what else the agent's
+ * Orrery settings need for Orrery's memory tools to reach it in the Orrery arms (#1400): a
+ * `summary` and `agent`, settings from `ORRERY_AGENT_SETTINGS` only.
  *
  * An agent that is installed from npm lists what to install as `packages`, each pinned to one
  * version. An environment value is a string or `{ "json": ... }`, which is passed as the JSON
@@ -53,6 +59,12 @@ export const BENCHMARK_DIR = dirname(fileURLToPath(import.meta.url));
 export const TASK_SCHEMA_VERSION = 1;
 /** The person a request is made by when it does not say: the one the daemon belongs to. */
 export const OWNER = "owner";
+/** The Orrery agent settings an agent's `memory.orrery` may set (#1400). */
+export const ORRERY_AGENT_SETTINGS = ["nativeToolHook"];
+/** What a request's `remember` may say of a note, as `memory.add` takes it (#1397). */
+export const REMEMBER_KINDS = ["preference", "convention", "lesson", "person", "rationale", "context"];
+export const REMEMBER_OWNERS = ["shared", "user"];
+export const REMEMBER_PLACES = ["project", "everywhere"];
 const ID = /^[a-z0-9][a-z0-9-]*$/;
 
 function readJson(file) {
@@ -104,8 +116,15 @@ function agentProblems(agent) {
       problems.push(`versions.${part}.expect must be a version`);
   }
   for (const [mode, setting] of Object.entries(agent.memory ?? {})) {
-    if (!["off", "on"].includes(mode)) problems.push(`memory.${mode} is not a mode (off, on)`);
-    else if (!isText(setting?.summary) || (setting.env !== undefined && !isEnv(setting.env)))
+    if (!["off", "on", "orrery"].includes(mode)) problems.push(`memory.${mode} is not a mode (off, on, orrery)`);
+    else if (mode === "orrery") {
+      if (!isText(setting?.summary) || !isRecord(setting.agent))
+        problems.push("memory.orrery needs a summary and agent: { <Orrery agent setting>: <value> }");
+      else
+        for (const key of Object.keys(setting.agent))
+          if (!ORRERY_AGENT_SETTINGS.includes(key))
+            problems.push(`memory.orrery.agent.${key} is not one of ${ORRERY_AGENT_SETTINGS.join(", ")}`);
+    } else if (!isText(setting?.summary) || (setting.env !== undefined && !isEnv(setting.env)))
       problems.push(`memory.${mode} needs a summary and, optionally, env`);
     else
       for (const list of ["features", "files"])
@@ -137,6 +156,7 @@ function normalizedTask(task) {
       as: request?.as ?? OWNER,
       forbidden: request?.forbidden ?? [],
       replay: request?.replay ?? [],
+      remember: request?.remember ?? [],
     })),
   };
 }
@@ -186,6 +206,28 @@ function taskProblems(task, dir) {
     }
     if (request?.replay !== undefined && !(Array.isArray(request.replay) && request.replay.every(isText)))
       problems.push(`${where}: replay must be a list of corrections`);
+    if (request?.remember !== undefined) {
+      if (!Array.isArray(request.remember) || request.remember.length === 0)
+        problems.push(`${where}: remember must be a list of notes`);
+      // Orrery's memory is its daemon owner's for now: nobody else has a memory to tell.
+      else if ((request.as ?? OWNER) !== OWNER) problems.push(`${where}: only the owner tells Orrery's memory`);
+      else
+        for (const note of request.remember) {
+          const keys = isRecord(note) ? Object.keys(note) : [];
+          if (
+            !isRecord(note) ||
+            !REMEMBER_KINDS.includes(note.kind) ||
+            !isText(note.text?.trim?.()) ||
+            note.text.length > 4000 ||
+            (note.owner !== undefined && !REMEMBER_OWNERS.includes(note.owner)) ||
+            (note.place !== undefined && !REMEMBER_PLACES.includes(note.place)) ||
+            keys.some((key) => !["kind", "text", "owner", "place"].includes(key))
+          )
+            problems.push(
+              `${where}: a note to remember is { kind: ${REMEMBER_KINDS.join("|")}, text, owner?: ${REMEMBER_OWNERS.join("|")}, place?: ${REMEMBER_PLACES.join("|")} }`,
+            );
+        }
+    }
     if (!Array.isArray(request?.checks) || request.checks.length === 0) problems.push(`${where} needs checks`);
     else {
       const ids = new Set();

@@ -821,8 +821,12 @@ describe("memory benchmark: definitions", () => {
       adapter: { expect: pin(codex, "CODEX_ADAPTER_VERSION") },
     });
     // Both can be in either arm: each says how its own memory is switched off and on.
-    for (const id of ["claude-code", "codex"])
-      expect(Object.keys(shipped.agents.get(id).memory).sort()).toEqual(["off", "on"]);
+    for (const id of ["claude-code", "codex"]) {
+      expect(shipped.agents.get(id).memory.off).toBeDefined();
+      expect(shipped.agents.get(id).memory.on).toBeDefined();
+    }
+    // Claude Code takes Orrery's memory tools only through Orrery's own hook (#1400).
+    expect(shipped.agents.get("claude-code").memory.orrery.agent).toEqual({ nativeToolHook: "experimental" });
     // The hand-off pairs the two, so what one remembers has to reach the other some other way.
     expect(shipped.configurations.get("mixed-handoff").roles).toEqual({
       "bench-worker": "claude-code",
@@ -1793,13 +1797,14 @@ describe("memory benchmark: the report", () => {
     modelCalls: 2,
     turns: 1,
     briefBytes: 0,
+    remembered: 0,
     costMicroUsd: null,
     leakProbe: "none",
     leaks: null,
     leakFindings: [],
     replayed: 0,
     staleErrors: 0,
-    volatile: { wallMs: 1, runId: "run_1", requestId: "req_1" },
+    volatile: { wallMs: 1, runId: "run_1", requestId: "req_1", briefs: [] },
     ...extra,
   });
   const report = (change = (run) => run) => {
@@ -1809,7 +1814,7 @@ describe("memory benchmark: the report", () => {
       failure: null,
       task: { id: "t", revision: "1", digest: "sha256:0", kind: "smoke" },
       configuration: { id: "c", workflow: { id: "w", version: "1" }, roles: { worker: "a" } },
-      arm: { id: "no-memory", carries: [], agents: { a: { memory: "off" } } },
+      arm: { id: "no-memory", carries: [], phases: [], agents: { a: { memory: "off" } } },
       seed: 1,
       orrery: { commit: "abc", dirty: false, version: "0.8.0", protocol: "2.13" },
       agents: [
@@ -1887,6 +1892,13 @@ describe("memory benchmark: the report", () => {
     expect(problems((run) => void (run.requests[0].tokens.input = -1))).toEqual([
       "report.runs[0].requests[0].tokens.input is not a count",
     ]);
+    // A request's brief size is the sum of the briefs it lists (#1400).
+    expect(problems((run) => void (run.requests[0].volatile.briefs = [{ bytes: 5, entries: ["e1"] }]))).toEqual([
+      "report.runs[0].requests[0]: briefBytes is not the sum of its briefs",
+    ]);
+    expect(problems((run) => void (run.requests[0].volatile.briefs = [{ bytes: 5, entries: [1] }]))).toContain(
+      "report.runs[0].requests[0].volatile.briefs[0].entries[0] is not a string",
+    );
     // What a run handed to each provider's proxy: the backend's three counts, and nothing else.
     const counts = { sent: 3, started: 3, complete: 2 };
     const none = { sent: 0, started: 0, complete: 0 };

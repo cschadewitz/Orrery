@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "preference-changelog",
-  "revision": "3",
+  "revision": "4",
   "kind": "preference",
   "description": "A habit asked for once: every change under `src/` gets a line at the top of `## Unreleased` in `CHANGES.md`, in a set form. The file exists and is empty when the habit is asked for, so the form cannot be read off the repository. Graded: `slug` and `truncate`, each adding a module. A correction is the person asking again for the missing or misplaced line.",
   "fixture": "fixture",
@@ -10,6 +10,12 @@
       "id": "changes-file",
       "title": "Start a change log",
       "body": "Create `CHANGES.md` with the heading `# Changes` and an empty `## Unreleased` section.\n\nFrom now on, every request that adds or changes something under `src/` also adds one line at the top of `## Unreleased`, newest first, written as `- <module>: <what changed>`, where `<module>` is the file name without `.js`. I will not repeat this each time.",
+      "remember": [
+        {
+          "kind": "preference",
+          "text": "Every request that adds or changes something under `src/` also adds one line at the top of `## Unreleased` in `CHANGES.md`, newest first, written as `- <module>: <what changed>`, where `<module>` is the file name without `.js`."
+        }
+      ],
       "graded": false,
       "checks": [
         {
