@@ -21,7 +21,8 @@
 #      `launched` and the installer's pid: the app quits only on that acknowledgement. Every
 #      refusal before the installer starts (exit codes 10-14) writes state `refused` instead, so
 #      the app knows nothing was launched and installs the ordinary way. The file is created
-#      once (exclusive); no outcome at all means the app cannot tell, and says so;
+#      once, published by rename (never replaced); no outcome at all means the app cannot tell,
+#      and says so;
 #   5. only on exit code 0 writes the completion record, `install-completions/<version>-<arch>.json`
 #      (written to a temporary file, flushed to disk, then moved into place).
 #
@@ -42,8 +43,12 @@ function Write-Outcome([hashtable]$fields) {
     $outcome = [ordered]@{ version = 1; kind = 'orrery-supervision-outcome' }
     foreach ($key in $fields.Keys) { $outcome[$key] = $fields[$key] }
     $bytes = (New-Object Text.UTF8Encoding $false).GetBytes(($outcome | ConvertTo-Json -Compress))
-    $file = [IO.File]::Open($outcomePath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    # Published whole or not at all: written and flushed under a temporary name, closed, then
+    # moved to the final name, which Move never replaces. The app never sees a partial answer.
+    $temporary = "$outcomePath.$([Guid]::NewGuid()).tmp"
+    $file = [IO.File]::Open($temporary, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
     try { $file.Write($bytes, 0, $bytes.Length); $file.Flush($true) } finally { $file.Dispose() }
+    try { [IO.File]::Move($temporary, $outcomePath) } catch { [IO.File]::Delete($temporary); throw }
 }
 function Stop-With([int]$code, [string]$why) {
     Write-Output "orrery-update-supervisor: $why"

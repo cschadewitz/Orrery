@@ -15,7 +15,8 @@
  * - `refused`: the supervisor stopped before starting the installer (or PowerShell never
  *   started, or the caller aborted before the spawn); nothing was launched, so the app may
  *   install the ordinary way.
- * - `unknown`: PowerShell started but neither answer came in time, or it exited without one.
+ * - `unknown`: PowerShell started but no answer that parses came in time, or it exited without
+ *   one.
  *   The installer may be running; the app must not fall back to a second installer.
  *
  * The caller's `signal` is checked synchronously right before the one spawn call, so once the
@@ -109,7 +110,7 @@ export async function startSupervisor(
     /** Called synchronously when the spawn is issued; after it, only an answer settles the launch. */
     onSpawned?: () => void;
   },
-  deps: SupervisorDeps & { ackMs?: number; pollMs?: number } = {},
+  deps: SupervisorDeps & { ackMs?: number; pollMs?: number; read?: (path: string) => Promise<string> } = {},
 ): Promise<SupervisionResult> {
   const parsed = SupervisionRequestSchema.safeParse({
     version: 1,
@@ -158,27 +159,36 @@ export async function startSupervisor(
     return "refused"; // spawn threw synchronously: no process exists
   }
   input.onSpawned?.();
-  return awaitOutcome(child, join(dir, "outcome.json"), deps.ackMs ?? SUPERVISOR_ACK_MS, deps.pollMs ?? 100);
+  return awaitOutcome(child, join(dir, "outcome.json"), {
+    ackMs: deps.ackMs ?? SUPERVISOR_ACK_MS,
+    pollMs: deps.pollMs ?? 100,
+    read: deps.read ?? ((path) => readFile(path, "utf8")),
+  });
 }
 
-async function readOutcome(path: string): Promise<SupervisionResult | undefined> {
+/** The answer at `path`, or undefined while there is none that parses (it is published by rename). */
+async function readOutcome(
+  read: (path: string) => Promise<string>,
+  path: string,
+): Promise<"launched" | "refused" | undefined> {
   try {
-    const outcome = SupervisionOutcomeSchema.safeParse(JSON.parse(await readFile(path, "utf8")));
-    return outcome.success ? outcome.data.state : "unknown";
-  } catch (error) {
-    // Not there yet; a file that is there but does not parse is no answer either way.
-    return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : "unknown";
+    const outcome = SupervisionOutcomeSchema.safeParse(JSON.parse(await read(path)));
+    return outcome.success ? outcome.data.state : undefined;
+  } catch {
+    // Not there yet, or not readable right now: no answer either way. Only the deadline, or
+    // the supervisor exiting without an answer, turns that into unknown.
+    return undefined;
   }
 }
 
 function awaitOutcome(
   child: ReturnType<typeof nodeSpawn>,
   path: string,
-  ackMs: number,
-  pollMs: number,
+  options: { ackMs: number; pollMs: number; read: (path: string) => Promise<string> },
 ): Promise<SupervisionResult> {
   return new Promise((resolve) => {
     let settled = false;
+    let poller: ReturnType<typeof setTimeout> | undefined;
     const finish = (result: SupervisionResult) => {
       if (settled) return;
       settled = true;
@@ -190,20 +200,19 @@ function awaitOutcome(
     // CreateProcess failed: PowerShell never ran, so nothing was launched.
     child.once("error", () => finish("refused"));
     child.once("exit", () => {
-      // It may have answered just before exiting; without an answer, nobody can tell.
-      void readOutcome(path).then((result) => finish(result ?? "unknown"));
+      // It may have answered just before exiting; without an answer, nobody can tell. The
+      // deadline still settles this if the read stalls.
+      void readOutcome(options.read, path).then((result) => finish(result ?? "unknown"));
     });
-    let poller: ReturnType<typeof setTimeout> | undefined;
     const poll = () => {
-      void readOutcome(path).then((result) => {
+      void readOutcome(options.read, path).then((result) => {
         if (result) finish(result);
-        else if (!settled) poller = setTimeout(poll, pollMs);
+        else if (!settled) poller = setTimeout(poll, options.pollMs);
       });
     };
     poll();
-    const deadline = setTimeout(() => {
-      void readOutcome(path).then((result) => finish(result ?? "unknown"));
-    }, ackMs);
+    // Settles on its own, never waiting on disk: no answer by now is unknown.
+    const deadline = setTimeout(() => finish("unknown"), options.ackMs);
   });
 }
 

@@ -115,6 +115,34 @@ it.each([
   expect(await startSupervisor({ root: join(root, "s"), script, request }, deps(spawn))).toBe("unknown");
 });
 
+it.each([
+  ["a partly written file", ['{"version":1,"kind":"orrery-super']],
+  ["a file another process holds open", [new Error("EBUSY: resource busy or locked")]],
+])("keeps waiting through %s and returns the answer published after it", async (_name, before) => {
+  const { spawn } = fakeSpawn({});
+  const answers: (string | Error)[] = [
+    ...before,
+    JSON.stringify({ version: 1, kind: "orrery-supervision-outcome", ...LAUNCHED }),
+  ];
+  const read = vi.fn(async () => {
+    const next = answers.length > 1 ? answers.shift()! : answers[0]!;
+    if (next instanceof Error) throw next;
+    return next;
+  });
+  expect(await startSupervisor({ root: join(root, "s"), script, request }, deps(spawn, { read }))).toBe("launched");
+  expect(read.mock.calls.length).toBeGreaterThanOrEqual(2);
+});
+
+it("settles unknown at the deadline even when a read of the answer stalls", async () => {
+  const { spawn } = fakeSpawn({});
+  const read = vi.fn(() => new Promise<string>(() => undefined));
+  const started = Date.now();
+  expect(await startSupervisor({ root: join(root, "s"), script, request }, deps(spawn, { read, ackMs: 50 }))).toBe(
+    "unknown",
+  );
+  expect(Date.now() - started).toBeLessThan(2000);
+});
+
 it("returns refused when PowerShell never started", async () => {
   const { spawn } = fakeSpawn({ event: "error" });
   expect(await startSupervisor({ root: join(root, "s"), script, request }, deps(spawn))).toBe("refused");
@@ -153,10 +181,7 @@ it.each([
 ])("refuses %s, starting nothing", async (_name, extra, patch) => {
   const { spawn } = fakeSpawn({ outcome: LAUNCHED });
   expect(
-    await startSupervisor(
-      { root: join(root, "s"), script, request: { ...request, ...patch } },
-      deps(spawn, extra),
-    ),
+    await startSupervisor({ root: join(root, "s"), script, request: { ...request, ...patch } }, deps(spawn, extra)),
   ).toBe("refused");
   expect(spawn).not.toHaveBeenCalled();
 });
