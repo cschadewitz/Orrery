@@ -61,7 +61,21 @@ describe("orrery store", () => {
       quota: { maxClaimsPerWorkspace: 100_000, maxClaimsPerPrincipal: 10_000 },
     });
     expect(await readdir(dir)).toEqual(before);
-    await expect(storeCommand(ctx(dir, ["retries", "compact"]))).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+    for (const args of [
+      ["retries", "compact"],
+      ["retries", "reclaim", "0"],
+      ["retries", "reclaim", "5", "x"],
+    ])
+      await expect(storeCommand(ctx(dir, args))).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+    const reclaim = ctx(dir, ["retries", "reclaim", "10"]);
+    expect(await storeCommand(reclaim)).toBe(0);
+    expect(JSON.parse(reclaim.lines.join("\n"))).toEqual({
+      examined: 0,
+      removed: 0,
+      kept: 0,
+      skipped: 0,
+      remaining: false,
+    });
   });
 
   it("refuses an older store at startup until carry-forward converts it", async () => {
