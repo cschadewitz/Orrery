@@ -79,6 +79,12 @@ const WINDOWS_ADDONS = [
   "first_run_windows.node",
   "manifest.json",
 ];
+// From #1034 on, the daemon's directory-bound file creation addon ships beside them; a candidate
+// whose source has its C file carries it, one from before does not.
+const OWNED_FS_SOURCE = "packages/app/native/diagnostics/owned-fs.c";
+export function windowsAddons(ownedFsSourcePresent) {
+  return ownedFsSourcePresent ? [...WINDOWS_ADDONS, "owned_fs.node"] : WINDOWS_ADDONS;
+}
 const ASAR_REQUIRED = [
   "package.json",
   "dist/main/index.js",
@@ -168,6 +174,7 @@ export function readSource(
       read("packages/app/scripts/build-daemon.js").toString("utf8"),
       lstatSync(join(root, HOOK_ENTRY_SOURCE), { throwIfNoEntry: false })?.isFile() === true,
     ),
+    windowsAddons: windowsAddons(lstatSync(join(root, OWNED_FS_SOURCE), { throwIfNoEntry: false })?.isFile() === true),
   };
 }
 
@@ -456,7 +463,7 @@ function inspectTree(entries, { platform, arch }, source, version, scratch) {
     checks.push("native-resources:none-expected-on-linux");
   } else {
     const directory = `resources/native/diagnostics/win32-${arch}/`;
-    const expected = WINDOWS_ADDONS.map((name) => prefix + directory + name);
+    const expected = source.windowsAddons.map((name) => prefix + directory + name);
     const actual = nativeEntries.filter((name) => byName.get(name).kind === "file").sort();
     const directories = nativeEntries.filter((name) => byName.get(name).kind === "directory");
     if (
@@ -466,7 +473,7 @@ function inspectTree(entries, { platform, arch }, source, version, scratch) {
     )
       fail("native_resources_unexpected", actual.join(", "));
     const staged = mkdtempSync(join(scratch, "native-"));
-    for (const name of WINDOWS_ADDONS) {
+    for (const name of source.windowsAddons) {
       const body = file(directory + name).body;
       if (name.endsWith(".node"))
         try {

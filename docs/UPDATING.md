@@ -97,6 +97,95 @@ From 0.8.0 the Windows app updates itself unless you turn it off (#566). Like
 | Off switch | The palette's **Turn off automatic updates** / **Turn on** saves `updates.automatic` in the app's preferences. Off, every step is manual. |
 | Failures | An unknown installer outcome follows the contract below; no further automatic attempt that run. |
 
+### Automatic go-back after a failed update (#995, incubating)
+
+Being built behind the incubating `update-go-back` flag, off by default. Stages that have not
+landed are marked *(planned)*. The review that set the four requirements is on #994; the
+design answering them is on #995.
+
+When a Windows desktop update cannot start, the app reinstalls the exact version it replaced,
+but only when that provably loses nothing. In every other case recovery stays repair-forward,
+as today. The old app (N) prepares a go-back when it installs; the new app (N+1) decides in a
+closed *probation start* on its first launch.
+
+**1. The exact predecessor.**
+
+- *Pending record.* After electron-updater downloads an installer and checks it against the
+  feed's `latest-ARCH.yml` (HTTPS, bearer token) and, in a signed build, against the publisher,
+  the app hashes the verified file again and writes
+  `<userData>/update-rollback/provenance/<version>-<arch>.json`: version, arch, SHA-512, size
+  and the feed's origin (`src/main/update-provenance.ts`).
+- *Launch receipt.* Right before launching the installer, the old app hashes
+  the exact file it runs and writes `launch-receipts/<version>-<arch>.json` under a new launch
+  id, bound to that pending record's bytes. This is **launch evidence** only: it is written
+  before the installer starts, so it shows a launch attempt, not a completed install, and not
+  that the app running later came from it. The installer's copy of itself in the updater cache
+  is not tied to a completed install either, so it proves no more.
+- *Known-good (requirement for stage 3).* Promotion needs, besides a healthy start (verified
+  hello, admission open), an **installation completion or installed-build identity record**
+  (`install-completions/<version>-<arch>.json`) that ties the running app to that launch id and
+  to the provenance's SHA-512 and size. Stage 3 must produce that record from the installation's
+  completion or from the installed build itself; how is part of that stage's review. Until it
+  exists, `promoteKnownGood` fails closed: records stay pending, no version is a rollback
+  target, and failures repair forward. Version and arch matching the running app never fill
+  the gap. A version installed by hand has no record and never goes back.
+- *At install* (`src/main/update-go-back-prepare.ts`). After the exact stop and the store
+  handoff, before the installer runs, N copies the installer NSIS left in
+  `%LOCALAPPDATA%\@orreryapp-updater\installer.exe` (the one that installed N) into a fresh
+  directory, `update-rollback/attempts/<id>/predecessor.exe`, and hashes the copy, never the cache
+  file. Only when it equals N's **known-good** record does N write `record.json` beside it (exclusive
+  create, fsync): from, to, arch, the copy's SHA-512 and size, the state N leaves (store epoch,
+  app-state epoch, Electron major) and the #897 handoff it stopped. A hash first read from the cache
+  is never trusted; without a match, or without a handoff, the update installs with no go-back.
+  The update waits at most 60 seconds for this step, then installs without a go-back. A
+  preparation given up on before publication publishes nothing, and it removes only a directory
+  it created itself. Publication uses the asynchronous file API, so a stalled filesystem never
+  holds the main thread the deadline and the installer launch run on. A publication already
+  under way at the deadline can still land late, so **a record alone is never evidence**: the
+  stage 3 consumer needs positive evidence that preparation finished before the deadline and
+  before launch (for example, the launch receipt naming the record's id). Until that contract
+  exists, this step is **not wired**; nothing calls it.
+  *Before any consumer (stage 4) treats the copy as private*, the Windows ACL on the attempt
+  directory and files must be enforced or tested on the real directory. A plain `mkdir`
+  inherits the parent's permissions.
+- *At exec (planned: stage 4).* The copy is hashed again and its Authenticode signature checked
+  with electron-updater's own verifier against the `publisherName` list in N+1's
+  `app-update.yml`. Unsigned is accepted only in the synthetic test lane.
+
+**2. Admission closed by construction (planned: stage 3).** Before any window, producer,
+migration or daemon, N+1 writes a probation receipt (exclusive create, fsync), then starts its
+bundled daemon only as a closed update launch (`--read-only --no-resume`, update attempt
+environment), where admission cannot open. Go-back needs positive evidence: the exact captured
+child's exit observed, and a first-run journal that holds only the attempt N stopped and handed
+off, then this probation attempt. Anything uncertain repairs forward with admission closed, under
+#660's unknown-outcome fence below. A closed start that returns its startup receipt settles the
+record as accepted, and the ordinary start follows.
+
+**3. Compatibility and one attempt.**
+
+- *Contract.* `release-compatibility.json`'s `rollback` block (the same as `ROLLBACK_CONTRACT` in
+  `@orrery/protocol/update-go-back`; a test holds them equal) lists the predecessor states this
+  build promises can reopen what it leaves, when it wrote nothing: store epoch, app-state epoch
+  (`APP_STATE_EPOCH`) and Electron major, matched exactly. A build promises only its own state;
+  one that changes any of the three lists nothing older. Equal epochs alone establish nothing.
+- *Unchanged state (planned: stage 3).* N records its own three values with the handoff. Go-back
+  also needs the journal chain above (no writer ran) and a probation that runs before any
+  app-state migration.
+- *One attempt (planned: stage 4).* Before the predecessor installer starts, N+1 creates
+  `attempt.json` for the record (exclusive create, fsync). It is never created twice. If N starts
+  next, it settles the record and stops installing N+1 automatically (a person still can, and
+  any newer version installs as usual). If N+1 starts again, or the outcome cannot be told,
+  nothing is retried: the failure is shown and admission stays closed.
+
+**4. The fault lives only in a synthetic packaging lane (planned: stage 5).** A dedicated job
+packages N and a faulted N+1 (a packaging marker only that job sets; release and feed workflows
+refuse it). It proves N is ready again (N's daemon answers a verified hello with N's version and
+admission is open), that the failure admitted no work (a request seeded before the update is
+still unadmitted and the store holds nothing from N+1), and that nothing loops (N restarts
+twice, one attempt receipt, N+1 not reinstalled automatically). Only then is the flag promoted.
+
+Not in scope: certified downgrades, side-by-side recovery and selective replay (#357).
+
 ### Windows failed-update recovery contract (#660, C5a-02)
 
 An installer timeout or ambiguous error is treated as **unknown**: admission stays paused, and the

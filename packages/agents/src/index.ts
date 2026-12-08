@@ -10,7 +10,13 @@ export * from "./strict-permission-source.js";
 export * from "./session.js";
 export * from "./config-options.js";
 export * from "./acp-session.js";
-export { isOrreryMemoryTool, ORRERY_MEMORY_SEARCH, ORRERY_MEMORY_SERVER, ORRERY_MEMORY_TOOLS } from "./mcp-relay.js";
+export {
+  isOrreryMemoryTool,
+  offeredOrreryMemoryTools,
+  ORRERY_MEMORY_SEARCH,
+  ORRERY_MEMORY_SERVER,
+  ORRERY_MEMORY_TOOLS,
+} from "./mcp-relay.js";
 export type { LocalMcpServer, LocalMcpTool, LocalMcpToolResult } from "./mcp-relay.js";
 export * from "./owned-fs-gate.js";
 export * from "./secrets.js";
@@ -59,6 +65,7 @@ export * from "./claude-sdk/remote.js";
 export * from "./agent-profiles/index.js";
 export * from "./judged-lane.js";
 export * from "./owned-fs-io.js";
+export * from "./owned-fs-native.js";
 export * from "./claude-sdk/session.js";
 export { fileDigest } from "./claude-sdk/file-checkpoints.js";
 export * from "./claude-sdk/config-options.js";

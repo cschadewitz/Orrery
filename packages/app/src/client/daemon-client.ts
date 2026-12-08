@@ -47,6 +47,12 @@ import {
 } from "@orrery/protocol";
 import { MaintenanceResultSchema, type MaintenanceParams, type MaintenanceResult } from "@orrery/protocol";
 import {
+  OPERATOR_HOST_RESOURCES_METHOD,
+  OperatorHostResourcesResultSchema,
+  type HostResourceSnapshot,
+  type OperatorHostResourcesParams,
+} from "@orrery/protocol";
+import {
   ConfigApplyResultSchema,
   ConfigApplyParamsSchema,
   WorkflowsValidateInputsResultSchema,
@@ -821,6 +827,15 @@ export class DaemonClient {
    */
   agentsPing(params: AgentsPingParams): Promise<AgentsPingResult> {
     return this.call(AGENTS_PING_METHOD, params, AgentsPingResultSchema);
+  }
+
+  /**
+   * An advisory snapshot of the daemon's own machine (#490, #492): CPU, memory, swap and disk
+   * headroom. Answered only to a credential that holds `host.telemetry.read`; a daemon refuses a
+   * second read within five seconds of the last one, which is an error here, not a reading.
+   */
+  operatorHostResources(params: OperatorHostResourcesParams): Promise<HostResourceSnapshot> {
+    return this.call(OPERATOR_HOST_RESOURCES_METHOD, params, OperatorHostResourcesResultSchema);
   }
 
   /** Whether presets' or configured agents' commands resolve on the daemon's machine (#1370); nothing runs. */

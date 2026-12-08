@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import electronUpdater from "electron-updater";
 import type { UpdateDriver } from "./updates.js";
+import type { VerifiedDownload } from "./update-provenance.js";
 /**
  * Release candidates are offered only to installs that opt in with ORRERY_UPDATE_PRERELEASE=1
  * (internal and preview testers). Everyone else ignores a prerelease even if a feed offers
@@ -40,14 +41,56 @@ export function readFeedToken(files: string[]): string {
   return "";
 }
 
-export function updateDriver(packaged: boolean, platform: string, arch: string): UpdateDriver | undefined {
+/** The one installer an update's metadata names, the way electron-updater's NSIS updater picks it. */
+export function installerEntry(info: {
+  files?: readonly { url: string; sha512: string }[];
+}): { url: string; sha512: string } | undefined {
+  const installers = (info.files ?? []).filter((file) => {
+    try {
+      return new URL(file.url, "https://feed.invalid/").pathname.toLowerCase().endsWith(".exe");
+    } catch {
+      return false;
+    }
+  });
+  // More than one installer is ambiguous: record nothing rather than guess which was verified.
+  return installers.length === 1 ? installers[0] : undefined;
+}
+
+export interface UpdateDriverOptions {
+  /**
+   * Called after electron-updater downloaded and verified an installer against the feed's
+   * authenticated metadata (#995): the provenance a later go-back binds the predecessor to.
+   * Never called for a download that failed or whose metadata named no single installer. Its
+   * failure never fails the download.
+   */
+  onVerifiedDownload?: (download: VerifiedDownload) => Promise<unknown>;
+  /**
+   * Called with the verified installer right before it is launched (#995): the launch receipt.
+   * Bounded and best effort: a failure or a slow call never stops the install.
+   */
+  beforeLaunch?: (launch: { appVersion: string; arch: string; file: string }) => Promise<unknown>;
+}
+
+/** How long `beforeLaunch` may take before the install goes ahead without it. */
+export const BEFORE_LAUNCH_MS = 30_000;
+
+export function updateDriver(
+  packaged: boolean,
+  platform: string,
+  arch: string,
+  driverOptions: UpdateDriverOptions = {},
+): UpdateDriver | undefined {
   if (!packaged || platform !== "win32" || !["x64", "arm64"].includes(arch)) return undefined;
   let updater: InstanceType<typeof electronUpdater.NsisUpdater> | undefined;
+  let feedUrl = "";
+  let offered: { version: string; files?: readonly { url: string; sha512: string }[] } | undefined;
+  let downloaded: { appVersion: string; file: string } | undefined;
   const get = () => {
     if (updater) return updater;
     const url = new URL(process.env.ORRERY_UPDATE_URL ?? "https://updates.invalid/");
     if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash)
       throw new Error("Invalid update feed");
+    feedUrl = url.href;
     const token = readFeedToken(feedTokenFiles());
     if (!token || /[\r\n]/.test(token)) throw new Error("Missing feed credential");
     updater = new electronUpdater.NsisUpdater({
@@ -69,19 +112,32 @@ export function updateDriver(packaged: boolean, platform: string, arch: string):
     async check() {
       // Re-read rotated credentials on each retry/check.
       updater = undefined;
+      offered = undefined;
+      downloaded = undefined;
       const result = await get().checkForUpdates();
       if (!result || !acceptsVersion(result.updateInfo.version)) return undefined;
-      return result.isUpdateAvailable ? result.updateInfo.version : undefined;
+      if (!result.isUpdateAvailable) return undefined;
+      offered = result.updateInfo;
+      return result.updateInfo.version;
     },
     async download(progress) {
       const instance = get();
       const listener = (p: { percent: number }) => progress(p.percent);
       instance.on("download-progress", listener);
+      let files: string[];
       try {
-        await instance.downloadUpdate();
+        files = await instance.downloadUpdate();
       } finally {
         instance.off("download-progress", listener);
       }
+      // electron-updater resolved only after it checked the file's SHA-512 against `offered`.
+      const entry = offered && installerEntry(offered);
+      const file = (files ?? []).filter((path) => path.toLowerCase().endsWith(".exe"));
+      if (offered && entry && file.length === 1) downloaded = { appVersion: offered.version, file: file[0]! };
+      if (driverOptions.onVerifiedDownload && offered && entry && file.length === 1)
+        await driverOptions
+          .onVerifiedDownload({ appVersion: offered.version, arch, sha512: entry.sha512, feedUrl, file: file[0]! })
+          .catch(() => undefined);
     },
     async install(options = {}) {
       let instance: InstanceType<typeof electronUpdater.NsisUpdater>;
@@ -90,6 +146,15 @@ export function updateDriver(packaged: boolean, platform: string, arch: string):
       } catch {
         // Positive proof: quitAndInstall was never invoked.
         return "not-launched";
+      }
+      if (driverOptions.beforeLaunch && downloaded) {
+        const launch = { ...downloaded, arch };
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          driverOptions.beforeLaunch(launch).catch(() => undefined),
+          new Promise((resolve) => (timer = setTimeout(resolve, BEFORE_LAUNCH_MS))),
+        ]);
+        clearTimeout(timer);
       }
       return new Promise<"launched">((_resolve, reject) => {
         let settled = false;

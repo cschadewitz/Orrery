@@ -116,6 +116,7 @@ async function setup(
     local?: LocalMcpServer[];
     permissions?: { default: "allow" | "ask" | "deny"; rules: unknown[] };
     onPermission?: OpenSessionOptions["onPermission"];
+    askPermission?: OpenSessionOptions["askPermission"];
   } = {},
 ) {
   const dir = await mkdtemp(join(tmpdir(), "orrery-1398-local-"));
@@ -146,6 +147,7 @@ async function setup(
     relayMcpServers: opts.relay ?? true,
     localMcpServers: opts.local ?? [localServer()],
     ...(opts.onPermission ? { onPermission: opts.onPermission } : {}),
+    ...(opts.askPermission ? { askPermission: opts.askPermission } : {}),
   });
   sessions.push(session);
   const read = async <T>(file: string): Promise<T> => {
@@ -213,6 +215,39 @@ describe("Orrery's own tools as local MCP servers (#1398)", () => {
     expect(answer).toEqual({ acpError: expect.objectContaining({ message: expect.stringMatching(/denies it/) }) });
     expect(calls).toEqual([]);
     expect(recorded).toEqual(["mcp:orrery:denied"]);
+  });
+
+  it.each([
+    ["allows it once a person does", "allow_once", true],
+    ["refuses it when the person refuses", "reject_once", false],
+  ] as const)("puts memory_search to a person when a rule asks about it, and %s", async (_what, answer, answered) => {
+    const calls: unknown[] = [];
+    const recorded: string[] = [];
+    const asked: string[] = [];
+    const t = await setup({
+      local: [localServer(calls)],
+      // The default would let the opt-in decide; the matching rule asks instead.
+      permissions: {
+        default: "deny",
+        rules: [{ match: { kind: "other", titlePattern: "^orrery-memory: memory_search$" }, decision: "ask" }],
+      },
+      onPermission: (info) => recorded.push(info.decision),
+      askPermission: async (req) => {
+        asked.push(req.toolCall.title ?? "");
+        return req.options.find((o) => o.kind === answer)?.optionId;
+      },
+    });
+    const [result] = await t.turn([call("memory_search")]);
+    expect(asked).toEqual(["orrery-memory: memory_search"]);
+    if (answered) {
+      expect(result).toEqual({ content: [{ type: "text", text: 'found {"query":"lint"}' }] });
+      expect(calls).toHaveLength(1);
+      expect(recorded).toEqual(["mcp:ask:allow_once"]);
+    } else {
+      expect(result).toEqual({ acpError: expect.anything() });
+      expect(calls).toEqual([]);
+      expect(recorded).not.toContain("mcp:orrery");
+    }
   });
 
   it("gives no other local tool, on any server, the exception: the policy decides it", async () => {

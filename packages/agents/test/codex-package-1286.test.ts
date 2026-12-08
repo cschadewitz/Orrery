@@ -12,10 +12,12 @@ import {
   CODEX_VERIFIED_IMAGES,
   CODEX_VERIFIED_PACKAGE_FILES,
   boundedCheck,
+  checkCodexInstallSealed,
   checkCodexPackage,
   checkCodexPreflight,
   checkSystemBwrap,
   type LookupFs,
+  type SealFs,
 } from "../src/index.js";
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -313,5 +315,123 @@ describe("checkSystemBwrap", () => {
   });
   it.skipIf(!system)("accepts an installed system bubblewrap, owned by root and writable by no one else", async () => {
     await expect(checkSystemBwrap(dirname(system!))).resolves.toBeUndefined();
+  });
+});
+
+describe("checkCodexInstallSealed", () => {
+  type Node = { uid: number; mode?: number; link?: string; ino?: number };
+  const fixture = (nodes: Record<string, Node>): SealFs => {
+    const resolve = (path: string): Node | undefined => {
+      const node = nodes[path];
+      return node?.link ? resolve(node.link.startsWith("/") ? node.link : join(dirname(path), node.link)) : node;
+    };
+    return {
+      lstat: async (path) => {
+        const node = nodes[path];
+        if (!node) throw Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" });
+        return { uid: node.uid, mode: node.mode ?? 0o755, isSymbolicLink: () => node.link !== undefined };
+      },
+      readlink: async (path) => nodes[path]!.link!,
+      stat: async (path) => ({ dev: 7, ino: resolve(path)!.ino ?? 1 }),
+    };
+  };
+  const PINS = {
+    "1.0.0": { "linux-x64": { "codex-resources/bwrap": sha("bwrap"), "codex-path/rg": sha("rg") } },
+    "1.1.0": { "linux-x64": { "codex-resources/bwrap": sha("bwrap2") } },
+  };
+  const PKG = "/usr/lib/node_modules/codex/vendor";
+  const ROOT_INSTALL: Record<string, Node> = {
+    "/": { uid: 0 },
+    "/usr": { uid: 0 },
+    "/usr/lib": { uid: 0 },
+    "/usr/lib/node_modules": { uid: 0 },
+    "/usr/lib/node_modules/codex": { uid: 0 },
+    [PKG]: { uid: 0 },
+    [`${PKG}/bin`]: { uid: 0 },
+    [`${PKG}/bin/codex`]: { uid: 0, ino: 11 },
+    [`${PKG}/codex-resources`]: { uid: 0 },
+    [`${PKG}/codex-resources/bwrap`]: { uid: 0, ino: 12 },
+    [`${PKG}/codex-path`]: { uid: 0 },
+    [`${PKG}/codex-path/rg`]: { uid: 0, ino: 13 },
+    "/home": { uid: 0 },
+    "/home/you": { uid: 1000 },
+  };
+  const check = (nodes: Record<string, Node>, entrypoint = `${PKG}/bin/codex`) =>
+    checkCodexInstallSealed(entrypoint, "linux-x64", { pins: PINS, fs: fixture(nodes) });
+
+  it("accepts an install that is root's alone on every hop, and gives the file each lookup reached", async () => {
+    await expect(check(ROOT_INSTALL)).resolves.toEqual({
+      files: {
+        [`${PKG}/bin/codex`]: "7:11",
+        [`${PKG}/codex-path/rg`]: "7:13",
+        [`${PKG}/codex-resources/bwrap`]: "7:12",
+      },
+    });
+  });
+
+  it("refuses an install under the user's own directory", async () => {
+    const nodes: Record<string, Node> = { ...ROOT_INSTALL, "/home/you/codex": { uid: 1000 } };
+    for (const [path, node] of Object.entries(ROOT_INSTALL))
+      if (path.startsWith(PKG)) nodes[path.replace(PKG, "/home/you/codex")] = { ...node, uid: 1000 };
+    await expect(check(nodes, "/home/you/codex/bin/codex")).resolves.toEqual({
+      problem:
+        "/home/you, on the way to /home/you/codex/bin/codex, is not root's alone (owned by root and writable by no one else)",
+    });
+  });
+
+  it("refuses a pinned file the user owns, though the entrypoint is root's", async () => {
+    await expect(check({ ...ROOT_INSTALL, [`${PKG}/codex-resources/bwrap`]: { uid: 1000 } })).resolves.toEqual({
+      problem: `${PKG}/codex-resources/bwrap, on the way to ${PKG}/codex-resources/bwrap, is not root's alone (owned by root and writable by no one else)`,
+    });
+  });
+
+  it("refuses a package directory others may write", async () => {
+    const r = await check({ ...ROOT_INSTALL, [`${PKG}/bin`]: { uid: 0, mode: 0o777 } });
+    expect(r).toEqual({
+      problem: expect.stringMatching(new RegExp(`^${PKG}/bin, on the way to ${PKG}/bin/codex, is not root's alone`)),
+    });
+  });
+
+  it("refuses a root-owned path that reaches the package through a link of the user's", async () => {
+    const nodes = {
+      ...ROOT_INSTALL,
+      "/opt": { uid: 0 },
+      "/opt/codex": { uid: 0, link: "/home/you/hop" },
+      "/home/you/hop": { uid: 1000, link: PKG },
+    };
+    const r = await check(nodes, "/opt/codex/bin/codex");
+    expect(r).toEqual({ problem: expect.stringMatching(/^\/home\/you, on the way to \/opt\/codex\/bin\/codex/) });
+  });
+
+  it("refuses a missing pinned file of any verified version, a relative entrypoint, and a target with no pins", async () => {
+    const { [`${PKG}/codex-path/rg`]: _, ...rest } = ROOT_INSTALL;
+    await expect(check(rest)).resolves.toEqual({ problem: `Orrery found nothing at ${PKG}/codex-path/rg` });
+    await expect(check(ROOT_INSTALL, "bin/codex")).resolves.toEqual({ problem: "its command is not an absolute path" });
+    await expect(check(ROOT_INSTALL, `${PKG}/codex`)).resolves.toEqual({
+      problem: "its command is not the bin/codex of a Codex package",
+    });
+    await expect(
+      checkCodexInstallSealed(`${PKG}/bin/codex`, "darwin-arm64", { pins: PINS, fs: fixture(ROOT_INSTALL) }),
+    ).resolves.toEqual({ problem: "Orrery has no pinned package files for Codex on darwin-arm64" });
+  });
+
+  it("stops once the signal fires", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      checkCodexInstallSealed(`${PKG}/bin/codex`, "linux-x64", {
+        pins: PINS,
+        fs: fixture(ROOT_INSTALL),
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow(/Orrery's check was stopped/);
+  });
+
+  it("on the real filesystem, refuses a package in a directory that is not root's alone", async () => {
+    // The test's own temporary directory: the user's, or sticky and world-writable (/tmp).
+    await mkdir(join(root, "bin"), { recursive: true });
+    await writeFile(join(root, "bin", "codex"), "codex");
+    const r = await checkCodexInstallSealed(join(root, "bin", "codex"), "linux-x64", { pins: PINS });
+    expect(r).toEqual({ problem: expect.stringMatching(/is not root's alone|Orrery found nothing at/) });
   });
 });

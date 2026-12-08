@@ -83,6 +83,13 @@ export const FEATURES: readonly FeatureFlag[] = [
     summary:
       "Find, pin and set up remote daemon hosts from the user's own Tailscale tailnet, and group delegation workers in pools.",
   },
+  {
+    name: "update-go-back",
+    stage: "incubating",
+    issue: 995,
+    summary:
+      "On Windows, reinstall the exact previous version by itself when a desktop update cannot start, only when that provably loses nothing.",
+  },
 ];
 
 export interface FeatureContext {

@@ -627,9 +627,12 @@ sudo /usr/bin/tailscale serve --bg --https=443 unix:/home/you/.orrery-ingress/da
 orrery auth issue laptop --preset client --expires-at 2027-06-01T00:00:00Z
 ```
 
-On the client, connect to `https://<machine>.<tailnet>.ts.net` as a URL connection, with the
-credential in a file named by `ORRERY_DAEMON_TOKEN_FILE` (mode `0600`), as for any remote URL
-([daemon connection](daemon-connection.md)).
+On the client, in the desktop app's connection dialog, add an **HTTPS connection** with
+`https://<machine>.<tailnet>.ts.net`, save the printed credential to a file and import it there:
+the app keeps it in the system keychain and sends it only to that URL
+([daemon connection](daemon-connection.md#saved-https-connections-1646)). Delete the file
+afterwards. Any other client can connect to the same URL with the credential in a file named by
+`ORRERY_DAEMON_TOKEN_FILE` (mode `0600`), as for any remote URL.
 
 Three separate things let a client in, and each is needed:
 

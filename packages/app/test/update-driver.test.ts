@@ -28,7 +28,14 @@ vi.mock("electron-updater", () => ({
     },
   },
 }));
-import { acceptsVersion, feedTokenFiles, readFeedToken, updateDriver } from "../src/main/update-driver.js";
+import {
+  acceptsVersion,
+  BEFORE_LAUNCH_MS,
+  feedTokenFiles,
+  installerEntry,
+  readFeedToken,
+  updateDriver,
+} from "../src/main/update-driver.js";
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.clearAllMocks();
@@ -207,3 +214,93 @@ it("reads the feed credential from the env file, else the app folder, else the p
     rmSync(local, { recursive: true, force: true });
   }
 });
+
+it("names one installer, or none when the metadata is ambiguous (#995)", () => {
+  const exe = { url: "Orrery-0.9.1-win-x64.exe", sha512: "a" };
+  expect(installerEntry({ files: [exe, { url: "Orrery-0.9.1-win-x64.exe.blockmap", sha512: "b" }] })).toBe(exe);
+  expect(installerEntry({ files: [exe, { url: "https://feed.example/other.EXE", sha512: "c" }] })).toBeUndefined();
+  expect(installerEntry({ files: [] })).toBeUndefined();
+  expect(installerEntry({})).toBeUndefined();
+});
+it.each(["recorded", "failed-download", "ambiguous", "recorder-throws", "not-offered"] as const)(
+  "hands a verified download to the provenance recorder: %s (#995)",
+  async (kind) => {
+    const dir = mkdtempSync(join(tmpdir(), "orrery-provenance-driver-"));
+    try {
+      writeFileSync(join(dir, "token"), "synthetic");
+      vi.stubEnv("ORRERY_UPDATE_URL", "https://feed.example/ring/");
+      vi.stubEnv("ORRERY_UPDATE_TOKEN_FILE", join(dir, "token"));
+      const exe = { url: "Orrery-0.9.1-win-x64.exe", sha512: "digest" };
+      const files = kind === "ambiguous" ? [exe, { url: "second.exe", sha512: "other" }] : [exe];
+      fake.instance.checkForUpdates.mockResolvedValueOnce({
+        isUpdateAvailable: kind !== "not-offered",
+        updateInfo: { version: "0.9.1", files },
+      } as never);
+      fake.instance.downloadUpdate.mockImplementationOnce(async () => {
+        if (kind === "failed-download") throw new Error("synthetic failed download");
+        return [join(dir, "pending", "Orrery-0.9.1-win-x64.exe")] as never;
+      });
+      const onVerifiedDownload = vi.fn(async () => {
+        if (kind === "recorder-throws") throw new Error("disk full");
+      });
+      const driver = updateDriver(true, "win32", "x64", { onVerifiedDownload })!;
+      await driver.check();
+      const pending = driver.download(() => undefined);
+      if (kind === "failed-download") await expect(pending).rejects.toThrow("synthetic failed download");
+      else await pending; // A recorder failure never fails the download.
+      if (kind === "recorded" || kind === "recorder-throws")
+        expect(onVerifiedDownload).toHaveBeenCalledExactlyOnceWith({
+          appVersion: "0.9.1",
+          arch: "x64",
+          sha512: "digest",
+          feedUrl: "https://feed.example/ring/",
+          file: join(dir, "pending", "Orrery-0.9.1-win-x64.exe"),
+        });
+      else expect(onVerifiedDownload).not.toHaveBeenCalled();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+it.each(["recorded", "throws", "hangs", "no-download"] as const)(
+  "writes the launch receipt right before the installer launches: %s (#995)",
+  async (kind) => {
+    vi.useFakeTimers();
+    const dir = mkdtempSync(join(tmpdir(), "orrery-launch-driver-"));
+    try {
+      writeFileSync(join(dir, "token"), "synthetic");
+      vi.stubEnv("ORRERY_UPDATE_URL", "https://feed.example/");
+      vi.stubEnv("ORRERY_UPDATE_TOKEN_FILE", join(dir, "token"));
+      const file = join(dir, "pending", "Orrery-0.9.1-win-x64.exe");
+      fake.instance.checkForUpdates.mockResolvedValueOnce({
+        isUpdateAvailable: true,
+        updateInfo: { version: "0.9.1", files: [{ url: "Orrery-0.9.1-win-x64.exe", sha512: "digest" }] },
+      } as never);
+      fake.instance.downloadUpdate.mockResolvedValueOnce([file] as never);
+      const order: string[] = [];
+      fake.instance.quitAndInstall.mockImplementationOnce(() => order.push("launch"));
+      const beforeLaunch = vi.fn(async () => {
+        order.push("receipt");
+        if (kind === "throws") throw new Error("disk full");
+        if (kind === "hangs") await new Promise(() => undefined);
+      });
+      const driver = updateDriver(true, "win32", "x64", { beforeLaunch })!;
+      await driver.check();
+      if (kind !== "no-download") await driver.download(() => undefined);
+      void driver.install();
+      await vi.advanceTimersByTimeAsync(kind === "hangs" ? BEFORE_LAUNCH_MS : 0);
+      if (kind === "no-download") {
+        expect(beforeLaunch).not.toHaveBeenCalled();
+        expect(order).toEqual(["launch"]);
+      } else {
+        expect(beforeLaunch).toHaveBeenCalledExactlyOnceWith({ appVersion: "0.9.1", arch: "x64", file });
+        // A failing or slow receipt never stops the install.
+        expect(order).toEqual(["receipt", "launch"]);
+      }
+    } finally {
+      vi.useRealTimers();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);

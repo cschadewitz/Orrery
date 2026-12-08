@@ -9,6 +9,22 @@
  */
 import type { OrreryEvent } from "./events.js";
 
+/** How an authorized operation's I/O was carried out, as recorded with it. */
+export type OwnedFsIoMode = "bound" | "compatibility" | "unbound";
+
+/**
+ * Whether an operation's I/O is evidence that it reached the file it was authorized for, inside
+ * the session roots: only `bound` I/O is. `compatibility` (a new file the strict path cannot
+ * bind) and `unbound` (a remote host: SFTP path and file-type checks, which do not bind the open
+ * handle to the checked file or root, or a host with no SFTP subsystem, whose paths are compared
+ * as written, or a new file the host's helper created after making its directories, which are
+ * checked only for type and device) are best effort. Anything that needs containment proved (a
+ * reusable permit, say) must not count them as proof (#1032).
+ */
+export function ownedFsIoProvesTarget(io: OwnedFsIoMode): boolean {
+  return io === "bound";
+}
+
 export type OwnedFsExecutionState = "completed" | "failed" | "not-dispatched" | "execution-unknown";
 
 export interface OwnedFsExecution {
@@ -20,8 +36,11 @@ export interface OwnedFsExecution {
   /** Bounded, root-relative: what the record shows of the file. */
   display: string;
   linked?: true;
-  /** `bound`, `compatibility` (best effort, outside the guarantee) or `unbound` (remote). */
-  io: "bound" | "compatibility" | "unbound";
+  /**
+   * `bound`, `compatibility` (best effort, outside the guarantee) or `unbound` (remote, best
+   * effort): see `ownedFsIoProvesTarget`.
+   */
+  io: OwnedFsIoMode;
   decision: string;
   /** When it was authorized. */
   at: string;
