@@ -41,6 +41,7 @@ const unavailable = () => new OrreryError("RUN_STATE", "Retry admission journal 
 
 /** Protected snapshots of retry records: `admission-retry-<ref>`, never the key or salt entries. */
 const SNAPSHOT = /^admission-retry-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.generation\.json$/;
+const SNAPSHOT_REF = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const KEY_MAPPING = /^admission-retry-key-[0-9a-f]{64}\.generation\.json$/;
 
 /**
@@ -58,6 +59,28 @@ export interface RetryFileUsage {
   bytes: number;
   allocatedBytes: number;
 }
+
+/** What one `reclaim` call did (#399 part 2). */
+export interface RetryReclaimResult {
+  /** Snapshots looked at in this call (at most the limit). */
+  examined: number;
+  /** Superseded snapshots removed: ones a valid, newer pointer has replaced. */
+  removed: number;
+  /** Snapshots a pointer or the pending entry still names. */
+  kept: number;
+  /** Snapshots left alone: unreadable, pointerless, or their claim busy. Never removed on a guess. */
+  skipped: number;
+  /** True when the limit stopped the call before every snapshot was looked at. */
+  remaining: boolean;
+  /** When `remaining`: pass as `after` to continue past every snapshot this call looked at. */
+  next?: string;
+}
+
+/** How often a reader follows a moving pointer before it refuses (#399). */
+const MAX_POINTER_REFRESHES = 4;
+
+/** A snapshot a pointer named is no longer there (reclaimed after the pointer was read). */
+class SnapshotGone extends Error {}
 
 export interface RetryRetentionReport {
   /** Claims the catalog has allocated, and whether one publication is still pending. */
@@ -147,7 +170,11 @@ export class FileRetryClaimStore implements RetryClaimStore {
     // Complete one write-ahead publication before accepting any other allocation.
     if (catalog.pending) {
       const { ordinal, lookup, ...pointer } = catalog.pending;
-      if (!(await this.readMaterial(pointer))) throw unavailable();
+      // `reclaim` never removes the pending snapshot (it checks under this same mutex), so a
+      // missing one here is damage, not a race.
+      await this.readMaterial(pointer).catch((error: unknown) => {
+        throw error instanceof SnapshotGone ? unavailable() : error;
+      });
       await this.publish(`${pointer.operationId}.json`, pointer);
       await this.publish(`entry-${ordinal}.json`, { operationId: pointer.operationId });
       if (lookup) {
@@ -276,8 +303,16 @@ export class FileRetryClaimStore implements RetryClaimStore {
     return ref;
   }
   private async readMaterial(pointer: z.infer<typeof Pointer>): Promise<RetryRecord> {
+    let value: unknown;
     try {
-      const record = RecordSchema.parse(await this.options.execution.getGeneration(`admission-retry-${pointer.ref}`));
+      value = await this.options.execution.getGeneration(`admission-retry-${pointer.ref}`);
+    } catch {
+      throw unavailable();
+    }
+    // Reclaimed after the pointer was read (#399): the caller may read a newer pointer.
+    if (value === undefined) throw new SnapshotGone();
+    try {
+      const record = RecordSchema.parse(value);
       if (
         record.operationId !== pointer.operationId ||
         (record.phase === "accepted" && record.result === undefined) ||
@@ -291,12 +326,126 @@ export class FileRetryClaimStore implements RetryClaimStore {
   }
   async read(operationId: string): Promise<RetryRecord | undefined> {
     if (!idPattern.test(operationId)) throw unavailable();
-    const value = await this.json(`${operationId}.json`);
-    if (value === undefined) return undefined;
-    const pointer = Pointer.parse(value);
-    if (pointer.operationId !== operationId) throw unavailable();
-    return this.readMaterial(pointer);
+    // A reader without the operation mutex can lose the snapshot its pointer named to `reclaim`,
+    // which removes a snapshot only after a newer pointer is durable (#399). Read the pointer
+    // again and follow it while it keeps moving; each move is a completed write, and a claim has
+    // only a few. A pointer that stays on a missing snapshot is unavailable, never absent, so a
+    // refresh never turns into new work.
+    let previous: string | undefined;
+    for (let attempt = 0; attempt <= MAX_POINTER_REFRESHES; attempt++) {
+      const value = await this.json(`${operationId}.json`);
+      if (value === undefined) {
+        if (previous !== undefined) throw unavailable();
+        return undefined;
+      }
+      const parsed = Pointer.safeParse(value);
+      if (!parsed.success || parsed.data.operationId !== operationId) throw unavailable();
+      if (parsed.data.ref === previous) throw unavailable();
+      previous = parsed.data.ref;
+      try {
+        return await this.readMaterial(parsed.data);
+      } catch (error) {
+        if (!(error instanceof SnapshotGone)) throw error;
+      }
+    }
+    throw unavailable();
   }
+
+  /**
+   * Remove record snapshots a valid, newer pointer has replaced (#399 part 2): the earlier phases
+   * of a claim. A snapshot whose claim has no pointer is never removed here (a crashed claim and
+   * a damaged published one look alike). Changes no answer the journal gives. At most `limit`
+   * snapshots are examined per call, in ref order; when some remain, `next` continues after them.
+   *
+   * Each candidate is judged under the catalog mutex (no claim can be between sealing a snapshot
+   * and publishing its pending entry) and, when its claim is known, that claim's operation mutex
+   * (`write` seals and publishes under it), by rereading the pointer. A snapshot that cannot be
+   * read, or whose claim is busy, is skipped and counted, never removed on a guess.
+   */
+  async reclaim(
+    options: { limit?: number; after?: string; platform?: NodeJS.Platform } = {},
+  ): Promise<RetryReclaimResult> {
+    // The pointer publisher syncs its directory everywhere but Windows, where a replaced
+    // pointer is not proven durable before a power loss. Removing the snapshot it replaced
+    // would leave a pointer that can roll back to nothing, so Windows waits for that proof
+    // (#947's power-cut harness) and refuses here.
+    if ((options.platform ?? process.platform) === "win32")
+      throw new OrreryError(
+        "NOT_SUPPORTED",
+        "Reclaiming retry snapshots is not available on Windows yet: a replaced pointer is not proven durable there",
+      );
+    const limit = options.limit ?? 1_000;
+    if (!Number.isSafeInteger(limit) || limit <= 0)
+      throw new OrreryError("CONFIG_INVALID", "limit must be a positive integer");
+    if (options.after !== undefined && !SNAPSHOT_REF.test(options.after))
+      throw new OrreryError("CONFIG_INVALID", "after must be a snapshot ref a previous reclaim returned as next");
+    const remove = this.options.execution.removeRetrySnapshot?.bind(this.options.execution);
+    if (!remove) throw new OrreryError("NOT_SUPPORTED", "This store cannot reclaim retry snapshots");
+    const result: RetryReclaimResult = { examined: 0, removed: 0, kept: 0, skipped: 0, remaining: false };
+    const privateDir = join(this.options.storeDir, "private-execution");
+    // Sorted, so `after` is a stable continuation: a later call starts past every snapshot this
+    // one kept or skipped, and a page full of current or busy snapshots cannot starve the rest.
+    const refs: string[] = [];
+    for (const name of await names(privateDir)) {
+      const match = SNAPSHOT.exec(name);
+      if (match && (options.after === undefined || match[1]! > options.after)) refs.push(match[1]!);
+    }
+    refs.sort();
+    for (const ref of refs) {
+      if (result.examined >= limit) {
+        result.remaining = true;
+        break;
+      }
+      result.examined++;
+      result.next = ref;
+      try {
+        const outcome = await this.mutex("catalog", async () => {
+          const raw = await this.json("catalog.json");
+          const catalog = raw === undefined ? undefined : Catalog.parse(raw);
+          if (catalog?.pending?.ref === ref) return "kept";
+          let operationId: string;
+          try {
+            const value = await this.options.execution.getGeneration(`admission-retry-${ref}`);
+            if (value === undefined) return "gone";
+            operationId = RecordSchema.parse(value).operationId;
+          } catch {
+            return "skipped";
+          }
+          return this.lock(operationId, async () => {
+            const pointer = await this.json(`${operationId}.json`);
+            if (pointer !== undefined) {
+              const parsed = Pointer.safeParse(pointer);
+              if (!parsed.success || parsed.data.operationId !== operationId) return "skipped";
+              if (parsed.data.ref === ref) return "kept";
+              // The pointer has moved past this snapshot. Remove it only if what the pointer names
+              // now is itself readable, valid material of this claim: otherwise the journal is
+              // damaged (a reader gets RUN_STATE) and this may be the last readable material.
+              // The check reads only; it never repairs or rolls back the pointer.
+              try {
+                await this.readMaterial(parsed.data);
+              } catch {
+                return "skipped";
+              }
+              return (await remove(ref)) ? "removed" : "gone";
+            }
+            // No pointer: either a claim that crashed before publishing, or damage to a published
+            // one whose snapshots are its last recovery evidence. This pass cannot tell them apart
+            // cheaply and safely, so it leaves every pointerless snapshot alone (#399 review).
+            return "skipped";
+          });
+        });
+        if (outcome === "removed") result.removed++;
+        else if (outcome === "kept") result.kept++;
+        else if (outcome === "skipped") result.skipped++;
+      } catch (error) {
+        if (!isOrreryError(error, "STORE_LOCK_TIMEOUT")) throw error;
+        result.skipped++;
+      }
+    }
+    if (!result.remaining) delete result.next;
+    return result;
+  }
+
   /** Caller holds the operation mutex. Immutable payload precedes the durable pointer swap. */
   async write(record: RetryRecord): Promise<void> {
     const previous = await this.read(record.operationId);

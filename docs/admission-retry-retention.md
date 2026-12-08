@@ -2,8 +2,8 @@
 
 The retry journal ([Retry-safe admission](admission-retry.md)) keeps every claim for the
 workspace's lifetime and never reuses a key. This page measures what that costs, then sets
-out how retention will work. Only the measurement ships so far. The two later parts below are
-the plan, to be agreed in review before any code deletes anything.
+out how retention will work. The measurement and part 2 (reclaiming superseded snapshots,
+`orrery store retries reclaim`) ship. Part 3 (tombstones) is still a plan.
 
 ## Measuring: `orrery store retries`
 
@@ -83,20 +83,42 @@ that safe:
 
 ### Part 2: reclaim superseded snapshots (no change to what any caller sees)
 
-A superseded snapshot is not referenced by any pointer, by the catalog's pending entry, or by a
-write still in flight. Removing it changes no answer the journal gives. This part needs:
+`orrery store retries reclaim [limit] [next]` (`FileRetryClaimStore.reclaim`) removes snapshots
+that a claim's pointer has durably moved past. Removing one changes no
+answer the journal gives. It is safe to run while a daemon runs.
 
-- `ExecutionStore.deleteGeneration`, narrowed so it can remove only
-  `admission-retry-<uuid>` snapshots. Key mappings, the salt and other generations stay
-  write-once.
-- The sweep takes the catalog mutex for its whole pass, so no claim can seal a snapshot without
-  publishing it. Per claim, it takes that claim's operation mutex (`write` seals and publishes
-  under it), rereads the pointer, and removes only the snapshots that pointer does not name.
-- A snapshot whose claim is unknown (sealed under the catalog mutex by a claim that crashed
-  before its pending entry was published) can never gain a pointer. Each claim gets a new
-  operation id, so under the catalog mutex it is safe to remove.
-- Work is bounded (a page of entries per call), with a resumable cursor of its own and counts
-  of what was removed.
+- `ExecutionStore.removeRetrySnapshot(ref)` is the only removal the protected store offers. It
+  accepts only a UUID and removes only `admission-retry-<uuid>`. Key mappings, the salt and
+  every other generation stay write-once. The removal is synced before it is reported.
+- Each candidate is judged under the catalog mutex, so no claim can be between sealing a
+  snapshot and publishing its pending entry. The pending snapshot is always kept. The candidate
+  is then judged under its claim's operation mutex (`write` seals and publishes under it), by
+  rereading the pointer. Only a snapshot the pointer has durably moved past is removed, and only
+  when the snapshot the pointer names now passes the normal material check (present, readable,
+  of this claim). Otherwise the journal is damaged, a reader gets `RUN_STATE`, and the earlier
+  snapshot may be the last readable material, so it is kept. The check only reads: it never
+  repairs or rolls back the pointer. The
+  mutexes are taken per candidate, not for the whole pass, so a claim waits at most for one
+  candidate. The order is catalog, then operation, as `claim` and `write` already take them.
+- **Only snapshots a valid, newer pointer has replaced are removed**, which covers every
+  earlier phase of a normal claim. A snapshot whose claim has no pointer is never removed by
+  this pass. A claim that crashed before publishing and a published claim whose pointer was
+  damaged look alike, and the snapshots of the second may be its last recovery evidence.
+  Cleaning up crashed claims' snapshots is left for a separate change with a positive
+  publication proof and a bounded scan.
+- A snapshot that cannot be read, has no pointer, or whose claim's mutex is busy, is skipped
+  and counted. It is
+  never removed on a guess.
+- Each call looks at up to `limit` snapshots (1,000 by default), in ref order. When some remain,
+  it prints `next`, and `orrery store retries reclaim [limit] <next>` continues after every
+  snapshot the call looked at. A page of kept or busy snapshots therefore cannot starve the
+  ones after it.
+- **Not on Windows yet.** The pointer publisher syncs its directory everywhere except Windows,
+  so a replaced pointer is not proven durable there before a power loss. Removing the snapshot
+  it replaced could then leave a pointer that rolls back to nothing. Reclaim refuses on Windows
+  (`NOT_SUPPORTED`) until #947's power-cut harness can show the replacement is durable.
+- The output counts `examined`, `removed`, `kept`, `skipped`, and whether snapshots `remaining`.
+  `orrery store retries` beforehand is the preview (`snapshots.superseded`).
 
 This saves about a third of the files and half of the logical bytes. The quotas stay as they are.
 
