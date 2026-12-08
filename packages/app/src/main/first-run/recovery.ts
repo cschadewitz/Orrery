@@ -9,6 +9,7 @@ import {
   assertFenceVolume,
   FenceBootSchema,
   firstRunLayout,
+  legacyWindowsFenceBoot,
 } from "@orrery/protocol/first-run-fence";
 import {
   absent,
@@ -33,8 +34,10 @@ export class FirstRunRecovery {
     const snapshot = inspectFirstRunOwnership(this.path, true);
     const latest = snapshot.latest;
     if (!latest || latest.settled) return refuse();
-    const claim = JSON.parse(latest.texts["claim.json"]!) as { version: number; store: unknown };
+    const claim = JSON.parse(latest.texts["claim.json"]!) as { version: number; store: unknown; boot: unknown };
     if (claim.version !== 2) return refuse(); // No retrospective proof for an unfenced legacy writer.
+    // A Windows claim from before #1768 cannot show whether this host restarted since (#1768).
+    const bootUnknown = legacyWindowsFenceBoot(FenceBootSchema.parse(claim.boot));
     const existing = latest.texts["recovery-request.json"];
     if (existing)
       return { state: "ready" as const, requestId: recoveryRequestSchema.parse(JSON.parse(existing)).requestId };
@@ -58,7 +61,7 @@ export class FirstRunRecovery {
       configHash: snapshot.configHash,
       store,
       writerHash: writerText ? hash(writerText) : null,
-      authority: "explicit-same-boot-fence",
+      authority: bootUnknown ? "explicit-fence-boot-unknown" : "explicit-same-boot-fence",
     });
     assertCurrent();
     write(join(latest.attempt.path, "recovery-request.json"), JSON.stringify(request) + "\n", latest.attempt);
@@ -76,10 +79,21 @@ export class FirstRunRecovery {
       : undefined;
     const boot = fenceBoot();
     const claim = JSON.parse(latest.texts["claim.json"]!) as { boot: unknown };
-    if (JSON.stringify(FenceBootSchema.parse(claim.boot)) !== JSON.stringify(boot)) return refuse();
+    const recorded = FenceBootSchema.parse(claim.boot);
+    // The same boot, or (#1768) a pre-#1768 Windows claim of this host, whose boot cannot be told
+    // apart from this one: the held fence below is the proof either way, and neither claims a restart.
+    if (
+      request.authority === "explicit-same-boot-fence"
+        ? JSON.stringify(recorded) !== JSON.stringify(boot)
+        : !legacyWindowsFenceBoot(recorded) ||
+          recorded.hostHash !== boot.hostHash ||
+          recorded.kernelDomain !== boot.kernelDomain
+    )
+      return refuse();
     if (
       writer &&
-      (writer.bootId !== boot.bootId || writer.hostHash !== boot.hostHash || writer.kernelDomain !== boot.kernelDomain)
+      JSON.stringify({ bootId: writer.bootId, hostHash: writer.hostHash, kernelDomain: writer.kernelDomain }) !==
+        JSON.stringify(recorded)
     )
       return refuse();
     if (latest.settled) {
@@ -150,6 +164,10 @@ export function previousBootAttempt(path: string) {
   // A legacy claim recorded no boot, so nothing shows it predates this one.
   if (claim.version !== 2) return undefined;
   const recorded = FenceBootSchema.parse(claim.boot);
+  // A Windows claim from before #1768 named the boot environment GUID, which a restart does not
+  // change: a different identity now is a format change, not evidence of a restart (#1768). Such an
+  // attempt stays on the fenced same-boot route, which claims no restart.
+  if (legacyWindowsFenceBoot(recorded)) return undefined;
   const boot = fenceBoot();
   if (recorded.hostHash !== boot.hostHash || recorded.bootId === boot.bootId) return undefined;
   return { snapshot, latest, claim: { store: claim.store }, boot };

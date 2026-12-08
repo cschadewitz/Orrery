@@ -120,6 +120,14 @@ export function windowsFenceBootId(machine: string, bootCount: number): string {
   const variant = ((parseInt(hex[16]!, 16) & 0x3) | 0x8).toString(16);
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
+/**
+ * True for a boot a Windows build before #1768 recorded: the boot environment GUID, which stays the
+ * same across a restart, so it shows neither a restart nor its absence. Every Windows boot recorded
+ * since is a version 8 UUID (windowsFenceBootId). A format check, the same on every platform.
+ */
+export function legacyWindowsFenceBoot(boot: z.infer<typeof FenceBootSchema>): boolean {
+  return boot.kernelDomain === "win32:host" && !/^[0-9a-f]{8}-[0-9a-f]{4}-8/i.test(boot.bootId);
+}
 export function fenceBoot() {
   if (process.platform === "win32") {
     const { bootCount, machine } = windowsStart();

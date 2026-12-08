@@ -11,8 +11,9 @@
  *   does, reserves first-run ownership, and starts the installed daemon with the reservation's
  *   launch token, which attests itself as the workspace's writer (`writer.json`). Checks the
  *   same-boot routes (the attempt is not offered as a previous boot; ending it refuses while the
- *   daemon holds the lifetime fence), then exits without settling anything and leaves the daemon
- *   running: the restart is what interrupts setup.
+ *   daemon holds the lifetime fence), then exits without settling anything. The daemon is started
+ *   detached, but over SSH it ends with the session that started it (the report records whether it
+ *   was still running), so the restart finds an attempt whose writer already ended, unsettled.
  * - `after-restart <state.json>`: the first start after a real Windows restart. The boot identity
  *   the fence records must have changed (R1); the attempt must be offered as a previous-boot
  *   session (R2); ending it must still refuse for another attempt id and while anything holds the

@@ -56,3 +56,12 @@ it("differs between installations with the same boot count", async () => {
   expect(other.bootId).not.toBe(one.bootId);
   expect(other.hostHash).not.toBe(one.hostHash);
 });
+
+it("tells a pre-#1768 Windows boot record from today's by its format only", async () => {
+  const { fenceBoot, legacyWindowsFenceBoot } = await import("../src/first-run-fence.js");
+  const now = fenceBoot();
+  expect(legacyWindowsFenceBoot(now)).toBe(false);
+  expect(legacyWindowsFenceBoot({ ...now, bootId: native.guid })).toBe(true);
+  // Linux and macOS boot ids are never Windows records, whatever their version.
+  expect(legacyWindowsFenceBoot({ ...now, bootId: native.guid, kernelDomain: "4:4026531840" })).toBe(false);
+});

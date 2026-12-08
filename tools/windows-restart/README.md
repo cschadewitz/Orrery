@@ -16,7 +16,10 @@ fresh id for a "restart", so only a real restart can show what Windows reports. 
 restart while the `BootId` counter went from 4 to 5 (#947). The first run of this check showed the
 same on Windows 11 Enterprise 26H2 (build 26300.9457): GUID `e0598738-…` before and after the
 restart, `BootId` 5 to 6, so the interrupted session was not offered (R1, R2 and R4 failed). The
-fence now names the boot by `BootId` and `MachineGuid` (`windowsFenceBootId()`).
+fence now names the boot by `BootId` and `MachineGuid` (`windowsFenceBootId()`). A claim recorded
+by an earlier Windows build keeps the GUID; it is never offered as a previous boot's session, and
+recovers on the fenced same-boot route with the authority `explicit-fence-boot-unknown`
+(`legacyWindowsFenceBoot()`).
 
 ## The PC
 
@@ -41,7 +44,9 @@ The SSH and command helpers are the power-cut test's (`tools/power-cut/vm.mjs`).
    as the app runs its daemon), so the first-run boundary, the boot identity and the daemon are
    the installed build's own. The probe reserves a first-run workspace as setup does, starts the
    installed daemon with the reservation's launch token (it attests itself as the writer), checks
-   the same-boot routes and leaves without settling anything.
+   the same-boot routes and leaves without settling anything. The daemon ends with the SSH session
+   that started it (the report's `daemon running at restart` records it), so the restart finds an
+   unsettled attempt whose writer already ended, not one Windows ended.
 3. Restarts Windows (`Restart-Computer`, a full boot) while QEMU keeps running, as a PC stays on.
 4. Runs the probe's `after-restart`. R1: the fence's boot id changed, on the same host. R2: the
    session is offered as a previous boot's. R3: ending it still refuses another attempt id, and
@@ -54,7 +59,7 @@ summary) record every boot identity before and after the restart.
 
 ## Limits
 
-- The installer is this commit's unsigned build; signing is checked by release acceptance.
+- The installer is this commit's unsigned build: this is not a signed-candidate receipt.
 - The probe drives setup's ownership journal and the installed daemon, not the app's window.
 - Only Restart is checked. Shut down with Fast Startup resumes the kernel session; a later check
   can add it.

@@ -26,6 +26,7 @@ import {
   fenceBoot,
   firstRunLayout,
   holdsFirstRunOwnership,
+  legacyWindowsFenceBoot,
 } from "@orrery/protocol/first-run-fence";
 import type { HelloResult } from "@orrery/protocol";
 import type { BundledDaemon } from "../daemon-process.js";
@@ -261,7 +262,9 @@ export const recoveryRequestSchema = z
     configHash: digest,
     store: directorySchema.nullable(),
     writerHash: digest.nullable(),
-    authority: z.literal("explicit-same-boot-fence"),
+    // Same-boot recovery under the held fence. For a Windows claim recorded before #1768, whose boot
+    // cannot be told apart from this one, the same fenced route says only that (#1768): never a reboot.
+    authority: z.enum(["explicit-same-boot-fence", "explicit-fence-boot-unknown"]),
   })
   .strict();
 export const recoveryResolutionSchema = z
@@ -406,6 +409,8 @@ export function inspectFirstRunOwnership(path: string, allowUnsettled = false, a
         const request = recoveryRequestSchema.parse(JSON.parse(texts["recovery-request.json"]));
         if (
           request.reservationId !== claim.reservationId ||
+          (request.authority === "explicit-fence-boot-unknown" &&
+            !(claim.boot && legacyWindowsFenceBoot(claim.boot))) ||
           request.anchorHash !== hash(anchorText) ||
           request.evidenceHash !== recoveryEvidenceHash(texts) ||
           request.configHash !== effectiveHash ||
@@ -439,6 +444,8 @@ export function inspectFirstRunOwnership(path: string, allowUnsettled = false, a
           ended.configHash !== effectiveHash ||
           ended.boot.hostHash !== claim.boot?.hostHash ||
           ended.boot.bootId === claim.boot.bootId ||
+          // Only the identity's format changed (#1768): no restart was shown.
+          (!!claim.boot && legacyWindowsFenceBoot(claim.boot) && !legacyWindowsFenceBoot(ended.boot)) ||
           ended.actor.uid !== workspace.uid
         )
           return refuse();
