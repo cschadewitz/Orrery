@@ -166,7 +166,15 @@ closed *probation start* on its first launch.
   (created once per launch id, the copy checked against the bundled bytes), starts it under
   Windows' own PowerShell (`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`,
   nothing from the install directory, which the installer replaces), and quits
-  (`src/main/update-supervisor.ts`, the driver's `supervise` option). The supervisor opens the
+  (`src/main/update-supervisor.ts`, the driver's `supervise` option) only once the supervisor
+  acknowledges, in `outcome.json` beside the request, that the installer is running
+  (`launched`). Before that the handoff has one owner at a time: a supervisor that refuses
+  before starting the installer (`refused`, or PowerShell never started) leaves the ordinary
+  install to the app; one not yet spawned by the 30-second deadline is revoked (the app's abort
+  is checked synchronously right before the spawn, so none can start later) and the app
+  installs the ordinary way; one that started but gives no answer within two minutes, or exits
+  without one, makes the outcome **unknown**: admission stays closed and no second installer
+  starts. The supervisor opens the
   installer and keeps it open, sharing read access only, until it exits; hashes it through that
   handle against the receipt's SHA-512 and size; checks its Authenticode signer against the
   app's `publisherName` (an unsigned build names none, as electron-updater then checks none);
@@ -175,8 +183,10 @@ closed *probation start* on its first launch.
   flushed, moved into place). A bad request, a missing or swapped installer, a refused signer,
   a non-zero exit, an installer killed mid-run, one still running at the limit, and a
   supervisor that is itself killed all leave no record, so the update stays unproven; the
-  native cases (`windows-update-supervisor.yml`) check each. If the supervisor cannot start,
-  the app installs the ordinary way, unproven. The installer is per-user, so there is no
+  native cases (`windows-update-supervisor.yml`) check each, with its acknowledgement. The
+  stand-in installer there proves process outcomes only: before a completion record may promote
+  anything, the exact signed NSIS update must prove that the observed exit covers the actual
+  install. The installer is per-user, so there is no
   elevation hand-off to observe. An installer hook's marker never counts as completion.
 - *Trust boundary.* Everything above runs as the same Windows user and writes that user's
   files: a process running as that user could forge a receipt, a completion record or the

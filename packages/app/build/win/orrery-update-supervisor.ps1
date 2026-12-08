@@ -17,6 +17,11 @@
 #   3. when the request names signers, requires a valid Authenticode signature by one of them
 #      (an unsigned build's updater config names none, and electron-updater checks none then);
 #   4. starts it, keeps the process handle, and waits for it to exit within the time limit;
+#      the moment it has started, writes `outcome.json` beside the request with state
+#      `launched` and the installer's pid: the app quits only on that acknowledgement. Every
+#      refusal before the installer starts (exit codes 10-14) writes state `refused` instead, so
+#      the app knows nothing was launched and installs the ordinary way. The file is created
+#      once (exclusive); no outcome at all means the app cannot tell, and says so;
 #   5. only on exit code 0 writes the completion record, `install-completions/<version>-<arch>.json`
 #      (written to a temporary file, flushed to disk, then moved into place).
 #
@@ -32,8 +37,20 @@ param([Parameter(Mandatory = $true)][string]$Request)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
+$outcomePath = Join-Path (Split-Path -Parent $Request) 'outcome.json'
+function Write-Outcome([hashtable]$fields) {
+    $outcome = [ordered]@{ version = 1; kind = 'orrery-supervision-outcome' }
+    foreach ($key in $fields.Keys) { $outcome[$key] = $fields[$key] }
+    $bytes = (New-Object Text.UTF8Encoding $false).GetBytes(($outcome | ConvertTo-Json -Compress))
+    $file = [IO.File]::Open($outcomePath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try { $file.Write($bytes, 0, $bytes.Length); $file.Flush($true) } finally { $file.Dispose() }
+}
 function Stop-With([int]$code, [string]$why) {
     Write-Output "orrery-update-supervisor: $why"
+    # Before the installer started, say so: the app then knows nothing was launched.
+    if ($code -ge 10 -and $code -le 14) {
+        try { Write-Outcome @{ state = 'refused'; code = $code; reason = $why } } catch { }
+    }
     exit $code
 }
 
@@ -88,6 +105,9 @@ try {
     $start.UseShellExecute = $false
     try { $process = [Diagnostics.Process]::Start($start) } catch { Stop-With 14 'the installer did not start' }
     if (-not $process) { Stop-With 14 'the installer did not start' }
+    # The acknowledgement the app waits for: the installer is running, and this script owns it.
+    # If it cannot be written, the app sees no outcome and reports the install as unknown.
+    try { Write-Outcome @{ state = 'launched'; installerPid = $process.Id } } catch { }
     if (-not $process.WaitForExit([int]$req.timeoutSeconds * 1000)) {
         Stop-With 20 'the installer is still running at the time limit'
     }

@@ -1,13 +1,14 @@
 import { EventEmitter } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InstallCompletionSchema } from "../src/main/update-provenance.js";
 import {
   startSupervisor,
   SUPERVISOR_RESOURCE,
   SUPERVISOR_TIMEOUT_SECONDS,
+  SupervisionOutcomeSchema,
   SupervisionRequestSchema,
   systemPowerShell,
 } from "../src/main/update-supervisor.js";
@@ -35,24 +36,46 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-/** A spawn that emits `event` on the next tick and records what it was asked to run. */
-const fakeSpawn = (event: "spawn" | "error") => {
+/**
+ * A spawn whose "supervisor" writes `outcome` (or nothing) into the launch directory after
+ * `delayMs`, then exits; `event: "error"` stands for PowerShell failing to start at all.
+ */
+const fakeSpawn = (
+  behaviour: { event?: "spawn" | "error"; outcome?: Record<string, unknown>; exit?: boolean } = {},
+) => {
   const child = Object.assign(new EventEmitter(), { unref: vi.fn() });
-  const spawn = vi.fn(() => {
-    setImmediate(() => child.emit(event, event === "error" ? new Error("ENOENT") : undefined));
+  const spawn = vi.fn((_shell: string, args: string[]) => {
+    setImmediate(() => {
+      if (behaviour.event === "error") return child.emit("error", new Error("ENOENT"));
+      child.emit("spawn");
+      const requestFile = args[args.indexOf("-Request") + 1]!;
+      if (behaviour.outcome)
+        writeFileSync(
+          join(dirname(requestFile), "outcome.json"),
+          JSON.stringify({ version: 1, kind: "orrery-supervision-outcome", ...behaviour.outcome }),
+        );
+      if (behaviour.exit) setImmediate(() => child.emit("exit", 0));
+    });
     return child;
   });
   return { spawn, child };
 };
+const LAUNCHED = { state: "launched", installerPid: 4242 };
+const REFUSED = { state: "refused", code: 12, reason: "the installer is not the launched bytes" };
+const deps = (spawn: unknown, extra: Record<string, unknown> = {}) => ({
+  spawn: spawn as never,
+  systemRoot: "C:\\Windows",
+  pollMs: 5,
+  ackMs: 200,
+  ...extra,
+});
 
-it("writes the request and the script copy, then starts Windows' own PowerShell detached", async () => {
-  const { spawn, child } = fakeSpawn("spawn");
+it("writes the request and the script copy, starts Windows' own PowerShell detached, and returns its acknowledgement", async () => {
+  const { spawn, child } = fakeSpawn({ outcome: LAUNCHED });
   const supervision = join(root, "supervision");
-  const started = await startSupervisor(
-    { root: supervision, script, request },
-    { spawn: spawn as never, systemRoot: "C:\\Windows" },
-  );
-  expect(started).toBe(true);
+  const onSpawned = vi.fn();
+  expect(await startSupervisor({ root: supervision, script, request, onSpawned }, deps(spawn))).toBe("launched");
+  expect(onSpawned).toHaveBeenCalledOnce();
   const dir = join(supervision, LAUNCH);
   expect(readFileSync(join(dir, "orrery-update-supervisor.ps1"), "utf8")).toBe("# the bundled supervisor\n");
   expect(SupervisionRequestSchema.parse(JSON.parse(readFileSync(join(dir, "request.json"), "utf8")))).toEqual({
@@ -78,54 +101,71 @@ it("writes the request and the script copy, then starts Windows' own PowerShell 
   expect(child.unref).toHaveBeenCalled();
 });
 
+it("returns refused when the supervisor stops before starting the installer", async () => {
+  const { spawn } = fakeSpawn({ outcome: REFUSED, exit: true });
+  expect(await startSupervisor({ root: join(root, "s"), script, request }, deps(spawn))).toBe("refused");
+});
+
+it.each([
+  ["exits without an answer", { exit: true }],
+  ["never answers", {}],
+  ["answers with something that does not parse", { outcome: { state: "launched" } }],
+])("returns unknown when PowerShell started but %s", async (_name, behaviour) => {
+  const { spawn } = fakeSpawn(behaviour);
+  expect(await startSupervisor({ root: join(root, "s"), script, request }, deps(spawn))).toBe("unknown");
+});
+
+it("returns refused when PowerShell never started", async () => {
+  const { spawn } = fakeSpawn({ event: "error" });
+  expect(await startSupervisor({ root: join(root, "s"), script, request }, deps(spawn))).toBe("refused");
+});
+
+it("starts nothing once the caller has aborted, even while its preparation is still running", async () => {
+  const { spawn } = fakeSpawn({ outcome: LAUNCHED });
+  const controller = new AbortController();
+  const onSpawned = vi.fn();
+  const pending = startSupervisor(
+    { root: join(root, "s"), script, request, signal: controller.signal, onSpawned },
+    deps(spawn),
+  );
+  controller.abort(); // the caller's deadline passes while the copy is being written
+  expect(await pending).toBe("refused");
+  expect(spawn).not.toHaveBeenCalled();
+  expect(onSpawned).not.toHaveBeenCalled();
+});
+
 it("supervises a launch id once", async () => {
   const supervision = join(root, "supervision");
   mkdirSync(join(supervision, LAUNCH), { recursive: true });
-  const { spawn } = fakeSpawn("spawn");
-  expect(
-    await startSupervisor({ root: supervision, script, request }, { spawn: spawn as never, systemRoot: "C:\\Windows" }),
-  ).toBe(false);
+  const { spawn } = fakeSpawn({ outcome: LAUNCHED });
+  expect(await startSupervisor({ root: supervision, script, request }, deps(spawn))).toBe("refused");
   expect(spawn).not.toHaveBeenCalled();
-});
-
-it("reports a supervisor that did not start", async () => {
-  const { spawn, child } = fakeSpawn("error");
-  expect(
-    await startSupervisor(
-      { root: join(root, "s"), script, request },
-      { spawn: spawn as never, systemRoot: "C:\\Windows" },
-    ),
-  ).toBe(false);
-  expect(child.unref).not.toHaveBeenCalled();
 });
 
 it.each([
   ["no SystemRoot", { systemRoot: undefined }, {}],
   ["a relative SystemRoot", { systemRoot: "Windows" }, {}],
-  ["a malformed launch id", { systemRoot: "C:\\Windows" }, { launchId: "../x" }],
-  ["a relative installer path", { systemRoot: "C:\\Windows" }, { installer: "Orrery.exe" }],
-  ["an installer path with a parent segment", { systemRoot: "C:\\Windows" }, { installer: "C:\\a\\..\\b.exe" }],
-  ["an argument with a quote", { systemRoot: "C:\\Windows" }, { arguments: ['/D="C:\\x"'] }],
-  ["a time limit over an hour", { systemRoot: "C:\\Windows" }, { timeoutSeconds: 3601 }],
-])("refuses %s, starting nothing", async (_name, deps, patch) => {
-  const { spawn } = fakeSpawn("spawn");
+  ["a malformed launch id", {}, { launchId: "../x" }],
+  ["a relative installer path", {}, { installer: "Orrery.exe" }],
+  ["an installer path with a parent segment", {}, { installer: "C:\\a\\..\\b.exe" }],
+  ["an argument with a quote", {}, { arguments: ['/D="C:\\x"'] }],
+  ["a time limit over an hour", {}, { timeoutSeconds: 3601 }],
+])("refuses %s, starting nothing", async (_name, extra, patch) => {
+  const { spawn } = fakeSpawn({ outcome: LAUNCHED });
   expect(
     await startSupervisor(
       { root: join(root, "s"), script, request: { ...request, ...patch } },
-      { spawn: spawn as never, ...deps },
+      deps(spawn, extra),
     ),
-  ).toBe(false);
+  ).toBe("refused");
   expect(spawn).not.toHaveBeenCalled();
 });
 
 it("refuses when the bundled script cannot be read", async () => {
-  const { spawn } = fakeSpawn("spawn");
+  const { spawn } = fakeSpawn({ outcome: LAUNCHED });
   expect(
-    await startSupervisor(
-      { root: join(root, "s"), script: join(root, "missing.ps1"), request },
-      { spawn: spawn as never, systemRoot: "C:\\Windows" },
-    ),
-  ).toBe(false);
+    await startSupervisor({ root: join(root, "s"), script: join(root, "missing.ps1"), request }, deps(spawn)),
+  ).toBe("refused");
   expect(spawn).not.toHaveBeenCalled();
 });
 
@@ -143,6 +183,24 @@ describe("the script and this module agree", () => {
     const block = /\$expected = @\(([\s\S]*?)\)/.exec(ps1)?.[1] ?? "";
     const fields = [...block.matchAll(/'([A-Za-z0-9]+)'/g)].map((match) => match[1]);
     expect(fields.sort()).toEqual(Object.keys(SupervisionRequestSchema.shape).sort());
+  });
+
+  it("on the acknowledgement it writes, before (refused) or right after (launched) the start", () => {
+    expect(ps1).toContain("Write-Outcome @{ state = 'launched'; installerPid = $process.Id }");
+    expect(ps1).toContain("Write-Outcome @{ state = 'refused'; code = $code; reason = $why }");
+    // The launched acknowledgement comes only after the process started.
+    expect(ps1.indexOf("state = 'launched'")).toBeGreaterThan(ps1.indexOf("[Diagnostics.Process]::Start($start)"));
+    expect(
+      SupervisionOutcomeSchema.safeParse({ version: 1, kind: "orrery-supervision-outcome", ...LAUNCHED }).success,
+    ).toBe(true);
+    expect(
+      SupervisionOutcomeSchema.safeParse({ version: 1, kind: "orrery-supervision-outcome", ...REFUSED }).success,
+    ).toBe(true);
+    // A refusal after the start (time limit, non-zero exit) is no pre-launch refusal.
+    expect(
+      SupervisionOutcomeSchema.safeParse({ version: 1, kind: "orrery-supervision-outcome", ...REFUSED, code: 21 })
+        .success,
+    ).toBe(false);
   });
 
   it("on the completion record it writes, which promotion reads", () => {

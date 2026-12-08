@@ -41,9 +41,12 @@ function Request([hashtable]$patch = @{}) {
         timeoutSeconds = 60
     }
     foreach ($key in $patch.Keys) { $request[$key] = $patch[$key] }
-    $path = Join-Path $root "request-$([Guid]::NewGuid()).json"
+    # Its own directory, as the app makes one per launch: the acknowledgement lands beside it.
+    $dir = Join-Path $root ([Guid]::NewGuid())
+    [void][IO.Directory]::CreateDirectory($dir)
+    $path = Join-Path $dir 'request.json'
     [IO.File]::WriteAllText($path, ($request | ConvertTo-Json -Depth 4), (New-Object Text.UTF8Encoding $false))
-    return @{ Path = $path; LaunchId = $request.launchId }
+    return @{ Path = $path; LaunchId = $request.launchId; Outcome = (Join-Path $dir 'outcome.json') }
 }
 function Run([hashtable]$request) {
     $output = & $powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Script -Request $request.Path
@@ -54,10 +57,24 @@ function Clear-Record { if (Test-Path $record) { Remove-Item $record } }
 function Check([string]$name, [bool]$ok, [string]$detail = '') {
     if ($ok) { Write-Host "ok   $name" } else { Write-Host "FAIL $name $detail"; $script:failures++ }
 }
+function Outcome([hashtable]$request) {
+    if (Test-Path $request.Outcome) { Get-Content $request.Outcome -Raw | ConvertFrom-Json } else { $null }
+}
+# What the app reads before it quits: `refused` (with the code) for anything stopped before the
+# installer started, `launched` for everything after.
+function Acknowledged([hashtable]$request, [int]$code) {
+    $outcome = Outcome $request
+    if (-not $outcome -or $outcome.kind -cne 'orrery-supervision-outcome') { return $false }
+    if ($code -ge 10 -and $code -le 14) { return $outcome.state -ceq 'refused' -and $outcome.code -eq $code }
+    return $outcome.state -ceq 'launched' -and $outcome.installerPid -gt 0
+}
 function Expect-NoRecord([string]$name, [hashtable]$patch, [int]$code) {
     Clear-Record
-    $exit = Run (Request $patch)
-    Check $name (($exit -eq $code) -and -not (Test-Path $record)) "(exit $exit, expected $code; record: $(Test-Path $record))"
+    $request = Request $patch
+    $exit = Run $request
+    $acknowledged = Acknowledged $request $code
+    Check $name (($exit -eq $code) -and -not (Test-Path $record) -and $acknowledged) `
+        "(exit $exit, expected $code; record: $(Test-Path $record); acknowledged: $acknowledged)"
 }
 function Children([int]$parent) {
     @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $parent")
@@ -71,7 +88,7 @@ try {
     $written = if (Test-Path $record) { Get-Content $record -Raw | ConvertFrom-Json } else { $null }
     $fields = if ($written) { @($written.PSObject.Properties | ForEach-Object { $_.Name }) -join ',' } else { '' }
     Check 'records a launch whose installer exited 0' (
-        $exit -eq 0 -and $written -and $written.launchId -eq $request.LaunchId -and $written.sha512 -ceq $digest -and
+        $exit -eq 0 -and (Acknowledged $request 0) -and $written -and $written.launchId -eq $request.LaunchId -and $written.sha512 -ceq $digest -and
         $written.size -eq $bytes.Length -and $written.exitCode -eq 0 -and $written.observer -ceq 'update-supervisor-v1' -and
         $written.kind -ceq 'orrery-install-completion' -and $written.completedAt -match '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$' -and
         $fields -ceq 'version,kind,launchId,appVersion,arch,sha512,size,exitCode,observer,completedAt'
@@ -112,7 +129,8 @@ try {
     while (-not (Children $supervisor.Id) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
     Children $supervisor.Id | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
     $supervisor.WaitForExit()
-    Check 'records nothing when the installer is killed mid-run' ($supervisor.ExitCode -eq 21 -and -not (Test-Path $record)) "(exit $($supervisor.ExitCode))"
+    Check 'records nothing when the installer is killed mid-run' (
+        $supervisor.ExitCode -eq 21 -and -not (Test-Path $record) -and (Acknowledged $request 21)) "(exit $($supervisor.ExitCode))"
 
     # The supervisor itself killed while the installer still runs: nobody saw it finish.
     Clear-Record
@@ -120,11 +138,15 @@ try {
     $supervisor = Start-Process $powershell -PassThru -WindowStyle Hidden -ArgumentList @(
         '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', "`"$Script`"", '-Request', "`"$($request.Path)`"")
     $deadline = (Get-Date).AddSeconds(20)
-    while (-not ($children = Children $supervisor.Id) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    # Killed after it acknowledged the launch: the app has quit, and nobody sees the end.
+    while (-not (($children = Children $supervisor.Id) -and (Test-Path $request.Outcome)) -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 200
+    }
     Stop-Process -Id $supervisor.Id -Force
     foreach ($child in $children) { try { (Get-Process -Id $child.ProcessId).WaitForExit() } catch { } }
     Start-Sleep -Seconds 1
-    Check 'records nothing when the supervisor is killed before the installer exits' (-not (Test-Path $record))
+    Check 'records nothing when the supervisor is killed before the installer exits' (
+        -not (Test-Path $record) -and (Acknowledged $request 0))
 
     # While the supervisor holds the installer, nothing can swap it.
     Clear-Record

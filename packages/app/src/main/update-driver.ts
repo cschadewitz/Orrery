@@ -88,9 +88,17 @@ export interface UpdateDriverOptions {
    * Hands an accepted launch to the update supervisor instead of electron-updater's own
    * detached spawn (#995): `update-supervisor.ts`, which observes the installer's exit and is
    * the only producer of installation completion records. Called only for a launch whose
-   * receipt was accepted before {@link BEFORE_LAUNCH_MS}, bounded by the same limit. True means
-   * the supervisor started and now owns the install, so the driver quits the app (`quit`);
-   * anything else installs the ordinary way and the update stays unproven.
+   * receipt was accepted before {@link BEFORE_LAUNCH_MS}. The handoff has one owner at a time:
+   *
+   * - `launched` (the supervisor acknowledged that the installer runs): the driver quits the app;
+   * - `refused` (nothing was launched): the driver installs the ordinary way, unproven;
+   * - `unknown`, or a failure after the spawn was issued: the installer may be running, so the
+   *   driver reports the outcome as unknown and never starts a second installer.
+   *
+   * If the call has not issued its spawn by {@link BEFORE_LAUNCH_MS}, the driver aborts `signal`
+   * (checked synchronously right before the spawn, so no supervisor can start afterwards) and
+   * falls back. Once `onSpawned` was called, the driver waits for the answer, which the
+   * supervisor module bounds itself.
    */
   supervise?: (launch: {
     launchId: string;
@@ -99,7 +107,9 @@ export interface UpdateDriverOptions {
     file: string;
     /** electron-updater's own NSIS arguments for a silent install. */
     arguments: string[];
-  }) => Promise<boolean>;
+    signal: AbortSignal;
+    onSpawned: () => void;
+  }) => Promise<"launched" | "refused" | "unknown">;
   /** Quits the app once the supervisor owns the install; required with `supervise`. */
   quit?: () => void;
 }
@@ -221,25 +231,41 @@ export function updateDriver(
             const quit = driverOptions.quit;
             // The arguments electron-updater's NsisUpdater.doInstall passes for a silent install.
             const args = ["--updated", "/S", ...(options.relaunch !== false ? ["--force-run"] : [])];
+            const handoff = new AbortController();
+            let spawned = false;
+            const pending = driverOptions
+              .supervise({
+                launchId: launch.launchId,
+                appVersion: launch.appVersion,
+                arch,
+                file: launch.file,
+                arguments: args,
+                signal: handoff.signal,
+                onSpawned: () => (spawned = true),
+              })
+              // A failure before the spawn launched nothing; after it, nobody can tell.
+              .catch(() => (spawned ? "unknown" : "refused"));
+            const late = Symbol("late");
             let supervisorTimer: ReturnType<typeof setTimeout> | undefined;
-            const supervised = await Promise.race([
-              driverOptions
-                .supervise({
-                  launchId: launch.launchId,
-                  appVersion: launch.appVersion,
-                  arch,
-                  file: launch.file,
-                  arguments: args,
-                })
-                .catch(() => false),
-              new Promise<false>((resolve) => (supervisorTimer = setTimeout(() => resolve(false), BEFORE_LAUNCH_MS))),
+            let outcome = await Promise.race([
+              pending,
+              new Promise<typeof late>(
+                (resolve) => (supervisorTimer = setTimeout(() => resolve(late), BEFORE_LAUNCH_MS)),
+              ),
             ]);
             clearTimeout(supervisorTimer);
-            if (supervised === true) {
+            if (outcome === late) {
+              // Revoke first: after this no supervisor can start. One already started owns the
+              // handoff until it answers.
+              handoff.abort();
+              outcome = spawned ? await pending : "refused";
+            }
+            if (outcome === "launched") {
               // The supervisor owns the installer now; this app only has to get out of its way.
               setImmediate(quit);
               return "launched";
             }
+            if (outcome !== "refused") throw new Error("Installer outcome is unknown");
           }
         } else controller.abort();
       }

@@ -8,9 +8,19 @@
  *
  * This module writes the request and a private copy of the script into a fresh directory,
  * `update-rollback/supervision/<launchId>/` (created exclusively, so a launch id is supervised
- * once), checks the copy against the bundled bytes, and starts the script detached. It never
- * decides anything about the outcome: a supervisor that fails to start, dies or times out writes
- * no record, and the update stays unproven.
+ * once), checks the copy against the bundled bytes, starts the script detached, and waits for
+ * its acknowledgement, `outcome.json` beside the request:
+ *
+ * - `launched`: the installer is running and the supervisor owns it; the app quits.
+ * - `refused`: the supervisor stopped before starting the installer (or PowerShell never
+ *   started, or the caller aborted before the spawn); nothing was launched, so the app may
+ *   install the ordinary way.
+ * - `unknown`: PowerShell started but neither answer came in time, or it exited without one.
+ *   The installer may be running; the app must not fall back to a second installer.
+ *
+ * The caller's `signal` is checked synchronously right before the one spawn call, so once the
+ * caller has aborted, no supervisor can start later. It decides nothing about the install's
+ * outcome: only the supervisor's completion record does.
  */
 import { spawn as nodeSpawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -61,10 +71,31 @@ export function systemPowerShell(systemRoot: string | undefined): string | undef
   return win32.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 }
 
+/** How long to wait for the supervisor's acknowledgement (hashing and signature checks included). */
+export const SUPERVISOR_ACK_MS = 120_000;
+
+/** The supervisor's acknowledgement, written once before (refused) or right after (launched) the start. */
+export const SupervisionOutcomeSchema = z.discriminatedUnion("state", [
+  z.strictObject({
+    version: z.literal(1),
+    kind: z.literal("orrery-supervision-outcome"),
+    state: z.literal("launched"),
+    installerPid: z.number().int().positive(),
+  }),
+  z.strictObject({
+    version: z.literal(1),
+    kind: z.literal("orrery-supervision-outcome"),
+    state: z.literal("refused"),
+    code: z.number().int().min(10).max(14),
+    reason: z.string(),
+  }),
+]);
+
+export type SupervisionResult = "launched" | "refused" | "unknown";
+
 /**
- * Writes the request and the script copy for one launch and starts the supervisor detached.
- * Resolves true once the process has started (the caller then quits), false when anything is
- * refused or fails; then the caller installs the ordinary way and the update stays unproven.
+ * Writes the request and the script copy for one launch, starts the supervisor detached and
+ * waits for its acknowledgement (see the module comment for the three results).
  */
 export async function startSupervisor(
   input: {
@@ -73,31 +104,42 @@ export async function startSupervisor(
     /** The bundled script (`process.resourcesPath` + {@link SUPERVISOR_RESOURCE}). */
     script: string;
     request: Omit<SupervisionRequest, "version" | "kind">;
+    /** Aborted by the caller's deadline; checked synchronously right before the spawn. */
+    signal?: AbortSignal;
+    /** Called synchronously when the spawn is issued; after it, only an answer settles the launch. */
+    onSpawned?: () => void;
   },
-  deps: SupervisorDeps = {},
-): Promise<boolean> {
+  deps: SupervisorDeps & { ackMs?: number; pollMs?: number } = {},
+): Promise<SupervisionResult> {
   const parsed = SupervisionRequestSchema.safeParse({
     version: 1,
     kind: "orrery-update-supervision",
     ...input.request,
   });
-  if (!parsed.success || !isAbsolute(input.root)) return false;
+  if (!parsed.success || !isAbsolute(input.root)) return "refused";
   const shell = systemPowerShell("systemRoot" in deps ? deps.systemRoot : process.env.SystemRoot);
-  if (!shell) return false;
+  if (!shell) return "refused";
   const request = parsed.data;
   const dir = join(input.root, request.launchId);
+  const copy = join(dir, "orrery-update-supervisor.ps1");
+  const requestFile = join(dir, "request.json");
   try {
     const script = await readFile(input.script);
     await mkdir(input.root, { recursive: true });
     await mkdir(dir); // exclusive: one supervision per launch id
-    const copy = join(dir, "orrery-update-supervisor.ps1");
-    const requestFile = join(dir, "request.json");
     await writeExclusive(copy, script);
     await writeExclusive(requestFile, Buffer.from(`${JSON.stringify(request, null, 2)}\n`));
     // The copy is what runs: it must be the bundled bytes.
     const digest = (bytes: Buffer) => createHash("sha512").update(bytes).digest("base64");
-    if (digest(await readFile(copy)) !== digest(script)) return false;
-    const child = (deps.spawn ?? nodeSpawn)(
+    if (digest(await readFile(copy)) !== digest(script)) return "refused";
+  } catch {
+    return "refused";
+  }
+  // No await between this check and the spawn: once the caller aborted, nothing starts.
+  if (input.signal?.aborted) return "refused";
+  let child: ReturnType<typeof nodeSpawn>;
+  try {
+    child = (deps.spawn ?? nodeSpawn)(
       shell,
       [
         "-NoLogo",
@@ -112,15 +154,57 @@ export async function startSupervisor(
       ],
       { detached: true, stdio: "ignore", windowsHide: true },
     );
-    const started = await new Promise<boolean>((resolve) => {
-      child.once("spawn", () => resolve(true));
-      child.once("error", () => resolve(false));
-    });
-    if (started) child.unref();
-    return started;
   } catch {
-    return false;
+    return "refused"; // spawn threw synchronously: no process exists
   }
+  input.onSpawned?.();
+  return awaitOutcome(child, join(dir, "outcome.json"), deps.ackMs ?? SUPERVISOR_ACK_MS, deps.pollMs ?? 100);
+}
+
+async function readOutcome(path: string): Promise<SupervisionResult | undefined> {
+  try {
+    const outcome = SupervisionOutcomeSchema.safeParse(JSON.parse(await readFile(path, "utf8")));
+    return outcome.success ? outcome.data.state : "unknown";
+  } catch (error) {
+    // Not there yet; a file that is there but does not parse is no answer either way.
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? undefined : "unknown";
+  }
+}
+
+function awaitOutcome(
+  child: ReturnType<typeof nodeSpawn>,
+  path: string,
+  ackMs: number,
+  pollMs: number,
+): Promise<SupervisionResult> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result: SupervisionResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadline);
+      clearTimeout(poller);
+      child.unref();
+      resolve(result);
+    };
+    // CreateProcess failed: PowerShell never ran, so nothing was launched.
+    child.once("error", () => finish("refused"));
+    child.once("exit", () => {
+      // It may have answered just before exiting; without an answer, nobody can tell.
+      void readOutcome(path).then((result) => finish(result ?? "unknown"));
+    });
+    let poller: ReturnType<typeof setTimeout> | undefined;
+    const poll = () => {
+      void readOutcome(path).then((result) => {
+        if (result) finish(result);
+        else if (!settled) poller = setTimeout(poll, pollMs);
+      });
+    };
+    poll();
+    const deadline = setTimeout(() => {
+      void readOutcome(path).then((result) => finish(result ?? "unknown"));
+    }, ackMs);
+  });
 }
 
 async function writeExclusive(path: string, bytes: Buffer): Promise<void> {
