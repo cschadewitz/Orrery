@@ -293,7 +293,7 @@ function Body({
       <StateView
         kind="error"
         title="This sign-in can't read agents"
-        body="The credential this connection uses does not allow reading the daemon's agents. Sign in as the owner: an SSH profile that is not read only does so on its next connect, or import an owner credential."
+        body="The credential this connection uses does not allow reading the daemon's agents. For your own server, set the SSH profile's Sign in as to Owner and connect again, or import an owner credential."
         action={{ label: "Try again", onClick: onRetry }}
       />
     );

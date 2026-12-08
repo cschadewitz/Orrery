@@ -117,7 +117,6 @@ import {
   credentialRefusal,
   dueForRenewal,
   issueCommand,
-  signInPreset,
   issuedFrom,
   principalFor,
   revokeCommand,
@@ -640,6 +639,7 @@ export class RemoteProfiles {
       ...(profile.serverCommand ? { serverCommand: profile.serverCommand } : {}),
       ...(profile.serverConfig ? { serverConfig: profile.serverConfig } : {}),
       ...(profile.readOnly ? { readOnly: true as const } : {}),
+      ...(profile.owner ? { owner: true as const } : {}),
       ...(profile.tailnet ? { tailnet: { node: profile.tailnet.node, name: profile.tailnet.name } } : {}),
       hasCredential: this.activeSlot(this.record(profile.id)) !== undefined,
       ...this.credentialView(profile.id),
@@ -696,6 +696,8 @@ export class RemoteProfiles {
     if (!parsed.success) throw new ConnectionRefusal(parsed.error.issues[0]?.message ?? "Invalid profile");
     const profiles = this.read();
     const { id: requested, ...fields } = parsed.data;
+    if (fields.readOnly && fields.owner)
+      throw new ConnectionRefusal("A profile signs in either read only or as the owner, not both.");
     if (fields.tailnet) {
       if (!tailnetEnabled(this.deps.tailnet?.features))
         throw new ConnectionRefusal(
@@ -728,7 +730,8 @@ export class RemoteProfiles {
       const otherIssue =
         existing.serverCommand !== profile.serverCommand ||
         existing.serverConfig !== profile.serverConfig ||
-        Boolean(existing.readOnly) !== Boolean(profile.readOnly);
+        Boolean(existing.readOnly) !== Boolean(profile.readOnly) ||
+        Boolean(existing.owner) !== Boolean(profile.owner);
       // The old credentials keep where they were issued, so they are revoked there, not here.
       if (otherServer || otherIssue) this.retireCredentials(id, otherServer ? "drop" : "keep");
       if (otherServer) {
@@ -1706,20 +1709,6 @@ export class RemoteProfiles {
       if (record?.current && record.current.workspaceId !== answer.workspaceId)
         throw credentialRefusal("wrong-workspace", profile);
       await this.revokeRetired(profile, run, keys);
-      // Issued with a narrower preset than the profile signs in with now (#1740): a credential
-      // from before 0.9.0 records none and was `client`, which cannot read the agents or the
-      // settings. Replaced with one of the profile's preset; while that fails, the current stays.
-      const issuedAs = record?.current?.preset ?? (profile.readOnly ? "viewer" : "client");
-      if (record?.current && issuedAs !== signInPreset(profile) && !record.next) {
-        try {
-          await this.stage(profile, run, keys);
-          await this.settleNext(profile, run, ask, keys);
-        } catch (error) {
-          console.warn(
-            `The credential of SSH profile ${id} could not be replaced with an owner-level one yet: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-      }
       return;
     }
     if (answer.verdict === "unknown") return;
@@ -1768,7 +1757,6 @@ export class RemoteProfiles {
       principal,
       ...(issued.expiresAt ? { expiresAt: issued.expiresAt } : {}),
       issuedAt: new Date(this.now()).toISOString(),
-      preset: signInPreset(profile),
     };
     const revision = this.revision(profile.id);
     try {

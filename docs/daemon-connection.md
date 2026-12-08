@@ -170,15 +170,15 @@ Once the tunnel's ssh has authenticated the server against its pin, the app runs
 Orrery's own command line there over the same kind of config-free ssh:
 
 ```
-<server command> auth issue desktop-<host name>-<installation id> --preset owner|viewer \
+<server command> auth issue desktop-<host name>-<installation id> --preset client|owner|viewer \
   --expires-at <now + 90 days> --label orrery-app-<profile> [--config <workspace config>] --json
 ```
 
-A **Read only** profile signs in with the `viewer` preset. Any other profile signs in with
-the `owner` preset (#1740): the app signs in over your own SSH login to the server, which can
-already issue an owner credential there, so a narrower one would protect nothing and only
-leave the Agents and Settings surfaces refused. A credential the app issued before 0.9.0 with
-the `client` preset is replaced with an owner one, once, on the next connect.
+The profile's **Sign in as** choice picks the preset. **Client**, the default, starts runs
+and steers only the runs it started. **Owner** can do everything, including the Agents and
+Settings surfaces, secrets and standing rules; it is only ever issued when you choose it, for
+your own server, for example during **Add a machine** (#1740). **Read only** uses `viewer`.
+Changing the choice replaces the credential on the next connect, and the old one is revoked.
 
 The principal names this installation of the app, which owns the runs it starts: the
 host name for people reading `orrery auth list`, plus an installation id made once and kept
