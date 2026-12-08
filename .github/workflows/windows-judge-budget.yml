@@ -1,0 +1,126 @@
+# Native NTFS acceptance for the plain-rule judge's Windows budget ledger (#701): on a real Windows volume,
+# as a standard (non-elevated) local user, through the packaged first-run boundary. The probe
+# (packages/daemon/native-probe/judge-budget-probe.ts) checks the ledger's layout and ACLs, reopening, refused
+# writes, and a crash/restart receipt: a child reserving in a loop is killed 20 times, and no acknowledged
+# reservation may disappear. The receipt is kept as an artifact. Nothing here turns the judge on.
+name: Windows judge budget (NTFS)
+
+on:
+  pull_request:
+    paths:
+      - packages/daemon/src/judge-budget.ts
+      - packages/daemon/native-probe/**
+      - packages/agents/src/review-judge/judge-budget.ts
+      - packages/agents/src/permission-file.ts
+      - packages/protocol/src/first-run-fence.ts
+      - packages/protocol/src/first-run-windows.ts
+      - packages/app/native/diagnostics/**
+      - packages/app/scripts/build-judge-budget-probe.js
+      - .github/workflows/windows-judge-budget.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-judge-budget-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ntfs:
+    name: judge budget ledger on NTFS as a standard user
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Build
+        run: pnpm exec tsc -b tsconfig.build.json
+
+      - name: Stage native addons for all requested Windows architectures
+        shell: bash
+        run: |
+          set -euo pipefail
+          node_version=$(node -p 'process.versions.node')
+          case "$node_version" in *[!0-9.]*|'') exit 1 ;; esac
+          headers_scratch=$(mktemp -d "$RUNNER_TEMP/orrery-win-native-headers.XXXXXX")
+          trap 'rm -rf -- "$headers_scratch"' EXIT
+          archive="node-v${node_version}-headers.tar.gz"
+          base="https://nodejs.org/download/release/v${node_version}"
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 30 --max-filesize 65536 \
+            "$base/SHASUMS256.txt" --output "$headers_scratch/SHASUMS256.txt"
+          for name in "$archive" win-x64/node.lib win-arm64/node.lib; do
+            mkdir -p "$headers_scratch/$(dirname "$name")"
+            curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 60 --max-filesize 16777216 \
+              "$base/$name" --output "$headers_scratch/$name"
+            CHECKSUM_ROOT="$headers_scratch" CHECKSUM_NAME="$name" python - <<'PY'
+          import hashlib, os, pathlib, re
+          root, name = pathlib.Path(os.environ["CHECKSUM_ROOT"]), os.environ["CHECKSUM_NAME"]
+          entries = [line[:64] for line in (root / "SHASUMS256.txt").read_text().splitlines()
+                     if re.fullmatch(r"[0-9a-f]{64}  " + re.escape(name), line)]
+          if len(entries) != 1 or hashlib.sha256((root / name).read_bytes()).hexdigest() != entries[0]:
+              raise SystemExit("Exact Node input checksum unavailable or mismatched")
+          PY
+          done
+          # GNU tar in Git Bash reads a drive-letter archive path as host:path.
+          # Use the verified archive's basename from its directory instead.
+          (cd "$headers_scratch" && tar -xzf "$archive")
+          for arch in x64 arm64; do
+            mkdir -p "$headers_scratch/node-v${node_version}/$arch"
+            cp "$headers_scratch/win-$arch/node.lib" "$headers_scratch/node-v${node_version}/$arch/node.lib"
+          done
+          node tools/packaged-windows/stage-native-addons.js --headers "$headers_scratch/node-v${node_version}"
+
+      # The probe and node itself go into a folder the standard user can read; it never runs
+      # anything from the checkout or the elevated runner's tool cache.
+      - name: Bundle the probe beside the packaged first-run boundary
+        run: |
+          set -euo pipefail
+          node packages/app/scripts/build-judge-budget-probe.js 'C:\orrery-probe'
+          cp "$(command -v node)" 'C:\orrery-probe\bin\node.exe'
+
+      - name: Run the judge budget ledger as a standard user and keep the receipt
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = 'orrery_probe'
+          $bytes = [byte[]]::new(24); [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+          $plain = 'Aa1!' + [Convert]::ToBase64String($bytes)
+          $secret = ConvertTo-SecureString $plain -AsPlainText -Force
+          New-LocalUser -Name $name -Password $secret -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
+          # Users only: never Administrators.
+          if (Get-LocalGroupMember -Group Administrators | Where-Object { $_.Name -like "*\$name" }) { throw 'probe user is an administrator' }
+          icacls 'C:\orrery-probe' /grant "${name}:(OI)(CI)RX" | Out-Null
+          $credential = [pscredential]::new($name, $secret)
+          $out = Join-Path $env:RUNNER_TEMP 'judge-budget-receipt.json'; $err = Join-Path $env:RUNNER_TEMP 'probe.err'
+          $process = Start-Process -FilePath 'C:\orrery-probe\bin\node.exe' -ArgumentList 'C:\orrery-probe\bin\probe.mjs' `
+            -Credential $credential -LoadUserProfile -WorkingDirectory 'C:\orrery-probe' -NoNewWindow -Wait -PassThru `
+            -RedirectStandardOutput $out -RedirectStandardError $err
+          Get-Content $out
+          Get-Content $err
+          if ($process.ExitCode -ne 0) { throw "probe failed with exit code $($process.ExitCode)" }
+
+      - name: Keep the receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: judge-budget-windows-receipt
+          path: ${{ runner.temp }}/judge-budget-receipt.json
+          if-no-files-found: warn
+          retention-days: 90
