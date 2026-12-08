@@ -121,10 +121,16 @@ closed *probation start* on its first launch.
   (`windows-signed.yml`) computes it over electron-builder's unpacked output after signing and
   appends it to each `latest-ARCH.yml` / `prerelease-ARCH.yml` as two flat keys,
   `orreryInstalledSha512` and `orreryInstalledFiles`
-  (`tools/packaged-windows/installed-identity.js`). The strict channel-file parsers before
-  publication (`release-assets.py`, `feed-watchdog.js`) allow both keys or neither. The update
-  test (`feed-update-e2e.yml`) checks that a real install of N, and of N+1 after the update,
-  is exactly the build its channel file describes. A download whose feed entry lacks the
+  (`tools/packaged-windows/installed-identity.js`). The signing controller runs from `main`
+  but may package an older release-line source, so it records only when the selected source
+  declares the producer contract in its own `release-compatibility.json`
+  (`feedMetadata.installedIdentity: 1`): such a source fails the build if recording fails, an
+  older one (for example v0.9.0-rc.1) keeps its channel files as before, and an unknown value
+  is refused. The strict channel-file parsers before publication (`release-assets.py`,
+  `feed-watchdog.js`) allow both keys or neither. The unsigned update test
+  (`feed-update-e2e.yml`) checks the byte layout: a real install of N, and of N+1 after the
+  update, is exactly the build its channel file describes. Proof on an exact signed install is
+  separate, and a prerequisite of rollback activation. A download whose feed entry lacks the
   identity gets no record.
 - *Launch receipt.* Right before launching the installer, the old app hashes the exact file
   it runs and writes `launch-receipts/<version>-<arch>.<launchId>.json`, bound to that pending

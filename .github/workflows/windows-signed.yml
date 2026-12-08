@@ -433,11 +433,23 @@ jobs:
       # #995: which files the installer lays down, as the app recomputes it over its install
       # directory, appended to each channel file as two flat keys the app records with the
       # download's provenance. Computed over the unpacked output after signing, so the bytes
-      # are the shipped ones; feed-update-e2e.yml checks that an installed build matches.
+      # are the shipped ones. This controller runs from main but packages the selected
+      # source, which may be an older release line: the source's own release-compatibility.json
+      # says whether it carries the producer contract (`feedMetadata.installedIdentity: 1`).
+      # A source that declares it must record (any failure fails the build); one that does not
+      # (e.g. v0.9.0-rc.1) keeps its channel files exactly as before; anything else is refused.
       - name: Record the installed identity in the channel files
         shell: bash
         run: |
           set -euo pipefail
+          capability=$(node -p 'String(require("./release-compatibility.json").feedMetadata?.installedIdentity ?? "none")')
+          case "$capability" in
+            none)
+              echo "The source declares no installed identity: channel files keep their existing layout."
+              exit 0 ;;
+            1) ;;
+            *) echo "::error::Unknown feedMetadata.installedIdentity '$capability' in the source"; exit 1 ;;
+          esac
           for arch in x64 arm64; do
             node tools/packaged-windows/installed-identity.js record --release "packages/app/dist/release/$arch" --arch "$arch"
           done
