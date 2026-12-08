@@ -1,8 +1,9 @@
 /**
  * #947: a lock left by a power cut on Windows. Windows has no Linux boot id, so a token names the
- * Windows boot counter (`BootId`) and a tag of `MachineGuid` + host name instead. A holder from an
+ * kernel's boot identifier and a tag of `MachineGuid` + host name instead, both from the
+ * first-run boundary's native addon. A holder from an
  * earlier start of this machine is cleared; anything less still fails closed, as on Linux (#1197).
- * Runs on every platform: the registry reads are replaced and `process.platform` reads "win32".
+ * Runs on every platform: the native reader is replaced and `process.platform` reads "win32".
  */
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
@@ -10,26 +11,31 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const registry = vi.hoisted(() => ({
+const native = vi.hoisted((): { bootId?: number; guid?: string } => ({
   bootId: 0x2a,
   guid: "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
 }));
-vi.mock("../src/windows-boot.js", () => ({
-  windowsBootId: () => registry.bootId,
-  windowsMachineGuid: () => registry.guid,
+/** A boot as the kernel names it: a GUID, here numbered so tests can say earlier and this. */
+const bootGuid = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+vi.mock("@orrery/protocol/first-run-fence", () => ({
+  windowsBoot: () => {
+    // The addon refuses, rather than guesses, when it cannot read either.
+    if (native.bootId === undefined || native.guid === undefined) throw new Error("Windows first-run boot unavailable");
+    return { bootId: bootGuid(native.bootId), machine: native.guid };
+  },
 }));
 
 const realPlatform = process.platform;
 const tagOf = (guid: string) => createHash("sha256").update(`${guid}\n${hostname()}`).digest("hex").slice(0, 16);
-const bootName = (id: number) => id.toString(16).padStart(32, "0");
+const bootName = (id: number) => bootGuid(id).replace(/-/g, "");
 const THIS_MACHINE = tagOf("3f2504e0-4f89-11d3-9a0c-0305e82c3301");
 const OTHER_MACHINE = tagOf("00000000-0000-4000-8000-000000000947");
 const dirs: string[] = [];
 
 beforeEach(() => {
   vi.resetModules();
-  registry.bootId = 0x2a;
-  registry.guid = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
+  native.bootId = 0x2a;
+  native.guid = "3f2504e0-4f89-11d3-9a0c-0305e82c3301";
   Object.defineProperty(process, "platform", { value: "win32" });
 });
 afterEach(async () => {
@@ -74,12 +80,12 @@ describe("a lock left by a power cut on Windows", () => {
     await expect(takes(await leftBy(holder(), undefined))).rejects.toMatchObject(refused);
   });
 
-  it("fails closed when Windows' BootId or MachineGuid cannot be read", async () => {
-    registry.bootId = undefined;
+  it("fails closed when the boot identifier or MachineGuid cannot be read natively", async () => {
+    native.bootId = undefined;
     await expect(takes(await leftBy("", 0x29))).rejects.toMatchObject(refused);
     vi.resetModules();
-    registry.bootId = 0x2a;
-    registry.guid = undefined;
+    native.bootId = 0x2a;
+    native.guid = undefined;
     await expect(takes(await leftBy("", 0x29))).rejects.toMatchObject(refused);
   });
 

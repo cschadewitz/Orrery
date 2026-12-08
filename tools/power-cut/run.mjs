@@ -291,8 +291,17 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
     save();
     if (i % 10 === 0 || i === states.length - 1)
       log(
-        `${i + 1}/${states.length} ${state.name}: ${result.phase ?? "?"} ${result.outcome ?? "?"} ${(result.slots ?? []).join(",")}`,
+        `${i + 1}/${states.length} ${state.name}: ${result.phase ?? "?"} ${result.outcome ?? "?"} ${(result.slots ?? []).join(",")} lock=${result.lock?.before ?? "?"}`,
       );
+  }
+  // The empty-directory case on purpose, on the last state (rare in a replay): must be refused.
+  if (vm.running()) {
+    const checked = await ssh.ps("orrery", probe(`empty-lock ${GUEST_EXPECTED}`), { timeout: 180_000 });
+    report.emptyLock = lastJson(checked.stdout) ?? {
+      failures: [`no result (exit ${checked.status}): ${checked.stdout} ${checked.stderr}`],
+    };
+    log("empty lock", report.emptyLock);
+    save();
   }
 });
 closeSync(logFd);
@@ -309,6 +318,17 @@ const coverage = {
   "marker on disk, before the new format's writes": count((r) => r.phase === "marked" && !r.newWrites),
   "marker on disk, new format's writes on disk": count((r) => r.phase === "marked" && r.newWrites),
 };
+// The lock receipt (#947 review): states whose cut left the format lock held by the interrupted
+// start, and what the next start did with it. At least one such lock must have been recovered.
+const lockReceipt = {
+  recovered: results
+    .filter((r) => ["token", "torn"].includes(r.lock?.before) && !r.failures?.length && r.lock?.after === "none")
+    .map((r) => ({ state: r.state, kind: r.lock.before, entries: r.lock.entries, outcome: r.outcome })),
+  emptyInReplay: results
+    .filter((r) => r.lock?.before === "empty")
+    .map((r) => ({ state: r.state, outcome: r.outcome, failed: !!r.failures?.length })),
+  emptyOnPurpose: report.emptyLock ?? { failures: ["not run"] },
+};
 const outcomes = {};
 for (const r of results) outcomes[r.outcome ?? "none"] = (outcomes[r.outcome ?? "none"] ?? 0) + 1;
 const failed = results.filter((r) => r.failures?.length);
@@ -316,6 +336,8 @@ const warned = results.filter((r) => r.warnings?.length);
 const missing = Object.entries(coverage)
   .filter(([name, n]) => n === 0 && name !== "old store, slots blank")
   .map(([name]) => name);
+if (!lockReceipt.recovered.length) missing.push("a format lock left by the interrupted start, recovered");
+const emptyLockFailed = !!lockReceipt.emptyOnPurpose.failures?.length;
 Object.assign(report, {
   finishedAt: new Date().toISOString(),
   coverage,
@@ -323,6 +345,7 @@ Object.assign(report, {
   failed: failed.length,
   warned: warned.length,
   missing,
+  lockReceipt,
   results,
 });
 save();
@@ -343,6 +366,12 @@ const lines = [
   ...Object.entries(outcomes).map(([name, n]) => `| ${name} | ${n} |`),
   "",
   ...(missing.length ? [`**Not reached:** ${missing.join("; ")}.`, ""] : []),
+  "**Format lock left by the cut** (empty directories are refused, never reclaimed):",
+  "",
+  `- Held by the interrupted start and recovered by the next start: ${lockReceipt.recovered.length} states (${["token", "torn"].map((k) => `${lockReceipt.recovered.filter((r) => r.kind === k).length} ${k}`).join(", ")}).`,
+  `- Empty directory reached by a cut: ${lockReceipt.emptyInReplay.length} states, ${lockReceipt.emptyInReplay.filter((r) => r.outcome === "refused-empty-lock" && !r.failed).length} refused safely.`,
+  `- Empty directory made on purpose: ${lockReceipt.emptyOnPurpose.failures?.length ? `FAILED: ${lockReceipt.emptyOnPurpose.failures.join("; ")}` : `refused (${lockReceipt.emptyOnPurpose.outcome}) and left as it was`}.`,
+  "",
   ...(report.incomplete ? [`**Incomplete:** ${report.incomplete}.`, ""] : []),
   ...failed.slice(0, 20).map((r) => `- FAIL \`${r.state}\`: ${r.failures.join("; ")}`),
   ...warned.slice(0, 10).map((r) => `- warning \`${r.state}\`: ${r.warnings.join("; ")}`),
@@ -351,7 +380,7 @@ writeFileSync(join(work, "summary.md"), lines.join("\n") + "\n");
 if (process.env.GITHUB_STEP_SUMMARY)
   writeFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n", { flag: "a" });
 process.stdout.write(lines.join("\n") + "\n");
-if (failed.length || missing.length || report.incomplete) process.exitCode = 1;
+if (failed.length || missing.length || report.incomplete || emptyLockFailed) process.exitCode = 1;
 if (!existsSync(join(work, "report.json")) || statSync(join(work, "report.json")).size === 0) process.exitCode = 1;
 // Nothing else should keep the process alive; make sure of it.
 process.exit(process.exitCode ?? 0);

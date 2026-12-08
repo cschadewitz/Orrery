@@ -40,9 +40,17 @@ repository: no cost):
 - **S3.** A slot is used only after a real restart: checked in prepare (refused) and workload
   (carried).
 
+- **Locks.** A format lock the cut left held by the interrupted start (its owner token, readable
+  or torn) is cleared by the next start, which then succeeds and releases it. An **empty** lock
+  directory (a cut between `mkdir` and the token's publication) names no boot, so it must be
+  refused with `STORE_LOCK_TIMEOUT` and left as it was, with the store untouched; it is never
+  reclaimed. Each state records the lock before and after the next start, and the report's lock
+  receipt lists them. Because a cut rarely lands between those two steps, the probe also makes an
+  empty lock directory on purpose on the last state and checks the refusal.
+
 The run also fails when no state reached one of the carryover's phases (archive partly written;
 archive complete but no marker; marker on disk; marker and new writes on disk), since it would
-then prove too little.
+then prove too little, or when no state recovered a lock left by the interrupted start.
 
 ## Limits
 
@@ -50,6 +58,10 @@ then prove too little.
   more; no software test can cover that.
 - Writes are atomic per 512-byte sector here (torn sectors are not simulated).
 - BitLocker, OneDrive-redirected folders and vendor storage drivers are not covered.
+- `Format-Volume` leaves a new volume's root owned by `NETWORK SERVICE`, which the first-run
+  boundary refuses as an untrusted ancestor owner. The harness sets the root's owner to
+  Administrators after formatting. That is a setup step, not a relaxation of the boundary: a
+  freshly formatted data drive in real use is refused the same way until its owner is fixed.
 
 ## Running it
 

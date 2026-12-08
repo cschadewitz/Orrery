@@ -45,14 +45,24 @@ machine (a digest of `/etc/machine-id` and the hostname):
 `owner.<pid>.<boot id>-<machine tag>-<uuid>.json`. The name survives a power loss that leaves
 the token's contents empty, so a torn token is cleared when its name records **this machine**
 in another boot. One whose name names another machine, or no machine, is not: a different boot
-id alone says only that the holder was not this boot. On Windows (#947) the boot is Windows' boot
-counter `BootId`, which Windows increases on every start, written as 32 hex digits, and the
-machine tag is a digest of `MachineGuid` and the hostname; Windows tokens record no liveness
-domain, so a readable token is judged by its name the same way as a torn one. Without a
-readable `BootId` and `MachineGuid` the lock fails closed as before. Only positive boot identity
-counts: wall-clock timestamps are never compared with the boot time, because a clock corrected
-forward would make a live holder look older than the boot. So an empty lock directory, a torn
-token whose name does not record this machine and another boot, and any lock on a platform without boot identity (neither Linux nor Windows) still fail
+id alone says only that the holder was not this boot. On Windows (#947) the boot is the
+kernel's boot identifier (a GUID, new on every start) and the machine tag is a digest of
+`MachineGuid` and the hostname. Both are read by the first-run boundary's native addon (a
+kernel query and the registry API, no child process or search path). Windows tokens record no
+liveness domain, so a readable token is judged by its name the same way as a torn one. When the
+addon cannot establish either value, recovery from an earlier start is unavailable and the lock
+fails closed as before.
+
+An **empty lock directory** is never cleared, on any platform. A power cut between creating
+the directory and publishing the owner token leaves one, and nothing in it says which boot made
+it. The next start then times out with `STORE_LOCK_TIMEOUT` and the directory is left as it is,
+for a person to clear by the steps below. The Windows power-cut test checks both cases: a token
+left by the interrupted start is cleared, and an empty directory is refused.
+
+Only positive boot identity counts: wall-clock timestamps are never compared with the boot
+time, because a clock corrected forward would make a live holder look older than the boot. So
+an empty lock directory, a torn token whose name does not record this machine and another
+boot, and any lock on a platform without boot identity (neither Linux nor Windows) still fail
 closed. Locks taken with `recovery: "provable"` (the config file's lock) keep the stricter rule
 and are never cleared this way.
 

@@ -5,7 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { OrreryError } from "@orrery/core";
-import { windowsBootId, windowsMachineGuid } from "./windows-boot.js";
+import { windowsBoot } from "@orrery/protocol/first-run-fence";
 
 export interface FileLockOptions {
   /** Retained for compatibility; a live or unknown owner is never broken by age. */
@@ -56,21 +56,31 @@ function bootOf(domain: unknown): string | null {
   return match ? match[1]!.toLowerCase() : null;
 }
 
-let windowsBootCache: string | null | undefined;
+let windowsCache: { boot: string; machine: string } | null | undefined;
 /**
- * This boot, as 32 hex digits for a token's name, or null where none is established. On Linux
- * the kernel boot id of the liveness domain; on Windows the boot counter `BootId`, which Windows
- * increases on every start (#947: a power cut during a carryover left the format lock held on
- * every next start, because Windows had no boot identity here and the lock failed closed).
+ * Windows' identity of this start and this machine, from the first-run boundary's native addon
+ * (no child process, no search path): the kernel's boot identifier GUID, new on every start, and
+ * `MachineGuid` read with the registry API. Null when the addon cannot establish either, and
+ * recovery from an earlier start is then unavailable (#947 review).
+ */
+function windowsIdentity(): { boot: string; machine: string } | null {
+  if (windowsCache !== undefined) return windowsCache;
+  try {
+    const { bootId, machine } = windowsBoot();
+    return (windowsCache = { boot: bootId.replace(/-/g, "").toLowerCase(), machine });
+  } catch {
+    return (windowsCache = null);
+  }
+}
+
+/**
+ * This boot, as 32 hex digits for a token's name, or null where none is established: on Linux
+ * the kernel boot id of the liveness domain, on Windows the kernel's boot identifier (#947: a
+ * power cut during a carryover left the format lock held on every next start, because Windows
+ * had no boot identity here and the lock failed closed).
  */
 function bootTag(): string | null {
-  if (process.platform === "win32") {
-    if (windowsBootCache === undefined) {
-      const id = windowsBootId();
-      windowsBootCache = id === undefined ? null : id.toString(16).padStart(32, "0");
-    }
-    return windowsBootCache;
-  }
+  if (process.platform === "win32") return windowsIdentity()?.boot ?? null;
   return bootOf(livenessDomain())?.replace(/-/g, "") ?? null;
 }
 
@@ -78,13 +88,13 @@ let machineCache: string | null | undefined;
 /**
  * This machine, for a token's name: 16 hex digits of a digest of its id and the host name, or
  * null where there is no id. The id is `/etc/machine-id` on Linux (the systemd machine id) and
- * `MachineGuid` on Windows, both stable across boots. A torn token keeps only its name, and the
+ * `MachineGuid` on Windows (read natively, see `windowsIdentity`), both stable across boots. A torn token keeps only its name, and the
  * name is all that can say the holder was this machine.
  */
 export function machineTag(): string | null {
   if (machineCache !== undefined) return machineCache;
   let id: string | undefined;
-  if (process.platform === "win32") id = windowsMachineGuid();
+  if (process.platform === "win32") id = windowsIdentity()?.machine;
   else if (process.platform === "linux") {
     try {
       id = readFileSync("/etc/machine-id", "utf8").trim();

@@ -26,6 +26,7 @@
  * directory and file copied is verified owner-only afterwards (#897).
  */
 import { createHash, randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { createReadStream } from "node:fs";
 import { chmod, lstat, mkdir, open, readdir, readFile, rename, rm, utimes } from "node:fs/promises";
 import { join } from "node:path";
@@ -66,8 +67,21 @@ const SlotIdentitySchema = z.object({
 });
 export type SlotIdentity = z.infer<typeof SlotIdentitySchema>;
 
+const BOOT_ID_KEY = "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management\\PrefetchParameters";
 /** Windows' boot counter (`BootId`), or `undefined` when it cannot be read: no slot is then usable. */
-export { windowsBootId } from "./windows-boot.js";
+export function windowsBootId(): number | undefined {
+  try {
+    const text = execFileSync("reg", ["query", BOOT_ID_KEY, "/v", "BootId"], {
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: 10_000,
+    });
+    const match = /BootId\s+REG_DWORD\s+0x([0-9a-f]+)/i.exec(text);
+    return match ? Number.parseInt(match[1]!, 16) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** The desktop updater's handoff record (`@orrery/protocol/update-handoff`, #897). */
 export const STORE_UPDATE_HANDOFF_FILE = "update-handoff.json";

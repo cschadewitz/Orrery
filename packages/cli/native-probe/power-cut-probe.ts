@@ -27,7 +27,7 @@
  */
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { open, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { windowsDirectory, windowsPrivateChild } from "@orrery/protocol/first-run-fence";
@@ -133,6 +133,7 @@ const carry = (store: string, boot: number | undefined) =>
     (error: unknown) => ({
       ok: false as const,
       reason: error instanceof StoreFormatError ? (error.details as { reason?: string })?.reason : undefined,
+      code: (error as { code?: unknown } | null)?.code,
       message: String(error),
     }),
   );
@@ -285,6 +286,20 @@ async function workload(expected: Expected) {
   return failures;
 }
 
+/**
+ * The format lock as the cut left it: none, a token from the interrupted start (readable or torn,
+ * by its size), an empty directory (a cut between `mkdir` and the token's publication), or
+ * anything else. Recorded before and after the next start, for the lock receipt (#947 review).
+ */
+function lockState(store: string) {
+  const lock = join(store, STORE_FORMAT_LOCK);
+  if (!existsSync(lock)) return { kind: "none" as const, entries: [] as [string, number][] };
+  const entries = readdirSync(lock).map((n): [string, number] => [n, statSync(join(lock, n)).size]);
+  const only = entries.length === 1 && /^owner\.\d+\..+\.json$/.test(entries[0]![0]) ? entries[0]! : undefined;
+  const kind = !entries.length ? "empty" : !only ? "other" : only[1] > 0 ? "token" : "torn";
+  return { kind, entries } as const;
+}
+
 async function verify(expected: Expected) {
   const failures: string[] = [];
   const warnings: string[] = [];
@@ -320,7 +335,9 @@ async function verify(expected: Expected) {
 
   // The next start, as it would run: the carryover again, with this boot's real BootId.
   const boot = windowsBootId();
+  const lockBefore = lockState(store);
   const result = await carry(store, boot);
+  const lockAfter = lockState(store);
   const after = await markerState(store);
   const slotsAfter = await Promise.all(expected.slots.map((path) => slotState(path, expected)));
   // A complete archive is never rewritten.
@@ -353,6 +370,13 @@ async function verify(expected: Expected) {
           `after the next start the marker names ${after.marker.backup}, which is not a complete backup of the old store`,
         );
     }
+  } else if (lockBefore.kind === "empty" && result.code === "STORE_LOCK_TIMEOUT") {
+    // An empty lock directory says nothing about who made it: it must be refused, not reclaimed,
+    // and left exactly as it was, with the store untouched.
+    outcome = "refused-empty-lock";
+    if (lockAfter.kind !== "empty") failures.push(`the empty format lock became ${lockAfter.kind}`);
+    if (JSON.stringify(after.marker) !== JSON.stringify(before.marker))
+      failures.push("the marker changed although the start was refused");
   } else {
     outcome = result.reason ?? "error";
     if (result.reason === "INTERRUPTED") {
@@ -369,9 +393,13 @@ async function verify(expected: Expected) {
         );
     }
   }
+  if (lockBefore.kind === "empty" && result.ok) failures.push("the next start reclaimed an empty format lock");
+  if (result.ok && lockAfter.kind !== "none")
+    failures.push(`the next start succeeded but left the format lock ${JSON.stringify(lockAfter.entries)}`);
   print({
     command: "verify",
     phase,
+    lock: { before: lockBefore.kind, entries: lockBefore.entries, after: lockAfter.kind },
     oldIntact,
     newWrites,
     slots: slots.map((s) => (s.kind === "archive" ? `archive(${s.matchesOld ? "old" : "MISMATCH"})` : s.kind)),
@@ -380,6 +408,41 @@ async function verify(expected: Expected) {
     failures,
     warnings,
   });
+  return failures;
+}
+
+/**
+ * The empty-directory case on purpose (#947 review): a cut between `mkdir` and the token's
+ * publication is rare in a replay, so it is also made by hand, on the last replayed state. The
+ * next start must refuse with STORE_LOCK_TIMEOUT and leave the directory and the store as they
+ * were; then the probe, which made it, removes it.
+ */
+async function emptyLock(expected: Expected) {
+  const failures: string[] = [];
+  const store = expected.store;
+  const lock = join(store, STORE_FORMAT_LOCK);
+  if (existsSync(lock)) failures.push(`a format lock is already there: ${JSON.stringify(lockState(store).entries)}`);
+  else {
+    const before = await markerState(store);
+    mkdirSync(lock);
+    const started = Date.now();
+    const result = await carry(store, windowsBootId());
+    const after = lockState(store);
+    if (result.ok) failures.push(`the next start reclaimed an empty format lock: ${JSON.stringify(result.outcome)}`);
+    else if (result.code !== "STORE_LOCK_TIMEOUT") failures.push(`refused, but not by the lock: ${result.message}`);
+    if (after.kind !== "empty") failures.push(`the empty format lock became ${after.kind}`);
+    if (JSON.stringify((await markerState(store)).marker) !== JSON.stringify(before.marker))
+      failures.push("the marker changed although the start was refused");
+    if (after.kind === "empty") rmdirSync(lock);
+    print({
+      command: "empty-lock",
+      outcome: result.ok ? "reclaimed" : (result.code ?? result.reason ?? "error"),
+      ms: Date.now() - started,
+      failures,
+    });
+    return failures;
+  }
+  print({ command: "empty-lock", outcome: "not-run", failures });
   return failures;
 }
 
@@ -402,9 +465,11 @@ const failures =
       ? await workload(load(args[0]!))
       : command === "verify"
         ? await verify(load(args[0]!))
-        : (() => {
-            throw new Error(
-              "usage: power-cut-probe prepare <workspace> <expected.json> | workload <expected.json> | verify <expected.json>",
-            );
-          })();
+        : command === "empty-lock"
+          ? await emptyLock(load(args[0]!))
+          : (() => {
+              throw new Error(
+                "usage: power-cut-probe prepare <workspace> <expected.json> | workload <expected.json> | verify <expected.json> | empty-lock <expected.json>",
+              );
+            })();
 process.exitCode = failures.length ? 1 : 0;

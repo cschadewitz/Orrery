@@ -16,6 +16,7 @@
   ],
   "dependencies": {
     "@orrery/core": "workspace:*",
+    "@orrery/protocol": "workspace:*",
     "zod": "^4.6.7"
   }
 }
