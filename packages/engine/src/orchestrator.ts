@@ -676,7 +676,8 @@ export class Orchestrator {
    * answers undefined for no cap: asked before each agent step of a consolidation run, or of a
    * run below one, with the consolidation's own run. The step is capped at the reservation
    * (`limits.maxBudgetUsd`, the lower cap holding), refused before it starts when nothing is
-   * left, and refused for an agent that cannot enforce a cap. The reservation is released when
+   * left, and refused for an agent that cannot enforce a cap. It throws to refuse the step
+   * outright, as for a consolidation turned off since it was admitted. The reservation is released when
    * the step lets its session go, or at once when no session opened. Set by `orrery serve` with
    * consolidation wired.
    */

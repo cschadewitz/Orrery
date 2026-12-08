@@ -126,6 +126,8 @@ interface Turn {
   then?: "answer" | "cap" | "crash";
   /** Wait for this before answering. */
   hold?: Promise<void>;
+  /** Run this when the prompt arrives. */
+  meanwhile?: () => void;
 }
 
 async function fixture(turns: Turn[], settings: Partial<MemoryConsolidationSettings>, driver = true) {
@@ -203,6 +205,7 @@ async function fixture(turns: Turn[], settings: Partial<MemoryConsolidationSetti
               costUsd: cap + 0.05,
             });
           }
+          turn.meanwhile?.();
           if (turn.hold) await turn.hold;
           if (turn.then === "crash") throw new OrreryError("AGENT_TRANSPORT", "agent keeper: the process went away");
           const path = parseDeliverablesBlock(text)[0]?.path;
@@ -223,14 +226,18 @@ async function fixture(turns: Turn[], settings: Partial<MemoryConsolidationSetti
     stores,
     logger,
     place: () => memorySessionPlace(WORKSPACE),
-    settings: () => ({
-      workflow: "memory-consolidate",
-      agent: "keeper",
-      evidenceChars: 24_000,
-      admission: "ask" as const,
-      promotion: MEMORY_PROMOTION_DEFAULTS,
-      ...settings,
-    }),
+    // `off: true` on the settings turns consolidation off (or pauses learning) in the live config.
+    settings: () =>
+      (settings as { off?: boolean }).off
+        ? undefined
+        : {
+            workflow: "memory-consolidate",
+            agent: "keeper",
+            evidenceChars: 24_000,
+            admission: "ask" as const,
+            promotion: MEMORY_PROMOTION_DEFAULTS,
+            ...settings,
+          },
     launch: async ({ workflowId, vars, overrides }) => {
       const runId = await orchestrator.startRun({ workflowId, vars, ...(overrides ? { overrides } : {}) });
       launched.push(runId);
@@ -540,6 +547,38 @@ describe("a reservation released while what is left is read (#1402 review)", () 
     (await second)!.release();
     // From then on the record counts what it spent, once.
     expect((await ask("st_3"))!.maxBudgetUsd).toBeCloseTo(0.3, 10);
+  });
+});
+
+describe("a consolidation turned off after it was admitted (#1402 review)", () => {
+  it("opens no further agent: off is refused, never run without the cap", async () => {
+    const settings: Partial<MemoryConsolidationSettings> & { off?: boolean } = { maxBudgetUsd: 0.5 };
+    // The owner turns consolidation off (or pauses learning) while the first step runs.
+    const f = await fixture([{ reports: 0.1, meanwhile: () => (settings.off = true) }, { reports: 0.1 }], settings);
+    const { request } = await endedRequest(f.stores);
+    f.workflows.register(
+      parseWorkflow(`
+id: consolidate-two
+name: Two capped steps in a row
+version: "1"
+start: s
+nodes:
+  s: { type: start }
+  a: { type: agent, agent: { id: keeper }, prompt: "a" }
+  b: { type: agent, agent: { id: keeper }, prompt: "b" }
+  e: { type: end }
+edges: [{ from: s, to: a }, { from: a, to: b }, { from: b, to: e }]
+`),
+    );
+    const runId = await f.orchestrator.startRun({
+      workflowId: "consolidate-two",
+      vars: { consolidation: { requestId: request.id, runId: request.programRunId, maxBudgetUsd: 0.5 } },
+    });
+    const state = await f.orchestrator.run(runId);
+    expect(state.run.status).toBe("failed");
+    expect(f.caps()).toEqual([0.5]);
+    const b = Object.values(state.steps).find((step) => step.nodeId === "b")!;
+    expect(b.error).toMatchObject({ code: "NOT_SUPPORTED", details: { reason: "consolidation-off" } });
   });
 });
 

@@ -606,8 +606,9 @@ export class MemoryConsolidator {
   /**
    * What the consolidation run `runId` may still spend (#1402), for the orchestrator's
    * `consolidationBudget`: the request's per-request cap less what its consolidations have spent,
-   * this run's earlier sessions included. Undefined with no cap, or for a run that is no
-   * consolidation (its nodes refuse it anyway).
+   * this run's earlier sessions included, reserved for the step. Undefined when no cap is
+   * configured; refused when consolidation is off or learning is paused, so a step admitted
+   * before that never runs uncapped.
    */
   readonly budget = async (consolidation: {
     runId: string;
@@ -617,7 +618,17 @@ export class MemoryConsolidator {
   }): Promise<{ maxBudgetUsd: number; release: () => void } | undefined> => {
     const settings = this.options.settings(consolidation.admitted);
     const requestId = (consolidation.launch as { requestId?: unknown } | undefined)?.requestId;
-    if (!settings || typeof requestId !== "string") return undefined;
+    // A consolidation that may no longer run (turned off, learning paused, or a launch that names
+    // no request) gets no agent at all: never one without its cap.
+    if (!settings)
+      throw new OrreryError(
+        "NOT_SUPPORTED",
+        "memory consolidation is off or learning is paused, so this consolidation starts no agent",
+        { reason: "consolidation-off" },
+      );
+    if (typeof requestId !== "string")
+      throw new OrreryError("RUN_STATE", "this consolidation names no request, so it starts no agent");
+    // No cap configured: the step runs as any other.
     // One reservation at a time per request: what is left is computed and taken under the lock,
     // so two steps never both get the same allowance.
     return this.locked(requestId, async () => {
