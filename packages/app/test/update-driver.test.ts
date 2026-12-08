@@ -288,13 +288,18 @@ it.each(["recorded", "throws", "hangs", "no-download"] as const)(
       const driver = updateDriver(true, "win32", "x64", { beforeLaunch })!;
       await driver.check();
       if (kind !== "no-download") await driver.download(() => undefined);
-      void driver.install();
+      void driver.install(kind === "recorded" ? { goBackRecordId: "0b6f8a54-6d3e-4f0a-9c2b-7e1d5a3c9f10" } : undefined);
       await vi.advanceTimersByTimeAsync(kind === "hangs" ? BEFORE_LAUNCH_MS : 0);
       if (kind === "no-download") {
         expect(beforeLaunch).not.toHaveBeenCalled();
         expect(order).toEqual(["launch"]);
       } else {
-        expect(beforeLaunch).toHaveBeenCalledExactlyOnceWith({ appVersion: "0.9.1", arch: "x64", file });
+        expect(beforeLaunch).toHaveBeenCalledExactlyOnceWith({
+          appVersion: "0.9.1",
+          arch: "x64",
+          file,
+          ...(kind === "recorded" ? { goBackRecordId: "0b6f8a54-6d3e-4f0a-9c2b-7e1d5a3c9f10" } : {}),
+        });
         // A failing or slow receipt never stops the install.
         expect(order).toEqual(["receipt", "launch"]);
       }

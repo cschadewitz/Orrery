@@ -15,6 +15,10 @@
  *   says the same). `release-compatibility.json` carries the same block, and a test holds the
  *   two equal.
  */
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { lstat, readdir } from "node:fs/promises";
+import { join } from "node:path";
 import { featureEnabled, type FeatureContext } from "@orrery/core";
 import { z } from "zod";
 
@@ -91,4 +95,66 @@ export function rollbackCompatible(contract: RollbackContract, predecessor: Roll
       entry.appStateEpoch === state.data.appStateEpoch &&
       entry.electronMajor === state.data.electronMajor,
   );
+}
+
+/**
+ * The **installed identity** of a Windows build (#995 stage 3): what the release pipeline says its
+ * installer lays down, and what the installed app recomputes over its own install directory.
+ * Evidence of *which build is installed*, never of whether a given installer invocation
+ * completed.
+ *
+ * Canonical manifest: every regular file under the directory, by its path relative to it with
+ * `/` separators, sorted by code unit, as `<path>\0<sha512 hex>\n`. The uninstaller NSIS
+ * generates at install time (`Uninstall <product>.exe` at the top level) is left out, since a
+ * build's unpacked output cannot contain it. The identity is the SHA-512 (base64) of the
+ * manifest, with the file count. A link or any other non-regular entry makes the directory
+ * unidentifiable (undefined): nothing is followed.
+ */
+export interface InstalledIdentity {
+  sha512: string;
+  files: number;
+}
+
+export const InstalledIdentitySchema = z.strictObject({
+  sha512: z.string().regex(/^[A-Za-z0-9+/]{86}==$/),
+  files: z.number().int().positive(),
+});
+
+const GENERATED_AT_INSTALL = /^Uninstall [^/]*\.exe$/i;
+
+/** Builds the canonical manifest text from relative paths and their SHA-512 (hex). */
+export function installedManifest(entries: ReadonlyArray<{ path: string; sha512: string }>): string {
+  const kept = entries.filter((entry) => !GENERATED_AT_INSTALL.test(entry.path));
+  const sorted = [...kept].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  for (let index = 1; index < sorted.length; index++)
+    if (sorted[index]!.path === sorted[index - 1]!.path) throw new Error("duplicate path in manifest");
+  return sorted.map((entry) => `${entry.path}\0${entry.sha512}\n`).join("");
+}
+
+/** The installed identity of `directory`, or undefined when it holds anything but regular files and folders. */
+export async function installedIdentity(directory: string): Promise<InstalledIdentity | undefined> {
+  const entries: { path: string; sha512: string }[] = [];
+  const walk = async (relative: string): Promise<boolean> => {
+    for (const entry of await readdir(join(directory, relative), { withFileTypes: true })) {
+      const path = relative ? `${relative}/${entry.name}` : entry.name;
+      const info = await lstat(join(directory, path));
+      if (info.isDirectory()) {
+        if (!(await walk(path))) return false;
+      } else if (info.isFile()) {
+        const hash = createHash("sha512");
+        for await (const chunk of createReadStream(join(directory, path))) hash.update(chunk as Buffer);
+        entries.push({ path, sha512: hash.digest("hex") });
+      } else return false;
+    }
+    return true;
+  };
+  try {
+    if (!(await walk(""))) return undefined;
+  } catch {
+    return undefined;
+  }
+  const manifest = installedManifest(entries);
+  const files = manifest ? manifest.split("\n").length - 1 : 0;
+  if (!files) return undefined;
+  return { sha512: createHash("sha512").update(manifest, "utf8").digest("base64"), files };
 }

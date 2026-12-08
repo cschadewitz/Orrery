@@ -19,10 +19,13 @@ let dirs: { provenance: string; launches: string; completions: string };
 let installer: string;
 let digest: string;
 const at = (iso: string) => () => new Date(iso);
-const download = (patch: Record<string, string> = {}) => ({
+/** What the release pipeline says the 0.9.1 installer lays down. */
+const identity = { sha512: createHash("sha512").update("0.9.1 manifest").digest("base64"), files: 120 };
+const download = (patch: Record<string, unknown> = {}) => ({
   appVersion: "0.9.1",
   arch: "x64",
   sha512: digest,
+  installedIdentity: identity as unknown,
   feedUrl: "https://feed.example/ring/latest-x64.yml",
   file: installer,
   ...patch,
@@ -54,6 +57,7 @@ describe("installer provenance (#995)", () => {
       sha512: digest,
       size: "synthetic installer bytes".length,
       origin: "https://feed.example",
+      installedIdentity: identity,
       state: "pending",
       recordedAt: "2026-12-07T16:00:00.000Z",
     });
@@ -75,11 +79,13 @@ describe("installer provenance (#995)", () => {
     ["a malformed digest", { sha512: "abc" }],
     ["a feed that is not HTTPS", { feedUrl: "http://feed.example/" }],
     ["a feed URL with a credential", { feedUrl: "https://user:secret@feed.example/" }],
+    ["metadata without an installed identity", { installedIdentity: undefined }],
+    ["a malformed installed identity", { installedIdentity: { sha512: "x", files: 0 } }],
   ])("refuses %s", async (_name, patch) => {
     expect(await recordVerifiedDownload(records, download(patch))).toBe("refused");
   });
 
-  const running = { appVersion: "0.9.1", arch: "x64" };
+  const running = { appVersion: "0.9.1", arch: "x64", installed: identity };
   const launchFile = () => join(root, "launch-receipts", "0.9.1-x64.json");
   const completionFile = () => join(root, "install-completions", "0.9.1-x64.json");
   /** The old app's launch receipt for the exact file it launched. */
@@ -119,6 +125,26 @@ describe("installer provenance (#995)", () => {
     await launched();
     // Same version, same arch, healthy, matching launch digest: still only a launch attempt.
     expect(await promoteKnownGood(dirs, running)).toBeUndefined();
+    expect(await readProvenance(records, "0.9.1", "x64")).toMatchObject({ state: "pending" });
+  });
+
+  it("stays pending when the installed files match and the launch receipt exists, but that invocation never completed", async () => {
+    await recordVerifiedDownload(records, download());
+    await launched();
+    // Matching bytes could already have been there: identity is not completion.
+    expect(await promoteKnownGood(dirs, running)).toBeUndefined();
+    expect(await readProvenance(records, "0.9.1", "x64")).toMatchObject({ state: "pending" });
+  });
+
+  it.each([
+    ["not identifiable", undefined],
+    ["another build", { sha512: createHash("sha512").update("other").digest("base64"), files: 120 }],
+    ["a different file count", { ...identity, files: 121 }],
+  ])("stays pending when the running install is %s, even with a completion", async (_name, installed) => {
+    await recordVerifiedDownload(records, download());
+    await launched();
+    completed();
+    expect(await promoteKnownGood(dirs, { ...running, installed })).toBeUndefined();
     expect(await readProvenance(records, "0.9.1", "x64")).toMatchObject({ state: "pending" });
   });
 
@@ -163,8 +189,16 @@ describe("installer provenance (#995)", () => {
     await recordVerifiedDownload(records, download());
     expect(await recordLaunchReceipt(dirs, { ...launch, from: "../x" })).toBe("refused");
     expect(await recordLaunchReceipt(dirs, { ...launch, file: join(root, "missing.exe") })).toBe("refused");
+    expect(await recordLaunchReceipt(dirs, { ...launch, goBackRecordId: "not-a-uuid" })).toBe("refused");
     expect(await recordLaunchReceipt(dirs, launch)).toBe("recorded");
-    expect(await recordLaunchReceipt(dirs, launch)).toBe("unchanged");
+    const first = JSON.parse(readFileSync(launchFile(), "utf8"));
+    expect(first.goBackRecordId).toBeUndefined();
+    // A second launch of the same bytes is a new launch: a fresh id, naming the record prepared for it.
+    const record = "0b6f8a54-6d3e-4f0a-9c2b-7e1d5a3c9f10";
+    expect(await recordLaunchReceipt(dirs, { ...launch, goBackRecordId: record })).toBe("recorded");
+    const second = JSON.parse(readFileSync(launchFile(), "utf8"));
+    expect(second.launchId).not.toBe(first.launchId);
+    expect(second.goBackRecordId).toBe(record);
     writeFileSync(installer, "swapped after the download was verified");
     expect(await recordLaunchReceipt(dirs, launch)).toBe("refused");
   });

@@ -68,7 +68,13 @@ export interface UpdateDriverOptions {
    * Called with the verified installer right before it is launched (#995): the launch receipt.
    * Bounded and best effort: a failure or a slow call never stops the install.
    */
-  beforeLaunch?: (launch: { appVersion: string; arch: string; file: string }) => Promise<unknown>;
+  beforeLaunch?: (launch: {
+    appVersion: string;
+    arch: string;
+    file: string;
+    /** The go-back record prepared in time for this install (#995), if any. */
+    goBackRecordId?: string;
+  }) => Promise<unknown>;
 }
 
 /** How long `beforeLaunch` may take before the install goes ahead without it. */
@@ -83,7 +89,9 @@ export function updateDriver(
   if (!packaged || platform !== "win32" || !["x64", "arm64"].includes(arch)) return undefined;
   let updater: InstanceType<typeof electronUpdater.NsisUpdater> | undefined;
   let feedUrl = "";
-  let offered: { version: string; files?: readonly { url: string; sha512: string }[] } | undefined;
+  let offered:
+    | { version: string; files?: readonly { url: string; sha512: string }[]; orreryInstalledIdentity?: unknown }
+    | undefined;
   let downloaded: { appVersion: string; file: string } | undefined;
   const get = () => {
     if (updater) return updater;
@@ -136,7 +144,14 @@ export function updateDriver(
       if (offered && entry && file.length === 1) downloaded = { appVersion: offered.version, file: file[0]! };
       if (driverOptions.onVerifiedDownload && offered && entry && file.length === 1)
         await driverOptions
-          .onVerifiedDownload({ appVersion: offered.version, arch, sha512: entry.sha512, feedUrl, file: file[0]! })
+          .onVerifiedDownload({
+            appVersion: offered.version,
+            arch,
+            sha512: entry.sha512,
+            installedIdentity: offered.orreryInstalledIdentity,
+            feedUrl,
+            file: file[0]!,
+          })
           .catch(() => undefined);
     },
     async install(options = {}) {
@@ -148,7 +163,11 @@ export function updateDriver(
         return "not-launched";
       }
       if (driverOptions.beforeLaunch && downloaded) {
-        const launch = { ...downloaded, arch };
+        const launch = {
+          ...downloaded,
+          arch,
+          ...(options.goBackRecordId ? { goBackRecordId: options.goBackRecordId } : {}),
+        };
         let timer: ReturnType<typeof setTimeout> | undefined;
         await Promise.race([
           driverOptions.beforeLaunch(launch).catch(() => undefined),

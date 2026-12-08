@@ -28,6 +28,7 @@ import { createReadStream } from "node:fs";
 import { mkdir, open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
+import { InstalledIdentitySchema, type InstalledIdentity } from "@orrery/protocol/update-go-back";
 
 /** The directory under `<userData>/update-rollback` that holds the records. */
 export const PROVENANCE_DIR = "provenance";
@@ -50,6 +51,11 @@ export const InstallerProvenanceSchema = z.strictObject({
   size: z.number().int().positive(),
   /** The feed's origin (no path, no credential): where the authenticated metadata came from. */
   origin: z.url().refine((value) => new URL(value).origin === value, "origin only"),
+  /**
+   * What the release pipeline says this installer lays down (`orreryInstalledIdentity` in the same
+   * authenticated `latest-ARCH.yml` entry): evidence of which build is installed (#995 stage 3).
+   */
+  installedIdentity: InstalledIdentitySchema,
   state: z.enum(["pending", "known-good"]),
   recordedAt: z.iso.datetime(),
   knownGoodAt: z.iso.datetime().optional(),
@@ -62,6 +68,8 @@ export interface VerifiedDownload {
   arch: string;
   /** The SHA-512 the authenticated feed metadata gave for the file. */
   sha512: string;
+  /** `orreryInstalledIdentity` from the same metadata; a download without it records nothing. */
+  installedIdentity?: unknown;
   /** The feed URL the metadata came from; only its origin is kept. */
   feedUrl: string;
   /** The file electron-updater downloaded and verified. */
@@ -142,7 +150,9 @@ export async function recordVerifiedDownload(
 ): Promise<RecordOutcome> {
   const parsedArch = arch.safeParse(download.arch);
   const parsedVersion = versionText.safeParse(download.appVersion);
-  if (!parsedArch.success || !parsedVersion.success || !sha512.safeParse(download.sha512).success) return "refused";
+  const identity = InstalledIdentitySchema.safeParse(download.installedIdentity);
+  if (!parsedArch.success || !parsedVersion.success || !sha512.safeParse(download.sha512).success || !identity.success)
+    return "refused";
   let origin: string;
   try {
     const url = new URL(download.feedUrl);
@@ -155,7 +165,12 @@ export async function recordVerifiedDownload(
   const { size } = await stat(download.file);
   const existing = await readProvenance(dir, download.appVersion, download.arch);
   if (existing?.state === "known-good")
-    return existing.sha512 === download.sha512 && existing.size === size ? "unchanged" : "refused";
+    return existing.sha512 === download.sha512 &&
+      existing.size === size &&
+      existing.installedIdentity.sha512 === identity.data.sha512 &&
+      existing.installedIdentity.files === identity.data.files
+      ? "unchanged"
+      : "refused";
   const record: InstallerProvenance = {
     version: 1,
     kind: "orrery-installer-provenance",
@@ -164,6 +179,7 @@ export async function recordVerifiedDownload(
     sha512: download.sha512,
     size,
     origin,
+    installedIdentity: identity.data,
     state: "pending",
     recordedAt: now().toISOString(),
   };
@@ -194,6 +210,12 @@ export const LaunchReceiptSchema = z.strictObject({
   size: z.number().int().positive(),
   /** The version that launched it. */
   from: versionText,
+  /**
+   * The go-back record whose preparation resolved before the updater's deadline (#995): the
+   * only evidence that a record was finished before the deadline and before this launch.
+   * Absent: no record counts for this launch, however and whenever one was written.
+   */
+  goBackRecordId: z.uuid().optional(),
   createdAt: z.iso.datetime(),
 });
 export type LaunchReceipt = z.infer<typeof LaunchReceiptSchema>;
@@ -235,16 +257,19 @@ async function readRecord<T extends { appVersion: string; arch: string }>(
 /**
  * Written by the old app right before it launches the installer for `appVersion`: hashes the
  * exact file it is about to run and binds it to that version's pending provenance, under a new
- * launch id. Refused (nothing written) when there is no provenance, the file's bytes are not the
- * provenance's, or a receipt for the same version and arch already names other bytes. Launch
- * evidence only (see {@link LaunchReceiptSchema}). Not wired yet (#995 stage 2).
+ * launch id. Each launch replaces the previous receipt for the same bytes with a fresh id, so a
+ * receipt only ever speaks for the latest launch. Refused (nothing written) when there is no
+ * provenance, the file's bytes are not the provenance's, or a receipt for the same version and
+ * arch names other bytes. Launch
+ * evidence only (see {@link LaunchReceiptSchema}).
  */
 export async function recordLaunchReceipt(
   dirs: { provenance: string; launches: string },
-  launch: { appVersion: string; arch: string; file: string; from: string },
+  launch: { appVersion: string; arch: string; file: string; from: string; goBackRecordId?: string },
   now: () => Date = () => new Date(),
 ): Promise<RecordOutcome> {
   if (!versionText.safeParse(launch.from).success) return "refused";
+  if (launch.goBackRecordId !== undefined && !z.uuid().safeParse(launch.goBackRecordId).success) return "refused";
   const provenance = await readProvenance(dirs.provenance, launch.appVersion, launch.arch);
   if (!provenance) return "refused";
   const digest = await fileSha512(launch.file).catch(() => undefined);
@@ -254,7 +279,8 @@ export async function recordLaunchReceipt(
   );
   if (digest !== provenance.sha512 || size !== provenance.size) return "refused";
   const existing = await readRecord(LaunchReceiptSchema, dirs.launches, launch.appVersion, launch.arch);
-  if (existing) return existing.sha512 === digest && existing.size === size ? "unchanged" : "refused";
+  // Each launch gets its own receipt and id; one for other bytes is never replaced.
+  if (existing && (existing.sha512 !== digest || existing.size !== size)) return "refused";
   const receipt: LaunchReceipt = {
     version: 1,
     kind: "orrery-launch-receipt",
@@ -264,6 +290,7 @@ export async function recordLaunchReceipt(
     sha512: digest,
     size,
     from: launch.from,
+    ...(launch.goBackRecordId ? { goBackRecordId: launch.goBackRecordId } : {}),
     createdAt: now().toISOString(),
   };
   await writeAtomically(
@@ -282,6 +309,8 @@ export async function recordLaunchReceipt(
  *
  * - the pending provenance (the authenticated feed metadata the download was verified against);
  * - the launch receipt the old app wrote for the exact file it launched;
+ * - the running app's installed identity, equal to the one the same metadata gave (which build
+ *   is installed; never proof that an invocation completed);
  * - an installation completion record for that launch ({@link InstallCompletionSchema}).
  *
  * Nothing writes completion records yet, so this fails closed: the record stays pending, the
@@ -289,12 +318,24 @@ export async function recordLaunchReceipt(
  */
 export async function promoteKnownGood(
   dirs: { provenance: string; launches: string; completions: string },
-  running: { appVersion: string; arch: string },
+  running: {
+    appVersion: string;
+    arch: string;
+    /** `installedIdentity` recomputed over the running app's install directory. */
+    installed: InstalledIdentity | undefined;
+  },
   now: () => Date = () => new Date(),
 ): Promise<InstallerProvenance | undefined> {
   const existing = await readProvenance(dirs.provenance, running.appVersion, running.arch);
   if (!existing) return undefined;
   if (existing.state === "known-good") return existing;
+  // Which build is installed: the running files must be the release's own.
+  if (
+    !running.installed ||
+    running.installed.sha512 !== existing.installedIdentity.sha512 ||
+    running.installed.files !== existing.installedIdentity.files
+  )
+    return undefined;
   const launch = await readRecord(LaunchReceiptSchema, dirs.launches, running.appVersion, running.arch);
   const completion = await readRecord(InstallCompletionSchema, dirs.completions, running.appVersion, running.arch);
   if (
