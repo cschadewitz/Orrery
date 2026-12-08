@@ -76,8 +76,9 @@ function Expect-NoRecord([string]$name, [hashtable]$patch, [int]$code) {
     Check $name (($exit -eq $code) -and -not (Test-Path $record) -and $acknowledged) `
         "(exit $exit, expected $code; record: $(Test-Path $record); acknowledged: $acknowledged)"
 }
+# The stand-in installer the supervisor started; not the console host Windows gives it too.
 function Children([int]$parent) {
-    @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $parent")
+    @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $parent AND Name = 'Orrery-0.9.1-win-x64.exe'")
 }
 
 try {

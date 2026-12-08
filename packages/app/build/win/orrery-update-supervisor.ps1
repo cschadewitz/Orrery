@@ -136,7 +136,8 @@ try {
     $temporary = Join-Path $req.completions ".$($req.launchId).tmp"
     $file = [IO.File]::Open($temporary, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
     try { $file.Write($bytes, 0, $bytes.Length); $file.Flush($true) } finally { $file.Dispose() }
-    if ([IO.File]::Exists($target)) { [IO.File]::Replace($temporary, $target, $null) }
+    # [NullString]: a plain $null reaches .NET as an empty string, which Replace refuses as a path.
+    if ([IO.File]::Exists($target)) { [IO.File]::Replace($temporary, $target, [NullString]::Value) }
     else { [IO.File]::Move($temporary, $target) }
 } catch { Stop-With 30 "the completion record could not be written: $($_.Exception.Message)" }
 Stop-With 0 "recorded the completion of launch $($req.launchId)"
