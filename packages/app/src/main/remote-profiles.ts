@@ -18,6 +18,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import type { Duplex } from "node:stream";
 import { hostname as osHostname } from "node:os";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { ServerPathSchema } from "@orrery/protocol";
 import {
@@ -134,6 +135,36 @@ import {
 } from "./remote-credentials.js";
 
 const ProfilesFileSchema = z.object({ version: z.literal(1), profiles: z.array(ConnectionProfileSchema) }).strict();
+
+/**
+ * Which profiles sign in as the owner (#1740), kept beside `profiles.json` rather than in it:
+ * an app from before the choice reads that file with a strict schema and would drop every
+ * profile over one unknown field. Each entry is bound to the profile as it was when the choice
+ * was made (`ownerBinding`): a profile an older app edited, or removed and made again under the
+ * same id, is no longer the owner one, and signs in as a client.
+ */
+const SignInFileSchema = z
+  .object({
+    version: z.literal(1),
+    owner: z.array(z.object({ id: z.string(), binding: z.string().regex(/^[0-9a-f]{64}$/) }).strict()).max(256),
+  })
+  .strict();
+
+/** The profile, every field but the choice itself, as the owner choice is bound to it. */
+function ownerBinding(profile: ConnectionProfile): string {
+  const { owner: _owner, ...rest } = profile;
+  return createHash("sha256").update(JSON.stringify(rest)).digest("hex");
+}
+
+/**
+ * Where an owner profile's credential record is kept (#1740): under a key of its own, which no
+ * profile id can be (`profileIdFor` never makes two dashes in a row), so an older app never
+ * signs in with an owner token as a client profile. Its record still parses there, so the
+ * older app's sweep keeps the slot it names.
+ */
+const OWNER_RECORD_SUFFIX = "--owner";
+/** The longest profile id whose owner record key still fits a record name. */
+const OWNER_ID_MAX = 63 - OWNER_RECORD_SUFFIX.length;
 
 /**
  * The server updater a person entered and approved for a profile (#879): where it is, and the
@@ -347,7 +378,9 @@ export class RemoteProfiles {
   private readonly vault: CredentialSlots;
   /** Before #875 an imported token sat in `credentials/<id>.credential`: moved into the vault on first use. */
   private readonly legacy: CredentialSlots;
-  private readonly records: CredentialRecords;
+  /** The profile's record under the key its sign-in choice keeps it at (`recordKey`). */
+  private readonly records: Pick<CredentialRecords, "read" | "write" | "remove" | "referencedSlots">;
+  private readonly store: CredentialRecords;
   private readonly tunnels = new Map<string, SharedTunnel>();
   /** One credential setup at a time per profile: concurrent connects share it. */
   private readonly setups = new Map<string, Promise<void>>();
@@ -380,7 +413,14 @@ export class RemoteProfiles {
   constructor(private readonly deps: RemoteProfilesDeps) {
     this.vault = new CredentialSlots(join(deps.dir, "credentials", "vault"), deps.cipher, deps.platform);
     this.legacy = new CredentialSlots(join(deps.dir, "credentials"), deps.cipher, deps.platform);
-    this.records = new CredentialRecords(join(deps.dir, "credentials"), deps.beforeRecordWrite);
+    const store = new CredentialRecords(join(deps.dir, "credentials"), deps.beforeRecordWrite);
+    this.store = store;
+    this.records = {
+      read: (id) => store.read(this.recordKey(id)),
+      write: (id, record) => store.write(this.recordKey(id), record),
+      remove: (id) => store.remove(this.recordKey(id)),
+      referencedSlots: () => store.referencedSlots(),
+    };
     this.sweep();
   }
 
@@ -531,6 +571,50 @@ export class RemoteProfiles {
   private get file(): string {
     return join(this.deps.dir, "profiles.json");
   }
+  private get signInFile(): string {
+    return join(this.deps.dir, "profile-sign-in.json");
+  }
+  private ownerChoices(): Map<string, string> {
+    try {
+      const parsed = SignInFileSchema.safeParse(JSON.parse(readFileSync(this.signInFile, "utf8")));
+      if (parsed.success) return new Map(parsed.data.owner.map((entry) => [entry.id, entry.binding]));
+    } catch {
+      // None yet, or unreadable: no profile signs in as the owner.
+    }
+    return new Map();
+  }
+
+  /** The key the profile's credential record is kept under: its own id, or its owner key. */
+  private recordKey(id: string): string {
+    return this.get(id)?.owner ? `${id}${OWNER_RECORD_SUFFIX}` : id;
+  }
+
+  /**
+   * Bring what the profile's other record key holds under the one it uses now (#1740): after
+   * the sign-in choice changed, or after an older app signed a profile it saw as a client in
+   * under the plain key. Orrery's credentials there go to the list still to revoke; an import
+   * comes along if the profile has none here. Nothing in the other record is ever signed in with.
+   */
+  private absorbOtherRecord(id: string): void {
+    const here = this.recordKey(id);
+    const otherKey = here === id ? `${id}${OWNER_RECORD_SUFFIX}` : id;
+    if (otherKey.length > 63) return;
+    const other = this.store.read(otherKey);
+    if (!other) return;
+    const record = this.record(id);
+    const retired = [...(record?.retired ?? []), ...this.retiredWith(other, other.current, other.next)].slice(-64);
+    const takeImport = other.imported && !record?.current && !record?.imported;
+    const merged: CredentialRecord = {
+      ...(record ?? { version: 1 as const }),
+      ...(retired.length ? { retired } : {}),
+      ...(takeImport ? { imported: other.imported } : {}),
+    };
+    this.store.write(here, merged);
+    this.store.remove(otherKey);
+    for (const slot of [other.current?.slot, other.next?.slot, takeImport ? undefined : other.imported?.slot])
+      if (slot) this.vault.remove(slot);
+    this.changed(id);
+  }
   private get approvalsFile(): string {
     return join(this.deps.dir, "server-updaters.json");
   }
@@ -604,7 +688,12 @@ export class RemoteProfiles {
     }
     try {
       const parsed = ProfilesFileSchema.safeParse(JSON.parse(text));
-      if (parsed.success) return parsed.data.profiles;
+      if (parsed.success) {
+        const owners = this.ownerChoices();
+        return parsed.data.profiles.map(({ owner: _owner, ...profile }) =>
+          owners.get(profile.id) === ownerBinding(profile) ? { ...profile, owner: true } : profile,
+        );
+      }
     } catch {
       // Fall through: an unreadable file is no profiles, never a crash.
     }
@@ -612,11 +701,23 @@ export class RemoteProfiles {
     return [];
   }
 
+  /**
+   * `profiles.json` stays in the format every earlier app reads; the owner choice goes beside
+   * it (#1740). Written profiles first: interrupted between the two, a profile just made the
+   * owner is still a client, and one just made a client loses the choice with its binding.
+   */
   private write(profiles: ConnectionProfile[]): void {
     mkdirSync(this.deps.dir, { recursive: true });
+    const plain = profiles.map(({ owner: _owner, ...profile }) => profile);
     const tmp = `${this.file}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify({ version: 1, profiles }, null, 2)}\n`);
+    writeFileSync(tmp, `${JSON.stringify({ version: 1, profiles: plain }, null, 2)}\n`);
     renameSync(tmp, this.file);
+    const owner = profiles
+      .filter((profile) => profile.owner)
+      .map((profile) => ({ id: profile.id, binding: ownerBinding(profile) }));
+    const signIn = `${this.signInFile}.${process.pid}.tmp`;
+    writeFileSync(signIn, `${JSON.stringify({ version: 1, owner }, null, 2)}\n`);
+    renameSync(signIn, this.signInFile);
   }
 
   private view(profile: ConnectionProfile): RemoteProfileView {
@@ -707,6 +808,10 @@ export class RemoteProfiles {
         throw new ConnectionRefusal("A machine on your tailnet is reached directly, without a jump host.");
     }
     const id = requested ?? profileIdFor(fields.name, new Set(profiles.map((p) => p.id)));
+    if (fields.owner && id.length > OWNER_ID_MAX)
+      throw new ConnectionRefusal(
+        "That profile's id is too long to sign in as the owner. Add it again under a shorter name.",
+      );
     const existing = profiles.find((p) => p.id === id);
     if (requested && !existing) throw new ConnectionRefusal("That profile no longer exists.");
     if (existing) this.assertIdle(id, "editing");
@@ -742,7 +847,10 @@ export class RemoteProfiles {
       this.bump(id);
     }
     this.write(existing ? profiles.map((p) => (p.id === id ? profile : p)) : [...profiles, profile]);
-    return this.view(profile);
+    // The sign-in choice changed: what the old record key held, already retired above, moves
+    // under the new one, to be revoked from there.
+    if (existing && Boolean(existing.owner) !== Boolean(profile.owner)) this.absorbOtherRecord(id);
+    return this.view(this.get(id) ?? profile);
   }
 
   /**
@@ -807,6 +915,8 @@ export class RemoteProfiles {
     this.removing.add(id);
     this.bump(id);
     try {
+      // A credential an older app issued under the other record key is revoked too.
+      this.absorbOtherRecord(id);
       this.retireCredentials(id, "drop");
       // Through a tunnel sealed with exactly the keys the credentials were issued through.
       const keys = this.hostKeys(profile);
@@ -1645,6 +1755,8 @@ export class RemoteProfiles {
     const keys = shared.tunnel.pinnedKeys;
     if (keys === undefined || keys !== this.hostKeys(profile))
       throw new ConnectionRefusal("The server's pinned host key changed while connecting. Connect again.");
+    // A client credential an older app issued for an owner profile, or the reverse: revoked below.
+    this.absorbOtherRecord(id);
     const bound = this.record(id);
     if (
       (bound?.current && bound.current.target.hostKeys !== keys) ||

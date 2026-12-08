@@ -12,6 +12,7 @@ import {
   tunnelKeyIdentity,
   TunnelRefusal,
   CredentialStorageUnavailable,
+  ConnectionProfileSchema,
   type SecretCipher,
   type SshTunnel,
   type RemoteResult,
@@ -1056,7 +1057,7 @@ describe("automatic sign-in (#875)", () => {
   });
 
   it("signs in as the owner only once the person opts in, replacing the client credential (#1740)", async () => {
-    const { profiles, server } = store();
+    const { dir, profiles, server } = store();
     profiles.save({ name: "Lab", destination: "lab" });
     await (await profiles.open("lab")).release();
     const [client] = server.live();
@@ -1074,8 +1075,116 @@ describe("automatic sign-in (#875)", () => {
     profiles.save({ id: "lab", name: "Lab", destination: "lab" });
     await (await profiles.open("lab")).release();
     const [back] = server.live();
+    expect(readdirSync(join(dir, "credentials")).filter((n) => n.endsWith(".json"))).toEqual(["lab.json"]);
     expect(server.credentials.get(back!)!.preset).toBe("client");
     expect(server.credentials.get(owner!)!.revoked).toBe(true);
+  });
+
+  describe("an app from before the owner choice (0.9.0-rc.1) on the same files (#1740)", () => {
+    /** RC1's profiles file: the same strict profile schema, with no `owner` field. */
+    const Rc1ProfilesFile = z
+      .object({ version: z.literal(1), profiles: z.array(ConnectionProfileSchema.omit({ owner: true }).strict()) })
+      .strict();
+    /** RC1's record names: a profile id, then `.json`. */
+    const rc1RecordName = /^([a-z0-9][a-z0-9-]{0,62})\.json$/;
+
+    /** Another instance over the same files: the app reopened. */
+    const reopen = (dir: string, server: FakeServer) => ({
+      profiles: new RemoteProfiles({
+        dir,
+        cipher,
+        hostname: "Casey's PC",
+        tunnel: (options) =>
+          new FakeTunnel(options, Promise.resolve("http://127.0.0.1:41000"), undefined, server) as unknown as SshTunnel,
+        verify: async (_connect, _url, token) => server.answer(token),
+      }),
+    });
+
+    it("keeps every profile readable, and never hands the owner token to a client sign-in", async () => {
+      const { dir, profiles, server } = store();
+      profiles.save({ name: "Lab", destination: "lab", owner: true });
+      profiles.save({ name: "Build", destination: "build" });
+      await (await profiles.open("lab")).release();
+      await (await profiles.open("build")).release();
+      const ownerToken = [...server.credentials.values()].find((c) => c.preset === "owner")!.token;
+
+      // RC1 reads the whole list, both profiles, with its own strict schema.
+      const file = Rc1ProfilesFile.parse(JSON.parse(readFileSync(join(dir, "profiles.json"), "utf8")));
+      expect(file.profiles.map((p) => p.id)).toEqual(["lab", "build"]);
+      // Under the name RC1 would read for "lab" there is no record; the owner one is under a name
+      // no profile id has, still a valid record name, so RC1's sweep keeps its slot.
+      const names = readdirSync(join(dir, "credentials")).filter((n) => n.endsWith(".json"));
+      expect(names.sort()).toEqual(["build.json", "lab--owner.json"]);
+      for (const name of names) expect(name).toMatch(rc1RecordName);
+
+      // The older app sees "lab" as a client profile: its record name for it holds nothing, so
+      // it issues a client credential and records it there, as RC1's sign-in does.
+      const issued = server.run([
+        "orrery",
+        "auth",
+        "issue",
+        "desktop-casey-s-pc-older",
+        "--preset",
+        "client",
+        "--expires-at",
+        "2027-03-01T00:00:00.000Z",
+        "--label",
+        "orrery-app-lab",
+        "--json",
+      ]);
+      const { token: rc1Token, credential } = JSON.parse(issued.stdout) as {
+        token: string;
+        credential: { id: string };
+      };
+      const rc1Client = credential.id;
+      expect(rc1Token).not.toBe(ownerToken);
+      const ownerRecord = JSON.parse(
+        readFileSync(join(dir, "credentials", "lab--owner.json"), "utf8"),
+      ) as CredentialRecord;
+      const slot = "rc1clientslot0000000";
+      await new CredentialSlots(join(dir, "credentials", "vault"), cipher).write(slot, rc1Token);
+      writeFileSync(
+        join(dir, "credentials", "lab.json"),
+        JSON.stringify({ version: 1, current: { ...ownerRecord.current!, credentialId: rc1Client, slot } }),
+      );
+      // Its next save keeps the list whole, in its format.
+      writeFileSync(
+        join(dir, "profiles.json"),
+        JSON.stringify({
+          version: 1,
+          profiles: [...file.profiles, { id: "spare", name: "Spare", destination: "spare", remotePort: 6722 }],
+        }),
+      );
+      expect(Rc1ProfilesFile.parse(JSON.parse(readFileSync(join(dir, "profiles.json"), "utf8"))).profiles).toHaveLength(
+        3,
+      );
+
+      // Back on this app: still the owner profile, on the owner token; the older app's client
+      // credential is revoked, and the other profiles are as they were.
+      const back = reopen(dir, server);
+      expect(back.profiles.list().map((p) => [p.id, p.owner ?? false])).toEqual([
+        ["lab", true],
+        ["build", false],
+        ["spare", false],
+      ]);
+      const again = await back.profiles.open("lab");
+      expect(again.auth.read()).toBe(ownerToken);
+      await again.release();
+      expect(server.credentials.get(rc1Client)!.revoked).toBe(true);
+      expect(existsSync(join(dir, "credentials", "lab.json"))).toBe(false);
+    });
+
+    it("drops the owner choice for a profile the older app changed or made again", async () => {
+      const { dir, profiles, server } = store();
+      profiles.save({ name: "Lab", destination: "lab", owner: true });
+      // RC1 edits the profile (its server port), writing the list in its own format.
+      const file = Rc1ProfilesFile.parse(JSON.parse(readFileSync(join(dir, "profiles.json"), "utf8")));
+      writeFileSync(
+        join(dir, "profiles.json"),
+        JSON.stringify({ version: 1, profiles: file.profiles.map((p) => ({ ...p, remotePort: 7000 })) }),
+      );
+      expect(reopen(dir, server).profiles.list()[0]).not.toHaveProperty("owner");
+    });
   });
 
   it("refuses a profile that is both read only and the owner (#1740)", () => {

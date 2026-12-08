@@ -179,6 +179,12 @@ and steers only the runs it started. **Owner** can do everything, including the 
 Settings surfaces, secrets and standing rules; it is only ever issued when you choose it, for
 your own server, for example during **Add a machine** (#1740). **Read only** uses `viewer`.
 Changing the choice replaces the credential on the next connect, and the old one is revoked.
+The choice is kept in `profile-sign-in.json` beside `profiles.json`, bound to the profile as it
+was saved, and an owner profile's credential record is kept under `credentials/<id>--owner.json`.
+An app from before the choice reads every profile as before, sees an owner profile as a client
+one with no credential, and never signs in with its owner token; a profile it edits loses the
+owner choice. Back on a newer app, a client credential the older one issued for an owner
+profile is revoked on the next connect.
 
 The principal names this installation of the app, which owns the runs it starts: the
 host name for people reading `orrery auth list`, plus an installation id made once and kept
