@@ -23,7 +23,7 @@
  * written atomically (temporary file, fsync, rename), so a crash leaves the old record or the new
  * one, never half of either. Nothing calls this module yet: stage 1 of #995 is inactive.
  */
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, open, readFile, readdir, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -86,7 +86,7 @@ export async function fileSha512(file: string): Promise<string> {
   return hash.digest("base64");
 }
 
-async function writeAtomically(dir: string, name: string, text: string): Promise<void> {
+async function writeAtomically(dir: string, name: string, text: string, signal?: AbortSignal): Promise<void> {
   await mkdir(dir, { recursive: true });
   const temporary = join(dir, `.${name}.${process.pid}.${Date.now()}.tmp`);
   const handle = await open(temporary, "wx", 0o600);
@@ -97,6 +97,7 @@ async function writeAtomically(dir: string, name: string, text: string): Promise
     await handle.close();
   }
   try {
+    signal?.throwIfAborted();
     await rename(temporary, join(dir, name));
   } catch (error) {
     await rm(temporary, { force: true });
@@ -254,21 +255,59 @@ async function readRecord<T extends { appVersion: string; arch: string }>(
   }
 }
 
+const launchReceiptName = (appVersion: string, archName: string, launchId: string) =>
+  `${versionText.parse(appVersion)}-${arch.parse(archName)}.${z.uuid().parse(launchId)}.json`;
+
+/**
+ * The launch receipt written under `launchId`, or undefined. Eligibility comes from the id, not
+ * from the receipt: only the id the driver handed to the installer before launch (and that a
+ * completion record names) selects a receipt. A receipt written late sits under an id no
+ * installer was given, so nothing ever selects it.
+ */
+export async function readLaunchReceipt(
+  dir: string,
+  appVersion: string,
+  archName: string,
+  launchId: string,
+): Promise<LaunchReceipt | undefined> {
+  try {
+    const record = LaunchReceiptSchema.parse(
+      JSON.parse(await readFile(join(dir, launchReceiptName(appVersion, archName, launchId)), "utf8")),
+    );
+    return record.appVersion === appVersion && record.arch === archName && record.launchId === launchId
+      ? record
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Written by the old app right before it launches the installer for `appVersion`: hashes the
- * exact file it is about to run and binds it to that version's pending provenance, under a new
- * launch id. Each launch replaces the previous receipt for the same bytes with a fresh id, so a
- * receipt only ever speaks for the latest launch. Refused (nothing written) when there is no
- * provenance, the file's bytes are not the provenance's, or a receipt for the same version and
- * arch names other bytes. Launch
- * evidence only (see {@link LaunchReceiptSchema}).
+ * exact file it is about to run and binds it to that version's pending provenance, under the
+ * launch id the driver chose for this launch. Each launch has its own file
+ * (`<version>-<arch>.<launchId>.json`), created once and never replaced, so a late write can
+ * never overwrite evidence for another launch. Durable (fsync, then rename) before it resolves
+ * `"recorded"`; the driver accepts it only if that happens before its deadline. Aborted through
+ * `signal` (nothing published) when the deadline passes first. Refused (nothing written) when
+ * there is no provenance, the file's bytes are not the provenance's, or the id is malformed or
+ * already used. Launch evidence only (see {@link LaunchReceiptSchema}).
  */
 export async function recordLaunchReceipt(
   dirs: { provenance: string; launches: string },
-  launch: { appVersion: string; arch: string; file: string; from: string; goBackRecordId?: string },
+  launch: {
+    appVersion: string;
+    arch: string;
+    file: string;
+    from: string;
+    launchId: string;
+    goBackRecordId?: string;
+    signal?: AbortSignal;
+  },
   now: () => Date = () => new Date(),
-): Promise<RecordOutcome> {
+): Promise<RecordOutcome | "aborted"> {
   if (!versionText.safeParse(launch.from).success) return "refused";
+  if (!z.uuid().safeParse(launch.launchId).success) return "refused";
   if (launch.goBackRecordId !== undefined && !z.uuid().safeParse(launch.goBackRecordId).success) return "refused";
   const provenance = await readProvenance(dirs.provenance, launch.appVersion, launch.arch);
   if (!provenance) return "refused";
@@ -278,13 +317,20 @@ export async function recordLaunchReceipt(
     () => undefined,
   );
   if (digest !== provenance.sha512 || size !== provenance.size) return "refused";
-  const existing = await readRecord(LaunchReceiptSchema, dirs.launches, launch.appVersion, launch.arch);
-  // Each launch gets its own receipt and id; one for other bytes is never replaced.
-  if (existing && (existing.sha512 !== digest || existing.size !== size)) return "refused";
+  const name = launchReceiptName(launch.appVersion, launch.arch, launch.launchId);
+  // One receipt per launch id, never replaced.
+  if (
+    await stat(join(dirs.launches, name)).then(
+      () => true,
+      () => false,
+    )
+  )
+    return "refused";
+  if (launch.signal?.aborted) return "aborted";
   const receipt: LaunchReceipt = {
     version: 1,
     kind: "orrery-launch-receipt",
-    launchId: randomUUID(),
+    launchId: launch.launchId,
     appVersion: provenance.appVersion,
     arch: provenance.arch,
     sha512: digest,
@@ -293,11 +339,12 @@ export async function recordLaunchReceipt(
     ...(launch.goBackRecordId ? { goBackRecordId: launch.goBackRecordId } : {}),
     createdAt: now().toISOString(),
   };
-  await writeAtomically(
-    dirs.launches,
-    recordName(launch.appVersion, launch.arch),
-    `${JSON.stringify(receipt, null, 2)}\n`,
-  );
+  try {
+    await writeAtomically(dirs.launches, name, `${JSON.stringify(receipt, null, 2)}\n`, launch.signal);
+  } catch (error) {
+    if (launch.signal?.aborted) return "aborted";
+    throw error;
+  }
   return "recorded";
 }
 
@@ -336,8 +383,10 @@ export async function promoteKnownGood(
     running.installed.files !== existing.installedIdentity.files
   )
     return undefined;
-  const launch = await readRecord(LaunchReceiptSchema, dirs.launches, running.appVersion, running.arch);
   const completion = await readRecord(InstallCompletionSchema, dirs.completions, running.appVersion, running.arch);
+  // The completion names the launch id the installer was handed; only that receipt is eligible.
+  const launch =
+    completion && (await readLaunchReceipt(dirs.launches, running.appVersion, running.arch, completion.launchId));
   if (
     !launch ||
     !completion ||

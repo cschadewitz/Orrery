@@ -9,6 +9,7 @@ import {
   promoteKnownGood,
   pruneProvenance,
   readProvenance,
+  readLaunchReceipt,
   recordLaunchReceipt,
   recordVerifiedDownload,
 } from "../src/main/update-provenance.js";
@@ -86,14 +87,15 @@ describe("installer provenance (#995)", () => {
   });
 
   const running = { appVersion: "0.9.1", arch: "x64", installed: identity };
-  const launchFile = () => join(root, "launch-receipts", "0.9.1-x64.json");
+  const LAUNCH_ID = "3f2c1b0a-9e8d-4c7b-8a69-5f4e3d2c1b0a";
+  const launchFile = (id = LAUNCH_ID) => join(root, "launch-receipts", `0.9.1-x64.${id}.json`);
   const completionFile = () => join(root, "install-completions", "0.9.1-x64.json");
-  /** The old app's launch receipt for the exact file it launched. */
-  const launched = async () => {
-    expect(await recordLaunchReceipt(dirs, { appVersion: "0.9.1", arch: "x64", file: installer, from: "0.9.0" })).toBe(
-      "recorded",
-    );
-    return JSON.parse(readFileSync(launchFile(), "utf8")) as { launchId: string; sha512: string; size: number };
+  /** The old app's launch receipt for the exact file it launched, under the driver's launch id. */
+  const launched = async (launchId = LAUNCH_ID) => {
+    expect(
+      await recordLaunchReceipt(dirs, { appVersion: "0.9.1", arch: "x64", file: installer, from: "0.9.0", launchId }),
+    ).toBe("recorded");
+    return JSON.parse(readFileSync(launchFile(launchId), "utf8")) as { launchId: string; sha512: string; size: number };
   };
   /**
    * Stands in for the stage 3 producer, which does not exist yet: a completion record tying the
@@ -183,24 +185,53 @@ describe("installer provenance (#995)", () => {
     expect(await promoteKnownGood(dirs, running)).toBeUndefined();
   });
 
-  it("refuses a launch receipt without provenance, for other bytes, or over a different receipt", async () => {
-    const launch = { appVersion: "0.9.1", arch: "x64", file: installer, from: "0.9.0" };
+  it("refuses a launch receipt without provenance, for other bytes, or under a used or malformed id", async () => {
+    const launch = { appVersion: "0.9.1", arch: "x64", file: installer, from: "0.9.0", launchId: LAUNCH_ID };
     expect(await recordLaunchReceipt(dirs, launch)).toBe("refused"); // no provenance
     await recordVerifiedDownload(records, download());
     expect(await recordLaunchReceipt(dirs, { ...launch, from: "../x" })).toBe("refused");
     expect(await recordLaunchReceipt(dirs, { ...launch, file: join(root, "missing.exe") })).toBe("refused");
     expect(await recordLaunchReceipt(dirs, { ...launch, goBackRecordId: "not-a-uuid" })).toBe("refused");
+    expect(await recordLaunchReceipt(dirs, { ...launch, launchId: "../x" })).toBe("refused");
     expect(await recordLaunchReceipt(dirs, launch)).toBe("recorded");
-    const first = JSON.parse(readFileSync(launchFile(), "utf8"));
-    expect(first.goBackRecordId).toBeUndefined();
-    // A second launch of the same bytes is a new launch: a fresh id, naming the record prepared for it.
+    const first = readFileSync(launchFile(), "utf8");
+    expect(JSON.parse(first)).toMatchObject({ launchId: LAUNCH_ID });
+    expect(JSON.parse(first).goBackRecordId).toBeUndefined();
+    // A receipt is created once per launch id and never replaced.
+    expect(await recordLaunchReceipt(dirs, { ...launch, goBackRecordId: "0b6f8a54-6d3e-4f0a-9c2b-7e1d5a3c9f10" })).toBe(
+      "refused",
+    );
+    expect(readFileSync(launchFile(), "utf8")).toBe(first);
+    // Another launch of the same bytes is its own receipt, beside the first.
+    const second = "7d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6";
     const record = "0b6f8a54-6d3e-4f0a-9c2b-7e1d5a3c9f10";
-    expect(await recordLaunchReceipt(dirs, { ...launch, goBackRecordId: record })).toBe("recorded");
-    const second = JSON.parse(readFileSync(launchFile(), "utf8"));
-    expect(second.launchId).not.toBe(first.launchId);
-    expect(second.goBackRecordId).toBe(record);
+    expect(await recordLaunchReceipt(dirs, { ...launch, launchId: second, goBackRecordId: record })).toBe("recorded");
+    expect(await readLaunchReceipt(dirs.launches, "0.9.1", "x64", second)).toMatchObject({ goBackRecordId: record });
+    expect(readFileSync(launchFile(), "utf8")).toBe(first);
     writeFileSync(installer, "swapped after the download was verified");
-    expect(await recordLaunchReceipt(dirs, launch)).toBe("refused");
+    expect(await recordLaunchReceipt(dirs, { ...launch, launchId: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d" })).toBe(
+      "refused",
+    );
+  });
+
+  it("publishes nothing once the launch deadline has aborted the write", async () => {
+    await recordVerifiedDownload(records, download());
+    const controller = new AbortController();
+    controller.abort();
+    const launch = { appVersion: "0.9.1", arch: "x64", file: installer, from: "0.9.0", launchId: LAUNCH_ID };
+    expect(await recordLaunchReceipt(dirs, { ...launch, signal: controller.signal })).toBe("aborted");
+    expect(await readLaunchReceipt(dirs.launches, "0.9.1", "x64", LAUNCH_ID)).toBeUndefined();
+  });
+
+  it("never selects a receipt the completion does not name, even one for the same bytes", async () => {
+    await recordVerifiedDownload(records, download());
+    // The accepted launch, then a late write under an id no installer was given.
+    await launched();
+    await launched("9c8b7a69-5847-4362-a514-0f1e2d3c4b5a");
+    completed({ launchId: "9c8b7a69-5847-4362-a514-0f1e2d3c4b5a".replace("9c8b", "aaaa") });
+    expect(await promoteKnownGood(dirs, running)).toBeUndefined();
+    completed();
+    expect(await promoteKnownGood(dirs, running)).toMatchObject({ state: "known-good" });
   });
 
   it("never replaces a known-good record with other bytes", async () => {
