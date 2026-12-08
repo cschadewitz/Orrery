@@ -64,18 +64,27 @@ export interface UpdateDriverOptions {
    * failure never fails the download.
    */
   onVerifiedDownload?: (download: VerifiedDownload) => Promise<unknown>;
+  /**
+   * Called with the verified installer right before it is launched (#995): the launch receipt.
+   * Bounded and best effort: a failure or a slow call never stops the install.
+   */
+  beforeLaunch?: (launch: { appVersion: string; arch: string; file: string }) => Promise<unknown>;
 }
+
+/** How long `beforeLaunch` may take before the install goes ahead without it. */
+export const BEFORE_LAUNCH_MS = 30_000;
 
 export function updateDriver(
   packaged: boolean,
   platform: string,
   arch: string,
-  options: UpdateDriverOptions = {},
+  driverOptions: UpdateDriverOptions = {},
 ): UpdateDriver | undefined {
   if (!packaged || platform !== "win32" || !["x64", "arm64"].includes(arch)) return undefined;
   let updater: InstanceType<typeof electronUpdater.NsisUpdater> | undefined;
   let feedUrl = "";
   let offered: { version: string; files?: readonly { url: string; sha512: string }[] } | undefined;
+  let downloaded: { appVersion: string; file: string } | undefined;
   const get = () => {
     if (updater) return updater;
     const url = new URL(process.env.ORRERY_UPDATE_URL ?? "https://updates.invalid/");
@@ -104,6 +113,7 @@ export function updateDriver(
       // Re-read rotated credentials on each retry/check.
       updater = undefined;
       offered = undefined;
+      downloaded = undefined;
       const result = await get().checkForUpdates();
       if (!result || !acceptsVersion(result.updateInfo.version)) return undefined;
       if (!result.isUpdateAvailable) return undefined;
@@ -123,8 +133,9 @@ export function updateDriver(
       // electron-updater resolved only after it checked the file's SHA-512 against `offered`.
       const entry = offered && installerEntry(offered);
       const file = (files ?? []).filter((path) => path.toLowerCase().endsWith(".exe"));
-      if (options.onVerifiedDownload && offered && entry && file.length === 1)
-        await options
+      if (offered && entry && file.length === 1) downloaded = { appVersion: offered.version, file: file[0]! };
+      if (driverOptions.onVerifiedDownload && offered && entry && file.length === 1)
+        await driverOptions
           .onVerifiedDownload({ appVersion: offered.version, arch, sha512: entry.sha512, feedUrl, file: file[0]! })
           .catch(() => undefined);
     },
@@ -135,6 +146,15 @@ export function updateDriver(
       } catch {
         // Positive proof: quitAndInstall was never invoked.
         return "not-launched";
+      }
+      if (driverOptions.beforeLaunch && downloaded) {
+        const launch = { ...downloaded, arch };
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          driverOptions.beforeLaunch(launch).catch(() => undefined),
+          new Promise((resolve) => (timer = setTimeout(resolve, BEFORE_LAUNCH_MS))),
+        ]);
+        clearTimeout(timer);
       }
       return new Promise<"launched">((_resolve, reject) => {
         let settled = false;

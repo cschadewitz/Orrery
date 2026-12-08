@@ -30,6 +30,7 @@ vi.mock("electron-updater", () => ({
 }));
 import {
   acceptsVersion,
+  BEFORE_LAUNCH_MS,
   feedTokenFiles,
   installerEntry,
   readFeedToken,
@@ -257,6 +258,48 @@ it.each(["recorded", "failed-download", "ambiguous", "recorder-throws", "not-off
         });
       else expect(onVerifiedDownload).not.toHaveBeenCalled();
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+it.each(["recorded", "throws", "hangs", "no-download"] as const)(
+  "writes the launch receipt right before the installer launches: %s (#995)",
+  async (kind) => {
+    vi.useFakeTimers();
+    const dir = mkdtempSync(join(tmpdir(), "orrery-launch-driver-"));
+    try {
+      writeFileSync(join(dir, "token"), "synthetic");
+      vi.stubEnv("ORRERY_UPDATE_URL", "https://feed.example/");
+      vi.stubEnv("ORRERY_UPDATE_TOKEN_FILE", join(dir, "token"));
+      const file = join(dir, "pending", "Orrery-0.9.1-win-x64.exe");
+      fake.instance.checkForUpdates.mockResolvedValueOnce({
+        isUpdateAvailable: true,
+        updateInfo: { version: "0.9.1", files: [{ url: "Orrery-0.9.1-win-x64.exe", sha512: "digest" }] },
+      } as never);
+      fake.instance.downloadUpdate.mockResolvedValueOnce([file] as never);
+      const order: string[] = [];
+      fake.instance.quitAndInstall.mockImplementationOnce(() => order.push("launch"));
+      const beforeLaunch = vi.fn(async () => {
+        order.push("receipt");
+        if (kind === "throws") throw new Error("disk full");
+        if (kind === "hangs") await new Promise(() => undefined);
+      });
+      const driver = updateDriver(true, "win32", "x64", { beforeLaunch })!;
+      await driver.check();
+      if (kind !== "no-download") await driver.download(() => undefined);
+      void driver.install();
+      await vi.advanceTimersByTimeAsync(kind === "hangs" ? BEFORE_LAUNCH_MS : 0);
+      if (kind === "no-download") {
+        expect(beforeLaunch).not.toHaveBeenCalled();
+        expect(order).toEqual(["launch"]);
+      } else {
+        expect(beforeLaunch).toHaveBeenCalledExactlyOnceWith({ appVersion: "0.9.1", arch: "x64", file });
+        // A failing or slow receipt never stops the install.
+        expect(order).toEqual(["receipt", "launch"]);
+      }
+    } finally {
+      vi.useRealTimers();
       rmSync(dir, { recursive: true, force: true });
     }
   },

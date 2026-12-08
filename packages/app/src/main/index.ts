@@ -60,6 +60,12 @@ import { installMacUpdateIPC } from "./mac-update-application.js";
 import { createManagedMacUpdateApplication } from "./mac-managed-update-application.js";
 import { createManagedMacNativeProviders } from "./mac-native-providers.js";
 import { updateDriver } from "./update-driver.js";
+import {
+  LAUNCH_RECEIPTS_DIR,
+  PROVENANCE_DIR,
+  recordLaunchReceipt,
+  recordVerifiedDownload,
+} from "./update-provenance.js";
 import { isDebInstall, LinuxReleaseWatch } from "./linux-release-notice.js";
 import { executableMatchesPackage, LinuxPackageRestart, readInstalledDebVersion } from "./linux-package-restart.js";
 import { basename, dirname, join } from "node:path";
@@ -102,6 +108,7 @@ import {
   type TailnetMachinesView,
 } from "../daemon-connection.js";
 import { setProcessOptIns, tailnetEnabled } from "@orrery/protocol/tailnet";
+import { updateGoBackEnabled } from "@orrery/protocol/update-go-back";
 import { windowsSshBootstrap } from "@orrery/protocol/server-setup";
 import { isLoopbackDaemon, LocalDaemonToken } from "../client/auth.js";
 import { PreferencesFile } from "../preferences/preferences-file.js";
@@ -1978,6 +1985,18 @@ ipcMain.handle("orrery:profiles.importCredential", (event, id: unknown) =>
 /* Updates use their own IPC and never wait on daemon readiness to check/download. */
 let windowsDraftRelease: (() => void) | undefined;
 /** The restart guards: the Windows updater's, and the Linux `.deb` restart's (#905). */
+/**
+ * Where automatic go-back keeps its records (#995), only with the incubating `update-go-back`
+ * flag. Off: nothing is recorded, copied or kept.
+ */
+const goBack = updateGoBackEnabled()
+  ? (() => {
+      const root = join(app.getPath("userData"), "update-rollback");
+      // The predecessor copy and go-back record (`update-go-back-prepare.ts`) are not wired yet:
+      // they wait for stage 3's evidence that a record was finished before the updater's deadline.
+      return { root, provenance: join(root, PROVENANCE_DIR), launches: join(root, LAUNCH_RECEIPTS_DIR) };
+    })()
+  : undefined;
 const updateGuards: UpdateGuards = {
   prepareDrafts: async () => {
     const relinquish = macUpdateWindows.beginLegacy();
@@ -2013,7 +2032,21 @@ const updateGuards: UpdateGuards = {
   },
 };
 const updates = new Updates(
-  updateDriver(app.isPackaged, process.platform, process.arch),
+  updateDriver(
+    app.isPackaged,
+    process.platform,
+    process.arch,
+    goBack
+      ? {
+          onVerifiedDownload: (download) => recordVerifiedDownload(goBack.provenance, download),
+          beforeLaunch: (launch) =>
+            recordLaunchReceipt(
+              { provenance: goBack.provenance, launches: goBack.launches },
+              { ...launch, from: app.getVersion() },
+            ),
+        }
+      : {},
+  ),
   app.getVersion(),
   updateGuards,
 

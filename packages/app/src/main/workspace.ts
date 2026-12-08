@@ -1231,6 +1231,16 @@ export class Workspace {
   }
 
   /**
+   * The handoff this update attempt published (#897), for the go-back record (#995): only for the
+   * exact token, and only once the handoff happened.
+   */
+  updateHandoff(token: string): { reservationId: string; claimHash: string } | undefined {
+    const attempt = this.windowsUpdate;
+    if (!attempt || attempt.token !== token || !attempt.handedOff) return undefined;
+    return { reservationId: attempt.handedOff.reservationId, claimHash: attempt.handedOff.claimHash };
+  }
+
+  /**
    * The app's own workspace and its store as its current daemon reported them (#339): the
    * connected bundled first-run daemon only, while it runs. Anything else has no store switch.
    */

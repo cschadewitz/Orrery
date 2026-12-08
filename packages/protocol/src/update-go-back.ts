@@ -34,6 +34,9 @@ export function updateGoBackEnabled(features?: FeatureContext): boolean {
  */
 export const APP_STATE_EPOCH = "app-state-v1";
 
+/** This build's store format: `storeEpoch` in release-compatibility.json (a test holds them equal). */
+export const BUILD_STORE_EPOCH = "operator-journals-v4";
+
 /** What a predecessor must match for this build to promise it can reopen the state. */
 export const RollbackStateSchema = z.strictObject({
   /** The daemon store's format (`STORE_FORMAT_EPOCH`, `storeEpoch` in release-compatibility.json). */
@@ -64,8 +67,18 @@ export type RollbackContract = z.infer<typeof RollbackContractSchema>;
  */
 export const ROLLBACK_CONTRACT: RollbackContract = {
   version: 1,
-  predecessors: [{ storeEpoch: "operator-journals-v4", appStateEpoch: APP_STATE_EPOCH, electronMajor: 45 }],
+  predecessors: [{ storeEpoch: BUILD_STORE_EPOCH, appStateEpoch: APP_STATE_EPOCH, electronMajor: 45 }],
 };
+
+/**
+ * The state this running build leaves, as a predecessor records it before an update (#995):
+ * `electronVersion` is `process.versions.electron`. Undefined when the version does not parse.
+ */
+export function ownRollbackState(electronVersion: string | undefined): RollbackState | undefined {
+  const major = Number(/^(\d+)\./.exec(electronVersion ?? "")?.[1]);
+  const state = { storeEpoch: BUILD_STORE_EPOCH, appStateEpoch: APP_STATE_EPOCH, electronMajor: major };
+  return RollbackStateSchema.safeParse(state).success ? state : undefined;
+}
 
 /** Whether `contract` promises that `predecessor` can reopen this build's state. Exact match only. */
 export function rollbackCompatible(contract: RollbackContract, predecessor: RollbackState): boolean {
