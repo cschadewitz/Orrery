@@ -1,4 +1,4 @@
-/** `orrery store format | carry-forward | sqlite` and the startup refusal that points to it (#566, #339, #897). */
+/** `orrery store format | carry-forward | retries | sqlite` and the startup refusal that points to it (#566, #339, #897). */
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,6 +46,22 @@ describe("orrery store", () => {
     expect(STORE_FORMAT_ROW.exec(format.lines.join("\n"))?.[1]).toBe(STORE_FORMAT_EPOCH);
     // A release from before the rename, still the runner's Latest at first, prints the old label.
     expect(STORE_FORMAT_ROW.exec("this ORCA        7 (ORCA 0.8.0)")?.[1]).toBe("7"); // rename-keep: a pre-rename release's row
+  });
+
+  it("measures the admission retry journal without writing anything (#399)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "orrery-store-command-"));
+    dirs.push(dir);
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: []\ntemplates: []\n", "utf8");
+    const before = await readdir(dir);
+    const retries = ctx(dir, ["retries"]);
+    expect(await storeCommand(retries)).toBe(0);
+    expect(JSON.parse(retries.lines.join("\n"))).toMatchObject({
+      catalog: { total: 0, pending: false },
+      claims: { total: 0 },
+      quota: { maxClaimsPerWorkspace: 100_000, maxClaimsPerPrincipal: 10_000 },
+    });
+    expect(await readdir(dir)).toEqual(before);
+    await expect(storeCommand(ctx(dir, ["retries", "compact"]))).rejects.toMatchObject({ code: "CONFIG_INVALID" });
   });
 
   it("refuses an older store at startup until carry-forward converts it", async () => {
