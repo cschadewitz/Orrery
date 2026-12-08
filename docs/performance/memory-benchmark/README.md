@@ -17,8 +17,8 @@ the run's daemon only; nothing else needs it, and the person running the benchma
 flag. The scheduled job runs the arms that `plan.js` names: the two baselines for now. Started
 by hand with its `smoke` input, the job runs a smoke plan instead (`plan.js --smoke`): the two
 Orrery arms on `leak-other-person` and `preference-changelog` with seed 1, on `claude-code`
-only. Only the anthropic proxy is started, with its spend ceiling the environment's or $10,
-whichever is lower, so $10 is all one smoke can spend; without the anthropic key nothing runs. A smoke shows a new arm working
+only. Only the anthropic proxy is started, with its spend ceiling the environment's or $15,
+whichever is lower, so $15 is all one smoke can spend; without the anthropic key nothing runs. A smoke shows a new arm working
 against the hosted models before the schedule pays for it, and never counts toward the gate.
 
 Code: `tools/benchmarks/memory/`. Self-test: `tools/test/memory-benchmark.test.js` (runs the

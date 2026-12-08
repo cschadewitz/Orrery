@@ -59,7 +59,7 @@ name: Memory benchmark
 #
 # Started by hand with `smoke` (#1400), the job runs the plan of a smoke run (plan.js
 # `--smoke`): Orrery's two arms on two tasks with one seed, on claude-code only, with only the
-# anthropic proxy started and its spend ceiling at most $10 (no smoke runs without the
+# anthropic proxy started and its spend ceiling at most $15 (no smoke runs without the
 # anthropic key), so a new arm is seen working against the hosted models for a few dollars before the
 # schedule pays for it. A run started by hand never counts toward the gate.
 on:
@@ -68,7 +68,7 @@ on:
   workflow_dispatch:
     inputs:
       smoke:
-        description: "Run the smoke plan (Orrery's arms, two tasks, one seed, ceiling at most $10) instead of the whole plan"
+        description: "Run the smoke plan (Orrery's arms, two tasks, one seed, ceiling at most $15) instead of the whole plan"
         type: boolean
         default: false
 
@@ -237,14 +237,16 @@ jobs:
           mkdir -m 700 "$d"
           could="$(< "$RUNNER_TEMP/could.txt")"
           # A smoke run is Claude's alone: only the anthropic proxy is started, so the one ceiling
-          # below is all the run can spend, and it is the environment's or $10, whichever is lower.
+          # below is all the run can spend, and it is the environment's or $15, whichever is lower.
+          # Not less: the proxy reserves a call's worst case before it forwards it, and one Claude
+          # call's is about $10.56 (prices.json), so $15 leaves about $4.44 of spend for the smoke.
           providers=(anthropic openai)
           if [[ "$SMOKE" == "true" ]]; then
             providers=(anthropic)
             echo "a smoke run: only the anthropic proxy is started"
-            if [[ "${CEILING_MICRO_USD:-}" =~ ^[1-9][0-9]{0,11}$ ]] && (( CEILING_MICRO_USD > 10000000 )); then
-              CEILING_MICRO_USD=10000000
-              echo "a smoke run: its spend ceiling is \$10"
+            if [[ "${CEILING_MICRO_USD:-}" =~ ^[1-9][0-9]{0,11}$ ]] && (( CEILING_MICRO_USD > 15000000 )); then
+              CEILING_MICRO_USD=15000000
+              echo "a smoke run: its spend ceiling is \$15"
             fi
           fi
           started=()
