@@ -33,9 +33,10 @@ env:
   # Windows 11 Enterprise evaluation ISO, English (US), 64-bit, from the Microsoft Evaluation
   # Center (https://www.microsoft.com/en-us/evalcenter/download-windows-11-enterprise).
   WINDOWS11_ISO_URL: https://go.microsoft.com/fwlink/?LinkId=2382600&clcid=0x409&culture=en-us&country=us
-  # When Microsoft replaces the ISO the check fails here, naming the new hash; check it comes
-  # from the Evaluation Center and update this pin.
-  WINDOWS11_ISO_SHA256: ""
+  # Build 26300.9457, version 26H2 (26300.9457.260913-1737). When Microsoft replaces the ISO the
+  # check fails here, naming the new hash; check it comes from the Evaluation Center and update
+  # this pin.
+  WINDOWS11_ISO_SHA256: bc3f24086ebadc94489066b5ad78089e2cf5c3491e90e790bb81a2b199c10e38
 
 jobs:
   installer:
@@ -149,9 +150,7 @@ jobs:
           ls -l /mnt/windows-restart-work/windows11.iso
           actual=$(sha256sum /mnt/windows-restart-work/windows11.iso | cut -d' ' -f1)
           echo "sha256 $actual"
-          if [ -z "$WINDOWS11_ISO_SHA256" ]; then
-            echo "::warning::No pinned Windows 11 ISO hash yet; this run used $actual"
-          elif [ "$actual" != "$WINDOWS11_ISO_SHA256" ]; then
+          if [ "$actual" != "$WINDOWS11_ISO_SHA256" ]; then
             echo "::error::The evaluation ISO's SHA-256 is $actual, not the pinned $WINDOWS11_ISO_SHA256"
             exit 1
           fi

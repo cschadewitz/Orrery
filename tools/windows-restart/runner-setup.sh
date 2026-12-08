@@ -13,6 +13,11 @@ for attempt in 1 2 3 4; do
   [ "$attempt" -lt 4 ] || exit 1
   sleep $((attempt * 15))
 done
+# Ubuntu confines swtpm with an AppArmor profile written for libvirt's paths; this VM keeps its
+# TPM state and socket under /mnt. The runner is disposable, so the profile is unloaded here.
+if [ -e /etc/apparmor.d/usr.bin.swtpm ]; then
+  sudo apparmor_parser -R /etc/apparmor.d/usr.bin.swtpm || true
+fi
 for file in /usr/share/OVMF/OVMF_CODE_4M.secboot.fd /usr/share/OVMF/OVMF_VARS_4M.ms.fd; do
   test -r "$file" || { echo "::error::$file is missing"; ls -l /usr/share/OVMF; exit 1; }
 done
