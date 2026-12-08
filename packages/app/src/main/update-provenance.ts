@@ -222,12 +222,13 @@ export const LaunchReceiptSchema = z.strictObject({
 export type LaunchReceipt = z.infer<typeof LaunchReceiptSchema>;
 
 /**
- * Ties a completed installation to one launch: what the installed build reports about itself
- * after the installer finished. **Nothing produces this yet.** Producing it is a requirement of
- * #995 stage 3 (docs/UPDATING.md): the record must come from the installation's completion or
- * from the installed build's own identity, bound to the launch's `launchId` and digest. Version
- * and arch matching the running app never stand in for it, so until it exists every promotion
- * fails closed.
+ * Ties a completed installation to one launch: the update supervisor's observation that the
+ * exact installer it held open (this launch id, this digest) ran and exited 0
+ * (`update-supervisor.ts`, `build/win/orrery-update-supervisor.ps1`). It is the only producer;
+ * the supervisor is not wired into the app yet, so no record exists and every promotion fails
+ * closed. Version and arch matching the running app never stand in for it, nor does the installed
+ * identity (which build is installed, never that this invocation completed). Same-user trust
+ * only: a process running as the same Windows user could write this file too.
  */
 export const InstallCompletionSchema = z.strictObject({
   version: z.literal(1),
@@ -237,6 +238,10 @@ export const InstallCompletionSchema = z.strictObject({
   arch,
   sha512,
   size: z.number().int().positive(),
+  /** The installer process the supervisor started exited 0; any other exit writes no record. */
+  exitCode: z.literal(0),
+  /** Written only by the update supervisor (`build/win/orrery-update-supervisor.ps1`). */
+  observer: z.literal("update-supervisor-v1"),
   completedAt: z.iso.datetime(),
 });
 export type InstallCompletion = z.infer<typeof InstallCompletionSchema>;

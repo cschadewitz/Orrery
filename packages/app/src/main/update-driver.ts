@@ -84,6 +84,34 @@ export interface UpdateDriverOptions {
     goBackRecordId?: string;
     signal: AbortSignal;
   }) => Promise<unknown>;
+  /**
+   * Hands an accepted launch to the update supervisor instead of electron-updater's own
+   * detached spawn (#995): `update-supervisor.ts`, which observes the installer's exit and is
+   * the only producer of installation completion records. Called only for a launch whose
+   * receipt was accepted before {@link BEFORE_LAUNCH_MS}. The handoff has one owner at a time:
+   *
+   * - `launched` (the supervisor acknowledged that the installer runs): the driver quits the app;
+   * - `refused` (nothing was launched): the driver installs the ordinary way, unproven;
+   * - `unknown`, or a failure after the spawn was issued: the installer may be running, so the
+   *   driver reports the outcome as unknown and never starts a second installer.
+   *
+   * If the call has not issued its spawn by {@link BEFORE_LAUNCH_MS}, the driver aborts `signal`
+   * (checked synchronously right before the spawn, so no supervisor can start afterwards) and
+   * falls back. Once `onSpawned` was called, the driver waits for the answer, which the
+   * supervisor module bounds itself.
+   */
+  supervise?: (launch: {
+    launchId: string;
+    appVersion: string;
+    arch: string;
+    file: string;
+    /** electron-updater's own NSIS arguments for a silent install. */
+    arguments: string[];
+    signal: AbortSignal;
+    onSpawned: () => void;
+  }) => Promise<"launched" | "refused" | "unknown">;
+  /** Quits the app once the supervisor owns the install; required with `supervise`. */
+  quit?: () => void;
 }
 
 /** How long `beforeLaunch` may take before the install goes ahead without it. */
@@ -197,8 +225,49 @@ export function updateDriver(
         ]);
         clearTimeout(timer);
         // Accepted only from the result received before the deadline; anything else is inert.
-        if (result === "recorded") process.env[UPDATE_LAUNCH_ID_ENV] = launch.launchId;
-        else controller.abort();
+        if (result === "recorded") {
+          process.env[UPDATE_LAUNCH_ID_ENV] = launch.launchId;
+          if (driverOptions.supervise && driverOptions.quit) {
+            const quit = driverOptions.quit;
+            // The arguments electron-updater's NsisUpdater.doInstall passes for a silent install.
+            const args = ["--updated", "/S", ...(options.relaunch !== false ? ["--force-run"] : [])];
+            const handoff = new AbortController();
+            let spawned = false;
+            const pending = driverOptions
+              .supervise({
+                launchId: launch.launchId,
+                appVersion: launch.appVersion,
+                arch,
+                file: launch.file,
+                arguments: args,
+                signal: handoff.signal,
+                onSpawned: () => (spawned = true),
+              })
+              // A failure before the spawn launched nothing; after it, nobody can tell.
+              .catch(() => (spawned ? "unknown" : "refused"));
+            const late = Symbol("late");
+            let supervisorTimer: ReturnType<typeof setTimeout> | undefined;
+            let outcome = await Promise.race([
+              pending,
+              new Promise<typeof late>(
+                (resolve) => (supervisorTimer = setTimeout(() => resolve(late), BEFORE_LAUNCH_MS)),
+              ),
+            ]);
+            clearTimeout(supervisorTimer);
+            if (outcome === late) {
+              // Revoke first: after this no supervisor can start. One already started owns the
+              // handoff until it answers.
+              handoff.abort();
+              outcome = spawned ? await pending : "refused";
+            }
+            if (outcome === "launched") {
+              // The supervisor owns the installer now; this app only has to get out of its way.
+              setImmediate(quit);
+              return "launched";
+            }
+            if (outcome !== "refused") throw new Error("Installer outcome is unknown");
+          }
+        } else controller.abort();
       }
       return new Promise<"launched">((_resolve, reject) => {
         let settled = false;

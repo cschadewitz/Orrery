@@ -205,6 +205,11 @@ win:
       to: bin/orrery.cmd
     - from: build/win/orrery-path.ps1
       to: installer/orrery-path.ps1
+    # The update supervisor (#995, incubating `update-go-back`): the old app runs a private copy
+    # under Windows' own PowerShell to observe the update's installer to the end
+    # (src/main/update-supervisor.ts).
+    - from: build/win/orrery-update-supervisor.ps1
+      to: update/orrery-update-supervisor.ps1
     - from: "dist/diagnostics-native/win32-${arch}"
       to: "native/diagnostics/win32-${arch}"
       filter:

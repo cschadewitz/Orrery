@@ -281,7 +281,8 @@ it.each(["recorded", "throws", "hangs", "no-download"] as const)(
         isUpdateAvailable: true,
         updateInfo: { version: "0.9.1", files: [{ url: "Orrery-0.9.1-win-x64.exe", sha512: "digest" }] },
       } as never);
-      fake.instance.downloadUpdate.mockResolvedValueOnce([file] as never);
+      // Only a run that downloads consumes it; a leftover would leak into the next test.
+      if (kind !== "no-download") fake.instance.downloadUpdate.mockResolvedValueOnce([file] as never);
       const order: string[] = [];
       fake.instance.quitAndInstall.mockImplementationOnce(() => order.push("launch"));
       const beforeLaunch = vi.fn(async (_launch: { launchId: string }) => {
@@ -402,6 +403,179 @@ describe("launch receipt acceptance (#995)", () => {
       void driver.install();
       await vi.advanceTimersByTimeAsync(0);
       expect(inherited).toEqual([undefined]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("supervised install (#995)", () => {
+  const prepare = async (options: Partial<UpdateDriverOptions>) => {
+    const dir = mkdtempSync(join(tmpdir(), "orrery-supervised-"));
+    writeFileSync(join(dir, "token"), "synthetic");
+    vi.stubEnv("ORRERY_UPDATE_URL", "https://feed.example/");
+    vi.stubEnv("ORRERY_UPDATE_TOKEN_FILE", join(dir, "token"));
+    const file = join(dir, "pending", "Orrery-0.9.1-win-x64.exe");
+    fake.instance.checkForUpdates.mockResolvedValueOnce({
+      isUpdateAvailable: true,
+      updateInfo: { version: "0.9.1", files: [{ url: "Orrery-0.9.1-win-x64.exe", sha512: "digest" }] },
+    } as never);
+    fake.instance.downloadUpdate.mockResolvedValueOnce([file] as never);
+    fake.instance.quitAndInstall.mockReset();
+    const driver = updateDriver(true, "win32", "x64", options)!;
+    await driver.check();
+    await driver.download(() => undefined);
+    return { dir, driver, file };
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+    delete process.env[UPDATE_LAUNCH_ID_ENV];
+  });
+
+  it.each([
+    ["with relaunch", undefined, ["--updated", "/S", "--force-run"]],
+    ["on quit, without relaunch", { relaunch: false }, ["--updated", "/S"]],
+  ])(
+    "quits only on the supervisor's acknowledgement that it launched the installer, %s",
+    async (_name, installOptions, args) => {
+      let id: string | undefined;
+      const supervise = vi.fn(async (launch: { onSpawned: () => void }) => {
+        launch.onSpawned();
+        return "launched" as const;
+      });
+      const quit = vi.fn();
+      const { dir, driver, file } = await prepare({
+        beforeLaunch: async (launch) => {
+          id = launch.launchId;
+          return "recorded";
+        },
+        supervise,
+        quit,
+      });
+      try {
+        expect(await driver.install(installOptions)).toBe("launched");
+        expect(supervise).toHaveBeenCalledExactlyOnceWith({
+          launchId: id,
+          appVersion: "0.9.1",
+          arch: "x64",
+          file,
+          arguments: args,
+          signal: expect.any(AbortSignal),
+          onSpawned: expect.any(Function),
+        });
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(quit).toHaveBeenCalledOnce();
+        // electron-updater never spawns the installer itself.
+        expect(fake.instance.quitAndInstall).not.toHaveBeenCalled();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each([
+    ["refuses before launching", async () => "refused" as const],
+    ["throws before its spawn", async () => Promise.reject(new Error("no PowerShell"))],
+  ])("installs the ordinary way, once, when the supervisor %s", async (_name, supervise) => {
+    vi.useFakeTimers();
+    const quit = vi.fn();
+    const { dir, driver } = await prepare({ beforeLaunch: async () => "recorded", supervise, quit });
+    try {
+      void driver.install();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(fake.instance.quitAndInstall).toHaveBeenCalledOnce();
+      expect(quit).not.toHaveBeenCalled();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ["answers unknown", async (launch: { onSpawned: () => void }) => (launch.onSpawned(), "unknown" as const)],
+    [
+      "fails after its spawn",
+      async (launch: { onSpawned: () => void }) => {
+        launch.onSpawned();
+        throw new Error("lost the answer");
+      },
+    ],
+  ])(
+    "reports the outcome as unknown and starts no second installer when the supervisor %s",
+    async (_name, supervise) => {
+      const quit = vi.fn();
+      const { dir, driver } = await prepare({ beforeLaunch: async () => "recorded", supervise, quit });
+      try {
+        await expect(driver.install()).rejects.toThrow("Installer outcome is unknown");
+        expect(fake.instance.quitAndInstall).not.toHaveBeenCalled();
+        expect(quit).not.toHaveBeenCalled();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("revokes a supervisor that has not started by the deadline: it never launches, and the one installer is the ordinary one", async () => {
+    vi.useFakeTimers();
+    const quit = vi.fn();
+    const launches: string[] = [];
+    let release!: () => void;
+    const prepared = new Promise<void>((resolve) => (release = resolve));
+    // Stands in for startSupervisor: slow preparation, then the synchronous abort check and spawn.
+    const supervise = async (launch: { signal: AbortSignal; onSpawned: () => void }) => {
+      await prepared;
+      if (launch.signal.aborted) return "refused" as const;
+      launches.push("supervisor");
+      launch.onSpawned();
+      return "launched" as const;
+    };
+    const { dir, driver } = await prepare({ beforeLaunch: async () => "recorded", supervise, quit });
+    fake.instance.quitAndInstall.mockImplementation(() => launches.push("ordinary"));
+    try {
+      void driver.install();
+      await vi.advanceTimersByTimeAsync(BEFORE_LAUNCH_MS);
+      release(); // the supervisor's preparation finishes after the deadline
+      await vi.advanceTimersByTimeAsync(0);
+      expect(launches).toEqual(["ordinary"]);
+      expect(quit).not.toHaveBeenCalled();
+    } finally {
+      fake.instance.quitAndInstall.mockReset();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("waits for the answer of a supervisor that started just before the deadline", async () => {
+    vi.useFakeTimers();
+    const quit = vi.fn();
+    let answer!: (value: "launched") => void;
+    const supervise = (launch: { onSpawned: () => void }) => {
+      launch.onSpawned();
+      return new Promise<"launched">((resolve) => (answer = resolve));
+    };
+    const { dir, driver } = await prepare({ beforeLaunch: async () => "recorded", supervise, quit });
+    try {
+      const result = driver.install();
+      await vi.advanceTimersByTimeAsync(BEFORE_LAUNCH_MS * 2);
+      expect(fake.instance.quitAndInstall).not.toHaveBeenCalled();
+      answer("launched");
+      expect(await result).toBe("launched");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(quit).toHaveBeenCalledOnce();
+      expect(fake.instance.quitAndInstall).not.toHaveBeenCalled();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("never supervises a launch whose receipt was not accepted", async () => {
+    vi.useFakeTimers();
+    const supervise = vi.fn(async () => "launched" as const);
+    const { dir, driver } = await prepare({ beforeLaunch: async () => "refused", supervise, quit: vi.fn() });
+    try {
+      void driver.install();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(supervise).not.toHaveBeenCalled();
+      expect(fake.instance.quitAndInstall).toHaveBeenCalledOnce();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
