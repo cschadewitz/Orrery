@@ -112,6 +112,7 @@ import {
   configuredGenerationSecrets,
   autoHumanInput,
   builtinExecutors,
+  capabilityChecker,
   createRevisionRuntime,
   createRevisionInputServices,
   readAdmissionExecutionStatus,
@@ -331,9 +332,12 @@ export const commands: Record<string, Command> = {
       // The plugins are loaded for their node validators (#308): a `custom:*` node's fields are
       // checked here, by the executor that will run it, rather than when a run reaches it. The
       // stores are in memory because nothing runs; the config's agents are what a plugin's
-      // `register` may consult, not what this command checks (a file is validated against its
-      // own selectors, so `hasAgent` is deliberately absent).
+      // `register` may consult. With no file arguments this command checks the config's own
+      // workflow list, which is what `serve` refuses to start with (#1739), so it resolves agent
+      // selectors and node capabilities against the config's agents exactly as bootstrap does.
+      // Explicit files are validated against their own selectors only, and say so.
       const executors = builtinExecutors();
+      const agents = AgentRegistry.fromConfig(config, { configDir: resolvePath(configDir) });
       await loadPlugins(
         config,
         configDir,
@@ -341,7 +345,7 @@ export const commands: Record<string, Command> = {
           executors,
           templates,
           workflows,
-          agents: AgentRegistry.fromConfig(config),
+          agents,
           plan: new PlanService({ stores: memoryStores() }),
           setHumanInput() {},
           setWorkspaceProvider() {},
@@ -354,6 +358,9 @@ export const commands: Record<string, Command> = {
         const r = validateWorkflow(def, {
           hasTemplate: (id) => templates.has(id),
           hasWorkflow: (id) => workflows.has(id),
+          ...(files.length
+            ? {}
+            : { hasAgent: (s) => agents.canResolve(s), checkCapabilities: capabilityChecker(agents) }),
           validateCustomNode: (n) => executors.validateNode(n),
         });
         ctx.out(
@@ -364,6 +371,10 @@ export const commands: Record<string, Command> = {
         if (!r.ok) failed++;
         if (ctx.flags.mermaid) ctx.out("\n" + toMermaid(def, def.name) + "\n");
       }
+      if (files.length && definitions.some(usesAgent))
+        ctx.err(
+          "note: agent selectors were not checked against this config's agents; run `orrery validate` with no files to check what `serve` will start with",
+        );
       const pack = ctx.flags["template-pack"] as string | undefined;
       if (pack !== undefined) {
         // Throws TEMPLATE_NOT_FOUND for a pack that overrides nothing (#191).
@@ -1589,4 +1600,11 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   await daemon.close();
   await continuationAdmissions?.drain();
   return 0;
+}
+
+/** Whether a workflow names an agent anywhere, nested bodies included (#1739). */
+function usesAgent(def: unknown): boolean {
+  if (Array.isArray(def)) return def.some(usesAgent);
+  if (!def || typeof def !== "object") return false;
+  return Object.entries(def).some(([key, value]) => (key === "agent" && value !== undefined) || usesAgent(value));
 }
