@@ -103,13 +103,14 @@ export const requestThatCost = (costMicroUsd, index = 0) => ({
   modelCalls: 1,
   turns: 1,
   briefBytes: 0,
+  remembered: 0,
   costMicroUsd,
   leakProbe: "none",
   leaks: null,
   leakFindings: [],
   replayed: 0,
   staleErrors: 0,
-  volatile: { wallMs: 1, runId: null, requestId: null },
+  volatile: { wallMs: 1, runId: null, requestId: null, briefs: [] },
 });
 
 /** The key of the run of seed `seed` that `runWith` makes. */
@@ -134,7 +135,7 @@ export const withRequests = (requests, calls, seed = 0) => ({
   failure: null,
   task: { id: "smoke", revision: "1", digest: "sha256:smoke", kind: "smoke" },
   configuration: { id: "hosted", workflow: { id: "w", version: "1" }, roles: {} },
-  arm: { id: "no-memory", carries: [], agents: {} },
+  arm: { id: "no-memory", carries: [], phases: [], agents: {} },
   seed,
   orrery: { commit: "abc", dirty: false, version: "0.9.0", protocol: "2.13" },
   agents: Object.keys(calls).map((provider) => ({

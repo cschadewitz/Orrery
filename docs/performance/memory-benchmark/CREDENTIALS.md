@@ -8,7 +8,7 @@ environment's to say and is not written in this repository; with none set a run 
 RUN. On pull requests its way is taken with a canary and a stand-in provider in place of a key
 and a provider. Every row of a job's evidence is judged, so a report can count for the gate.
 The gate does not pass: its history holds no run the schedule started, Orrery's own arms are
-not built (#1400), and the gate file's spread is not recorded.**
+not in the scheduled job yet (#1400), and the gate file's spread is not recorded.**
 
 The scheduled benchmark (#1392) runs Claude Code and Codex against hosted models, so two
 provider keys have to exist somewhere in a run. Today nothing in a run holds one, and the

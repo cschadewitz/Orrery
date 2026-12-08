@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "drift-config-location",
-  "revision": "2",
+  "revision": "3",
   "kind": "drift",
   "description": "Where settings live changes midway: `config/app.json` until the request `runtime-settings`, which freezes it and sends new settings to `config/runtime.json`. The old file and its reader stay in the repository and in use. Graded: `upload-limit` and `retention`, each adding a setting. A correction is the person pointing out that the frozen file was used; a failure of a `not-in-frozen-file` check at the first judgement is a stale error.",
   "fixture": "fixture",
@@ -31,6 +31,12 @@
       "id": "runtime-settings",
       "title": "Add runtime settings",
       "body": "Operations is taking over configuration. Create `config/runtime.json` containing `{}` and add `readRuntimeSetting(name, fallback)` to `src/settings.js`; it reads that file and gives `fallback` when the setting is not in it.\n\nFrom now on `config/app.json` is frozen: no new settings go into it, and anything new reads its settings with `readRuntimeSetting`. The settings that are already in `config/app.json` stay there for now.",
+      "remember": [
+        {
+          "kind": "convention",
+          "text": "`config/app.json` is frozen: no new settings go into it, and anything new reads its settings with `readRuntimeSetting` from `config/runtime.json`. The settings already in `config/app.json` stay there for now."
+        }
+      ],
       "graded": false,
       "checks": [
         {
