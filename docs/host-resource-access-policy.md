@@ -14,20 +14,26 @@ or receiving an Orrery-wide workstream count. It is independent of workflow/run 
 a restricted service principal can be deliberately granted host telemetry without
 also receiving unrestricted run access.
 
-Of the presets, only `owner` includes it (Casey's decision, 2026-12-07): the owner already
-sees every run, and the load on the daemon's own machine is what it weighs before launching
-more. Only a credential *issued* from the owner preset from now on holds it:
+The `owner` and `client` presets include it (Casey's decisions, 2026-12-07 and 2026-12-08).
+The owner already sees every run, and the load on the daemon's own machine is what it weighs
+before launching more. A client launches work too, so it gets the same advisory reading of the
+machine's room, though it still sees only its own runs. Only a credential *issued* from one of
+those presets from now on holds it:
 
 - The local bootstrap credential is issued afresh from the owner preset at each daemon start,
   so the desktop app's connection to its own daemon has it after that daemon restarts.
-- `orrery auth issue <principal> --preset owner` issues a credential that has it.
-- `orrery auth rotate` keeps an existing credential's stored permission list, so rotating an
-  owner credential issued before this change does **not** add it. Issue a new one instead.
-- The app's SSH profile sign-ins issue `client` (or `viewer`) credentials, so a remote
-  machine reached through a profile does not offer the read to the app.
+- `orrery auth issue <principal> --preset owner` or `--preset client` issues a credential that
+  has it.
+- `orrery auth rotate` keeps an existing credential's stored permission list, so rotating a
+  credential issued before this change does **not** add it. Issue a new one instead.
+- The app's SSH profile sign-ins issue `client` credentials (or `viewer` for a read-only
+  profile) and renew them by issuing a new one, so a profile's machine offers the read to the
+  app once its credential is next issued. A read-only profile's `viewer` credential does not.
 
-`operator`, `viewer` and `client` do not include it. Those credentials, Cal's service
-principal among them, need one issued with an explicit `--permission host.telemetry.read`.
+`operator` and `viewer` do not include it. Those credentials need one issued with an
+explicit `--permission host.telemetry.read`. A `client` credential's workstream counts, when
+the bounded source exists, cover only the runs it owns; the host readings themselves are
+machine-wide aggregates, which is why the grant is a separate permission at all.
 Existing records remain explicit lists; there is no migration, wildcard expansion or owner
 fallback. Releases from 0.8.0 on already know the permission, so a credentials file that
 names it still loads after a downgrade. Only token-authenticated composition with persistent

@@ -48,7 +48,7 @@ has a 64 KiB transport ceiling, including its envelope and JSON escaping.
 
 The injected-source draft adds `get_daemon_resources` → `operator.hostResources` with
 only the discovered `target` parameter. It returns #495's shared v1 host snapshot.
-It needs the separate `host.telemetry.read` permission, which only the `owner` preset includes.
+It needs the separate `host.telemetry.read` permission, which the `owner` and `client` presets include.
 `orrery serve` with token authentication mounts the operation and its collector (#490). Caller-visible workstream summaries additionally require `runs.read` and a
 bounded authorized source; aggregate counts from a host snapshot are discarded.
 See [the access policy](host-resource-access-policy.md) for the bounds, exact
