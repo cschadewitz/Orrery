@@ -426,9 +426,12 @@ export function workflowAllowed(scope: ResourceScope, workflowId: string): boole
  * what it grants. A later change to a preset changes no existing credential.
  */
 export const PRESETS = {
-  /** Existing operator authority, excluding explicit opt-in host telemetry. Local bootstrap credential. */
+  /**
+   * Everything, including advisory host telemetry (#491): the owner already sees every run, and the
+   * daemon machine's load is what it needs before launching more. Local bootstrap credential.
+   */
   owner: {
-    permissions: PERMISSIONS.filter((p) => p !== "host.telemetry.read" && !MEMORY_PERMISSIONS.includes(p)),
+    permissions: PERMISSIONS.filter((p) => !MEMORY_PERMISSIONS.includes(p)),
     scope: UNRESTRICTED,
     secrets: "*",
     capabilities: EVERY_CAPABILITY,

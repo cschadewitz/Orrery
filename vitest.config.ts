@@ -28,6 +28,7 @@ export default defineConfig({
       "@orrery/protocol/update-window": src("protocol", "update-window"),
       "@orrery/protocol/first-run-fence": src("protocol", "first-run-fence"),
       "@orrery/protocol/update-handoff": src("protocol", "update-handoff"),
+      "@orrery/protocol/update-go-back": src("protocol", "update-go-back"),
       "@orrery/protocol/remote-access": src("protocol", "remote-access"),
       "@orrery/protocol/server-setup": src("protocol", "server-setup"),
       "@orrery/protocol/host-setup": src("protocol", "host-setup"),

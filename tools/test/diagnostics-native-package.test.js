@@ -43,6 +43,7 @@ function fixture(arch = "arm64", platform = "darwin") {
     "first-run-windows.c",
     "keys-windows.c",
     "windows-delay-load.c",
+    "owned-fs.c",
   ]) {
     copyFileSync(join(appRoot, "native/diagnostics", name), join(root, "native/diagnostics", name));
   }
@@ -217,6 +218,7 @@ it("pins every digested native source to LF line endings", () => {
     "first-run-windows.c",
     "keys-windows.c",
     "windows-delay-load.c",
+    "owned-fs.c",
   ].map((name) => `packages/app/native/diagnostics/${name}`);
   const attributes = execFileSync("git", ["check-attr", "text", "eol", "--", ...sources], {
     cwd: repo,

@@ -14,8 +14,14 @@
  * offline. The journal takes only the owner's entries placed everywhere: a shared entry,
  * another user's entry, or one placed in a project or repo belongs in a workspace store.
  *
- * On POSIX every part must be this user's own and closed to everyone else. On Windows the home
- * keeps the ACLs it inherits from the profile (`%LOCALAPPDATA%`); nothing here validates them.
+ * On POSIX every part must be this user's own and closed to everyone else. On Windows the
+ * profile's inherited ACLs are not enough (they admit the Administrators group), so a home opens
+ * there only with a `privacy` backend, the packaged first-run boundary: it creates the home's
+ * directories with a protected DACL naming only this user and SYSTEM, which every file created
+ * inside inherits, and every open checks the home, its marker and identity through it (owner is
+ * this user, every ACE this user or SYSTEM, no other account can change the home's ancestry).
+ * Without one, a Windows home is refused, never opened unverified.
+ * `.github/workflows/windows-user-memory-home.yml` verifies this natively, as a standard user.
  *
  * Ordinary store backups do not include the home: it has its own, account-scoped backup
  * (`UserMemoryHome.backup`, `restoreUserMemoryHome`), one owner-only file holding owner,
@@ -45,6 +51,7 @@ import { withFileLock } from "./file-lock.js";
 import { createDurable, replaceFile, syncDirectory } from "./durable-file.js";
 import { JsonlMemoryJournal, MEMORY_JOURNAL_DIR, type MemoryAppendOptions } from "./memory-store.js";
 import type { MemoryUsageLog } from "./memory-usage.js";
+import type { PrivateCopyBackend } from "./store-format-carryover.js";
 
 /** The directory name under the state directory. */
 export const USER_MEMORY_HOME = "orrery-user-memory";
@@ -104,28 +111,75 @@ export interface UserMemoryHome {
   backup(file: string): Promise<void>;
 }
 
+export interface UserMemoryHomeOptions {
+  clock?: Clock;
+  logger?: Logger;
+  /**
+   * How the home's directories are created and checked private. Required on Windows (the
+   * packaged first-run boundary, `windowsPrivateCopy` in the CLI); on POSIX the owner-only
+   * mode and uid checks apply, and a backend given there is checked as well.
+   */
+  privacy?: PrivateCopyBackend;
+  /** The platform whose rules apply; tests only. */
+  platform?: NodeJS.Platform;
+}
+
+/** The checks one home applies: POSIX mode and uid, and the privacy backend's when there is one. */
+interface HomeAccess {
+  mkdir(path: string): Promise<void>;
+  ownerOnly(path: string, kind: "root" | "dir" | "file"): Promise<boolean>;
+}
+
+function homeAccess(dir: string, options: UserMemoryHomeOptions): HomeAccess {
+  const platform = options.platform ?? process.platform;
+  const privacy = options.privacy;
+  if (platform === "win32" && !privacy)
+    throw new OrreryError(
+      "MEMORY_INVALID",
+      `the user-memory home ${dir} cannot be opened on Windows without the native boundary that makes it private`,
+      { dir, reason: "unverified" },
+    );
+  return {
+    mkdir: (path) => (privacy ? privacy.mkdir(path) : mkdir(path, { mode: 0o700 }).then(() => undefined)),
+    async ownerOnly(path, kind) {
+      if (!(await ownerOnly(path, kind !== "file", platform))) return false;
+      if (!privacy) return true;
+      return kind === "root" ? privacy.privateRoot(path) : privacy.privateEntry(path, kind);
+    },
+  };
+}
+
 /**
  * Open the user-memory home at `dir` for `owner`, creating it on first use. The directory must
  * be this OS user's own and closed to everyone else, as a store's workspace identity is; a home
- * first opened for another principal is refused with `MEMORY_INVALID`.
+ * first opened for another principal is refused with `MEMORY_INVALID`. On Windows `privacy` is
+ * required (see the module comment).
  */
 export async function openUserMemoryHome(
   dir: string,
   owner: string,
-  options: { clock?: Clock; logger?: Logger } = {},
+  options: UserMemoryHomeOptions = {},
 ): Promise<UserMemoryHome> {
   if (!isAbsolute(dir))
     throw new OrreryError("MEMORY_INVALID", `the user-memory home must be an absolute path`, { dir });
   if (!owner || owner.includes("\n"))
     throw new OrreryError("MEMORY_INVALID", "a user-memory home belongs to one principal", { dir });
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  if (!(await ownerOnly(dir, true)))
+  const access = homeAccess(dir, options);
+  if (options.privacy) {
+    // Create-only: an existing directory is checked below, never adopted by changing its ACL.
+    await mkdir(dirname(dir), { recursive: true });
+    if (!(await present(dir)))
+      await access.mkdir(dir).catch(async (error: unknown) => {
+        if (!(await present(dir))) throw error; // another daemon created it first: check theirs
+      });
+  } else await mkdir(dir, { recursive: true, mode: 0o700 });
+  if (!(await access.ownerOnly(dir, "root")))
     throw new OrreryError(
       "MEMORY_INVALID",
       `the user-memory home ${dir} must be a directory this user owns that no one else can open`,
       { dir },
     );
-  const id = await withFileLock(join(dir, LOCK), () => initialize(dir, owner));
+  const id = await withFileLock(join(dir, LOCK), () => initialize(dir, owner, access));
   const journal = new JsonlMemoryJournal(dir, options.clock, options.logger);
   const refuse = (message: string): never => {
     throw new OrreryError("MEMORY_INVALID", `user-memory home: ${message}`, { dir });
@@ -200,10 +254,11 @@ export async function restoreUserMemoryHome(
   file: string,
   dir: string,
   owner: string,
-  options: { clock?: Clock; logger?: Logger } = {},
+  options: UserMemoryHomeOptions = {},
 ): Promise<UserMemoryHome> {
   if (!isAbsolute(dir))
     throw new OrreryError("MEMORY_INVALID", `the user-memory home must be an absolute path`, { dir });
+  const access = homeAccess(dir, options);
   let backup: UserMemoryHomeBackup;
   try {
     backup = UserMemoryHomeBackupSchema.parse(JSON.parse(await readFile(file, "utf8")));
@@ -241,12 +296,12 @@ export async function restoreUserMemoryHome(
   const parent = dirname(dir);
   await mkdir(parent, { recursive: true });
   const staging = join(parent, `${basename(dir)}.restore-${randomUUID()}`);
-  await mkdir(staging, { mode: 0o700 });
+  await access.mkdir(staging);
   await createDurable(join(staging, MARKER), "1\n");
-  await mkdir(join(staging, IDENTITY), { mode: 0o700 });
+  await access.mkdir(join(staging, IDENTITY));
   await createDurable(join(staging, IDENTITY, "owner"), `${owner}\n`);
   await createDurable(join(staging, IDENTITY, "id"), `${backup.id}\n`);
-  await mkdir(join(staging, MEMORY_JOURNAL_DIR), { mode: 0o700 });
+  await access.mkdir(join(staging, MEMORY_JOURNAL_DIR));
   await createDurable(
     join(staging, MEMORY_JOURNAL_DIR, `${backup.id}.jsonl`),
     backup.events.map((event) => JSON.stringify(event) + "\n").join(""),
@@ -260,7 +315,7 @@ export async function restoreUserMemoryHome(
 }
 
 /** Under the home's lock: initialize a brand-new home, or check an initialized one whole. Returns its id. */
-async function initialize(dir: string, owner: string): Promise<string> {
+async function initialize(dir: string, owner: string, access: HomeAccess): Promise<string> {
   const marker = join(dir, MARKER);
   const identity = join(dir, IDENTITY);
   const ownerFile = join(identity, "owner");
@@ -269,17 +324,17 @@ async function initialize(dir: string, owner: string): Promise<string> {
     // Brand new means nothing at all: a journal or identity without the marker is damage.
     for (const leftover of [identity, join(dir, MEMORY_JOURNAL_DIR)]) if (await present(leftover)) throw damaged(dir);
     await writeFile(marker, "1\n", { flag: "wx", mode: 0o600 });
-    await mkdir(identity, { mode: 0o700 });
+    await access.mkdir(identity);
     await publish(ownerFile, `${owner}\n`);
     const id = randomUUID();
     await publish(idFile, `${id}\n`);
     return id;
   }
   if (
-    !(await ownerOnly(marker, false)) ||
-    !(await ownerOnly(identity, true)) ||
-    !(await ownerOnly(ownerFile, false)) ||
-    !(await ownerOnly(idFile, false))
+    !(await access.ownerOnly(marker, "file")) ||
+    !(await access.ownerOnly(identity, "dir")) ||
+    !(await access.ownerOnly(ownerFile, "file")) ||
+    !(await access.ownerOnly(idFile, "file"))
   )
     throw damaged(dir);
   const [bound, id] = await Promise.all([readFile(ownerFile, "utf8"), readFile(idFile, "utf8")]);
@@ -302,9 +357,10 @@ async function present(path: string): Promise<boolean> {
 
 /**
  * Whether `path` is a file (or directory) this user owns that no one else can open; `false`
- * when it is missing. POSIX only: on Windows the entry keeps its inherited profile ACLs.
+ * when it is missing. Mode and uid on POSIX; on Windows only the kind, and the privacy backend
+ * checks the ACL.
  */
-async function ownerOnly(path: string, directory: boolean): Promise<boolean> {
+async function ownerOnly(path: string, directory: boolean, platform: NodeJS.Platform): Promise<boolean> {
   let info;
   try {
     info = await lstat(path);
@@ -314,7 +370,7 @@ async function ownerOnly(path: string, directory: boolean): Promise<boolean> {
   }
   return (
     (directory ? info.isDirectory() : info.isFile()) &&
-    (process.platform === "win32" || ((info.mode & 0o077) === 0 && info.uid === process.getuid?.()))
+    (platform === "win32" || ((info.mode & 0o077) === 0 && info.uid === process.getuid?.()))
   );
 }
 

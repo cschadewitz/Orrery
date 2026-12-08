@@ -105,7 +105,7 @@ import type {
   MemoryEntryResult,
   MemoryForgetResult,
 } from "@orrery/protocol";
-import { isAfterRunsListCursor, runsListCursor } from "@orrery/protocol";
+import { hostResourceFixture, isAfterRunsListCursor, runsListCursor } from "@orrery/protocol";
 import type {
   AlertActivation,
   AlertsUpdate,
@@ -154,6 +154,7 @@ export type MethodName =
   | "workflows.get"
   | "agents.list"
   | "agents.ping"
+  | "operator.hostResources"
   | "inputs.answer"
   | "runs.cancel"
   | "runs.resume"
@@ -206,6 +207,9 @@ export interface Handlers {
   "workflows.get": (params: WorkflowsGetParams) => Answer<WorkflowsGetResult>;
   "agents.list": (params: Params<AgentsListParams>) => Answer<AgentsListResult>;
   "agents.ping": (params: AgentsPingParams) => Answer<AgentsPingResult>;
+  "operator.hostResources": (
+    params: import("@orrery/protocol").OperatorHostResourcesParams,
+  ) => Answer<import("@orrery/protocol").HostResourceSnapshot>;
   search: (params: Params<SearchParams> & { query: string }) => Answer<SearchResult>;
   "inputs.answer": (
     params: Params<InputsAnswerParams> & { requestId: string; optionId: string },
@@ -536,6 +540,10 @@ const defaults: Handlers = {
   // `agents.list` takes no parameters: every configured agent comes back, contacted or not,
   // and the daemon does no filtering for the surface to mirror here.
   "agents.list": () => ok(AGENTS_LIST),
+
+  // Host resources (#492): the shared healthy fixture. Not in `HELLO.capabilities`, so only a
+  // test that offers the capability reads it.
+  "operator.hostResources": () => ok(hostResourceFixture()),
 
   // Test connection (#1361): every fixture agent answers the handshake, the way a daemon whose
   // agents all start would. Not in `HELLO.methods`, so only a test that lists it presses it.
@@ -977,6 +985,12 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     agents: {
       list: (params = {}) => call("agents.list", params) as Promise<BridgeResult<AgentsListResult>>,
       ping: (params) => call("agents.ping", params) as Promise<BridgeResult<AgentsPingResult>>,
+    },
+    hostResources: {
+      read: (params) =>
+        call("operator.hostResources", params) as Promise<
+          BridgeResult<import("@orrery/protocol").HostResourceSnapshot>
+        >,
     },
     config: {
       get: (params = {}) => call("config.get", params) as Promise<BridgeResult<ConfigGetResult>>,

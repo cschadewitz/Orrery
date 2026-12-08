@@ -1,0 +1,1 @@
+- **app:** the Machines surface shows the focused daemon's CPU, memory, swap, disk and temp headroom, its shared advisory warnings and how old the reading is, refreshed every ten seconds while the surface is open; where the daemon does not offer the read to the app's credential it says so instead (#492).

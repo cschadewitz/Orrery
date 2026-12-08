@@ -37,6 +37,7 @@ import type {
 } from "./configuration-launch-contract.js";
 
 import type { ConnectionState } from "@orrery/design";
+import type { HostResourceSnapshot, OperatorHostResourcesParams } from "@orrery/protocol";
 import type {
   SearchParams,
   SearchResult,
@@ -625,6 +626,14 @@ export interface OrreryBridge {
      * callers ask `hello.methods` for `agents.detect` as well.
      */
     detect?: (params?: AgentsDetectParams) => Promise<BridgeResult<AgentsDetectResult>>;
+  };
+  /**
+   * The focused daemon's advisory machine snapshot (#492), through `operator.hostResources`.
+   * Optional so an older preload is a missing panel; callers also need the daemon to list the
+   * capability, which it does only for a credential holding `host.telemetry.read`.
+   */
+  hostResources?: {
+    read: (params: OperatorHostResourcesParams) => Promise<BridgeResult<HostResourceSnapshot>>;
   };
   /**
    * The workspace's configuration, as two documents: `orrery.config.yaml` and the ADR 0009

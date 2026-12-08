@@ -169,13 +169,31 @@ every later `execute` approved, because the file is re‑read per ask. Three cha
   before the open it must still be an ordinary file with that identity, the open follows no
   final link and neither waits nor takes a terminal (`O_NOFOLLOW`, `O_NONBLOCK`, `O_NOCTTY`
   where the platform has them), and the descriptor's identity and type are compared before a
-  byte is read or written. A new file is bound only on Linux and only when its parent
-  directory exists: the parent is opened as a directory and checked by identity on the
-  descriptor, and the file is created exclusively through `/proc/self/fd/N/name`, which
-  resolves through that open directory as `openat` would; Linux without a usable
-  `/proc/self/fd` refuses a new file. Every other new file is best effort and outside the
-  identity-bound guarantee (#1034): one whose directories must be made first, and any new file
-  on macOS and Windows, where Node has no directory-bound creation. There each directory an
+  byte is read or written. A new file in a directory that exists is bound on Linux. One whose
+  directories must be made first is created the same anchored way on Linux, but recorded
+  `compatibility`, not `bound` (#1034): the directories it makes are checked only for type and
+  device, which does not prove they stay inside the authorized tree. Either way the nearest existing directory is opened as a directory and checked by
+  identity on the descriptor; each missing directory is made through the open directory above
+  it (`/proc/self/fd/N/name`, as `mkdirat` would), opened through that same directory without
+  following a link, and checked on its descriptor to be a directory on the same device; and the
+  file is created exclusively through the last open directory, as `openat` would. No name is
+  looked up from the root once the anchor is checked, so nothing is made outside it. Linux cannot
+  say whether the directory opened is the very one `mkdir` made; one put at that name in the
+  instant between is still a directory at that place under the checked anchor, and a directory
+  made may be moved elsewhere before the file is created in it, which is why such a write is not
+  counted as proof of containment. Linux without a usable `/proc/self/fd` refuses a new file.
+  On macOS and Windows a new file is bound through a native addon the desktop app ships and
+  names to its daemon (`owned_fs.node`, `ORRERY_OWNED_FS_ADDON`; #1034): one call, off the main
+  thread, opens the anchor and checks its identity on the handle, makes each missing directory
+  through the held directory above it and creates the file exclusively through the last one. On
+  macOS that is `mkdirat`/`openat` with `O_NOFOLLOW`, with the same caveat as Linux. On Windows
+  it is `NtCreateFile(FILE_CREATE)` relative to the held handle, which returns the very
+  directory made, and every handle is held without delete sharing, so nothing in the chain can
+  be renamed away while the file is created. As on Linux, only a new file in a directory that
+  exists is recorded `bound`; one whose directories the addon makes first is created the same
+  anchored way but recorded `compatibility`, never as proof of containment. Without the addon (a
+  build that lacks it, a Windows server bundle) a new file there is best effort and outside the
+  identity-bound guarantee, since Node has no directory-bound creation. There each directory an
   effect happens in is checked by identity and physical path just before the effect; a change
   found before the first effect refuses the operation, and one in the instant between a check
   and its effect is found only afterwards, if at all, and then reported as an unknown effect.
@@ -185,9 +203,32 @@ every later `execute` approved, because the file is re‑read per ask. Three cha
   or `unbound` on a remote host), so the evidence never presents a compatibility write as a
   bound one. A write is complete only when all of its content was written. A
   path whose identity cannot be established, or that is not an ordinary file, is
-  refused. This is still not an operating-system boundary. Remote (SSH) hosts are explicitly
-  outside this: their paths are compared as written and their I/O is not identity-bound, as
-  before; verifying them is tracked separately (#1032). A reusable permit still waits for
+  refused. This is still not an operating-system boundary. On a remote (SSH) host with
+  `python3`, a helper sent over the ssh connection at each session start (run with
+  `python3 -I`, standard library only, nothing installed or left behind) performs the same
+  resolution, binding and descriptor-relative creation on the host, so an existing file, or a
+  new file in a directory that exists, is recorded `bound` as it is locally (#1032). A new
+  file whose directories must be made first is still created by the helper from the checked
+  directory's descriptor, but the directories it makes are checked only for type and device,
+  which does not establish that the tree stayed inside the roots, so that I/O is recorded
+  `unbound`: best effort, never proof of containment. A host where `python3` is missing, or lacks `dir_fd` or
+  `O_NOFOLLOW`, is remembered as having no helper for a while, and its I/O goes the SFTP way
+  below; an operation the helper bound is never sent the SFTP way instead. Without the helper
+  the target is resolved on the host itself over SFTP (`REALPATH`, `LSTAT`, `READLINK`, the same algorithm),
+  a link that leaves the roots is refused, the policy decides both the path as written and the
+  file it reaches, and only an ordinary file is read or written (`LSTAT` before the open,
+  `FSTAT` on the handle; a new file `CREAT|EXCL`, each directory checked before the next is
+  made in it). SFTP reports no device or inode, so this I/O is not identity-bound and its
+  containment is best effort: the open handle is not bound to the checked file or root, so a
+  file swapped for another ordinary file (or a directory moved out of the roots) between a
+  check and its effect is not caught, and such operations are recorded `unbound` (#1032). A
+  directory or exclusive create whose reply was lost is effect-unknown, never no effect: only
+  the server's own refusal shows nothing was made. Neither `unbound` way (SFTP checks, or
+  paths compared as written on a host with no SFTP subsystem) is proof of containment, and
+  nothing that needs containment proved, such as a reusable permit, may count it as such
+  (`ownedFsIoProvesTarget`). A write that was under way when the session
+  dropped is never run again on a new one. A host with no SFTP subsystem has its paths
+  compared as written, as before. A reusable permit still waits for
   physical target verification. Each operation's authorization is recorded
   (`agent.fs.authorized`) and made durable before its I/O can start: it is synced through the
   event store's exact-event barrier (`synchronizeEvent`), as a turn record is, and a store

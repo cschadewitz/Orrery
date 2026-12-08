@@ -44,9 +44,16 @@ runs, and what was learned in one repository must not leak into another.
     the principal it was first opened for, and keeps only that principal's entries placed
     everywhere; every other entry lives in its workspace's store. Owner, identity and journal are
     created in one locked initialization; a home with any of them lost or damaged is refused,
-    never rebound, and repaired only explicitly and offline. On Windows the home keeps the ACLs it
-    inherits from the profile, which nothing validates yet; native protection is to be verified
-    before the service (#1395) opens a home there. Ordinary store backups do not include the
+    never rebound, and repaired only explicitly and offline. On Windows the profile's inherited
+    ACLs are not enough (they admit Administrators), so the home opens only through the packaged
+    first‑run boundary: it creates the home's folders with a protected DACL naming only the user
+    and SYSTEM, which every file inside inherits, and every open checks the home, its marker and
+    identity through it (owner is the user, no other ACE, no other account can change the
+    ancestry). Without the boundary a Windows home is refused, and nothing ever repairs an ACL.
+    `windows-user-memory-home.yml` verifies this natively as two standard users: what Windows
+    assigns, that a folder with the profile's ACL or an extra ACE is refused, and that the second
+    user can read none of the first's home. An elevated administrator, who can take ownership, is
+    out of scope, as for the store. Ordinary store backups do not include the
     home; it has its own account‑scoped backup and restore, one owner‑only file holding owner,
     identity and journal together, restored only into an empty place and never merged, and only
     when every entry in it is one the home keeps. A backup is not authenticated: restore only one

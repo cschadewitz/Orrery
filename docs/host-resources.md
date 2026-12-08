@@ -2,10 +2,13 @@
 
 Issue #490 provides the version 1 contract in `@orrery/protocol`, deterministic
 `hostResourceFixture` / `workstreamSummaryFixture` values, an on-demand daemon
-collector and an authorized workstream-summary port. Nothing here registers a
-method, starts a monitor, changes execution or grants access. #491 owns the
-runtime permission policy and authenticated API/MCP composition; #492 owns UI.
-The collector is an internal trusted API, not an authorization boundary.
+collector and an authorized workstream-summary port. `orrery serve` with token
+authentication mounts one collector (`daemonHostResourceSource`) behind
+`operator.hostResources`; its storage roles are the daemon's store directory, the
+workspace's configuration directory and the OS temp directory, fixed at startup. Nothing
+here starts a monitor, changes execution or grants access. #491 owns the runtime
+permission policy and authenticated API/MCP composition; #492 owns UI. The collector is
+an internal trusted API, not an authorization boundary.
 
 ## Measurement contract
 
