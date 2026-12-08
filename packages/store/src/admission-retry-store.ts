@@ -41,6 +41,7 @@ const unavailable = () => new OrreryError("RUN_STATE", "Retry admission journal 
 
 /** Protected snapshots of retry records: `admission-retry-<ref>`, never the key or salt entries. */
 const SNAPSHOT = /^admission-retry-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.generation\.json$/;
+const SNAPSHOT_REF = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const KEY_MAPPING = /^admission-retry-key-[0-9a-f]{64}\.generation\.json$/;
 
 /**
@@ -71,6 +72,8 @@ export interface RetryReclaimResult {
   skipped: number;
   /** True when the limit stopped the call before every snapshot was looked at. */
   remaining: boolean;
+  /** When `remaining`: pass as `after` to continue past every snapshot this call looked at. */
+  next?: string;
 }
 
 /** How often a reader follows a moving pointer before it refuses (#399). */
@@ -351,37 +354,72 @@ export class FileRetryClaimStore implements RetryClaimStore {
   /**
    * Remove record snapshots no pointer names (#399 part 2): earlier phases of a claim and
    * snapshots whose publication failed. Changes no answer the journal gives. At most `limit`
-   * snapshots are examined per call; a later call finds whatever is left, so it resumes by itself.
+   * snapshots are examined per call, in ref order; when some remain, `next` continues after them.
    *
    * Each candidate is judged under the catalog mutex (no claim can be between sealing a snapshot
    * and publishing its pending entry) and, when its claim is known, that claim's operation mutex
    * (`write` seals and publishes under it), by rereading the pointer. A snapshot that cannot be
    * read, or whose claim is busy, is skipped and counted, never removed on a guess.
    */
-  async reclaim(options: { limit?: number } = {}): Promise<RetryReclaimResult> {
+  async reclaim(
+    options: { limit?: number; after?: string; platform?: NodeJS.Platform } = {},
+  ): Promise<RetryReclaimResult> {
+    // The pointer publisher syncs its directory everywhere but Windows, where a replaced
+    // pointer is not proven durable before a power loss. Removing the snapshot it replaced
+    // would leave a pointer that can roll back to nothing, so Windows waits for that proof
+    // (#947's power-cut harness) and refuses here.
+    if ((options.platform ?? process.platform) === "win32")
+      throw new OrreryError(
+        "NOT_SUPPORTED",
+        "Reclaiming retry snapshots is not available on Windows yet: a replaced pointer is not proven durable there",
+      );
     const limit = options.limit ?? 1_000;
     if (!Number.isSafeInteger(limit) || limit <= 0)
       throw new OrreryError("CONFIG_INVALID", "limit must be a positive integer");
+    if (options.after !== undefined && !SNAPSHOT_REF.test(options.after))
+      throw new OrreryError("CONFIG_INVALID", "after must be a snapshot ref a previous reclaim returned as next");
     const remove = this.options.execution.removeRetrySnapshot?.bind(this.options.execution);
     if (!remove) throw new OrreryError("NOT_SUPPORTED", "This store cannot reclaim retry snapshots");
     const result: RetryReclaimResult = { examined: 0, removed: 0, kept: 0, skipped: 0, remaining: false };
     const privateDir = join(this.options.storeDir, "private-execution");
+    // Sorted, so `after` is a stable continuation: a later call starts past every snapshot this
+    // one kept or skipped, and a page full of current or busy snapshots cannot starve the rest.
     const refs: string[] = [];
     for (const name of await names(privateDir)) {
       const match = SNAPSHOT.exec(name);
-      if (match) refs.push(match[1]!);
+      if (match && (options.after === undefined || match[1]! > options.after)) refs.push(match[1]!);
     }
+    refs.sort();
+    // Operations the catalog has published (`entry-<n>.json`). Entries are only ever added, so
+    // the set is extended under the catalog mutex to the catalog's current total before each
+    // judgement. A missing or unreadable entry makes every pointerless claim unknown.
+    const published = new Set<string>();
+    let read = 0;
+    let complete = true;
+    const extend = async (total: number, pending: number | undefined) => {
+      for (; read < total; read++) {
+        // The pending claim's entry is published by the next catalog repair; it is not missing.
+        if (read + 1 === pending) continue;
+        const entry = Pointer.pick({ operationId: true }).safeParse(
+          await this.json(`entry-${read + 1}.json`).catch(() => undefined),
+        );
+        if (entry.success) published.add(entry.data.operationId);
+        else complete = false;
+      }
+    };
     for (const ref of refs) {
       if (result.examined >= limit) {
         result.remaining = true;
         break;
       }
       result.examined++;
+      result.next = ref;
       try {
         const outcome = await this.mutex("catalog", async () => {
           const raw = await this.json("catalog.json");
           const catalog = raw === undefined ? undefined : Catalog.parse(raw);
           if (catalog?.pending?.ref === ref) return "kept";
+          await extend(catalog?.total ?? 0, catalog?.pending?.ordinal);
           let operationId: string;
           try {
             const value = await this.options.execution.getGeneration(`admission-retry-${ref}`);
@@ -397,9 +435,14 @@ export class FileRetryClaimStore implements RetryClaimStore {
               if (!parsed.success || parsed.data.operationId !== operationId) return "skipped";
               if (parsed.data.ref === ref) return "kept";
               // The pointer has moved past this snapshot and is durable: nothing reads it again.
+              return (await remove(ref)) ? "removed" : "gone";
             }
-            // No pointer: a claim sealed under the catalog mutex that never published its pending
-            // entry. Every claim gets a new operation id, so this one can never gain a pointer.
+            // No pointer. Only a claim the catalog never published is an orphan: sealed under the
+            // catalog mutex, crashed before its pending entry, and (every claim gets a new
+            // operation id) never able to gain a pointer. A published or pending claim whose
+            // pointer is missing is damage, and this snapshot may be its last evidence: keep it.
+            if (!complete || published.has(operationId) || catalog?.pending?.operationId === operationId)
+              return "skipped";
             return (await remove(ref)) ? "removed" : "gone";
           });
         });
@@ -411,8 +454,10 @@ export class FileRetryClaimStore implements RetryClaimStore {
         result.skipped++;
       }
     }
+    if (!result.remaining) delete result.next;
     return result;
   }
+
   /** Caller holds the operation mutex. Immutable payload precedes the durable pointer swap. */
   async write(record: RetryRecord): Promise<void> {
     const previous = await this.read(record.operationId);

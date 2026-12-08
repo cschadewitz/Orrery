@@ -10,7 +10,8 @@
  *   store sqlite restore <file>  put a backup in place in a store that has no SQLite metadata
  *   store sqlite verify          integrity, sequence gaps and artifact references; exit 1 on a problem
  *   store retries                measure the admission retry journal (#399); read-only, changes nothing
- *   store retries reclaim [n]    remove up to n retry snapshots no pointer names (#399 part 2)
+ *   store retries reclaim [n] [next]  remove up to n retry snapshots no pointer names (#399 part 2);
+ *                                pass the printed `next` to continue (not on Windows yet)
  *
  * Ordinary startup never converts a store from an older format; it refuses with
  * STORE_FORMAT / CARRYOVER_REQUIRED and points here. `carry-forward` is the explicit, offline
@@ -98,9 +99,9 @@ export async function storeCommand(ctx: CommandContext): Promise<number> {
       return 0;
     }
     case "retries": {
-      const [, action, limit, ...extra] = ctx.positionals;
+      const [, action, limit, after, ...extra] = ctx.positionals;
       if (extra.length || (action === undefined ? limit !== undefined : action !== "reclaim"))
-        throw new OrreryError("CONFIG_INVALID", "store retries expects nothing (measure) or reclaim [limit]");
+        throw new OrreryError("CONFIG_INVALID", "store retries expects nothing (measure) or reclaim [limit] [next]");
       if (limit !== undefined && !/^[1-9][0-9]*$/.test(limit))
         throw new OrreryError("CONFIG_INVALID", "store retries reclaim: limit must be a positive integer");
       const journal = new FileRetryClaimStore({
@@ -114,7 +115,10 @@ export async function storeCommand(ctx: CommandContext): Promise<number> {
       ctx.out(
         JSON.stringify(
           action === "reclaim"
-            ? await journal.reclaim(limit === undefined ? {} : { limit: Number(limit) })
+            ? await journal.reclaim({
+                ...(limit === undefined ? {} : { limit: Number(limit) }),
+                ...(after === undefined ? {} : { after }),
+              })
             : await journal.retention(),
           null,
           2,

@@ -83,7 +83,7 @@ that safe:
 
 ### Part 2: reclaim superseded snapshots (no change to what any caller sees)
 
-`orrery store retries reclaim [limit]` (`FileRetryClaimStore.reclaim`) removes snapshots that
+`orrery store retries reclaim [limit] [next]` (`FileRetryClaimStore.reclaim`) removes snapshots that
 no pointer, no pending catalog entry and no write in flight refers to. Removing one changes no
 answer the journal gives. It is safe to run while a daemon runs.
 
@@ -96,13 +96,22 @@ answer the journal gives. It is safe to run while a daemon runs.
   rereading the pointer. Only a snapshot the pointer has durably moved past is removed. The
   mutexes are taken per candidate, not for the whole pass, so a claim waits at most for one
   candidate. The order is catalog, then operation, as `claim` and `write` already take them.
-- A snapshot whose claim has no pointer was sealed under the catalog mutex by a claim that
-  crashed before its pending entry was published. Every claim gets a new operation id, so that
-  snapshot can never gain a pointer, and it is removed.
+- A snapshot whose claim has no pointer is removed only when the catalog never published that
+  claim: no `entry-<n>` names it and it is not the pending claim. Such a claim was sealed under
+  the catalog mutex and crashed before its pending entry, and since every claim gets a new
+  operation id, it can never gain a pointer. A published claim whose pointer is missing is
+  damage, and its snapshots may be its last recovery evidence, so they are kept. If any
+  published entry cannot be read, every pointerless snapshot is kept.
 - A snapshot that cannot be read, or whose claim's mutex is busy, is skipped and counted. It is
   never removed on a guess.
-- Each call looks at up to `limit` snapshots (1,000 by default) and says whether any remain. It
-  needs no cursor: a later call lists again and finds only what is left.
+- Each call looks at up to `limit` snapshots (1,000 by default), in ref order. When some remain,
+  it prints `next`, and `orrery store retries reclaim [limit] <next>` continues after every
+  snapshot the call looked at. A page of kept or busy snapshots therefore cannot starve the
+  ones after it.
+- **Not on Windows yet.** The pointer publisher syncs its directory everywhere except Windows,
+  so a replaced pointer is not proven durable there before a power loss. Removing the snapshot
+  it replaced could then leave a pointer that rolls back to nothing. Reclaim refuses on Windows
+  (`NOT_SUPPORTED`) until #947's power-cut harness can show the replacement is durable.
 - The output counts `examined`, `removed`, `kept`, `skipped`, and whether snapshots `remaining`.
   `orrery store retries` beforehand is the preview (`snapshots.superseded`).
 

@@ -62,7 +62,10 @@ async function snapshotsOf(dir: string, execution: FileExecutionStore, operation
 }
 const pointerPath = (dir: string, operationId: string) => join(dir, "admission-retries", `${operationId}.json`);
 
-describe("reclaiming superseded retry snapshots", () => {
+// A replaced pointer is not proven durable on Windows yet, so reclaim refuses there (below).
+const windows = process.platform === "win32";
+
+describe.skipIf(windows)("reclaiming superseded retry snapshots", () => {
   it("removes every snapshot no pointer names and changes no answer", async () => {
     const { store } = await fixture();
     const records: RetryRecord[] = [];
@@ -87,20 +90,75 @@ describe("reclaiming superseded retry snapshots", () => {
     expect(await store.reclaim()).toMatchObject({ removed: 0, kept: 12 });
   });
 
-  it("stops at its limit and a later call resumes", async () => {
+  it("stops at its limit and continues after it with next", async () => {
     const { store } = await fixture();
     for (let i = 0; i < 4; i++) await admit(store, i);
     const first = await store.reclaim({ limit: 5 });
-    expect(first).toMatchObject({ examined: 5, remaining: true });
+    expect(first).toMatchObject({ examined: 5, remaining: true, next: expect.any(String) });
     let removed = first.removed;
-    for (;;) {
-      const next = await store.reclaim({ limit: 5 });
-      removed += next.removed;
-      if (!next.remaining) break;
+    let examined = first.examined;
+    let after = first.next;
+    while (after) {
+      const page = await store.reclaim({ limit: 5, after });
+      removed += page.removed;
+      examined += page.examined;
+      after = page.next;
     }
-    expect(removed).toBe(8);
+    // Every snapshot was looked at exactly once.
+    expect({ examined, removed }).toEqual({ examined: 12, removed: 8 });
     expect((await store.retention()).snapshots.superseded.count).toBe(0);
     await expect(store.reclaim({ limit: 0 })).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+    await expect(store.reclaim({ after: "../catalog" })).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+  });
+
+  it("a first page that removes nothing does not starve the reclaimable page after it", async () => {
+    const { execution, store } = await fixture();
+    for (let i = 0; i < 3; i++) await admit(store, i);
+    await store.reclaim();
+    // Two never-published orphans whose refs sort after every current snapshot.
+    for (const ref of ["ffffffff-ffff-4fff-8fff-fffffffffff0", "ffffffff-ffff-4fff-8fff-fffffffffff1"])
+      await execution.putGeneration(`admission-retry-${ref}`, {
+        ...scope,
+        operationId: `retry_${ref.slice(0, -1)}9`,
+        command: {},
+        canonical: "{}",
+        phase: "claimed",
+      });
+    const first = await store.reclaim({ limit: 3 });
+    expect(first).toMatchObject({ examined: 3, removed: 0, kept: 3, remaining: true });
+    // The same call again would see the same full page; continuing after it reaches the tail.
+    expect(await store.reclaim({ limit: 3 })).toMatchObject({ removed: 0, kept: 3 });
+    expect(await store.reclaim({ limit: 3, after: first.next! })).toMatchObject({
+      examined: 2,
+      removed: 2,
+      remaining: false,
+    });
+  });
+
+  it("keeps the snapshot of a published claim whose pointer is missing", async () => {
+    const { dir, execution, store } = await fixture();
+    const record = await admit(store, 0);
+    const refs = await snapshotsOf(dir, execution, record.operationId);
+    // Damage: the pointer is gone, but the catalog's entry still says this claim was published.
+    await rm(pointerPath(dir, record.operationId));
+    expect(await store.reclaim()).toMatchObject({ removed: 0, skipped: 3 });
+    expect(await snapshotsOf(dir, execution, record.operationId)).toEqual(refs);
+  });
+
+  it("keeps a pointerless snapshot when the catalog's entries cannot all be read", async () => {
+    const { dir, execution, store } = await fixture();
+    await admit(store, 0);
+    await rm(join(dir, "admission-retries", "entry-1.json"));
+    const orphan = "11111111-1111-4111-8111-111111111111";
+    await execution.putGeneration(`admission-retry-${orphan}`, {
+      ...scope,
+      operationId: "retry_22222222-2222-4222-8222-222222222222",
+      command: {},
+      canonical: "{}",
+      phase: "claimed",
+    });
+    await store.reclaim();
+    expect(await execution.getGeneration(`admission-retry-${orphan}`)).toBeDefined();
   });
 
   it("removes a snapshot sealed by a claim that never published, and keeps the pending one", async () => {
@@ -215,5 +273,14 @@ describe("a reader without the operation mutex", () => {
     });
     await expect(store.read(record.operationId)).rejects.toMatchObject({ code: "RUN_STATE" });
     expect(n).toBe(5);
+  });
+});
+
+describe("reclaiming on Windows", () => {
+  it("refuses: a replaced pointer is not proven durable there", async () => {
+    const { store } = await fixture();
+    await admit(store, 0);
+    await expect(store.reclaim({ platform: "win32" })).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    expect((await store.retention()).snapshots.superseded.count).toBe(2);
   });
 });
