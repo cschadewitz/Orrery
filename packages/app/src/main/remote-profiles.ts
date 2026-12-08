@@ -14,11 +14,21 @@
  * Tunnels are shared per profile and reference counted, so a reconnect to the profile that
  * is already on screen reuses the open tunnel instead of starting a second ssh.
  */
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import type { Duplex } from "node:stream";
 import { hostname as osHostname } from "node:os";
 import { join } from "node:path";
-import { createHash } from "node:crypto";
 import { z } from "zod";
 import { ServerPathSchema } from "@orrery/protocol";
 import {
@@ -137,23 +147,34 @@ import {
 const ProfilesFileSchema = z.object({ version: z.literal(1), profiles: z.array(ConnectionProfileSchema) }).strict();
 
 /**
- * Which profiles sign in as the owner (#1740), kept beside `profiles.json` rather than in it:
- * an app from before the choice reads that file with a strict schema and would drop every
- * profile over one unknown field. Each entry is bound to the profile as it was when the choice
- * was made (`ownerBinding`): a profile an older app edited, or removed and made again under the
- * same id, is no longer the owner one, and signs in as a client.
+ * Profiles that sign in as the owner (#1740), whole, in a file of their own beside
+ * `profiles.json`. That file keeps the version-1 format every earlier app reads with a strict
+ * schema, and holds only the client and read-only profiles, so an older app reads every one
+ * of those, never sees an owner profile, and so can neither sign one in nor edit it. A profile
+ * listed in both files is a client: one just being made the owner or no longer the owner, or
+ * one an older app made under the same id. Owner is only ever the person's current, explicit
+ * choice: it takes effect last, and is withdrawn first (`write`). `order` is where each profile
+ * sits in the list the person sees.
  */
-const SignInFileSchema = z
+const OwnerProfilesFileSchema = z
   .object({
     version: z.literal(1),
-    owner: z.array(z.object({ id: z.string(), binding: z.string().regex(/^[0-9a-f]{64}$/) }).strict()).max(256),
+    profiles: z.array(ConnectionProfileSchema),
+    order: z.array(z.string()).max(1024),
   })
   .strict();
 
-/** The profile, every field but the choice itself, as the owner choice is bound to it. */
-function ownerBinding(profile: ConnectionProfile): string {
-  const { owner: _owner, ...rest } = profile;
-  return createHash("sha256").update(JSON.stringify(rest)).digest("hex");
+/** Write `text` to `file` in one rename, flushed first, so a crash leaves the old or the new. */
+function writeDurably(file: string, text: string): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+  const fd = openSync(tmp, "w", 0o600);
+  try {
+    writeSync(fd, text);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  renameSync(tmp, file);
 }
 
 /**
@@ -315,6 +336,8 @@ export interface RemoteProfilesDeps {
   hostname?: string;
   /** Test seam: runs before each credential record write, and may throw to interrupt it. */
   beforeRecordWrite?: (id: string, record: CredentialRecord) => void;
+  /** Test seam: runs before each write of a profiles file (#1740), and may throw to interrupt it. */
+  beforeProfilesWrite?: (file: "profiles" | "owner-profiles") => void;
   /** Test seam: this installation's id. Default: made once and kept in `<dir>/installation.json`. */
   installationId?: string;
   credentialPolicy?: CredentialPolicy;
@@ -571,17 +594,18 @@ export class RemoteProfiles {
   private get file(): string {
     return join(this.deps.dir, "profiles.json");
   }
-  private get signInFile(): string {
-    return join(this.deps.dir, "profile-sign-in.json");
+  private get ownerFile(): string {
+    return join(this.deps.dir, "owner-profiles.json");
   }
-  private ownerChoices(): Map<string, string> {
+  private ownerProfiles(): { profiles: ConnectionProfile[]; order: string[] } {
     try {
-      const parsed = SignInFileSchema.safeParse(JSON.parse(readFileSync(this.signInFile, "utf8")));
-      if (parsed.success) return new Map(parsed.data.owner.map((entry) => [entry.id, entry.binding]));
+      const parsed = OwnerProfilesFileSchema.safeParse(JSON.parse(readFileSync(this.ownerFile, "utf8")));
+      if (parsed.success) return parsed.data;
+      console.warn("Ignoring invalid owner profiles");
     } catch {
-      // None yet, or unreadable: no profile signs in as the owner.
+      // None yet.
     }
-    return new Map();
+    return { profiles: [], order: [] };
   }
 
   /** The key the profile's credential record is kept under: its own id, or its owner key. */
@@ -679,7 +703,24 @@ export class RemoteProfiles {
     return this.revision(id) + (this.credentialChanges.get(id) ?? 0);
   }
 
+  /** Every profile the person sees: the version-1 list, then the owner ones it does not hold. */
   private read(): ConnectionProfile[] {
+    const plain = this.readPlain();
+    const ids = new Set(plain.map((profile) => profile.id));
+    const owner = this.ownerProfiles();
+    // In both files: a client. Owner is never inferred from a profile that matches.
+    const owners = owner.profiles
+      .filter((profile) => !ids.has(profile.id))
+      .map((profile) => ({ ...profile, owner: true as const }));
+    const all = [...plain, ...owners];
+    const at = new Map(owner.order.map((id, index) => [id, index]));
+    return all
+      .map((profile, index) => ({ profile, index }))
+      .sort((a, b) => (at.get(a.profile.id) ?? a.index) - (at.get(b.profile.id) ?? b.index) || a.index - b.index)
+      .map(({ profile }) => profile);
+  }
+
+  private readPlain(): ConnectionProfile[] {
     let text: string;
     try {
       text = readFileSync(this.file, "utf8");
@@ -688,12 +729,8 @@ export class RemoteProfiles {
     }
     try {
       const parsed = ProfilesFileSchema.safeParse(JSON.parse(text));
-      if (parsed.success) {
-        const owners = this.ownerChoices();
-        return parsed.data.profiles.map(({ owner: _owner, ...profile }) =>
-          owners.get(profile.id) === ownerBinding(profile) ? { ...profile, owner: true } : profile,
-        );
-      }
+      // `owner` is never written here; one found here is not a choice anyone made.
+      if (parsed.success) return parsed.data.profiles.map(({ owner: _owner, ...profile }) => profile);
     } catch {
       // Fall through: an unreadable file is no profiles, never a crash.
     }
@@ -702,22 +739,35 @@ export class RemoteProfiles {
   }
 
   /**
-   * `profiles.json` stays in the format every earlier app reads; the owner choice goes beside
-   * it (#1740). Written profiles first: interrupted between the two, a profile just made the
-   * owner is still a client, and one just made a client loses the choice with its binding.
+   * Publish `profiles` across the two files (#1740), each write flushed and renamed in one step.
+   * Owner is withdrawn first and granted last, so an interruption at any point leaves a profile
+   * whose choice is changing a client:
+   * 1. `profiles.json` gets every client profile, plus each profile becoming the owner, still
+   *    as a client. A profile no longer the owner is a client from here on.
+   * 2. `owner-profiles.json` gets the owner profiles.
+   * 3. Only when a profile became the owner: `profiles.json` without it. It is the owner now.
    */
   private write(profiles: ConnectionProfile[]): void {
     mkdirSync(this.deps.dir, { recursive: true });
-    const plain = profiles.map(({ owner: _owner, ...profile }) => profile);
-    const tmp = `${this.file}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify({ version: 1, profiles: plain }, null, 2)}\n`);
-    renameSync(tmp, this.file);
-    const owner = profiles
-      .filter((profile) => profile.owner)
-      .map((profile) => ({ id: profile.id, binding: ownerBinding(profile) }));
-    const signIn = `${this.signInFile}.${process.pid}.tmp`;
-    writeFileSync(signIn, `${JSON.stringify({ version: 1, owner }, null, 2)}\n`);
-    renameSync(signIn, this.signInFile);
+    const before = new Set(this.readPlain().map((profile) => profile.id));
+    const wasOwner = new Set(this.ownerProfiles().profiles.map((profile) => profile.id));
+    const plain = profiles.filter((profile) => !profile.owner);
+    const owners = profiles.filter((profile) => profile.owner).map(({ owner: _owner, ...profile }) => profile);
+    const becoming = owners.filter((profile) => !wasOwner.has(profile.id) || before.has(profile.id));
+    const publish = (list: ConnectionProfile[]) => {
+      this.deps.beforeProfilesWrite?.("profiles");
+      writeDurably(
+        this.file,
+        `${JSON.stringify({ version: 1, profiles: list.map(({ owner: _o, ...p }) => p) }, null, 2)}\n`,
+      );
+    };
+    publish([...plain, ...becoming]);
+    this.deps.beforeProfilesWrite?.("owner-profiles");
+    writeDurably(
+      this.ownerFile,
+      `${JSON.stringify({ version: 1, profiles: owners, order: profiles.map((profile) => profile.id) }, null, 2)}\n`,
+    );
+    if (becoming.length) publish(plain);
   }
 
   private view(profile: ConnectionProfile): RemoteProfileView {
