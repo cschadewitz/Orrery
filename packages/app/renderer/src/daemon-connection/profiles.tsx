@@ -1212,7 +1212,7 @@ function ProfileEditor({
       <ConfigField
         label="Read only"
         path="profiles.readOnly"
-        help="Sign in with the viewer preset: watch runs and plans, change nothing."
+        help="Sign in with the viewer preset: watch runs and plans, change nothing. Otherwise the profile signs in as the owner, as your SSH login to the server can."
       >
         {(control) => (
           <label className={textClass("caption")}>

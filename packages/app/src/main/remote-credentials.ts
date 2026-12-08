@@ -189,6 +189,16 @@ function configArgs(target: { serverConfig?: string | undefined }): string[] {
   return target.serverConfig ? ["--config", target.serverConfig] : [];
 }
 
+/**
+ * The preset a profile signs in with (#1740). A read-only profile is a viewer. Any other is the
+ * owner: the profile signs in over the person's own SSH login to the server, which can already
+ * run `orrery auth issue --preset owner` there, so a narrower credential protects nothing and
+ * only leaves the Agents and Settings surfaces refused.
+ */
+export function signInPreset(profile: Pick<ConnectionProfile, "readOnly">): "viewer" | "owner" {
+  return profile.readOnly ? "viewer" : "owner";
+}
+
 export function issueCommand(profile: ConnectionProfile, principal: string, expiresAt: Date): string[] {
   return [
     serverCommand(profile),
@@ -196,7 +206,7 @@ export function issueCommand(profile: ConnectionProfile, principal: string, expi
     "issue",
     principal,
     "--preset",
-    profile.readOnly ? "viewer" : "client",
+    signInPreset(profile),
     "--expires-at",
     expiresAt.toISOString(),
     "--label",
@@ -306,6 +316,11 @@ const IssuedEntrySchema = CredentialEntrySchema.extend({
   principal: z.string().max(64),
   expiresAt: z.string().datetime({ offset: true }).optional(),
   issuedAt: z.string().datetime({ offset: true }),
+  /**
+   * The preset it was issued with (#1740). Absent from one issued before 0.9.0, which was
+   * `client` (or `viewer` for a read-only profile).
+   */
+  preset: z.enum(["owner", "viewer"]).optional(),
   /** The workspace whose daemon accepted it: later answers must come from the same one. */
   workspaceId: z.string().uuid().optional(),
 }).strict();

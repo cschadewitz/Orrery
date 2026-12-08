@@ -286,6 +286,18 @@ function Body({
 }: BodyProps): JSX.Element {
   if (state.phase === "loading") return <StateView kind="loading" title="Loading agents" />;
 
+  /* The sign-in this connection uses may not read agents (#1740): say so and how to fix it,
+     not a raw AUTH_FORBIDDEN. */
+  if (state.phase === "error" && connection === "live" && state.error.code === "AUTH_FORBIDDEN")
+    return (
+      <StateView
+        kind="error"
+        title="This sign-in can't read agents"
+        body="The credential this connection uses does not allow reading the daemon's agents. Sign in as the owner: an SSH profile that is not read only does so on its next connect, or import an owner credential."
+        action={{ label: "Try again", onClick: onRetry }}
+      />
+    );
+
   if (state.phase === "error") {
     /* A daemon that never answered is `disconnected`, not an error: nothing is broken and
        there is nothing to report but the absence of a daemon. */

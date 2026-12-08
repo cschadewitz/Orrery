@@ -117,6 +117,7 @@ import {
   credentialRefusal,
   dueForRenewal,
   issueCommand,
+  signInPreset,
   issuedFrom,
   principalFor,
   revokeCommand,
@@ -1705,6 +1706,20 @@ export class RemoteProfiles {
       if (record?.current && record.current.workspaceId !== answer.workspaceId)
         throw credentialRefusal("wrong-workspace", profile);
       await this.revokeRetired(profile, run, keys);
+      // Issued with a narrower preset than the profile signs in with now (#1740): a credential
+      // from before 0.9.0 records none and was `client`, which cannot read the agents or the
+      // settings. Replaced with one of the profile's preset; while that fails, the current stays.
+      const issuedAs = record?.current?.preset ?? (profile.readOnly ? "viewer" : "client");
+      if (record?.current && issuedAs !== signInPreset(profile) && !record.next) {
+        try {
+          await this.stage(profile, run, keys);
+          await this.settleNext(profile, run, ask, keys);
+        } catch (error) {
+          console.warn(
+            `The credential of SSH profile ${id} could not be replaced with an owner-level one yet: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
       return;
     }
     if (answer.verdict === "unknown") return;
@@ -1753,6 +1768,7 @@ export class RemoteProfiles {
       principal,
       ...(issued.expiresAt ? { expiresAt: issued.expiresAt } : {}),
       issuedAt: new Date(this.now()).toISOString(),
+      preset: signInPreset(profile),
     };
     const revision = this.revision(profile.id);
     try {

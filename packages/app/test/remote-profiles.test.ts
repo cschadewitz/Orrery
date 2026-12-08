@@ -61,8 +61,10 @@ class FakeServer {
   readonly commands: string[][] = [];
   readonly credentials = new Map<
     string,
-    { token: string; principal: string; expiresAt: string; revoked: boolean; label?: string }
+    { token: string; principal: string; expiresAt: string; revoked: boolean; label?: string; preset?: string }
   >();
+  /** Issue every credential with this preset whatever was asked: an app from before 0.9.0 (#1740). */
+  presetOverride?: string | undefined;
   /** Tokens the daemon accepts besides live issued ones (an imported credential). */
   readonly accepted = new Set<string>([TOKEN]);
   fail?: { code: number; lines: string[] } | undefined;
@@ -142,7 +144,15 @@ class FakeServer {
       const id = `cred${String(++this.next).padStart(8, "0")}`;
       const token = `orca1.${id}.secretsecretsecret${this.next}`;
       const expiresAt = flag("--expires-at")!;
-      this.credentials.set(id, { token, principal, expiresAt, revoked: false, ...(label ? { label } : {}) });
+      const preset = sub === "issue" ? (this.presetOverride ?? flag("--preset")) : undefined;
+      this.credentials.set(id, {
+        token,
+        principal,
+        expiresAt,
+        revoked: false,
+        ...(label ? { label } : {}),
+        ...(preset ? { preset } : {}),
+      });
       return {
         code: 0,
         stdout: JSON.stringify({ token, credential: { id, principal, expiresAt } }, null, 2),
@@ -1007,7 +1017,8 @@ describe("automatic sign-in (#875)", () => {
     expect(command!.slice(0, 3)).toEqual(["orrery", "auth", "issue"]);
     expect(command![3]).toMatch(/^desktop-casey-s-pc-[a-z2-7]{16}$/);
     expect(command![4]).toBe("--preset");
-    expect(command).toContain("client");
+    // The person's own SSH login can already issue an owner credential there (#1740).
+    expect(command![5]).toBe("owner");
     expect(command!.slice(-3)).toEqual(["--label", "orrery-app-lab", "--json"]);
     const expiresAt = command![command!.indexOf("--expires-at") + 1]!;
     expect(Date.parse(expiresAt) - Date.now()).toBeGreaterThan(89 * 24 * 3600_000);
@@ -1032,6 +1043,61 @@ describe("automatic sign-in (#875)", () => {
     await (await profiles.open("lab")).release();
     expect(server.commands).toHaveLength(1);
     expect(tunnels).toHaveLength(2);
+  });
+
+  /** Connect once as an app before 0.9.0 did: a `client` credential, its record naming no preset. */
+  const signedInBefore09 = async (dir: string, profiles: RemoteProfiles, server: FakeServer) => {
+    server.presetOverride = "client";
+    await (await profiles.open("lab")).release();
+    server.presetOverride = undefined;
+    const file = join(dir, "credentials", "lab.json");
+    const record = JSON.parse(readFileSync(file, "utf8")) as { current: { preset?: string } };
+    expect(record.current.preset).toBeDefined();
+    delete record.current.preset;
+    writeFileSync(file, JSON.stringify(record));
+  };
+
+  it("replaces a client credential issued before 0.9.0 with an owner one, once (#1740)", async () => {
+    const { dir, profiles, server } = store();
+    profiles.save({ name: "Lab", destination: "lab" });
+    await signedInBefore09(dir, profiles, server);
+    const [old] = server.live();
+    expect(server.credentials.get(old!)!.preset).toBe("client");
+
+    // The next connect issues an owner one, switches to it, and revokes the client one.
+    await (await profiles.open("lab")).release();
+    const [owner] = server.live();
+    expect(owner).not.toBe(old);
+    expect(server.credentials.get(owner!)!.preset).toBe("owner");
+    expect(server.credentials.get(old!)!.revoked).toBe(true);
+    expect(JSON.parse(readFileSync(join(dir, "credentials", "lab.json"), "utf8"))).toMatchObject({
+      current: { credentialId: owner, preset: "owner" },
+    });
+
+    // Then nothing more is issued.
+    const issued = server.commands.length;
+    await (await profiles.open("lab")).release();
+    expect(server.commands).toHaveLength(issued);
+  });
+
+  it("keeps a client credential that cannot be replaced yet, and still connects (#1740)", async () => {
+    const { dir, profiles, server } = store();
+    profiles.save({ name: "Lab", destination: "lab" });
+    await signedInBefore09(dir, profiles, server);
+    const [old] = server.live();
+    server.fail = { code: 1, lines: ["error: the CLI broke"] };
+    const lease = await profiles.open("lab");
+    expect(lease.auth.read()).toBe(server.credentials.get(old!)!.token);
+    await lease.release();
+    expect(server.live()).toEqual([old]);
+  });
+
+  it("keeps a read-only profile's viewer credential from before 0.9.0", async () => {
+    const { dir, profiles, server } = store();
+    profiles.save({ name: "Lab", destination: "lab", readOnly: true });
+    await signedInBefore09(dir, profiles, server);
+    await (await profiles.open("lab")).release();
+    expect(server.commands.filter((c) => c[2] === "issue")).toHaveLength(1);
   });
 
   it("uses the profile's server command, workspace config and read-only preset", async () => {
