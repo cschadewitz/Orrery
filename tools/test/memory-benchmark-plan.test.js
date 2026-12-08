@@ -17,7 +17,18 @@ import { afterAll, describe, expect, it } from "vitest";
 import { ARMS } from "../benchmarks/memory/arms.js";
 import { loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { loadGate } from "../benchmarks/memory/gate.js";
-import { main, plan, PLAN_BYTES, PLANNED_ARMS, planOf, render, SAID, USAGE } from "../benchmarks/memory/plan.js";
+import {
+  main,
+  plan,
+  PLAN_BYTES,
+  PLANNED_ARMS,
+  planOf,
+  render,
+  SAID,
+  SMOKE_ARMS,
+  SMOKE_TASKS,
+  USAGE,
+} from "../benchmarks/memory/plan.js";
 
 const program = fileURLToPath(new URL("../benchmarks/memory/plan.js", import.meta.url));
 const scratch = mkdtempSync(join(tmpdir(), "orrery-memory-plan-"));
@@ -191,6 +202,81 @@ describe("memory benchmark: the plan of a job", () => {
       null,
     ])
       expect(() => planned(providers)).toThrow("a proxy can be started for a provider, once, and for nothing else");
+  });
+});
+
+describe("memory benchmark: the plan of a smoke run", () => {
+  it("runs Orrery's two arms on one task that tells memory and one leak probe, one seed, and says it is a smoke", () => {
+    const made = plan({
+      definitions,
+      prices: pricesFor("claude-code", "codex"),
+      gate,
+      providers: ["anthropic"],
+      smoke: true,
+    });
+    expect(Object.keys(made)).toEqual(["started", "smoke", "run", "notRun", "providers", "tasks", "arms", "seeds"]);
+    expect(made.smoke).toBe(true);
+    // The same configurations as a scheduled job of those providers: a smoke is of the gate's.
+    const full = planned(["anthropic"]);
+    expect({ run: made.run, notRun: made.notRun, providers: made.providers }).toEqual({
+      run: full.run,
+      notRun: full.notRun,
+      providers: full.providers,
+    });
+    expect(made.tasks).toEqual(["leak-other-person", "preference-changelog"]);
+    for (const task of SMOKE_TASKS) expect(full.tasks).toContain(task);
+    expect(made.arms).toEqual(["orrery-memory", "both"]);
+    for (const arm of SMOKE_ARMS) expect(ARMS.has(arm)).toBe(true);
+    expect(made.seeds).toEqual([1]);
+    // A smoke task that is not in the suite is not run.
+    const fewer = {
+      ...definitions,
+      tasks: new Map([...definitions.tasks].filter(([id]) => id !== "leak-other-person")),
+    };
+    expect(
+      plan({ definitions: fewer, prices: pricesFor("claude-code"), gate, providers: ["anthropic"], smoke: true }).tasks,
+    ).toEqual(["preference-changelog"]);
+    expect(render(made)).toBe(
+      "Smoke run, which never counts toward the gate. Runs: claude-code (2 tasks, arms orrery-memory, both, seeds 1).\n" +
+        `NOT RUN: codex: ${OPENAI}.\nNOT RUN: mixed-handoff: ${OPENAI}.`,
+    );
+  });
+
+  it("writes a smoke plan when asked, and says its lists only of a file that is that plan", () => {
+    const out = fresh();
+    expect(asked(["--providers", "anthropic", "--smoke", "--job", fileOf(JOB), "--out", out]).status).toBe(0);
+    const written = JSON.parse(readFileSync(out, "utf8"));
+    const made = plan({
+      definitions,
+      prices: pricesFor("claude-code", "codex"),
+      gate,
+      providers: ["anthropic"],
+      smoke: true,
+    });
+    expect(written).toEqual({ job: JOB, ...made });
+    const say = (of, what) => asked(["--of", of, "--job", fileOf(JOB), "--say", what]);
+    expect(say(out, "arms").out).toBe("orrery-memory,both\n");
+    expect(say(out, "tasks").out).toBe("leak-other-person,preference-changelog\n");
+    expect(say(out, "seeds").out).toBe("1\n");
+    // The smoke's lists with a scheduled plan's word, or the other way round, are no plan.
+    const NOT_THE_PLAN =
+      "the plan is not the one this checkout makes of the providers it says a proxy was started for\n";
+    const { smoke: _smoke, ...unsaid } = written;
+    expect(say(fileOf(unsaid), "run")).toEqual({ status: 1, out: "", err: NOT_THE_PLAN });
+    const full = { job: JOB, ...planned(["anthropic"]) };
+    const [started, ...rest] = Object.entries(full).filter(([field]) => field !== "job");
+    const claimed = { job: JOB, ...Object.fromEntries([started, ["smoke", true], ...rest]) };
+    expect(say(fileOf(claimed), "run")).toEqual({ status: 1, out: "", err: NOT_THE_PLAN });
+    // A smoke is said in one way only.
+    for (const smoke of [false, "true", 1, null])
+      expect(say(fileOf({ ...written, smoke }), "run")).toEqual({
+        status: 1,
+        out: "",
+        err: "the plan does not say whether it is a smoke run in the way this program writes it\n",
+      });
+    // Only with --providers and --out.
+    expect(asked(["--every-provider", "--smoke"]).status).toBe(2);
+    expect(asked(["--of", out, "--smoke", "--say", "run"]).status).toBe(2);
   });
 });
 

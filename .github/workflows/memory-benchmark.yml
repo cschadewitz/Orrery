@@ -56,10 +56,20 @@ name: Memory benchmark
 # day then matches when either field does, so "the first Monday" cannot be said that way.
 # Three runs in a row, which the gate reads from their artifacts, are then 62 days apart at
 # most, inside the days this job asks for its artifact to be kept.
+#
+# Started by hand with `smoke` (#1400), the job runs the plan of a smoke run (plan.js
+# `--smoke`): Orrery's two arms on two tasks with one seed, under a spend ceiling of at most
+# $10, so a new arm is seen working against the hosted models for a few dollars before the
+# schedule pays for it. A run started by hand never counts toward the gate.
 on:
   schedule:
     - cron: "17 9 1 * *"
   workflow_dispatch:
+    inputs:
+      smoke:
+        description: "Run the smoke plan (Orrery's arms, two tasks, one seed, ceiling at most $10) instead of the whole plan"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -216,6 +226,7 @@ jobs:
           ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY: ${{ secrets.ORCA_MEMORY_BENCH_ANTHROPIC_API_KEY }}
           ORRERY_MEMORY_BENCH_OPENAI_API_KEY: ${{ secrets.ORCA_MEMORY_BENCH_OPENAI_API_KEY }}
           CEILING_MICRO_USD: ${{ vars.ORRERY_MEMORY_BENCH_CEILING_MICRO_USD }}
+          SMOKE: ${{ inputs.smoke == true }}
         run: |
           set -euo pipefail
           anthropic_key="${ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY:-}"
@@ -224,6 +235,11 @@ jobs:
           d="$RUNNER_TEMP/proxies"
           mkdir -m 700 "$d"
           could="$(< "$RUNNER_TEMP/could.txt")"
+          # A smoke run's ceiling is the environment's or $10, whichever is lower.
+          if [[ "$SMOKE" == "true" && "${CEILING_MICRO_USD:-}" =~ ^[1-9][0-9]{0,11}$ ]] && (( CEILING_MICRO_USD > 10000000 )); then
+            CEILING_MICRO_USD=10000000
+            echo "a smoke run: each proxy's spend ceiling is \$10"
+          fi
           started=()
           for provider in anthropic openai; do
             if [[ ! "${CEILING_MICRO_USD:-}" =~ ^[1-9][0-9]{0,11}$ ]]; then
@@ -262,10 +278,14 @@ jobs:
       # plan it writes names this job.
       - name: Which configurations run, and which are NOT RUN
         shell: bash
+        env:
+          SMOKE: ${{ inputs.smoke == true }}
         run: |
           set -euo pipefail
           started="$(< "$RUNNER_TEMP/started.txt")"
-          node tools/benchmarks/memory/plan.js --providers "$started" --job "$RUNNER_TEMP/job.json" \
+          smoke=()
+          [[ "$SMOKE" == "true" ]] && smoke=(--smoke)
+          node tools/benchmarks/memory/plan.js --providers "$started" "${smoke[@]}" --job "$RUNNER_TEMP/job.json" \
             --out "$RUNNER_TEMP/plan.json" | tee "$RUNNER_TEMP/plan.txt"
 
       # A control of the question the next step asks of the plan. The plan names this job, so

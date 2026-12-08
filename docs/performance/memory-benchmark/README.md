@@ -14,7 +14,11 @@ the [twelve tasks](TASKS.md) (#1389), the two baselines (#1390): the `no-memory`
 [what each remembers on its own](AGENT-MEMORY.md), and Orrery's own arms (#1400):
 `orrery-memory` and `both`. The Orrery arms turn on the incubating `project-memory` flag for
 the run's daemon only; nothing else needs it, and the person running the benchmark sets no
-flag. The scheduled job runs the arms that `plan.js` names.
+flag. The scheduled job runs the arms that `plan.js` names: the two baselines for now. Started
+by hand with its `smoke` input, the job runs a smoke plan instead (`plan.js --smoke`): the two
+Orrery arms on `leak-other-person` and `preference-changelog` with seed 1, with each proxy's
+spend ceiling the environment's or $10, whichever is lower. A smoke shows a new arm working
+against the hosted models before the schedule pays for it, and never counts toward the gate.
 
 Code: `tools/benchmarks/memory/`. Self-test: `tools/test/memory-benchmark.test.js` (runs the
 smoke task on every push, with the stand-in model). Linux and macOS; a run needs `git` on the
