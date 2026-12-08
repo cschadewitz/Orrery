@@ -163,3 +163,22 @@ it("tears large non-FUA writes into a subset of 4 KiB blocks, and applies only t
   const bytes = readFileSync(disk);
   expect(Array.from({ length: 8 }, (_, b) => bytes[b * 4096])).toEqual([7, 0, 0, 0, 0, 7, 0, 0]);
 });
+
+it("tears the largest write of the bulkiest windows while keeping the rest of the window", () => {
+  const { entries } = readLog(
+    makeLog([
+      { flags: FLUSH },
+      { sector: 0, fill: 1 }, // 1: small metadata
+      { sector: 8, fill: 2, count: 64 }, // 2: 32 KiB of data
+      { sector: 100, fill: 3 }, // 3: small metadata
+      { flags: FLUSH },
+    ]),
+  );
+  const torn = chooseStates(entries, { cuts: 0, bulkWindows: 1 }).filter((s) => s.name.startsWith("torn"));
+  expect(torn).toHaveLength(2);
+  for (const state of torn) {
+    expect(state.extra).toEqual([1, 2, 3]);
+    expect(Object.keys(state.torn)).toEqual(["2"]);
+  }
+  expect(torn.find((s) => s.name.endsWith("h")).torn[2]).toEqual([0, 1, 2, 3]);
+});
