@@ -30,7 +30,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { open, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { windowsDirectory, windowsPrivateChild } from "@orrery/protocol/first-run-fence";
+import { windowsBoot, windowsDirectory, windowsPrivateChild, windowsStart } from "@orrery/protocol/first-run-fence";
 import {
   carryStoreForward,
   readStoreFormat,
@@ -62,6 +62,17 @@ interface Expected {
 const APP_VERSION = "0.0.0-power-cut";
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const print = (value: unknown) => process.stdout.write(JSON.stringify(value) + "\n");
+/** Both of Windows' boot identities as the native addon reads them, per boot, for the report. */
+const identities = () => {
+  const read = <T>(f: () => T) => {
+    try {
+      return f();
+    } catch (error) {
+      return String(error);
+    }
+  };
+  return { start: read(windowsStart), bootEnvironment: read(() => windowsBoot().bootId) };
+};
 
 /** The store's entries with their digests, as an archive of it lists them. */
 async function entriesOf(store: string): Promise<Record<string, string>> {
@@ -235,7 +246,13 @@ async function prepare(workspace: string, out: string) {
     written: { created: "runs/run_after_carry.jsonl", appended: "runs/run_0.jsonl" },
   };
   writeFileSync(out, JSON.stringify(expected, null, 2));
-  print({ command: "prepare", boot, entries: Object.keys(expected.entries).length, failures });
+  print({
+    command: "prepare",
+    boot,
+    identities: identities(),
+    entries: Object.keys(expected.entries).length,
+    failures,
+  });
   return failures;
 }
 
@@ -282,7 +299,7 @@ async function workload(expected: Expected) {
     }) + "\n";
   await durableAppend(join(expected.store, expected.written.created), event(0, "run_after_carry"), "wx");
   await durableAppend(join(expected.store, expected.written.appended), event(200, "run_0"), "a");
-  print({ command: "workload", boot, carried, ms, failures });
+  print({ command: "workload", boot, identities: identities(), carried, ms, failures });
   return failures;
 }
 
@@ -398,6 +415,7 @@ async function verify(expected: Expected) {
     failures.push(`the next start succeeded but left the format lock ${JSON.stringify(lockAfter.entries)}`);
   print({
     command: "verify",
+    identities: identities(),
     phase,
     lock: { before: lockBefore.kind, entries: lockBefore.entries, after: lockAfter.kind },
     oldIntact,

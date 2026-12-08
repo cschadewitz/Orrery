@@ -45,10 +45,10 @@ machine (a digest of `/etc/machine-id` and the hostname):
 `owner.<pid>.<boot id>-<machine tag>-<uuid>.json`. The name survives a power loss that leaves
 the token's contents empty, so a torn token is cleared when its name records **this machine**
 in another boot. One whose name names another machine, or no machine, is not: a different boot
-id alone says only that the holder was not this boot. On Windows (#947) the boot is the
-kernel's boot identifier (a GUID, new on every start) and the machine tag is a digest of
-`MachineGuid` and the hostname. Both are read by the first-run boundary's native addon (a
-kernel query and the registry API, no child process or search path). Windows tokens record no
+id alone says only that the holder was not this boot. On Windows (#947) the boot is Windows'
+boot counter `BootId`, which Windows increases on every start, and the machine tag is a digest
+of `MachineGuid` and the hostname. Both are read with the registry API by the first-run
+boundary's native addon (no child process, no search path). Windows tokens record no
 liveness domain, so a readable token is judged by its name the same way as a torn one. When the
 addon cannot establish either value, recovery from an earlier start is unavailable and the lock
 fails closed as before.

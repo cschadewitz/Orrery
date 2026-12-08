@@ -162,6 +162,16 @@ static napi_value call(napi_env env,napi_callback_info cb) {
       !WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,machine,-1,text,sizeof(text),NULL,NULL))return refused(env);
     napi_create_string_utf8(env,text,NAPI_AUTO_LENGTH,&result); return result;
   }
+  if(!strcmp(op,"bootcount")) {
+    /* Windows' boot counter, increased on every start: file locks tell an earlier start by it (#947). */
+    HKEY key; DWORD value=0,bytes=sizeof(value),kind=0;
+    if(RegOpenKeyExW(HKEY_LOCAL_MACHINE,L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management\\PrefetchParameters",
+      0,KEY_QUERY_VALUE|KEY_WOW64_64KEY,&key)!=ERROR_SUCCESS)return refused(env);
+    LSTATUS status=RegQueryValueExW(key,L"BootId",NULL,&kind,(BYTE*)&value,&bytes); RegCloseKey(key);
+    if(status!=ERROR_SUCCESS || kind!=REG_DWORD || bytes!=sizeof(value) ||
+      napi_create_uint32(env,value,&result)!=napi_ok)return refused(env);
+    return result;
+  }
   if(!strcmp(op,"project") || !strcmp(op,"parent") || !strcmp(op,"directory")) {
     if(!selected(path,!strcmp(op,"directory"),strcmp(op,"parent")!=0,&held))return refused_selection(env);
     result=observation(env,held.fd[held.count-1],path); close_chain(&held);

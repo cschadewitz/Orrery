@@ -1,6 +1,6 @@
 /**
  * #947: a lock left by a power cut on Windows. Windows has no Linux boot id, so a token names the
- * kernel's boot identifier and a tag of `MachineGuid` + host name instead, both from the
+ * boot counter `BootId` and a tag of `MachineGuid` + host name instead, both read by the
  * first-run boundary's native addon. A holder from an
  * earlier start of this machine is cleared; anything less still fails closed, as on Linux (#1197).
  * Runs on every platform: the native reader is replaced and `process.platform` reads "win32".
@@ -15,19 +15,17 @@ const native = vi.hoisted((): { bootId: number | undefined; guid: string | undef
   bootId: 0x2a,
   guid: "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
 }));
-/** A boot as the kernel names it: a GUID, here numbered so tests can say earlier and this. */
-const bootGuid = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 vi.mock("@orrery/protocol/first-run-fence", () => ({
-  windowsBoot: () => {
+  windowsStart: () => {
     // The addon refuses, rather than guesses, when it cannot read either.
-    if (native.bootId === undefined || native.guid === undefined) throw new Error("Windows first-run boot unavailable");
-    return { bootId: bootGuid(native.bootId), machine: native.guid };
+    if (native.bootId === undefined || native.guid === undefined) throw new Error("Windows first-run unavailable");
+    return { bootCount: native.bootId, machine: native.guid };
   },
 }));
 
 const realPlatform = process.platform;
 const tagOf = (guid: string) => createHash("sha256").update(`${guid}\n${hostname()}`).digest("hex").slice(0, 16);
-const bootName = (id: number) => bootGuid(id).replace(/-/g, "");
+const bootName = (id: number) => id.toString(16).padStart(32, "0");
 const THIS_MACHINE = tagOf("3f2504e0-4f89-11d3-9a0c-0305e82c3301");
 const OTHER_MACHINE = tagOf("00000000-0000-4000-8000-000000000947");
 const dirs: string[] = [];

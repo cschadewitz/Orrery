@@ -5,7 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { OrreryError } from "@orrery/core";
-import { windowsBoot } from "@orrery/protocol/first-run-fence";
+import { windowsStart } from "@orrery/protocol/first-run-fence";
 
 export interface FileLockOptions {
   /** Retained for compatibility; a live or unknown owner is never broken by age. */
@@ -59,15 +59,17 @@ function bootOf(domain: unknown): string | null {
 let windowsCache: { boot: string; machine: string } | null | undefined;
 /**
  * Windows' identity of this start and this machine, from the first-run boundary's native addon
- * (no child process, no search path): the kernel's boot identifier GUID, new on every start, and
- * `MachineGuid` read with the registry API. Null when the addon cannot establish either, and
- * recovery from an earlier start is then unavailable (#947 review).
+ * (the registry API; no child process, no search path): the boot counter `BootId`, which Windows
+ * increases on every start, and `MachineGuid`. Null when the addon cannot establish either, and
+ * recovery from an earlier start is then unavailable (#947 review). Not the kernel's boot
+ * environment GUID: with it, no lock left by the interrupted start was recovered in the
+ * power-cut test.
  */
 function windowsIdentity(): { boot: string; machine: string } | null {
   if (windowsCache !== undefined) return windowsCache;
   try {
-    const { bootId, machine } = windowsBoot();
-    return (windowsCache = { boot: bootId.replace(/-/g, "").toLowerCase(), machine });
+    const { bootCount, machine } = windowsStart();
+    return (windowsCache = { boot: bootCount.toString(16).padStart(32, "0"), machine });
   } catch {
     return (windowsCache = null);
   }
@@ -75,7 +77,7 @@ function windowsIdentity(): { boot: string; machine: string } | null {
 
 /**
  * This boot, as 32 hex digits for a token's name, or null where none is established: on Linux
- * the kernel boot id of the liveness domain, on Windows the kernel's boot identifier (#947: a
+ * the kernel boot id of the liveness domain, on Windows the boot counter `BootId` (#947: a
  * power cut during a carryover left the format lock held on every next start, because Windows
  * had no boot identity here and the lock failed closed).
  */

@@ -29,6 +29,7 @@ import {
 } from "./first-run-windows.js";
 export {
   windowsBoot,
+  windowsStart,
   windowsDirectory,
   windowsRead,
   windowsWrite,
