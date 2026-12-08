@@ -460,10 +460,20 @@ export const PRESETS = {
   },
   /**
    * A bounded client - an adapter or a bot: launch workflows and steer and answer the runs it
-   * launched, and see nothing else. Narrow `workflows` at issue time to bound it further.
+   * launched, and see nothing else of the workspace. It may read the daemon machine's advisory
+   * CPU, memory and disk (#490), so it can tell whether the machine has room before it launches.
+   * Narrow `workflows` at issue time to bound it further.
    */
   client: {
-    permissions: ["runs.read", "artifacts.read", "workflows.read", "runs.start", "runs.control", "inputs.answer"],
+    permissions: [
+      "runs.read",
+      "artifacts.read",
+      "workflows.read",
+      "runs.start",
+      "runs.control",
+      "inputs.answer",
+      "host.telemetry.read",
+    ],
     scope: { workflows: "*", runs: "owned" },
   },
 } as const satisfies Record<

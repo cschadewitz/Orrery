@@ -228,10 +228,11 @@ Presets are expanded into the record at issue time:
 | `owner`    | All existing operator grants, including `host.telemetry.read` (#491). Grants every secret reference (`secrets: "*"`). | Unrestricted.            |
 | `operator` | Existing operator grants except `config.*`, `permissions.grant` and `daemon.maintenance`; excludes `host.telemetry.read`. | Unrestricted.            |
 | `viewer`   | `runs.read`, `artifacts.read`, `workflows.read`, `plan.read`, `agents.read`. | Unrestricted.            |
-| `client`   | `runs.read`, `artifacts.read`, `workflows.read`, `runs.start`, `runs.control`, `inputs.answer`. | `{ workflows: "*", runs: "owned" }`; narrow `workflows` at issue time. |
+| `client`   | `runs.read`, `artifacts.read`, `workflows.read`, `runs.start`, `runs.control`, `inputs.answer`, `host.telemetry.read` (#490). | `{ workflows: "*", runs: "owned" }`; narrow `workflows` at issue time. |
 
 The `client` preset fits an adapter or a bot, including the MCP adapter (#327): it can
-launch work, steer it and answer its gates, and it sees nothing else.
+launch work, steer it and answer its gates, and it sees nothing else of the workspace. It
+may read the daemon machine's advisory CPU, memory and disk (`operator.hostResources`).
 
 Starting with `requestId` additionally requires `plan.read`; `workItemId` requires both
 `plan.read` and `plan.write`, because execution reads these documents and can settle a plan
