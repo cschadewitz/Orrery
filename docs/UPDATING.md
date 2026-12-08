@@ -113,22 +113,39 @@ closed *probation start* on its first launch.
 - *Pending record.* After electron-updater downloads an installer and checks it against the
   feed's `latest-ARCH.yml` (HTTPS, bearer token) and, in a signed build, against the publisher,
   the app hashes the verified file again and writes
-  `<userData>/update-rollback/provenance/<version>-<arch>.json`: version, arch, SHA-512, size
-  and the feed's origin (`src/main/update-provenance.ts`).
-- *Launch receipt.* Right before launching the installer, the old app hashes
-  the exact file it runs and writes `launch-receipts/<version>-<arch>.json` under a new launch
-  id, bound to that pending record's bytes. This is **launch evidence** only: it is written
-  before the installer starts, so it shows a launch attempt, not a completed install, and not
-  that the app running later came from it. The installer's copy of itself in the updater cache
-  is not tied to a completed install either, so it proves no more.
-- *Known-good (requirement for stage 3).* Promotion needs, besides a healthy start (verified
-  hello, admission open), an **installation completion or installed-build identity record**
-  (`install-completions/<version>-<arch>.json`) that ties the running app to that launch id and
-  to the provenance's SHA-512 and size. Stage 3 must produce that record from the installation's
-  completion or from the installed build itself; how is part of that stage's review. Until it
-  exists, `promoteKnownGood` fails closed: records stay pending, no version is a rollback
-  target, and failures repair forward. Version and arch matching the running app never fill
-  the gap. A version installed by hand has no record and never goes back.
+  `<userData>/update-rollback/provenance/<version>-<arch>.json`: version, arch, SHA-512, size,
+  the feed's origin and the build's **installed identity** (`src/main/update-provenance.ts`).
+  The installed identity is a CI-produced manifest of the files the installer lays down
+  (`orreryInstalledIdentity` in `latest-ARCH.yml`: the SHA-512 of a sorted list of relative path
+  and file SHA-512, uninstaller excluded; `installedIdentity()` in
+  `@orrery/protocol/update-go-back`). A download whose feed entry lacks it gets no record.
+  *(Planned: the release workflow step that writes it into the feed metadata.)*
+- *Launch receipt.* Right before launching the installer, the old app hashes the exact file
+  it runs and writes `launch-receipts/<version>-<arch>.<launchId>.json`, bound to that pending
+  record's bytes, under a fresh launch id the updater chose for this launch. Each receipt is
+  created once and never replaced. When the go-back preparation below finished before its
+  deadline, the receipt also names its record id; a record the receipt does not name is never
+  a go-back source. The updater waits at most 30 seconds for the receipt and then installs
+  anyway. Only a receipt durably committed (fsync, rename) and accepted before that deadline is
+  **eligible**: the updater then hands its launch id to the installer it starts
+  (`ORRERY_UPDATE_LAUNCH_ID`, set in memory right before `quitAndInstall`), and a completion
+  record must name that id. A write still running at the deadline is aborted; if it lands
+  anyway, it sits under an id no installer was given, so nothing selects it. This is **launch
+  evidence** only: it shows a launch attempt, not a completed install, and not that the app
+  running later came from it. The installer's copy of itself in the updater cache is not tied
+  to a completed install either, so it proves no more.
+- *Known-good (stage 3, in progress).* Promotion needs, besides a healthy start (verified
+  hello, admission open), two independent things:
+  - the **installed identity** recomputed over the running app's install directory equal to the
+    one recorded from the feed (which build is installed), and
+  - a **trusted installation completion record** (`install-completions/<version>-<arch>.json`)
+    naming the launch id the installer was handed, with the provenance's exact SHA-512 and
+    size (that this invocation completed); the receipt under that id must agree.
+  The installed files matching never stand in for completion: a launch whose invocation never
+  completed stays pending even when the files match. Nothing produces a trusted completion
+  record yet, so `promoteKnownGood` still fails closed: records stay pending, no version is a
+  rollback target, and failures repair forward. Version and arch matching never fill the gap.
+  A version installed by hand has no record and never goes back.
 - *At install* (`src/main/update-go-back-prepare.ts`). After the exact stop and the store
   handoff, before the installer runs, N copies the installer NSIS left in
   `%LOCALAPPDATA%\@orreryapp-updater\installer.exe` (the one that installed N) into a fresh
@@ -143,8 +160,9 @@ closed *probation start* on its first launch.
   holds the main thread the deadline and the installer launch run on. A publication already
   under way at the deadline can still land late, so **a record alone is never evidence**: the
   stage 3 consumer needs positive evidence that preparation finished before the deadline and
-  before launch (for example, the launch receipt naming the record's id). Until that contract
-  exists, this step is **not wired**; nothing calls it.
+  before launch: the update takes the record id only from the result it received before the
+  deadline and passes it to the launch receipt; a late publication is never named. The step is
+  still **not wired** in the app; it is wired with the probation consumer.
   *Before any consumer (stage 4) treats the copy as private*, the Windows ACL on the attempt
   directory and files must be enforced or tested on the real directory. A plain `mkdir`
   inherits the parent's permissions.

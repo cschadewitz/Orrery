@@ -1,4 +1,5 @@
 /** Private HTTPS feed credentials are read only in main, from an operator-provisioned file. */
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import electronUpdater from "electron-updater";
@@ -66,13 +67,34 @@ export interface UpdateDriverOptions {
   onVerifiedDownload?: (download: VerifiedDownload) => Promise<unknown>;
   /**
    * Called with the verified installer right before it is launched (#995): the launch receipt.
-   * Bounded and best effort: a failure or a slow call never stops the install.
+   * Bounded and best effort: a failure or a slow call never stops the install. Only a call that
+   * resolves `"recorded"` before {@link BEFORE_LAUNCH_MS} is accepted: then, and only then, the
+   * driver hands `launchId` to the installer it launches ({@link UPDATE_LAUNCH_ID_ENV}). A call
+   * still running at the deadline is aborted through `signal`; if its write lands anyway, it
+   * names a launch id no installer was ever given, so nothing can bind to it.
    */
-  beforeLaunch?: (launch: { appVersion: string; arch: string; file: string }) => Promise<unknown>;
+  beforeLaunch?: (launch: {
+    appVersion: string;
+    arch: string;
+    file: string;
+    /** Fresh for each launch; the receipt is written under it and never replaces another. */
+    launchId: string;
+    /** The go-back record prepared in time for this install (#995), if any. */
+    goBackRecordId?: string;
+    signal: AbortSignal;
+  }) => Promise<unknown>;
 }
 
 /** How long `beforeLaunch` may take before the install goes ahead without it. */
 export const BEFORE_LAUNCH_MS = 30_000;
+
+/**
+ * The environment variable that carries the accepted launch id to the installer (#995).
+ * electron-updater spawns the installer with this process's environment, so it is set, with no
+ * I/O, right before `quitAndInstall`, and only for a receipt committed and accepted in time.
+ * A later completion record must name this id; a receipt under any other id is not eligible.
+ */
+export const UPDATE_LAUNCH_ID_ENV = "ORRERY_UPDATE_LAUNCH_ID";
 
 export function updateDriver(
   packaged: boolean,
@@ -83,7 +105,9 @@ export function updateDriver(
   if (!packaged || platform !== "win32" || !["x64", "arm64"].includes(arch)) return undefined;
   let updater: InstanceType<typeof electronUpdater.NsisUpdater> | undefined;
   let feedUrl = "";
-  let offered: { version: string; files?: readonly { url: string; sha512: string }[] } | undefined;
+  let offered:
+    | { version: string; files?: readonly { url: string; sha512: string }[]; orreryInstalledIdentity?: unknown }
+    | undefined;
   let downloaded: { appVersion: string; file: string } | undefined;
   const get = () => {
     if (updater) return updater;
@@ -136,7 +160,14 @@ export function updateDriver(
       if (offered && entry && file.length === 1) downloaded = { appVersion: offered.version, file: file[0]! };
       if (driverOptions.onVerifiedDownload && offered && entry && file.length === 1)
         await driverOptions
-          .onVerifiedDownload({ appVersion: offered.version, arch, sha512: entry.sha512, feedUrl, file: file[0]! })
+          .onVerifiedDownload({
+            appVersion: offered.version,
+            arch,
+            sha512: entry.sha512,
+            installedIdentity: offered.orreryInstalledIdentity,
+            feedUrl,
+            file: file[0]!,
+          })
           .catch(() => undefined);
     },
     async install(options = {}) {
@@ -147,14 +178,27 @@ export function updateDriver(
         // Positive proof: quitAndInstall was never invoked.
         return "not-launched";
       }
+      // Never let an earlier launch's id reach this installer.
+      delete process.env[UPDATE_LAUNCH_ID_ENV];
       if (driverOptions.beforeLaunch && downloaded) {
-        const launch = { ...downloaded, arch };
+        const controller = new AbortController();
+        const launch = {
+          ...downloaded,
+          arch,
+          launchId: randomUUID(),
+          ...(options.goBackRecordId ? { goBackRecordId: options.goBackRecordId } : {}),
+          signal: controller.signal,
+        };
+        const deadline = Symbol("deadline");
         let timer: ReturnType<typeof setTimeout> | undefined;
-        await Promise.race([
+        const result = await Promise.race([
           driverOptions.beforeLaunch(launch).catch(() => undefined),
-          new Promise((resolve) => (timer = setTimeout(resolve, BEFORE_LAUNCH_MS))),
+          new Promise<typeof deadline>((resolve) => (timer = setTimeout(() => resolve(deadline), BEFORE_LAUNCH_MS))),
         ]);
         clearTimeout(timer);
+        // Accepted only from the result received before the deadline; anything else is inert.
+        if (result === "recorded") process.env[UPDATE_LAUNCH_ID_ENV] = launch.launchId;
+        else controller.abort();
       }
       return new Promise<"launched">((_resolve, reject) => {
         let settled = false;

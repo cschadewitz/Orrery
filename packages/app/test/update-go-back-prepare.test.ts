@@ -33,6 +33,7 @@ function provenanceFor(state: "known-good" | "pending", digest = sha(bytes), siz
       sha512: digest,
       size,
       origin: "https://feed.example",
+      installedIdentity: { sha512: sha("0.9.0 manifest"), files: 120 },
       state,
       recordedAt: "2026-12-01T00:00:00.000Z",
       ...(state === "known-good" ? { knownGoodAt: "2026-12-02T00:00:00.000Z" } : {}),

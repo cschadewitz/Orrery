@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 const fake = vi.hoisted(() => ({
   options: vi.fn(),
   instance: {
@@ -31,10 +31,12 @@ vi.mock("electron-updater", () => ({
 import {
   acceptsVersion,
   BEFORE_LAUNCH_MS,
+  UPDATE_LAUNCH_ID_ENV,
   feedTokenFiles,
   installerEntry,
   readFeedToken,
   updateDriver,
+  type UpdateDriverOptions,
 } from "../src/main/update-driver.js";
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -280,21 +282,29 @@ it.each(["recorded", "throws", "hangs", "no-download"] as const)(
       fake.instance.downloadUpdate.mockResolvedValueOnce([file] as never);
       const order: string[] = [];
       fake.instance.quitAndInstall.mockImplementationOnce(() => order.push("launch"));
-      const beforeLaunch = vi.fn(async () => {
+      const beforeLaunch = vi.fn(async (_launch: { launchId: string }) => {
         order.push("receipt");
         if (kind === "throws") throw new Error("disk full");
         if (kind === "hangs") await new Promise(() => undefined);
+        return "recorded";
       });
       const driver = updateDriver(true, "win32", "x64", { beforeLaunch })!;
       await driver.check();
       if (kind !== "no-download") await driver.download(() => undefined);
-      void driver.install();
+      void driver.install(kind === "recorded" ? { goBackRecordId: "0b6f8a54-6d3e-4f0a-9c2b-7e1d5a3c9f10" } : undefined);
       await vi.advanceTimersByTimeAsync(kind === "hangs" ? BEFORE_LAUNCH_MS : 0);
       if (kind === "no-download") {
         expect(beforeLaunch).not.toHaveBeenCalled();
         expect(order).toEqual(["launch"]);
       } else {
-        expect(beforeLaunch).toHaveBeenCalledExactlyOnceWith({ appVersion: "0.9.1", arch: "x64", file });
+        expect(beforeLaunch).toHaveBeenCalledExactlyOnceWith({
+          appVersion: "0.9.1",
+          arch: "x64",
+          file,
+          launchId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+          ...(kind === "recorded" ? { goBackRecordId: "0b6f8a54-6d3e-4f0a-9c2b-7e1d5a3c9f10" } : {}),
+          signal: expect.any(AbortSignal),
+        });
         // A failing or slow receipt never stops the install.
         expect(order).toEqual(["receipt", "launch"]);
       }
@@ -304,3 +314,94 @@ it.each(["recorded", "throws", "hangs", "no-download"] as const)(
     }
   },
 );
+
+describe("launch receipt acceptance (#995)", () => {
+  const setup = async (beforeLaunch: NonNullable<UpdateDriverOptions["beforeLaunch"]>) => {
+    const dir = mkdtempSync(join(tmpdir(), "orrery-launch-accept-"));
+    writeFileSync(join(dir, "token"), "synthetic");
+    vi.stubEnv("ORRERY_UPDATE_URL", "https://feed.example/");
+    vi.stubEnv("ORRERY_UPDATE_TOKEN_FILE", join(dir, "token"));
+    const file = join(dir, "pending", "Orrery-0.9.1-win-x64.exe");
+    fake.instance.checkForUpdates.mockResolvedValueOnce({
+      isUpdateAvailable: true,
+      updateInfo: { version: "0.9.1", files: [{ url: "Orrery-0.9.1-win-x64.exe", sha512: "digest" }] },
+    } as never);
+    fake.instance.downloadUpdate.mockResolvedValueOnce([file] as never);
+    // What the installer inherits: electron-updater spawns it with this process's environment.
+    const inherited: (string | undefined)[] = [];
+    fake.instance.quitAndInstall.mockImplementationOnce(() => inherited.push(process.env[UPDATE_LAUNCH_ID_ENV]));
+    const driver = updateDriver(true, "win32", "x64", { beforeLaunch })!;
+    await driver.check();
+    await driver.download(() => undefined);
+    return { dir, driver, inherited };
+  };
+
+  afterEach(() => {
+    vi.useRealTimers();
+    delete process.env[UPDATE_LAUNCH_ID_ENV];
+  });
+
+  it("hands the installer the launch id of a receipt committed before the deadline", async () => {
+    vi.useFakeTimers();
+    let id: string | undefined;
+    const { dir, driver, inherited } = await setup(async (launch) => {
+      id = launch.launchId;
+      return "recorded";
+    });
+    try {
+      void driver.install();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(inherited).toEqual([id]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a receipt write held past its deadline inert: aborted, never handed to the installer, install goes on", async () => {
+    vi.useFakeTimers();
+    process.env[UPDATE_LAUNCH_ID_ENV] = "stale-from-an-earlier-launch";
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const late: { id?: string; aborted?: boolean; result?: unknown } = {};
+    const { dir, driver, inherited } = await setup(async (launch) => {
+      late.id = launch.launchId;
+      await held; // the receipt write stalls beyond BEFORE_LAUNCH_MS
+      late.aborted = launch.signal.aborted;
+      // A write that lands anyway, ignoring the abort, still names only its own launch id.
+      writeFileSync(join(dir, `receipt.${launch.launchId}.json`), "{}");
+      late.result = "recorded";
+      return "recorded";
+    });
+    try {
+      void driver.install();
+      await vi.advanceTimersByTimeAsync(BEFORE_LAUNCH_MS);
+      // The forward install went ahead without the receipt, and without any launch id.
+      expect(inherited).toEqual([undefined]);
+      release();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(late).toMatchObject({ aborted: true, result: "recorded" });
+      // The late "recorded" changes nothing: its id never reached an installer.
+      expect(process.env[UPDATE_LAUNCH_ID_ENV]).toBeUndefined();
+      expect(inherited).toEqual([undefined]);
+      expect(late.id).toMatch(/^[0-9a-f-]{36}$/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ["refused", async () => "refused"],
+    ["aborted", async () => "aborted"],
+    ["throws", async () => Promise.reject(new Error("disk full"))],
+  ])("accepts no launch id when the receipt is %s", async (_name, beforeLaunch) => {
+    vi.useFakeTimers();
+    const { dir, driver, inherited } = await setup(beforeLaunch);
+    try {
+      void driver.install();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(inherited).toEqual([undefined]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
