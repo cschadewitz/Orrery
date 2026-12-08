@@ -688,9 +688,11 @@ export interface RecoveryRecord {
  *
  * - `newer`: a record converting to an epoch outside `history` or after `current`, written by a
  *   newer Orrery. It takes precedence over everything else: the store must not be opened.
- * - `pending`: every record whose `from` is what the marker says now (or "unmarked" with no
- *   marker) and whose `to` is not: unfinished, as the marker may have been lost after it. More
- *   than one is ambiguous, and the caller refuses.
+ * - `pending`: every complete record (every entry passes its checksum) whose `from` is what the
+ *   marker says now (or "unmarked" with no marker) and whose `to` is not: unfinished, as the
+ *   marker may have been lost after it. More than one is ambiguous, and the caller refuses. A
+ *   partly written archive is no record: it is kept, never overwritten while unsettled, and the
+ *   carryover uses the other slot.
  */
 export async function findRecoveryRecord(
   storeDir: string,
@@ -709,10 +711,28 @@ export async function findRecoveryRecord(
     const record = { path, manifest: content.manifest };
     const to = history.indexOf(content.manifest.to);
     if (to < 0 || to > mine) newer ??= record;
-    else if (content.manifest.from === (markerEpoch ?? "unmarked") && content.manifest.to !== markerEpoch)
+    else if (
+      content.manifest.from === (markerEpoch ?? "unmarked") &&
+      content.manifest.to !== markerEpoch &&
+      // Only a complete archive is a record. One that a power cut left partly written (its
+      // manifest readable, some entry failing its checksum) was never flushed whole, so the
+      // marker, created only after that flush, was never written and the store was never
+      // changed under the new format: the old format is still in charge (#947).
+      (await archiveComplete(path))
+    )
       pending.push(record);
   }
   return { newer, pending };
+}
+
+/** Whether every entry of the archive in `path` reads in full and passes its checksum. */
+async function archiveComplete(path: string): Promise<boolean> {
+  try {
+    await readArchive(path);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Whether the store's files are, byte for byte, the ones archived in `slot` (a full read). */

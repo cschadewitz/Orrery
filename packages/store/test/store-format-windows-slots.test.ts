@@ -227,6 +227,30 @@ describe("Windows format carryover into a pre-boot backup slot (#910)", () => {
     if (hasPython) expect(Object.keys(pythonUnzip(slot(dir, 0)))).not.toContain("runs/run_new.jsonl");
   });
 
+  it("a partly written slot archive with no marker is no record: the carryover runs again into the other slot", async () => {
+    // #947: a power cut while the archive was written. Its manifest and directory reached the
+    // disk, some data did not, and the marker (created only after the flush) never existed.
+    const dir = await store();
+    await legacy(dir);
+    await carriedOnce(dir);
+    await rm(join(dir, STORE_FORMAT_FILE));
+    const before = await contents(dir);
+    const handle = await open(slot(dir, 0), "r+");
+    await handle.write(Buffer.alloc(64), 0, 64, 100);
+    await handle.close();
+    await expect(readArchive(slot(dir, 0))).rejects.toThrow(/archive entry/);
+    const torn = await readFile(slot(dir, 0));
+    const outcome = await carryStoreForward(dir, { ...windows, bootId: () => 43 });
+    expect(outcome).toMatchObject({ status: "carried", from: "unmarked", backup: slot(dir, 1) });
+    expect(await readStoreFormat(dir)).toMatchObject({ epoch: STORE_FORMAT_EPOCH, backup: slot(dir, 1) });
+    expect(await readFile(slot(dir, 0))).toEqual(torn);
+    expect((await readArchive(slot(dir, 1))).entries.size).toBeGreaterThan(0);
+    // The store's own files are untouched; only the new marker was added.
+    const after = await contents(dir);
+    delete after[STORE_FORMAT_FILE];
+    expect(after).toEqual(before);
+  });
+
   it("a slot archive recording a newer format than this Orrery's is refused (NEWER) even with the marker gone", async () => {
     const dir = await store();
     await legacy(dir);
