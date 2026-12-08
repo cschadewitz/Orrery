@@ -13,7 +13,8 @@
  * Screenshots of every boot are kept in <dir>/work/screens.
  */
 import { randomBytes } from "node:crypto";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -60,8 +61,23 @@ const install = await startVm({
   pressKey: true,
   screenEvery: 60_000,
 });
-// Setup, its restarts, OOBE and orrery-setup.ps1 end with the guest powering off.
-await install.waitExit(90 * 60_000);
+// Setup, its restarts, OOBE and orrery-setup.ps1 end with the guest powering off. Windows 11
+// may turn that power-off into a restart, to finish adding OpenSSH Server (a Feature on Demand):
+// once setup has reported, a guest still running after a few minutes is powered off over SSH.
+const serialPath = join(work, "install.serial.log");
+const reported = () => existsSync(serialPath) && /ORRERY-SETUP-(OK|FAILED)/.test(readFileSync(serialPath, "utf8"));
+const installUntil = Date.now() + 90 * 60_000;
+while (install.running() && !reported() && Date.now() < installUntil) await delay(10_000);
+if (install.running() && reported()) {
+  const off = await Promise.race([install.exited, delay(4 * 60_000, undefined, { ref: false })]);
+  if (!off) {
+    log("setup reported but the guest is still running; powering it off over SSH");
+    const ssh = sshClient({ key });
+    await ssh.wait(install, 20 * 60_000);
+    await ssh.powerOff();
+  }
+}
+await install.waitExit(Math.max(10 * 60_000, installUntil - Date.now()));
 const installMinutes = (Date.now() - started) / 60000;
 log(`install finished in ${installMinutes.toFixed(1)} min`);
 const serial = readFileSync(join(work, "install.serial.log"), "utf8");
