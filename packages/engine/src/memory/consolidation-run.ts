@@ -158,19 +158,22 @@ export interface ConsolidationSpend {
 type SpendEvents = Pick<Stores["events"], "listRuns" | "readRange" | "readTypes">;
 
 /**
- * What the consolidations of request `requestId` have spent, from their record: every run Orrery
- * started of `workflowId` for it, and every run below one. Each agent session that took a turn
+ * What the consolidations of request `requestId` have spent, from their record: every root run
+ * Orrery started for it (no actor, no origin, its launch var naming the request), whatever
+ * workflow it ran, so changing `memory.consolidate.workflow` does not forget earlier attempts; and
+ * every run below one. Each agent session that took a turn
  * counts the most it reported (the last `usage_update` cost Claude Code sent, or the spend a cap
  * failure recorded): an estimate, and the call that crosses a cap is spent. A session that took
  * a turn and reported nothing counts as the whole cap its run was started with
  * (`consolidation.maxBudgetUsd`), or as `uncappedUsd` for a run started without one, so it is
- * never counted as free. A run that never got to an agent turn spent nothing.
+ * never counted as free. A run that never got to an agent turn spent nothing. Sessions of the
+ * steps in `held` are left out: those steps hold a reservation, which the caller counts instead.
  */
 export async function consolidationSpend(
   events: SpendEvents,
-  workflowId: string,
   requestId: string,
   uncappedUsd: number,
+  held: ReadonlySet<string> = new Set(),
 ): Promise<ConsolidationSpend> {
   const roots = new Map<string, number | undefined>();
   const children = new Map<string, string[]>();
@@ -182,12 +185,7 @@ export async function consolidationSpend(
       children.set(parent, [...(children.get(parent) ?? []), runId]);
       continue;
     }
-    if (
-      created.payload.workflowId !== workflowId ||
-      created.payload.actor !== undefined ||
-      created.payload.origin !== undefined
-    )
-      continue;
+    if (created.payload.actor !== undefined || created.payload.origin !== undefined) continue;
     const launch = created.payload.vars?.[MEMORY_CONSOLIDATION_VAR] as
       { requestId?: unknown; maxBudgetUsd?: unknown } | undefined;
     if (launch?.requestId !== requestId) continue;
@@ -210,6 +208,7 @@ export async function consolidationSpend(
       };
       for (const event of read) {
         if (event.type === "agent.turn.started") {
+          if (held.has(event.payload.stepRunId)) continue;
           if (!sessions.has(event.payload.sessionId)) sessions.set(event.payload.sessionId, undefined);
           const of = stepSessions.get(event.payload.stepRunId) ?? new Set<string>();
           stepSessions.set(event.payload.stepRunId, of.add(event.payload.sessionId));
@@ -236,17 +235,21 @@ export async function consolidationSpend(
 
 /**
  * What request `requestId`'s consolidation may still spend under `settings`, in US dollars (never
- * below zero), or undefined when no cap is set.
+ * below zero), or undefined when no cap is set: the cap less what the record says was spent and
+ * less what running steps hold reserved (`reserved`: step run id -> dollars).
  */
 export async function consolidationBudgetLeft(
   events: SpendEvents,
   settings: MemoryConsolidationSettings,
   requestId: string,
+  reserved: ReadonlyMap<string, number> = new Map(),
 ): Promise<number | undefined> {
   const cap = settings.maxBudgetUsd;
   if (cap === undefined) return undefined;
-  const { spentUsd } = await consolidationSpend(events, settings.workflow, requestId, cap);
-  return Math.max(0, cap - spentUsd);
+  const { spentUsd } = await consolidationSpend(events, requestId, cap, new Set(reserved.keys()));
+  let holding = 0;
+  for (const amount of reserved.values()) holding += amount;
+  return Math.max(0, cap - spentUsd - holding);
 }
 
 /** Where consolidation reads and writes: the repo only while the admitted and live ones agree. */
@@ -544,7 +547,7 @@ export class MemoryConsolidator {
     const now = (this.options.now ?? Date.now)();
     const window = this.options.catchUpWindowMs ?? 14 * 24 * 3600_000;
     const limit = this.options.catchUpLimit ?? 5;
-    const tried = await this.lastAttempts(settings.workflow);
+    const tried = await this.lastAttempts();
     const newest = (a: Request, b: Request) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0);
     const ended = (await this.options.stores.requests.list((request) => TERMINAL.has(request.status)))
       .filter((request) => request.programRunId && now - Date.parse(request.updatedAt) <= window)
@@ -568,12 +571,18 @@ export class MemoryConsolidator {
   }
 
   /** When each request's consolidation was last started, from the consolidation runs Orrery started. */
-  private async lastAttempts(workflowId: string): Promise<Map<string, string>> {
+  private async lastAttempts(): Promise<Map<string, string>> {
     const tried = new Map<string, string>();
     for (const runId of await this.options.stores.events.listRuns()) {
       const [created] = await this.options.stores.events.readRange(runId, { limit: 1 });
-      if (created?.type !== "run.created" || created.payload.workflowId !== workflowId) continue;
-      if (created.payload.parentRunId !== undefined || created.payload.actor !== undefined) continue;
+      // Any workflow: an attempt under a workflow configured earlier is still an attempt.
+      if (created?.type !== "run.created") continue;
+      if (
+        created.payload.parentRunId !== undefined ||
+        created.payload.actor !== undefined ||
+        created.payload.origin !== undefined
+      )
+        continue;
       const launch = created.payload.vars?.[MEMORY_CONSOLIDATION_VAR] as { requestId?: unknown } | undefined;
       if (typeof launch?.requestId !== "string") continue;
       const before = tried.get(launch.requestId);
@@ -599,14 +608,52 @@ export class MemoryConsolidator {
    */
   readonly budget = async (consolidation: {
     runId: string;
+    stepRunId: string;
     launch: unknown;
     admitted: AdmittedMemory;
-  }): Promise<number | undefined> => {
+  }): Promise<{ maxBudgetUsd: number; release: () => void } | undefined> => {
     const settings = this.options.settings(consolidation.admitted);
     const requestId = (consolidation.launch as { requestId?: unknown } | undefined)?.requestId;
     if (!settings || typeof requestId !== "string") return undefined;
-    return consolidationBudgetLeft(this.options.stores.events, settings, requestId);
+    // One reservation at a time per request: what is left is computed and taken under the lock,
+    // so two steps never both get the same allowance.
+    return this.locked(requestId, async () => {
+      const held = this.reservations(requestId);
+      const left = await consolidationBudgetLeft(this.options.stores.events, settings, requestId, held);
+      if (left === undefined) return undefined;
+      held.set(consolidation.stepRunId, left);
+      let released = false;
+      return {
+        maxBudgetUsd: left,
+        release: () => {
+          if (released) return;
+          released = true;
+          held.delete(consolidation.stepRunId);
+        },
+      };
+    });
   };
+
+  /** Running steps' reservations, by request: step run id -> dollars. */
+  private readonly reserved = new Map<string, Map<string, number>>();
+  private readonly locks = new Map<string, Promise<unknown>>();
+
+  private reservations(requestId: string): Map<string, number> {
+    let held = this.reserved.get(requestId);
+    if (!held) this.reserved.set(requestId, (held = new Map()));
+    return held;
+  }
+
+  private locked<T>(requestId: string, work: () => Promise<T>): Promise<T> {
+    const before = this.locks.get(requestId) ?? Promise.resolve();
+    const next = before.then(work, work);
+    const tail = next.catch(() => undefined);
+    this.locks.set(requestId, tail);
+    void tail.then(() => {
+      if (this.locks.get(requestId) === tail) this.locks.delete(requestId);
+    });
+    return next;
+  }
 
   /**
    * Whether the request needs no consolidation: its current record already has one in the
@@ -617,7 +664,13 @@ export class MemoryConsolidator {
     if (!reader) return true; // nobody's request: nothing to do, ever
     const evidence = await requestEvidence(this.options.stores, request.id, { requestBy: reader.person });
     if (!evidence || (await this.options.memory.consolidated(evidence.evidence.key))) return true;
-    if ((await consolidationBudgetLeft(this.options.stores.events, settings, request.id)) !== 0) return false;
+    const left = await consolidationBudgetLeft(
+      this.options.stores.events,
+      settings,
+      request.id,
+      this.reservations(request.id),
+    );
+    if (left !== 0) return false;
     this.options.logger.info("memory consolidation of this request spent its budget; it is not tried again", {
       requestId: request.id,
     });
@@ -648,7 +701,12 @@ export class MemoryConsolidator {
     if (!request || !TERMINAL.has(request.status) || (await this.done(request, settings))) return;
     // The per-request spend cap: this attempt may spend what earlier ones left. Recorded with the
     // run, so a session of it that reports no spend counts as all of it.
-    const left = await consolidationBudgetLeft(this.options.stores.events, settings, requestId);
+    const left = await consolidationBudgetLeft(
+      this.options.stores.events,
+      settings,
+      requestId,
+      this.reservations(requestId),
+    );
     const overrides: RunOverrides = {
       ...(settings.agent ? { roles: { [MEMORY_CONSOLIDATOR_ROLE]: settings.agent } } : {}),
       ...(settings.model ? { model: settings.agent ? { [settings.agent]: settings.model } : settings.model } : {}),

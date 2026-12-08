@@ -446,7 +446,7 @@ async function fixture(root: string, modelUrl: string, maxBudgetUsd: number, mod
     memoryEntries(await stores.memory!.state(WORKSPACE)).filter(
       (e) => e.origin.kind === "agent" && e.origin.runId === runId,
     );
-  const spend = (requestId: string) => consolidationSpend(stores.events, "memory-consolidate", requestId, maxBudgetUsd);
+  const spend = (requestId: string) => consolidationSpend(stores.events, requestId, maxBudgetUsd);
   const close = () => memory.close();
   return { stores, orchestrator, consolidator, consolidate, launched, notesFrom, spend, infos, close };
 }

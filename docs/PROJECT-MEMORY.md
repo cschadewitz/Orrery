@@ -181,12 +181,19 @@ shown; it is not a spend cap. That is `maxBudgetUsd`:
   crosses the cap is spent and the total can end slightly above it. So with a cap set, only an
   agent with `driver: claude-agent-sdk` consolidates: any other agent is refused before its
   session opens (nothing spent, nothing written), never run uncapped.
-- **How spend is counted.** From the consolidation runs' own record, and the runs below them: for
+- **How spend is counted.** From the record of every consolidation Orrery started for the request,
+  whatever workflow it ran (changing `memory.consolidate.workflow` forgets nothing), and the runs
+  below them: for
   each agent session that took a turn, the most it reported spending (the `usage_update` cost,
   kept with the update, or the spend a cap failure recorded). A session that took a turn and
   reported nothing counts as the whole cap its run was granted, so a crash is never counted as
-  free. A run that never reached an agent turn spent nothing. Every agent step of a consolidation
-  run asks again what is left just before it starts, so a cap lowered meanwhile holds.
+  free. A run that never reached an agent turn spent nothing.
+- **Reserved, one step at a time.** Every agent step of a consolidation run, or of a run below
+  one, reserves what is left just before its session opens, under a lock per request, so two
+  steps side by side never both get the same allowance: the second gets what the first left
+  unreserved, which is nothing, and is refused. The reservation holds until the step lets its
+  session go (or is released at once when none opened); from then on the record counts what the
+  step spent. A cap lowered meanwhile holds for the next step.
 
 - **The workflow.** Three nodes: one reads the request's record and the notes the agent may be
   shown, one agent (the `reviewer` role, or `memory.consolidate.agent` for this run only) answers

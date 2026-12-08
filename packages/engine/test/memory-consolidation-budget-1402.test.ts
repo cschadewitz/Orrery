@@ -35,6 +35,7 @@ import {
 import { memoryStores, type Stores } from "@orrery/store";
 import {
   bindMemoryConsolidation,
+  consolidationBudgetLeft,
   consolidationSettings,
   consolidationSpend,
   daemonOwnerPeople,
@@ -123,6 +124,8 @@ interface Turn {
   reports?: number;
   /** Write the answer (the default), hit the cap Orrery set, or fail some other way. */
   then?: "answer" | "cap" | "crash";
+  /** Wait for this before answering. */
+  hold?: Promise<void>;
 }
 
 async function fixture(turns: Turn[], settings: Partial<MemoryConsolidationSettings>, driver = true) {
@@ -200,8 +203,10 @@ async function fixture(turns: Turn[], settings: Partial<MemoryConsolidationSetti
               costUsd: cap + 0.05,
             });
           }
+          if (turn.hold) await turn.hold;
           if (turn.then === "crash") throw new OrreryError("AGENT_TRANSPORT", "agent keeper: the process went away");
-          const path = parseDeliverablesBlock(text)[0]!.path;
+          const path = parseDeliverablesBlock(text)[0]?.path;
+          if (!path) return { stopReason: "end_turn", durationMs: 1 };
           await mkdir(dirname(path), { recursive: true });
           await writeFile(path, `---\n${JSON.stringify({ candidates: candidates(answers.current) })}\n---\nDone.\n`);
           return { stopReason: "end_turn", durationMs: 1 };
@@ -237,7 +242,7 @@ async function fixture(turns: Turn[], settings: Partial<MemoryConsolidationSetti
   orchestrator.consolidationBudget = consolidator.budget;
   const caps = () => opened.map((o) => o.agent.claudeCode?.maxBudgetUsd);
   const status = async (i: number) => (await orchestrator.getState(launched[i]!)).run;
-  return { stores, memory, orchestrator, consolidator, answers, opened, caps, launched, status, infos };
+  return { stores, memory, orchestrator, workflows, consolidator, answers, opened, caps, launched, status, infos };
 }
 
 const candidates = (answers: string[]) =>
@@ -277,7 +282,7 @@ describe("consolidation's per-request spend cap (#1402)", () => {
     });
     expect(await learned(f.stores)).toHaveLength(1);
     // What it spent is kept as a number in its record, and counted.
-    expect(await consolidationSpend(f.stores.events, "memory-consolidate", request.id, 0.5)).toEqual({
+    expect(await consolidationSpend(f.stores.events, request.id, 0.5)).toEqual({
       spentUsd: 0.12,
       attempts: 1,
       unreported: 0,
@@ -309,10 +314,7 @@ describe("consolidation's per-request spend cap (#1402)", () => {
     expect(run.status).toBe("failed");
     expect(await learned(f.stores)).toEqual([]);
     // The cap failure's spend (above the cap: the call that crosses it is spent) is counted.
-    expect((await consolidationSpend(f.stores.events, "memory-consolidate", request.id, 0.25)).spentUsd).toBeCloseTo(
-      0.3,
-      10,
-    );
+    expect((await consolidationSpend(f.stores.events, request.id, 0.25)).spentUsd).toBeCloseTo(0.3, 10);
     await restart(f);
     f.consolidator.settled(request);
     await f.consolidator.idle();
@@ -329,7 +331,7 @@ describe("consolidation's per-request spend cap (#1402)", () => {
     f.answers.current = answers;
     f.consolidator.settled(request);
     await f.consolidator.idle();
-    expect(await consolidationSpend(f.stores.events, "memory-consolidate", request.id, 0.4)).toEqual({
+    expect(await consolidationSpend(f.stores.events, request.id, 0.4)).toEqual({
       spentUsd: 0.4,
       attempts: 1,
       unreported: 1,
@@ -358,7 +360,7 @@ describe("consolidation's per-request spend cap (#1402)", () => {
     });
     const state = await f.orchestrator.run(runId);
     expect(state.run.status).toBe("failed");
-    expect(JSON.stringify(state.steps)).toContain("has spent its budget");
+    expect(JSON.stringify(state.steps)).toContain("has spent or reserved all of its budget");
     expect(f.opened).toHaveLength(1);
   });
 
@@ -375,7 +377,7 @@ describe("consolidation's per-request spend cap (#1402)", () => {
     );
     expect(f.opened).toEqual([]);
     expect(await learned(f.stores)).toEqual([]);
-    expect(await consolidationSpend(f.stores.events, "memory-consolidate", request.id, 0.5)).toEqual({
+    expect(await consolidationSpend(f.stores.events, request.id, 0.5)).toEqual({
       spentUsd: 0,
       attempts: 1,
       unreported: 0,
@@ -394,6 +396,89 @@ describe("consolidation's per-request spend cap (#1402)", () => {
     expect(created.type === "run.created" && created.payload.vars.consolidation).not.toHaveProperty("maxBudgetUsd");
   });
 });
+
+describe("consolidation's spend cap, reserved and remembered (#1402 review)", () => {
+  it("keeps what earlier attempts spent when the configured workflow changes", async () => {
+    const settings: { -readonly [K in keyof MemoryConsolidationSettings]?: MemoryConsolidationSettings[K] } = {
+      maxBudgetUsd: 1,
+    };
+    const f = await fixture([{ reports: 0.3, then: "crash" }, { reports: 0.1 }], settings);
+    const { request, answers } = await endedRequest(f.stores);
+    f.answers.current = answers;
+    f.consolidator.settled(request);
+    await f.consolidator.idle();
+    expect((await f.status(0)).status).toBe("failed");
+    // The owner points consolidation at another workflow: the request's earlier spend still counts.
+    const yaml = await readFile(join(ROOT, "workflows/memory-consolidate.yaml"), "utf8");
+    f.workflows.register(parseWorkflow(yaml.replace("id: memory-consolidate", "id: memory-consolidate-v2")));
+    settings.workflow = "memory-consolidate-v2";
+    await restart(f);
+    expect(f.launched).toHaveLength(2);
+    const second = await f.orchestrator.getState(f.launched[1]!);
+    expect(second.run.workflowId).toBe("memory-consolidate-v2");
+    expect(second.run.status).toBe("completed");
+    expect(f.caps()[1]).toBeCloseTo(0.7, 10);
+  });
+
+  it("reserves the grant for one step: a second step running beside it gets nothing and opens nothing", async () => {
+    let open!: () => void;
+    const hold = new Promise<void>((r) => (open = r));
+    const f = await fixture([{ reports: 0.1, hold }, { reports: 0.1 }], { maxBudgetUsd: 0.5 });
+    const { request } = await endedRequest(f.stores);
+    f.workflows.register(
+      parseWorkflow(`
+id: consolidate-pair
+name: Two capped steps side by side
+version: "1"
+start: s
+nodes:
+  s: { type: start }
+  pair:
+    type: parallel
+    concurrency: 2
+    failFast: false
+    branches:
+      a: { graph: { start: s, nodes: { s: { type: start }, w: { type: agent, agent: { id: keeper }, prompt: "a" }, e: { type: end } }, edges: [{ from: s, to: w }, { from: w, to: e }] } }
+      b: { graph: { start: s, nodes: { s: { type: start }, w: { type: agent, agent: { id: keeper }, prompt: "b" }, e: { type: end } }, edges: [{ from: s, to: w }, { from: w, to: e }] } }
+  e: { type: end }
+edges: [{ from: s, to: pair }, { from: pair, to: e }]
+`),
+    );
+    // Both steps ask before the first one's turn ends (or, should they not, the test goes on).
+    const asked: (number | undefined)[] = [];
+    const budget = f.consolidator.budget;
+    f.orchestrator.consolidationBudget = async (c) => {
+      const reservation = await budget(c);
+      asked.push(reservation?.maxBudgetUsd);
+      if (asked.length === 2) open();
+      return reservation;
+    };
+    setTimeout(open, 3000).unref();
+    const runId = await f.orchestrator.startRun({
+      workflowId: "consolidate-pair",
+      vars: { consolidation: { requestId: request.id, runId: request.programRunId, maxBudgetUsd: 0.5 } },
+    });
+    const state = await f.orchestrator.run(runId);
+    expect(asked).toHaveLength(2);
+    expect(asked.sort()).toEqual([0, 0.5]);
+    expect(f.caps()).toEqual([0.5]);
+    const children = Object.values(state.steps).flatMap((step) => step.childRunIds);
+    const refused = await Promise.all(children.map(async (id) => JSON.stringify(await f.orchestrator.getState(id))));
+    expect(refused.filter((child) => child.includes("has spent or reserved all of its budget"))).toHaveLength(1);
+    // Released when the first step ended: what it spent is the record's from then on.
+    expect(await consolidationBudgetLeft(f.stores.events, { ...settings0, maxBudgetUsd: 0.5 }, request.id)).toBeCloseTo(
+      0.4,
+      10,
+    );
+  });
+});
+
+const settings0: MemoryConsolidationSettings = {
+  workflow: "memory-consolidate",
+  evidenceChars: 24_000,
+  admission: "ask",
+  promotion: MEMORY_PROMOTION_DEFAULTS,
+};
 
 describe("consolidationSettings' spend cap", () => {
   const memory = (maxBudgetUsd?: number) =>
@@ -454,19 +539,30 @@ describe("consolidationSpend", () => {
     await stores.events.append(spent("run_root", "st_x", "sess_x", 9));
     await stores.events.append(turn("run_root", "st_e", "sess_e"));
     await stores.events.append(spent("run_root", "st_e", "sess_e", 0.01, "EUR"));
-    // Not counted: another request's, a person's run, another workflow.
+    // Counted: an attempt under a workflow configured earlier.
+    await stores.events.append({
+      ...created("run_older", mine),
+      payload: { ...created("run_older", mine).payload, workflowId: "consolidate-v1" },
+    });
+    await stores.events.append(turn("run_older", "st_o", "sess_o"));
+    await stores.events.append(spent("run_older", "st_o", "sess_o", 0.04));
+    // Not counted here: a step holding a reservation (the caller counts the reservation).
+    await stores.events.append(turn("run_root", "st_held", "sess_held"));
+    // Not counted: another request's, a person's run.
     await stores.events.append(created("run_other", { consolidation: { requestId: "req_2" } }));
     await stores.events.append(turn("run_other", "st_d", "sess_d"));
     await stores.events.append(
       created("run_person", mine, { actor: { principalId: OWNER, credentialId: `cred-${OWNER}` } }),
     );
     await stores.events.append(turn("run_person", "st_f", "sess_f"));
-    const spend = await consolidationSpend(stores.events, "memory-consolidate", "req_1", 7);
-    expect(spend.attempts).toBe(1);
+    const spend = await consolidationSpend(stores.events, "req_1", 7, new Set(["st_held"]));
+    expect(spend.attempts).toBe(2);
     expect(spend.unreported).toBe(2);
-    expect(spend.spentUsd).toBeCloseTo(0.1 + 0.2 + 0.5 + 0.5, 10);
+    expect(spend.spentUsd).toBeCloseTo(0.1 + 0.2 + 0.5 + 0.5 + 0.04, 10);
+    // Without the reservation, the held step's silent session counts as its run's whole grant.
+    expect((await consolidationSpend(stores.events, "req_1", 7)).unreported).toBe(3);
     // A run started without a cap counts an unreported session at the cap asked about.
-    const uncapped = await consolidationSpend(stores.events, "memory-consolidate", "req_2", 7);
+    const uncapped = await consolidationSpend(stores.events, "req_2", 7);
     expect(uncapped).toEqual({ spentUsd: 7, attempts: 1, unreported: 1 });
   });
 });

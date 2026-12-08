@@ -672,14 +672,21 @@ export class Orchestrator {
    */
   memoryTools: MemoryToolsSource | undefined;
   /**
-   * What a memory consolidation (#1402) may still spend, in US dollars, or undefined for no
-   * cap: asked before each agent step of a consolidation run, or of a run below one, with the
-   * consolidation's own run. A step for it is capped at that (`limits.maxBudgetUsd`, the lower
-   * cap holding), refused before it starts when nothing is left, and refused for an agent that
-   * cannot enforce a cap. Set by `orrery serve` with consolidation wired.
+   * Reserves what an agent step of a memory consolidation (#1402) may spend, in US dollars, or
+   * answers undefined for no cap: asked before each agent step of a consolidation run, or of a
+   * run below one, with the consolidation's own run. The step is capped at the reservation
+   * (`limits.maxBudgetUsd`, the lower cap holding), refused before it starts when nothing is
+   * left, and refused for an agent that cannot enforce a cap. The reservation is released when
+   * the step lets its session go, or at once when no session opened. Set by `orrery serve` with
+   * consolidation wired.
    */
   consolidationBudget:
-    | ((consolidation: { runId: string; launch: unknown; admitted: AdmittedMemory }) => Promise<number | undefined>)
+    | ((consolidation: {
+        runId: string;
+        stepRunId: string;
+        launch: unknown;
+        admitted: AdmittedMemory;
+      }) => Promise<{ maxBudgetUsd: number; release: () => void } | undefined>)
     | undefined;
   readonly plan: PlanService;
   readonly clock: Clock;
@@ -3445,7 +3452,10 @@ export class Orchestrator {
    * consolidation that `rc` is, or runs under, may still spend. Undefined outside one and with no
    * cap; refused when nothing is left, before anything starts.
    */
-  private async consolidationLimits(rc: RunContext): Promise<StepLimits | undefined> {
+  private async consolidationLimits(
+    rc: RunContext,
+    step: StepRun,
+  ): Promise<{ limits: StepLimits; release: () => void } | undefined> {
     // Cheap first: only a run that is, or runs under, a consolidation reads its record here.
     if (!this.consolidationBudget || !this.memoryWithheld(rc)) return undefined;
     // The root of `rc`'s tree, as recorded at creation: a consolidation is a root run Orrery
@@ -3466,19 +3476,22 @@ export class Orchestrator {
     const launch = root?.launchVar(MEMORY_CONSOLIDATION_VAR) ?? created.payload.vars[MEMORY_CONSOLIDATION_VAR];
     if (launch === undefined) return undefined;
     const generation = (root && this.contextGenerations.get(root)) ?? this.contextGenerations.get(rc);
-    const left = await this.consolidationBudget({
+    const reservation = await this.consolidationBudget({
       runId,
+      stepRunId: step.id,
       launch,
       admitted: generation ? { memory: generation.snapshot.config.memory } : undefined,
     });
-    if (left === undefined) return undefined;
-    if (!(left > 0))
+    if (reservation === undefined) return undefined;
+    if (!(reservation.maxBudgetUsd > 0)) {
+      reservation.release();
       throw new OrreryError(
         "AGENT_CAP_REACHED",
-        "this request's memory consolidation has spent its budget (memory.consolidate.maxBudgetUsd), so no agent starts",
+        "this request's memory consolidation has spent or reserved all of its budget (memory.consolidate.maxBudgetUsd), so no agent starts",
         { reason: "budget-cap", scope: "memory-consolidation" },
       );
-    return { maxBudgetUsd: left };
+    }
+    return { limits: { maxBudgetUsd: reservation.maxBudgetUsd }, release: reservation.release };
   }
 
   /** The `memory` settings run `rc` was admitted under, as the brief reads them. */
@@ -3731,6 +3744,37 @@ export class Orchestrator {
     tried: ReadonlyMap<string, OrreryError>,
     options: { workspace?: Workspace; fork?: StepFork; subagents?: readonly OpenSessionSubagent[]; readOnly?: boolean },
   ): Promise<{ session: AgentSession; release: () => Promise<void> }> {
+    // A memory consolidation's spend cap (#1402) is reserved for this step before anything
+    // opens, and held until the step lets its session go: a step that never opened one is
+    // released at once, and what a released step spent is in the record from then on.
+    const reserved = await this.consolidationLimits(rc, step);
+    try {
+      const opened = await this.openSessionLimited(rc, step, selector, tried, options, reserved?.limits);
+      if (!reserved) return opened;
+      return {
+        session: opened.session,
+        release: async () => {
+          try {
+            await opened.release();
+          } finally {
+            reserved.release();
+          }
+        },
+      };
+    } catch (error) {
+      reserved?.release();
+      throw error;
+    }
+  }
+
+  private async openSessionLimited(
+    rc: RunContext,
+    step: StepRun,
+    selector: AgentSelector,
+    tried: ReadonlyMap<string, OrreryError>,
+    options: { workspace?: Workspace; fork?: StepFork; subagents?: readonly OpenSessionSubagent[]; readOnly?: boolean },
+    consolidationLimits: StepLimits | undefined,
+  ): Promise<{ session: AgentSession; release: () => Promise<void> }> {
     const fork = options.fork;
     const subagents = options.subagents?.length ? options.subagents : undefined;
     const cwd = fork?.workspace.cwd ?? options.workspace?.cwd ?? rc.workspace.cwd;
@@ -3748,12 +3792,7 @@ export class Orchestrator {
     const secretEnv = this.stepSecretEnv(rc, step, agent);
     // The step's own caps (#1138), folded into the agent's: refused before anything starts
     // for an agent that cannot enforce them.
-    const cappedClaudeCode = this.stepCaps(
-      step,
-      rc.definition.nodes[step.nodeId],
-      agent,
-      await this.consolidationLimits(rc),
-    );
+    const cappedClaudeCode = this.stepCaps(step, rc.definition.nodes[step.nodeId], agent, consolidationLimits);
     // A typed result (#1137): a driver that takes the schema only when the agent starts (the
     // Claude Agent SDK route) is opened with it, so the step gets a session of its own.
     const outputSchema = this.stepOutputSchema(rc, step);
