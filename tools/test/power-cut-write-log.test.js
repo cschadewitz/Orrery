@@ -132,3 +132,34 @@ it("applies entries to a disk image", () => {
   const bytes = readFileSync(disk);
   expect([0, 1, 2, 3].map((s) => bytes[s * 512])).toEqual([3, 2, 0, 5]);
 });
+
+it("tears large non-FUA writes into a subset of 4 KiB blocks, and applies only those", () => {
+  // One 32 KiB data write (8 blocks) and a FUA write of the same size, between two flushes.
+  const path = makeLog([
+    { flags: FLUSH },
+    { sector: 0, fill: 7, count: 64 },
+    { sector: 64, fill: 8, count: 64, flags: FUA },
+    { flags: FLUSH },
+  ]);
+  const { entries } = readLog(path);
+  const cuts = chooseStates(entries, { cuts: 200, seed: 11 }).filter((s) => s.name.startsWith("cut"));
+  const torn = cuts.filter((s) => s.torn);
+  expect(torn.length).toBeGreaterThan(20);
+  for (const state of torn) {
+    // Only the plain write tears; the FUA one is whole when kept.
+    expect(Object.keys(state.torn)).toEqual(["1"]);
+    expect(state.torn[1].every((b) => b >= 0 && b < 8)).toBe(true);
+  }
+  // Some torn states keep part of the write: neither none nor all of its blocks.
+  expect(torn.some((s) => s.torn[1].length > 0 && s.torn[1].length < 8)).toBe(true);
+
+  const disk = join(dirs.at(-1), "torn.img");
+  writeFileSync(disk, Buffer.alloc(64 * 512));
+  const logFd = openSync(path, "r");
+  const diskFd = openSync(disk, "r+");
+  applyEntries(logFd, diskFd, [entries[1]], { 1: [0, 5] });
+  closeSync(logFd);
+  closeSync(diskFd);
+  const bytes = readFileSync(disk);
+  expect(Array.from({ length: 8 }, (_, b) => bytes[b * 4096])).toEqual([7, 0, 0, 0, 0, 7, 0, 0]);
+});

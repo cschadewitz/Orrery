@@ -238,6 +238,7 @@ function materialize(state) {
       logFd,
       fd,
       state.extra.map((i) => entries[i]),
+      state.torn,
     );
   } finally {
     closeSync(fd);
@@ -282,6 +283,7 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
       state: state.name,
       base: state.base,
       extra: state.extra.length,
+      torn: Object.keys(state.torn ?? {}).length,
       ms: Date.now() - started,
       ...result,
     });

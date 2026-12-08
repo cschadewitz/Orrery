@@ -24,7 +24,7 @@ repository: no cost):
    carries the store forward into slot 1, then makes the new format's first writes.
 3. **Verify.** `write-log.mjs` chooses the states a power cut can leave: every flush point (all
    writes before a flush, none after), and random cuts between flushes (any subset of the writes
-   since the last flush, FUA writes always kept). For each, the data disk is taken offline in the
+   since the last flush, FUA writes always kept, and larger plain writes sometimes torn). For each, the data disk is taken offline in the
    running guest, overwritten with that state, and brought online. Windows mounts it and replays
    its NTFS journal as it would after a real power cut. The probe then checks the invariants and
    starts the carryover again, as the next Orrery start would.
@@ -56,7 +56,8 @@ then prove too little, or when no state recovered a lock left by the interrupted
 
 - The virtual disk honours every flush. A drive that acknowledges a flush it has not done can lose
   more; no software test can cover that.
-- Writes are atomic per 512-byte sector here (torn sectors are not simulated).
+- Random cuts tear plain (non-FUA) writes larger than 4 KiB at 4 KiB granularity, as a drive cache
+  may leave them; tearing inside a 4 KiB block is not simulated.
 - BitLocker, OneDrive-redirected folders and vendor storage drivers are not covered.
 - `Format-Volume` leaves a new volume's root owned by `NETWORK SERVICE`, which the first-run
   boundary refuses as an untrusted ancestor owner. The harness sets the root's owner to

@@ -75,6 +75,9 @@ export function readLog(path) {
 }
 
 const writes = (entry) => entry.data !== undefined;
+/** The unit a drive may persist on its own: a write larger than one can be torn between them. */
+const BLOCK = 4096;
+const tearable = (entry) => writes(entry) && !(entry.flags & FUA) && entry.sectors > BLOCK;
 
 /** A small seeded PRNG (mulberry32), so a run's cuts can be chosen again from its seed. */
 export function random(seed) {
@@ -96,7 +99,10 @@ export function random(seed) {
  *   verified once), plus the end of the log. More than `maxFlushPoints` are thinned evenly,
  *   always keeping those between the marks `focus` names (when given).
  * - `cuts` random cuts: a flush window with at least two writes, a cut point inside it, and each
- *   write in the window kept with probability one half (FUA writes always kept). Every other
+ *   write in the window kept with probability one half (FUA writes always kept). A kept write
+ *   larger than one 4 KiB block that is not FUA is torn half the time: only a random subset of
+ *   its blocks reaches the disk, as a drive's volatile cache may leave it (listed in `torn`, by
+ *   entry index, as the kept block numbers). Every other
  *   cut picks its window by the bytes written in it rather than uniformly, so the few windows
  *   that carry a file's bulk data (the carryover's archive) are cut more than once.
  */
@@ -137,7 +143,7 @@ export function chooseStates(entries, { cuts = 64, seed = 1, maxFlushPoints = 40
     const from = i === 0 ? 0 : bounds[i];
     const to = bounds[i + 1];
     const open = entries.slice(from, to).filter(writes);
-    if (open.length >= 2 && inFocus(from))
+    if ((open.length >= 2 || open.some(tearable)) && inFocus(from))
       windows.push({ from, to, open, bytes: open.reduce((n, e) => n + e.sectors, 0) });
   }
   const totalBytes = windows.reduce((n, w) => n + w.bytes, 0);
@@ -149,21 +155,44 @@ export function chooseStates(entries, { cuts = 64, seed = 1, maxFlushPoints = 40
   const next = random(seed);
   for (let i = 0; i < cuts && windows.length; i++) {
     const window = i % 2 && totalBytes > 0 ? byBytes(next()) : windows[Math.floor(next() * windows.length)];
-    const cut = window.open[1 + Math.floor(next() * (window.open.length - 1))].index + 1;
+    // Cut after at least the second write, or after any write when the window has one to tear.
+    const first = window.open.some(tearable) ? 0 : 1;
+    const cut = window.open[first + Math.floor(next() * (window.open.length - first))].index + 1;
     const extra = window.open.filter((e) => e.index < cut && (e.flags & FUA || next() < 0.5)).map((e) => e.index);
-    states.push({ name: `cut@${window.from}..${cut}:${extra.length}`, base: window.from, extra });
+    const torn = {};
+    for (const index of extra) {
+      const entry = entries[index];
+      if (!tearable(entry) || next() >= 0.5) continue;
+      const blocks = Math.ceil(entry.sectors / BLOCK);
+      torn[index] = Array.from({ length: blocks }, (_, b) => b).filter(() => next() < 0.5);
+    }
+    const tornCount = Object.keys(torn).length;
+    states.push({
+      name: `cut@${window.from}..${cut}:${extra.length}${tornCount ? `t${tornCount}` : ""}`,
+      base: window.from,
+      extra,
+      ...(tornCount ? { torn } : {}),
+    });
   }
   return states.sort((a, b) => a.base - b.base || a.extra.length - b.extra.length);
 }
 
-/** Apply log entries to an open disk image file descriptor. */
-export function applyEntries(logFd, diskFd, entries) {
+/**
+ * Apply log entries to an open disk image file descriptor. `torn` (entry index -> kept 4 KiB
+ * block numbers) applies only those blocks of a torn write.
+ */
+export function applyEntries(logFd, diskFd, entries, torn = {}) {
   for (const entry of entries) {
     if (!writes(entry)) continue;
     const buffer = Buffer.alloc(entry.sectors);
     if (readSync(logFd, buffer, 0, entry.sectors, entry.data) !== entry.sectors)
       throw new Error(`short read of entry ${entry.index}`);
-    if (writeSync(diskFd, buffer, 0, entry.sectors, entry.sector) !== entry.sectors)
-      throw new Error(`short write of entry ${entry.index}`);
+    const kept = torn[entry.index];
+    const pieces = kept
+      ? kept.map((b) => [b * BLOCK, Math.min(BLOCK, entry.sectors - b * BLOCK)])
+      : [[0, entry.sectors]];
+    for (const [offset, length] of pieces)
+      if (writeSync(diskFd, buffer, offset, length, entry.sector + offset) !== length)
+        throw new Error(`short write of entry ${entry.index}`);
   }
 }
