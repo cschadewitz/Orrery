@@ -5,6 +5,14 @@
 export type OrreryErrorCode =
   | "RETRY_CONFLICT"
   | "RETRY_LIMIT"
+  /**
+   * The idempotency key was used, and its claim has since been compacted to a tombstone by an
+   * operator (#399, protocol 2.77). Nothing new was admitted, and nothing new will be under this
+   * key: `details` names the original `operationId` and, where it had them, `admissionId`,
+   * `runId` and `requestId`, so the caller can find the work. A different command under the key
+   * is still `RETRY_CONFLICT`. Not retryable; deliberate new work needs a new key.
+   */
+  | "RETRY_EXPIRED"
   | "WORKFLOW_INVALID"
   /** Launch vars failed the selected workflow revision's input schema; details has errors and warnings. */
   | "WORKFLOW_INPUT_INVALID"
@@ -170,3 +178,34 @@ export const admissionRetryFaults = {
   conflict: () => new OrreryError("RETRY_CONFLICT", "Retry key is already bound to a different command"),
   limit: () => new OrreryError("RETRY_LIMIT", "Admission retry quota reached; existing receipts remain recoverable"),
 };
+
+/** The receipt identity a compacted claim keeps (#399). Every field but `operationId` is optional. */
+export interface RetryExpiredDetails {
+  operationId: string;
+  admissionId?: string | undefined;
+  runId?: string | undefined;
+  requestId?: string | undefined;
+}
+/**
+ * What the retry store throws when a key's lookup reaches a compacted claim (#399). It is not
+ * an answer: the engine first authorizes the caller for the tombstone as for a retained claim,
+ * and only then answers `RETRY_EXPIRED`, or the conflict fault when `matches` is false (a
+ * different command under the key). Nothing outside the engine sees it.
+ */
+export class CompactedRetryClaim extends Error {
+  constructor(
+    readonly operationId: string,
+    /** Whether the replayed command matches the compacted one; undefined for a lookup without one. */
+    readonly matches?: boolean,
+  ) {
+    super("Retry claim is compacted");
+  }
+}
+/** `RETRY_EXPIRED` for a replay or inspection of a compacted claim (#399). */
+export function retryExpired(details: RetryExpiredDetails): OrreryError {
+  return new OrreryError(
+    "RETRY_EXPIRED",
+    "This retry key was already used, and its receipt has been compacted; nothing new was admitted",
+    Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined)),
+  );
+}
