@@ -22,14 +22,14 @@ function makeLog(entries, { counted = entries.length } = {}) {
   for (const entry of entries) {
     const header = Buffer.alloc(512);
     header.writeBigUInt64LE(BigInt(entry.sector ?? 0), 0);
-    header.writeBigUInt64LE(BigInt(entry.fill === undefined ? 0 : 1), 8);
+    header.writeBigUInt64LE(BigInt(entry.fill === undefined ? 0 : (entry.count ?? 1)), 8);
     header.writeBigUInt64LE(entry.flags ?? 0n, 16);
     if (entry.mark) {
       header.writeBigUInt64LE(BigInt(entry.mark.length), 24);
       header.write(entry.mark, 32);
     }
     sectors.push(header);
-    if (entry.fill !== undefined) sectors.push(Buffer.alloc(512, entry.fill));
+    if (entry.fill !== undefined) sectors.push(Buffer.alloc(512 * (entry.count ?? 1), entry.fill));
   }
   const dir = mkdtempSync(join(tmpdir(), "power-cut-log-"));
   dirs.push(dir);
@@ -105,6 +105,18 @@ it("thins flush points beyond the cap but keeps those between the focus marks", 
   const focused = entries.filter((e) => e.flags & FLUSH && e.index > a && e.index < b).map((e) => e.index);
   expect(states.map((s) => s.base)).toEqual(expect.arrayContaining(focused));
   expect(states.length).toBeLessThanOrEqual(8 + 1);
+});
+
+it("cuts the windows that carry bulk data more often", () => {
+  // Ten small windows of two one-sector writes, and one window of two 64-sector writes (an archive).
+  const log = [];
+  for (let i = 0; i < 10; i++) log.push({ sector: 2 * i, fill: 1 }, { sector: 2 * i + 1, fill: 1 }, { flags: FLUSH });
+  log.push({ sector: 100, fill: 2, count: 64 }, { sector: 164, fill: 2, count: 64 }, { flags: FLUSH });
+  const { entries } = readLog(makeLog(log));
+  const cuts = chooseStates(entries, { cuts: 40, seed: 3 }).filter((s) => s.name.startsWith("cut"));
+  // The bulk window opens at the tenth flush (index 29). Uniformly it would get 40 / 11 cuts,
+  // about 4; by bytes, about half of them.
+  expect(cuts.filter((s) => s.base === 29).length).toBeGreaterThanOrEqual(15);
 });
 
 it("applies entries to a disk image", () => {

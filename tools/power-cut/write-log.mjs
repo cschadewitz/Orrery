@@ -96,7 +96,9 @@ export function random(seed) {
  *   verified once), plus the end of the log. More than `maxFlushPoints` are thinned evenly,
  *   always keeping those between the marks `focus` names (when given).
  * - `cuts` random cuts: a flush window with at least two writes, a cut point inside it, and each
- *   write in the window kept with probability one half (FUA writes always kept).
+ *   write in the window kept with probability one half (FUA writes always kept). Every other
+ *   cut picks its window by the bytes written in it rather than uniformly, so the few windows
+ *   that carry a file's bulk data (the carryover's archive) are cut more than once.
  */
 export function chooseStates(entries, { cuts = 64, seed = 1, maxFlushPoints = 400, focus } = {}) {
   const flushes = entries.filter((e) => e.flags & FLUSH).map((e) => e.index);
@@ -135,11 +137,18 @@ export function chooseStates(entries, { cuts = 64, seed = 1, maxFlushPoints = 40
     const from = i === 0 ? 0 : bounds[i];
     const to = bounds[i + 1];
     const open = entries.slice(from, to).filter(writes);
-    if (open.length >= 2 && inFocus(from)) windows.push({ from, to, open });
+    if (open.length >= 2 && inFocus(from))
+      windows.push({ from, to, open, bytes: open.reduce((n, e) => n + e.sectors, 0) });
   }
+  const totalBytes = windows.reduce((n, w) => n + w.bytes, 0);
+  const byBytes = (r) => {
+    let left = r * totalBytes;
+    for (const w of windows) if ((left -= w.bytes) < 0) return w;
+    return windows[windows.length - 1];
+  };
   const next = random(seed);
   for (let i = 0; i < cuts && windows.length; i++) {
-    const window = windows[Math.floor(next() * windows.length)];
+    const window = i % 2 && totalBytes > 0 ? byBytes(next()) : windows[Math.floor(next() * windows.length)];
     const cut = window.open[1 + Math.floor(next() * (window.open.length - 1))].index + 1;
     const extra = window.open.filter((e) => e.index < cut && (e.flags & FUA || next() < 0.5)).map((e) => e.index);
     states.push({ name: `cut@${window.from}..${cut}:${extra.length}`, base: window.from, extra });
