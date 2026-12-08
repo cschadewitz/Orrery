@@ -69,12 +69,17 @@ const reported = () => existsSync(serialPath) && /ORRERY-SETUP-(OK|FAILED)/.test
 const installUntil = Date.now() + 90 * 60_000;
 while (install.running() && !reported() && Date.now() < installUntil) await delay(10_000);
 if (install.running() && reported()) {
-  const off = await Promise.race([install.exited, delay(4 * 60_000, undefined, { ref: false })]);
+  const off = await Promise.race([install.exited, delay(8 * 60_000, undefined, { ref: false })]);
   if (!off) {
     log("setup reported but the guest is still running; powering it off over SSH");
     const ssh = sshClient({ key });
-    await ssh.wait(install, 20 * 60_000);
-    await ssh.powerOff();
+    try {
+      await ssh.wait(install, 20 * 60_000);
+      await ssh.powerOff();
+    } catch (error) {
+      // It may still power itself off meanwhile, which is what this waits for.
+      if (install.running()) throw error;
+    }
   }
 }
 await install.waitExit(Math.max(10 * 60_000, installUntil - Date.now()));
