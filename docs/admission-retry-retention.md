@@ -83,8 +83,8 @@ that safe:
 
 ### Part 2: reclaim superseded snapshots (no change to what any caller sees)
 
-`orrery store retries reclaim [limit] [next]` (`FileRetryClaimStore.reclaim`) removes snapshots that
-no pointer, no pending catalog entry and no write in flight refers to. Removing one changes no
+`orrery store retries reclaim [limit] [next]` (`FileRetryClaimStore.reclaim`) removes snapshots
+that a claim's pointer has durably moved past. Removing one changes no
 answer the journal gives. It is safe to run while a daemon runs.
 
 - `ExecutionStore.removeRetrySnapshot(ref)` is the only removal the protected store offers. It
@@ -96,13 +96,14 @@ answer the journal gives. It is safe to run while a daemon runs.
   rereading the pointer. Only a snapshot the pointer has durably moved past is removed. The
   mutexes are taken per candidate, not for the whole pass, so a claim waits at most for one
   candidate. The order is catalog, then operation, as `claim` and `write` already take them.
-- A snapshot whose claim has no pointer is removed only when the catalog never published that
-  claim: no `entry-<n>` names it and it is not the pending claim. Such a claim was sealed under
-  the catalog mutex and crashed before its pending entry, and since every claim gets a new
-  operation id, it can never gain a pointer. A published claim whose pointer is missing is
-  damage, and its snapshots may be its last recovery evidence, so they are kept. If any
-  published entry cannot be read, every pointerless snapshot is kept.
-- A snapshot that cannot be read, or whose claim's mutex is busy, is skipped and counted. It is
+- **Only snapshots a valid, newer pointer has replaced are removed**, which covers every
+  earlier phase of a normal claim. A snapshot whose claim has no pointer is never removed by
+  this pass. A claim that crashed before publishing and a published claim whose pointer was
+  damaged look alike, and the snapshots of the second may be its last recovery evidence.
+  Cleaning up crashed claims' snapshots is left for a separate change with a positive
+  publication proof and a bounded scan.
+- A snapshot that cannot be read, has no pointer, or whose claim's mutex is busy, is skipped
+  and counted. It is
   never removed on a guess.
 - Each call looks at up to `limit` snapshots (1,000 by default), in ref order. When some remain,
   it prints `next`, and `orrery store retries reclaim [limit] <next>` continues after every

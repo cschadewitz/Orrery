@@ -113,26 +113,28 @@ describe.skipIf(windows)("reclaiming superseded retry snapshots", () => {
 
   it("a first page that removes nothing does not starve the reclaimable page after it", async () => {
     const { execution, store } = await fixture();
-    for (let i = 0; i < 3; i++) await admit(store, i);
+    const records: RetryRecord[] = [];
+    for (let i = 0; i < 3; i++) records.push(await admit(store, i));
     await store.reclaim();
-    // Two never-published orphans whose refs sort after every current snapshot.
+    // Two earlier-phase snapshots of claim 0, whose refs sort after every current snapshot: its
+    // pointer has moved past both, so they are reclaimable, but only on a later page.
     for (const ref of ["ffffffff-ffff-4fff-8fff-fffffffffff0", "ffffffff-ffff-4fff-8fff-fffffffffff1"])
       await execution.putGeneration(`admission-retry-${ref}`, {
-        ...scope,
-        operationId: `retry_${ref.slice(0, -1)}9`,
-        command: {},
-        canonical: "{}",
+        ...records[0]!,
         phase: "claimed",
+        binding: undefined,
+        result: undefined,
       });
     const first = await store.reclaim({ limit: 3 });
     expect(first).toMatchObject({ examined: 3, removed: 0, kept: 3, remaining: true });
-    // The same call again would see the same full page; continuing after it reaches the tail.
+    // The same call again sees the same full page; continuing after it reaches the tail.
     expect(await store.reclaim({ limit: 3 })).toMatchObject({ removed: 0, kept: 3 });
     expect(await store.reclaim({ limit: 3, after: first.next! })).toMatchObject({
       examined: 2,
       removed: 2,
       remaining: false,
     });
+    expect(await store.read(records[0]!.operationId)).toEqual(records[0]);
   });
 
   it("keeps the snapshot of a published claim whose pointer is missing", async () => {
@@ -145,23 +147,7 @@ describe.skipIf(windows)("reclaiming superseded retry snapshots", () => {
     expect(await snapshotsOf(dir, execution, record.operationId)).toEqual(refs);
   });
 
-  it("keeps a pointerless snapshot when the catalog's entries cannot all be read", async () => {
-    const { dir, execution, store } = await fixture();
-    await admit(store, 0);
-    await rm(join(dir, "admission-retries", "entry-1.json"));
-    const orphan = "11111111-1111-4111-8111-111111111111";
-    await execution.putGeneration(`admission-retry-${orphan}`, {
-      ...scope,
-      operationId: "retry_22222222-2222-4222-8222-222222222222",
-      command: {},
-      canonical: "{}",
-      phase: "claimed",
-    });
-    await store.reclaim();
-    expect(await execution.getGeneration(`admission-retry-${orphan}`)).toBeDefined();
-  });
-
-  it("removes a snapshot sealed by a claim that never published, and keeps the pending one", async () => {
+  it("never removes a pointerless snapshot, and keeps the pending one", async () => {
     const { dir, execution, store } = await fixture();
     const kept = await admit(store, 0);
     // Sealed, never pointed at: a claim that crashed before its pending entry.
@@ -190,8 +176,9 @@ describe.skipIf(windows)("reclaiming superseded retry snapshots", () => {
       JSON.stringify({ ...catalog, total: 2, pending: { operationId: pendingId, ref: pending, ordinal: 2 } }),
     );
 
-    await store.reclaim();
-    expect(await execution.getGeneration(`admission-retry-${orphan}`)).toBeUndefined();
+    expect(await store.reclaim()).toMatchObject({ removed: 2, kept: 2, skipped: 1 });
+    // A crashed claim's snapshot is left for a later change with a positive publication proof.
+    expect(await execution.getGeneration(`admission-retry-${orphan}`)).toBeDefined();
     expect(await execution.getGeneration(`admission-retry-${pending}`)).toMatchObject({ operationId: pendingId });
     expect(await store.read(kept.operationId)).toEqual(kept);
   });

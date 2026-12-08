@@ -64,11 +64,11 @@ export interface RetryFileUsage {
 export interface RetryReclaimResult {
   /** Snapshots looked at in this call (at most the limit). */
   examined: number;
-  /** Superseded or never-published snapshots removed. */
+  /** Superseded snapshots removed: ones a valid, newer pointer has replaced. */
   removed: number;
   /** Snapshots a pointer or the pending entry still names. */
   kept: number;
-  /** Snapshots left alone: unreadable, or their claim busy. Never removed on a guess. */
+  /** Snapshots left alone: unreadable, pointerless, or their claim busy. Never removed on a guess. */
   skipped: number;
   /** True when the limit stopped the call before every snapshot was looked at. */
   remaining: boolean;
@@ -352,8 +352,9 @@ export class FileRetryClaimStore implements RetryClaimStore {
   }
 
   /**
-   * Remove record snapshots no pointer names (#399 part 2): earlier phases of a claim and
-   * snapshots whose publication failed. Changes no answer the journal gives. At most `limit`
+   * Remove record snapshots a valid, newer pointer has replaced (#399 part 2): the earlier phases
+   * of a claim. A snapshot whose claim has no pointer is never removed here (a crashed claim and
+   * a damaged published one look alike). Changes no answer the journal gives. At most `limit`
    * snapshots are examined per call, in ref order; when some remain, `next` continues after them.
    *
    * Each candidate is judged under the catalog mutex (no claim can be between sealing a snapshot
@@ -390,23 +391,6 @@ export class FileRetryClaimStore implements RetryClaimStore {
       if (match && (options.after === undefined || match[1]! > options.after)) refs.push(match[1]!);
     }
     refs.sort();
-    // Operations the catalog has published (`entry-<n>.json`). Entries are only ever added, so
-    // the set is extended under the catalog mutex to the catalog's current total before each
-    // judgement. A missing or unreadable entry makes every pointerless claim unknown.
-    const published = new Set<string>();
-    let read = 0;
-    let complete = true;
-    const extend = async (total: number, pending: number | undefined) => {
-      for (; read < total; read++) {
-        // The pending claim's entry is published by the next catalog repair; it is not missing.
-        if (read + 1 === pending) continue;
-        const entry = Pointer.pick({ operationId: true }).safeParse(
-          await this.json(`entry-${read + 1}.json`).catch(() => undefined),
-        );
-        if (entry.success) published.add(entry.data.operationId);
-        else complete = false;
-      }
-    };
     for (const ref of refs) {
       if (result.examined >= limit) {
         result.remaining = true;
@@ -419,7 +403,6 @@ export class FileRetryClaimStore implements RetryClaimStore {
           const raw = await this.json("catalog.json");
           const catalog = raw === undefined ? undefined : Catalog.parse(raw);
           if (catalog?.pending?.ref === ref) return "kept";
-          await extend(catalog?.total ?? 0, catalog?.pending?.ordinal);
           let operationId: string;
           try {
             const value = await this.options.execution.getGeneration(`admission-retry-${ref}`);
@@ -437,13 +420,10 @@ export class FileRetryClaimStore implements RetryClaimStore {
               // The pointer has moved past this snapshot and is durable: nothing reads it again.
               return (await remove(ref)) ? "removed" : "gone";
             }
-            // No pointer. Only a claim the catalog never published is an orphan: sealed under the
-            // catalog mutex, crashed before its pending entry, and (every claim gets a new
-            // operation id) never able to gain a pointer. A published or pending claim whose
-            // pointer is missing is damage, and this snapshot may be its last evidence: keep it.
-            if (!complete || published.has(operationId) || catalog?.pending?.operationId === operationId)
-              return "skipped";
-            return (await remove(ref)) ? "removed" : "gone";
+            // No pointer: either a claim that crashed before publishing, or damage to a published
+            // one whose snapshots are its last recovery evidence. This pass cannot tell them apart
+            // cheaply and safely, so it leaves every pointerless snapshot alone (#399 review).
+            return "skipped";
           });
         });
         if (outcome === "removed") result.removed++;
