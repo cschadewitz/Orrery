@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ownRollbackState } from "@orrery/protocol/update-go-back";
 import {
   ATTEMPTS_DIR,
@@ -146,6 +146,26 @@ describe("go-back preparation bounds and ownership (#995 stage 2, Cal's review)"
       reason: "aborted",
     });
     expect(attempts()).toEqual([]);
+  });
+
+  it("keeps a stalled final publication off the event loop, so the updater's deadline still fires", async () => {
+    provenanceFor("known-good");
+    let published = false;
+    const publish = vi.fn(() => new Promise<void>(() => undefined)); // the filesystem stalls here
+    void prepareGoBack(input({ publish })).then(() => (published = true));
+    // Wait until the stalled publication has begun, with timers still firing meanwhile.
+    for (let turn = 0; turn < 200 && publish.mock.calls.length === 0; turn++)
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(publish).toHaveBeenCalledOnce();
+    const fired = await Promise.race([
+      new Promise((resolve) => setTimeout(() => resolve("timer fired"), 10)),
+      new Promise(() => undefined),
+    ]);
+    expect(fired).toBe("timer fired");
+    expect(published).toBe(false);
+    // Nothing reached the record's path: a record that does land late is no evidence (stage 3).
+    const [id] = attempts();
+    expect(existsSync(join(root, ATTEMPTS_DIR, id!, RECORD_FILE))).toBe(false);
   });
 
   it("never removes an attempt it did not create", async () => {

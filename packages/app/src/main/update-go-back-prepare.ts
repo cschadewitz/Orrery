@@ -4,9 +4,10 @@
  * record the new app's probation start (stage 3) reads. Design: docs/UPDATING.md, "Automatic
  * go-back after a failed update".
  *
- * Runs after the exact stop and the store handoff, before the installer. Everything here is best
- * effort: whatever fails, the update still installs, just without a go-back. The record grants
- * nothing by itself; stage 3 goes back only with its own positive evidence.
+ * Meant to run after the exact stop and the store handoff, before the installer, bounded by the
+ * updater (`PREPARE_GO_BACK_MS`). Everything here is best effort: whatever fails, the update still
+ * installs, just without a go-back. **Not wired yet**: publication waits for the stage 3 contract
+ * that a consumer needs positive evidence the record was finished before the deadline.
  *
  * - **Exact predecessor.** NSIS leaves a copy of the installer that installed this version in the
  *   updater cache. Its bytes count only if they equal this version's *known-good* provenance
@@ -22,8 +23,8 @@
  * fsync: nothing ever replaces a record, and nothing here deletes one.
  */
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, fsyncSync, openSync, writeSync } from "node:fs";
-import { copyFile, mkdir, rm, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { copyFile, mkdir, open, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { RollbackStateSchema, type RollbackState } from "@orrery/protocol/update-go-back";
@@ -41,6 +42,13 @@ const versionText = z
   .regex(/^[0-9A-Za-z.+-]+$/);
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 
+/**
+ * A record alone proves nothing, not even that it was written in time: a publication under way
+ * when the updater's deadline passed can land after the installer launched. Its consumer (#995
+ * stage 3) may act on a record only with positive evidence that preparation finished before the
+ * deadline and before launch, such as the launch receipt naming this record's `id`. That
+ * contract does not exist yet, so nothing in the app calls `prepareGoBack`.
+ */
 export const GoBackRecordSchema = z.strictObject({
   version: z.literal(1),
   kind: z.literal("orrery-go-back-record"),
@@ -76,14 +84,17 @@ export interface PrepareGoBackInput {
   state: RollbackState | undefined;
   handoff: { reservationId: string; claimHash: string } | undefined;
   /**
-   * Aborted when the updater stopped waiting (its deadline passed). Checked in the same
-   * synchronous step that publishes the record, so a preparation that was given up on can never
-   * publish one later; it removes only the directory it created itself.
+   * Aborted when the updater stopped waiting (its deadline passed). Checked before publication:
+   * a preparation given up on before that point publishes nothing and removes only the directory
+   * it created itself. One already publishing may still land late, so a record alone is never
+   * evidence (see `GoBackRecordSchema`).
    */
   signal?: AbortSignal;
   now?: () => Date;
   /** Injected for tests. */
   newId?: () => string;
+  /** Injected for tests: the publication step. */
+  publish?: (file: string, text: string) => Promise<void>;
 }
 
 export type PrepareGoBackResult =
@@ -94,20 +105,19 @@ export type PrepareGoBackResult =
     };
 
 /**
- * Publishes the record: exclusive create, write, fsync, all synchronous, after a last check of
- * `signal`. Nothing can abort between that check and the create, since no other callback runs
- * during a synchronous step.
+ * Publishes the record: exclusive create, write, fsync, through the asynchronous file API, so a
+ * stalled filesystem never holds Electron's main thread (the updater's deadline and the
+ * installer launch run there). A publication that was already under way when the updater gave
+ * up can still land late; that is why a record alone is never evidence (see `GoBackRecordSchema`).
  */
-function publishRecord(file: string, text: string, signal: AbortSignal | undefined): boolean {
-  if (signal?.aborted) return false;
-  const fd = openSync(file, "wx", 0o600);
+async function publishRecord(file: string, text: string): Promise<void> {
+  const handle = await open(file, "wx", 0o600);
   try {
-    writeSync(fd, text);
-    fsyncSync(fd);
+    await handle.writeFile(text);
+    await handle.sync();
   } finally {
-    closeSync(fd);
+    await handle.close();
   }
-  return true;
 }
 
 export async function prepareGoBack(input: PrepareGoBackInput): Promise<PrepareGoBackResult> {
@@ -157,10 +167,11 @@ export async function prepareGoBack(input: PrepareGoBackInput): Promise<PrepareG
       handoff: handoff.data,
       createdAt: (input.now ?? (() => new Date()))().toISOString(),
     };
-    if (!publishRecord(join(directory, RECORD_FILE), `${JSON.stringify(record, null, 2)}\n`, input.signal)) {
+    if (input.signal?.aborted) {
       await discard();
       return { outcome: "skipped", reason: "aborted" };
     }
+    await (input.publish ?? publishRecord)(join(directory, RECORD_FILE), `${JSON.stringify(record, null, 2)}\n`);
     return { outcome: "prepared", record, directory };
   } catch {
     await discard();

@@ -72,7 +72,7 @@ import { basename, dirname, join } from "node:path";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { windowIcon } from "./window-icon.js";
 import { carryLegacyUserData } from "./legacy-user-data.js";
-import { removeLegacyUpdaterCache, UPDATER_CACHE } from "./legacy-updater-cache.js";
+import { removeLegacyUpdaterCache } from "./legacy-updater-cache.js";
 import { revealWarning, revealWhenReady } from "./window-reveal.js";
 import { fileURLToPath } from "node:url";
 import {
@@ -108,8 +108,7 @@ import {
   type TailnetMachinesView,
 } from "../daemon-connection.js";
 import { setProcessOptIns, tailnetEnabled } from "@orrery/protocol/tailnet";
-import { ownRollbackState, updateGoBackEnabled } from "@orrery/protocol/update-go-back";
-import { prepareGoBack } from "./update-go-back-prepare.js";
+import { updateGoBackEnabled } from "@orrery/protocol/update-go-back";
 import { windowsSshBootstrap } from "@orrery/protocol/server-setup";
 import { isLoopbackDaemon, LocalDaemonToken } from "../client/auth.js";
 import { PreferencesFile } from "../preferences/preferences-file.js";
@@ -1993,6 +1992,8 @@ let windowsDraftRelease: (() => void) | undefined;
 const goBack = updateGoBackEnabled()
   ? (() => {
       const root = join(app.getPath("userData"), "update-rollback");
+      // The predecessor copy and go-back record (`update-go-back-prepare.ts`) are not wired yet:
+      // they wait for stage 3's evidence that a record was finished before the updater's deadline.
       return { root, provenance: join(root, PROVENANCE_DIR), launches: join(root, LAUNCH_RECEIPTS_DIR) };
     })()
   : undefined;
@@ -2024,24 +2025,6 @@ const updateGuards: UpdateGuards = {
   prepareDaemon: (token, options) => workspace.prepareUpdate(token, options),
   stopDaemon: (token) => workspace.stopForUpdate(token),
   handOff: (token, from, to) => workspace.handOffForUpdate(token, from, to),
-  // Automatic go-back (#995, incubating): keep this version's verified installer for `to`'s first start.
-  ...(goBack && process.env.LOCALAPPDATA
-    ? {
-        prepareGoBack: async (token: string, from: string, to: string, signal: AbortSignal) => {
-          await prepareGoBack({
-            root: goBack.root,
-            provenanceDir: goBack.provenance,
-            cacheInstaller: join(process.env.LOCALAPPDATA!, UPDATER_CACHE, "installer.exe"),
-            from,
-            to,
-            arch: process.arch,
-            state: ownRollbackState(process.versions.electron),
-            handoff: workspace.updateHandoff(token),
-            signal,
-          });
-        },
-      }
-    : {}),
   resume: (token) => workspace.cancelUpdate(token),
   releaseDrafts: () => {
     windowsDraftRelease?.();

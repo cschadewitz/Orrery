@@ -137,9 +137,14 @@ closed *probation start* on its first launch.
   create, fsync): from, to, arch, the copy's SHA-512 and size, the state N leaves (store epoch,
   app-state epoch, Electron major) and the #897 handoff it stopped. A hash first read from the cache
   is never trusted; without a match, or without a handoff, the update installs with no go-back.
-  Since promotion fails closed until stage 3, no record is written yet in practice. The update
-  waits at most 60 seconds for this step, then installs without a go-back. A preparation given
-  up on never publishes a record later, and it removes only a directory it created itself.
+  The update waits at most 60 seconds for this step, then installs without a go-back. A
+  preparation given up on before publication publishes nothing, and it removes only a directory
+  it created itself. Publication uses the asynchronous file API, so a stalled filesystem never
+  holds the main thread the deadline and the installer launch run on. A publication already
+  under way at the deadline can still land late, so **a record alone is never evidence**: the
+  stage 3 consumer needs positive evidence that preparation finished before the deadline and
+  before launch (for example, the launch receipt naming the record's id). Until that contract
+  exists, this step is **not wired**; nothing calls it.
   *Before any consumer (stage 4) treats the copy as private*, the Windows ACL on the attempt
   directory and files must be enforced or tested on the real directory. A plain `mkdir`
   inherits the parent's permissions.

@@ -1,4 +1,4 @@
-- **app:** Before a Windows update installs (#995), the app keeps a private copy of its own
-  installer when it matches the version's known-good digest, writes a go-back record for the
-  new version's first start, and writes a launch receipt for the exact installer it launches.
-  Off behind the `update-go-back` flag; nothing goes back yet.
+- **app:** Groundwork for keeping a Windows update's predecessor (#995): a bounded step that
+  keeps a private copy of the app's own installer when it matches the version's known-good
+  digest and writes a go-back record, and a launch receipt for the exact installer launched.
+  The predecessor step is not wired yet; all of it is off behind the `update-go-back` flag.
