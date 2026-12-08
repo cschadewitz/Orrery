@@ -39,6 +39,8 @@ export interface RemoteProfileView extends RemoteProfileHop {
   serverConfig?: string;
   /** Credentials are issued with the read-only `viewer` preset. */
   readOnly?: true;
+  /** Credentials are issued with the `owner` preset, by the person's choice (#1740). */
+  owner?: true;
   /** Picked from the tailnet (#1226): bound to this node's stable ID; `name` is its MagicDNS name then. */
   tailnet?: { node: string; name: string };
   hasCredential: boolean;
@@ -85,6 +87,8 @@ export interface RemoteProfileInput extends RemoteProfileHop {
   serverCommand?: string;
   serverConfig?: string;
   readOnly?: boolean;
+  /** Sign in as the owner (#1740). Never with `readOnly`. */
+  owner?: boolean;
   /** Bind to a tailnet node (#1226). Left out on an edit: the profile keeps the node it had. */
   tailnet?: { node: string; name: string };
 }

@@ -35,12 +35,17 @@ interface Draft {
   remotePort: string;
   serverCommand: string;
   serverConfig: string;
-  readOnly: boolean;
+  /** The preset its credential is issued with: owner only by the person's choice (#1740). */
+  signIn: SignIn;
   /** Picked from the tailnet (#1226): bound to that node. Absent on an edit, which keeps it. */
   tailnet?: { node: string; name: string };
   /** An edit of a profile bound to a tailnet node: shown as such, and the binding is kept. */
   bound?: boolean;
 }
+type SignIn = "client" | "owner" | "viewer";
+const signInOf = (profile: Pick<RemoteProfileView, "readOnly" | "owner">): SignIn =>
+  profile.readOnly ? "viewer" : profile.owner ? "owner" : "client";
+
 const EMPTY: Draft = {
   name: "",
   destination: "",
@@ -51,7 +56,7 @@ const EMPTY: Draft = {
   remotePort: "",
   serverCommand: "",
   serverConfig: "",
-  readOnly: false,
+  signIn: "client",
 };
 
 function toInput(draft: Draft): RemoteProfileInput | string {
@@ -89,7 +94,8 @@ function toInput(draft: Draft): RemoteProfileInput | string {
     ...(remotePort ? { remotePort } : {}),
     ...(serverCommand ? { serverCommand } : {}),
     ...(serverConfig ? { serverConfig } : {}),
-    ...(draft.readOnly ? { readOnly: true } : {}),
+    ...(draft.signIn === "viewer" ? { readOnly: true } : {}),
+    ...(draft.signIn === "owner" ? { owner: true } : {}),
     ...(draft.tailnet ? { tailnet: draft.tailnet } : {}),
   };
 }
@@ -174,7 +180,7 @@ const STEP_RESULT: Record<ServerSetupStepView["result"], string> = {
 function credentialChip(profile: RemoteProfileView): string {
   if (!profile.hasCredential) return "Signs in on first connect";
   if (profile.credentialImported) return "Imported credential";
-  return profile.readOnly ? "Signed in, read only" : "Signed in";
+  return profile.readOnly ? "Signed in, read only" : profile.owner ? "Signed in as owner" : "Signed in";
 }
 
 export function ConnectionProfiles({
@@ -422,7 +428,8 @@ export function ConnectionProfiles({
               </Button>
               <Button
                 size="sm"
-                disabled={disabled}
+                disabled={disabled || current === profile.id}
+                disabledReason="Connect to another daemon first"
                 onClick={() => void run(() => profiles.importCredential(profile.id))}
               >
                 Import credential…
@@ -473,7 +480,7 @@ export function ConnectionProfiles({
                     remotePort: String(profile.remotePort),
                     serverCommand: profile.serverCommand ?? "",
                     serverConfig: profile.serverConfig ?? "",
-                    readOnly: profile.readOnly ?? false,
+                    signIn: signInOf(profile),
                     ...(profile.tailnet ? { bound: true } : {}),
                   })
                 }
@@ -1209,21 +1216,22 @@ function ProfileEditor({
         "Optional full path to the daemon's config file on the server (with / on Windows too), when the daemon does not use the SSH user's default.",
       )}
       <ConfigField
-        label="Read only"
-        path="profiles.readOnly"
-        help="Sign in with the viewer preset: watch runs and plans, change nothing."
+        label="Sign in as"
+        path="profiles.signIn"
+        help="Client starts runs and steers only the ones it started. Owner can do everything, including Agents, Settings, secrets and standing rules: choose it only for your own server. Read only watches runs and plans and changes nothing. Changing this replaces the credential on the next connect."
       >
         {(control) => (
-          <label className={textClass("caption")}>
-            <input
-              {...control}
-              type="checkbox"
-              checked={draft.readOnly}
-              disabled={disabled}
-              onChange={(event) => setDraft({ ...draft, readOnly: event.target.checked })}
-            />
-            Observe only
-          </label>
+          <select
+            {...control}
+            className="orrery-input"
+            value={draft.signIn}
+            disabled={disabled}
+            onChange={(event) => setDraft({ ...draft, signIn: event.target.value as SignIn })}
+          >
+            <option value="client">Client</option>
+            <option value="owner">Owner (your own server)</option>
+            <option value="viewer">Read only</option>
+          </select>
         )}
       </ConfigField>
       <div className="orrery-dialog__actions">
