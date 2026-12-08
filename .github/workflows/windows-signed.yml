@@ -430,6 +430,18 @@ jobs:
           }
           if ($failed) { exit 1 }
 
+      # #995: which files the installer lays down, as the app recomputes it over its install
+      # directory, appended to each channel file as two flat keys the app records with the
+      # download's provenance. Computed over the unpacked output after signing, so the bytes
+      # are the shipped ones; feed-update-e2e.yml checks that an installed build matches.
+      - name: Record the installed identity in the channel files
+        shell: bash
+        run: |
+          set -euo pipefail
+          for arch in x64 arm64; do
+            node tools/packaged-windows/installed-identity.js record --release "packages/app/dist/release/$arch" --arch "$arch"
+          done
+
       # For inspection on a clean VM only. Short retention, never a release asset.
       - name: Upload the signed artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -52,7 +52,7 @@ export const InstallerProvenanceSchema = z.strictObject({
   /** The feed's origin (no path, no credential): where the authenticated metadata came from. */
   origin: z.url().refine((value) => new URL(value).origin === value, "origin only"),
   /**
-   * What the release pipeline says this installer lays down (`orreryInstalledIdentity` in the same
+   * What the release pipeline says this installer lays down (`orreryInstalledSha512` and `orreryInstalledFiles` in the same
    * authenticated `latest-ARCH.yml` entry): evidence of which build is installed (#995 stage 3).
    */
   installedIdentity: InstalledIdentitySchema,
@@ -68,7 +68,7 @@ export interface VerifiedDownload {
   arch: string;
   /** The SHA-512 the authenticated feed metadata gave for the file. */
   sha512: string;
-  /** `orreryInstalledIdentity` from the same metadata; a download without it records nothing. */
+  /** The installed identity from the same metadata (`feedInstalledIdentity`); a download without it records nothing. */
   installedIdentity?: unknown;
   /** The feed URL the metadata came from; only its origin is kept. */
   feedUrl: string;

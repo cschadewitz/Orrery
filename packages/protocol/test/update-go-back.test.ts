@@ -3,6 +3,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import {
   APP_STATE_EPOCH,
   BUILD_STORE_EPOCH,
+  feedInstalledIdentity,
+  INSTALLED_IDENTITY_FEED_KEYS,
   installedIdentity,
   installedManifest,
   ownRollbackState,
@@ -135,5 +137,18 @@ describe("installed identity (#995 stage 3)", () => {
     expect(await installedIdentity(root)).toBeUndefined();
     expect(await installedIdentity(await tree({}))).toBeUndefined();
     expect(await installedIdentity(join(root, "missing"))).toBeUndefined();
+  });
+});
+
+describe("feedInstalledIdentity", () => {
+  it("reads the channel file's two flat keys, and nothing when neither is there", () => {
+    expect(feedInstalledIdentity({ version: "0.9.1", orreryInstalledSha512: "x", orreryInstalledFiles: 3 })).toEqual({
+      sha512: "x",
+      files: 3,
+    });
+    // Half an identity is passed on as is, for the schema to refuse.
+    expect(feedInstalledIdentity({ orreryInstalledSha512: "x" })).toEqual({ sha512: "x", files: undefined });
+    expect(feedInstalledIdentity({ version: "0.9.1" })).toBeUndefined();
+    expect(INSTALLED_IDENTITY_FEED_KEYS).toEqual({ sha512: "orreryInstalledSha512", files: "orreryInstalledFiles" });
   });
 });

@@ -120,6 +120,24 @@ export const InstalledIdentitySchema = z.strictObject({
   files: z.number().int().positive(),
 });
 
+/**
+ * The keys of a feed channel file (`latest-ARCH.yml`) that carry the build's installed
+ * identity, written by the release pipeline (tools/packaged-windows/installed-identity.js).
+ * Flat scalars, not a nested mapping, so the strict channel-file parsers before publication
+ * (tools/deploy/release-assets.py, tools/deploy/feed-watchdog.js) can allow exactly them.
+ */
+export const INSTALLED_IDENTITY_FEED_KEYS = { sha512: "orreryInstalledSha512", files: "orreryInstalledFiles" } as const;
+
+/**
+ * The installed identity a parsed channel file offers, unvalidated (callers parse it with
+ * {@link InstalledIdentitySchema}); undefined when it names neither key.
+ */
+export function feedInstalledIdentity(info: Readonly<Record<string, unknown>>): unknown {
+  const sha512 = info[INSTALLED_IDENTITY_FEED_KEYS.sha512];
+  const files = info[INSTALLED_IDENTITY_FEED_KEYS.files];
+  return sha512 === undefined && files === undefined ? undefined : { sha512, files };
+}
+
 const GENERATED_AT_INSTALL = /^Uninstall [^/]*\.exe$/i;
 
 /** Builds the canonical manifest text from relative paths and their SHA-512 (hex). */

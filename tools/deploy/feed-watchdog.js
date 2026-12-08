@@ -65,7 +65,10 @@ const STOP_HEADERS = [...new Set([STOP_HEADER, "x-orca-feed-stop", "x-orrery-fee
 const ARCHES = ["x64", "arm64"];
 const VERSION = /^\d+\.\d+\.\d+(?:-rc\.\d+)?$/;
 
-const TOP_KEYS = new Set(["version", "files", "path", "sha512", "releaseDate"]);
+// The installed identity (#995): two optional flat keys the release pipeline appends, the
+// same names as INSTALLED_IDENTITY_FEED_KEYS in @orrery/protocol/update-go-back.
+const IDENTITY_KEYS = ["orreryInstalledSha512", "orreryInstalledFiles"];
+const TOP_KEYS = new Set(["version", "files", "path", "sha512", "releaseDate", ...IDENTITY_KEYS]);
 const ENTRY_KEYS = new Set(["url", "sha512", "size", "blockMapSize", "isAdminRightsRequired"]);
 
 function scalar(value) {
@@ -109,6 +112,13 @@ export function parseChannel(text) {
       } else field(raw, new Set([...TOP_KEYS].filter((k) => k !== "files")), top);
     } else throw new Error("unexpected layout");
   }
+  const identity = IDENTITY_KEYS.filter((key) => Object.hasOwn(top, key));
+  if (identity.length === 1) throw new Error("half an installed identity");
+  if (
+    identity.length === 2 &&
+    (!/^[A-Za-z0-9+/]{86}==$/.test(top.orreryInstalledSha512) || !/^[1-9]\d*$/.test(top.orreryInstalledFiles))
+  )
+    throw new Error("malformed installed identity");
   return top;
 }
 
