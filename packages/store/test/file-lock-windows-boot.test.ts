@@ -11,7 +11,7 @@ import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const native = vi.hoisted((): { bootId?: number; guid?: string } => ({
+const native = vi.hoisted((): { bootId: number | undefined; guid: string | undefined } => ({
   bootId: 0x2a,
   guid: "3f2504e0-4f89-11d3-9a0c-0305e82c3301",
 }));
