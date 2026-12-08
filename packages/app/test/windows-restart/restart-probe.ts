@@ -20,7 +20,9 @@
  *   strictly, and nothing is offered any more (R4).
  * - `identities`: both Windows boot identities and the fence's, for the report.
  */
-import { spawn, execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { spawn } from "node:child_process";
+import { uptime } from "node:os";
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { basename, dirname, join } from "node:path";
@@ -84,18 +86,8 @@ function identities() {
     start: read(windowsStart),
     bootEnvironment: read(() => windowsBoot().bootId),
     // When Windows last started, as it reports it (for the report only; never an identity).
-    lastBoot: read(() =>
-      execFileSync(
-        "powershell.exe",
-        [
-          "-NoProfile",
-          "-NonInteractive",
-          "-Command",
-          "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o')",
-        ],
-        { encoding: "utf8", timeout: 60_000 },
-      ).trim(),
-    ),
+    // When Windows last started, from its uptime (for the report only; never an identity).
+    lastBoot: new Date(Date.now() - uptime() * 1000).toISOString(),
   };
 }
 
@@ -134,8 +126,10 @@ async function interrupt(statePath: string) {
   mkdirSync(root);
   const project = join(root, "project");
   mkdirSync(project);
-  // As setup makes an app workspace on Windows: a private child, then its config.
-  const workspace = windowsPrivateChild(join(root, "workspace"), windowsDirectory(root)).path;
+  // As setup makes an app workspace on Windows: the chosen folder is checked as a parent, and the
+  // workspace is a new private child of it.
+  const parent = windowsDirectory(root, "parent");
+  const workspace = windowsPrivateChild(join(root, `orrery-workspace-${randomUUID()}`), parent).path;
   writeFileSync(
     join(workspace, FIRST_RUN_CONFIG),
     stringifyYaml({
@@ -275,5 +269,9 @@ try {
   else if (command === "identities") print({ ok: true, command, identities: identities() });
   else fail({ error: "usage: restart-probe.mjs interrupt|after-restart <state.json> | identities" });
 } catch (error) {
-  fail({ command, error: error instanceof Error ? (error.stack ?? error.message) : String(error) });
+  fail({
+    command,
+    error: error instanceof Error ? (error.stack ?? error.message) : String(error),
+    identities: identities(),
+  });
 }
