@@ -1,17 +1,23 @@
 # Project memory as a real Claude Code meets it (#1396 brief, #1398 memory_search, #1401
 # memory_mark), with the compiled daemon and the pinned Claude ACP adapter and the Claude Code it
-# bundles: packages/cli/test/claude-memory-acceptance-1396.test.ts.
+# bundles: packages/cli/test/claude-memory-acceptance-1396.test.ts. And consolidation (#1402) on
+# the Claude Agent SDK route, the one route that enforces its per-request spend cap, with the
+# pinned Claude Code installed as a person installs it:
+# packages/cli/test/claude-memory-consolidation-1402.test.ts.
 #
 # Two jobs:
 # - `stand-in` runs every case against a scripted local model. No account, key, secret or spend.
 #   On pull requests that touch what the cases exercise, weekly, and by hand.
-# - `live` runs the one live case against a real Claude through the test's own proxy, which holds
-#   the key, refuses calls past 40 or past $1 (priced at Claude Opus 5.5's rates, whatever the
-#   model), and caps each call's output. Started by hand only, on main only (the environment's
-#   deployment branches say the same), with `live: true`. It spends from the key the memory
-#   benchmark uses; the step summary says what it spent.
+# - `live` runs one suite's live case (`live_case`: `memory` for #1396/#1398/#1401, `consolidation`
+#   for #1402) against a real Claude through the test's own proxy, which holds the key, refuses
+#   calls past 40 (30 for consolidation) or past $1 (priced at Claude Opus 5.5's rates, whatever
+#   the model), and caps each call's output; each consolidation is also capped at $0.25 by Claude
+#   Code itself. One suite per dispatch, so one dispatch spends at most $1. Started by hand only,
+#   on main only (the environment's deployment branches say the same), with `live: true`. It
+#   spends from the key the memory benchmark uses; the step summary says what it spent.
 #
 # ADAPTER_VERSION is a pair in CLAUDE_HOOK_VERIFIED_PAIRS: the hook admits only that Claude Code.
+# CLAUDE_CODE_VERSION is a pair in CLAUDE_SDK_VERIFIED_PAIRS, as in claude-sdk-acceptance.yml.
 name: Memory live acceptance
 
 on:
@@ -19,6 +25,12 @@ on:
     branches: [main]
     paths:
       - packages/cli/test/claude-memory-acceptance-1396.test.ts
+      - packages/cli/test/claude-memory-consolidation-1402.test.ts
+      - workflows/memory-consolidate.yaml
+      - templates/memory/consolidate.md
+      - packages/agents/src/claude-sdk/**
+      - packages/agents/src/session.ts
+      - packages/engine/src/orchestrator.ts
       - packages/agents/src/acp-session.ts
       - packages/agents/src/mcp-relay.ts
       - packages/agents/src/memory-tool-names.ts
@@ -40,12 +52,18 @@ on:
         description: "Also run the live case against a real Claude (main only; spends up to $1)"
         type: boolean
         default: false
+      live_case:
+        description: "Which live case runs (one per dispatch, so at most $1)"
+        type: choice
+        options: [memory, consolidation]
+        default: memory
 
 permissions:
   contents: read
 
 env:
   ADAPTER_VERSION: 0.109.1
+  CLAUDE_CODE_VERSION: 2.1.332
 
 jobs:
   stand-in:
@@ -82,6 +100,20 @@ jobs:
           test -f "$entry"
           echo "ORRERY_CLAUDE_ADAPTER=$entry" >> "$GITHUB_ENV"
 
+      - name: Install the pinned Claude Code outside the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/claude-code"
+          mkdir -p "$d"
+          cd "$d"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --ignore-scripts "@anthropic-ai/claude-code-linux-x64@${CLAUDE_CODE_VERSION}"
+          bin="$d/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
+          chmod +x "$bin"
+          "$bin" --version | grep -F "$CLAUDE_CODE_VERSION"
+          echo "ORRERY_CLAUDE_SDK_CLAUDE=$bin" >> "$GITHUB_ENV"
+
       - name: Run the cases
         shell: bash
         run: |
@@ -95,6 +127,19 @@ jobs:
             if (r.numTotalTests < 2 || r.numPendingTests !== 1 || r.numPassedTests !== r.numTotalTests - 1)
               throw new Error(`expected every stand-in case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
           ' "$RUNNER_TEMP/acceptance.json"
+
+      - name: Run the consolidation cases (#1402)
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/cli/test/claude-memory-consolidation-1402.test.ts \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/consolidation.json"
+          # Skipped without a Claude Code; here every stand-in case has to have run.
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests < 2 || r.numPendingTests !== 1 || r.numPassedTests !== r.numTotalTests - 1)
+              throw new Error(`expected every stand-in case to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/consolidation.json"
 
   live:
     name: memory acceptance, real Claude (linux)
@@ -140,6 +185,20 @@ jobs:
           test -f "$entry"
           echo "ORRERY_CLAUDE_ADAPTER=$entry" >> "$GITHUB_ENV"
 
+      - name: Install the pinned Claude Code outside the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/claude-code"
+          mkdir -p "$d"
+          cd "$d"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --ignore-scripts "@anthropic-ai/claude-code-linux-x64@${CLAUDE_CODE_VERSION}"
+          bin="$d/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
+          chmod +x "$bin"
+          "$bin" --version | grep -F "$CLAUDE_CODE_VERSION"
+          echo "ORRERY_CLAUDE_SDK_CLAUDE=$bin" >> "$GITHUB_ENV"
+
       # The only step with the secret. It writes the key to a file only this account can read,
       # which the test reads once and removes before any agent starts; the key is never an
       # argument, never printed, and in no later step's environment.
@@ -158,12 +217,18 @@ jobs:
         env:
           ORRERY_MEMORY_LIVE_KEY_FILE: ${{ runner.temp }}/live-key
           ORRERY_MEMORY_LIVE_USAGE_FILE: ${{ runner.temp }}/live-usage.txt
+          LIVE_CASE: ${{ inputs.live_case }}
         run: |
           set -euo pipefail
+          case "$LIVE_CASE" in
+            memory) suite=packages/cli/test/claude-memory-acceptance-1396.test.ts ;;
+            consolidation) suite=packages/cli/test/claude-memory-consolidation-1402.test.ts ;;
+            *) echo "unknown live case"; exit 1 ;;
+          esac
           status=0
-          pnpm exec vitest run packages/cli/test/claude-memory-acceptance-1396.test.ts \
+          pnpm exec vitest run "$suite" \
             --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/live.json" || status=$?
-          { echo "### Memory live acceptance"; cat "$RUNNER_TEMP/live-usage.txt" 2>/dev/null || echo "no usage recorded"; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### Memory live acceptance ($LIVE_CASE)"; cat "$RUNNER_TEMP/live-usage.txt" 2>/dev/null || echo "no usage recorded"; } >> "$GITHUB_STEP_SUMMARY"
           node -e '
             const r = require(process.argv[1]);
             if (r.numPassedTests !== 1)
