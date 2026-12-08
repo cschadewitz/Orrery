@@ -93,7 +93,11 @@ answer the journal gives. It is safe to run while a daemon runs.
 - Each candidate is judged under the catalog mutex, so no claim can be between sealing a
   snapshot and publishing its pending entry. The pending snapshot is always kept. The candidate
   is then judged under its claim's operation mutex (`write` seals and publishes under it), by
-  rereading the pointer. Only a snapshot the pointer has durably moved past is removed. The
+  rereading the pointer. Only a snapshot the pointer has durably moved past is removed, and only
+  when the snapshot the pointer names now passes the normal material check (present, readable,
+  of this claim). Otherwise the journal is damaged, a reader gets `RUN_STATE`, and the earlier
+  snapshot may be the last readable material, so it is kept. The check only reads: it never
+  repairs or rolls back the pointer. The
   mutexes are taken per candidate, not for the whole pass, so a claim waits at most for one
   candidate. The order is catalog, then operation, as `claim` and `write` already take them.
 - **Only snapshots a valid, newer pointer has replaced are removed**, which covers every

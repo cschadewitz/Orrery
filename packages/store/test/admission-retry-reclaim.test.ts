@@ -137,6 +137,38 @@ describe.skipIf(windows)("reclaiming superseded retry snapshots", () => {
     expect(await store.read(records[0]!.operationId)).toEqual(records[0]);
   });
 
+  it.each([
+    ["missing", async (path: string) => rm(path)],
+    ["unreadable", async (path: string) => writeFile(path, "{")],
+  ])("keeps the earlier snapshots when the pointer's replacement is %s", async (_name, damage) => {
+    const { dir, execution, store } = await fixture();
+    const record = await admit(store, 0);
+    const refs = await snapshotsOf(dir, execution, record.operationId);
+    await damage(join(dir, "private-execution", `admission-retry-${refs.accepted}.generation.json`));
+    const pointer = await readFile(pointerPath(dir, record.operationId), "utf8");
+    expect(await store.reclaim()).toMatchObject({ removed: 0 });
+    for (const ref of [refs.claimed, refs.bound])
+      expect(await execution.getGeneration(`admission-retry-${ref!}`)).toBeDefined();
+    // Read-only check: the pointer is neither repaired nor rolled back.
+    expect(await readFile(pointerPath(dir, record.operationId), "utf8")).toBe(pointer);
+  });
+
+  it("keeps the earlier snapshots when the pointer's replacement belongs to another claim", async () => {
+    const { dir, execution, store } = await fixture();
+    const record = await admit(store, 0);
+    const other = await admit(store, 1);
+    const refs = await snapshotsOf(dir, execution, record.operationId);
+    const otherRefs = await snapshotsOf(dir, execution, other.operationId);
+    // Damage: claim 0's pointer names claim 1's current snapshot.
+    await writeFile(
+      pointerPath(dir, record.operationId),
+      JSON.stringify({ operationId: record.operationId, ref: otherRefs.accepted }),
+    );
+    await store.reclaim();
+    for (const ref of [refs.claimed, refs.bound, refs.accepted])
+      expect(await execution.getGeneration(`admission-retry-${ref!}`)).toBeDefined();
+  });
+
   it("keeps the snapshot of a published claim whose pointer is missing", async () => {
     const { dir, execution, store } = await fixture();
     const record = await admit(store, 0);

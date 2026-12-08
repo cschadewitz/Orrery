@@ -417,7 +417,15 @@ export class FileRetryClaimStore implements RetryClaimStore {
               const parsed = Pointer.safeParse(pointer);
               if (!parsed.success || parsed.data.operationId !== operationId) return "skipped";
               if (parsed.data.ref === ref) return "kept";
-              // The pointer has moved past this snapshot and is durable: nothing reads it again.
+              // The pointer has moved past this snapshot. Remove it only if what the pointer names
+              // now is itself readable, valid material of this claim: otherwise the journal is
+              // damaged (a reader gets RUN_STATE) and this may be the last readable material.
+              // The check reads only; it never repairs or rolls back the pointer.
+              try {
+                await this.readMaterial(parsed.data);
+              } catch {
+                return "skipped";
+              }
               return (await remove(ref)) ? "removed" : "gone";
             }
             // No pointer: either a claim that crashed before publishing, or damage to a published
