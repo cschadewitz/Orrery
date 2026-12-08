@@ -22,8 +22,8 @@
  * fsync: nothing ever replaces a record, and nothing here deletes one.
  */
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
-import { copyFile, mkdir, open, rm, stat } from "node:fs/promises";
+import { closeSync, constants, fsyncSync, openSync, writeSync } from "node:fs";
+import { copyFile, mkdir, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { RollbackStateSchema, type RollbackState } from "@orrery/protocol/update-go-back";
@@ -75,24 +75,39 @@ export interface PrepareGoBackInput {
   arch: string;
   state: RollbackState | undefined;
   handoff: { reservationId: string; claimHash: string } | undefined;
+  /**
+   * Aborted when the updater stopped waiting (its deadline passed). Checked in the same
+   * synchronous step that publishes the record, so a preparation that was given up on can never
+   * publish one later; it removes only the directory it created itself.
+   */
+  signal?: AbortSignal;
   now?: () => Date;
+  /** Injected for tests. */
+  newId?: () => string;
 }
 
 export type PrepareGoBackResult =
   | { outcome: "prepared"; record: GoBackRecord; directory: string }
   | {
       outcome: "skipped";
-      reason: "invalid" | "no-handoff" | "no-known-good" | "no-cache-installer" | "mismatch" | "failed";
+      reason: "invalid" | "no-handoff" | "no-known-good" | "no-cache-installer" | "mismatch" | "aborted" | "failed";
     };
 
-async function writeExclusive(file: string, text: string): Promise<void> {
-  const handle = await open(file, "wx", 0o600);
+/**
+ * Publishes the record: exclusive create, write, fsync, all synchronous, after a last check of
+ * `signal`. Nothing can abort between that check and the create, since no other callback runs
+ * during a synchronous step.
+ */
+function publishRecord(file: string, text: string, signal: AbortSignal | undefined): boolean {
+  if (signal?.aborted) return false;
+  const fd = openSync(file, "wx", 0o600);
   try {
-    await handle.writeFile(text);
-    await handle.sync();
+    writeSync(fd, text);
+    fsyncSync(fd);
   } finally {
-    await handle.close();
+    closeSync(fd);
   }
+  return true;
 }
 
 export async function prepareGoBack(input: PrepareGoBackInput): Promise<PrepareGoBackResult> {
@@ -105,22 +120,29 @@ export async function prepareGoBack(input: PrepareGoBackInput): Promise<PrepareG
   if (!handoff.success) return { outcome: "skipped", reason: "no-handoff" };
   const provenance = await knownGoodProvenance(input.provenanceDir, from.data, input.arch);
   if (!provenance) return { outcome: "skipped", reason: "no-known-good" };
-  const id = randomUUID();
+  const id = (input.newId ?? randomUUID)();
   const directory = join(input.root, ATTEMPTS_DIR, id);
   const copy = join(directory, PREDECESSOR_FILE);
+  // Only a directory this call created is ever removed here: an existing attempt is never touched.
+  let created = false;
+  const discard = async () => {
+    if (created) await rm(directory, { recursive: true, force: true }).catch(() => undefined);
+  };
   try {
+    if (input.signal?.aborted) return { outcome: "skipped", reason: "aborted" };
     await mkdir(join(input.root, ATTEMPTS_DIR), { recursive: true });
-    await mkdir(directory); // fresh: fails if the id were ever reused
+    await mkdir(directory); // exclusive: fails if the directory exists, and then it is not ours
+    created = true;
     try {
       await copyFile(input.cacheInstaller, copy, constants.COPYFILE_EXCL);
     } catch {
-      await rm(directory, { recursive: true, force: true });
+      await discard();
       return { outcome: "skipped", reason: "no-cache-installer" };
     }
     // The copy is what gets checked and, later, run: never the cache file.
     const [sha512, { size }] = await Promise.all([fileSha512(copy), stat(copy)]);
     if (sha512 !== provenance.sha512 || size !== provenance.size) {
-      await rm(directory, { recursive: true, force: true });
+      await discard();
       return { outcome: "skipped", reason: "mismatch" };
     }
     const record: GoBackRecord = {
@@ -135,10 +157,13 @@ export async function prepareGoBack(input: PrepareGoBackInput): Promise<PrepareG
       handoff: handoff.data,
       createdAt: (input.now ?? (() => new Date()))().toISOString(),
     };
-    await writeExclusive(join(directory, RECORD_FILE), `${JSON.stringify(record, null, 2)}\n`);
+    if (!publishRecord(join(directory, RECORD_FILE), `${JSON.stringify(record, null, 2)}\n`, input.signal)) {
+      await discard();
+      return { outcome: "skipped", reason: "aborted" };
+    }
     return { outcome: "prepared", record, directory };
   } catch {
-    await rm(directory, { recursive: true, force: true }).catch(() => undefined);
+    await discard();
     return { outcome: "skipped", reason: "failed" };
   }
 }

@@ -122,3 +122,41 @@ describe("go-back preparation (#995 stage 2)", () => {
     expect(attempts()).toHaveLength(2);
   });
 });
+
+describe("go-back preparation bounds and ownership (#995 stage 2, Cal's review)", () => {
+  it("publishes nothing once the updater gave up, and removes only its own directory", async () => {
+    provenanceFor("known-good");
+    const abort = new AbortController();
+    abort.abort();
+    expect(await prepareGoBack(input({ signal: abort.signal }))).toEqual({ outcome: "skipped", reason: "aborted" });
+    // Aborted while it was copying and hashing: the record is never published later.
+    const late = new AbortController();
+    const pending = prepareGoBack(input({ signal: late.signal }));
+    late.abort();
+    expect(await pending).toEqual({ outcome: "skipped", reason: "aborted" });
+    // Aborted after the copy was made and checked, right before publishing: still nothing, and
+    // the directory it created is gone.
+    const lastMoment = new AbortController();
+    const now = () => {
+      lastMoment.abort();
+      return new Date("2026-12-08T05:00:00Z");
+    };
+    expect(await prepareGoBack(input({ signal: lastMoment.signal, now }))).toEqual({
+      outcome: "skipped",
+      reason: "aborted",
+    });
+    expect(attempts()).toEqual([]);
+  });
+
+  it("never removes an attempt it did not create", async () => {
+    provenanceFor("known-good");
+    const id = "6f1c2a7e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
+    const existing = join(root, ATTEMPTS_DIR, id);
+    mkdirSync(existing, { recursive: true });
+    writeFileSync(join(existing, RECORD_FILE), "an earlier record");
+    writeFileSync(join(existing, PREDECESSOR_FILE), "an earlier copy");
+    expect(await prepareGoBack(input({ newId: () => id }))).toEqual({ outcome: "skipped", reason: "failed" });
+    expect(readFileSync(join(existing, RECORD_FILE), "utf8")).toBe("an earlier record");
+    expect(readFileSync(join(existing, PREDECESSOR_FILE), "utf8")).toBe("an earlier copy");
+  });
+});

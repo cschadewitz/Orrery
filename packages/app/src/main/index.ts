@@ -2027,7 +2027,7 @@ const updateGuards: UpdateGuards = {
   // Automatic go-back (#995, incubating): keep this version's verified installer for `to`'s first start.
   ...(goBack && process.env.LOCALAPPDATA
     ? {
-        prepareGoBack: async (token: string, from: string, to: string) => {
+        prepareGoBack: async (token: string, from: string, to: string, signal: AbortSignal) => {
           await prepareGoBack({
             root: goBack.root,
             provenanceDir: goBack.provenance,
@@ -2037,6 +2037,7 @@ const updateGuards: UpdateGuards = {
             arch: process.arch,
             state: ownRollbackState(process.versions.electron),
             handoff: workspace.updateHandoff(token),
+            signal,
           });
         },
       }

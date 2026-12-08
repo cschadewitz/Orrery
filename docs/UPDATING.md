@@ -137,7 +137,12 @@ closed *probation start* on its first launch.
   create, fsync): from, to, arch, the copy's SHA-512 and size, the state N leaves (store epoch,
   app-state epoch, Electron major) and the #897 handoff it stopped. A hash first read from the cache
   is never trusted; without a match, or without a handoff, the update installs with no go-back.
-  Since promotion fails closed until stage 3, no record is written yet in practice.
+  Since promotion fails closed until stage 3, no record is written yet in practice. The update
+  waits at most 60 seconds for this step, then installs without a go-back. A preparation given
+  up on never publishes a record later, and it removes only a directory it created itself.
+  *Before any consumer (stage 4) treats the copy as private*, the Windows ACL on the attempt
+  directory and files must be enforced or tested on the real directory. A plain `mkdir`
+  inherits the parent's permissions.
 - *At exec (planned: stage 4).* The copy is hashed again and its Authenticode signature checked
   with electron-updater's own verifier against the `publisherName` list in N+1's
   `app-update.yml`. Unsigned is accepted only in the synthetic test lane.
