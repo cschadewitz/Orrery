@@ -84,6 +84,24 @@ export interface UpdateDriverOptions {
     goBackRecordId?: string;
     signal: AbortSignal;
   }) => Promise<unknown>;
+  /**
+   * Hands an accepted launch to the update supervisor instead of electron-updater's own
+   * detached spawn (#995): `update-supervisor.ts`, which observes the installer's exit and is
+   * the only producer of installation completion records. Called only for a launch whose
+   * receipt was accepted before {@link BEFORE_LAUNCH_MS}, bounded by the same limit. True means
+   * the supervisor started and now owns the install, so the driver quits the app (`quit`);
+   * anything else installs the ordinary way and the update stays unproven.
+   */
+  supervise?: (launch: {
+    launchId: string;
+    appVersion: string;
+    arch: string;
+    file: string;
+    /** electron-updater's own NSIS arguments for a silent install. */
+    arguments: string[];
+  }) => Promise<boolean>;
+  /** Quits the app once the supervisor owns the install; required with `supervise`. */
+  quit?: () => void;
 }
 
 /** How long `beforeLaunch` may take before the install goes ahead without it. */
@@ -197,8 +215,33 @@ export function updateDriver(
         ]);
         clearTimeout(timer);
         // Accepted only from the result received before the deadline; anything else is inert.
-        if (result === "recorded") process.env[UPDATE_LAUNCH_ID_ENV] = launch.launchId;
-        else controller.abort();
+        if (result === "recorded") {
+          process.env[UPDATE_LAUNCH_ID_ENV] = launch.launchId;
+          if (driverOptions.supervise && driverOptions.quit) {
+            const quit = driverOptions.quit;
+            // The arguments electron-updater's NsisUpdater.doInstall passes for a silent install.
+            const args = ["--updated", "/S", ...(options.relaunch !== false ? ["--force-run"] : [])];
+            let supervisorTimer: ReturnType<typeof setTimeout> | undefined;
+            const supervised = await Promise.race([
+              driverOptions
+                .supervise({
+                  launchId: launch.launchId,
+                  appVersion: launch.appVersion,
+                  arch,
+                  file: launch.file,
+                  arguments: args,
+                })
+                .catch(() => false),
+              new Promise<false>((resolve) => (supervisorTimer = setTimeout(() => resolve(false), BEFORE_LAUNCH_MS))),
+            ]);
+            clearTimeout(supervisorTimer);
+            if (supervised === true) {
+              // The supervisor owns the installer now; this app only has to get out of its way.
+              setImmediate(quit);
+              return "launched";
+            }
+          }
+        } else controller.abort();
       }
       return new Promise<"launched">((_resolve, reject) => {
         let settled = false;

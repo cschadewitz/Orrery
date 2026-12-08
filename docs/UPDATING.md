@@ -150,14 +150,39 @@ closed *probation start* on its first launch.
   hello, admission open), two independent things:
   - the **installed identity** recomputed over the running app's install directory equal to the
     one recorded from the feed (which build is installed), and
-  - a **trusted installation completion record** (`install-completions/<version>-<arch>.json`)
-    naming the launch id the installer was handed, with the provenance's exact SHA-512 and
-    size (that this invocation completed); the receipt under that id must agree.
+  - an **installation completion record** (`install-completions/<version>-<arch>.json`) from
+    the update supervisor below, naming the launch id, the provenance's exact SHA-512 and
+    size, and the installer's exit code 0 (that this invocation completed); the receipt under
+    that id must agree.
   The installed files matching never stand in for completion: a launch whose invocation never
-  completed stays pending even when the files match. Nothing produces a trusted completion
-  record yet, so `promoteKnownGood` still fails closed: records stay pending, no version is a
-  rollback target, and failures repair forward. Version and arch matching never fill the gap.
-  A version installed by hand has no record and never goes back.
+  completed stays pending even when the files match. The supervisor is not wired into the app
+  yet, so no completion record exists and `promoteKnownGood` still fails closed: records stay
+  pending, no version is a rollback target, and failures repair forward. Version and arch
+  matching never fill the gap. A version installed by hand has no record and never goes back.
+- *The update supervisor* (stage 3, built, not wired). electron-updater spawns the installer
+  detached and the app quits, so nothing would see the outcome. Instead, for a launch whose
+  receipt was accepted in time, the old app writes a request and a private copy of
+  `build/win/orrery-update-supervisor.ps1` into `update-rollback/supervision/<launchId>/`
+  (created once per launch id, the copy checked against the bundled bytes), starts it under
+  Windows' own PowerShell (`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`,
+  nothing from the install directory, which the installer replaces), and quits
+  (`src/main/update-supervisor.ts`, the driver's `supervise` option). The supervisor opens the
+  installer and keeps it open, sharing read access only, until it exits; hashes it through that
+  handle against the receipt's SHA-512 and size; checks its Authenticode signer against the
+  app's `publisherName` (an unsigned build names none, as electron-updater then checks none);
+  starts it with electron-updater's own silent arguments, keeps the process handle, and waits
+  up to 30 minutes. Only an exit code of 0 writes the completion record (temporary file,
+  flushed, moved into place). A bad request, a missing or swapped installer, a refused signer,
+  a non-zero exit, an installer killed mid-run, one still running at the limit, and a
+  supervisor that is itself killed all leave no record, so the update stays unproven; the
+  native cases (`windows-update-supervisor.yml`) check each. If the supervisor cannot start,
+  the app installs the ordinary way, unproven. The installer is per-user, so there is no
+  elevation hand-off to observe. An installer hook's marker never counts as completion.
+- *Trust boundary.* Everything above runs as the same Windows user and writes that user's
+  files: a process running as that user could forge a receipt, a completion record or the
+  installed files. The go-back protects against a failed update, not against a hostile process
+  running as the person. Proof on an exact signed install, and the native lane's missing,
+  aborted and mismatched outcomes staying pending, are prerequisites of activation.
 - *At install* (`src/main/update-go-back-prepare.ts`). After the exact stop and the store
   handoff, before the installer runs, N copies the installer NSIS left in
   `%LOCALAPPDATA%\@orreryapp-updater\installer.exe` (the one that installed N) into a fresh

@@ -98,8 +98,8 @@ describe("installer provenance (#995)", () => {
     return JSON.parse(readFileSync(launchFile(launchId), "utf8")) as { launchId: string; sha512: string; size: number };
   };
   /**
-   * Stands in for the stage 3 producer, which does not exist yet: a completion record tying the
-   * installed build to one launch.
+   * Stands in for the update supervisor (orrery-update-supervisor.ps1), whose native cases run in
+   * windows-update-supervisor.yml: the record it writes once the launched installer exits 0.
    */
   const completed = (patch: Record<string, unknown> = {}) => {
     const launch = JSON.parse(readFileSync(launchFile(), "utf8"));
@@ -114,6 +114,8 @@ describe("installer provenance (#995)", () => {
         arch: "x64",
         sha512: launch.sha512,
         size: launch.size,
+        exitCode: 0,
+        observer: "update-supervisor-v1",
         completedAt: "2026-12-07T16:30:00.000Z",
         ...patch,
       }),
@@ -166,6 +168,8 @@ describe("installer provenance (#995)", () => {
     ["other bytes", { sha512: createHash("sha512").update("x").digest("base64") }],
     ["another size", { size: 1 }],
     ["a record that does not parse", { kind: "something-else" }],
+    ["a non-zero installer exit", { exitCode: 2 }],
+    ["another observer", { observer: "nsis-marker" }],
   ])("leaves the record pending for a completion of %s", async (_name, patch) => {
     await recordVerifiedDownload(records, download());
     await launched();
