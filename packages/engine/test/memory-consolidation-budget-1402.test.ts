@@ -473,6 +473,76 @@ edges: [{ from: s, to: pair }, { from: pair, to: e }]
   });
 });
 
+describe("a reservation released while what is left is read (#1402 review)", () => {
+  it("counts the released step once: by its reservation in that read, by its spend after", async () => {
+    const stores = memoryStores();
+    // The history read can be paused: `listRuns` waits on `gate` once `pause` is set.
+    let pause = false;
+    let reached!: () => void;
+    const paused = new Promise<void>((r) => (reached = r));
+    let resume!: () => void;
+    const gate = new Promise<void>((r) => (resume = r));
+    const events = Object.assign(Object.create(stores.events) as Stores["events"], {
+      listRuns: async () => {
+        if (pause) {
+          reached();
+          await gate;
+        }
+        return stores.events.listRuns();
+      },
+    });
+    const consolidator = new MemoryConsolidator({
+      memory: undefined as unknown as MemoryService,
+      stores: { requests: stores.requests, events },
+      logger: silentLogger,
+      place: () => memorySessionPlace(WORKSPACE),
+      settings: () => ({ ...settings0, maxBudgetUsd: 0.5 }),
+      launch: () => Promise.reject(new Error("not here")),
+    });
+    const launch = { requestId: "req_r", runId: "run_req_r", maxBudgetUsd: 0.5 };
+    await stores.events.append({
+      type: "run.created",
+      runId: "run_c",
+      payload: {
+        workflowId: "memory-consolidate",
+        workflowVersion: "1",
+        workspace: { hostId: "local", cwd: "/w" },
+        vars: { consolidation: launch },
+      },
+    });
+    const ask = (stepRunId: string) => consolidator.budget({ runId: "run_c", stepRunId, launch, admitted: undefined });
+    const first = (await ask("st_1"))!;
+    expect(first.maxBudgetUsd).toBe(0.5);
+    // The first step runs and reports what it spent.
+    await stores.events.append({
+      type: "agent.turn.started",
+      runId: "run_c",
+      payload: { stepRunId: "st_1", sessionId: "sess_1", promptHash: "h", promptPreview: "p", followUp: 0 },
+    });
+    await stores.events.append({
+      type: "agent.update",
+      runId: "run_c",
+      payload: {
+        stepRunId: "st_1",
+        sessionId: "sess_1",
+        update: { kind: "usage_update", cost: { amount: 0.2, currency: "USD" } },
+      },
+    });
+    // A second step asks; while its read of the record is paused, the first step settles.
+    pause = true;
+    const second = ask("st_2");
+    await paused;
+    first.release();
+    resume();
+    // The first step's reservation (0.5) is counted, and its 0.2 is not counted beside it.
+    expect((await second)!.maxBudgetUsd).toBe(0);
+    pause = false;
+    (await second)!.release();
+    // From then on the record counts what it spent, once.
+    expect((await ask("st_3"))!.maxBudgetUsd).toBeCloseTo(0.3, 10);
+  });
+});
+
 const settings0: MemoryConsolidationSettings = {
   workflow: "memory-consolidate",
   evidenceChars: 24_000,

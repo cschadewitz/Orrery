@@ -246,10 +246,13 @@ export async function consolidationBudgetLeft(
 ): Promise<number | undefined> {
   const cap = settings.maxBudgetUsd;
   if (cap === undefined) return undefined;
-  const { spentUsd } = await consolidationSpend(events, requestId, cap, new Set(reserved.keys()));
-  let holding = 0;
-  for (const amount of reserved.values()) holding += amount;
-  return Math.max(0, cap - spentUsd - holding);
+  // One snapshot for both: a step released while the record is read stays counted, once, by its
+  // reservation, and its sessions stay out of the record's sum.
+  const holding = new Map(reserved);
+  const { spentUsd } = await consolidationSpend(events, requestId, cap, new Set(holding.keys()));
+  let held = 0;
+  for (const amount of holding.values()) held += amount;
+  return Math.max(0, cap - spentUsd - held);
 }
 
 /** Where consolidation reads and writes: the repo only while the admitted and live ones agree. */
