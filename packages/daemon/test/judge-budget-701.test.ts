@@ -35,7 +35,9 @@ import {
   inspectJudgeBudget,
   qualifiedJudgeBudget,
   supportedRestoreRoots,
+  JUDGE_BUDGET_WINDOWS_DURABLE,
   type QualifiedJudgeBudget,
+  type WindowsLedgerBoundary,
 } from "../src/judge-budget.js";
 
 const WORKSPACE = "0b8f6c1e-6f6e-4a8e-9d0e-3c3f8b7a2d11";
@@ -56,6 +58,16 @@ describe("#701 judge budget: where the anchor lives", () => {
       "/Users/a/Library/Application Support/orca-judge-budget-anchors", // rename-keep: persisted name kept on purpose
     );
     expect(judgeBudgetAnchorRoot({ platform: "win32", home: "C:\\Users\\a", env: {} })).toBeUndefined();
+    expect(
+      judgeBudgetAnchorRoot({ platform: "win32", home: "C:\\Users\\a", env: { LOCALAPPDATA: "rel" } }),
+    ).toBeUndefined();
+    expect(
+      judgeBudgetAnchorDir(WORKSPACE.toUpperCase(), {
+        platform: "win32",
+        home: "C:\\Users\\a",
+        env: { LOCALAPPDATA: "C:\\Users\\a\\AppData\\Local" },
+      }),
+    ).toBe(`C:\\Users\\a\\AppData\\Local\\Orrery\\judge-budget-anchors\\${WORKSPACE}`);
     expect(judgeBudgetAnchorDir(WORKSPACE.toUpperCase(), { platform: "linux", home: "/h", env: {} })).toBe(
       `/h/.local/state/orca-judge-budget-anchors/${WORKSPACE}`, // rename-keep: persisted name kept on purpose
     );
@@ -366,5 +378,130 @@ describe.skipIf(process.platform === "win32")("#701 judge budget: qualified on t
     expect(await inspect()).toMatchObject({ budget: { state: "refused" } });
     writeFileSync(join(storeDir, JUDGE_BUDGET_FILENAME), "{");
     expect(await inspect()).toMatchObject({ budget: { state: "refused" } });
+  });
+});
+
+/**
+ * Windows (#701): the ledger goes through the first-run native layer. Here a recording stand-in plays that layer on
+ * this machine's file system; the real layer's own checks run in the native Windows tests.
+ */
+describe.skipIf(process.platform === "win32")("#701 judge budget: the Windows ledger through the native layer", () => {
+  let root: string;
+  let storeDir: string;
+  let anchorDir: string;
+  let now: number;
+  let calls: string[];
+  let refuseDirectory: (path: string) => boolean;
+
+  const boundary: WindowsLedgerBoundary = {
+    directory: (path) => {
+      calls.push(`directory ${path}`);
+      if (refuseDirectory(path)) throw new Error("refused");
+    },
+    mkdirPrivate: (path) => {
+      calls.push(`mkdir ${path}`);
+      mkdirSync(path, { mode: 0o700 });
+    },
+    replace: (path, text) => {
+      calls.push(`replace ${path}`);
+      writeFileSync(`${path}.tmp`, text, { mode: 0o600 });
+      renameSync(`${path}.tmp`, path);
+    },
+  };
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "orrery-701-windows-"));
+    storeDir = join(root, "workspace", ".orrery");
+    anchorDir = join(root, "local", "Orrery", "judge-budget-anchors", WORKSPACE);
+    mkdirSync(storeDir, { recursive: true });
+    mkdirSync(join(root, "local"));
+    now = DAY1;
+    calls = [];
+    refuseDirectory = () => false;
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  const qualify = (windowsDurable = true) =>
+    qualifiedJudgeBudget({
+      storeDir,
+      workspaceId: WORKSPACE,
+      anchorDir,
+      platform: "win32",
+      now: () => now,
+      windows: boundary,
+      windowsDurable,
+    });
+
+  it("stays unavailable on Windows until the native ledger is accepted", async () => {
+    expect(JUDGE_BUDGET_WINDOWS_DURABLE).toBe(false);
+    expect(await qualify(false)).toEqual({ status: "unavailable", reason: "platform" });
+    expect(calls).toEqual([]);
+    expect(existsSync(anchorDir)).toBe(false);
+  });
+
+  it("creates every missing anchor level through the native layer and commits only through its replacement", async () => {
+    const q = await qualify();
+    if (q.status !== "durable") throw new Error(JSON.stringify(q));
+    const created = calls.filter((c) => c.startsWith("mkdir"));
+    expect(created).toEqual([
+      `mkdir ${join(root, "local", "Orrery")}`,
+      `mkdir ${join(root, "local", "Orrery", "judge-budget-anchors")}`,
+      `mkdir ${anchorDir}`,
+    ]);
+    expect(await q.budget.initialize()).toEqual({ status: "initialized", day: "2026-11-22" });
+    // The ledger directories are created private too, and both files are written only by the native replacement.
+    expect(calls).toContain(`mkdir ${join(anchorDir, "review-judge")}`);
+    expect(calls).toContain(`mkdir ${join(realpathSync(storeDir), "review-judge")}`);
+    const replaced = calls.filter((c) => c.startsWith("replace"));
+    expect(replaced).toEqual([
+      `replace ${join(realpathSync(storeDir), JUDGE_BUDGET_FILENAME)}`,
+      `replace ${join(realpathSync(anchorDir), JUDGE_BUDGET_ANCHOR_FILENAME)}`,
+    ]);
+    expect(readdirSync(join(anchorDir, "review-judge"))).toEqual(["budget-anchor.json"]);
+    now = DAY2;
+    calls = [];
+    expect(await q.budget.reserve(KEY, 1)).toBe(true);
+    expect(await q.budget.reserve(KEY, 1)).toBe(false);
+    // Every reservation checks the anchor and its ledger directory with the native layer, before and inside the lock.
+    expect(calls.filter((c) => c === `directory ${realpathSync(anchorDir)}`).length).toBeGreaterThanOrEqual(4);
+    expect(calls).toContain(`directory ${join(realpathSync(anchorDir), "review-judge")}`);
+  });
+
+  it("an anchor or ledger directory the native layer refuses refuses every reservation", async () => {
+    const q = await qualify();
+    if (q.status !== "durable") throw new Error(JSON.stringify(q));
+    await q.budget.initialize();
+    now = DAY2;
+    const ledger = join(realpathSync(anchorDir), "review-judge");
+    refuseDirectory = (path) => path === ledger;
+    expect(await q.budget.reserve(KEY, 5)).toBe(false);
+    refuseDirectory = (path) => path === realpathSync(anchorDir);
+    expect(await q.budget.reserve(KEY, 5)).toBe(false);
+    expect(await qualify()).toEqual({ status: "unavailable", reason: "anchor" });
+    refuseDirectory = () => false;
+    expect(await q.budget.reserve(KEY, 5)).toBe(true);
+  });
+
+  it("a native replacement that fails refuses the reservation", async () => {
+    const q = await qualify();
+    if (q.status !== "durable") throw new Error(JSON.stringify(q));
+    await q.budget.initialize();
+    now = DAY2;
+    const replace = boundary.replace;
+    (boundary as { replace: WindowsLedgerBoundary["replace"] }).replace = () => {
+      throw new Error("refused");
+    };
+    try {
+      expect(await q.budget.reserve(KEY, 5)).toBe(false);
+    } finally {
+      (boundary as { replace: WindowsLedgerBoundary["replace"] }).replace = replace;
+    }
+  });
+
+  it("an anchor directory that is a link is refused", async () => {
+    mkdirSync(join(root, "elsewhere"));
+    mkdirSync(join(root, "local", "Orrery", "judge-budget-anchors"), { recursive: true });
+    symlinkSync(join(root, "elsewhere"), anchorDir);
+    expect(await qualify()).toEqual({ status: "unavailable", reason: "anchor" });
   });
 });

@@ -772,7 +772,10 @@ grant, or tells Claude to remember anything, and it is not asked about a call a 
   only because nothing allows it, is judged against your rules with `network`. The judge is shown
   the host and the protocol, never the path, the query or what Claude asked the page for. A view
   of the host alone says nothing about what the URL sends or where a redirect leads, so you
-  decide. `WebSearch` is not judged.
+  decide. `WebSearch` is not judged. This is separate from the hosts sandboxed commands may
+  reach: there a judged rule with `network.hosts` can allow a host for the rest of the Claude
+  Code process (see "Hosts allowed for the Claude session" above, and below), while a
+  `WebFetch` only ever gets advice.
 - **`mcpCalls`**: a call to a tool on one of the agent's own `mcpServers` is judged against a
   rule naming that server and tool in `mcp`. Only a server Claude reports as one Orrery registered
   in process (`source: "sdk"`), under a name Orrery registered, is judged; a server from your
@@ -800,7 +803,10 @@ A judge's allow on this route waits for Orrery to bound the operation itself (fo
 sent and where it may redirect; for an MCP tool, what the tool may do). The one exception is a
 sandboxed command's host (#1150, see the sandbox's rules above): what the judge allows there is
 exactly what Claude Code's sandbox then enforces, connections to that one host, for that Claude
-Code process only, and Orrery restarts Claude Code once the grant stops holding. A host the judge
+Code process only, and Orrery restarts Claude Code once the grant stops holding. That grant is
+not one-time: every sandboxed command in that Claude Code process may reach the host until Orrery
+restarts Claude Code (the rule is gone or changed, or a typed `ask` or `deny` now covers the
+host) or the session stops. The restarted Claude Code resumes the transcript with no grants. A host the judge
 does not allow goes to a person, with the judge's view.
 
 Reads Claude makes itself are not judged here: Claude, not Orrery, opens the file.

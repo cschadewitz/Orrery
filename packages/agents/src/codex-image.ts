@@ -9,7 +9,7 @@
  */
 
 import { createReadStream } from "node:fs";
-import { lstat, open, readFile, readlink } from "node:fs/promises";
+import { lstat, open, readFile, readlink, stat } from "node:fs/promises";
 import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { createHash } from "node:crypto";
 
@@ -284,6 +284,74 @@ export async function checkSystemBwrap(
         : `Codex would run the bubblewrap at ${candidate} on its PATH instead of its own, and ${unsafe.at} ${unsafe.why}`;
   }
   return undefined;
+}
+
+/** The files of a protected install, each `dev:ino` as its protected lookup reached it (#1286). */
+export interface SealedInstall {
+  /** Path (the entrypoint, then each pinned package file) -> `dev:ino`. */
+  files: Readonly<Record<string, string>>;
+}
+
+/**
+ * Whether no process of the user's own can change what Orrery starts for a Codex entrypoint
+ * (#1286): the entrypoint and every package file `CODEX_VERIFIED_PACKAGE_FILES` pins for any
+ * verified version on `target` are reached by a lookup whose every hop (`/`, each directory,
+ * each link and the file) is root's alone, as `checkSystemBwrap` requires of a bubblewrap on
+ * `PATH`. Returns the file each lookup reached (`dev:ino`), or why not.
+ *
+ * Run it before any digest is taken, and again after: protected before, the same files after,
+ * and the entrypoint's digest read from that same inode, is what binds the bytes Orrery checked
+ * to the protected install. It does not version the package (the digests do that), and it does
+ * not cover the running process (a same-user process can still read its environment through
+ * `/proc`), nor the link under `$CODEX_HOME/tmp` through which Codex starts its sandbox helper.
+ *
+ * A start from sealed bytes (a memfd) cannot do this for Codex: Codex runs its own executable
+ * again by its path for every sandboxed command, which a memfd does not have, and a private
+ * namespace gives a same-user process full rights inside it. A root-owned install is the
+ * boundary the kernel keeps. Stops once `signal` fires.
+ */
+export async function checkCodexInstallSealed(
+  entrypoint: string,
+  target: string,
+  {
+    signal,
+    pins = CODEX_VERIFIED_PACKAGE_FILES,
+    fs = { lstat, readlink, stat },
+  }: { signal?: AbortSignal; pins?: typeof CODEX_VERIFIED_PACKAGE_FILES; fs?: SealFs } = {},
+): Promise<SealedInstall | { problem: string }> {
+  live(signal, undefined);
+  const pinned = new Set(Object.values(pins).flatMap((byTarget) => Object.keys(byTarget[target] ?? {})));
+  if (pinned.size === 0) return { problem: `Orrery has no pinned package files for Codex on ${target}` };
+  if (!isAbsolute(entrypoint)) return { problem: "its command is not an absolute path" };
+  if (basename(dirname(entrypoint)) !== "bin")
+    return { problem: "its command is not the bin/codex of a Codex package" };
+  const root = dirname(dirname(entrypoint));
+  const files: Record<string, string> = {};
+  for (const file of [entrypoint, ...[...pinned].sort().map((f) => join(root, f))]) {
+    const unsafe = await everyHopRootOnly(file, signal, fs);
+    if (unsafe === "missing") return { problem: `Orrery found nothing at ${file}` };
+    if (unsafe !== undefined)
+      return {
+        problem:
+          unsafe.at === undefined
+            ? `Orrery could not check ${file} (${unsafe.why})`
+            : `${unsafe.at}, on the way to ${file}, ${unsafe.why}`,
+      };
+    // Every hop is root's alone, so what this reaches is what the lookup above reached.
+    try {
+      const reached = live(signal, await fs.stat(file));
+      files[file] = `${reached.dev}:${reached.ino}`;
+    } catch (error) {
+      if (error instanceof CheckAborted) throw error;
+      return { problem: `Orrery could not check ${file} (${reason(error)})` };
+    }
+  }
+  return { files };
+}
+
+/** What the seal check reads of the filesystem; tests give a fixture. */
+export interface SealFs extends LookupFs {
+  stat(path: string): Promise<{ dev: number; ino: number }>;
 }
 
 /** What a lookup reads of the filesystem; tests give a fixture. */

@@ -81,6 +81,10 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "runs.liveSession",
   "runs.controlSession",
   "runs.restoreFiles",
+  // Older than 2.36, but no preset held it until the owner preset took host telemetry (#491).
+  // With it the owner's legacy list passes 100, so a client before 2.37 sees it only through a
+  // daemon that does not mount it; current clients read it from `allOperations`.
+  "operator.hostResources",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

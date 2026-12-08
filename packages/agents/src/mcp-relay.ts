@@ -52,6 +52,7 @@ import type * as acp from "@agentclientprotocol/sdk";
 import { AgentSpecSchema, describeError, type Logger } from "@orrery/core";
 import type { AgentHost, AgentProcessHandle } from "./host.js";
 import { processCleanup } from "./process-cleanup.js";
+import { isOrreryMemoryTool, ORRERY_MEMORY_SERVER } from "./memory-tool-names.js";
 
 /** One server Orrery runs for the session; `env` holds literal values only. */
 export interface RelayedMcpServer {
@@ -61,21 +62,23 @@ export interface RelayedMcpServer {
   env: Record<string, string>;
 }
 
-/** Orrery's project memory server, as agents see it. */
-export const ORRERY_MEMORY_SERVER = "orrery-memory";
+export {
+  isOrreryMemoryTool,
+  ORRERY_MEMORY_SEARCH,
+  ORRERY_MEMORY_SERVER,
+  ORRERY_MEMORY_TOOLS,
+} from "./memory-tool-names.js";
 
 /**
- * The local tools Orrery itself allows by default, each offered only once the owner opted in to it:
- * project memory search (#1398, `memory.search`), and marks and proposals (#1401,
- * `memory.marks`). Exactly these tools on exactly this server: any other local tool is decided by
- * Orrery's policy like a configured server's, and an explicit deny still refuses these.
+ * The `ORRERY_MEMORY_TOOLS` a session's local servers offer, by tool name: what the owner opted in
+ * to for this session. Only these are allowed by default at the agent's own permission asks and
+ * its pre-tool hook, as at the relay; a configured server of the same name is never local.
  */
-export const ORRERY_MEMORY_TOOLS = ["memory_search", "memory_mark", "memory_propose"] as const;
-export const ORRERY_MEMORY_SEARCH = { server: ORRERY_MEMORY_SERVER, tool: "memory_search" } as const;
-
-/** Whether `server`/`tool` is one of `ORRERY_MEMORY_TOOLS`. */
-export function isOrreryMemoryTool(server: string, tool: string): boolean {
-  return server === ORRERY_MEMORY_SERVER && (ORRERY_MEMORY_TOOLS as readonly string[]).includes(tool);
+export function offeredOrreryMemoryTools(servers: readonly LocalMcpServer[] | undefined): string[] {
+  return (servers ?? [])
+    .filter((server) => server.name === ORRERY_MEMORY_SERVER)
+    .flatMap((server) => server.tools.map((tool) => tool.name))
+    .filter((tool) => isOrreryMemoryTool(ORRERY_MEMORY_SERVER, tool));
 }
 
 /** One tool a local server offers, as `tools/list` describes it. */

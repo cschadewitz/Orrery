@@ -295,6 +295,30 @@ describe("#701 judge budget: durable commit before acknowledgement", () => {
     if (step !== "dir") expect(readFileSync(file, "utf8")).toBe(before);
   });
 
+  it("a platform's own replacement is used instead of write, rename and directory sync, and must succeed", async () => {
+    await initializedYesterday();
+    const steps: string[] = [];
+    let fail = false;
+    const io: JudgeBudgetIo = {
+      writeSynced: () => Promise.reject(new Error("unused")),
+      rename: () => Promise.reject(new Error("unused")),
+      syncDirectory: () => Promise.reject(new Error("unused")),
+      replace: async (path, text) => {
+        if (fail) throw new Error("refused");
+        writeFileSync(`${path}.t`, text);
+        await rename(`${path}.t`, path);
+        steps.push(path === file ? "budget" : "anchor");
+      },
+    };
+    expect(await budget(io).reserve(KEY, 3)).toBe(true);
+    expect(steps).toEqual(["budget", "anchor"]);
+    expect(read().sequence).toBe(1);
+    fail = true;
+    const before = readFileSync(file, "utf8");
+    expect(await budget(io).reserve(KEY, 3)).toBe(false);
+    expect(readFileSync(file, "utf8")).toBe(before);
+  });
+
   it("parallel reservations never exceed the limit", async () => {
     await initializedYesterday();
     const results = await Promise.all(Array.from({ length: 12 }, () => budget().reserve(KEY, 5)));

@@ -13,6 +13,7 @@ import {
   restoreUserMemoryHome,
   userMemoryHomeDir,
   USER_MEMORY_HOME,
+  type PrivateCopyBackend,
 } from "@orrery/store";
 
 const dirs: string[] = [];
@@ -221,6 +222,109 @@ describe("the user-memory home", () => {
       await expect(openUserMemoryHome(home, "casey")).rejects.toMatchObject({ code: "MEMORY_INVALID" });
     },
   );
+});
+
+/**
+ * The Windows rules, with a recording stand-in for the native boundary. What Windows itself
+ * assigns and refuses is proven natively by .github/workflows/windows-user-memory-home.yml.
+ */
+describe("the user-memory home's privacy backend (Windows rules)", () => {
+  function standIn(refuse: (path: string) => boolean = () => false) {
+    const calls: string[] = [];
+    const privacy: PrivateCopyBackend = {
+      async mkdir(path) {
+        calls.push(`mkdir ${path}`);
+        await mkdir(path); // create-only, as the boundary is
+      },
+      privateRoot(path) {
+        calls.push(`root ${path}`);
+        return Promise.resolve(!refuse(path));
+      },
+      privateEntry(path, kind) {
+        calls.push(`${kind} ${path}`);
+        return Promise.resolve(!refuse(path));
+      },
+    };
+    return { calls, privacy };
+  }
+
+  it("refuses to open or restore a Windows home without the boundary, creating nothing", async () => {
+    const root = await tmp();
+    const home = join(root, USER_MEMORY_HOME);
+    await expect(openUserMemoryHome(home, "casey", { platform: "win32" })).rejects.toMatchObject({
+      code: "MEMORY_INVALID",
+      details: { reason: "unverified" },
+    });
+    const file = join(root, "home.backup");
+    await (await openUserMemoryHome(join(root, "src", USER_MEMORY_HOME), "casey")).backup(file);
+    await expect(restoreUserMemoryHome(file, home, "casey", { platform: "win32" })).rejects.toMatchObject({
+      details: { reason: "unverified" },
+    });
+    expect((await readdir(root)).sort()).toEqual(["home.backup", "src"]);
+  });
+
+  it("creates every home directory through the boundary and checks each part on every open", async () => {
+    const root = await tmp();
+    const home = join(root, "Local", USER_MEMORY_HOME);
+    const { calls, privacy } = standIn();
+    const opened = await openUserMemoryHome(home, "casey", { platform: "win32", privacy });
+    await opened.append(added("mem_1"));
+    expect(calls.filter((call) => call.startsWith("mkdir"))).toEqual([
+      `mkdir ${home}`,
+      `mkdir ${join(home, "identity")}`,
+    ]);
+    calls.length = 0;
+    const again = await openUserMemoryHome(home, "casey", { platform: "win32", privacy });
+    expect(again.id).toBe(opened.id);
+    expect(calls).toEqual([
+      `root ${home}`,
+      `file ${join(home, ".initialized")}`,
+      `dir ${join(home, "identity")}`,
+      `file ${join(home, "identity", "owner")}`,
+      `file ${join(home, "identity", "id")}`,
+    ]);
+  });
+
+  it("refuses a home, or any part of it, that the boundary says is not private", async () => {
+    const root = await tmp();
+    const home = join(root, USER_MEMORY_HOME);
+    await openUserMemoryHome(home, "casey", { platform: "win32", privacy: standIn().privacy });
+    for (const part of ["", ".initialized", "identity", join("identity", "owner"), join("identity", "id")]) {
+      const bad = join(home, part).replace(/[\\/]$/, "");
+      const { privacy } = standIn((path) => path === bad);
+      await expect(openUserMemoryHome(home, "casey", { platform: "win32", privacy }), part).rejects.toMatchObject({
+        code: "MEMORY_INVALID",
+      });
+    }
+  });
+
+  it("adopts nothing: an existing directory is checked, never created over", async () => {
+    const root = await tmp();
+    const home = join(root, USER_MEMORY_HOME);
+    await mkdir(home);
+    const { calls, privacy } = standIn((path) => path === home);
+    await expect(openUserMemoryHome(home, "casey", { platform: "win32", privacy })).rejects.toMatchObject({
+      code: "MEMORY_INVALID",
+    });
+    expect(calls).toEqual([`root ${home}`]);
+  });
+
+  it("restores through the boundary: the staging home and its folders are made private", async () => {
+    const root = await tmp();
+    const source = await openUserMemoryHome(join(root, "a", USER_MEMORY_HOME), "casey");
+    await source.append(added("mem_1"));
+    const file = join(root, "home.backup");
+    await source.backup(file);
+    const { calls, privacy } = standIn();
+    const target = join(root, "b", USER_MEMORY_HOME);
+    const restored = await restoreUserMemoryHome(file, target, "casey", { platform: "win32", privacy });
+    expect(await restored.read()).toEqual(await source.read());
+    const made = calls.filter((call) => call.startsWith("mkdir")).map((call) => call.slice(6));
+    expect(made).toHaveLength(3);
+    expect(made[0]).toMatch(new RegExp(`${USER_MEMORY_HOME}\\.restore-[0-9a-f-]{36}$`));
+    expect(made.slice(1)).toEqual([join(made[0]!, "identity"), join(made[0]!, "memory")]);
+    expect(calls).toContain(`root ${target}`);
+  });
 });
 
 describe("backing up and restoring the user-memory home", () => {

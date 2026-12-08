@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   AGENTS_LIST_METHOD,
@@ -72,6 +72,7 @@ import {
   WorkflowsListParamsSchema,
 } from "@orrery/protocol";
 import { hello, startDaemon, type DaemonHandle, type MethodTable } from "@orrery/daemon";
+import { hostResourceFixture, OPERATOR_HOST_RESOURCES_METHOD } from "@orrery/protocol";
 import {
   REMOTES_ENROLL_METHOD,
   REMOTES_LIST_METHOD,
@@ -493,6 +494,31 @@ describe("the agent ping method", () => {
     expect(answer.ok).toBe(false);
     expect(answer.error).toEqual({ code: "AGENT_SPAWN", message: "spawn nope ENOENT" });
     expect(answer.agent).toMatchObject({ state: "down", commandMissing: true });
+  });
+});
+
+/** `operator.hostResources` (#492): the focused daemon's machine snapshot, parsed against the shared schema. */
+describe("the host resources method", () => {
+  const target = {
+    workspaceId: "20000000-0000-4000-8000-000000000001",
+    instanceId: hostResourceFixture().daemonInstanceId,
+  };
+  const answering = (result: unknown) =>
+    vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ kind: "response", id: 1, ok: true, result })));
+
+  it("sends the discovered target and returns the snapshot", async () => {
+    const fetchImpl = answering(hostResourceFixture());
+    const snapshot = await new DaemonClient("http://127.0.0.1:6722", fetchImpl).operatorHostResources({ target });
+    const body = JSON.parse(fetchImpl.mock.calls[0]![1]!.body as string) as unknown;
+    expect(body).toEqual({ kind: "request", id: 1, method: OPERATOR_HOST_RESOURCES_METHOD, params: { target } });
+    expect(snapshot.daemonInstanceId).toBe(target.instanceId);
+  });
+
+  it("refuses a snapshot whose warnings the shared policy would not produce", async () => {
+    const fetchImpl = answering({ ...hostResourceFixture("pressure"), warnings: [] });
+    await expect(
+      new DaemonClient("http://127.0.0.1:6722", fetchImpl).operatorHostResources({ target }),
+    ).rejects.toThrow();
   });
 });
 

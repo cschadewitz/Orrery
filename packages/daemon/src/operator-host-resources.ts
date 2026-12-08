@@ -1,6 +1,6 @@
 /** Explicitly mounted, bounded telemetry projection; never constructs a collector or scans runs. */
 import { performance } from "node:perf_hooks";
-import { OrreryError, describeError } from "@orrery/core";
+import { OrreryError, describeErrorForClient } from "@orrery/core";
 import {
   HOST_RESOURCE_LIMITS,
   HostResourceSnapshotSchema,
@@ -77,7 +77,7 @@ export function resourceResponseForPublication(message: unknown): unknown {
       kind: "response",
       id: "id" in message ? message.id : 0,
       ok: false,
-      error: isProtocolFault(error) ? error.toJSON() : describeError(error),
+      error: isProtocolFault(error) ? error.toJSON() : describeErrorForClient(error),
     };
   }
 }
