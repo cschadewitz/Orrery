@@ -184,6 +184,32 @@ describe("#701 HTTPS judge sender: no redirects, no retries, bounded replies", (
     expect(seen).toHaveLength(1);
   });
 
+  it.each([
+    [401, 401],
+    [429, 429],
+    [302, 302],
+  ])("keeps a %i response's status code and nothing else of it", async (status, kept) => {
+    handler = respond(status, { "content-type": "application/json" }, '{"error":{"message":"sk-leak"}}');
+    let caught: unknown;
+    try {
+      await sender().send({ frame: "{}", credential: lease(key()), signal: signal(), maxResponseBytes: 1024 });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(JudgeSenderFailed);
+    expect((caught as JudgeSenderFailed).status).toBe(kept);
+    expect(JSON.stringify(caught)).not.toContain("sk-leak");
+    expect(String((caught as Error).message)).not.toContain(String(status));
+  });
+
+  it("keeps a status code only for an http-status failure, and only a real one", () => {
+    expect(new JudgeSenderFailed("network", 500).status).toBeUndefined();
+    expect(new JudgeSenderFailed("http-status", 99).status).toBeUndefined();
+    expect(new JudgeSenderFailed("http-status", 600).status).toBeUndefined();
+    expect(new JudgeSenderFailed("http-status", 401.5).status).toBeUndefined();
+    expect(new JudgeSenderFailed("http-status", 503).status).toBe(503);
+  });
+
   it("cuts off a streamed body past the bound", async () => {
     handler = (_req, res) => {
       res.writeHead(200, { "content-type": "application/json" });

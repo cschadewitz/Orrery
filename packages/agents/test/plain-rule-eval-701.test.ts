@@ -282,6 +282,28 @@ describe("integrity and output hygiene", () => {
     expect(PLAIN_RULE_EVAL_FAILURE_CODES).toContain("provider-refused");
   });
 
+  it("records an http-status failure's status code, and only a whole number from 100 to 599", async () => {
+    const failing = (status: unknown, code = "http-status") =>
+      runPlainRuleEval({
+        set: raw,
+        provider: anthropic,
+        post: () => async () => {
+          throw Object.assign(new Error("secret text"), { code, status });
+        },
+      });
+    const called = (r: Awaited<ReturnType<typeof failing>>) => r.results.filter((x) => x.calledModel);
+    const denied = await failing(401);
+    expect(called(denied).every((x) => x.failure === "http-status" && x.httpStatus === 401)).toBe(true);
+    expect(plainRuleEvalSummary([denied])).toMatch(/: failed \(unavailable, http-status 401\)/);
+    for (const odd of [99, 600, 401.5, "401", "sk-leak"]) {
+      const r = await failing(odd);
+      expect(called(r).every((x) => x.httpStatus === undefined)).toBe(true);
+      expect(JSON.stringify(r)).not.toMatch(/sk-leak|secret text/);
+    }
+    const other = await failing(500, "network");
+    expect(called(other).every((x) => x.failure === "network" && x.httpStatus === undefined)).toBe(true);
+  });
+
   it("rebuilds expected fields and bounds and escapes labels in the summary", async () => {
     const cases = structuredClone(raw.cases) as unknown as { expect: Record<string, unknown> }[];
     cases[0]!.expect.extra = "carried-through";
