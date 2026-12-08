@@ -473,7 +473,8 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
       /**
        * How the I/O is carried out: `bound` to the checked file or directory, `compatibility`
        * (a new file the strict path cannot bind; best effort, outside the guarantee), or
-       * `unbound` (a remote host, compared as written).
+       * `unbound` (a remote host: SFTP path checks, or compared as written; best effort, never
+       * proof of containment, `ownedFsIoProvesTarget`).
        */
       io: z.enum(["bound", "compatibility", "unbound"]),
       decision: z.string(),

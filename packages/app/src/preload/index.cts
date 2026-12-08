@@ -24,6 +24,7 @@ import type {
   HostRepositoryView,
   HostWorkflowCopyView,
   HostWorkflowsView,
+  HttpsConnectionView,
   TailnetPresenceView,
   LoginApprovalView,
   ProfileRemoval,
@@ -298,6 +299,22 @@ const bridge: OrreryBridge = {
         { ok: true } | { ok: false; message: string }
       >,
     cancel: () => ipcRenderer.send("orrery:daemon.cancel"),
+    ...(tailnetHosts
+      ? {
+          https: {
+            list: () => ipcRenderer.invoke("orrery:https.list") as Promise<HttpsConnectionView[]>,
+            save: (input: { id?: string; name: string; url: string }) =>
+              ipcRenderer.invoke("orrery:https.save", input) as Promise<ProfileResult<HttpsConnectionView>>,
+            remove: (id: string) => ipcRenderer.invoke("orrery:https.remove", id) as Promise<ProfileResult<null>>,
+            importCredential: (id: string) =>
+              ipcRenderer.invoke("orrery:https.importCredential", id) as Promise<
+                ProfileResult<HttpsConnectionView | null>
+              >,
+            forgetCredential: (id: string) =>
+              ipcRenderer.invoke("orrery:https.forgetCredential", id) as Promise<ProfileResult<HttpsConnectionView>>,
+          },
+        }
+      : {}),
     profiles: {
       list: () => ipcRenderer.invoke("orrery:profiles.list") as Promise<RemoteProfileView[]>,
       save: (input) => ipcRenderer.invoke("orrery:profiles.save", input) as Promise<ProfileResult<RemoteProfileView>>,
@@ -488,6 +505,7 @@ const bridge: OrreryBridge = {
     ping: (params) => call("orrery:agents.ping", params),
     detect: (params = {}) => call("orrery:agents.detect", params),
   },
+  hostResources: { read: (params) => call("orrery:operator.hostResources", params) },
   scopedPermissions: { call: (method, params) => call("orrery:scopedPermissions", { method, params }) },
   templates: {
     call: (method, params) => call("orrery:templates", { method, params }),
