@@ -505,6 +505,7 @@ const bridge: OrreryBridge = {
     ping: (params) => call("orrery:agents.ping", params),
     detect: (params = {}) => call("orrery:agents.detect", params),
   },
+  hostResources: { read: (params) => call("orrery:operator.hostResources", params) },
   scopedPermissions: { call: (method, params) => call("orrery:scopedPermissions", { method, params }) },
   templates: {
     call: (method, params) => call("orrery:templates", { method, params }),

@@ -188,3 +188,25 @@
   min-width: 0;
   color: var(--ink-tertiary);
 }
+
+/* ---------- the focused machine's resources (#492) ---------- */
+
+/* type: body. A column wide enough for the longest label ("Workspace disk"), so values align. */
+.orrery-machine__resource-label {
+  flex: none;
+  width: 16ch;
+}
+/* type: caption. A reading the daemon has no current value for reads quieter than one it has. */
+.orrery-machine__unknown {
+  color: var(--ink-tertiary);
+}
+/* type: caption. The shared advisory warnings: prose, so they wrap; at most twelve. */
+.orrery-machine__warnings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-primary);
+}
