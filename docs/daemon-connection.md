@@ -186,7 +186,9 @@ and never sees an owner profile. A profile in both files is a client: owner is g
 when you choose it and withdrawn first when you change it back, so an interrupted save never
 leaves an owner sign-in you did not choose, and a profile an older app made under the same id
 is never taken for the owner one. A credential issued under the record name the profile no
-longer uses is revoked on its next connect.
+longer uses is revoked on its next connect. While `profiles.json` is missing or cannot be read,
+owner profiles are not offered at all, and no profile can be changed until both files read
+again.
 
 The principal names this installation of the app, which owns the runs it starts: the
 host name for people reading `orrery auth list`, plus an installation id made once and kept

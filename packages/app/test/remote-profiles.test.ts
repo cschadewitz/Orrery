@@ -1218,6 +1218,52 @@ describe("automatic sign-in (#875)", () => {
       expect(server.credentials.get(owner)!.revoked).toBe(true);
     });
 
+    it.each([
+      ["unreadable", (file: string) => writeFileSync(file, "{ not json")],
+      ["invalid", (file: string) => writeFileSync(file, JSON.stringify({ version: 2, profiles: [] }))],
+      ["missing", (file: string) => rmSync(file)],
+    ] as const)("fails closed when an interrupted downgrade leaves the profile list %s", async (_kind, spoil) => {
+      const { dir, profiles, server } = store();
+      profiles.save({ name: "Lab", destination: "lab", owner: true });
+      profiles.save({ name: "Build", destination: "build" });
+      await (await profiles.open("lab")).release();
+      const ownerSlot = server.live();
+      let interrupt = false;
+      const interrupted = reopen(dir, server, {
+        beforeProfilesWrite: (file) => {
+          if (interrupt && file === "owner-profiles") throw new Error("power cut");
+        },
+      });
+      interrupt = true;
+      expect(() => interrupted.save({ id: "lab", name: "Lab", destination: "lab" })).toThrow("power cut");
+      // The list that says "lab" is a client again is lost.
+      spoil(join(dir, "profiles.json"));
+      const inventories = () =>
+        ["profiles.json", "owner-profiles.json"].map((f) =>
+          existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8") : undefined,
+        );
+      const kept = inventories();
+
+      const back = reopen(dir, server);
+      // The owner profile is not offered, so nothing signs in with or issues an owner credential.
+      expect(back.list().map((p) => p.id)).not.toContain("lab");
+      await expect(back.open("lab")).rejects.toThrow();
+      expect(server.live()).toEqual(ownerSlot);
+      // Nothing rewrites the inventories from what could be read.
+      expect(() => back.save({ name: "Spare", destination: "spare" })).toThrow("could not be read");
+      expect(inventories()).toEqual(kept);
+    });
+
+    it("changes no profile while the owner list cannot be read", async () => {
+      const { dir, profiles, server } = store();
+      profiles.save({ name: "Lab", destination: "lab", owner: true });
+      writeFileSync(join(dir, "owner-profiles.json"), "{ not json");
+      const back = reopen(dir, server);
+      expect(back.list()).toEqual([]);
+      expect(() => back.save({ name: "Spare", destination: "spare" })).toThrow("could not be read");
+      expect(readFileSync(join(dir, "owner-profiles.json"), "utf8")).toBe("{ not json");
+    });
+
     it("grants owner last: an interrupted Client to Owner save is still a client", async () => {
       const { dir, server } = store();
       let writes = 0;

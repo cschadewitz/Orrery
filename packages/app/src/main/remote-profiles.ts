@@ -597,15 +597,23 @@ export class RemoteProfiles {
   private get ownerFile(): string {
     return join(this.deps.dir, "owner-profiles.json");
   }
-  private ownerProfiles(): { profiles: ConnectionProfile[]; order: string[] } {
+  /** The owner profiles; `readable` false when the file exists but cannot be read or is invalid. */
+  private ownerProfiles(): { profiles: ConnectionProfile[]; order: string[]; readable: boolean } {
+    let text: string;
     try {
-      const parsed = OwnerProfilesFileSchema.safeParse(JSON.parse(readFileSync(this.ownerFile, "utf8")));
-      if (parsed.success) return parsed.data;
-      console.warn("Ignoring invalid owner profiles");
-    } catch {
-      // None yet.
+      text = readFileSync(this.ownerFile, "utf8");
+    } catch (error) {
+      // None yet is certain; anything else is not.
+      return { profiles: [], order: [], readable: (error as NodeJS.ErrnoException).code === "ENOENT" };
     }
-    return { profiles: [], order: [] };
+    try {
+      const parsed = OwnerProfilesFileSchema.safeParse(JSON.parse(text));
+      if (parsed.success) return { ...parsed.data, readable: true };
+    } catch {
+      // Invalid below.
+    }
+    console.warn("Ignoring invalid owner profiles");
+    return { profiles: [], order: [], readable: false };
   }
 
   /** The key the profile's credential record is kept under: its own id, or its owner key. */
@@ -705,9 +713,16 @@ export class RemoteProfiles {
 
   /** Every profile the person sees: the version-1 list, then the owner ones it does not hold. */
   private read(): ConnectionProfile[] {
-    const plain = this.readPlain();
+    const { profiles: plain, readable } = this.readPlain();
     const ids = new Set(plain.map((profile) => profile.id));
     const owner = this.ownerProfiles();
+    // An owner profile is the owner only when the version-1 list is known not to hold it: with
+    // that list missing or unreadable, an interrupted change back to a client cannot be ruled
+    // out, so the owner profiles are not offered at all (fail closed) until it can be read.
+    if (!readable && owner.profiles.length) {
+      console.warn("Not offering owner profiles: the profile list could not be read");
+      return plain;
+    }
     // In both files: a client. Owner is never inferred from a profile that matches.
     const owners = owner.profiles
       .filter((profile) => !ids.has(profile.id))
@@ -720,22 +735,27 @@ export class RemoteProfiles {
       .map(({ profile }) => profile);
   }
 
-  private readPlain(): ConnectionProfile[] {
+  /**
+   * The version-1 list, and whether it was read: `readable` is false for a file that is
+   * missing, cannot be read or is invalid, which is never the same as an empty list (#1740).
+   */
+  private readPlain(): { profiles: ConnectionProfile[]; readable: boolean } {
     let text: string;
     try {
       text = readFileSync(this.file, "utf8");
     } catch {
-      return [];
+      return { profiles: [], readable: false };
     }
     try {
       const parsed = ProfilesFileSchema.safeParse(JSON.parse(text));
       // `owner` is never written here; one found here is not a choice anyone made.
-      if (parsed.success) return parsed.data.profiles.map(({ owner: _owner, ...profile }) => profile);
+      if (parsed.success)
+        return { profiles: parsed.data.profiles.map(({ owner: _owner, ...profile }) => profile), readable: true };
     } catch {
       // Fall through: an unreadable file is no profiles, never a crash.
     }
     console.warn("Ignoring invalid remote daemon profiles");
-    return [];
+    return { profiles: [], readable: false };
   }
 
   /**
@@ -749,8 +769,16 @@ export class RemoteProfiles {
    */
   private write(profiles: ConnectionProfile[]): void {
     mkdirSync(this.deps.dir, { recursive: true });
-    const before = new Set(this.readPlain().map((profile) => profile.id));
-    const wasOwner = new Set(this.ownerProfiles().profiles.map((profile) => profile.id));
+    const current = this.readPlain();
+    const ownerNow = this.ownerProfiles();
+    // Never rewrite the inventories from a partial read: the list the person saw left out
+    // whatever could not be read, and writing it would drop it, or bring an owner one back.
+    if (!ownerNow.readable || (!current.readable && ownerNow.profiles.length))
+      throw new ConnectionRefusal(
+        `The SSH profile list could not be read, so profiles cannot be changed until it can. Check profiles.json and owner-profiles.json in ${this.deps.dir}.`,
+      );
+    const before = new Set(current.profiles.map((profile) => profile.id));
+    const wasOwner = new Set(ownerNow.profiles.map((profile) => profile.id));
     const plain = profiles.filter((profile) => !profile.owner);
     const owners = profiles.filter((profile) => profile.owner).map(({ owner: _owner, ...profile }) => profile);
     const becoming = owners.filter((profile) => !wasOwner.has(profile.id) || before.has(profile.id));
