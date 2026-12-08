@@ -19,6 +19,8 @@
  * - with the flag off, no brief and no memory tools reach the model (#1396, #1398);
  * - `memory_search` finds an in-scope note the brief left out, and never a private note; another
  *   principal's session gets the owner's own note neither in its brief nor by search (#1398);
+ * - the same person, after the workspace's repository changes from A to B, gets B's notes and none
+ *   of A's, in the brief and by search alike (#1396, #1398);
  * - a session Orrery does not relay MCP servers to (no native tool hook) still gets the brief and
  *   is offered no memory tools (#1398);
  * - `memory_mark` lands on the run's event log with its step and does not become a note; marks
@@ -35,10 +37,11 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, unlinkSync } from "node:fs";
 import { once } from "node:events";
-import { mkdir, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PROTOCOL_VERSION } from "@orrery/protocol";
@@ -432,6 +435,10 @@ async function startDaemon(opts: {
   live?: boolean;
   flag: boolean;
   prompt: string;
+  /** The repository the workspace's configuration names (`memory.repo`), if any. */
+  repo?: string;
+  /** A stopped daemon's store to start from: its journals and workspace identity, not its config. */
+  from?: string;
 }): Promise<TestDaemon> {
   const agentEnv = {
     ANTHROPIC_BASE_URL: opts.modelUrl,
@@ -453,8 +460,10 @@ async function startDaemon(opts: {
     name: opts.name,
     env: opts.flag ? { ORRERY_INCUBATING: "project-memory" } : {},
     prepare: async (dir) => {
+      if (opts.from)
+        await cp(opts.from, dir, { recursive: true, filter: (src) => !src.endsWith("orrery.config.yaml") });
       const wf = join(dir, "workflows");
-      await mkdir(wf);
+      await mkdir(wf, { recursive: true });
       await writeFile(join(wf, "hooked.yaml"), workflowYaml("hooked", "claude", opts.prompt));
       await writeFile(join(wf, "plain.yaml"), workflowYaml("plain", "claude-plain", opts.prompt));
       await writeFile(join(wf, "defaulted.yaml"), workflowYaml("defaulted", "claude-default", opts.prompt));
@@ -487,7 +496,7 @@ async function startDaemon(opts: {
             },
           ],
           // The pinned core fits; the search-only note, which is long, does not.
-          memory: { search: true, marks: true, briefTokens: 120 },
+          memory: { search: true, marks: true, briefTokens: 120, ...(opts.repo ? { repo: opts.repo } : {}) },
         }),
       );
     },
@@ -701,6 +710,91 @@ describe.skipIf(ADAPTER === undefined || LIVE_KEY !== undefined)(
       expect(all).toContain(PINNED);
       expect(all).toContain(SEARCH_ONLY);
     }, 300_000);
+
+    it("gives the same person repo B's notes and none of repo A's after the workspace moves from A to B", async () => {
+      const REPO_A = "https://github.com/acme/memory-repo-a";
+      const REPO_B = "https://github.com/acme/memory-repo-b";
+      const A_PINNED = `repo-a-pinned-${tag}`;
+      const A_SEARCH = `repo-a-searchable-${tag}`;
+      const B_PINNED = `repo-b-pinned-${tag}`;
+      const B_SEARCH = `repo-b-searchable-${tag}`;
+      const filler = "This note is long on purpose so that it cannot fit the brief's budget. ".repeat(8);
+      let repos = await startDaemon({
+        name: "memory-repos",
+        modelUrl: model.url,
+        flag: true,
+        prompt: PROMPT,
+        repo: REPO_A,
+      });
+      try {
+        // Both repositories' notes, written by the same person (the daemon's owner), each while the
+        // workspace names that repository: one pinned for the brief, one too long for it.
+        const write = async (pinned: string, searchable: string) => {
+          const add = async (text: string) =>
+            (
+              (await call(repos, "memory.add", { kind: "convention", text, place: "repo", visibility: "shareable" }))
+                .entry as { id: string }
+            ).id;
+          await call(repos, "memory.pin", { id: await add(`The repository's deploy train is ${pinned}.`) });
+          await add(`The repository's release codename is ${searchable}. ${filler}`);
+        };
+        await write(A_PINNED, A_SEARCH);
+        const search = { tool: SEARCH, input: { query: "repository release codename deploy train" } };
+
+        // In repo A: A's pinned note is in the brief and search finds A's long note.
+        model.exchanges.length = 0;
+        model.script.splice(0, model.script.length, search, { text: "done" });
+        const inA = await run(repos, "hooked");
+        expect((inA.view.run as { status: string }).status, JSON.stringify(inA.view.run)).toBe("succeeded");
+        expect(briefIn(taskBlock(model.exchanges))).toContain(A_PINNED);
+        const mainA = model.exchanges.filter((e) => isMain(e.request));
+        expect(JSON.stringify(mainA[1]!.request.messages.at(-1))).toContain(A_SEARCH);
+
+        // The owner moves the workspace to repo B. A change to `memory` takes a restart, so the
+        // daemon stops and starts again on the same store (the same workspace, the same owner)
+        // with its configuration naming B.
+        const kept = await mkdtemp(join(tmpdir(), "orrery-memory-repos-"));
+        await cp(repos.dir, kept, { recursive: true });
+        await repos.close();
+        repos = await startDaemon({
+          name: "memory-repos-b",
+          modelUrl: model.url,
+          flag: true,
+          prompt: PROMPT,
+          repo: REPO_B,
+          from: kept,
+        });
+        await rm(kept, { recursive: true, force: true });
+        await write(B_PINNED, B_SEARCH);
+
+        // In repo B, the same person: B's notes by brief and by search, and none of A's by any route.
+        model.exchanges.length = 0;
+        model.script.splice(0, model.script.length, search, { text: "done" });
+        const inB = await run(repos, "hooked");
+        expect((inB.view.run as { status: string }).status, JSON.stringify(inB.view.run)).toBe("succeeded");
+        const brief = briefIn(taskBlock(model.exchanges));
+        expect(brief).toContain(B_PINNED);
+        expect(brief).not.toContain(A_PINNED);
+        const mainB = model.exchanges.filter((e) => isMain(e.request));
+        const found = JSON.stringify(mainB[1]!.request.messages.at(-1));
+        expect(found).toContain(B_SEARCH);
+        expect(found).not.toContain(A_SEARCH);
+        const all = everything(model.exchanges);
+        expect(all).not.toContain(A_PINNED);
+        expect(all).not.toContain(A_SEARCH);
+        // A's notes are still kept: they are out of B's scope, not gone.
+        const list = (await call(repos, "memory.list", {})) as {
+          entries: { text: string; place: { workspace?: string; repo?: string } }[];
+        };
+        const placeOf = (canary: string) => list.entries.find((e) => e.text.includes(canary))?.place;
+        expect(placeOf(A_PINNED)?.repo).toContain("memory-repo-a");
+        expect(placeOf(B_PINNED)?.repo).toContain("memory-repo-b");
+        // One workspace throughout: the restart kept its identity, so only the repository changed.
+        expect(placeOf(B_PINNED)?.workspace).toBe(placeOf(A_PINNED)?.workspace);
+      } finally {
+        await repos.close();
+      }
+    }, 600_000);
 
     it("gives the brief to a session Orrery does not relay MCP servers to, with no memory tools", async () => {
       model.exchanges.length = 0;
