@@ -154,6 +154,17 @@ export function describeError(e: unknown): {
   return { code: "INTERNAL", message: String(e) };
 }
 
+/**
+ * describeError for a reply sent to a client (HTTP and socket refusals). Only an Error's own code
+ * and message go out; a thrown non-Error value's text is never echoed, only its kind. Steps and
+ * events keep using describeError, which keeps a provider's non-Error text for the person.
+ */
+export function describeErrorForClient(e: unknown): ReturnType<typeof describeError> {
+  if (e instanceof OrreryError) return e.toJSON();
+  if (e instanceof Error) return { code: "INTERNAL", message: e.message };
+  return { code: "INTERNAL", message: `Unexpected ${typeof e} thrown` };
+}
+
 /** Shared retry refusals contain no key or command material. */
 export const admissionRetryFaults = {
   conflict: () => new OrreryError("RETRY_CONFLICT", "Retry key is already bound to a different command"),

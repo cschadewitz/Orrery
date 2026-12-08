@@ -400,3 +400,26 @@ export class HostResourceCollector {
     return checked;
   }
 }
+
+/**
+ * The daemon's production host-resource mount (#490): one collector per daemon process, read
+ * only on demand through `operator.hostResources`. Storage roles are the daemon's own store,
+ * the workspace it serves and the OS temp directory, fixed here at startup; no caller names a
+ * path. Workstream summaries are not supplied yet, so a reader holding `runs.read` gets
+ * `unavailable/scope-unverified`, never a count.
+ */
+export function daemonHostResourceSource(options: {
+  daemonInstanceId: string;
+  storeDir: string;
+  workspaceDir: string;
+  tempDir: string;
+}): { source: { snapshot(this: void, signal: AbortSignal): Promise<string> }; close(this: void): void } {
+  const collector = new HostResourceCollector({
+    daemonInstanceId: options.daemonInstanceId,
+    storagePaths: { store: options.storeDir, workspace: options.workspaceDir, temp: options.tempDir },
+  });
+  return {
+    source: { snapshot: async () => JSON.stringify(await collector.snapshot()) },
+    close: () => collector.close(),
+  };
+}

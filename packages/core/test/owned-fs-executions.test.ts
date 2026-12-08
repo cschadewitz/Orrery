@@ -1,6 +1,6 @@
 /** Reading Orrery's own file executor's record (#703). */
 import { describe, expect, it } from "vitest";
-import { ownedFsExecutions, type OrreryEvent } from "../src/index.js";
+import { ownedFsExecutions, ownedFsIoProvesTarget, type OrreryEvent } from "../src/index.js";
 
 let seq = 0;
 const ev = (type: string, payload: Record<string, unknown>): OrreryEvent =>
@@ -66,5 +66,13 @@ describe("ownedFsExecutions", () => {
       completed("b", "completed", { turnId: "other" }),
     ]);
     expect(ops.map((o) => o.state)).toEqual(["execution-unknown", "execution-unknown"]);
+  });
+});
+
+describe("which recorded I/O proves it reached the authorized file (#1032)", () => {
+  it("counts only bound I/O: compatibility and remote unbound I/O are best effort, never proof", () => {
+    expect(ownedFsIoProvesTarget("bound")).toBe(true);
+    expect(ownedFsIoProvesTarget("compatibility")).toBe(false);
+    expect(ownedFsIoProvesTarget("unbound")).toBe(false);
   });
 });

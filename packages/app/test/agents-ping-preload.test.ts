@@ -76,3 +76,15 @@ it("sends agents.detect on its own channel and lets main answer it, also during 
   const drain = /const drainCompletionChannels = new Set\(\[([\s\S]*?)\]\);/.exec(main)?.[1] ?? "";
   expect(drain).toContain('"orrery:agents.detect"');
 });
+
+it("reads host resources on their own channel with the target, also during a drain (#492)", async () => {
+  const { bridge, invoke } = preload();
+  const target = { workspaceId: "w", instanceId: "i" };
+  invoke.mockResolvedValueOnce({ ok: false, error: { code: "AUTH_FORBIDDEN", message: "no" } });
+  await bridge.hostResources!.read({ target });
+  expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orrery:operator.hostResources", { target }]);
+  const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
+  expect(main).toMatch(/handle\("orrery:operator\.hostResources",[\s\S]*?client\(\)\.operatorHostResources\(params\)/);
+  const drain = /const drainCompletionChannels = new Set\(\[([\s\S]*?)\]\);/.exec(main)?.[1] ?? "";
+  expect(drain).toContain('"orrery:operator.hostResources"');
+});

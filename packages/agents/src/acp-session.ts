@@ -9,7 +9,7 @@
  * Orrery's own files are refused to both, ahead of any rule (`protectedPaths`, C4-01).
  */
 import type { AgentUsageLimits } from "./hosts/registry.js";
-import { isAbsolute, relative } from "node:path";
+import { isAbsolute, posix, relative } from "node:path";
 import { randomUUID } from "node:crypto";
 import * as acp from "@agentclientprotocol/sdk";
 import {
@@ -48,6 +48,7 @@ import {
   resolveOwnedFsTarget,
   stricterExplanation,
   type FsAccess,
+  type OwnedFsTarget,
 } from "./owned-fs-gate.js";
 import { judgedAllowStillHolds, judgedEditAdvice, judgedLane, judgedMcpLane } from "./judged-lane.js";
 import {
@@ -74,7 +75,7 @@ import { claudeSdkNotAcp, claudeSdkRequested } from "./claude-sdk/launch.js";
 import { codexExecGateRefused } from "./codex-exec-gate-session.js";
 import { codexAppServerRefused } from "./codex-app-server.js";
 import { normalizeConfigOption, normalizeSessionConfig } from "./config-options.js";
-import { isHostFileMissing, type AgentHost, type AgentProcessHandle } from "./host.js";
+import { isHostFileMissing, type AgentHost, type AgentProcessHandle, type RemoteOwnedFs } from "./host.js";
 import {
   decidePermission,
   explainPermission,
@@ -429,9 +430,13 @@ export interface FsAuthorizationRecord {
 
 /**
  * How Orrery carries out an `fs/*` operation (#703): `bound` to the checked file or directory
- * (local), `compatibility` for a new file the strict path cannot bind (best effort, outside the
- * identity-bound guarantee, #1034), `unbound` on a remote host, whose paths are compared as
- * written (#1032).
+ * (local), `compatibility` for a new file the strict path cannot bind: one whose directories
+ * must be made first, and on macOS and Windows without the native addon any new file (best
+ * effort, outside the identity-bound guarantee, #1034), `unbound` on a remote host without the
+ * `python3` helper: resolved and contained on the host over SFTP, but not bound to a file's
+ * identity, or compared as written on a host with no SFTP subsystem (#1032). A remote host whose
+ * helper runs is `bound`, as a local one, except a new file whose directories must be made first
+ * (`unbound`).
  */
 export type FsIoMode = "bound" | "compatibility" | "unbound";
 
@@ -844,7 +849,7 @@ async function openPlanned(
   const executeOwnedFs = async <T>(
     path: string,
     access: FsAccess,
-    target: { io: string; mode: FsIoMode; unchanged: () => void },
+    target: { io: string; mode: FsIoMode; unchanged: () => void | Promise<void> },
     authorized: FsAuthorization,
     io: (file: string) => Promise<T>,
   ): Promise<T> => {
@@ -899,7 +904,7 @@ async function openPlanned(
     }
     if (!authorized.stillAllowed(current)) return refusedNow("not allowed now: the policy changed before the file I/O");
     try {
-      target.unchanged();
+      await target.unchanged();
     } catch (error) {
       await outcome("not-dispatched");
       throw error;
@@ -1139,30 +1144,81 @@ async function openPlanned(
   };
 
   /**
-   * Where a local `fs/*` request really lands (#703): links followed, and inside a session
-   * root once they are. A remote host's paths are compared as written. The returned check
-   * runs in the dispatch step and refuses when the path no longer resolves to the same file.
+   * Where an `fs/*` request really lands (#703): links followed, and inside a session root once
+   * they are. On a remote host that is resolved on the host itself, over SFTP (#1032), and the
+   * I/O is checked there but not bound to the file's identity; a remote host that cannot
+   * resolve it (no SFTP subsystem) has its path used as written. The returned check runs in the
+   * dispatch step and refuses when the path no longer resolves to the same file.
    */
   const localHost = opts.host.spec.type === "local";
-  const ownedTarget = (
+  const refuseTarget = (path: string, target: OwnedFsTarget): never => {
+    if (target.ok) throw new Error("not a refusal");
+    throw acp.RequestError.invalidParams({
+      path,
+      reason:
+        target.reason === "outside" ? "outside session roots once links are followed" : "the path cannot be resolved",
+    });
+  };
+  const ownedTarget = async (
     path: string,
     access: FsAccess,
-  ): {
+  ): Promise<{
     io: string;
     resolved?: string;
     binding?: OwnedFsBinding;
+    /** The host-side checks of a remote host (#1032), when it resolved the path itself. */
+    remote?: RemoteOwnedFs;
+    /** What the remote host's helper bound the I/O to (#1032): it then goes through `remote.*Bound`. */
+    remoteBinding?: OwnedFsBinding;
     /** How the I/O is carried out, decided before it is authorized and recorded with it. */
     mode: FsIoMode;
-    unchanged: () => void;
-  } => {
-    if (!localHost) return { io: path, mode: "unbound", unchanged: () => undefined };
+    unchanged: () => void | Promise<void>;
+  }> => {
+    if (!localHost) {
+      const remote = opts.host.fs.remoteOwned;
+      const target = remote ? await remote.resolve(path, roots) : undefined;
+      if (!remote || target === undefined) return { io: path, mode: "unbound", unchanged: () => undefined };
+      if (!target.ok) return refuseTarget(path, target);
+      if (target.bound) {
+        // The host's helper resolved it: bound to the file, or the directory it is created
+        // under, by identity on the host, as on a local host. A new file whose directories must
+        // be made first is still created by the helper, through descriptors from the checked
+        // directory, but the directories it makes are checked only for type and device, which
+        // does not show the tree stayed inside the roots: that I/O is recorded `unbound`, never
+        // as proof of containment (#1032 review).
+        const binding = target.bound.binding;
+        if (!binding || !remote.stillBound || !remote.readBound || !remote.writeBound)
+          throw acp.RequestError.invalidParams({
+            path,
+            reason: "not an ordinary file, or the file's identity cannot be established",
+          });
+        const stillBound = remote.stillBound.bind(remote);
+        return {
+          io: target.io,
+          resolved: target.asWritten,
+          remote,
+          remoteBinding: binding,
+          mode: binding.exists || posix.dirname(binding.io) === binding.anchor ? "bound" : "unbound",
+          unchanged: async () => {
+            if (!(await stillBound(path, binding)))
+              throw acp.RequestError.invalidParams({ path, reason: "the path changed before the file I/O started" });
+          },
+        };
+      }
+      return {
+        io: target.io,
+        resolved: target.asWritten,
+        remote,
+        mode: "unbound",
+        unchanged: async () => {
+          const again = await remote.resolve(path, roots);
+          if (again !== undefined && (!again.ok || again.io !== target.io))
+            throw acp.RequestError.invalidParams({ path, reason: "the path changed before the file I/O started" });
+        },
+      };
+    }
     const target = resolveOwnedFsTarget(path, roots);
-    if (!target.ok)
-      throw acp.RequestError.invalidParams({
-        path,
-        reason:
-          target.reason === "outside" ? "outside session roots once links are followed" : "the path cannot be resolved",
-      });
+    if (!target.ok) return refuseTarget(path, target);
     // The file it reaches, or the directory it would be created under, by identity: a path
     // string alone does not show the object behind it stayed the same (#703 review).
     if (!opts.host.fs.bound)
@@ -1290,14 +1346,18 @@ async function openPlanned(
         throw acp.RequestError.invalidParams({ path, reason: "not this session" });
       if (!withinRoots(path, roots)) throw acp.RequestError.invalidParams({ path, reason: "outside session roots" });
       refuseProtected(path, "read");
-      const target = ownedTarget(path, "read");
+      const target = await ownedTarget(path, "read");
       const authorized = await authorizeFs(path, "read", target.resolved, target.binding);
       let content: string;
       try {
         content = await executeOwnedFs(path, "read", target, authorized, (file) =>
           target.binding
             ? bound().read(target.binding, authorized.decision === "judged" ? { singleLink: true } : undefined)
-            : opts.host.fs.readFile(file),
+            : target.remote
+              ? target.remoteBinding
+                ? target.remote.readBound!(target.remoteBinding)
+                : target.remote.read(file)
+              : opts.host.fs.readFile(file),
         );
       } catch (e) {
         // A missing file is an answer, not a failure: agents (Gemini CLI among them) find out
@@ -1324,11 +1384,15 @@ async function openPlanned(
         throw acp.RequestError.invalidParams({ path, reason: "not this session" });
       if (!withinRoots(path, roots)) throw acp.RequestError.invalidParams({ path, reason: "outside session roots" });
       refuseProtected(path, "write");
-      const target = ownedTarget(path, "write");
+      const target = await ownedTarget(path, "write");
       const authorized = await authorizeFs(path, "write", target.resolved);
       await executeOwnedFs(path, "write", target, authorized, (file) =>
         !target.binding
-          ? opts.host.fs.writeFile(file, content)
+          ? target.remote
+            ? target.remoteBinding
+              ? target.remote.writeBound!(target.remoteBinding, content)
+              : target.remote.write(file, content)
+            : opts.host.fs.writeFile(file, content)
           : target.mode === "compatibility"
             ? bound().writeCompatibility(target.binding, content)
             : bound().write(target.binding, content),

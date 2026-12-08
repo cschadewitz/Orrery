@@ -45,7 +45,8 @@ it before updating the app so the existing updater can check its active work.
 
 Credentials remain main-process-only. A URL connection uses the existing
 `ORRERY_DAEMON_TOKEN_FILE` (or `ORRERY_DAEMON_TOKEN`) setup from
-[daemon security](daemon-security.md); an SSH profile uses its keychain slot.
+[daemon security](daemon-security.md), or the saved HTTPS connection with the same URL
+(below); an SSH profile uses its keychain slot.
 Ordinary app preferences contain only the endpoint. URLs reject user information,
 query strings and fragments. Remote targets require an explicit credential and
 HTTPS; redirects are refused. Automatically discovered local-owner credentials
@@ -56,6 +57,28 @@ not itself replace a run's execution actor. A new local ACP submission intent ca
 its existing same-principal credential; historical daemon execution instead uses the
 explicit current-authority `runs.resume` boundary documented in
 [live input continuity](live-input-continuity.md#expiration-reconnect-and-other-processes).
+
+## Saved HTTPS connections (#1646)
+
+With the experimental `tailnet-hosts` flag on, the connection dialog also lists saved HTTPS
+connections: a name and a daemon's `https://` URL, for example a Linux host's tailnet ingress
+behind `tailscale serve` ([multi-machine](MULTI-MACHINE.md#reaching-a-linux-host-without-ssh-https-ingress)),
+plus a credential issued for this computer on the host with
+`orrery auth issue <principal> --preset client`. Save the printed credential to a file and use
+**Import credential…**: main reads the file through its own picker and seals the credential with
+the system keychain, exactly like a profile's (on Linux the keyring must be a real one, never
+`basic_text`). The renderer sees only whether a credential is saved.
+
+Connecting is an ordinary URL connection, saved as the app's `daemonUrl` preference. Main gives
+the client the sealed credential only when the URL is exactly a saved connection's endpoint;
+any other URL keeps the environment sources above, and `ORRERY_DAEMON_URL` never gets a saved
+credential. Only `https://` URLs can be saved. Changing a saved connection's URL forgets its
+credential, because the old host issued it. A connection that is in use cannot be edited to
+another URL, removed, or have its credential replaced or forgotten; an import started before a
+change is refused. Removing a connection deletes the sealed credential on this computer only:
+revoke it on the host with `orrery auth revoke`. Saved connections live in
+`<userData>/https-daemons/` (`connections.json`, `credentials/`). The Machines surface does not
+watch them yet.
 
 ## SSH connection profiles (#874)
 
