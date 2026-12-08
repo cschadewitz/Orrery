@@ -115,7 +115,11 @@ export async function startVm({
   });
   if (data) {
     args.push("-blockdev", JSON.stringify(data.blockdev));
-    args.push("-device", "nvme,serial=orrerydata,drive=data");
+    // SATA, not NVMe: QEMU's NVMe device advertises a volatile write cache but ignores the FUA bit
+    // (hw/nvme/ctrl.c), so Windows' write-through log writes would reach the logged disk as plain
+    // cached writes and the replay could drop them, a state no FUA-honouring drive can leave.
+    // QEMU's AHCI disk offers no FUA, so Windows makes every write-through durable by a flush.
+    args.push("-device", "ide-hd,drive=data,bus=ide.1,serial=orrerydata");
   }
   log(`starting ${name}`);
   const child = spawn("qemu-system-x86_64", args, { stdio: ["ignore", "inherit", "inherit"] });

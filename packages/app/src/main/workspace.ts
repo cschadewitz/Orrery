@@ -147,6 +147,13 @@ export interface WorkspaceDeps {
   savedProfile?: string | undefined;
   /** Open a profile's tunnel and credential. Absent: profiles are refused. */
   openProfile?: (id: string) => Promise<ProfileLease>;
+  /**
+   * The credential a saved HTTPS connection (#1646) holds for exactly this URL, read before the
+   * client exists. `undefined`: none, and the URL keeps its usual credential sources.
+   */
+  urlCredential?: (url: string) => Promise<DaemonTokenSource | undefined>;
+  /** `savedUrl` is a saved HTTPS connection with a credential: inert until the first connect reads it. */
+  savedUrlHasCredential?: boolean;
   onTarget?: (target: DaemonTargetSnapshot) => void;
   /** The parked bundled daemon changed (#882): started being, or stopped being, parked. */
   onParked?: (parked: ParkedBundled | undefined) => void;
@@ -1025,7 +1032,11 @@ export class Workspace {
         bundled: Boolean(daemon),
         ...(daemon?.tokenFile ? { tokenFile: daemon.tokenFile } : {}),
       });
-    } else client = this.deps.client(url, { workspace: path, bundled: false });
+    } else {
+      const auth = source === "saved" ? await this.deps.urlCredential?.(url) : undefined;
+      if (this.closed) throw new Error("Workspace closed");
+      client = this.deps.client(url, { workspace: path, bundled: false, ...(auth ? { auth } : {}) });
+    }
     return {
       client,
       check: () => {
@@ -1217,6 +1228,16 @@ export class Workspace {
     } finally {
       attempt.busy = false;
     }
+  }
+
+  /**
+   * The handoff this update attempt published (#897), for the go-back record (#995): only for the
+   * exact token, and only once the handoff happened.
+   */
+  updateHandoff(token: string): { reservationId: string; claimHash: string } | undefined {
+    const attempt = this.windowsUpdate;
+    if (!attempt || attempt.token !== token || !attempt.handedOff) return undefined;
+    return { reservationId: attempt.handedOff.reservationId, claimHash: attempt.handedOff.claimHash };
   }
 
   /**
@@ -1440,8 +1461,11 @@ export class Workspace {
     this.source = deps.explicitUrl ? "env" : this.hasSavedTarget() ? "saved" : "development";
     this.target = { path: deps.defaultPath() ?? "", readOnly: false, source: deps.explicitUrl ? "env" : "default" };
     // A saved profile has no URL until its tunnel opens in the first switch: inert until then.
+    // So is a saved HTTPS connection (#1646), whose credential is read there too.
     const initial =
-      deps.explicitUrl ?? deps.savedUrl ?? (this.savedProfile || !this.target.path ? "" : deps.defaultUrl);
+      deps.explicitUrl ??
+      (deps.savedUrl && deps.savedUrlHasCredential ? "" : deps.savedUrl) ??
+      (this.savedProfile || !this.target.path ? "" : deps.defaultUrl);
     this.clientNow = deps.client(initial, {
       workspace: this.target.path,
       bundled: false,
@@ -1675,12 +1699,21 @@ export class Workspace {
       }
     }
 
+    // A saved URL with a saved HTTPS connection's credential (#1646); never the environment's URL.
+    let urlAuth: DaemonTokenSource | undefined;
+    if (!lease && !this.daemon && !this.deps.explicitUrl && this.savedUrl && url === this.savedUrl)
+      try {
+        urlAuth = await this.deps.urlCredential?.(url);
+      } catch (e) {
+        this.deps.onError?.("the saved HTTPS connection's credential could not be read", e);
+      }
     if (this.closed) return;
     this.clientNow = this.deps.client(url, {
       workspace: target.path,
       bundled: this.daemon !== undefined,
       ...(this.daemon?.tokenFile ? { tokenFile: this.daemon.tokenFile } : {}),
       ...(lease ? { auth: lease.auth, transport: lease.transport } : {}),
+      ...(urlAuth ? { auth: urlAuth } : {}),
     });
     this.adoptLease(lease);
     this.source = target.readOnly

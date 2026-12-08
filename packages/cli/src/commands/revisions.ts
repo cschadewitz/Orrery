@@ -86,6 +86,7 @@ function refusal(error: ProtocolError, secrets: readonly string[]): never {
     case "PROTOCOL_MESSAGE":
       throw new ProtocolFault(error.code, "Daemon refused the revision operation", safeDetails);
     case "RETRY_CONFLICT":
+    case "RETRY_EXPIRED":
     case "RETRY_LIMIT":
     case "REVISION_STALE":
     case "RUN_STATE":

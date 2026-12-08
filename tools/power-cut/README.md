@@ -15,7 +15,9 @@ repository: no cost):
 
 ## The three boots
 
-1. **Prepare.** A fresh 1 GiB NTFS data disk on NVMe. As the standard user `orrery`, the probe
+1. **Prepare.** A fresh 1 GiB NTFS data disk on SATA (AHCI). Not NVMe: QEMU's NVMe device
+   ignores the FUA bit, so a write Windows made write-through could be replayed as lost; QEMU's
+   AHCI disk offers no FUA, so Windows flushes instead and every durability point is in the log. As the standard user `orrery`, the probe
    builds an older-format store and asks for carryover, which must be refused in that boot, with
    the two backup slots stamped with the boot's real `BootId`. The VM powers off.
 2. **Workload.** A cold start, so a real new `BootId`. Every write and flush the guest sends to the

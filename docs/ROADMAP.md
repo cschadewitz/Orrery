@@ -34,7 +34,7 @@ acceptance criterion on its issue.
 | Checkpoint recovery with side-effect review (#357) | [Recovery](recovery.md) | Multi-record recovery needs its own evidence. |
 | Opt-in owned root worktrees | [Root isolation](root-worktree-isolation.md) | Built-in local Linux host only. Shared Git metadata is not a sandbox against hostile users. |
 | Windows NSIS updates, the Linux `.deb` update notice, held Mac update and recovery | [Updating](UPDATING.md), [Linux install](INSTALL-LINUX.md) | Mac production updates are held until signed N/N+1 acceptance. Maintenance never installs packages over RPC. |
-| Advisory daemon-host resources | [Host resources](host-resources.md), [access proposal](host-resource-access-policy.md) | The normal CLI does not mount a collector or grant host telemetry. |
+| Advisory daemon-host resources | [Host resources](host-resources.md), [access policy](host-resource-access-policy.md) | `orrery serve` mounts the collector on token daemons; the owner preset holds host telemetry; workstream counts need a bounded run index. |
 | Several machines: SSH profiles, one-step server setup, watching several daemons, step delegation | [Multi-machine](MULTI-MACHINE.md), [delegation](WORKFLOWS.md#delegating-steps-to-another-daemon) | Text artifacts only; no code sync beyond an allowed `gitRef`. No placement across workers (#343), host registry (#342) or budgets (#346). |
 | Maintenance MCP contract | [Maintenance MCP](maintenance-mcp.md) | Refusal-only. No host collector, restart or management authority. |
 

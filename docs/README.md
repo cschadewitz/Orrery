@@ -50,7 +50,7 @@ the [archive](archive/README.md).
 | [Protected replay errors](protected-replay-error-contract.md) | understand how protected replay fails closed |
 | [Recovering interrupted work](recovery.md) | preview and choose resume, new run or checkpoint |
 | [Owned root worktrees](root-worktree-isolation.md) | use opt-in local Linux isolation |
-| [Host resources](host-resources.md), [access policy proposal](host-resource-access-policy.md) | understand host measurement and its limits |
+| [Host resources](host-resources.md), [access policy](host-resource-access-policy.md) | understand host measurement and its limits |
 | [MCP operator](mcp-operator.md) | let an assistant operate Orrery over MCP |
 | [MCP operator production contract](mcp-operator-production-contract.md), [acceptance](mcp-operator-production-acceptance.md) | check what the production MCP setup must prove |
 | [Maintenance MCP](maintenance-mcp.md) | understand the read-only maintenance contract |

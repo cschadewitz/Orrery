@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { Updates, UpdatePreflightRefusal, type UpdateGuards, type UpdateDriver } from "../src/main/updates.js";
+import {
+  PREPARE_GO_BACK_MS,
+  Updates,
+  UpdatePreflightRefusal,
+  type UpdateGuards,
+  type UpdateDriver,
+} from "../src/main/updates.js";
 import { isUpdateAction, prepareDrafts } from "../src/main/update-ipc.js";
 function rig() {
   const order: string[] = [];
@@ -51,6 +57,53 @@ describe("manual updates", () => {
     await failing.updates.act("restart");
     expect(failing.order).toEqual(["drafts", "admission", "stop", "install"]);
     expect(failing.guards.resume).not.toHaveBeenCalled();
+  });
+  it("prepares the go-back after the handoff and before the installer, and never blocks on it (#995)", async () => {
+    const r = rig();
+    r.guards.handOff = vi.fn(() => {
+      r.order.push("handoff");
+      return Promise.resolve();
+    });
+    r.guards.prepareGoBack = vi.fn((_token: string, from: string, to: string) => {
+      r.order.push(`go-back ${from}->${to}`);
+      return Promise.resolve();
+    });
+    await r.updates.act("check");
+    await r.updates.act("download");
+    await r.updates.act("restart");
+    expect(r.order).toEqual(["drafts", "admission", "stop", "handoff", "go-back 0.6.0->0.6.1", "install"]);
+    const failing = rig();
+    failing.guards.prepareGoBack = vi.fn(() => Promise.reject(new Error("no known-good provenance")));
+    await failing.updates.act("check");
+    await failing.updates.act("download");
+    await failing.updates.act("restart");
+    expect(failing.order).toEqual(["drafts", "admission", "stop", "install"]);
+    expect(failing.guards.resume).not.toHaveBeenCalled();
+  });
+  it("installs without a go-back when preparation hangs, and tells it to stop (#995)", async () => {
+    vi.useFakeTimers();
+    try {
+      const r = rig();
+      let seen: AbortSignal | undefined;
+      r.guards.prepareGoBack = vi.fn((_token: string, _from: string, _to: string, signal: AbortSignal) => {
+        seen = signal;
+        r.order.push("go-back");
+        return new Promise<void>(() => undefined); // never settles
+      });
+      await r.updates.act("check");
+      await r.updates.act("download");
+      const restart = r.updates.act("restart");
+      await vi.advanceTimersByTimeAsync(PREPARE_GO_BACK_MS - 1);
+      expect(r.order).toEqual(["drafts", "admission", "stop", "go-back"]);
+      expect(seen?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await restart;
+      expect(r.order).toEqual(["drafts", "admission", "stop", "go-back", "install"]);
+      expect(seen?.aborted).toBe(true);
+      expect(r.guards.resume).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it("does not download on check or install on download; stops only after guards", async () => {
     const r = rig();

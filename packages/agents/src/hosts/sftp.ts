@@ -22,13 +22,21 @@ const SSH_FXP_OPEN = 3;
 const SSH_FXP_CLOSE = 4;
 const SSH_FXP_READ = 5;
 const SSH_FXP_WRITE = 6;
+const SSH_FXP_LSTAT = 7;
 const SSH_FXP_FSTAT = 8;
+const SSH_FXP_FSETSTAT = 10;
 const SSH_FXP_MKDIR = 14;
+const SSH_FXP_REALPATH = 16;
 const SSH_FXP_STAT = 17;
+const SSH_FXP_READLINK = 19;
 const SSH_FXP_STATUS = 101;
 const SSH_FXP_HANDLE = 102;
 const SSH_FXP_DATA = 103;
+const SSH_FXP_NAME = 104;
 const SSH_FXP_ATTRS = 105;
+
+/** How many links a remote resolution follows before giving up, as the kernel's `ELOOP` does. */
+export const SFTP_MAX_LINK_HOPS = 40;
 
 export const SSH_FX_OK = 0;
 export const SSH_FX_EOF = 1;
@@ -40,6 +48,8 @@ export const SSH_FXF_READ = 0x01;
 export const SSH_FXF_WRITE = 0x02;
 export const SSH_FXF_CREAT = 0x08;
 export const SSH_FXF_TRUNC = 0x10;
+/** With CREAT: fail if the name exists, a link included (O_EXCL). */
+export const SSH_FXF_EXCL = 0x20;
 
 const ATTR_SIZE = 0x1;
 const ATTR_UIDGID = 0x2;
@@ -65,6 +75,8 @@ export const REQUEST_TIMEOUT_MS = 60_000;
 
 const S_IFMT = 0o170000;
 const S_IFDIR = 0o040000;
+const S_IFREG = 0o100000;
+const S_IFLNK = 0o120000;
 
 export interface SftpAttrs {
   size?: number;
@@ -73,6 +85,16 @@ export interface SftpAttrs {
 
 export function isDirectory(a: SftpAttrs): boolean {
   return a.permissions !== undefined && (a.permissions & S_IFMT) === S_IFDIR;
+}
+
+/** An ordinary file: not a directory, link, FIFO or device. Unknown when the server sends no mode. */
+export function isRegularFile(a: SftpAttrs): boolean {
+  return a.permissions !== undefined && (a.permissions & S_IFMT) === S_IFREG;
+}
+
+/** A symbolic link (from LSTAT). */
+export function isSymlink(a: SftpAttrs): boolean {
+  return a.permissions !== undefined && (a.permissions & S_IFMT) === S_IFLNK;
 }
 
 /** The server answered with a non-OK status. */
@@ -120,7 +142,8 @@ type Reply =
   | { type: typeof SSH_FXP_STATUS; status: number; message: string }
   | { type: typeof SSH_FXP_HANDLE; handle: Buffer }
   | { type: typeof SSH_FXP_DATA; data: Buffer }
-  | { type: typeof SSH_FXP_ATTRS; attrs: SftpAttrs };
+  | { type: typeof SSH_FXP_ATTRS; attrs: SftpAttrs }
+  | { type: typeof SSH_FXP_NAME; names: string[] };
 
 interface Pending {
   resolve(r: Reply): void;
@@ -318,6 +341,34 @@ export class SftpClient {
     throw this.unexpected(r);
   }
 
+  /** Set the size of the open file `handle` (`ftruncate`). */
+  async truncateHandle(handle: Buffer, size: number): Promise<void> {
+    this.expectOk(await this.request(SSH_FXP_FSETSTAT, (w) => w.str(handle).u32(ATTR_SIZE).u64(size)));
+  }
+
+  /** The attributes of `path` itself: a link is not followed. */
+  async lstat(path: string): Promise<SftpAttrs> {
+    const r = await this.request(SSH_FXP_LSTAT, (w) => w.str(path));
+    if (r.type === SSH_FXP_ATTRS) return r.attrs;
+    throw this.unexpected(r);
+  }
+
+  /** The server's canonical, absolute form of `path`, links followed. */
+  async realpath(path: string): Promise<string> {
+    return this.oneName(await this.request(SSH_FXP_REALPATH, (w) => w.str(path)));
+  }
+
+  /** Where the link at `path` points, as stored. */
+  async readlink(path: string): Promise<string> {
+    return this.oneName(await this.request(SSH_FXP_READLINK, (w) => w.str(path)));
+  }
+
+  private oneName(r: Reply): string {
+    if (r.type === SSH_FXP_NAME && r.names.length === 1) return r.names[0]!;
+    if (r.type === SSH_FXP_NAME) throw new SftpConnectionError(`sftp NAME reply with ${r.names.length} names`);
+    throw this.unexpected(r);
+  }
+
   async fstat(handle: Buffer): Promise<SftpAttrs> {
     const r = await this.request(SSH_FXP_FSTAT, (w) => w.str(handle));
     if (r.type === SSH_FXP_ATTRS) return r.attrs;
@@ -422,6 +473,17 @@ export class SftpClient {
         return { type, data: Buffer.from(r.bytes()) };
       case SSH_FXP_ATTRS:
         return { type, attrs: r.attrs() };
+      case SSH_FXP_NAME: {
+        const count = r.u32();
+        if (count > 1024) throw new SftpConnectionError(`sftp NAME reply with ${count} names`);
+        const names: string[] = [];
+        for (let i = 0; i < count; i++) {
+          names.push(r.str());
+          r.bytes(); // longname
+          r.attrs();
+        }
+        return { type, names };
+      }
       default:
         throw new SftpConnectionError(`unexpected sftp packet type ${type}`);
     }
@@ -462,56 +524,69 @@ async function runLanes(lanes: number, work: (stopped: () => boolean) => Promise
 export async function readAll(c: SftpClient, path: string, maxBytes = MAX_READ_BYTES): Promise<Buffer> {
   const [handle, attrs] = await Promise.all([c.open(path, SSH_FXF_READ), c.stat(path).catch((): SftpAttrs => ({}))]);
   try {
-    const hint = attrs.size !== undefined && Number.isSafeInteger(attrs.size) && attrs.size >= 0 ? attrs.size : 0;
-    if (hint > maxBytes)
-      throw new SftpStatusError(SSH_FX_FAILURE, `file is ${hint} bytes, over the ${maxBytes}-byte read limit`);
-    const slices: Buffer[][] = [];
-    let eofAt = Infinity;
-    let nextSlice = 0;
-    let probing = false;
-    let received = 0;
-    await runLanes(Math.max(1, Math.min(WINDOW, Math.ceil(hint / CHUNK) + 1)), async (stopped) => {
-      while (!stopped()) {
-        const k = nextSlice;
-        const start = k * CHUNK;
-        if (start >= eofAt) return;
-        const beyond = start >= hint;
-        if (beyond && probing) return; // another lane is already looking past the stat size
-        nextSlice++;
-        if (beyond) probing = true;
-        const parts: Buffer[] = [];
-        let got = 0;
-        while (got < CHUNK && start + got < eofAt && !stopped()) {
-          const data = await c.read(handle, start + got, CHUNK - got);
-          if (data === null || data.length === 0) {
-            eofAt = Math.min(eofAt, start + got);
-            break;
-          }
-          received += data.length;
-          if (received > maxBytes)
-            throw new SftpStatusError(SSH_FX_FAILURE, `file is over the ${maxBytes}-byte read limit`);
-          parts.push(data);
-          got += data.length;
-        }
-        slices[k] = parts;
-        if (beyond) probing = false;
-      }
-    });
-    const out: Buffer[] = [];
-    let at = 0;
-    for (let k = 0; k < slices.length && at < eofAt; k++) {
-      for (const part of slices[k] ?? []) {
-        const take = Math.min(part.length, eofAt - at);
-        out.push(take === part.length ? part : part.subarray(0, take));
-        at += take;
-      }
-    }
-    if (at < eofAt && eofAt !== Infinity)
-      throw new SftpStatusError(SSH_FX_FAILURE, `sftp read left a gap at offset ${at}`);
-    return Buffer.concat(out);
+    return await readOpened(c, handle, attrs, maxBytes);
   } finally {
     c.close(handle).catch(() => {});
   }
+}
+
+/**
+ * Read all of an open `handle`, `attrs.size` as the hint, never buffering more than `maxBytes`.
+ * The caller closes the handle.
+ */
+export async function readOpened(
+  c: SftpClient,
+  handle: Buffer,
+  attrs: SftpAttrs,
+  maxBytes = MAX_READ_BYTES,
+): Promise<Buffer> {
+  const hint = attrs.size !== undefined && Number.isSafeInteger(attrs.size) && attrs.size >= 0 ? attrs.size : 0;
+  if (hint > maxBytes)
+    throw new SftpStatusError(SSH_FX_FAILURE, `file is ${hint} bytes, over the ${maxBytes}-byte read limit`);
+  const slices: Buffer[][] = [];
+  let eofAt = Infinity;
+  let nextSlice = 0;
+  let probing = false;
+  let received = 0;
+  await runLanes(Math.max(1, Math.min(WINDOW, Math.ceil(hint / CHUNK) + 1)), async (stopped) => {
+    while (!stopped()) {
+      const k = nextSlice;
+      const start = k * CHUNK;
+      if (start >= eofAt) return;
+      const beyond = start >= hint;
+      if (beyond && probing) return; // another lane is already looking past the stat size
+      nextSlice++;
+      if (beyond) probing = true;
+      const parts: Buffer[] = [];
+      let got = 0;
+      while (got < CHUNK && start + got < eofAt && !stopped()) {
+        const data = await c.read(handle, start + got, CHUNK - got);
+        if (data === null || data.length === 0) {
+          eofAt = Math.min(eofAt, start + got);
+          break;
+        }
+        received += data.length;
+        if (received > maxBytes)
+          throw new SftpStatusError(SSH_FX_FAILURE, `file is over the ${maxBytes}-byte read limit`);
+        parts.push(data);
+        got += data.length;
+      }
+      slices[k] = parts;
+      if (beyond) probing = false;
+    }
+  });
+  const out: Buffer[] = [];
+  let at = 0;
+  for (let k = 0; k < slices.length && at < eofAt; k++) {
+    for (const part of slices[k] ?? []) {
+      const take = Math.min(part.length, eofAt - at);
+      out.push(take === part.length ? part : part.subarray(0, take));
+      at += take;
+    }
+  }
+  if (at < eofAt && eofAt !== Infinity)
+    throw new SftpStatusError(SSH_FX_FAILURE, `sftp read left a gap at offset ${at}`);
+  return Buffer.concat(out);
 }
 
 /**

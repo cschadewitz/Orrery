@@ -88,7 +88,9 @@ static int filename(const wchar_t *name,int writing) {
   if(!component(name))return 0;
   const wchar_t *names[]={L"orrery.config.yaml",L"workflow.yaml",L"task.json",L"instruction.md",L"result.json",
     L"selection.json",L".orrery-first-run-ownership.json",L"claim.json",L"writer.json",L"child.json",L"identity.json",
-    L"terminal.json",L"recovery-request.json",L"recovery.json",L"ended-after-reboot.json",NULL};
+    L"terminal.json",L"recovery-request.json",L"recovery.json",L"ended-after-reboot.json",
+    /* The plain-rule judge's daily budget and its anchor (#701), replaced like selection.json. */
+    L"budget.json",L"budget-anchor.json",NULL};
   for(unsigned i=0;names[i];++i)if(!wcscmp(name,names[i]))return 1;
   if(wcslen(name)==25 && !wcsncmp(name,L"config-rebind-",14) && !wcscmp(name+20,L".json")) {
     for(unsigned i=14;i<20;++i)if(name[i]<L'0'||name[i]>L'9')return 0;
@@ -229,12 +231,25 @@ static napi_value call(napi_env env,napi_callback_info cb) {
     const wchar_t *source=name;
     wchar_t temporary[256];
     if(!strcmp(op,"replace")) {
-      if(wcscmp(name,L"selection.json")) { free(data); goto fail; }
+      if(wcscmp(name,L"selection.json") && wcscmp(name,L"budget.json") && wcscmp(name,L"budget-anchor.json")) {
+        free(data); goto fail;
+      }
       HANDLE target=relative_open(held.fd[held.count-1],name,GENERIC_READ|READ_CONTROL,NT_OPEN,0,NULL,FILE_SHARE_READ);
       win_stat st;
       if(target!=INVALID_HANDLE_VALUE) { int safe=file_safe(target,&st); CloseHandle(target); if(!safe) { free(data); goto fail; } }
       else if(errno!=ENOENT) { free(data); goto fail; }
-      wcscpy(temporary,L"selection.json.tmp"); source=temporary;
+      /* One of the short fixed names above, so name and suffix fit. */
+      wcscpy(temporary,name); wcscat(temporary,L".tmp"); source=temporary;
+      /* A temporary file a killed writer left: removed only when it is a safe file of ours, else refused. */
+      HANDLE stale=relative_open(held.fd[held.count-1],temporary,GENERIC_READ|DELETE|READ_CONTROL,NT_OPEN,0,NULL,
+        FILE_SHARE_READ|FILE_SHARE_DELETE);
+      if(stale!=INVALID_HANDLE_VALUE) {
+        FILE_DISPOSITION_INFO gone={TRUE};
+        int removed=file_safe(stale,&st) &&
+          SetFileInformationByHandle(stale,FileDispositionInfo,&gone,sizeof(gone));
+        CloseHandle(stale); if(!removed) { free(data); goto fail; }
+      }
+      else if(errno!=ENOENT) { free(data); goto fail; }
     }
     fd=relative_open(held.fd[held.count-1],source,GENERIC_WRITE|DELETE|READ_CONTROL,NT_CREATE,0,&sd,FILE_SHARE_READ);
     DWORD got=0;

@@ -1133,7 +1133,9 @@ under the same `run.admit` operation kind, and then waits as it always has:
 - `idempotencyKey` identifies one launch intent and must be 1–128 UTF-8 bytes; anything
   else is `WORKFLOW_INPUT_INVALID`. Sending the same key with the same command again returns
   the original admission instead of starting a second run. The same key with a different
-  command is `RETRY_CONFLICT`. Without a key there is no deduplication.
+  command is `RETRY_CONFLICT`. Without a key there is no deduplication. Since 2.77, a key whose
+  claim an operator compacted (`orrery store retries compact`, #399) answers `RETRY_EXPIRED`
+  with `details: { operationId, admissionId?, runId?, requestId? }`; nothing new is admitted.
 - An `accepted` admission is settled as before: the call drives the new run under this
   daemon's lease and returns `{ runId, run, asOf }`.
 - **Anything short of `accepted` is a refusal, not a receipt.** It is `RUN_STATE` "Run
@@ -1177,7 +1179,8 @@ resource guard applies `runs.start`'s `requestId` / `workItemId` grants.
 
 `admissions.get` inspects and `admissions.reconcile` recovers a retained operation by
 `operationId`. Only the caller's own operations in this workspace are found; anything else
-is `RUN_STATE` "Retry operation is unavailable". `result` is the retained receipt of the
+is `RUN_STATE` "Retry operation is unavailable". A compacted operation (#399) is `RETRY_EXPIRED`, with
+the ids its receipt had. `result` is the retained receipt of the
 operation's own kind, a `requests.submit` receipt (with `requestId`, and needing
 `plan.write`) or a `runs.admit` / `runs.start` one. Reconciling an `accepted` direct
 admission whose run never attached dispatches it.

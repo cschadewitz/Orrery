@@ -14,10 +14,42 @@
  * - FAKE_SFTP_VERSION=v     answer INIT with version v ("short" sends a truncated VERSION)
  * - FAKE_SFTP_SILENT_INIT=1 never answer INIT
  * - FAKE_SFTP_LOG=p         append "write <offset>", "close" and "write-after-close" lines to p
+ *
+ * Besides OPEN/CLOSE/READ/WRITE/FSTAT/STAT/MKDIR it answers LSTAT, FSETSTAT (size), READLINK and
+ * REALPATH, the last as OpenSSH's sftp_realpath does: links followed, a missing last name allowed.
  */
-import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync, statSync, writeSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  fstatSync,
+  ftruncateSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readlinkSync,
+  readSync,
+  realpathSync,
+  statSync,
+  writeSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
 
-const FXP = { INIT: 1, VERSION: 2, OPEN: 3, CLOSE: 4, READ: 5, WRITE: 6, FSTAT: 8, MKDIR: 14, STAT: 17 };
+const FXP = {
+  INIT: 1,
+  VERSION: 2,
+  OPEN: 3,
+  CLOSE: 4,
+  READ: 5,
+  WRITE: 6,
+  LSTAT: 7,
+  FSTAT: 8,
+  FSETSTAT: 10,
+  MKDIR: 14,
+  REALPATH: 16,
+  STAT: 17,
+  READLINK: 19,
+};
+const NAME = 104;
 const STATUS = 101,
   HANDLE = 102,
   DATA = 103,
@@ -59,7 +91,15 @@ const str = (b: Buffer | string) => {
   const v = typeof b === "string" ? Buffer.from(b) : b;
   return Buffer.concat([u32(v.length), v]);
 };
+/**
+ * FAKE_SFTP_WITHHOLD_REPLY_TO=<packet type>: the first request of that type is carried out, then
+ * the session drops before its reply is sent (a reply lost after the effect).
+ */
+let withholdType =
+  process.env.FAKE_SFTP_WITHHOLD_REPLY_TO === undefined ? -1 : Number(process.env.FAKE_SFTP_WITHHOLD_REPLY_TO);
+let withholding = false;
 const send = (...parts: Buffer[]) => {
+  if (withholding) process.exit(1);
   const body = Buffer.concat(parts);
   process.stdout.write(Buffer.concat([u32(body.length), body]));
 };
@@ -112,6 +152,10 @@ function handle(p: Buffer): void {
     return;
   }
   const id = rd32();
+  if (type === withholdType) {
+    withholdType = -1;
+    withholding = true;
+  }
   if (dropAfter-- <= 0) process.exit(1);
   if (hangAfter-- <= 0) return;
   if (malformedAfter-- <= 0) {
@@ -124,7 +168,7 @@ function handle(p: Buffer): void {
       case FXP.OPEN: {
         const path = rdBytes().toString();
         const pflags = rd32();
-        const flags = pflags & 0x02 ? (pflags & 0x10 ? "w" : "r+") : "r";
+        const flags = pflags & 0x02 ? (pflags & 0x20 ? "wx" : pflags & 0x10 ? "w" : "r+") : "r";
         const fd = openSync(path, flags === "r+" && pflags & 0x08 ? "a+" : flags);
         const h = String(nextHandle++);
         handles.set(h, fd);
@@ -173,6 +217,43 @@ function handle(p: Buffer): void {
       case FXP.STAT: {
         const st = statSync(rdBytes().toString());
         send(Buffer.from([ATTRS]), u32(id), attrs(statSize === undefined ? st : { size: statSize, mode: st.mode }));
+        return;
+      }
+      case FXP.LSTAT: {
+        const st = lstatSync(rdBytes().toString());
+        send(Buffer.from([ATTRS]), u32(id), attrs(st));
+        return;
+      }
+      case FXP.FSETSTAT: {
+        const fd = handles.get(rdBytes().toString())!;
+        const flags = rd32();
+        if (flags & 0x1) ftruncateSync(fd, rd64());
+        return status(id, FX_OK, "");
+      }
+      case FXP.REALPATH: {
+        // OpenSSH's sftp_realpath: links followed; a missing last component is allowed.
+        const path = rdBytes().toString();
+        let resolved: string;
+        try {
+          resolved = realpathSync(path);
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+          let present = true;
+          try {
+            lstatSync(path);
+          } catch {
+            present = false;
+          }
+          if (present) throw e;
+          resolved = join(realpathSync(dirname(path)), basename(path));
+        }
+        resolved = resolved.replace(/\\/g, "/");
+        send(Buffer.from([NAME]), u32(id), u32(1), str(resolved), str(resolved), u32(0));
+        return;
+      }
+      case FXP.READLINK: {
+        const target = readlinkSync(rdBytes().toString());
+        send(Buffer.from([NAME]), u32(id), u32(1), str(target), str(target), u32(0));
         return;
       }
       case FXP.MKDIR: {

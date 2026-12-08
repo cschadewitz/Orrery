@@ -89,7 +89,8 @@ const lastJson = (text) =>
       .filter((l) => l.startsWith("{"))
       .at(-1) ?? "null",
   );
-const DATA_DISK = "Get-Disk | Where-Object { $_.BusType -eq 'NVMe' -and -not $_.IsBoot -and -not $_.IsSystem }";
+const DATA_DISK =
+  "Get-Disk | Where-Object { $_.BusType -eq 'SATA' -and $_.Size -eq 1GB -and -not $_.IsBoot -and -not $_.IsSystem }";
 
 async function boot(name, data, body) {
   const vm = await startVm({ name, work, os, data: { blockdev: data } });
@@ -113,7 +114,7 @@ await boot("prepare", rawDisk(data), async () => {
     "Administrator",
     `$ErrorActionPreference = 'Stop'
      $disk = ${DATA_DISK}
-     if (@($disk).Count -ne 1) { throw "expected one NVMe data disk, found $(@($disk).Count)" }
+     if (@($disk).Count -ne 1) { throw "expected one SATA data disk, found $(@($disk).Count)" }
      Set-Disk -Number $disk.Number -IsOffline $false
      Set-Disk -Number $disk.Number -IsReadOnly $false
      Initialize-Disk -Number $disk.Number -PartitionStyle GPT
@@ -288,7 +289,16 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
       ...result,
     });
     if (result.failures?.length) {
-      log(`FAIL ${state.name}`, result.failures);
+      // Is the volume itself consistent? An online scan (no repair) tells a file system the replay
+      // model broke from a store the product left wrong.
+      const scan = await ssh.ps(
+        "Administrator",
+        `Repair-Volume -DriveLetter D -Scan | Out-String; fsutil dirty query D:`,
+        { timeout: 300_000 },
+      );
+      result.volumeScan = `${scan.stdout}${scan.stderr}`.trim();
+      results.at(-1).volumeScan = result.volumeScan;
+      log(`FAIL ${state.name}`, result.failures, result.diagnostics ?? [], result.volumeScan);
       await vm.shoot(`fail-${i}`);
     }
     report.results = results;

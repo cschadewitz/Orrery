@@ -22,6 +22,10 @@
       "types": "./dist/update-handoff.d.ts",
       "import": "./dist/update-handoff.js"
     },
+    "./update-go-back": {
+      "types": "./dist/update-go-back.d.ts",
+      "import": "./dist/update-go-back.js"
+    },
     "./remote-access": {
       "types": "./dist/remote-access.d.ts",
       "import": "./dist/remote-access.js"

@@ -11,6 +11,7 @@ import type { ChildProcess, ChildProcessByStdio } from "node:child_process";
 import { Readable, Writable } from "node:stream";
 import * as acp from "@agentclientprotocol/sdk";
 import type { AgentSpec, HostSpec, SecretSource } from "@orrery/core";
+import type { OwnedFsTarget } from "./owned-fs-gate.js";
 import type { OwnedFsBinding } from "./owned-fs-io.js";
 
 /** A child spawned with `stdio: ["pipe", "pipe", "pipe"]`: all three streams present. */
@@ -109,6 +110,40 @@ export interface HostFileSystem {
     /** Compatibility, best effort and outside the guarantee: a new file `write` cannot bind. */
     writeCompatibility(binding: OwnedFsBinding, content: string): Promise<void>;
   };
+  /**
+   * Orrery's own `fs/*` I/O on a remote host, checked on that host (#1032): the path resolved
+   * physically and contained in the session roots, and only an ordinary file read or written.
+   * Not bound to a file's identity (`ssh-owned-fs.ts` says what is not covered).
+   */
+  readonly remoteOwned?: RemoteOwnedFs;
+}
+
+/**
+ * A remote target. `bound` is present when the host's helper resolved it (#1032): the I/O is
+ * then bound to `binding`, as on a local host, or refused when nothing could be bound.
+ */
+export type RemoteOwnedTarget = OwnedFsTarget & { bound?: { binding: OwnedFsBinding | undefined } };
+
+export interface RemoteOwnedFs {
+  /**
+   * Where `path` lands on the host, as `resolveOwnedFsTarget` does locally. `undefined` when it
+   * cannot be resolved there at all (a host with no SFTP subsystem and no helper): the path is
+   * then used as written, as before #1032.
+   */
+  resolve(path: string, roots: readonly string[]): Promise<RemoteOwnedTarget | undefined>;
+  /** With a helper: whether `path` still reaches exactly what `binding` was made for (`stillBound`). */
+  stillBound?(path: string, binding: OwnedFsBinding): Promise<boolean>;
+  /** With a helper: `readBound` on the host. */
+  readBound?(binding: OwnedFsBinding, options?: { singleLink?: boolean; maxBytes?: number }): Promise<string>;
+  /** With a helper: `writeBound` on the host, a new file created through the checked directory. */
+  writeBound?(binding: OwnedFsBinding, content: string): Promise<void>;
+  /** Read the resolved file; a missing one is marked with `markHostFileMissing`. */
+  read(io: string): Promise<string>;
+  /**
+   * Write the resolved file. `OwnedFsNotDispatched` and `OwnedFsFailedWithoutEffect` say nothing
+   * changed; any other failure may have changed something.
+   */
+  write(io: string, content: string): Promise<void>;
 }
 
 export interface SpawnAgentOptions {
