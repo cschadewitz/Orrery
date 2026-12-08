@@ -24,6 +24,7 @@ on:
       - packages/app/src/main/update-driver.ts
       - packages/protocol/src/update-go-back.ts
       - tools/packaged-windows/installed-identity.js
+      - packages/app/build/win/orrery-update-supervisor.ps1
       - packages/app/src/main/updates.ts
       - packages/app/src/main/auto-updates.ts
       - packages/app/src/main/update-ipc.ts
@@ -67,6 +68,11 @@ jobs:
           - arch: x64
             runner: windows-latest
             mode: automatic-close
+          # #995: the update supervisor runs N+1's real NSIS installer over installed N, and its
+          # observed exit 0 must mean the install is complete (no app, no feed in this one).
+          - arch: x64
+            runner: windows-latest
+            mode: supervised
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
@@ -206,6 +212,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Update N to N+1 through the local feed
+        if: matrix.mode != 'supervised'
         env:
           ORRERY_UPDATE_URL: https://localhost:8443/
           ORRERY_UPDATE_FROM: ${{ env.FROM_VERSION }}
@@ -225,6 +232,45 @@ jobs:
           done
           [ "$code" = 401 ] || { echo "::error::the local feed did not come up (last answer: $code)"; exit 1; }
           pnpm run app:windows-update
+
+      # #995: the supervisor (build/win/orrery-update-supervisor.ps1) holds N+1's real NSIS
+      # installer, runs it over installed N with electron-updater's silent arguments, and writes
+      # its completion record on exit 0. Right then, with nothing else waited for, the install
+      # must be complete: Windows reports N+1, and the next step finds exactly N+1's files.
+      - name: Update N to N+1 through the update supervisor
+        if: matrix.mode == 'supervised'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = (Resolve-Path "packages/app/dist/release/update-e2e/$env:TO_VERSION/Orrery-$env:TO_VERSION-win-$env:ARCH.exe").Path
+          $bytes = [IO.File]::ReadAllBytes($installer)
+          $digest = [Convert]::ToBase64String([Security.Cryptography.SHA512]::Create().ComputeHash($bytes))
+          $dir = Join-Path $env:RUNNER_TEMP "supervision\$([Guid]::NewGuid())"
+          $completions = Join-Path $env:RUNNER_TEMP 'install-completions'
+          [void][IO.Directory]::CreateDirectory($dir)
+          $launchId = [Guid]::NewGuid().ToString()
+          [ordered]@{
+            version = 1; kind = 'orrery-update-supervision'; launchId = $launchId; appVersion = $env:TO_VERSION
+            arch = $env:ARCH; installer = $installer; sha512 = $digest; size = $bytes.Length; publisherNames = @()
+            arguments = @('--updated', '/S'); completions = $completions; timeoutSeconds = 900
+          } | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $dir 'request.json')
+          & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive `
+            -ExecutionPolicy Bypass -File packages/app/build/win/orrery-update-supervisor.ps1 -Request (Join-Path $dir 'request.json')
+          if ($LASTEXITCODE -ne 0) { throw "the supervisor exited $LASTEXITCODE" }
+          $outcome = Get-Content (Join-Path $dir 'outcome.json') -Raw | ConvertFrom-Json
+          if ($outcome.state -cne 'launched') { throw "the supervisor answered $($outcome.state)" }
+          $record = Get-Content (Join-Path $completions "$env:TO_VERSION-$env:ARCH.json") -Raw | ConvertFrom-Json
+          if ($record.launchId -ne $launchId -or $record.sha512 -cne $digest -or $record.exitCode -ne 0) {
+            throw "unexpected completion record: $($record | ConvertTo-Json -Compress)"
+          }
+          # At the observed exit, Windows already reports N+1 installed.
+          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+            Where-Object DisplayName -like 'Orrery*' | Select-Object -First 1
+          if ($entry.DisplayVersion -ne $env:TO_VERSION) { throw "Windows reports $($entry.DisplayVersion) after the observed exit" }
+          # No installer process is left behind once the supervisor saw the exit.
+          $left = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "*Orrery-$env:TO_VERSION-win-*" -or $_.Name -like 'Un_*.exe' })
+          if ($left) { throw "installer processes still running: $($left.Name -join ', ')" }
+          "supervised install of $env:TO_VERSION completed: $($record | ConvertTo-Json -Compress)"
 
       # #995: after the update, the install directory is exactly N+1's files.
       - name: The updated install is the build N+1's channel file describes

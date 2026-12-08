@@ -184,9 +184,11 @@ closed *probation start* on its first launch.
   a non-zero exit, an installer killed mid-run, one still running at the limit, and a
   supervisor that is itself killed all leave no record, so the update stays unproven; the
   native cases (`windows-update-supervisor.yml`) check each, with its acknowledgement. The
-  stand-in installer there proves process outcomes only: before a completion record may promote
-  anything, the exact signed NSIS update must prove that the observed exit covers the actual
-  install. The installer is per-user, so there is no
+  stand-in installer there proves process outcomes only. `feed-update-e2e.yml`'s `supervised`
+  job runs the supervisor over N+1's real (unsigned) NSIS installer on top of installed N and
+  checks, at the observed exit 0 and nothing later, that Windows reports N+1, no installer
+  process is left and the install directory is exactly N+1's files. Before a completion record
+  may promote anything, the exact signed NSIS update must show the same. The installer is per-user, so there is no
   elevation hand-off to observe. An installer hook's marker never counts as completion.
 - *Trust boundary.* Everything above runs as the same Windows user and writes that user's
   files: a process running as that user could forge a receipt, a completion record or the

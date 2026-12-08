@@ -58,7 +58,11 @@ it("updates every architecture the feed serves, arm64 on a native arm64 runner (
     // Automatic updates (#566) on x64, one install path per job.
     { arch: "x64", runner: "windows-latest", mode: "automatic-idle" },
     { arch: "x64", runner: "windows-latest", mode: "automatic-close" },
+    // The update supervisor (#995) over the real NSIS installer, no app and no feed.
+    { arch: "x64", runner: "windows-latest", mode: "supervised" },
   ]);
+  expect(named("Update N to N+1 through the local feed").if).toBe("matrix.mode != 'supervised'");
+  expect(named("Update N to N+1 through the update supervisor").if).toBe("matrix.mode == 'supervised'");
   const manual = include.filter((entry) => entry.mode === "manual");
   expect(manual.map((entry) => entry.arch)).toEqual(SERVED_ARCHES);
   expect(named("Update N to N+1 through the local feed").env.ORRERY_UPDATE_MODE).toBe("${{ matrix.mode }}");
