@@ -1,6 +1,6 @@
 /** Indexed admission journal. Only opaque pointers/counters are public; records reuse ExecutionStore. */
 import { createHmac, randomUUID } from "node:crypto";
-import { mkdir, open, readFile, readdir, unlink } from "node:fs/promises";
+import { mkdir, open, readFile, readdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
@@ -38,6 +38,50 @@ const RecordSchema = z.strictObject({
   phase: z.enum(["claimed", "bound", "accepted"]),
 });
 const unavailable = () => new OrreryError("RUN_STATE", "Retry admission journal is unavailable");
+
+/** Protected snapshots of retry records: `admission-retry-<ref>`, never the key or salt entries. */
+const SNAPSHOT = /^admission-retry-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.generation\.json$/;
+const KEY_MAPPING = /^admission-retry-key-[0-9a-f]{64}\.generation\.json$/;
+
+/**
+ * What the retry journal holds and what it costs on disk (#399), measured without a lock and
+ * without writing anything. Writers may move it while it is measured, so it is an estimate for
+ * a person deciding on retention, never an input to a cleanup.
+ */
+/**
+ * Files, their logical size, and the space the filesystem allocated for them (`stat.blocks`;
+ * 0 where the platform does not report blocks). Each file is small, so a file's allocation unit,
+ * not its bytes, is most of what a claim costs.
+ */
+export interface RetryFileUsage {
+  count: number;
+  bytes: number;
+  allocatedBytes: number;
+}
+
+export interface RetryRetentionReport {
+  /** Claims the catalog has allocated, and whether one publication is still pending. */
+  catalog: { total: number; pending: boolean };
+  /** Claims found through their pointers, by phase, operation kind and (accepted only) receipt state. */
+  claims: {
+    total: number;
+    byPhase: Record<RetryRecord["phase"], number>;
+    byKind: Record<string, number>;
+    byReceipt: Record<string, number>;
+  };
+  /**
+   * Sealed record snapshots: `current` are the ones pointers name; `superseded` are earlier
+   * phases of a claim (each phase seals a new immutable snapshot) and snapshots whose
+   * publication failed, which nothing reads again.
+   */
+  snapshots: { current: RetryFileUsage; superseded: RetryFileUsage };
+  /** Protected idempotency-key mappings (one per keyed claim). */
+  keyMappings: RetryFileUsage;
+  /** Public journal files (pointers, entries, catalog, cursor). */
+  journal: RetryFileUsage;
+  /** The quotas, and how close the fullest workspace and principal are to them. */
+  quota: RetryLimits & { fullestWorkspace: number; fullestPrincipal: number };
+}
 
 export class FileRetryClaimStore implements RetryClaimStore {
   private readonly dir: string;
@@ -287,6 +331,66 @@ export class FileRetryClaimStore implements RetryClaimStore {
       return ids;
     });
   }
+  /**
+   * Measure the journal (#399). Read-only: takes no lock, never repairs a pending publication,
+   * never creates a salt and never moves the discovery cursor. A claim that cannot be read is
+   * counted as `unreadable` in `claims.byReceipt` rather than failing the whole report.
+   */
+  async retention(): Promise<RetryRetentionReport> {
+    const raw = await this.json("catalog.json");
+    const catalog = raw === undefined ? { total: 0, workspaces: {}, principals: {} } : Catalog.parse(raw);
+    const report: RetryRetentionReport = {
+      catalog: { total: catalog.total, pending: catalog.pending !== undefined },
+      claims: { total: 0, byPhase: { claimed: 0, bound: 0, accepted: 0 }, byKind: {}, byReceipt: {} },
+      snapshots: { current: usage(), superseded: usage() },
+      keyMappings: usage(),
+      journal: usage(),
+      quota: {
+        ...this.limits,
+        fullestWorkspace: Math.max(0, ...Object.values(catalog.workspaces)),
+        fullestPrincipal: Math.max(0, ...Object.values(catalog.principals)),
+      },
+    };
+    const current = new Set<string>(catalog.pending ? [catalog.pending.ref] : []);
+    const bump = (counts: Record<string, number>, key: string) => (counts[key] = (counts[key] ?? 0) + 1);
+    for (const name of await names(this.dir)) {
+      await count(report.journal, join(this.dir, name));
+      if (!/^retry_[a-f0-9-]{36}\.json$/.test(name)) continue;
+      const parsed = Pointer.safeParse(await this.json(name).catch(() => undefined));
+      if (!parsed.success) {
+        bump(report.claims.byReceipt, "unreadable");
+        continue;
+      }
+      current.add(parsed.data.ref);
+      report.claims.total++;
+      let record: RetryRecord;
+      try {
+        record = await this.readMaterial(parsed.data);
+      } catch {
+        bump(report.claims.byReceipt, "unreadable");
+        continue;
+      }
+      report.claims.byPhase[record.phase]++;
+      bump(report.claims.byKind, record.kind);
+      if (record.phase === "accepted") {
+        const state = (record.result as { state?: unknown } | null)?.state;
+        bump(report.claims.byReceipt, typeof state === "string" ? state : "other");
+      }
+    }
+    const privateDir = join(this.options.storeDir, "private-execution");
+    for (const name of await names(privateDir)) {
+      const snapshot = SNAPSHOT.exec(name);
+      const bucket = snapshot
+        ? current.has(snapshot[1]!)
+          ? report.snapshots.current
+          : report.snapshots.superseded
+        : KEY_MAPPING.test(name)
+          ? report.keyMappings
+          : undefined;
+      if (bucket) await count(bucket, join(privateDir, name));
+    }
+    return report;
+  }
   /** Closed bootstrap observation. Never calls catalog()/batch(): those can repair a
    * pending publication or advance a cursor. Retained history is conservatively parked. */
   async closedWorkState(): Promise<"empty" | "parked" | "unsupported-generation"> {
@@ -312,5 +416,28 @@ export class FileRetryClaimStore implements RetryClaimStore {
     } catch {
       return "unsupported-generation";
     }
+  }
+}
+
+async function names(dir: string): Promise<string[]> {
+  try {
+    return (await readdir(dir)).sort();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+}
+
+const usage = (): RetryFileUsage => ({ count: 0, bytes: 0, allocatedBytes: 0 });
+
+/** Add one file to `usage`; a file a writer removed after it was listed (a temporary file) adds nothing. */
+async function count(usage: RetryFileUsage, path: string): Promise<void> {
+  try {
+    const { size, blocks } = await stat(path);
+    usage.count++;
+    usage.bytes += size;
+    usage.allocatedBytes += (blocks ?? 0) * 512;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
 }

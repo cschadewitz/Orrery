@@ -259,13 +259,28 @@ agents:
 - **A cancel is not proof that a command stopped.** Codex can end a cancelled turn while a
   command it started runs on (#1299). Orrery reports such a cancel as `unconfirmed` or
   `not-carried-out`, and then takes no further prompt on that session.
-- **A process of your own user.** The driver assumes a trusted install: Codex, its package and
-  the directories on its `PATH` are changed only by you or by root. The pins are checked by
-  path, before Codex starts. They catch a package that drifted, an update Orrery has not
-  verified, or a file swapped before the start. They do not stop a process running as you,
-  which can replace a file between Orrery's check and Codex's start, or attach to the running
-  Codex (`ptrace`, `/proc/<pid>/mem`) and change what it does. Holding a program apart from
-  your own user takes process isolation, which Orrery plans with its 0.9 sandbox holder, not a
-  launch check (#1286).
+- **A process of your own user.** The pins are checked by path, before Codex starts. On their
+  own they catch a package that drifted, an update Orrery has not verified, or a file swapped
+  before the start, but a process running as you could still replace a file between Orrery's
+  check and Codex's start. Orrery therefore also checks whether the start is **sealed** (#1286):
+  Codex's executable and its pinned package files, and every directory and link on the way to
+  them, are owned by root and writable by no one else, as with an `npm install -g` run as root
+  into `/usr/lib/node_modules`. Then no process of yours can change what Orrery checked before it
+  starts. Orrery checks this before it reads any digest and again after, and the executable's digest must come from the same file the protected lookup reaches. Then Orrery logs `Codex start is sealed`. Otherwise it logs `Codex start is not sealed`
+  with the first path that is yours to change, and the start holds only while you trust your own
+  processes not to change the install. A session opened with `launchSeal: "require"` is refused
+  instead, before anything starts or any secret is read for it.
+
+  Starting Codex from sealed bytes in memory does not work instead: Codex runs its own
+  executable again by its path for every sandboxed command, and from memory it has no path, so
+  every command fails. Nor does a private namespace help, since a process of yours has full
+  rights inside a namespace your user made.
+
+  What a sealed start does not cover: once started, Codex can still be reached by a process
+  running as you. It can read the running Codex's environment, and so the secrets Orrery gave
+  it, through `/proc/<pid>/environ`, and attach to it (`ptrace`, `/proc/<pid>/mem`) unless
+  `kernel.yama.ptrace_scope` is 1 or more. And Codex starts its sandbox helper through a link it
+  makes under `$CODEX_HOME/tmp`, which a process of yours can replace. Holding Codex apart from
+  your own user takes running it as another user, not a launch check.
 - **The judge advises on commands and on network access, and may allow a read through Orrery's own read tool once** on this driver ([plain-language rules](../plain-language-rules.md#codex)). With `networkHosts` on, a rule with `network` is shown to the judge for the network access a command ask carries, and its verdict goes to you with the ask as advice: you decide, even when the judge says the rule covers the access. Codex's `accept` answers the whole ask, and nothing yet shows that what it grants at execution is limited to the host and protocol the judge saw, so the verdict never answers Codex by itself. Orrery never accepts the host amendment Codex proposes. The judge is asked only when the command itself is already allowed by a typed rule. When a session admits Orrery's own read tool (`orrery.read_file`, off by default), a plain-language read rule can allow one read through it, once, of an existing file Orrery resolved with no link and bound by identity, exactly as on the ACP route: Orrery performs that read itself, so the allow covers only what Orrery reads. Codex's own shell reads stay outside the judge.
 - **The judge also advises on an MCP server's form and on a delegated task** (experimental, each off by default). With `elicitations` on, a rule with `advice: elicitations` is shown an MCP server's form before it is put to you, and its verdict appears on the form: you still fill it in or not, and with nobody to ask the form is cancelled without the judge. Only the server's name is Orrery's own fact (a server Orrery configured); the form's message and fields are what the server wrote, and the judge is shown them labelled as the server's claims. A form that comes during a turn holding or listing a protected value, or a turn whose workflow step is unknown, is not shown to the judge at all, since what the server wrote may repeat that value: you get the same form without advice. With `incomingPrompts` on, in a run another daemon delegated here, a rule with `advice: incomingPrompts` is shown the step's task (as its template rendered it, never the assembled prompt, and never a task holding a protected value) when the step's first turn starts. The verdict is recorded beside the turn, and the turn goes ahead whatever it says. Codex's asks for extra permissions for the rest of a turn are declined without asking anyone on this driver, so there is no card for advice on them, and outside-path and plan advice is refused for a session here.

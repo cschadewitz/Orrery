@@ -67,7 +67,9 @@ remain available. Bound/ambiguous claims count too. No claim expires, is evicted
 or automatically releases a key. Storage grows with retained intent; each phase
 uses immutable protected snapshots, and failed publication can leave protected
 orphans. Identical repeated resolution does not write another snapshot.
-Explicit compaction/tombstones remain [#399](https://github.com/cschadewitz/Orrery/issues/399).
+Explicit compaction/tombstones remain [#399](https://github.com/cschadewitz/Orrery/issues/399):
+`orrery store retries` measures the journal, and [retention](admission-retry-retention.md) has
+the plan.
 
 ## Persistence and failure ordering
 

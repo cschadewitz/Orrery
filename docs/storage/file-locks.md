@@ -17,9 +17,11 @@ support and what happens outside them.
   different machines must not point at the same store directory.
 - **Writers in different PID namespaces** on one host (for example a container and the
   host, or two containers) sharing a store through a bind mount or volume. A container
-  often has a different hostname, which is refused as below. If it has the *same*
-  hostname, the lock cannot tell it apart from a local process, so this topology is not
-  only unsupported but unsafe: do not run it.
+  often has a different hostname, which is refused as below. On Linux a lock also records
+  its holder's PID namespace and kernel boot, so since #103 a holder with the *same*
+  hostname in another namespace is told apart and refused the same way. On platforms that
+  record no namespace (Windows, macOS) it still cannot be told apart, so there this topology
+  is not only unsupported but unsafe: do not run it.
 
 Machines that work together do so through the daemon's protocol, not by sharing a store
 directory: remote daemons own their own stores ([Running across machines](../MULTI-MACHINE.md)).
@@ -29,11 +31,16 @@ The SQLite backend has its own, stricter rule for the same reason: never put
 ## What a lock does with a holder it cannot judge
 
 A lock directory holds one owner token, `owner.<pid>.<uuid>.json`, recording the
-holder's `pid`, the time it took the lock (`at`) and its `host`. A contender removes
+holder's `pid`, the time it took the lock (`at`) and its `host`. On Linux it also records
+its liveness `domain` (kernel boot id and PID namespace) and, since #103, its `machine` (the
+tag described below) and `beat`, the holder's heartbeat interval. A contender removes
 the token and takes the lock only when **all** of these are true:
 
 - the token is well formed and is the only entry in the directory;
 - its `host` is this machine's hostname;
+- its liveness domain, when it records one, is this process's own (#103): a holder in
+  another PID namespace, or on another machine that shares this hostname, has a pid that
+  means nothing here and is never probed;
 - its `pid` is not a live process here.
 
 A holder from **an earlier boot of this machine** is dead whatever its pid now names, so
@@ -42,7 +49,10 @@ records a different kernel boot than this one, even if its pid has been reused b
 process or by the restarted daemon itself. The boot is the Linux boot id, recorded in the
 token's liveness domain. Since #1197 the token's name also records it, with a tag for this
 machine (a digest of `/etc/machine-id` and the hostname):
-`owner.<pid>.<boot id>-<machine tag>-<uuid>.json`. The name survives a power loss that leaves
+`owner.<pid>.<boot id>-<machine tag>-<uuid>.json`. A readable token from another boot is
+cleared only when the machine it records, in its contents or else in its name, is this one;
+only a token older than both is judged by its hostname alone (#103: two machines, or two
+clones of one, can share a hostname). The name survives a power loss that leaves
 the token's contents empty, so a torn token is cleared when its name records **this machine**
 in another boot. One whose name names another machine, or no machine, is not: a different boot
 id alone says only that the holder was not this boot. Only positive boot identity
@@ -70,10 +80,35 @@ remote token with a pid that is dead here, one with a pid that happens to be ali
 here, a token with no host, a lock held through the real protocol by a second
 (simulated) host, and recovery only after manual removal.
 
+## The heartbeat and what a timeout reports (#103)
+
+While it holds a lock, a holder touches its own owner token about once a second
+(`LOCK_HEARTBEAT_MS`), moving the file's modification time and nothing else. A contender
+that cannot get the lock watches that time between attempts, comparing only what it sees
+with what it saw before, on its own monotonic clock. It never compares the token's time
+with its own wall clock, so clock skew between machines does not matter.
+
+When the contender times out, `STORE_LOCK_TIMEOUT` carries what it saw in
+`details.holder`:
+
+| Field | Meaning |
+| --- | --- |
+| `where` | `here` (this hostname and PID namespace: a live pid), `other-namespace` (this hostname and boot, another PID namespace: a container), `other-machine` (this hostname, but a boot that is not provably an earlier one of this machine), `other-host` (another hostname), `unknown` (no readable token, or none naming a host) |
+| `heartbeat` | `beating` (the token's time moved within the last 5 s of watching), `silent` (it stood still for at least 5 s), `not-watched` (the wait was too short to tell: many store locks wait only 100 ms), `none` (the holder does not beat: a version before #103, or no token) |
+| `host`, `pid`, `token` | what the token records, when it can be read |
+| `watchedMs` | how long this contender watched this token |
+
+**This is evidence for a person, never a reason to take a lock.** No lock is cleared
+because its heartbeat stopped: a holder can be paused (a stopped container, a suspended
+VM, a stalled network share) and resume writing after a contender decided it was gone.
+`silent` means "check this holder", not "this holder is dead". `beating` does show that
+some process is still touching the token, so do not remove that lock.
+
 ## Recovering a lock by hand
 
 A `STORE_LOCK_TIMEOUT` is **not** proof that a lock was abandoned: a live holder on
-another host, in another container, or simply slow looks exactly the same. Remove a lock
+another host, in another container, or simply slow looks exactly the same. Its
+`details.holder` (above) says where to look first; a `beating` holder is alive. Remove a lock
 by hand only when you can do all of the following; if any holder cannot be accounted for,
 stop and leave the lock in place.
 
@@ -94,6 +129,6 @@ stop and leave the lock in place.
 ## Not done yet
 
 Supporting writers across hosts or PID namespaces would need a lock whose liveness does
-not depend on the local process table, such as a holder heartbeat with an age-based
-takeover, or a recorded host identity stronger than the hostname. That design stays
-open on #103 and is not part of 0.8.0.
+not depend on the local process table *and* a way to stop a paused holder from writing after
+its lock was taken over. The heartbeat above tells a person which holders are alive; it is
+deliberately not an age-based takeover, so shared-volume writers stay unsupported.
