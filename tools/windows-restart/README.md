@@ -13,7 +13,10 @@ as a previous boot's session only when the recorded `bootId` differs from the cu
 (`previousBootAttempt()` in `packages/app/src/main/first-run/recovery.ts`). The unit tests supply a
 fresh id for a "restart", so only a real restart can show what Windows reports. On Windows Server
 2025 the boot environment GUID (`NtQuerySystemInformation` class 90) stayed the same across a real
-restart while the `BootId` counter went from 4 to 5 (#947).
+restart while the `BootId` counter went from 4 to 5 (#947). The first run of this check showed the
+same on Windows 11 Enterprise 26H2 (build 26300.9457): GUID `e0598738-…` before and after the
+restart, `BootId` 5 to 6, so the interrupted session was not offered (R1, R2 and R4 failed). The
+fence now names the boot by `BootId` and `MachineGuid` (`windowsFenceBootId()`).
 
 ## The PC
 
