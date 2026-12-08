@@ -38,6 +38,12 @@ export interface UpdateGuards {
    * its own format, and refuses to convert an older one automatically.
    */
   handOff?(this: void, token: string, from: string, to: string): Promise<void>;
+  /**
+   * After the handoff, before the installer (#995, incubating `update-go-back`): keep a verified
+   * copy of this version's installer and write the go-back record for `to`'s first start. Best
+   * effort: without it the update installs with no go-back.
+   */
+  prepareGoBack?(this: void, token: string, from: string, to: string): Promise<void>;
   resume(this: void, token: string): Promise<void>;
   releaseDrafts(this: void): void;
 }
@@ -128,6 +134,8 @@ export class Updates {
         await this.guards.stopDaemon(token);
         if (this.state.version)
           await this.guards.handOff?.(token, this.state.current, this.state.version).catch(() => undefined);
+        if (this.state.version)
+          await this.guards.prepareGoBack?.(token, this.state.current, this.state.version).catch(() => undefined);
         // Enter unknown BEFORE calling the driver, including synchronous throws.
         installerUnknown = true;
         const outcome = await this.driver.install(options.relaunch === false ? { relaunch: false } : undefined);

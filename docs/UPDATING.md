@@ -114,8 +114,8 @@ closed *probation start* on its first launch.
   feed's `latest-ARCH.yml` (HTTPS, bearer token) and, in a signed build, against the publisher,
   the app hashes the verified file again and writes
   `<userData>/update-rollback/provenance/<version>-<arch>.json`: version, arch, SHA-512, size
-  and the feed's origin (`src/main/update-provenance.ts`; wired in stage 2).
-- *Launch receipt (planned: stage 2).* Right before launching the installer, the old app hashes
+  and the feed's origin (`src/main/update-provenance.ts`).
+- *Launch receipt.* Right before launching the installer, the old app hashes
   the exact file it runs and writes `launch-receipts/<version>-<arch>.json` under a new launch
   id, bound to that pending record's bytes. This is **launch evidence** only: it is written
   before the installer starts, so it shows a launch attempt, not a completed install, and not
@@ -129,10 +129,15 @@ closed *probation start* on its first launch.
   exists, `promoteKnownGood` fails closed: records stay pending, no version is a rollback
   target, and failures repair forward. Version and arch matching the running app never fill
   the gap. A version installed by hand has no record and never goes back.
-- *At install (planned: stage 2).* NSIS leaves a copy of N's installer at
-  `%LOCALAPPDATA%\@orreryapp-updater\installer.exe`. N copies it to a private directory and
-  checks it against N's known-good record before the N+1 installer runs. A hash first read from
-  the cache is never trusted; without a match the update installs with no go-back.
+- *At install* (`src/main/update-go-back-prepare.ts`). After the exact stop and the store
+  handoff, before the installer runs, N copies the installer NSIS left in
+  `%LOCALAPPDATA%\@orreryapp-updater\installer.exe` (the one that installed N) into a fresh
+  directory, `update-rollback/attempts/<id>/predecessor.exe`, and hashes the copy, never the cache
+  file. Only when it equals N's **known-good** record does N write `record.json` beside it (exclusive
+  create, fsync): from, to, arch, the copy's SHA-512 and size, the state N leaves (store epoch,
+  app-state epoch, Electron major) and the #897 handoff it stopped. A hash first read from the cache
+  is never trusted; without a match, or without a handoff, the update installs with no go-back.
+  Since promotion fails closed until stage 3, no record is written yet in practice.
 - *At exec (planned: stage 4).* The copy is hashed again and its Authenticode signature checked
   with electron-updater's own verifier against the `publisherName` list in N+1's
   `app-update.yml`. Unsigned is accepted only in the synthetic test lane.

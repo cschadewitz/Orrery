@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import {
   APP_STATE_EPOCH,
+  BUILD_STORE_EPOCH,
+  ownRollbackState,
   ROLLBACK_CONTRACT,
   rollbackCompatible,
   updateGoBackEnabled,
@@ -49,5 +51,20 @@ describe("rollback compatibility contract (#995)", () => {
     expect(rollbackCompatible({ version: 2, predecessors: [own] } as never, own)).toBe(false);
     expect(rollbackCompatible(ROLLBACK_CONTRACT, { ...own, extra: true } as never)).toBe(false);
     expect(rollbackCompatible(ROLLBACK_CONTRACT, { ...own, electronMajor: 45.5 })).toBe(false);
+  });
+});
+
+describe("own rollback state (#995)", () => {
+  it("is this build's store epoch, app-state epoch and the running Electron major", async () => {
+    const release = await json("../../../release-compatibility.json");
+    expect(BUILD_STORE_EPOCH).toBe(release.storeEpoch);
+    expect(ownRollbackState("45.5.0")).toEqual({
+      storeEpoch: release.storeEpoch,
+      appStateEpoch: APP_STATE_EPOCH,
+      electronMajor: 45,
+    });
+    expect(rollbackCompatible(ROLLBACK_CONTRACT, ownRollbackState("45.5.0")!)).toBe(true);
+    expect(ownRollbackState(undefined)).toBeUndefined();
+    expect(ownRollbackState("x.y")).toBeUndefined();
   });
 });
