@@ -89,11 +89,11 @@ describe.skipIf(process.platform === "win32")("a compacted retry claim", () => {
     const revoked = {
       ...alice,
       authorize: async () => {
-        throw new OrreryError("AUTH_FORBIDDEN", "Forbidden");
+        throw new OrreryError("WORKFLOW_NOT_FOUND", "Forbidden");
       },
     };
-    await expect(claims.inspect(first.operationId, revoked)).rejects.toMatchObject({ code: "AUTH_FORBIDDEN" });
-    await expect(claims.find("run.admit", "k", revoked)).rejects.toMatchObject({ code: "AUTH_FORBIDDEN" });
+    await expect(claims.inspect(first.operationId, revoked)).rejects.toMatchObject({ code: "WORKFLOW_NOT_FOUND" });
+    await expect(claims.find("run.admit", "k", revoked)).rejects.toMatchObject({ code: "WORKFLOW_NOT_FOUND" });
   });
 });
 
@@ -137,11 +137,11 @@ describe.skipIf(process.platform === "win32")("a compacted default-workflow Requ
     expect((await f.store.tombstone(first.operationId))!.grants).toEqual({});
 
     // Revoke the resolved workflow's grant.
-    const revoked = new OrreryError("AUTH_FORBIDDEN", "workflow program is not granted");
+    const revoked = new OrreryError("WORKFLOW_NOT_FOUND", "workflow program is not granted");
     vi.mocked(f.authority.authorize).mockImplementation(async (command) => {
       if (command.workflowId === "program") throw revoked;
     });
-    const refused = { code: "AUTH_FORBIDDEN" };
+    const refused = { code: "WORKFLOW_NOT_FOUND" };
     await expect(f.request.submitRetry(submission, { idempotencyKey: "k" }, f.authority)).rejects.toMatchObject(
       refused,
     );

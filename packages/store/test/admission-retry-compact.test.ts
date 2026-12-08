@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CompactedRetryClaim, OrreryError } from "@orrery/core";
-import type { RetryRecord, RetryScope } from "../../core/src/model/admission-retry.js";
+import type { JsonValue, RetryRecord, RetryScope } from "../../core/src/model/admission-retry.js";
 import { FileRetryClaimStore } from "../src/admission-retry-store.js";
 import { FileExecutionStore } from "../src/execution-store.js";
 
@@ -52,7 +52,7 @@ async function admit(
 }
 const catalogPath = (dir: string) => join(dir, "admission-retries", "catalog.json");
 const readCatalog = async (dir: string) => JSON.parse(await readFile(catalogPath(dir), "utf8")) as Record<string, any>;
-const replay = (store: FileRetryClaimStore, i: number, value: unknown = command(i)) =>
+const replay = (store: FileRetryClaimStore, i: number, value: JsonValue = command(i)) =>
   store.claim(scope, `key-${i}`, value, JSON.stringify(value));
 
 // A replaced pointer is not proven durable on Windows yet, so compaction refuses there (below).
