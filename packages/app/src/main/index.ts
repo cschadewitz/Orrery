@@ -1958,6 +1958,8 @@ ipcMain.handle("orrery:profiles.importCredential", (event, id: unknown) =>
     // The picker can stay open while the profile is edited, removed or reset elsewhere:
     // the ticket makes the write below refuse unless it is still the same profile.
     const ticket = remoteProfiles.ticket(valid);
+    // Refused before the picker opens, not after a file is chosen (#1741).
+    remoteProfiles.checkImportable(ticket);
     const window = BrowserWindow.fromWebContents(event.sender);
     const options: Electron.OpenDialogOptions = {
       title: "Import daemon credential",

@@ -1263,6 +1263,14 @@ export class RemoteProfiles {
     return this.view(profile);
   }
 
+  /**
+   * Refuse an import before a file is picked (#1741): a profile that is connected, signing
+   * in, being set up or removed would refuse the write after the pick.
+   */
+  checkImportable(ticket: ProfileTicket): void {
+    this.importable(ticket.id, ticket);
+  }
+
   /** The profile an import may still be written into: the one `ticket` names, and idle. */
   private importable(id: string, ticket: ProfileTicket): ConnectionProfile {
     const profile = this.get(id);

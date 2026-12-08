@@ -422,7 +422,8 @@ export function ConnectionProfiles({
               </Button>
               <Button
                 size="sm"
-                disabled={disabled}
+                disabled={disabled || current === profile.id}
+                disabledReason="Connect to another daemon first"
                 onClick={() => void run(() => profiles.importCredential(profile.id))}
               >
                 Import credential…

@@ -176,6 +176,44 @@ it("connects through a saved SSH profile and confirms removal on its row (#874)"
   h.dispose();
 });
 
+it("keeps the connected profile's credential from being replaced underneath, like its other changes (#1741)", async () => {
+  stubMatchMedia(1200);
+  const h = harness();
+  const r = rig();
+  const view = {
+    id: "lab",
+    name: "Lab",
+    destination: "casey@lab",
+    remotePort: 6722,
+    hasCredential: true,
+    hostKeyPinned: true,
+  };
+  const profiles = {
+    list: vi.fn(async () => [view]),
+    save: vi.fn(),
+    remove: vi.fn(),
+    importCredential: vi.fn(),
+    forgetHostKey: vi.fn(),
+    useAutomaticSignIn: vi.fn(),
+  };
+  const target = {
+    ...r.target,
+    source: "saved" as const,
+    profile: { id: "lab", name: "Lab", destination: "casey@lab" },
+  };
+  render(
+    <h.Providers>
+      <ConnectionDialog bridge={{ ...r.bridge, profiles }} target={target} close={() => {}} />
+    </h.Providers>,
+  );
+  await screen.findByText(/· connected/);
+  for (const label of ["Import credential…", "Edit", "Remove", "Forget host key"])
+    expect(screen.getByText(label).closest("button")?.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(screen.getByText("Import credential…"));
+  expect(profiles.importCredential).not.toHaveBeenCalled();
+  h.dispose();
+});
+
 it("saves a profile's sign-in settings and says when it signs in (#875)", async () => {
   stubMatchMedia(1200);
   const h = harness();

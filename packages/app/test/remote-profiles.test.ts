@@ -408,6 +408,10 @@ describe("RemoteProfiles", () => {
     expect(tunnels[0]!.ran).toEqual([["true"]]);
     await expect(profiles.remove("lab")).rejects.toThrow("Connect to another daemon");
     expect(() => profiles.save({ id: "lab", name: "Lab", destination: "x" })).toThrow("Connect to another daemon");
+    // An import is refused before a file is picked, with the reason the person sees (#1741).
+    expect(() => profiles.checkImportable(profiles.ticket("lab"))).toThrow(
+      "Connect to another daemon before importing a credential for this profile.",
+    );
     await a.release();
     await a.release();
     // A released lease runs nothing, even while the shared tunnel stays open for `b`.
@@ -439,7 +443,8 @@ describe("pending work does not outlive a profile change", () => {
     const { profiles } = store();
     profiles.save({ name: "Lab", destination: "lab" });
 
-    // Unchanged while the picker was open: stored.
+    // Unchanged while the picker was open: stored. An idle profile passes the check made before the picker.
+    expect(() => profiles.checkImportable(profiles.ticket("lab"))).not.toThrow();
     expect((await profiles.importCredential("lab", TOKEN, profiles.ticket("lab"))).hasCredential).toBe(true);
 
     for (const change of [
