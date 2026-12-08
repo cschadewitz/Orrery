@@ -1,6 +1,6 @@
 /** Shared registered-operation retry facility. No callback or operation name is accepted from the wire. */
 import { isDeepStrictEqual } from "node:util";
-import { OrreryError, isOrreryError } from "@orrery/core";
+import { OrreryError, isOrreryError, retryExpired } from "@orrery/core";
 import type {
   JsonValue,
   RetryAuthority,
@@ -170,24 +170,26 @@ export class RegisteredRetryClaims implements RetryClaims {
       authorize: (value) => authority.authorize(value as C),
     };
     const validateFresh = registered.validateFresh?.bind(registered);
-    const { record, fresh } = await this.store.claim(
-      { principalId: authority.principalId, workspaceId: authority.workspaceId, kind: operation.kind },
-      key,
-      normalized,
-      canonical,
-      validateFresh
-        ? async () => {
-            // Waiting for the catalog lock or validation must not preserve revoked
-            // authority. Every callback receives a copy of the sealed intent.
-            const check = async () => {
-              await scopedAuthority.authorize(structuredClone(normalized));
-              await registered.authorize?.(structuredClone(normalized), undefined);
-            };
-            await check();
-            await validateFresh(structuredClone(normalized));
-            await check();
-          }
-        : undefined,
+    const { record, fresh } = await this.expiredFor(scopedAuthority, () =>
+      this.store.claim(
+        { principalId: authority.principalId, workspaceId: authority.workspaceId, kind: operation.kind },
+        key,
+        normalized,
+        canonical,
+        validateFresh
+          ? async () => {
+              // Waiting for the catalog lock or validation must not preserve revoked
+              // authority. Every callback receives a copy of the sealed intent.
+              const check = async () => {
+                await scopedAuthority.authorize(structuredClone(normalized));
+                await registered.authorize?.(structuredClone(normalized), undefined);
+              };
+              await check();
+              await validateFresh(structuredClone(normalized));
+              await check();
+            }
+          : undefined,
+      ),
     );
     await scopedAuthority.authorize(record.command);
     await registered.authorize?.(record.command, record.binding);
@@ -199,7 +201,7 @@ export class RegisteredRetryClaims implements RetryClaims {
     operationId: string,
     scope: { principalId: string; workspaceId: string },
   ): Promise<RetryOperationKind> {
-    const record = await this.store.read(operationId);
+    const record = (await this.store.read(operationId)) ?? (await this.store.tombstone?.(operationId));
     if (
       !record ||
       record.principalId !== scope.principalId ||
@@ -208,6 +210,22 @@ export class RegisteredRetryClaims implements RetryClaims {
     )
       throw unavailable();
     return record.kind;
+  }
+
+  /**
+   * Run a store call that may meet a compacted claim (#399 part 3). The store answers
+   * `RETRY_EXPIRED` for a key whose claim is a tombstone; that answer reaches the caller only
+   * after the caller is authorized for the tombstone as for any retained claim (`owned`).
+   */
+  private async expiredFor<T>(authority: RetryAuthority<unknown>, action: () => Promise<T>): Promise<T> {
+    try {
+      return await action();
+    } catch (error) {
+      const operationId = (error as { details?: { operationId?: unknown } }).details?.operationId;
+      if (!isOrreryError(error, "RETRY_EXPIRED") || typeof operationId !== "string") throw error;
+      await this.owned(operationId, authority);
+      throw unavailable();
+    }
   }
 
   /**
@@ -221,9 +239,9 @@ export class RegisteredRetryClaims implements RetryClaims {
     authority: RetryAuthority<unknown>,
   ): Promise<{ state: "absent" } | RetryResult<unknown>> {
     if (!this.operations.has(kind) || !this.store.find) throw unavailable();
-    const record = await this.store.find(
-      { workspaceId: authority.workspaceId, principalId: authority.principalId, kind },
-      key,
+    const find = this.store.find.bind(this.store);
+    const record = await this.expiredFor(authority, () =>
+      find({ workspaceId: authority.workspaceId, principalId: authority.principalId, kind }, key),
     );
     if (!record) return { state: "absent" };
     return this.inspect(record.operationId, authority);
@@ -247,8 +265,21 @@ export class RegisteredRetryClaims implements RetryClaims {
   private async owned(operationId: string, authority: RetryAuthority<unknown>): Promise<RetryRecord> {
     // Adapter checks operation grants before lookup; an unowned/missing ID has one refusal.
     const record = await this.store.read(operationId);
+    if (!record) {
+      // A compacted claim (#399 part 3): the same scope and grant checks as a retained one, on
+      // what the tombstone kept, before the caller learns the claim's ids.
+      const tomb = await this.store.tombstone?.(operationId);
+      if (
+        !tomb ||
+        tomb.principalId !== authority.principalId ||
+        tomb.workspaceId !== authority.workspaceId ||
+        !this.operations.has(tomb.kind)
+      )
+        throw unavailable();
+      await authority.authorize(structuredClone(tomb.grants));
+      throw retryExpired({ operationId, ...tomb.receipt });
+    }
     if (
-      !record ||
       record.principalId !== authority.principalId ||
       record.workspaceId !== authority.workspaceId ||
       !this.operations.has(record.kind)

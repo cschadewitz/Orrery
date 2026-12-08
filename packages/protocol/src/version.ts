@@ -476,7 +476,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * from before the rename. Additions by this file's rule; nothing sent before stops being sent.
  * 0.10 drops the old names, which is a major.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 76 };
+/**
+ * 2.77 adds the error code `RETRY_EXPIRED` (#399): an idempotency key whose claim an operator
+ * compacted to a tombstone. Replaying the key, or reading or reconciling the claim by
+ * `operationId`, answers it with `details: { operationId, admissionId?, runId?, requestId? }`;
+ * nothing new is admitted. A different command under the key is still `RETRY_CONFLICT`. Only a
+ * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 77 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

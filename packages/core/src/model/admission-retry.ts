@@ -125,6 +125,16 @@ export interface RetryRecord extends RetryScope {
   result?: JsonValue | undefined;
   phase: "claimed" | "bound" | "accepted";
 }
+/**
+ * What a compacted claim keeps (#399): its identity and scope, and the ids its receipt named.
+ * The command, binding and full receipt are gone; the key stays taken.
+ */
+export interface RetryTombstone extends RetryScope {
+  operationId: string;
+  receipt: { admissionId?: string | undefined; runId?: string | undefined; requestId?: string | undefined };
+  /** The command fields its authority checks: a reader is authorized against these. */
+  grants: { workflowId?: string | undefined; requestId?: string | undefined; workItemId?: string | undefined };
+}
 export interface RetryClaimStore {
   claim(
     scope: RetryScope,
@@ -145,4 +155,10 @@ export interface RetryClaimStore {
    * whose admission answer was lost, #883) asks this instead of repeating the admission.
    */
   find?(scope: RetryScope, key: string): Promise<RetryRecord | undefined>;
+  /**
+   * The tombstone a compacted claim left (#399), or undefined when the claim is not compacted.
+   * `read` answers undefined for a compacted claim; a caller that must tell "never existed" from
+   * "compacted" asks this, and checks scope before saying anything about it.
+   */
+  tombstone?(operationId: string): Promise<RetryTombstone | undefined>;
 }

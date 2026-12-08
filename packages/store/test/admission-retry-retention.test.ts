@@ -90,9 +90,10 @@ describe("retry journal retention report", () => {
     // Read-only: no file was created, moved or rewritten.
     expect(await listing(dir)).toEqual(before);
 
-    expect(report.catalog).toEqual({ total: 22, pending: false });
+    expect(report.catalog).toEqual({ total: 22, pending: false, compacting: false, tombstones: 0 });
     expect(report.claims).toEqual({
       total: 22,
+      compacted: 0,
       byPhase: { claimed: 1, bound: 1, accepted: 20 },
       byKind: { "run.admit": 22 },
       byReceipt: { accepted: 20 },

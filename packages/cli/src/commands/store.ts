@@ -12,6 +12,9 @@
  *   store retries                measure the admission retry journal (#399); read-only, changes nothing
  *   store retries reclaim [n] [next]  remove up to n retry snapshots no pointer names (#399 part 2);
  *                                pass the printed `next` to continue (not on Windows yet)
+ *   store retries compact <days> [n] [next]  compact up to n finished admissions whose run ended
+ *                                more than <days> days ago to tombstones (#399 part 3); their keys
+ *                                then answer RETRY_EXPIRED (not on Windows yet)
  *
  * Ordinary startup never converts a store from an older format; it refuses with
  * STORE_FORMAT / CARRYOVER_REQUIRED and points here. `carry-forward` is the explicit, offline
@@ -47,7 +50,7 @@ import {
   verifySqliteMetadata,
 } from "@orrery/store";
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
-import { loadConfig } from "../bootstrap.js";
+import { bootstrap, loadConfig } from "../bootstrap.js";
 import { readOrreryVersion } from "../version.js";
 import { configRevision, otherConfigs, writeConfigStoreDir } from "../config-store-dir.js";
 import { storePrivacy } from "../store-privacy.js";
@@ -99,9 +102,13 @@ export async function storeCommand(ctx: CommandContext): Promise<number> {
       return 0;
     }
     case "retries": {
+      if (ctx.positionals[1] === "compact") return compactCommand(ctx, storeDir, config.admissionRetry ?? {});
       const [, action, limit, after, ...extra] = ctx.positionals;
       if (extra.length || (action === undefined ? limit !== undefined : action !== "reclaim"))
-        throw new OrreryError("CONFIG_INVALID", "store retries expects nothing (measure) or reclaim [limit] [next]");
+        throw new OrreryError(
+          "CONFIG_INVALID",
+          "store retries expects nothing (measure), reclaim [limit] [next], or compact <days> [limit] [next]",
+        );
       if (limit !== undefined && !/^[1-9][0-9]*$/.test(limit))
         throw new OrreryError("CONFIG_INVALID", "store retries reclaim: limit must be a positive integer");
       const journal = new FileRetryClaimStore({
@@ -307,4 +314,51 @@ function refuseAppOwned(configDir: string, storeDir: string): void {
         storeDir,
       );
     }
+}
+
+/**
+ * `store retries compact <days> [limit] [next]` (#399 part 3). A claim qualifies only when the
+ * store says it is a finished admission and its run is over (completed, failed or cancelled)
+ * and ended more than `days` days ago. There is no default age: the operator names one.
+ */
+async function compactCommand(
+  ctx: CommandContext,
+  storeDir: string,
+  limits: Partial<{ maxClaimsPerWorkspace: number; maxClaimsPerPrincipal: number }>,
+): Promise<number> {
+  const [, , days, limit, after, ...extra] = ctx.positionals;
+  if (extra.length || days === undefined || !/^[0-9]+$/.test(days))
+    throw new OrreryError("CONFIG_INVALID", "store retries compact expects <days> [limit] [next]");
+  if (limit !== undefined && !/^[1-9][0-9]*$/.test(limit))
+    throw new OrreryError("CONFIG_INVALID", "store retries compact: limit must be a positive integer");
+  const app = await bootstrap({ cwd: ctx.cwd, ...(ctx.configPath ? { configPath: ctx.configPath } : {}) });
+  const cutoff = app.orchestrator.clock.now() - Number(days) * 86_400_000;
+  const journal = new FileRetryClaimStore({
+    storeDir,
+    execution: app.orchestrator.stores.execution,
+    faults: admissionRetryFaults,
+    limits,
+  });
+  const result = await journal.compactOld({
+    ...(limit === undefined ? {} : { limit: Number(limit) }),
+    ...(after === undefined ? {} : { after }),
+    check: async (record) => {
+      const runId = (record.result as { runId?: unknown } | undefined)?.runId;
+      if (typeof runId !== "string") return false;
+      let summary: Awaited<ReturnType<typeof app.orchestrator.getSummary>>;
+      try {
+        summary = await app.orchestrator.getSummary(runId);
+      } catch {
+        // A run this store cannot show is kept: compaction never acts on a guess.
+        return false;
+      }
+      return (
+        ["completed", "failed", "cancelled"].includes(summary.status) &&
+        summary.completedAt !== undefined &&
+        Date.parse(summary.completedAt) < cutoff
+      );
+    },
+  });
+  ctx.out(JSON.stringify(result, null, 2));
+  return 0;
 }
