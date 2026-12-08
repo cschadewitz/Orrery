@@ -82,12 +82,12 @@ export class FirstRunRecovery {
     const recorded = FenceBootSchema.parse(claim.boot);
     // The same boot, or (#1768) a pre-#1768 Windows claim of this host, whose boot cannot be told
     // apart from this one: the held fence below is the proof either way, and neither claims a restart.
+    // A legacy claim's request may predate #1768 and say `explicit-same-boot-fence`: an update
+    // interrupted between request and settlement must still be able to finish here.
     if (
-      request.authority === "explicit-same-boot-fence"
-        ? JSON.stringify(recorded) !== JSON.stringify(boot)
-        : !legacyWindowsFenceBoot(recorded) ||
-          recorded.hostHash !== boot.hostHash ||
-          recorded.kernelDomain !== boot.kernelDomain
+      legacyWindowsFenceBoot(recorded)
+        ? recorded.hostHash !== boot.hostHash || recorded.kernelDomain !== boot.kernelDomain
+        : request.authority !== "explicit-same-boot-fence" || JSON.stringify(recorded) !== JSON.stringify(boot)
     )
       return refuse();
     if (

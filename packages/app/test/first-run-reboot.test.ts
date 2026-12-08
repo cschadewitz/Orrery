@@ -295,3 +295,48 @@ it("refuses a boot-unknown request for a claim that names a comparable boot, and
   expect(await attemptFiles(fresh.workspace)).toEqual(["claim.json"]);
   expect(() => lost.check()).not.toThrow();
 });
+
+it("finishes a pre-#1768 Windows claim whose recovery request the earlier build already wrote", async () => {
+  const f = await rig();
+  restart.boot = LEGACY_WINDOWS_BOOT;
+  const lost = lostSession(f.workspace);
+  // The earlier build asked for same-boot recovery, then stopped (the update) before settling.
+  const request = new FirstRunRecovery(f.workspace).prepare(() => {});
+  if (request.state !== "ready") throw new Error("expected ready");
+  const path = join(f.workspace, OWNERSHIP_DIRECTORY, "000001", "recovery-request.json");
+  const value = JSON.parse(await readFile(path, "utf8")) as Record<string, unknown>;
+  await writeFile(path, JSON.stringify({ ...value, authority: "explicit-same-boot-fence" }) + "\n");
+  // The updated build, same boot: the pending request is what it offers, never a restart.
+  restart.boot = WINDOWS_BOOT_NOW;
+  expect(await f.setup.status()).toEqual({
+    state: "recovery",
+    recovery: { state: "ready", requestId: request.requestId },
+  });
+  await expect(endPreviousBootSession(f.workspace, lost.reservationId, () => {})).rejects.toThrow("not marked ended");
+  const before = await attemptFiles(f.workspace);
+  const holder = await acquireFirstRunFence(fenceDirectory(f.workspace), () => undefined);
+  try {
+    expect(await f.setup.reconcileRecovery(request.requestId, () => {})).toMatchObject({
+      recovery: { state: "unknown-writer" },
+    });
+  } finally {
+    await new Promise<void>((resolve) => holder.close(() => resolve()));
+  }
+  expect(await attemptFiles(f.workspace)).toEqual(before);
+  expect(await f.setup.reconcileRecovery(request.requestId, () => {})).toMatchObject({ state: "prepared" });
+  expect(await attemptFiles(f.workspace)).toEqual([...before, "recovery.json"].sort());
+  expect(inspectFirstRunOwnership(f.workspace).latest!.settled).toBe(true);
+});
+
+it("keeps current-format claims to the exact boot on the same-boot route", async () => {
+  const f = await rig();
+  restart.boot = WINDOWS_BOOT_NOW;
+  lostSession(f.workspace);
+  const request = new FirstRunRecovery(f.workspace).prepare(() => {});
+  if (request.state !== "ready") throw new Error("expected ready");
+  // Another current-format boot of this host: same-boot recovery refuses, as before #1768.
+  restart.boot = { ...WINDOWS_BOOT_NOW, bootId: "c80bbac0-3b39-8d17-a0b6-bdc463600c4c" };
+  const before = await attemptFiles(f.workspace);
+  await expect(f.setup.reconcileRecovery(request.requestId, () => {})).rejects.toThrow();
+  expect(await attemptFiles(f.workspace)).toEqual(before);
+});
