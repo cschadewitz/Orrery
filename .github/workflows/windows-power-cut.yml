@@ -14,6 +14,8 @@ on:
     paths:
       - packages/store/src/store-format*.ts
       - packages/store/src/durable-file.ts
+      - packages/store/src/file-lock.ts
+      - packages/store/src/windows-boot.ts
       - packages/store/src/backup-archive.ts
       - packages/cli/src/store-privacy.ts
       - packages/cli/native-probe/power-cut-probe.ts
@@ -23,8 +25,6 @@ on:
       - packages/app/scripts/build-power-cut-probe.js
       - tools/power-cut/**
       - .github/workflows/windows-power-cut.yml
-  push:
-    branches: [claude/project-thread-qojj96]
   schedule:
     - cron: "41 5 * * 2"
   workflow_dispatch:
