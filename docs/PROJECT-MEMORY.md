@@ -170,7 +170,23 @@ failing cannot keep an older one from its turn; the daemon log says how many wer
 start. A request whose run works for nobody, or one already consolidated, starts nothing.
 
 Each consolidation is one agent turn. `evidenceChars` limits how much of the record that turn is
-shown; it is not a spend cap, and nothing yet enforces one per request.
+shown; it is not a spend cap. That is `maxBudgetUsd`:
+
+- **The spend cap.** `memory.consolidate.maxBudgetUsd` is the most one request's consolidation may
+  spend, in US dollars, all its attempts together (the lower of the admitted and the live
+  configuration's, where either sets one; absent, there is no cap). Each attempt's agent step is
+  capped at what earlier attempts left, and the run records that grant with its launch vars. A
+  request with nothing left is not tried again, at the next start or ever.
+- **Who enforces it.** Claude Code does, on its own estimate of the spend, so the call that
+  crosses the cap is spent and the total can end slightly above it. So with a cap set, only an
+  agent with `driver: claude-agent-sdk` consolidates: any other agent is refused before its
+  session opens (nothing spent, nothing written), never run uncapped.
+- **How spend is counted.** From the consolidation runs' own record, and the runs below them: for
+  each agent session that took a turn, the most it reported spending (the `usage_update` cost,
+  kept with the update, or the spend a cap failure recorded). A session that took a turn and
+  reported nothing counts as the whole cap its run was granted, so a crash is never counted as
+  free. A run that never reached an agent turn spent nothing. Every agent step of a consolidation
+  run asks again what is left just before it starts, so a cap lowered meanwhile holds.
 
 - **The workflow.** Three nodes: one reads the request's record and the notes the agent may be
   shown, one agent (the `reviewer` role, or `memory.consolidate.agent` for this run only) answers
@@ -341,6 +357,7 @@ memory:
     agent: claude                         # optional: the agent for its reviewer role
     model: sonnet                         # optional: that agent's model
     evidenceChars: 24000                  # evidence-size limit (100,000 at most); not a spend cap
+    maxBudgetUsd: 0.25                    # optional: spend cap per request, all attempts (Claude SDK route)
 ```
 
 ## Protocol

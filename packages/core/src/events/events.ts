@@ -169,6 +169,12 @@ export const AgentUpdateSummarySchema = z.object({
   /** What the tool came back with. Absent until the call reports a result. */
   result: ToolCallBodySchema.optional(),
   planEntries: z.array(z.object({ content: z.string(), status: z.string(), priority: z.string() })).optional(),
+  /**
+   * A `usage_update`'s cost (#1402): what the agent says its session has spent so far, an
+   * estimate. Absent on other updates, from an agent that reports none, and on logs written
+   * before v0.9.0.
+   */
+  cost: z.object({ amount: z.number().nonnegative().finite(), currency: z.string() }).optional(),
 });
 export type AgentUpdateSummary = z.infer<typeof AgentUpdateSummarySchema>;
 
