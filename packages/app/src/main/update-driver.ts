@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import electronUpdater from "electron-updater";
+import { feedInstalledIdentity } from "@orrery/protocol/update-go-back";
 import type { UpdateDriver } from "./updates.js";
 import type { VerifiedDownload } from "./update-provenance.js";
 /**
@@ -105,9 +106,7 @@ export function updateDriver(
   if (!packaged || platform !== "win32" || !["x64", "arm64"].includes(arch)) return undefined;
   let updater: InstanceType<typeof electronUpdater.NsisUpdater> | undefined;
   let feedUrl = "";
-  let offered:
-    | { version: string; files?: readonly { url: string; sha512: string }[]; orreryInstalledIdentity?: unknown }
-    | undefined;
+  let offered: { version: string; files?: readonly { url: string; sha512: string }[] } | undefined;
   let downloaded: { appVersion: string; file: string } | undefined;
   const get = () => {
     if (updater) return updater;
@@ -164,7 +163,8 @@ export function updateDriver(
             appVersion: offered.version,
             arch,
             sha512: entry.sha512,
-            installedIdentity: offered.orreryInstalledIdentity,
+            // The channel file's extra keys ride along on electron-updater's parsed UpdateInfo.
+            installedIdentity: feedInstalledIdentity(offered as unknown as Record<string, unknown>),
             feedUrl,
             file: file[0]!,
           })

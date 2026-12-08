@@ -115,11 +115,23 @@ closed *probation start* on its first launch.
   the app hashes the verified file again and writes
   `<userData>/update-rollback/provenance/<version>-<arch>.json`: version, arch, SHA-512, size,
   the feed's origin and the build's **installed identity** (`src/main/update-provenance.ts`).
-  The installed identity is a CI-produced manifest of the files the installer lays down
-  (`orreryInstalledIdentity` in `latest-ARCH.yml`: the SHA-512 of a sorted list of relative path
-  and file SHA-512, uninstaller excluded; `installedIdentity()` in
-  `@orrery/protocol/update-go-back`). A download whose feed entry lacks it gets no record.
-  *(Planned: the release workflow step that writes it into the feed metadata.)*
+  The installed identity is a CI-produced manifest of the files the installer lays down: the
+  SHA-512 of a sorted list of relative path and file SHA-512, uninstaller excluded, with the
+  file count (`installedIdentity()` in `@orrery/protocol/update-go-back`). The signed lane
+  (`windows-signed.yml`) computes it over electron-builder's unpacked output after signing and
+  appends it to each `latest-ARCH.yml` / `prerelease-ARCH.yml` as two flat keys,
+  `orreryInstalledSha512` and `orreryInstalledFiles`
+  (`tools/packaged-windows/installed-identity.js`). The signing controller runs from `main`
+  but may package an older release-line source, so it records only when the selected source
+  declares the producer contract in its own `release-compatibility.json`
+  (`feedMetadata.installedIdentity: 1`): such a source fails the build if recording fails, an
+  older one (for example v0.9.0-rc.1) keeps its channel files as before, and an unknown value
+  is refused. The strict channel-file parsers before publication (`release-assets.py`,
+  `feed-watchdog.js`) allow both keys or neither. The unsigned update test
+  (`feed-update-e2e.yml`) checks the byte layout: a real install of N, and of N+1 after the
+  update, is exactly the build its channel file describes. Proof on an exact signed install is
+  separate, and a prerequisite of rollback activation. A download whose feed entry lacks the
+  identity gets no record.
 - *Launch receipt.* Right before launching the installer, the old app hashes the exact file
   it runs and writes `launch-receipts/<version>-<arch>.<launchId>.json`, bound to that pending
   record's bytes, under a fresh launch id the updater chose for this launch. Each receipt is

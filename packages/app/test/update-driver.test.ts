@@ -236,7 +236,8 @@ it.each(["recorded", "failed-download", "ambiguous", "recorder-throws", "not-off
       const files = kind === "ambiguous" ? [exe, { url: "second.exe", sha512: "other" }] : [exe];
       fake.instance.checkForUpdates.mockResolvedValueOnce({
         isUpdateAvailable: kind !== "not-offered",
-        updateInfo: { version: "0.9.1", files },
+        // The channel file's flat installed-identity keys (#995 stage 3).
+        updateInfo: { version: "0.9.1", files, orreryInstalledSha512: "identity", orreryInstalledFiles: 120 },
       } as never);
       fake.instance.downloadUpdate.mockImplementationOnce(async () => {
         if (kind === "failed-download") throw new Error("synthetic failed download");
@@ -255,6 +256,7 @@ it.each(["recorded", "failed-download", "ambiguous", "recorder-throws", "not-off
           appVersion: "0.9.1",
           arch: "x64",
           sha512: "digest",
+          installedIdentity: { sha512: "identity", files: 120 },
           feedUrl: "https://feed.example/ring/",
           file: join(dir, "pending", "Orrery-0.9.1-win-x64.exe"),
         });
