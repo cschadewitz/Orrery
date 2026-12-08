@@ -107,7 +107,13 @@ export async function smokeBundle(
         "hosts:",
         "  - id: local",
         "    type: local",
-        "agents: []",
+        // `validate` resolves agent selectors as `serve` does (#1739): a stand-in with every role
+        // the shipped workflows use. Nothing runs it.
+        "agents:",
+        "  - id: stand-in",
+        "    hostId: local",
+        "    command: stand-in-agent",
+        "    roles: [planner, designer, builder, tester, reviewer, deployer, decomposer]",
         "workflows: ['${ORRERY_RELEASE}/workflows/**/*.yaml']",
         "templates: ['${ORRERY_RELEASE}/templates/**/*.md']",
         "",
