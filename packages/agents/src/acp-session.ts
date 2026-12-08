@@ -65,6 +65,8 @@ import * as acpUnstable from "@agentclientprotocol/sdk/unstable";
 import {
   createMcpRelay,
   isOrreryMemoryTool,
+  offeredOrreryMemoryTools,
+  ORRERY_MEMORY_SERVER,
   type LocalMcpServer,
   type McpRelay,
   type McpRelayCall,
@@ -937,6 +939,32 @@ async function openPlanned(
   const sessionLive = new AbortController();
 
   /**
+   * Orrery's own project memory tools this session was offered (#1398, #1401), by name: each one
+   * the owner opted in to. Allowed by default wherever the session decides a call to one, at the
+   * relay and at the agent's own permission ask, so the run never waits on a person for them.
+   */
+  const memoryTools = new Set(offeredOrreryMemoryTools(opts.localMcpServers));
+
+  /**
+   * How Orrery's policy decides a call to one of its own memory tools, read fresh. The owner's opt-in
+   * stands in for the policy's default decision only: a rule that matches the call (or a protected
+   * location) decides it as it would any tool, so a rule that asks still puts it to a person and a
+   * rule that denies still refuses it.
+   */
+  const memoryToolDecision = async (title: string, rawInput: unknown): Promise<"allow" | "ask" | "deny"> => {
+    const explained = explainPermission(
+      await policyForAsk(),
+      {
+        sessionId: acpSessionId,
+        toolCall: { toolCallId: "", title, kind: "other", locations: [], rawInput },
+        options: [],
+      },
+      evalScope,
+    );
+    return explained.basis === "default" ? "allow" : explained.decision;
+  };
+
+  /**
    * Decide one request to a relayed MCP server at dispatch time (#704 review). Admission is
    * only the first gate: it says the runtime was checked, not that a later request is wanted.
    *
@@ -959,9 +987,10 @@ async function openPlanned(
     if (sessionLive.signal.aborted) throw new Error("the session has ended");
     if (call.local && call.method === "tools/call" && isOrreryMemoryTool(call.server, call.tool)) {
       // Orrery's own project memory tools (#1398, #1401), and only those: the owner opted in to each
-      // (`memory.search`, `memory.marks`) before it was offered, so Orrery allows it by default. An
-      // explicit deny rule (or a protected location) still refuses it, read now and again at the
-      // handoff. Only in the live turn, recorded on the step.
+      // (`memory.search`, `memory.marks`) before it was offered, which stands in for the policy's
+      // default decision. A rule that matches still decides: deny (or a protected location)
+      // refuses it, read now and again at the handoff, and ask puts it to a person below, as for any
+      // tool. Only in the live turn, recorded on the step.
       const title = `${call.server}: ${call.tool}`;
       const turn = activeTurn;
       if (!turn || turn.abort.signal.aborted) {
@@ -969,42 +998,39 @@ async function openPlanned(
         throw new Error("no live turn: Orrery answers tool calls only in one");
       }
       const live = () => activeTurn === turn && !turn.abort.signal.aborted && !sessionLive.signal.aborted;
-      const denied = async () => {
-        const explained = explainPermission(
-          await policyForAsk(),
-          {
-            sessionId: acpSessionId,
-            toolCall: { toolCallId: "", title, kind: "other", locations: [], rawInput: call.arguments },
-            options: [],
-          },
-          evalScope,
-        );
-        return explained.decision === "deny" && explained.basis !== "default";
-      };
-      if (await denied()) {
+      const decided = await memoryToolDecision(title, call.arguments);
+      if (decided === "deny") {
         record(title, "orrery:denied");
         throw new Error("Orrery's policy denies it");
       }
-      if (!live()) {
+      if (decided === "allow" && !live()) {
         record(title, "orrery:turn-ended");
         throw new Error("the turn ended before the tool call was decided");
       }
-      const check = () => {
-        if (!live()) throw new Error("the turn ended before the tool call was answered");
-      };
-      record(title, "orrery");
-      return {
-        signal: turn.abort.signal,
-        turnId: turn.id,
-        dispatch: check,
-        recheck: async () => {
-          if (await denied()) {
-            record(title, "orrery:recheck:denied-since");
-            throw new Error("Orrery's policy denies it now");
-          }
-          check();
-        },
-      };
+      // A rule that asks about it: decided below like any other tool, put to a person.
+      if (decided === "allow") {
+        const check = () => {
+          if (!live()) throw new Error("the turn ended before the tool call was answered");
+        };
+        record(title, "orrery");
+        return {
+          signal: turn.abort.signal,
+          turnId: turn.id,
+          dispatch: check,
+          recheck: async () => {
+            const now = await memoryToolDecision(title, call.arguments);
+            if (now === "deny") {
+              record(title, "orrery:recheck:denied-since");
+              throw new Error("Orrery's policy denies it now");
+            }
+            if (now === "ask") {
+              record(title, "orrery:recheck:asks-since");
+              throw new Error("Orrery's policy asks for it now, and nobody was asked");
+            }
+            check();
+          },
+        };
+      }
     }
     if (call.method !== "tools/call") {
       const check = () => {
@@ -1312,6 +1338,22 @@ async function openPlanned(
       // A session id alone is insufficient: asks outside this exact live prompt are stale.
       if (!turn || turn.abort.signal.aborted || ctx.params.sessionId !== acpSessionId)
         return { outcome: { outcome: "cancelled" } };
+      // Claude Code asks for an MCP tool before it calls it, and so for Orrery's own memory tools:
+      // allowed without a person where only the policy's default would decide, as at the relay
+      // that serves the call and decides it again. Only a tool this session was offered, named exactly as Claude Code names it.
+      const memoryTool = offeredMemoryToolAsk(ctx.params, memoryTools);
+      if (memoryTool) {
+        const allow = ctx.params.options.find((o) => o.kind === "allow_once");
+        // A rule that asks or denies is answered below, as for any tool.
+        if (allow && (await memoryToolDecision(memoryTool.title, ctx.params.toolCall.rawInput)) === "allow") {
+          opts.onPermission?.({
+            ...(ctx.params.toolCall.toolCallId ? { toolCallId: ctx.params.toolCall.toolCallId } : {}),
+            title: memoryTool.title,
+            decision: "allow:orrery-memory",
+          });
+          return { outcome: { outcome: "selected", optionId: allow.optionId } };
+        }
+      }
       const invocation: PermissionInvocation = {
         sessionId: id,
         turnId: turn.id,
@@ -1785,4 +1827,32 @@ async function openPlanned(
     },
   };
   return session;
+}
+
+/**
+ * The Orrery memory tool a permission ask is for (#1398, #1401), when it is one `offered` to the
+ * session: kind `other`, titled `orrery-memory: <tool>` as the Claude ACP adapter titles an MCP
+ * tool, and named `mcp__orrery-memory__<tool>` in the adapter's Claude Code metadata. Anything
+ * else, including a command or a file that happens to carry such a title, is not.
+ */
+export function offeredMemoryToolAsk(
+  request: Pick<acp.RequestPermissionRequest, "toolCall">,
+  offered: ReadonlySet<string>,
+): { tool: string; title: string } | undefined {
+  const call = request.toolCall;
+  if (call.kind !== "other") return undefined;
+  const prefix = `${ORRERY_MEMORY_SERVER}: `;
+  const title = call.title ?? "";
+  if (!title.startsWith(prefix)) return undefined;
+  const tool = title.slice(prefix.length);
+  if (!offered.has(tool)) return undefined;
+  const meta = (call as { _meta?: unknown })._meta;
+  const claudeCode =
+    typeof meta === "object" && meta !== null ? (meta as Record<string, unknown>)["claudeCode"] : undefined;
+  const toolName =
+    typeof claudeCode === "object" && claudeCode !== null
+      ? (claudeCode as Record<string, unknown>)["toolName"]
+      : undefined;
+  if (toolName !== `mcp__${ORRERY_MEMORY_SERVER}__${tool}`) return undefined;
+  return { tool, title };
 }
