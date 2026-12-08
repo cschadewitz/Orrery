@@ -142,7 +142,8 @@ runs it automatically. Windows refuses it with `NOT_SUPPORTED`, for the same rea
   unchanged (otherwise it counts as `skipped`).
 - **Tombstone** (`admission-retry-tomb-<operationId>`, a protected generation): operation id,
   workspace, principal, kind, the receipt's ids (`admissionId`, `runId`, `requestId`), the
-  command fields its authority checks (`workflowId`, `requestId`, `workItemId`), and a keyed
+  command fields its authority checks (`workflowId`, `requestId`, `workItemId`), the binding's
+  ids (its string fields, such as a Request's `admissionId`), and a keyed
   digest of the canonical command (salted with the journal's lookup salt, so nothing is
   readable from it). The key mapping stays, so the key is still taken.
 - **Replay of a compacted key** (Casey chose a new code, protocol 2.77): the caller's current
@@ -151,9 +152,16 @@ runs it automatically. Windows refuses it with `NOT_SUPPORTED`, for the same rea
   the caller can find the work. A different command gets `RETRY_CONFLICT` as before. Another
   principal's or workspace's guess misses the lookup, as now. `admissions.get`,
   `admissions.reconcile` and the #883 fence's lookup on a compacted claim give the same
-  `RETRY_EXPIRED`, after the scope check and after the caller's authority accepts the
-  tombstone's command fields. The per-operation check that reads a claim's binding (a
-  Request's admission record) has nothing to read on a tombstone and is not run. The ACP facade
+  `RETRY_EXPIRED`.
+- **Authorization before any answer.** The store only signals that a lookup reached a
+  tombstone (and whether the command matches); it never answers. The engine first runs the
+  checks a retained claim gets: scope, the caller's authority on the tombstone's command
+  fields, then the operation's own authorizer on those fields and the binding's ids. Only then
+  does it answer `RETRY_EXPIRED` (receipt ids) or `RETRY_CONFLICT` (a different command). For a
+  Request the authorizer reads the bound admission and rechecks the workflow it resolved to,
+  which a default-workflow submission's command does not name; on a tombstone it refuses
+  (`RUN_STATE`) when that admission cannot be read, rather than authorizing on the command
+  alone. A revoked grant gets its own refusal, for a matching or a different replay alike. The ACP facade
   passes the code with a fixed reason and no ids. The lookup `claim` falls back to when the
   catalog mutex times out keeps its original refusal.
 - **Order per claim**, under the catalog mutex and the claim's operation mutex:

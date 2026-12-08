@@ -4,7 +4,7 @@ import { mkdir, open, readFile, readdir, stat, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { OrreryError, isOrreryError, retryExpired } from "@orrery/core";
+import { CompactedRetryClaim, OrreryError, isOrreryError } from "@orrery/core";
 import type {
   JsonValue,
   RetryClaimStore,
@@ -73,6 +73,7 @@ const TombSchema = z.strictObject({
   digest: z.string().regex(/^[0-9a-f]{64}$/),
   receipt: Receipt,
   grants: Grants,
+  binding: z.record(z.string(), z.string()),
 });
 /** Operation kinds whose accepted claims an operator may compact (#399 part 3). */
 const COMPACTABLE = new Set<RetryRecord["kind"]>(["run.admit", "request.submit"]);
@@ -427,10 +428,9 @@ export class FileRetryClaimStore implements RetryClaimStore {
     return this.lookup(scope, lookup);
   }
   /**
-   * The record a key's lookup names. A compacted claim (#399 part 3) answers `RETRY_EXPIRED`, or,
-   * when `replay` carries a different command, the conflict fault; never undefined, so a used
-   * key can never be claimed again. The engine authorizes the caller again before it passes the
-   * expiry on.
+   * The record a key's lookup names. A compacted claim (#399 part 3) throws `CompactedRetryClaim`
+   * (with whether `replay` matches), never undefined, so a used key can never be claimed again.
+   * The engine authorizes the caller for the tombstone before it answers expired or conflict.
    */
   private async lookup(
     scope: RetryScope,
@@ -452,9 +452,11 @@ export class FileRetryClaimStore implements RetryClaimStore {
         tomb.kind !== scope.kind
       )
         throw unavailable();
-      if (replay && hmac(replay.salt, ["command", scope.kind, replay.canonical]) !== tomb.digest)
-        throw this.options.faults.conflict();
-      throw retryExpired({ operationId, ...tomb.receipt });
+      // Never an answer by itself: the engine authorizes the caller for the tombstone first.
+      throw new CompactedRetryClaim(
+        operationId,
+        replay ? hmac(replay.salt, ["command", scope.kind, replay.canonical]) === tomb.digest : undefined,
+      );
     }
     if (
       !record ||
@@ -915,5 +917,6 @@ function tombOf(record: RetryRecord, salt: string): z.infer<typeof TombSchema> |
     digest: hmac(salt, ["command", record.kind, record.canonical]),
     receipt: strings(record.result, ["admissionId", "runId", "requestId"]),
     grants: strings(record.command, ["workflowId", "requestId", "workItemId"]),
+    binding: strings(record.binding, Object.keys(record.binding ?? {})),
   });
 }

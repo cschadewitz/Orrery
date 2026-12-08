@@ -1,13 +1,13 @@
 /**
- * #399 part 3: compacting finished admissions to tombstones. The key stays taken: a replay
- * answers RETRY_EXPIRED with the receipt's ids, a different command still conflicts, and the
+ * #399 part 3: compacting finished admissions to tombstones. The key stays taken: a lookup
+ * signals the tombstone (the engine authorizes, then answers RETRY_EXPIRED or a conflict), and the
  * claim's quota charge moves to separate tombstone counters in one catalog publication.
  */
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OrreryError } from "@orrery/core";
+import { CompactedRetryClaim, OrreryError } from "@orrery/core";
 import type { RetryRecord, RetryScope } from "../../core/src/model/admission-retry.js";
 import { FileRetryClaimStore } from "../src/admission-retry-store.js";
 import { FileExecutionStore } from "../src/execution-store.js";
@@ -59,7 +59,7 @@ const replay = (store: FileRetryClaimStore, i: number, value: unknown = command(
 const windows = process.platform === "win32";
 
 describe.skipIf(windows)("compacting finished admissions", () => {
-  it("keeps the key taken: a replay is RETRY_EXPIRED with the receipt's ids, another command conflicts", async () => {
+  it("keeps the key taken: a lookup signals the tombstone and whether the command matches", async () => {
     const { store } = await fixture();
     const record = await admit(store, 1);
     expect(await store.compact(record.operationId, always)).toBe("compacted");
@@ -72,14 +72,19 @@ describe.skipIf(windows)("compacting finished admissions", () => {
       kind: "run.admit",
       receipt: { admissionId: "adm_1", runId: "run_1" },
       grants: { workflowId: "review-and-fix", requestId: "req_1" },
+      binding: { admissionId: "adm_1" },
     });
-    const expired = {
-      code: "RETRY_EXPIRED",
-      details: { operationId: record.operationId, admissionId: "adm_1", runId: "run_1" },
-    };
-    await expect(replay(store, 1)).rejects.toMatchObject(expired);
-    await expect(store.find(scope, "key-1")).rejects.toMatchObject(expired);
-    await expect(replay(store, 1, command(2))).rejects.toMatchObject({ code: "RETRY_CONFLICT" });
+    // Never an answer from the store: the engine authorizes the caller first.
+    await expect(replay(store, 1)).rejects.toMatchObject({ operationId: record.operationId, matches: true });
+    await expect(store.find(scope, "key-1")).rejects.toMatchObject({
+      operationId: record.operationId,
+      matches: undefined,
+    });
+    await expect(replay(store, 1, command(2))).rejects.toMatchObject({
+      operationId: record.operationId,
+      matches: false,
+    });
+    await expect(replay(store, 1, command(2))).rejects.toBeInstanceOf(CompactedRetryClaim);
     // The same key in another scope is another claim; a tombstone is never revealed across scopes.
     expect(
       (await store.claim({ ...scope, principalId: "bob" }, "key-1", command(1), JSON.stringify(command(1)))).fresh,
@@ -187,7 +192,7 @@ describe.skipIf(windows)("compacting finished admissions", () => {
       expect(after.compacting).toBeUndefined();
       expect(after.tombstones.total).toBe(1);
       expect(Object.values(after.principals)).toEqual([1]);
-      await expect(replay(store, 1)).rejects.toMatchObject({ code: "RETRY_EXPIRED" });
+      await expect(replay(store, 1)).rejects.toBeInstanceOf(CompactedRetryClaim);
     }
     // Stopped after the pointer swap, before the catalog publication: counts move once.
     {

@@ -8,10 +8,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OrreryError } from "@orrery/core";
-import { FileExecutionStore } from "@orrery/store";
+import { FileExecutionStore, fileStores } from "@orrery/store";
 import type { RetryContext, RetryOperation } from "../../core/src/model/admission-retry.js";
 import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
 import { RegisteredRetryClaims } from "../src/admission-retry.js";
+import { RequestSubmissionService } from "../src/program/request-submission.js";
+import { FileAdmissionStore } from "../src/program/submission-store.js";
+import { submissionFixture } from "./request-submission-fixture.js";
 
 const directories: string[] = [];
 afterEach(async () => {
@@ -91,5 +94,102 @@ describe.skipIf(process.platform === "win32")("a compacted retry claim", () => {
     };
     await expect(claims.inspect(first.operationId, revoked)).rejects.toMatchObject({ code: "AUTH_FORBIDDEN" });
     await expect(claims.find("run.admit", "k", revoked)).rejects.toMatchObject({ code: "AUTH_FORBIDDEN" });
+  });
+});
+
+describe.skipIf(process.platform === "win32")("a compacted default-workflow Request submission", () => {
+  async function requestFixture() {
+    const dir = await mkdtemp(join(tmpdir(), "orrery-retry-expired-request-"));
+    directories.push(dir);
+    const f = submissionFixture(fileStores(dir), new FileAdmissionStore(dir), { nativeCorrelation: true });
+    await f.ready();
+    const store = new FileRetryClaimStore({
+      storeDir: dir,
+      execution: f.stores.execution,
+      faults,
+      lockTimeoutMs: 2_000,
+    });
+    const claims = new RegisteredRetryClaims(store, faults);
+    const request = new RequestSubmissionService({
+      orchestrator: f.orc,
+      admissions: f.admissions,
+      retries: claims,
+      captureLaunch: f.capture,
+      restoreLaunch: f.generations.restoreLaunch,
+    });
+    const scope = {
+      principalId: f.authority.actor.principalId,
+      workspaceId: f.authority.workspaceId,
+      authorize: (value: unknown) => f.authority.authorize(value as never),
+    };
+    const as = <T>(action: () => Promise<T>) => request.withRetryAuthority(f.authority, action);
+    return { ...f, store, claims, request, scope, as };
+  }
+  // No workflowId: the submission resolves to the program's default workflow, `program`.
+  const submission = { title: "A Request", body: "body" };
+
+  it("rechecks the resolved workflow's grant before any answer", async () => {
+    const f = await requestFixture();
+    const first = await f.request.submitRetry(submission, { idempotencyKey: "k" }, f.authority);
+    expect(first).toMatchObject({ state: "resolved", result: { state: "accepted" } });
+    expect(await f.store.compact(first.operationId, { check: async () => true })).toBe("compacted");
+    // The tombstone kept no workflow: only the admission names the resolved one.
+    expect((await f.store.tombstone(first.operationId))!.grants).toEqual({});
+
+    // Revoke the resolved workflow's grant.
+    const revoked = new OrreryError("AUTH_FORBIDDEN", "workflow program is not granted");
+    vi.mocked(f.authority.authorize).mockImplementation(async (command) => {
+      if (command.workflowId === "program") throw revoked;
+    });
+    const refused = { code: "AUTH_FORBIDDEN" };
+    await expect(f.request.submitRetry(submission, { idempotencyKey: "k" }, f.authority)).rejects.toMatchObject(
+      refused,
+    );
+    await expect(
+      f.request.submitRetry({ ...submission, body: "different" }, { idempotencyKey: "k" }, f.authority),
+    ).rejects.toMatchObject(refused);
+    await expect(f.as(() => f.claims.inspect(first.operationId, f.scope))).rejects.toMatchObject(refused);
+    await expect(f.as(() => f.claims.reconcile(first.operationId, f.scope))).rejects.toMatchObject(refused);
+    await expect(f.as(() => f.claims.find("request.submit", "k", f.scope))).rejects.toMatchObject(refused);
+
+    // Granted again: the same answers a retained claim's caller would get.
+    vi.mocked(f.authority.authorize).mockImplementation(async () => {});
+    const receipt =
+      first.state === "resolved"
+        ? (first.result as { admissionId: string; requestId: string; runId: string })
+        : undefined;
+    const expired = {
+      code: "RETRY_EXPIRED",
+      details: {
+        operationId: first.operationId,
+        admissionId: receipt!.admissionId,
+        requestId: receipt!.requestId,
+        runId: receipt!.runId,
+      },
+    };
+    await expect(f.request.submitRetry(submission, { idempotencyKey: "k" }, f.authority)).rejects.toMatchObject(
+      expired,
+    );
+    await expect(
+      f.request.submitRetry({ ...submission, body: "different" }, { idempotencyKey: "k" }, f.authority),
+    ).rejects.toMatchObject({ code: "RETRY_CONFLICT" });
+    await expect(f.as(() => f.claims.inspect(first.operationId, f.scope))).rejects.toMatchObject(expired);
+    await expect(f.as(() => f.claims.reconcile(first.operationId, f.scope))).rejects.toMatchObject(expired);
+  });
+
+  it("refuses when the admission that resolved the workflow is gone", async () => {
+    const f = await requestFixture();
+    const first = await f.request.submitRetry(submission, { idempotencyKey: "k" }, f.authority);
+    await f.store.compact(first.operationId, { check: async () => true });
+    const admissionId = (first as { result: { admissionId: string } }).result.admissionId;
+    vi.spyOn(f.admissions.records, "get").mockImplementation(async (id) => {
+      if (id === admissionId) return undefined;
+      throw new Error("unexpected admission lookup");
+    });
+    const unavailable = { code: "RUN_STATE" };
+    await expect(f.request.submitRetry(submission, { idempotencyKey: "k" }, f.authority)).rejects.toMatchObject(
+      unavailable,
+    );
+    await expect(f.as(() => f.claims.inspect(first.operationId, f.scope))).rejects.toMatchObject(unavailable);
   });
 });

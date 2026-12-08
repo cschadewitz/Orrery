@@ -134,6 +134,11 @@ export interface RetryTombstone extends RetryScope {
   receipt: { admissionId?: string | undefined; runId?: string | undefined; requestId?: string | undefined };
   /** The command fields its authority checks: a reader is authorized against these. */
   grants: { workflowId?: string | undefined; requestId?: string | undefined; workItemId?: string | undefined };
+  /**
+   * The binding's ids (its string fields), so an operation's own authorizer can reestablish
+   * the scope the claim resolved to (a Request's admission and its resolved workflow).
+   */
+  binding: Record<string, string>;
 }
 export interface RetryClaimStore {
   claim(

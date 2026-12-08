@@ -186,6 +186,21 @@ export interface RetryExpiredDetails {
   runId?: string | undefined;
   requestId?: string | undefined;
 }
+/**
+ * What the retry store throws when a key's lookup reaches a compacted claim (#399). It is not
+ * an answer: the engine first authorizes the caller for the tombstone as for a retained claim,
+ * and only then answers `RETRY_EXPIRED`, or the conflict fault when `matches` is false (a
+ * different command under the key). Nothing outside the engine sees it.
+ */
+export class CompactedRetryClaim extends Error {
+  constructor(
+    readonly operationId: string,
+    /** Whether the replayed command matches the compacted one; undefined for a lookup without one. */
+    readonly matches?: boolean,
+  ) {
+    super("Retry claim is compacted");
+  }
+}
 /** `RETRY_EXPIRED` for a replay or inspection of a compacted claim (#399). */
 export function retryExpired(details: RetryExpiredDetails): OrreryError {
   return new OrreryError(
