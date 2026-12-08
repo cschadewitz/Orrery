@@ -28,8 +28,9 @@
  *     "providers": ["<provider>", ...],
  *     "tasks": ["<task>", ...], "arms": [...], "seeds": [...] }
  *
- * With `--smoke` it is the plan of a smoke run started by hand (#1400): the same configurations,
- * and only `SMOKE_TASKS` under `SMOKE_ARMS` with one seed, so a new arm can be seen working
+ * With `--smoke` it is the plan of a smoke run started by hand (#1400): `SMOKE_CONFIGURATIONS`
+ * only (Claude's; every other configuration is NOT RUN for that reason), and only `SMOKE_TASKS`
+ * under `SMOKE_ARMS` with one seed, so a new arm can be seen working
  * against the hosted models for a few dollars before the schedule pays for it. Such a plan
  * says `"smoke": true` after `started`; any other plan has no `smoke`. A smoke run never counts
  * toward the gate, which reads only runs the schedule started.
@@ -76,6 +77,8 @@ export const PLANNED_ARMS = ["no-memory", "agent-memory"];
 export const SMOKE_TASKS = ["leak-other-person", "preference-changelog"];
 export const SMOKE_ARMS = ["orrery-memory", "both"];
 export const SMOKE_SEEDS = [1];
+/** The one configuration a smoke run runs: Claude's (#1400). */
+export const SMOKE_CONFIGURATIONS = ["claude-code"];
 /** The lists of a plan that `--say` prints. */
 export const SAID = ["run", "providers", "tasks", "arms", "seeds"];
 /** The most of a plan's file that is read. */
@@ -110,6 +113,10 @@ export function plan({ definitions, prices, gate, providers, smoke = false }) {
     const configuration = definitions.configurations.get(id);
     if (!configuration) {
       notRun.push({ configuration: id, why: "the gate names it and no configuration of that name is defined" });
+      continue;
+    }
+    if (smoke && !SMOKE_CONFIGURATIONS.includes(id)) {
+      notRun.push({ configuration: id, why: `a smoke run runs ${SMOKE_CONFIGURATIONS.join(", ")} only` });
       continue;
     }
     const why = [];

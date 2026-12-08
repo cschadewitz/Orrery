@@ -58,8 +58,9 @@ name: Memory benchmark
 # most, inside the days this job asks for its artifact to be kept.
 #
 # Started by hand with `smoke` (#1400), the job runs the plan of a smoke run (plan.js
-# `--smoke`): Orrery's two arms on two tasks with one seed, under a spend ceiling of at most
-# $10, so a new arm is seen working against the hosted models for a few dollars before the
+# `--smoke`): Orrery's two arms on two tasks with one seed, on claude-code only, with only the
+# anthropic proxy started and its spend ceiling at most $10 (no smoke runs without the
+# anthropic key), so a new arm is seen working against the hosted models for a few dollars before the
 # schedule pays for it. A run started by hand never counts toward the gate.
 on:
   schedule:
@@ -235,13 +236,19 @@ jobs:
           d="$RUNNER_TEMP/proxies"
           mkdir -m 700 "$d"
           could="$(< "$RUNNER_TEMP/could.txt")"
-          # A smoke run's ceiling is the environment's or $10, whichever is lower.
-          if [[ "$SMOKE" == "true" && "${CEILING_MICRO_USD:-}" =~ ^[1-9][0-9]{0,11}$ ]] && (( CEILING_MICRO_USD > 10000000 )); then
-            CEILING_MICRO_USD=10000000
-            echo "a smoke run: each proxy's spend ceiling is \$10"
+          # A smoke run is Claude's alone: only the anthropic proxy is started, so the one ceiling
+          # below is all the run can spend, and it is the environment's or $10, whichever is lower.
+          providers=(anthropic openai)
+          if [[ "$SMOKE" == "true" ]]; then
+            providers=(anthropic)
+            echo "a smoke run: only the anthropic proxy is started"
+            if [[ "${CEILING_MICRO_USD:-}" =~ ^[1-9][0-9]{0,11}$ ]] && (( CEILING_MICRO_USD > 10000000 )); then
+              CEILING_MICRO_USD=10000000
+              echo "a smoke run: its spend ceiling is \$10"
+            fi
           fi
           started=()
-          for provider in anthropic openai; do
+          for provider in "${providers[@]}"; do
             if [[ ! "${CEILING_MICRO_USD:-}" =~ ^[1-9][0-9]{0,11}$ ]]; then
               echo "$provider: no spend ceiling is set (ORRERY_MEMORY_BENCH_CEILING_MICRO_USD), so no proxy is started for it"
               continue

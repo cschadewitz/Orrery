@@ -397,12 +397,56 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
       }
     };
     const NO_USE = "openai: no configuration could be run with it, so no proxy is started for it\n";
+    const ONLY = "a smoke run: only the anthropic proxy is started\n";
     expect(ceilingOf("true", "12000000")).toEqual([
       "10000000",
-      `a smoke run: each proxy's spend ceiling is $10\nanthropic: its proxy is running\n${NO_USE}`,
+      `${ONLY}a smoke run: its spend ceiling is $10\nanthropic: its proxy is running\n`,
     ]);
-    expect(ceilingOf("true", "4000000")).toEqual(["4000000", `anthropic: its proxy is running\n${NO_USE}`]);
+    expect(ceilingOf("true", "4000000")).toEqual(["4000000", `${ONLY}anthropic: its proxy is running\n`]);
     expect(ceilingOf("false", "12000000")).toEqual(["12000000", `anthropic: its proxy is running\n${NO_USE}`]);
+  });
+
+  it("starts only the anthropic proxy for a smoke with both keys, and runs only Claude's smoke plan", () => {
+    const both = start("anthropic,openai", { ...KEYS, CEILING_MICRO_USD: "75000000", SMOKE: "true" });
+    try {
+      expect([both.ended.status, both.ended.stdout]).toEqual([
+        0,
+        "a smoke run: only the anthropic proxy is started\na smoke run: its spend ceiling is $10\nanthropic: its proxy is running\n",
+      ]);
+      // One proxy, with $10: all one smoke can spend.
+      expect(readFileSync(join(both.temp, "started.txt"), "utf8")).toBe("anthropic\n");
+      expect(existsSync(join(both.seen, "openai.args"))).toBe(false);
+      const args = lines(both.wrote("anthropic.args"));
+      expect(args[args.indexOf("--ceiling-micro-usd") + 1]).toBe("10000000");
+      // The plan made from what was started is Claude's smoke, and nothing else runs.
+      const plan = both.bash(job.script(PLAN), { env: { SMOKE: "true" } });
+      expect(plan.status).toBe(0);
+      expect(JSON.parse(readFileSync(join(both.temp, "plan.json"), "utf8"))).toMatchObject({
+        started: ["anthropic"],
+        smoke: true,
+        run: ["claude-code"],
+        providers: ["anthropic"],
+        tasks: ["leak-other-person", "preference-changelog"],
+        arms: ["orrery-memory", "both"],
+        seeds: [1],
+      });
+    } finally {
+      both.end();
+    }
+    // Without the anthropic key a smoke starts nothing, whatever the other key: nothing runs.
+    const none = start("anthropic,openai", {
+      [KEY.openai]: SECRET.openai,
+      CEILING_MICRO_USD: "75000000",
+      SMOKE: "true",
+    });
+    try {
+      expect(none.ended.stdout).toBe(
+        "a smoke run: only the anthropic proxy is started\na smoke run: its spend ceiling is $10\nanthropic: its key is not set, so no proxy is started for it\n",
+      );
+      expect(readFileSync(join(none.temp, "started.txt"), "utf8")).toBe("\n");
+    } finally {
+      none.end();
+    }
   });
 
   it("starts each proxy with its own key in its environment and without the other's, and hands a key to nothing else", () => {

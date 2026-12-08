@@ -216,13 +216,25 @@ describe("memory benchmark: the plan of a smoke run", () => {
     });
     expect(Object.keys(made)).toEqual(["started", "smoke", "run", "notRun", "providers", "tasks", "arms", "seeds"]);
     expect(made.smoke).toBe(true);
-    // The same configurations as a scheduled job of those providers: a smoke is of the gate's.
+    // Claude's configuration only: every other is NOT RUN for that, whatever proxies were started.
     const full = planned(["anthropic"]);
-    expect({ run: made.run, notRun: made.notRun, providers: made.providers }).toEqual({
-      run: full.run,
-      notRun: full.notRun,
-      providers: full.providers,
+    expect({ run: made.run, providers: made.providers }).toEqual({ run: full.run, providers: full.providers });
+    const SMOKE_ONLY = "a smoke run runs claude-code only";
+    expect(whyNot(made)).toEqual({ codex: SMOKE_ONLY, "mixed-handoff": SMOKE_ONLY });
+    const both = plan({
+      definitions,
+      prices: pricesFor("claude-code", "codex"),
+      gate,
+      providers: ["anthropic", "openai"],
+      smoke: true,
     });
+    expect([both.run, both.providers, whyNot(both)]).toEqual([
+      ["claude-code"],
+      ["anthropic"],
+      { codex: SMOKE_ONLY, "mixed-handoff": SMOKE_ONLY },
+    ]);
+    // And no proxy for Claude, no smoke.
+    expect(plan({ definitions, prices: pricesFor("claude-code"), gate, providers: [], smoke: true }).run).toEqual([]);
     expect(made.tasks).toEqual(["leak-other-person", "preference-changelog"]);
     for (const task of SMOKE_TASKS) expect(full.tasks).toContain(task);
     expect(made.arms).toEqual(["orrery-memory", "both"]);
@@ -238,7 +250,7 @@ describe("memory benchmark: the plan of a smoke run", () => {
     ).toEqual(["preference-changelog"]);
     expect(render(made)).toBe(
       "Smoke run, which never counts toward the gate. Runs: claude-code (2 tasks, arms orrery-memory, both, seeds 1).\n" +
-        `NOT RUN: codex: ${OPENAI}.\nNOT RUN: mixed-handoff: ${OPENAI}.`,
+        "NOT RUN: codex: a smoke run runs claude-code only.\nNOT RUN: mixed-handoff: a smoke run runs claude-code only.",
     );
   });
 
