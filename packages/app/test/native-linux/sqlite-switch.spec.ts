@@ -152,12 +152,10 @@ async function switchAndRestart(button: string, want: (epoch: string) => boolean
     sleep(90_000).then(async () => {
       // Keep what the app showed and which installed processes were left, so a restart that never
       // happens can be told apart: still working, stranded with a message, or stuck in the stop.
-      await test
-        .info()
-        .attach(`no-exit-${button}`, {
-          body: await page.screenshot().catch(() => Buffer.alloc(0)),
-          contentType: "image/png",
-        });
+      await test.info().attach(`no-exit-${button}`, {
+        body: await page.screenshot().catch(() => Buffer.alloc(0)),
+        contentType: "image/png",
+      });
       const left = [];
       for (const pid of await installedProcesses()) left.push({ pid, command: await commandLine(pid).catch(String) });
       const storeEntries = await readdir(store()).catch(String);
