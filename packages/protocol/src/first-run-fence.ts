@@ -25,7 +25,7 @@ import {
   windowsWrite,
   windowsPrivateChild,
   windowsLock,
-  windowsBoot,
+  windowsStart,
 } from "./first-run-windows.js";
 export {
   windowsBoot,
@@ -108,10 +108,34 @@ export function fenceWrite(path: string, value: unknown) {
     closeSync(parent);
   }
 }
+/**
+ * Windows' restart identity for the fence (#1768): a UUID named by this installation's
+ * `MachineGuid` and Windows' boot counter `BootId`, which grows on every start. Both are read by
+ * the first-run addon with the registry API (`windowsStart`). Version 8 (RFC 9562, custom), so it
+ * is never mistaken for the boot environment GUID the fence recorded before, which is a version 1
+ * GUID and stayed the same across a real restart (#947, #1768).
+ */
+export function windowsFenceBootId(machine: string, bootCount: number): string {
+  const hex = createHash("sha256").update(`orrery-win32-start\n${machine}\n${bootCount}`).digest("hex");
+  const variant = ((parseInt(hex[16]!, 16) & 0x3) | 0x8).toString(16);
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+/**
+ * True for a boot a Windows build before #1768 recorded: the boot environment GUID, which stays the
+ * same across a restart, so it shows neither a restart nor its absence. Every Windows boot recorded
+ * since is a version 8 UUID (windowsFenceBootId). A format check, the same on every platform.
+ */
+export function legacyWindowsFenceBoot(boot: z.infer<typeof FenceBootSchema>): boolean {
+  return boot.kernelDomain === "win32:host" && !/^[0-9a-f]{8}-[0-9a-f]{4}-8/i.test(boot.bootId);
+}
 export function fenceBoot() {
   if (process.platform === "win32") {
-    const { bootId, machine } = windowsBoot();
-    return FenceBootSchema.parse({ bootId, hostHash: fenceHash(machine), kernelDomain: "win32:host" });
+    const { bootCount, machine } = windowsStart();
+    return FenceBootSchema.parse({
+      bootId: windowsFenceBootId(machine, bootCount),
+      hostHash: fenceHash(machine),
+      kernelDomain: "win32:host",
+    });
   }
   const domain = process.platform === "linux" ? statSync("/proc/self/ns/net", { bigint: true }) : undefined;
   const kernelDomain = domain ? `${domain.dev}:${domain.ino}` : "host";
