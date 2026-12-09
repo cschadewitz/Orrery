@@ -16,6 +16,9 @@ export const RELEASE_PLACEHOLDER = "${ORRERY_RELEASE}";
  */
 export const LEGACY_RELEASE_PLACEHOLDER = "${ORCA_RELEASE}"; // rename-keep: the 0.8 config placeholder, read until 0.10
 
+/** Both spellings, matched in one pass so an inserted directory is never scanned again. */
+const RELEASE_PLACEHOLDERS = /\$\{(?:ORRERY|ORCA)_RELEASE\}/g; // rename-keep: the 0.8 placeholder, read until 0.10
+
 /** Whether `path` names the managed release, under the new or the old placeholder. */
 export function hasReleasePlaceholder(path: string): boolean {
   return path.includes(RELEASE_PLACEHOLDER) || path.includes(LEGACY_RELEASE_PLACEHOLDER);
@@ -42,7 +45,8 @@ export async function releaseAssets(
           `warning: ${LEGACY_RELEASE_PLACEHOLDER} in the config's workflows/templates is deprecated, write ${RELEASE_PLACEHOLDER} instead (read until 0.10)`,
           warn,
         );
-      return path.replaceAll(RELEASE_PLACEHOLDER, release).replaceAll(LEGACY_RELEASE_PLACEHOLDER, release);
+      // A callback returns the directory literally: no `$&`/`$$` replacement patterns apply to it.
+      return path.replace(RELEASE_PLACEHOLDERS, () => release);
     });
   return { templates: paths(config.templates), workflows: paths(config.workflows) };
 }

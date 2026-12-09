@@ -61,4 +61,23 @@ it("reads a 0.8 config's ${ORCA_RELEASE} as ${ORRERY_RELEASE}, warning once (#18
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+it("inserts an install directory literally, for both spellings, in one pass (#1824)", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "orrery-assets-"));
+  try {
+    const release = join(dir, "srv $& $$ $' ${ORCA_RELEASE} ${ORRERY_RELEASE}");
+    await mkdir(release);
+    vi.stubEnv("ORRERY_RELEASE", release);
+    const real = await realpath(release);
+    const assets = await releaseAssets(
+      { workflows: ["${ORCA_RELEASE}/workflows/*.yaml"], templates: ["${ORRERY_RELEASE}/templates/*.md"] },
+      () => {},
+    );
+    expect(assets).toEqual({ workflows: [`${real}/workflows/*.yaml`], templates: [`${real}/templates/*.md`] });
+  } finally {
+    vi.unstubAllEnvs();
+    resetLegacyNameWarnings();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 // rename-keep-end
