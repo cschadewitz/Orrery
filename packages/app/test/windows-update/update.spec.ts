@@ -392,6 +392,21 @@ async function installerPids(): Promise<number[]> {
     .filter((pid) => Number.isInteger(pid) && pid > 0);
 }
 
+/** Every file under `dir` with its text (they are small JSON records and the script copy's name), for the log. */
+async function describe(dir: string): Promise<string> {
+  const entries = await readdir(dir, { recursive: true, withFileTypes: true }).catch(() => []);
+  const lines = await Promise.all(
+    entries
+      .filter((entry) => entry.isFile())
+      .map(async (entry) => {
+        const path = join(entry.parentPath, entry.name);
+        const text = entry.name.endsWith(".ps1") ? "(script copy)" : await readFile(path, "utf8").catch(String);
+        return `${path}: ${text.trim()}`;
+      }),
+  );
+  return lines.join("\n[rollback] ") || "(empty)";
+}
+
 /** The JSON files directly in `dir`, parsed, or none when it does not exist. */
 async function records(dir: string): Promise<Array<Record<string, unknown>>> {
   const names = await readdir(dir).catch(() => [] as string[]);
@@ -450,6 +465,7 @@ if (MODE === "handoff" || MODE === "handoff-refused")
           .catch(() => undefined);
         // The supervisor hashes and checks the signature before it answers: allow its two minutes.
         await expect.poll(() => quit || answer !== undefined, { timeout: 180_000 }).toBe(true);
+        if (!quit) process.stdout.write(`[rollback] ${await describe(rollback)}\n`);
         expect(quit, `the app quits for the installer; restart answered ${JSON.stringify(answer)}`).toBe(true);
         expect(child.exitCode, "the app's exit code").toBe(0);
       });

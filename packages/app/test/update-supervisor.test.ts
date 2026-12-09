@@ -8,6 +8,7 @@ import {
   readPublisherNames,
   startSupervisor,
   superviseUpdate,
+  supervisorEnvironment,
   SUPERVISOR_RESOURCE,
   SUPERVISOR_TIMEOUT_SECONDS,
   SupervisionOutcomeSchema,
@@ -98,7 +99,12 @@ it("writes the request and the script copy, starts Windows' own PowerShell detac
       "-Request",
       join(dir, "request.json"),
     ],
-    { detached: true, stdio: "ignore", windowsHide: true },
+    {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+      env: expect.not.objectContaining({ PSModulePath: expect.anything() }),
+    },
   );
   expect(child.unref).toHaveBeenCalled();
 });
@@ -280,6 +286,14 @@ describe("the application handoff", () => {
       expect(await supervise(launch())).toBe(answer);
       expect(start).toHaveBeenCalledOnce();
     }
+  });
+});
+
+it("starts PowerShell without an inherited module path", () => {
+  expect(
+    supervisorEnvironment({ PATH: "C:\\Windows", PSModulePath: "C:\\pwsh7", psmodulepath: "x", HOME: undefined }),
+  ).toEqual({
+    PATH: "C:\\Windows",
   });
 });
 

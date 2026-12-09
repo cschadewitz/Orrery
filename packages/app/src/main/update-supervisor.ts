@@ -155,7 +155,7 @@ export async function startSupervisor(
         "-Request",
         requestFile,
       ],
-      { detached: true, stdio: "ignore", windowsHide: true },
+      { detached: true, stdio: "ignore", windowsHide: true, env: supervisorEnvironment(process.env) },
     );
   } catch {
     return "refused"; // spawn threw synchronously: no process exists
@@ -216,6 +216,18 @@ function awaitOutcome(
     // Settles on its own, never waiting on disk: no answer by now is unknown.
     const deadline = setTimeout(() => finish("unknown"), options.ackMs);
   });
+}
+
+/**
+ * The app's environment without `PSModulePath`: Windows PowerShell then uses its own default
+ * module path, not one inherited from whatever started the app (a PowerShell 7 parent's
+ * modules do not load in 5.1). Windows names are case-insensitive, so every spelling goes.
+ */
+export function supervisorEnvironment(env: NodeJS.ProcessEnv): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(env))
+    if (value !== undefined && key.toLowerCase() !== "psmodulepath") result[key] = value;
+  return result;
 }
 
 async function writeExclusive(path: string, bytes: Buffer): Promise<void> {

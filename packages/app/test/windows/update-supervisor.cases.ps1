@@ -109,6 +109,18 @@ try {
     Expect-NoRecord 'refuses an installer of another size' @{ size = $bytes.Length + 1 } 11
     Expect-NoRecord 'refuses an installer that is not the launched bytes' @{ sha512 = [Convert]::ToBase64String($sha.ComputeHash([byte[]](1, 2, 3))) } 12
     Expect-NoRecord 'refuses a signer that is not approved' @{ publisherNames = @('Not The Publisher') } 13
+    # Started from a PowerShell 7 parent (the app inherits its environment), Windows PowerShell
+    # sees that parent's PSModulePath. A module path that breaks the signature check must give a
+    # refusal with its acknowledgement, never an exit without one.
+    $savedModulePath = $env:PSModulePath
+    $bogus = Join-Path $root 'bogus-modules\Microsoft.PowerShell.Security'
+    [void][IO.Directory]::CreateDirectory($bogus)
+    Set-Content -Path (Join-Path $bogus 'Microsoft.PowerShell.Security.psm1') -Value "throw 'not this module'"
+    Set-Content -Path (Join-Path $bogus 'Microsoft.PowerShell.Security.psd1') -Value "@{ ModuleVersion = '99.0'; RootModule = 'Microsoft.PowerShell.Security.psm1' }"
+    $env:PSModulePath = "$(Join-Path $root 'bogus-modules');$savedModulePath"
+    try {
+        Expect-NoRecord 'refuses an unapproved signer under a foreign PSModulePath' @{ publisherNames = @('Not The Publisher') } 13
+    } finally { $env:PSModulePath = $savedModulePath }
     $signature = Get-AuthenticodeSignature -LiteralPath $installer
     if ($signature.Status -eq 'Valid') {
         $cn = $signature.SignerCertificate.GetNameInfo('SimpleName', $false)

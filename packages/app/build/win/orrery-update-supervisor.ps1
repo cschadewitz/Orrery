@@ -97,8 +97,14 @@ try {
     if ($digest -cne $req.sha512) { Stop-With 12 'the installer is not the launched bytes' }
 
     if ($signers.Count -gt 0) {
-        $signature = Get-AuthenticodeSignature -LiteralPath $req.installer
-        $cn = if ($signature.SignerCertificate) { $signature.SignerCertificate.GetNameInfo('SimpleName', $false) } else { '' }
+        # Windows PowerShell's own module, by path: an inherited PSModulePath (a PowerShell 7
+        # parent's, say) must not decide which Get-AuthenticodeSignature runs, or whether one
+        # loads at all. A check that cannot run is a refusal, never a silent exit.
+        try {
+            Import-Module -Name (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1')
+            $signature = Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $req.installer
+            $cn = if ($signature.SignerCertificate) { $signature.SignerCertificate.GetNameInfo('SimpleName', $false) } else { '' }
+        } catch { Stop-With 13 "the installer's signature could not be checked: $($_.Exception.Message)" }
         if ($signature.Status -ne 'Valid' -or $signers -cnotcontains $cn) {
             Stop-With 13 "the installer's signature is refused ($($signature.Status), '$cn')"
         }
