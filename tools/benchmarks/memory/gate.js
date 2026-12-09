@@ -54,6 +54,16 @@ import { fileURLToPath } from "node:url";
 import { QUALIFYING, qualified, validateReport } from "./report.js";
 
 export const GATE_FILE = join(dirname(fileURLToPath(import.meta.url)), "gate.json");
+/**
+ * Where the gate was written (#1391): the merge commit that put GATE.md and gate.json on main,
+ * before any Orrery arm had produced a number. A summary of a report cites it (summarize.js), so
+ * the criteria a result is read against are seen to be older than the result (#1400).
+ */
+export const GATE_WRITTEN = Object.freeze({
+  issue: 1391,
+  commit: "c7aa923dea4a38780e6c2490ac3c0193af184714",
+  document: "docs/performance/memory-benchmark/GATE.md",
+});
 export const GATE_SCHEMA_VERSION = 1;
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
