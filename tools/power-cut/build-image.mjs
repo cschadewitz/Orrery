@@ -1,0 +1,107 @@
+#!/usr/bin/env node
+/**
+ * Build the Windows power-cut test image (#947) unattended: Windows Server 2025 Standard
+ * Evaluation (Server Core) installed from Microsoft's evaluation ISO into a qcow2 disk under
+ * QEMU/KVM, configured by image/orrery-setup.ps1, then booted once more to check that SSH works
+ * as Administrator and as the standard user `orrery`.
+ *
+ *   node tools/power-cut/build-image.mjs --iso <windows.iso> --out <dir>
+ *
+ * <dir> then holds os.qcow2, the test SSH key (id_ed25519, only ever used against this VM on
+ * 127.0.0.1) and image.json. Screenshots of every boot are kept in <dir>/work/screens.
+ */
+import { randomBytes } from "node:crypto";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { log, run, sshClient, startVm } from "./vm.mjs";
+
+const here = fileURLToPath(new URL(".", import.meta.url));
+const { values } = parseArgs({ options: { iso: { type: "string" }, out: { type: "string" } } });
+if (!values.iso || !values.out) throw new Error("usage: build-image.mjs --iso <windows.iso> --out <dir>");
+const out = values.out;
+const work = join(out, "work");
+// Empty <dir>, which may be a mount point the runner user owns but cannot remove.
+mkdirSync(out, { recursive: true });
+for (const name of readdirSync(out)) rmSync(join(out, name), { recursive: true, force: true });
+mkdirSync(work, { recursive: true });
+
+// The answer file and setup script go on a second CD; Setup finds autounattend.xml at its root.
+const key = join(out, "id_ed25519");
+run("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-C", "orrery-power-cut", "-f", key]);
+const cd = join(work, "cidata");
+mkdirSync(cd);
+// Letters and digits only (no XML escaping needed), with every class Windows' policy asks for.
+const password = `Or1-${randomBytes(18)
+  .toString("base64url")
+  .replace(/[^A-Za-z0-9]/g, "x")}`;
+writeFileSync(
+  join(cd, "autounattend.xml"),
+  readFileSync(join(here, "image", "autounattend.xml"), "utf8").replaceAll("__ADMIN_PASSWORD__", password),
+);
+copyFileSync(join(here, "image", "orrery-setup.ps1"), join(cd, "orrery-setup.ps1"));
+copyFileSync(`${key}.pub`, join(cd, "orrery-test-key.pub"));
+const cidata = join(work, "cidata.iso");
+run("xorriso", ["-as", "mkisofs", "-quiet", "-J", "-r", "-V", "ORRERYCFG", "-o", cidata, cd]);
+
+const os = join(out, "os.qcow2");
+run("qemu-img", ["create", "-q", "-f", "qcow2", os, "48G"]);
+
+const started = Date.now();
+const install = await startVm({
+  name: "install",
+  work,
+  os,
+  cdroms: [values.iso, cidata],
+  bootOnce: true,
+  screenEvery: 60_000,
+});
+// Setup, its restarts, OOBE and orrery-setup.ps1 end with the guest powering off.
+await install.waitExit(90 * 60_000);
+const installMinutes = (Date.now() - started) / 60000;
+log(`install finished in ${installMinutes.toFixed(1)} min`);
+const serial = readFileSync(join(work, "install.serial.log"), "utf8");
+if (!serial.includes("ORRERY-SETUP-OK"))
+  throw new Error(`orrery-setup.ps1 did not report success on the serial port:\n${serial.slice(-4000)}`);
+log("setup reported", serial.trim());
+
+// Boot once more: SSH must work for both users, and setup must have finished.
+const smoke = await startVm({ name: "smoke", work, os });
+const ssh = sshClient({ key });
+let info;
+try {
+  await ssh.wait(smoke, 8 * 60_000);
+  const setupLog = (await ssh.ps("Administrator", "Get-Content -Raw C:\\orrery-setup.log")).stdout;
+  writeFileSync(join(work, "orrery-setup.log"), setupLog);
+  const done = (await ssh.ps("Administrator", "Test-Path C:\\orrery-setup.done")).stdout.trim();
+  if (done !== "True") throw new Error(`orrery-setup.ps1 did not finish:\n${setupLog}`);
+  info = JSON.parse(
+    await ssh.must(
+      "Administrator",
+      `$v = Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion'
+       [pscustomobject]@{ product = $v.ProductName; installation = $v.InstallationType; build = "$($v.CurrentBuild).$($v.UBR)"; display = $v.DisplayVersion;
+         license = ((cscript.exe //NoLogo "$env:SystemRoot\\System32\\slmgr.vbs" /xpr) -join ' ').Trim() } | ConvertTo-Json -Compress`,
+    ),
+  );
+  const asUser = await ssh.ps("orrery", "whoami");
+  if (asUser.status !== 0) {
+    const why = await ssh.ps(
+      "Administrator",
+      `Get-WinEvent -LogName OpenSSH/Operational -MaxEvents 15 | Format-List TimeCreated, Message | Out-String -Width 200
+       icacls.exe C:\\Users\\orrery\\.ssh C:\\Users\\orrery\\.ssh\\authorized_keys`,
+    );
+    throw new Error(`SSH as orrery failed: ${asUser.stderr}\n${why.stdout}${why.stderr}`);
+  }
+  const user = asUser.stdout.trim();
+  if (!/\\orrery$/i.test(user)) throw new Error(`SSH as orrery ran as ${user}`);
+  // Leave the image powered off cleanly.
+  await ssh.powerOff();
+  await smoke.waitExit(10 * 60_000);
+} finally {
+  await smoke.kill();
+}
+const image = { ...info, installMinutes: Number(installMinutes.toFixed(1)), builtAt: new Date().toISOString() };
+writeFileSync(join(out, "image.json"), JSON.stringify(image, null, 2));
+log("image ready", image);
+process.exit(0);

@@ -27,7 +27,15 @@ import {
   windowsLock,
   windowsBoot,
 } from "./first-run-windows.js";
-export { windowsDirectory, windowsRead, windowsWrite, windowsPrivateChild, windowsFile } from "./first-run-windows.js";
+export {
+  windowsBoot,
+  windowsStart,
+  windowsDirectory,
+  windowsRead,
+  windowsWrite,
+  windowsPrivateChild,
+  windowsFile,
+} from "./first-run-windows.js";
 
 export const fenceHash = (text: string) => createHash("sha256").update(text).digest("hex");
 const digest = z.string().regex(/^[a-f0-9]{64}$/);

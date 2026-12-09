@@ -1,0 +1,73 @@
+# Windows power-cut test (#947)
+
+Proves that Windows store format carryover (#910) survives a power cut on NTFS, in every order
+Windows may leave its writes on disk. `WINDOWS_STORE_CARRYOVER` in
+`packages/store/src/store-format.ts` stays off until this passes and review agrees.
+
+It runs unattended in `.github/workflows/windows-power-cut.yml` on GitHub-hosted runners (public
+repository: no cost):
+
+| Job | What it does |
+| --- | --- |
+| `probe` (Windows) | Bundles `packages/cli/native-probe/power-cut-probe.ts` beside the packaged first-run boundary, with `node.exe`. |
+| `image` (Ubuntu) | Restores the VM image from the cache, or builds it: Windows Server 2025 Standard Evaluation (Server Core) from Microsoft's evaluation ISO (SHA-256 pinned), installed unattended under QEMU/KVM by `build-image.mjs` with `image/autounattend.xml` and `image/orrery-setup.ps1`. Rebuilt monthly. |
+| `power-cut` (Ubuntu) | `run.mjs`: three boots of the VM, below. |
+
+## The three boots
+
+1. **Prepare.** A fresh 1 GiB NTFS data disk on SATA (AHCI). Not NVMe: QEMU's NVMe device
+   ignores the FUA bit, so a write Windows made write-through could be replayed as lost; QEMU's
+   AHCI disk offers no FUA, so Windows flushes instead and every durability point is in the log. As the standard user `orrery`, the probe
+   builds an older-format store and asks for carryover, which must be refused in that boot, with
+   the two backup slots stamped with the boot's real `BootId`. The VM powers off.
+2. **Workload.** A cold start, so a real new `BootId`. Every write and flush the guest sends to the
+   data disk is logged by Linux `dm-log-writes` (QEMU's `blklogwrites` driver when the runner's
+   kernel lacks it; it does not record FUA, so FUA becomes a write followed by a flush). The probe
+   carries the store forward into slot 1, then makes the new format's first writes.
+3. **Verify.** `write-log.mjs` chooses the states a power cut can leave: every flush point (all
+   writes before a flush, none after), and random cuts between flushes (any subset of the writes
+   since the last flush, FUA writes always kept, and larger plain writes sometimes torn). For each, the data disk is taken offline in the
+   running guest, overwritten with that state, and brought online. Windows mounts it and replays
+   its NTFS journal as it would after a real power cut. The probe then checks the invariants and
+   starts the carryover again, as the next Orrery start would.
+
+## What every state must show
+
+- **S1.** The backup the marker names is a complete archive of the old store, byte for byte. With
+  no current marker: such an archive exists as the recovery record, or the old store is exactly
+  what it was (the old format intact and in charge).
+- **S2.** With the marker lost but the store changed (the new format's writes on disk), a complete
+  recovery record exists. The next start finishes the conversion (store unchanged) or refuses with
+  `INTERRUPTED`, and never rewrites a complete archive.
+- **S3.** A slot is used only after a real restart: checked in prepare (refused) and workload
+  (carried).
+
+- **Locks.** A format lock the cut left held by the interrupted start (its owner token, readable
+  or torn) is cleared by the next start, which then succeeds and releases it. An **empty** lock
+  directory (a cut between `mkdir` and the token's publication) names no boot, so it must be
+  refused with `STORE_LOCK_TIMEOUT` and left as it was, with the store untouched; it is never
+  reclaimed. Each state records the lock before and after the next start, and the report's lock
+  receipt lists them. Because a cut rarely lands between those two steps, the probe also makes an
+  empty lock directory on purpose on the last state and checks the refusal.
+
+The run also fails when no state reached one of the carryover's phases (archive partly written;
+archive complete but no marker; marker on disk; marker and new writes on disk), since it would
+then prove too little, or when no state recovered a lock left by the interrupted start.
+
+## Limits
+
+- The virtual disk honours every flush. A drive that acknowledges a flush it has not done can lose
+  more; no software test can cover that.
+- Random cuts tear plain (non-FUA) writes larger than 4 KiB at 4 KiB granularity, as a drive cache
+  may leave them; tearing inside a 4 KiB block is not simulated.
+- BitLocker, OneDrive-redirected folders and vendor storage drivers are not covered.
+- `Format-Volume` leaves a new volume's root owned by `NETWORK SERVICE`, which the first-run
+  boundary refuses as an untrusted ancestor owner. The harness sets the root's owner to
+  Administrators after formatting. That is a setup step, not a relaxation of the boundary: a
+  freshly formatted data drive in real use is refused the same way until its owner is fixed.
+
+## Running it
+
+Dispatch the workflow (inputs: number of random cuts, seed). The `power-cut-report` artifact holds
+`report.json` (every state's result), `summary.md` and screenshots of failures. To repeat a run's
+cuts, dispatch with its seed (in the summary).
