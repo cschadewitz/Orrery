@@ -489,6 +489,8 @@ if (MODE === "handoff" || MODE === "handoff-refused")
     await test.step("exactly one installer ran", () => {
       expect([...seen], "installer processes seen").toHaveLength(1);
     });
+    // What the go-back left on disk, supervisor logs included, for the workflow log.
+    process.stdout.write(`[rollback] ${await describe(rollback)}\n`);
     const receipts = await records(join(rollback, "launch-receipts"));
     expect(receipts, "one accepted launch").toHaveLength(1);
     const launchId = receipts[0]!.launchId as string;

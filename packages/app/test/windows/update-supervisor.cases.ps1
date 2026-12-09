@@ -133,6 +133,31 @@ try {
         arguments = @('/c', 'ping', '-n', '20', '127.0.0.1'); timeoutSeconds = 2
     } 20
 
+    # -Detach, as the app starts it: a launcher that starts the supervisor as its own child and
+    # passes its exit code on. A refusal is acknowledged the same way through it.
+    $request = Request @{ publisherNames = @('Not The Publisher') }
+    $output = & $powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Script -Request $request.Path -Detach
+    $exit = $LASTEXITCODE
+    Check 'a detached refusal passes on its code and acknowledgement' (($exit -eq 13) -and (Acknowledged $request 13)) "(exit $exit; $output)"
+
+    # Killing the launcher (the app's exit kills it) leaves the supervisor to finish and record.
+    Clear-Record
+    $request = Request @{ arguments = @('/c', 'ping', '-n', '6', '127.0.0.1') }
+    $launcher = Start-Process $powershell -PassThru -WindowStyle Hidden -ArgumentList @(
+        '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', "`"$Script`"",
+        '-Request', "`"$($request.Path)`"", '-Detach')
+    $deadline = (Get-Date).AddSeconds(30)
+    while (-not (Acknowledged $request 0) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    $launched = Acknowledged $request 0
+    Stop-Process -Id $launcher.Id -Force
+    $deadline = (Get-Date).AddSeconds(30)
+    while (-not (Test-Path $record) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    $written = if (Test-Path $record) { Get-Content $record -Raw | ConvertFrom-Json } else { $null }
+    $out = Join-Path (Split-Path $request.Path) 'supervisor.out.log'
+    Check 'a detached supervisor outlives its killed launcher and records' (
+        $launched -and $written -and $written.launchId -eq $request.LaunchId -and (Test-Path $out)
+    ) "(acknowledged: $launched; record: $([bool]$written))"
+
     # The installer killed mid-run (an aborted install).
     Clear-Record
     $request = Request @{ arguments = @('/c', 'ping', '-n', '30', '127.0.0.1') }

@@ -162,12 +162,15 @@ export async function startSupervisor(
         copy,
         "-Request",
         requestFile,
+        "-Detach",
       ],
       // Not `detached`: on Windows that is DETACHED_PROCESS, no console at all, and Windows
       // PowerShell then exits 0 without running the script (seen in feed-update-e2e.yml's
-      // handoff job). A hidden console (`windowsHide`, CREATE_NO_WINDOW) runs it; the child is
-      // unref'd and outlives the app, since Windows ends children with their parent only
-      // inside a kill-on-close job, which the app does not use.
+      // handoff job). Without it the child runs in a hidden console but inside Node's
+      // kill-on-close job, which ends it with the app (seen there too). So this child is only a
+      // launcher (`-Detach`): it starts the supervisor in a new hidden console, outside the job
+      // (the job lets its processes' children leave silently), and exits with its code. The
+      // app's exit kills the launcher, never the supervisor.
       { stdio: ["ignore", log.fd, log.fd], windowsHide: true, env: supervisorEnvironment(process.env) },
     );
   } catch {

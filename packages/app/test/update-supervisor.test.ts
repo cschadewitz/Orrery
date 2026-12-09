@@ -98,6 +98,7 @@ it("writes the request and the script copy, starts Windows' own PowerShell in a 
       join(dir, "orrery-update-supervisor.ps1"),
       "-Request",
       join(dir, "request.json"),
+      "-Detach",
     ],
     {
       stdio: ["ignore", expect.any(Number), expect.any(Number)],

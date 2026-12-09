@@ -202,11 +202,16 @@ closed *probation start* on its first launch.
   fixture drives the script directly instead. On
   `launched` the app quits the ordinary way (`app.quit()`, as electron-updater's
   `quitAndInstall` does after its own spawn). With the flag off nothing here runs: the driver
-  gets no `supervise` option and calls `quitAndInstall` as before. PowerShell runs in a hidden
-  console (a detached, console-less PowerShell exits 0 without running the script) and without
-  the app's `PSModulePath` (the script also loads its signature module from `$PSHOME` by
-  path); its own output and exit code go to `supervisor.log` beside the request, for
-  diagnosis only, never as evidence. `feed-update-e2e.yml`'s
+  gets no `supervise` option and calls `quitAndInstall` as before. How it starts: a
+  console-less (detached) Windows PowerShell exits 0 without running the script, and a child
+  in a hidden console sits in Node's kill-on-close job and dies with the app (both seen in the
+  handoff job). So the app starts the script with `-Detach` in a hidden console, as a
+  launcher: it starts the supervisor as its own child in a new hidden console, outside that
+  job, waits for it and exits with its code; the app's exit kills only the launcher. Neither
+  gets the app's `PSModulePath` (the script also loads its signature module from `$PSHOME` by
+  path). The launcher's output and exit code go to `supervisor.log`, the supervisor's to
+  `supervisor.out.log`/`supervisor.err.log`, beside the request: diagnosis only, never
+  evidence. `feed-update-e2e.yml`'s
   `handoff` job (x64) runs the installed app with the flag on, N and N+1 signed with a
   throwaway certificate the job trusts, and presses Restart: the supervisor's acknowledgement
   names the one installer process seen, the app exits 0, Windows reports N+1, the updated app
