@@ -23,7 +23,7 @@
  *   acknowledged one.
  */
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { windowsPrivateChild } from "@orrery/protocol/first-run-fence";
@@ -55,13 +55,19 @@ const options = (expected: Expected, now: number) => ({
   lockTimeoutMs: 2_000,
 });
 
-/** What the ledger files say, read raw: the budget's sequence and today's count for the key, the anchor's sequence. */
+/**
+ * What the ledger files say, read raw: the budget's sequence and today's count for the key, the anchor's sequence,
+ * and each file's evidence (`sha256:<hex>` of its bytes, or `error:<code>` when it cannot be read) to compare before
+ * and after a step.
+ */
 function files(expected: Expected) {
   const read = (path: string) => {
     try {
-      return { text: readFileSync(path, "utf8") };
+      const bytes = readFileSync(path);
+      return { text: bytes.toString("utf8"), evidence: `sha256:${createHash("sha256").update(bytes).digest("hex")}` };
     } catch (error) {
-      return { error: (error as NodeJS.ErrnoException).code ?? String(error) };
+      const code = (error as NodeJS.ErrnoException).code ?? String(error);
+      return { error: code, evidence: `error:${code}` };
     }
   };
   const parse = (text: string | undefined) => {
@@ -87,6 +93,7 @@ function files(expected: Expected) {
     }
   });
   return {
+    evidence: { budget: budgetRead.evidence, anchor: anchorRead.evidence },
     budget:
       budget === undefined
         ? (budgetRead.error ?? "missing")
@@ -168,14 +175,31 @@ if (command === "prepare") {
   const before = files(expected);
   const lockPath = `${join(expected.store, JUDGE_BUDGET_FILENAME)}.lock`;
   // A lock left by the cut: never taken over, so every reservation refuses until the owner removes it.
-  let lock: { before: boolean; refused?: boolean; removed?: boolean } = { before: before.lock };
+  type Evidence = ReturnType<typeof files>["evidence"];
+  const same = (a: Evidence, b: Evidence) => a.budget === b.budget && a.anchor === b.anchor;
+  let lock: {
+    before: boolean;
+    refused?: boolean;
+    removed?: boolean;
+    evidence?: { before: Evidence; after: Evidence };
+  } = { before: before.lock };
+  let start = before;
   if (before.lock) {
     const locked = await qualifiedJudgeBudget(options(expected, DAY2));
     const refused = locked.status !== "durable" || !(await locked.budget.reserve(KEY, BIG));
     check(refused, "a lock left by the cut was taken over");
     check(existsSync(lockPath), "the lock left by the cut disappeared while refused");
+    const whileLocked = files(expected);
+    check(same(before.evidence, whileLocked.evidence), "a reservation refused under a held lock changed the ledger");
     rmSync(lockPath, { recursive: true, force: true }); // The owner's step after a crash.
-    lock = { ...lock, refused, removed: !existsSync(lockPath) };
+    lock = {
+      ...lock,
+      refused,
+      removed: !existsSync(lockPath),
+      evidence: { before: before.evidence, after: whileLocked.evidence },
+    };
+    start = files(expected); // After the owner's cleanup, which touches only the lock.
+    check(same(whileLocked.evidence, start.evidence), "removing the lock changed the ledger");
   }
   // The next daemon start: the session's check, then one judge call's reservation.
   const session = await existingJudgeBudget(options(expected, DAY2));
@@ -196,8 +220,8 @@ if (command === "prepare") {
     );
   } else {
     outcome = session.status === "durable" ? "refused-reserve" : `refused-${session.reason}`;
-    // A refusal is safe; it must leave the files as they were (the next reservation decides again).
-    check(JSON.stringify(after.budget) === JSON.stringify(before.budget), "a refused reservation changed the budget");
+    // A refusal is safe; it must leave both ledger files as they were, byte for byte (the next one decides again).
+    check(same(start.evidence, after.evidence), "a refused reservation changed the ledger");
   }
   print({
     command,
@@ -212,6 +236,8 @@ if (command === "prepare") {
           ? "budget-ahead-of-anchor"
           : "agreed"
         : "unreadable",
+    // Both ledger files before the session check and reservation (after any lock cleanup) and after them.
+    ledger: { before: start.evidence, after: after.evidence },
     files: { before, after },
     failures,
   });

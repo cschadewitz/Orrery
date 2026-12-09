@@ -2,11 +2,16 @@
 import { expect, it } from "vitest";
 import { ackedBefore, counted, judgeReceipt, lockRecovered, refused } from "../power-cut/judge-receipt.mjs";
 
+const A = `sha256:${"a".repeat(64)}`;
+const B = `sha256:${"b".repeat(64)}`;
+const C = `sha256:${"c".repeat(64)}`;
+const ledger = (before, after = before) => ({ before, after });
 const ok = {
   command: "verify",
   state: "flush@40",
   exit: 0,
   failures: [],
+  expectedAcked: 3,
   acked: 3,
   outcome: "counted",
   recordedBefore: 3,
@@ -38,6 +43,8 @@ it("counts a state only when the next start counted a new reservation on top of 
     { ...ok, recordedAfter: 3 }, // the new one not on top
     { ...ok, recordedBefore: undefined },
     { ...ok, acked: undefined },
+    { ...ok, acked: 2 }, // not the count the host expected
+    { ...ok, expectedAcked: undefined },
     { ...ok, outcome: "refused-not-ready" },
     { ...ok, exit: 1 },
     { ...ok, exit: undefined },
@@ -49,29 +56,66 @@ it("counts a state only when the next start counted a new reservation on top of 
     expect(counted(control)).toBe(false);
 });
 
-it("takes a refusal as safe only when it is clean", () => {
-  const no = { ...ok, outcome: "refused-not-ready", recordedAfter: 3 };
+it("takes a refusal as safe only with a recognized outcome, the expected count and both files unchanged", () => {
+  const no = { ...ok, outcome: "refused-not-ready", recordedAfter: 3, ledger: ledger({ budget: A, anchor: B }) };
   expect(refused(no)).toBe(true);
-  expect(refused({ ...no, failures: ["a refused reservation changed the budget"] })).toBe(false);
-  expect(refused({ ...no, exit: 1 })).toBe(false);
-  expect(refused({ ...no, outcome: "counted" })).toBe(false);
+  expect(refused({ ...no, outcome: "refused-reserve", ledger: ledger({ budget: "error:ENOENT", anchor: B }) })).toBe(
+    true,
+  );
+  for (const control of [
+    { ...no, failures: ["a refused reservation changed the ledger"] },
+    { ...no, exit: 1 },
+    { ...no, outcome: "counted" },
+    { ...no, outcome: "refused-platform" }, // not a refusal the next start may give: a harness error
+    { ...no, outcome: "refused-whatever" },
+    { ...no, acked: 2 },
+    { ...no, expectedAcked: undefined },
+    { ...no, ledger: ledger({ budget: A, anchor: B }, { budget: A, anchor: C }) }, // the anchor changed
+    { ...no, ledger: ledger({ budget: A, anchor: B }, { budget: C, anchor: B }) }, // the budget changed
+    { ...no, ledger: ledger({ budget: "error:ENOENT", anchor: B }, { budget: A, anchor: B }) }, // a budget appeared
+    { ...no, ledger: undefined }, // no evidence
+    { ...no, ledger: { before: { budget: A, anchor: B } } },
+    { ...no, ledger: ledger({ budget: A }) }, // the anchor's evidence missing
+    { ...no, ledger: ledger({ budget: "sha256:x", anchor: B }) }, // malformed
+    { ...no, ledger: ledger({ budget: "", anchor: "" }) },
+    { ...no, lock: { before: true, refused: true, removed: true } }, // a held lock without its evidence
+  ])
+    expect(refused(control)).toBe(false);
+  expect(
+    refused({
+      ...no,
+      lock: { before: true, refused: true, removed: true, evidence: ledger({ budget: A, anchor: B }) },
+    }),
+  ).toBe(true);
 });
 
-it("proves a recovered lock only when it was refused, removed by the owner, then counted", () => {
-  const held = { ...ok, lock: { before: true, refused: true, removed: true } };
+it("proves a recovered lock only when it was refused without a change, removed by the owner, then counted", () => {
+  const evidence = ledger({ budget: A, anchor: B });
+  const held = { ...ok, lock: { before: true, refused: true, removed: true, evidence } };
   expect(lockRecovered(held)).toBe(true);
-  expect(lockRecovered({ ...held, lock: { before: true, refused: false, removed: true } })).toBe(false);
-  expect(lockRecovered({ ...held, lock: { before: true, refused: true } })).toBe(false);
+  expect(lockRecovered({ ...held, lock: { before: true, refused: false, removed: true, evidence } })).toBe(false);
+  expect(lockRecovered({ ...held, lock: { before: true, refused: true, evidence } })).toBe(false);
+  expect(lockRecovered({ ...held, lock: { before: true, refused: true, removed: true } })).toBe(false);
+  expect(
+    lockRecovered({
+      ...held,
+      lock: { ...held.lock, evidence: ledger({ budget: A, anchor: B }, { budget: A, anchor: C }) },
+    }),
+  ).toBe(false);
   expect(lockRecovered({ ...held, outcome: "refused-reserve" })).toBe(false);
   expect(lockRecovered(ok)).toBe(false);
 });
 
 it("names what a run did not reach, and nothing when it reached everything", () => {
   const results = [
-    { ...ok, state: "flush@1", acked: 0, recordedBefore: 0, recordedAfter: 1 },
+    { ...ok, state: "flush@1", expectedAcked: 0, acked: 0, recordedBefore: 0, recordedAfter: 1 },
     { ...ok, state: "flush@20", phase: "budget-ahead-of-anchor" },
-    { ...ok, state: "cut@20..25:1", lock: { before: true, refused: true, removed: true } },
-    { ...ok, state: "end", acked: 24, recordedBefore: 24, recordedAfter: 25 },
+    {
+      ...ok,
+      state: "cut@20..25:1",
+      lock: { before: true, refused: true, removed: true, evidence: ledger({ budget: A, anchor: B }) },
+    },
+    { ...ok, state: "end", expectedAcked: 24, acked: 24, recordedBefore: 24, recordedAfter: 25 },
   ];
   const receipt = judgeReceipt(results, { acked: 24 });
   expect(receipt.missing).toEqual([]);
@@ -87,4 +131,10 @@ it("names what a run did not reach, and nothing when it reached everything", () 
     "a state after the last acknowledgement",
   ]);
   expect(thin.unproved).toEqual(["x"]);
+
+  // Counted after a held lock whose refusal has no evidence: no proof.
+  const noLockEvidence = judgeReceipt([{ ...ok, state: "y", lock: { before: true, refused: true, removed: true } }], {
+    acked: 3,
+  });
+  expect(noLockEvidence.unproved).toEqual(["y"]);
 });

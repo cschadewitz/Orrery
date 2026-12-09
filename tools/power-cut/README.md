@@ -76,7 +76,10 @@ the ledger's files are on the data disk: the budget under the store and its anch
    stricter later). As the next daemon start would, a budget lock left by the cut must refuse
    every reservation (never taken over); the owner's removal lets the budget go on. Then the
    session check and one reservation: it must count on top of every acknowledged one, or refuse
-   and change nothing.
+   with a recognized outcome and change nothing. Each state records both ledger files' SHA-256
+   (or the read error) before and after the reservation, and around the refused attempt under a
+   held lock, and the receipt compares them; it also holds each state to the exact
+   acknowledgement count the host expected.
 
 The run fails on any failed state, or when no state counted a reservation after acknowledgements,
 cut between the budget's commit and its anchor's, recovered a lock left by the cut, or followed the

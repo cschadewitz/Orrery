@@ -296,10 +296,12 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
     const started = Date.now();
     const mounted = await online();
     let result;
+    // judge-budget: the acknowledgements the host saw before this state's cut, which the receipt holds the guest to.
+    const expectedAcked = judge ? ackedBefore(marks, state.base) : undefined;
     if (mounted.status !== 0)
       result = { failures: [`the data volume did not mount: ${mounted.stdout} ${mounted.stderr}`] };
     else {
-      const args = judge ? `verify ${GUEST_EXPECTED} ${ackedBefore(marks, state.base)}` : `verify ${GUEST_EXPECTED}`;
+      const args = judge ? `verify ${GUEST_EXPECTED} ${expectedAcked}` : `verify ${GUEST_EXPECTED}`;
       const checked = await ssh.ps("orrery", probe(args), { timeout: 180_000 });
       result = lastJson(checked.stdout) ?? {
         failures: [`no result (exit ${checked.status}): ${checked.stdout} ${checked.stderr}`],
@@ -315,6 +317,8 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
       torn: Object.keys(state.torn ?? {}).length,
       ms: Date.now() - started,
       ...result,
+      // After the guest's fields, so the guest cannot set it.
+      ...(judge ? { expectedAcked } : {}),
     });
     if (result.failures?.length) {
       // Is the volume itself consistent? An online scan (no repair) tells a file system the replay

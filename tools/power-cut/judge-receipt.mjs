@@ -2,7 +2,8 @@
  * The judge budget payload's receipt (#701): how many acknowledgements each replayed state had seen before its cut,
  * and what the replayed states prove. Cal's rule for turning the Windows ledger on: every externally observed
  * acknowledgement is still counted after the next boot, or the ledger refuses. Each rule demands positive evidence
- * (exit 0, the expected fields, an explicit empty failures array); a missing or malformed field counts as no proof.
+ * (exit 0, the expected fields, an explicit empty failures array, the exact acknowledgement count the host expected,
+ * and for a refusal both ledger files' digests unchanged); a missing or malformed field counts as no proof.
  */
 
 const ACK = /^ack-(\d+)$/;
@@ -17,14 +18,40 @@ export function ackedBefore(marks, base) {
   return acked;
 }
 
-const clean = (r) => r?.exit === 0 && Array.isArray(r.failures) && r.failures.length === 0 && r.command === "verify";
+/** The refusals the next start may answer with: a reservation refused, or the session check finding no ready ledger. */
+export const REFUSALS = [
+  "refused-reserve",
+  "refused-not-ready",
+  "refused-anchor",
+  "refused-store",
+  "refused-not-separate",
+];
+
+/** Exit 0, `verify`, an explicit empty failures list, and the exact acknowledgement count the host expected. */
+const clean = (r) =>
+  r?.exit === 0 &&
+  Array.isArray(r.failures) &&
+  r.failures.length === 0 &&
+  r.command === "verify" &&
+  Number.isInteger(r.expectedAcked) &&
+  r.acked === r.expectedAcked;
+
+/** Evidence for one ledger file: its bytes' digest, or the error reading it. */
+const EVIDENCE = /^(sha256:[0-9a-f]{64}|error:[A-Z0-9_]+)$/;
+const evidence = (e) =>
+  typeof e?.budget === "string" && EVIDENCE.test(e.budget) && typeof e?.anchor === "string" && EVIDENCE.test(e.anchor);
+/** Both ledger files the same before and after, each with readable evidence. */
+const unchanged = (pair) =>
+  evidence(pair?.before) &&
+  evidence(pair?.after) &&
+  pair.before.budget === pair.after.budget &&
+  pair.before.anchor === pair.after.anchor;
 
 /** A state whose next start counted a new reservation on top of every acknowledged one. */
 export function counted(r) {
   return (
     clean(r) &&
     r.outcome === "counted" &&
-    Number.isInteger(r.acked) &&
     Number.isInteger(r.recordedBefore) &&
     r.recordedBefore >= r.acked &&
     Number.isInteger(r.recordedAfter) &&
@@ -32,14 +59,22 @@ export function counted(r) {
   );
 }
 
-/** A state whose next start refused (safe) and changed nothing. */
+/** A state whose cut left the budget lock held: the reservation under it refused and left both files as they were. */
+const lockRefused = (r) => r?.lock?.before === true && r.lock.refused === true && unchanged(r.lock.evidence);
+
+/** A state whose next start refused (safe) with a recognized outcome and left both ledger files as they were. */
 export function refused(r) {
-  return clean(r) && typeof r.outcome === "string" && r.outcome.startsWith("refused-");
+  return (
+    clean(r) &&
+    REFUSALS.includes(r.outcome) &&
+    unchanged(r.ledger) &&
+    (r.lock?.before !== true || (lockRefused(r) && r.lock.removed === true))
+  );
 }
 
-/** A state whose cut left the budget lock held: refused until the owner removed it, then counted. */
+/** A state whose cut left the budget lock held: refused without a change until the owner removed it, then counted. */
 export function lockRecovered(r) {
-  return counted(r) && r.lock?.before === true && r.lock?.refused === true && r.lock?.removed === true;
+  return counted(r) && lockRefused(r) && r.lock.removed === true;
 }
 
 /**
@@ -58,7 +93,10 @@ export function judgeReceipt(results, workload) {
     refused: results
       .filter(refused)
       .map((r) => ({ state: r.state, acked: r.acked, outcome: r.outcome, phase: r.phase })),
-    unproved: results.filter((r) => !counted(r) && !refused(r)).map((r) => r.state),
+    // Counted, but a held lock was not refused without a change: no proof either.
+    unproved: results
+      .filter((r) => !(counted(r) && (r.lock?.before !== true || lockRecovered(r))) && !refused(r))
+      .map((r) => r.state),
     maxAcked: Math.max(0, ...results.map((r) => (Number.isInteger(r.acked) ? r.acked : 0))),
     workloadAcked: total,
   };
