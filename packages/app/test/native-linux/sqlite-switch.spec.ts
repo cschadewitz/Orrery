@@ -147,12 +147,39 @@ async function switchAndRestart(button: string, want: (epoch: string) => boolean
   await test.info().attach(`confirm-${button}`, { body: await page.screenshot(), contentType: "image/png" });
   const exited = new Promise<void>((resolve) => app.process().once("exit", () => resolve()));
   await section.getByRole("button", { name: "Restart and switch" }).click();
-  await Promise.race([
-    exited,
-    sleep(90_000).then(() => {
-      throw new Error(`The app did not exit within 90 s of "${button}"`);
-    }),
+  const info = test.info();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = await Promise.race([
+    exited.then(() => false),
+    new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(true), 90_000))),
   ]);
+  clearTimeout(timer);
+  if (timedOut) {
+    // Keep what the app showed and which installed processes were left, so a restart that never
+    // happens can be told apart: still working, stranded with a message, or stuck in the stop.
+    // Best effort and bounded: the timeout below is the failure, whatever these reads do.
+    const within = <T>(work: Promise<T>, fallback: T) =>
+      Promise.race([work.catch(() => fallback), sleep(5_000).then(() => fallback)]);
+    const shot = await within(page.screenshot(), Buffer.alloc(0));
+    if (shot.length) await info.attach(`no-exit-${button}`, { body: shot, contentType: "image/png" });
+    const left: { pid: number; helper: boolean }[] = [];
+    for (const pid of await within(installedProcesses(), [] as number[]))
+      left.push({ pid, helper: (await within(commandLine(pid), "")).includes("--type=") });
+    const evidence = {
+      left,
+      storeEntries: await within(readdir(store()), [] as string[]),
+      workspaceStorage: await within(
+        page.getByRole("region", { name: "Workspace storage" }).innerText({ timeout: 5_000 }),
+        "",
+      ),
+      epoch: await within(epoch(), ""),
+    };
+    await info.attach(`no-exit-${button}.json`, {
+      body: JSON.stringify(evidence, null, 2),
+      contentType: "application/json",
+    });
+    throw new Error(`The app did not exit within 90 s of "${button}"`);
+  }
   open = undefined;
   let relaunched: number | undefined;
   const deadline = Date.now() + 60_000;
