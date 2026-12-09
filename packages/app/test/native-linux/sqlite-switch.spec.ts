@@ -149,7 +149,23 @@ async function switchAndRestart(button: string, want: (epoch: string) => boolean
   await section.getByRole("button", { name: "Restart and switch" }).click();
   await Promise.race([
     exited,
-    sleep(90_000).then(() => {
+    sleep(90_000).then(async () => {
+      // Keep what the app showed and which installed processes were left, so a restart that never
+      // happens can be told apart: still working, stranded with a message, or stuck in the stop.
+      await test
+        .info()
+        .attach(`no-exit-${button}`, {
+          body: await page.screenshot().catch(() => Buffer.alloc(0)),
+          contentType: "image/png",
+        });
+      const left = [];
+      for (const pid of await installedProcesses()) left.push({ pid, command: await commandLine(pid).catch(String) });
+      const storeEntries = await readdir(store()).catch(String);
+      const section = await page.getByRole("region", { name: "Workspace storage" }).innerText().catch(String);
+      await test.info().attach(`no-exit-${button}.json`, {
+        body: JSON.stringify({ left, storeEntries, section, epoch: await epoch().catch(String) }, null, 2),
+        contentType: "application/json",
+      });
       throw new Error(`The app did not exit within 90 s of "${button}"`);
     }),
   ]);
