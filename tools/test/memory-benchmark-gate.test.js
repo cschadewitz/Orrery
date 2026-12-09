@@ -1036,6 +1036,14 @@ describe("memory benchmark: the gate in a job's summary (#1400)", () => {
       expect(diagnostic).toContain(
         `| ${arm} | does not pass | ${evaluateRun(gate, passing()).arms[arm].reasons.join("; ")} |`,
       );
+    // What keeps the gate from passing is said outright: a configuration it names that did not
+    // run, and the spread nobody measured.
+    expect(summary).not.toContain("The gate cannot pass yet");
+    const claudeOnly = { ...counts, runs: counts.runs.filter((run) => run.key.configuration === "claude-code") };
+    const unmeasured = summarize([claudeOnly], { gate: committed });
+    expect(unmeasured).toContain("**The gate cannot pass yet**");
+    expect(unmeasured).toContain("- codex, mixed-handoff did not run, and the gate needs every configuration it names");
+    expect(unmeasured).toContain("- The run-to-run spread is not measured");
     // Without the gate the summary says nothing of it.
     expect(summarize([counts])).not.toContain("Against the gate");
   });

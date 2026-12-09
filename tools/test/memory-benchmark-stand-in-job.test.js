@@ -232,7 +232,10 @@ describe("memory benchmark: the job that takes a scheduled run's way with a stan
     const good = runner(true);
     expect(readFileSync(join(good.temp, "plan.txt"), "utf8")).toMatch(/^Runs: claude-code \(/);
     const said = good.bash(lists);
-    expect([said.status, said.stdout]).toEqual([0, "handed: claude-code / no-memory,agent-memory,orrery-memory,both / anthropic\n"]);
+    expect([said.status, said.stdout]).toEqual([
+      0,
+      "handed: claude-code / no-memory,agent-memory,orrery-memory,both / anthropic\n",
+    ]);
     const control = good.bash(script(PLAN_CONTROL));
     expect([control.status, control.stdout, control.stderr]).toEqual([
       0,

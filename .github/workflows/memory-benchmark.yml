@@ -249,7 +249,12 @@ jobs:
               echo "a smoke run: its spend ceiling is \$15"
             fi
           fi
-          started=()
+          # The ceiling is the job's total, never each proxy's: first which proxies are started,
+          # then the total is shared between them in equal whole millionths, so the ceilings
+          # handed over add up to no more than the total. A proxy's spend and outstanding
+          # reservations never pass its own ceiling (provider-proxy.js), so the job's together
+          # never pass the environment's ceiling, however many providers have a key and a price.
+          to_start=()
           for provider in "${providers[@]}"; do
             if [[ ! "${CEILING_MICRO_USD:-}" =~ ^[1-9][0-9]{0,11}$ ]]; then
               echo "$provider: no spend ceiling is set (ORRERY_MEMORY_BENCH_CEILING_MICRO_USD), so no proxy is started for it"
@@ -259,19 +264,31 @@ jobs:
               echo "$provider: no configuration could be run with it, so no proxy is started for it"
               continue
             fi
+            case "$provider" in
+              anthropic) [[ -n "$anthropic_key" ]] || { echo "$provider: its key is not set, so no proxy is started for it"; continue; } ;;
+              openai) [[ -n "$openai_key" ]] || { echo "$provider: its key is not set, so no proxy is started for it"; continue; } ;;
+            esac
+            to_start+=("$provider")
+          done
+          share=0
+          if (( ${#to_start[@]} > 0 )); then
+            share=$(( CEILING_MICRO_USD / ${#to_start[@]} ))
+            if (( share == 0 )); then
+              echo "the spend ceiling is too small to share between ${#to_start[@]} proxies, so no proxy is started"
+              to_start=()
+            elif (( ${#to_start[@]} > 1 )); then
+              echo "the spend ceiling is shared: each of the ${#to_start[@]} proxies may spend $share millionths of a dollar"
+            fi
+          fi
+          started=()
+          for provider in "${to_start[@]}"; do
             proxy=(nohup node tools/benchmarks/memory/provider-proxy.js --provider "$provider"
-              --prices tools/benchmarks/memory/prices.json --ceiling-micro-usd "$CEILING_MICRO_USD"
+              --prices tools/benchmarks/memory/prices.json --ceiling-micro-usd "$share"
               --socket "$d/$provider.sock" --state-file "$RUNNER_TEMP/proxy-$provider.json"
               --job "$RUNNER_TEMP/job.json")
             case "$provider" in
-              anthropic)
-                [[ -n "$anthropic_key" ]] || { echo "$provider: its key is not set, so no proxy is started for it"; continue; }
-                ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY="$anthropic_key" "${proxy[@]}" > /dev/null 2>&1 < /dev/null &
-                ;;
-              openai)
-                [[ -n "$openai_key" ]] || { echo "$provider: its key is not set, so no proxy is started for it"; continue; }
-                ORRERY_MEMORY_BENCH_OPENAI_API_KEY="$openai_key" "${proxy[@]}" > /dev/null 2>&1 < /dev/null &
-                ;;
+              anthropic) ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY="$anthropic_key" "${proxy[@]}" > /dev/null 2>&1 < /dev/null & ;;
+              openai) ORRERY_MEMORY_BENCH_OPENAI_API_KEY="$openai_key" "${proxy[@]}" > /dev/null 2>&1 < /dev/null & ;;
             esac
             echo "$!" > "$d/$provider.pid"
             for _ in $(seq 100); do [[ -S "$d/$provider.sock" ]] && break; sleep 0.1; done

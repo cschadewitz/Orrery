@@ -50,6 +50,24 @@ export function againstGate(gate, reports) {
       );
     lines.push("");
   });
+  // What keeps the gate from passing whatever these reports' figures are, said in so many words.
+  const ran = new Set(reports.flatMap((report) => (report?.runs ?? []).map((run) => run.key.configuration)));
+  const missing = [...gate.configurations.mustPass, ...gate.configurations.noRegression].filter((id) => !ran.has(id));
+  const blockers = [];
+  if (missing.length)
+    blockers.push(
+      `${missing.join(", ")} did not run, and the gate needs every configuration it names ` +
+        "(the plan says why: a configuration runs only where its provider has a key and its model a price).",
+    );
+  if (gate.success.measuredSpreadPoints === null)
+    blockers.push("The run-to-run spread is not measured (`success.measuredSpreadPoints` is null, #1389).");
+  if (blockers.length)
+    lines.push(
+      "**The gate cannot pass yet**, whatever this report's figures:",
+      "",
+      ...blockers.map((each) => `- ${each}`),
+      "",
+    );
   return lines;
 }
 

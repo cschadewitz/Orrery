@@ -796,7 +796,9 @@ take the place of one the schedule started and that the gate's history counts.
   which no command it starts is given. A proxy is then started with its own key in its
   environment, for that one command, and without the other's (claim 6). A key is no argument
   and is in no file, and what a proxy prints goes nowhere. No proxy is started without the
-  spend ceiling (the environment's variable `ORRERY_MEMORY_BENCH_CEILING_MICRO_USD`), for a
+  spend ceiling (the environment's variable `ORRERY_MEMORY_BENCH_CEILING_MICRO_USD`, the job's
+  total, shared in equal whole millionths between the proxies that are started, and none started
+  where a share would be nothing), for a
   provider no configuration could be run with (`plan.js --every-provider`, asked in the step
   before), or for a provider whose key is not set.
 - **What runs** is `plan.js`'s to say, from the providers a proxy was started for. Where the
@@ -1404,7 +1406,9 @@ Environment `memory-benchmark`: deployment branches `main` only, no required rev
 to be there, with that rule, before the workflow is on `main`: GitHub makes an environment
 that a job names and that is not there, and makes it with no rule. Its variable
 `ORRERY_MEMORY_BENCH_CEILING_MICRO_USD` is the spend ceiling, in millionths of a dollar, for
-each provider and each run; without it no proxy is started.
+the whole job: it is shared in equal parts between the proxies the job starts, so what they
+spend and hold in reservations together never passes it (a smoke run starts one proxy, with the
+lower of this and $15). Without it no proxy is started.
 Secrets `ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY` and `ORRERY_MEMORY_BENCH_OPENAI_API_KEY`, each a key
 made for this benchmark alone: for Anthropic, in a workspace of its own with a spend limit set.
 That workspace has to allow global inference: the proxy asks for it in every call, and "If a
