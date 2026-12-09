@@ -101,12 +101,19 @@ it("writes the request and the script copy, starts Windows' own PowerShell detac
     ],
     {
       detached: true,
-      stdio: "ignore",
+      stdio: ["ignore", expect.any(Number), expect.any(Number)],
       windowsHide: true,
       env: expect.not.objectContaining({ PSModulePath: expect.anything() }),
     },
   );
   expect(child.unref).toHaveBeenCalled();
+  // PowerShell's own output goes to a log beside the request; the exit is noted there too.
+  const [, , options] = spawn.mock.calls[0]! as unknown as [string, string[], { stdio: [string, number, number] }];
+  expect(options.stdio[1]).toBe(options.stdio[2]);
+  child.emit("exit", 3, null);
+  await vi.waitFor(() =>
+    expect(readFileSync(join(dir, "supervisor.log"), "utf8")).toContain("[orrery] supervisor exited 3"),
+  );
 });
 
 it("returns refused when the supervisor stops before starting the installer", async () => {

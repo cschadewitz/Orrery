@@ -25,7 +25,7 @@
  */
 import { spawn as nodeSpawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, open, readFile } from "node:fs/promises";
+import { appendFile, mkdir, open, readFile } from "node:fs/promises";
 import { isAbsolute, join, win32 } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
@@ -126,6 +126,7 @@ export async function startSupervisor(
   const dir = join(input.root, request.launchId);
   const copy = join(dir, "orrery-update-supervisor.ps1");
   const requestFile = join(dir, "request.json");
+  let log: Awaited<ReturnType<typeof open>> | undefined;
   try {
     const script = await readFile(input.script);
     await mkdir(input.root, { recursive: true });
@@ -135,11 +136,18 @@ export async function startSupervisor(
     // The copy is what runs: it must be the bundled bytes.
     const digest = (bytes: Buffer) => createHash("sha512").update(bytes).digest("base64");
     if (digest(await readFile(copy)) !== digest(script)) return "refused";
+    // What PowerShell itself prints (the script's reason for stopping, or an error from before
+    // it could say anything), for whoever reviews an unknown outcome. Evidence of nothing.
+    log = await open(join(dir, "supervisor.log"), "wx", 0o600);
   } catch {
+    await log?.close().catch(() => undefined);
     return "refused";
   }
   // No await between this check and the spawn: once the caller aborted, nothing starts.
-  if (input.signal?.aborted) return "refused";
+  if (input.signal?.aborted) {
+    void log.close().catch(() => undefined);
+    return "refused";
+  }
   let child: ReturnType<typeof nodeSpawn>;
   try {
     child = (deps.spawn ?? nodeSpawn)(
@@ -155,12 +163,19 @@ export async function startSupervisor(
         "-Request",
         requestFile,
       ],
-      { detached: true, stdio: "ignore", windowsHide: true, env: supervisorEnvironment(process.env) },
+      { detached: true, stdio: ["ignore", log.fd, log.fd], windowsHide: true, env: supervisorEnvironment(process.env) },
     );
   } catch {
+    void log.close().catch(() => undefined);
     return "refused"; // spawn threw synchronously: no process exists
   }
   input.onSpawned?.();
+  // The child has its own copy of the handle.
+  void log.close().catch(() => undefined);
+  const logPath = join(dir, "supervisor.log");
+  child.once("exit", (code, signal) => {
+    void appendFile(logPath, `\n[orrery] supervisor exited ${code ?? signal}\n`).catch(() => undefined);
+  });
   return awaitOutcome(child, join(dir, "outcome.json"), {
     ackMs: deps.ackMs ?? SUPERVISOR_ACK_MS,
     pollMs: deps.pollMs ?? 100,
