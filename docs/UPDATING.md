@@ -155,11 +155,11 @@ closed *probation start* on its first launch.
     size, and the installer's exit code 0 (that this invocation completed); the receipt under
     that id must agree.
   The installed files matching never stand in for completion: a launch whose invocation never
-  completed stays pending even when the files match. The supervisor is not wired into the app
-  yet, so no completion record exists and `promoteKnownGood` still fails closed: records stay
-  pending, no version is a rollback target, and failures repair forward. Version and arch
+  completed stays pending even when the files match. With the flag on, the supervisor now
+  writes completion records, but nothing calls `promoteKnownGood` yet (that is the probation
+  stage), so records stay pending, no version is a rollback target, and failures repair forward. Version and arch
   matching never fill the gap. A version installed by hand has no record and never goes back.
-- *The update supervisor* (stage 3, built, not wired). electron-updater spawns the installer
+- *The update supervisor* (stage 3; wired under the flag, flag off). electron-updater spawns the installer
   detached and the app quits, so nothing would see the outcome. Instead, for a launch whose
   receipt was accepted in time, the old app writes a request and a private copy of
   `build/win/orrery-update-supervisor.ps1` into `update-rollback/supervision/<launchId>/`
@@ -190,6 +190,18 @@ closed *probation start* on its first launch.
   process is left and the install directory is exactly N+1's files. Before a completion record
   may promote anything, the exact signed NSIS update must show the same. The installer is per-user, so there is no
   elevation hand-off to observe. An installer hook's marker never counts as completion.
+- *The application handoff* (`superviseUpdate`, wired in `src/main/index.ts` only when
+  `update-go-back` is on, Windows only). For each accepted launch it reads the launch receipt
+  under that exact launch id and takes the expected SHA-512 and size from it (the bytes bound to
+  the authenticated feed metadata, never a fresh hash of the file), reads the signers from the
+  packaged `app-update.yml` (`publisherName`, the list electron-updater itself verifies; none
+  named means an unsigned build), and asks the supervisor to run the installer with
+  electron-updater's silent arguments, recording completion in `update-rollback/install-completions/`.
+  No receipt for that id, or an `app-update.yml` that cannot be read or names a malformed
+  signer list: `refused`, and the app installs the ordinary way with nothing supervised. On
+  `launched` the app quits the ordinary way (`app.quit()`, as electron-updater's
+  `quitAndInstall` does after its own spawn). With the flag off nothing here runs: the driver
+  gets no `supervise` option and calls `quitAndInstall` as before.
 - *Trust boundary.* Everything above runs as the same Windows user and writes that user's
   files: a process running as that user could forge a receipt, a completion record or the
   installed files. The go-back protects against a failed update, not against a hostile process

@@ -225,8 +225,8 @@ export type LaunchReceipt = z.infer<typeof LaunchReceiptSchema>;
  * Ties a completed installation to one launch: the update supervisor's observation that the
  * exact installer it held open (this launch id, this digest) ran and exited 0
  * (`update-supervisor.ts`, `build/win/orrery-update-supervisor.ps1`). It is the only producer;
- * the supervisor is not wired into the app yet, so no record exists and every promotion fails
- * closed. Version and arch matching the running app never stand in for it, nor does the installed
+ * it is wired into the app only under the `update-go-back` flag, and nothing calls
+ * `promoteKnownGood` yet (the probation stage), so no record promotes anything. Version and arch matching the running app never stand in for it, nor does the installed
  * identity (which build is installed, never that this invocation completed). Same-user trust
  * only: a process running as the same Windows user could write this file too.
  */

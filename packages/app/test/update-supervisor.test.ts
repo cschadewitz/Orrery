@@ -5,7 +5,9 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InstallCompletionSchema } from "../src/main/update-provenance.js";
 import {
+  readPublisherNames,
   startSupervisor,
+  superviseUpdate,
   SUPERVISOR_RESOURCE,
   SUPERVISOR_TIMEOUT_SECONDS,
   SupervisionOutcomeSchema,
@@ -199,6 +201,100 @@ it("finds PowerShell only under an absolute SystemRoot", () => {
   expect(systemPowerShell("C:\\..\\x")).toBeUndefined();
   expect(systemPowerShell("\\\\server\\share")).toBeUndefined();
   expect(systemPowerShell(undefined)).toBeUndefined();
+});
+
+describe("the application handoff", () => {
+  const receipt = (extra: Record<string, unknown> = {}) => ({
+    version: 1,
+    kind: "orrery-launch-receipt",
+    launchId: LAUNCH,
+    appVersion: "0.9.1",
+    arch: "x64",
+    sha512: request.sha512,
+    size: 1234,
+    from: "0.9.0",
+    createdAt: "2026-12-09T01:00:00.000Z",
+    ...extra,
+  });
+  const writeReceipt = (body: Record<string, unknown>, name = `0.9.1-x64.${LAUNCH}.json`) => {
+    mkdirSync(join(root, "launch-receipts"), { recursive: true });
+    writeFileSync(join(root, "launch-receipts", name), JSON.stringify(body));
+  };
+  const launch = () => ({
+    launchId: LAUNCH,
+    appVersion: "0.9.1",
+    arch: "x64",
+    file: request.installer,
+    arguments: ["--updated", "/S", "--force-run"],
+    signal: new AbortController().signal,
+    onSpawned: vi.fn(),
+  });
+  const config = () => ({ root, script, updateConfig: join(root, "app-update.yml") });
+  const yaml = (text: string) => () => Promise.resolve(text);
+
+  it("asks the supervisor for this launch's receipt bytes, the packaged signers and the go-back paths", async () => {
+    writeReceipt(receipt());
+    const start = vi.fn(() => Promise.resolve("launched" as const));
+    const handoff = launch();
+    const supervise = superviseUpdate(config(), { start, readConfig: yaml("publisherName:\n  - Casey Example\n") });
+    expect(await supervise(handoff)).toBe("launched");
+    expect(start).toHaveBeenCalledOnce();
+    expect(start).toHaveBeenCalledWith({
+      root: join(root, "supervision"),
+      script,
+      request: {
+        ...request,
+        completions: join(root, "install-completions"),
+      },
+      signal: handoff.signal,
+      onSpawned: handoff.onSpawned,
+    });
+  });
+
+  it("starts nothing without a receipt for this exact launch id", async () => {
+    const start = vi.fn(() => Promise.resolve("launched" as const));
+    const supervise = superviseUpdate(config(), { start, readConfig: yaml("publisherName: Casey Example\n") });
+    expect(await supervise(launch())).toBe("refused"); // none at all
+    writeReceipt(receipt({ launchId: "11111111-2222-4333-8444-555555555555" }), `0.9.1-x64.${LAUNCH}.json`);
+    expect(await supervise(launch())).toBe("refused"); // a receipt under this name for another launch
+    writeReceipt(receipt(), `0.9.1-arm64.${LAUNCH}.json`);
+    expect(await supervise({ ...launch(), arch: "arm64" })).toBe("refused"); // content names x64
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("starts nothing when the updater config cannot say which signers it accepts", async () => {
+    writeReceipt(receipt());
+    const start = vi.fn(() => Promise.resolve("launched" as const));
+    const missing = () => Promise.reject(new Error("ENOENT"));
+    expect(await superviseUpdate(config(), { start, readConfig: missing })(launch())).toBe("refused");
+    expect(await superviseUpdate(config(), { start, readConfig: yaml("publisherName: []\n") })(launch())).toBe(
+      "refused",
+    );
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it("passes the supervisor's answer through, refused included", async () => {
+    writeReceipt(receipt());
+    for (const answer of ["refused", "unknown"] as const) {
+      const start = vi.fn(() => Promise.resolve(answer));
+      expect(await superviseUpdate(config(), { start, readConfig: yaml("provider: generic\n") })(launch())).toBe(
+        answer,
+      );
+    }
+  });
+});
+
+it("reads the updater's signers the way electron-updater does", async () => {
+  const read = (text: string) => readPublisherNames("app-update.yml", () => Promise.resolve(text));
+  expect(await read("publisherName: Casey Example\n")).toEqual(["Casey Example"]);
+  expect(await read("publisherName:\n  - A\n  - B\n")).toEqual(["A", "B"]);
+  expect(await read("provider: generic\n")).toEqual([]); // an unsigned build names none
+  expect(await read("")).toBeUndefined();
+  expect(await read("publisherName: []\n")).toBeUndefined();
+  expect(await read("publisherName:\n  - 3\n")).toBeUndefined();
+  expect(await read("publisherName: '  '\n")).toBeUndefined();
+  expect(await read("- not a mapping\n")).toBeUndefined();
+  expect(await readPublisherNames("missing", () => Promise.reject(new Error("ENOENT")))).toBeUndefined();
 });
 
 describe("the script and this module agree", () => {
