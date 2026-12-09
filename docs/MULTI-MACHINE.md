@@ -34,7 +34,7 @@ are local processes (`hosts` omitted, or `type: local`).
 version: 1
 workflows: [workflows/*.yaml]
 agents:
-  - { id: claude, command: claude-code-acp }
+  - { id: claude, command: claude-agent-acp }
 limits:
   maxAgentSessions: 4      # optional; unlimited when absent
 ```
@@ -58,7 +58,7 @@ hosts:
     workspaceRoot: /srv/work
     maxSessions: 3           # optional cap on sessions on that host
 agents:
-  - { id: claude-remote, command: claude-code-acp, hostId: buildbox }
+  - { id: claude-remote, command: claude-agent-acp, hostId: buildbox }
 ```
 
 The same host can run **`orrery acp`** as the agent, so that the remote machine runs a whole
@@ -119,7 +119,7 @@ A server set up in one step starts with no agents and no workflows, so add them 
 version: 1
 workflows: [workflows/*.yaml]          # includes `build`, the workflow parents delegate to
 agents:
-  - { id: claude, command: claude-code-acp }
+  - { id: claude, command: claude-agent-acp }
 limits:
   maxAgentSessions: 2                  # parents are held to this too
 ```
