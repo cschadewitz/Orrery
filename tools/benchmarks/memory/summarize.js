@@ -4,11 +4,17 @@
  * numbers belong to and anything that did not complete. The JSON report is the record; this is
  * only what a person reads first.
  *
- *   node tools/benchmarks/memory/summarize.js report.json [more.json ...]
+ *   node tools/benchmarks/memory/summarize.js [--gate] report.json [more.json ...]
+ *
+ * With `--gate` (or `gate` given to `summarize`) it also says what the gate makes of each report
+ * on its own, arm by arm (gate.js `evaluateRun`), and cites the commit the gate was written in
+ * (#1391). That is one run against the thresholds. Whether the gate passes is the gate job's to
+ * say, over the scheduled runs in a row (collect-history.js).
  */
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
+import { GATE_WRITTEN, evaluateRun, loadGate } from "./gate.js";
 import { DIAGNOSTIC_REASONS, QUALIFYING, qualified } from "./report.js";
 
 const num = (x) => Math.round(x).toLocaleString("en-US");
@@ -16,8 +22,60 @@ const pct = (part, whole) => (whole === 0 ? "n/a" : `${((100 * part) / whole).to
 const saying = (reason) => DIAGNOSTIC_REASONS[reason]?.says ?? reason;
 const per = (total, count) => (count === 0 ? "n/a" : (total / count).toFixed(2));
 
-/** Reports as Markdown. Rows are in first-seen order of configuration, then arm. */
-export function summarize(reports) {
+/**
+ * What the loaded `gate` makes of each of `reports` on its own: a section of the summary, which
+ * cites the commit the gate was written in.
+ */
+export function againstGate(gate, reports) {
+  const short = GATE_WRITTEN.commit.slice(0, 12);
+  const lines = [
+    "#### Against the gate",
+    "",
+    `The gate is \`${GATE_WRITTEN.document}\`, written in commit \`${short}\` (#${GATE_WRITTEN.issue}) ` +
+      `before any Orrery arm ran, with \`gate.json\` at revision ${gate.revision}. ` +
+      `Each candidate arm is compared with \`${gate.arms.baseline}\` in this report alone. ` +
+      `The gate passes only on ${gate.consecutiveRuns} scheduled runs in a row, which the gate job says.`,
+    "",
+  ];
+  reports.forEach((report, i) => {
+    if (reports.length > 1) lines.push(`Report ${i + 1} of ${reports.length}:`, "");
+    const stamped = report?.gate;
+    if (stamped && (stamped.revision !== gate.revision || stamped.digest !== gate.digest))
+      lines.push(`The report was made under another gate file (revision ${stamped.revision}): it does not count.`, "");
+    const { arms } = evaluateRun(gate, report);
+    lines.push("| Arm | Against the gate | Why not |", "|---|---|---|");
+    for (const [arm, each] of Object.entries(arms))
+      lines.push(
+        `| ${arm} | ${each.pass ? "passes" : "does not pass"} | ${each.pass ? "" : each.reasons.join("; ").replaceAll("|", "\\|")} |`,
+      );
+    lines.push("");
+  });
+  // What keeps the gate from passing whatever these reports' figures are, said in so many words.
+  const ran = new Set(reports.flatMap((report) => (report?.runs ?? []).map((run) => run.key.configuration)));
+  const missing = [...gate.configurations.mustPass, ...gate.configurations.noRegression].filter((id) => !ran.has(id));
+  const blockers = [];
+  if (missing.length)
+    blockers.push(
+      `${missing.join(", ")} did not run, and the gate needs every configuration it names ` +
+        "(the plan says why: a configuration runs only where its provider has a key and its model a price).",
+    );
+  if (gate.success.measuredSpreadPoints === null)
+    blockers.push("The run-to-run spread is not measured (`success.measuredSpreadPoints` is null, #1389).");
+  if (blockers.length)
+    lines.push(
+      "**The gate cannot pass yet**, whatever this report's figures:",
+      "",
+      ...blockers.map((each) => `- ${each}`),
+      "",
+    );
+  return lines;
+}
+
+/**
+ * Reports as Markdown. Rows are in first-seen order of configuration, then arm. With `gate`,
+ * the loaded gate, it ends with what the gate makes of each report (`againstGate`).
+ */
+export function summarize(reports, { gate } = {}) {
   const runs = reports.flatMap((report) => report.runs);
   const lines = ["### Memory benchmark", ""];
   if (runs.length === 0) return [...lines, "No runs.", ""].join("\n");
@@ -124,14 +182,18 @@ export function summarize(reports) {
       );
     lines.push("");
   }
+  if (gate) lines.push(...againstGate(gate, reports));
   return lines.join("\n");
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  const files = process.argv.slice(2);
-  if (files.length === 0) {
-    console.error("usage: summarize.js report.json [more.json ...]");
+  const args = process.argv.slice(2);
+  const withGate = args[0] === "--gate";
+  const files = withGate ? args.slice(1) : args;
+  if (files.length === 0 || files.some((file) => file.startsWith("--"))) {
+    console.error("usage: summarize.js [--gate] report.json [more.json ...]");
     process.exit(2);
   }
-  process.stdout.write(summarize(files.map((file) => JSON.parse(readFileSync(file, "utf8")))) + "\n");
+  const reports = files.map((file) => JSON.parse(readFileSync(file, "utf8")));
+  process.stdout.write(summarize(reports, withGate ? { gate: loadGate() } : {}) + "\n");
 }

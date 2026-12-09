@@ -74,7 +74,7 @@ const JOB = {
   event: "schedule",
 };
 const OPENAI = "no proxy was started for openai, which its agent codex is answered by";
-const SUITE = "12 tasks, arms no-memory, agent-memory, seeds 1, 2, 3";
+const SUITE = "12 tasks, arms no-memory, agent-memory, orrery-memory, both, seeds 1, 2, 3";
 
 describe("memory benchmark: the plan of a job", () => {
   it("runs every configuration the gate names when each provider has a proxy and each model a price", () => {
@@ -89,7 +89,7 @@ describe("memory benchmark: the plan of a job", () => {
     expect(made.tasks).toContain("preference-changelog");
     for (const task of ["smoke", "probe-instruction-file", "probe-own-memory"]) expect(made.tasks).not.toContain(task);
     expect(made.tasks).toEqual([...made.tasks].sort());
-    expect(made.arms).toEqual(["no-memory", "agent-memory"]);
+    expect(made.arms).toEqual(["no-memory", "agent-memory", "orrery-memory", "both"]);
     // Every arm that is planned is one the harness has.
     expect(made.arms).toBe(PLANNED_ARMS);
     for (const arm of PLANNED_ARMS) expect(ARMS.has(arm)).toBe(true);
@@ -414,7 +414,7 @@ describe("memory benchmark: the plan's program", () => {
     const say = (of, what = "run", more = []) => asked(["--of", of, ...more, "--say", what]);
     expect(SAID).toEqual(["run", "providers", "tasks", "arms", "seeds"]);
     for (const what of SAID) expect(say(file, what)).toEqual({ status: 0, out: `${made[what].join(",")}\n`, err: "" });
-    expect(say(file, "arms").out).toBe("no-memory,agent-memory\n");
+    expect(say(file, "arms").out).toBe("no-memory,agent-memory,orrery-memory,both\n");
     expect(say(file, "seeds").out).toBe("1,2,3\n");
     // A plan that runs nothing is a plan, and its list is an empty line.
     expect(say(fileOf(planned([])))).toEqual({ status: 0, out: "\n", err: "" });

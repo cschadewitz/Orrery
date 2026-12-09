@@ -14,7 +14,10 @@ the [twelve tasks](TASKS.md) (#1389), the two baselines (#1390): the `no-memory`
 [what each remembers on its own](AGENT-MEMORY.md), and Orrery's own arms (#1400):
 `orrery-memory` and `both`. The Orrery arms turn on the incubating `project-memory` flag for
 the run's daemon only; nothing else needs it, and the person running the benchmark sets no
-flag. The scheduled job runs the arms that `plan.js` names: the two baselines for now. Started
+flag. The scheduled job runs the arms that `plan.js` names: all four, the two baselines and
+Orrery's two, which are the gate's candidates. The job's summary puts the four side by side and
+says what the gate makes of that one report, with the commit the gate was written in (#1391);
+whether the gate passes is the gate job's to say, over the scheduled runs in a row. Started
 by hand with its `smoke` input, the job runs a smoke plan instead (`plan.js --smoke`): the two
 Orrery arms on `leak-other-person` and `preference-changelog` with seed 1, on `claude-code`
 only. Only the anthropic proxy is started, with its spend ceiling the environment's or $15,
