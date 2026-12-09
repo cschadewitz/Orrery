@@ -1,7 +1,9 @@
 /** Private HTTPS feed credentials are read only in main, from an operator-provisioned file. */
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import electronUpdater from "electron-updater";
+import { feedInstalledIdentity } from "@orrery/protocol/update-go-back";
 import type { UpdateDriver } from "./updates.js";
 import type { VerifiedDownload } from "./update-provenance.js";
 /**
@@ -66,13 +68,62 @@ export interface UpdateDriverOptions {
   onVerifiedDownload?: (download: VerifiedDownload) => Promise<unknown>;
   /**
    * Called with the verified installer right before it is launched (#995): the launch receipt.
-   * Bounded and best effort: a failure or a slow call never stops the install.
+   * Bounded and best effort: a failure or a slow call never stops the install. Only a call that
+   * resolves `"recorded"` before {@link BEFORE_LAUNCH_MS} is accepted: then, and only then, the
+   * driver hands `launchId` to the installer it launches ({@link UPDATE_LAUNCH_ID_ENV}). A call
+   * still running at the deadline is aborted through `signal`; if its write lands anyway, it
+   * names a launch id no installer was ever given, so nothing can bind to it.
    */
-  beforeLaunch?: (launch: { appVersion: string; arch: string; file: string }) => Promise<unknown>;
+  beforeLaunch?: (launch: {
+    appVersion: string;
+    arch: string;
+    file: string;
+    /** Fresh for each launch; the receipt is written under it and never replaces another. */
+    launchId: string;
+    /** The go-back record prepared in time for this install (#995), if any. */
+    goBackRecordId?: string;
+    signal: AbortSignal;
+  }) => Promise<unknown>;
+  /**
+   * Hands an accepted launch to the update supervisor instead of electron-updater's own
+   * detached spawn (#995): `update-supervisor.ts`, which observes the installer's exit and is
+   * the only producer of installation completion records. Called only for a launch whose
+   * receipt was accepted before {@link BEFORE_LAUNCH_MS}. The handoff has one owner at a time:
+   *
+   * - `launched` (the supervisor acknowledged that the installer runs): the driver quits the app;
+   * - `refused` (nothing was launched): the driver installs the ordinary way, unproven;
+   * - `unknown`, or a failure after the spawn was issued: the installer may be running, so the
+   *   driver reports the outcome as unknown and never starts a second installer.
+   *
+   * If the call has not issued its spawn by {@link BEFORE_LAUNCH_MS}, the driver aborts `signal`
+   * (checked synchronously right before the spawn, so no supervisor can start afterwards) and
+   * falls back. Once `onSpawned` was called, the driver waits for the answer, which the
+   * supervisor module bounds itself.
+   */
+  supervise?: (launch: {
+    launchId: string;
+    appVersion: string;
+    arch: string;
+    file: string;
+    /** electron-updater's own NSIS arguments for a silent install. */
+    arguments: string[];
+    signal: AbortSignal;
+    onSpawned: () => void;
+  }) => Promise<"launched" | "refused" | "unknown">;
+  /** Quits the app once the supervisor owns the install; required with `supervise`. */
+  quit?: () => void;
 }
 
 /** How long `beforeLaunch` may take before the install goes ahead without it. */
 export const BEFORE_LAUNCH_MS = 30_000;
+
+/**
+ * The environment variable that carries the accepted launch id to the installer (#995).
+ * electron-updater spawns the installer with this process's environment, so it is set, with no
+ * I/O, right before `quitAndInstall`, and only for a receipt committed and accepted in time.
+ * A later completion record must name this id; a receipt under any other id is not eligible.
+ */
+export const UPDATE_LAUNCH_ID_ENV = "ORRERY_UPDATE_LAUNCH_ID";
 
 export function updateDriver(
   packaged: boolean,
@@ -136,7 +187,15 @@ export function updateDriver(
       if (offered && entry && file.length === 1) downloaded = { appVersion: offered.version, file: file[0]! };
       if (driverOptions.onVerifiedDownload && offered && entry && file.length === 1)
         await driverOptions
-          .onVerifiedDownload({ appVersion: offered.version, arch, sha512: entry.sha512, feedUrl, file: file[0]! })
+          .onVerifiedDownload({
+            appVersion: offered.version,
+            arch,
+            sha512: entry.sha512,
+            // The channel file's extra keys ride along on electron-updater's parsed UpdateInfo.
+            installedIdentity: feedInstalledIdentity(offered as unknown as Record<string, unknown>),
+            feedUrl,
+            file: file[0]!,
+          })
           .catch(() => undefined);
     },
     async install(options = {}) {
@@ -147,14 +206,68 @@ export function updateDriver(
         // Positive proof: quitAndInstall was never invoked.
         return "not-launched";
       }
+      // Never let an earlier launch's id reach this installer.
+      delete process.env[UPDATE_LAUNCH_ID_ENV];
       if (driverOptions.beforeLaunch && downloaded) {
-        const launch = { ...downloaded, arch };
+        const controller = new AbortController();
+        const launch = {
+          ...downloaded,
+          arch,
+          launchId: randomUUID(),
+          ...(options.goBackRecordId ? { goBackRecordId: options.goBackRecordId } : {}),
+          signal: controller.signal,
+        };
+        const deadline = Symbol("deadline");
         let timer: ReturnType<typeof setTimeout> | undefined;
-        await Promise.race([
+        const result = await Promise.race([
           driverOptions.beforeLaunch(launch).catch(() => undefined),
-          new Promise((resolve) => (timer = setTimeout(resolve, BEFORE_LAUNCH_MS))),
+          new Promise<typeof deadline>((resolve) => (timer = setTimeout(() => resolve(deadline), BEFORE_LAUNCH_MS))),
         ]);
         clearTimeout(timer);
+        // Accepted only from the result received before the deadline; anything else is inert.
+        if (result === "recorded") {
+          process.env[UPDATE_LAUNCH_ID_ENV] = launch.launchId;
+          if (driverOptions.supervise && driverOptions.quit) {
+            const quit = driverOptions.quit;
+            // The arguments electron-updater's NsisUpdater.doInstall passes for a silent install.
+            const args = ["--updated", "/S", ...(options.relaunch !== false ? ["--force-run"] : [])];
+            const handoff = new AbortController();
+            let spawned = false;
+            const pending = driverOptions
+              .supervise({
+                launchId: launch.launchId,
+                appVersion: launch.appVersion,
+                arch,
+                file: launch.file,
+                arguments: args,
+                signal: handoff.signal,
+                onSpawned: () => (spawned = true),
+              })
+              // A failure before the spawn launched nothing; after it, nobody can tell.
+              .catch(() => (spawned ? "unknown" : "refused"));
+            const late = Symbol("late");
+            let supervisorTimer: ReturnType<typeof setTimeout> | undefined;
+            let outcome = await Promise.race([
+              pending,
+              new Promise<typeof late>(
+                (resolve) => (supervisorTimer = setTimeout(() => resolve(late), BEFORE_LAUNCH_MS)),
+              ),
+            ]);
+            clearTimeout(supervisorTimer);
+            if (outcome === late) {
+              // Revoke first: after this no supervisor can start. One already started owns the
+              // handoff until it answers.
+              handoff.abort();
+              outcome = spawned ? await pending : "refused";
+            }
+            if (outcome === "launched") {
+              // The supervisor owns the installer now; this app only has to get out of its way.
+              setImmediate(quit);
+              return "launched";
+            }
+            if (outcome !== "refused") throw new Error("Installer outcome is unknown");
+          }
+        } else controller.abort();
       }
       return new Promise<"launched">((_resolve, reject) => {
         let settled = false;

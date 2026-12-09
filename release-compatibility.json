@@ -13,6 +13,9 @@
     "workflows.validateInputs",
     "inputs.live"
   ],
+  "feedMetadata": {
+    "installedIdentity": 1
+  },
   "rollback": {
     "version": 1,
     "predecessors": [

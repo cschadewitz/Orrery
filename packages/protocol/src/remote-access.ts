@@ -127,6 +127,12 @@ export const ConnectionProfileSchema = z
     /** Observe only: the profile's credential is issued with the read-only `viewer` preset. */
     readOnly: z.boolean().optional(),
     /**
+     * Sign in as the owner (#1740): the credential is issued with the `owner` preset, which the
+     * Agents and Settings surfaces need. Only by the person's explicit choice, for their own
+     * server; absent, an ordinary profile is a bounded `client`. Never with `readOnly`.
+     */
+    owner: z.boolean().optional(),
+    /**
      * Bound to a node on the user's tailnet (#1226): ssh dials that node's current Tailscale
      * address instead of the destination's host, and a node that is gone fails closed. Never
      * with a jump host. Absent on every profile saved without the `tailnet-hosts` flag.

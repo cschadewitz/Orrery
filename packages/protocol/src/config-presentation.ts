@@ -317,6 +317,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "memory.consolidate.agent": hidden("Consolidation agent"),
   "memory.consolidate.model": hidden("Consolidation model"),
   "memory.consolidate.evidenceChars": hidden("Evidence size"),
+  "memory.consolidate.maxBudgetUsd": hidden("Spend cap per request"),
   "memory.promotion": hidden("Promotion"),
   "memory.promotion.pinKinds": hidden("Kinds pinned"),
   "memory.promotion.pinConfirmations": hidden("Confirmations to pin"),

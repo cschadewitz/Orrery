@@ -12,6 +12,7 @@ const dirs = [];
 afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));
 
 const sha512 = (data) => createHash("sha512").update(data).digest("base64");
+const IDENTITY = sha512("installed manifest");
 
 /** A builder-shaped artifact set; `edit(arch, fields)` may change what each yml says. */
 function fixture(edit = () => {}) {
@@ -72,10 +73,21 @@ describe("release-assets.py update metadata", () => {
     ["a mismatched version", (f) => (f.version = "0.7.1-rc.2")],
     ["an installer that requires admin rights", (f) => (f.extraEntries = "    isAdminRightsRequired: true\n")],
     ["a non-boolean admin flag", (f) => (f.extraEntries = "    isAdminRightsRequired: maybe\n")],
+    ["half an installed identity", (f) => (f.extraTop = `orreryInstalledSha512: ${IDENTITY}\n`)],
+    ["a malformed installed digest", (f) => (f.extraTop = "orreryInstalledSha512: abc\norreryInstalledFiles: 3\n")],
+    ["a zero file count", (f) => (f.extraTop = `orreryInstalledSha512: ${IDENTITY}\norreryInstalledFiles: 0\n`)],
+    ["an indented installed identity", (f) => (f.extraTop = `orreryInstalledIdentity:\n  sha512: ${IDENTITY}\n`)],
   ])("refuses %s", (_label, change) => {
     const result = verify(fixture((arch, f) => arch === "x64" && change(f)));
     expect(result.status).not.toBe(0);
     expect(result.stderr).toMatch(/RuntimeError/);
+  });
+
+  it("accepts the installed identity the signed lane appends (#995)", () => {
+    const result = verify(
+      fixture((_arch, f) => (f.extraTop = `orreryInstalledSha512: ${IDENTITY}\norreryInstalledFiles: 120\n`)),
+    );
+    expect(result.status, result.stderr).toBe(0);
   });
 
   it("accepts an explicit per-user admin flag of false", () => {

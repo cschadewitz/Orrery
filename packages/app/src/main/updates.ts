@@ -9,7 +9,18 @@ export interface UpdateDriver {
   check(this: void): Promise<string | undefined>;
   download(this: void, progress: (percent: number) => void): Promise<void>;
   /** Only a positive pre-launch observation may return not-launched. Rejections are unknown. */
-  install(this: void, options?: { relaunch?: boolean }): Promise<"not-launched" | "launched">;
+  install(
+    this: void,
+    options?: {
+      relaunch?: boolean;
+      /**
+       * The go-back record prepared for this install (#995), present only when its preparation
+       * resolved before `PREPARE_GO_BACK_MS`: the launch receipt names it, which is the evidence
+       * that the record was finished before the deadline and before launch.
+       */
+      goBackRecordId?: string;
+    },
+  ): Promise<"not-launched" | "launched">;
 }
 /** Main-only proof that this token was refused before a workspace update reservation.
  * Never emitted after a claim or installer invocation; it grants no authority over another token.
@@ -43,7 +54,7 @@ export interface UpdateGuards {
    * copy of this version's installer and write the go-back record for `to`'s first start. Best
    * effort: without it the update installs with no go-back.
    */
-  prepareGoBack?(this: void, token: string, from: string, to: string, signal: AbortSignal): Promise<void>;
+  prepareGoBack?(this: void, token: string, from: string, to: string, signal: AbortSignal): Promise<string | undefined>;
   resume(this: void, token: string): Promise<void>;
   releaseDrafts(this: void): void;
 }
@@ -140,21 +151,32 @@ export class Updates {
         await this.guards.stopDaemon(token);
         if (this.state.version)
           await this.guards.handOff?.(token, this.state.current, this.state.version).catch(() => undefined);
+        // The record id counts only when it is the result of the race, never a late resolution:
+        // ordering comes from which promise settled first, not from any timestamp.
+        let goBackRecordId: string | undefined;
         if (this.state.version && this.guards.prepareGoBack) {
           const abort = new AbortController();
           let timer: ReturnType<typeof setTimeout> | undefined;
-          await Promise.race([
+          const deadline = Symbol("deadline");
+          const result = await Promise.race([
             this.guards
               .prepareGoBack(token, this.state.current, this.state.version, abort.signal)
               .catch(() => undefined),
-            new Promise((resolve) => (timer = setTimeout(resolve, PREPARE_GO_BACK_MS))),
+            new Promise<typeof deadline>(
+              (resolve) => (timer = setTimeout(() => resolve(deadline), PREPARE_GO_BACK_MS)),
+            ),
           ]);
           clearTimeout(timer);
           abort.abort();
+          if (typeof result === "string") goBackRecordId = result;
         }
         // Enter unknown BEFORE calling the driver, including synchronous throws.
         installerUnknown = true;
-        const outcome = await this.driver.install(options.relaunch === false ? { relaunch: false } : undefined);
+        const installOptions = {
+          ...(options.relaunch === false ? { relaunch: false } : {}),
+          ...(goBackRecordId ? { goBackRecordId } : {}),
+        };
+        const outcome = await this.driver.install(Object.keys(installOptions).length ? installOptions : undefined);
         if (outcome === "not-launched") {
           installerUnknown = false;
           throw new Error("Installer did not launch");

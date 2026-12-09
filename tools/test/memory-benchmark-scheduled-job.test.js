@@ -28,7 +28,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { loadDefinitions } from "../benchmarks/memory/definitions.js";
 import { SCHEDULED_ARTIFACT } from "../benchmarks/memory/history.js";
-import { PROVIDERS, STAND_IN_CANARY_ENV } from "../benchmarks/memory/provider-proxy.js";
+import { PROVIDERS, STAND_IN_CANARY_ENV, worstCaseMicroUsd } from "../benchmarks/memory/provider-proxy.js";
 import { ARTIFACT, SCHEDULED_EVENTS, SCHEDULED_REF, SCHEDULED_WORKFLOW } from "../benchmarks/memory/qualify.js";
 import { EVIDENCE_FILES, PROXY_FILES } from "../benchmarks/memory/report.js";
 import { commands, jobSteps, runner } from "./memory-benchmark-job-steps.js";
@@ -98,7 +98,10 @@ describe("memory benchmark: the scheduled job, by its text", () => {
     expect([...on.matchAll(/^ {2}([a-z_]+):/gm)].map((match) => match[1])).toEqual(SCHEDULED_EVENTS);
     // One time on one day of every month, a day that every month has: no day of the week, which
     // beside a day of the month would add days and not narrow them.
-    const cron = on.match(/^ {2}schedule:\n {4}- cron: "([^"\n]*)"\n {2}workflow_dispatch:\n$/)?.[1];
+    // By hand it takes one input, whether to run the smoke plan (#1400), which is off unless asked for.
+    const cron = on.match(
+      /^ {2}schedule:\n {4}- cron: "([^"\n]*)"\n {2}workflow_dispatch:\n {4}inputs:\n {6}smoke:\n {8}description: "[^"\n]+"\n {8}type: boolean\n {8}default: false\n$/,
+    )?.[1];
     expect(cron).toMatch(/^([0-9]|[1-5][0-9]) ([0-9]|1[0-9]|2[0-3]) ([1-9]|1[0-9]|2[0-8]) \* \*$/);
     // The gate reads three runs in a row from their artifacts. From the first of three monthly
     // runs to the third is 62 days at most (two months of 31), and all three have to be there.
@@ -153,6 +156,7 @@ describe("memory benchmark: the scheduled job, by its text", () => {
       "        env:",
       ...PROVIDER_NAMES.map((name) => `          ${KEY[name]}: \${{ secrets.${STORED(KEY[name])} }}`),
       "          CEILING_MICRO_USD: ${{ vars.ORRERY_MEMORY_BENCH_CEILING_MICRO_USD }}",
+      "          SMOKE: ${{ inputs.smoke == true }}",
     ]);
     // Those two lines are every place a secret is named, and the third every variable.
     expect(text.split("\n").filter((line) => /secrets/i.test(line))).toEqual(
@@ -162,7 +166,17 @@ describe("memory benchmark: the scheduled job, by its text", () => {
     // No environment of the workflow's or the job's, and no other step is handed a value of the run's.
     expect(text).not.toMatch(/^env:|^ {4}env:/m);
     const withEnv = job.names.filter((name) => job.keys(name).includes("        env:"));
-    expect(withEnv).toEqual([START, NAMES]);
+    expect(withEnv).toEqual([START, PLAN, NAMES]);
+    // Whether the job is a smoke (#1400) is handed to the two steps that need it, and only as `true` or `false`.
+    expect(job.keys(PLAN)).toEqual([
+      "        shell: bash",
+      "        env:",
+      "          SMOKE: ${{ inputs.smoke == true }}",
+    ]);
+    expect(text.split("\n").filter((line) => /inputs\./.test(line))).toEqual([
+      "          SMOKE: ${{ inputs.smoke == true }}",
+      "          SMOKE: ${{ inputs.smoke == true }}",
+    ]);
     expect(job.keys(NAMES)).toEqual([
       "        shell: bash",
       "        env:",
@@ -234,7 +248,7 @@ describe("memory benchmark: the scheduled job, by its text", () => {
     const [[startedWithin, requestMs], ...more] = given(job.script(RUN));
     expect(more).toEqual([]);
     const mostRequests = Math.max(...[...loadDefinitions().tasks.values()].map((task) => task.requests.length));
-    expect([mostRequests, requestMs]).toEqual([4, 30 * 60_000]);
+    expect([mostRequests, requestMs]).toEqual([4, 15 * 60_000]);
     expect(startedWithin).toBe(300 - mostRequests * (requestMs / 60_000) - 15);
     // The job that runs on pull requests gives the command the same, so that the command is
     // asked with the options on the hosted runner before a run with a key asks it.
@@ -348,7 +362,11 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
     const at = place();
     writeFileSync(join(at.temp, "could.txt"), `${could}\n`);
     writeFileSync(join(at.temp, "job.json"), JSON.stringify(A_JOB));
-    const ended = at.bash(job.script(START), { env, inPlace: { node: LISTENS, ...NOTED, ...inPlace } });
+    // A job started by its schedule: GitHub hands the step `false` where no smoke was asked for.
+    const ended = at.bash(job.script(START), {
+      env: { SMOKE: "false", ...env },
+      inPlace: { node: LISTENS, ...NOTED, ...inPlace },
+    });
     const wrote = (name) => readFileSync(join(at.seen, name), "utf8");
     const stopped = () => at.bash(job.script(STOP));
     // For a test that is not of the step that stops them: whatever was started is ended at once.
@@ -367,12 +385,122 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
   };
   const CEILING = { CEILING_MICRO_USD: "12000000" };
 
+  it("gives a smoke run's proxy a ceiling of the environment's or $15, whichever is lower", () => {
+    const ceilingOf = (smoke, ceiling) => {
+      const at = start("anthropic", { [KEY.anthropic]: SECRET.anthropic, SMOKE: smoke, CEILING_MICRO_USD: ceiling });
+      try {
+        expect(at.ended.status).toBe(0);
+        const args = lines(at.wrote("anthropic.args"));
+        return [args[args.indexOf("--ceiling-micro-usd") + 1], at.ended.stdout];
+      } finally {
+        at.end();
+      }
+    };
+    const NO_USE = "openai: no configuration could be run with it, so no proxy is started for it\n";
+    const ONLY = "a smoke run: only the anthropic proxy is started\n";
+    expect(ceilingOf("true", "20000000")).toEqual([
+      "15000000",
+      `${ONLY}a smoke run: its spend ceiling is $15\nanthropic: its proxy is running\n`,
+    ]);
+    expect(ceilingOf("true", "4000000")).toEqual(["4000000", `${ONLY}anthropic: its proxy is running\n`]);
+    expect(ceilingOf("false", "20000000")).toEqual(["20000000", `${NO_USE}anthropic: its proxy is running\n`]);
+    // The smoke's ceiling has room for a call with Claude's whole worst case (its model's full
+    // input at the dearest input-side rate and its full output: the cap Claude Code asks for),
+    // and a few dollars of spend before that: a ceiling below one call's worst case refuses every call.
+    const prices = JSON.parse(readFileSync(join(here, "../benchmarks/memory/prices.json"), "utf8"));
+    const claude = loadDefinitions().agents.get("claude-code");
+    const worst = worstCaseMicroUsd(prices.anthropic[claude.model]);
+    expect(15_000_000 - worst).toBeGreaterThanOrEqual(4_000_000);
+  });
+
+  it("shares one total ceiling between the proxies it starts, so their spend and reservations together never pass it", () => {
+    // A proxy's spend and outstanding reservations never pass the ceiling it is handed
+    // (provider-proxy.js, held by its own tests). So the job's total holds where the ceilings
+    // handed over add up to no more than the environment's, whichever providers have a key.
+    const handed = (could, env) => {
+      const at = start(could, env);
+      try {
+        expect(at.ended.status).toBe(0);
+        return PROVIDER_NAMES.filter((name) => existsSync(join(at.seen, `${name}.args`))).map((name) => {
+          const args = lines(at.wrote(`${name}.args`));
+          return Number(args[args.indexOf("--ceiling-micro-usd") + 1]);
+        });
+      } finally {
+        at.end();
+      }
+    };
+    // A total too small to share starts no proxy, and the step still ends well.
+    expect(handed("anthropic,openai", { ...KEYS, CEILING_MICRO_USD: "1" })).toEqual([]);
+    for (const total of [65_000_000, 65_000_001, 3, 2]) {
+      const both = handed("anthropic,openai", { ...KEYS, CEILING_MICRO_USD: String(total) });
+      expect(both).toHaveLength(2);
+      expect(both[0]).toBe(both[1]);
+      expect(both[0] + both[1]).toBeLessThanOrEqual(total);
+      expect(total - (both[0] + both[1])).toBeLessThan(2);
+    }
+    // One provider started: it is handed the whole total.
+    expect(handed("anthropic", { ...KEYS, CEILING_MICRO_USD: "65000000" })).toEqual([65_000_000]);
+    expect(handed("anthropic,openai", { [KEY.openai]: SECRET.openai, CEILING_MICRO_USD: "65000000" })).toEqual([
+      65_000_000,
+    ]);
+    const prices = JSON.parse(readFileSync(join(here, "../benchmarks/memory/prices.json"), "utf8"));
+    // The schedule's $65 has room for one call with Claude's whole worst case under either share.
+    const claude = loadDefinitions().agents.get("claude-code");
+    const worst = worstCaseMicroUsd(prices.anthropic[claude.model]);
+    expect(65_000_000 / 2).toBeGreaterThan(worst);
+    // A smoke keeps its own $15, whatever the total and whichever keys are set.
+    expect(handed("anthropic,openai", { ...KEYS, CEILING_MICRO_USD: "65000000", SMOKE: "true" })).toEqual([15_000_000]);
+  });
+
+  it("starts only the anthropic proxy for a smoke with both keys, and runs only Claude's smoke plan", () => {
+    const both = start("anthropic,openai", { ...KEYS, CEILING_MICRO_USD: "75000000", SMOKE: "true" });
+    try {
+      expect([both.ended.status, both.ended.stdout]).toEqual([
+        0,
+        "a smoke run: only the anthropic proxy is started\na smoke run: its spend ceiling is $15\nanthropic: its proxy is running\n",
+      ]);
+      // One proxy, with $15: all one smoke can spend.
+      expect(readFileSync(join(both.temp, "started.txt"), "utf8")).toBe("anthropic\n");
+      expect(existsSync(join(both.seen, "openai.args"))).toBe(false);
+      const args = lines(both.wrote("anthropic.args"));
+      expect(args[args.indexOf("--ceiling-micro-usd") + 1]).toBe("15000000");
+      // The plan made from what was started is Claude's smoke, and nothing else runs.
+      const plan = both.bash(job.script(PLAN), { env: { SMOKE: "true" } });
+      expect(plan.status).toBe(0);
+      expect(JSON.parse(readFileSync(join(both.temp, "plan.json"), "utf8"))).toMatchObject({
+        started: ["anthropic"],
+        smoke: true,
+        run: ["claude-code"],
+        providers: ["anthropic"],
+        tasks: ["leak-other-person", "preference-changelog"],
+        arms: ["orrery-memory", "both"],
+        seeds: [1],
+      });
+    } finally {
+      both.end();
+    }
+    // Without the anthropic key a smoke starts nothing, whatever the other key: nothing runs.
+    const none = start("anthropic,openai", {
+      [KEY.openai]: SECRET.openai,
+      CEILING_MICRO_USD: "75000000",
+      SMOKE: "true",
+    });
+    try {
+      expect(none.ended.stdout).toBe(
+        "a smoke run: only the anthropic proxy is started\na smoke run: its spend ceiling is $15\nanthropic: its key is not set, so no proxy is started for it\n",
+      );
+      expect(readFileSync(join(none.temp, "started.txt"), "utf8")).toBe("\n");
+    } finally {
+      none.end();
+    }
+  });
+
   it("starts each proxy with its own key in its environment and without the other's, and hands a key to nothing else", () => {
     const both = start("anthropic,openai", { ...KEYS, ...CEILING });
     try {
       expect([both.ended.status, both.ended.stdout, both.ended.stderr]).toEqual([
         0,
-        "anthropic: its proxy is running\nopenai: its proxy is running\n",
+        "the spend ceiling is shared: each of the 2 proxies may spend 6000000 millionths of a dollar\nanthropic: its proxy is running\nopenai: its proxy is running\n",
         "",
       ]);
       expect(readFileSync(join(both.temp, "started.txt"), "utf8")).toBe("anthropic,openai\n");
@@ -393,7 +521,7 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
           "--prices",
           "tools/benchmarks/memory/prices.json",
           "--ceiling-micro-usd",
-          "12000000",
+          "6000000",
           "--socket",
           join(both.temp, "proxies", `${name}.sock`),
           "--state-file",
@@ -437,13 +565,15 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
     // What a proxy prints goes nowhere, and a key is in no argument of a command.
     const starting = lines(job.script(START)).filter((line) => line.includes('"${proxy[@]}"'));
     expect(starting).toEqual(
-      PROVIDER_NAMES.map((name) => `      ${KEY[name]}="$${name}_key" "\${proxy[@]}" > /dev/null 2>&1 < /dev/null &`),
+      PROVIDER_NAMES.map(
+        (name) => `    ${name}) ${KEY[name]}="$${name}_key" "\${proxy[@]}" > /dev/null 2>&1 < /dev/null & ;;`,
+      ),
     );
     expect(lines(job.script(START)).filter((line) => /_key\b/.test(line) && !starting.includes(line))).toEqual([
       `anthropic_key="\${${KEY.anthropic}:-}"`,
       `openai_key="\${${KEY.openai}:-}"`,
-      '      [[ -n "$anthropic_key" ]] || { echo "$provider: its key is not set, so no proxy is started for it"; continue; }',
-      '      [[ -n "$openai_key" ]] || { echo "$provider: its key is not set, so no proxy is started for it"; continue; }',
+      '    anthropic) [[ -n "$anthropic_key" ]] || { echo "$provider: its key is not set, so no proxy is started for it"; continue; } ;;',
+      '    openai) [[ -n "$openai_key" ]] || { echo "$provider: its key is not set, so no proxy is started for it"; continue; } ;;',
     ]);
     // And no proxy of this job is a stand-in. The option that makes a proxy one, and the variable
     // a stand-in takes its canary from, are nowhere in the workflow: the arguments above have no
@@ -477,10 +607,7 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
     ]) {
       const at = start("anthropic,openai", { [KEY[mine]]: SECRET[mine], ...CEILING });
       try {
-        expect([at.ended.status, at.ended.stdout]).toEqual([
-          0,
-          mine === "anthropic" ? RUNNING(mine) + NO_KEY(theirs) : NO_KEY(theirs) + RUNNING(mine),
-        ]);
+        expect([at.ended.status, at.ended.stdout]).toEqual([0, NO_KEY(theirs) + RUNNING(mine)]);
         expect(readFileSync(join(at.temp, "started.txt"), "utf8")).toBe(`${mine}\n`);
         expect(existsSync(join(at.seen, `${theirs}.args`))).toBe(false);
       } finally {
@@ -490,7 +617,7 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
     // Both keys, and a provider no configuration could be run with, as it is today: its key goes to nothing.
     const today = start("anthropic", { ...KEYS, ...CEILING });
     try {
-      expect([today.ended.status, today.ended.stdout]).toEqual([0, RUNNING("anthropic") + NO_USE("openai")]);
+      expect([today.ended.status, today.ended.stdout]).toEqual([0, NO_USE("openai") + RUNNING("anthropic")]);
       expect(readFileSync(join(today.temp, "started.txt"), "utf8")).toBe("anthropic\n");
       expect(existsSync(join(today.seen, "openai.args"))).toBe(false);
       expect(today.wrote("anthropic.env")).not.toContain(SECRET.openai);
@@ -534,7 +661,10 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
       { ...KEYS, ...CEILING },
       { node: 'echo "$@" > "$seen/called"; exit 3', sleep: "exit 0" },
     );
-    expect([at.ended.status, at.ended.stdout]).toEqual([1, "anthropic: its proxy did not start\n"]);
+    expect([at.ended.status, at.ended.stdout]).toEqual([
+      1,
+      "the spend ceiling is shared: each of the 2 proxies may spend 6000000 millionths of a dollar\nanthropic: its proxy did not start\n",
+    ]);
     expect(existsSync(join(at.temp, "started.txt"))).toBe(false);
     expect(at.stopped().stdout).toBe("anthropic: its proxy was not running\nopenai: no proxy was started for it\n");
 
@@ -577,13 +707,13 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
   });
 
   it("plans from what was started, and says whether anything runs", () => {
-    const planned = (started) => {
+    const planned = (started, smoke = "false") => {
       const at = place();
       writeFileSync(join(at.temp, "job.json"), JSON.stringify(A_JOB));
       if (started !== null) writeFileSync(join(at.temp, "started.txt"), `${started}\n`);
       const output = join(at.temp, "github-output");
       writeFileSync(output, "");
-      const plan = at.bash(job.script(PLAN));
+      const plan = at.bash(job.script(PLAN), { env: { SMOKE: smoke } });
       const said = () => at.bash(job.script(PLANNED), { env: { GITHUB_OUTPUT: output } });
       return { ...at, plan, said, output: () => readFileSync(output, "utf8") };
     };
@@ -601,6 +731,20 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
     expect([yes.status, yes.stdout, one.output()]).toEqual([0, "the plan runs: claude-code\n", "runs=yes\n"]);
     // The control of the plan holds of it.
     expect(one.bash(job.script(PLAN_CONTROL)).status).toBe(0);
+
+    // Started by hand as a smoke (#1400): the smoke plan, which the step after it reads like any.
+    const smoke = planned("anthropic", "true");
+    expect(smoke.plan.status).toBe(0);
+    expect(smoke.plan.stdout).toMatch(/^Smoke run, which never counts toward the gate\. Runs: claude-code \(/);
+    expect(JSON.parse(readFileSync(join(smoke.temp, "plan.json"), "utf8"))).toMatchObject({
+      job: A_JOB,
+      started: ["anthropic"],
+      smoke: true,
+      arms: ["orrery-memory", "both"],
+      seeds: [1],
+    });
+    expect(smoke.said().stdout).toBe("the plan runs: claude-code\n");
+    expect(smoke.bash(job.script(PLAN_CONTROL)).status).toBe(0);
 
     // With none: the whole job is NOT RUN, which the plan says, and the step says so again.
     const none = planned("");
@@ -700,9 +844,9 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
       // The time it is given to start runs in and the time a request is given, which the
       // test of the limits holds to the step's own.
       "--stop-after-minutes",
-      "165",
+      "225",
       "--request-timeout-ms",
-      "1800000",
+      "900000",
       "--agents",
       AGENTS,
       "--proxy",

@@ -113,22 +113,116 @@ closed *probation start* on its first launch.
 - *Pending record.* After electron-updater downloads an installer and checks it against the
   feed's `latest-ARCH.yml` (HTTPS, bearer token) and, in a signed build, against the publisher,
   the app hashes the verified file again and writes
-  `<userData>/update-rollback/provenance/<version>-<arch>.json`: version, arch, SHA-512, size
-  and the feed's origin (`src/main/update-provenance.ts`).
-- *Launch receipt.* Right before launching the installer, the old app hashes
-  the exact file it runs and writes `launch-receipts/<version>-<arch>.json` under a new launch
-  id, bound to that pending record's bytes. This is **launch evidence** only: it is written
-  before the installer starts, so it shows a launch attempt, not a completed install, and not
-  that the app running later came from it. The installer's copy of itself in the updater cache
-  is not tied to a completed install either, so it proves no more.
-- *Known-good (requirement for stage 3).* Promotion needs, besides a healthy start (verified
-  hello, admission open), an **installation completion or installed-build identity record**
-  (`install-completions/<version>-<arch>.json`) that ties the running app to that launch id and
-  to the provenance's SHA-512 and size. Stage 3 must produce that record from the installation's
-  completion or from the installed build itself; how is part of that stage's review. Until it
-  exists, `promoteKnownGood` fails closed: records stay pending, no version is a rollback
-  target, and failures repair forward. Version and arch matching the running app never fill
-  the gap. A version installed by hand has no record and never goes back.
+  `<userData>/update-rollback/provenance/<version>-<arch>.json`: version, arch, SHA-512, size,
+  the feed's origin and the build's **installed identity** (`src/main/update-provenance.ts`).
+  The installed identity is a CI-produced manifest of the files the installer lays down: the
+  SHA-512 of a sorted list of relative path and file SHA-512, uninstaller excluded, with the
+  file count (`installedIdentity()` in `@orrery/protocol/update-go-back`). The signed lane
+  (`windows-signed.yml`) computes it over electron-builder's unpacked output after signing and
+  appends it to each `latest-ARCH.yml` / `prerelease-ARCH.yml` as two flat keys,
+  `orreryInstalledSha512` and `orreryInstalledFiles`
+  (`tools/packaged-windows/installed-identity.js`). The signing controller runs from `main`
+  but may package an older release-line source, so it records only when the selected source
+  declares the producer contract in its own `release-compatibility.json`
+  (`feedMetadata.installedIdentity: 1`): such a source fails the build if recording fails, an
+  older one (for example v0.9.0-rc.1) keeps its channel files as before, and an unknown value
+  is refused. The strict channel-file parsers before publication (`release-assets.py`,
+  `feed-watchdog.js`) allow both keys or neither. The unsigned update test
+  (`feed-update-e2e.yml`) checks the byte layout: a real install of N, and of N+1 after the
+  update, is exactly the build its channel file describes. Proof on an exact signed install is
+  separate, and a prerequisite of rollback activation. A download whose feed entry lacks the
+  identity gets no record.
+- *Launch receipt.* Right before launching the installer, the old app hashes the exact file
+  it runs and writes `launch-receipts/<version>-<arch>.<launchId>.json`, bound to that pending
+  record's bytes, under a fresh launch id the updater chose for this launch. Each receipt is
+  created once and never replaced. When the go-back preparation below finished before its
+  deadline, the receipt also names its record id; a record the receipt does not name is never
+  a go-back source. The updater waits at most 30 seconds for the receipt and then installs
+  anyway. Only a receipt durably committed (fsync, rename) and accepted before that deadline is
+  **eligible**: the updater then hands its launch id to the installer it starts
+  (`ORRERY_UPDATE_LAUNCH_ID`, set in memory right before `quitAndInstall`), and a completion
+  record must name that id. A write still running at the deadline is aborted; if it lands
+  anyway, it sits under an id no installer was given, so nothing selects it. This is **launch
+  evidence** only: it shows a launch attempt, not a completed install, and not that the app
+  running later came from it. The installer's copy of itself in the updater cache is not tied
+  to a completed install either, so it proves no more.
+- *Known-good (stage 3, in progress).* Promotion needs, besides a healthy start (verified
+  hello, admission open), two independent things:
+  - the **installed identity** recomputed over the running app's install directory equal to the
+    one recorded from the feed (which build is installed), and
+  - an **installation completion record** (`install-completions/<version>-<arch>.json`) from
+    the update supervisor below, naming the launch id, the provenance's exact SHA-512 and
+    size, and the installer's exit code 0 (that this invocation completed); the receipt under
+    that id must agree.
+  The installed files matching never stand in for completion: a launch whose invocation never
+  completed stays pending even when the files match. With the flag on, the supervisor now
+  writes completion records, but nothing calls `promoteKnownGood` yet (that is the probation
+  stage), so records stay pending, no version is a rollback target, and failures repair forward. Version and arch
+  matching never fill the gap. A version installed by hand has no record and never goes back.
+- *The update supervisor* (stage 3; wired under the flag, flag off). electron-updater spawns the installer
+  detached and the app quits, so nothing would see the outcome. Instead, for a launch whose
+  receipt was accepted in time, the old app writes a request and a private copy of
+  `build/win/orrery-update-supervisor.ps1` into `update-rollback/supervision/<launchId>/`
+  (created once per launch id, the copy checked against the bundled bytes), starts it under
+  Windows' own PowerShell (`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`,
+  nothing from the install directory, which the installer replaces), and quits
+  (`src/main/update-supervisor.ts`, the driver's `supervise` option) only once the supervisor
+  acknowledges, in `outcome.json` beside the request, that the installer is running
+  (`launched`). Before that the handoff has one owner at a time: a supervisor that refuses
+  before starting the installer (`refused`, or PowerShell never started) leaves the ordinary
+  install to the app; one not yet spawned by the 30-second deadline is revoked (the app's abort
+  is checked synchronously right before the spawn, so none can start later) and the app
+  installs the ordinary way; one that started but gives no answer within two minutes, or exits
+  without one, makes the outcome **unknown**: admission stays closed and no second installer
+  starts. The supervisor opens the
+  installer and keeps it open, sharing read access only, until it exits; hashes it through that
+  handle against the receipt's SHA-512 and size; checks its Authenticode signer against the
+  app's `publisherName` (an unsigned build names none, as electron-updater then checks none);
+  starts it with electron-updater's own silent arguments, keeps the process handle, and waits
+  up to 30 minutes. Only an exit code of 0 writes the completion record (temporary file,
+  flushed, moved into place). A bad request, a missing or swapped installer, a refused signer,
+  a non-zero exit, an installer killed mid-run, one still running at the limit, and a
+  supervisor that is itself killed all leave no record, so the update stays unproven; the
+  native cases (`windows-update-supervisor.yml`) check each, with its acknowledgement. The
+  stand-in installer there proves process outcomes only. `feed-update-e2e.yml`'s `supervised`
+  jobs (x64 and arm64) run the supervisor over N+1's real (unsigned) NSIS installer on top of installed N and
+  checks, at the observed exit 0 and nothing later, that Windows reports N+1, no installer
+  process is left and the install directory is exactly N+1's files. Before a completion record
+  may promote anything, the exact signed NSIS update must show the same. The installer is per-user, so there is no
+  elevation hand-off to observe. An installer hook's marker never counts as completion.
+- *The application handoff* (`superviseUpdate`, wired in `src/main/index.ts` only when
+  `update-go-back` is on, Windows only). For each accepted launch it reads the launch receipt
+  under that exact launch id and takes the expected SHA-512 and size from it (the bytes bound to
+  the authenticated feed metadata, never a fresh hash of the file), reads the signers from the
+  packaged `app-update.yml` (`publisherName`, the list electron-updater itself verifies), and asks the supervisor to run the installer with
+  electron-updater's silent arguments, recording completion in `update-rollback/install-completions/`.
+  No receipt for that id, or an `app-update.yml` that cannot be read or names no signer
+  (missing, null, empty or malformed: missing metadata is no proof of an unsigned build):
+  `refused`, and the app installs the ordinary way with nothing supervised. The unsigned CI
+  fixture drives the script directly instead. On
+  `launched` the app quits the ordinary way (`app.quit()`, as electron-updater's
+  `quitAndInstall` does after its own spawn). With the flag off nothing here runs: the driver
+  gets no `supervise` option and calls `quitAndInstall` as before. How it starts: a
+  console-less (detached) Windows PowerShell exits 0 without running the script, and a child
+  in a hidden console sits in Node's kill-on-close job and dies with the app (both seen in the
+  handoff job). So the app starts the script with `-Detach` in a hidden console, as a
+  launcher: it starts the supervisor as its own child in a new hidden console, outside that
+  job, waits for it and exits with its code; the app's exit kills only the launcher. Neither
+  gets the app's `PSModulePath` (the script also loads its signature module from `$PSHOME` by
+  path). The launcher's output and exit code go to `supervisor.log`, the supervisor's to
+  `supervisor.out.log`/`supervisor.err.log`, beside the request: diagnosis only, never
+  evidence. `feed-update-e2e.yml`'s
+  `handoff` job (x64) runs the installed app with the flag on, N and N+1 signed with a
+  throwaway certificate the job trusts, and presses Restart: the supervisor's acknowledgement
+  names the one installer process seen, the app exits 0, Windows reports N+1, the updated app
+  starts again and one completion record names the launch. `handoff-refused` does the same
+  unsigned: the handoff is refused, one installer runs the ordinary way, nothing is supervised
+  and no completion record exists. Signed release proof, probation and rollback stay separate.
+- *Trust boundary.* Everything above runs as the same Windows user and writes that user's
+  files: a process running as that user could forge a receipt, a completion record or the
+  installed files. The go-back protects against a failed update, not against a hostile process
+  running as the person. Proof on an exact signed install, and the native lane's missing,
+  aborted and mismatched outcomes staying pending, are prerequisites of activation.
 - *At install* (`src/main/update-go-back-prepare.ts`). After the exact stop and the store
   handoff, before the installer runs, N copies the installer NSIS left in
   `%LOCALAPPDATA%\@orreryapp-updater\installer.exe` (the one that installed N) into a fresh
@@ -143,8 +237,9 @@ closed *probation start* on its first launch.
   holds the main thread the deadline and the installer launch run on. A publication already
   under way at the deadline can still land late, so **a record alone is never evidence**: the
   stage 3 consumer needs positive evidence that preparation finished before the deadline and
-  before launch (for example, the launch receipt naming the record's id). Until that contract
-  exists, this step is **not wired**; nothing calls it.
+  before launch: the update takes the record id only from the result it received before the
+  deadline and passes it to the launch receipt; a late publication is never named. The step is
+  still **not wired** in the app; it is wired with the probation consumer.
   *Before any consumer (stage 4) treats the copy as private*, the Windows ACL on the attempt
   directory and files must be enforced or tested on the real directory. A plain `mkdir`
   inherits the parent's permissions.

@@ -239,6 +239,13 @@ describe("the Agents surface", () => {
     await screen.findByText("4 agents on 2 hosts");
   });
 
+  it("says plainly when the sign-in cannot read agents, instead of a raw AUTH_FORBIDDEN (#1740)", async () => {
+    fake.fail("agents.list", { code: "AUTH_FORBIDDEN", message: "not permitted" });
+    renderAgents();
+    await screen.findByText("This sign-in can't read agents");
+    expect(screen.queryByText(/AUTH_FORBIDDEN/)).toBeNull();
+  });
+
   it("says there is no daemon rather than reporting an error when nothing is connected", async () => {
     fake.fail("agents.list", { code: "AGENT_TRANSPORT", message: "no daemon" });
     renderAgents("disconnected");

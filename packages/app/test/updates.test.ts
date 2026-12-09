@@ -66,7 +66,7 @@ describe("manual updates", () => {
     });
     r.guards.prepareGoBack = vi.fn((_token: string, from: string, to: string) => {
       r.order.push(`go-back ${from}->${to}`);
-      return Promise.resolve();
+      return Promise.resolve(undefined);
     });
     await r.updates.act("check");
     await r.updates.act("download");
@@ -88,7 +88,7 @@ describe("manual updates", () => {
       r.guards.prepareGoBack = vi.fn((_token: string, _from: string, _to: string, signal: AbortSignal) => {
         seen = signal;
         r.order.push("go-back");
-        return new Promise<void>(() => undefined); // never settles
+        return new Promise<string | undefined>(() => undefined); // never settles
       });
       await r.updates.act("check");
       await r.updates.act("download");
@@ -101,6 +101,40 @@ describe("manual updates", () => {
       expect(r.order).toEqual(["drafts", "admission", "stop", "go-back", "install"]);
       expect(seen?.aborted).toBe(true);
       expect(r.guards.resume).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("hands the launch the record id only when preparation won the race against the deadline (#995)", async () => {
+    vi.useFakeTimers();
+    try {
+      const record = "0b6f8a54-6d3e-4f0a-9c2b-7e1d5a3c9f10";
+      // On time: the id reaches the installer launch.
+      const onTime = rig();
+      onTime.guards.prepareGoBack = vi.fn(async () => record);
+      await onTime.updates.act("check");
+      await onTime.updates.act("download");
+      await onTime.updates.act("restart");
+      expect(onTime.driver.install).toHaveBeenCalledExactlyOnceWith({ goBackRecordId: record });
+      // Published after the deadline: the launch never names it, though the guard resolves with it.
+      const late = rig();
+      let finish!: (id: string) => void;
+      late.guards.prepareGoBack = vi.fn(() => new Promise<string>((resolve) => (finish = resolve)));
+      await late.updates.act("check");
+      await late.updates.act("download");
+      const restart = late.updates.act("restart");
+      await vi.advanceTimersByTimeAsync(PREPARE_GO_BACK_MS);
+      await restart;
+      finish(record);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(late.driver.install).toHaveBeenCalledExactlyOnceWith(undefined);
+      // A preparation that skipped (no record) names nothing either.
+      const skipped = rig();
+      skipped.guards.prepareGoBack = vi.fn(async () => undefined);
+      await skipped.updates.act("check");
+      await skipped.updates.act("download");
+      await skipped.updates.act("restart", { relaunch: false });
+      expect(skipped.driver.install).toHaveBeenCalledExactlyOnceWith({ relaunch: false });
     } finally {
       vi.useRealTimers();
     }
