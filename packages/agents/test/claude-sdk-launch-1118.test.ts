@@ -43,7 +43,7 @@ async function fakeClaude(path: string, authStatus: string, extra = ""): Promise
     path,
     `#!/bin/sh
 ${extra}
-if [ "$1" = "--version" ]; then echo "2.1.332 (Claude Code)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "2.1.337 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ] && [ "$2" = "status" ]; then
 ${authStatus}
 fi
@@ -210,7 +210,7 @@ describe.runIf(posix)("login (#1118)", () => {
     });
     expect(result).toMatchObject({
       executable: bin,
-      version: "2.1.332",
+      version: "2.1.337",
       authMethod: "oauth_token",
       apiProvider: "firstParty",
     });
@@ -315,7 +315,7 @@ describe.runIf(posix)("login (#1118)", () => {
     const bin = await fakeClaude(
       join(dir, "claude"),
       LOGGED_IN,
-      `if [ "$1" = "--version" ]; then echo "2.1.332 (Claude Code)"; exit 1; fi`,
+      `if [ "$1" = "--version" ]; then echo "2.1.337 (Claude Code)"; exit 1; fi`,
     );
     await expect(claudeSdkPreflight({ agent: agent({ command: bin }), cwd: dir, baseEnv: {} })).rejects.toThrow(
       /--version exited with 1/,
@@ -327,7 +327,7 @@ describe.runIf(posix)("login (#1118)", () => {
     const noisy = await fakeClaude(
       join(dir, "noisy"),
       `echo "${SENTINEL} diagnostic" >&2; echo "${SENTINEL} not json"; exit 2`,
-      `if [ "$1" = "--version" ]; then echo "2.1.332 (Claude Code) ${SENTINEL}"; echo "${SENTINEL}" >&2; exit 0; fi`,
+      `if [ "$1" = "--version" ]; then echo "2.1.337 (Claude Code) ${SENTINEL}"; echo "${SENTINEL}" >&2; exit 0; fi`,
     );
     const error = await claudeSdkPreflight({ agent: agent({ command: noisy }), cwd: dir, baseEnv: {} }).catch(
       (e: unknown) => e,
@@ -340,10 +340,10 @@ describe.runIf(posix)("login (#1118)", () => {
     const odd = await fakeClaude(
       join(dir, "odd"),
       `echo '{"loggedIn":true,"authMethod":"${SENTINEL} x","apiProvider":"firstParty"}'; exit 0`,
-      `if [ "$1" = "--version" ]; then echo "2.1.332 (Claude Code) ${SENTINEL}"; exit 0; fi`,
+      `if [ "$1" = "--version" ]; then echo "2.1.337 (Claude Code) ${SENTINEL}"; exit 0; fi`,
     );
     const ok = await claudeSdkPreflight({ agent: agent({ command: odd }), cwd: dir, baseEnv: {} });
-    expect(ok).toMatchObject({ version: "2.1.332", authMethod: "unknown", apiProvider: "firstParty" });
+    expect(ok).toMatchObject({ version: "2.1.337", authMethod: "unknown", apiProvider: "firstParty" });
     expect(JSON.stringify(ok)).not.toContain(SENTINEL);
 
     const noVersion = await fakeClaude(
