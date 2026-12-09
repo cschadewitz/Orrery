@@ -170,8 +170,10 @@ the release id from the job summary, `SHA` the commit and `V` the version:
    attached draft with no record for its installer from the current Latest (never while one
    is waiting or running, and at most three runs per draft). Every job that writes to a draft
    shares one queue that keeps all waiting members (`queue: max`). To run it by
-   hand, dispatch it from `main` with `release_id=$ID`. A candidate that changes the store
-   format fails it on purpose until the automatic desktop carryover (#897) lands.
+   hand, dispatch it from `main` with `release_id=$ID`. The check does not yet exercise
+   carryover: automatic desktop carryover has shipped (#897), but a candidate that changes the
+   store format still fails it until the check is extended to prove that path. The store epoch
+   is unchanged for 0.9 (`release-compatibility.json`).
 6. Publish by dispatching **Release (publish final)** (`release-publish-final.yml`) from
    `main` with `release_id=$ID`, `version=$V`, and what step 5 accepted: `source_sha=$SHA`,
    `deb_sha256` and `exe_sha256` (the digests of the exact files that passed). Immediately
@@ -296,19 +298,27 @@ written while it is a draft); the next release carries one.
 
 ## The artifacts
 
-Two, both from the merge commit that gets tagged, so their protocol versions agree by
-construction rather than by anyone checking:
+Two from `desktop.yml`, both from the merge commit that gets tagged, so their protocol
+versions agree by construction rather than by anyone checking:
 
 | Artifact | What it is | Files on the release |
 | --- | --- | --- |
 | **daemon** | The CLI, bundled to one ESM file. No Electron. | `orrery-daemon-X.Y.Z.mjs` |
 | **desktop** | The Electron app, with that same daemon build inside it. | `.deb`, `.AppImage`, `.tar.gz`, `.dmg`, `.zip`, `.exe` |
 
-`.github/workflows/desktop.yml` builds both, on `ubuntu-latest`, `macos-latest` and
-`windows-latest`. `release-publish.yml` calls it as a reusable workflow against the merge
-commit and attaches what comes out; a platform runner failing therefore means no tag, which
-is the right way round, since a release page with two of three installers is not something
-a later run can fix. The workflow also runs on `workflow_dispatch`; it no longer starts
+A release from the 0.8 line on also carries the headless server bundles:
+`orrery-server-X.Y.Z-linux-x64.tar.xz` and, from 0.9 and optional while it incubates,
+`orrery-server-X.Y.Z-win-x64.zip`, each with its manifest and signature. Separate workflows
+build and attach them (`release-server-bundle.yml`, `release-server-bundle-windows.yml`); see
+[The server bundle](#the-server-bundle).
+
+`.github/workflows/desktop.yml` builds the daemon and desktop artifacts on `macos-latest`,
+`windows-latest` and a Linux runner that `tools/linux-runner.js` picks: GitHub-hosted
+`ubuntu-24.04`, or the self-hosted label when one is idle. The Linux leg is GitHub-hosted for
+now ([CI runners](ci-runners.md)). `release-publish.yml` calls `desktop.yml` as a reusable
+workflow against the merge commit and attaches what comes out; a platform runner failing
+therefore means no tag, which is the right way round, since a release page with two of three
+installers is not something a later run can fix. The workflow also runs on `workflow_dispatch`; it no longer starts
 on pull requests. Manually dispatch it when packaging needs verification before release.
 It is deliberately not part of `ci.yml`, which sets
 `ELECTRON_SKIP_BINARY_DOWNLOAD=1` and never launches the app.
@@ -338,8 +348,8 @@ this one has to be spawned.
 The standalone daemon requires Node.js 24 or newer, matching the root `engines`
 and esbuild target. The packaged app spawns it with `process.execPath` and
 `ELECTRON_RUN_AS_NODE=1`, using Electron's bundled Node rather than a system install.
-The pinned Electron 44.4.5 already embeds Node 24.21.0; this floor change needs no
-Electron upgrade.
+The Electron version is pinned in `packages/app/package.json`; its embedded Node meets
+that floor.
 
 It is spawned, not imported. `packages/app` may only import `@orrery/protocol` and
 `@orrery/design` from the workspace (ADR 0008), and the daemon's dependency graph — the
@@ -381,20 +391,30 @@ this reason.
 
 ### Approved application identity and existing installations
 
-The approved bundle ID is **`com.schadewitz.orrery`** and the approved Apple Team ID is
-**`Q2FP9UY5T4`** (owner decision, 2026-10-03). The bundle ID is the default `appId` in
+The macOS bundle ID is **`com.schadewitz.orrery`** and the approved Apple Team ID is
+**`Q2FP9UY5T4`**. The bundle ID is the default `appId` in
 `packages/app/electron-builder.yml`. The Team ID is public release configuration for
 future signing verification; recording it does not provision credentials, select a
 certificate, prove membership or activate signing/notarisation. `mac.identity: null`
 and `mac.notarize: false` remain in effect.
 
-| Surface | Effect of the bundle ID change |
+How it got here:
+
+- **2026-10-03.** The owner approved the bundle ID `com.schadewitz.orca` and the Team ID, <!-- rename-keep: the bundle ID before the rename -->
+  replacing `dev.orca.desktop` as the default app ID on macOS and Linux. Windows kept <!-- rename-keep: the original app ID -->
+  `dev.orca.desktop` as an explicit override. <!-- rename-keep: Windows still uses this app ID -->
+- **2026-12-05, the 0.9 rename (#1722).** The bundle ID moved to `com.schadewitz.orrery`, the
+  product name became `Orrery` (so the app is `Orrery.app` and the artifact filenames start
+  `Orrery-`), and the Linux package `orca-desktop` became `orrery-desktop`. The Windows app ID <!-- rename-keep: the v0.8 package name -->
+  did not change.
+
+| Surface | Identity now |
 | --- | --- |
-| macOS | `CFBundleIdentifier` becomes `com.schadewitz.orrery`; builder-derived helper bundle IDs follow it. `Orrery.app`, product name, DMG/ZIP targets and artifact filenames are unchanged. OS permissions, notification identity and Keychain access must be checked as a new identity, not assumed to transfer from `dev.orca.desktop`. |
-| Windows | Explicit `win.appId: dev.orca.desktop` preserves existing NSIS identity. The locked builder derives the installer GUID from that ID and uses the ID for shortcut AppUserModelID. Install/uninstall registration, installation name and updater cache naming remain stable. A Windows ID migration is deferred to a separate product decision; do not remove this override as cleanup. |
-| Linux | The default ID changes; product name and artifact filenames are unchanged. For #853 the executable and desktop entry became `orca-desktop` (was `orca`, which is the GNOME screen reader's package and command on Ubuntu Desktop), and the `.deb` installs to `/opt/ORCA` as package `orca-desktop`. This is not a Debian service/store migration. <!-- rename-keep: v0.8 history, and the screen reader's name --> |
-| Application data | Package name `@orrery/app` and product name `Orrery` are unchanged. Electron's default `userData` is name-based, not bundle-ID-based; preferences and encrypted run intents stay at the same paths. Workspace selection and `<workspace>/.orrery` are unchanged. No files are moved, reset or deleted. |
-| Updates | Windows remains on its existing NSIS identity and `latest-ARCH` feed channels. This change does not enable macOS/Linux automatic updates, change feeds or publish artifacts. |
+| macOS | `CFBundleIdentifier` is `com.schadewitz.orrery`; builder-derived helper bundle IDs follow it. The app is `Orrery.app`. OS permissions, notification identity and Keychain access must be checked as a new identity, not assumed to transfer from an earlier bundle ID. |
+| Windows | Explicit `win.appId: dev.orca.desktop` preserves the existing NSIS identity across the rename. The locked builder derives the installer GUID from that ID and uses the ID for shortcut AppUserModelID. Install/uninstall registration and the update path stay stable. A Windows ID migration is deferred to a separate product decision; do not remove this override as cleanup. |
+| Linux | Package, executable and desktop entry are `orrery-desktop`, installed to `/opt/Orrery`; the `.deb` declares `Replaces` and `Conflicts: orca-desktop`, so it replaces the v0.8 package on upgrade. Up to v0.8: for #853 the executable and desktop entry became `orca-desktop` (was `orca`, which is the GNOME screen reader's package and command on Ubuntu Desktop), and the `.deb` installed to `/opt/ORCA` as package `orca-desktop`. This is not a Debian service/store migration. <!-- rename-keep: v0.8 history, and the screen reader's name --> |
+| Application data | Package name `@orrery/app`, product name `Orrery`. Electron's default `userData` folder is named after the product name, so the rename moved it. On the first launch under the new name the app copies preferences, remote daemon profiles and the first-run selection from the old folder once (`packages/app/src/main/legacy-user-data.ts`) and leaves the old folder in place. The workspace's `.orrery` store directory and the other old-name reads are in [Renaming from ORCA](UPDATING.md#renaming-from-orca). <!-- rename-keep: section title and anchor --> |
+| Updates | Windows remains on its existing NSIS identity and `latest-ARCH` feed channels. macOS and Linux automatic updating is outside the feed ([The update feed](UPDATING.md#the-update-feed)). |
 
 For existing Mac installations, app-name/path continuity is **not** proof of identity
 continuity. Before distributing a replacement, validate old-to-new install, notifications,
@@ -688,8 +708,8 @@ surface is what lives on disk and what operators write by hand:
 | --- | --- |
 | Event log and plan journal schema | `packages/store`, `packages/core/src/events` |
 | Artifact index and artifact front matter | `packages/store`, `templates/` |
-| Workflow and program YAML schema | `workflows/`, `packages/core/src/schema` |
-| `orrery.config.yaml` schema | `packages/core/src/config` |
+| Workflow and program YAML schema | `workflows/`, `packages/core/src/schemas.ts` |
+| `orrery.config.yaml` schema | `packages/core/src/config.ts` |
 | CLI command and flag names | `packages/cli` |
 | Supported Node versions | `engines` in `package.json` |
 
@@ -699,6 +719,11 @@ likely to be noticed in review. Every release therefore carries a **Store format
 in the changelog — rendered from the `store` fragments, and saying "No change." when there
 are none — and a store-format change is at least a minor bump pre-1.0. "No change." is a
 claim the release makes on your behalf: write the fragment when it would be false.
+
+Review `release-compatibility.json` with every store-format change. A changed epoch blocks
+automatic Debian activation and recovery across that boundary; a binary-only rollback is
+not a store migration. Runtime version, protocol, capabilities and store epoch are checked
+before managed work is admitted.
 
 Documentation under `docs/` describes `main`, not the last release. Link docs at the tag
 (`/blob/vX.Y.Z/docs/...`) when a release note needs to point at them.
@@ -768,16 +793,23 @@ merge the result, and `gh release create vX.Y.Z --notes-file <(node tools/releas
 - **Settings → Actions → General → Workflow permissions**: "Allow GitHub Actions to create
   and approve pull requests" must be on, or `release-prepare.yml` cannot open its PR.
 - **Labels**: `release`, `release:major`, `release:minor`, `release:patch`, `release:none`.
-- The repository is private, so releases are visible to collaborators only. The optional
-  authenticated HTTPS feed distributes desktop updates without exposing the repository; see
-  [UPDATING.md](UPDATING.md).
+- The repository is public, so its releases are public too. The authenticated update feed is
+  there for update delivery and ring control, not to hide builds; see
+  [The update feed](UPDATING.md#the-update-feed).
 - The release carries the daemon and desktop artifacts described above, built by
   `desktop.yml` on three platform runners. The `hello` handshake still carries the protocol
   version, because a desktop build will eventually attach to an older daemon on another
   machine — the bundling makes the two agree on the day of the release, not forever.
-- Signing secrets, when signing lands: the names are in "Signing and notarisation are not
-  done" above. `desktop.yml` is called by `release-publish.yml`, so a reusable-workflow
-  `secrets:` block is where they will have to be passed through.
+- **Windows signing** is live in `windows-signed.yml`. Its `sign` job runs in the protected
+  `windows-signing` environment, which holds the secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`
+  and `AZURE_SUBSCRIPTION_ID` (for `azure/login` over OIDC; there is no client secret) and the
+  variables `WINDOWS_SIGNING_ENDPOINT`, `WINDOWS_SIGNING_ACCOUNT`, `WINDOWS_SIGNING_PROFILE`
+  and `WINDOWS_SIGNING_PUBLISHER_CN`. The repository variables `ORRERY_RELEASE_AUTO_SIGN` and
+  `ORRERY_FEED_PUBLISHER_CN` drive the attach ([Publishing a final](#publishing-a-final)).
+- **macOS signing** is still pending: the secret names are in
+  [Signing and notarisation](#signing-and-notarisation) above. `desktop.yml` is called by
+  `release-publish.yml`, so a reusable-workflow `secrets:` block is where they will have to be
+  passed through.
 
 ### Release type proof
 
@@ -788,20 +820,10 @@ release workflow never updates snapshots. Follow the deliberate screenshot revie
 in `docs/DEVELOPMENT.md` before retrying. The proof still uses the dev-only `#type` route;
 this does not make that route part of the shipped renderer.
 
-## v0.6.0 update distribution
+## v0.6.0 update distribution (historical)
 
-[UPDATING.md](UPDATING.md) documents Windows private HTTPS authentication, initial install,
-Debian wrapper/service bootstrap, compatibility markers and recovery. Windows builds now
-include architecture/channel-specific metadata and blockmaps; packaging never publishes.
-The final job validates both feeds and uploads assets to a draft before publishing, then
-optionally activates the private HTTPS feed through a separately provisioned SSH account.
-This replaces the older statement that distribution requires making the repository public.
-Repository credentials stay with GitHub Actions/`gh`; clients use read-only feed credentials.
-(Since #856 the feed is the R2 Worker fed only from signed runs; since #865 a final's
-Windows download is the signed installer, so no unsigned bootstrap is part of a final.) Do
-not describe unit tests as packaged-update or signing evidence.
-
-Review `release-compatibility.json` with every store-format change. A changed epoch blocks
-automatic Debian activation and recovery across that boundary; a binary-only rollback is
-not a store migration. Runtime version, protocol, capabilities and store epoch are checked
-before managed work is admitted.
+v0.6.0 added architecture- and channel-specific Windows update metadata and an authenticated
+HTTPS feed, so distribution no longer depended on the repository being public. That feed has
+since been replaced: the feed is now the R2 Worker fed only from signed runs (#856), and a
+final's Windows download is the signed installer (#865). [The update feed](UPDATING.md#the-update-feed)
+describes how it works now.

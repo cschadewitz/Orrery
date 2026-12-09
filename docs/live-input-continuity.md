@@ -1,10 +1,12 @@
 # Live permission callbacks (#237)
 
 **Current reading, 7 October 2026:** these owner-local callback lifetimes are
-implemented in the combined protocol **2.0** runtime. Protocol 1.10 and feature-only
+implemented in the combined protocol major **2** runtime. Protocol 1.10 and feature-only
 validation below are original integration checkpoints. Durable gates, expired
 callbacks and process/session restoration retain the distinct limits described here;
 see the [capability ledger](ROADMAP.md) for remaining actual-client/native acceptance.
+[Agent questions](agent-questions.md) (#1133) are live inputs with the same lifetime: one that
+is open when the daemon restarts or the turn ends is gone.
 
 The combined runtime wires owner-local live permissions through engine, daemon and app.
 [237-live-input-integration.patch](archive/patches/237-live-input-integration.patch) is retained

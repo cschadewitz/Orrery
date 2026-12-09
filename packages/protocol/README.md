@@ -5,17 +5,18 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main uses **2.0**
-([version source](src/version.ts)), store epoch `operator-journals-v4`.
+Everything below is exported from the package root. Current main speaks protocol **2.77**
+(`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
+minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
 schemas cannot safely ignore the operator/admission/revision additions. Methods remain
 conditional on installed providers, read-only mode and current caller authority; the
 [method inventory](#method-inventory) says which conditions and which grant, for every
 method a daemon can answer.
-See [operator integration](../../docs/runtime-operator-integration.md) for the current
-composition and dated acceptance checkpoints. Root version 0.6.0 alone does not identify
-a deployed build. Introduction versions below are history, not the current handshake
-version. See [release history](../../CHANGELOG.md).
+The archived [operator integration](../../docs/archive/runtime-operator-integration.md)
+record keeps the dated composition and acceptance checkpoints. The root package version
+alone does not identify a deployed build. Introduction versions below are history, not the
+current handshake version. See [release history](../../CHANGELOG.md).
 
 | Protocol | What it added |
 | --- | --- |
@@ -24,14 +25,38 @@ version. See [release history](../../CHANGELOG.md).
 | 1.9 | authenticated clients, typed-input preflight and pinned launch guards |
 | 1.10 | Request admission, configuration generations and `config.apply`, workspace/boot identity, and live callback fields |
 | 2.0 | the operator, admission and revision capabilities and the `revision.recorded` event. A 1.10 client validates capabilities and events with closed schemas and cannot ignore them, so this is a major |
+| 2.1 | the compatibility window: optional `hello.fallback` (#880). Also agent session slots (`sessionSlots` on `hello` and `agents.list`, #873) and scoped-capability manifests in preflight, provenance, config and workflows (#335) |
+| 2.2, 2.3, 2.8 | `search` (#255) and `hello.deployment` (#879); the operations view's `runs.list` filters and `operations` field (2.3, #340); `runs.list` `cursor` paging (2.8, #340) |
+| 2.4, 2.6, 2.7, 2.11 | delegation and protected launch values (#883, #363): `admissions.find`, `admissions.fence` and `ArtifactView.contentHash` (2.4); `runs.admit` `origin` and `hello.admitFields` (2.6), `gitRef` (2.7), `sensitiveVars` and `protectedValues` with `artifacts.get` `redacted` (2.11) |
+| 2.5 | recovery (#357): `runs.recovery`, `runs.reviewEffect`, `runs.recover`, `checkpoint` on `RunSummaryView`, `reusedFrom`, `reusedChildren` and `effectReview` on `StepView`, and an optional `protocol` on `runs.events` and `subscribe` so a daemon withholds event types newer than the client reads |
+| 2.6 | secret reference metadata: `secrets.list`, `secrets.check` (#336) |
+| 2.7 | `hello.store` (#339) |
+| 2.8, 2.12 | standing permission rules: rule lifetimes and previews (2.8, #702); `permissions.saveJudgedRule` and `judge.status` (2.12, #701) |
+| 2.9, 2.10 | dry runs: `workflowDrafts.dryRun`, `runs.dryRunReport`, `RunSummaryView.dryRun` and the `runs.list` `dryRuns` filter (2.9, #183); `capabilities` on the `setWorkflow` draft operation (2.10, #335) |
+| 2.13, 2.18, 2.19, 2.21 | delegation remotes: `remotes.list`, `remotes.enroll` (2.13, #1206), `remotes.binding` (2.18, #1229); behind the `tailnet-hosts` flag, remote pools on `agents.list` (2.19, #1237) and `remotes.tailnetBinding` (2.21, #1229) |
+| 2.14 | `startedBy` and `cancelledBy` on `RunSummaryView` (#365) |
+| 2.15, 2.16, 2.17, 2.20 | project memory, behind the `project-memory` flag: the `memory.*` methods and the `memory.changed` notification (2.15, #1397), the `agent.memory.marked` event (2.16), the digest and proposal answers (2.17), pin suggestions and `memory.declinePin` (2.20) |
+| 2.30–2.41 | authoring, numbered on the held configuration branch: `workflowDrafts.create` and `listNew` (2.30), starters (2.31), dry-run prompts (2.32), `templates.create` (2.33), agent card fields (2.34), settings presentation (2.35), `agents.detect` (2.36), `templates.delete` (2.37), launch inputs on `setWorkflow` (2.38), `workflowDrafts.deleteWorkflow` (2.39) and `renameWorkflow` (2.40), `templates.rename` (2.41) |
+| 2.61–2.74 | agent sessions, numbered on the held Claude Agent SDK (2.60 up) and Codex app-server (2.70 up) branches: judge `networkHosts` and advice kinds (2.61, 2.64, 2.72, 2.74), `runs.restoreFiles` and its events (2.63), step `forkedFrom` (2.66), live sessions `runs.liveSession` and `runs.controlSession` with the `agent.session.controlled` event (2.70 on main; 2.67 on the Claude branch), `AgentView.usageLimits` (2.73) |
+| 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
+| 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
+| 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
 
-**The template and workflow-draft methods arrived inside 2.0.** The eight
-[`templates.*`](#template-authoring--templates) methods and the eight
-[`workflowDrafts.*`](#workflow-drafts--workflowdrafts) methods joined the method table after
+**A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
+from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
+landing and has none of that block; a client that gates a block feature on the version asks
+for 2.75.
+
+**Sixteen template and workflow-draft methods arrived inside 2.0.** Eight
+[`templates.*`](#template-authoring--templates) methods (`get`, `history`, `validate`,
+`preview`, `variant`, `save`, `assign`, `publish`) and eight
+[`workflowDrafts.*`](#workflow-drafts--workflowdrafts) methods (`get`, `open`, `apply`,
+`undo`, `redo`, `review`, `publish`, `discard`) joined the method table after
 `PROTOCOL_VERSION` became 2.0, and the minor was not bumped for them, although
 `version.ts`'s own rule bumps the minor for added methods. So "2.0" does not say whether a
-daemon has them: a 2.0 daemon built before them answers `PROTOCOL_METHOD`. Ask
-`hello.methods`, which is the check that matters anyway.
+daemon has them: a 2.0 daemon built before them answers `PROTOCOL_METHOD`. The later
+additions to both families did bump the minor (see the table). Ask `hello.methods`, which is
+the check that matters anyway.
 
 ## Transport
 
@@ -113,8 +138,9 @@ and revision are forwarded as `runs.start.workflowVersion` and
 failures are `WORKFLOW_INPUT_INVALID` with `{errors, warnings}`. Read-only mode may offer
 preflight but still omits `runs.start`.
 
-See [runtime integration](../../docs/runtime-foundation-integration.md) for token-file
-migration, protected execution state and standing-permission failure semantics.
+The archived [runtime foundation integration](../../docs/archive/runtime-foundation-integration.md)
+record covers token-file migration, protected execution state and standing-permission
+failure semantics as they were integrated.
 
 ## Maintenance admission (1.8)
 
@@ -179,8 +205,9 @@ is refused too ("Runtime admission requires its proof method").
 - **`defer`** releases a still-draining fence. It cancels and settles nothing.
 
 Only a target-matching `released` proves release. Treat every other answer, `blocked`
-included, as leaving an earlier hold in place. The full contract is in
-[update drain](../../docs/implementation/mac-update-drain.md).
+included, as leaving an earlier hold in place. The archived
+[update drain](../../docs/archive/implementation/mac-update-drain.md) note has the full
+contract as it was written.
 
 ### What closed admission refuses
 
@@ -255,9 +282,9 @@ risk appetite, and belongs to the plan methods.
 
 ## Method inventory
 
-Every method the daemon's [method table](../daemon/src/methods.ts) can install, all 83, with
-the operation grant the [operation matrix](../daemon/src/auth/operations.ts) gives it and
-what has to be wired for the method to be in the table at all. On a token daemon, a method
+Every method in the [operation matrix](../daemon/src/auth/operations.ts) (`OPERATIONS`), with
+the operation grant it gives the method and what has to be wired for the daemon's
+[method table](../daemon/src/methods.ts) (`methodsFor`) to install it at all. On a token daemon, a method
 that is not installed answers `PROTOCOL_METHOD` to a caller holding its grant, and
 `AUTH_FORBIDDEN` to one who does not (see [`hello`](#hello--every-connection-opens-with-it)).
 `hello.methods` is this table cut down to what is installed and what the caller holds. The
@@ -266,7 +293,7 @@ resource check and audit class.
 
 The conditions use these words:
 
-- **store**: the daemon serves a store. Without one it answers `hello` alone.
+- **store**: the daemon serves a store. Without one it installs only rows that do not say so.
 - **writable**: not `orrery serve --read-only`. A read-only daemon has no control model and
   omits every row that says so.
 - **token**: token authentication, the default `orrery serve`. An explicit
@@ -276,30 +303,35 @@ The conditions use these words:
   needs.
 - **operator**: token, identity and the operator projection sources, which `orrery serve`
   supplies.
+- **flag**: an incubating or experimental feature flag (`project-memory`, `tailnet-hosts`)
+  is on. With it off the method is not installed.
 
 | Methods | Operation grant | Installed when |
 | --- | --- | --- |
 | `hello` | any authenticated principal | always |
-| `runs.list`, `runs.get`, `runs.events`, `inputs.list`, `claims.list` | `runs.read` | store |
+| `runs.list`, `runs.get`, `runs.events`, `inputs.list`, `claims.list`, `search`, `runs.recovery`, `runs.dryRunReport` | `runs.read` | store |
 | `artifacts.list`, `artifacts.get` | `artifacts.read` | store |
 | `workflows.list`, `workflows.get` | `workflows.read` | store |
-| `workflows.validateInputs` | `runs.start` | a workflow-input model; `orrery serve` always has one |
+| `workflows.validateInputs` | `runs.start` | a workflow-input model; `orrery serve` always has one. `OPERATIONS` still marks it `reserved`; nothing reads that mark, and the method is served |
 | `config.get` | `config.read` | a configuration model |
 | `plans.list`, `plan.get`, `items.list`, `schedule.get`, `schedule.explain`, `dependencies.list`, `risks.list`, `decisions.list`, `journal.list` | `plan.read` | the read model has a plan |
 | `subscribe`, `unsubscribe` | any authenticated principal | an engine feed; answered on the socket only |
-| `agents.list` | `agents.read` | an agent registry |
+| `agents.list`, `agents.detect` | `agents.read` | an agent registry |
 | `agents.ping` | `agents.ping` | an agent registry |
 | `maintenance` | `daemon.maintenance` | always |
 | `maintenance.runtime` | `daemon.maintenance` | writable, token, identity, a completely bound execution runtime |
 | `inputs.answer` | `inputs.answer`; `always` also needs `permissions.grant` | writable |
-| `runs.resume`, `runs.cancel` | `runs.control` | writable |
+| `runs.resume`, `runs.cancel`, `runs.reviewEffect`, `runs.restoreFiles`, `runs.controlSession` | `runs.control` | writable |
+| `runs.liveSession` | `runs.read` | writable |
 | `runs.start` | `runs.start` | writable |
 | `claims.release` | `claims.release` | writable |
 | `dependencies.waive`, `decisions.decide`, `decisions.reopen`, `risks.update` | `plan.write` | writable, with a plan |
 | `config.set` | `config.write` and `config.read` | writable, a configuration model |
+| `permissions.saveJudgedRule` | `permissions.grant`, `config.write` and `config.read` | writable, a configuration model |
 | `config.apply` | `config.write` | writable, generations |
 | `requests.submit`, `requests.reconcile`, `requests.admission`, `requests.admissions` | `plan.write` and `runs.start` | writable, token, the Request submission service |
-| `runs.admit`, `admissions.get`, `admissions.reconcile` | `runs.start` | writable, token, the admission retry service |
+| `runs.admit`, `admissions.get`, `admissions.find`, `admissions.fence`, `admissions.reconcile` | `runs.start` | writable, token, the admission retry service |
+| `runs.recover` | `runs.start` | writable, token, the admission retry service with checkpoint admission |
 | `continuations.get` | `runs.read` | token, the continuation service |
 | `runs.continue`, `continuations.reconcile` | `runs.control`; a decision also needs `inputs.answer` | writable, token, the continuation service |
 | `inputs.revisionPending` | `runs.read` | writable, token, identity, the revision services |
@@ -308,12 +340,20 @@ The conditions use these words:
 | `templates.create`, `templates.variant`, `templates.save`, `templates.assign`, `templates.publish`, `templates.delete`, `templates.rename` | `config.write` and `config.read` | writable, generations, identity |
 | `workflowDrafts.get`, `workflowDrafts.listNew` | `config.read` | generations, identity |
 | `workflowDrafts.create`, `workflowDrafts.open`, `workflowDrafts.apply`, `workflowDrafts.undo`, `workflowDrafts.redo`, `workflowDrafts.review`, `workflowDrafts.publish`, `workflowDrafts.discard`, `workflowDrafts.deleteWorkflow`, `workflowDrafts.renameWorkflow` | `config.write` and `config.read` | writable, generations, identity |
+| `workflowDrafts.dryRun` | `config.write`, `config.read` and `runs.start` | writable, generations, identity |
+| `secrets.list`, `secrets.check` | `secrets.read` | a secrets source; `orrery serve` always has one |
+| `judge.status` | `config.read` | a judge status source; `orrery serve` always has one |
+| `remotes.list`, `remotes.binding` | `config.read` | a remotes source, which `orrery serve` supplies only when writable |
+| `remotes.tailnetBinding` | `config.read` | a remotes source, flag `tailnet-hosts` |
+| `remotes.enroll` | `config.write` and `config.read` | a remotes source, which `orrery serve` supplies only when writable |
+| `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
+| `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
 | `operator.preflight` | `runs.start` | operator, generations |
 | `operator.artifact` | `artifacts.read` and `runs.read` | operator, an artifact source |
-| `operator.hostResources` | `host.telemetry.read` | token, identity, an injected host-resource source; `orrery serve` injects none |
+| `operator.hostResources` | `host.telemetry.read` | token, identity, a host-resource source; token-mode `orrery serve` supplies one |
 | `operator.submitRequest` | `runs.start` and `plan.write` | operator, writable, the Request submission and admission retry services |
 | `operator.admitRun`, `operator.admission`, `operator.reconcileAdmission` | `runs.start` | operator, writable, the admission retry service |
 | `operator.cancel` | `runs.control` | operator, writable |
@@ -321,11 +361,19 @@ The conditions use these words:
 | `operator.continuation` | `runs.read` | operator, the continuation service |
 | `operator.continueRun`, `operator.reconcileContinuation` | `runs.control` | operator, writable, the continuation service |
 | `operator.revise` | `inputs.answer` and `runs.control` | operator, writable, the revision services |
+| `scopedPermissions.review` | `permissions.grant` and `inputs.answer` | never by `methodsFor`; see below |
+| `scopedPermissions.choose`, `scopedPermissions.cancel` | `inputs.answer` | never by `methodsFor`; see below |
+| `scopedPermissions.inspect` | `permissions.grant` | never by `methodsFor`; see below |
 
 `requests.*` and `inputs.revise` / `inputs.replaceRevision` list one grant in `OPERATIONS`
 and the guard adds the second (`runs.start`, `runs.control`) before anything else is
 checked. `operator.artifact` is listed under `artifacts.read`; discovery also requires
 `runs.read`, and without it the artifact answers `ARTIFACT_MISSING`.
+
+The four `scopedPermissions.*` methods have grants in `OPERATIONS` but no production
+bootstrap installs them: [`scopedPermissionMethods`](../daemon/src/scoped-permission-bridge.ts)
+is an owner-local test and integration seam that `methodsFor` never adds. Neither `hello.methods`
+nor `operator.discover` lists them.
 
 ### Capabilities
 
@@ -353,19 +401,33 @@ caller holding the grant in the last.
 | `operator.config`, `operator.preflight`, `operator.artifact`, `operator.hostResources` | its method is installed | the method's grants, as the inventory gives them |
 | `operator.submitRequest`, `operator.admitRun`, `operator.admission`, `operator.reconcileAdmission`, `operator.cancel`, `operator.answer`, `operator.continueRun`, `operator.continuation`, `operator.reconcileContinuation`, `operator.revise` | its method is installed | the method's grants, as the inventory gives them |
 
-There is no capability for the read methods beyond `runs.read`, for `config.*`,
-`templates.*`, `workflowDrafts.*`, `requests.*`, the agent methods or `maintenance*`: ask
-`hello.methods`.
+There is no capability for any other method: not for the read methods beyond `runs.read`,
+`config.*`, `templates.*`, `workflowDrafts.*`, `requests.*`, the agent, secret, judge,
+remote and memory methods, `admissions.find` / `admissions.fence`, recovery, live sessions or
+`maintenance*`. Ask `hello.methods`.
 
 ## Methods
 
 ### `hello` — every connection opens with it
 
 ```ts
-params: { client: string; protocol: { major, minor } }
+params: { client: string; protocol: { major, minor }; fallback?: { major, minor } }
 result: { protocol, orreryVersion, storeDir?, processId?, identity?: { workspaceId; instanceId };
-          capabilities: DaemonCapability[]; methods?: string[] }
+          capabilities: DaemonCapability[]; methods?: string[];
+          sessionSlots?; deployment?; admitFields?: string[]; store? }
 ```
+
+The optional result fields came with later minors: `sessionSlots` (2.1, #873) is the
+daemon-wide agent session cap, sessions open and steps queued, present when the daemon serves
+the agent methods; `deployment` (2.2, #879) names the managed server updater that launched
+the daemon, for a caller holding `config.read`; `admitFields` (2.6, #883) lists the optional
+`runs.admit` fields the daemon takes, present when it serves `runs.admit`; `store` (2.7,
+#339) is the store's metadata backend and whether the app may switch it.
+
+**The 2.76 rename bridge.** A 2.76 daemon sends `orreryVersion` under its name from before
+the rename as well ([`legacy-wire.ts`](src/legacy-wire.ts)), and a reader takes either name.
+The daemon also accepts the socket subprotocol and bearer prefix under their names from
+before the rename. 0.10 drops the old names, which is a major.
 
 `capabilities` is coarse; `methods` is the installed method set available to this
 authenticated principal. Protocol 2.0 includes conditional operator/admission/revision
@@ -377,18 +439,24 @@ Resource scope is still checked on every call.
 
 **A version the daemon cannot serve is `NOT_SUPPORTED`.** The daemon accepts a `hello` when
 `isCompatible(client, daemon)` holds: the majors match and the daemon's minor is at least
-the client's. Otherwise [it refuses](../daemon/src/methods.ts#L366-L375) with
-`NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks 2.0`, and
-`details: { client, daemon }`, both `{ major, minor }`. It never answers
-`PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
+the client's. Since 2.1 a client may also offer `fallback`, the previous major it can still
+speak, which must be exactly one major below `protocol`. The daemon's `hello` handler in
+[`methods.ts`](../daemon/src/methods.ts) calls `negotiateProtocol`, which answers in the
+highest version both sides share: the daemon's own, or `PREVIOUS_PROTOCOL` while a
+compatibility window is open. `PREVIOUS_PROTOCOL` is `undefined` for 2.x, so today only the
+current major is served; 3.0 is the first major meant to ship with a window
+([Updating](../../docs/UPDATING.md#protocol-compatibility-window)). Otherwise the daemon
+refuses with `NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks
+2.77`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
+never answers `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
 **`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
 the control methods out of the dispatch table *and* out of `methods`, and drops
 `runs.control` from `capabilities`. For a caller holding the relevant operation grant,
 an omitted control method answers `PROTOCOL_METHOD`. A caller lacking the known
 operation's grant can receive `AUTH_FORBIDDEN` first: the
-[operation guard](../daemon/src/auth/guard.ts#L176-L187) runs before the
-[method lookup](../daemon/src/server.ts#L202-L203) in `dispatch`. Discovery lets a client
+operation guard (`Authorizer.checkOperation` in [`guard.ts`](../daemon/src/auth/guard.ts))
+runs before the method lookup in `dispatch` ([`server.ts`](../daemon/src/server.ts)). Discovery lets a client
 hide an unavailable action; it does not bypass authorization.
 
 > **A lease and caller authority are separate.** Default `orrery serve` authenticates
@@ -401,14 +469,37 @@ hide an unavailable action; it does not bypass authorization.
 
 ```ts
 params: { status?: DisplayStatus[]; requestId?; workItemId?; parentRunId?; roots?: boolean;
-          limit = 100; offset = 0 }
-result: { runs: RunSummaryView[]; total: number; asOf }
+          outcome?: RunOutcome[]; workflowId?; workflowVersion?; createdFrom?; createdTo?;
+          operations?: boolean; runIds?: string[];                          // 2.3
+          cursor?;                                                          // 2.8
+          dryRuns?: "exclude" | "include" | "only";                         // 2.9
+          limit = 100; offset = 0 }                                         // limit at most 500
+result: { runs: RunSummaryView[]; total: number; nextCursor?; asOf }
 ```
 
 Newest first. `RunSummaryView`: `id`, `name`, `workflowId`, `workflowVersion`,
 `workflowPinned?` (`runs.get` only), `status`, `outcome?`, `waitingOn?` / `waitingDetail?` /
 `waitingSince?`, `createdAt`, `startedAt?`, `finishedAt?`, `durationMs?`, `parentRunId?`,
-`parentStepRunId?`, `requestId?`, `workItem?`, `agentId?`, `error?`.
+`parentStepRunId?`, `requestId?`, `workItem?`, `agentId?`, `error?`, and from later minors
+`operations?` (2.3), `checkpoint?` (2.5), `origin?` (2.6), `dryRun?` (2.9), and
+`startedBy?` / `cancelledBy?` (2.14): the verified principal, as `{ principalId }`, that
+started or cancelled the run, from its log. Each is absent when nobody authenticated did it,
+never guessed, and is a principal id, never a credential.
+
+**The 2.3 filters** (#340) keep only finished runs with one of the `outcome`s, runs of a
+`workflowId` (and `workflowVersion`), runs created in `[createdFrom, createdTo)` (ISO 8601
+with an offset), or the named `runIds` (at most 500; ids that match nothing are absent).
+`operations: true` adds the operations facets to each row. A 2.2 daemon ignores these and
+answers the unfiltered page, so a client checks the daemon's version before it trusts one.
+
+**`cursor` (2.8)** continues after a row: the previous page's `nextCursor`, or
+`runsListCursor(row)` of the last row held. It names a place in the order (creation time,
+then id) rather than a count, so runs created meanwhile do not shift the next page. `offset`
+still applies after it, and `total` stays the whole filter's count. A 2.7 daemon drops it and
+answers the first page again, so page a 2.7 daemon by `offset`.
+
+**Dry runs are left out (2.9, #183)** unless asked for with `dryRuns`, or the call names its
+runs (`runIds`) or a parent (`parentRunId`), where the default is `include`.
 
 `name` is the work item's title, else the request's title, else the workflow id — never an
 id alone when something better exists, and never invented.
@@ -834,7 +925,7 @@ result: { stopped }
 ```
 
 `runId` absent means every authorized run in the store. `methods` absent or empty
-means all eleven notification methods, subject to current per-notification authority.
+means all twelve notification methods, subject to current per-notification authority.
 `since` is a resume cursor and **requires `runId`** — see below. `stopped: false` means the
 id was not live; unsubscribing twice is not an error, and closing the socket ends every
 subscription on it.
@@ -843,17 +934,18 @@ Over `/rpc` these answer `NOT_SUPPORTED` — there is nowhere to push to. When t
 subscription source is installed, they join the method table; authenticated discovery
 and each call still apply current authority. The coarse capability is `runs.subscribe`.
 
-### The eleven notifications
+### The twelve notifications
 
 Six are derived from a run log. Each carries `subscriptionId` (one connection may hold several),
 `runId`, `seq` — the sequence number, within that run, of the event behind it, and therefore
 **the cursor** — and `at`, the event's own timestamp rather than the moment the frame was
 sent. The seventh run-scoped method, `input.invalidated`, is ephemeral: it carries
 `runId` but no `seq`, is never replayed and never advances a run cursor. The other
-four are not about a run and carry no `runId`: `agent.changed`,
+five are not about a run and carry no `runId`: `agent.changed`,
 `workflows.changed` and `config.changed` are about the process and about the workspace's
-files and have no cursor at all, and `plan.changed` is about a plan and carries the *plan
-journal's* sequence number, which is not something `subscribe({ since })` takes. Each has its
+files and have no cursor at all, `plan.changed` is about a plan and carries the *plan
+journal's* sequence number, which is not something `subscribe({ since })` takes, and
+`memory.changed` is about project memory and is sent only with that feature on. Each has its
 own section below.
 
 - **`run.changed`** — `status`, the `run.*` `event`, and `outcome?` / `reason?` / `error?`.
@@ -1004,6 +1096,19 @@ per-plan, gap-free sequence number, so a frame already folded can be told from a
 There is no replay: `since` still refuses to travel without a `runId`, and the current answer
 is one `schedule.get` away.
 
+### `memory.changed` — project memory moved
+
+```ts
+params: { subscriptionId; at }
+```
+
+Added in **2.15** (#1397), behind the incubating `project-memory` flag: only a daemon with
+the flag on sends it, only on store-wide subscriptions, and only to a subscriber holding
+`memory.read`. It names no entry and has no cursor; `at` is the daemon's clock. It is sent
+only for a change that can alter what that subscriber sees: one touching a shared entry or
+their own person's. Like `plan.changed` it hears this process's writes. A client re-reads
+`memory.list`. A 2.14 client drops it as a method it does not know.
+
 ## The control methods
 
 These mutation methods are omitted by a `--read-only` daemon. Coarse discovery
@@ -1046,10 +1151,10 @@ a snapshot mid-flight. `resume: false` records the durable answer without resumi
 as with `orrery answer --no-resume`.
 
 For a live permission callback, copy the selected input's `input.live.target` into
-the answer's `live` field. The [read wrapper](src/live-input.ts#L15-L18) is `{ target, state }`;
+the answer's `live` field. The read wrapper (`LiveInputViewSchema` in [`live-input.ts`](src/live-input.ts)) is `{ target, state }`;
 the answer takes the nested target alone. Its `instanceId`, `sessionId`, `turnId`,
 `invocationId`, `runId`, `stepRunId` and `requestId` identify the original callback.
-The [answer schema](src/control.ts#L46-L48) permits omission for durable gates;
+The answer schema (`InputsAnswerParamsSchema` in [`control.ts`](src/control.ts)) permits omission for durable gates;
 the [live-answer handler](../daemon/src/control.ts) requires it for a live reply,
 rechecks current server-bound authority and callback/lease availability, and refuses
 `resume: false` with `NOT_SUPPORTED`. Delivery goes to the original valid turn.
@@ -1227,9 +1332,9 @@ needs the original principal and `runs.control` (and `inputs.answer` when the or
 included a decision), and may attach execution. An unknown, foreign or rewound continuation
 is `RUN_STATE` "Continuation is unavailable"; durability that cannot be verified is
 `RUN_STATE` with `details.uncertain: true`. A run past 100,000 events is refused with
-`NOT_SUPPORTED`. See
-[continuation composition](../../docs/runtime-operator-integration.md#current-continuation-composition)
-for the boundaries supported.
+`NOT_SUPPORTED`. The archived
+[continuation composition](../../docs/archive/runtime-operator-integration.md#current-continuation-composition)
+record lists the boundaries supported when it was written.
 
 ### `inputs.revise` / `inputs.revisionPending` / `inputs.replaceRevision` — explicit corrections
 
@@ -1396,7 +1501,9 @@ Sixteen `operator.*` methods, six reads and ten mutation aliases, are a bounded 
 allowlisted surface over the methods above for non-UI clients; the
 [MCP operator](../../docs/mcp-operator.md) is built on them. They exist only on a token-mode
 daemon with a workspace identity and the operator projection sources, which `orrery serve`
-supplies; `operator.hostResources` needs an injected host-resource source instead. Every
+supplies; `operator.hostResources` needs a host-resource source instead, which a token-mode
+`orrery serve` supplies too. The `owner` and `client` credential presets grant its
+`host.telemetry.read`. Every
 one but `operator.discover` takes `target: { workspaceId, instanceId }`,
 which must equal `hello.identity`; any other is `RUN_STATE` "Target changed; discover the
 deployment again" (the host read says "Resource target or observation changed; discover
@@ -1436,8 +1543,9 @@ filter as `hello.methods`) and which `collections` it may page. `operator.prefli
 resolves a launch against the active generation, with no side effects, and returns the guards
 (`workflowVersion`, `expectedWorkflowRevision`, `expectedConfigGeneration`) that
 `operator.admitRun` and `operator.submitRequest` require. `operator.hostResources` is the
-advisory host read in [host resources](../../docs/host-resources.md); `orrery serve` does not
-mount it.
+advisory host read in [host resources](../../docs/host-resources.md). A token-mode
+`orrery serve` mounts it, and samples the host only when a caller holding
+`host.telemetry.read` asks.
 
 `operator.page` reads one collection. Its grant is checked before its params are validated:
 
@@ -1510,10 +1618,13 @@ Where they differ from the methods they adapt:
 
 ## Template authoring — `templates.*`
 
-Eight methods over the workspace's configured prompt templates. They are installed
-when the daemon has configuration generations and a workspace identity, and the four
-writes only when it is also writable; see the [inventory](#method-inventory) for grants.
-They were added within protocol 2.0, without a minor bump (see the top of this page).
+Eleven methods over the workspace's configured prompt templates. They are installed
+when the daemon has configuration generations and a workspace identity, and the seven
+writes (`variant`, `create`, `save`, `assign`, `publish`, `delete`, `rename`) only when it
+is also writable; see the [inventory](#method-inventory) for grants. The first eight were
+added within protocol 2.0, without a minor bump; `create` (2.33), `delete` (2.37) and
+`rename` (2.41) came with the configuration block that reached main at 2.75 (see the top of
+this page).
 Every params object but `templates.get`'s names `target: { workspaceId, instanceId }`,
 which must be `hello.identity`; another is `CONFIG_STALE` ("Template target changed.").
 
@@ -1562,7 +1673,8 @@ the config, catalog, source and generation revisions it names, and a moved one i
 `CONFIG_STALE`. An asset's `source` is `{ state: "available", text }` or
 `{ state: "withheld" }`. Preview renders only the fixture values and artifact bodies it is
 given. `templates.history` lists digests of acknowledged saves and activations, never old
-bodies. See [template integration](../../docs/implementation/m21-config-template-integration.md#production-contracts).
+bodies. The archived [template integration](../../docs/archive/implementation/m21-config-template-integration.md#production-contracts)
+note has the contracts as first integrated.
 
 **A new template (protocol 2.33, #1379).** `create` derives the source of a template that does
 not exist yet and writes nothing: front matter with the `id` and `name` and a body skeleton, or
@@ -1593,10 +1705,13 @@ already admitted keep the instructions their generation captured.
 
 ## Workflow drafts — `workflowDrafts.*`
 
-Eight methods, the daemon half of the visual workflow editor (#180). They are installed
-under the same conditions as the template methods, all but `workflowDrafts.get` only on a
-writable daemon, and were likewise added within protocol 2.0. See
-[schemas](src/workflow-drafts.ts).
+Thirteen methods, the daemon half of the visual workflow editor (#180). They are installed
+under the same conditions as the template methods, all but `workflowDrafts.get` and
+`workflowDrafts.listNew` only on a writable daemon. Eight were added within protocol 2.0;
+`dryRun` came in 2.9, and `create`, `listNew`, `deleteWorkflow` and `renameWorkflow` with
+the configuration block (2.30, 2.39, 2.40; on main from 2.75). `workflowDrafts.dryRun`
+simulates the caller's draft with fixtures and also needs `runs.start`. See
+[schemas](src/workflow-drafts.ts) and [dry runs](src/dry-run.ts).
 
 ```ts
 workflowDrafts.get      { workflowId }                              → { draft: WorkflowDraftView | null;

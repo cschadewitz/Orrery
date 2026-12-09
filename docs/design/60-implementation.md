@@ -167,7 +167,7 @@ class under it:
 
 What wraps is a run of things in a card or a panel, between whole items: `.orrery-chips` (with
 `min-width: 0`, so a run of chips never holds its parent open past the box), a filter rail, a
-review's header. Config's narrow stacked layout is the one declared multi-line control
+review's header. Settings' narrow stacked layout is the one declared multi-line control
 variant: its buttons wrap their label *and* grow with it, so the outline still holds the text.
 `text-overflow.test.tsx` reads these rules out of the stylesheet.
 
@@ -255,7 +255,7 @@ Five rules it keeps:
 - **What was dragged is written down where the other preferences are (#280).** A pane size is
   the one remembered appearance a person can set *by accident*, and the boundary is the only
   place that says so — which is no use to somebody who does not know the window is wrong. So
-  Config's **App preferences** section lists a row per boundary that has been dragged, with its
+  Settings' **App** section lists a row per boundary that has been dragged, with its
   size and a **restore**, and the palette carries a keyless **Restore the pane widths** for all
   of them at once. A boundary at its default is not listed: five rows reading "default" would
   bury the two preferences worth reading. Both write the same deletion the splitter writes.
@@ -559,7 +559,7 @@ A surface then chooses between two shapes, and the choice is about what it *is*:
   auto` to scroll against it. Attention is the one that needs it: its cards are deliberately not
   fixed-height and not virtualised, so a handful of gates with consequence lists is taller than
   the window, and it is the screen whose whole job is showing what is blocked on a person.
-- **A split layout scrolls in its regions** — Runs, Plan, Config, Agents and the workflow viewer
+- **A split layout scrolls in its regions** — Runs, Plan, Settings, Agents and the workflow viewer
   each bound their columns and put the scroll on the region that holds the long thing. **Do not
   then also scroll the root**: two scrollers in one column is the second-scroller trap, and
   nothing may nest a scroller inside `.orrery-list__scroller` — the virtualiser windows rows
@@ -906,8 +906,9 @@ called out on the screen that needs it so nobody implements a placeholder by acc
 2. **Estimated time remaining.** Not shown anywhere. Deriving it would need historical step
    durations per workflow node, which the event log could supply but which is not part of the
    described model. Elapsed time is shown instead.
-3. **Agent cost or token usage.** Not shown. ACP does not necessarily carry it and the model
-   does not mention it. If it becomes available it belongs in the step detail header beside
+3. **Agent cost or token usage.** Not shown in the step detail. ACP does not necessarily carry
+   it. Since 0.9.0 an `agent.update` records the cost an agent reports for its session, an
+   estimate and often absent (#1402). If it is shown, it belongs in the step detail header beside
    duration, and the layout leaves room for exactly one more metric there.
 
 One thing the model *did not* supply and the daemon now derives on read: an open decision has

@@ -75,7 +75,7 @@ selection doesn't, the button is disabled and says why. It never sends an allow 
 rule. The daemon refuses that mismatch from any client too.
 
 Neither button writes anything by itself (#702). Each opens the **standing rule review** under
-the options (`attention/standing-rule-review.tsx`): the exact rule in `mono-log`, in the Config
+the options (`attention/standing-rule-review.tsx`): the exact rule in `mono-log`, in the Settings
 surface's words ("allow edit at src/a.ts"), taken from the daemon's preview on the ask
 (`OpenInputView.standing`) and never composed by the app; the agent it is for; and a lifetime
 as a row of toggle buttons (1 hour, 1 day, **7 days** by default, 30 days, Until removed). One

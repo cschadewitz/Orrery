@@ -17,6 +17,8 @@ orrery-desktop                                    # or open Orrery from the app 
 
 To remove it: `sudo apt remove orrery-desktop`. Your settings and workspaces stay where they are.
 
+Installing over ORCA 0.8 (package `orca-desktop`) replaces it, and your settings are kept. <!-- rename-keep: the v0.8 name and package -->
+
 The package and its command are both `orrery-desktop`.
 <!-- rename-keep-start: these lines are about the GNOME screen reader, whose name really is orca -->
 The GNOME screen reader on Ubuntu Desktop is a different program: package `orca`, command
@@ -71,6 +73,17 @@ version you were running and use the restart from there:
 ```sh
 sudo apt install --allow-downgrades ./Orrery-<previous version>-linux-amd64.deb
 ```
+
+<!-- rename-keep-start: going back to a release from before the rename -->
+If the version you were running is ORCA 0.8.x, the package has a different name, and
+`--allow-downgrades` alone does not cross the rename. Remove the new package first, then install
+the old file ([Renaming from ORCA](UPDATING.md#renaming-from-orca)):
+
+```sh
+sudo apt remove orrery-desktop
+sudo apt install ./ORCA-0.8.x-linux-amd64.deb
+```
+<!-- rename-keep-end -->
 
 ## Why the package, and not the archive
 
@@ -129,8 +142,9 @@ runner with the restriction on and no profile of its own. In order, it checks:
 
 1. **The package.** Its SHA-256 is recorded. Every payload member is owned by root, with no setuid,
    setgid or sticky bit and nothing group- or other-writable.
-2. **Control fields and scripts.** The name is `orrery-desktop` with no Conflicts, Breaks, Replaces or
-   Provides. postinst sets the helper to `0755`, has no setuid mode or cache refresh, and every
+2. **Control fields and scripts.** The name is `orrery-desktop` with no Breaks, Provides or
+   Pre-Depends. Replaces and Conflicts name only `orca-desktop`, the package before the rename. <!-- rename-keep: the v0.8 package name -->
+   postinst sets the helper to `0755`, has no setuid mode or cache refresh, and every
    link, alternative and profile belongs to `orrery-desktop`.
 <!-- rename-keep-start: the GNOME screen reader's package name -->
 3. **Side by side.** The screen reader `orca` is installed too; its version, `/usr/bin/orca` and

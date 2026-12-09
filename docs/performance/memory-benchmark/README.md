@@ -701,7 +701,9 @@ arm has produced a number. `gate.js` computes the verdict from the scheduled run
 ```
 
 `reasons` says in words what stopped the latest run from counting, and `configurations` holds
-the figures that were compared. The scheduled workflow (#1392) is what will call it.
+the figures that were compared. The gate job (`.github/workflows/memory-benchmark-gate.yml`)
+calls it through `collect-history.js` after each run of the scheduled workflow (#1392), which
+runs once a month.
 
 The verdict is two things, kept apart in `gate.js`. The arithmetic is what a report's figures
 say against the thresholds (`compareRun`) and how many passes in a row that makes

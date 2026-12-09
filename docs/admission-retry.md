@@ -1,12 +1,12 @@
 # Retry-safe admission (#331)
 
-This is the feature handoff for issue #331 against the frozen preparation commit
-`9058fa8935ae4c999293727c005031eec93114be`. The feature branch contains the allocated
-modules and three existing exclusive edits. Shared bootstrap, protocol, auth,
-adapter and export changes are supplied separately in
-[`patches/331-operator-integration.patch`](archive/patches/331-operator-integration.patch).
-They are not applied to this branch. This document does not claim production
-capability discovery or combined operator release acceptance.
+Retry-safe admission shipped with #331. The daemon installs and advertises `runs.admit`,
+`admissions.get` and `admissions.reconcile`, and `orrery store retries` measures, reclaims and
+compacts the retry journal (below). This page describes how it works. It began as the #331
+feature handoff against preparation commit `9058fa8935ae4c999293727c005031eec93114be`; the
+shared integration changes were supplied as
+[`patches/331-operator-integration.patch`](archive/patches/331-operator-integration.patch),
+now archived.
 
 ## Intent and receipts
 

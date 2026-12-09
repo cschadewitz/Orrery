@@ -14,7 +14,7 @@ experimental:
   claude-agent-sdk: true
 ```
 
-The desktop app's Config review shows the warning above and asks you to accept it before it
+The desktop app's Settings review shows the warning above and asks you to accept it before it
 saves a change that turns the feature on; choosing "Claude through the Claude Agent SDK" in first
 run shows it too and writes this opt-in for you. The daemon names the warning in its log when it
 starts with the feature on.
@@ -168,7 +168,7 @@ on a computer the driver runs on (not Windows). Finding it runs nothing: no vers
 sign-in check happens during setup, and setup offers no sign-in. A `claude` that is not signed in
 is refused when a session opens, with "run `claude auth login`" (#1131). The pick writes the
 agent `claude`, with `command: claude-agent-acp` or with `driver: claude-agent-sdk` and no
-command; change it or add others in Config.
+command; change it or add others in Settings.
 
 ## What Orrery checks before a session
 
@@ -454,7 +454,7 @@ Code's `resume`), with the same guarantees as `session/load` on the ACP route:
 
 ### Forks
 
-A session opened with `fork` branches an earlier session (#1140, experimental): Claude Code copies
+A session opened with `fork` branches an earlier session (#1140; the workflow step option is incubating, `ORRERY_INCUBATING=session-fork`): Claude Code copies
 that session's transcript under a new id Orrery chooses (`forkSession`), up to and including the
 transcript entry `fork.at` when one is named (`resumeSessionAt`). The source and each fork share
 the history up to that point and diverge after it; the source's own transcript is not changed.
@@ -611,13 +611,13 @@ and the agent's `defaultModel` work as they do for any agent; a model Claude Cod
 list is refused with the list. A model that takes effort levels also has an `effort` option
 (`default`, `low` … `max`); `default` leaves Claude Code's own choice, and switching to a model
 that does not take the chosen level goes back to `default`. A session starts on Claude Code's
-`default` model. Resuming a session is not there yet.
+`default` model. Resuming one is under [Resume and context recovery](#resume-and-context-recovery).
 
 ### Live controls and diagnostics (#1144)
 
-A running SDK session can be steered while it runs. ACP sessions do not offer this. The daemon
+A running SDK session can be steered while it runs. ACP sessions do not offer this; Codex app-server sessions do (#1181). The daemon
 offers it as `runs.liveSession` (the step's session, its controls and diagnostics; `runs.read`)
-and `runs.controlSession` (one control; `runs.control`, audited), protocol 2.70 on main (2.67 on the held branch). Only the daemon
+and `runs.controlSession` (one control; `runs.control`, audited), protocol 2.70. Only the daemon
 driving the run holds its sessions: for a step that has finished, waits, or runs in another
 process, there is no live session. Each control that took effect is written to the run's log as
 `agent.session.controlled`, with Orrery's line for it and the principal who asked (never a

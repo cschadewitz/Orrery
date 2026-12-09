@@ -1,5 +1,12 @@
 # MCP production preparation contract
 
+**Status: historical.** The ten `operator.*` mutations this contract prepared are now installed
+in the daemon (`packages/daemon/src/auth/operations.ts`) and tested in CI:
+`ci.yml` runs `packages/integrations/test/mcp-operator-production-*.test.ts` with
+`ORRERY_MCP_REQUIRE_PRODUCTION=1`, so a missing handler fails rather than skips. This page is
+the preparation contract as it stood before that; [MCP operator interface](mcp-operator.md)
+describes the current code.
+
 This preparation descends from integration commit b4bc23c97fba542a1cb3dcff6b0b0d241f430436. It adds validation schemas, exports, fixtures and this contract only. It installs no handler, grant, capability, transport or production adapter. Native86 fully passed at runtime-identical parent15d639a1; CI378 for the one-file readiness expectation correction remains pending at preparation time. The new observational read implementation still needs independent review. Actual-Cal acceptance remains unverified.
 
 ## Shared preparation contract

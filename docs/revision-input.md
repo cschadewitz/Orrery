@@ -2,7 +2,7 @@
 
 **Current reading, 7 October 2026:** protected revision, app controls and production
 operator composition are implemented on main. Reserved patches/checkpoint wiring
-below preserve the original handoff; do not reapply them. Current protocol is **2.0**,
+below preserve the original handoff; do not reapply them. Current protocol major is **2**,
 store epoch **`operator-journals-v4`**. See [operator integration](archive/runtime-operator-integration.md)
 and the [capability ledger](ROADMAP.md) for dated validation and current limits.
 

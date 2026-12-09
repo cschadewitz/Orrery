@@ -875,7 +875,7 @@ test:
   still be running, in which case nothing more runs on that session.
 - Each stream keeps at most 1 MiB. A secret value the run's sessions read is redacted before the
   output is stored.
-- Only the Codex app-server driver (`driver: codex-app-server`, held, #1189) runs one, with
+- Only the Codex app-server driver (`driver: codex-app-server`, experimental, #1189) runs one, with
   Codex's `command/exec` in the sandbox Orrery checked when the thread started. On any other agent,
   and on the exec gate route (`codexExecGate`, #1171), where `command/exec` would bypass Orrery's
   gate, the step fails with `NOT_SUPPORTED` before anything runs.
@@ -993,8 +993,8 @@ orrery remote enroll build-box --host-key SHA256:...    # plus --jump-host-key f
    workflows and see only its own runs. It is saved as `auth/remotes/<id>.<credential id>.token`,
    readable only by this user. Enrolling again reuses it while route and host keys are unchanged;
    `orrery remote enroll <id> --issue` replaces it. The ssh login must be able to run
-   `remotes[].serverCommand`: `orrery` for a desktop install; omitted, it is `orrery`, as before
-   0.8.1, which on Ubuntu Desktop is the screen reader.
+   `remotes[].serverCommand`: `orrery` for a 0.9.0 or later server. Omitted, it is `orca`, the <!-- rename-keep: the legacy default command -->
+   CLI's name before 0.9.0, which on Ubuntu Desktop is the screen reader, so always set it.
 3. **Checks.** Before saving, enrollment checks that the remote takes delegated runs and that the
    credential can start every delegated workflow. An issued credential must be scoped to exactly
    those workflows and its own runs; one that no longer fits is replaced.
@@ -1003,7 +1003,7 @@ orrery remote enroll build-box --host-key SHA256:...    # plus --jump-host-key f
    enrollment leaves the previous one in use.
 
 A workspace the desktop app set up in first-run refuses `orrery remote enroll`, because only the
-daemon the app launched may write it. Enroll there from the app's Config surface, under
+daemon the app launched may write it. Enroll there from the app's Settings surface, under
 **Remote daemons**: the app's daemon runs the same enrollment through `remotes.enroll`, with
 the same lock, checks and files ([#1206](https://github.com/cschadewitz/Orrery/issues/1206),
 [multi-machine setup 4](MULTI-MACHINE.md#4-a-parent-daemon-delegating-to-remote-daemons)).
@@ -1349,7 +1349,7 @@ nodes:
 ### Forking an earlier step's session
 
 An agent step can branch the agent session of an earlier step of the same run instead of
-starting with no history (#1140, held branch `feature/claude-agent-sdk`). It is incubating:
+starting with no history (#1140). It is incubating:
 the step is refused with `NOT_SUPPORTED` unless the daemon runs with
 `ORRERY_INCUBATING=session-fork`, until forks are verified against the real Claude Code. Use it to start a
 reviewer from the exact context a step began with, or to try a second approach from where a
@@ -1405,8 +1405,8 @@ nodes:
 
 ### Roles as subagents of a step's agent
 
-An agent step can hand its agent Orrery roles as subagents that run inside its own session (#1141,
-held branch `feature/claude-agent-sdk`), for lighter work that does not need a session of its own.
+An agent step can hand its agent Orrery roles as subagents that run inside its own session (#1141),
+for lighter work that does not need a session of its own.
 It is incubating: the step is refused with `NOT_SUPPORTED` unless the daemon runs with
 `ORRERY_INCUBATING=role-subagents`, until it is verified against the real Claude Code:
 
@@ -1502,6 +1502,7 @@ loads it.
 | `workflows/ai-sdlc.yaml` | plan → design → spec-gate → await-deps → build ⇄ test → review ⇄ build → deploy. High-risk specs stop at the gate; `await-deps` holds the build until build-phase dependencies are met; test and review loop back with bounded budgets. |
 | `workflows/program.yaml` | decompose → register → assess-risks → decide (a matrix per open decision) → schedule → plan-gate → dispatch → summarize. |
 | `workflows/plan-resume.yaml` | schedule → gate → dispatch with `scope: plan`. Picks up deferred work (`orrery plan dispatch`). |
+| `workflows/memory-consolidate.yaml` | Project memory consolidation (#1402; incubating flag `project-memory`, opt-in with `memory.consolidate.enabled`). Orrery starts it after a request ends; nobody starts it by hand. It proposes notes; the admission policy decides which become active. |
 
 **Which item workflow runs.** Neither shipped program pins it on `custom:plan-dispatch`. Both
 default `vars.itemWorkflow` to `ai-sdlc`, and `orrery submit` and `orrery plan dispatch` set it from

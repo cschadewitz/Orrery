@@ -1,7 +1,8 @@
 # Production MCP acceptance (#327)
 
-**Current main, 4 October 2026:** `94a02bd3f5421991f4a8b7a5c6f352151dc5fbbb`
-includes the production handlers and the 60-case compiled matrix below. Its
+**A dated record, as of 4 October 2026.** Commit `94a02bd3f5421991f4a8b7a5c6f352151dc5fbbb`
+added the production handlers and the 60-case compiled matrix below. CI now runs the matrix on
+Node 24 only, still with `ORRERY_MCP_REQUIRE_PRODUCTION=1`. That commit's
 [CI run](https://github.com/cschadewitz/Orrery/actions/runs/37163133592)
 passed on Node 22 and 24, with `ORRERY_MCP_REQUIRE_PRODUCTION=1` in both jobs;
 missing aliases therefore fail rather than skip. This is reference-client and
@@ -9,11 +10,11 @@ compiled-daemon evidence, not proof of the full actual-Cal or deployed-host
 acceptance. The first actual-Cal authenticated `discover_orrery` observation recorded
 in [#327](https://github.com/cschadewitz/Orrery/issues/327) used older
 agent-01 runtime `3702da5b38dc449280c2837366615de741e9c45c`; it does not
-validate this current-main binary on that host.
+validate that commit's binary on that host.
 
 The C-branch setup and #434 overlay described in the later historical sections
 are dated preparation evidence. They no longer describe the installation state of
-current main. The [evidence map](archive/runtime-operator-integration.md#current-main-evidence-map)
+main. The [evidence map](archive/runtime-operator-integration.md#current-main-evidence-map)
 separates code, compiled tests and deployed observations.
 
 The [7 October actual-Cal handoff](preparation/private-mcp-access/actual-cal-matrix.md)

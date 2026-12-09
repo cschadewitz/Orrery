@@ -554,7 +554,8 @@ leaves only an unreferenced blob.
   GitHub-hosted runner (`docs/performance/store-workloads/README.md`); the numbers
   above are from a cloud container.
 - Converting from the desktop app, which holds its workspaces' write fence; on
-  Windows once store format changes are allowed there (#947); a release check on
+  Windows, once a durable backup path for the conversion is proven (Windows carryover
+  shipped with #947, but conversion still refuses with `UNDURABLE`); a release check on
   macOS (the conversion runs there; the check runs on Linux).
 - Bringing writes a released Orrery made to the file store after a conversion into the
   new store; they are reported, not merged.

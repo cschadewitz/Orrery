@@ -1,7 +1,7 @@
 # Agent support
 
 What Orrery has checked about each agent product beyond the generic ACP session, by support
-level (#709, #710, #711, alongside #705's hook coverage page, `agent-hook-coverage.md`, once it lands):
+level (#709, #710, #711, alongside #705's hook coverage page, [agent-hook-coverage.md](agent-hook-coverage.md)):
 
 - **A, connectivity**: Orrery starts the agent from a pinned launch profile, opens a session,
   streams a turn, handles its errors and cancels it, and refuses launches it cannot vouch for.
@@ -21,8 +21,9 @@ Every entry says how it is known, as in the hook coverage page:
 To add any of these agents from the app, use **Connect an agent** on the Agents surface: its
 choices are the launch profiles on this page and in [agents/connect.md](agents/connect.md).
 
-Agent questions (ACP form elicitation, #1133) are offered only to agents on the generic ACP
-session, such as Claude and Codex. The agents below are not offered them and refuse
+Agent questions (ACP form elicitation, #1133) are offered to agents on the generic ACP session,
+such as Claude and Codex, and to the Claude Agent SDK and Codex app-server drivers. The agents
+below are not offered them and refuse
 `elicitation/create` as before: see [agent-questions.md](agent-questions.md).
 
 ## Support levels
@@ -188,7 +189,7 @@ isolated profile, and says exactly what is missing (`CONFIG_INVALID`, `problems`
 - No `mcpServers`: OpenCode registers a client's servers for every session in the process.
 
 A ready profile to copy is
-[`orrery.opencode.example.yaml`](preparation/opencode-acp-710/orrery.opencode.example.yaml), with
+[`orca.opencode.example.yaml`](preparation/opencode-acp-710/orca.opencode.example.yaml) (its comments still use the pre-0.9 name), with <!-- rename-keep: docs/preparation keeps its names -->
 [`opencode.isolated.json`](preparation/opencode-acp-710/opencode.isolated.json) beside it;
 [setup and preflight](preparation/opencode-acp-710/setup-preflight.md) has the operator steps,
 including verifying the binary against the pinned npm integrity rather than trusting the npm

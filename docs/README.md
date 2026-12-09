@@ -29,8 +29,14 @@ the [archive](archive/README.md).
 | [Agent support](agent-support.md) | see which agents, versions and platforms are supported and how far each is tested |
 | [Agent hook coverage](agent-hook-coverage.md) | see which agents expose native tool hooks |
 | [Hook telemetry](hook-telemetry.md) | turn on, export and delete per-agent tool-call records |
+| [Connect an agent](agents/connect.md) | add an agent from the app in four steps |
 | [Cline](agents/cline.md), [Copilot CLI](agents/copilot-cli.md) | set up these agents |
-| [Running across machines](MULTI-MACHINE.md) | run agents over SSH, watch several daemons, delegate steps to remote daemons |
+| [Claude Agent SDK](agents/claude-agent-sdk.md) | run Claude through the Claude Agent SDK (experimental) |
+| [Codex app-server](agents/codex-app-server.md) | run Codex through its app-server (experimental) |
+| [Agent questions](agent-questions.md) | answer a question an agent asks mid-turn |
+| [Plain-language rules](plain-language-rules.md) | write permission rules as sentences and set up the rule judge |
+| [Project memory](PROJECT-MEMORY.md) | let Orrery remember facts across runs (incubating) |
+| [Running across machines](MULTI-MACHINE.md) | run agents over SSH, watch several daemons, delegate steps to remote daemons, and grow a pool over your tailnet (experimental) |
 | [Real-agent test](REAL-AGENT-TEST.md) | run a workflow against real agents |
 
 ## Daemon, clients and safety
@@ -42,7 +48,7 @@ the [archive](archive/README.md).
 | [Daemon connections](daemon-connection.md) | understand how the app picks a daemon and keeps targets apart |
 | [Configuration generations](configuration-generations.md) | save, activate and restore configuration |
 | [Request submission](request-submission.md) | understand Request and direct launch, and what each step promises |
-| [Admission retry](admission-retry.md) | retry a launch safely after a lost response |
+| [Admission retry](admission-retry.md), [retention](admission-retry-retention.md) | retry a launch safely after a lost response, and reclaim or compact old retry records |
 | [Live input continuity](live-input-continuity.md) | understand when a live permission ask survives |
 | [Revision input](revision-input.md) | send a person's correction into a running step |
 | [Secret use authority](secret-use-authority.md) | understand how agents are allowed to use secrets |
@@ -85,7 +91,6 @@ the [archive](archive/README.md).
 | --- | --- |
 | [UI rules](design/RULES.md) | follow the binding UI rules |
 | [Design system](design/README.md) | understand the brand, tokens and surface specs |
-| [Plain-language rules](plain-language-rules.md) | write in the house voice |
 | [ADRs](adr/) | read settled architecture decisions |
 
 ## Preparation packets still in use

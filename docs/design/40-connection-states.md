@@ -20,7 +20,7 @@ answers no `config.set` at all.
 
 | Surface | Control | Absent when | Present and disabled when |
 | --- | --- | --- | --- |
-| **Config** | the save bar (Validate, Save, Discard) | file mode, a `--read-only` daemon, or a daemon whose `hello.methods` has no `config.set` — and the form goes read-only with it | reconnecting, disconnected, version mismatch: the bar stays, the change count stays, and both buttons carry `writability()`'s reason |
+| **Settings** | the save bar (Validate, Save, Discard) | file mode, a `--read-only` daemon, or a daemon whose `hello.methods` has no `config.set` — and the form goes read-only with it | reconnecting, disconnected, version mismatch: the bar stays, the change count stays, and both buttons carry `writability()`'s reason |
 | **Agents** | Release, on a claim | file mode, or no `claims.release` in `hello.methods` | — (a claim the daemon would refuse is disabled with that refusal on it) |
 
 ## Reconnecting
