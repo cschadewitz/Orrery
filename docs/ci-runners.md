@@ -66,7 +66,7 @@ Typed lint (`pnpm run lint`) builds one TypeScript program from the root `tsconf
 and every ESLint thread builds its own copy of it. Memory therefore grows with the thread
 count. Splitting files into separate runs does not reduce it, because each run builds the
 whole program. Measured with `NODE_OPTIONS=--max-old-space-size=4608`, the value `ci.yml`
-and `release-publish.yml` use (#1132):
+and `release-publish.yml` used until December 2026 (#1132):
 
 | Threads | Peak RSS | Lint wall time |
 | --- | --- | --- |
@@ -77,6 +77,12 @@ The live heap after a full collection is about 3.9 GB, and the 4608 MB cap leave
 700 MB above it. The Claude Agent SDK and MCP SDK types added about 200 MB. At 6144 MB the
 live heap is the same, but V8 collects later: 3 threads peak at 12.3 GiB and finish about
 14 s sooner. At 4096 MB, lint runs out of heap.
+
+By December 2026 a single-threaded run (GitHub-hosted runners, which leave
+`ESLINT_CONCURRENCY` unset, and the release check) outgrew 4608 MB: the heap reached about
+4.4 GB and V8 aborted. `ci.yml`, `release-publish.yml` and `rename-preview.yml` now use
+6144 MB. A single-threaded run at 6144 MB peaks at about 5.5 GiB RSS, and 3 threads stay
+near the 12.3 GiB measured above.
 
 The runners have a 16 GiB memory limit and set `ESLINT_CONCURRENCY=3`. `tools/lint.js`
 budgets `THREAD_BYTES` (4 GiB) per thread plus a 1 GiB reserve, so 16 GiB fits 3 threads
