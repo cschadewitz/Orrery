@@ -18,6 +18,8 @@ orrery-desktop                                    # or open Orrery from the app 
 To remove it: `sudo apt remove orrery-desktop`. Your settings and workspaces stay where they are.
 
 Installing over ORCA 0.8 (package `orca-desktop`) replaces it, and your settings are kept. <!-- rename-keep: the v0.8 name and package -->
+Saved remote-daemon credentials may need to be entered again, because the keyring entry is named
+after the app ([Renaming from ORCA](UPDATING.md#renaming-from-orca)).
 
 The package and its command are both `orrery-desktop`.
 <!-- rename-keep-start: these lines are about the GNOME screen reader, whose name really is orca -->
@@ -84,6 +86,12 @@ sudo apt remove orrery-desktop
 sudo apt install ./ORCA-0.8.x-linux-amd64.deb
 ```
 <!-- rename-keep-end -->
+
+Removing and installing a `.deb` rolls back the application only, never a store. An older release
+opens a store only in a format it supports: if the newer version has already carried the store
+forward or converted it, the older one refuses it. Recover the store as
+[Stores across versions](UPDATING.md#stores-across-versions) describes, from the backup taken
+before the upgrade; do not treat `apt` as undoing the store.
 
 ## Why the package, and not the archive
 
