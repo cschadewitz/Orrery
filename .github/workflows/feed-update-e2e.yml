@@ -73,6 +73,9 @@ jobs:
           - arch: x64
             runner: windows-latest
             mode: supervised
+          - arch: arm64
+            runner: windows-11-arm
+            mode: supervised
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:

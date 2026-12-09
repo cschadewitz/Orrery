@@ -185,7 +185,7 @@ closed *probation start* on its first launch.
   supervisor that is itself killed all leave no record, so the update stays unproven; the
   native cases (`windows-update-supervisor.yml`) check each, with its acknowledgement. The
   stand-in installer there proves process outcomes only. `feed-update-e2e.yml`'s `supervised`
-  job runs the supervisor over N+1's real (unsigned) NSIS installer on top of installed N and
+  jobs (x64 and arm64) run the supervisor over N+1's real (unsigned) NSIS installer on top of installed N and
   checks, at the observed exit 0 and nothing later, that Windows reports N+1, no installer
   process is left and the install directory is exactly N+1's files. Before a completion record
   may promote anything, the exact signed NSIS update must show the same. The installer is per-user, so there is no
