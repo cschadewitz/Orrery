@@ -95,13 +95,30 @@ const hasPython = (() => {
 })();
 
 describe("Windows format carryover into a pre-boot backup slot (#910)", () => {
-  it("stays refused on Windows unless switched on, touching nothing", async () => {
-    expect(WINDOWS_STORE_CARRYOVER).toBe(false);
+  it("is on by default since the power-cut test (#947), and carries after a restart", async () => {
+    expect(WINDOWS_STORE_CARRYOVER).toBe(true);
+    const dir = await store();
+    await legacy(dir);
+    const shipped = { appVersion: "0.8.0", platform: "win32" as const, privacy: posixPrivateCopy };
+    await expect(carryStoreForward(dir, { ...shipped, bootId: first })).rejects.toMatchObject({ reason: "UNDURABLE" });
+    await expect(carryStoreForward(dir, { ...shipped, bootId: restarted })).resolves.toMatchObject({
+      status: "carried",
+      backup: slot(dir, 0),
+    });
+  });
+
+  it("switched off, stays refused on Windows, touching nothing", async () => {
     const dir = await store();
     await legacy(dir);
     const before = await contents(dir);
     await expect(
-      carryStoreForward(dir, { appVersion: "0.8.0", platform: "win32", privacy: posixPrivateCopy, bootId: restarted }),
+      carryStoreForward(dir, {
+        appVersion: "0.8.0",
+        platform: "win32",
+        privacy: posixPrivateCopy,
+        windowsCarryover: false,
+        bootId: restarted,
+      }),
     ).rejects.toMatchObject({ reason: "UNDURABLE", message: expect.stringContaining("does not yet change") });
     expect(await contents(dir)).toEqual(before);
     await expect(readdir(join(dir, STORE_FORMAT_BACKUP_DIR))).rejects.toMatchObject({ code: "ENOENT" });

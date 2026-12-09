@@ -1079,12 +1079,14 @@ and refuses, leaving the old format in charge, if any step fails:
   backup into its place, start the older release (not on Windows; see below). Later work is not in
   the backup.
 
-#### Windows carryover is off (#910)
+#### Windows carryover (#910)
 
-Every Windows carryover is refused (`UNDURABLE`) and the store stays on its previous format, until
-an automated power-cut test on NTFS (#947) proves the design. The design is built and tested with
-`WINDOWS_STORE_CARRYOVER` in `packages/store/src/store-format.ts` switched on; enabling it is a
-one-line change made with that proof.
+Windows carries a store forward since the automated power-cut test on NTFS (#947) found the
+design below intact in every state it replayed (every flush point, plus sampled cuts and torn
+writes between flushes; not every possible write order): `WINDOWS_STORE_CARRYOVER` in `packages/store/src/store-format.ts` is on. Releases
+before that refuse every Windows carryover (`UNDURABLE`) and leave the store on its previous
+format. Switching a store to SQLite or back is a separate change of format and stays refused on
+Windows (`UNDURABLE`).
 
 Windows documents no way for an unelevated program to order directory-entry writes, so the POSIX
 order cannot be shown to survive power loss. It does document that `FlushFileBuffers` reaches the
@@ -1110,7 +1112,7 @@ one ZIP written into a slot that survived a restart:
    records refuse (`INTERRUPTED`).
 
 - **There is no supported restore of a Windows slot archive.** Extracting it does not restore the
-  owner-only access on the execution key and private records. Restore comes with #947.
+  owner-only access on the execution key and private records.
 - **Private copies.** Every backup and read-copy directory is created with an owner-only protected
   DACL, and every copied file and directory is checked owner-only and owned by the user before
   publishing (`BACKUPS_UNSAFE`). Files are created new, never copied with their source's security.
@@ -1118,6 +1120,12 @@ one ZIP written into a slot that survived a restart:
   refuses, fresh slots refuse, the next `BootId` carries, the archive finishes after the marker is
   deleted, and `Expand-Archive` reads it (a format check, not a restore). It stands in for a
   restart; it does not cut power.
+- **The power-cut test** (`.github/workflows/windows-power-cut.yml`, `tools/power-cut/README.md`)
+  does: a Windows Server VM under QEMU/KVM carries a store forward with every write to its data
+  disk logged, through one real cold restart. The disk is replayed to every flush point, to random
+  cuts between flushes and to torn writes, and Windows checks each state after replaying its NTFS
+  journal: the old format still in charge, or the conversion finished or refused (`INTERRUPTED`)
+  from an intact slot archive. It runs on pull requests that touch this code and weekly on `main`.
 
 #### Automatic carryover after a desktop update
 

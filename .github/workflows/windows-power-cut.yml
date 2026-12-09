@@ -1,5 +1,5 @@
-# The Windows power-cut test (#947): proves that Windows store format carryover survives a real
-# power cut on NTFS, in every order Windows may leave its writes on disk. A Windows Server 2025
+# The Windows power-cut test (#947): checks that Windows store format carryover survives a power
+# cut on NTFS, at every flush point and at sampled states between flushes. A Windows Server 2025
 # evaluation VM runs under QEMU/KVM on a GitHub-hosted Ubuntu runner, with the store on its own
 # data disk whose every write and flush is logged; the disk is then replayed to every flush point
 # and to random cuts between flushes, and each state is mounted by Windows (which replays its NTFS

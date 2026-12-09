@@ -1,8 +1,12 @@
 # Windows power-cut test (#947)
 
-Proves that Windows store format carryover (#910) survives a power cut on NTFS, in every order
-Windows may leave its writes on disk. `WINDOWS_STORE_CARRYOVER` in
-`packages/store/src/store-format.ts` stays off until this passes and review agrees.
+Checks that Windows store format carryover (#910) survives a power cut on NTFS: at every flush
+point of the carryover's writes, and at sampled states between flushes (random subsets of the
+unflushed writes, 4 KiB tears and the fixed `torn@` states). It is not an exhaustive search of
+every order Windows may write in. Each run reports the phases it observed separately from those
+the harness can generate. `WINDOWS_STORE_CARRYOVER` in
+`packages/store/src/store-format.ts` was switched on once this passed on `main`; the probe runs
+with it on explicitly, so a run still tests the design if it is ever switched off again.
 
 It runs unattended in `.github/workflows/windows-power-cut.yml` on GitHub-hosted runners (public
 repository: no cost):
