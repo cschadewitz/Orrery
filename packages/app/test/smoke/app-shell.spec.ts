@@ -274,6 +274,11 @@ test("the window comes up on the built renderer with a bridge in it", async () =
     "firstRun",
     "guidedLaunch",
     "hello",
+    // #492's Machines "Resources" panel: one read of the focused daemon's advisory host snapshot
+    // through `operator.hostResources`. It takes only the daemon's own read parameters, carries
+    // no credential, and the daemon lists it only for a credential holding `host.telemetry.read`.
+    // Added in #1753 without being recorded here; recorded with the 0.9.0-rc.2 rehearsal.
+    "hostResources",
     "inputs",
     // #905's "Restart to finish update" for the `.deb`: read, subscribe, and a restart that
     // carries no argument. Main alone decides the target, from dpkg and the package checksum.
