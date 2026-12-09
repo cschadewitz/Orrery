@@ -320,7 +320,14 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
       // After the guest's fields, so the guest cannot set it.
       ...(judge ? { expectedAcked } : {}),
     });
-    if (result.failures?.length) {
+    // judge-budget: a ledger file the guest could not read (neither bytes nor absence) gives no proof; scan the volume
+    // to tell a file system the replay model broke from a ledger the product left wrong.
+    const unreadable =
+      judge &&
+      [result.ledger?.before, result.ledger?.after]
+        .flatMap((e) => [e?.budget, e?.anchor])
+        .some((v) => typeof v === "string" && v.startsWith("error:") && v !== "error:ENOENT");
+    if (result.failures?.length || unreadable) {
       // Is the volume itself consistent? An online scan (no repair) tells a file system the replay
       // model broke from a store the product left wrong.
       const scan = await ssh.ps(
@@ -330,7 +337,12 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
       );
       result.volumeScan = `${scan.stdout}${scan.stderr}`.trim();
       results.at(-1).volumeScan = result.volumeScan;
-      log(`FAIL ${state.name}`, result.failures, result.diagnostics ?? [], result.volumeScan);
+      log(
+        `${result.failures?.length ? "FAIL" : "UNREADABLE"} ${state.name}`,
+        result.failures ?? [],
+        result.diagnostics ?? [],
+        result.volumeScan,
+      );
       await vm.shoot(`fail-${i}`);
     }
     report.results = results;
@@ -463,7 +475,20 @@ function finishJudge() {
     `- Refused (safe): ${receipt.refused.length} states${receipt.refused.length ? ` (${receipt.refused.map((r) => `${r.state} ${r.outcome} after ${r.acked}`).join("; ")})` : ""}.`,
     "",
     ...(receipt.missing.length ? [`**Not reached:** ${receipt.missing.join("; ")}.`, ""] : []),
-    ...(receipt.unproved.length ? [`**No proof from:** ${receipt.unproved.slice(0, 20).join(", ")}.`, ""] : []),
+    ...(receipt.unproved.length
+      ? [
+          `**No proof from:** ${receipt.unproved.slice(0, 20).join(", ")}.`,
+          "",
+          ...results
+            .filter((r) => r.volumeScan && receipt.unproved.includes(r.state))
+            .slice(0, 10)
+            .map(
+              (r) =>
+                `- \`${r.state}\` ledger ${JSON.stringify(r.ledger)}; volume scan: ${r.volumeScan.replace(/\s+/g, " ")}`,
+            ),
+          "",
+        ]
+      : []),
     ...(report.incomplete ? [`**Incomplete:** ${report.incomplete}.`, ""] : []),
     ...failed.slice(0, 20).map((r) => `- FAIL \`${r.state}\`: ${r.failures.join("; ")}`),
   ];

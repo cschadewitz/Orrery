@@ -297,7 +297,7 @@ jobs:
           set -euo pipefail
           node tools/power-cut/run.mjs --payload judge-budget --image /mnt/power-cut-image \
             --probe /mnt/power-cut-work/probe --work /mnt/power-cut-work/run --cuts "$CUTS" \
-            --reservations 16 --max-flush-points 120 ${SEED:+--seed "$SEED"}
+            --reservations 16 --max-flush-points 120 --budget-minutes 120 ${SEED:+--seed "$SEED"}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
