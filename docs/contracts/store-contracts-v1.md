@@ -8,8 +8,9 @@ capability matrix it declares.
 
 This contract changes **nothing on disk**. Every file the store writes keeps its
 name, layout and content; the store format epoch (`store-format.ts`, #566) is not
-touched, and any future format change still waits for the updater write fence
-(#897).
+touched. A later format change goes through store format carryover
+(`orrery store carry-forward`, and automatic carryover after a desktop update since #897; see
+[Store format carryover](../UPDATING.md#store-format-carryover)).
 
 ## Versioning
 

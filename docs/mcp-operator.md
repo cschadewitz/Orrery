@@ -1,14 +1,14 @@
 # Orrery MCP operator interface (#327)
 
-**Current main, 4 October 2026:** commit `94a02bd3f5421991f4a8b7a5c6f352151dc5fbbb`
-mounts the authenticated MCP reads and ten mutation/receipt aliases. `orrery mcp` provides
-stdio; `createOperatorHttpHandler` provides the authenticated Streamable HTTP reference
-handler. The compiled production matrix runs with required mounts in CI on Node 24.
-See the [current evidence map](archive/runtime-operator-integration.md#current-main-evidence-map)
+The daemon mounts the authenticated MCP reads and ten mutation/receipt aliases (since
+`94a02bd`, 4 October 2026). `orrery mcp` provides stdio; `createOperatorHttpHandler` provides
+the authenticated Streamable HTTP reference handler. The compiled production matrix runs with
+required mounts in CI on Node 24 (`ORRERY_MCP_REQUIRE_PRODUCTION=1`).
+See the [evidence map](archive/runtime-operator-integration.md#current-main-evidence-map)
 and [production matrix](mcp-operator-production-acceptance.md). The earlier A/B/C
 handoff and unapplied patch descriptions are historical design evidence, not
-instructions for integrating current main. #327 remains open for the remaining
-acceptance in [the issue](https://github.com/cschadewitz/Orrery/issues/327).
+instructions for integrating the code. The work was tracked in
+[#327](https://github.com/cschadewitz/Orrery/issues/327).
 
 ### Trusted projection mount
 
@@ -93,10 +93,10 @@ are created per HTTP request so MCP session identifiers cannot retain another ca
 identity. Remote HTTP errors do not include credential or backend diagnostic text.
 
 The reference client uses `StreamableHTTPClientTransport` from
-`@modelcontextprotocol/client` 2.2.0 with `requestInit.headers.Authorization`. The server SDK
-is pinned to 2.3.0; this follows the [official SDK serving API](https://ts.sdk.modelcontextprotocol.io/v2/).
-The server and HTTP handler are constructed afresh for each request, as required by 2.3.0's
-refusal of reconnecting an active server or reusing a stateless transport. Repeated requests
+`@modelcontextprotocol/client` 2.4.0 with `requestInit.headers.Authorization`. The server SDK
+is pinned to 2.4.0; this follows the [official SDK serving API](https://ts.sdk.modelcontextprotocol.io/v2/).
+The server and HTTP handler are constructed afresh for each request, because the SDK (since
+2.3.0) refuses to reconnect an active server or reuse a stateless transport. Repeated requests
 and concurrent clients retain their own bearer-bound backend; no shared session holds authority.
 The tests exercise the SDK's real Fetch handler, reference HTTP client, stdio framing, and
 a real token-authenticated loopback daemon. They do **not** demonstrate TLS termination,
@@ -303,7 +303,8 @@ deployment acceptance remain open.
 
 ## Historical A-branch verification (3 October 2026)
 
-Use Node 22 or 24 and the frozen lockfile. Keep the mount patch unapplied on A's branch.
+A dated record. It used Node 22 or 24; Node 22 is retired and CI runs Node 24 only. Keep the
+mount patch unapplied on A's branch.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts

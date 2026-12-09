@@ -1,9 +1,9 @@
 # Connect an agent
 
 The Agents surface's **Connect an agent** (also in the command palette, and beside "Add agents
-entry" in Config's form) adds an agent in four steps: choose it, check that its command is
+entry" in Settings' form) adds an agent in four steps: choose it, check that its command is
 installed and sign it in, pick its roles and an optional default model, then save and
-test. It writes the same `agents:` entry you would write by hand, through Config's own validate,
+test. It writes the same `agents:` entry you would write by hand, through Settings' own validate,
 save and apply, restarts the daemon when the change needs it, and runs **Test connection**.
 Cancelling before the last step writes nothing.
 

@@ -1,6 +1,6 @@
 # ADR 0011: SQLite is the durable metadata store; graph and key-value stores deferred
 
-- Status: Proposed (#341). Settles SQLite as the store and defers both alternatives on measured
+- Status: Accepted (#341, closed as completed). Settles SQLite as the store and defers both alternatives on measured
   SQLite headroom. It does **not** compare equivalent graph and key-value prototypes against
   budgets recorded beforehand; the project owner accepted that narrower criterion for #341 (see
   "What this does not show").

@@ -1,6 +1,6 @@
 # Request submission and recovery (#329)
 
-**Current reading, 7 October 2026:** the combined runtime is protocol **2.0**,
+**Current reading, 7 October 2026:** the combined runtime is protocol major **2**,
 store epoch **`operator-journals-v4`**. Later [MCP composition](mcp-operator.md)
 uses this shared service; “no MCP transport here” and protocol 1.10 below refer
 to this feature's original scope/checkpoint. See [retry receipts](admission-retry.md)

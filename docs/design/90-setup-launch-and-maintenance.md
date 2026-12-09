@@ -12,7 +12,7 @@ matter most here:
 - **Rule 12, never invent data.** A disabled capability says it is disabled; it never
   pretends to collect, verify or activate.
 - **Rule 17, confirm only what has no way back.** Review comes before any write.
-- **A refusal never costs a draft** (`60-implementation.md`, Config surface). Typed text
+- **A refusal never costs a draft** (`60-implementation.md`, Settings surface). Typed text
   survives navigation, refusal and lost acknowledgement.
 
 ## Guided launch
@@ -29,7 +29,7 @@ then a **Launch preview**, then a **Permission review**, and only then the send.
 an explicit value or omitted. An invalid typed value is held as typed and blocks the preview
 with a reason.
 
-The draft lives in `launch-context.tsx`, above surface navigation. Leaving Config or pressing
+The draft lives in `launch-context.tsx`, above surface navigation. Leaving Settings or pressing
 `Esc` keeps the session, and an unsent or pending launch counts as an unsaved draft for the
 update control. A launch whose acknowledgement was lost keeps its original intent: the screen
 says "The launch intent is retained" and offers to restore that exact launch, never a new one
@@ -39,9 +39,9 @@ table.
 ## First-run project setup
 
 **Where:** `first-run/first-run-section.tsx`, labelled **Dedicated project setup**. It is the
-first section on Config, open, until setup is done: on a fresh install, after a save nobody
+first section on Settings, open, until setup is done: on a fresh install, after a save nobody
 bound for reopening, and during a recovery. Once the workspace it prepared verifies (or the app
-is attached to a daemon somebody else started) and Config reads a configuration, it moves after
+is attached to a daemon somebody else started) and Settings reads a configuration, it moves after
 the settings form, folded to its heading and a **Show project setup** button (#1356). It opens by
 itself while a step, a recovery or the last action's outcome wants the person.
 
@@ -78,8 +78,8 @@ operating system or Git failure is named by its code and never shown as text.
 
 ## Local diagnostics
 
-**Where:** `diagnostics/diagnostics-section.tsx`, drawn on Config only in a build that can
-collect diagnostics (`DIAGNOSTICS_PRODUCTION_ENABLED`). While capture is unavailable Config
+**Where:** `diagnostics/diagnostics-section.tsx`, drawn on Settings only in a build that can
+collect diagnostics (`DIAGNOSTICS_PRODUCTION_ENABLED`). While capture is unavailable Settings
 shows no diagnostics section at all (#1356); nothing else about diagnostics changes.
 
 Local diagnostics is an on/off setting, a lookback (one to fifteen minutes, five by default)

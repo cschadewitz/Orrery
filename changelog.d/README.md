@@ -56,6 +56,13 @@ journal, artifact index or config schema can break a store someone already has. 
 no `store` fragment says "No change.", which is a claim. Write the fragment when that claim would
 be false. See [Releasing](../docs/RELEASING.md).
 
+## Work behind an incubating flag
+
+Fragments for work behind an incubating feature flag go in `changelog.d/incubating/<flag>/`, one
+folder per flag, named as usual. A release never renders or deletes them. When the flag is
+promoted, `node tools/release.js promote <flag>` moves them up into `changelog.d/` for the
+promotion pull request. See [Workstreams](../docs/WORKSTREAMS.md).
+
 ## The check
 
 `.github/workflows/changelog.yml` runs only when dispatched by hand. Dispatch **Changelog** with
@@ -70,9 +77,10 @@ again after changing a label. A note, or a reason for none, is still required.
 
 ```bash
 node tools/release.js notes --unreleased   # show what is pending, rendered
-node tools/release.js prepare 0.4.0        # render into CHANGELOG.md and delete the fragments
+node tools/release.js prepare 0.4.0        # render into CHANGELOG.md; a final deletes the fragments
 ```
 
 `prepare` renders the sections in the table's order, leaves out empty ones (except `store`) and
-groups each by prefix. The deleted fragments land in the `release: vX.Y.Z` pull request, whose
-body is the rendered section.
+groups each by prefix. A final deletes the fragments it rendered, and the deletions land in the
+`release: vX.Y.Z` pull request, whose body is the rendered section. A release candidate keeps them,
+so the final renders them again.

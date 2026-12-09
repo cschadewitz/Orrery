@@ -32,7 +32,7 @@ When the app asks you about a call the judge looked at, the card shows what the 
 
 ## Setting it up
 
-The judge is off for a session until all five of these are in place. The Config surface's "Plain-language rule judge" checklist shows which are done.
+The judge is off for a session until all five of these are in place. The Settings surface's "Plain-language rule judge" checklist shows which are done.
 
 1. **Configure the judge** in `orrery.config.yaml`:
 

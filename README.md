@@ -20,7 +20,11 @@ sub-workflows and human gates.
 
 An agent is anything that speaks the [Agent Client Protocol (ACP)](https://agentclientprotocol.com),
 such as Claude Code, Codex, Gemini CLI or OpenCode. It can run locally or on another machine
-over SSH. Orrery can also act as an ACP agent itself, so GitKraken Kepler, Zed or any ACP client
+over SSH. Claude and Codex can also run through the
+[Claude Agent SDK](docs/agents/claude-agent-sdk.md) or the
+[Codex app-server](docs/agents/codex-app-server.md) instead of ACP. Both drivers are experimental
+and off by default, and Anthropic has not officially approved the Claude one: turning it on is at
+your own risk. Orrery can also act as an ACP agent itself, so GitKraken Kepler, Zed or any ACP client
 can drive it. T3 Code is not an ACP client, so the T3 Code integration does not work yet
 ([INTEGRATIONS](docs/INTEGRATIONS.md)).
 
@@ -107,12 +111,13 @@ elsewhere, set `ORRERY_DAEMON_URL`. **File ▸ Open a store…** opens a workspa
 
 | Surface | What you do there |
 | --- | --- |
-| Attention | Answer a gate or a permission ask. |
-| Runs | Run tree, event timeline, step detail, artifacts. |
+| Attention | Answer a gate, a permission ask or an agent's question. |
+| Runs | Launch work, run tree, event timeline, step detail, artifacts. |
 | Plan | The schedule with the scheduler's reasons, requests, journal, dependency graph, risk matrix and decision matrix. |
-| Agents | Health cards, and each agent's permission policy. |
-| Config | `orrery.config.yaml` as a form beside the raw file, with the permission sidecar as a second document. |
-| Workflows | Viewer, drafts, visual editor, validation and publishing. |
+| Workflows | Viewer, drafts, visual editor, validation and publishing; prompt templates on the Prompts tab. |
+| Agents | Health cards with Test connection, Connect an agent, and each agent's permissions (Agents › Permissions). |
+| Settings | `orrery.config.yaml` as a short form (Edit YAML under Advanced), the permission sidecar, and the app's own preferences. |
+| Machines | Every daemon you watch side by side, with pools and host resources. Writes go to the focused one. |
 
 The command palette (answer, cancel, resume, start a run, waive, decide, reopen, update a
 risk, release a claim) works across them.
@@ -157,7 +162,7 @@ See [PLANNING](docs/PLANNING.md).
 | --- | --- |
 | `packages/core` | Domain model, event schema and reducer, planning algorithms, expression language, template renderer, config schema. No transports or process spawning. |
 | `packages/store` | Persistence: event log, content-addressed artifact store, document and plan stores, journal, claim store. |
-| `packages/agents` | Hosts (local, SSH), ACP client sessions, permission policies. |
+| `packages/agents` | Hosts (local, SSH), ACP client sessions, the Claude Agent SDK and Codex app-server drivers, permission policies. |
 | `packages/engine` | The orchestrator, node executors, program service, `PlanService` and plan nodes, workspace providers, plugin API. |
 | `packages/integrations` | Orrery as an ACP agent, Kepler task awareness, T3 Code adapter (groundwork), the `custom:jev-eval` plugin (proof of concept). |
 | `packages/cli` | The `orrery` command line and config bootstrap. |
@@ -167,7 +172,7 @@ See [PLANNING](docs/PLANNING.md).
 | `packages/design` | The design system as code: tokens, generator, CSS component layer, contrast tests. |
 | `packages/testing` | A scripted ACP agent for tests and the demo. |
 | `packages/maintenance-mcp` | A read-only maintenance contract. Not an active host-management service. |
-| `workflows/` | Shipped workflows: `ai-sdlc.yaml`, `program.yaml`, `plan-resume.yaml`. |
+| `workflows/` | Shipped workflows: `ai-sdlc.yaml`, `program.yaml`, `plan-resume.yaml`, and `memory-consolidate.yaml` for project memory (incubating). |
 | `templates/` | Prompt templates per SDLC stage and program step, plus the `strict` pack. |
 | `docs/` | All documentation. Start at the [index](docs/README.md). |
 

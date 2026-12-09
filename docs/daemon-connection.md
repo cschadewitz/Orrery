@@ -16,7 +16,7 @@ for the remaining combined validation gates.
 ## Connecting
 
 **File ▸ Connect to a daemon…**, the status-bar action, and
-Config's connection header open the same dialog. Choose a saved SSH profile (below),
+Settings' connection header open the same dialog. Choose a saved SSH profile (below),
 or enter a URL such as the local end of an SSH tunnel you run yourself,
 `http://127.0.0.1:6722`. A successful authenticated
 `hello` must advertise read and subscription capabilities before the app changes
@@ -26,7 +26,7 @@ Dialog probe errors are shown inline, with authentication required, invalid/revo
 access refusal, protocol mismatch and unreachability distinguished.
 
 Precedence at launch is **ORRERY_DAEMON_URL > saved endpoint or SSH profile > bundled daemon >
-development loopback fallback**. Config and the dialog show the source. An explicit
+development loopback fallback**. Settings and the dialog show the source. An explicit
 environment override disables both connection changes and **Use the bundled
 daemon**; unset it and restart to enable these actions. After **Open a store…**,
 the read-only store banner's **Connect to a daemon** action returns to the exact

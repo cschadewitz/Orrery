@@ -31,7 +31,7 @@ not even a space, which is why `type.families` can put them in front of Plex wit
 metrics ever touching text. `build-fonts.js` fails the build if either one leaks a text
 codepoint, and fails if `semantics.json` grows a glyph no bundled face carries.
 
-Two families are needed because no single OFL face covers all twenty-one: Noto Sans Symbols 2
+Two families are needed because no single OFL face covers all twenty-two: Noto Sans Symbols 2
 has everything but ⊘ and ⊓ (Mathematical Operators is not in its coverage), and Noto Sans Math
 has those two.
 

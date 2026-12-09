@@ -52,7 +52,7 @@ neighbour or the region the control belonged to:
   file order (the previous one when it was the last; after an edge, the node it left from) and
   focus goes to the canvas, whose active descendant names it.
 - **A save bar leaves** because Save or Discard emptied the draft: focus goes to what the
-  draft was editing — the policy panel's written grants, the Config form's first section or the
+  draft was editing — the policy panel's written grants, the Settings form's first section or the
   raw YAML.
 - **An armed row disarms** (Keep, `Esc`): focus goes back to the control that armed it.
 
@@ -64,7 +64,7 @@ the meantime stays where they put it.
 | Scope | Key | Action |
 | --- | --- | --- |
 | Global | `⌘K` | Command palette |
-| Global | `⌘1`–`⌘7` | Attention, Runs, Plan, Workflows, Agents, Config, Machines |
+| Global | `⌘1`–`⌘7` | Attention, Runs, Plan, Workflows, Agents, Settings, Machines |
 | Global | `⌘\` | Toggle the docked panel |
 | Global | `⌘⇧D` | Toggle density on the focused surface |
 | Global | `⌘⇧L` | Cycle theme: system, light, dark |
@@ -97,7 +97,7 @@ the meantime stays where they put it.
 | Plan graph | `+` / `-` / `0` | Zoom in, zoom out, back to rest (100%, no pan) |
 | Plan graph | `⇧↑` `⇧↓` `⇧←` `⇧→` | Pan |
 | Panel | `[` / `]` | Previous / next artifact version |
-| Config | `⌘S` | Save the configuration draft |
+| Settings | `⌘S` | Save the configuration draft |
 | Anywhere | `Esc` | Close the topmost transient layer, never lose an unsent draft |
 
 The two Plan rows are one screen with two lists on it (#170), and the second list is why
@@ -239,7 +239,7 @@ changes, the check named beside it is the thing that has to change with it.
 | Resizing a pane | `renderer/test/pane-splitter.test.tsx` — the separator's role, range and arrow keys, the restore, and which boundaries the app offers at which width; `renderer/test/panes.test.ts` for the clamp. The real drag and the real cursor are `test/smoke/app-shell.spec.ts`, in an Electron window |
 | Screen readers and live regions | `a11y-sweep.test.tsx` — exactly one polite announcer across all surfaces, assertive cards, the output pane's `role="log"` with `aria-live="off"`; `renderer/test/announcements.test.ts` covers what the announcer says and, as much, what it stays silent about |
 | Reduced motion and preferences | The `prefers-reduced-motion` and `prefers-contrast: more` blocks in `components.css`. No automated check — see the gap below |
-| Everything, per surface | `AxeBuilder` over every surface in `SURFACE_IDS` — Attention, Runs, Plan, Workflows, Agents and Config — in both themes in the smoke job, with the failing rule ids in the message |
+| Everything, per surface | `AxeBuilder` over every surface in `SURFACE_IDS` — Attention, Runs, Plan, Workflows, Agents, Settings and Machines — in both themes in the smoke job, with the failing rule ids in the message |
 | The bundled faces | `test/smoke/type-proof.spec.ts` on Linux, macOS and Windows, against committed baselines |
 
 **What none of these prove.** The renderer tests run in happy-dom, which has no cascade, no
@@ -250,7 +250,7 @@ checked by eye or not at all. Real screen-reader behaviour is checked by neither
 `log` region with `aria-live="off"` gives navigation without narration is a reading of the
 ARIA specification, asserted here only as attributes.
 
-Pane restores from Config announce the named boundary returning to its default size through
+Pane restores from Settings announce the named boundary returning to its default size through
 the shared announcement channel. The palette restore announces the number of sizes restored,
 or that all sizes were already at their defaults. `installAppearance` receives the same
 framework-free announcer created before React mounts; no extra live region is installed.

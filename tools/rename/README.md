@@ -1,5 +1,20 @@
 # ORCA → Orrery rename tools
 
+**Status: the cutover is done.** The rename landed on `main` on 2026-12-05 in #1722. What is
+still in use:
+
+- `convert-branch.sh`, to move a branch that was open before the cutover onto the new names.
+- `relink-clones.sh` / `relink-clones.ps1`, to point an old clone's remotes at the new
+  repository names.
+- `audit.mjs`, to check that no ORCA name is left outside the `rename-keep` markers, the keep
+  list and the allowlist.
+
+v0.10.0 removes every `rename-keep` legacy half (the old-name reads and fallbacks) and the
+`vars.ORCA_*` fallbacks in the workflows. The cutover and rollback scripts below
+(`preflight.sh`, `github.sh`, `cloudflare.sh`, `verify.sh`, `rollback.sh`) and the two-layer
+plan are kept as the record of how the cutover ran. The rest of this page is as written before
+the cutover.
+
 These tools rename ORCA to Orrery without freezing `main`. The plan is in the project's
 "Orrery rename and cutover plan" doc; this file is the part agents need while they work.
 

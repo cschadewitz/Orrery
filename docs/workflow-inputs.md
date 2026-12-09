@@ -160,8 +160,9 @@ the complete configuration and template snapshot is #332.
 
 ## Preflight: `workflows.validateInputs`
 
-Reserved in `@orrery/protocol` (`WORKFLOWS_VALIDATE_INPUTS_METHOD`). It is not yet
-registered or advertised; authorization (#328) and wiring land at integration.
+Defined in `@orrery/protocol` (`WORKFLOWS_VALIDATE_INPUTS_METHOD`). A daemon with a workflow-input
+model registers and advertises it, and `orrery serve` wires one. It needs the `runs.start`
+permission ([daemon security](daemon-security.md)).
 
 ```text
 params: { workflowId: string, version?: string, vars?: Record<string, unknown> }   // vars defaults to {}

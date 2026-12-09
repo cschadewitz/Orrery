@@ -11,12 +11,13 @@ TLS listener/bridge remains necessary for remote HTTP. Read the
 Observed live discovery does not prove every Request/control/recovery/gate path,
 current-main deployment or arbitrary run access.
 
-`agents[].mcpServers` delivers configured servers downstream to ACP agents. Generic
-scoped MCP/skills resolution, secret references and per-session delivery verification
-(#335–#337) remain separate work. [ACP command conformance](preparation/acp-command-conformance/README.md)
+`agents[].mcpServers` delivers configured servers downstream to ACP agents. Scoped MCP
+servers and skills, secret references and per-session delivery verification (#335–#337) are
+in [Workflow authoring](WORKFLOWS.md#mcp-servers-and-skills-for-agent-steps). [ACP command conformance](preparation/acp-command-conformance/README.md)
 is preparation and synthetic evidence, not a live provider/client approval pass.
-Protocol **2.0** clients and daemons must upgrade together; a root version of 0.6.0
-does not identify the deployed source commit.
+Upgrade the daemon and its clients together: a client and daemon agree only within the
+protocol window `hello` negotiates, and a root version does not identify the deployed source
+commit.
 
 Orrery is deliberately **standalone**: it is an ACP *client* to the coding agents
 below it and an ACP *agent* to the tools above it. That lets it work inside or
@@ -213,8 +214,8 @@ the session is reported as `AGENT_TRANSPORT`. The `git-worktree` workspace provi
 remote via `exec`. Measured numbers: [ssh-host-fs](performance/ssh-host-fs.md).
 
 Requirements: key‑based auth (no prompts), the agent binary on the remote login‑shell PATH,
-and the repository present on the remote (clone it there, or use a shared filesystem; Orrery
-does not sync code). Verify with `orrery ping claude-remote`.
+and the repository present on the remote (clone it there, use a shared filesystem, or, for a tailnet host,
+`orrery remote push-repo`, experimental; Orrery does not keep code in sync). Verify with `orrery ping claude-remote`.
 
 An agent with `driver: claude-agent-sdk` (Claude through the Claude Agent SDK, experimental)
 runs on an SSH host too (#1130): only `claude` runs there, with that machine's own Claude Code

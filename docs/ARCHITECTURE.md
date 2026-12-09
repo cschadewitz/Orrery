@@ -17,7 +17,8 @@ source. For what is accepted on real installs, see the [capability ledger](ROADM
    artifacts, and move to the next node.
 4. **User-defined workflows** with decisions, loops, parallel branches, sub-workflows and human
    gates.
-5. **Agents anywhere** over ACP: a local process, or another machine over SSH.
+5. **Agents anywhere** over ACP: a local process, or another machine over SSH. Claude and Codex
+   can also run through their own SDK or app-server instead (experimental, off by default).
 6. **Fit existing tools** such as GitKraken Kepler, instead of replacing them.
 7. **Extensible:** node types, artifact kinds, hosts, workspace providers, human-input channels
    and templates plug in without changing the core.
@@ -76,13 +77,13 @@ One port carries both:
 `SubscriptionSource` seam that `Orchestrator` satisfies. `notifications.ts` turns events into
 notifications.
 
-The [notification contract](../packages/protocol/src/subscriptions.ts) has eleven methods:
+The [notification contract](../packages/protocol/src/subscriptions.ts) has twelve methods:
 
 | Kind | Methods | Carries |
 | --- | --- | --- |
 | Run, from the log | `run.changed`, `step.changed`, `agent.update`, `input.opened`, `input.answered`, `event.appended` | `runId` and `seq` |
 | Run, ephemeral | `input.invalidated` | `runId`, no `seq`. Not replayed; never moves a cursor. |
-| Store-wide | `agent.changed`, `workflows.changed`, `config.changed`, `plan.changed` | No `runId` |
+| Store-wide | `agent.changed`, `workflows.changed`, `config.changed`, `plan.changed`, `memory.changed` (only with project memory on) | No `runId` |
 
 `config.changed` is sent by both config writers, so a screen showing a policy sees a grant a
 run just recorded. `plan.changed` says only which kinds of thing moved.
@@ -149,9 +150,10 @@ rest. Only branches that never started get a new child run.
    required artifact's absolute path and validation rules. Orrery inserts
    `.orrery-attempts/<runId>/<stepRunId>/` before each filename. A retry has a new step id, so an
    old report cannot count for a new attempt.
-3. **Open an ACP session** on the agent's host, or reuse one with `sessionMode: per-run`. See
+3. **Open a session** on the agent's host, or reuse one with `sessionMode: per-run`: ACP by
+   default, or the agent's driver (see [Agent drivers](#agent-drivers)). See
    [Agent selection and sessions](#agent-selection-and-sessions).
-4. **Send `session/prompt`.** Updates stream into the log as `agent.update`. Text chunks are
+4. **Send the prompt** (`session/prompt` over ACP). Updates stream into the log as `agent.update`. Text chunks are
    coalesced. Tool calls, plan entries and locations are kept as a compact
    `AgentUpdateSummary`. Tool call args and results are capped at 2,000 characters each, with
    the original length recorded.
@@ -317,6 +319,22 @@ Continuation and retry receipts build on these fences. Their ordering rules are 
   failure closes it; a close failure is logged and never replaces the original error.
 - Other transports implement `AgentSession` and are injected as `Orchestrator.sessionFactory`.
 
+### Agent drivers
+
+An agent's `driver` picks how Orrery talks to it. ACP is the default. Two drivers talk to one
+agent's own interface instead, each behind an experimental flag that is off by default:
+
+- `driver: claude-agent-sdk` runs Claude Code through the Claude Agent SDK
+  (`packages/agents/src/claude-sdk/`), on a local or SSH host, Linux and macOS only. Turning the
+  flag on shows a warning that Anthropic has not officially approved the integration.
+  [Claude Agent SDK](agents/claude-agent-sdk.md).
+- `driver: codex-app-server` runs Codex through its app-server
+  (`packages/agents/src/codex-app-server-session.ts`), on Orrery's own machine only.
+  [Codex app-server](agents/codex-app-server.md).
+
+Both add what ACP does not carry, such as live session controls (`runs.liveSession`,
+`runs.controlSession`), typed step results and forks.
+
 ### Daemon-to-daemon delegation
 
 `packages/daemon/src/delegation` lets one daemon run a step on another (#883, #884):
@@ -327,6 +345,11 @@ Continuation and retry receipts build on these fences. Their ordering rules are 
   reattaches from a durable receipt after a dropped connection, and copies artifacts back after
   checking them.
 - `SessionSlots` limits delegated sessions to each remote's `limits.maxAgentSessions`.
+- With the experimental `tailnet-hosts` flag, an agent can target a `pool:` of remotes instead of
+  one profile. Each step goes to the least-used member with a free slot, a retry returns to the
+  same member, and a member listed under `draining:` takes no new steps. A remote can also be
+  bound to its tailnet node, and a Linux daemon can take HTTPS through `tailscale serve` instead
+  of SSH. See [Running across machines](MULTI-MACHINE.md#using-your-own-tailnet-experimental-1225).
 - CI tests two daemons in separate containers over a real sshd. [Running across
   machines](MULTI-MACHINE.md) compares the options.
 
@@ -343,8 +366,8 @@ T3 Code speaks neither direction of ACP; the adapter is groundwork. See
 | --- | --- | --- |
 | MCP operator | An inbound MCP adapter over the daemon's authenticated services. Stdio and Streamable HTTP. Write tools mount only on a writable token-mode `serve`. Different from `agents[].mcpServers`, which Orrery offers to agents. | [MCP operator](mcp-operator.md) |
 | Desktop main process | Owns authentication, connection identity, protected retry intents and the bundled daemon. Credentials are not renderer preferences. | [Daemon connections](daemon-connection.md) |
-| Updates | Windows (NSIS) has an update driver. Managed Debian daemon updates are a supervisor operation. | [Updating](UPDATING.md), [Releasing](RELEASING.md) |
-| Host resources | Advisory measurement ports. Not transport methods; make no admission decisions. | [Host resources](host-resources.md) |
+| Updates | Windows (NSIS) has an update driver; the Linux `.deb` shows an update notice; the Mac update path is held. Managed Debian daemon updates are a supervisor operation. | [Updating](UPDATING.md), [Releasing](RELEASING.md) |
+| Host resources | An advisory snapshot served as `operator.hostResources` (owner and client presets) and shown on Machines. Makes no admission decisions. | [Host resources](host-resources.md) |
 | Root isolation | Opt-in local Linux worktree isolation. | [Owned root worktrees](root-worktree-isolation.md) |
 
 ## Key decisions

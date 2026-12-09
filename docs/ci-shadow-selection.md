@@ -406,7 +406,14 @@ Setup/timeout failure remains a failed advisory job, not accepted evidence.
 Nightly, a shared release verification workflow, freshness, platform adapters and
 pilot are later #509 work.
 
-## Existing authority and remaining integration gates
+## Existing authority and remaining integration gates (historical)
+
+This section records the gates as they stood when #509's reporting work merged. Two of them
+have moved since. Targeted selection is active on pull requests (see
+[Current PR execution](#current-pr-execution)). The merge queue exists: `ci.yml` runs on
+`merge_group` candidates with the full suite and coverage ratchets, on GitHub-hosted
+runners, and pull requests still run their own tests. The required-check aggregate in item 2
+and the nightly verification in item 4 are not in place.
 
 The full/fallback PR and main contract remains build-before-tests on Node 24, explicit
 CLI/ACP retry acceptance with no skips, `ORRERY_MCP_REQUIRE_PRODUCTION=1`, emitted
@@ -419,7 +426,7 @@ name; `check (node 22)` is retired. Any branch-protection/ruleset requirement fo
 Protection reads returned `Forbidden` in this environment, so actual required-check
 settings are unverified. This PR does not change repository access or settings.
 
-Later owned workflow work must:
+Later owned workflow work was to:
 
 1. Validate the default-branch advisory consumer on real full CI runs; add separate
    browser/native result adapters before claiming those runners have evidence.
@@ -444,8 +451,8 @@ Later owned workflow work must:
 Rollback is immediate full mode: disable the affected island after any selector
 incident, or force all full if impact is unknown; preserve failures and require
 current-candidate full green verification before affected admission or release.
-Do not silently retry to green. No targeted gate is activated by this PR, and it
-does not finish issue 509's workflow/nightly/release or pilot acceptance.
+Do not silently retry to green. That PR activated no targeted gate, and it did
+not finish issue 509's workflow/nightly/release or pilot acceptance.
 
 ## Verification
 

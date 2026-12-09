@@ -20,8 +20,9 @@ package installs `/usr/bin/orrery`. In a source checkout, `pnpm run orrery …` 
 The server's CLI is a remote's `serverCommand`. A profile you create in the app uses `orrery`
 when you leave it empty; a server made by the app's server setup uses its own launcher's full
 path. Where it is left out, in a workspace config's `remotes[]` or on a profile saved before
-0.8.1, it means `orrery`, as it always has, so a remote set up earlier keeps working while its
-server still runs an older Orrery. Write `serverCommand: orrery` for a server with a desktop
+0.8.1, it means `orca`, the CLI's name before 0.9.0, as it always has, so a remote set up <!-- rename-keep: the legacy default command -->
+earlier keeps working while its server still runs an older release. Write
+`serverCommand: orrery` for any server on 0.9.0 or later, and always for a server with a desktop
 install, because on Ubuntu Desktop `orca` there is the GNOME screen reader. <!-- rename-keep: the legacy command, which is the screen reader -->
 
 ## 1. Local only
@@ -132,7 +133,7 @@ remotes:
   - id: build-box
     destination: ci@build-box.example
     identityFile: /home/me/.ssh/id_ed25519
-    serverCommand: orrery             # the worker's CLI on the ssh login's PATH (omitted: orrery)
+    serverCommand: orrery             # the worker's CLI on the ssh login's PATH (omitted: the pre-0.9 name, so always set it)
     # serverConfig: /srv/orrery/orrery.config.yaml
 agents:
   - { id: remote-builder, type: orrery-daemon, profile: build-box, workflow: build }
@@ -154,8 +155,8 @@ A CLI-owned workspace (one you run with `orrery serve`) enrolls with the command
 workspace the desktop app set up in first-run enrolls from the app instead: only the daemon the
 app launched may write that workspace, so its first-run fence refuses `orrery remote enroll`
 ("First-run mutation requires owned daemon admission"). Add the `remotes:` entry and the
-`type: orrery-daemon` agent in Config > Raw, then Validate and review and Save and apply. A new remote takes effect when the app's daemon next starts, so quit
-and reopen the app. The remote is then listed under **Remote daemons** on the Config surface.
+`type: orrery-daemon` agent in Settings › Advanced › Edit YAML, then Validate and review and Save and apply. A new remote takes effect when the app's daemon next starts, so quit
+and reopen the app. The remote is then listed under **Remote daemons** on the Settings surface.
 Choose **Enroll**, enter the fingerprint (and the jump host's, if the route has one), and choose
 **Enroll remote**. The app's daemon pins the key and has the worker issue the credential exactly
 as `orrery remote enroll` does. On Windows, where the worker cannot issue the credential during
@@ -202,7 +203,7 @@ fetch. Windows parents do not issue credentials during enrollment, so save one b
 > `tailnet-hosts` feature (docs/WORKSTREAMS.md). Turn it on in two places, each read when that
 > process starts:
 >
-> - **The desktop app:** Config › App preferences › **Tailnet hosts (experimental)**, then restart
+> - **The desktop app:** Settings › App › **Tailnet hosts (experimental)**, then restart
 >   the app. This turns on the app's tailnet machine list, setup, **Agents**, the Configuration
 >   offers for a managed server and **Add from your tailnet**.
 > - **A daemon, and the command line in its workspace:** `experimental: { tailnet-hosts: true }`
@@ -274,7 +275,7 @@ confirmed; `--repo DIR` pushes a repository there, and each `--agent ID` install
 signs it in (Claude Code prints the command to sign it in yourself). Then it sets the server's
 own `workspace:` (the pushed checkout) and `agents:` (the installed agents) in its config, adds
 each workflow `--workflow ID` names, copied from this workspace (see "Copying your workflows
-there"), and applies them on its daemon, with the same plans as the app's Config surface: over
+there"), and applies them on its daemon, with the same plans as the app's Settings surface: over
 the pinned ssh, the server's CLI issues a credential for this one change (`config.read` and
 `config.write` only, plus `workflows.read` when it copies workflows, expiring in 15 minutes), and it is revoked as soon as the change is made; if the revoke cannot be
 confirmed, the command says so with the expiry and exits 1. A workspace, agent or workflow entry
@@ -351,26 +352,26 @@ needs `git`. When there is a checkout of the pushed repository, the command prin
 `workspace:` settings (`provider: git-worktree`, `repo:` the checkout,
 `allowedRefs:` the pushed branches) for the server's `orrery.config.yaml`, so delegated steps can
 name a pushed `gitRef`. To set them from this computer, connect the app to the machine's profile:
-Config lists the repositories pushed there, and **Use as workspace** puts those settings into
+Settings lists the repositories pushed there, and **Use as workspace** puts those settings into
 the draft, with `baseBranch` the branch the checkout there is on, named in full (`refs/heads/…`). If the workspace is already that
 checkout and fetches from `origin`,
 **Allow pushed branches** only adds the pushed branches it does not allow yet; any other workspace
-is left alone and Config says why. Review, save and apply the draft as with any other change.
+is left alone and Settings says why. Review, save and apply the draft as with any other change.
 
 ### Copying your workflows there
 
 While the app is connected to the machine's profile and
-its own workspace's daemon is running on this computer, Config lists that workspace's workflows.
+its own workspace's daemon is running on this computer, Settings lists that workspace's workflows.
 **Copy to configuration** copies the workflow's file, and the prompt templates it uses (with the
 partials they include) that the server does not have, over the pinned host key into
 `~/.local/share/orrery-server/copied/`, each named by its id and the start of its sha256. Each file
 is read once on this computer and checked against what was offered; if any of them changed,
 nothing is sent. What is sent is exactly the checked bytes. A file already on the server is used
 only if it is a regular file (not a link, directory or anything else) with exactly the same bytes;
-nothing there is overwritten. If some files are installed and others are not, Config says which,
+nothing there is overwritten. If some files are installed and others are not, Settings says which,
 and changes nothing in the draft. Otherwise it adds those files to the draft's `workflows:` and
 `templates:` lists. They do nothing on the
-server until you review, save and apply the draft. Config refuses, and says why, before anything
+server until you review, save and apply the draft. Settings refuses, and says why, before anything
 is copied: a workflow id the server already has (Orrery cannot tell whether it is the same, and
 never copies over it), a template the server has with other text or does not show, one neither
 side has, another copy of the same id already in the draft, a workflow it runs that the server
@@ -439,12 +440,12 @@ lists each agent with its pinned version, whether it is installed and signed in 
 install is not usable), with **Install** and **Sign in**. During a sign-in it shows the code and
 the sign-in page's host, and **Open sign-in page** opens that page in your browser. For Claude
 Code there is no **Sign in**: it shows the command to run on the machine instead. While the app
-is connected to that machine's profile, Config lists the agents installed there: **Add to
+is connected to that machine's profile, Settings lists the agents installed there: **Add to
 configuration** puts the agent's `agents:` entry (the one `install` prints) into the draft. If an
 earlier install there added an agent with that id, **Update in configuration** changes only its
 `command`, `args` and the agent's own `env` keys, keeping its permissions, name and other
 settings. Any other agent with that id, including one you configured yourself, is left alone and
-Config says why: remove or rename it to add the installed one. Review, save and
+Settings says why: remove or rename it to add the installed one. Review, save and
 apply it as with any other change (#1235).
 
 The Machines surface shows the same status for each connected machine that Orrery set up (its
@@ -524,7 +525,7 @@ over, so unattended delegation to that machine cannot work. For a worker that sh
 at any hour, the choice is yours to make in your policy: for example, an `accept` rule from only
 your own devices to only that host's tag and account. Orrery never changes it.
 
-In the app, with `tailnet-hosts` on, Config › Remote daemons has **Add from your tailnet**: pick a
+In the app, with `tailnet-hosts` on, Settings › Remote daemons has **Add from your tailnet**: pick a
 machine your tailnet reports, optionally choose a pool for it, and the remote (and pool
 membership) is added to the draft for you to review, save and apply. Its **Enroll** form can then
 use the host keys your tailnet advertises for that machine instead of a typed fingerprint; the
@@ -541,7 +542,7 @@ another member). Machines shows the pools on the focused daemon, which members d
 sessions this daemon holds on each. Once its sessions are done, take it out of the pool's
 `remotes:`; its `remotes[]` entry can stay, so a step bound to it can still be recovered there. A
 run that started under an older configuration also sends no new step to a member the current
-configuration took out of its pool. In the app, Config › Remote daemons lists the draft's pools
+configuration took out of its pool. In the app, Settings › Remote daemons lists the draft's pools
 with **Drain**, **Stop draining** and, once a member drains, **Remove from pool**: each changes the
 draft, for you to review, save and apply (#1237).
 

@@ -156,7 +156,7 @@ You choose one of two shapes:
 | Surface shape | Scrolls | Example |
 | --- | --- | --- |
 | A stack of content | At its root: `flex: 1` plus `overflow-y: auto` | Attention |
-| Its own split layout | Bound the columns; scroll the region with the long content | Runs, Plan, Config, Agents, workflow viewer |
+| Its own split layout | Bound the columns; scroll the region with the long content | Runs, Plan, Settings, Agents, workflow viewer |
 
 - Never both. Never put a scroller inside `.orrery-list__scroller`; the virtualiser windows rows
   against that box.
@@ -203,7 +203,7 @@ You choose one of two shapes:
   remembered in px. A stacked boundary (the run tree over the event timeline, and every
   stacked split after it) is remembered as a fraction of its container and applied as a
   percentage. Drag, keys, clamp and `aria-valuenow` stay in px either way.
-- A dragged size is listed in Config's App preferences with a restore. The palette has a
+- A dragged size is listed in Settings › App with a restore. The palette has a
   keyless command that restores them all (#280).
 
 ### Lists do not poll. The daemon pushes.
@@ -287,7 +287,7 @@ Rules:
 | `renderer/src/attention/` | The first surface that writes. Cards are not rows, so they are not virtualised (what is bounded is the number of things blocked on a person). The failed runs below them are a `VirtualList`. `card-model.ts` holds the safety rules: which option gets which digit (never `1` for the destructive one) and what an "always" answer may promise once the daemon says what it wrote. The same cards mount inline in step detail (`attention/inline-asks.tsx`) over the same feed: one read, one component, one count. |
 | `renderer/src/config/` | The first that edits a file. `config-model.ts` maps schema to sections, draft to patch, and an error to its field. One hook holds both documents and their drafts. Permission rows are a `map`, not a `VirtualList`, because one agent has few rules; they are still `--row-h` tall and never wrap (rule 9). Its save bar (`.orrery-draftbar`) is reused by the workflow editor. |
 
-Two rules from Config for anything that writes a document:
+Two rules from Settings for anything that writes a document:
 
 1. A draft is the edits, never a copy of the file. A copy has to decide every untouched key.
 2. A refused write keeps the draft. `CONFIG_STALE` means someone else saved; say so, and keep
@@ -318,8 +318,9 @@ Two rules from Config for anything that writes a document:
 
 ## When the data is not there
 
-Orrery cannot supply a run completion percentage, an estimated time remaining, or agent cost.
-Do not approximate them and do not add a placeholder. Say so in the PR.
+Orrery cannot supply a run completion percentage or an estimated time remaining, and it has an
+agent's cost only where the agent reports one (an estimate, recorded on `agent.update`). Do not
+approximate what is absent and do not add a placeholder. Say so in the PR.
 `docs/design/60-implementation.md` has the standing list.
 
 ## Keeping the rendered version honest

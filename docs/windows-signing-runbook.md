@@ -1,5 +1,19 @@
 # Windows signing runbook
 
+**Status: Windows signing ships.** `.github/workflows/windows-signed.yml` signs the NSIS
+installers with Azure Artifact Signing. Its `sign` job logs in to Azure over OIDC in the
+protected `windows-signing` environment and passes the builder's Azure signing options from the
+`WINDOWS_SIGNING_ENDPOINT`, `WINDOWS_SIGNING_ACCOUNT`, `WINDOWS_SIGNING_PROFILE` and
+`WINDOWS_SIGNING_PUBLISHER_CN` variables. `.github/workflows/release-attach-signed.yml`
+re-checks the signed installers and attaches them to the final's draft. The signed installer
+is the only final Windows download ([Publishing a final](RELEASING.md#publishing-a-final),
+[Signing and notarisation](RELEASING.md#signing-and-notarisation)). The ordinary `desktop.yml`
+builds stay unsigned.
+
+The rest of this page is the original preparation plan. It is kept for its decisions and
+their reasons; where it says signing is future work or that builds are unsigned, read it as
+the state on the date below.
+
 Prepared 30 October 2026 against Orrery source `85b7ceb99aa63a4f17fc2b50cc3546410321fe68`.
 This is a preparation and implementation plan. It does not provision Azure, accept
 agreements, purchase a service, create credentials, change CI permissions, sign a
@@ -7,7 +21,7 @@ candidate, publish a release or prove Windows acceptance.
 
 ## Recommendation and effort
 
-Continue to describe current builds as unsigned. When signing is wanted, use Azure
+At the time, current builds were unsigned. When signing is wanted, use Azure
 Artifact Signing Public Trust if the chosen publisher is eligible, with a dedicated
 GitHub Actions identity authenticated through OIDC. OIDC exchanges a short-lived
 GitHub identity token for Azure access; there is no reusable client password to store.
@@ -27,12 +41,12 @@ The largest external wait is identity verification. We can draft/review the CI c
 while waiting, but cannot call the signing path accepted until real signed candidates
 pass. Windows signing is independent of Apple signing/notarization.
 
-## What is true in Orrery today
+## What was true in Orrery when this was prepared
 
 | Source | Current behavior |
 | --- | --- |
-| [App manifest](../packages/app/package.json) / [lockfile](../pnpm-lock.yaml) | Electron `^44.9.1`, electron-builder `^26.18.0`, updater `^6.8.11`; lockfile resolves builder `26.18.0` and updater `6.8.11`. A stale installed dependency directory is not proof of those versions. |
-| [Builder configuration](../packages/app/electron-builder.yml) | Windows NSIS and ZIP, each x64/ARM64; per-user installer; `win.appId: dev.orca.desktop`. No Windows signing identity or Azure signing options configured. |
+| [App manifest](../packages/app/package.json) / [lockfile](../pnpm-lock.yaml) | Electron `^44.9.1` (now `^45.6.1`), electron-builder `^26.18.0`, updater `^6.8.11`; lockfile resolves builder `26.18.0` and updater `6.8.11`. A stale installed dependency directory is not proof of those versions. |
+| [Builder configuration](../packages/app/electron-builder.yml) | Windows NSIS and ZIP, each x64/ARM64; per-user installer; `win.appId: dev.orca.desktop`. No Windows signing identity or Azure signing options configured. (Still true of the file: `windows-signed.yml` passes the Azure options on the command line.) |
 | [Desktop workflow](../.github/workflows/desktop.yml) | Separate architecture packaging with `--publish never`, root release version override and `latest-ARCH` / prerelease channels. The ordinary path is unsigned. |
 | [Release workflow](../.github/workflows/release-publish.yml) / [update guide](UPDATING.md) | Publication happens separately, after checks/builds; installer hashes and blockmaps are checked. These checks do not verify a Windows publisher. |
 | [Updater driver](../packages/app/src/main/update-driver.ts) | Packaged Windows only; authenticated HTTPS generic feed, architecture-specific channel, explicit download/install, prereleases/downgrades refused. No custom signature-verification override. |

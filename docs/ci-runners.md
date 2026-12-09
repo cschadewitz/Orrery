@@ -143,9 +143,16 @@ not this repository, so the stock workflow never sends fork code to the self-hos
 runners. That check lives in `ci.yml`, and a fork's pull request runs the `ci.yml`
 from its own branch, so a fork can remove it or set `runs-on` to a self-hosted label
 directly. The real gate is the repository setting that requires approval before
-workflows from outside collaborators' forks run (Settings, Actions, General; it
-appears once the repository is public). Before approving a fork's run, check whether
+workflows from forks run (Settings, Actions, General). It must stay on, set to require
+approval for all outside collaborators. Before approving a fork's run, check whether
 it changes anything under `.github/`.
+
+## Merge queue
+
+Merge-queue candidates (`merge_group` events) always get `ubuntu-24.04`. The event carries no
+pull request metadata, so the picker cannot tell a fork's candidate from a same-repository one,
+and it fails to hosted rather than to trusted. The candidate run is the full suite with coverage
+thresholds.
 
 ## Release lines and feature branches
 
@@ -167,11 +174,18 @@ loopback destinations; and the only credential a job holds is its `GITHUB_TOKEN`
 (install, build and test steps) runs on these machines, so treat them as running
 untrusted-by-default code.
 
-In this repository `ci.yml`'s `check` job selects the `tyler` label on its own. The Linux jobs of `app-smoke.yml` and `desktop.yml` (manual runs and release calls),
+In this repository `ci.yml`'s `check` job selects the `tyler` label on its own. The Linux jobs of `app-smoke.yml` (manual runs and release calls),
 and `release-publish.yml`'s `verify` job ("verify the merge commit", the release's test work, with a read-only token, `ci.yml`'s worker cap and pnpm cache choice for the runner it gets, and single-threaded lint whatever the runner's `ESLINT_CONCURRENCY` says),
 use it too when the health endpoint reports at least one idle runner, and GitHub-hosted
 `ubuntu-24.04` otherwise; [`tools/linux-runner.js`](../tools/linux-runner.js) makes that
-choice once per run, and `CI_FORCE_HOSTED` applies to it as well. On the hosted fallback a step installs xvfb if it is missing and loads an
+choice once per run, and `CI_FORCE_HOSTED` applies to it as well.
+
+`desktop.yml`'s Linux packaging leg is GitHub-hosted for now. Building the x64 and arm64
+archives ran the self-hosted hosts out of disk, so `desktop.yml` passes `FORCE_HOSTED: "true"`
+to `tools/linux-runner.js`. To go back to picking, restore the expression the comment above that
+step names (`hosted_only`, else `CI_FORCE_HOSTED`) in place of the literal `"true"`.
+
+On the hosted fallback a step installs xvfb if it is missing and loads an
 AppArmor profile that lets the one Electron executable the job launches (the development
 Electron, or the packaged `linux-unpacked/orrery-desktop`, resolved through symlinks) create the
 user namespaces Chromium's sandbox needs. Ubuntu 24.04's restriction stays on for

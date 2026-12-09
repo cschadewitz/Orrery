@@ -90,10 +90,20 @@ prove Electron keychain restart or the full key lifecycle in #331.
 - **Coverage.** Eligible PRs defer global coverage to main. Every main push and every full or
   fallback PR keeps the global and app thresholds. A partial selection is not full-suite or
   coverage proof.
-- **Only `ci.yml` runs automatically before merge.** Desktop packaging, App smoke, type proof
-  and native UI projects run by manual dispatch and as reusable release checks. Their Linux
-  jobs use Tyler's runners when idle. CodeQL is manual only. Read the workflow before you
-  dispatch it.
+- **Merge queue.** A pull request queued for main runs `ci.yml` again on the queued candidate
+  (`merge_group`): the full suite with coverage thresholds, always on GitHub-hosted runners.
+  Pull requests still run their own tests; nothing is deferred to the queue yet.
+- **Manual runs.** A dispatched `ci.yml` run skips the test suite unless you tick `full_tests`,
+  which runs the full suite with coverage thresholds.
+- **Other workflows on pull requests.** `check (node 24)` is the only required check. Platform
+  and acceptance workflows with path filters (Windows restart and power-cut, two daemons,
+  release upgrade check, feed update, the `*-acceptance.yml` family and others) also run on
+  pull requests that touch their paths. Read a workflow's `on:` block to see when it runs.
+- **Manual and release-only workflows.** Desktop packaging, App smoke, type proof and native UI
+  projects run by manual dispatch and as reusable release checks. App smoke's Linux jobs use
+  the self-hosted runners when one is idle. Desktop packaging's Linux leg is GitHub-hosted for
+  now: the self-hosted hosts ran out of disk building the archives (`desktop.yml` sets
+  `FORCE_HOSTED`). CodeQL is manual only. Read the workflow before you dispatch it.
 - **Changelog check.** `.github/workflows/changelog.yml` is manual: dispatch it with a
   `pull_request` number. It fails if `packages/` changed without a new fragment in
   `changelog.d/`, unless the PR has `no-changelog` or `release`. Label changes do not trigger
@@ -123,7 +133,7 @@ x64 and arm64. It does not install or launch them on Windows 11.
 **Windows and Linux.** Choose **platform: windows-linux**. It packages both Windows
 architectures and the Linux targets, without a Mac job. The Linux leg keeps its display and
 Chromium sandbox prerequisites and its packaged-daemon start check: provision the runner, do not
-bypass the checks. It runs on Tyler's runners when idle, hosted otherwise.
+bypass the checks. It runs GitHub-hosted for now (see [CI](#ci)).
 
 - `all` and release calls keep all three platforms. Reusable calls reject reduced matrices.
 - Packaging does not prove fresh-install acceptance on Windows 11 or Ubuntu 24.04.

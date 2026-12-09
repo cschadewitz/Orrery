@@ -144,10 +144,15 @@ Every event is `{ id, seq, runId, at, type, payload }`. Types:
 
 - run: `created started paused resumed completed failed cancelled`, `vars.set`
 - step: `scheduled started inputs waiting completed failed cancelled skipped`
+- step, later: `effect.reviewed` (recovery side-effect review), `files.restore.started` and
+  `files.restored` (restoring a step's files, #1139)
 - agent: `session.opened turn.started update permission turn.completed session.closed`
+- agent, later: `session.controlled` (a live session control, #1144, #1181), `memory.marked`
+  (project memory), `fs.authorized`, `fs.completed` and `file.observed` (owned file access)
 - `artifact.recorded`, `artifact.rejected`, `plan.signals.rejected`
 - `decision.resolved`, `loop.iteration`, `child.spawned`, `child.finished`, `branch.skipped`
-- `human.requested`, `human.answered`
+- `human.requested`, `human.answered`, `revision.recorded` (a person's correction),
+  `continuation.recorded`
 
 `agent.update` stores a compact `AgentUpdateSummary` (kind, text, tool call id/title/kind/status,
 locations, args, result, plan entries) rather than the raw ACP payload; text chunks are coalesced.
@@ -257,3 +262,9 @@ declared `models[]` — `{ id, name, description? }` — with `defaultModel`, wh
 `workflows[]`/`templates[]` globs, `program{workflow,itemWorkflow}`,
 `planning{plan, planName, policy, riskMatrix}`, `workspace`
 (`local` | `git-worktree` | `kepler`), `humanInput` (`pause` | `cli` | `auto`), `plugins[]`.
+Later keys: `admissionRetry` (retry receipt limits), `secrets` (secret references), `review`
+(the plain-language rule judge), `remotes[]` and `pools[]` (remote daemons and, with
+`tailnet-hosts`, pools), `experimental` (owner opt-ins by flag name) and `memory` (project
+memory). An agent's `driver` picks ACP (the default), `claude-agent-sdk` or `codex-app-server`;
+driver-specific settings live under `claudeCode`, `codexExecGate` and similar keys
+(`model/agent.ts`).

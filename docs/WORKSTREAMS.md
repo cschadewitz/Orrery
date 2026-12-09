@@ -37,7 +37,7 @@ cannot disturb it; a short promotion pull request turns it on in the release tha
   unless the owner opts in with `experimental: { <name>: true }` in `orrery.config.yaml` (the
   caller passes `experimentalOptIns(config)`) or `ORRERY_EXPERIMENTAL` names it (by name only;
   `all` there turns nothing on). A flag whose risk the owner must accept knowingly carries a
-  `warning`: the app's Config review shows it and asks for acceptance before saving a change
+  `warning`: the app's Settings review shows it and asks for acceptance before saving a change
   that turns the flag on, and the daemon logs it while the flag is on.
   `stable` is on, and the flag and its checks are removed in the next minor.
 - **Both paths are tested.** CI's normal run covers the flag off. **Incubating**
@@ -107,5 +107,8 @@ even dark code, or the change breaks the store format or protocol and cannot be 
   changelog fragments live in `changelog.d/` on the branch and arrive with it; the landing pull
   request takes the target release's milestone.
 
-Current feature branches: `feature/claude-agent-sdk` (gate #1132, tracking #1153) and
-`feature/codex-app-server` (gate #1168, tracking #1189).
+The first two feature branches, `feature/claude-agent-sdk` (gate #1132, tracking #1153) and
+`feature/codex-app-server` (gate #1168, tracking #1189), landed on `main` for 0.9.0 behind the
+experimental `claude-agent-sdk` and `codex-app-server` flags; their old branches are kept as
+`feature-old/*`, outside the sync. List the current ones with
+`git ls-remote --heads origin 'feature/*'`.

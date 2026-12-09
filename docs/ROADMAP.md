@@ -5,8 +5,9 @@ something. It lists what main implements, its known limits, and the open work, w
 owns each item. Issues are the source of truth: re-read one before scheduling work, and follow
 [Contributing](../CONTRIBUTING.md) to change it.
 
-Root version **0.8.0-rc.1**, wire protocol **2.12**, store epoch **`operator-journals-v4`**. A
-source version is not a deployed build or a native release verdict. Release history is in the
+Main's root version is **0.8.0** (0.9.0 is cut on `release/0.9`), wire protocol **2.77**, store
+epoch **`operator-journals-v4`**. A source version is not a deployed build or a native release
+verdict. Release history is in the
 [changelog](../CHANGELOG.md); pending notes are in [`changelog.d/`](../changelog.d/README.md).
 Older dated reviews are in the [archive](archive/README.md); this page supersedes their
 classifications.
@@ -19,23 +20,29 @@ acceptance criterion on its issue.
 | Capability | Read | Known limits |
 | --- | --- | --- |
 | ACP agents on local and SSH hosts; persisted role, model and per-item workflow; prompt packs | [Integrations](INTEGRATIONS.md), [agent support](agent-support.md) | Each real provider and client pairing needs its own evidence. No automatic `session/load` or ACP terminal support. |
-| Six desktop surfaces, five Plan modes, workflow drafts, visual editor, validation panel, dry run (#180–#183) | [Planning](PLANNING.md), [workflow editing](design/70-workflow-editing.md), [workflows](WORKFLOWS.md) | No agent cost, run percentage or ETA, capacity scheduling or automatic Maintain. |
+| Seven desktop surfaces, five Plan modes, workflow drafts, visual editor, validation panel, dry run (#180–#183) | [Planning](PLANNING.md), [workflow editing](design/70-workflow-editing.md), [workflows](WORKFLOWS.md) | No run percentage or ETA, capacity scheduling or automatic Maintain. Agent cost is recorded only where a route reports it. |
 | Authenticated HTTP/WS, per-operation authorization, target identity, draft isolation | [Daemon security](daemon-security.md), [connections](daemon-connection.md) | Remote listeners need explicit credentials and trusted TLS. Loopback is not identity. |
 | Typed launch inputs, immutable workflow identities, built-in node validation | [Workflow inputs](workflow-inputs.md), [built-in validation](builtin-node-validation.md) | Changed content under the same version is refused for new launches. |
 | Save and apply as separate steps; configuration generations; redacted launch provenance | [Configuration generations](configuration-generations.md) | Roles, defaults and assets reload for new work. Agents, hosts and providers need a restart. |
 | Structured config editing, guided Request and direct launch, template and pack authoring | [Request submission](request-submission.md) | Real-agent, signed arm64 and physical first-run acceptance are separate. |
-| Shared admission with durable retry receipts | [Request submission](request-submission.md), [admission retry](admission-retry.md) | Acceptance is not execution or delivery. |
+| Settings (was Config): short view with Edit YAML, one-step save and apply, Connect an agent, in-app agent sign-in, Test connection; create, rename and delete workflows and templates; Prompts tab on Workflows; Launch work on Runs (#1362–#1381, #1606) | [Connect an agent](agents/connect.md), [workflows](WORKFLOWS.md) | Windows preview-form acceptance is carried to the release candidate. |
+| Agent questions: an agent can ask the person a question mid-turn (#1133, #1135, #1170) | [Agent questions](agent-questions.md) | A question is live only: it does not survive a daemon restart or the end of the turn. |
+| Shared admission with durable retry receipts and retention (`orrery store retries reclaim` and `compact`, #399) | [Request submission](request-submission.md), [admission retry](admission-retry.md), [retention](admission-retry-retention.md) | Acceptance is not execution or delivery. |
 | Durable gates; live permission callbacks owned by the original session | [Live input](live-input-continuity.md) | An expired callback is not a durable gate. |
+| Claude through the Claude Agent SDK (`driver: claude-agent-sdk`, #1118–#1151): live session controls, typed step results, file restore, caps, prewarm, judged reads and hosts; session fork and roles as subagents | [Claude Agent SDK](agents/claude-agent-sdk.md) | Experimental flag `claude-agent-sdk`, off by default; Linux and macOS, local or SSH. The app warns that the integration is not officially approved by Anthropic. Fork and subagents are incubating. |
+| Codex through its app-server (`driver: codex-app-server`, #1154–#1187): questions, steer, live controls, fork and rewind, review and command steps, usage limits, judged network hosts | [Codex app-server](agents/codex-app-server.md) | Experimental flag `codex-app-server`, off by default. Local hosts only. |
 | Protected human revisions and continuation | [Revision input](revision-input.md) | No generic automatic resume. |
 | Inbound MCP reads, preflight, mutations and receipts | [MCP operator](mcp-operator.md) | #594 exact-command approval is required before the Mac beta. Scope can leave out Request, plan and config operations. |
 | Scoped MCP servers, skills and secret references per agent session (#335–#337) | [Secret use authority](secret-use-authority.md), [workflows](WORKFLOWS.md#secret-references) | Secrets resolve only at the execution boundary. |
-| Fenced leases, claims, per-file locks, protected history | [Protected storage](protected-execution-storage.md), [file locks](storage/file-locks.md) | Plan queues are per instance. Multi-record changes are not atomic. |
+| Fenced leases, claims, per-file locks with a liveness heartbeat (#103), protected history | [Protected storage](protected-execution-storage.md), [file locks](storage/file-locks.md) | Plan queues are per instance. Multi-record changes are not atomic. |
 | Store contracts, optional SQLite metadata, operations dashboard and history, daemon search (#338–#341, #255) | [SQLite metadata](storage/sqlite-metadata.md), [ADR 0011](adr/0011-sqlite-metadata-graph-and-kv-deferred.md), [data model](DATA-MODEL.md) | Graph and key-value stores are deferred. |
 | Checkpoint recovery with side-effect review (#357) | [Recovery](recovery.md) | Multi-record recovery needs its own evidence. |
 | Opt-in owned root worktrees | [Root isolation](root-worktree-isolation.md) | Built-in local Linux host only. Shared Git metadata is not a sandbox against hostile users. |
-| Windows NSIS updates, the Linux `.deb` update notice, held Mac update and recovery | [Updating](UPDATING.md), [Linux install](INSTALL-LINUX.md) | Mac production updates are held until signed N/N+1 acceptance. Maintenance never installs packages over RPC. |
+| Windows NSIS updates, the Linux `.deb` update notice, held Mac update and recovery; automatic store carryover after a desktop update, Windows included (#947) | [Updating](UPDATING.md), [Linux install](INSTALL-LINUX.md) | Mac production updates are held until signed N/N+1 acceptance. Maintenance never installs packages over RPC. |
 | Advisory daemon-host resources | [Host resources](host-resources.md), [access policy](host-resource-access-policy.md) | `orrery serve` mounts the collector on token daemons; the owner and client presets hold host telemetry; workstream counts need a bounded run index. |
-| Several machines: SSH profiles, one-step server setup, watching several daemons, step delegation | [Multi-machine](MULTI-MACHINE.md), [delegation](WORKFLOWS.md#delegating-steps-to-another-daemon) | Text artifacts only; no code sync beyond an allowed `gitRef`. No placement across workers (#343), host registry (#342) or budgets (#346). |
+| Several machines: SSH profiles, one-step server setup, watching several daemons, step delegation | [Multi-machine](MULTI-MACHINE.md), [delegation](WORKFLOWS.md#delegating-steps-to-another-daemon) | Text artifacts only; no code sync beyond an allowed `gitRef` or a pushed repository. No capacity placement (#343), host registry (#342) or budgets (#346). |
+| Tailnet hosts (#1225–#1239, #1644–#1646): enroll over your own tailnet, Linux and Windows hosts, host agents and repositories, `orrery remote push-repo`, pools with drain, HTTPS ingress and saved HTTPS connections | [Multi-machine](MULTI-MACHINE.md) | Experimental flag `tailnet-hosts`, off by default. A pool picks its least-used member; it does not reserve capacity. |
+| Project memory (#1387, #1393–#1402): remembered facts per person and repository, admission, consolidation | [Project memory](PROJECT-MEMORY.md), [ADR 0012](adr/0012-project-memory.md) | Incubating flag `project-memory`: off unless a developer sets `ORRERY_INCUBATING`. |
 | Maintenance MCP contract | [Maintenance MCP](maintenance-mcp.md) | Refusal-only. No host collector, restart or management authority. |
 
 Other standing limits:
@@ -52,7 +59,7 @@ These are the owner's priorities, not dates or promises.
 
 | Outcome | Open issues |
 | --- | --- |
-| Operate Orrery safely through an MCP client | #327 MCP orchestration interface; #392 outbound MCP tunnel; #594 exact-command approval (required before the Mac beta). |
+| Operate Orrery safely through an MCP client | #392 outbound MCP tunnel; #594 exact-command approval (required before the Mac beta). |
 | Pre-Mac preparation | #385 signing and private delivery; #416 and #469 manual and crash-surviving diagnostics (capture stays off by default). |
 | Live Apple Silicon acceptance | #602 signed delivery and packaged execution; #603 live upgrades and protected-state restore; #604 diagnostics; #390 invited journeys on a physical Mac. |
 
@@ -66,8 +73,8 @@ Grouped by primary ship-group label. "Needs" is a hard dependency recorded on th
 
 | Ship group | Issues | Order |
 | --- | --- | --- |
-| `ship-group:managed-fleet` | #223 host monitor; #103 lock liveness across pid namespaces; #342 managed hosts; #343 capacity and fencing; #344 drain and recovery | #342 needs #223; #343 needs #342; #344 needs #343. |
-| `ship-group:usage-routing` | #345 attributable usage; #346 budgets; #347 account routing | #346 needs #345; #347 needs #346. Orrery does not yet collect cost data. |
+| `ship-group:managed-fleet` | #223 host monitor; #342 managed hosts; #343 capacity and fencing; #344 drain and recovery | #342 needs #223; #343 needs #342; #344 needs #343. |
+| `ship-group:usage-routing` | #345 attributable usage; #346 budgets; #347 account routing | #346 needs #345; #347 needs #346. Orrery records cost only where an agent route reports it. |
 | `ship-group:github-planning` | #348 tracker contract; #349 GitHub import; #350 conflict-safe outbox | #349 needs #348; #350 needs #349. |
 | `ship-group:ado-planning`, `jira-planning`, `linear-planning`, `beads-planning` | #351, #352, #353, #354 | Each needs #350; they can run in parallel. |
 

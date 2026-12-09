@@ -2,9 +2,10 @@
 
 This bounded #388 slice implements executor observations and launch-environment
 construction. It does not launch, mount, extract, sign, notarize, upload, distribute
-or verify an app. It changes no workflow, manifest, lockfile or production setting.
-The existing [fixture validator](../deploy/tests/native-mac/README.md) remains the
-single delivery-v1 fixture validator; candidate mode remains refused.
+or verify an app. Three files in this folder are used outside the harness; see
+[Used by the build and the app](#used-by-the-build-and-the-app). The existing
+[fixture validator](../deploy/tests/native-mac/README.md) remains the single delivery-v1
+fixture validator; candidate mode remains refused.
 
 From the repository root, using the already provisioned tooling runtime:
 
@@ -51,6 +52,20 @@ They are source evidence only. The CLI's Linux blocker is an actual local result
 all synthetic macOS versions/builds are invented, not supported-matrix evidence.
 See the [current readiness ledger](../../docs/archive/preparation/native-mac-beta-readiness/readiness.md)
 for owner-required native gates.
+
+## Used by the build and the app
+
+- **`stage-native-addons.js`.** `desktop.yml`'s Mac job runs it to build the diagnostics native
+  addons for every architecture `electron-builder.yml`'s `mac.target` requests, against Node
+  headers the job has checked, and verifies each staged package
+  (`packages/app/scripts/diagnostics-native-package.js`).
+- **`native-containment.py` and `archive-containment.py`.** `electron-builder.yml` (mac
+  `extraResources`) ships both in the app, under `native/mac-validator/tools/packaged-mac/`,
+  beside the `tools/deploy/native-mac-*.py` verifier. They bound native archive extraction into
+  private scratch and contain the delivery-v1 ZIP reading; the app's managed Mac update helper
+  (`native-mac-runtime.py`) reaches them through `native-mac-candidate.py`. Mac update
+  activation is still off. `tools/test/diagnostics-native-package.test.js` checks that the
+  packaged copies match these files.
 
 ## Source-bound staging plan
 
