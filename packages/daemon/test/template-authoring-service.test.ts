@@ -181,6 +181,30 @@ describe("bounded template authoring service", () => {
       vi.unstubAllEnvs();
     }
   });
+
+  // rename-keep-start: the 0.8 config placeholder under test (#1824)
+  it("reads shipped templates through a 0.8 server's ${ORCA_RELEASE} after the update to 0.9 (#1824)", async () => {
+    const f = await fixture();
+    const release = await mkdtemp(join(tmpdir(), "orrery-template-release-"));
+    dirs.push(release);
+    await mkdir(join(release, "templates"));
+    const shipped = "---\nid: sdlc/design\n---\nShipped instruction\n";
+    await writeFile(join(release, "templates", "design.md"), shipped);
+    await writeFile(
+      join(f.dir, "orrery.config.yaml"),
+      "templates: ['${ORCA_RELEASE}/templates/**/*.md']\nworkflows: []\n",
+    );
+    vi.stubEnv("ORRERY_RELEASE", release);
+    try {
+      const catalog = await f.service.read(target, authorize);
+      expect(catalog.assets.map((asset) => [asset.id, asset.source])).toEqual([
+        ["sdlc/design", { state: "available", text: shipped }],
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+  // rename-keep-end
 });
 
 describe("deleting a prompt template (#1378)", () => {
