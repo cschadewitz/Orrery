@@ -1081,8 +1081,9 @@ and refuses, leaving the old format in charge, if any step fails:
 
 #### Windows carryover (#910)
 
-Windows carries a store forward since the automated power-cut test on NTFS (#947) proved the
-design below: `WINDOWS_STORE_CARRYOVER` in `packages/store/src/store-format.ts` is on. Releases
+Windows carries a store forward since the automated power-cut test on NTFS (#947) found the
+design below intact in every state it replayed (every flush point, plus sampled cuts and torn
+writes between flushes; not every possible write order): `WINDOWS_STORE_CARRYOVER` in `packages/store/src/store-format.ts` is on. Releases
 before that refuse every Windows carryover (`UNDURABLE`) and leave the store on its previous
 format. Switching a store to SQLite or back is a separate change of format and stays refused on
 Windows (`UNDURABLE`).

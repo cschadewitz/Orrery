@@ -94,8 +94,9 @@ export {
 
 /**
  * Windows store format carryover (#910). On since the automated power-cut test (#947,
- * `.github/workflows/windows-power-cut.yml`) proved on NTFS that the slot archive and the recovery
- * record survive in every order Windows may write them. Switched off, every Windows carryover is
+ * `.github/workflows/windows-power-cut.yml`) found the slot archive and the recovery record intact
+ * in every NTFS state it replayed: each flush point, plus sampled cuts and torn writes between
+ * flushes (not every possible order). Switched off, every Windows carryover is
  * refused (UNDURABLE) and nothing is touched; tests and probes still pass `windowsCarryover: false`
  * to check that path.
  */
