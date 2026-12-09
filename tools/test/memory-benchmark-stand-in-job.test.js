@@ -146,7 +146,7 @@ describe("memory benchmark: the job that takes a scheduled run's way with a stan
     // The time the scheduled job gives the command to start runs in, so that the command is
     // asked with the option here as it is there.
     expect(run.match(/ --stop-after-minutes \S+ --request-timeout-ms \S+ /g)).toEqual([
-      " --stop-after-minutes 165 --request-timeout-ms 1800000 ",
+      " --stop-after-minutes 225 --request-timeout-ms 900000 ",
     ]);
     expect(run.match(/--(?:stop-after-minutes|request-timeout-ms)/g)).toHaveLength(2);
     expect(run).toContain(' --agents "$ORRERY_MEMORY_BENCH_AGENTS" ');
@@ -232,7 +232,10 @@ describe("memory benchmark: the job that takes a scheduled run's way with a stan
     const good = runner(true);
     expect(readFileSync(join(good.temp, "plan.txt"), "utf8")).toMatch(/^Runs: claude-code \(/);
     const said = good.bash(lists);
-    expect([said.status, said.stdout]).toEqual([0, "handed: claude-code / no-memory,agent-memory / anthropic\n"]);
+    expect([said.status, said.stdout]).toEqual([
+      0,
+      "handed: claude-code / no-memory,agent-memory,orrery-memory,both / anthropic\n",
+    ]);
     const control = good.bash(script(PLAN_CONTROL));
     expect([control.status, control.stdout, control.stderr]).toEqual([
       0,

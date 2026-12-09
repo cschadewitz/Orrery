@@ -249,7 +249,12 @@ jobs:
               echo "a smoke run: its spend ceiling is \$15"
             fi
           fi
-          started=()
+          # The ceiling is the job's total, never each proxy's: first which proxies are started,
+          # then the total is shared between them in equal whole millionths, so the ceilings
+          # handed over add up to no more than the total. A proxy's spend and outstanding
+          # reservations never pass its own ceiling (provider-proxy.js), so the job's together
+          # never pass the environment's ceiling, however many providers have a key and a price.
+          to_start=()
           for provider in "${providers[@]}"; do
             if [[ ! "${CEILING_MICRO_USD:-}" =~ ^[1-9][0-9]{0,11}$ ]]; then
               echo "$provider: no spend ceiling is set (ORRERY_MEMORY_BENCH_CEILING_MICRO_USD), so no proxy is started for it"
@@ -259,19 +264,31 @@ jobs:
               echo "$provider: no configuration could be run with it, so no proxy is started for it"
               continue
             fi
+            case "$provider" in
+              anthropic) [[ -n "$anthropic_key" ]] || { echo "$provider: its key is not set, so no proxy is started for it"; continue; } ;;
+              openai) [[ -n "$openai_key" ]] || { echo "$provider: its key is not set, so no proxy is started for it"; continue; } ;;
+            esac
+            to_start+=("$provider")
+          done
+          share=0
+          if (( ${#to_start[@]} > 0 )); then
+            share=$(( CEILING_MICRO_USD / ${#to_start[@]} ))
+            if (( share == 0 )); then
+              echo "the spend ceiling is too small to share between ${#to_start[@]} proxies, so no proxy is started"
+              to_start=()
+            elif (( ${#to_start[@]} > 1 )); then
+              echo "the spend ceiling is shared: each of the ${#to_start[@]} proxies may spend $share millionths of a dollar"
+            fi
+          fi
+          started=()
+          for provider in "${to_start[@]}"; do
             proxy=(nohup node tools/benchmarks/memory/provider-proxy.js --provider "$provider"
-              --prices tools/benchmarks/memory/prices.json --ceiling-micro-usd "$CEILING_MICRO_USD"
+              --prices tools/benchmarks/memory/prices.json --ceiling-micro-usd "$share"
               --socket "$d/$provider.sock" --state-file "$RUNNER_TEMP/proxy-$provider.json"
               --job "$RUNNER_TEMP/job.json")
             case "$provider" in
-              anthropic)
-                [[ -n "$anthropic_key" ]] || { echo "$provider: its key is not set, so no proxy is started for it"; continue; }
-                ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY="$anthropic_key" "${proxy[@]}" > /dev/null 2>&1 < /dev/null &
-                ;;
-              openai)
-                [[ -n "$openai_key" ]] || { echo "$provider: its key is not set, so no proxy is started for it"; continue; }
-                ORRERY_MEMORY_BENCH_OPENAI_API_KEY="$openai_key" "${proxy[@]}" > /dev/null 2>&1 < /dev/null &
-                ;;
+              anthropic) ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY="$anthropic_key" "${proxy[@]}" > /dev/null 2>&1 < /dev/null & ;;
+              openai) ORRERY_MEMORY_BENCH_OPENAI_API_KEY="$openai_key" "${proxy[@]}" > /dev/null 2>&1 < /dev/null & ;;
             esac
             echo "$!" > "$d/$provider.pid"
             for _ in $(seq 100); do [[ -S "$d/$provider.sock" ]] && break; sleep 0.1; done
@@ -352,7 +369,7 @@ jobs:
       # (`--stop-after-minutes`). A run whose turn comes after that is not started: the report
       # says so of each by name, as a run that did not complete. That time is not a time by
       # which the report is written. A run that was started is let finish, and it can take the
-      # whole time of each of its requests (`--request-timeout-ms`, 30 minutes, said here so
+      # whole time of each of its requests (`--request-timeout-ms`, 15 minutes, said here so
       # that the sum is this file's own) and then its cleanup, and the report is written after
       # it. What is left between the two limits is that: 4 requests, which is the most a task
       # has today, and 15 minutes more for what a run does outside its requests and for the
@@ -383,7 +400,7 @@ jobs:
             --job "$RUNNER_TEMP/job.json" \
             -- node tools/benchmarks/memory/run.js --job "$RUNNER_TEMP/job.json" \
             --task "$tasks" --configuration "$configurations" --arm "$arms" --seeds "$seeds" \
-            --stop-after-minutes 165 --request-timeout-ms 1800000 \
+            --stop-after-minutes 225 --request-timeout-ms 900000 \
             --agents "$ORRERY_MEMORY_BENCH_AGENTS" "${proxies[@]}" \
             --sandbox '{state}' --sandbox-account orrery-bench --work-account orrery-work --scratch '{scratch}' \
             --output "$RUNNER_TEMP/run-report.json" || ran=$?
@@ -529,6 +546,12 @@ jobs:
               cat "$RUNNER_TEMP/qualified.txt"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # The arms side by side, and what the gate makes of this one report, with the commit
+          # the gate was written in (#1400). Whether the gate passes is the gate job's to say.
+          if [[ -f "$RUNNER_TEMP/qualified.json" ]]; then
+            node tools/benchmarks/memory/summarize.js --gate "$RUNNER_TEMP/qualified.json" >> "$GITHUB_STEP_SUMMARY" \
+              || echo "the qualified report could not be summarized" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       # The artifact the gate's history reads (tools/benchmarks/memory/history.js): the job's

@@ -21,12 +21,14 @@
  * cannot get a pass from the gate by accident: the report that counts is asked for by name
  * (`counting`).
  */
+import { execFileSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
   GATE_FILE,
+  GATE_WRITTEN,
   compareRun,
   evaluateGate,
   evaluateRun,
@@ -42,6 +44,7 @@ import {
   totalsOf,
   validateReport,
 } from "../benchmarks/memory/report.js";
+import { summarize } from "../benchmarks/memory/summarize.js";
 
 const scratch = await mkdtemp(join(tmpdir(), "orrery-memory-gate-test-"));
 afterAll(() => rm(scratch, { recursive: true, force: true }));
@@ -1008,5 +1011,55 @@ describe("memory benchmark: what the gate counts", () => {
       streak: 0,
     });
     expect(streaksOf(gate, [pass(), evaluateRun(gate, none), pass(), pass()]).arms["orrery-memory"].streak).toBe(2);
+  });
+});
+
+describe("memory benchmark: the gate in a job's summary (#1400)", () => {
+  const CANDIDATES = committed.arms.candidates;
+  it("cites the commit the gate was written in, and says what the gate makes of the report, arm by arm", () => {
+    expect(GATE_WRITTEN).toEqual({
+      issue: 1391,
+      commit: expect.stringMatching(/^[0-9a-f]{40}$/),
+      document: "docs/performance/memory-benchmark/GATE.md",
+    });
+    const counts = counting();
+    const summary = summarize([counts], { gate });
+    expect(summary).toContain(`written in commit \`${GATE_WRITTEN.commit.slice(0, 12)}\` (#1391)`);
+    expect(summary).toContain(`with \`gate.json\` at revision ${gate.revision}`);
+    for (const arm of CANDIDATES) expect(summary).toContain(`| ${arm} | passes |  |`);
+    // The arms are side by side above it, baselines and candidates alike.
+    for (const arm of ["no-memory", "agent-memory", ...CANDIDATES])
+      expect(summary).toMatch(new RegExp(`\\| ${arm} \\| `));
+    // A diagnostic report says why, and a table cell keeps no bar of a reason.
+    const diagnostic = summarize([passing()], { gate });
+    for (const arm of CANDIDATES)
+      expect(diagnostic).toContain(
+        `| ${arm} | does not pass | ${evaluateRun(gate, passing()).arms[arm].reasons.join("; ")} |`,
+      );
+    // What keeps the gate from passing is said outright: a configuration it names that did not
+    // run, and the spread nobody measured.
+    expect(summary).not.toContain("The gate cannot pass yet");
+    const claudeOnly = { ...counts, runs: counts.runs.filter((run) => run.key.configuration === "claude-code") };
+    const unmeasured = summarize([claudeOnly], { gate: committed });
+    expect(unmeasured).toContain("**The gate cannot pass yet**");
+    expect(unmeasured).toContain("- codex, mixed-handoff did not run, and the gate needs every configuration it names");
+    expect(unmeasured).toContain("- The run-to-run spread is not measured");
+    // Without the gate the summary says nothing of it.
+    expect(summarize([counts])).not.toContain("Against the gate");
+  });
+
+  it("names a commit of this repository that holds the gate's document, where the history is there to ask", () => {
+    let has = true;
+    try {
+      execFileSync("git", ["cat-file", "-e", `${GATE_WRITTEN.commit}^{commit}`], { stdio: "ignore" });
+    } catch {
+      has = false; // a shallow checkout, as CI's is, does not hold it
+    }
+    if (!has) return;
+    const listed = execFileSync("git", ["ls-tree", "--name-only", GATE_WRITTEN.commit, "--", GATE_WRITTEN.document], {
+      encoding: "utf8",
+    });
+    expect(listed.trim()).toBe(GATE_WRITTEN.document);
+    execFileSync("git", ["merge-base", "--is-ancestor", GATE_WRITTEN.commit, "HEAD"]);
   });
 });
