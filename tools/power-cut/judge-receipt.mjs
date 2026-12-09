@@ -36,8 +36,11 @@ const clean = (r) =>
   Number.isInteger(r.expectedAcked) &&
   r.acked === r.expectedAcked;
 
-/** Evidence for one ledger file: its bytes' digest, or the error reading it. */
-const EVIDENCE = /^(sha256:[0-9a-f]{64}|error:[A-Z0-9_]+)$/;
+/**
+ * Affirmative evidence for one ledger file: its bytes' digest, or its absence (ENOENT on the known path). Any other
+ * read error only shows the probe could not read the file, so two equal ones prove nothing: indeterminate, no proof.
+ */
+const EVIDENCE = /^(sha256:[0-9a-f]{64}|error:ENOENT)$/;
 const evidence = (e) =>
   typeof e?.budget === "string" && EVIDENCE.test(e.budget) && typeof e?.anchor === "string" && EVIDENCE.test(e.anchor);
 /** Both ledger files the same before and after, each with readable evidence. */

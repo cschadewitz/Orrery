@@ -78,6 +78,10 @@ it("takes a refusal as safe only with a recognized outcome, the expected count a
     { ...no, ledger: ledger({ budget: A }) }, // the anchor's evidence missing
     { ...no, ledger: ledger({ budget: "sha256:x", anchor: B }) }, // malformed
     { ...no, ledger: ledger({ budget: "", anchor: "" }) },
+    // Equal read errors other than absence: the probe could not read the file, not that it stayed the same.
+    { ...no, ledger: ledger({ budget: "error:EIO", anchor: B }) },
+    { ...no, ledger: ledger({ budget: A, anchor: "error:EACCES" }) },
+    { ...no, ledger: ledger({ budget: "error:EPERM", anchor: "error:EPERM" }) },
     { ...no, lock: { before: true, refused: true, removed: true } }, // a held lock without its evidence
   ])
     expect(refused(control)).toBe(false);
@@ -102,6 +106,13 @@ it("proves a recovered lock only when it was refused without a change, removed b
       lock: { ...held.lock, evidence: ledger({ budget: A, anchor: B }, { budget: A, anchor: C }) },
     }),
   ).toBe(false);
+  for (const unreadable of ["error:EIO", "error:EACCES"])
+    expect(
+      lockRecovered({ ...held, lock: { ...held.lock, evidence: ledger({ budget: A, anchor: unreadable }) } }),
+    ).toBe(false);
+  expect(
+    lockRecovered({ ...held, lock: { ...held.lock, evidence: ledger({ budget: "error:ENOENT", anchor: B }) } }),
+  ).toBe(true);
   expect(lockRecovered({ ...held, outcome: "refused-reserve" })).toBe(false);
   expect(lockRecovered(ok)).toBe(false);
 });

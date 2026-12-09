@@ -77,7 +77,7 @@ the ledger's files are on the data disk: the budget under the store and its anch
    every reservation (never taken over); the owner's removal lets the budget go on. Then the
    session check and one reservation: it must count on top of every acknowledged one, or refuse
    with a recognized outcome and change nothing. Each state records both ledger files' SHA-256
-   (or the read error) before and after the reservation, and around the refused attempt under a
+   (or its absence; any other read error proves nothing) before and after the reservation, and around the refused attempt under a
    held lock, and the receipt compares them; it also holds each state to the exact
    acknowledgement count the host expected.
 
