@@ -60,7 +60,10 @@ it("updates every architecture the feed serves, arm64 on a native arm64 runner (
     { arch: "x64", runner: "windows-latest", mode: "automatic-close" },
     // The update supervisor (#995) over the real NSIS installer, no app and no feed.
     { arch: "x64", runner: "windows-latest", mode: "supervised" },
+    { arch: "arm64", runner: "windows-11-arm", mode: "supervised" },
   ]);
+  // Every architecture the feed serves is supervised too (#995).
+  expect(include.filter((entry) => entry.mode === "supervised").map((entry) => entry.arch)).toEqual(SERVED_ARCHES);
   expect(named("Update N to N+1 through the local feed").if).toBe("matrix.mode != 'supervised'");
   expect(named("Update N to N+1 through the update supervisor").if).toBe("matrix.mode == 'supervised'");
   const manual = include.filter((entry) => entry.mode === "manual");
