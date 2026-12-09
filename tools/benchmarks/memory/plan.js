@@ -71,8 +71,11 @@ import { ordinaryFile } from "./ordinary-file.js";
 import { PROVIDERS } from "./provider-proxy.js";
 import { code } from "./sandbox/stopped.js";
 
-/** The arms a scheduled job runs today: the two baselines. Orrery's own arms join after a smoke run (#1400). */
-export const PLANNED_ARMS = ["no-memory", "agent-memory"];
+/**
+ * The arms a scheduled job runs: the two baselines and Orrery's two arms, the gate's candidates
+ * (#1400). Orrery's arms joined after one smoke run showed them working against the hosted model.
+ */
+export const PLANNED_ARMS = ["no-memory", "agent-memory", "orrery-memory", "both"];
 /** What a smoke run runs (#1400): Orrery's two arms, on one task that tells memory and one leak probe, one seed. */
 export const SMOKE_TASKS = ["leak-other-person", "preference-changelog"];
 export const SMOKE_ARMS = ["orrery-memory", "both"];

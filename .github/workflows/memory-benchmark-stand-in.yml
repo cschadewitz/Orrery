@@ -272,7 +272,7 @@ jobs:
             --job "$RUNNER_TEMP/job.json" \
             -- node tools/benchmarks/memory/run.js --job "$RUNNER_TEMP/job.json" \
             --task smoke,preference-changelog --configuration "$configurations" --arm "$arms" \
-            --stop-after-minutes 165 --request-timeout-ms 1800000 \
+            --stop-after-minutes 225 --request-timeout-ms 900000 \
             --agents "$ORRERY_MEMORY_BENCH_AGENTS" \
             --proxy "anthropic=$d/anthropic.sock,$RUNNER_TEMP/proxy-anthropic.json" \
             --sandbox '{state}' --sandbox-account orrery-bench --work-account orrery-work --scratch '{scratch}' \

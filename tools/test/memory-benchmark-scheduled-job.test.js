@@ -248,7 +248,7 @@ describe("memory benchmark: the scheduled job, by its text", () => {
     const [[startedWithin, requestMs], ...more] = given(job.script(RUN));
     expect(more).toEqual([]);
     const mostRequests = Math.max(...[...loadDefinitions().tasks.values()].map((task) => task.requests.length));
-    expect([mostRequests, requestMs]).toEqual([4, 30 * 60_000]);
+    expect([mostRequests, requestMs]).toEqual([4, 15 * 60_000]);
     expect(startedWithin).toBe(300 - mostRequests * (requestMs / 60_000) - 15);
     // The job that runs on pull requests gives the command the same, so that the command is
     // asked with the options on the hosted runner before a run with a key asks it.
@@ -803,9 +803,9 @@ onLinux("memory benchmark: the scheduled job, by running its steps' scripts", ()
       // The time it is given to start runs in and the time a request is given, which the
       // test of the limits holds to the step's own.
       "--stop-after-minutes",
-      "165",
+      "225",
       "--request-timeout-ms",
-      "1800000",
+      "900000",
       "--agents",
       AGENTS,
       "--proxy",

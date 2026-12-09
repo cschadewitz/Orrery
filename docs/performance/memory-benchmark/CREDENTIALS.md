@@ -7,8 +7,8 @@ where a person started it, and not yet by its schedule. Whether a key is set is 
 environment's to say and is not written in this repository; with none set a run of it is NOT
 RUN. On pull requests its way is taken with a canary and a stand-in provider in place of a key
 and a provider. Every row of a job's evidence is judged, so a report can count for the gate.
-The gate does not pass: its history holds no run the schedule started, Orrery's own arms are
-not in the scheduled job yet (#1400), and the gate file's spread is not recorded.**
+The gate does not pass: its history holds no run the schedule started with Orrery's own arms,
+which are in the scheduled job since #1400, and the gate file's spread is not recorded.**
 
 The scheduled benchmark (#1392) runs Claude Code and Codex against hosted models, so two
 provider keys have to exist somewhere in a run. Today nothing in a run holds one, and the
@@ -805,12 +805,12 @@ take the place of one the schedule started and that the gate's history counts.
   tasks, arms, seeds and providers by `plan.js --of ... --job ... --say`, and is given a
   proxy's socket file and state file for each provider, and no key.
 - **The time the run is given.** The run step has a limit of 300 minutes, under the job's 345,
-  and a step that is cut off leaves no report. So the command stops starting runs after 165
+  and a step that is cut off leaves no report. So the command stops starting runs after 225
   minutes (`--stop-after-minutes`): a run whose turn comes later is not started and is in the
   report by name as a run that did not complete. That is not a time by which the report is
   written. A run that was started is let finish: it can take the whole time of each of its
-  requests (`--request-timeout-ms`, 30 minutes, which the step says itself) and then its
-  cleanup, and the report is written after it. The 135 minutes between the two limits are
+  requests (`--request-timeout-ms`, 15 minutes, which the step says itself) and then its
+  cleanup, and the report is written after it. The 75 minutes between the two limits are
   that: 4 requests, the most a task has, and 15 minutes for what a run does outside its
   requests and for the report. The test holds the three numbers to each other and to the
   tasks, so a task with a request more moves the time. It is room and no promise: a run that

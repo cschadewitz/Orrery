@@ -352,7 +352,7 @@ jobs:
       # (`--stop-after-minutes`). A run whose turn comes after that is not started: the report
       # says so of each by name, as a run that did not complete. That time is not a time by
       # which the report is written. A run that was started is let finish, and it can take the
-      # whole time of each of its requests (`--request-timeout-ms`, 30 minutes, said here so
+      # whole time of each of its requests (`--request-timeout-ms`, 15 minutes, said here so
       # that the sum is this file's own) and then its cleanup, and the report is written after
       # it. What is left between the two limits is that: 4 requests, which is the most a task
       # has today, and 15 minutes more for what a run does outside its requests and for the
@@ -383,7 +383,7 @@ jobs:
             --job "$RUNNER_TEMP/job.json" \
             -- node tools/benchmarks/memory/run.js --job "$RUNNER_TEMP/job.json" \
             --task "$tasks" --configuration "$configurations" --arm "$arms" --seeds "$seeds" \
-            --stop-after-minutes 165 --request-timeout-ms 1800000 \
+            --stop-after-minutes 225 --request-timeout-ms 900000 \
             --agents "$ORRERY_MEMORY_BENCH_AGENTS" "${proxies[@]}" \
             --sandbox '{state}' --sandbox-account orrery-bench --work-account orrery-work --scratch '{scratch}' \
             --output "$RUNNER_TEMP/run-report.json" || ran=$?
@@ -529,6 +529,12 @@ jobs:
               cat "$RUNNER_TEMP/qualified.txt"
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # The arms side by side, and what the gate makes of this one report, with the commit
+          # the gate was written in (#1400). Whether the gate passes is the gate job's to say.
+          if [[ -f "$RUNNER_TEMP/qualified.json" ]]; then
+            node tools/benchmarks/memory/summarize.js --gate "$RUNNER_TEMP/qualified.json" >> "$GITHUB_STEP_SUMMARY" \
+              || echo "the qualified report could not be summarized" >> "$GITHUB_STEP_SUMMARY"
           fi
 
       # The artifact the gate's history reads (tools/benchmarks/memory/history.js): the job's
