@@ -10,7 +10,7 @@ import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { readArchive, writeArchiveSlot } from "../src/backup-archive.js";
+import { ArchiveDamaged, readArchive, writeArchiveSlot } from "../src/backup-archive.js";
 import { chooseBackupSlot, findRecoveryRecord } from "../src/store-format-carryover.js";
 import {
   carryStoreForward,
@@ -467,6 +467,31 @@ describe("Windows format carryover into a pre-boot backup slot (#910)", () => {
 });
 
 describe("backup archive (#910)", () => {
+  it("reads an archive whose reads come back in short pieces; a read that stops early is not damage", async () => {
+    // #947 review: a successful read may return fewer bytes than asked without reaching the end.
+    const dir = await store();
+    await legacy(dir);
+    await carriedOnce(dir);
+    const whole = await readArchive(slot(dir, 0));
+    const opener = (piece: (asked: number) => number) => async (path: string, flags: "r") => {
+      const real = await open(path, flags);
+      return new Proxy(real, {
+        get(target, key) {
+          if (key !== "read") return Reflect.get(target, key, target) as unknown;
+          return (buffer: Buffer, offset: number, length: number, position: number) =>
+            target.read(buffer, offset, piece(length), position);
+        },
+      });
+    };
+    // At most 7 bytes per read: the same listing.
+    const pieces = await readArchive(slot(dir, 0), { open: opener((asked) => Math.min(asked, 7)) });
+    expect(pieces.entries).toEqual(whole.entries);
+    // Reads that return nothing inside the file's size prove nothing: a plain error, not damage.
+    const stalled = readArchive(slot(dir, 0), { open: opener(() => 0) });
+    await expect(stalled).rejects.toThrow(/stopped short/);
+    await expect(readArchive(slot(dir, 0), { open: opener(() => 0) })).rejects.not.toBeInstanceOf(ArchiveDamaged);
+  });
+
   it("rewrites an existing slot in place and detects a damaged entry", async () => {
     const root = await mkdtemp(join(tmpdir(), "orrery-archive-"));
     await mkdir(join(root, "src", "a"), { recursive: true });

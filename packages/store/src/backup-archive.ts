@@ -249,15 +249,35 @@ const KEPT_LIMIT = 1 << 16;
  */
 export async function readArchive(
   path: string,
-  options: { keep?: readonly string[]; only?: readonly string[] } = {},
+  options: {
+    keep?: readonly string[];
+    only?: readonly string[];
+    /** Injected for tests: how the file is opened. */
+    open?: (path: string, flags: "r") => Promise<FileHandle>;
+  } = {},
 ): Promise<ArchiveListing> {
-  const handle = await open(path, "r");
+  const handle = await (options.open ?? open)(path, "r");
   try {
     const { size } = await handle.stat();
+    const fileSize = BigInt(size);
+    /**
+     * Fill `buffer[0, length)` from `position`. A read may return fewer bytes than asked without
+     * reaching the end, so positive counts are accumulated. Only a range past the file's size is
+     * proven absent ({@link ArchiveDamaged}); a read that stops short inside it says nothing
+     * about the archive and is a plain error (#947 review).
+     */
+    const fill = async (buffer: Buffer, length: number, position: bigint, what: string) => {
+      if (position < 0n || position + BigInt(length) > fileSize) throw new ArchiveDamaged(`${what} is truncated`);
+      let filled = 0;
+      while (filled < length) {
+        const { bytesRead } = await handle.read(buffer, filled, length - filled, Number(position) + filled);
+        if (bytesRead <= 0) throw new Error(`${what}: the read stopped short of the file's size`);
+        filled += bytesRead;
+      }
+    };
     const read = async (position: bigint | number, length: number) => {
       const buffer = Buffer.alloc(length);
-      const { bytesRead } = await handle.read(buffer, 0, length, Number(position));
-      if (bytesRead !== length) throw new ArchiveDamaged("truncated archive");
+      await fill(buffer, length, BigInt(position), "archive");
       return buffer;
     };
     if (size < 22) throw new ArchiveDamaged("not an archive");
@@ -311,8 +331,7 @@ export async function readArchive(
       const buffer = Buffer.allocUnsafe(1 << 16);
       for (let left = size; left > 0n;) {
         const length = Number(left < BigInt(buffer.length) ? left : BigInt(buffer.length));
-        const { bytesRead } = await handle.read(buffer, 0, length, Number(position));
-        if (bytesRead !== length) throw new ArchiveDamaged(`archive entry ${name} is truncated`);
+        await fill(buffer, length, position, `archive entry ${name}`);
         const chunk = buffer.subarray(0, length);
         hash.update(chunk);
         kept?.push(Buffer.from(chunk));
