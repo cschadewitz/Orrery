@@ -93,12 +93,13 @@ export {
 } from "./store-format-carryover.js";
 
 /**
- * Windows store format carryover (#910) stays refused (UNDURABLE) until an automated power-cut (#947)
- * test on NTFS proves the slot archive and the recovery record survive in every order Windows
- * may write them. The machinery below is complete and tested with this switched on; turning it
- * on for real is a one-line change made together with that proof.
+ * Windows store format carryover (#910). On since the automated power-cut test (#947,
+ * `.github/workflows/windows-power-cut.yml`) proved on NTFS that the slot archive and the recovery
+ * record survive in every order Windows may write them. Switched off, every Windows carryover is
+ * refused (UNDURABLE) and nothing is touched; tests and probes still pass `windowsCarryover: false`
+ * to check that path.
  */
-export const WINDOWS_STORE_CARRYOVER = false;
+export const WINDOWS_STORE_CARRYOVER = true;
 
 /** Oldest first. `release` is the first release line that wrote the format. */
 export const STORE_FORMAT_HISTORY: readonly { epoch: string; release: string }[] = [
@@ -211,7 +212,7 @@ export interface StoreFormatOptions {
   platform?: NodeJS.Platform;
   /** Injected for tests: Windows' boot counter ({@link windowsBootId}). */
   bootId?: () => number | undefined;
-  /** Tests and the NTFS probe only: carry forward on Windows despite {@link WINDOWS_STORE_CARRYOVER}. */
+  /** Tests and the NTFS probes only: override {@link WINDOWS_STORE_CARRYOVER}. */
   windowsCarryover?: boolean;
 }
 
@@ -460,7 +461,7 @@ export interface CarryForwardOptions {
   platform?: NodeJS.Platform;
   /** Injected for tests: Windows' boot counter ({@link windowsBootId}). */
   bootId?: () => number | undefined;
-  /** Tests and the NTFS probe only: carry forward on Windows despite {@link WINDOWS_STORE_CARRYOVER}. */
+  /** Tests and the NTFS probes only: override {@link WINDOWS_STORE_CARRYOVER}. */
   windowsCarryover?: boolean;
 }
 

@@ -291,8 +291,8 @@ leaves the file store exactly as it was. Under the file store's format lock:
 
 1. Converts only a store in this Orrery's current file format (an older one is carried
    forward first, an unmarked one opened once first); a store already on SQLite is
-   left as it is. **Refuses on Windows** (`UNDURABLE`) for as long as store format
-   changes are refused there (#947), and the desktop app's own workspaces
+   left as it is. **Refuses on Windows** (`UNDURABLE`): the power-cut test (#947)
+   proves Windows carryover's slot archive, not this backup, and the desktop app's own workspaces
    (`APP_OWNED`): the app's daemon holds their write fence, which this command cannot.
    Needs exactly one existing config in the workspace (`CONFIG_INVALID`, before anything
    is copied): a config is never created, since a new one would be in use before it
@@ -425,9 +425,9 @@ source recorded), and what the desktop app's daemon runs under its writer fence 
 1. Switches only a store in this Orrery's current file format. An older store is
    carried forward first; an unmarked one is opened once first. A store already on
    SQLite is left as it is.
-2. **Refuses on Windows** (`UNDURABLE`), changing nothing, for as long as store format
-   changes are refused there (#910: until the power-cut test in #947 proves the
-   backup taken first survives).
+2. **Refuses on Windows** (`UNDURABLE`), changing nothing. Windows carryover is proven by
+   the power-cut test (#947) through its slot archive (#910); the backup a switch takes
+   first is written the POSIX way, which that test does not cover.
 3. Announces itself and checks that no registered writer is alive. The
    announcement stands until the marker is written.
 4. Takes a verified whole-store backup into `format-backups/`, exactly as
