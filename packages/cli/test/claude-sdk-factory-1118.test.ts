@@ -71,7 +71,7 @@ describe.runIf(process.platform !== "win32")("session factory, driver: claude-ag
     await writeFile(
       claude,
       `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "2.1.332 (Claude Code)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "2.1.337 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0; fi
 exec "${process.execPath}" "${STAND_IN}" "$@"
 `,
@@ -111,7 +111,7 @@ exec "${process.execPath}" "${STAND_IN}" "$@"
       claude,
       `#!/bin/sh
 touch "${marker}"
-if [ "$1" = "--version" ]; then echo "2.1.332 (Claude Code)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "2.1.337 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0; fi
 STAND_IN_LOG="${log}" exec "${process.execPath}" "${STAND_IN}" "$@"
 `,
@@ -146,7 +146,7 @@ STAND_IN_LOG="${log}" exec "${process.execPath}" "${STAND_IN}" "$@"
     await writeFile(
       claude,
       `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "2.1.332 (Claude Code)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "2.1.337 (Claude Code)"; exit 0; fi
 echo '{"loggedIn":false}'; exit 1
 `,
     );
@@ -206,7 +206,7 @@ exec env -i PATH="/usr/bin:/bin" HOME="${dir}" bash -c "$*"
       await writeFile(
         remoteClaude,
         `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "2.1.332 (Claude Code)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "2.1.337 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"oauth_token","apiProvider":"firstParty"}'; exit 0; fi
 exec "${process.execPath}" "${STAND_IN}" "$@"
 `,

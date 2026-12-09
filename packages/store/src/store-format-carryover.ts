@@ -31,7 +31,7 @@ import { createReadStream } from "node:fs";
 import { chmod, lstat, mkdir, open, readdir, readFile, rename, rm, utimes } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { readArchive, writeArchiveSlot } from "./backup-archive.js";
+import { ArchiveDamaged, readArchive, writeArchiveSlot } from "./backup-archive.js";
 import { fileStores } from "./document-store.js";
 import { createCopy, createDurable, syncDirectory } from "./durable-file.js";
 import { FileLeaseStore, lapsed } from "./lease-store.js";
@@ -688,15 +688,20 @@ export interface RecoveryRecord {
  *
  * - `newer`: a record converting to an epoch outside `history` or after `current`, written by a
  *   newer Orrery. It takes precedence over everything else: the store must not be opened.
- * - `pending`: every record whose `from` is what the marker says now (or "unmarked" with no
- *   marker) and whose `to` is not: unfinished, as the marker may have been lost after it. More
- *   than one is ambiguous, and the caller refuses.
+ * - `pending`: every complete record (every entry passes its checksum) whose `from` is what the
+ *   marker says now (or "unmarked" with no marker) and whose `to` is not: unfinished, as the
+ *   marker may have been lost after it. More than one is ambiguous, and the caller refuses. An
+ *   archive whose own bytes prove it partly written is no record: it is kept, never overwritten
+ *   while unsettled, and the carryover uses the other slot. One that cannot be read at all stays
+ *   a record, so the caller refuses rather than guess.
  */
 export async function findRecoveryRecord(
   storeDir: string,
   markerEpoch: string | undefined,
   current: string,
   history: readonly string[],
+  /** Injected for tests: the full archive read. */
+  read: typeof readArchive = readArchive,
 ): Promise<{ newer: RecoveryRecord | undefined; pending: RecoveryRecord[] }> {
   const root = join(storeDir, STORE_FORMAT_BACKUP_DIR);
   const mine = history.indexOf(current);
@@ -709,10 +714,36 @@ export async function findRecoveryRecord(
     const record = { path, manifest: content.manifest };
     const to = history.indexOf(content.manifest.to);
     if (to < 0 || to > mine) newer ??= record;
-    else if (content.manifest.from === (markerEpoch ?? "unmarked") && content.manifest.to !== markerEpoch)
+    else if (
+      content.manifest.from === (markerEpoch ?? "unmarked") &&
+      content.manifest.to !== markerEpoch &&
+      // An archive whose own bytes prove it partly written (its manifest readable, some entry
+      // short or failing its checksum) is no record: it was never flushed whole, so the marker,
+      // created only after that flush, was never written and the store was never changed under
+      // the new format; the old format is still in charge (#947). One that merely could not be
+      // read (I/O, permissions) stays a record: the caller then refuses, changing nothing.
+      (await archiveState(path, read)) !== "damaged"
+    )
       pending.push(record);
   }
   return { newer, pending };
+}
+
+/**
+ * What a full read of the archive in `path` shows: `"complete"` (every entry reads and passes its
+ * checksum), `"damaged"` (its own bytes prove it incomplete: {@link ArchiveDamaged}), or
+ * `"unknown"` (the read itself failed: I/O, permissions; nothing is known about its content).
+ */
+async function archiveState(
+  path: string,
+  read: typeof readArchive = readArchive,
+): Promise<"complete" | "damaged" | "unknown"> {
+  try {
+    await read(path);
+    return "complete";
+  } catch (error) {
+    return error instanceof ArchiveDamaged ? "damaged" : "unknown";
+  }
 }
 
 /** Whether the store's files are, byte for byte, the ones archived in `slot` (a full read). */

@@ -123,7 +123,7 @@ interface Turn {
   /** The session's spend so far, as a `usage_update` reports it; none reported when absent. */
   reports?: number;
   /** Write the answer (the default), hit the cap Orrery set, or fail some other way. */
-  then?: "answer" | "cap" | "crash";
+  then?: "answer" | "cap" | "crash" | "until-cancelled";
   /** Wait for this before answering. */
   hold?: Promise<void>;
   /** Run this when the prompt arrives. */
@@ -168,6 +168,8 @@ async function fixture(turns: Turn[], settings: Partial<MemoryConsolidationSetti
       const turn = turns[opened.length - 1] ?? {};
       const id = `session_${opened.length}`;
       const listeners = new Set<(e: SessionUpdateEvent) => void>();
+      let cancelled!: () => void;
+      const cancelledTurn = new Promise<void>((r) => (cancelled = r));
       const session: AgentSession = {
         id,
         agentId: options.agent.id,
@@ -183,8 +185,9 @@ async function fixture(turns: Turn[], settings: Partial<MemoryConsolidationSetti
           return () => listeners.delete(listener);
         },
         close: async () => {},
-        cancel: async () => {},
-        prompt: async (input) => {
+        cancel: async () => cancelled(),
+        prompt: async (input, promptOptions) => {
+          promptOptions?.signal?.addEventListener("abort", () => cancelled(), { once: true });
           const text = input as string;
           if (turn.reports !== undefined) {
             const raw = {
@@ -206,6 +209,10 @@ async function fixture(turns: Turn[], settings: Partial<MemoryConsolidationSetti
             });
           }
           turn.meanwhile?.();
+          if (turn.then === "until-cancelled") {
+            await cancelledTurn;
+            return { stopReason: "cancelled", durationMs: 1 };
+          }
           if (turn.hold) await turn.hold;
           if (turn.then === "crash") throw new OrreryError("AGENT_TRANSPORT", "agent keeper: the process went away");
           const path = parseDeliverablesBlock(text)[0]?.path;
@@ -401,6 +408,45 @@ describe("consolidation's per-request spend cap (#1402)", () => {
     expect(f.caps()).toEqual([undefined]);
     const created = (await f.stores.events.readRange(f.launched[0]!, { limit: 1 }))[0]!;
     expect(created.type === "run.created" && created.payload.vars.consolidation).not.toHaveProperty("maxBudgetUsd");
+  });
+});
+
+describe("a cancelled consolidation (#1402)", () => {
+  it("leaves memory unchanged and is retried at the next start, within what the cancelled attempt left", async () => {
+    // The first attempt reports a spend, then the run is cancelled while its agent's turn is open.
+    const f: Awaited<ReturnType<typeof fixture>> = await fixture(
+      [
+        {
+          reports: 0.15,
+          then: "until-cancelled",
+          meanwhile: () => void setTimeout(() => void f.orchestrator.cancel(f.launched[0]!, "stopped by hand"), 10),
+        },
+        { reports: 0.05 },
+      ],
+      { maxBudgetUsd: 0.5 },
+    );
+    const { request, answers } = await endedRequest(f.stores);
+    f.answers.current = answers;
+    const journal = async () => JSON.stringify(await f.stores.memory!.read(WORKSPACE));
+    const before = await journal();
+    f.consolidator.settled(request);
+    await f.consolidator.idle();
+    expect((await f.status(0)).status).toBe("cancelled");
+    // Nothing reached memory: no proposal, no consolidation event, no confirmation.
+    expect(await journal()).toBe(before);
+    expect(await learned(f.stores)).toEqual([]);
+    // What the cancelled attempt spent stays counted.
+    expect(await consolidationSpend(f.stores.events, request.id, 0.5)).toMatchObject({ attempts: 1, unreported: 0 });
+    expect((await consolidationSpend(f.stores.events, request.id, 0.5)).spentUsd).toBeCloseTo(0.15, 10);
+    // The next start retries it, capped at what is left, and this time it is written.
+    await restart(f);
+    expect(f.launched).toHaveLength(2);
+    expect((await f.status(1)).status).toBe("completed");
+    expect(f.caps()).toEqual([0.5, expect.closeTo(0.35, 10)]);
+    expect(await learned(f.stores)).toMatchObject([{ status: "proposed" }]);
+    // And once written, a later start has nothing left to do for it.
+    await restart(f);
+    expect(f.launched).toHaveLength(2);
   });
 });
 
