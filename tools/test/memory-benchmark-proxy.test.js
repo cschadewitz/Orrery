@@ -788,6 +788,8 @@ describe("memory benchmark: the provider proxy", () => {
       let now = 0;
       let most = 0;
       let highest = 0;
+      let release;
+      const gate = new Promise((go) => (release = go));
       const look = () => {
         const { spentMicroUsd, reservedMicroUsd } = made.proxy.state();
         highest = Math.max(highest, spentMicroUsd + reservedMicroUsd);
@@ -795,7 +797,7 @@ describe("memory benchmark: the provider proxy", () => {
       const upstream = await provider(async () => {
         most = Math.max(most, ++now);
         look();
-        await delay(40);
+        await gate;
         look();
         now--;
         return { body: { usage } };
@@ -805,6 +807,7 @@ describe("memory benchmark: the provider proxy", () => {
       const proxy = (made.proxy = await proxyFor(upstream, { ceilingMicroUsd }));
       const calls = Array.from({ length: 8 }, () => call(proxy));
       await until(() => proxy.state().waiting === 5 && now === 3);
+      release();
       const got = (await Promise.all(calls)).map((response) => response.status);
       look();
       expect(most).toBe(3);
