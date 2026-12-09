@@ -1375,6 +1375,22 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
         );
       });
 
+      it("prints bare digests for a directory whose path has backslashes, as Windows' RUNNER_TEMP does", () => {
+        // GNU sha256sum escapes a file name holding a backslash and prefixes its line with "\",
+        // which broke the 0.9.0-rc.1 receipt; hashing stdin names no file at all.
+        const f = setup();
+        const parent = mkdtempSync(join(tmpdir(), "orrery-win-server-files-"));
+        dirs.push(parent);
+        const dir = join(parent, "D:\\a\\_temp");
+        mkdirSync(dir);
+        for (const file of WIN) writeFileSync(join(dir, file.name), file.content);
+        const result = f.run(ATTACH, ["server-receipt", "7", SHA, "0.8.0", dir], WIN_ENV);
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toBe(
+          `digests=${WIN.map((a) => a.digest).join(" ")}\nreceipt=${winReceipt().split(" ").at(-1)}\n`,
+        );
+      });
+
       it("attaches beside the Linux bundle with its own record, which neither bundle's commands mistake", () => {
         const f = setup();
         const first = f.run(WIN_ATTACH, ["server-attach", "7", SHA, "0.8.0", "66", winDir()], WIN_ENV);
