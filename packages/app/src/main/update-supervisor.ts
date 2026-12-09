@@ -8,7 +8,7 @@
  *
  * This module writes the request and a private copy of the script into a fresh directory,
  * `update-rollback/supervision/<launchId>/` (created exclusively, so a launch id is supervised
- * once), checks the copy against the bundled bytes, starts the script detached, and waits for
+ * once), checks the copy against the bundled bytes, starts the script (hidden console, unref'd), and waits for
  * its acknowledgement, `outcome.json` beside the request:
  *
  * - `launched`: the installer is running and the supervisor owns it; the app quits.
@@ -97,7 +97,7 @@ export const SupervisionOutcomeSchema = z.discriminatedUnion("state", [
 export type SupervisionResult = "launched" | "refused" | "unknown";
 
 /**
- * Writes the request and the script copy for one launch, starts the supervisor detached and
+ * Writes the request and the script copy for one launch, starts the supervisor and
  * waits for its acknowledgement (see the module comment for the three results).
  */
 export async function startSupervisor(
@@ -163,7 +163,12 @@ export async function startSupervisor(
         "-Request",
         requestFile,
       ],
-      { detached: true, stdio: ["ignore", log.fd, log.fd], windowsHide: true, env: supervisorEnvironment(process.env) },
+      // Not `detached`: on Windows that is DETACHED_PROCESS, no console at all, and Windows
+      // PowerShell then exits 0 without running the script (seen in feed-update-e2e.yml's
+      // handoff job). A hidden console (`windowsHide`, CREATE_NO_WINDOW) runs it; the child is
+      // unref'd and outlives the app, since Windows ends children with their parent only
+      // inside a kill-on-close job, which the app does not use.
+      { stdio: ["ignore", log.fd, log.fd], windowsHide: true, env: supervisorEnvironment(process.env) },
     );
   } catch {
     void log.close().catch(() => undefined);

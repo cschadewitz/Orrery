@@ -202,7 +202,11 @@ closed *probation start* on its first launch.
   fixture drives the script directly instead. On
   `launched` the app quits the ordinary way (`app.quit()`, as electron-updater's
   `quitAndInstall` does after its own spawn). With the flag off nothing here runs: the driver
-  gets no `supervise` option and calls `quitAndInstall` as before. `feed-update-e2e.yml`'s
+  gets no `supervise` option and calls `quitAndInstall` as before. PowerShell runs in a hidden
+  console (a detached, console-less PowerShell exits 0 without running the script) and without
+  the app's `PSModulePath` (the script also loads its signature module from `$PSHOME` by
+  path); its own output and exit code go to `supervisor.log` beside the request, for
+  diagnosis only, never as evidence. `feed-update-e2e.yml`'s
   `handoff` job (x64) runs the installed app with the flag on, N and N+1 signed with a
   throwaway certificate the job trusts, and presses Restart: the supervisor's acknowledgement
   names the one installer process seen, the app exits 0, Windows reports N+1, the updated app

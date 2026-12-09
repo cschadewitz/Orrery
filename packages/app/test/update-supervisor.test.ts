@@ -73,7 +73,7 @@ const deps = (spawn: unknown, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-it("writes the request and the script copy, starts Windows' own PowerShell detached, and returns its acknowledgement", async () => {
+it("writes the request and the script copy, starts Windows' own PowerShell in a hidden console, and returns its acknowledgement", async () => {
   const { spawn, child } = fakeSpawn({ outcome: LAUNCHED });
   const supervision = join(root, "supervision");
   const onSpawned = vi.fn();
@@ -100,7 +100,6 @@ it("writes the request and the script copy, starts Windows' own PowerShell detac
       join(dir, "request.json"),
     ],
     {
-      detached: true,
       stdio: ["ignore", expect.any(Number), expect.any(Number)],
       windowsHide: true,
       env: expect.not.objectContaining({ PSModulePath: expect.anything() }),
