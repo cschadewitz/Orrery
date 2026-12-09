@@ -14,7 +14,7 @@
  * a proxy, and starts none for a provider that is not among them. The line is empty where
  * there is none.
  *
- *   node tools/benchmarks/memory/plan.js --providers anthropic,openai [--job job.json] --out plan.json
+ *   node tools/benchmarks/memory/plan.js --providers anthropic,openai [--smoke] [--job job.json] --out plan.json
  *
  * writes the plan of a job that started a proxy for each of those providers (a list of names,
  * which may be empty), and prints it for a person: what runs, and what is NOT RUN and why.
@@ -27,6 +27,13 @@
  *     "notRun": [{ "configuration", "why" }, ...],
  *     "providers": ["<provider>", ...],
  *     "tasks": ["<task>", ...], "arms": [...], "seeds": [...] }
+ *
+ * With `--smoke` it is the plan of a smoke run started by hand (#1400): `SMOKE_CONFIGURATIONS`
+ * only (Claude's; every other configuration is NOT RUN for that reason), and only `SMOKE_TASKS`
+ * under `SMOKE_ARMS` with one seed, so a new arm can be seen working
+ * against the hosted models for a few dollars before the schedule pays for it. Such a plan
+ * says `"smoke": true` after `started`; any other plan has no `smoke`. A smoke run never counts
+ * toward the gate, which reads only runs the schedule started.
  *
  * `started` are the providers it was told of, `providers` the ones an agent of a
  * configuration that runs is answered by: the proxies the run is given. `job` is there when
@@ -64,15 +71,21 @@ import { ordinaryFile } from "./ordinary-file.js";
 import { PROVIDERS } from "./provider-proxy.js";
 import { code } from "./sandbox/stopped.js";
 
-/** The arms a job runs today: the two baselines. Orrery's own arms are not built (#1400). */
+/** The arms a scheduled job runs today: the two baselines. Orrery's own arms join after a smoke run (#1400). */
 export const PLANNED_ARMS = ["no-memory", "agent-memory"];
+/** What a smoke run runs (#1400): Orrery's two arms, on one task that tells memory and one leak probe, one seed. */
+export const SMOKE_TASKS = ["leak-other-person", "preference-changelog"];
+export const SMOKE_ARMS = ["orrery-memory", "both"];
+export const SMOKE_SEEDS = [1];
+/** The one configuration a smoke run runs: Claude's (#1400). */
+export const SMOKE_CONFIGURATIONS = ["claude-code"];
 /** The lists of a plan that `--say` prints. */
 export const SAID = ["run", "providers", "tasks", "arms", "seeds"];
 /** The most of a plan's file that is read. */
 export const PLAN_BYTES = 1024 * 1024;
 
 export const USAGE =
-  "usage: plan.js --every-provider | plan.js --providers a[,b] [--job <file>] --out <file> | " +
+  "usage: plan.js --every-provider | plan.js --providers a[,b] [--smoke] [--job <file>] --out <file> | " +
   `plan.js --of <file> [--job <file>] --say <${SAID.join("|")}>\n`;
 
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -87,9 +100,10 @@ const isProviders = (value) =>
 /**
  * The plan of a job that started a proxy for each of `providers`. `definitions` are the
  * loaded definitions, `prices` the price file's content and `gate` the loaded gate file.
- * Throws where `providers` is not a list of providers' names, none twice.
+ * Throws where `providers` is not a list of providers' names, none twice. `smoke`: the plan of a
+ * smoke run.
  */
-export function plan({ definitions, prices, gate, providers }) {
+export function plan({ definitions, prices, gate, providers, smoke = false }) {
   if (!isProviders(providers)) throw new Error("a proxy can be started for a provider, once, and for nothing else");
   const priced = (provider, model) =>
     isRecord(prices) && isRecord(prices[provider]) && Object.hasOwn(prices[provider], model);
@@ -99,6 +113,10 @@ export function plan({ definitions, prices, gate, providers }) {
     const configuration = definitions.configurations.get(id);
     if (!configuration) {
       notRun.push({ configuration: id, why: "the gate names it and no configuration of that name is defined" });
+      continue;
+    }
+    if (smoke && !SMOKE_CONFIGURATIONS.includes(id)) {
+      notRun.push({ configuration: id, why: `a smoke run runs ${SMOKE_CONFIGURATIONS.join(", ")} only` });
       continue;
     }
     const why = [];
@@ -123,17 +141,20 @@ export function plan({ definitions, prices, gate, providers }) {
       ),
     ),
   );
+  const suite = [...definitions.tasks.values()]
+    .filter((task) => gate.suite.kinds.includes(task.kind))
+    .map((task) => task.id)
+    .sort();
   return {
     started: KNOWN.filter((provider) => providers.includes(provider)),
+    ...(smoke ? { smoke: true } : {}),
     run,
     notRun,
     providers: KNOWN.filter((provider) => used.has(provider)),
-    tasks: [...definitions.tasks.values()]
-      .filter((task) => gate.suite.kinds.includes(task.kind))
-      .map((task) => task.id)
-      .sort(),
-    arms: PLANNED_ARMS,
-    seeds: Array.from({ length: gate.suite.minSeedsPerTask }, (_, i) => i + 1),
+    // A smoke task that is not in the suite is not run: the smoke is of the suite.
+    tasks: smoke ? SMOKE_TASKS.filter((id) => suite.includes(id)) : suite,
+    arms: smoke ? SMOKE_ARMS : PLANNED_ARMS,
+    seeds: smoke ? SMOKE_SEEDS : Array.from({ length: gate.suite.minSeedsPerTask }, (_, i) => i + 1),
   };
 }
 
@@ -143,7 +164,7 @@ export function render(made) {
   if (made.run.length === 0) lines.push("NOT RUN: no configuration of the benchmark can be run in this job.");
   else
     lines.push(
-      `Runs: ${made.run.join(", ")} (${made.tasks.length} tasks, arms ${made.arms.join(", ")}, seeds ${made.seeds.join(", ")}).`,
+      `${made.smoke ? "Smoke run, which never counts toward the gate. " : ""}Runs: ${made.run.join(", ")} (${made.tasks.length} tasks, arms ${made.arms.join(", ")}, seeds ${made.seeds.join(", ")}).`,
     );
   for (const { configuration, why } of made.notRun) lines.push(`NOT RUN: ${configuration}: ${why}.`);
   return lines.join("\n");
@@ -164,7 +185,12 @@ export function planOf(content, { job, checkout }) {
     problems.push("the plan does not say which providers a proxy was started for");
     return { problems };
   }
-  const made = plan({ ...checkout, providers: content.started });
+  // A plan is a smoke run's where it says so, in the one way this program writes it.
+  if (Object.hasOwn(content, "smoke") && content.smoke !== true) {
+    problems.push("the plan does not say whether it is a smoke run in the way this program writes it");
+    return { problems };
+  }
+  const made = plan({ ...checkout, providers: content.started, smoke: content.smoke === true });
   // The whole of it, as this program writes it: every field, in its order, and no other.
   const rest = Object.fromEntries(Object.entries(content).filter(([field]) => field !== "job"));
   if (JSON.stringify(rest) !== JSON.stringify(made))
@@ -194,6 +220,7 @@ function asked(argv, checkout) {
         job: { type: "string" },
         out: { type: "string" },
         say: { type: "string" },
+        smoke: { type: "boolean" },
       },
     }));
   } catch {
@@ -202,7 +229,7 @@ function asked(argv, checkout) {
   const given = (...names) => names.every((name) => values[name] !== undefined);
   const only = (...names) => Object.keys(values).every((name) => names.includes(name));
   const every = given("every-provider") && only("every-provider");
-  const writes = given("providers", "out") && only("providers", "job", "out");
+  const writes = given("providers", "out") && only("providers", "job", "out", "smoke");
   const says = given("of") && only("of", "job", "say") && SAID.includes(values.say);
   if (!every && !writes && !says) return usage;
   const started = writes && values.providers !== "" ? values.providers.split(",") : [];
@@ -226,7 +253,7 @@ function asked(argv, checkout) {
   if (every) return { status: 0, out: `${plan({ ...from, providers: KNOWN }).providers.join(",")}\n`, err: "" };
 
   if (writes) {
-    const made = plan({ ...from, providers: started });
+    const made = plan({ ...from, providers: started, smoke: values.smoke === true });
     try {
       writeFileSync(values.out, `${JSON.stringify(job === undefined ? made : { job, ...made }, null, 2)}\n`, {
         flag: "wx",
