@@ -1546,6 +1546,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       : undefined;
   if (consolidator) {
     bindMemoryConsolidation(app.orchestrator.executors, consolidator.source, app.logger);
+    // The per-request spend cap (`memory.consolidate.maxBudgetUsd`) on each agent step of a consolidation.
+    app.orchestrator.consolidationBudget = consolidator.budget;
     app.program.onSettled = (request) => consolidator.settled(request);
     void consolidator.catchUp().catch((error: unknown) =>
       app.logger.warn("memory consolidation could not catch up", {

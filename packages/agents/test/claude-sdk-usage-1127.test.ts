@@ -81,10 +81,11 @@ describe("usage on the Claude Agent SDK route (#1127)", () => {
         orrery: { tokens: { input: 1200, output: 300, cacheRead: 30000, cacheCreation: 500 }, costIsEstimate: true },
       },
     });
-    // What the run's event log keeps.
+    // What the run's event log keeps: the cost as a number too, which a spend cap counts (#1402).
     expect(usage?.summary).toEqual({
       kind: "usage_update",
       text: "32,000 of 200,000 context tokens used · ~$0.42 so far (estimate)",
+      cost: { amount: 0.4249, currency: "USD" },
     });
     // A turn with no model window reported (the stand-in's other turns) adds no usage line.
     const count = events.filter((e) => e.raw.sessionUpdate === "usage_update").length;

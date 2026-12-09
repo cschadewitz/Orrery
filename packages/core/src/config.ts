@@ -319,9 +319,18 @@ export const OrreryConfigSchema = z
             model: z.string().min(1).optional(),
             /**
              * An evidence-size limit: the most of a request's record the agent is shown, in
-             * characters. It bounds the input, not what the agent turn costs; there is no spend cap.
+             * characters. It bounds the input, not what the agent turn costs (that is `maxBudgetUsd`).
              */
             evidenceChars: z.number().int().positive().max(100_000).default(24_000),
+            /**
+             * The per-request spend cap, in US dollars: the most one request's consolidation may
+             * spend, all its attempts together. Each attempt's agent turn is capped at what is
+             * left, and a request with nothing left is not tried again. Claude Code enforces the
+             * cap on its estimate of the spend (the call that crosses it is spent), so only an
+             * agent with `driver: claude-agent-sdk` can consolidate under it; any other agent is
+             * refused before it starts, never run uncapped. Absent: no spend cap.
+             */
+            maxBudgetUsd: z.number().positive().finite().max(100).optional(),
           })
           .default({ enabled: false, workflow: "memory-consolidate", evidenceChars: 24_000 }),
         /**
