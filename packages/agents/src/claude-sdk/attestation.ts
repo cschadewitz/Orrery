@@ -23,7 +23,7 @@ import { isAbsolute, join } from "node:path";
 import { OrreryError } from "@orrery/core";
 
 /** The `@anthropic-ai/claude-agent-sdk` version this package pins (checked against the installed one in tests). */
-export const CLAUDE_AGENT_SDK_VERSION = "0.3.332";
+export const CLAUDE_AGENT_SDK_VERSION = "0.3.337";
 
 /** One verified pair: an SDK version, the Claude Code version, and its image per platform. */
 export interface ClaudeSdkVerifiedPair {
@@ -35,10 +35,10 @@ export interface ClaudeSdkVerifiedPair {
 
 export const CLAUDE_SDK_VERIFIED_PAIRS: readonly ClaudeSdkVerifiedPair[] = [
   {
-    sdk: "0.3.332",
-    claudeCode: "2.1.332",
-    // @anthropic-ai/claude-code-linux-x64@2.1.332, `claude`.
-    images: { "linux-x64": "a2df1f41bb00250992926420d0063f89b127cb81abdd284dbefb80c50ff1d026" },
+    sdk: "0.3.337",
+    claudeCode: "2.1.337",
+    // @anthropic-ai/claude-code-linux-x64@2.1.337, `claude`.
+    images: { "linux-x64": "e102f5752019657477a0f39f9c8eed2bab7bf99e6adbbe4be10f939a8990e282" },
   },
 ];
 

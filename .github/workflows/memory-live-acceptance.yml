@@ -63,7 +63,7 @@ permissions:
 
 env:
   ADAPTER_VERSION: 0.109.1
-  CLAUDE_CODE_VERSION: 2.1.332
+  CLAUDE_CODE_VERSION: 2.1.337
 
 jobs:
   stand-in:

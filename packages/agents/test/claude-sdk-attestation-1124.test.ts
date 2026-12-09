@@ -35,7 +35,7 @@ const STAND_IN = fileURLToPath(new URL("./fixtures/claude-sdk-stand-in.mjs", imp
 const NODE_DIGEST = createHash("sha256")
   .update(await readFile(realpathSync(process.execPath)))
   .digest("hex");
-const nodePair = (claudeCode = "2.1.332"): ClaudeSdkVerifiedPair => ({
+const nodePair = (claudeCode = "2.1.337"): ClaudeSdkVerifiedPair => ({
   sdk: CLAUDE_AGENT_SDK_VERSION,
   claudeCode,
   images: { [`${process.platform}-${process.arch}`]: NODE_DIGEST },
@@ -90,9 +90,9 @@ describe.runIf(process.platform === "linux")("attesting Orrery's own child (#112
 
   it("verifies the image its child runs against the pair for its version", async () => {
     const c = child();
-    expect(await attestClaudeSdkRuntime({ pid: c.pid, claudeCodeVersion: "2.1.332", pairs: [nodePair()] })).toEqual({
+    expect(await attestClaudeSdkRuntime({ pid: c.pid, claudeCodeVersion: "2.1.337", pairs: [nodePair()] })).toEqual({
       verified: true,
-      claudeCode: "2.1.332",
+      claudeCode: "2.1.337",
       sha256: NODE_DIGEST,
     });
   });
@@ -101,11 +101,11 @@ describe.runIf(process.platform === "linux")("attesting Orrery's own child (#112
     const c = child();
     const other = { ...nodePair(), images: { [`${process.platform}-${process.arch}`]: "0".repeat(64) } };
     const cases: [Parameters<typeof attestClaudeSdkRuntime>[0], RegExp][] = [
-      [{ pid: c.pid, claudeCodeVersion: "2.1.332", pairs: [other] }, /image it runs is not the one Orrery verified/],
+      [{ pid: c.pid, claudeCodeVersion: "2.1.337", pairs: [other] }, /image it runs is not the one Orrery verified/],
       [{ pid: c.pid, claudeCodeVersion: "2.1.999", pairs: [nodePair()] }, /2\.1\.999 .* is not a pair Orrery verified/],
       [{ pid: c.pid, claudeCodeVersion: undefined, pairs: [nodePair()] }, /version is unknown/],
-      [{ pid: c.pid, claudeCodeVersion: "2.1.332", pairs: [nodePair()], sdkVersion: "0.0.1" }, /is not a pair/],
-      [{ pid: c.pid, claudeCodeVersion: "2.1.332", pairs: [nodePair()], platform: "darwin" }, /does not attest/],
+      [{ pid: c.pid, claudeCodeVersion: "2.1.337", pairs: [nodePair()], sdkVersion: "0.0.1" }, /is not a pair/],
+      [{ pid: c.pid, claudeCodeVersion: "2.1.337", pairs: [nodePair()], platform: "darwin" }, /does not attest/],
     ];
     for (const [options, reason] of cases)
       expect(await attestClaudeSdkRuntime(options)).toMatchObject({
@@ -116,16 +116,16 @@ describe.runIf(process.platform === "linux")("attesting Orrery's own child (#112
 
   it("does not verify a process that is not its own child, or none", async () => {
     expect(
-      await attestClaudeSdkRuntime({ pid: process.pid, claudeCodeVersion: "2.1.332", pairs: [nodePair()] }),
+      await attestClaudeSdkRuntime({ pid: process.pid, claudeCodeVersion: "2.1.337", pairs: [nodePair()] }),
     ).toMatchObject({ verified: false, reason: expect.stringMatching(/no longer its child/) });
     expect(
-      await attestClaudeSdkRuntime({ pid: undefined, claudeCodeVersion: "2.1.332", pairs: [nodePair()] }),
+      await attestClaudeSdkRuntime({ pid: undefined, claudeCodeVersion: "2.1.337", pairs: [nodePair()] }),
     ).toMatchObject({ verified: false, reason: expect.stringMatching(/not known/) });
     const c = child();
     c.kill("SIGKILL");
     await new Promise((r) => c.once("exit", r));
     expect(
-      await attestClaudeSdkRuntime({ pid: c.pid, claudeCodeVersion: "2.1.332", pairs: [nodePair()] }),
+      await attestClaudeSdkRuntime({ pid: c.pid, claudeCodeVersion: "2.1.337", pairs: [nodePair()] }),
     ).toMatchObject({ verified: false });
   });
 });
@@ -145,7 +145,7 @@ describe.runIf(process.platform === "linux")("a session's Claude Code (#1124)", 
       cwd: dir,
       preflight: {
         executable: claude,
-        version: "2.1.332",
+        version: "2.1.337",
         env: { PATH: process.env.PATH ?? "", STAND_IN_LOG: join(dir, "claude.log"), ...env },
       },
       startupTimeoutMs: 10_000,
@@ -160,7 +160,7 @@ describe.runIf(process.platform === "linux")("a session's Claude Code (#1124)", 
   it("opens a required one whose image is the pinned one, and runs a turn", async () => {
     const results: ClaudeSdkRuntimeAttestation[] = [];
     const session = await open({ required: true, pairs: [nodePair()], onResult: (r) => results.push(r) });
-    expect(results).toEqual([{ verified: true, claudeCode: "2.1.332", sha256: NODE_DIGEST }]);
+    expect(results).toEqual([{ verified: true, claudeCode: "2.1.337", sha256: NODE_DIGEST }]);
     expect((await session.prompt("hello")).stopReason).toBe("end_turn");
   });
 
@@ -168,7 +168,7 @@ describe.runIf(process.platform === "linux")("a session's Claude Code (#1124)", 
     const error = await open({ required: true, pairs: [nodePair("2.1.000")] }).catch((e: unknown) => e as OrreryError);
     expect(error).toBeInstanceOf(OrreryError);
     expect(error).toMatchObject({ code: "NOT_SUPPORTED" });
-    expect((error as OrreryError).message).toMatch(/not one Orrery verified: Claude Code 2\.1\.332 .* is not a pair/);
+    expect((error as OrreryError).message).toMatch(/not one Orrery verified: Claude Code 2\.1\.337 .* is not a pair/);
     const log = await readFile(join(dir, "claude.log"), "utf8");
     expect(log).toContain('"subtype":"initialize"');
     expect(log).not.toContain('"type":"user"');
@@ -207,7 +207,7 @@ describe.runIf(process.platform === "linux")("a session's Claude Code (#1124)", 
     expect((await session.prompt("hello")).stopReason).toBe("end_turn");
     await session.close();
     // What was hashed is what the kernel runs for Orrery's child, not what the child said.
-    expect(results).toEqual([{ verified: true, claudeCode: "2.1.332", sha256: NODE_DIGEST }]);
+    expect(results).toEqual([{ verified: true, claudeCode: "2.1.337", sha256: NODE_DIGEST }]);
     expect(existsSync(marker)).toBe(false);
   });
 });
@@ -237,7 +237,7 @@ describe.runIf(process.platform === "linux")("the open stays bounded through the
       ],
       preflight: {
         executable: claude,
-        version: "2.1.332",
+        version: "2.1.337",
         env: {
           PATH: process.env.PATH ?? "",
           STAND_IN_LOG: join(dir, "claude.log"),
@@ -286,7 +286,7 @@ describe.runIf(process.platform === "linux")("the open stays bounded through the
     const error = await open(async ({ pid }) => {
       process.kill(pid!, "SIGKILL");
       await new Promise((r) => setTimeout(r, 200));
-      return { verified: true, claudeCode: "2.1.332", sha256: NODE_DIGEST };
+      return { verified: true, claudeCode: "2.1.337", sha256: NODE_DIGEST };
     }).catch((e: unknown) => e as OrreryError);
     expect(error).toBeInstanceOf(OrreryError);
     expect((error as OrreryError).message).toMatch(/exited/);
@@ -308,7 +308,7 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
     const ran = join(dir, "ran-env");
     await writeFile(
       claude,
-      `#!/bin/sh\nenv >> "${ran}"\nif [ "$1" = "--version" ]; then echo "2.1.332 (Claude Code)"; exit 0; fi\n` +
+      `#!/bin/sh\nenv >> "${ran}"\nif [ "$1" = "--version" ]; then echo "2.1.337 (Claude Code)"; exit 0; fi\n` +
         `echo '{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty"}'\n`,
     );
     await chmod(claude, 0o755);
@@ -325,7 +325,7 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
       env: { ANTHROPIC_API_KEY: "sk-orrery-1124-credential" },
     });
   const images = () => join(dir, "images");
-  const pair = (digest: string, claudeCode = "2.1.332"): ClaudeSdkVerifiedPair => ({
+  const pair = (digest: string, claudeCode = "2.1.337"): ClaudeSdkVerifiedPair => ({
     sdk: CLAUDE_AGENT_SDK_VERSION,
     claudeCode,
     images: { [`${process.platform}-${process.arch}`]: digest },
@@ -352,7 +352,7 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
       baseEnv: { PATH: process.env.PATH },
       verifyInstall: requireVerifiedClaudeSdkInstall("claude", { pairs: [pair(digest)], imageDir: images() }),
     });
-    expect(ok.version).toBe("2.1.332");
+    expect(ok.version).toBe("2.1.337");
     // What ran is Orrery's own read-only copy of the bytes it checked, not the install path.
     expect(ok.executable).toBe(join(images(), digest, "claude"));
     expect((await stat(ok.executable)).mode & 0o777).toBe(0o500);
@@ -369,7 +369,7 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
       }),
     }).catch((e: unknown) => e as OrreryError);
     expect(mismatch).toMatchObject({ code: "NOT_SUPPORTED" });
-    expect((mismatch as OrreryError).message).toMatch(/verified for Claude Code 2\.1\.000, but it reports 2\.1\.332/);
+    expect((mismatch as OrreryError).message).toMatch(/verified for Claude Code 2\.1\.000, but it reports 2\.1\.337/);
   });
 
   it("refuses a candidate that is not a regular file, a FIFO included, without blocking on it", async () => {
@@ -392,7 +392,7 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
     // The kept copy changes to other bytes of the same length, still read-only and Orrery's own.
     const tampered = join(dir, "tampered-ran");
     const original = await readFile(first.executable, "utf8");
-    const other = `#!/bin/sh\nenv >> "${tampered}"\necho "2.1.332 (Claude Code)"\n#`;
+    const other = `#!/bin/sh\nenv >> "${tampered}"\necho "2.1.337 (Claude Code)"\n#`;
     const same = other + "x".repeat(original.length - other.length - 1) + "\n";
     expect(same.length).toBe(original.length);
     await chmod(join(images(), digest), 0o700);
@@ -424,7 +424,7 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
         const result = await verify(executable, signal);
         // An update (or anything else) replaces the file between the check and the probes.
         await rm(claude);
-        await writeFile(claude, `#!/bin/sh\nenv >> "${swapped}"\necho "2.1.332 (Claude Code)"\n`, { mode: 0o755 });
+        await writeFile(claude, `#!/bin/sh\nenv >> "${swapped}"\necho "2.1.337 (Claude Code)"\n`, { mode: 0o755 });
         return result;
       },
     });
@@ -438,7 +438,7 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
     const late: Array<() => void> = [];
     const stalled = (signals: AbortSignal[]) => (_: string, signal: AbortSignal) => {
       signals.push(signal);
-      return new Promise<{ claudeCode: string }>((done) => late.push(() => done({ claudeCode: "2.1.332" })));
+      return new Promise<{ claudeCode: string }>((done) => late.push(() => done({ claudeCode: "2.1.337" })));
     };
     const base = { agent: agent(claude), cwd: dir, baseEnv: { PATH: process.env.PATH } };
 
@@ -466,7 +466,7 @@ describe.runIf(process.platform === "linux")("before anything runs (#1318 review
     const before = await claudeSdkPreflight({
       ...base,
       signal: AbortSignal.abort(),
-      verifyInstall: async () => ((called = true), { claudeCode: "2.1.332" }),
+      verifyInstall: async () => ((called = true), { claudeCode: "2.1.337" }),
     }).catch((e: unknown) => e as OrreryError);
     expect(before).toMatchObject({ code: "CANCELLED" });
     expect(called).toBe(false);
