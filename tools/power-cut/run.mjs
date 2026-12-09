@@ -335,7 +335,10 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
       // model broke from a store the product left wrong.
       const scan = await ssh.ps(
         "Administrator",
-        `Repair-Volume -DriveLetter D -Scan | Out-String; fsutil dirty query D:`,
+        `Repair-Volume -DriveLetter D -Scan | Out-String; fsutil dirty query D:
+         # What NTFS itself reported (corruption found, self-healing) since the state was mounted.
+         Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Ntfs', 'Microsoft-Windows-Ntfs'; StartTime = (Get-Date).AddMinutes(-5) } -MaxEvents 20 -ErrorAction SilentlyContinue |
+           ForEach-Object { "ntfs event $($_.Id): $($_.Message -replace '\\s+', ' ')" }`,
         { timeout: 300_000 },
       );
       result.volumeScan = `${scan.stdout}${scan.stderr}`.trim();
