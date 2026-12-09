@@ -224,6 +224,15 @@ export async function writeArchiveSlot(
   }
 }
 
+/**
+ * The archive's own bytes prove it damaged or incomplete: a missing or wrong record, a short
+ * entry, a failed checksum. Never an error from reading the file (I/O, permissions), which says
+ * nothing about what is in it (#947 review).
+ */
+export class ArchiveDamaged extends Error {
+  override name = "ArchiveDamaged";
+}
+
 export interface ArchiveListing {
   /** path → sha256 of the stored bytes ("" for directories, named with a trailing `/`). */
   entries: Map<string, string>;
@@ -248,20 +257,20 @@ export async function readArchive(
     const read = async (position: bigint | number, length: number) => {
       const buffer = Buffer.alloc(length);
       const { bytesRead } = await handle.read(buffer, 0, length, Number(position));
-      if (bytesRead !== length) throw new Error("truncated archive");
+      if (bytesRead !== length) throw new ArchiveDamaged("truncated archive");
       return buffer;
     };
-    if (size < 22) throw new Error("not an archive");
+    if (size < 22) throw new ArchiveDamaged("not an archive");
     const end = await read(size - 22, 22);
-    if (end.readUInt32LE(0) !== 0x06054b50) throw new Error("archive has no end record");
+    if (end.readUInt32LE(0) !== 0x06054b50) throw new ArchiveDamaged("archive has no end record");
     let count = BigInt(end.readUInt16LE(10));
     let centralSize = BigInt(end.readUInt32LE(12));
     let centralStart = BigInt(end.readUInt32LE(16));
     if (count === 0xffffn || centralSize === MAX32 || centralStart === MAX32) {
       const locator = await read(size - 42, 20);
-      if (locator.readUInt32LE(0) !== 0x07064b50) throw new Error("archive has no ZIP64 locator");
+      if (locator.readUInt32LE(0) !== 0x07064b50) throw new ArchiveDamaged("archive has no ZIP64 locator");
       const record = await read(locator.readBigUInt64LE(8), 56);
-      if (record.readUInt32LE(0) !== 0x06064b50) throw new Error("archive has no ZIP64 end record");
+      if (record.readUInt32LE(0) !== 0x06064b50) throw new ArchiveDamaged("archive has no ZIP64 end record");
       count = record.readBigUInt64LE(32);
       centralSize = record.readBigUInt64LE(40);
       centralStart = record.readBigUInt64LE(48);
@@ -273,7 +282,7 @@ export async function readArchive(
     const only = options.only ? new Set(options.only) : undefined;
     let at = 0;
     for (let i = 0n; i < count; i++) {
-      if (central.readUInt32LE(at) !== 0x02014b50) throw new Error("archive central directory is damaged");
+      if (central.readUInt32LE(at) !== 0x02014b50) throw new ArchiveDamaged("archive central directory is damaged");
       const crc = central.readUInt32LE(at + 16);
       let size = BigInt(central.readUInt32LE(at + 24));
       const nameLength = central.readUInt16LE(at + 28);
@@ -294,8 +303,8 @@ export async function readArchive(
       if (only && !only.has(name)) continue;
       const kept: Buffer[] | undefined = keep.has(name) && size <= BigInt(KEPT_LIMIT) ? [] : undefined;
       const local = await read(offset, 30);
-      if (local.readUInt32LE(0) !== 0x04034b50) throw new Error(`archive entry ${name} is damaged`);
-      if (local.readUInt16LE(8) !== 0) throw new Error(`archive entry ${name} is compressed`);
+      if (local.readUInt32LE(0) !== 0x04034b50) throw new ArchiveDamaged(`archive entry ${name} is damaged`);
+      if (local.readUInt16LE(8) !== 0) throw new ArchiveDamaged(`archive entry ${name} is compressed`);
       let position = offset + 30n + BigInt(local.readUInt16LE(26)) + BigInt(local.readUInt16LE(28));
       const hash = createHash("sha256");
       let check = 0;
@@ -303,7 +312,7 @@ export async function readArchive(
       for (let left = size; left > 0n;) {
         const length = Number(left < BigInt(buffer.length) ? left : BigInt(buffer.length));
         const { bytesRead } = await handle.read(buffer, 0, length, Number(position));
-        if (bytesRead !== length) throw new Error(`archive entry ${name} is truncated`);
+        if (bytesRead !== length) throw new ArchiveDamaged(`archive entry ${name} is truncated`);
         const chunk = buffer.subarray(0, length);
         hash.update(chunk);
         kept?.push(Buffer.from(chunk));
@@ -311,7 +320,7 @@ export async function readArchive(
         position += BigInt(length);
         left -= BigInt(length);
       }
-      if (check >>> 0 !== crc >>> 0) throw new Error(`archive entry ${name} fails its checksum`);
+      if (check >>> 0 !== crc >>> 0) throw new ArchiveDamaged(`archive entry ${name} fails its checksum`);
       entries.set(name, name.endsWith("/") ? "" : hash.digest("hex"));
       if (kept) texts.set(name, Buffer.concat(kept));
     }

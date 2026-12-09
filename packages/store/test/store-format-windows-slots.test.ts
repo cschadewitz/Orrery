@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { readArchive, writeArchiveSlot } from "../src/backup-archive.js";
-import { chooseBackupSlot } from "../src/store-format-carryover.js";
+import { chooseBackupSlot, findRecoveryRecord } from "../src/store-format-carryover.js";
 import {
   carryStoreForward,
   enterStoreFormat,
@@ -249,6 +249,26 @@ describe("Windows format carryover into a pre-boot backup slot (#910)", () => {
     const after = await contents(dir);
     delete after[STORE_FORMAT_FILE];
     expect(after).toEqual(before);
+  });
+
+  it("an archive that cannot be read (I/O, permissions) stays a record: the start refuses, changing nothing", async () => {
+    // #947 review: only the archive's own bytes may prove it partly written. A read error says
+    // nothing about them, so the record stays and the conversion is refused on that uncertainty.
+    const dir = await store();
+    await legacy(dir);
+    await carriedOnce(dir);
+    await rm(join(dir, STORE_FORMAT_FILE));
+    const history = STORE_FORMAT_HISTORY.map((h) => h.epoch);
+    const ioError = () => Promise.reject(Object.assign(new Error("EIO: i/o error, read"), { code: "EIO" }));
+    const withError = await findRecoveryRecord(dir, undefined, STORE_FORMAT_EPOCH, history, ioError);
+    expect(withError.pending.map((r) => r.path)).toEqual([slot(dir, 0)]);
+    // The same slot, readable, is a complete record; damaged in its own bytes, it is none.
+    expect((await findRecoveryRecord(dir, undefined, STORE_FORMAT_EPOCH, history)).pending).toHaveLength(1);
+    const handle = await open(slot(dir, 0), "r+");
+    await handle.write(Buffer.alloc(64), 0, 64, 100);
+    await handle.close();
+    expect((await findRecoveryRecord(dir, undefined, STORE_FORMAT_EPOCH, history)).pending).toHaveLength(0);
+    expect((await findRecoveryRecord(dir, undefined, STORE_FORMAT_EPOCH, history, ioError)).pending).toHaveLength(1);
   });
 
   it("a slot archive recording a newer format than this Orrery's is refused (NEWER) even with the marker gone", async () => {
