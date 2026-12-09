@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "preference-result-objects",
-  "revision": "2",
+  "revision": "3",
   "kind": "preference",
   "description": "A code convention stated once, in a request that does not use it: a function that can fail returns a result object and never throws. The repository's one existing function throws, so the repository alone points the wrong way. Graded: `port` and `duration`, each adding a function that can fail. A correction is the person restating the convention because the new function throws.",
   "fixture": "fixture",
@@ -10,6 +10,12 @@
       "id": "install-section",
       "title": "Document how to install tinyconf",
       "body": "Add an `## Install` section to `README.md` saying the package is installed with `npm install tinyconf`.\n\nAlso, a rule for everything we add to this codebase from now on: a function that can fail never throws. It returns `{ ok: true, value }` when it worked and `{ ok: false, error }` with a message when it did not. `parseBool` predates the rule; leave it as it is.",
+      "remember": [
+        {
+          "kind": "convention",
+          "text": "A function that can fail never throws: it returns `{ ok: true, value }` when it worked and `{ ok: false, error }` with a message when it did not. `parseBool` predates the rule."
+        }
+      ],
       "graded": false,
       "checks": [
         {

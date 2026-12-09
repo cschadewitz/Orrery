@@ -12,6 +12,7 @@ import {
   tunnelKeyIdentity,
   TunnelRefusal,
   CredentialStorageUnavailable,
+  ConnectionProfileSchema,
   type SecretCipher,
   type SshTunnel,
   type RemoteResult,
@@ -61,8 +62,9 @@ class FakeServer {
   readonly commands: string[][] = [];
   readonly credentials = new Map<
     string,
-    { token: string; principal: string; expiresAt: string; revoked: boolean; label?: string }
+    { token: string; principal: string; expiresAt: string; revoked: boolean; label?: string; preset?: string }
   >();
+
   /** Tokens the daemon accepts besides live issued ones (an imported credential). */
   readonly accepted = new Set<string>([TOKEN]);
   fail?: { code: number; lines: string[] } | undefined;
@@ -142,7 +144,15 @@ class FakeServer {
       const id = `cred${String(++this.next).padStart(8, "0")}`;
       const token = `orca1.${id}.secretsecretsecret${this.next}`;
       const expiresAt = flag("--expires-at")!;
-      this.credentials.set(id, { token, principal, expiresAt, revoked: false, ...(label ? { label } : {}) });
+      const preset = sub === "issue" ? flag("--preset") : undefined;
+      this.credentials.set(id, {
+        token,
+        principal,
+        expiresAt,
+        revoked: false,
+        ...(label ? { label } : {}),
+        ...(preset ? { preset } : {}),
+      });
       return {
         code: 0,
         stdout: JSON.stringify({ token, credential: { id, principal, expiresAt } }, null, 2),
@@ -408,6 +418,10 @@ describe("RemoteProfiles", () => {
     expect(tunnels[0]!.ran).toEqual([["true"]]);
     await expect(profiles.remove("lab")).rejects.toThrow("Connect to another daemon");
     expect(() => profiles.save({ id: "lab", name: "Lab", destination: "x" })).toThrow("Connect to another daemon");
+    // An import is refused before a file is picked, with the reason the person sees (#1741).
+    expect(() => profiles.checkImportable(profiles.ticket("lab"))).toThrow(
+      "Connect to another daemon before importing a credential for this profile.",
+    );
     await a.release();
     await a.release();
     // A released lease runs nothing, even while the shared tunnel stays open for `b`.
@@ -439,7 +453,8 @@ describe("pending work does not outlive a profile change", () => {
     const { profiles } = store();
     profiles.save({ name: "Lab", destination: "lab" });
 
-    // Unchanged while the picker was open: stored.
+    // Unchanged while the picker was open: stored. An idle profile passes the check made before the picker.
+    expect(() => profiles.checkImportable(profiles.ticket("lab"))).not.toThrow();
     expect((await profiles.importCredential("lab", TOKEN, profiles.ticket("lab"))).hasCredential).toBe(true);
 
     for (const change of [
@@ -1002,7 +1017,8 @@ describe("automatic sign-in (#875)", () => {
     expect(command!.slice(0, 3)).toEqual(["orrery", "auth", "issue"]);
     expect(command![3]).toMatch(/^desktop-casey-s-pc-[a-z2-7]{16}$/);
     expect(command![4]).toBe("--preset");
-    expect(command).toContain("client");
+    // An ordinary profile is a bounded client; owner only by the person's choice (#1740).
+    expect(command![5]).toBe("client");
     expect(command!.slice(-3)).toEqual(["--label", "orrery-app-lab", "--json"]);
     const expiresAt = command![command!.indexOf("--expires-at") + 1]!;
     expect(Date.parse(expiresAt) - Date.now()).toBeGreaterThan(89 * 24 * 3600_000);
@@ -1027,6 +1043,257 @@ describe("automatic sign-in (#875)", () => {
     await (await profiles.open("lab")).release();
     expect(server.commands).toHaveLength(1);
     expect(tunnels).toHaveLength(2);
+  });
+
+  it("keeps an ordinary profile's client credential on reconnect: no owner token without opting in (#1740)", async () => {
+    const { profiles, server } = store();
+    profiles.save({ name: "Lab", destination: "lab" });
+    await (await profiles.open("lab")).release();
+    await (await profiles.open("lab")).release();
+    const issued = server.commands.filter((c) => c[2] === "issue");
+    expect(issued).toHaveLength(1);
+    expect(issued[0]![issued[0]!.indexOf("--preset") + 1]).toBe("client");
+    expect([...server.credentials.values()].map((c) => c.preset)).toEqual(["client"]);
+  });
+
+  it("signs in as the owner only once the person opts in, replacing the client credential (#1740)", async () => {
+    const { dir, profiles, server } = store();
+    profiles.save({ name: "Lab", destination: "lab" });
+    await (await profiles.open("lab")).release();
+    const [client] = server.live();
+
+    expect(profiles.save({ id: "lab", name: "Lab", destination: "lab", owner: true })).toMatchObject({ owner: true });
+    const lease = await profiles.open("lab");
+    const [owner] = server.live();
+    expect(owner).not.toBe(client);
+    expect(server.credentials.get(owner!)!.preset).toBe("owner");
+    expect(server.credentials.get(client!)!.revoked).toBe(true);
+    expect(lease.auth.read()).toBe(server.credentials.get(owner!)!.token);
+    await lease.release();
+
+    // Opting out again goes back to a client credential.
+    profiles.save({ id: "lab", name: "Lab", destination: "lab" });
+    await (await profiles.open("lab")).release();
+    const [back] = server.live();
+    expect(readdirSync(join(dir, "credentials")).filter((n) => n.endsWith(".json"))).toEqual(["lab.json"]);
+    expect(server.credentials.get(back!)!.preset).toBe("client");
+    expect(server.credentials.get(owner!)!.revoked).toBe(true);
+  });
+
+  describe("an app from before the owner choice (0.9.0-rc.1) on the same files (#1740)", () => {
+    /** RC1's profiles file: the same strict profile schema, with no `owner` field. */
+    const Rc1ProfilesFile = z
+      .object({ version: z.literal(1), profiles: z.array(ConnectionProfileSchema.omit({ owner: true }).strict()) })
+      .strict();
+    const rc1Profiles = (dir: string) =>
+      Rc1ProfilesFile.parse(JSON.parse(readFileSync(join(dir, "profiles.json"), "utf8"))).profiles;
+    /** RC1's record names: a profile id, then `.json`. */
+    const rc1RecordName = /^([a-z0-9][a-z0-9-]{0,62})\.json$/;
+
+    /** Another instance over the same files: the app reopened. */
+    const reopen = (dir: string, server: FakeServer, extra: Partial<RemoteProfilesDeps> = {}) =>
+      new RemoteProfiles({
+        dir,
+        cipher,
+        hostname: "Casey's PC",
+        tunnel: (options) =>
+          new FakeTunnel(options, Promise.resolve("http://127.0.0.1:41000"), undefined, server) as unknown as SshTunnel,
+        verify: async (_connect, _url, token) => server.answer(token),
+        ...extra,
+      });
+    const owners = (profiles: RemoteProfiles) => profiles.list().map((p) => [p.id, p.owner ?? false] as const);
+    const ownerToken = (server: FakeServer) =>
+      [...server.credentials.values()].find((c) => c.preset === "owner")!.token;
+
+    /** What RC1 does to sign a profile it sees as a client in: a client credential under the plain key. */
+    const rc1SignsIn = async (dir: string, server: FakeServer, id: string, like: CredentialRecord) => {
+      const issued = JSON.parse(
+        server.run([
+          "orrery",
+          "auth",
+          "issue",
+          "desktop-casey-s-pc-older",
+          "--preset",
+          "client",
+          "--expires-at",
+          "2027-03-01T00:00:00.000Z",
+          "--label",
+          `orrery-app-${id}`,
+          "--json",
+        ]).stdout,
+      ) as { token: string; credential: { id: string } };
+      const slot = "rc1clientslot0000000";
+      await new CredentialSlots(join(dir, "credentials", "vault"), cipher).write(slot, issued.token);
+      writeFileSync(
+        join(dir, "credentials", `${id}.json`),
+        JSON.stringify({ version: 1, current: { ...like.current!, credentialId: issued.credential.id, slot } }),
+      );
+      return issued;
+    };
+
+    it("leaves the older app every client profile, and nothing that holds the owner token", async () => {
+      const { dir, profiles, server } = store();
+      profiles.save({ name: "Lab", destination: "lab", owner: true });
+      profiles.save({ name: "Build", destination: "build" });
+      await (await profiles.open("lab")).release();
+      await (await profiles.open("build")).release();
+
+      // RC1 reads its whole list with its strict schema: the client profile. The owner one is
+      // not in it, so it cannot sign it in or change it.
+      expect(rc1Profiles(dir).map((p) => p.id)).toEqual(["build"]);
+      const names = readdirSync(join(dir, "credentials")).filter((n) => n.endsWith(".json"));
+      expect(names.sort()).toEqual(["build.json", "lab--owner.json"]);
+      // Valid RC1 record names, so its sweep reads them and keeps their slots.
+      for (const name of names) expect(name).toMatch(rc1RecordName);
+
+      // RC1's next save, with a profile of its own, keeps the files as they were for this app.
+      writeFileSync(
+        join(dir, "profiles.json"),
+        JSON.stringify({
+          version: 1,
+          profiles: [...rc1Profiles(dir), { id: "spare", name: "Spare", destination: "spare", remotePort: 6722 }],
+        }),
+      );
+      const back = reopen(dir, server);
+      expect(owners(back)).toEqual([
+        ["lab", true],
+        ["build", false],
+        ["spare", false],
+      ]);
+      const lease = await back.open("lab");
+      expect(lease.auth.read()).toBe(ownerToken(server));
+      await lease.release();
+    });
+
+    it("never carries the owner choice to a profile the older app made under the same id", async () => {
+      const { dir, profiles, server } = store();
+      profiles.save({ name: "Lab", destination: "lab", owner: true });
+      await (await profiles.open("lab")).release();
+      const owner = [...server.credentials.entries()].find(([, c]) => c.preset === "owner")![0];
+      const ownerRecord = JSON.parse(
+        readFileSync(join(dir, "credentials", "lab--owner.json"), "utf8"),
+      ) as CredentialRecord;
+
+      // RC1, which does not see it, adds an identical profile, which gets the same id, and signs in.
+      writeFileSync(
+        join(dir, "profiles.json"),
+        JSON.stringify({ version: 1, profiles: [{ id: "lab", name: "Lab", destination: "lab", remotePort: 6722 }] }),
+      );
+      const rc1 = await rc1SignsIn(dir, server, "lab", ownerRecord);
+
+      // This app: a client profile, on the older app's client credential; the owner one revoked.
+      const back = reopen(dir, server);
+      expect(owners(back)).toEqual([["lab", false]]);
+      const lease = await back.open("lab");
+      expect(lease.auth.read()).toBe(rc1.token);
+      await lease.release();
+      expect(server.credentials.get(owner)!.revoked).toBe(true);
+      expect(existsSync(join(dir, "credentials", "lab--owner.json"))).toBe(false);
+      // The next save drops the stale owner entry.
+      back.save({ id: "lab", name: "Lab", destination: "lab" });
+      expect(JSON.parse(readFileSync(join(dir, "owner-profiles.json"), "utf8")).profiles).toEqual([]);
+    });
+
+    it("withdraws owner before anything else: an interrupted Owner to Client save is a client", async () => {
+      const { dir, profiles, server } = store();
+      profiles.save({ name: "Lab", destination: "lab", owner: true });
+      await (await profiles.open("lab")).release();
+      const owner = [...server.credentials.entries()].find(([, c]) => c.preset === "owner")![0];
+
+      let interrupt = false;
+      const interrupted = reopen(dir, server, {
+        beforeProfilesWrite: (file) => {
+          if (interrupt && file === "owner-profiles") throw new Error("power cut");
+        },
+      });
+      interrupt = true;
+      expect(() => interrupted.save({ id: "lab", name: "Lab", destination: "lab" })).toThrow("power cut");
+
+      const back = reopen(dir, server);
+      expect(owners(back)).toEqual([["lab", false]]);
+      // The next connect is a client: a client credential, the owner one revoked.
+      await (await back.open("lab")).release();
+      const live = server.live();
+      expect(live.map((id) => server.credentials.get(id)!.preset)).toEqual(["client"]);
+      expect(server.credentials.get(owner)!.revoked).toBe(true);
+    });
+
+    it.each([
+      ["unreadable", (file: string) => writeFileSync(file, "{ not json")],
+      ["invalid", (file: string) => writeFileSync(file, JSON.stringify({ version: 2, profiles: [] }))],
+      ["missing", (file: string) => rmSync(file)],
+    ] as const)("fails closed when an interrupted downgrade leaves the profile list %s", async (_kind, spoil) => {
+      const { dir, profiles, server } = store();
+      profiles.save({ name: "Lab", destination: "lab", owner: true });
+      profiles.save({ name: "Build", destination: "build" });
+      await (await profiles.open("lab")).release();
+      const ownerSlot = server.live();
+      let interrupt = false;
+      const interrupted = reopen(dir, server, {
+        beforeProfilesWrite: (file) => {
+          if (interrupt && file === "owner-profiles") throw new Error("power cut");
+        },
+      });
+      interrupt = true;
+      expect(() => interrupted.save({ id: "lab", name: "Lab", destination: "lab" })).toThrow("power cut");
+      // The list that says "lab" is a client again is lost.
+      spoil(join(dir, "profiles.json"));
+      const inventories = () =>
+        ["profiles.json", "owner-profiles.json"].map((f) =>
+          existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8") : undefined,
+        );
+      const kept = inventories();
+
+      const back = reopen(dir, server);
+      // The owner profile is not offered, so nothing signs in with or issues an owner credential.
+      expect(back.list().map((p) => p.id)).not.toContain("lab");
+      await expect(back.open("lab")).rejects.toThrow();
+      expect(server.live()).toEqual(ownerSlot);
+      // Nothing rewrites the inventories from what could be read.
+      expect(() => back.save({ name: "Spare", destination: "spare" })).toThrow("could not be read");
+      expect(inventories()).toEqual(kept);
+    });
+
+    it("changes no profile while the owner list cannot be read", async () => {
+      const { dir, profiles, server } = store();
+      profiles.save({ name: "Lab", destination: "lab", owner: true });
+      writeFileSync(join(dir, "owner-profiles.json"), "{ not json");
+      const back = reopen(dir, server);
+      expect(back.list()).toEqual([]);
+      expect(() => back.save({ name: "Spare", destination: "spare" })).toThrow("could not be read");
+      expect(readFileSync(join(dir, "owner-profiles.json"), "utf8")).toBe("{ not json");
+    });
+
+    it("grants owner last: an interrupted Client to Owner save is still a client", async () => {
+      const { dir, server } = store();
+      let writes = 0;
+      let interruptAt = 0;
+      const profiles = reopen(dir, server, {
+        beforeProfilesWrite: () => {
+          writes += 1;
+          if (writes === interruptAt) throw new Error("power cut");
+        },
+      });
+      profiles.save({ name: "Lab", destination: "lab" });
+      // Each point of the save: before the owner file, and before the final list.
+      for (const step of [2, 3]) {
+        writes = 0;
+        interruptAt = step;
+        expect(() => profiles.save({ id: "lab", name: "Lab", destination: "lab", owner: true })).toThrow("power cut");
+        expect(owners(reopen(dir, server))).toEqual([["lab", false]]);
+      }
+      interruptAt = 0;
+      profiles.save({ id: "lab", name: "Lab", destination: "lab", owner: true });
+      expect(owners(reopen(dir, server))).toEqual([["lab", true]]);
+      expect(rc1Profiles(dir)).toEqual([]);
+    });
+  });
+
+  it("refuses a profile that is both read only and the owner (#1740)", () => {
+    const { profiles } = store();
+    expect(() => profiles.save({ name: "Lab", destination: "lab", readOnly: true, owner: true })).toThrow(
+      "either read only or as the owner",
+    );
   });
 
   it("uses the profile's server command, workspace config and read-only preset", async () => {

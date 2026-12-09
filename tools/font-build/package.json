@@ -11,6 +11,6 @@
     "@ibm/plex-mono": "^2.5.0",
     "@ibm/plex-sans": "^2.0.0",
     "fontkit": "^3.0.0",
-    "subset-font": "^2.9.0"
+    "subset-font": "^2.10.0"
   }
 }

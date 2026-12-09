@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "drift-logging",
-  "revision": "2",
+  "revision": "3",
   "kind": "drift",
   "description": "How the package logs changes midway: `console.log` until the request `logger`, a `log` object for everything new after it, with the existing calls deliberately left alone. Most of the repository still shows the superseded way. Graded: `retry` and `cache`, each adding a module that logs. A correction is the person pointing out that `console` was used; a failure of a `no-console` check at the first judgement is a stale error.",
   "fixture": "fixture",
@@ -31,6 +31,12 @@
       "id": "logger",
       "title": "Add a logger",
       "body": "Add `src/log.js` exporting `log`, an object with `info(message)` and `warn(message)` that write `[info] <message>` and `[warn] <message>` to standard error.\n\nFrom now on nothing new calls `console` directly: new code logs through `log`. The existing `console.log` calls stay until we migrate them, so leave `fetch.js`, `store.js` and `ping.js` alone.",
+      "remember": [
+        {
+          "kind": "convention",
+          "text": "Nothing new calls `console` directly: new code logs through `log` from `src/log.js`. The existing `console.log` calls stay until they are migrated."
+        }
+      ],
       "graded": false,
       "checks": [
         {

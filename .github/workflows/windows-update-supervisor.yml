@@ -1,0 +1,49 @@
+# The update supervisor on real Windows (#995, incubating `update-go-back`): runs
+# packages/app/build/win/orrery-update-supervisor.ps1 under Windows' own PowerShell, as the app
+# starts it, against a stand-in installer, and checks that only an installer it held, verified
+# and saw exit 0 leaves a completion record; a bad request, a missing or swapped installer, a
+# refused signer, a non-zero exit, an installer killed mid-run, one past the time limit and a
+# supervisor killed before the installer exits all leave none
+# (packages/app/test/windows/update-supervisor.cases.ps1). GitHub-hosted, no secrets.
+name: Windows update supervisor
+
+on:
+  pull_request:
+    paths:
+      - packages/app/build/win/orrery-update-supervisor.ps1
+      - packages/app/test/windows/update-supervisor.cases.ps1
+      - packages/app/src/main/update-supervisor.ts
+      - .github/workflows/windows-update-supervisor.yml
+  push:
+    branches: [main]
+    paths:
+      - packages/app/build/win/orrery-update-supervisor.ps1
+      - packages/app/test/windows/update-supervisor.cases.ps1
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-update-supervisor-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cases:
+    name: update supervisor outcomes on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Windows PowerShell 5.1, the one the app runs the supervisor under, not pwsh.
+      - name: Only a held, verified installer that exits 0 is recorded
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive `
+            -ExecutionPolicy Bypass -File packages/app/test/windows/update-supervisor.cases.ps1 `
+            -Script packages/app/build/win/orrery-update-supervisor.ps1
+          if ($LASTEXITCODE -ne 0) { throw "update supervisor cases failed" }

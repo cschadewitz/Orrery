@@ -2,8 +2,11 @@
  * `orrery memory` (#1397): every command goes through the running daemon, and an entry stated from
  * the CLI reaches the next session's brief in scope until it is forgotten.
  */
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MEMORY_PROMOTION_DEFAULTS, memorySessionPlace } from "@orrery/core";
+import { CLIENT_PROTOCOL, isCompatible, type ProtocolVersion } from "@orrery/protocol";
 import { MemoryService } from "@orrery/engine";
 import { memoryStores } from "@orrery/store";
 import { ControlModel, memoryPeople, ReadModel, startDaemon } from "@orrery/daemon";
@@ -144,5 +147,52 @@ describe("orrery memory", () => {
     } finally {
       Object.defineProperty(process.stdin, "isTTY", { value: tty, configurable: true });
     }
+  });
+});
+
+describe("orrery memory against a daemon from before 2.15", () => {
+  it("says the daemon keeps no project memory, and sends it nothing but hello", async () => {
+    // The hello the shipped v0.8.2 daemon answers (protocol 2.13), captured from its own `orca serve`.
+    const wire = JSON.parse(
+      await readFile(new URL("../../app/test/fixtures/protocol-2.13-hello.json", import.meta.url), "utf8"),
+    ) as { response: { result: { protocol: ProtocolVersion; methods: string[] } } };
+    expect(wire.response.result.protocol).toEqual({ major: 2, minor: 13 });
+    expect(wire.response.result.methods.some((m) => m.startsWith("memory."))).toBe(false);
+    // This build's clients still reach it: they offer the oldest minor they need.
+    expect(isCompatible(CLIENT_PROTOCOL, wire.response.result.protocol)).toBe(true);
+    const seen: string[] = [];
+    const server = createServer((request, response) => {
+      let body = "";
+      request.on("data", (chunk: Buffer) => (body += chunk.toString()));
+      request.on("end", () => {
+        const { id, method } = JSON.parse(body) as { id: number; method: string };
+        seen.push(method);
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(
+          JSON.stringify(
+            method === "hello"
+              ? { ...wire.response, id }
+              : {
+                  kind: "response",
+                  id,
+                  ok: false,
+                  error: { code: "PROTOCOL_METHOD", message: `unknown method ${method}` },
+                },
+          ),
+        );
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+    vi.stubEnv(
+      "ORRERY_DAEMON_TOKEN",
+      (await new CredentialStore().issue({ principal: "laptop", preset: "owner" })).token,
+    );
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    for (const args of [["list"], ["add", "Remember this."], ["forget", "mem_x"]]) {
+      const { ctx } = context(args, { kind: "lesson", yes: true });
+      await expect(memoryCommand(ctx, url)).rejects.toThrow(/keeps no project memory.*protocol 2\.15/);
+    }
+    expect(seen).toEqual(["hello", "hello", "hello"]);
   });
 });

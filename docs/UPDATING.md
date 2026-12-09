@@ -97,6 +97,190 @@ From 0.8.0 the Windows app updates itself unless you turn it off (#566). Like
 | Off switch | The palette's **Turn off automatic updates** / **Turn on** saves `updates.automatic` in the app's preferences. Off, every step is manual. |
 | Failures | An unknown installer outcome follows the contract below; no further automatic attempt that run. |
 
+### Automatic go-back after a failed update (#995, incubating)
+
+Being built behind the incubating `update-go-back` flag, off by default. Stages that have not
+landed are marked *(planned)*. The review that set the four requirements is on #994; the
+design answering them is on #995.
+
+When a Windows desktop update cannot start, the app reinstalls the exact version it replaced,
+but only when that provably loses nothing. In every other case recovery stays repair-forward,
+as today. The old app (N) prepares a go-back when it installs; the new app (N+1) decides in a
+closed *probation start* on its first launch.
+
+**1. The exact predecessor.**
+
+- *Pending record.* After electron-updater downloads an installer and checks it against the
+  feed's `latest-ARCH.yml` (HTTPS, bearer token) and, in a signed build, against the publisher,
+  the app hashes the verified file again and writes
+  `<userData>/update-rollback/provenance/<version>-<arch>.json`: version, arch, SHA-512, size,
+  the feed's origin and the build's **installed identity** (`src/main/update-provenance.ts`).
+  The installed identity is a CI-produced manifest of the files the installer lays down: the
+  SHA-512 of a sorted list of relative path and file SHA-512, uninstaller excluded, with the
+  file count (`installedIdentity()` in `@orrery/protocol/update-go-back`). The signed lane
+  (`windows-signed.yml`) computes it over electron-builder's unpacked output after signing and
+  appends it to each `latest-ARCH.yml` / `prerelease-ARCH.yml` as two flat keys,
+  `orreryInstalledSha512` and `orreryInstalledFiles`
+  (`tools/packaged-windows/installed-identity.js`). The signing controller runs from `main`
+  but may package an older release-line source, so it records only when the selected source
+  declares the producer contract in its own `release-compatibility.json`
+  (`feedMetadata.installedIdentity: 1`): such a source fails the build if recording fails, an
+  older one (for example v0.9.0-rc.1) keeps its channel files as before, and an unknown value
+  is refused. The strict channel-file parsers before publication (`release-assets.py`,
+  `feed-watchdog.js`) allow both keys or neither. The unsigned update test
+  (`feed-update-e2e.yml`) checks the byte layout: a real install of N, and of N+1 after the
+  update, is exactly the build its channel file describes. Proof on an exact signed install is
+  separate, and a prerequisite of rollback activation. A download whose feed entry lacks the
+  identity gets no record.
+- *Launch receipt.* Right before launching the installer, the old app hashes the exact file
+  it runs and writes `launch-receipts/<version>-<arch>.<launchId>.json`, bound to that pending
+  record's bytes, under a fresh launch id the updater chose for this launch. Each receipt is
+  created once and never replaced. When the go-back preparation below finished before its
+  deadline, the receipt also names its record id; a record the receipt does not name is never
+  a go-back source. The updater waits at most 30 seconds for the receipt and then installs
+  anyway. Only a receipt durably committed (fsync, rename) and accepted before that deadline is
+  **eligible**: the updater then hands its launch id to the installer it starts
+  (`ORRERY_UPDATE_LAUNCH_ID`, set in memory right before `quitAndInstall`), and a completion
+  record must name that id. A write still running at the deadline is aborted; if it lands
+  anyway, it sits under an id no installer was given, so nothing selects it. This is **launch
+  evidence** only: it shows a launch attempt, not a completed install, and not that the app
+  running later came from it. The installer's copy of itself in the updater cache is not tied
+  to a completed install either, so it proves no more.
+- *Known-good (stage 3, in progress).* Promotion needs, besides a healthy start (verified
+  hello, admission open), two independent things:
+  - the **installed identity** recomputed over the running app's install directory equal to the
+    one recorded from the feed (which build is installed), and
+  - an **installation completion record** (`install-completions/<version>-<arch>.json`) from
+    the update supervisor below, naming the launch id, the provenance's exact SHA-512 and
+    size, and the installer's exit code 0 (that this invocation completed); the receipt under
+    that id must agree.
+  The installed files matching never stand in for completion: a launch whose invocation never
+  completed stays pending even when the files match. With the flag on, the supervisor now
+  writes completion records, but nothing calls `promoteKnownGood` yet (that is the probation
+  stage), so records stay pending, no version is a rollback target, and failures repair forward. Version and arch
+  matching never fill the gap. A version installed by hand has no record and never goes back.
+- *The update supervisor* (stage 3; wired under the flag, flag off). electron-updater spawns the installer
+  detached and the app quits, so nothing would see the outcome. Instead, for a launch whose
+  receipt was accepted in time, the old app writes a request and a private copy of
+  `build/win/orrery-update-supervisor.ps1` into `update-rollback/supervision/<launchId>/`
+  (created once per launch id, the copy checked against the bundled bytes), starts it under
+  Windows' own PowerShell (`%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`,
+  nothing from the install directory, which the installer replaces), and quits
+  (`src/main/update-supervisor.ts`, the driver's `supervise` option) only once the supervisor
+  acknowledges, in `outcome.json` beside the request, that the installer is running
+  (`launched`). Before that the handoff has one owner at a time: a supervisor that refuses
+  before starting the installer (`refused`, or PowerShell never started) leaves the ordinary
+  install to the app; one not yet spawned by the 30-second deadline is revoked (the app's abort
+  is checked synchronously right before the spawn, so none can start later) and the app
+  installs the ordinary way; one that started but gives no answer within two minutes, or exits
+  without one, makes the outcome **unknown**: admission stays closed and no second installer
+  starts. The supervisor opens the
+  installer and keeps it open, sharing read access only, until it exits; hashes it through that
+  handle against the receipt's SHA-512 and size; checks its Authenticode signer against the
+  app's `publisherName` (an unsigned build names none, as electron-updater then checks none);
+  starts it with electron-updater's own silent arguments, keeps the process handle, and waits
+  up to 30 minutes. Only an exit code of 0 writes the completion record (temporary file,
+  flushed, moved into place). A bad request, a missing or swapped installer, a refused signer,
+  a non-zero exit, an installer killed mid-run, one still running at the limit, and a
+  supervisor that is itself killed all leave no record, so the update stays unproven; the
+  native cases (`windows-update-supervisor.yml`) check each, with its acknowledgement. The
+  stand-in installer there proves process outcomes only. `feed-update-e2e.yml`'s `supervised`
+  jobs (x64 and arm64) run the supervisor over N+1's real (unsigned) NSIS installer on top of installed N and
+  checks, at the observed exit 0 and nothing later, that Windows reports N+1, no installer
+  process is left and the install directory is exactly N+1's files. Before a completion record
+  may promote anything, the exact signed NSIS update must show the same. The installer is per-user, so there is no
+  elevation hand-off to observe. An installer hook's marker never counts as completion.
+- *The application handoff* (`superviseUpdate`, wired in `src/main/index.ts` only when
+  `update-go-back` is on, Windows only). For each accepted launch it reads the launch receipt
+  under that exact launch id and takes the expected SHA-512 and size from it (the bytes bound to
+  the authenticated feed metadata, never a fresh hash of the file), reads the signers from the
+  packaged `app-update.yml` (`publisherName`, the list electron-updater itself verifies), and asks the supervisor to run the installer with
+  electron-updater's silent arguments, recording completion in `update-rollback/install-completions/`.
+  No receipt for that id, or an `app-update.yml` that cannot be read or names no signer
+  (missing, null, empty or malformed: missing metadata is no proof of an unsigned build):
+  `refused`, and the app installs the ordinary way with nothing supervised. The unsigned CI
+  fixture drives the script directly instead. On
+  `launched` the app quits the ordinary way (`app.quit()`, as electron-updater's
+  `quitAndInstall` does after its own spawn). With the flag off nothing here runs: the driver
+  gets no `supervise` option and calls `quitAndInstall` as before. How it starts: a
+  console-less (detached) Windows PowerShell exits 0 without running the script, and a child
+  in a hidden console sits in Node's kill-on-close job and dies with the app (both seen in the
+  handoff job). So the app starts the script with `-Detach` in a hidden console, as a
+  launcher: it starts the supervisor as its own child in a new hidden console, outside that
+  job, waits for it and exits with its code; the app's exit kills only the launcher. Neither
+  gets the app's `PSModulePath` (the script also loads its signature module from `$PSHOME` by
+  path). The launcher's output and exit code go to `supervisor.log`, the supervisor's to
+  `supervisor.out.log`/`supervisor.err.log`, beside the request: diagnosis only, never
+  evidence. `feed-update-e2e.yml`'s
+  `handoff` job (x64) runs the installed app with the flag on, N and N+1 signed with a
+  throwaway certificate the job trusts, and presses Restart: the supervisor's acknowledgement
+  names the one installer process seen, the app exits 0, Windows reports N+1, the updated app
+  starts again and one completion record names the launch. `handoff-refused` does the same
+  unsigned: the handoff is refused, one installer runs the ordinary way, nothing is supervised
+  and no completion record exists. Signed release proof, probation and rollback stay separate.
+- *Trust boundary.* Everything above runs as the same Windows user and writes that user's
+  files: a process running as that user could forge a receipt, a completion record or the
+  installed files. The go-back protects against a failed update, not against a hostile process
+  running as the person. Proof on an exact signed install, and the native lane's missing,
+  aborted and mismatched outcomes staying pending, are prerequisites of activation.
+- *At install* (`src/main/update-go-back-prepare.ts`). After the exact stop and the store
+  handoff, before the installer runs, N copies the installer NSIS left in
+  `%LOCALAPPDATA%\@orreryapp-updater\installer.exe` (the one that installed N) into a fresh
+  directory, `update-rollback/attempts/<id>/predecessor.exe`, and hashes the copy, never the cache
+  file. Only when it equals N's **known-good** record does N write `record.json` beside it (exclusive
+  create, fsync): from, to, arch, the copy's SHA-512 and size, the state N leaves (store epoch,
+  app-state epoch, Electron major) and the #897 handoff it stopped. A hash first read from the cache
+  is never trusted; without a match, or without a handoff, the update installs with no go-back.
+  The update waits at most 60 seconds for this step, then installs without a go-back. A
+  preparation given up on before publication publishes nothing, and it removes only a directory
+  it created itself. Publication uses the asynchronous file API, so a stalled filesystem never
+  holds the main thread the deadline and the installer launch run on. A publication already
+  under way at the deadline can still land late, so **a record alone is never evidence**: the
+  stage 3 consumer needs positive evidence that preparation finished before the deadline and
+  before launch: the update takes the record id only from the result it received before the
+  deadline and passes it to the launch receipt; a late publication is never named. The step is
+  still **not wired** in the app; it is wired with the probation consumer.
+  *Before any consumer (stage 4) treats the copy as private*, the Windows ACL on the attempt
+  directory and files must be enforced or tested on the real directory. A plain `mkdir`
+  inherits the parent's permissions.
+- *At exec (planned: stage 4).* The copy is hashed again and its Authenticode signature checked
+  with electron-updater's own verifier against the `publisherName` list in N+1's
+  `app-update.yml`. Unsigned is accepted only in the synthetic test lane.
+
+**2. Admission closed by construction (planned: stage 3).** Before any window, producer,
+migration or daemon, N+1 writes a probation receipt (exclusive create, fsync), then starts its
+bundled daemon only as a closed update launch (`--read-only --no-resume`, update attempt
+environment), where admission cannot open. Go-back needs positive evidence: the exact captured
+child's exit observed, and a first-run journal that holds only the attempt N stopped and handed
+off, then this probation attempt. Anything uncertain repairs forward with admission closed, under
+#660's unknown-outcome fence below. A closed start that returns its startup receipt settles the
+record as accepted, and the ordinary start follows.
+
+**3. Compatibility and one attempt.**
+
+- *Contract.* `release-compatibility.json`'s `rollback` block (the same as `ROLLBACK_CONTRACT` in
+  `@orrery/protocol/update-go-back`; a test holds them equal) lists the predecessor states this
+  build promises can reopen what it leaves, when it wrote nothing: store epoch, app-state epoch
+  (`APP_STATE_EPOCH`) and Electron major, matched exactly. A build promises only its own state;
+  one that changes any of the three lists nothing older. Equal epochs alone establish nothing.
+- *Unchanged state (planned: stage 3).* N records its own three values with the handoff. Go-back
+  also needs the journal chain above (no writer ran) and a probation that runs before any
+  app-state migration.
+- *One attempt (planned: stage 4).* Before the predecessor installer starts, N+1 creates
+  `attempt.json` for the record (exclusive create, fsync). It is never created twice. If N starts
+  next, it settles the record and stops installing N+1 automatically (a person still can, and
+  any newer version installs as usual). If N+1 starts again, or the outcome cannot be told,
+  nothing is retried: the failure is shown and admission stays closed.
+
+**4. The fault lives only in a synthetic packaging lane (planned: stage 5).** A dedicated job
+packages N and a faulted N+1 (a packaging marker only that job sets; release and feed workflows
+refuse it). It proves N is ready again (N's daemon answers a verified hello with N's version and
+admission is open), that the failure admitted no work (a request seeded before the update is
+still unadmitted and the store holds nothing from N+1), and that nothing loops (N restarts
+twice, one attempt receipt, N+1 not reinstalled automatically). Only then is the flag promoted.
+
+Not in scope: certified downgrades, side-by-side recovery and selective replay (#357).
+
 ### Windows failed-update recovery contract (#660, C5a-02)
 
 An installer timeout or ambiguous error is treated as **unknown**: admission stays paused, and the
@@ -895,12 +1079,14 @@ and refuses, leaving the old format in charge, if any step fails:
   backup into its place, start the older release (not on Windows; see below). Later work is not in
   the backup.
 
-#### Windows carryover is off (#910)
+#### Windows carryover (#910)
 
-Every Windows carryover is refused (`UNDURABLE`) and the store stays on its previous format, until
-an automated power-cut test on NTFS (#947) proves the design. The design is built and tested with
-`WINDOWS_STORE_CARRYOVER` in `packages/store/src/store-format.ts` switched on; enabling it is a
-one-line change made with that proof.
+Windows carries a store forward since the automated power-cut test on NTFS (#947) found the
+design below intact in every state it replayed (every flush point, plus sampled cuts and torn
+writes between flushes; not every possible write order): `WINDOWS_STORE_CARRYOVER` in `packages/store/src/store-format.ts` is on. Releases
+before that refuse every Windows carryover (`UNDURABLE`) and leave the store on its previous
+format. Switching a store to SQLite or back is a separate change of format and stays refused on
+Windows (`UNDURABLE`).
 
 Windows documents no way for an unelevated program to order directory-entry writes, so the POSIX
 order cannot be shown to survive power loss. It does document that `FlushFileBuffers` reaches the
@@ -926,7 +1112,7 @@ one ZIP written into a slot that survived a restart:
    records refuse (`INTERRUPTED`).
 
 - **There is no supported restore of a Windows slot archive.** Extracting it does not restore the
-  owner-only access on the execution key and private records. Restore comes with #947.
+  owner-only access on the execution key and private records.
 - **Private copies.** Every backup and read-copy directory is created with an owner-only protected
   DACL, and every copied file and directory is checked owner-only and owned by the user before
   publishing (`BACKUPS_UNSAFE`). Files are created new, never copied with their source's security.
@@ -934,6 +1120,12 @@ one ZIP written into a slot that survived a restart:
   refuses, fresh slots refuse, the next `BootId` carries, the archive finishes after the marker is
   deleted, and `Expand-Archive` reads it (a format check, not a restore). It stands in for a
   restart; it does not cut power.
+- **The power-cut test** (`.github/workflows/windows-power-cut.yml`, `tools/power-cut/README.md`)
+  does: a Windows Server VM under QEMU/KVM carries a store forward with every write to its data
+  disk logged, through one real cold restart. The disk is replayed to every flush point, to random
+  cuts between flushes and to torn writes, and Windows checks each state after replaying its NTFS
+  journal: the old format still in charge, or the conversion finished or refused (`INTERRUPTED`)
+  from an intact slot archive. It runs on pull requests that touch this code and weekly on `main`.
 
 #### Automatic carryover after a desktop update
 

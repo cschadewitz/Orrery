@@ -117,10 +117,15 @@ export class RequestSubmissionService implements SubmissionService {
         },
         recover: async (_command, context) => this.recoverReserved(context),
       },
-      async (command, binding) => {
+      async (command, binding, compacted) => {
         await this.authority().authorize(command);
+        // A compacted claim (#399) keeps only the command's grant fields; the workflow a
+        // default-workflow submission resolved to is on its admission, so that record must
+        // be there to reauthorize against.
+        if (compacted && typeof binding?.admissionId !== "string") throw unavailable();
         if (typeof binding?.admissionId === "string") {
           const record = await this.opts.admissions.records.get(binding.admissionId);
+          if (!record && compacted) throw unavailable();
           if (record) {
             if (
               record.principalId !== this.authority().actor.principalId ||

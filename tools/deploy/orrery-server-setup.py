@@ -115,8 +115,9 @@ SERVICE = LAYOUT.service
 # operator adds agents and the workflows parents delegate to (docs/MULTI-MACHINE.md).
 SERVER_CONFIG = (
     "# Add the agents this server runs, and the workflows other machines delegate to\n"
-    "# (docs/MULTI-MACHINE.md). The release's own workflows need agents for their roles;\n"
-    "# once those agents are declared, they can be listed with:\n"
+    "# (docs/MULTI-MACHINE.md). The release's own workflows need agents for the roles\n"
+    "# planner, designer, builder, tester, reviewer, deployer and decomposer; once agents\n"
+    "# with those roles are declared (`orrery validate` checks), they can be listed with:\n"
     "#   workflows: ['${ORRERY_RELEASE}/workflows/**/*.yaml']\n"
     "workflows: []\n"
     "templates: ['${ORRERY_RELEASE}/templates/**/*.md']\n"

@@ -19,7 +19,7 @@
  *   The `--settings` layer outranks those three files and the agent's own environment, so the
  *   switch holds whatever they say, and whatever `claudeCode.settingSources` loads. Managed
  *   (policy) settings outrank it, and are an administrator's to set; Orrery does not read them.
- *   On the Claude Agent SDK route (SDK 0.3.332, Claude Code 2.1.332) Orrery passes the same
+ *   On the Claude Agent SDK route (SDK 0.3.337, Claude Code 2.1.337) Orrery passes the same
  *   settings in the SDK's `settings` option, which is that same `--settings` layer (#1585).
  * - **Codex** (codex-acp 2.9.0, Codex 0.171.0) ships its memories feature off; on, it puts the
  *   memory summary under its home (`memories_v2/memory_summary.md`) in every session's
@@ -56,7 +56,7 @@ export const OWN_MEMORY_ACCEPTANCE_PAIRS: readonly { adapter: string; version: s
   { adapter: "@agentclientprotocol/claude-agent-acp", version: "0.109.1", runtime: "Claude Code 2.1.330" },
   { adapter: "@agentclientprotocol/codex-acp", version: "2.9.0", runtime: "Codex 0.171.0" },
   // The Claude Agent SDK route (#1585): the SDK stands where the ACP route has its adapter.
-  { adapter: "@anthropic-ai/claude-agent-sdk", version: "0.3.332", runtime: "Claude Code 2.1.332" },
+  { adapter: "@anthropic-ai/claude-agent-sdk", version: "0.3.337", runtime: "Claude Code 2.1.337" },
 ];
 
 /** The Claude Code settings that set its auto memory to `mode`, for the `--settings` layer. */

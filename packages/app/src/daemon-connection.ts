@@ -39,6 +39,8 @@ export interface RemoteProfileView extends RemoteProfileHop {
   serverConfig?: string;
   /** Credentials are issued with the read-only `viewer` preset. */
   readOnly?: true;
+  /** Credentials are issued with the `owner` preset, by the person's choice (#1740). */
+  owner?: true;
   /** Picked from the tailnet (#1226): bound to this node's stable ID; `name` is its MagicDNS name then. */
   tailnet?: { node: string; name: string };
   hasCredential: boolean;
@@ -53,6 +55,29 @@ export interface RemoteProfileView extends RemoteProfileHop {
   hostKeyMissing?: true;
 }
 
+/**
+ * A saved HTTPS connection (#1646) as the renderer sees it: a name and a daemon's `https://`
+ * URL, for example a tailnet host's ingress behind `tailscale serve`. Whether a credential is
+ * saved for it, never the credential.
+ */
+export interface HttpsConnectionView {
+  id: string;
+  name: string;
+  url: string;
+  hasCredential: boolean;
+}
+
+/** HTTPS connection management (#1646). Every call is main-process work; the credential never crosses. */
+export interface HttpsConnectionsBridge {
+  list(this: void): Promise<HttpsConnectionView[]>;
+  /** Create (`id` absent) or edit. Changing the URL drops the saved credential. */
+  save(this: void, input: { id?: string; name: string; url: string }): Promise<ProfileResult<HttpsConnectionView>>;
+  remove(this: void, id: string): Promise<ProfileResult<null>>;
+  /** Main opens a file picker, reads and seals the credential; `null` when the picker was cancelled. */
+  importCredential(this: void, id: string): Promise<ProfileResult<HttpsConnectionView | null>>;
+  forgetCredential(this: void, id: string): Promise<ProfileResult<HttpsConnectionView>>;
+}
+
 /** What the dialog sends to create (`id` absent) or edit a profile. */
 export interface RemoteProfileInput extends RemoteProfileHop {
   id?: string;
@@ -62,6 +87,8 @@ export interface RemoteProfileInput extends RemoteProfileHop {
   serverCommand?: string;
   serverConfig?: string;
   readOnly?: boolean;
+  /** Sign in as the owner (#1740). Never with `readOnly`. */
+  owner?: boolean;
   /** Bind to a tailnet node (#1226). Left out on an edit: the profile keeps the node it had. */
   tailnet?: { node: string; name: string };
 }
@@ -302,6 +329,8 @@ export interface DaemonConnectionBridge {
   connect(this: void, target: DaemonConnectionRequest): Promise<{ ok: true } | { ok: false; message: string }>;
   /** Absent in builds or tests without profile support. */
   profiles?: RemoteProfilesBridge;
+  /** Saved HTTPS connections (#1646). Absent unless the `tailnet-hosts` flag is on. */
+  https?: HttpsConnectionsBridge;
   /** Absent in builds or tests without the Machines surface. */
   fleet?: FleetBridge;
   cancel(this: void): void;

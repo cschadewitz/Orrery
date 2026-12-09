@@ -1,0 +1,139 @@
+# Native NTFS acceptance for the user-memory home on Windows (#1394, ADR 0012): on a real
+# Windows volume, as a standard (non-elevated) local user, open the home the way `orrery serve`
+# does, through the packaged first-run boundary, and read every entry's security descriptor back;
+# then, as a SECOND standard user, try to read it. A recording stand-in in the unit tests cannot
+# prove what Windows assigns or refuses; this does (packages/cli/native-probe/user-memory-home-probe.ts
+# and user-memory-home-other-account.ts say exactly what is checked).
+name: Windows user-memory home (NTFS)
+
+on:
+  pull_request:
+    paths:
+      - packages/store/src/user-memory-home.ts
+      - packages/store/src/memory-store.ts
+      - packages/store/src/memory-usage.ts
+      - packages/store/src/file-lock.ts
+      - packages/store/src/durable-file.ts
+      - packages/cli/src/memory-home.ts
+      - packages/cli/src/store-privacy.ts
+      - packages/cli/native-probe/user-memory-home-*.ts
+      - packages/protocol/src/first-run-fence.ts
+      - packages/protocol/src/first-run-windows.ts
+      - packages/app/native/diagnostics/**
+      - packages/app/scripts/build-user-memory-home-probe.js
+      - .github/workflows/windows-user-memory-home.yml
+  push:
+    branches: [main]
+    paths:
+      - packages/store/src/user-memory-home.ts
+      - packages/cli/src/memory-home.ts
+      - packages/app/native/diagnostics/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-user-memory-home-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ntfs:
+    name: user-memory home on NTFS as two standard users
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Build
+        run: pnpm exec tsc -b tsconfig.build.json
+
+      - name: Stage native addons for all requested Windows architectures
+        shell: bash
+        run: |
+          set -euo pipefail
+          node_version=$(node -p 'process.versions.node')
+          case "$node_version" in *[!0-9.]*|'') exit 1 ;; esac
+          headers_scratch=$(mktemp -d "$RUNNER_TEMP/orrery-win-native-headers.XXXXXX")
+          trap 'rm -rf -- "$headers_scratch"' EXIT
+          archive="node-v${node_version}-headers.tar.gz"
+          base="https://nodejs.org/download/release/v${node_version}"
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 30 --max-filesize 65536 \
+            "$base/SHASUMS256.txt" --output "$headers_scratch/SHASUMS256.txt"
+          for name in "$archive" win-x64/node.lib win-arm64/node.lib; do
+            mkdir -p "$headers_scratch/$(dirname "$name")"
+            curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 60 --max-filesize 16777216 \
+              "$base/$name" --output "$headers_scratch/$name"
+            CHECKSUM_ROOT="$headers_scratch" CHECKSUM_NAME="$name" python - <<'PY'
+          import hashlib, os, pathlib, re
+          root, name = pathlib.Path(os.environ["CHECKSUM_ROOT"]), os.environ["CHECKSUM_NAME"]
+          entries = [line[:64] for line in (root / "SHASUMS256.txt").read_text().splitlines()
+                     if re.fullmatch(r"[0-9a-f]{64}  " + re.escape(name), line)]
+          if len(entries) != 1 or hashlib.sha256((root / name).read_bytes()).hexdigest() != entries[0]:
+              raise SystemExit("Exact Node input checksum unavailable or mismatched")
+          PY
+          done
+          # GNU tar in Git Bash reads a drive-letter archive path as host:path.
+          # Use the verified archive's basename from its directory instead.
+          (cd "$headers_scratch" && tar -xzf "$archive")
+          for arch in x64 arm64; do
+            mkdir -p "$headers_scratch/node-v${node_version}/$arch"
+            cp "$headers_scratch/win-$arch/node.lib" "$headers_scratch/node-v${node_version}/$arch/node.lib"
+          done
+          node tools/packaged-windows/stage-native-addons.js --headers "$headers_scratch/node-v${node_version}"
+
+      # The probes and node itself go into a folder the standard users can read; they never run
+      # anything from the checkout or the elevated runner's tool cache.
+      - name: Bundle the probes beside the packaged first-run boundary
+        run: |
+          set -euo pipefail
+          node packages/app/scripts/build-user-memory-home-probe.js 'C:\orrery-probe'
+          cp "$(command -v node)" 'C:\orrery-probe\bin\node.exe'
+
+      - name: Open the home as one standard user, then try to read it as another
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Where the first user leaves the paths for the second: shared, never inside a profile.
+          $shared = 'C:\orrery-probe-shared'
+          New-Item -ItemType Directory -Path $shared | Out-Null
+          icacls $shared /grant '*S-1-5-11:(OI)(CI)M' | Out-Null
+          function New-ProbeUser([string]$name) {
+            $bytes = [byte[]]::new(24); [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+            $secret = ConvertTo-SecureString ('Aa1!' + [Convert]::ToBase64String($bytes)) -AsPlainText -Force
+            New-LocalUser -Name $name -Password $secret -PasswordNeverExpires -UserMayNotChangePassword | Out-Null
+            # Users only: never Administrators.
+            if (Get-LocalGroupMember -Group Administrators | Where-Object { $_.Name -like "*\$name" }) { throw "$name is an administrator" }
+            icacls 'C:\orrery-probe' /grant "${name}:(OI)(CI)RX" | Out-Null
+            [pscredential]::new($name, $secret)
+          }
+          function Invoke-Probe([pscredential]$credential, [string]$script) {
+            $out = Join-Path $env:RUNNER_TEMP "$script.out"; $err = Join-Path $env:RUNNER_TEMP "$script.err"
+            $env:ORRERY_PROBE_SHARED = $shared
+            $process = Start-Process -FilePath 'C:\orrery-probe\bin\node.exe' -ArgumentList "C:\orrery-probe\bin\$script" `
+              -Credential $credential -LoadUserProfile -WorkingDirectory 'C:\orrery-probe' -NoNewWindow -Wait -PassThru `
+              -RedirectStandardOutput $out -RedirectStandardError $err
+            Get-Content $out
+            Get-Content $err
+            if ($process.ExitCode -ne 0) { throw "$script failed with exit code $($process.ExitCode)" }
+          }
+          $owner = New-ProbeUser 'orrery_home_a'
+          $other = New-ProbeUser 'orrery_home_b'
+          Invoke-Probe $owner 'probe.mjs'
+          Invoke-Probe $other 'other-account.mjs'

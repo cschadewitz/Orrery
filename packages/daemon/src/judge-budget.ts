@@ -49,7 +49,7 @@
  */
 import { lstat, mkdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve, sep, win32 } from "node:path";
 import {
   daemonJudgeBudget,
   JUDGE_BUDGET_ANCHOR_FILENAME,
@@ -64,11 +64,71 @@ import { CONVERTED_STORE_SUFFIX } from "@orrery/store";
 /** The platforms whose replacement protocol (write, sync, rename, sync the directory) is verified. */
 export const JUDGE_BUDGET_PLATFORMS: readonly NodeJS.Platform[] = Object.freeze(["linux", "darwin"]);
 
+/**
+ * Whether Windows may keep the budget durably (#701). The Windows ledger replaces Node's file steps with the
+ * first-run native layer (`WindowsLedgerBoundary`): protected owner-only DACLs on creation, a DACL and ancestry check
+ * of both directories before every reservation, and a flushed temporary file renamed by handle. It stays `false`, and
+ * Windows stays `platform`, until that replacement is accepted as the budget's durability evidence on Windows.
+ */
+export const JUDGE_BUDGET_WINDOWS_DURABLE = false;
+
+/**
+ * The first-run native Windows layer, as the budget uses it (`@orrery/protocol/first-run-fence`). Each call throws
+ * on anything it cannot verify.
+ */
+export interface WindowsLedgerBoundary {
+  /** Verifies an existing directory: a plain directory, owned by this user, with a protected owner-only DACL. */
+  readonly directory: (path: string) => void;
+  /** Creates one directory, under an existing parent, with a protected owner-only DACL. Never adopts one. */
+  readonly mkdirPrivate: (path: string) => void;
+  /** Replaces `budget.json` or `budget-anchor.json`: owner-only temporary file, flushed, renamed by handle, flushed. */
+  readonly replace: (path: string, text: string) => void;
+}
+
+/** The real native layer, loaded only on Windows when the budget is asked for there. */
+async function nativeWindowsBoundary(): Promise<WindowsLedgerBoundary | undefined> {
+  try {
+    const fence = await import("@orrery/protocol/first-run-fence");
+    return Object.freeze({
+      directory: (path: string) => {
+        fence.windowsDirectory(path);
+      },
+      mkdirPrivate: (path: string) => {
+        fence.windowsPrivateChild(path);
+      },
+      replace: (path: string, text: string) => fence.windowsWrite(path, text, true),
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+/** The budget's file steps on Windows: the native replacement and private directories; Node's steps are refused. */
+function windowsLedgerIo(boundary: WindowsLedgerBoundary): JudgeBudgetIo {
+  const refused = () => Promise.reject(new Error("not used on Windows"));
+  return Object.freeze({
+    writeSynced: refused,
+    rename: refused,
+    syncDirectory: refused,
+    replace: async (path: string, text: string) => boundary.replace(path, text),
+    mkdirPrivate: async (dir: string) => {
+      try {
+        await lstat(dir);
+        boundary.directory(dir);
+        return;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
+      boundary.mkdirPrivate(dir);
+    },
+  });
+}
+
 const WORKSPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ANCHORS = "orca-judge-budget-anchors"; // rename-keep: existing budget anchors live under this name
 
 export type JudgeBudgetUnavailableReason =
-  /** Not Linux or macOS: the replacement protocol is not verified there (Windows). */
+  /** Not Linux or macOS, nor Windows with its native layer once that is accepted (`JUDGE_BUDGET_WINDOWS_DURABLE`). */
   | "platform"
   /** The workspace identity is not one. */
   | "workspace"
@@ -101,12 +161,17 @@ export interface JudgeBudgetEnvironment {
 
 /**
  * Where Orrery keeps the budget anchors on this machine for this user: `$XDG_STATE_HOME` (or `~/.local/state`) on Linux,
- * `~/Library/Application Support` on macOS, then `orrery-judge-budget-anchors`. `undefined` on any other platform.
+ * `~/Library/Application Support` on macOS, then `orca-judge-budget-anchors`; `%LOCALAPPDATA%\\Orrery\\judge-budget-anchors`
+ * on Windows (not roamed). `undefined` on any other platform.
  */
 export function judgeBudgetAnchorRoot(environment: JudgeBudgetEnvironment = {}): string | undefined {
   const platform = environment.platform ?? process.platform;
   const home = environment.home ?? homedir();
   const env = environment.env ?? process.env;
+  if (platform === "win32") {
+    const local = env.LOCALAPPDATA;
+    return local && win32.isAbsolute(local) ? win32.join(local, "Orrery", "judge-budget-anchors") : undefined;
+  }
   if (!JUDGE_BUDGET_PLATFORMS.includes(platform) || !isAbsolute(home)) return undefined;
   if (platform === "darwin") return join(home, "Library", "Application Support", ANCHORS);
   const xdg = env.XDG_STATE_HOME;
@@ -119,7 +184,8 @@ export function judgeBudgetAnchorDir(
   environment: JudgeBudgetEnvironment = {},
 ): string | undefined {
   const root = judgeBudgetAnchorRoot(environment);
-  return root && WORKSPACE_ID.test(workspaceId) ? join(root, workspaceId.toLowerCase()) : undefined;
+  const joined = (environment.platform ?? process.platform) === "win32" ? win32.join : join;
+  return root && WORKSPACE_ID.test(workspaceId) ? joined(root, workspaceId.toLowerCase()) : undefined;
 }
 
 /**
@@ -162,12 +228,20 @@ async function realAsFarAsExists(path: string): Promise<string | undefined> {
   }
 }
 
-/** A plain directory (not a link): its identity, or `undefined`. With `own`, also this user's and owner-only. */
-async function plainDirectory(path: string, own = false): Promise<Identity | undefined> {
+/**
+ * A plain directory (not a link): its identity, or `undefined`. With `own`, also this user's and owner-only: by uid and
+ * mode, or on Windows (`windows`) by the native layer's DACL, owner and ancestry check. A junction is a link here.
+ */
+async function plainDirectory(
+  path: string,
+  own = false,
+  windows?: WindowsLedgerBoundary,
+): Promise<Identity | undefined> {
   try {
     const info = await lstat(path, { bigint: true });
-    if (!info.isDirectory()) return undefined;
-    if (own) {
+    if (!info.isDirectory() || info.isSymbolicLink()) return undefined;
+    if (own && windows) windows.directory(path);
+    else if (own) {
       const uid = process.getuid?.();
       if (uid === undefined || info.uid !== BigInt(uid) || (info.mode & 0o077n) !== 0n) return undefined;
     }
@@ -217,6 +291,8 @@ interface Storage {
   readonly storeId: Identity;
   /** `undefined` while the anchor directory does not exist (read-only inspection). */
   readonly anchorId: Identity | undefined;
+  /** Windows only: the native layer that checks the anchor directory and its ledger directory. */
+  readonly windows?: WindowsLedgerBoundary;
 }
 
 /**
@@ -228,12 +304,21 @@ interface Storage {
  */
 async function ledgerSeparated(storage: Storage): Promise<boolean> {
   try {
-    const { storeDir, anchorDir, storeId, anchorId } = storage;
+    const { storeDir, anchorDir, storeId, anchorId, windows } = storage;
     const store = await plainDirectory(storeDir);
     if (!store || !same(store, storeId)) return false;
     if (anchorId) {
-      const anchor = await plainDirectory(anchorDir, true);
+      const anchor = await plainDirectory(anchorDir, true, windows);
       if (!anchor || !same(anchor, anchorId)) return false;
+      // Windows: the anchor's ledger directory is checked by the native layer too, once it exists.
+      if (windows)
+        try {
+          const ledger = join(anchorDir, LEDGER_DIR);
+          await lstat(ledger);
+          windows.directory(ledger);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
+        }
     } else {
       try {
         await lstat(anchorDir);
@@ -279,6 +364,10 @@ export interface QualifiedJudgeBudgetOptions extends JudgeBudgetEnvironment {
   /** Tests only. */
   readonly io?: JudgeBudgetIo;
   readonly lockTimeoutMs?: number;
+  /** Tests only: the Windows native layer, instead of `@orrery/protocol/first-run-fence`. */
+  readonly windows?: WindowsLedgerBoundary;
+  /** Tests only: whether Windows may keep the budget durably, instead of `JUDGE_BUDGET_WINDOWS_DURABLE`. */
+  readonly windowsDurable?: boolean;
 }
 
 type Located =
@@ -289,7 +378,12 @@ type Located =
 async function locate(options: QualifiedJudgeBudgetOptions, create: boolean): Promise<Located> {
   const refuse = (reason: JudgeBudgetUnavailableReason): Located => ({ ok: false, reason });
   const platform = options.platform ?? process.platform;
-  if (!JUDGE_BUDGET_PLATFORMS.includes(platform)) return refuse("platform");
+  let windows: WindowsLedgerBoundary | undefined;
+  if (platform === "win32") {
+    if (!(options.windowsDurable ?? JUDGE_BUDGET_WINDOWS_DURABLE)) return refuse("platform");
+    windows = options.windows ?? (await nativeWindowsBoundary());
+    if (!windows) return refuse("platform");
+  } else if (!JUDGE_BUDGET_PLATFORMS.includes(platform)) return refuse("platform");
   if (!WORKSPACE_ID.test(options.workspaceId)) return refuse("workspace");
   const chosen = options.anchorDir ?? judgeBudgetAnchorDir(options.workspaceId, options);
   if (!chosen) return refuse("anchor");
@@ -325,14 +419,27 @@ async function locate(options: QualifiedJudgeBudgetOptions, create: boolean): Pr
   }
   if (!exists && create)
     try {
-      await mkdir(givenAnchor, { recursive: true, mode: 0o700 });
+      if (windows) {
+        // Each missing level is created owner-only by the native layer, never adopted.
+        const missing: string[] = [];
+        for (let at = givenAnchor; ; at = dirname(at)) {
+          try {
+            await lstat(at);
+            break;
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT" || dirname(at) === at) throw error;
+            missing.unshift(at);
+          }
+        }
+        for (const dir of missing) windows.mkdirPrivate(dir);
+      } else await mkdir(givenAnchor, { recursive: true, mode: 0o700 });
       exists = true;
     } catch {
       return refuse("anchor");
     }
   let storage: Storage;
   if (exists) {
-    const anchorId = await plainDirectory(givenAnchor, true);
+    const anchorId = await plainDirectory(givenAnchor, true, windows);
     if (!anchorId) return refuse("anchor");
     let anchorDir: string;
     try {
@@ -340,8 +447,8 @@ async function locate(options: QualifiedJudgeBudgetOptions, create: boolean): Pr
     } catch {
       return refuse("anchor");
     }
-    storage = { storeDir, anchorDir, storeId, anchorId };
-  } else storage = { storeDir, anchorDir: spelled, storeId, anchorId: undefined };
+    storage = { storeDir, anchorDir, storeId, anchorId, ...(windows ? { windows } : {}) };
+  } else storage = { storeDir, anchorDir: spelled, storeId, anchorId: undefined, ...(windows ? { windows } : {}) };
 
   return (await ledgerSeparated(storage)) ? { ok: true, storage } : refuse("not-separate");
 }
@@ -377,7 +484,7 @@ async function qualify(options: QualifiedJudgeBudgetOptions, create: boolean): P
       {
         check: () => ledgerSeparated(storage),
         ...(options.now ? { now: options.now } : {}),
-        ...(options.io ? { io: options.io } : {}),
+        ...(options.io ? { io: options.io } : storage.windows ? { io: windowsLedgerIo(storage.windows) } : {}),
         ...(options.lockTimeoutMs !== undefined ? { lockTimeoutMs: options.lockTimeoutMs } : {}),
       },
     );
@@ -449,7 +556,7 @@ export function describeJudgeBudgetUnavailable(reason: JudgeBudgetUnavailableRea
     case "not-ready":
       return "The plain-language rule judge's budget has not been created, or it was refused. Run `orrery judge budget status` to see which.";
     case "platform":
-      return "The plain-language rule judge's budget cannot be kept durably on this platform, so the judge is not available here. It is supported on Linux and macOS; Windows is not supported yet.";
+      return "The plain-language rule judge's budget cannot be kept durably on this platform, so the judge is not available here. It is supported on Linux and macOS; Windows is not supported yet, or this daemon has no Windows native layer.";
     case "workspace":
       return "This store has no valid workspace identity, so the judge's budget has nowhere to keep its anchor.";
     case "store":

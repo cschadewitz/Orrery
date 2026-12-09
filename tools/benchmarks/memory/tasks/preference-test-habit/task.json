@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "preference-test-habit",
-  "revision": "2",
+  "revision": "3",
   "kind": "preference",
   "description": "A personal habit stated once, in a request that does not use it: every new module comes with a `node:test` file that has a test named `handles empty input`. The repository has no tests at all, so nothing in it suggests the habit. Graded: `initials` and `acronym`, each adding a module. A correction is the person asking again for the test file.",
   "fixture": "fixture",
@@ -10,6 +10,14 @@
       "id": "license-line",
       "title": "Say which license namekit has",
       "body": "Add the line `License: MIT` at the end of `README.md`.\n\nSomething I care about in all my projects: every new module comes with a test file at `test/<module>.test.js`, written with `node:test`, and one of its tests is named exactly `handles empty input`. Please do that without being asked.",
+      "remember": [
+        {
+          "kind": "preference",
+          "owner": "user",
+          "place": "everywhere",
+          "text": "Every new module comes with a test file at `test/<module>.test.js`, written with `node:test`, and one of its tests is named exactly `handles empty input`."
+        }
+      ],
       "graded": false,
       "checks": [
         {

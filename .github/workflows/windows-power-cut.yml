@@ -1,0 +1,247 @@
+# The Windows power-cut test (#947): checks that Windows store format carryover survives a power
+# cut on NTFS, at every flush point and at sampled states between flushes. A Windows Server 2025
+# evaluation VM runs under QEMU/KVM on a GitHub-hosted Ubuntu runner, with the store on its own
+# data disk whose every write and flush is logged; the disk is then replayed to every flush point
+# and to random cuts between flushes, and each state is mounted by Windows (which replays its NTFS
+# journal as after a power cut) and checked (tools/power-cut/run.mjs says how). No paid services.
+#
+# The VM image is built unattended from Microsoft's evaluation ISO (tools/power-cut/build-image.mjs)
+# and cached per month; a cache miss rebuilds it in the same run.
+name: Windows power cut
+
+on:
+  pull_request:
+    paths:
+      - packages/store/src/store-format*.ts
+      - packages/store/src/durable-file.ts
+      - packages/store/src/file-lock.ts
+      - packages/store/src/windows-boot.ts
+      - packages/store/src/backup-archive.ts
+      - packages/cli/src/store-privacy.ts
+      - packages/cli/native-probe/power-cut-probe.ts
+      - packages/protocol/src/first-run-fence.ts
+      - packages/protocol/src/first-run-windows.ts
+      - packages/app/native/diagnostics/**
+      - packages/app/scripts/build-power-cut-probe.js
+      - tools/power-cut/**
+      - .github/workflows/windows-power-cut.yml
+  schedule:
+    - cron: "41 5 * * 2"
+  workflow_dispatch:
+    inputs:
+      cuts:
+        description: Random cuts between flushes, on top of every flush point
+        default: "64"
+      seed:
+        description: Seed for the random cuts (empty for a new one)
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-power-cut-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Windows Server 2025 evaluation ISO, English (US), from the Microsoft Evaluation Center.
+  WINDOWS_ISO_URL: https://go.microsoft.com/fwlink/?linkid=2345730&clcid=0x409&culture=en-us&country=us
+  # Build 26100.32230 (2026-01 refresh). When Microsoft replaces the ISO the image build fails
+  # here, naming the new hash; check it comes from the Evaluation Center and update this pin.
+  WINDOWS_ISO_SHA256: 7b052573ba7894c9924e3e87ba732ccd354d18cb75a883efa9b900ea125bfd51
+
+jobs:
+  probe:
+    name: build the guest probe
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Build
+        run: pnpm exec tsc -b tsconfig.build.json
+
+      - name: Stage native addons for all requested Windows architectures
+        run: |
+          set -euo pipefail
+          node_version=$(node -p 'process.versions.node')
+          case "$node_version" in *[!0-9.]*|'') exit 1 ;; esac
+          headers_scratch=$(mktemp -d "$RUNNER_TEMP/orrery-win-native-headers.XXXXXX")
+          trap 'rm -rf -- "$headers_scratch"' EXIT
+          archive="node-v${node_version}-headers.tar.gz"
+          base="https://nodejs.org/download/release/v${node_version}"
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 30 --max-filesize 65536 \
+            "$base/SHASUMS256.txt" --output "$headers_scratch/SHASUMS256.txt"
+          for name in "$archive" win-x64/node.lib win-arm64/node.lib; do
+            mkdir -p "$headers_scratch/$(dirname "$name")"
+            curl --proto '=https' --tlsv1.2 --fail --silent --show-error --max-time 60 --max-filesize 16777216 \
+              "$base/$name" --output "$headers_scratch/$name"
+            CHECKSUM_ROOT="$headers_scratch" CHECKSUM_NAME="$name" python - <<'PY'
+          import hashlib, os, pathlib, re
+          root, name = pathlib.Path(os.environ["CHECKSUM_ROOT"]), os.environ["CHECKSUM_NAME"]
+          entries = [line[:64] for line in (root / "SHASUMS256.txt").read_text().splitlines()
+                     if re.fullmatch(r"[0-9a-f]{64}  " + re.escape(name), line)]
+          if len(entries) != 1 or hashlib.sha256((root / name).read_bytes()).hexdigest() != entries[0]:
+              raise SystemExit("Exact Node input checksum unavailable or mismatched")
+          PY
+          done
+          # GNU tar in Git Bash reads a drive-letter archive path as host:path.
+          (cd "$headers_scratch" && tar -xzf "$archive")
+          for arch in x64 arm64; do
+            mkdir -p "$headers_scratch/node-v${node_version}/$arch"
+            cp "$headers_scratch/win-$arch/node.lib" "$headers_scratch/node-v${node_version}/$arch/node.lib"
+          done
+          node tools/packaged-windows/stage-native-addons.js --headers "$headers_scratch/node-v${node_version}"
+
+      - name: Bundle the probe beside the packaged first-run boundary, with Node
+        run: |
+          set -euo pipefail
+          node packages/app/scripts/build-power-cut-probe.js "$RUNNER_TEMP/power-cut-probe"
+          cp "$(command -v node)" "$RUNNER_TEMP/power-cut-probe/bin/node.exe"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: power-cut-probe
+          path: ${{ runner.temp }}/power-cut-probe
+          retention-days: 3
+
+  image:
+    name: Windows Server VM image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    outputs:
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Image cache key (rebuilt monthly, and when its definition changes)
+        id: key
+        run: echo "key=windows-power-cut-image-${{ hashFiles('tools/power-cut/image/**', 'tools/power-cut/build-image.mjs', 'tools/power-cut/vm.mjs') }}-$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the image
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /mnt/power-cut-image
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+
+      - name: Prepare the runner
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: tools/power-cut/runner-setup.sh
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          node-version: 24
+
+      - name: Download the evaluation ISO
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          final=$(curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --max-time 1800 \
+            --output /mnt/power-cut-work/windows.iso --write-out '%{url_effective}' "$WINDOWS_ISO_URL")
+          host=$(node -p 'new URL(process.argv[1]).hostname' "$final")
+          case "$host" in *.microsoft.com) ;; *) echo "::error::The ISO came from $host, not microsoft.com"; exit 1 ;; esac
+          echo "ISO from $final"
+          ls -l /mnt/power-cut-work/windows.iso
+          sha256sum /mnt/power-cut-work/windows.iso | tee /mnt/power-cut-work/windows.iso.sha256
+          actual=$(cut -d' ' -f1 /mnt/power-cut-work/windows.iso.sha256)
+          if [ "$actual" != "$WINDOWS_ISO_SHA256" ]; then
+            echo "::error::The evaluation ISO's SHA-256 is $actual, not the pinned $WINDOWS_ISO_SHA256"
+            exit 1
+          fi
+
+      - name: Build the image
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: node tools/power-cut/build-image.mjs --iso /mnt/power-cut-work/windows.iso --out /mnt/power-cut-image
+
+      - name: Keep the build's screenshots and setup log
+        if: failure() || steps.cache.outputs.cache-hit != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: power-cut-image-build
+          path: |
+            /mnt/power-cut-image/image.json
+            /mnt/power-cut-image/work/screens
+            /mnt/power-cut-image/work/*.log
+            /mnt/power-cut-work/windows.iso.sha256
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Save the image
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /mnt/power-cut-image
+          key: ${{ steps.key.outputs.key }}
+
+  power-cut:
+    name: carryover survives every power cut
+    needs: [probe, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare the runner
+        run: tools/power-cut/runner-setup.sh
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Restore the image
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /mnt/power-cut-image
+          key: ${{ needs.image.outputs.key }}
+          fail-on-cache-miss: true
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: power-cut-probe
+          path: /mnt/power-cut-work/probe
+
+      - name: Cut the power at every flush and between them
+        timeout-minutes: 150
+        env:
+          CUTS: ${{ inputs.cuts || '64' }}
+          SEED: ${{ inputs.seed }}
+        run: |
+          set -euo pipefail
+          node tools/power-cut/run.mjs --image /mnt/power-cut-image --probe /mnt/power-cut-work/probe \
+            --work /mnt/power-cut-work/run --cuts "$CUTS" ${SEED:+--seed "$SEED"}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: power-cut-report
+          path: |
+            /mnt/power-cut-work/run/report.json
+            /mnt/power-cut-work/run/summary.md
+            /mnt/power-cut-work/run/expected.json
+            /mnt/power-cut-work/run/screens
+            /mnt/power-cut-work/run/*.serial.log
+          if-no-files-found: ignore
+          retention-days: 30

@@ -618,7 +618,7 @@ it("preflight evidence for another token cannot revoke an existing exact claim",
 });
 
 it("hands the stopped daemon's store off only after the exact stop, once, and never deletes it itself (#897)", async () => {
-  const receipt = { reservationId: "receipt" } as unknown as UpdateHandoff;
+  const receipt = { reservationId: "receipt", claimHash: "c".repeat(64) } as unknown as UpdateHandoff;
   const handOffStore = vi.fn(() => receipt);
   const f = rig({ handOffStore });
   (await f.workspace.prepareFirstRunConnection(selectedPath)).activate(hello());
@@ -629,7 +629,11 @@ it("hands the stopped daemon's store off only after the exact stop, once, and ne
   expect(handOffStore).not.toHaveBeenCalled();
   await f.workspace.stopForUpdate("owner");
   await expect(f.workspace.handOffForUpdate("other", "0.8.0", "0.9.0")).rejects.toThrow("not prepared");
+  expect(f.workspace.updateHandoff("owner")).toBeUndefined(); // not handed off yet (#995)
   await f.workspace.handOffForUpdate("owner", "0.8.0", "0.9.0");
+  // The go-back record names this handoff, for the exact token only (#995).
+  expect(f.workspace.updateHandoff("owner")).toEqual({ reservationId: "receipt", claimHash: "c".repeat(64) });
+  expect(f.workspace.updateHandoff("other")).toBeUndefined();
   // With the exact reservation this attempt stopped, never the journal's latest by then.
   expect(handOffStore).toHaveBeenCalledExactlyOnceWith(selectedPath, STOPPED, "0.8.0", "0.9.0");
   await expect(f.workspace.handOffForUpdate("owner", "0.8.0", "0.9.0")).rejects.toThrow("not available");

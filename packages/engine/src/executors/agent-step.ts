@@ -443,9 +443,15 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           ...(forkable ? { forkPoint: session.forkPoint ?? null } : {}),
           ...(fileCheckpoint ? { fileCheckpoint } : {}),
           // What this turn was actually sent: a receipt only when these bytes hold the brief
-          // (a follow-up prompt does not), never the text.
+          // (a follow-up prompt does not), never the text; its size in UTF-8 bytes is a count.
           ...(brief && prompt.includes(brief.text)
-            ? { memory: { entries: [...brief.entries], hash: brief.hash } }
+            ? {
+                memory: {
+                  entries: [...brief.entries],
+                  hash: brief.hash,
+                  bytes: Buffer.byteLength(brief.text, "utf8"),
+                },
+              }
             : {}),
         },
       });

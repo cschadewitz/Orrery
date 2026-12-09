@@ -191,6 +191,14 @@ export interface JudgeBudgetIo {
   readonly writeSynced: (path: string, text: string) => Promise<void>;
   readonly rename: (from: string, to: string) => Promise<void>;
   readonly syncDirectory: (dir: string) => Promise<void>;
+  /**
+   * A platform's own verified replacement, used instead of write, sync, rename and directory sync when present
+   * (Windows, #701: the first-run native layer's flushed temp file and handle rename). Resolves only once the new
+   * contents are committed; on a throw the file may or may not have been replaced.
+   */
+  readonly replace?: (path: string, text: string) => Promise<void>;
+  /** Creates a ledger directory owner-only, when the platform needs more than a 0700 mode (Windows: a protected DACL). */
+  readonly mkdirPrivate?: (dir: string) => Promise<void>;
 }
 
 const NODE_IO: JudgeBudgetIo = {
@@ -226,6 +234,12 @@ async function commit(
   owned?: () => Promise<void>,
   renaming?: () => void,
 ): Promise<void> {
+  if (io.replace) {
+    await owned?.();
+    renaming?.();
+    await io.replace(file, `${JSON.stringify(next)}\n`);
+    return;
+  }
   const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
   try {
     await io.writeSynced(tmp, `${JSON.stringify(next)}\n`);
@@ -305,8 +319,13 @@ function makeFileBudget(
     let renamed = false;
     try {
       await verified();
-      await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-      await mkdir(dirname(anchor), { recursive: true, mode: 0o700 });
+      if (io.mkdirPrivate) {
+        await io.mkdirPrivate(dirname(file));
+        await io.mkdirPrivate(dirname(anchor));
+      } else {
+        await mkdir(dirname(file), { recursive: true, mode: 0o700 });
+        await mkdir(dirname(anchor), { recursive: true, mode: 0o700 });
+      }
       return await locked(async (owned) => {
         if (!over)
           try {

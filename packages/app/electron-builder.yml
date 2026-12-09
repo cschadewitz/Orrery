@@ -184,7 +184,7 @@ mac:
       filter: ["native-containment.py", "archive-containment.py"]
     - from: "dist/diagnostics-native/darwin-${arch}"
       to: "native/diagnostics/darwin-${arch}"
-      filter: ["diagnostics_clock.node", "diagnostics_storage.node", "manifest.json"]
+      filter: ["diagnostics_clock.node", "diagnostics_storage.node", "owned_fs.node", "manifest.json"]
   category: public.app-category.developer-tools
   target:
     - target: dmg
@@ -205,9 +205,21 @@ win:
       to: bin/orrery.cmd
     - from: build/win/orrery-path.ps1
       to: installer/orrery-path.ps1
+    # The update supervisor (#995, incubating `update-go-back`): the old app runs a private copy
+    # under Windows' own PowerShell to observe the update's installer to the end
+    # (src/main/update-supervisor.ts).
+    - from: build/win/orrery-update-supervisor.ps1
+      to: update/orrery-update-supervisor.ps1
     - from: "dist/diagnostics-native/win32-${arch}"
       to: "native/diagnostics/win32-${arch}"
-      filter: ["diagnostics_clock.node", "diagnostics_storage.node", "first_run_windows.node", "manifest.json"]
+      filter:
+        [
+          "diagnostics_clock.node",
+          "diagnostics_storage.node",
+          "first_run_windows.node",
+          "owned_fs.node",
+          "manifest.json",
+        ]
   # Preserve existing NSIS upgrade/uninstall GUID and shortcut AppUserModelID.
   # Changing this requires a separate Windows migration decision (docs/RELEASING.md).
   appId: dev.orca.desktop

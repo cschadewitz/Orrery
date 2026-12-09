@@ -31,8 +31,10 @@ patchedDependencies:
 #   the named `minimatch()` export and `Minimatch` objects (`.set`, `.negate`,
 #   `.match(path, partial)`); @electron/universal uses `minimatch()` with `matchBase`, and only
 #   when merging a mac `universal` arch, which electron-builder.yml does not build (x64/arm64).
+#   The floor is 11.0.10 since GHSA-3924-r96c-gp9w (proto key bypasses the shared matcher cache's
+#   cost weighting, 11.0.6-11.0.9).
 overrides:
-  "minimatch@>=7.0.0 <11.0.1": "^11.0.9"
+  "minimatch@>=7.0.0 <11.0.10": "^11.0.10"
   # The Claude Agent SDK's per-platform packages each carry a bundled `claude` binary. Orrery runs
   # only the person's own installed, unmodified `claude` (`pathToClaudeCodeExecutable`, #1118),
   # so none of them is installed and none can reach the daemon bundle (#1120).

@@ -1,10 +1,12 @@
 /** Cross-process mutex directories. Only the remover of an exact owner token may rmdir. */
 import { readFileSync, readlinkSync } from "node:fs";
-import { link, mkdir, open, readdir, readFile, rename, rmdir, stat, unlink, writeFile } from "node:fs/promises";
+import { link, mkdir, open, readdir, readFile, rename, rmdir, stat, unlink, utimes, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { OrreryError } from "@orrery/core";
+import { windowsStart } from "@orrery/protocol/first-run-fence";
 
 export interface FileLockOptions {
   /** Retained for compatibility; a live or unknown owner is never broken by age. */
@@ -55,30 +57,57 @@ function bootOf(domain: unknown): string | null {
   return match ? match[1]!.toLowerCase() : null;
 }
 
-/** This kernel boot, as 32 hex digits for a token's name; null where no domain is established. */
+let windowsCache: { boot: string; machine: string } | null | undefined;
+/**
+ * Windows' identity of this start and this machine, from the first-run boundary's native addon
+ * (the registry API; no child process, no search path): the boot counter `BootId`, which Windows
+ * increases on every start, and `MachineGuid`. Null when the addon cannot establish either, and
+ * recovery from an earlier start is then unavailable (#947 review). Not the kernel's boot
+ * environment GUID: with it, no lock left by the interrupted start was recovered in the
+ * power-cut test.
+ */
+function windowsIdentity(): { boot: string; machine: string } | null {
+  if (windowsCache !== undefined) return windowsCache;
+  try {
+    const { bootCount, machine } = windowsStart();
+    return (windowsCache = { boot: bootCount.toString(16).padStart(32, "0"), machine });
+  } catch {
+    return (windowsCache = null);
+  }
+}
+
+/**
+ * This boot, as 32 hex digits for a token's name, or null where none is established: on Linux
+ * the kernel boot id of the liveness domain, on Windows the boot counter `BootId` (#947: a
+ * power cut during a carryover left the format lock held on every next start, because Windows
+ * had no boot identity here and the lock failed closed).
+ */
 function bootTag(): string | null {
+  if (process.platform === "win32") return windowsIdentity()?.boot ?? null;
   return bootOf(livenessDomain())?.replace(/-/g, "") ?? null;
 }
 
 let machineCache: string | null | undefined;
 /**
- * This machine, for a token's name: 16 hex digits of a digest of `/etc/machine-id` (the systemd
- * machine id, stable across boots) and the host name, or null where there is no machine id. A
- * torn token keeps only its name, and the name is all that can say the holder was this machine.
+ * This machine, for a token's name: 16 hex digits of a digest of its id and the host name, or
+ * null where there is no id. The id is `/etc/machine-id` on Linux (the systemd machine id) and
+ * `MachineGuid` on Windows (read natively, see `windowsIdentity`), both stable across boots. A torn token keeps only its name, and the
+ * name is all that can say the holder was this machine.
  */
 export function machineTag(): string | null {
   if (machineCache !== undefined) return machineCache;
-  if (process.platform !== "linux") return (machineCache = null);
-  try {
-    const id = readFileSync("/etc/machine-id", "utf8").trim();
-    if (!/^[0-9a-f]{32}$/i.test(id)) return (machineCache = null);
-    return (machineCache = createHash("sha256")
-      .update(`${id.toLowerCase()}\n${hostname()}`)
-      .digest("hex")
-      .slice(0, 16));
-  } catch {
-    return (machineCache = null);
+  let id: string | undefined;
+  if (process.platform === "win32") id = windowsIdentity()?.machine;
+  else if (process.platform === "linux") {
+    try {
+      id = readFileSync("/etc/machine-id", "utf8").trim();
+      if (!/^[0-9a-f]{32}$/i.test(id)) id = undefined;
+    } catch {
+      id = undefined;
+    }
   }
+  if (!id) return (machineCache = null);
+  return (machineCache = createHash("sha256").update(`${id.toLowerCase()}\n${hostname()}`).digest("hex").slice(0, 16));
 }
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
@@ -93,26 +122,163 @@ const NAMED = new RegExp(`^owner\\.\\d+\\.([0-9a-f]{32})-([0-9a-f]{16})-${UUID}\
  * Only positive identity counts. A wall clock proves nothing (corrected forward, it moves the
  * computed boot time past a live holder's timestamps), and a different boot id alone says only
  * "not this boot", not "this machine". So: a readable token, whose host the caller has already
- * matched, by the boot id in its liveness domain; a torn one only by its name, which must carry
- * both this machine's tag and another boot id. Anything less (another or unknown machine, a
- * platform without boot ids, a token from before #1197) is no, and the lock fails closed.
+ * matched, by the boot id in its liveness domain; a torn one, or a readable one with no Linux
+ * domain (Windows records none), only by its name, which must carry both this machine's tag and
+ * another boot. Anything less (another or unknown machine, a platform without boot identity, a
+ * token from before #1197) is no, and the lock fails closed.
  */
-function fromEarlierBoot(recorded: { domain: unknown } | { token: string }): boolean {
+function fromEarlierBoot(recorded: { domain: unknown; machine: unknown; token: string } | { token: string }): boolean {
   const ours = bootTag();
   if (!ours) return false;
-  if ("domain" in recorded) {
-    const theirs = bootOf(recorded.domain)?.replace(/-/g, "");
-    return theirs !== undefined && theirs !== ours;
-  }
   const named = NAMED.exec(recorded.token);
   const machine = machineTag();
+  const theirs = "domain" in recorded ? bootOf(recorded.domain)?.replace(/-/g, "") : undefined;
+  if ("domain" in recorded && theirs !== undefined) {
+    if (theirs === ours) return false;
+    // A host name is not a machine (#103): two machines, or two clones of one, can share a name
+    // and a store. Where the token says which machine wrote it, in its contents (since #103) or
+    // its name (since #1197), that must be this one. Only a token older than both is judged by
+    // its host name alone, as before.
+    if (recorded.machine !== undefined) return !!machine && recorded.machine === machine;
+    if (named) return !!machine && named[2] === machine;
+    return true;
+  }
+  // No Linux boot in its contents (a torn token, or one from Windows, which records no liveness
+  // domain): only its name, which must carry this machine's tag and another boot (#947). A
+  // machine recorded in its contents must be this one too.
+  if ("machine" in recorded && recorded.machine !== undefined && (!machine || recorded.machine !== machine))
+    return false;
   return !!named && !!machine && named[2] === machine && named[1] !== ours;
+}
+
+/**
+ * Where a holder that named this host recorded it ran, compared with this process (#103).
+ * `"same"`: this pid namespace on this boot, or no domain recorded (a platform without one, or a
+ * token from before domains), so its pid may be probed as before. `"other-namespace"`: this boot,
+ * another pid namespace, a container beside the host or two containers sharing a store and a host
+ * name. `"other-machine"`: another boot, a domain this process cannot read, or a recorded domain
+ * while this process has none. Only `"same"` is ever probed: elsewhere a pid means nothing here, a
+ * live holder could look dead, and the lock is left for a person.
+ */
+function domainOf(domain: unknown): "same" | "other-namespace" | "other-machine" {
+  if (domain === undefined) return "same";
+  const ours = livenessDomain();
+  if (domain === ours) return "same";
+  if (ours === null || bootOf(domain) === null || bootOf(domain) !== bootOf(ours)) return "other-machine";
+  return "other-namespace";
 }
 
 export interface LockHolder {
   pid: number;
   at: number;
 }
+
+/**
+ * How often a holder touches its own owner token while it holds the lock (#103). The touch moves
+ * the token's modification time and nothing else; a contender only compares what it sees with
+ * what it saw earlier, never with its own clock, so clock skew between hosts does not matter.
+ */
+export const LOCK_HEARTBEAT_MS = 1_000;
+/** How long a contender must see a beating token stand still before it calls the holder silent. */
+export const LOCK_SILENT_AFTER_MS = 5 * LOCK_HEARTBEAT_MS;
+
+/**
+ * What a contender that timed out saw of the holder, in `details.holder` of `STORE_LOCK_TIMEOUT`.
+ * It is evidence for a person, never a reason to take the lock: nothing here is acted on by age.
+ *
+ * - `where`: `"here"` this host name and pid namespace (a live pid, or one whose death could not
+ *   be proven); `"other-namespace"` this host name and boot but another pid namespace (a
+ *   container); `"other-machine"` this host name but another kernel boot that is not provably an
+ *   earlier boot of this machine; `"other-host"` another host name; `"unknown"` no readable token (empty, torn, or
+ *   more than one entry) or a token with no host.
+ * - `heartbeat`: `"beating"` the token's time moved within the last `LOCK_SILENT_AFTER_MS` of
+ *   watching; `"silent"` it stood still for at least that long; `"not-watched"` the wait was too
+ *   short to tell; `"none"` the holder does not beat (a version before #103, or no token).
+ */
+export interface LockHolderEvidence {
+  token?: string;
+  host?: string;
+  pid?: number;
+  where: "here" | "other-namespace" | "other-machine" | "other-host" | "unknown";
+  heartbeat: "beating" | "silent" | "not-watched" | "none";
+  watchedMs: number;
+}
+
+/** Watches one lock's owner token between attempts, with this process's monotonic clock. */
+class HolderWatch {
+  private token: string | undefined;
+  private mtimeMs: number | undefined;
+  private since = performance.now();
+  private changedAt: number | undefined;
+
+  async look(path: string): Promise<void> {
+    const seen = await this.read(path);
+    if (seen?.token !== this.token) {
+      // A new holder (or none): start watching afresh.
+      this.token = seen?.token;
+      this.mtimeMs = seen?.mtimeMs;
+      this.changedAt = undefined;
+      this.since = performance.now();
+    } else if (seen && seen.mtimeMs !== this.mtimeMs) {
+      this.mtimeMs = seen.mtimeMs;
+      this.changedAt = performance.now();
+    }
+  }
+
+  private async read(path: string): Promise<{ token: string; mtimeMs: number } | undefined> {
+    try {
+      const names = await readdir(path);
+      if (names.length !== 1 || !TOKEN.test(names[0]!)) return undefined;
+      return { token: names[0]!, mtimeMs: (await stat(join(path, names[0]!))).mtimeMs };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Never throws: whatever it cannot read is `unknown`, so the typed timeout always reaches the caller. */
+  async evidence(path: string): Promise<LockHolderEvidence> {
+    const now = performance.now();
+    const watchedMs = Math.round(now - this.since);
+    const unknown: LockHolderEvidence = { where: "unknown", heartbeat: "none", watchedMs };
+    if (this.token === undefined) return unknown;
+    let raw: { pid?: unknown; host?: unknown; domain?: unknown; beat?: unknown };
+    try {
+      const decoded: unknown = JSON.parse(await readFile(join(path, this.token), "utf8"));
+      // Only a plain object is a holder record; anything else (null, a number, an array) is
+      // malformed and stays unknown evidence.
+      if (!isRecord(decoded)) return { ...unknown, token: this.token };
+      raw = decoded;
+    } catch {
+      return { ...unknown, token: this.token };
+    }
+    const host = typeof raw.host === "string" ? raw.host : undefined;
+    const pid = Number.isInteger(raw.pid) ? (raw.pid as number) : undefined;
+    const domain = domainOf(raw.domain);
+    const where: LockHolderEvidence["where"] =
+      host === undefined ? "unknown" : host !== hostname() ? "other-host" : domain === "same" ? "here" : domain;
+    const heartbeat: LockHolderEvidence["heartbeat"] =
+      typeof raw.beat !== "number"
+        ? "none"
+        : this.changedAt !== undefined && now - this.changedAt < LOCK_SILENT_AFTER_MS
+          ? "beating"
+          : now - (this.changedAt ?? this.since) >= LOCK_SILENT_AFTER_MS
+            ? "silent"
+            : "not-watched";
+    return {
+      token: this.token,
+      ...(host !== undefined ? { host } : {}),
+      ...(pid !== undefined ? { pid } : {}),
+      where,
+      heartbeat,
+      watchedMs,
+    };
+  }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const TOKEN = /^owner\.\d+\.[a-f0-9-]+\.json$/;
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_BACKOFF_MS = 32;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -141,6 +307,7 @@ export async function withFileLock<T>(
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const deadline = Date.now() + timeoutMs;
   let backoff = 1;
+  const watch = new HolderWatch();
   for (;;) {
     let created = false;
     try {
@@ -153,15 +320,27 @@ export async function withFileLock<T>(
       // No callback runs before publication. A crash here leaves an empty directory,
       // which is deliberately not automatically removed by another contender.
       const domain = livenessDomain();
-      const holder = { pid: process.pid, at: Date.now(), host: hostname(), ...(domain ? { domain } : {}) };
+      const holder = {
+        pid: process.pid,
+        at: Date.now(),
+        host: hostname(),
+        ...(domain ? { domain } : {}),
+        ...(machine ? { machine } : {}),
+        beat: LOCK_HEARTBEAT_MS,
+      };
       await writeFile(join(path, token), JSON.stringify(holder), {
         flag: "wx",
       });
       break;
     }
     if (await removeDeadOwner(path, options)) continue;
+    await watch.look(path);
     if (Date.now() >= deadline)
-      throw new OrreryError("STORE_LOCK_TIMEOUT", `lock ${path} still held after ${timeoutMs}ms`, { path, timeoutMs });
+      throw new OrreryError("STORE_LOCK_TIMEOUT", `lock ${path} still held after ${timeoutMs}ms`, {
+        path,
+        timeoutMs,
+        holder: await watch.evidence(path),
+      });
     await sleep(backoff + Math.random() * backoff);
     backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
   }
@@ -173,9 +352,26 @@ export async function withFileLock<T>(
       throw new OrreryError("STORE_LOCK_LOST", `lock ${path} is no longer held by this writer`, { path });
     }
   };
+  // The heartbeat (#103): touch our own token so a contender that cannot probe our pid (another
+  // host or pid namespace) can still see that we are alive. It is evidence for a person, never
+  // a lease: no contender takes a lock because a heartbeat stopped. A touch that finds the token
+  // gone (recovered by hand) is ignored here; `stillHeld` is what refuses the commit.
+  // At most one touch is in flight: a tick that finds one still running (a slow filesystem) is
+  // skipped, so touches never queue up and release waits for at most that one.
+  let touching: Promise<void> | undefined;
+  const beat = setInterval(() => {
+    if (touching) return;
+    const now = new Date();
+    touching = utimes(join(path, token), now, now)
+      .catch(() => undefined)
+      .finally(() => (touching = undefined));
+  }, LOCK_HEARTBEAT_MS);
+  beat.unref();
   try {
     return await fn(stillHeld);
   } finally {
+    clearInterval(beat);
+    await touching;
     await removeToken(path, token);
   }
 }
@@ -196,11 +392,14 @@ async function removeToken(path: string, token: string): Promise<boolean> {
 async function removeDeadOwner(path: string, options: FileLockOptions): Promise<boolean> {
   try {
     const names = await readdir(path);
-    if (names.length !== 1 || !/^owner\.\d+\.[a-f0-9-]+\.json$/.test(names[0]!)) return false;
+    if (names.length !== 1 || !TOKEN.test(names[0]!)) return false;
     const token = names[0]!;
-    let raw: Partial<LockHolder> & { host?: string; domain?: unknown };
+    let raw: Partial<LockHolder> & { host?: string; domain?: unknown; machine?: unknown };
     try {
-      raw = JSON.parse(await readFile(join(path, token), "utf8")) as typeof raw;
+      const decoded: unknown = JSON.parse(await readFile(join(path, token), "utf8"));
+      // A record that is not a plain object names no holder: fail closed, never throw.
+      if (!isRecord(decoded)) return false;
+      raw = decoded;
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
       // A token torn by a power loss (often zero bytes: its data never reached the disk) names
@@ -213,15 +412,15 @@ async function removeDeadOwner(path: string, options: FileLockOptions): Promise<
       const domain = livenessDomain();
       if (domain === null || raw.domain !== domain) return false;
     }
-    if (
-      raw.host !== hostname() ||
-      !Number.isInteger(raw.pid) ||
-      raw.pid! <= 0 ||
-      !Number.isFinite(raw.at) ||
-      // A pid from an earlier boot names nobody we can probe: it is dead, whatever runs under it now.
-      ((options.recovery === "provable" || !fromEarlierBoot({ domain: raw.domain })) && processAlive(raw.pid!))
-    )
+    if (raw.host !== hostname() || !Number.isInteger(raw.pid) || raw.pid! <= 0 || !Number.isFinite(raw.at))
       return false;
+    // A pid from an earlier boot names nobody we can probe: it is dead, whatever runs under it now.
+    const earlier =
+      options.recovery !== "provable" && fromEarlierBoot({ domain: raw.domain, machine: raw.machine, token });
+    // A pid from another pid namespace, or from another machine that shares this host name, cannot
+    // be probed from here either, and its holder may well be alive (#103): it is left for a person,
+    // like a holder on another host.
+    if (!earlier && (domainOf(raw.domain) !== "same" || processAlive(raw.pid!))) return false;
     const removed = await removeToken(path, token);
     if (removed) options.onBroken?.({ pid: raw.pid!, at: raw.at! });
     return removed;

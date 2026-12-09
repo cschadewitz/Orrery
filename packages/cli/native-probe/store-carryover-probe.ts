@@ -6,7 +6,7 @@
  * Bundled (esbuild, `__ORRERY_FIRST_RUN_BUNDLED__`) beside the packaged first-run boundary, as the
  * desktop app's daemon is. It builds a store the way the app does (private directories from the
  * boundary, files inheriting their owner-only DACL) and gives one source file an explicit ACE for
- * Everyone. Carrying it forward is refused (UNDURABLE) while Windows carryover is switched off,
+ * Everyone. Carrying it forward is refused (UNDURABLE) with Windows carryover switched off,
  * touching nothing (#910). Switched on, it is first refused with only the two backup slots
  * created, each recording its NTFS file ID and Windows' real BootId, which must be readable here.
  * Told the BootId has moved on, as after a restart (a real restart is the power-cut test's), it
@@ -187,13 +187,13 @@ const store = safely("orrery-carryover-probe");
 // A source file readable by Everyone: its copy must not carry that ACE.
 grantEveryone(join(store, "runs", "run_old.jsonl"));
 const root = join(store, STORE_FORMAT_BACKUP_DIR);
-// Switched off (the shipped default), carryover is refused and nothing is created.
+// Switched off, carryover is refused and nothing is created.
 const outcome = (options: Parameters<typeof carryStoreForward>[1]) =>
   carryStoreForward(store, options).then(
     (result) => result,
     (error: { details?: { reason?: string }; message?: string }) => error.details?.reason ?? error.message ?? "failed",
   );
-const off = await outcome({ appVersion: "0.0.0-probe", privacy: windowsPrivateCopy });
+const off = await outcome({ appVersion: "0.0.0-probe", privacy: windowsPrivateCopy, windowsCarryover: false });
 check(off === "UNDURABLE", `carry-forward switched off: ${JSON.stringify(off)}`);
 check(!existsSync(root), "carry-forward switched off: backups folder created");
 // Switched on, in the boot that creates the slots: refused, with only the two slots created.

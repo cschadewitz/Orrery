@@ -13,7 +13,8 @@
 # (electron-updater may fall back to a full download and still pass), signed-feed
 # acceptance (feed-publish.yml and release-accept-arm64.yml check that), or the prerelease
 # opt-in. Runs on pull requests that touch any of these parts, and by hand.
-# GitHub-hosted only; no secret, no bucket, no signing.
+# GitHub-hosted only; no secret, no bucket, no release signing (the #995 `handoff` job signs
+# with a throwaway certificate it makes and trusts itself).
 name: Desktop feed (update test)
 
 on:
@@ -22,6 +23,11 @@ on:
       - tools/deploy/feed-worker/**
       - tools/deploy/feed-local.js
       - packages/app/src/main/update-driver.ts
+      - packages/app/src/main/update-supervisor.ts
+      - packages/app/src/main/update-provenance.ts
+      - packages/protocol/src/update-go-back.ts
+      - tools/packaged-windows/installed-identity.js
+      - packages/app/build/win/orrery-update-supervisor.ps1
       - packages/app/src/main/updates.ts
       - packages/app/src/main/auto-updates.ts
       - packages/app/src/main/update-ipc.ts
@@ -65,6 +71,25 @@ jobs:
           - arch: x64
             runner: windows-latest
             mode: automatic-close
+          # #995: the update supervisor runs N+1's real NSIS installer over installed N, and its
+          # observed exit 0 must mean the install is complete (no app, no feed in this one).
+          - arch: x64
+            runner: windows-latest
+            mode: supervised
+          - arch: arm64
+            runner: windows-11-arm
+            mode: supervised
+          # #995, the application handoff: the installed app, with `update-go-back` on, takes
+          # N+1 from the feed and restarts. `handoff` is signed with a throwaway certificate this
+          # job trusts, so the app hands the launch to the supervisor; `handoff-refused` is
+          # unsigned, so the app refuses the handoff (no signer named) and installs the
+          # ordinary way. Each proves one installer, the app's exit and the relaunch.
+          - arch: x64
+            runner: windows-latest
+            mode: handoff
+          - arch: x64
+            runner: windows-latest
+            mode: handoff-refused
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
@@ -79,7 +104,7 @@ jobs:
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -128,16 +153,50 @@ jobs:
           done
           node tools/packaged-windows/stage-native-addons.js --headers "$headers_scratch/node-v${node_version}"
 
+      # #995 `handoff` only: a throwaway code-signing certificate, trusted machine-wide for this
+      # job only, so N+1's installer verifies as electron-updater and the supervisor check it
+      # (Authenticode Valid, signer = the publisherName N was packaged with). Not a release
+      # signer: nothing signed here leaves the job.
+      - name: Make a throwaway code-signing certificate
+        if: matrix.mode == 'handoff'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $subject = 'Orrery Update Test Signer'
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=$subject" `
+            -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy Exportable -NotAfter (Get-Date).AddDays(2)
+          $password = [Guid]::NewGuid().ToString()
+          $pfx = Join-Path $env:RUNNER_TEMP 'update-test-signer.pfx'
+          $cer = Join-Path $env:RUNNER_TEMP 'update-test-signer.cer'
+          Export-PfxCertificate -Cert $cert -FilePath $pfx -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+          certutil -f -addstore Root $cer
+          if ($LASTEXITCODE -ne 0) { throw 'could not trust the test signer' }
+          certutil -f -addstore TrustedPublisher $cer
+          if ($LASTEXITCODE -ne 0) { throw 'could not trust the test signer as a publisher' }
+          "::add-mask::$password"
+          "CSC_LINK=$pfx" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "CSC_KEY_PASSWORD=$password" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "UPDATE_TEST_SIGNER=$subject" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
       # This job's architecture, NSIS only, as the feed serves. The same build, stamped twice. The output stays
       # under dist/release, which electron-builder.yml excludes from `files`, so N+1 cannot
       # package N's installer.
       - name: Package N and N+1
         run: |
           set -euo pipefail
+          signing=()
+          if [ -n "${UPDATE_TEST_SIGNER:-}" ]; then
+            signing=(-c.forceCodeSigning=true -c.win.verifyUpdateCodeSignature=true
+              -c.win.signtoolOptions.publisherName="$UPDATE_TEST_SIGNER")
+          fi
           for version in "$FROM_VERSION" "$TO_VERSION"; do
             pnpm --filter @orrery/app exec electron-builder --win nsis --"$ARCH" --publish never \
               -c.extraMetadata.version="$version" -c.directories.output="dist/release/update-e2e/$version" \
-              -c.publish.channel="latest-$ARCH"
+              -c.publish.channel="latest-$ARCH" ${signing[@]+"${signing[@]}"}
+            # The installed identity, as windows-signed.yml records it (#995).
+            node tools/packaged-windows/installed-identity.js record \
+              --release "packages/app/dist/release/update-e2e/$version" --arch "$ARCH"
           done
           ls -l packages/app/dist/release/update-e2e/*
 
@@ -157,6 +216,10 @@ jobs:
           if (-not (Test-Path $exe)) { throw "missing $exe" }
           "ORRERY_UPDATE_EXECUTABLE=$exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           "installed $($entry.DisplayVersion) at $exe"
+          # #995: the installer laid down exactly the files the channel file's identity names.
+          node tools/packaged-windows/installed-identity.js verify --installed (Split-Path $exe) `
+            --channel "packages/app/dist/release/update-e2e/$env:FROM_VERSION/latest-$env:ARCH.yml"
+          if ($LASTEXITCODE -ne 0) { throw "the installed N is not the build its channel file describes" }
 
       # A throwaway certificate for localhost, trusted machine-wide for this job only: the
       # client refuses any feed URL that is not HTTPS.
@@ -197,6 +260,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Update N to N+1 through the local feed
+        if: matrix.mode != 'supervised'
         env:
           ORRERY_UPDATE_URL: https://localhost:8443/
           ORRERY_UPDATE_FROM: ${{ env.FROM_VERSION }}
@@ -216,6 +280,54 @@ jobs:
           done
           [ "$code" = 401 ] || { echo "::error::the local feed did not come up (last answer: $code)"; exit 1; }
           pnpm run app:windows-update
+
+      # #995: the supervisor (build/win/orrery-update-supervisor.ps1) holds N+1's real NSIS
+      # installer, runs it over installed N with electron-updater's silent arguments, and writes
+      # its completion record on exit 0. Right then, with nothing else waited for, the install
+      # must be complete: Windows reports N+1, and the next step finds exactly N+1's files.
+      - name: Update N to N+1 through the update supervisor
+        if: matrix.mode == 'supervised'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = (Resolve-Path "packages/app/dist/release/update-e2e/$env:TO_VERSION/Orrery-$env:TO_VERSION-win-$env:ARCH.exe").Path
+          $bytes = [IO.File]::ReadAllBytes($installer)
+          $digest = [Convert]::ToBase64String([Security.Cryptography.SHA512]::Create().ComputeHash($bytes))
+          $dir = Join-Path $env:RUNNER_TEMP "supervision\$([Guid]::NewGuid())"
+          $completions = Join-Path $env:RUNNER_TEMP 'install-completions'
+          [void][IO.Directory]::CreateDirectory($dir)
+          $launchId = [Guid]::NewGuid().ToString()
+          [ordered]@{
+            version = 1; kind = 'orrery-update-supervision'; launchId = $launchId; appVersion = $env:TO_VERSION
+            arch = $env:ARCH; installer = $installer; sha512 = $digest; size = $bytes.Length; publisherNames = @()
+            arguments = @('--updated', '/S'); completions = $completions; timeoutSeconds = 900
+          } | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $dir 'request.json')
+          & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive `
+            -ExecutionPolicy Bypass -File packages/app/build/win/orrery-update-supervisor.ps1 -Request (Join-Path $dir 'request.json')
+          if ($LASTEXITCODE -ne 0) { throw "the supervisor exited $LASTEXITCODE" }
+          $outcome = Get-Content (Join-Path $dir 'outcome.json') -Raw | ConvertFrom-Json
+          if ($outcome.state -cne 'launched') { throw "the supervisor answered $($outcome.state)" }
+          $record = Get-Content (Join-Path $completions "$env:TO_VERSION-$env:ARCH.json") -Raw | ConvertFrom-Json
+          if ($record.launchId -ne $launchId -or $record.sha512 -cne $digest -or $record.exitCode -ne 0) {
+            throw "unexpected completion record: $($record | ConvertTo-Json -Compress)"
+          }
+          # At the observed exit, Windows already reports N+1 installed.
+          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
+            Where-Object DisplayName -like 'Orrery*' | Select-Object -First 1
+          if ($entry.DisplayVersion -ne $env:TO_VERSION) { throw "Windows reports $($entry.DisplayVersion) after the observed exit" }
+          # No installer process is left behind once the supervisor saw the exit.
+          $left = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "*Orrery-$env:TO_VERSION-win-*" -or $_.Name -like 'Un_*.exe' })
+          if ($left) { throw "installer processes still running: $($left.Name -join ', ')" }
+          "supervised install of $env:TO_VERSION completed: $($record | ConvertTo-Json -Compress)"
+
+      # #995: after the update, the install directory is exactly N+1's files.
+      - name: The updated install is the build N+1's channel file describes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node tools/packaged-windows/installed-identity.js verify --installed (Split-Path $env:ORRERY_UPDATE_EXECUTABLE) `
+            --channel "packages/app/dist/release/update-e2e/$env:TO_VERSION/latest-$env:ARCH.yml"
+          if ($LASTEXITCODE -ne 0) { throw "the updated install is not N+1's build" }
 
       # What was left waiting: an installer window, the app, or the updater's cached installer.
       - name: Show what the update left behind

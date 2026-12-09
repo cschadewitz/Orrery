@@ -48,6 +48,7 @@ import {
 } from "@orrery/protocol";
 import { ConnectionTarget, ConnectionRefusal, connectionFailure, callInConnection } from "./connection-target.js";
 import { RemoteProfiles } from "./remote-profiles.js";
+import { HttpsConnections } from "./https-connections.js";
 import { AgentSignIns } from "./agent-sign-ins.js";
 import { ServerUpdater } from "./server-update.js";
 import { isUpdateAction, prepareDrafts } from "./update-ipc.js";
@@ -59,10 +60,17 @@ import { installMacUpdateIPC } from "./mac-update-application.js";
 import { createManagedMacUpdateApplication } from "./mac-managed-update-application.js";
 import { createManagedMacNativeProviders } from "./mac-native-providers.js";
 import { updateDriver } from "./update-driver.js";
+import {
+  LAUNCH_RECEIPTS_DIR,
+  PROVENANCE_DIR,
+  recordLaunchReceipt,
+  recordVerifiedDownload,
+} from "./update-provenance.js";
+import { SUPERVISOR_RESOURCE, superviseUpdate } from "./update-supervisor.js";
 import { isDebInstall, LinuxReleaseWatch } from "./linux-release-notice.js";
 import { executableMatchesPackage, LinuxPackageRestart, readInstalledDebVersion } from "./linux-package-restart.js";
 import { basename, dirname, join } from "node:path";
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { windowIcon } from "./window-icon.js";
 import { carryLegacyUserData } from "./legacy-user-data.js";
 import { removeLegacyUpdaterCache } from "./legacy-updater-cache.js";
@@ -101,6 +109,7 @@ import {
   type TailnetMachinesView,
 } from "../daemon-connection.js";
 import { setProcessOptIns, tailnetEnabled } from "@orrery/protocol/tailnet";
+import { updateGoBackEnabled } from "@orrery/protocol/update-go-back";
 import { windowsSshBootstrap } from "@orrery/protocol/server-setup";
 import { isLoopbackDaemon, LocalDaemonToken } from "../client/auth.js";
 import { PreferencesFile } from "../preferences/preferences-file.js";
@@ -153,6 +162,19 @@ const macReplacement =
         safeStorage,
       })
     : undefined;
+/**
+ * The directory-bound new-file creation addon for the daemon's own file executor on macOS and
+ * Windows (#1034), when this build carries it; without it the daemon keeps the best-effort path.
+ */
+const ownedFsAddon = (() => {
+  const path = diagnosticsAddonPath("owned_fs", {
+    platform: process.platform,
+    arch: process.arch,
+    electron: process.versions.electron !== undefined,
+    ...(process.resourcesPath ? { resourcesPath: process.resourcesPath } : {}),
+  });
+  return path !== undefined && existsSync(path) ? path : undefined;
+})();
 const ordinaryStartupAllowed = () =>
   appWriters.admitting && (!macReplacement || macReplacement.bootstrap.ordinaryAllowed);
 function assertOrdinaryStartup(): void {
@@ -173,6 +195,7 @@ const drainCompletionChannels = new Set([
   "orrery:search",
   "orrery:agents.list",
   "orrery:agents.detect",
+  "orrery:operator.hostResources",
   "orrery:workflows.list",
   "orrery:workflows.get",
   "orrery:config.get",
@@ -280,6 +303,19 @@ const remoteProfiles = new RemoteProfiles({
     const approval: LoginApprovalView = { profileId, host: new URL(url).host };
     for (const win of BrowserWindow.getAllWindows())
       if (!win.isDestroyed()) win.webContents.send("orrery:profiles.loginApproval", approval);
+  },
+});
+
+/**
+ * Saved HTTPS connections (#1646): a daemon's https URL and the credential issued for this app,
+ * sealed like a profile's. Only with the `tailnet-hosts` flag, like the ingress they reach.
+ */
+const httpsConnections = new HttpsConnections({
+  dir: join(app.getPath("userData"), "https-daemons"),
+  cipher: safeStorage,
+  inUse: (connection) => {
+    const target = workspace.connectionTarget;
+    return target.source === "saved" && !target.profile && target.url === connection.url;
   },
 });
 
@@ -653,6 +689,9 @@ handle("orrery:agents.list", (params: Parameters<DaemonClient["agentsList"]>[0])
 handle("orrery:agents.ping", (params: Parameters<DaemonClient["agentsPing"]>[0]) => client().agentsPing(params));
 // Which agent commands the daemon's own machine has (#1370): a look, never a run, so a read.
 handle("orrery:agents.detect", (params: Parameters<DaemonClient["agentsDetect"]>[0]) => client().agentsDetect(params));
+handle("orrery:operator.hostResources", (params: Parameters<DaemonClient["operatorHostResources"]>[0]) =>
+  client().operatorHostResources(params),
+);
 // The workflow viewer's two reads (#174, for #177). Reads like the ones above: a
 // `--read-only` daemon answers both, because a workflow is a file and not a run.
 handle("orrery:workflows.list", (params: Parameters<DaemonClient["workflowsList"]>[0]) =>
@@ -1080,10 +1119,20 @@ const workspace = new Workspace({
       cwd,
       ...(switchStore ? { storeSwitch: switchStore } : {}),
       ...(configPath ? { configPath } : {}),
+      ...(macReplacement || ownedFsAddon
+        ? {
+            env: {
+              ...process.env,
+              // Directory-bound new-file creation for the daemon's own file executor (#1034).
+              ...(ownedFsAddon ? { ORRERY_OWNED_FS_ADDON: ownedFsAddon } : {}),
+            },
+          }
+        : {}),
       ...(macReplacement
         ? {
             env: {
               ...process.env,
+              ...(ownedFsAddon ? { ORRERY_OWNED_FS_ADDON: ownedFsAddon } : {}),
               ORRERY_MANAGED_UPDATE_CONTROL: join(
                 dirname(appWriterRoot),
                 basename(appWriterRoot) + "-native-replacement",
@@ -1198,6 +1247,12 @@ const workspace = new Workspace({
     return id && remoteProfiles.get(id) ? id : undefined;
   })(),
   openProfile: (id) => remoteProfiles.open(id),
+  urlCredential: async (url) => (tailnetEnabled() ? httpsConnections.credentialFor(url) : undefined),
+  savedUrlHasCredential: (() => {
+    const url = preferences.read().daemonUrl;
+    const saved = url && tailnetEnabled() ? httpsConnections.byUrl(url) : undefined;
+    return saved ? httpsConnections.list().some((view) => view.id === saved.id && view.hasCredential) : false;
+  })(),
   onParked: () => refreshFleet(),
   onTarget: (target) => {
     // The first verified hello enriches the current epoch. It must not erase alerts
@@ -1648,6 +1703,55 @@ ipcMain.handle("orrery:profiles.useAutomaticSignIn", (_event, id: unknown) =>
     });
   }),
 );
+/* Saved HTTPS connections (#1646): only with the `tailnet-hosts` flag. Connecting to one is
+   `daemon.connect` with its URL; the credential is found by that URL in main. */
+function httpsResult<T>(run: () => T | Promise<T>): Promise<ProfileResult<T>> {
+  return profileResult(() => {
+    if (!tailnetEnabled()) throw new ConnectionRefusal("Saved HTTPS connections need the tailnet-hosts flag.");
+    return run();
+  });
+}
+ipcMain.handle("orrery:https.list", () => (tailnetEnabled() ? httpsConnections.list() : []));
+ipcMain.handle("orrery:https.save", (_event, input: unknown) =>
+  httpsResult(() => appWriters.run(() => httpsConnections.save(input))),
+);
+ipcMain.handle("orrery:https.remove", (_event, id: unknown) =>
+  httpsResult(() =>
+    appWriters.run(() => {
+      httpsConnections.remove(ProfileIdSchema.parse(id));
+      return null;
+    }),
+  ),
+);
+ipcMain.handle("orrery:https.forgetCredential", (_event, id: unknown) =>
+  httpsResult(() => appWriters.run(() => httpsConnections.forgetCredential(ProfileIdSchema.parse(id)))),
+);
+/** Main reads the file the person picks; the token goes from disk to the keychain slot only. */
+ipcMain.handle("orrery:https.importCredential", (event, id: unknown) =>
+  httpsResult(async () => {
+    // The picker can stay open while the connection is edited or removed: the ticket makes
+    // the write refuse unless it is still the same connection, at the same URL.
+    const ticket = httpsConnections.ticket(ProfileIdSchema.parse(id));
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const options: Electron.OpenDialogOptions = {
+      title: "Import daemon credential",
+      buttonLabel: "Import",
+      properties: ["openFile"],
+    };
+    const picked = await (window ? dialog.showOpenDialog(window, options) : dialog.showOpenDialog(options));
+    const path = picked.canceled ? undefined : picked.filePaths[0];
+    if (!path) return null;
+    let token: string;
+    try {
+      if (statSync(path).size > 8192) throw new Error("too large");
+      token = readFileSync(path, "utf8");
+    } catch {
+      throw new ConnectionRefusal("That file could not be read as a daemon credential.");
+    }
+    return appWriters.run(() => httpsConnections.importCredential(ticket, token));
+  }),
+);
+
 /**
  * Set up the profile's machine as a managed Orrery server (#881), at this app's own version. The
  * setup and the adapter it installs are this build's own files: shipped beside app.asar, or
@@ -1855,6 +1959,8 @@ ipcMain.handle("orrery:profiles.importCredential", (event, id: unknown) =>
     // The picker can stay open while the profile is edited, removed or reset elsewhere:
     // the ticket makes the write below refuse unless it is still the same profile.
     const ticket = remoteProfiles.ticket(valid);
+    // Refused before the picker opens, not after a file is chosen (#1741).
+    remoteProfiles.checkImportable(ticket);
     const window = BrowserWindow.fromWebContents(event.sender);
     const options: Electron.OpenDialogOptions = {
       title: "Import daemon credential",
@@ -1882,6 +1988,18 @@ ipcMain.handle("orrery:profiles.importCredential", (event, id: unknown) =>
 /* Updates use their own IPC and never wait on daemon readiness to check/download. */
 let windowsDraftRelease: (() => void) | undefined;
 /** The restart guards: the Windows updater's, and the Linux `.deb` restart's (#905). */
+/**
+ * Where automatic go-back keeps its records (#995), only with the incubating `update-go-back`
+ * flag. Off: nothing is recorded, copied or kept.
+ */
+const goBack = updateGoBackEnabled()
+  ? (() => {
+      const root = join(app.getPath("userData"), "update-rollback");
+      // The predecessor copy and go-back record (`update-go-back-prepare.ts`) are not wired yet:
+      // they wait for stage 3's evidence that a record was finished before the updater's deadline.
+      return { root, provenance: join(root, PROVENANCE_DIR), launches: join(root, LAUNCH_RECEIPTS_DIR) };
+    })()
+  : undefined;
 const updateGuards: UpdateGuards = {
   prepareDrafts: async () => {
     const relinquish = macUpdateWindows.beginLegacy();
@@ -1917,7 +2035,36 @@ const updateGuards: UpdateGuards = {
   },
 };
 const updates = new Updates(
-  updateDriver(app.isPackaged, process.platform, process.arch),
+  updateDriver(
+    app.isPackaged,
+    process.platform,
+    process.arch,
+    goBack
+      ? {
+          onVerifiedDownload: (download) => recordVerifiedDownload(goBack.provenance, download),
+          beforeLaunch: (launch) =>
+            recordLaunchReceipt(
+              { provenance: goBack.provenance, launches: goBack.launches },
+              { ...launch, from: app.getVersion() },
+            ),
+          // The application handoff: an accepted launch goes to the update supervisor, which
+          // runs the installer, watches it, and alone writes the completion record. Nothing
+          // reads that record to promote or roll back yet (probation and the executor are
+          // later stages), so with the flag on this changes who starts the installer, not what
+          // is installed.
+          ...(process.platform === "win32"
+            ? {
+                supervise: superviseUpdate({
+                  root: goBack.root,
+                  script: join(process.resourcesPath, SUPERVISOR_RESOURCE),
+                  updateConfig: join(process.resourcesPath, "app-update.yml"),
+                }),
+                quit: () => app.quit(),
+              }
+            : {}),
+        }
+      : {},
+  ),
   app.getVersion(),
   updateGuards,
 

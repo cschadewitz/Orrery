@@ -6,6 +6,7 @@ Usage: release-assets.py DIR VERSION [ARCHES]. ARCHES is a space-separated subse
 """
 import base64
 import hashlib
+import re
 from pathlib import Path
 import sys
 
@@ -36,9 +37,12 @@ def verify(root, version, arches=ARCHES):
         check_metadata(root, (root / f"{channel}-{arch}.yml").read_text(), version, arch)
 
 
-# The exact subset electron-builder 26 writes for an NSIS channel file. Anything else (a new
-# key, a second installer, a nested value) fails closed rather than being guessed at.
-TOP_KEYS = {"version", "files", "path", "sha512", "releaseDate"}
+# The exact subset electron-builder 26 writes for an NSIS channel file, plus the installed
+# identity the signed lane appends (#995; INSTALLED_IDENTITY_FEED_KEYS in
+# @orrery/protocol/update-go-back), both keys or neither. Anything else (a new key, a second
+# installer, a nested value) fails closed rather than being guessed at.
+IDENTITY_KEYS = ("orreryInstalledSha512", "orreryInstalledFiles")
+TOP_KEYS = {"version", "files", "path", "sha512", "releaseDate", *IDENTITY_KEYS}
 ENTRY_KEYS = {"url", "sha512", "size", "blockMapSize", "isAdminRightsRequired"}
 
 
@@ -80,6 +84,14 @@ def parse_metadata(text):
                 field(raw, TOP_KEYS - {"files"}, top)
         else:
             raise RuntimeError("Unexpected update metadata layout")
+    identity = [key for key in IDENTITY_KEYS if key in top]
+    if len(identity) == 1:
+        raise RuntimeError("Update metadata carries half an installed identity")
+    if identity and (
+        not re.fullmatch(r"[A-Za-z0-9+/]{86}==", top["orreryInstalledSha512"])
+        or not re.fullmatch(r"[1-9][0-9]*", top["orreryInstalledFiles"])
+    ):
+        raise RuntimeError("Malformed installed identity in update metadata")
     return top
 
 

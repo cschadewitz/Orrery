@@ -30,7 +30,7 @@ beforeEach(async () => {
   await writeFile(
     claude,
     `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "2.1.332 (Claude Code)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "2.1.337 (Claude Code)"; exit 0; fi
 if [ "$1" = "auth" ]; then echo '{"loggedIn":true,"authMethod":"api_key","apiProvider":"firstParty"}'; exit 0; fi
 exec "${process.execPath}" "${STAND_IN}" "$@"
 `,

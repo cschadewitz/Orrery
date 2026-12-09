@@ -297,7 +297,7 @@
     {
       "id": "claude-sdk",
       "driver": "claude-agent-sdk",
-      "tuple": "Claude Code 2.1.332 driven through the Claude Agent SDK 0.3.332, linux-x64 (CLAUDE_SDK_VERIFIED_PAIRS); not pinned here until a trusted receipt exists",
+      "tuple": "Claude Code 2.1.337 driven through the Claude Agent SDK 0.3.337, linux-x64 (CLAUDE_SDK_VERIFIED_PAIRS); not pinned here until a trusted receipt exists",
       "pin": null,
       "tier": "none",
       "routes": ["claude-sdk-hook"],

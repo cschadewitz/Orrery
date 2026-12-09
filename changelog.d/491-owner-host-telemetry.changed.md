@@ -1,0 +1,1 @@
+- **auth:** credentials issued from the `owner` preset now include `host.telemetry.read`, so the desktop app's connection to its own daemon can read that machine's resources after the daemon restarts. Rotating an existing credential does not add it, and `operator` and `viewer` credentials still need an explicit grant (#491).

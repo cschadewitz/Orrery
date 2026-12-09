@@ -14,7 +14,18 @@
  * Tunnels are shared per profile and reference counted, so a reconnect to the profile that
  * is already on screen reuses the open tunnel instead of starting a second ssh.
  */
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import type { Duplex } from "node:stream";
 import { hostname as osHostname } from "node:os";
 import { join } from "node:path";
@@ -134,6 +145,47 @@ import {
 } from "./remote-credentials.js";
 
 const ProfilesFileSchema = z.object({ version: z.literal(1), profiles: z.array(ConnectionProfileSchema) }).strict();
+
+/**
+ * Profiles that sign in as the owner (#1740), whole, in a file of their own beside
+ * `profiles.json`. That file keeps the version-1 format every earlier app reads with a strict
+ * schema, and holds only the client and read-only profiles, so an older app reads every one
+ * of those, never sees an owner profile, and so can neither sign one in nor edit it. A profile
+ * listed in both files is a client: one just being made the owner or no longer the owner, or
+ * one an older app made under the same id. Owner is only ever the person's current, explicit
+ * choice: it takes effect last, and is withdrawn first (`write`). `order` is where each profile
+ * sits in the list the person sees.
+ */
+const OwnerProfilesFileSchema = z
+  .object({
+    version: z.literal(1),
+    profiles: z.array(ConnectionProfileSchema),
+    order: z.array(z.string()).max(1024),
+  })
+  .strict();
+
+/** Write `text` to `file` in one rename, flushed first, so a crash leaves the old or the new. */
+function writeDurably(file: string, text: string): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+  const fd = openSync(tmp, "w", 0o600);
+  try {
+    writeSync(fd, text);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  renameSync(tmp, file);
+}
+
+/**
+ * Where an owner profile's credential record is kept (#1740): under a key of its own, which no
+ * profile id can be (`profileIdFor` never makes two dashes in a row), so an older app never
+ * signs in with an owner token as a client profile. Its record still parses there, so the
+ * older app's sweep keeps the slot it names.
+ */
+const OWNER_RECORD_SUFFIX = "--owner";
+/** The longest profile id whose owner record key still fits a record name. */
+const OWNER_ID_MAX = 63 - OWNER_RECORD_SUFFIX.length;
 
 /**
  * The server updater a person entered and approved for a profile (#879): where it is, and the
@@ -284,6 +336,8 @@ export interface RemoteProfilesDeps {
   hostname?: string;
   /** Test seam: runs before each credential record write, and may throw to interrupt it. */
   beforeRecordWrite?: (id: string, record: CredentialRecord) => void;
+  /** Test seam: runs before each write of a profiles file (#1740), and may throw to interrupt it. */
+  beforeProfilesWrite?: (file: "profiles" | "owner-profiles") => void;
   /** Test seam: this installation's id. Default: made once and kept in `<dir>/installation.json`. */
   installationId?: string;
   credentialPolicy?: CredentialPolicy;
@@ -347,7 +401,9 @@ export class RemoteProfiles {
   private readonly vault: CredentialSlots;
   /** Before #875 an imported token sat in `credentials/<id>.credential`: moved into the vault on first use. */
   private readonly legacy: CredentialSlots;
-  private readonly records: CredentialRecords;
+  /** The profile's record under the key its sign-in choice keeps it at (`recordKey`). */
+  private readonly records: Pick<CredentialRecords, "read" | "write" | "remove" | "referencedSlots">;
+  private readonly store: CredentialRecords;
   private readonly tunnels = new Map<string, SharedTunnel>();
   /** One credential setup at a time per profile: concurrent connects share it. */
   private readonly setups = new Map<string, Promise<void>>();
@@ -380,7 +436,14 @@ export class RemoteProfiles {
   constructor(private readonly deps: RemoteProfilesDeps) {
     this.vault = new CredentialSlots(join(deps.dir, "credentials", "vault"), deps.cipher, deps.platform);
     this.legacy = new CredentialSlots(join(deps.dir, "credentials"), deps.cipher, deps.platform);
-    this.records = new CredentialRecords(join(deps.dir, "credentials"), deps.beforeRecordWrite);
+    const store = new CredentialRecords(join(deps.dir, "credentials"), deps.beforeRecordWrite);
+    this.store = store;
+    this.records = {
+      read: (id) => store.read(this.recordKey(id)),
+      write: (id, record) => store.write(this.recordKey(id), record),
+      remove: (id) => store.remove(this.recordKey(id)),
+      referencedSlots: () => store.referencedSlots(),
+    };
     this.sweep();
   }
 
@@ -531,6 +594,59 @@ export class RemoteProfiles {
   private get file(): string {
     return join(this.deps.dir, "profiles.json");
   }
+  private get ownerFile(): string {
+    return join(this.deps.dir, "owner-profiles.json");
+  }
+  /** The owner profiles; `readable` false when the file exists but cannot be read or is invalid. */
+  private ownerProfiles(): { profiles: ConnectionProfile[]; order: string[]; readable: boolean } {
+    let text: string;
+    try {
+      text = readFileSync(this.ownerFile, "utf8");
+    } catch (error) {
+      // None yet is certain; anything else is not.
+      return { profiles: [], order: [], readable: (error as NodeJS.ErrnoException).code === "ENOENT" };
+    }
+    try {
+      const parsed = OwnerProfilesFileSchema.safeParse(JSON.parse(text));
+      if (parsed.success) return { ...parsed.data, readable: true };
+    } catch {
+      // Invalid below.
+    }
+    console.warn("Ignoring invalid owner profiles");
+    return { profiles: [], order: [], readable: false };
+  }
+
+  /** The key the profile's credential record is kept under: its own id, or its owner key. */
+  private recordKey(id: string): string {
+    return this.get(id)?.owner ? `${id}${OWNER_RECORD_SUFFIX}` : id;
+  }
+
+  /**
+   * Bring what the profile's other record key holds under the one it uses now (#1740): after
+   * the sign-in choice changed, or after an older app signed a profile it saw as a client in
+   * under the plain key. Orrery's credentials there go to the list still to revoke; an import
+   * comes along if the profile has none here. Nothing in the other record is ever signed in with.
+   */
+  private absorbOtherRecord(id: string): void {
+    const here = this.recordKey(id);
+    const otherKey = here === id ? `${id}${OWNER_RECORD_SUFFIX}` : id;
+    if (otherKey.length > 63) return;
+    const other = this.store.read(otherKey);
+    if (!other) return;
+    const record = this.record(id);
+    const retired = [...(record?.retired ?? []), ...this.retiredWith(other, other.current, other.next)].slice(-64);
+    const takeImport = other.imported && !record?.current && !record?.imported;
+    const merged: CredentialRecord = {
+      ...(record ?? { version: 1 as const }),
+      ...(retired.length ? { retired } : {}),
+      ...(takeImport ? { imported: other.imported } : {}),
+    };
+    this.store.write(here, merged);
+    this.store.remove(otherKey);
+    for (const slot of [other.current?.slot, other.next?.slot, takeImport ? undefined : other.imported?.slot])
+      if (slot) this.vault.remove(slot);
+    this.changed(id);
+  }
   private get approvalsFile(): string {
     return join(this.deps.dir, "server-updaters.json");
   }
@@ -595,28 +711,91 @@ export class RemoteProfiles {
     return this.revision(id) + (this.credentialChanges.get(id) ?? 0);
   }
 
+  /** Every profile the person sees: the version-1 list, then the owner ones it does not hold. */
   private read(): ConnectionProfile[] {
+    const { profiles: plain, readable } = this.readPlain();
+    const ids = new Set(plain.map((profile) => profile.id));
+    const owner = this.ownerProfiles();
+    // An owner profile is the owner only when the version-1 list is known not to hold it: with
+    // that list missing or unreadable, an interrupted change back to a client cannot be ruled
+    // out, so the owner profiles are not offered at all (fail closed) until it can be read.
+    if (!readable && owner.profiles.length) {
+      console.warn("Not offering owner profiles: the profile list could not be read");
+      return plain;
+    }
+    // In both files: a client. Owner is never inferred from a profile that matches.
+    const owners = owner.profiles
+      .filter((profile) => !ids.has(profile.id))
+      .map((profile) => ({ ...profile, owner: true as const }));
+    const all = [...plain, ...owners];
+    const at = new Map(owner.order.map((id, index) => [id, index]));
+    return all
+      .map((profile, index) => ({ profile, index }))
+      .sort((a, b) => (at.get(a.profile.id) ?? a.index) - (at.get(b.profile.id) ?? b.index) || a.index - b.index)
+      .map(({ profile }) => profile);
+  }
+
+  /**
+   * The version-1 list, and whether it was read: `readable` is false for a file that is
+   * missing, cannot be read or is invalid, which is never the same as an empty list (#1740).
+   */
+  private readPlain(): { profiles: ConnectionProfile[]; readable: boolean } {
     let text: string;
     try {
       text = readFileSync(this.file, "utf8");
     } catch {
-      return [];
+      return { profiles: [], readable: false };
     }
     try {
       const parsed = ProfilesFileSchema.safeParse(JSON.parse(text));
-      if (parsed.success) return parsed.data.profiles;
+      // `owner` is never written here; one found here is not a choice anyone made.
+      if (parsed.success)
+        return { profiles: parsed.data.profiles.map(({ owner: _owner, ...profile }) => profile), readable: true };
     } catch {
       // Fall through: an unreadable file is no profiles, never a crash.
     }
     console.warn("Ignoring invalid remote daemon profiles");
-    return [];
+    return { profiles: [], readable: false };
   }
 
+  /**
+   * Publish `profiles` across the two files (#1740), each write flushed and renamed in one step.
+   * Owner is withdrawn first and granted last, so an interruption at any point leaves a profile
+   * whose choice is changing a client:
+   * 1. `profiles.json` gets every client profile, plus each profile becoming the owner, still
+   *    as a client. A profile no longer the owner is a client from here on.
+   * 2. `owner-profiles.json` gets the owner profiles.
+   * 3. Only when a profile became the owner: `profiles.json` without it. It is the owner now.
+   */
   private write(profiles: ConnectionProfile[]): void {
     mkdirSync(this.deps.dir, { recursive: true });
-    const tmp = `${this.file}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify({ version: 1, profiles }, null, 2)}\n`);
-    renameSync(tmp, this.file);
+    const current = this.readPlain();
+    const ownerNow = this.ownerProfiles();
+    // Never rewrite the inventories from a partial read: the list the person saw left out
+    // whatever could not be read, and writing it would drop it, or bring an owner one back.
+    if (!ownerNow.readable || (!current.readable && ownerNow.profiles.length))
+      throw new ConnectionRefusal(
+        `The SSH profile list could not be read, so profiles cannot be changed until it can. Check profiles.json and owner-profiles.json in ${this.deps.dir}.`,
+      );
+    const before = new Set(current.profiles.map((profile) => profile.id));
+    const wasOwner = new Set(ownerNow.profiles.map((profile) => profile.id));
+    const plain = profiles.filter((profile) => !profile.owner);
+    const owners = profiles.filter((profile) => profile.owner).map(({ owner: _owner, ...profile }) => profile);
+    const becoming = owners.filter((profile) => !wasOwner.has(profile.id) || before.has(profile.id));
+    const publish = (list: ConnectionProfile[]) => {
+      this.deps.beforeProfilesWrite?.("profiles");
+      writeDurably(
+        this.file,
+        `${JSON.stringify({ version: 1, profiles: list.map(({ owner: _o, ...p }) => p) }, null, 2)}\n`,
+      );
+    };
+    publish([...plain, ...becoming]);
+    this.deps.beforeProfilesWrite?.("owner-profiles");
+    writeDurably(
+      this.ownerFile,
+      `${JSON.stringify({ version: 1, profiles: owners, order: profiles.map((profile) => profile.id) }, null, 2)}\n`,
+    );
+    if (becoming.length) publish(plain);
   }
 
   private view(profile: ConnectionProfile): RemoteProfileView {
@@ -639,6 +818,7 @@ export class RemoteProfiles {
       ...(profile.serverCommand ? { serverCommand: profile.serverCommand } : {}),
       ...(profile.serverConfig ? { serverConfig: profile.serverConfig } : {}),
       ...(profile.readOnly ? { readOnly: true as const } : {}),
+      ...(profile.owner ? { owner: true as const } : {}),
       ...(profile.tailnet ? { tailnet: { node: profile.tailnet.node, name: profile.tailnet.name } } : {}),
       hasCredential: this.activeSlot(this.record(profile.id)) !== undefined,
       ...this.credentialView(profile.id),
@@ -695,6 +875,8 @@ export class RemoteProfiles {
     if (!parsed.success) throw new ConnectionRefusal(parsed.error.issues[0]?.message ?? "Invalid profile");
     const profiles = this.read();
     const { id: requested, ...fields } = parsed.data;
+    if (fields.readOnly && fields.owner)
+      throw new ConnectionRefusal("A profile signs in either read only or as the owner, not both.");
     if (fields.tailnet) {
       if (!tailnetEnabled(this.deps.tailnet?.features))
         throw new ConnectionRefusal(
@@ -704,6 +886,10 @@ export class RemoteProfiles {
         throw new ConnectionRefusal("A machine on your tailnet is reached directly, without a jump host.");
     }
     const id = requested ?? profileIdFor(fields.name, new Set(profiles.map((p) => p.id)));
+    if (fields.owner && id.length > OWNER_ID_MAX)
+      throw new ConnectionRefusal(
+        "That profile's id is too long to sign in as the owner. Add it again under a shorter name.",
+      );
     const existing = profiles.find((p) => p.id === id);
     if (requested && !existing) throw new ConnectionRefusal("That profile no longer exists.");
     if (existing) this.assertIdle(id, "editing");
@@ -727,7 +913,8 @@ export class RemoteProfiles {
       const otherIssue =
         existing.serverCommand !== profile.serverCommand ||
         existing.serverConfig !== profile.serverConfig ||
-        Boolean(existing.readOnly) !== Boolean(profile.readOnly);
+        Boolean(existing.readOnly) !== Boolean(profile.readOnly) ||
+        Boolean(existing.owner) !== Boolean(profile.owner);
       // The old credentials keep where they were issued, so they are revoked there, not here.
       if (otherServer || otherIssue) this.retireCredentials(id, otherServer ? "drop" : "keep");
       if (otherServer) {
@@ -738,7 +925,10 @@ export class RemoteProfiles {
       this.bump(id);
     }
     this.write(existing ? profiles.map((p) => (p.id === id ? profile : p)) : [...profiles, profile]);
-    return this.view(profile);
+    // The sign-in choice changed: what the old record key held, already retired above, moves
+    // under the new one, to be revoked from there.
+    if (existing && Boolean(existing.owner) !== Boolean(profile.owner)) this.absorbOtherRecord(id);
+    return this.view(this.get(id) ?? profile);
   }
 
   /**
@@ -803,6 +993,8 @@ export class RemoteProfiles {
     this.removing.add(id);
     this.bump(id);
     try {
+      // A credential an older app issued under the other record key is revoked too.
+      this.absorbOtherRecord(id);
       this.retireCredentials(id, "drop");
       // Through a tunnel sealed with exactly the keys the credentials were issued through.
       const keys = this.hostKeys(profile);
@@ -1263,6 +1455,14 @@ export class RemoteProfiles {
     return this.view(profile);
   }
 
+  /**
+   * Refuse an import before a file is picked (#1741): a profile that is connected, signing
+   * in, being set up or removed would refuse the write after the pick.
+   */
+  checkImportable(ticket: ProfileTicket): void {
+    this.importable(ticket.id, ticket);
+  }
+
   /** The profile an import may still be written into: the one `ticket` names, and idle. */
   private importable(id: string, ticket: ProfileTicket): ConnectionProfile {
     const profile = this.get(id);
@@ -1633,6 +1833,8 @@ export class RemoteProfiles {
     const keys = shared.tunnel.pinnedKeys;
     if (keys === undefined || keys !== this.hostKeys(profile))
       throw new ConnectionRefusal("The server's pinned host key changed while connecting. Connect again.");
+    // A client credential an older app issued for an owner profile, or the reverse: revoked below.
+    this.absorbOtherRecord(id);
     const bound = this.record(id);
     if (
       (bound?.current && bound.current.target.hostKeys !== keys) ||

@@ -1,8 +1,9 @@
-# Host-resource read access proposal (#491)
+# Host-resource read access policy (#491)
 
-**Proposed policy — requires review before production integration or any grant.**
-This draft implements an injected-source contract and authorization tests only.
-The normal daemon command does not mount a collector or this operation.
+**Policy for the mounted read.** Since #490's production mount, `orrery serve` with token
+authentication installs one on-demand collector for its own machine and offers this
+operation to credentials that hold `host.telemetry.read`. A `--unauthenticated-loopback`
+daemon never mounts it.
 
 ## Two independent authorities
 
@@ -11,12 +12,32 @@ of the connected daemon's OS-visible machine. It reveals aggregate activity outs
 caller's runs. It does not authorize reading those runs, enumerating their identifiers,
 or receiving an Orrery-wide workstream count. It is independent of workflow/run scope:
 a restricted service principal can be deliberately granted host telemetry without
-also receiving unrestricted run access. Review must explicitly accept that disclosure.
+also receiving unrestricted run access.
 
-No preset grants this permission, including owner/bootstrap and local compatibility.
-Existing records remain explicit lists; no migration, wildcard expansion, owner fallback,
-or automatic grant to Cal or another credential is introduced. Only token-authenticated
-composition with persistent workspace identity can mount the operation.
+The `owner` and `client` presets include it (Casey's decisions, 2026-12-07 and 2026-12-08).
+The owner already sees every run, and the load on the daemon's own machine is what it weighs
+before launching more. A client launches work too, so it gets the same advisory reading of the
+machine's room, though it still sees only its own runs. Only a credential *issued* from one of
+those presets from now on holds it:
+
+- The local bootstrap credential is issued afresh from the owner preset at each daemon start,
+  so the desktop app's connection to its own daemon has it after that daemon restarts.
+- `orrery auth issue <principal> --preset owner` or `--preset client` issues a credential that
+  has it.
+- `orrery auth rotate` keeps an existing credential's stored permission list, so rotating a
+  credential issued before this change does **not** add it. Issue a new one instead.
+- The app's SSH profile sign-ins issue `client` credentials (or `viewer` for a read-only
+  profile) and renew them by issuing a new one, so a profile's machine offers the read to the
+  app once its credential is next issued. A read-only profile's `viewer` credential does not.
+
+`operator` and `viewer` do not include it. Those credentials need one issued with an
+explicit `--permission host.telemetry.read`. A `client` credential's workstream counts, when
+the bounded source exists, cover only the runs it owns; the host readings themselves are
+machine-wide aggregates, which is why the grant is a separate permission at all.
+Existing records remain explicit lists; there is no migration, wildcard expansion or owner
+fallback. Releases from 0.8.0 on already know the permission, so a credentials file that
+names it still loads after a downgrade. Only token-authenticated composition with persistent
+workspace identity can mount the operation.
 
 Caller-visible workstreams additionally require `runs.read` and current run ownership
 and root-workflow visibility. A separately injected trusted source must enumerate only
@@ -90,11 +111,10 @@ method inventory, daemon mount, MCP mapping and authorization tests. #492 owns r
 adoption. Shared protocol files and barrel exports must be reconciled when these drafts
 integrate, retaining one contract. No renderer or collector files are changed here.
 
-Production collector mounting, a bounded caller-authorized runtime/parked-run index,
-integration with #495's summary collector, grant issuance/UI, actual-agent acceptance,
-Linux agent-01 observations and boot/reconnect acceptance remain separate review and
-integration work. Protocol version/closed-capability compatibility must be reviewed with
-the protocol owner before production mounting; this unmounted draft leaves version 2.0
-unchanged. Synthetic transport tests do not establish deployed access, timing
-noninterference of a future index, collection overhead or real-host acceptance.
-No credentials outside disposable tests, deployment, activation or merge is authorized.
+The production mount (#490) needs no protocol minor: `operator.hostResources` has been a
+member of the closed capability and method enums since before 0.8.0, so every client in the
+protocol window already parses it, and a daemon without the mount simply does not list it.
+A bounded caller-authorized runtime/parked-run index (so `workstreams` can carry counts),
+grant issuance/UI, actual-agent acceptance, Linux agent-01 observations and boot/reconnect
+acceptance remain separate work. Synthetic transport tests do not establish deployed access,
+timing noninterference of a future index or real-host acceptance.

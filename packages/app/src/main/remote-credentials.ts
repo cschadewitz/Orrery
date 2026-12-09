@@ -189,6 +189,16 @@ function configArgs(target: { serverConfig?: string | undefined }): string[] {
   return target.serverConfig ? ["--config", target.serverConfig] : [];
 }
 
+/**
+ * The preset a profile signs in with: `viewer` when read only, `owner` only when the person
+ * chose it for their own server (#1740), otherwise the bounded `client`, which steers only the
+ * runs it starts. Changing the choice replaces the credential (`RemoteProfiles.save`).
+ */
+export function signInPreset(profile: Pick<ConnectionProfile, "readOnly" | "owner">): "viewer" | "owner" | "client" {
+  if (profile.readOnly) return "viewer";
+  return profile.owner ? "owner" : "client";
+}
+
 export function issueCommand(profile: ConnectionProfile, principal: string, expiresAt: Date): string[] {
   return [
     serverCommand(profile),
@@ -196,7 +206,7 @@ export function issueCommand(profile: ConnectionProfile, principal: string, expi
     "issue",
     principal,
     "--preset",
-    profile.readOnly ? "viewer" : "client",
+    signInPreset(profile),
     "--expires-at",
     expiresAt.toISOString(),
     "--label",

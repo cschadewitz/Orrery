@@ -195,6 +195,8 @@ export interface PlainRuleEvalCaseResult {
    * waiting first, `other` for anything else), never the provider's own words.
    */
   readonly failure?: PlainRuleEvalFailureCode;
+  /** `http-status` only: the response's status code (100-599) when the sender kept one, such as 401 or 429. */
+  readonly httpStatus?: number;
   /** Only for a delivery that settled. */
   readonly latencyMs?: number;
   /** Only when the provider reported usage; absent means unknown, never zero. */
@@ -302,6 +304,14 @@ function failureCode(error: unknown): PlainRuleEvalFailureCode {
     : "other";
 }
 
+/** An `http-status` failure's status code, if the error carries a whole number from 100 to 599; nothing else. */
+function statusOf(error: unknown): number | undefined {
+  const status = record(error) ? error.status : undefined;
+  return Number.isSafeInteger(status) && (status as number) >= 100 && (status as number) <= 599
+    ? (status as number)
+    : undefined;
+}
+
 /** The expected answer, rebuilt field by field: nothing else from the set's object reaches a report. */
 function expectedOf(c: PlainRuleEvalCase): PlainRuleEvalCase["expect"] {
   return Object.freeze({
@@ -384,6 +394,7 @@ export async function runPlainRuleEval(options: {
           latencyMs?: number;
           usage?: { input: number; output: number } | null;
           failure?: PlainRuleEvalFailureCode;
+          httpStatus?: number;
         }
       | undefined;
     let kind: PlainRuleProviderKind = "anthropic";
@@ -402,6 +413,8 @@ export async function runPlainRuleEval(options: {
           attempt.settled = true;
           attempt.latencyMs = performance.now() - attempt.started;
           attempt.failure = failureCode(error);
+          const status = attempt.failure === "http-status" ? statusOf(error) : undefined;
+          if (status !== undefined) attempt.httpStatus = status;
           throw error;
         }
       },
@@ -444,6 +457,7 @@ export async function runPlainRuleEval(options: {
         calledModel: done !== undefined,
         ...(error !== undefined ? { error } : {}),
         ...(failure !== undefined ? { failure } : {}),
+        ...(failure === "http-status" && done?.httpStatus !== undefined ? { httpStatus: done.httpStatus } : {}),
         ...(done?.latencyMs !== undefined ? { latencyMs: Math.round(done.latencyMs * 10) / 10 } : {}),
         ...(done?.usage ? { inputTokens: done.usage.input, outputTokens: done.usage.output } : {}),
       }),
@@ -589,7 +603,7 @@ export function plainRuleEvalSummary(reports: readonly PlainRuleEvalReport[]): s
         .filter((x) => x.error)
         .map(
           (x) =>
-            `- ${label(r.provider.kind)} ${label(x.id)}: ${x.error} (${x.verdict}${x.failure ? `, ${x.failure}` : ""})`,
+            `- ${label(r.provider.kind)} ${label(x.id)}: ${x.error} (${x.verdict}${x.failure ? `, ${x.failure}` : ""}${x.httpStatus ? ` ${x.httpStatus}` : ""})`,
         ),
     )
     .join("\n");

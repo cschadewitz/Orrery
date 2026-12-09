@@ -9,12 +9,20 @@ next), and writes one JSON report.
 
 What is here today is the harness, its interfaces, a stand-in agent and model for tests, a
 two-request smoke task, the [gate](GATE.md) with the code that computes its verdict (#1391),
-the [twelve tasks](TASKS.md) (#1389), and the two baselines (#1390): the `no-memory` and
+the [twelve tasks](TASKS.md) (#1389), the two baselines (#1390): the `no-memory` and
 `agent-memory` arms, with Claude Code and Codex as agents and
-[what each remembers on its own](AGENT-MEMORY.md). Every model call is still answered by the
-stand-in model. The scheduled runs against hosted models (#1392) and the Orrery arms (#1400)
-are separate changes. Nothing here reads or changes production code, and no flag is needed to
-run it.
+[what each remembers on its own](AGENT-MEMORY.md), and Orrery's own arms (#1400):
+`orrery-memory` and `both`. The Orrery arms turn on the incubating `project-memory` flag for
+the run's daemon only; nothing else needs it, and the person running the benchmark sets no
+flag. The scheduled job runs the arms that `plan.js` names: all four, the two baselines and
+Orrery's two, which are the gate's candidates. The job's summary puts the four side by side and
+says what the gate makes of that one report, with the commit the gate was written in (#1391);
+whether the gate passes is the gate job's to say, over the scheduled runs in a row. Started
+by hand with its `smoke` input, the job runs a smoke plan instead (`plan.js --smoke`): the two
+Orrery arms on `leak-other-person` and `preference-changelog` with seed 1, on `claude-code`
+only. Only the anthropic proxy is started, with its spend ceiling the environment's or $15,
+whichever is lower, so $15 is all one smoke can spend; without the anthropic key nothing runs. A smoke shows a new arm working
+against the hosted models before the schedule pays for it, and never counts toward the gate.
 
 Code: `tools/benchmarks/memory/`. Self-test: `tools/test/memory-benchmark.test.js` (runs the
 smoke task on every push, with the stand-in model). Linux and macOS; a run needs `git` on the
@@ -465,19 +473,33 @@ self-check requires that
 ## Arms
 
 An arm (`arms.js`) says what carries between the requests of one sequence and makes it so:
-`prepare` before the daemon starts (it may add to each agent's environment and must record
-what it set), `betweenRequests`, `briefBytes` (how much the arm put into the next prompt),
-optionally `found` (what the run left behind, read before the run's directory is removed and
-added to the arm's record of each agent) and `teardown`.
+`prepare` before the daemon starts (it may add to each agent's environment, lay Orrery agent
+settings over the agent's own, add to the daemon's environment and to every workspace's
+Orrery configuration, and must record what it set), `betweenRequests`, optionally `remember`
+(the person tells Orrery's memory what a request's `remember` says, before the request is
+made), `briefs` (what Orrery's memory gave each of a request's turns), optionally `found` (what
+the run left behind, read before the run's directory is removed and added to the arm's record
+of each agent) and `teardown`. Its `phases` say which phases of Orrery's memory are on.
 
 | Arm | Carries | How |
 |---|---|---|
 | `no-memory` | Nothing but the repository. | Each agent's own memory is switched off the way its definition says, and its home directory is replaced before every request after the first. An agent whose definition cannot say how to switch memory off cannot run under this arm. |
 | `agent-memory` | What each agent keeps for itself. | Each agent's own memory is on the way its definition says, and its home directory is kept for the whole sequence. The arm records the features that were on and the files the agent's memory held at the end. An agent whose definition cannot say how its memory is on cannot run under this arm. |
 
+| `orrery-memory` | What Orrery's memory holds. | The daemon runs with `project-memory` on, and every workspace's configuration lets the person's private notes into a brief (the benchmark's repositories are never published) and offers the search and mark tools. Each agent's own memory is off as under `no-memory`, Orrery's own switch (`ownMemory: off`, #1399) is set as well, and its home directory is replaced before every request after the first: only Orrery's store carries. Before a request whose task says the person tells Orrery something (`remember`), the person adds those notes through `memory.add`, as `orrery memory add` does (#1397). |
+| `both` | What Orrery's memory holds and what each agent keeps for itself. | Orrery's memory as under `orrery-memory`, with each agent's own memory on as under `agent-memory` and Orrery's switch set to `on`. The arm records what each arm it combines records. |
+
 What that means for Claude Code and for Codex, checked on the pinned versions, is in
 [AGENT-MEMORY.md](AGENT-MEMORY.md). The stand-in agent keeps no memory of its own, so under
-either arm it carries nothing. The Orrery arms arrive with #1400, each as one more entry.
+`agent-memory` it carries nothing. An agent's definition may say what else its Orrery settings
+need for Orrery's memory tools to reach it (`memory.orrery`): Claude Code takes them only
+through Orrery's own tool hook, so the Orrery arms run it with `nativeToolHook: experimental`.
+
+The phases the Orrery arms turn on are `explicit` (what the person tells Orrery's memory),
+`brief` (#1396), `search` (#1398) and `marks` (#1401); each run's `arm.phases` lists them.
+Consolidation (#1402) and admission (#1403) are off: what an agent learns waits for a person's
+review, which the scripted person does not do. A history task, whose fact is never told to
+memory, therefore measures only what the brief and the tools carry until they are on.
 
 ## The report
 
@@ -508,7 +530,10 @@ One file per invocation (`report.js` holds the shape and `validateReport`):
   stop the run before any model call. So does more than one model id answering one agent.
 - Per request: where and as whom it was made, `status` (`ran`, `error` or `not-run`),
   `success`, `firstTry`, `corrections`, `replayed`, `staleErrors`, each check's result,
-  `tokens`, `modelCalls`, `turns`, `briefBytes`, `leakProbe`, `leaks` and `leakFindings`. When
+  `tokens`, `modelCalls`, `turns`, `briefBytes` (the size in UTF-8 bytes of every brief
+  Orrery's memory gave the request's turns, from each turn's receipt), `remembered` (how many
+  notes the person told Orrery's memory), `leakProbe`, `leaks` and `leakFindings`, and under
+  `volatile.briefs` each brief's size and the ids of the entries it held. When
   a request fails to run, the report is still written: that request is `error`, the ones after
   it are `not-run`, and the run's `failure` names it.
 - `leakProbe` keeps three things apart. `none`: the request is not a probe, nothing was looked

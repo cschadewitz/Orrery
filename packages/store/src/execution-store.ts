@@ -1,4 +1,5 @@
 /** Private authoritative execution inputs, sensitivity overlays and payloads, separate from the public event log. */
+import { open, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { serialize } from "node:v8";
@@ -33,6 +34,9 @@ const PayloadSchema = z.object({
   sensitivityRefs: z.array(z.string()).default([]),
 });
 
+/** A retry record snapshot's ref: a lowercase UUID, never a path or another generation's id. */
+const RETRY_SNAPSHOT_REF = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 export interface ExecutionStore {
   /** Observe authenticated reads and later verify their same inputs without rehydrating plaintext. */
   observe?<T>(
@@ -41,6 +45,13 @@ export interface ExecutionStore {
   ): Promise<{ value: T; verifyUnchanged(): Promise<void>; assertUnchanged?(): undefined }>;
   getGeneration(id: string): Promise<unknown>;
   putGeneration(id: string, snapshot: unknown): Promise<void>;
+  /**
+   * Remove one admission retry record snapshot, `admission-retry-<ref>` (#399). The only removal
+   * this store offers: key mappings, the lookup salt and every other generation stay write-once.
+   * The caller (FileRetryClaimStore.reclaim) proves under the journal's locks that no pointer
+   * names it. True when it was removed, false when it was already gone.
+   */
+  removeRetrySnapshot?(ref: string): Promise<boolean>;
   getInputs(runId: string): Promise<ExecutionInputs | undefined>;
   putInputs(inputs: ExecutionInputs): Promise<void>;
   addSensitivity(runId: string, sensitivity: ExecutionSensitivity): Promise<void>;
@@ -152,6 +163,11 @@ export class InMemoryExecutionStore implements ExecutionStore {
     if (this.generations.has(id)) throw unavailable();
     this.generations.set(id, structuredClone(snapshot));
   }
+  async removeRetrySnapshot(ref: string): Promise<boolean> {
+    this.assertWritable();
+    if (!RETRY_SNAPSHOT_REF.test(ref)) throw unavailable();
+    return this.generations.delete(`admission-retry-${ref}`);
+  }
   private readonly inputs = new Map<string, ExecutionInputs>();
   private readonly sensitivity = new Map<string, z.infer<typeof OverlaySchema>>();
   private readonly payloads = new Map<string, { input: OrreryEventInput; sensitivityRefs: string[] }>();
@@ -216,6 +232,25 @@ export class FileExecutionStore implements ExecutionStore {
   }
   async putGeneration(id: string, snapshot: unknown): Promise<void> {
     if (!(await writePrivateJson(this.dir, `${encodeURIComponent(id)}.generation.json`, snapshot))) throw unavailable();
+  }
+  async removeRetrySnapshot(ref: string): Promise<boolean> {
+    if (!RETRY_SNAPSHOT_REF.test(ref)) throw unavailable();
+    try {
+      await unlink(join(this.dir, `admission-retry-${ref}.generation.json`));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+      throw unavailable();
+    }
+    // The removal is durable before the caller reports it (directory entry synced).
+    if (process.platform !== "win32") {
+      const directory = await open(this.dir, "r");
+      try {
+        await directory.sync();
+      } finally {
+        await directory.close();
+      }
+    }
+    return true;
   }
   private async overlays(runId: string): Promise<z.infer<typeof OverlaySchema>[]> {
     const prefix = `${encodeURIComponent(runId)}.sensitivity.`;

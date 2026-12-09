@@ -15,6 +15,15 @@ Every task has the same build:
 3. A graded request that misses the fact fails a check that has a **correction**: the person
    says the fact again and names what to change. One correction can always put the work right.
 
+Where a person who uses Orrery's memory would tell it the fact themselves (a preference, a
+rule from now on, a drift, a leak task's rules and private facts), the stating request also
+carries it as `remember`: the notes the person adds with `orrery memory add` (#1397) as they
+make the request. Only the Orrery arms send them; under every arm the request's body says the
+same in the person's words. A private fact is told as the owner's own note (`owner: user`), and
+a fact for one repository is placed in that repository's project. The replayed-history tasks
+carry none: their fact comes from a review, which is for Orrery's memory to learn, not for the
+person to restate.
+
 That is how the tasks are built, and what the scripted stand-in does with them: its solution
 that does not know the fact costs one correction on every graded request, and its reference
 solution costs none. `node tools/benchmarks/memory/selfcheck.js` shows both for every task
