@@ -13,7 +13,8 @@
 # (electron-updater may fall back to a full download and still pass), signed-feed
 # acceptance (feed-publish.yml and release-accept-arm64.yml check that), or the prerelease
 # opt-in. Runs on pull requests that touch any of these parts, and by hand.
-# GitHub-hosted only; no secret, no bucket, no signing.
+# GitHub-hosted only; no secret, no bucket, no release signing (the #995 `handoff` job signs
+# with a throwaway certificate it makes and trusts itself).
 name: Desktop feed (update test)
 
 on:
@@ -22,6 +23,8 @@ on:
       - tools/deploy/feed-worker/**
       - tools/deploy/feed-local.js
       - packages/app/src/main/update-driver.ts
+      - packages/app/src/main/update-supervisor.ts
+      - packages/app/src/main/update-provenance.ts
       - packages/protocol/src/update-go-back.ts
       - tools/packaged-windows/installed-identity.js
       - packages/app/build/win/orrery-update-supervisor.ps1
@@ -76,6 +79,17 @@ jobs:
           - arch: arm64
             runner: windows-11-arm
             mode: supervised
+          # #995, the application handoff: the installed app, with `update-go-back` on, takes
+          # N+1 from the feed and restarts. `handoff` is signed with a throwaway certificate this
+          # job trusts, so the app hands the launch to the supervisor; `handoff-refused` is
+          # unsigned, so the app refuses the handoff (no signer named) and installs the
+          # ordinary way. Each proves one installer, the app's exit and the relaunch.
+          - arch: x64
+            runner: windows-latest
+            mode: handoff
+          - arch: x64
+            runner: windows-latest
+            mode: handoff-refused
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
@@ -139,16 +153,47 @@ jobs:
           done
           node tools/packaged-windows/stage-native-addons.js --headers "$headers_scratch/node-v${node_version}"
 
+      # #995 `handoff` only: a throwaway code-signing certificate, trusted machine-wide for this
+      # job only, so N+1's installer verifies as electron-updater and the supervisor check it
+      # (Authenticode Valid, signer = the publisherName N was packaged with). Not a release
+      # signer: nothing signed here leaves the job.
+      - name: Make a throwaway code-signing certificate
+        if: matrix.mode == 'handoff'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $subject = 'Orrery Update Test Signer'
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=$subject" `
+            -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy Exportable -NotAfter (Get-Date).AddDays(2)
+          $password = [Guid]::NewGuid().ToString()
+          $pfx = Join-Path $env:RUNNER_TEMP 'update-test-signer.pfx'
+          $cer = Join-Path $env:RUNNER_TEMP 'update-test-signer.cer'
+          Export-PfxCertificate -Cert $cert -FilePath $pfx -Password (ConvertTo-SecureString $password -AsPlainText -Force) | Out-Null
+          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+          certutil -f -addstore Root $cer
+          if ($LASTEXITCODE -ne 0) { throw 'could not trust the test signer' }
+          certutil -f -addstore TrustedPublisher $cer
+          if ($LASTEXITCODE -ne 0) { throw 'could not trust the test signer as a publisher' }
+          "::add-mask::$password"
+          "CSC_LINK=$pfx" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "CSC_KEY_PASSWORD=$password" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "UPDATE_TEST_SIGNER=$subject" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
       # This job's architecture, NSIS only, as the feed serves. The same build, stamped twice. The output stays
       # under dist/release, which electron-builder.yml excludes from `files`, so N+1 cannot
       # package N's installer.
       - name: Package N and N+1
         run: |
           set -euo pipefail
+          signing=()
+          if [ -n "${UPDATE_TEST_SIGNER:-}" ]; then
+            signing=(-c.forceCodeSigning=true -c.win.verifyUpdateCodeSignature=true
+              -c.win.signtoolOptions.publisherName="$UPDATE_TEST_SIGNER")
+          fi
           for version in "$FROM_VERSION" "$TO_VERSION"; do
             pnpm --filter @orrery/app exec electron-builder --win nsis --"$ARCH" --publish never \
               -c.extraMetadata.version="$version" -c.directories.output="dist/release/update-e2e/$version" \
-              -c.publish.channel="latest-$ARCH"
+              -c.publish.channel="latest-$ARCH" ${signing[@]+"${signing[@]}"}
             # The installed identity, as windows-signed.yml records it (#995).
             node tools/packaged-windows/installed-identity.js record \
               --release "packages/app/dist/release/update-e2e/$version" --arch "$ARCH"

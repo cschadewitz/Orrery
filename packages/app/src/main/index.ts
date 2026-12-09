@@ -66,6 +66,7 @@ import {
   recordLaunchReceipt,
   recordVerifiedDownload,
 } from "./update-provenance.js";
+import { SUPERVISOR_RESOURCE, superviseUpdate } from "./update-supervisor.js";
 import { isDebInstall, LinuxReleaseWatch } from "./linux-release-notice.js";
 import { executableMatchesPackage, LinuxPackageRestart, readInstalledDebVersion } from "./linux-package-restart.js";
 import { basename, dirname, join } from "node:path";
@@ -2046,6 +2047,21 @@ const updates = new Updates(
               { provenance: goBack.provenance, launches: goBack.launches },
               { ...launch, from: app.getVersion() },
             ),
+          // The application handoff: an accepted launch goes to the update supervisor, which
+          // runs the installer, watches it, and alone writes the completion record. Nothing
+          // reads that record to promote or roll back yet (probation and the executor are
+          // later stages), so with the flag on this changes who starts the installer, not what
+          // is installed.
+          ...(process.platform === "win32"
+            ? {
+                supervise: superviseUpdate({
+                  root: goBack.root,
+                  script: join(process.resourcesPath, SUPERVISOR_RESOURCE),
+                  updateConfig: join(process.resourcesPath, "app-update.yml"),
+                }),
+                quit: () => app.quit(),
+              }
+            : {}),
         }
       : {},
   ),

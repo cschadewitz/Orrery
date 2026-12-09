@@ -5,7 +5,7 @@
 # v1.0\powershell.exe, nothing from the install directory) from a private copy, and quits.
 #
 # Usage: powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass
-#          -File <copy of this script> -Request <request.json>
+#          -File <copy of this script> -Request <request.json> [-Detach]
 #
 # The request (written by src/main/update-supervisor.ts) names one launch: its launch id, the
 # installer file with its SHA-512 and size, the approved signer names, the installer's
@@ -34,7 +34,15 @@
 # Exit codes: 0 recorded; 10 bad request; 11 installer missing or wrong size; 12 wrong digest;
 # 13 signature refused; 14 the installer did not start; 20 still running at the time limit;
 # 21 the installer exited non-zero; 30 the record could not be written.
-param([Parameter(Mandatory = $true)][string]$Request)
+#
+# -Detach (how the app starts it): the app's own children are in a job that Windows ends with
+# the app, and a console-less (DETACHED_PROCESS) Windows PowerShell exits without running a
+# script. So the app starts this script with -Detach in a hidden console; it starts the
+# supervisor itself as its own child, in a new hidden console and therefore outside the app's
+# job (which lets children leave silently), waits for it and exits with its code. Killing this
+# launcher, as the app's exit does, leaves the supervisor running. Its output goes to
+# supervisor.out.log and supervisor.err.log beside the request.
+param([Parameter(Mandatory = $true)][string]$Request, [switch]$Detach)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
@@ -57,6 +65,23 @@ function Stop-With([int]$code, [string]$why) {
         try { Write-Outcome @{ state = 'refused'; code = $code; reason = $why } } catch { }
     }
     exit $code
+}
+
+if ($Detach) {
+    $dir = Split-Path -Parent $Request
+    try {
+        $supervisor = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -PassThru `
+            -RedirectStandardOutput (Join-Path $dir 'supervisor.out.log') `
+            -RedirectStandardError (Join-Path $dir 'supervisor.err.log') `
+            -ArgumentList @('-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                '-File', "`"$PSCommandPath`"", '-Request', "`"$Request`"")
+    } catch {
+        # Nothing started: the same acknowledgement as any refusal before the installer.
+        Stop-With 14 "the supervisor did not start: $($_.Exception.Message)"
+    }
+    $null = $supervisor.Handle  # keeps the exit code readable once it exits (PowerShell 5.1)
+    $supervisor.WaitForExit()
+    exit $supervisor.ExitCode
 }
 
 $uuid = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
@@ -97,8 +122,14 @@ try {
     if ($digest -cne $req.sha512) { Stop-With 12 'the installer is not the launched bytes' }
 
     if ($signers.Count -gt 0) {
-        $signature = Get-AuthenticodeSignature -LiteralPath $req.installer
-        $cn = if ($signature.SignerCertificate) { $signature.SignerCertificate.GetNameInfo('SimpleName', $false) } else { '' }
+        # Windows PowerShell's own module, by path: an inherited PSModulePath (a PowerShell 7
+        # parent's, say) must not decide which Get-AuthenticodeSignature runs, or whether one
+        # loads at all. A check that cannot run is a refusal, never a silent exit.
+        try {
+            Import-Module -Name (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1')
+            $signature = Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $req.installer
+            $cn = if ($signature.SignerCertificate) { $signature.SignerCertificate.GetNameInfo('SimpleName', $false) } else { '' }
+        } catch { Stop-With 13 "the installer's signature could not be checked: $($_.Exception.Message)" }
         if ($signature.Status -ne 'Valid' -or $signers -cnotcontains $cn) {
             Stop-With 13 "the installer's signature is refused ($($signature.Status), '$cn')"
         }

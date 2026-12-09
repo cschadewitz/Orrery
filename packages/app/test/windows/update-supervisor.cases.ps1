@@ -109,6 +109,18 @@ try {
     Expect-NoRecord 'refuses an installer of another size' @{ size = $bytes.Length + 1 } 11
     Expect-NoRecord 'refuses an installer that is not the launched bytes' @{ sha512 = [Convert]::ToBase64String($sha.ComputeHash([byte[]](1, 2, 3))) } 12
     Expect-NoRecord 'refuses a signer that is not approved' @{ publisherNames = @('Not The Publisher') } 13
+    # Started from a PowerShell 7 parent (the app inherits its environment), Windows PowerShell
+    # sees that parent's PSModulePath. A module path that breaks the signature check must give a
+    # refusal with its acknowledgement, never an exit without one.
+    $savedModulePath = $env:PSModulePath
+    $bogus = Join-Path $root 'bogus-modules\Microsoft.PowerShell.Security'
+    [void][IO.Directory]::CreateDirectory($bogus)
+    Set-Content -Path (Join-Path $bogus 'Microsoft.PowerShell.Security.psm1') -Value "throw 'not this module'"
+    Set-Content -Path (Join-Path $bogus 'Microsoft.PowerShell.Security.psd1') -Value "@{ ModuleVersion = '99.0'; RootModule = 'Microsoft.PowerShell.Security.psm1' }"
+    $env:PSModulePath = "$(Join-Path $root 'bogus-modules');$savedModulePath"
+    try {
+        Expect-NoRecord 'refuses an unapproved signer under a foreign PSModulePath' @{ publisherNames = @('Not The Publisher') } 13
+    } finally { $env:PSModulePath = $savedModulePath }
     $signature = Get-AuthenticodeSignature -LiteralPath $installer
     if ($signature.Status -eq 'Valid') {
         $cn = $signature.SignerCertificate.GetNameInfo('SimpleName', $false)
@@ -120,6 +132,31 @@ try {
     Expect-NoRecord 'records nothing when the installer outlasts the time limit' @{
         arguments = @('/c', 'ping', '-n', '20', '127.0.0.1'); timeoutSeconds = 2
     } 20
+
+    # -Detach, as the app starts it: a launcher that starts the supervisor as its own child and
+    # passes its exit code on. A refusal is acknowledged the same way through it.
+    $request = Request @{ publisherNames = @('Not The Publisher') }
+    $output = & $powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $Script -Request $request.Path -Detach
+    $exit = $LASTEXITCODE
+    Check 'a detached refusal passes on its code and acknowledgement' (($exit -eq 13) -and (Acknowledged $request 13)) "(exit $exit; $output)"
+
+    # Killing the launcher (the app's exit kills it) leaves the supervisor to finish and record.
+    Clear-Record
+    $request = Request @{ arguments = @('/c', 'ping', '-n', '6', '127.0.0.1') }
+    $launcher = Start-Process $powershell -PassThru -WindowStyle Hidden -ArgumentList @(
+        '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', "`"$Script`"",
+        '-Request', "`"$($request.Path)`"", '-Detach')
+    $deadline = (Get-Date).AddSeconds(30)
+    while (-not (Acknowledged $request 0) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    $launched = Acknowledged $request 0
+    Stop-Process -Id $launcher.Id -Force
+    $deadline = (Get-Date).AddSeconds(30)
+    while (-not (Test-Path $record) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    $written = if (Test-Path $record) { Get-Content $record -Raw | ConvertFrom-Json } else { $null }
+    $out = Join-Path (Split-Path $request.Path) 'supervisor.out.log'
+    Check 'a detached supervisor outlives its killed launcher and records' (
+        $launched -and $written -and $written.launchId -eq $request.LaunchId -and (Test-Path $out)
+    ) "(acknowledged: $launched; record: $([bool]$written))"
 
     # The installer killed mid-run (an aborted install).
     Clear-Record
