@@ -426,9 +426,12 @@ export function workflowAllowed(scope: ResourceScope, workflowId: string): boole
  * what it grants. A later change to a preset changes no existing credential.
  */
 export const PRESETS = {
-  /** Existing operator authority, excluding explicit opt-in host telemetry. Local bootstrap credential. */
+  /**
+   * Everything, including advisory host telemetry (#491): the owner already sees every run, and the
+   * daemon machine's load is what it needs before launching more. Local bootstrap credential.
+   */
   owner: {
-    permissions: PERMISSIONS.filter((p) => p !== "host.telemetry.read" && !MEMORY_PERMISSIONS.includes(p)),
+    permissions: PERMISSIONS.filter((p) => !MEMORY_PERMISSIONS.includes(p)),
     scope: UNRESTRICTED,
     secrets: "*",
     capabilities: EVERY_CAPABILITY,
@@ -457,10 +460,20 @@ export const PRESETS = {
   },
   /**
    * A bounded client - an adapter or a bot: launch workflows and steer and answer the runs it
-   * launched, and see nothing else. Narrow `workflows` at issue time to bound it further.
+   * launched, and see nothing else of the workspace. It may read the daemon machine's advisory
+   * CPU, memory and disk (#490), so it can tell whether the machine has room before it launches.
+   * Narrow `workflows` at issue time to bound it further.
    */
   client: {
-    permissions: ["runs.read", "artifacts.read", "workflows.read", "runs.start", "runs.control", "inputs.answer"],
+    permissions: [
+      "runs.read",
+      "artifacts.read",
+      "workflows.read",
+      "runs.start",
+      "runs.control",
+      "inputs.answer",
+      "host.telemetry.read",
+    ],
     scope: { workflows: "*", runs: "owned" },
   },
 } as const satisfies Record<

@@ -127,6 +127,12 @@ export const ConnectionProfileSchema = z
     /** Observe only: the profile's credential is issued with the read-only `viewer` preset. */
     readOnly: z.boolean().optional(),
     /**
+     * Sign in as the owner (#1740): the credential is issued with the `owner` preset, which the
+     * Agents and Settings surfaces need. Only by the person's explicit choice, for their own
+     * server; absent, an ordinary profile is a bounded `client`. Never with `readOnly`.
+     */
+    owner: z.boolean().optional(),
+    /**
      * Bound to a node on the user's tailnet (#1226): ssh dials that node's current Tailscale
      * address instead of the destination's host, and a node that is gone fails closed. Never
      * with a jump host. Absent on every profile saved without the `tailnet-hosts` flag.
@@ -1577,6 +1583,17 @@ function keyringCiphertext(bytes: Buffer): boolean {
   return LINUX_KEYRING_PREFIXES.has(bytes.subarray(0, 3).toString("latin1"));
 }
 
+/** What a bound slot's plaintext starts with: a token never contains a colon or a newline. */
+const BOUND_PREFIX = "orrery-bound:v1:";
+
+/** A bound slot was opened for another binding than the one sealed in it (#1646). */
+export class CredentialBindingMismatch extends Error {
+  override readonly name = "CredentialBindingMismatch";
+  constructor() {
+    super("The stored credential belongs to another endpoint, so it was not used. Import the credential again.");
+  }
+}
+
 /**
  * One encrypted credential per profile id, as `<dir>/<id>.credential`. Written atomically
  * with owner-only permissions; read and decrypted on demand, never cached in plaintext here.
@@ -1648,14 +1665,29 @@ export class CredentialSlots {
     }
   }
 
-  private token(plain: string): string {
-    const token = plain.trim();
+  /**
+   * The plaintext a slot seals. With a `binding` (a saved HTTPS connection's exact endpoint,
+   * #1646) the binding is sealed with the token, so the slot only opens for that binding: a
+   * slot moved, restored or copied under metadata that names another endpoint is refused.
+   */
+  private static plain(token: string, binding: string | undefined): string {
+    return binding === undefined ? token : `${BOUND_PREFIX}${binding}\n${token}`;
+  }
+
+  private token(plain: string, binding?: string): string {
+    let rest = plain;
+    if (binding !== undefined) {
+      const expected = `${BOUND_PREFIX}${binding}\n`;
+      if (!plain.startsWith(expected)) throw new CredentialBindingMismatch();
+      rest = plain.slice(expected.length);
+    }
+    const token = rest.trim();
     if (!TOKEN.test(token)) throw new Error("Invalid stored profile credential");
     return token;
   }
 
-  async read(id: string): Promise<string | undefined> {
-    if (!this.asynchronous) return this.readSync(id);
+  async read(id: string, binding?: string): Promise<string | undefined> {
+    if (!this.asynchronous) return this.readSync(id, binding);
     const sealed = this.sealed(id);
     if (sealed === undefined) return undefined;
     // Orrery only ever writes a credential with a keyring key, so anything else is not its own.
@@ -1668,24 +1700,28 @@ export class CredentialSlots {
       // The keyring did not hand over Orrery's key (a cancelled prompt, a locked keyring).
       throw new CredentialStorageUnavailable();
     }
-    return this.token(plain);
+    return this.token(plain, binding);
   }
 
   /**
    * The synchronous read, for callers that cannot wait (the daemon client's token source on
    * macOS and Windows). Refused where the slots are asynchronous: there it would block.
    */
-  readSync(id: string): string | undefined {
+  readSync(id: string, binding?: string): string | undefined {
     if (this.asynchronous) throw new Error("Credential slots on Linux are read asynchronously");
     const sealed = this.sealed(id);
     if (sealed === undefined) return undefined;
     this.assertAvailable();
-    return this.token(this.cipher.decryptString(sealed));
+    return this.token(this.cipher.decryptString(sealed), binding);
   }
 
-  async write(id: string, token: string): Promise<void> {
-    const value = token.trim();
-    if (!TOKEN.test(value)) throw new Error("That is not an Orrery daemon credential.");
+  /** Seal `token` in slot `id`; with a `binding`, it only opens for that binding (see `plain`). */
+  async write(id: string, token: string, binding?: string): Promise<void> {
+    const trimmed = token.trim();
+    if (!TOKEN.test(trimmed)) throw new Error("That is not an Orrery daemon credential.");
+    if (binding !== undefined && (binding.length === 0 || /[\r\n]/.test(binding)))
+      throw new Error("Invalid credential binding");
+    const value = CredentialSlots.plain(trimmed, binding);
     let sealed: Buffer;
     if (this.asynchronous) {
       await this.assertAvailableAsync();

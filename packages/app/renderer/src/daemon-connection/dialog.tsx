@@ -8,6 +8,7 @@ import type {
 import { useTransientLayer } from "../layers-context.js";
 import { Button, ConfigField, Text, textClass } from "../ui/index.js";
 import { ConnectionProfiles } from "./profiles.js";
+import { HttpsConnections } from "./https-connections.js";
 import type { ConnectionIntent } from "./intent.js";
 import { ConnectedServer } from "./server-update.js";
 
@@ -29,7 +30,7 @@ export function ConnectionDialog({
   );
   const [error, setError] = useState<string>();
   /** Where the last failure belongs: under the URL field, or under the profiles. */
-  const [errorAt, setErrorAt] = useState<"url" | "profile">("url");
+  const [errorAt, setErrorAt] = useState<"url" | "profile" | "https">("url");
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const live = useRef(true);
@@ -48,10 +49,10 @@ export function ConnectionDialog({
       if (previous instanceof HTMLElement) previous.focus();
     };
   }, []);
-  const connect = async (value: DaemonConnectionRequest) => {
+  const connect = async (value: DaemonConnectionRequest, at?: "https") => {
     setBusy(true);
     setError(undefined);
-    setErrorAt(value !== null && typeof value === "object" ? "profile" : "url");
+    setErrorAt(at ?? (value !== null && typeof value === "object" ? "profile" : "url"));
     const result = await bridge.connect(value);
     if (!live.current) return;
     setBusy(false);
@@ -92,6 +93,19 @@ export function ConnectionDialog({
           />
         )}
         {target.profile && window.orrery?.serverUpdate && <ConnectedServer bridge={window.orrery.serverUpdate} />}
+        {bridge.https && !reason && (
+          <HttpsConnections
+            https={bridge.https}
+            current={target.source === "saved" && !target.profile ? target.url : undefined}
+            busy={busy}
+            connect={(value) => void connect(value, "https")}
+          />
+        )}
+        {error && errorAt === "https" && (
+          <Text style="caption" as="p" role="alert">
+            {error}
+          </Text>
+        )}
         {error && errorAt === "profile" && (
           <Text style="caption" as="p" role="alert">
             {error}
@@ -99,7 +113,8 @@ export function ConnectionDialog({
         )}
         <Text style="body" as="p">
           Or enter a daemon URL, for example the local end of an SSH tunnel you run yourself (http://127.0.0.1:6722).
-          URL connections take their credential from ORRERY_DAEMON_TOKEN_FILE; never paste a token here.
+          URL connections take their credential from ORRERY_DAEMON_TOKEN_FILE
+          {bridge.https ? ", or from the saved HTTPS connection with the same URL" : ""}; never paste a token here.
         </Text>
         <ConfigField
           label="Daemon URL"

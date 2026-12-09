@@ -209,8 +209,17 @@ describe("channel files", () => {
     ["an unknown key", "version: 0.7.0\nchannel: beta\n"],
     ["a nested list", "version: 0.7.0\nfiles:\n  - url: a\n      deep: x\n"],
     ["a flow value", "version: [0.7.0]\n"],
+    ["half an installed identity", `version: 0.7.0\norreryInstalledSha512: ${sha512("m")}\n`],
+    ["a malformed installed identity", "version: 0.7.0\norreryInstalledSha512: abc\norreryInstalledFiles: 3\n"],
+    ["a zero file count", `version: 0.7.0\norreryInstalledSha512: ${sha512("m")}\norreryInstalledFiles: 0\n`],
   ])("does not parse %s", (_label, text) => {
     expect(() => parseChannel(text)).toThrow();
+  });
+
+  it("parses a channel file carrying the installed identity (#995)", () => {
+    const text = `${yml("0.7.0", "x64", "abc")}orreryInstalledSha512: ${sha512("m")}\norreryInstalledFiles: 120\n`;
+    expect(parseChannel(text)).toMatchObject({ orreryInstalledSha512: sha512("m"), orreryInstalledFiles: "120" });
+    expect(channelProblems("stable", "x64", parseChannel(text))).toEqual([]);
   });
 
   it("fails the run when the served bytes disagree with files[0], even if the legacy fields agree", async () => {

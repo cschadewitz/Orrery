@@ -1,6 +1,6 @@
 /** Shared registered-operation retry facility. No callback or operation name is accepted from the wire. */
 import { isDeepStrictEqual } from "node:util";
-import { OrreryError, isOrreryError } from "@orrery/core";
+import { CompactedRetryClaim, OrreryError, isOrreryError, retryExpired } from "@orrery/core";
 import type {
   JsonValue,
   RetryAuthority,
@@ -14,6 +14,7 @@ import type {
   RetryRecord,
   RetryResult,
   RetrySafeAdmissions,
+  RetryTombstone,
 } from "../../core/src/model/admission-retry.js";
 
 const unavailable = () => new OrreryError("RUN_STATE", "Retry operation is unavailable");
@@ -74,7 +75,7 @@ export function canonicalJson(value: unknown, bounded = true): string {
 
 interface Registered {
   instance: object;
-  authorize?(command: unknown, binding: Record<string, JsonValue> | undefined): Promise<void>;
+  authorize?(command: unknown, binding: Record<string, JsonValue> | undefined, compacted?: boolean): Promise<void>;
   verifyAccepted?(
     command: unknown,
     binding: Record<string, JsonValue> | undefined,
@@ -95,7 +96,12 @@ export class RegisteredRetryClaims implements RetryClaims {
 
   register<C, R>(
     operation: RetryOperation<C, R>,
-    authorize?: (command: C, binding: Record<string, JsonValue> | undefined) => Promise<void>,
+    /**
+     * Rechecks a retained claim's authority. With `compacted` (#399) it is given a tombstone's
+     * command fields and binding ids instead of the claim, and must refuse when it cannot
+     * establish the claim's scope from them.
+     */
+    authorize?: (command: C, binding: Record<string, JsonValue> | undefined, compacted?: boolean) => Promise<void>,
     verifyAccepted?: (
       command: C,
       binding: Record<string, JsonValue> | undefined,
@@ -114,8 +120,8 @@ export class RegisteredRetryClaims implements RetryClaims {
       instance,
       ...(authorize
         ? {
-            authorize: (command: unknown, binding: Record<string, JsonValue> | undefined) =>
-              authorize(command as C, binding),
+            authorize: (command: unknown, binding: Record<string, JsonValue> | undefined, compacted?: boolean) =>
+              authorize(command as C, binding, compacted),
           }
         : {}),
       ...(verifyAccepted
@@ -170,24 +176,26 @@ export class RegisteredRetryClaims implements RetryClaims {
       authorize: (value) => authority.authorize(value as C),
     };
     const validateFresh = registered.validateFresh?.bind(registered);
-    const { record, fresh } = await this.store.claim(
-      { principalId: authority.principalId, workspaceId: authority.workspaceId, kind: operation.kind },
-      key,
-      normalized,
-      canonical,
-      validateFresh
-        ? async () => {
-            // Waiting for the catalog lock or validation must not preserve revoked
-            // authority. Every callback receives a copy of the sealed intent.
-            const check = async () => {
-              await scopedAuthority.authorize(structuredClone(normalized));
-              await registered.authorize?.(structuredClone(normalized), undefined);
-            };
-            await check();
-            await validateFresh(structuredClone(normalized));
-            await check();
-          }
-        : undefined,
+    const { record, fresh } = await this.compactedFor(scopedAuthority, () =>
+      this.store.claim(
+        { principalId: authority.principalId, workspaceId: authority.workspaceId, kind: operation.kind },
+        key,
+        normalized,
+        canonical,
+        validateFresh
+          ? async () => {
+              // Waiting for the catalog lock or validation must not preserve revoked
+              // authority. Every callback receives a copy of the sealed intent.
+              const check = async () => {
+                await scopedAuthority.authorize(structuredClone(normalized));
+                await registered.authorize?.(structuredClone(normalized), undefined);
+              };
+              await check();
+              await validateFresh(structuredClone(normalized));
+              await check();
+            }
+          : undefined,
+      ),
     );
     await scopedAuthority.authorize(record.command);
     await registered.authorize?.(record.command, record.binding);
@@ -199,7 +207,7 @@ export class RegisteredRetryClaims implements RetryClaims {
     operationId: string,
     scope: { principalId: string; workspaceId: string },
   ): Promise<RetryOperationKind> {
-    const record = await this.store.read(operationId);
+    const record = (await this.store.read(operationId)) ?? (await this.store.tombstone?.(operationId));
     if (
       !record ||
       record.principalId !== scope.principalId ||
@@ -208,6 +216,43 @@ export class RegisteredRetryClaims implements RetryClaims {
     )
       throw unavailable();
     return record.kind;
+  }
+
+  /**
+   * Run a store call that may reach a compacted claim (#399 part 3). The store signals the
+   * tombstone without answering; the caller is authorized for it as for a retained claim
+   * (`ownedTombstone`), and only then learns that the key expired, or, for a different command,
+   * that it conflicts.
+   */
+  private async compactedFor<T>(authority: RetryAuthority<unknown>, action: () => Promise<T>): Promise<T> {
+    try {
+      return await action();
+    } catch (error) {
+      if (!(error instanceof CompactedRetryClaim)) throw error;
+      const tomb = await this.ownedTombstone(error.operationId, authority);
+      if (error.matches === false) throw this.faults.conflict();
+      throw retryExpired({ operationId: tomb.operationId, ...tomb.receipt });
+    }
+  }
+  /**
+   * A compacted claim's tombstone, after the scope and grant checks a retained claim gets: the
+   * caller's authority on the command fields the tombstone kept, then the operation's own
+   * authorizer on those and the binding's ids (which must establish the claim's scope).
+   */
+  private async ownedTombstone(operationId: string, authority: RetryAuthority<unknown>): Promise<RetryTombstone> {
+    const tomb = await this.store.tombstone?.(operationId);
+    if (
+      !tomb ||
+      tomb.principalId !== authority.principalId ||
+      tomb.workspaceId !== authority.workspaceId ||
+      !this.operations.has(tomb.kind)
+    )
+      throw unavailable();
+    await authority.authorize(structuredClone(tomb.grants));
+    await this.operations
+      .get(tomb.kind)!
+      .authorize?.(structuredClone(tomb.grants), structuredClone(tomb.binding), true);
+    return tomb;
   }
 
   /**
@@ -221,9 +266,9 @@ export class RegisteredRetryClaims implements RetryClaims {
     authority: RetryAuthority<unknown>,
   ): Promise<{ state: "absent" } | RetryResult<unknown>> {
     if (!this.operations.has(kind) || !this.store.find) throw unavailable();
-    const record = await this.store.find(
-      { workspaceId: authority.workspaceId, principalId: authority.principalId, kind },
-      key,
+    const find = this.store.find.bind(this.store);
+    const record = await this.compactedFor(authority, () =>
+      find({ workspaceId: authority.workspaceId, principalId: authority.principalId, kind }, key),
     );
     if (!record) return { state: "absent" };
     return this.inspect(record.operationId, authority);
@@ -247,8 +292,13 @@ export class RegisteredRetryClaims implements RetryClaims {
   private async owned(operationId: string, authority: RetryAuthority<unknown>): Promise<RetryRecord> {
     // Adapter checks operation grants before lookup; an unowned/missing ID has one refusal.
     const record = await this.store.read(operationId);
+    if (!record) {
+      // A compacted claim (#399 part 3): the same checks as a retained one, on what the
+      // tombstone kept, before the caller learns the claim's ids.
+      const tomb = await this.ownedTombstone(operationId, authority);
+      throw retryExpired({ operationId, ...tomb.receipt });
+    }
     if (
-      !record ||
       record.principalId !== authority.principalId ||
       record.workspaceId !== authority.workspaceId ||
       !this.operations.has(record.kind)

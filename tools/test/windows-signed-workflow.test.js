@@ -446,3 +446,82 @@ describe("the source commit the run builds", () => {
     expect(upload.with.name).toBe("windows-signed-${{ needs.resolve.outputs.sha }}");
   });
 });
+
+// #995: main's controller packages whatever source `resolve` selected, so recording the
+// installed identity follows the source's own declaration, not the controller's.
+describe.skipIf(process.platform === "win32")("recording the installed identity", () => {
+  const script = () => step(signed, "sign", "Record the installed identity in the channel files").run;
+  let dir;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "orrery-signed-identity-"));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  /** Runs the step in a source checkout; `record` stands in for the helper's exit status. */
+  const run = (compatibility, record = 0) => {
+    const bin = join(dir, "bin");
+    mkdirSync(bin, { recursive: true });
+    // Real node for reading the source's declaration; the helper call is logged instead.
+    writeFileSync(
+      join(bin, "node"),
+      `#!/bin/sh\nif [ "$1" = "tools/packaged-windows/installed-identity.js" ]; then echo "$*" >> "${dir}/calls"; exit ${record}; fi\nexec "${process.execPath}" "$@"\n`,
+      { mode: 0o755 },
+    );
+    if (compatibility !== undefined)
+      writeFileSync(join(dir, "release-compatibility.json"), JSON.stringify(compatibility));
+    try {
+      const output = execFileSync("bash", ["-c", script()], {
+        cwd: dir,
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      return { status: 0, output };
+    } catch (error) {
+      return { status: error.status, output: `${error.stdout}` };
+    }
+  };
+  const calls = () => {
+    try {
+      return readFileSync(join(dir, "calls"), "utf8").trim().split("\n");
+    } catch {
+      return [];
+    }
+  };
+
+  it("leaves an older supported source's channel files as they were (v0.9.0-rc.1 declares nothing)", () => {
+    const result = run({ storeEpoch: "operator-journals-v4", protocol: { major: 2, minor: 75 } });
+    expect(result.status).toBe(0);
+    expect(result.output).toMatch(/keep their existing layout/);
+    expect(calls()).toEqual([]);
+  });
+
+  it("records both architectures for a source that requires the identity", () => {
+    expect(run({ feedMetadata: { installedIdentity: 1 } }).status).toBe(0);
+    expect(calls()).toEqual([
+      "tools/packaged-windows/installed-identity.js record --release packages/app/dist/release/x64 --arch x64",
+      "tools/packaged-windows/installed-identity.js record --release packages/app/dist/release/arm64 --arch arm64",
+    ]);
+  });
+
+  it("fails the build, never omits the identity, when a capable source cannot record it", () => {
+    expect(run({ feedMetadata: { installedIdentity: 1 } }, 1).status).not.toBe(0);
+    expect(calls()).toHaveLength(1);
+  });
+
+  it.each([
+    ["an unknown capability version", { feedMetadata: { installedIdentity: 2 } }],
+    ["no release-compatibility.json", undefined],
+  ])("refuses %s", (_name, compatibility) => {
+    expect(run(compatibility).status).not.toBe(0);
+    expect(calls()).toEqual([]);
+  });
+
+  it("is declared by this source, which ships the helper", () => {
+    const compatibility = JSON.parse(
+      readFileSync(new URL("../../release-compatibility.json", import.meta.url), "utf8"),
+    );
+    expect(compatibility.feedMetadata).toEqual({ installedIdentity: 1 });
+    expect(() => readFileSync(new URL("../packaged-windows/installed-identity.js", import.meta.url))).not.toThrow();
+  });
+});

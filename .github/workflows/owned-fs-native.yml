@@ -1,0 +1,80 @@
+# Directory-bound new-file creation for Orrery's own file executor (#1034), on the platforms it
+# is for. The addon (packages/app/native/diagnostics/owned-fs.c) is built from source on each
+# runner and the owned-fs tests run against it: on macOS and Windows through the daemon's own
+# write path, on Linux against its POSIX code directly (Linux itself binds in JavaScript).
+name: Owned fs native
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - packages/app/native/diagnostics/owned-fs.c
+      - packages/app/native/diagnostics/binding.gyp
+      - packages/agents/src/owned-fs-*.ts
+      - packages/agents/test/owned-fs-*.ts
+      - .github/workflows/owned-fs-native.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: owned-fs-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: owned fs native (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Build the addon (Linux and macOS, against this Node's own headers)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          include="$(dirname "$(dirname "$(command -v node)")")/include/node"
+          test -f "$include/node_api.h"
+          out="$RUNNER_TEMP/owned-fs/owned_fs.node"
+          mkdir -p "$(dirname "$out")"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            link=(-bundle -undefined dynamic_lookup)
+          else
+            link=(-shared -fPIC)
+          fi
+          cc "${link[@]}" -std=c11 -O2 -Wall -Wextra -Werror -DNAPI_VERSION=8 -DNODE_GYP_MODULE_NAME=owned_fs \
+            -I "$include" packages/app/native/diagnostics/owned-fs.c -o "$out"
+          echo "ORRERY_OWNED_FS_ADDON_TEST=$out" >> "$GITHUB_ENV"
+
+      - name: Build the addon (Windows, node-gyp with MSVC)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          gyp="$(node -e "const {createRequire}=require('module');const r=createRequire(require.resolve('electron-builder',{paths:['packages/app']}));process.stdout.write(r.resolve('node-gyp/bin/node-gyp.js'))")"
+          cd packages/app/native/diagnostics
+          node "$gyp" rebuild --arch=x64
+          test -f build/Release/owned_fs.node
+          out="$(cygpath -w "$PWD/build/Release/owned_fs.node")"
+          echo "ORRERY_OWNED_FS_ADDON_TEST=$out" >> "$GITHUB_ENV"
+
+      - name: Owned fs tests against the addon
+        env:
+          ORRERY_OWNED_FS_NATIVE_REQUIRED: "1"
+        run: pnpm exec vitest run packages/agents/test/owned-fs-native-1034.test.ts

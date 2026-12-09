@@ -1,0 +1,1 @@
+- **daemon:** an HTTP refusal or a host-resource reply built from a thrown non-`Error` value now names only the kind of value and never echoes its text. Step and event errors are unchanged. The `minimatch` security override now requires 11.0.10 (GHSA-3924-r96c-gp9w).

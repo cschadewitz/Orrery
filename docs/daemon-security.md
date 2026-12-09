@@ -225,13 +225,14 @@ Presets are expanded into the record at issue time:
 
 | Preset     | Permissions                                                                 | Scope                    |
 | ---------- | --------------------------------------------------------------------------- | ------------------------ |
-| `owner`    | All existing operator grants; excludes explicit opt-in host telemetry. Grants every secret reference (`secrets: "*"`). | Unrestricted.            |
+| `owner`    | All existing operator grants, including `host.telemetry.read` (#491). Grants every secret reference (`secrets: "*"`). | Unrestricted.            |
 | `operator` | Existing operator grants except `config.*`, `permissions.grant` and `daemon.maintenance`; excludes `host.telemetry.read`. | Unrestricted.            |
 | `viewer`   | `runs.read`, `artifacts.read`, `workflows.read`, `plan.read`, `agents.read`. | Unrestricted.            |
-| `client`   | `runs.read`, `artifacts.read`, `workflows.read`, `runs.start`, `runs.control`, `inputs.answer`. | `{ workflows: "*", runs: "owned" }`; narrow `workflows` at issue time. |
+| `client`   | `runs.read`, `artifacts.read`, `workflows.read`, `runs.start`, `runs.control`, `inputs.answer`, `host.telemetry.read` (#490). | `{ workflows: "*", runs: "owned" }`; narrow `workflows` at issue time. |
 
 The `client` preset fits an adapter or a bot, including the MCP adapter (#327): it can
-launch work, steer it and answer its gates, and it sees nothing else.
+launch work, steer it and answer its gates, and it sees nothing else of the workspace. It
+may read the daemon machine's advisory CPU, memory and disk (`operator.hostResources`).
 
 Starting with `requestId` additionally requires `plan.read`; `workItemId` requires both
 `plan.read` and `plan.write`, because execution reads these documents and can settle a plan
@@ -250,7 +251,7 @@ that the two match. A method that is missing from the table is refused with
 | `operator.page` | any authenticated principal | Closed collection selects its grant in OperatorReadModel before validation; resource filtering precedes pagination. | — |
 | `operator.config` | `config.read` | Allowlisted generation status only. | — |
 | `operator.preflight` | `runs.start` | Authorized workflow and captured generation; no side effects. | — |
-| `operator.hostResources` | `host.telemetry.read` | Explicit injected source only; separate caller-visible runs.read checks; proposed policy in host-resource-access-policy.md. | — |
+| `operator.hostResources` | `host.telemetry.read` | Mounted by `orrery serve` on token daemons; separate caller-visible runs.read checks; policy in host-resource-access-policy.md. | — |
 | `operator.artifact` | `artifacts.read` | Exact run/artifact relation, plus runs.read; bounded sensitive-content projection. | — |
 | `operator.submitRequest` | `runs.start` | Also requires `plan.write` before validation; current target, workspace Request admission and authorized workflow. | mutation |
 | `operator.admitRun` | `runs.start` | Current target, authorized workflow and linked Request/work-item grants. | mutation |

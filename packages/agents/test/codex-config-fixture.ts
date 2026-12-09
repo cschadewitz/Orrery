@@ -67,6 +67,7 @@ export const VERIFIED_IMAGE = {
   imageFile: async () => PINNED_IMAGE,
   imageDigest: async () => PINNED_IMAGE,
   packageCheck: async () => undefined,
+  installSealCheck: async (command: string) => ({ files: { [command]: `${PINNED_IMAGE.dev}:${PINNED_IMAGE.ino}` } }),
 };
 
 /** The command a fake app-server lists for Orrery's hook (#1161). */

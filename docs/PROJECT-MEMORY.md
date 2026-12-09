@@ -53,7 +53,8 @@ its text.
 Searching is a separate way for memory to reach an agent, so it is off until the owner sets
 `memory.search: true`. A run gets it only when the settings it was admitted under and the live
 ones both turn it on, and each call checks again: turned off since, a call answers that search
-is off. With it on, an agent that takes the MCP servers Orrery relays to it (Claude Code today) is
+is off. With it on, an agent that takes the MCP servers Orrery relays to it (today Claude Code
+with `nativeToolHook: experimental`; without the hook its session still gets the brief) is
 given Orrery's own `memory_search` tool, on a server named `orrery-memory`. It takes `query` (1 to 500
 characters) and an optional `limit` (1 to 20, 8 by default). It searches exactly what the step's
 brief could draw on: the same run, the same place, active entries, private ones only where
@@ -65,10 +66,20 @@ seconds.
 
 - A call is answered only in the session's live turn, and each call is recorded on the step as
   an `agent.permission` event titled `orrery-memory: memory_search`.
-- Opting in is what allows it: a default of `ask` or `deny` in the agent's permission policy
-  does not stop it. An explicit rule that denies `orrery-memory: memory_search` does, read at the
-  call and again just before it is answered. This exception is for exactly that server and tool;
-  any other tool Orrery serves itself is decided by the policy like a configured server's.
+- Opting in is what allows it: it stands in for the default decision of the agent's permission
+  policy, so a default of `ask` or `deny` does not stop it and a run never waits on a person for
+  it. A rule that matches `orrery-memory: memory_search` still decides it as it would any tool: a
+  rule that asks puts the call to a person, and a rule that denies refuses it. This holds at each
+  point that decides the call: Claude Code's own permission ask, Orrery's pre-tool hook, and where
+  Orrery serves the call (read there again just before it is answered). This exception is for
+  exactly that server and tool; any other tool Orrery serves itself is decided by the policy like
+  a configured server's.
+- Claude Code otherwise defers MCP tools behind its `ToolSearch` tool, which the default policy
+  asks a person about. In a session given these tools Orrery sets `ENABLE_TOOL_SEARCH=false` for
+  the whole session, so they are in the model's tool list from the start. That also loads the
+  session's other MCP tools (any configured server Orrery relays) and Claude Code's own deferred
+  tools up front: a longer prompt on every request, and none of them waits on `ToolSearch`. Each
+  is still decided by the policy as before.
 - A search that fails or runs out of time answers a tool error. The turn goes on.
 - Codex, Gemini and other agents Orrery does not relay MCP servers for are not given the tool, and
   neither is a delegated worker (`orrery-daemon`). A configured MCP server named `orrery-memory`
@@ -97,7 +108,8 @@ run's write lock for a mark and the journal's lock for a proposal, it is written
 its turn and the opt-in still hold. Once it passes that point the agent is told the truth, even if
 the call's deadline passes while the write finishes. Past a per-turn bound, a call answers a tool
 error and the turn goes on. Both tools share the search tool's exception to the agent-tool
-policy, for exactly these names, and an explicit deny rule refuses either.
+policy's default, for exactly these names: a rule that asks about either still asks, and one that
+denies either refuses it.
 
 Searching the run event log as well is left for later. It needs all of these first: a run-read
 check per event for the step's reader (a step must not find another run's events it could not
@@ -158,7 +170,30 @@ failing cannot keep an older one from its turn; the daemon log says how many wer
 start. A request whose run works for nobody, or one already consolidated, starts nothing.
 
 Each consolidation is one agent turn. `evidenceChars` limits how much of the record that turn is
-shown; it is not a spend cap, and nothing yet enforces one per request.
+shown; it is not a spend cap. That is `maxBudgetUsd`:
+
+- **The spend cap.** `memory.consolidate.maxBudgetUsd` is the most one request's consolidation may
+  spend, in US dollars, all its attempts together (the lower of the admitted and the live
+  configuration's, where either sets one; absent, there is no cap). Each attempt's agent step is
+  capped at what earlier attempts left, and the run records that grant with its launch vars. A
+  request with nothing left is not tried again, at the next start or ever.
+- **Who enforces it.** Claude Code does, on its own estimate of the spend, so the call that
+  crosses the cap is spent and the total can end slightly above it. So with a cap set, only an
+  agent with `driver: claude-agent-sdk` consolidates: any other agent is refused before its
+  session opens (nothing spent, nothing written), never run uncapped.
+- **How spend is counted.** From the record of every consolidation Orrery started for the request,
+  whatever workflow it ran (changing `memory.consolidate.workflow` forgets nothing), and the runs
+  below them: for
+  each agent session that took a turn, the most it reported spending (the `usage_update` cost,
+  kept with the update, or the spend a cap failure recorded). A session that took a turn and
+  reported nothing counts as the whole cap its run was granted, so a crash is never counted as
+  free. A run that never reached an agent turn spent nothing.
+- **Reserved, one step at a time.** Every agent step of a consolidation run, or of a run below
+  one, reserves what is left just before its session opens, under a lock per request, so two
+  steps side by side never both get the same allowance: the second gets what the first left
+  unreserved, which is nothing, and is refused. The reservation holds until the step lets its
+  session go (or is released at once when none opened); from then on the record counts what the
+  step spent. A cap lowered meanwhile holds for the next step.
 
 - **The workflow.** Three nodes: one reads the request's record and the notes the agent may be
   shown, one agent (the `reviewer` role, or `memory.consolidate.agent` for this run only) answers
@@ -329,6 +364,7 @@ memory:
     agent: claude                         # optional: the agent for its reviewer role
     model: sonnet                         # optional: that agent's model
     evidenceChars: 24000                  # evidence-size limit (100,000 at most); not a spend cap
+    maxBudgetUsd: 0.25                    # optional: spend cap per request, all attempts (Claude SDK route)
 ```
 
 ## Protocol
@@ -351,3 +387,21 @@ when it touched an entry they can see: a shared entry, or one of their own perso
 another person's own entry (an add, a pin, a replacement, a forget or its purge) is not sent to
 them at all, so they do not learn that it happened or when. The daemon decides this from the
 entries' owners, which never go on the wire.
+
+### Older clients and daemons
+
+Within protocol 2, both directions keep working (docs/UPDATING.md, "Protocol compatibility
+window"):
+
+- An older client (a desktop or CLI from before 2.15) talking to a daemon with project memory on
+  never calls the memory methods. A store-wide subscription it opens is still sent
+  `memory.changed`; such a client does not know the method and drops it, and its run
+  notifications carry on. Checked with the shipped 0.8.2 desktop client against a 2.76 daemon.
+- A newer client talking to a daemon from before 2.15, or one with the flag off, finds no
+  `memory.*` in `hello.methods`. `orrery memory` then says the daemon keeps no project memory and
+  sends nothing after `hello`; the app shows no memory section and never asks for a digest.
+
+`packages/cli/test/memory-serve-e2e-1397.test.ts` runs the whole path through a real
+`orrery serve`: an entry stated with `orrery memory add` reaches the next session's prompt in
+scope (a grandchild run included), a bounded client's run gets shared entries only, and after
+`orrery memory forget` the entry is gone from the next prompt.

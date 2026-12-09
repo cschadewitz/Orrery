@@ -459,7 +459,14 @@ export function summarizeUpdate(u: acp.SessionUpdate): AgentUpdateSummary {
     case "config_option_update":
       return { kind: u.sessionUpdate, text: describeConfigOptions(u.configOptions) };
     case "usage_update":
-      return { kind: u.sessionUpdate, text: describeUsage(u) };
+      return {
+        kind: u.sessionUpdate,
+        text: describeUsage(u),
+        // Kept as a number too (#1402): memory consolidation's spend cap counts it.
+        ...(u.cost && Number.isFinite(u.cost.amount) && u.cost.amount >= 0
+          ? { cost: { amount: u.cost.amount, currency: u.cost.currency } }
+          : {}),
+      };
     case "notice":
       return { kind: u.sessionUpdate, text: u.description ? `${u.title}. ${u.description}` : u.title };
     default:

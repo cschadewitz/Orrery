@@ -179,6 +179,53 @@ describe("orrery validate", () => {
     expect(defaults.lines.join("\n")).toMatch(/error .*nowhere/);
   });
 
+  it("checks agent selectors against the config's agents with no files, as serve does (#1739)", async () => {
+    const adir = await mkdtemp(join(tmpdir(), "orrery-validate-agents-"));
+    dirs.push(adir);
+    await writeFile(
+      join(adir, "roles.yaml"),
+      [
+        "id: roles",
+        "name: Roles",
+        "start: s",
+        "nodes:",
+        "  s: { type: start }",
+        "  plan: { type: agent, agent: { role: planner }, prompt: plan it }",
+        "  done: { type: end }",
+        "edges: [{ from: s, to: plan }, { from: plan, to: done }]",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    const config = (roles: string) =>
+      [
+        "version: 1",
+        "workflows: [roles.yaml]",
+        "templates: []",
+        "hosts: [{ id: local, type: local }]",
+        `agents: [{ id: coder, hostId: local, roles: [${roles}], command: /bin/false }]`,
+        "",
+      ].join("\n");
+    await writeFile(join(adir, "orrery.config.yaml"), config(""), "utf8");
+
+    const defaults = ctx(adir, []);
+    expect(await commands.validate!.run(defaults)).toBe(1);
+    expect(defaults.lines.join("\n")).toContain(
+      'error   workflow(roles).nodes.plan.agent: agent selector {"role":"planner"} cannot be resolved',
+    );
+    expect(defaults.errs).toEqual([]);
+
+    // A named file is checked against its own selectors only, and the command says so.
+    const named = ctx(adir, ["roles.yaml"]);
+    expect(await commands.validate!.run(named)).toBe(0);
+    expect(named.errs.join("\n")).toMatch(/agent selectors were not checked/);
+
+    await writeFile(join(adir, "orrery.config.yaml"), config("planner"), "utf8");
+    const declared = ctx(adir, []);
+    expect(await commands.validate!.run(declared)).toBe(0);
+    expect(declared.lines).toEqual(["OK   roles (3 nodes, 2 edges)"]);
+  });
+
   it("prints the Mermaid graph alongside with --mermaid", async () => {
     const c = ctx(dir, ["tiny.yaml"], { mermaid: true });
     expect(await commands.validate!.run(c)).toBe(0);

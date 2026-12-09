@@ -1,12 +1,19 @@
-/** `orrery store format | carry-forward | sqlite` and the startup refusal that points to it (#566, #339, #897). */
+/** `orrery store format | carry-forward | retries | sqlite` and the startup refusal that points to it (#566, #339, #897). */
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
-import { silentLogger } from "@orrery/core";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { admissionRetryFaults, OrreryError, silentLogger } from "@orrery/core";
+import { Orchestrator } from "@orrery/engine";
 import { bootstrap } from "../src/bootstrap.js";
 import { storeCommand } from "../src/commands/store.js";
-import { readStoreFormat, STORE_FORMAT_EPOCH, switchStoreToSqlite } from "@orrery/store";
+import {
+  FileExecutionStore,
+  FileRetryClaimStore,
+  readStoreFormat,
+  STORE_FORMAT_EPOCH,
+  switchStoreToSqlite,
+} from "@orrery/store";
 import type { CommandContext } from "../src/commands/index.js";
 import { STORE_FORMAT_ROW } from "../../app/test/windows-upgrade/store-format-row.js";
 
@@ -14,6 +21,9 @@ import { STORE_FORMAT_ROW } from "../../app/test/windows-upgrade/store-format-ro
 const OLD_OPT_IN = "ORRERY_IN_PLACE_SQLITE_SWITCH";
 
 const dirs: string[] = [];
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 afterAll(async () => {
   for (const d of dirs) await rm(d, { recursive: true, force: true });
 });
@@ -46,6 +56,105 @@ describe("orrery store", () => {
     expect(STORE_FORMAT_ROW.exec(format.lines.join("\n"))?.[1]).toBe(STORE_FORMAT_EPOCH);
     // A release from before the rename, still the runner's Latest at first, prints the old label.
     expect(STORE_FORMAT_ROW.exec("this ORCA        7 (ORCA 0.8.0)")?.[1]).toBe("7"); // rename-keep: a pre-rename release's row
+  });
+
+  it("measures the admission retry journal without writing anything (#399)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "orrery-store-command-"));
+    dirs.push(dir);
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: []\ntemplates: []\n", "utf8");
+    const before = await readdir(dir);
+    const retries = ctx(dir, ["retries"]);
+    expect(await storeCommand(retries)).toBe(0);
+    expect(JSON.parse(retries.lines.join("\n"))).toMatchObject({
+      catalog: { total: 0, pending: false },
+      claims: { total: 0 },
+      quota: { maxClaimsPerWorkspace: 100_000, maxClaimsPerPrincipal: 10_000 },
+    });
+    expect(await readdir(dir)).toEqual(before);
+    for (const args of [
+      ["retries", "compact"],
+      ["retries", "reclaim", "0"],
+      ["retries", "reclaim", "5", "x", "y"],
+    ])
+      await expect(storeCommand(ctx(dir, args))).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+    const reclaim = ctx(dir, ["retries", "reclaim", "10"]);
+    if (process.platform === "win32") {
+      // A replaced pointer is not proven durable on Windows yet, so reclaim refuses there.
+      await expect(storeCommand(reclaim)).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+      return;
+    }
+    await expect(storeCommand(ctx(dir, ["retries", "reclaim", "5", "x"]))).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+    });
+    expect(await storeCommand(reclaim)).toBe(0);
+    expect(JSON.parse(reclaim.lines.join("\n"))).toEqual({
+      examined: 0,
+      removed: 0,
+      kept: 0,
+      skipped: 0,
+      remaining: false,
+    });
+  });
+
+  it("compacts finished admissions whose run ended before the cutoff (#399 part 3)", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "orrery-store-command-"));
+    dirs.push(dir);
+    await writeFile(join(dir, "orrery.config.yaml"), "version: 1\nworkflows: []\ntemplates: []\n", "utf8");
+    for (const args of [
+      ["retries", "compact", "x"],
+      ["retries", "compact", "30", "0"],
+      ["retries", "compact", "30", "5", "x", "y"],
+    ])
+      await expect(storeCommand(ctx(dir, args))).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+    if (process.platform === "win32") {
+      await expect(storeCommand(ctx(dir, ["retries", "compact", "30"]))).rejects.toMatchObject({
+        code: "NOT_SUPPORTED",
+      });
+      return;
+    }
+    // A store this Orrery has opened (format marker written), as any store with claims is.
+    await bootstrap({ cwd: dir, logger: silentLogger });
+    const storeDir = join(dir, ".orrery");
+    const journal = new FileRetryClaimStore({
+      storeDir,
+      execution: new FileExecutionStore(storeDir),
+      faults: admissionRetryFaults,
+    });
+    const ids: string[] = [];
+    for (const runId of ["run_old", "run_recent", "run_running", "run_missing"]) {
+      const value = { workflowId: "w", runId };
+      const scope = { principalId: "p", workspaceId: "w", kind: "run.admit" } as const;
+      const { record } = await journal.claim(scope, runId, value, JSON.stringify(value));
+      const bound = { ...record, phase: "bound" as const, binding: { admissionId: `adm_${runId}` } };
+      await journal.lock(record.operationId, () => journal.write(bound));
+      await journal.lock(record.operationId, () =>
+        journal.write({ ...bound, phase: "accepted", result: { state: "accepted", admissionId: "a", runId } }),
+      );
+      ids.push(record.operationId);
+    }
+    const day = 86_400_000;
+    const summaries: Record<string, { status: string; completedAt?: string }> = {
+      run_old: { status: "completed", completedAt: new Date(Date.now() - 40 * day).toISOString() },
+      run_recent: { status: "failed", completedAt: new Date(Date.now() - 2 * day).toISOString() },
+      run_running: { status: "running" },
+    };
+    vi.spyOn(Orchestrator.prototype, "getSummary").mockImplementation(async (runId: string) => {
+      const summary = summaries[runId];
+      if (!summary) throw new OrreryError("RUN_NOT_FOUND", "no such run");
+      return { id: runId, ...summary } as never;
+    });
+    const compact = ctx(dir, ["retries", "compact", "30"]);
+    expect(await storeCommand(compact)).toBe(0);
+    expect(JSON.parse(compact.lines.join("\n"))).toEqual({
+      examined: 4,
+      compacted: 1,
+      kept: 3,
+      skipped: 0,
+      remaining: false,
+    });
+    expect(await journal.read(ids[0]!)).toBeUndefined();
+    expect(await journal.tombstone(ids[0]!)).toMatchObject({ receipt: { runId: "run_old" } });
+    for (const id of ids.slice(1)) expect(await journal.read(id)).toMatchObject({ phase: "accepted" });
   });
 
   it("refuses an older store at startup until carry-forward converts it", async () => {

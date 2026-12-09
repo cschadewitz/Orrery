@@ -40,10 +40,25 @@ export type JudgeSenderFailure =
   | "malformed-utf8";
 
 export class JudgeSenderFailed extends Error {
-  constructor(readonly code: JudgeSenderFailure) {
+  /**
+   * `http-status` only: the response's status code, a whole number from 100 to 599 and nothing else of the response,
+   * so a failing provider can be told apart (a rejected key from a spent balance or a retired model) without keeping
+   * its words.
+   */
+  readonly status?: number;
+  constructor(
+    readonly code: JudgeSenderFailure,
+    status?: number,
+  ) {
     super(`judge sender failed: ${code}`);
     this.name = "JudgeSenderFailed";
+    if (code === "http-status" && httpStatus(status)) this.status = status;
   }
+}
+
+/** A status code worth keeping: a whole number from 100 to 599. */
+function httpStatus(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 100 && (value as number) <= 599;
 }
 
 /** Where the key goes: `Authorization: Bearer <key>`, or the key alone in an `x-api-key` header. */
@@ -173,12 +188,12 @@ export function createHttpsJudgeSender(options: HttpsJudgeSenderOptions): HttpsJ
     new Promise<string>((resolve, reject) => {
       let settled = false;
       let req: ClientRequest | undefined;
-      const fail = (code: JudgeSenderFailure) => {
+      const fail = (code: JudgeSenderFailure, status?: number) => {
         if (settled) return;
         settled = true;
         signal.removeEventListener("abort", onAbort);
         req?.destroy();
-        reject(new JudgeSenderFailed(code));
+        reject(new JudgeSenderFailed(code, status));
       };
       const done = (text: string) => {
         if (settled) return;
@@ -224,7 +239,7 @@ export function createHttpsJudgeSender(options: HttpsJudgeSenderOptions): HttpsJ
       }
       req.on("error", () => fail("network"));
       req.on("response", (res: IncomingMessage) => {
-        if (res.statusCode !== 200) return fail("http-status");
+        if (res.statusCode !== 200) return fail("http-status", res.statusCode);
         if (!JSON_TYPE.test(String(res.headers["content-type"] ?? ""))) return fail("content-type");
         const encoding = res.headers["content-encoding"];
         if (encoding !== undefined && encoding.toLowerCase() !== "identity") return fail("content-encoding");

@@ -169,6 +169,12 @@ export const AgentUpdateSummarySchema = z.object({
   /** What the tool came back with. Absent until the call reports a result. */
   result: ToolCallBodySchema.optional(),
   planEntries: z.array(z.object({ content: z.string(), status: z.string(), priority: z.string() })).optional(),
+  /**
+   * A `usage_update`'s cost (#1402): what the agent says its session has spent so far, an
+   * estimate. Absent on other updates, from an agent that reports none, and on logs written
+   * before v0.9.0.
+   */
+  cost: z.object({ amount: z.number().nonnegative().finite(), currency: z.string() }).optional(),
 });
 export type AgentUpdateSummary = z.infer<typeof AgentUpdateSummarySchema>;
 
@@ -356,6 +362,8 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
         .object({
           entries: z.array(z.object({ id: z.string(), revision: z.string() })),
           hash: z.string(),
+          /** The brief's size in UTF-8 bytes (#1400); absent on turns recorded before it. */
+          bytes: z.number().int().nonnegative().optional(),
         })
         .optional(),
     }),
@@ -473,7 +481,8 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
       /**
        * How the I/O is carried out: `bound` to the checked file or directory, `compatibility`
        * (a new file the strict path cannot bind; best effort, outside the guarantee), or
-       * `unbound` (a remote host, compared as written).
+       * `unbound` (a remote host: SFTP path checks, or compared as written; best effort, never
+       * proof of containment, `ownedFsIoProvesTarget`).
        */
       io: z.enum(["bound", "compatibility", "unbound"]),
       decision: z.string(),

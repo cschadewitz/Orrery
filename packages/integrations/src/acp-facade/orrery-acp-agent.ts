@@ -174,6 +174,12 @@ export class OrreryAcpAgent {
         try {
           return await this.prompt(ctx);
         } catch (error) {
+          if (isOrreryError(error, "RETRY_EXPIRED"))
+            // A compacted key (#399): the code and its fixed reason, never the receipt's ids.
+            throw acp.RequestError.internalError({
+              code: "RETRY_EXPIRED",
+              details: "This retry key was already used, and its receipt has been compacted",
+            });
           if (!isOrreryError(error, "RETRY_CONFLICT")) throw error;
           // The SDK otherwise keeps only Error.message. Preserve the domain code
           // with the shared safe reason, never the thrown message/details or key.

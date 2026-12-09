@@ -176,6 +176,44 @@ it("connects through a saved SSH profile and confirms removal on its row (#874)"
   h.dispose();
 });
 
+it("keeps the connected profile's credential from being replaced underneath, like its other changes (#1741)", async () => {
+  stubMatchMedia(1200);
+  const h = harness();
+  const r = rig();
+  const view = {
+    id: "lab",
+    name: "Lab",
+    destination: "casey@lab",
+    remotePort: 6722,
+    hasCredential: true,
+    hostKeyPinned: true,
+  };
+  const profiles = {
+    list: vi.fn(async () => [view]),
+    save: vi.fn(),
+    remove: vi.fn(),
+    importCredential: vi.fn(),
+    forgetHostKey: vi.fn(),
+    useAutomaticSignIn: vi.fn(),
+  };
+  const target = {
+    ...r.target,
+    source: "saved" as const,
+    profile: { id: "lab", name: "Lab", destination: "casey@lab" },
+  };
+  render(
+    <h.Providers>
+      <ConnectionDialog bridge={{ ...r.bridge, profiles }} target={target} close={() => {}} />
+    </h.Providers>,
+  );
+  await screen.findByText(/· connected/);
+  for (const label of ["Import credential…", "Edit", "Remove", "Forget host key"])
+    expect(screen.getByText(label).closest("button")?.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(screen.getByText("Import credential…"));
+  expect(profiles.importCredential).not.toHaveBeenCalled();
+  h.dispose();
+});
+
 it("saves a profile's sign-in settings and says when it signs in (#875)", async () => {
   stubMatchMedia(1200);
   const h = harness();
@@ -209,14 +247,16 @@ it("saves a profile's sign-in settings and says when it signs in (#875)", async 
   );
   fireEvent.click(await screen.findByText("Add profile…"));
   // The editor's inputs in order: name, server, ssh port, key, jump, jump port, daemon port,
-  // server command, workspace config, then the read-only box.
-  const inputs = [...screen.getByRole("group", { name: "New profile" }).querySelectorAll("input")];
+  // server command, workspace config; then the sign-in choice, client unless the person picks.
+  const group = screen.getByRole("group", { name: "New profile" });
+  const inputs = [...group.querySelectorAll("input")];
   const type = (index: number, value: string) => fireEvent.change(inputs[index]!, { target: { value } });
   type(0, "Lab");
   type(1, "casey@lab");
   type(7, "/opt/orrery/bin/orrery");
-  expect(inputs[9]!.type).toBe("checkbox");
-  fireEvent.click(inputs[9]!);
+  const signIn = within(group).getByLabelText<HTMLSelectElement>(/^Sign in as/);
+  expect(signIn.value).toBe("client");
+  fireEvent.change(signIn, { target: { value: "viewer" } });
   fireEvent.click(screen.getByText("Save profile"));
   await waitFor(() =>
     expect(profiles.save).toHaveBeenCalledWith({
@@ -229,6 +269,53 @@ it("saves a profile's sign-in settings and says when it signs in (#875)", async 
   // No credential yet is not a blocker: Connect signs in.
   await screen.findByText("Signs in on first connect");
   expect((screen.getAllByText("Connect")[0] as HTMLButtonElement).disabled).toBe(false);
+  h.dispose();
+});
+
+it("signs a profile in as the owner only when the person picks it, and says so (#1740)", async () => {
+  stubMatchMedia(1200);
+  const h = harness();
+  const r = rig();
+  const saved = {
+    id: "lab",
+    name: "Lab",
+    destination: "casey@lab",
+    remotePort: 6722,
+    owner: true as const,
+    hasCredential: true,
+    hostKeyPinned: true,
+  };
+  let views: (typeof saved)[] = [];
+  const profiles = {
+    list: vi.fn(async () => views),
+    save: vi.fn(async () => {
+      views = [saved];
+      return { ok: true as const, value: saved };
+    }),
+    remove: vi.fn(),
+    importCredential: vi.fn(),
+    forgetHostKey: vi.fn(),
+    useAutomaticSignIn: vi.fn(),
+  };
+  render(
+    <h.Providers>
+      <ConnectionDialog bridge={{ ...r.bridge, profiles }} target={r.target} close={() => {}} />
+    </h.Providers>,
+  );
+  fireEvent.click(await screen.findByText("Add profile…"));
+  const group = screen.getByRole("group", { name: "New profile" });
+  const inputs = [...group.querySelectorAll("input")];
+  fireEvent.change(inputs[0]!, { target: { value: "Lab" } });
+  fireEvent.change(inputs[1]!, { target: { value: "casey@lab" } });
+  fireEvent.change(within(group).getByLabelText(/^Sign in as/), { target: { value: "owner" } });
+  fireEvent.click(screen.getByText("Save profile"));
+  await waitFor(() =>
+    expect(profiles.save).toHaveBeenCalledWith({ name: "Lab", destination: "casey@lab", owner: true }),
+  );
+  await screen.findByText("Signed in as owner");
+  // Editing it shows the choice it was saved with.
+  fireEvent.click(screen.getByText("Edit"));
+  expect(screen.getByLabelText<HTMLSelectElement>(/^Sign in as/).value).toBe("owner");
   h.dispose();
 });
 

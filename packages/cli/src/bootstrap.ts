@@ -84,6 +84,7 @@ import {
   type HostIpcInventory,
   type OpenSessionOptions,
   type ProtectedPaths,
+  offeredOrreryMemoryTools,
 } from "@orrery/agents";
 import {
   consoleLogger,
@@ -745,6 +746,7 @@ export function makeSessionFactory(
       workspaceCwd: options.cwd,
       additionalDirectories: options.additionalDirectories,
       protectedPaths,
+      memoryTools: offeredOrreryMemoryTools(options.localMcpServers),
       contextDir,
       runtime: hook.runtime,
       script: hook.script,
@@ -763,6 +765,12 @@ export function makeSessionFactory(
       // only with this set; the hooks the agent starts inherit it from the agent.
       runtimeEnv: process.versions["electron"] !== undefined ? { ELECTRON_RUN_AS_NODE: "1" } : undefined,
     });
+    // Orrery's own memory tools (#1398, #1401) in the model's tool list from the start: Claude Code
+    // otherwise defers MCP tools behind its ToolSearch tool, a call Orrery's default policy would
+    // ask a person about before the model could even see what the memory tools take.
+    const memoryToolsEnv: Record<string, string> = offeredOrreryMemoryTools(options.localMcpServers).length
+      ? { ENABLE_TOOL_SEARCH: "false" }
+      : {};
     let hookEnv: Record<string, string>;
     try {
       ({ env: hookEnv } = await installed.prepare());
@@ -784,7 +792,7 @@ export function makeSessionFactory(
     try {
       session = await guarded({
         ...bound,
-        env: { ...(bound.env ?? {}), ...hookEnv },
+        env: { ...(bound.env ?? {}), ...hookEnv, ...memoryToolsEnv },
         sessionMeta: modePin.sessionMeta(
           memoryMeta(
             claudeCodeSessionMeta(options.agent.id, options.agent.claudeCode, protectedPaths, installed.sessionMeta),
