@@ -187,7 +187,7 @@ describe("the record", () => {
       "@agentclientprotocol/claude-agent-acp@0.109.1",
       "@agentclientprotocol/codex-acp@2.9.0",
       // The Claude Agent SDK route, run by claude-sdk-acceptance.yml (#1585).
-      "@anthropic-ai/claude-agent-sdk@0.3.332",
+      "@anthropic-ai/claude-agent-sdk@0.3.337",
     ]);
   });
 });

@@ -250,12 +250,12 @@ jobs:
 
       - name: Lint
         if: needs.changes.outputs.code != 'false'
-        # Typed lint builds one TypeScript program for the whole repository. 4608 MB is the live
-        # heap after a full collection (about 3.9 GB with the Claude Agent SDK and Codex
-        # app-server routes in, #1132) plus about 700 MB of headroom; measure the next bump
-        # against that.
+        # Typed lint builds one TypeScript program for the whole repository. Single-threaded (a
+        # GitHub-hosted runner, where ESLINT_CONCURRENCY is unset) it outgrew 4608 MB in December
+        # 2026: the heap reached about 4.4 GB and V8 aborted. At 6144 MB a single-threaded run
+        # peaks at about 5.5 GiB RSS; measure the next bump against that.
         env:
-          NODE_OPTIONS: --max-old-space-size=4608
+          NODE_OPTIONS: --max-old-space-size=6144
         run: pnpm run lint
 
       - name: Check ordinary documentation

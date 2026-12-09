@@ -77,6 +77,31 @@ export function windowsLock(workspace: WindowsDirectory): { retain(): void; rele
     },
   };
 }
+/**
+ * Windows' boot counter (`BootId`, increased on every start) and this installation's
+ * `MachineGuid`, both read with the registry API by the first-run addon: no child process, no
+ * search path. Throws when either cannot be read. File locks use it to tell a holder from an
+ * earlier start of this machine (#947).
+ */
+export function windowsStart(): { bootCount: number; machine: string } {
+  const backend = native();
+  const bootCount = z
+    .number()
+    .int()
+    .nonnegative()
+    .parse(backend.call("bootcount", "", null));
+  const machine = z
+    .string()
+    .uuid()
+    .parse(
+      z
+        .string()
+        .parse(backend.call("host", "", null))
+        .toLowerCase(),
+    );
+  if (/^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(machine)) throw new Error("Windows first-run host unavailable");
+  return { bootCount, machine };
+}
 export function windowsBoot(): { bootId: string; machine: string } {
   const clock: unknown = createRequire(import.meta.url)(addonPath("diagnostics_clock"));
   if (

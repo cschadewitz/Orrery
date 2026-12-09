@@ -105,7 +105,7 @@ afterEach(async () => {
 
 /**
  * A stand-in provider. `answer(request)` returns `{ status?, headers?, body, breakAfter? }`
- * (JSON), `{ stream: [events], pauseMs?, breakAfter? }` for server-sent events, or
+ * (JSON), `{ stream: [events], pause?, breakAfter? }` for server-sent events, or
  * `{ hangUp: true }` to take the request and never answer. `seen` is every request that
  * reached it. Like a provider, a successful answer on a billed path is a finished one unless
  * the answer says otherwise: a message with the model that was asked for and the reason it
@@ -135,7 +135,7 @@ async function provider(answer = () => ({ body: { usage: USAGE } })) {
       const text = sse(events);
       const half = Math.floor(text.length / 2);
       res.write(text.slice(0, half));
-      await delay(given.pauseMs ?? 0);
+      await (given.pause ?? delay(0));
       if (given.breakAfter) return res.destroy();
       return res.end(text.slice(half));
     }
@@ -788,6 +788,8 @@ describe("memory benchmark: the provider proxy", () => {
       let now = 0;
       let most = 0;
       let highest = 0;
+      let release;
+      const gate = new Promise((go) => (release = go));
       const look = () => {
         const { spentMicroUsd, reservedMicroUsd } = made.proxy.state();
         highest = Math.max(highest, spentMicroUsd + reservedMicroUsd);
@@ -795,7 +797,7 @@ describe("memory benchmark: the provider proxy", () => {
       const upstream = await provider(async () => {
         most = Math.max(most, ++now);
         look();
-        await delay(40);
+        await gate;
         look();
         now--;
         return { body: { usage } };
@@ -805,6 +807,7 @@ describe("memory benchmark: the provider proxy", () => {
       const proxy = (made.proxy = await proxyFor(upstream, { ceilingMicroUsd }));
       const calls = Array.from({ length: 8 }, () => call(proxy));
       await until(() => proxy.state().waiting === 5 && now === 3);
+      release();
       const got = (await Promise.all(calls)).map((response) => response.status);
       look();
       expect(most).toBe(3);
@@ -1017,8 +1020,10 @@ describe("memory benchmark: the provider proxy", () => {
   });
 
   it("reads an answer to its end and counts it when the caller has gone", async () => {
-    const upstream = await provider(() => ({
-      pauseMs: 150,
+    let release;
+    const held = new Promise((go) => (release = go));
+    const upstream = await provider((_, nth) => ({
+      pause: nth === 2 ? held : undefined,
       stream: [
         { type: "message_start", message: { usage: { input_tokens: 1_000, output_tokens: 1 } } },
         { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 100 } },
@@ -1032,6 +1037,7 @@ describe("memory benchmark: the provider proxy", () => {
     await until(() => upstream.seen.length === 2);
     gone.abort();
     expect(await reader).toBeNull();
+    release();
     await until(() => proxy.state().answered === 2);
     expect(proxy.state()).toMatchObject({
       forwarded: 2,
