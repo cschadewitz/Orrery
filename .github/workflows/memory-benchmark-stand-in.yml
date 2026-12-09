@@ -249,10 +249,10 @@ jobs:
       # provider this job has a proxy for.
       #
       # A task none of whose checks runs the work and one whose checks do, with one seed, in
-      # the one configuration the plan runs today under both baseline arms: 4 runs. The
+      # the one configuration the plan runs today under its four arms: 8 runs. The
       # harness's log holds what the agents' side said, so it goes to a file, and the step
       # prints its own words and checked numbers only. The command is given the times the
-      # scheduled job gives it (`--stop-after-minutes`, `--request-timeout-ms`), which these 4
+      # scheduled job gives it (`--stop-after-minutes`, `--request-timeout-ms`), which these 8
       # runs come nowhere near: it shows that the command takes the options, and no more.
       - name: Run the benchmark with a real agent answered through the proxy
         shell: bash
@@ -272,7 +272,7 @@ jobs:
             --job "$RUNNER_TEMP/job.json" \
             -- node tools/benchmarks/memory/run.js --job "$RUNNER_TEMP/job.json" \
             --task smoke,preference-changelog --configuration "$configurations" --arm "$arms" \
-            --stop-after-minutes 165 --request-timeout-ms 1800000 \
+            --stop-after-minutes 225 --request-timeout-ms 900000 \
             --agents "$ORRERY_MEMORY_BENCH_AGENTS" \
             --proxy "anthropic=$d/anthropic.sock,$RUNNER_TEMP/proxy-anthropic.json" \
             --sandbox '{state}' --sandbox-account orrery-bench --work-account orrery-work --scratch '{scratch}' \
@@ -281,8 +281,8 @@ jobs:
           jq --exit-status -f tools/benchmarks/memory/sandbox/outside-ran.jq \
             "$RUNNER_TEMP/run.json" > /dev/null 2>&1 || { echo "the harness did not run to a good end outside a sandbox that was as described"; exit 1; }
           counts='[(.runs | length), ([.runs[] | select(.status == "complete")] | length)]'
-          jq --exit-status "($counts | all(type == \"number\")) and ($counts | .[0] == 4 and .[1] == 4)" \
-            "$RUNNER_TEMP/run-report.json" > /dev/null 2>&1 || { echo "not every one of the 4 runs completed"; exit 1; }
+          jq --exit-status "($counts | all(type == \"number\")) and ($counts | .[0] == 8 and .[1] == 8)" \
+            "$RUNNER_TEMP/run-report.json" > /dev/null 2>&1 || { echo "not every one of the 8 runs completed"; exit 1; }
           jq --raw-output "$counts | \"\(.[1]) of \(.[0]) runs completed\"" "$RUNNER_TEMP/run-report.json"
           exit "$ran"
 

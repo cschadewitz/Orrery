@@ -7,8 +7,8 @@ where a person started it, and not yet by its schedule. Whether a key is set is 
 environment's to say and is not written in this repository; with none set a run of it is NOT
 RUN. On pull requests its way is taken with a canary and a stand-in provider in place of a key
 and a provider. Every row of a job's evidence is judged, so a report can count for the gate.
-The gate does not pass: its history holds no run the schedule started, Orrery's own arms are
-not in the scheduled job yet (#1400), and the gate file's spread is not recorded.**
+The gate does not pass: its history holds no run the schedule started with Orrery's own arms,
+which are in the scheduled job since #1400, and the gate file's spread is not recorded.**
 
 The scheduled benchmark (#1392) runs Claude Code and Codex against hosted models, so two
 provider keys have to exist somewhere in a run. Today nothing in a run holds one, and the
@@ -796,7 +796,9 @@ take the place of one the schedule started and that the gate's history counts.
   which no command it starts is given. A proxy is then started with its own key in its
   environment, for that one command, and without the other's (claim 6). A key is no argument
   and is in no file, and what a proxy prints goes nowhere. No proxy is started without the
-  spend ceiling (the environment's variable `ORRERY_MEMORY_BENCH_CEILING_MICRO_USD`), for a
+  spend ceiling (the environment's variable `ORRERY_MEMORY_BENCH_CEILING_MICRO_USD`, the job's
+  total, shared in equal whole millionths between the proxies that are started, and none started
+  where a share would be nothing), for a
   provider no configuration could be run with (`plan.js --every-provider`, asked in the step
   before), or for a provider whose key is not set.
 - **What runs** is `plan.js`'s to say, from the providers a proxy was started for. Where the
@@ -805,12 +807,12 @@ take the place of one the schedule started and that the gate's history counts.
   tasks, arms, seeds and providers by `plan.js --of ... --job ... --say`, and is given a
   proxy's socket file and state file for each provider, and no key.
 - **The time the run is given.** The run step has a limit of 300 minutes, under the job's 345,
-  and a step that is cut off leaves no report. So the command stops starting runs after 165
+  and a step that is cut off leaves no report. So the command stops starting runs after 225
   minutes (`--stop-after-minutes`): a run whose turn comes later is not started and is in the
   report by name as a run that did not complete. That is not a time by which the report is
   written. A run that was started is let finish: it can take the whole time of each of its
-  requests (`--request-timeout-ms`, 30 minutes, which the step says itself) and then its
-  cleanup, and the report is written after it. The 135 minutes between the two limits are
+  requests (`--request-timeout-ms`, 15 minutes, which the step says itself) and then its
+  cleanup, and the report is written after it. The 75 minutes between the two limits are
   that: 4 requests, the most a task has, and 15 minutes for what a run does outside its
   requests and for the report. The test holds the three numbers to each other and to the
   tasks, so a task with a request more moves the time. It is room and no promise: a run that
@@ -1404,7 +1406,9 @@ Environment `memory-benchmark`: deployment branches `main` only, no required rev
 to be there, with that rule, before the workflow is on `main`: GitHub makes an environment
 that a job names and that is not there, and makes it with no rule. Its variable
 `ORRERY_MEMORY_BENCH_CEILING_MICRO_USD` is the spend ceiling, in millionths of a dollar, for
-each provider and each run; without it no proxy is started.
+the whole job: it is shared in equal parts between the proxies the job starts, so what they
+spend and hold in reservations together never passes it (a smoke run starts one proxy, with the
+lower of this and $15). Without it no proxy is started.
 Secrets `ORRERY_MEMORY_BENCH_ANTHROPIC_API_KEY` and `ORRERY_MEMORY_BENCH_OPENAI_API_KEY`, each a key
 made for this benchmark alone: for Anthropic, in a workspace of its own with a spend limit set.
 That workspace has to allow global inference: the proxy asks for it in every call, and "If a
