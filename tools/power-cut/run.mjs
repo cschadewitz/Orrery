@@ -21,6 +21,12 @@
  *
  * Writes report.json and summary.md into <work>; exits non-zero on any failed state, or when the
  * states replayed missed a phase of the carryover (the harness then proved too little).
+ *
+ * `--payload judge-budget` runs the plain-rule judge's Windows budget ledger (#701) through the same three boots
+ * instead (packages/daemon/native-probe/judge-budget-power-cut-probe.ts): prepare initializes a budget on the data
+ * disk, the workload reserves judge calls and prints each acknowledgement, which the host marks in the write log as
+ * it arrives (so it needs dm-log-writes), and verify gets, per state, how many acknowledgements came before its cut.
+ * Every one must still be counted, or the ledger must refuse (tools/power-cut/judge-receipt.mjs).
  */
 import {
   closeSync,
@@ -37,6 +43,7 @@ import {
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { applyEntries, chooseStates, readLog } from "./write-log.mjs";
+import { ackedBefore, judgeReceipt } from "./judge-receipt.mjs";
 import { lockReceipt } from "./receipt.mjs";
 import { log, run, sshClient, startVm } from "./vm.mjs";
 
@@ -49,6 +56,10 @@ const { values } = parseArgs({
     seed: { type: "string" },
     "max-flush-points": { type: "string", default: "400" },
     logger: { type: "string", default: "auto" },
+    // What the guest runs: the store carryover (#947) or the judge budget ledger (#701).
+    payload: { type: "string", default: "carryover" },
+    // judge-budget only: how many reservations the workload acknowledges.
+    reservations: { type: "string", default: "24" },
     // Stop replaying after this many minutes, so the report still uploads inside the job limit.
     // A run that stops early fails: it proved less than it chose to.
     "budget-minutes": { type: "string", default: "100" },
@@ -56,6 +67,10 @@ const { values } = parseArgs({
 });
 if (!values.image || !values.probe || !values.work)
   throw new Error("usage: run.mjs --image <dir> --probe <dir> --work <dir>");
+const PAYLOADS = { carryover: "power-cut.mjs", "judge-budget": "judge-budget-power-cut.mjs" };
+const payload = values.payload;
+if (!Object.hasOwn(PAYLOADS, payload)) throw new Error(`--payload must be one of ${Object.keys(PAYLOADS).join(", ")}`);
+const judge = payload === "judge-budget";
 const work = resolve(values.work);
 mkdirSync(work, { recursive: true });
 const key = join(values.image, "id_ed25519");
@@ -63,6 +78,7 @@ const seed = Number(values.seed ?? Math.floor(Math.random() * 2 ** 31));
 const DATA_BYTES = 1 << 30;
 const LOG_BYTES = 16 * 2 ** 30;
 const report = {
+  payload,
   seed,
   startedAt: new Date().toISOString(),
   image: JSON.parse(readFileSync(join(values.image, "image.json"), "utf8")),
@@ -80,7 +96,7 @@ const rawDisk = (path) => ({
 const ssh = sshClient({ key });
 const GUEST_EXPECTED = `"$env:USERPROFILE\\power-cut-expected.json"`;
 const probe = (args) =>
-  `& C:\\orrery\\probe\\bin\\node.exe C:\\orrery\\probe\\bin\\power-cut.mjs ${args}; exit $LASTEXITCODE`;
+  `& C:\\orrery\\probe\\bin\\node.exe C:\\orrery\\probe\\bin\\${PAYLOADS[payload]} ${args}; exit $LASTEXITCODE`;
 const lastJson = (text) =>
   JSON.parse(
     text
@@ -146,6 +162,9 @@ writeFileSync(writeLog, "");
 run("truncate", ["-s", String(LOG_BYTES), writeLog]);
 const dmAvailable = () => run("sudo", ["modprobe", "dm-log-writes"], { allowFailure: true }).status === 0;
 const logger = values.logger === "auto" ? (dmAvailable() ? "dm" : "qemu") : values.logger;
+// The judge payload places each acknowledgement in the write log with a mark, which only dm-log-writes takes.
+if (judge && logger !== "dm")
+  throw new Error("the judge-budget payload needs dm-log-writes (marks per acknowledgement)");
 report.logger = logger;
 log(`logging writes with ${logger === "dm" ? "Linux dm-log-writes" : "QEMU blklogwrites"}`);
 let loops = [];
@@ -180,7 +199,15 @@ if (logger === "dm") {
 try {
   await boot("workload", blockdev, async () => {
     mark("workload-start");
-    const done = await ssh.ps("orrery", probe(`workload ${GUEST_EXPECTED}`));
+    const done = judge
+      ? await ssh.ps("orrery", probe(`workload ${GUEST_EXPECTED} ${Number(values.reservations)}`), {
+          // Mark each acknowledgement as the host sees it: every write before the mark was made before it was seen.
+          onLine: (line) => {
+            const ack = /^\{"ack":(\d+)\}$/.exec(line.trim());
+            if (ack) mark(`ack-${ack[1]}`);
+          },
+        })
+      : await ssh.ps("orrery", probe(`workload ${GUEST_EXPECTED}`));
     mark("workload-end");
     report.workload = lastJson(done.stdout);
     log("workload", done.stdout.trim(), done.stderr.trim());
@@ -272,7 +299,8 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
     if (mounted.status !== 0)
       result = { failures: [`the data volume did not mount: ${mounted.stdout} ${mounted.stderr}`] };
     else {
-      const checked = await ssh.ps("orrery", probe(`verify ${GUEST_EXPECTED}`), { timeout: 180_000 });
+      const args = judge ? `verify ${GUEST_EXPECTED} ${ackedBefore(marks, state.base)}` : `verify ${GUEST_EXPECTED}`;
+      const checked = await ssh.ps("orrery", probe(args), { timeout: 180_000 });
       result = lastJson(checked.stdout) ?? {
         failures: [`no result (exit ${checked.status}): ${checked.stdout} ${checked.stderr}`],
       };
@@ -309,7 +337,7 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
       );
   }
   // The empty-directory case on purpose, on the last state (rare in a replay): must be refused.
-  if (vm.running()) {
+  if (vm.running() && !judge) {
     const checked = await ssh.ps("orrery", probe(`empty-lock ${GUEST_EXPECTED}`), { timeout: 180_000 });
     report.emptyLock = {
       ...(lastJson(checked.stdout) ?? {
@@ -323,6 +351,11 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
 });
 closeSync(logFd);
 closeSync(currentFd);
+
+if (judge) {
+  finishJudge();
+  process.exit(process.exitCode ?? 0);
+}
 
 // Coverage: the states must reach into every phase of the carryover, or the run proves too little.
 const count = (predicate) => results.filter(predicate).length;
@@ -394,3 +427,45 @@ if (failed.length || missing.length || report.incomplete || emptyLockFailed || e
 if (!existsSync(join(work, "report.json")) || statSync(join(work, "report.json")).size === 0) process.exitCode = 1;
 // Nothing else should keep the process alive; make sure of it.
 process.exit(process.exitCode ?? 0);
+
+/** The judge payload's report: its receipt instead of the carryover's coverage. */
+function finishJudge() {
+  const receipt = judgeReceipt(results, report.workload);
+  const failed = results.filter((r) => r.failures?.length);
+  const outcomes = {};
+  for (const r of results) outcomes[r.outcome ?? "none"] = (outcomes[r.outcome ?? "none"] ?? 0) + 1;
+  Object.assign(report, {
+    finishedAt: new Date().toISOString(),
+    outcomes,
+    failed: failed.length,
+    receipt,
+    results,
+  });
+  save();
+  const lines = [
+    "## Windows power-cut test: judge budget ledger (#701)",
+    "",
+    `Image: ${report.image.product} ${report.image.installation} ${report.image.build}. Writes logged by Linux dm-log-writes: ${report.log.entries} entries, ${report.log.flushes} flushes, ${report.log.fua} FUA. Seed ${seed}.`,
+    "",
+    `The workload acknowledged **${receipt.workloadAcked ?? "?"}** reservations. **${results.length} disk states verified, ${failed.length} failed.**`,
+    "",
+    "| Next start | States |",
+    "| --- | --- |",
+    ...Object.entries(outcomes).map(([name, n]) => `| ${name} | ${n} |`),
+    "",
+    `- Counted a new reservation on top of every acknowledged one: ${receipt.counted} states (${receipt.countedAfterAcks} after at least one acknowledgement; the last state saw ${receipt.maxAcked}).`,
+    `- Cut between the budget's commit and its anchor's, then counted: ${receipt.inFlight} states.`,
+    `- Budget lock left by the cut, refused until removed, then counted: ${receipt.lockRecovered.length} states.`,
+    `- Refused (safe): ${receipt.refused.length} states${receipt.refused.length ? ` (${receipt.refused.map((r) => `${r.state} ${r.outcome} after ${r.acked}`).join("; ")})` : ""}.`,
+    "",
+    ...(receipt.missing.length ? [`**Not reached:** ${receipt.missing.join("; ")}.`, ""] : []),
+    ...(receipt.unproved.length ? [`**No proof from:** ${receipt.unproved.slice(0, 20).join(", ")}.`, ""] : []),
+    ...(report.incomplete ? [`**Incomplete:** ${report.incomplete}.`, ""] : []),
+    ...failed.slice(0, 20).map((r) => `- FAIL \`${r.state}\`: ${r.failures.join("; ")}`),
+  ];
+  writeFileSync(join(work, "summary.md"), lines.join("\n") + "\n");
+  if (process.env.GITHUB_STEP_SUMMARY)
+    writeFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n", { flag: "a" });
+  process.stdout.write(lines.join("\n") + "\n");
+  if (failed.length || receipt.missing.length || receipt.unproved.length || report.incomplete) process.exitCode = 1;
+}
