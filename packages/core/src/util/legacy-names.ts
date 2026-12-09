@@ -26,6 +26,11 @@ function warnOnce(key: string, message: string, warn: (message: string) => void)
   warn(message);
 }
 
+/** Warn once per process for `key` about an old name still being read (until 0.10). */
+export function warnLegacyName(key: string, message: string, warn: (message: string) => void = stderrWarn): void {
+  warnOnce(key, message, warn);
+}
+
 /** Forget which warnings were given, so a test can see them again. */
 export function resetLegacyNameWarnings(): void {
   warned.clear();
