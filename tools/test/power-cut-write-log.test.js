@@ -107,6 +107,18 @@ it("thins flush points beyond the cap but keeps those between the focus marks", 
   expect(states.length).toBeLessThanOrEqual(8 + 1);
 });
 
+it("always keeps the last point, even when the focus fills the cap", () => {
+  const many = [{ mark: "a", flags: MARK }];
+  for (let i = 0; i < 10; i++) many.push({ sector: i, fill: i }, { flags: FLUSH });
+  many.push({ mark: "b", flags: MARK });
+  for (let i = 10; i < 20; i++) many.push({ sector: i, fill: i }, { flags: FLUSH });
+  const { entries } = readLog(makeLog(many));
+  const last = entries.filter((e) => e.flags & FLUSH).at(-1).index;
+  const states = chooseStates(entries, { cuts: 0, maxFlushPoints: 10, focus: ["a", "b"] });
+  expect(states.map((s) => s.base)).toContain(last);
+  expect(states.filter((s) => s.base > entries.find((e) => e.mark === "b").index)).toHaveLength(1);
+});
+
 it("cuts the windows that carry bulk data more often", () => {
   // Ten small windows of two one-sector writes, and one window of two 64-sector writes (an archive).
   const log = [];

@@ -284,9 +284,9 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
       { timeout: 120_000 },
     );
   const deadline = Date.now() + Number(values["budget-minutes"]) * 60_000;
-  // The end of the log is always verified, even when the budget runs out first: states go in order of `base`, so
+  // The last flush point (the whole log) is always verified, even when the budget runs out first: states go in order of `base`, so
   // the replay skips ahead to it rather than stopping (the run still counts as incomplete).
-  const end = states.findIndex((st) => st.name === "end");
+  const end = states.findLastIndex((st) => st.extra.length === 0); // The last flush point: the whole log.
   for (const [i, state] of states.entries()) {
     if (!vm.running()) throw new Error("the verify VM stopped");
     if (Date.now() > deadline && !report.incomplete) {
