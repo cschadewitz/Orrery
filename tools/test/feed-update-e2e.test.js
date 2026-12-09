@@ -58,7 +58,17 @@ it("updates every architecture the feed serves, arm64 on a native arm64 runner (
     // Automatic updates (#566) on x64, one install path per job.
     { arch: "x64", runner: "windows-latest", mode: "automatic-idle" },
     { arch: "x64", runner: "windows-latest", mode: "automatic-close" },
+    // The update supervisor (#995) over the real NSIS installer, no app and no feed.
+    { arch: "x64", runner: "windows-latest", mode: "supervised" },
+    { arch: "arm64", runner: "windows-11-arm", mode: "supervised" },
+    // The application handoff (#995) on the installed app with the flag on: signed, and refused.
+    { arch: "x64", runner: "windows-latest", mode: "handoff" },
+    { arch: "x64", runner: "windows-latest", mode: "handoff-refused" },
   ]);
+  // Every architecture the feed serves is supervised too (#995).
+  expect(include.filter((entry) => entry.mode === "supervised").map((entry) => entry.arch)).toEqual(SERVED_ARCHES);
+  expect(named("Update N to N+1 through the local feed").if).toBe("matrix.mode != 'supervised'");
+  expect(named("Update N to N+1 through the update supervisor").if).toBe("matrix.mode == 'supervised'");
   const manual = include.filter((entry) => entry.mode === "manual");
   expect(manual.map((entry) => entry.arch)).toEqual(SERVED_ARCHES);
   expect(named("Update N to N+1 through the local feed").env.ORRERY_UPDATE_MODE).toBe("${{ matrix.mode }}");
@@ -68,4 +78,16 @@ it("updates every architecture the feed serves, arm64 on a native arm64 runner (
   expect(named("Package N and N+1").run).toContain('-c.publish.channel="latest-$ARCH"');
   expect(named("Lay out the local feed").run).toContain('"$dir/latest-$ARCH.yml"');
   expect(steps.map((step) => step.run ?? "").join("\n")).not.toMatch(/win-x64\.exe|latest-x64/);
+});
+
+it("signs only the handoff job, with a throwaway certificate it trusts itself (#995)", () => {
+  const signer = named("Make a throwaway code-signing certificate");
+  expect(signer.if).toBe("matrix.mode == 'handoff'");
+  expect(steps.indexOf(signer)).toBeLessThan(steps.indexOf(named("Package N and N+1")));
+  expect(signer.run).toContain("New-SelfSignedCertificate -Type CodeSigningCert");
+  expect(signer.run).toContain("certutil -f -addstore Root");
+  const pack = named("Package N and N+1").run;
+  expect(pack).toContain('if [ -n "${UPDATE_TEST_SIGNER:-}" ]; then');
+  expect(pack).toContain('-c.win.signtoolOptions.publisherName="$UPDATE_TEST_SIGNER"');
+  expect(pack).toContain("-c.forceCodeSigning=true");
 });

@@ -1,0 +1,1 @@
+- **app:** **Import credential…** is disabled on the SSH profile the app is connected to, with the same "Connect to another daemon first" reason as Edit and Remove, and an import the profile would refuse is now refused before the file picker opens instead of silently after a file is picked.

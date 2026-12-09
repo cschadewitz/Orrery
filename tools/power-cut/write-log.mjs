@@ -105,8 +105,11 @@ export function random(seed) {
  *   entry index, as the kept block numbers). Every other
  *   cut picks its window by the bytes written in it rather than uniformly, so the few windows
  *   that carry a file's bulk data (the carryover's archive) are cut more than once.
+ * - For the `bulkWindows` windows with the most data: every write kept but the largest, which is
+ *   torn (its first half of blocks, and a random half): a file whose metadata is durable while
+ *   its data is not all there.
  */
-export function chooseStates(entries, { cuts = 64, seed = 1, maxFlushPoints = 400, focus } = {}) {
+export function chooseStates(entries, { cuts = 64, seed = 1, maxFlushPoints = 400, focus, bulkWindows = 2 } = {}) {
   const flushes = entries.filter((e) => e.flags & FLUSH).map((e) => e.index);
   const inFocus = (() => {
     if (!focus) return () => true;
@@ -173,6 +176,26 @@ export function chooseStates(entries, { cuts = 64, seed = 1, maxFlushPoints = 40
       extra,
       ...(tornCount ? { torn } : {}),
     });
+  }
+  // The torn-file case on purpose: in the windows that carry the most data, every write kept
+  // except the largest one, of which only some blocks arrived (the file's metadata durable, its
+  // data not all there). Random cuts rarely keep every small write of such a window at once.
+  const bulky = [...windows].sort((a, b) => b.bytes - a.bytes).slice(0, bulkWindows);
+  for (const window of bulky) {
+    const largest = window.open.filter(tearable).sort((a, b) => b.sectors - a.sectors)[0];
+    if (!largest) continue;
+    const blocks = Math.ceil(largest.sectors / BLOCK);
+    const variants = [
+      Array.from({ length: Math.floor(blocks / 2) }, (_, b) => b), // its first half
+      Array.from({ length: blocks }, (_, b) => b).filter(() => next() < 0.5), // a random half
+    ];
+    for (const [v, kept] of variants.entries())
+      states.push({
+        name: `torn@${window.from}..${window.to}:${largest.index}${v ? "r" : "h"}`,
+        base: window.from,
+        extra: window.open.map((e) => e.index),
+        torn: { [largest.index]: kept },
+      });
   }
   return states.sort((a, b) => a.base - b.base || a.extra.length - b.extra.length);
 }

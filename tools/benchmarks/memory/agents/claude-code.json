@@ -39,6 +39,12 @@
       "summary": "Claude Code as it ships: auto memory on, kept per project under the home directory with its MEMORY.md loaded into every new session, and instruction files (CLAUDE.md) loaded.",
       "features": ["auto-memory", "instruction-files"],
       "files": [".claude/projects/*/memory"]
+    },
+    "orrery": {
+      "summary": "Orrery's memory tools (memory_search, memory_mark, memory_propose) reach Claude Code only through Orrery's own tool hook, so the Orrery arms run it with nativeToolHook: experimental.",
+      "agent": {
+        "nativeToolHook": "experimental"
+      }
     }
   }
 }

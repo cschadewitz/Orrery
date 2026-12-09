@@ -72,6 +72,8 @@ const METHODS = [
   "inputs.revise",
   "workflows.get",
 ];
+/** The memory methods an arm with Orrery's memory needs as well (#1397). */
+const MEMORY_METHODS = ["memory.add", "memory.list"];
 const GATE = "accept";
 const DEFAULT_MAX_CORRECTIONS = 2;
 const DEFAULT_REQUEST_TIMEOUT_MS = 30 * 60_000;
@@ -173,6 +175,8 @@ function emptyRequest(request, index) {
     modelCalls: 0,
     turns: 0,
     briefBytes: 0,
+    // How many notes the person told Orrery's memory as they made the request (#1400).
+    remembered: 0,
     // Not measured yet: a price for the model's calls (#1392).
     costMicroUsd: null,
     // A request with canaries it must not see is a leak probe, and one that has not run has
@@ -182,7 +186,9 @@ function emptyRequest(request, index) {
     leakFindings: [],
     replayed: 0,
     staleErrors: 0,
-    volatile: { wallMs: 0, runId: null, requestId: null },
+    // What Orrery's memory gave each of the request's turns: the size of the brief and the ids
+    // of its entries, which are new in every run.
+    volatile: { wallMs: 0, runId: null, requestId: null, briefs: [] },
   };
 }
 
@@ -449,7 +455,7 @@ export async function runOne({
       workflow: { id: configuration.workflow, version: null },
       roles: { ...configuration.roles },
     },
-    arm: { id: arm.id, carries: [...arm.carries], agents: {} },
+    arm: { id: arm.id, carries: [...arm.carries], phases: [...arm.phases], agents: {} },
     seed,
     orrery: {
       commit: text(orrery.commit),
@@ -645,6 +651,8 @@ export async function runOne({
     for (const id of agentIds) run.arm.agents[id] = armed.agents[id]?.record ?? {};
 
     const configFor = (site) => ({
+      // What the arm sets for the whole workspace first, so that nothing below can be replaced by it.
+      ...(armed.config ?? {}),
       version: 1,
       storeDir: ".orrery",
       agents: agentIds.map((id) => {
@@ -665,6 +673,7 @@ export async function runOne({
           args: (definition.args ?? []).map((arg) => fill(arg, placeholders, where)),
           env: { ...env, HOME: agentHome(id) },
           ...(definition.permissions ? { permissions: definition.permissions } : {}),
+          ...(armed.agents[id]?.settings ?? {}),
           roles: Object.entries(configuration.roles)
             .filter(([, agentId]) => agentId === id)
             .map(([role]) => role),
@@ -697,7 +706,7 @@ export async function runOne({
       site.daemon = await start.daemon({
         command: orrery.command,
         cwd: site.orreryDir,
-        env: environment(side, { HOME: daemonHome }),
+        env: environment(side, { ...(armed.daemon?.env ?? {}), HOME: daemonHome }),
         log: verbose ? (line) => log(`orrery (${site.name}): ${line}`) : undefined,
         side,
       });
@@ -707,7 +716,9 @@ export async function runOne({
         client: "orrery-memory-benchmark/1",
         protocol: { major: 2, minor: 0 },
       });
-      const absent = METHODS.filter((method) => !hello.methods?.includes(method));
+      // An arm with Orrery's memory needs a daemon that keeps it: one whose flag is on.
+      const needed = arm.phases.length ? [...METHODS, ...MEMORY_METHODS] : METHODS;
+      const absent = needed.filter((method) => !hello.methods?.includes(method));
       if (absent.length) throw new RunFailure("setup", `this Orrery daemon does not offer ${absent.join(", ")}`);
       if (site !== firstSite) continue;
       run.orrery.version = text(hello.orreryVersion);
@@ -726,6 +737,18 @@ export async function runOne({
       const call = site.callers[request.as];
       const requestStarted = performance.now();
       if (index > 0) await arm.betweenRequests(armContext);
+      // What the person tells Orrery's memory as they make the request, before it is made. An arm
+      // without Orrery's memory has nowhere to tell it: the request's body says it all the same.
+      if (arm.remember && request.remember.length) {
+        try {
+          await arm.remember(armContext, { call, notes: request.remember });
+        } catch (error) {
+          entry.status = "error";
+          fail("request-error", `the person's note could not be told to Orrery: ${error.message}`, request.id);
+          break;
+        }
+        entry.remembered = request.remember.length;
+      }
       watch = watchFor(task.canaries, request.forbidden);
       // What every repository of the task looked like before the request, so that what changed
       // while it ran is searched wherever it changed: requests run one at a time, and a request
@@ -821,6 +844,18 @@ export async function runOne({
           replayed: failure ? failure.replayed : outcome.replayed,
         });
       }
+      // What Orrery's memory gave the request's turns. A request whose receipts cannot be read
+      // has no size of its brief, which is not a size of 0.
+      let briefs = [];
+      if (!failure)
+        try {
+          briefs = await arm.briefs(armContext, { call, runId: outcome.runId });
+        } catch (error) {
+          failure = Object.assign(
+            new RunFailure("request-error", `what Orrery's memory gave the run could not be read: ${error.message}`),
+            { ids: outcome, corrections: outcome.corrections, replayed: outcome.replayed },
+          );
+        }
       Object.assign(entry, {
         status: failure ? "error" : "ran",
         success: failure ? null : outcome.success,
@@ -833,7 +868,7 @@ export async function runOne({
         modelCalls: usage.modelCalls,
         costMicroUsd,
         turns: failure ? 0 : outcome.turns,
-        briefBytes: failure ? 0 : await arm.briefBytes({ ...armContext, daemon: site.daemon, runId: outcome.runId }),
+        briefBytes: briefs.reduce((sum, brief) => sum + brief.bytes, 0),
         leakProbe: seen.watching ? (failure ? "incomplete" : "complete") : "none",
         leaks: seen.watching ? seen.leaks() : null,
         leakFindings: seen.findings(),
@@ -841,6 +876,7 @@ export async function runOne({
           wallMs: round(performance.now() - requestStarted),
           runId,
           requestId: (failure ? failure.ids?.requestId : outcome.requestId) ?? null,
+          briefs,
         },
       });
       if (failure) {

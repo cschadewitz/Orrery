@@ -177,7 +177,7 @@ const dollars = (n: number): string => `$${n.toFixed(n < 1 ? 4 : 2)}`;
  * for a cap Orrery did not set.
  */
 export function capFailure(agentId: string, m: ResultMessage, caps: ClaudeSdkCaps): OrreryError | undefined {
-  // On `error_max_turns` the pinned Claude Code counts the turn it refused to start (2.1.332
+  // On `error_max_turns` the pinned Claude Code counts the turn it refused to start (2.1.337
   // reports 3 for a cap of 2 after two model calls), so the turns taken are the cap.
   const turns =
     m.subtype === "error_max_turns" && caps.maxTurns !== undefined

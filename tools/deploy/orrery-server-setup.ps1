@@ -136,8 +136,9 @@ $OrreryLauncher = 'orrery-release\.py|orrery-daemon\.mjs|packages[\\/]cli[\\/]di
 $ServerConfig = @"
 # Written by $SetupMarker (#1238). Yours to edit: setup never rewrites it.
 # Add the agents this server runs, and the workflows other machines delegate to
-# (docs/MULTI-MACHINE.md). The release's own workflows need agents for their roles;
-# once those agents are declared, they can be listed with:
+# (docs/MULTI-MACHINE.md). The release's own workflows need agents for the roles
+# planner, designer, builder, tester, reviewer, deployer and decomposer; once agents
+# with those roles are declared (``orrery validate`` checks), they can be listed with:
 #   workflows: ['`${ORRERY_RELEASE}/workflows/**/*.yaml']
 workflows: []
 templates: ['`${ORRERY_RELEASE}/templates/**/*.md']

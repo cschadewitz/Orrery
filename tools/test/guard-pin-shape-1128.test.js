@@ -18,7 +18,7 @@ import { recordReceipts } from "../guard-qualification/record-receipts.js";
 
 const build = "0123456789abcdef0123456789abcdef01234567";
 const sdkInputs = {
-  sdk: { version: "0.3.332", integrity: "sha512-sdk" },
+  sdk: { version: "0.3.337", integrity: "sha512-sdk" },
   runtime: { sha256: "a".repeat(64) },
   bridge: { sha256: "b".repeat(64) },
   settingSources: [],
@@ -26,7 +26,7 @@ const sdkInputs = {
   profile: "c".repeat(64),
 };
 const sdkArtifacts = { sdkIntegrity: "sha512-sdk", runtimeSha256: "a".repeat(64), bridgeSha256: "b".repeat(64) };
-const sdkPin = { agentVersion: "2.1.332", sdkVersion: "0.3.332", host: "linux-x64", build, artifacts: sdkArtifacts };
+const sdkPin = { agentVersion: "2.1.337", sdkVersion: "0.3.337", host: "linux-x64", build, artifacts: sdkArtifacts };
 const sdkRow = (extra = {}) => ({
   id: "claude-sdk",
   driver: "claude-agent-sdk",
@@ -43,8 +43,8 @@ const sdkReceipt = (extra = {}) => ({
   kind: "installed",
   driver: "claude-agent-sdk",
   agent: "claude-sdk",
-  agentVersion: "2.1.332",
-  sdkVersion: "0.3.332",
+  agentVersion: "2.1.337",
+  sdkVersion: "0.3.337",
   host: "linux-x64",
   route: "claude-sdk-hook",
   build,
@@ -115,7 +115,7 @@ describe("the pin shape follows the row's driver (#1128)", () => {
   it("a tier on an SDK row needs the SDK row's pin", () => {
     const matrix = loadMatrix();
     const catalogue = loadCatalogue();
-    const claimed = sdkRow({ tier: "A", pin: { agentVersion: "2.1.332", host: "linux-x64", build } });
+    const claimed = sdkRow({ tier: "A", pin: { agentVersion: "2.1.337", host: "linux-x64", build } });
     const problems = checkSupportMatrix(
       { ...matrix, agents: [claimed] },
       catalogue,
