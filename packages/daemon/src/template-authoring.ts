@@ -12,6 +12,8 @@ import {
   parsePromptTemplate,
   parseWorkflow,
   releaseAssets,
+  hasReleasePlaceholder,
+  withoutReleasePlaceholders,
   renamePartial,
   renderTemplate,
   sha256,
@@ -226,7 +228,7 @@ export class TemplateAuthoringService {
   }
   /**
    * The catalog as configured. `read` (only `templates.get`, #1235) also reads a managed server's
-   * shipped assets: `${ORRERY_RELEASE}` resolved exactly as the daemon resolved it when it loaded
+   * shipped assets: `${ORRERY_RELEASE}` (or 0.8's old placeholder, #1824) resolved exactly as the daemon resolved it when it loaded
    * them (`releaseAssets`). Any other `${…}`, and every command that writes, still refuses.
    */
   private async loaded(target: TemplateSourceCandidate["target"], mode: "read" | "write" = "write"): Promise<Loaded> {
@@ -235,10 +237,10 @@ export class TemplateAuthoringService {
     let config: Pick<OrreryConfig, "templates" | "workflows"> = parseOrreryConfig(view.config.parsed);
     const patterns = [...config.templates, ...config.workflows];
     const unresolved = (pattern: string) =>
-      (mode === "read" ? pattern.replaceAll("${ORRERY_RELEASE}", "") : pattern).includes("${");
+      (mode === "read" ? withoutReleasePlaceholders(pattern) : pattern).includes("${");
     if (patterns.some(unresolved))
       throw new OrreryError("NOT_SUPPORTED", "Managed release assets require concrete configured paths.");
-    if (mode === "read" && patterns.some((pattern) => pattern.includes("${ORRERY_RELEASE}")))
+    if (mode === "read" && patterns.some(hasReleasePlaceholder))
       config = await releaseAssets(config).catch(() => {
         throw new OrreryError("NOT_SUPPORTED", "Managed release assets require a concrete managed release.");
       });

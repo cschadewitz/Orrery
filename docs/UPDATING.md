@@ -25,6 +25,7 @@ From 0.9.0 the product is **Orrery**. The rename keeps your data and settings. F
 | `.orca/` store directory | `.orrery/` | Moved once, automatically, the first time Orrery opens the store (below). |
 | `orca.config.yaml` (`.yml`, `.json`) | `orrery.config.yaml` | Read when no new-name file exists, with a warning. Orrery writes only the new name. |
 | `orca.permissions.json` sidecar | `orrery.permissions.json` | Read when no new-name file exists. New grants are written to the new name. |
+| `${ORCA_RELEASE}` in a config's `workflows:` and `templates:` (servers set up on 0.8) | `${ORRERY_RELEASE}` | Expanded to the same release directory, with a warning on stderr, so a 0.8 server keeps its shipped workflows and templates after it updates itself. Change the configs before 0.10.0. |
 | `type: orca-daemon` agents | `type: orrery-daemon` | Accepted and treated as the new type. |
 | `orca://` links | `orrery://` | Still open the app. |
 | `orca` command | `orrery` | **No alias.** Update scripts, wrappers, systemd units and ACP client settings (`orca acp` becomes `orrery acp`). |
@@ -50,7 +51,7 @@ From 0.9.0 the product is **Orrery**. The rename keeps your data and settings. F
 update, because the keychain entry is named after the app.
 
 **What you change by hand:** config file names (optional until 0.10.0), environment variable
-names, anything that runs the `orca` command, and bookmarks to the old documentation site.
+names, `${ORCA_RELEASE}` in managed server configs (optional until 0.10.0), anything that runs the `orca` command, and bookmarks to the old documentation site.
 <!-- rename-keep-end -->
 
 ## Windows desktop
