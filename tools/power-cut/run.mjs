@@ -105,6 +105,8 @@ const lastJson = (text) =>
       .filter((l) => l.startsWith("{"))
       .at(-1) ?? "null",
   );
+/** The System event log's newest record id, to read only the events after it. */
+const LAST_RECORD = "(Get-WinEvent -LogName System -MaxEvents 1).RecordId";
 const DATA_DISK =
   "Get-Disk | Where-Object { $_.BusType -eq 'SATA' -and $_.Size -eq 1GB -and -not $_.IsBoot -and -not $_.IsSystem }";
 
@@ -275,11 +277,32 @@ function materialize(state) {
 await boot("verify", rawDisk(verifyDisk), async (vm) => {
   // Windows keeps the letter D for this disk (same GPT disk and partition) across offline/online.
   const offline = () => ssh.must("Administrator", `$d = ${DATA_DISK}; Set-Disk -Number $d.Number -IsOffline $true`);
+  /**
+   * NTFS's own System-log events after `from` (a record id), oldest first: corruption found, self-healing. Read
+   * before any volume scan, which can repair the volume and add its own.
+   */
+  const ntfsEvents = async (from) => {
+    if (!Number.isInteger(from)) return { error: "no record id before the attempt" };
+    const got = await ssh.ps(
+      "Administrator",
+      `$q = "*[System[(Provider[@Name='Ntfs'] or Provider[@Name='Microsoft-Windows-Ntfs']) and EventRecordID > ${from}]]"
+       $e = @(Get-WinEvent -LogName System -FilterXPath $q -ErrorAction SilentlyContinue | Sort-Object RecordId |
+         ForEach-Object { [pscustomobject]@{ recordId = $_.RecordId; id = $_.Id; level = $_.LevelDisplayName; message = ($_.Message -replace '\\s+', ' ') } })
+       ConvertTo-Json -InputObject $e -Compress -Depth 3`,
+      { timeout: 120_000 },
+    );
+    try {
+      return JSON.parse(got.stdout.trim() || "[]");
+    } catch {
+      return { error: `${got.stdout}${got.stderr}`.trim() };
+    }
+  };
   const online = () =>
     ssh.ps(
       "Administrator",
-      `$d = ${DATA_DISK}; Set-Disk -Number $d.Number -IsOffline $false
-       for ($i = 0; $i -lt 120; $i++) { if (Test-Path 'D:\\home') { 'mounted'; exit 0 }; Start-Sleep -Milliseconds 500 }
+      `"rid-mount $(${LAST_RECORD})"
+       $d = ${DATA_DISK}; Set-Disk -Number $d.Number -IsOffline $false
+       for ($i = 0; $i -lt 120; $i++) { if (Test-Path 'D:\\home') { "rid-verify $(${LAST_RECORD})"; 'mounted'; exit 0 }; Start-Sleep -Milliseconds 500 }
        Get-Volume | Format-Table -AutoSize | Out-String; exit 3`,
       { timeout: 120_000 },
     );
@@ -331,14 +354,24 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
         .flatMap((e) => [e?.budget, e?.anchor])
         .some((v) => typeof v === "string" && v.startsWith("error:") && v !== "error:ENOENT");
     if (result.failures?.length || unreadable) {
-      // Is the volume itself consistent? An online scan (no repair) tells a file system the replay
-      // model broke from a store the product left wrong.
+      // What NTFS reported while the state was mounted and while the probe ran, read before the scan (which can
+      // repair the volume and log its own events). Kept apart from the probe's outcome, which stays as it was.
+      const rid = (name) => Number(new RegExp(`^${name} (\\d+)\\s*$`, "m").exec(mounted.stdout)?.[1]);
+      const atMount = rid("rid-mount");
+      const atVerify = rid("rid-verify");
+      const events = await ntfsEvents(atMount);
+      result.ntfs = Array.isArray(events)
+        ? {
+            mount: events.filter((e) => !(e.recordId > atVerify)),
+            attempt: events.filter((e) => e.recordId > atVerify),
+          }
+        : events;
+      results.at(-1).ntfs = result.ntfs;
+      // Is the volume itself consistent? An online scan tells a file system the replay model broke from a store the
+      // product left wrong; it can also repair, so it runs last.
       const scan = await ssh.ps(
         "Administrator",
-        `Repair-Volume -DriveLetter D -Scan | Out-String; fsutil dirty query D:
-         # What NTFS itself reported (corruption found, self-healing) since the state was mounted.
-         Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Ntfs', 'Microsoft-Windows-Ntfs'; StartTime = (Get-Date).AddMinutes(-5) } -MaxEvents 20 -ErrorAction SilentlyContinue |
-           ForEach-Object { "ntfs event $($_.Id): $($_.Message -replace '\\s+', ' ')" }`,
+        `Repair-Volume -DriveLetter D -Scan | Out-String; fsutil dirty query D:`,
         { timeout: 300_000 },
       );
       result.volumeScan = `${scan.stdout}${scan.stderr}`.trim();
@@ -454,12 +487,19 @@ process.exit(process.exitCode ?? 0);
 function finishJudge() {
   const receipt = judgeReceipt(results, report.workload);
   const failed = results.filter((r) => r.failures?.length);
+  const damaged = results.filter(
+    (r) =>
+      (Array.isArray(r.ntfs?.mount) && r.ntfs.mount.length) ||
+      (Array.isArray(r.ntfs?.attempt) && r.ntfs.attempt.length) ||
+      /dirty|Errors/i.test(r.volumeScan?.replace(/is NOT Dirty|NoErrorsFound/g, "") ?? ""),
+  );
   const outcomes = {};
   for (const r of results) outcomes[r.outcome ?? "none"] = (outcomes[r.outcome ?? "none"] ?? 0) + 1;
   Object.assign(report, {
     finishedAt: new Date().toISOString(),
     outcomes,
     failed: failed.length,
+    damaged: damaged.map((r) => r.state),
     receipt,
     results,
   });
@@ -497,6 +537,21 @@ function finishJudge() {
       : []),
     ...(report.incomplete ? [`**Incomplete:** ${report.incomplete}.`, ""] : []),
     ...failed.slice(0, 20).map((r) => `- FAIL \`${r.state}\`: ${r.failures.join("; ")}`),
+    // Reported beside the outcomes, never instead of them: a state stays failed or unproved whatever NTFS said.
+    ...(damaged.length
+      ? [
+          "",
+          `**File system damage reported** (NTFS events or a dirty volume; these states keep their outcome above):`,
+          "",
+          ...damaged.slice(0, 20).map((r) => {
+            const events = (where) =>
+              Array.isArray(r.ntfs?.[where])
+                ? r.ntfs[where].map((e) => `${e.id}: ${e.message}`).join(" / ") || "none"
+                : "?";
+            return `- \`${r.state}\` (${r.failures?.length ? "failed" : "no proof"}): NTFS while mounting: ${events("mount")}; during the attempt: ${events("attempt")}; scan: ${(r.volumeScan ?? "").replace(/\s+/g, " ")}`;
+          }),
+        ]
+      : []),
   ];
   writeFileSync(join(work, "summary.md"), lines.join("\n") + "\n");
   if (process.env.GITHUB_STEP_SUMMARY)
