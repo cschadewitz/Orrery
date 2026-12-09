@@ -194,14 +194,21 @@ closed *probation start* on its first launch.
   `update-go-back` is on, Windows only). For each accepted launch it reads the launch receipt
   under that exact launch id and takes the expected SHA-512 and size from it (the bytes bound to
   the authenticated feed metadata, never a fresh hash of the file), reads the signers from the
-  packaged `app-update.yml` (`publisherName`, the list electron-updater itself verifies; none
-  named means an unsigned build), and asks the supervisor to run the installer with
+  packaged `app-update.yml` (`publisherName`, the list electron-updater itself verifies), and asks the supervisor to run the installer with
   electron-updater's silent arguments, recording completion in `update-rollback/install-completions/`.
-  No receipt for that id, or an `app-update.yml` that cannot be read or names a malformed
-  signer list: `refused`, and the app installs the ordinary way with nothing supervised. On
+  No receipt for that id, or an `app-update.yml` that cannot be read or names no signer
+  (missing, null, empty or malformed: missing metadata is no proof of an unsigned build):
+  `refused`, and the app installs the ordinary way with nothing supervised. The unsigned CI
+  fixture drives the script directly instead. On
   `launched` the app quits the ordinary way (`app.quit()`, as electron-updater's
   `quitAndInstall` does after its own spawn). With the flag off nothing here runs: the driver
-  gets no `supervise` option and calls `quitAndInstall` as before.
+  gets no `supervise` option and calls `quitAndInstall` as before. `feed-update-e2e.yml`'s
+  `handoff` job (x64) runs the installed app with the flag on, N and N+1 signed with a
+  throwaway certificate the job trusts, and presses Restart: the supervisor's acknowledgement
+  names the one installer process seen, the app exits 0, Windows reports N+1, the updated app
+  starts again and one completion record names the launch. `handoff-refused` does the same
+  unsigned: the handoff is refused, one installer runs the ordinary way, nothing is supervised
+  and no completion record exists. Signed release proof, probation and rollback stay separate.
 - *Trust boundary.* Everything above runs as the same Windows user and writes that user's
   files: a process running as that user could forge a receipt, a completion record or the
   installed files. The go-back protects against a failed update, not against a hostile process

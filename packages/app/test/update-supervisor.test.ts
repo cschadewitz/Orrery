@@ -262,14 +262,13 @@ describe("the application handoff", () => {
     expect(start).not.toHaveBeenCalled();
   });
 
-  it("starts nothing when the updater config cannot say which signers it accepts", async () => {
+  it("starts nothing unless the updater config names the signers it accepts", async () => {
     writeReceipt(receipt());
     const start = vi.fn(() => Promise.resolve("launched" as const));
     const missing = () => Promise.reject(new Error("ENOENT"));
     expect(await superviseUpdate(config(), { start, readConfig: missing })(launch())).toBe("refused");
-    expect(await superviseUpdate(config(), { start, readConfig: yaml("publisherName: []\n") })(launch())).toBe(
-      "refused",
-    );
+    for (const text of ["publisherName: []\n", "provider: generic\n", "publisherName:\n", "publisherName: null\n"])
+      expect(await superviseUpdate(config(), { start, readConfig: yaml(text) })(launch()), text).toBe("refused");
     expect(start).not.toHaveBeenCalled();
   });
 
@@ -277,9 +276,9 @@ describe("the application handoff", () => {
     writeReceipt(receipt());
     for (const answer of ["refused", "unknown"] as const) {
       const start = vi.fn(() => Promise.resolve(answer));
-      expect(await superviseUpdate(config(), { start, readConfig: yaml("provider: generic\n") })(launch())).toBe(
-        answer,
-      );
+      const supervise = superviseUpdate(config(), { start, readConfig: yaml("publisherName: Casey Example\n") });
+      expect(await supervise(launch())).toBe(answer);
+      expect(start).toHaveBeenCalledOnce();
     }
   });
 });

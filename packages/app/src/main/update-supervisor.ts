@@ -268,8 +268,9 @@ export interface SupervisedLaunch {
  * accepted and starts the supervisor. The expected bytes come from the launch receipt the driver
  * just accepted for this launch id (equal to the authenticated feed metadata's, see
  * `recordLaunchReceipt`), never from hashing the file again here; the signers come from the
- * packaged updater config. No receipt for this id, or an unreadable config: `refused`, so the
- * driver installs the ordinary way and nothing is supervised.
+ * packaged updater config, which must name at least one. No receipt for this id, or a config
+ * that cannot be read or names no signer: `refused`, so the driver installs the ordinary way
+ * and nothing is supervised. (The unsigned CI fixture drives the script directly.)
  */
 export function superviseUpdate(
   config: {
@@ -293,8 +294,10 @@ export function superviseUpdate(
       launch.launchId,
     );
     if (!receipt) return "refused";
+    // Only a packaged app that names its signers hands off: a missing or empty list is no
+    // evidence that this is an unsigned build, so the supervisor would check no signature.
     const publisherNames = await readPublisherNames(config.updateConfig, deps.readConfig);
-    if (!publisherNames) return "refused";
+    if (!publisherNames?.length) return "refused";
     return (deps.start ?? ((input) => startSupervisor(input)))({
       root: join(config.root, SUPERVISION_DIR),
       script: config.script,

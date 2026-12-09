@@ -17,6 +17,18 @@
  *
  * Otherwise (`manual`) automatic updates are turned off and every step is pressed.
  *
+ * Two more jobs press every step with the incubating `update-go-back` flag on (#995), to show
+ * the application handoff on a real installed app and the real NSIS update:
+ *
+ * - `ORRERY_UPDATE_MODE=handoff`: N and N+1 are signed with a throwaway certificate the job
+ *   trusts, so N names a signer and hands the launch to the update supervisor, which runs the
+ *   installer and records its completion;
+ * - `ORRERY_UPDATE_MODE=handoff-refused`: unsigned, so N names no signer, refuses the handoff
+ *   and installs the ordinary way, with no supervision and no completion record.
+ *
+ * Both check that exactly one installer process ran, that the app exits 0, and that the
+ * updated app starts again (the restart passes `--force-run`).
+ *
  * That covers the Worker's ring choice and authorization, the app's update driver and
  * electron-updater on an unsigned per-user install, with nothing published. It does not
  * prove the updated app relaunches, that Range requests were used (a full download passes
@@ -26,9 +38,9 @@
  */
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test";
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { promisify } from "node:util";
 
 const execute = promisify(execFile);
@@ -43,7 +55,7 @@ const EXECUTABLE = required("ORRERY_UPDATE_EXECUTABLE");
 const FEED_URL = required("ORRERY_UPDATE_URL");
 const FROM = required("ORRERY_UPDATE_FROM");
 const TO = required("ORRERY_UPDATE_TO");
-const MODES = ["manual", "automatic-idle", "automatic-close"] as const;
+const MODES = ["manual", "automatic-idle", "automatic-close", "handoff", "handoff-refused"] as const;
 const MODE = MODES.find((mode) => mode === process.env.ORRERY_UPDATE_MODE) ?? "manual";
 const TOKEN_FILES = {
   internal: required("ORRERY_UPDATE_TOKEN_INTERNAL"),
@@ -68,6 +80,8 @@ interface UpdatesWindow {
  * process open after the app quits, and the installer waits for that process to exit.
  */
 interface Launched {
+  /** The app's user data directory (`--user-data-dir`). */
+  profile: string;
   child: ChildProcess;
   browser: Browser;
   page: Page;
@@ -84,7 +98,7 @@ async function launch(ring: keyof typeof TOKEN_FILES): Promise<Launched> {
   await mkdir(join(root, "profile"), { recursive: true });
   await writeFile(
     join(root, "profile", "preferences.json"),
-    `${JSON.stringify({ updates: { automatic: MODE !== "manual" } })}\n`,
+    `${JSON.stringify({ updates: { automatic: MODE.startsWith("automatic") } })}\n`,
   );
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(process.env)) if (value !== undefined) env[key] = value;
@@ -95,6 +109,9 @@ async function launch(ring: keyof typeof TOKEN_FILES): Promise<Launched> {
     ORRERY_WORKSPACE: workspace,
   });
   delete env.ORRERY_UPDATE_PRERELEASE;
+  // #995: the handoff jobs turn on automatic go-back's groundwork; every other job runs without it.
+  if (MODE.startsWith("handoff")) env.ORRERY_INCUBATING = "update-go-back";
+  else delete env.ORRERY_INCUBATING;
   // One install path per job: idle at once, or idle never (#566).
   if (MODE === "automatic-idle") env.ORRERY_UPDATE_IDLE_SECONDS = "1";
   else if (MODE === "automatic-close") env.ORRERY_UPDATE_IDLE_SECONDS = "1000000000";
@@ -127,7 +144,7 @@ async function launch(ring: keyof typeof TOKEN_FILES): Promise<Launched> {
     undefined,
     { timeout: 60_000 },
   );
-  return { child, browser: browser!, page, exited };
+  return { profile: join(root, "profile"), child, browser: browser!, page, exited };
 }
 
 /** Close the window (the app quits with its last window), or end the process if it will not. */
@@ -362,4 +379,123 @@ if (MODE === "automatic-close")
         await new Promise((resolve) => setTimeout(resolve, 5_000));
       }
     });
+  });
+
+/** Running installer processes for N+1 (the updater's cached `Orrery-<N+1>-win-<arch>.exe`), by PID. */
+async function installerPids(): Promise<number[]> {
+  const { stdout } = await execute("tasklist", ["/FO", "CSV", "/NH"]);
+  const prefix = `"Orrery-${TO}-win-`.toLowerCase();
+  return stdout
+    .split(/\r?\n/)
+    .filter((line) => line.toLowerCase().startsWith(prefix))
+    .map((line) => Number(line.split('","')[1]))
+    .filter((pid) => Number.isInteger(pid) && pid > 0);
+}
+
+/** The JSON files directly in `dir`, parsed, or none when it does not exist. */
+async function records(dir: string): Promise<Array<Record<string, unknown>>> {
+  const names = await readdir(dir).catch(() => [] as string[]);
+  return Promise.all(
+    names
+      .filter((name) => name.endsWith(".json"))
+      .map(async (name) => JSON.parse(await readFile(join(dir, name), "utf8")) as Record<string, unknown>),
+  );
+}
+
+if (MODE === "handoff" || MODE === "handoff-refused")
+  test(`go-back on, ${MODE}: the restart installs N+1 with one installer and starts the updated app (#995)`, async () => {
+    test.setTimeout(1_500_000);
+    const launched = await launch("internal");
+    const { child, page, profile } = launched;
+    const rollback = join(profile, "update-rollback");
+    let quit = false;
+    void launched.exited.then(() => (quit = true));
+    // Every installer process seen from the restart until Windows reports N+1.
+    const seen = new Set<number>();
+    let sampling = false;
+    let sampler: ReturnType<typeof setInterval> | undefined;
+    try {
+      await test.step("the packaged app names the signers its handoff needs", async () => {
+        const config = await readFile(join(dirname(EXECUTABLE), "resources", "app-update.yml"), "utf8");
+        if (MODE === "handoff") expect(config).toMatch(/^publisherName:/m);
+        else expect(config).not.toMatch(/^publisherName:/m);
+      });
+      await test.step(
+        "check",
+        async () => {
+          expect(await act(page, "check")).toMatchObject({ phase: "available", current: FROM, version: TO });
+        },
+        { timeout: 120_000 },
+      );
+      await test.step(
+        "download",
+        async () => {
+          expect(await act(page, "download")).toMatchObject({ phase: "ready" });
+        },
+        { timeout: 360_000 },
+      );
+      await test.step("restart hands over and the app exits", async () => {
+        sampler = setInterval(() => {
+          if (sampling) return;
+          sampling = true;
+          void installerPids()
+            .then((pids) => pids.forEach((pid) => seen.add(pid)))
+            .catch(() => undefined)
+            .finally(() => (sampling = false));
+        }, 250);
+        let answer: unknown;
+        void page
+          .evaluate(() => (window as unknown as UpdatesWindow).orrery.updates.act("restart"))
+          .then((reply) => (answer = reply))
+          .catch(() => undefined);
+        // The supervisor hashes and checks the signature before it answers: allow its two minutes.
+        await expect.poll(() => quit || answer !== undefined, { timeout: 180_000 }).toBe(true);
+        expect(quit, `the app quits for the installer; restart answered ${JSON.stringify(answer)}`).toBe(true);
+        expect(child.exitCode, "the app's exit code").toBe(0);
+      });
+    } finally {
+      await stop(launched);
+    }
+    try {
+      await test.step("installed version", async () => {
+        await expect
+          .poll(installedVersion, { timeout: 480_000, intervals: [2_000], message: `Windows reports ${TO} installed` })
+          .toBe(TO);
+      });
+      await test.step("the updated app starts again by itself", async () => {
+        await expect
+          .poll(appProcesses, { timeout: 180_000, intervals: [2_000], message: "the updated app is running" })
+          .toBeGreaterThan(0);
+      });
+    } finally {
+      clearInterval(sampler);
+    }
+    await test.step("exactly one installer ran", () => {
+      expect([...seen], "installer processes seen").toHaveLength(1);
+    });
+    const receipts = await records(join(rollback, "launch-receipts"));
+    expect(receipts, "one accepted launch").toHaveLength(1);
+    const launchId = receipts[0]!.launchId as string;
+    if (MODE === "handoff")
+      await test.step("the supervisor ran it and recorded its completion", async () => {
+        const outcome = JSON.parse(await readFile(join(rollback, "supervision", launchId, "outcome.json"), "utf8"));
+        expect(outcome).toMatchObject({ state: "launched", installerPid: [...seen][0] });
+        await expect
+          .poll(() => records(join(rollback, "install-completions")), { timeout: 60_000 })
+          .toEqual([
+            expect.objectContaining({
+              launchId,
+              appVersion: TO,
+              sha512: receipts[0]!.sha512,
+              size: receipts[0]!.size,
+              exitCode: 0,
+              observer: "update-supervisor-v1",
+            }),
+          ]);
+      });
+    else
+      await test.step("nothing was supervised and nothing records a completion", async () => {
+        expect(await readdir(join(rollback, "supervision")).catch(() => [])).toEqual([]);
+        expect(await records(join(rollback, "install-completions"))).toEqual([]);
+      });
   });
