@@ -83,8 +83,11 @@ async function shot(name: string) {
 
 test("#1112 Connect to a daemon: a profile row and its controls stay inside the dialog, apart, and on top", async () => {
   const dialog = page.getByRole("dialog", { name: "Connect to a daemon" });
+  // Retry only the opening: once the dialog is up, its layer covers the opener, so clicking the
+  // opener again can never succeed. A first open slower than the 2 s check must not end the test.
   await expect(async () => {
-    await page.getByRole("button", { name: "Connect to a daemon…" }).first().click({ timeout: 2_000 });
+    if (!(await dialog.isVisible()))
+      await page.getByRole("button", { name: "Connect to a daemon…" }).first().click({ timeout: 2_000 });
     await expect(dialog).toBeVisible({ timeout: 2_000 });
   }).toPass({ timeout: 60_000 });
   await dialog.getByRole("button", { name: "Add profile…" }).click();
