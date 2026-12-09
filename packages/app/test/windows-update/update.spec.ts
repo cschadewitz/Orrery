@@ -161,6 +161,17 @@ async function stop({ child, browser, page, exited }: Launched): Promise<void> {
   }
 }
 
+/**
+ * Whether a restart's answer means the app will not quit. A launched install may answer
+ * `restarting` ("waiting for this app to exit") just before the app exits: that one is not a
+ * refusal, so the wait goes on until the app is gone.
+ */
+function refused(answer: unknown): boolean {
+  if (answer === undefined) return false;
+  const reply = answer as { ok?: boolean; result?: { phase?: string } };
+  return !(reply.ok === true && reply.result?.phase === "restarting");
+}
+
 async function act(page: Page, action: string): Promise<Snapshot> {
   const reply = await page.evaluate((a) => (window as unknown as UpdatesWindow).orrery.updates.act(a), action);
   expect(reply.ok, `updates.act(${action})`).toBe(true);
@@ -253,7 +264,7 @@ if (MODE === "manual")
           .evaluate(() => (window as unknown as UpdatesWindow).orrery.updates.act("restart"))
           .then((reply) => (answer = reply))
           .catch(() => undefined);
-        await expect.poll(() => quit || answer !== undefined, { timeout: 120_000 }).toBe(true);
+        await expect.poll(() => quit || refused(answer), { timeout: 120_000 }).toBe(true);
         expect(quit, `the app quits into the installer; restart answered ${JSON.stringify(answer)}`).toBe(true);
         expect(child.exitCode, "the app's exit code").toBe(0);
       });
@@ -464,7 +475,7 @@ if (MODE === "handoff" || MODE === "handoff-refused")
           .then((reply) => (answer = reply))
           .catch(() => undefined);
         // The supervisor hashes and checks the signature before it answers: allow its two minutes.
-        await expect.poll(() => quit || answer !== undefined, { timeout: 180_000 }).toBe(true);
+        await expect.poll(() => quit || refused(answer), { timeout: 180_000 }).toBe(true);
         if (!quit) process.stdout.write(`[rollback] ${await describe(rollback)}\n`);
         expect(quit, `the app quits for the installer; restart answered ${JSON.stringify(answer)}`).toBe(true);
         expect(child.exitCode, "the app's exit code").toBe(0);
