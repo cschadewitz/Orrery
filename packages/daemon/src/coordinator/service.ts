@@ -19,6 +19,14 @@
  * load the earlier session (`resumeSessionId`) and, where it opens a fresh one instead, primes it
  * from the journal. The journal is the source of truth; the agent's transcript is a cache.
  *
+ * A read that completes late is not delivered as live. When the gateway answers, the call is checked
+ * again: if the turn it was made in has ended (cancelled, stopped, closed, or finished without it)
+ * or the session it came through was closed (its binding revoked), the result is withheld. The
+ * agent is answered `RUN_STATE`, and the journal records the call as an error (`turn-ended` or
+ * `session-ended`) with no result digest or refs. A turn that ends with calls still outstanding
+ * records each of them that way before `turn.finished`, and their late answers are then dropped.
+ * The gateway makes the same check of the owner's credential.
+ *
  * Restart: the journal is read back first (`ready`). A turn still marked running was cut off when
  * the daemon went away: it is written `turn.interrupted` (`daemon-restart`), after its unanswered
  * tool calls are written as errors (`interrupted`). Reads are never repeated.
@@ -52,7 +60,7 @@ import {
   type CoordinatorChange,
   type CoordinatorModel,
 } from "../coordinator-model.js";
-import { argumentRefs, coordinatorDigest, errorCode, type CoordinatorGateway } from "./gateway.js";
+import { argumentRefs, coordinatorDigest, errorCode, type CoordinatorGateway, type GatewayAnswer } from "./gateway.js";
 import { CoordinatorHost, COORDINATOR_NO_SLOT, type CoordinatorHostConfig, type HostedSession } from "./host.js";
 import type { GatewaySessionBinding } from "./transport.js";
 
@@ -95,6 +103,10 @@ interface RunningTurn {
   done: Promise<void>;
   pending: CoordinatorUpdateItem[];
   flush?: ReturnType<typeof setTimeout> | undefined;
+  /** The calls made in the turn that the gateway has not answered yet. */
+  readonly outstanding: Set<string>;
+  /** Set as the turn starts to end: a call answered after this is withheld. */
+  ended: boolean;
 }
 
 interface Live {
@@ -216,6 +228,8 @@ export class CoordinatorService implements CoordinatorModel {
         abort: new AbortController(),
         done: Promise.resolve(),
         pending: [],
+        outstanding: new Set(),
+        ended: false,
       };
       live.turn = turn;
       if (live.idle) clearTimeout(live.idle);
@@ -351,8 +365,18 @@ export class CoordinatorService implements CoordinatorModel {
     }
     if (outcome === "cancelled" && turn.abort.signal.reason && typeof turn.abort.signal.reason === "string")
       code = turn.abort.signal.reason;
+    // From here on no answer is delivered into this turn, and calls still out are recorded unanswered.
+    turn.ended = true;
+    const unanswered = [...turn.outstanding];
+    turn.outstanding.clear();
     this.flush(live, turn);
     try {
+      for (const callId of unanswered)
+        await this.append(live, {
+          type: "tool.result",
+          origin: { kind: "daemon" },
+          payload: { callId, outcome: "error", code: "turn-ended", refs: [] },
+        });
       if (said.trim())
         await this.append(live, {
           type: "message.agent",
@@ -437,16 +461,18 @@ export class CoordinatorService implements CoordinatorModel {
       list: async () => {
         if (binding.revoked) return [];
         const turn = live.turn;
-        return this.options.gateway.list(turn?.actor ?? { principalId: live.owner });
+        const tools = await this.options.gateway.list(turn?.actor ?? { principalId: live.owner });
+        return binding.revoked ? [] : tools;
       },
       call: async (tool, args) => {
         const turn = live.turn;
         if (binding.revoked) return this.refused("RUN_STATE", "the coordinator session has ended");
-        if (!turn) return this.refused("RUN_STATE", "a tool is called only inside a turn");
+        if (!turn || turn.ended || turn.abort.signal.aborted)
+          return this.refused("RUN_STATE", "a tool is called only inside a turn");
         // A session writes only into a turn started for it, never into a later session's turn.
         if (turn.sessionId !== binding.sessionKey)
           return this.refused("RUN_STATE", "this session does not run the current turn");
-        return this.toolCall(live, turn, tool, args);
+        return this.toolCall(live, turn, binding, tool, args);
       },
     };
   }
@@ -455,9 +481,17 @@ export class CoordinatorService implements CoordinatorModel {
     return { callId: "", outcome: "denied", code, message, asOf: this.clock.isoNow() };
   }
 
+  /** Why a call answered now must not be delivered: its turn or its session has ended. */
+  private withheld(live: Live, turn: RunningTurn, binding: SessionBinding): "turn-ended" | "session-ended" | undefined {
+    if (turn.ended || turn.abort.signal.aborted || live.turn !== turn) return "turn-ended";
+    if (binding.revoked || live.binding !== binding) return "session-ended";
+    return undefined;
+  }
+
   private async toolCall(
     live: Live,
     turn: RunningTurn,
+    binding: SessionBinding,
     tool: string,
     args: unknown,
   ): Promise<CoordinatorToolsCallResult> {
@@ -470,7 +504,29 @@ export class CoordinatorService implements CoordinatorModel {
       payload: { turnId: turn.id, callId, tool, argsDigest: coordinatorDigest(args ?? {}), refs: argumentRefs(args) },
     });
     this.queue(live, turn, { kind: "tool", callId, tool });
-    const answer = await this.options.gateway.call(turn.actor, tool, args);
+    turn.outstanding.add(callId);
+    const answer: GatewayAnswer = await this.options.gateway.call(turn.actor, tool, args);
+    // Still outstanding unless the turn's end has already recorded it unanswered.
+    const recorded = !turn.outstanding.delete(callId);
+    // Rechecked now that the read is done: a turn or session that ended under it gets no result.
+    const gone = this.withheld(live, turn, binding);
+    if (recorded || gone) {
+      if (!recorded)
+        await this.append(live, {
+          type: "tool.result",
+          origin: { kind: "daemon" },
+          payload: { callId, outcome: "error", code: gone!, refs: [] },
+        });
+      return {
+        ...this.refused(
+          "RUN_STATE",
+          gone === "session-ended"
+            ? "the coordinator session ended before the read completed; its result is withheld"
+            : "the turn ended before the read completed; its result is withheld",
+        ),
+        callId,
+      };
+    }
     await this.append(live, {
       type: "tool.result",
       origin: { kind: "daemon" },

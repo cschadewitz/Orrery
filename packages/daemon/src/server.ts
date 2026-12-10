@@ -78,6 +78,7 @@ import {
   inProcessToolTransport,
   type CoordinatorApprovals,
   type CoordinatorHostOptions,
+  type CoordinatorAuthorityCheck,
   type CoordinatorInvoke,
   type CoordinatorServiceConfig,
   type CoordinatorToolTransport,
@@ -824,6 +825,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   let coordinatorInvoke: CoordinatorInvoke = async () => {
     throw new OrreryError("NOT_SUPPORTED", "the daemon is not ready");
   };
+  let coordinatorCurrent: CoordinatorAuthorityCheck = () => false;
   let coordinatorService: CoordinatorService | undefined;
   if (opts.coordinatorSource && featureEnabled("coordinator")) {
     const source = opts.coordinatorSource;
@@ -835,6 +837,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         config: svc.config,
         gateway: new CoordinatorGateway({
           invoke: (actor, method, params) => coordinatorInvoke(actor, method, params),
+          current: (actor, method) => coordinatorCurrent(actor, method),
           approvals: () => svc.config()?.approvals,
         }),
         ...(hostOptions
@@ -1145,7 +1148,18 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
     ]),
   );
-  if (coordinatorService)
+  /** As the person, narrowed to the coordinator's reads: never more than the person holds now. */
+  const coordinatorNarrowed = (principal: Principal): Principal => ({
+    ...principal,
+    permissions: new Set([...principal.permissions].filter((p) => COORDINATOR_READ_PERMISSIONS.includes(p))),
+  });
+  if (coordinatorService) {
+    coordinatorCurrent = (actor, method) => {
+      if (auth.mode !== "token" || !actor.credentialId) return false;
+      const latest = auth.credentials.current(actor.credentialId);
+      if (!latest.ok || latest.principal.id !== actor.principalId) return false;
+      return authorizer.permittedMethods(coordinatorNarrowed(latest.principal), [method]).length === 1;
+    };
     coordinatorInvoke = async (actor, name, params) => {
       // Only a person's credential: a loopback daemon has no operator reads to offer anyway.
       if (auth.mode !== "token" || !actor.credentialId)
@@ -1153,17 +1167,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       const latest = auth.credentials.current(actor.credentialId);
       if (!latest.ok) throw authInvalid();
       if (latest.principal.id !== actor.principalId) throw authForbidden();
-      // As the person, narrowed to the coordinator's reads: never more than the person holds now.
-      const narrowed: Principal = {
-        ...latest.principal,
-        permissions: new Set([...latest.principal.permissions].filter((p) => COORDINATOR_READ_PERMISSIONS.includes(p))),
-      };
+      const narrowed = coordinatorNarrowed(latest.principal);
       const meta: RequestMeta = { transport: "coordinator" };
       const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
       authorizer.checkOperation(narrowed, name, method !== undefined, meta);
       if (!method) throw new OrreryError("NOT_SUPPORTED", `this daemon does not answer ${name}`);
       return method.handle(method.params.parse(params), bindPrincipal(ctx, narrowed, meta));
     };
+  }
   // One request handler per listener: each listener has its own gate (#1644).
   const handlerFor = (gate: TransportGate) => (req: IncomingMessage, res: ServerResponse) => {
     void (async () => {

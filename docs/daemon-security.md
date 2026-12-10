@@ -536,6 +536,14 @@ need nothing outside that set; a tool that changes anything waits on the action 
 is not offered yet. Each such call is checked and audited like any other, with `transport:
 "coordinator"`.
 
+A read is checked again when it completes, before its result is used. If the person's credential
+was revoked, rotated or expired meanwhile, or no longer allows the method, the result is withheld
+and the call answers `denied` (`AUTH_INVALID`). If the turn the call was made in has ended
+(cancelled, stopped, closed) or the session it came through was closed, the result is withheld too:
+the agent is answered `RUN_STATE`, and the journal records the call as an error (`turn-ended` or
+`session-ended`) with no result digest or refs. A turn that ends with calls outstanding records
+them that way before `turn.finished`, and their late answers are dropped.
+
 ## Deployment
 
 ### Loopback (the default)

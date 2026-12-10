@@ -13,6 +13,11 @@
  * availability is what `operator.discover` says this narrowed person may call; unlike it, the
  * model never types the daemon's identity: the gateway fills in the target from that discovery.
  *
+ * A read can take a while, and the person's authority can change under it. When the read completes,
+ * the gateway asks again whether the credential it ran under is still the one in force and may still
+ * call the method (`current`); if not, the result is withheld and the call answers `denied`
+ * (`AUTH_INVALID`). The service makes the same check of the turn and the session (service.ts).
+ *
  * What the journal keeps of a call is a digest of its arguments and result and the identifiers they
  * named (`refs`), never the bodies.
  */
@@ -56,8 +61,17 @@ export interface CoordinatorApprovals {
   read: "allow" | "deny";
 }
 
+/**
+ * Whether `actor`'s credential is still the one in force (not revoked, rotated or expired, and still
+ * `actor`'s) and, narrowed, may still call `method`. Asked when a read completes, before its result
+ * is used. Never throws and writes no audit record.
+ */
+export type CoordinatorAuthorityCheck = (actor: MutationActor, method: string) => boolean;
+
 export interface CoordinatorGatewayOptions {
   invoke: CoordinatorInvoke;
+  /** Asked again when each read completes. Absent: a result is never withheld for the credential. */
+  current?: CoordinatorAuthorityCheck;
   /** The `coordinator.approvals` in force; `read: allow` when unset. */
   approvals?: () => CoordinatorApprovals | undefined;
 }
@@ -238,6 +252,13 @@ export class CoordinatorGateway {
         ...(takesTarget(tool) ? { target: discovery.target } : {}),
       };
       const raw = tool.operation === "discover" ? discovery : await this.options.invoke(actor, tool.method, input);
+      // The credential may have been revoked or replaced while the read ran: its result is not used.
+      if (this.options.current && !this.options.current(actor, tool.method))
+        return refuse(
+          "denied",
+          "AUTH_INVALID",
+          "the owner's credential was revoked or replaced while the read ran; its result is withheld",
+        );
       const safe = tool.output.safeParse(raw);
       if (!safe.success) return refuse("error", "PROTOCOL_MESSAGE", "the daemon returned an invalid result");
       if (Buffer.byteLength(JSON.stringify(safe.data)) > OPERATOR_MAX_RESULT_BYTES)

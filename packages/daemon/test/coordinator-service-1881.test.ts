@@ -22,6 +22,7 @@ import {
 import { ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
 import { CredentialStore, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
 import { COORDINATOR_MCP_SERVER } from "../src/coordinator/index.js";
+import { OperatorReadModel } from "../src/operator-read-model.js";
 import { fixture } from "./fixture.js";
 
 type Answer = {
@@ -54,7 +55,8 @@ async function setup(options: Setup = {}) {
   const f = await fixture();
   const reads = new ReadModel({ orchestrator: f.orchestrator });
   const credentials = new CredentialStore();
-  const owner = (await credentials.issue({ principal: "laptop", preset: "owner" })).token;
+  const ownerIssued = await credentials.issue({ principal: "laptop", preset: "owner" });
+  const owner = ownerIssued.token;
   const other = (await credentials.issue({ principal: "desk", preset: "owner" })).token;
   const workspaceId = randomUUID();
   const identity = { workspaceId, instanceId: randomUUID() };
@@ -165,6 +167,9 @@ async function setup(options: Setup = {}) {
     turn,
     socket,
     tokens: { owner, other },
+    credentials,
+    ownerCredentialId: ownerIssued.credential.id,
+    events: f.stores.events,
     records,
     opened,
     slots,
@@ -172,6 +177,42 @@ async function setup(options: Setup = {}) {
     scratchRoot,
     daemon,
   };
+}
+
+/** Hold the next runs read (`list_runs`) in the store until `release`; `started` settles once it is held. */
+function holdRunsRead(events: { listRuns(): Promise<string[]> }) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => (entered = resolve));
+  const original = events.listRuns.bind(events);
+  vi.spyOn(events, "listRuns").mockImplementationOnce(async () => {
+    entered();
+    await gate;
+    return original();
+  });
+  return { started, release };
+}
+
+/**
+ * Hold the next `operator.discover` answer (the `discover_orrery` tool) after it was read under the
+ * credential, until `release`. Discovery checks the credential only as it starts, so whatever
+ * withholds its result afterwards is the gateway's own recheck.
+ */
+function holdDiscovery() {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => (entered = resolve));
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- called below with its own `this`
+  const original = OperatorReadModel.prototype.discover;
+  vi.spyOn(OperatorReadModel.prototype, "discover").mockImplementationOnce(async function (this: OperatorReadModel) {
+    const answer = await original.call(this);
+    entered();
+    await gate;
+    return answer;
+  });
+  return { started, release };
 }
 
 describe("coordinator service", () => {
@@ -422,4 +463,77 @@ describe("coordinator service", () => {
     expect(sent.result!.turnId).toBeUndefined();
     expect(s.opened).toEqual([]);
   });
+  it("withholds a read that completes after its turn was cancelled, and records the call unanswered", async () => {
+    const s = await setup({ script: { turns: [[{ hang: true }]] } });
+    const threadId = await s.openThread();
+    const sent = await s.call(s.tokens.owner, "coordinator.send", { threadId, text: "wait" });
+    const turnId = sent.result!.turnId as string;
+    await vi.waitFor(() => expect(s.records[0]?.prompts.length).toBe(1));
+    // The session asks for a harmless read, which is held in the store.
+    const held = holdRunsRead(s.events);
+    const server = s.opened[0]!.localMcpServers![0]!;
+    const late = server.call("list_runs", {}, new AbortController().signal);
+    await held.started;
+    expect(await s.call(s.tokens.owner, "coordinator.cancelTurn", { threadId, turnId })).toMatchObject({
+      ok: true,
+      result: { cancelled: true },
+    });
+    // The turn ended with the call outstanding: it is recorded unanswered, before turn.finished.
+    const types = (await s.journal.read(threadId)).map((e) => e.type);
+    expect(types.slice(-2)).toEqual(["tool.result", "turn.finished"]);
+    const [call] = (await s.thread(threadId)).toolCalls;
+    expect(call!.result).toEqual(expect.objectContaining({ outcome: "error", code: "turn-ended", refs: [] }));
+    expect(call!.result!.resultDigest).toBeUndefined();
+
+    // The read then completes: its result is not delivered, and nothing more is journaled.
+    held.release();
+    const answer = await late;
+    expect(answer.isError).toBe(true);
+    expect(answer.content[0]!.text).toContain("withheld");
+    expect(answer.content[0]!.text).not.toContain("run-parent");
+    expect((await s.journal.read(threadId)).map((e) => e.type)).toEqual(types);
+  });
+
+  it("withholds a read the agent is still waiting on when its turn is cancelled", async () => {
+    const s = await setup({ script: { turns: [[{ call: "list_runs" }, { say: "never said" }]] } });
+    const held = holdRunsRead(s.events);
+    const threadId = await s.openThread();
+    const sent = await s.call(s.tokens.owner, "coordinator.send", { threadId, text: "runs?" });
+    const turnId = sent.result!.turnId as string;
+    await held.started;
+    const cancelling = s.call(s.tokens.owner, "coordinator.cancelTurn", { threadId, turnId });
+    await vi.waitFor(async () => expect((await s.thread(threadId)).toolCalls).toHaveLength(1));
+    held.release();
+    expect(await cancelling).toMatchObject({ ok: true, result: { cancelled: true } });
+    const thread = await s.thread(threadId);
+    expect(thread.turns[0]).toMatchObject({ id: turnId, status: "cancelled" });
+    expect(thread.toolCalls[0]!.result).toEqual(expect.objectContaining({ outcome: "error", code: "turn-ended" }));
+    expect(thread.toolCalls[0]!.result!.resultDigest).toBeUndefined();
+    const record = s.records[0]!;
+    expect(record.calls[0]!.result.isError).toBe(true);
+    expect(record.calls[0]!.result.content[0]!.text).not.toContain("run-parent");
+  });
+
+  for (const change of ["revoked", "rotated"] as const)
+    it(`withholds a read whose owner's credential is ${change} while it runs`, async () => {
+      const s = await setup({ script: { turns: [[{ hang: true }]] } });
+      const threadId = await s.openThread();
+      await s.call(s.tokens.owner, "coordinator.send", { threadId, text: "wait" });
+      await vi.waitFor(() => expect(s.records[0]?.prompts.length).toBe(1));
+      const server = s.opened[0]!.localMcpServers![0]!;
+      const held = holdDiscovery();
+      const late = server.call("discover_orrery", {}, new AbortController().signal);
+      await held.started;
+      if (change === "revoked") expect(await s.credentials.revoke(s.ownerCredentialId)).toBe(true);
+      else await s.credentials.rotate(s.ownerCredentialId);
+      held.release();
+      const answer = await late;
+      expect(answer.isError).toBe(true);
+      expect(answer.content[0]!.text).toContain("AUTH_INVALID");
+      expect(answer.content[0]!.text).not.toContain("laptop");
+      const call = Object.values((await s.journal.state(threadId)).thread!.toolCalls)[0]!;
+      expect(call).toMatchObject({ tool: "discover_orrery" });
+      expect(call.result).toEqual(expect.objectContaining({ outcome: "denied", code: "AUTH_INVALID", refs: [] }));
+      expect(call.result!.resultDigest).toBeUndefined();
+    });
 });
