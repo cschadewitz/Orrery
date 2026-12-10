@@ -94,9 +94,11 @@
 # own; publish treats it as it treats the Windows bundle: optional, all of it or none.
 #
 # Every write is preceded by a fresh read of the exact draft: still a draft, the same target
-# and name, only the expected assets, and no other record. The records are written before the
-# uploads, so an interrupted attach is resumed with the same run, never a newer one. The
-# attach, accept and publish workflows share one concurrency group, so they never interleave.
+# and name, only the expected assets, and no other record. The signed installers' records
+# (attach) are written before their uploads, so an interrupted attach is resumed with the same
+# run, never a newer one; a server bundle's record (server-attach) is written after its uploads,
+# because the record is what says the set is complete. The attach, accept and publish workflows
+# share one concurrency group, so they never interleave.
 # Environment: GH_TOKEN, REPO.
 set -euo pipefail
 fail() { echo "::error::$*" >&2; exit 1; }
@@ -116,10 +118,13 @@ SERVER_FROM=0.8.0
 # release-server-bundle-windows.yml, with its own record and receipt. It is optional on a
 # release: a final publishes without it, but never with only part of it or without its receipt.
 WIN_SERVER_FROM=0.9.0
-# The Linux arm64 server bundle (#1858, incubating) starts with the 0.10 line, the first whose
-# release commits assemble it. Release (server bundle) builds it natively on an arm64 runner
-# beside linux-x64, signs it with the same identity, checks it on a clean arm64 host and attaches
-# it with its own record and receipt. Optional on a release, exactly like the Windows bundle.
+# The Linux arm64 server bundle (#1858, incubating) starts with the 0.10 line at the earliest.
+# Release (server bundle) builds it natively on an arm64 runner beside linux-x64, signs it with
+# the same identity, checks it on a clean arm64 host and attaches it with its own record and
+# receipt. Optional on a release, exactly like the Windows bundle. The line alone does not
+# decide: a release commit is built for it only when its own server-bundle.py assembles it
+# (server_buildable), so a line cut before this change reached it is neither built nor
+# reconciled for arm64, whenever that happens.
 ARM64_SERVER_FROM=0.10.0
 # Which bundle the server commands work on: SERVER_PLATFORM=linux-x64 (the default),
 # linux-arm64 or win-x64. No record token is a substring of another's, so none is ever mistaken
@@ -157,6 +162,16 @@ server_applies() {
   local base=${1%%-*} from
   from=$(server_from)
   [[ "$(printf '%s\n%s\n' "$from" "$base" | sort -V | head -n1)" == "$from" ]]
+}
+# server_buildable SHA: whether the release commit SHA can assemble this bundle. Only
+# linux-arm64 asks: its commit's tools/deploy/server-bundle.py must list the platform, read
+# through the API (nothing from the commit runs). Fails when the file cannot be read.
+server_buildable() {
+  [[ "$SP" == linux-arm64 ]] || return 0
+  local source
+  source=$(gh api "repos/$REPO/contents/tools/deploy/server-bundle.py?ref=$1" --jq '.content' | base64 -d) ||
+    fail "cannot read tools/deploy/server-bundle.py at $1"
+  grep -qE '^ *"linux-arm64": \{' <<<"$source"
 }
 # The three server bundle files, in record order: archive, manifest, signature.
 server_names() {
@@ -431,7 +446,11 @@ case "${1:-}" in
     for p in $(server_family); do
       build=false
       if SP=$p server_applies "$version" && [[ "$(SP=$p server_state "$(jq -r '.body // ""' <<<"$json")")" != one ]]; then
-        build=true
+        if SP=$p server_buildable "$sha"; then
+          build=true
+        else
+          note "v$version's commit $sha does not assemble the $(SP=$p server_label) (its server-bundle.py has no $p); not applicable, nothing built."
+        fi
       fi
       printf 'build-%s=%s\n' "$p" "$build"
     done
@@ -514,7 +533,7 @@ case "${1:-}" in
         first=${first:-$p}
         SP=$p server_applies "$version" || continue
         case "$(SP=$p server_state "$body")" in
-          none) missing="$missing $p" ;;
+          none) if SP=$p server_buildable "$sha"; then missing="$missing $p"; fi ;;
           bad)
             note "$name (release $id): more than one or a malformed $(SP=$p server_label) record; fix by hand."
             [[ "$p" != "$first" ]] || held=yes

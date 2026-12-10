@@ -115,6 +115,10 @@ if (method === "DELETE" && (m = path.match(/^releases\/assets\/(\d+)$/))) {
   if (out && seq && seq.length) out = { ...out, status: seq.shift() };
 } else if ((m = path.match(/^actions\/runs\/(\d+)\/jobs/))) {
   if (state.runs[m[1]]) out = { jobs: (state.jobs || {})[m[1]] || [] };
+} else if ((m = path.match(/^contents\/tools\/deploy\/server-bundle\.py\?ref=([0-9a-f]{40})$/))) {
+  // A release commit's server-bundle.py: it assembles linux-arm64 unless the state says not.
+  const platforms = (state.noArm64Commits || []).includes(m[1]) ? '"linux-x64": {}' : '"linux-x64": {},\n    "linux-arm64": {}';
+  out = { content: Buffer.from("PLATFORMS = {\n    " + platforms + "\n}\n").toString("base64") };
 } else if ((m = path.match(/^commits\/(.+)$/))) {
   if (state.tags[m[1]]) out = { sha: state.tags[m[1]] };
 } else if ((m = path.match(/^releases\/tags\/(.+)$/))) {
@@ -1748,6 +1752,29 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
         const result = f.run(ARM_ATTACH, ["server-target", "0.8.0", SHA]);
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).toBe(`id=7\nkind=final\nbuild-linux-x64=${x64}\nbuild-linux-arm64=${arm64}\n`);
+      });
+
+      it("is not built nor reconciled for a release commit that cannot assemble it, whatever its line", () => {
+        // The boundary is the commit's own capability: a 0.10 line cut before #1858 reached it
+        // has no linux-arm64 in its server-bundle.py, and is never dispatched for it.
+        const f = setup();
+        f.edit((st) => {
+          st.onLine = [SHA];
+          st.noArm64Commits = [SHA];
+        });
+        const target = f.run(ARM_ATTACH, ["server-target", "0.8.0", SHA]);
+        expect(target.status, target.stderr).toBe(0);
+        expect(target.stdout).toBe("id=7\nkind=final\nbuild-linux-x64=false\nbuild-linux-arm64=false\n");
+        expect(target.stderr).toContain("does not assemble the linux-arm64 server bundle");
+        const reconcile = f.run(ARM_ATTACH, ["server-reconcile"]);
+        expect(reconcile.status, reconcile.stderr).toBe(0);
+        expect(f.writes()).toEqual([]);
+        // Without linux-x64's record it is still dispatched, for linux-x64 alone.
+        f.edit((st) => (st.releases[0].body = "Notes."));
+        const missing = f.run(ARM_ATTACH, ["server-target", "0.8.0", SHA]);
+        expect(missing.stdout).toBe("id=7\nkind=final\nbuild-linux-x64=true\nbuild-linux-arm64=false\n");
+        expect(f.run(ARM_ATTACH, ["server-reconcile"]).stderr).toContain("(missing: linux-x64)");
+        expect(f.writes()).toEqual([dispatch("0.8.0")]);
       });
 
       it("attaches beside the linux-x64 bundle with its own record, which no bundle's commands mistake", () => {

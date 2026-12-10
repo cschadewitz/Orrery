@@ -33,8 +33,12 @@
 # is optional on a release, like the Windows bundle: its jobs continue on error, so a failing
 # arm64 leg never fails the run that linux-x64's receipt names, and attach-arm64 writes only
 # after linux-x64's attach passed (or was not needed), so a recorded arm64 bundle always names a
-# successful run. resolve builds only the bundles a release has no record of yet, so the
-# reconcile's dispatch for a missing arm64 bundle leaves a recorded linux-x64 one alone.
+# successful run. linux-x64's attach waits for the arm64 legs up to verify-arm64 (each has a
+# timeout), so only the short attach-arm64 and arm64-outcome run after linux-x64's record;
+# arm64-outcome warns whenever an arm64 bundle was asked for and none was recorded. resolve
+# builds only the bundles a release has no record of yet, and linux-arm64 only when the release
+# commit's server-bundle.py assembles it, so the reconcile's dispatch for a missing arm64 bundle
+# leaves a recorded linux-x64 one alone.
 name: Release (server bundle)
 # Binds the run to one version and commit: release-attach.sh publish reads it back as part of
 # the bundle's receipt.
@@ -255,7 +259,9 @@ jobs:
           # account always has a name. The staging user is a synthetic, non-root `orrery-stage`
           # with this job's uid and gid, added to copies of the image's own account files and
           # mounted read-only; nothing comes from the runner's account database.
-          image=python:3.12-slim-bookworm
+          # Pinned by its multi-architecture index digest, so the Python and util-linux that
+          # verify the bytes are fixed (each runner pulls its own architecture). Moved by hand.
+          image=python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
           uid=$(id -u)
           gid=$(id -g)
           [ "$uid" != 0 ] || { echo "::error::the staging user must not be root"; exit 1; }
@@ -306,8 +312,15 @@ jobs:
   attach:
     # The receipt: release-attach.sh publish requires a successful job of exactly this name.
     name: "server bundle receipt: release ${{ needs.resolve.outputs.id }} v${{ inputs.version }} ${{ inputs.source_sha }} ${{ needs.verify.outputs.receipt }}"
-    needs: [resolve, verify]
+    # After the arm64 legs up to their clean host too (#1858), whatever they concluded: linux-x64's
+    # record names this run, and its receipt holds only once the run has completed successfully.
+    # Waiting here leaves only the short attach-arm64 (and the arm64 outcome note) after the
+    # record, so a run stopped before this job records nothing and the reconcile dispatches it
+    # again. A run cancelled after it is recovered by hand (docs/RELEASING.md).
+    needs: [resolve, verify, verify-arm64]
+    if: ${{ !cancelled() && needs.verify.result == 'success' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     # In the shared draft-writes queue with every other job that rewrites a release's notes
     # (the signed attach, arm64 acceptance, the upgrade check record, publish final): each reads
     # the whole body and replaces it, so two of them must never interleave or one would drop the
@@ -352,6 +365,8 @@ jobs:
     if: needs.resolve.outputs.build-arm64 == 'true'
     runs-on: ubuntu-24.04-arm
     continue-on-error: true
+    # Every arm64 job is bounded: linux-x64's attach waits for them (the PR check takes 45).
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -406,6 +421,7 @@ jobs:
     needs: [resolve, build-arm64]
     runs-on: ubuntu-24.04
     continue-on-error: true
+    timeout-minutes: 15
     # id-token is job-wide: this job runs nothing from the release commit. The same workflow, ref
     # and trigger as the linux-x64 signature, so the same pinned identity.
     permissions:
@@ -471,6 +487,7 @@ jobs:
     needs: [resolve, sign-arm64]
     runs-on: ubuntu-24.04-arm
     continue-on-error: true
+    timeout-minutes: 30
     permissions:
       contents: read
     env:
@@ -527,7 +544,9 @@ jobs:
           # account always has a name. The staging user is a synthetic, non-root `orrery-stage`
           # with this job's uid and gid, added to copies of the image's own account files and
           # mounted read-only; nothing comes from the runner's account database.
-          image=python:3.12-slim-bookworm
+          # Pinned by its multi-architecture index digest, so the Python and util-linux that
+          # verify the bytes are fixed (each runner pulls its own architecture). Moved by hand.
+          image=python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
           uid=$(id -u)
           gid=$(id -g)
           [ "$uid" != 0 ] || { echo "::error::the staging user must not be root"; exit 1; }
@@ -586,6 +605,7 @@ jobs:
       (needs.attach.result == 'skipped' && needs.resolve.outputs.build-x64 == 'false')) }}
     runs-on: ubuntu-24.04
     continue-on-error: true
+    timeout-minutes: 15
     # The shared draft-writes queue, as the linux-x64 attach.
     concurrency:
       group: release-draft-writes
@@ -595,6 +615,8 @@ jobs:
       contents: write
     env:
       SERVER_PLATFORM: linux-arm64
+    outputs:
+      recorded: ${{ steps.attach.outputs.recorded }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -607,6 +629,7 @@ jobs:
           path: bundle
 
       - name: Upload and record
+        id: attach
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -620,6 +643,37 @@ jobs:
           [ "$(bash tools/deploy/release-attach.sh server-receipt "$ID" "$SHA" "$VERSION" bundle | sed -n 's/^digests=//p')" = "$VERIFIED" ] ||
             { echo "::error::the files to attach are not the ones the clean arm64 host verified"; exit 1; }
           bash tools/deploy/release-attach.sh server-attach "$ID" "$SHA" "$VERSION" "$GITHUB_RUN_ID" bundle
+          echo recorded=true >> "$GITHUB_OUTPUT"
+
+  # The arm64 jobs continue on error, so a failing leg leaves the run green. This says so every
+  # time: a linux-arm64 bundle was asked for and none was recorded. The reconcile dispatches the
+  # release again every 6 hours, so a warning on run after run is a persistent failure to look at.
+  arm64-outcome:
+    name: linux-arm64 bundle outcome
+    needs: [resolve, build-arm64, sign-arm64, verify-arm64, attach-arm64]
+    if: ${{ !cancelled() && needs.resolve.outputs.build-arm64 == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Warn when no linux-arm64 bundle was recorded
+        env:
+          VERSION: ${{ inputs.version }}
+          RECORDED: ${{ needs.attach-arm64.outputs.recorded }}
+          RECEIPT: ${{ needs.verify-arm64.outputs.receipt }}
+          SIGNED: ${{ needs.sign-arm64.result }}
+          BUILT: ${{ needs.build-arm64.result }}
+          ATTACHED: ${{ needs.attach-arm64.result }}
+        run: |
+          if [ "$RECORDED" = true ]; then
+            echo "linux-arm64 server bundle recorded for v$VERSION." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          stage="attach"
+          [ -n "$RECEIPT" ] || stage="build, sign or clean-host check"
+          message="v$VERSION: a linux-arm64 server bundle was asked for and none was recorded (failed in $stage; jobs: build $BUILT, sign $SIGNED, attach $ATTACHED). linux-x64 is unaffected; the reconcile dispatches it again in 6 hours, so this warning on every run means a persistent failure."
+          echo "::warning title=linux-arm64 server bundle not recorded::$message"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
 
   reconcile:
     name: dispatch bundles still missing

@@ -410,14 +410,16 @@ it("signs the server bundle only from main, in a job that runs none of the relea
   // The clean-host check gates the attach, and the attach shares the draft-writes queue: it
   // rewrites the release notes like every other member, so it must never interleave with one.
   expect(verify.needs).toEqual(["resolve", "sign"]);
-  expect(attach.needs).toEqual(["resolve", "verify"]);
+  expect(attach.needs).toEqual(["resolve", "verify", "verify-arm64"]);
+  expect(attach.if).toBe("${{ !cancelled() && needs.verify.result == 'success' }}");
   expect(attach.concurrency).toEqual({ group: "release-draft-writes", "cancel-in-progress": false, queue: "max" });
   expect(file.concurrency).toEqual({
     group: "release-server-bundle-${{ inputs.version || 'reconcile' }}",
     "cancel-in-progress": false,
   });
   const staging = verify.steps.find((step) => step.name === "Stage it with Python 3 alone").run;
-  expect(staging).toContain("python:3.12-slim-bookworm");
+  // The clean host is a fixed image: its multi-architecture index, by digest.
+  expect(staging).toMatch(/^ *image=python:3\.12-slim-bookworm@sha256:[0-9a-f]{64}$/m);
   expect(staging).toContain("stage --bundle");
   expect(staging).toContain("for tool in gh git mise pnpm node; do");
   // The staging user is a synthetic, named, non-root account added to the image's own account
@@ -523,7 +525,7 @@ it("binds each server bundle run to its version and commit (#876)", () => {
   expect(steps.indexOf("The receipt for exactly these bytes")).toBeGreaterThan(
     steps.indexOf("Stage it with Python 3 alone"),
   );
-  expect(file.jobs.attach.needs).toEqual(["resolve", "verify"]);
+  expect(file.jobs.attach.needs).toEqual(["resolve", "verify", "verify-arm64"]);
   expect(file.jobs.attach.steps.at(-1).env.VERIFIED).toBe("${{ needs.verify.outputs.digests }}");
 });
 
@@ -610,16 +612,37 @@ it("builds, signs, checks and attaches linux-arm64 in the same run and identity,
   );
   expect(script).toContain('prefix="linux-arm64 server bundle receipt"');
   // Optional while it incubates: no arm64 job can fail the run linux-x64's receipt names, and
-  // the linux-x64 jobs never wait on arm64.
-  for (const job of ["build-arm64", "sign-arm64", "verify-arm64", "attach-arm64"])
+  // each is bounded in time. linux-x64 builds, signs and checks without waiting on arm64; its
+  // attach waits for the arm64 legs up to the clean host, whatever they concluded, so only the
+  // short attach-arm64 and the outcome note run after linux-x64's record.
+  for (const job of ["build-arm64", "sign-arm64", "verify-arm64", "attach-arm64"]) {
     expect(jobs[job]["continue-on-error"], job).toBe(true);
+    expect(jobs[job]["timeout-minutes"], job).toBeGreaterThan(0);
+    expect(jobs[job]["timeout-minutes"], job).toBeLessThanOrEqual(45);
+  }
   for (const job of ["resolve", "build", "sign", "verify", "attach"]) {
     expect(jobs[job]["continue-on-error"], job).toBeUndefined();
     expect(
-      [jobs[job].needs ?? []].flat().some((n) => n.endsWith("-arm64")),
+      [jobs[job].needs ?? []].flat().filter((n) => n.endsWith("-arm64")),
       job,
-    ).toBe(false);
+    ).toEqual(job === "attach" ? ["verify-arm64"] : []);
   }
+  expect(jobs.attach.if).toBe("${{ !cancelled() && needs.verify.result == 'success' }}");
+  const after = Object.entries(jobs)
+    .filter(([, job]) => [job.needs ?? []].flat().includes("attach"))
+    .map(([name]) => name);
+  expect(after).toEqual(["attach-arm64"]);
+  // A requested arm64 bundle that was not recorded is said every time, never silently green.
+  const outcome = jobs["arm64-outcome"];
+  expect(outcome.needs).toEqual(["resolve", "build-arm64", "sign-arm64", "verify-arm64", "attach-arm64"]);
+  expect(outcome.if).toBe("${{ !cancelled() && needs.resolve.outputs.build-arm64 == 'true' }}");
+  expect(outcome.permissions).toEqual({});
+  expect(outcome.steps[0].env.RECORDED).toBe("${{ needs.attach-arm64.outputs.recorded }}");
+  expect(outcome.steps[0].run).toContain("::warning title=linux-arm64 server bundle not recorded::");
+  expect(jobs["attach-arm64"].outputs).toEqual({ recorded: "${{ steps.attach.outputs.recorded }}" });
+  expect(jobs["attach-arm64"].steps.at(-1).run).toMatch(
+    /server-attach .*\n *echo recorded=true >> "\$GITHUB_OUTPUT"\n$/,
+  );
   // Each leg is built only when the release has no record of it yet, as server-target says.
   expect(jobs.resolve.outputs["build-x64"]).toBe("${{ steps.target.outputs.build-linux-x64 }}");
   expect(jobs.resolve.outputs["build-arm64"]).toBe("${{ steps.target.outputs.build-linux-arm64 }}");

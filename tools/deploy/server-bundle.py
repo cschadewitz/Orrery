@@ -15,7 +15,9 @@ The bundle holds one top-level directory, orrery-server-X.Y.Z-PLATFORM/, with:
   native-io-worker.js       the host-resources worker the daemon starts beside itself
   claude-pre-tool-hook.mjs  Orrery's Claude tool-call hook, run by the agent beside the daemon (#704)
   scripted-agent/main.js    the scripted agent `orrery demo` starts beside itself
-  runtime/bin/node          the pinned Node runtime the release workflow built and tested with,
+  runtime/bin/node          the Node 24 runtime the release workflow built and tested with
+                            (actions/setup-node's current 24.x, recorded in the manifest's
+                            node.version; two bundles of one release may differ in patch level),
                             for the bundle's own architecture (linux-arm64 is built natively on
                             an arm64 machine, #1858; runtime/node.exe in the Windows bundle, #1238)
   runtime/LICENSE           Node's licence

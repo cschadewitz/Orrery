@@ -261,8 +261,9 @@ Dry runs build no server bundle: a rehearsed ref is untrusted and is never signe
 
 #### The linux-arm64 server bundle (incubating, #1858)
 
-From the 0.10 release line (`ARM64_SERVER_FROM=0.10.0` in `tools/deploy/release-attach.sh`, the
-first line whose release commits can assemble it) a release may also carry the headless server
+From the 0.10 release line at the earliest (`ARM64_SERVER_FROM=0.10.0` in
+`tools/deploy/release-attach.sh`), and only for a release commit whose own
+`tools/deploy/server-bundle.py` assembles it, a release may also carry the headless server
 for Linux arm64 hosts: `orrery-server-X.Y.Z-linux-arm64.tar.xz` (exactly the linux-x64 layout,
 deterministic the same way, with `runtime/bin/node` the AArch64 build of Node 24 that
 `actions/setup-node` installs on the arm64 runner), its `.manifest.json` (`platform:
@@ -274,7 +275,8 @@ ones: `build-arm64` builds the release commit natively on a GitHub-hosted `ubunt
 runner (no emulation), `sign-arm64` signs the manifest with **the same identity** as linux-x64
 (this workflow on `refs/heads/main`, so `BUNDLE_SIGNER` is unchanged and existing servers verify
 both the same way), `verify-arm64` stages it with `orrery-release.py stage --bundle` in the
-same clean `python:3.12-slim` container on an arm64 runner (so with the pinned arm64 cosign),
+same clean `python:3.12-slim-bookworm` container, pinned by its multi-architecture index digest,
+on an arm64 runner (so with the pinned arm64 cosign),
 and `attach-arm64` attaches it. Its record is
 `<!-- orrery-server-linux-arm64-run: RUN archive manifest signature -->`, and its receipt job is
 named `linux-arm64 server bundle receipt: release ID vX.Y.Z SHA sha256:R`, where `R` is the
@@ -294,7 +296,26 @@ successful run. `server-target` tells the run which bundles a release still lack
 (`build-linux-x64=`, `build-linux-arm64=`), so the 6-hourly reconcile, which dispatches once
 for a release missing either, rebuilds only what is missing and never touches a recorded
 linux-x64 bundle. A malformed linux-arm64 record is left for a fix by hand and does not hold up
-linux-x64.
+linux-x64. The boundary is the release commit's capability, not only its line: `server-target`
+reads the commit's `tools/deploy/server-bundle.py` through the API, and a commit that does not
+list `linux-arm64` (a 0.10 line cut before this change reached it) gets `build-linux-arm64=false`
+and is never reconciled for it.
+
+Because the receipt of linux-x64's record names the whole run, and holds only once that run has
+completed successfully, linux-x64's `attach` waits for the arm64 legs up to `verify-arm64`
+(whatever they concluded; each arm64 job has a timeout, 45 minutes at most), so only the short
+`attach-arm64` and `arm64-outcome` run after linux-x64's record. A run stopped before linux-x64's
+`attach` recorded nothing, and the reconcile dispatches the release again. **Never cancel a
+Release (server bundle) run after its linux-x64 `attach` has started**: the record then names a
+run that concluded `cancelled`, which `publish` refuses, and the reconcile does not dispatch a
+release whose linux-x64 bundle is recorded. To recover, remove that
+`<!-- orrery-server-run: … -->` line from the release's notes by hand: the next reconcile (or a
+dispatch of **Release (server bundle)** for the version and commit) builds the bundle again, and
+its attach replaces the files an unrecorded attach left. A run in which an arm64 bundle was asked for and none
+was recorded ends with a warning from `arm64-outcome` (`linux-arm64 server bundle not
+recorded`) and a note in its summary; the release stays without it and the reconcile tries
+again every 6 hours, so the same warning run after run is a persistent arm64 failure to look
+at.
 
 On a server, `orrery-release.py stage --bundle` and `fetch-bundle` take the bundle for the
 machine they run on (`x86_64` is linux-x64, `aarch64` linux-arm64); `fetch-bundle --platform`
