@@ -1331,8 +1331,8 @@ export interface NoteProps {
  */
 export interface StatProps {
   value: number | null;
-  /** Singular. The plural is `many`, or the noun and an s. */
-  noun: string;
+  /** Singular. The plural is `many`, or the noun and an s. Without one the figure stands alone. */
+  noun?: string;
   many?: string;
   of?: number | null;
   /** Above the figure. Cut at its end, whole in `title`. */
@@ -1371,11 +1371,11 @@ export interface BarListRow {
  */
 export interface BarListProps {
   rows: readonly BarListRow[];
-  /** Singular. The plural is `many`, or the noun and an s. */
-  noun: string;
+  /** Singular. The plural is `many`, or the noun and an s. Without one the bare number is printed. */
+  noun?: string;
   many?: string;
   /** The list's accessible name. */
-  label: string;
+  label?: string;
   /** The line drawn when there are no rows. */
   empty?: string;
 }

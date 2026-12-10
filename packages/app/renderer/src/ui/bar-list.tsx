@@ -32,11 +32,14 @@ export interface BarListRow {
 
 export interface BarListProps {
   rows: readonly BarListRow[];
-  /** What a value counts, singular: "run". The plural is `many`, or the noun and an s. */
-  noun: string;
+  /**
+   * What a value counts, singular: "run". The plural is `many`, or the noun and an s.
+   * Without one the bare number is printed.
+   */
+  noun?: string;
   many?: string;
   /** The list's accessible name: what the rows are. */
-  label: string;
+  label?: string;
   /** The line drawn when there are no rows. */
   empty?: string;
   className?: string;
@@ -60,7 +63,10 @@ export function BarList({
   const longest = Math.max(0, ...rows.map((row) => (isCount(row.value) ? row.value : 0)));
 
   return (
-    <ol className={["orrery-barlist", className].filter(Boolean).join(" ")} aria-label={label}>
+    <ol
+      className={["orrery-barlist", className].filter(Boolean).join(" ")}
+      {...(label === undefined ? {} : { "aria-label": label })}
+    >
       {rows.map((row) => {
         const known = isCount(row.value);
         const share = known && longest > 0 ? (row.value / longest) * 100 : 0;
@@ -82,7 +88,7 @@ export function BarList({
               <span className="orrery-barlist__fill" style={{ "--share": `${share}%` } as CSSProperties} />
             </span>
             <span className={`orrery-barlist__value ${textClass("caption")}`}>
-              {known ? counted(row.value, noun, many) : "–"}
+              {!known ? "–" : noun === undefined ? row.value : counted(row.value, noun, many)}
             </span>
           </li>
         );

@@ -7,6 +7,9 @@
  * fact however narrow its column. With `of`, the noun agrees with the total, as
  * `countedOf` does: "2 of 8 sessions".
  *
+ * `noun` is optional because a view's spec may give none: then the figure stands alone
+ * ("3", "2 of 8") under its label, which is what says what it counts.
+ *
  * **What it cannot be handed is a number Orrery does not have** (rule 12). `value` is a
  * whole count or `null`; there is no string, no formatted value, no unit and no tone, so
  * there is no way to write "87%", "~3" or "$4.20" into a tile, and a caller with no number
@@ -24,7 +27,7 @@ export interface StatProps {
   /** The count, from the daemon. `null` when it gave none. */
   value: number | null;
   /** What is counted, singular: "input". The plural is `many`, or the noun and an s. */
-  noun: string;
+  noun?: string;
   many?: string;
   /** The total the count is out of: "2 of 8 sessions". `null` when the daemon gave none. */
   of?: number | null;
@@ -37,13 +40,13 @@ export interface StatProps {
 const isCount = (value: number | null | undefined): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
-export function Stat({ value, noun, many = `${noun}s`, of, label, className }: StatProps): JSX.Element {
+export function Stat({ value, noun, many, of, label, className }: StatProps): JSX.Element {
   const labelId = useId();
   const known = isCount(value);
   const total = isCount(of) ? of : undefined;
   /* The noun agrees with the number nearest it: the total when there is one. */
-  const word = (total ?? (known ? value : 0)) === 1 ? noun : many;
-  const tail = total === undefined ? `${NBSP}${word}` : `${NBSP}of${NBSP}${total}${NBSP}${word}`;
+  const word = noun === undefined ? "" : `${NBSP}${(total ?? (known ? value : 0)) === 1 ? noun : (many ?? `${noun}s`)}`;
+  const tail = total === undefined ? word : `${NBSP}of${NBSP}${total}${word}`;
 
   return (
     <div
@@ -67,7 +70,7 @@ export function Stat({ value, noun, many = `${noun}s`, of, label, className }: S
             <span className="orrery-visually-hidden">no value</span>
           </>
         )}
-        <span className={`orrery-stat__noun ${textClass("label")}`}>{tail}</span>
+        {tail !== "" && <span className={`orrery-stat__noun ${textClass("label")}`}>{tail}</span>}
       </span>
     </div>
   );
