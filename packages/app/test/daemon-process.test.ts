@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   BUNDLED_DAEMON_FILE,
   DaemonStartError,
+  daemonStartReason,
   findBundledDaemon,
   startBundledDaemon,
   type BundledDaemonOptions,
@@ -417,5 +418,41 @@ describe("stopping the bundled daemon", () => {
     await daemon.stop();
 
     expect(child.signals).toEqual([]);
+  });
+});
+
+describe("daemonStartReason (#1840)", () => {
+  const output = (...lines: string[]) =>
+    new DaemonStartError("the bundled daemon exited with code 1 before it answered hello", lines.join("\n"));
+  it("quotes workflow validation problems and nothing else of the output", () => {
+    const reason = daemonStartReason(
+      new Error("wrapped", {
+        cause: output(
+          "some log line /home/person/secret",
+          "error [WORKFLOW_INVALID]: workflow validation failed:",
+          '  - fs1034: workflow(fs1034).nodes.write.agent: agent selector {"role":"builder"} cannot be resolved',
+          "{",
+          '  "problems": []',
+        ),
+      }),
+    );
+    expect(reason).toBe(
+      'A workflow is invalid: fs1034: workflow(fs1034).nodes.write.agent: agent selector {"role":"builder"} cannot be resolved. Fix or remove that workflow file in the app workspace\'s workflows folder; `orrery validate` lists every problem.',
+    );
+    expect(reason).not.toContain("/home/person");
+  });
+  it("caps the problems it lists and each problem's length", () => {
+    const lines = Array.from({ length: 7 }, (_, i) => `  - wf${i}: ${"x".repeat(400)}`);
+    const reason = daemonStartReason(output("error [WORKFLOW_INVALID]: workflow validation failed:", ...lines))!;
+    expect(reason).toContain("(and 2 more)");
+    expect(reason).not.toContain("wf5");
+    expect(reason).not.toContain("x".repeat(240));
+  });
+  it("names any other code without its text, and nothing for uncoded or other failures", () => {
+    expect(daemonStartReason(output("error [CONFIG_INVALID]: cannot read /home/person/orrery.config.yaml"))).toBe(
+      "It reported CONFIG_INVALID.",
+    );
+    expect(daemonStartReason(output("error: First-run launch no longer authorized"))).toBeUndefined();
+    expect(daemonStartReason(new Error("spawn failed"))).toBeUndefined();
   });
 });
