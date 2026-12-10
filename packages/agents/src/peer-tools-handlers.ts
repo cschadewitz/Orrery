@@ -8,12 +8,16 @@
  *   binding the call is refused as `notParticipant`; outside a live turn as `noTurn`.
  * - Every refusal is a fixed text (`peerRefusal`), chosen by the service's typed code alone. An
  *   error that is not a peer refusal answers `failed`: its message never reaches the agent.
- * - `inbox_read` claims a batch and confirms it before it answers, so `received` means the tool
- *   result was handed back in the live turn. A call that ended before the confirm releases the
- *   claim untouched; a confirm that failed releases it as possibly delivered.
- * - `peer_send` without a key uses `derivedPeerIdempotencyKey`, so a repeated transport call of
- *   one tool call cannot send twice.
+ * - `inbox_read` claims a batch and answers with it and a fresh `receipt`, but does not confirm
+ *   it: an answer handed out can still be lost on its way. The batch counts as `received` only
+ *   when the agent passes that answer's receipt to `inbox_ack`. A batch nobody receipted goes back
+ *   as possibly delivered at the turn's end (`settleReceipts`) or at its claim's deadline. A call
+ *   that ended before its answer was formed releases the claim untouched.
+ * - `peer_send` without a key uses `derivedPeerIdempotencyKey` from the route's tool-call id. Where
+ *   the route supplies a stable id for one tool call (the agent's own), a repeated transport call
+ *   of it cannot send twice; where it mints one per call (the relay), the key does not dedup.
  */
+import { randomBytes } from "node:crypto";
 import {
   derivedPeerIdempotencyKey,
   isPeerErrorCode,
@@ -87,27 +91,30 @@ export function peerInboxMessage(m: PeerHandedMessage): PeerInboxMessage {
   };
 }
 
-/** The five peer tools over `service`. */
 /**
- * The handlers, and the receipt boundary for what `inbox_read` handed out. A tool's answer can be
- * lost between Orrery and the agent (the relay, a dropped connection, a turn that ended), so
- * returning it is not receipt. A batch stays claimed until the agent names one of its messages in
- * `inbox_ack` (its explicit receipt: the claim is confirmed, then acknowledged); whatever is still
- * open when the turn ends is released as possibly delivered (`settleReceipts`), and comes back
- * marked as a possible repeat. A claim nobody settles lapses at its deadline, with the same mark.
+ * The five peer tools over `service`, and the receipt boundary for what `inbox_read` handed out.
+ * A tool's answer can be lost between Orrery and the agent (the relay, a dropped connection, a
+ * turn that ended), so returning it is not receipt. Knowing a message id is not receipt either:
+ * the agent may have it from an earlier answer that carried the same message. So each answer that
+ * hands a batch over carries its own unguessable `receipt`, kept for the caller's enrolled
+ * generation alone. The batch is confirmed (`received`) only when `inbox_ack` passes that receipt,
+ * once. Whatever is still open when the turn ends is released as possibly delivered
+ * (`settleReceipts`) and comes back marked as a possible repeat; a claim nobody settles lapses at
+ * its deadline, with the same mark.
  */
 export interface PeerToolHandlersWithReceipts extends PeerToolHandlers {
   /** The turn of `binding`'s session ended: release its open `inbox_read` batches as possibly delivered. */
   settleReceipts(binding: Pick<PeerToolBinding, "scopeId" | "participantId" | "generation">): Promise<void>;
 }
 
+/** The five peer tools over `service`, with the receipt boundary above. */
 export function peerToolHandlers(
   service: PeerService,
   options: PeerToolHandlerOptions = {},
 ): PeerToolHandlersWithReceipts {
   const limits = options.limits ?? PEER_LIMIT_DEFAULTS;
-  /** `inbox_read` batches handed out and not yet received, by caller generation: claim id → message ids. */
-  const open = new Map<string, Map<string, readonly string[]>>();
+  /** `inbox_read` batches handed out and not yet received, by caller generation: receipt → claim id. */
+  const open = new Map<string, Map<string, string>>();
   const keyOf = (c: Pick<PeerCaller, "scopeId" | "participantId" | "generation">) =>
     `${c.scopeId}\u0000${c.participantId}\u0000${c.generation}`;
   /** The verified caller, or the refusal for a call that has none or is outside a live turn. */
@@ -148,7 +155,7 @@ export function peerToolHandlers(
       const mine = open.get(key);
       open.delete(key);
       const caller = { scopeId: binding.scopeId, participantId: binding.participantId, generation: binding.generation };
-      for (const claimId of mine?.keys() ?? [])
+      for (const claimId of mine?.values() ?? [])
         await service.release(caller, claimId, { mayHaveReached: true }).catch(() => undefined);
     },
     peers_list: (args, context) =>
@@ -207,6 +214,7 @@ export function peerToolHandlers(
 
     inbox_read: (args, context) =>
       run("inbox_read", context, async (caller) => {
+        let receipt: string | undefined;
         const batch = await service.claim(caller, {
           via: "tools",
           maxMessages: Math.min(args.max ?? limits.maxBatchMessages, limits.maxBatchMessages),
@@ -219,18 +227,17 @@ export function peerToolHandlers(
             return { value: peerRefusal("PEER_NO_TURN") };
           }
           context.committing?.();
-          // Not confirmed here: handing the answer out is not receipt (see `settleReceipts`).
-          const mine = open.get(keyOf(caller)) ?? new Map<string, readonly string[]>();
-          mine.set(
-            batch.claimId,
-            batch.messages.map((m) => m.messageId),
-          );
+          // Not confirmed here: handing the answer out is not receipt. Its receipt is.
+          receipt = randomBytes(18).toString("base64url");
+          const mine = open.get(keyOf(caller)) ?? new Map<string, string>();
+          mine.set(receipt, batch.claimId);
           open.set(keyOf(caller), mine);
         }
         const value: PeerToolOutcome<"inbox_read"> = ok({
           notice: PEER_MESSAGE_NOTICE,
           messages: batch.messages.map(peerInboxMessage),
           remaining: batch.remaining,
+          ...(receipt ? { receipt } : {}),
         });
         return { value, ids: batch.messages.map((m) => m.messageId) };
       }),
@@ -249,14 +256,17 @@ export function peerToolHandlers(
 
     inbox_ack: (args, context) =>
       run("inbox_ack", context, async (caller) => {
-        // Naming a message is the agent's receipt of the batch that carried it.
+        // Only this generation's own, still open receipt confirms a batch, and only once. An id
+        // alone confirms nothing: a message still claimed stays not acknowledged.
         const mine = open.get(keyOf(caller));
-        if (mine)
-          for (const [claimId, ids] of [...mine]) {
-            if (!ids.some((id) => args.message_ids.includes(id))) continue;
-            mine.delete(claimId);
-            await service.confirm(caller, claimId);
-          }
+        const claimId = args.receipt !== undefined ? mine?.get(args.receipt) : undefined;
+        if (claimId !== undefined) {
+          mine!.delete(args.receipt!);
+          // A claim that lapsed already went back as possibly delivered: its messages are then
+          // reported not acknowledged, which is true. Any refusal for the caller itself (stale,
+          // closed) comes from `acknowledge` below.
+          await service.confirm(caller, claimId).catch(() => undefined);
+        }
         const acked = await service.acknowledge(caller, args.message_ids);
         const value: PeerToolOutcome<"inbox_ack"> = ok({
           acknowledged: acked.acknowledged,
