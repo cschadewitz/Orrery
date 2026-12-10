@@ -86,6 +86,7 @@ import {
   succeeded,
   toMermaid,
   validateWorkflow,
+  hookLoadIssues,
   parseWorkflow,
   loadTemplates,
   loadWorkflows,
@@ -316,7 +317,19 @@ export const commands: Record<string, Command> = {
   validate: {
     help: "validate [files...] [--template-pack name]  Validate workflow definitions (defaults to those in orrery.config.yaml); with a template pack, report which templates it overrides and which it inherits.",
     async run(ctx) {
-      const { config, configDir } = await loadConfig(ctx.cwd, ctx.configPath);
+      let loaded: Awaited<ReturnType<typeof loadConfig>>;
+      try {
+        loaded = await loadConfig(ctx.cwd, ctx.configPath);
+      } catch (error) {
+        // An invalid configuration is reported issue by issue, each by its path (#1933).
+        const issues = (error as OrreryError).details?.issues;
+        if (!(error instanceof OrreryError) || error.code !== "CONFIG_INVALID" || !Array.isArray(issues)) throw error;
+        ctx.out("FAIL configuration");
+        for (const issue of issues as { path: string; message: string }[])
+          ctx.out(`     error   ${issue.path}: ${issue.message}`);
+        return 1;
+      }
+      const { config, configDir } = loaded;
       const assets = await releaseAssets(config);
       const templates = await loadTemplates(assets.templates, configDir);
       const files = ctx.positionals;
@@ -370,6 +383,13 @@ export const commands: Record<string, Command> = {
         for (const w of r.warnings) ctx.out(`     warning ${w.path}: ${w.message}`);
         if (!r.ok) failed++;
         if (ctx.flags.mermaid) ctx.out("\n" + toMermaid(def, def.name) + "\n");
+      }
+      // Hooks (#1933): secret references across files and program locations.
+      const hookIssues = await hookLoadIssues({ config, workflows: definitions, configDir: resolvePath(configDir) });
+      if (hookIssues.length) {
+        ctx.out("FAIL hooks");
+        for (const issue of hookIssues) ctx.out(`     error   ${issue.path}: ${issue.message}`);
+        failed++;
       }
       if (files.length && definitions.some(usesAgent))
         ctx.err(

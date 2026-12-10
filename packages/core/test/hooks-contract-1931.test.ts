@@ -469,8 +469,9 @@ describe("payload vocabularies", () => {
   });
 });
 
-describe("nothing reads the contract yet", () => {
-  it("is imported in core only by the barrels", () => {
+describe("who reads the contract", () => {
+  // #1933 adds the configuration and workflow readers; anything else still goes through a barrel.
+  it("is imported in core only by the barrels, the configuration and the workflow model", () => {
     const src = join(import.meta.dirname, "../src");
     const files = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -480,6 +481,6 @@ describe("nothing reads the contract yet", () => {
       .map((file) => relative(src, file).replaceAll("\\", "/"))
       .filter((file) => !file.startsWith("hooks/"))
       .filter((file) => /from "\.{1,2}\/(?:[\w-]+\/)*hooks\/[\w-]+\.js"/.test(readFileSync(join(src, file), "utf8")));
-    expect(importers).toEqual(["schemas.ts"]);
+    expect(importers).toEqual(["config.ts", "index.ts", "model/workflow.ts", "schemas.ts"]);
   });
 });

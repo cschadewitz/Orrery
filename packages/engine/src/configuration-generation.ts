@@ -12,7 +12,10 @@ import {
   TemplateRegistry,
   WorkflowRegistry,
   WorkflowDefinitionSchema,
+  daemonHooks,
+  hookLoadIssues,
   validateWorkflow,
+  workflowHooks,
   validateWorkflowInputs,
   type OrreryConfig,
   type PromptTemplate,
@@ -122,8 +125,11 @@ export interface GenerationApplyResult {
   validation: { errors: { path: string; message: string }[] };
 }
 
-/** Exhaustive allow-list. Every other setting, including newly introduced ones, requires restart. */
-export const RELOADABLE_CONFIG_FIELDS = ["roles", "program", "workflows", "templates"] as const;
+/**
+ * Exhaustive allow-list. Every other setting, including newly introduced ones, requires restart.
+ * `hooks` (#1933): an edit makes a new generation that new runs use; admitted runs keep theirs.
+ */
+export const RELOADABLE_CONFIG_FIELDS = ["roles", "program", "workflows", "templates", "hooks"] as const;
 export function restartRequired(active: unknown, candidate: unknown): string[] {
   const before = record(active),
     after = record(candidate);
@@ -677,6 +683,19 @@ export class ConfigurationGenerations {
       });
       if (!validation.ok)
         candidateInvalid(validation.errors[0]?.path ?? `workflows.${def.id}`, "workflow graph or reference is invalid");
+    }
+    // Hooks (#1933): secret references across files and program locations, which no one file shows.
+    if (daemonHooks(config).length || assets.workflows.some((def) => workflowHooks(def).length)) {
+      const configDir = loaded.workspaceInputs?.configDir;
+      if (configDir === undefined)
+        candidateInvalid("hooks", "hook programs cannot be checked without the configuration's directory");
+      const [issue] = await hookLoadIssues({
+        config,
+        workflows: assets.workflows,
+        configDir,
+        keplerTaskDir: loaded.workspaceInputs?.keplerTaskDir,
+      });
+      if (issue) candidateInvalid(issue.path, issue.message);
     }
     return material;
   }
