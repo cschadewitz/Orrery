@@ -90,6 +90,11 @@ Stored as `coordinator/<threadId>.jsonl` through `JsonlLogDir`
 (`packages/store/src/coordinator-store.ts`). A purge rewrites a closed thread's events to
 `thread.redacted` at the same `seq`, keeping only its id and owner.
 
+The coordinator's host session (#1881) keeps one empty working directory per thread under
+`private-execution/coordinator-scratch/<threadId>`; nothing is written there by Orrery and no
+store format reads it. Which earlier agent session a thread resumes is held in memory only: after
+a restart a fresh session is primed from the journal.
+
 ## Artifact (`model/artifact.ts`)
 
 | field | meaning |

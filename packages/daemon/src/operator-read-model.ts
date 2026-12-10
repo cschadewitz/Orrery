@@ -91,7 +91,8 @@ export interface OperatorReadOptions {
   /** One random boot key, shared by per-call model instances; never serialized. */
   cursorKey?: Uint8Array;
 }
-const permissions: Record<OperatorCollection, Permission> = {
+/** The permission each operator collection needs (the coordinator's gateway reads it too, #1881). */
+export const OPERATOR_COLLECTION_PERMISSIONS: Readonly<Record<OperatorCollection, Permission>> = {
   runs: "runs.read",
   steps: "runs.read",
   children: "runs.read",
@@ -105,6 +106,7 @@ const permissions: Record<OperatorCollection, Permission> = {
   provenance: "runs.read",
   choices: "config.read",
 };
+const permissions = OPERATOR_COLLECTION_PERMISSIONS;
 const scoped = new Set<OperatorCollection>(["steps", "children", "events", "inputs", "artifacts", "provenance"]);
 const forbidden = () => new ProtocolFault("AUTH_FORBIDDEN", "Operation is not authorized");
 const unsupported = () => new OrreryError("NOT_SUPPORTED", "Operator projection is not available");

@@ -77,10 +77,44 @@ export interface CoordinatorModel {
   changesFor(viewer: () => MutationActor | undefined): CoordinatorChangeSource;
 }
 
+/**
+ * Where changes are published and heard, each with the thread owner it may reach. The stub and the
+ * service (#1881) publish into one hub, so a subscriber hears both through `changesFor`.
+ */
+export class CoordinatorChangeHub {
+  private readonly listeners = new Set<(change: CoordinatorChange, owner: string) => void>();
+
+  publish(change: CoordinatorChange, owner: string): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(change, owner);
+      } catch {
+        // A subscriber's failure is its own; the write has happened.
+      }
+    }
+  }
+
+  /** The changes to threads `viewer` (read as each change lands) owns, and no others. */
+  source(viewer: () => MutationActor | undefined): CoordinatorChangeSource {
+    return {
+      onChange: (listener) => {
+        const relay = (change: CoordinatorChange, owner: string) => {
+          // Only the change leaves, and only to its owner.
+          if (viewer()?.principalId === owner) listener(change);
+        };
+        this.listeners.add(relay);
+        return () => this.listeners.delete(relay);
+      },
+    };
+  }
+}
+
 export interface StubCoordinatorOptions {
   /** The thread journal (`JsonlCoordinatorJournal` under the store, #1879). */
   journal: CoordinatorJournal;
   clock?: Clock;
+  /** The hub changes are published into; a private one when absent. */
+  changes?: CoordinatorChangeHub;
 }
 
 /** No bound actor is no call: the guard always binds one, so this is an embedder's mistake. */
@@ -132,18 +166,10 @@ export function stubCoordinatorModel(options: StubCoordinatorOptions): Coordinat
   const { journal } = options;
   const clock = options.clock ?? systemClock;
   const now = () => clock.isoNow();
-  const listeners = new Set<(change: CoordinatorChange, owner: string) => void>();
+  const hub = options.changes ?? new CoordinatorChangeHub();
 
-  const announce = (owner: string, threadId: string, event: CoordinatorEvent, status: "open" | "closed") => {
-    const change: CoordinatorChange = { kind: "changed", threadId, seq: event.seq, status, at: event.at };
-    for (const listener of listeners) {
-      try {
-        listener(change, owner);
-      } catch {
-        // A subscriber's failure is its own; the write has happened.
-      }
-    }
-  };
+  const announce = (owner: string, threadId: string, event: CoordinatorEvent, status: "open" | "closed") =>
+    hub.publish({ kind: "changed", threadId, seq: event.seq, status, at: event.at }, owner);
 
   /** The caller's thread, or not found: an unknown id and another principal's answer alike. */
   const owned = async (
@@ -245,15 +271,6 @@ export function stubCoordinatorModel(options: StubCoordinatorOptions): Coordinat
         });
       throw new OrreryError("NOT_SUPPORTED", "this daemon's coordinator offers no tools yet");
     },
-    changesFor: (viewer) => ({
-      onChange: (listener) => {
-        const relay = (change: CoordinatorChange, owner: string) => {
-          // Only the change leaves, and only to its owner.
-          if (viewer()?.principalId === owner) listener(change);
-        };
-        listeners.add(relay);
-        return () => listeners.delete(relay);
-      },
-    }),
+    changesFor: (viewer) => hub.source(viewer),
   };
 }

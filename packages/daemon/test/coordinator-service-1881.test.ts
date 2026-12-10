@@ -1,0 +1,386 @@
+/**
+ * The coordinator service and its host session (#1881) over the real daemon, transport and guard,
+ * with the scripted coordinator agent (`@orrery/testing`) behind the in-process tool transport.
+ * Synthetic credentials only.
+ */
+import { mkdtemp, rm, readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { WebSocket } from "ws";
+import { AgentRegistry, LocalHost, type AgentSession, type OpenSessionOptions } from "@orrery/agents";
+import { AgentSpecSchema } from "@orrery/core";
+import { SessionSlots } from "@orrery/engine";
+import { COORDINATOR_UPDATE, CoordinatorThreadResultSchema, PROTOCOL_VERSION } from "@orrery/protocol";
+import { InMemoryCoordinatorJournal } from "@orrery/store";
+import {
+  scriptedCoordinatorFactory,
+  type ScriptedCoordinatorOptions,
+  type ScriptedCoordinatorRecord,
+} from "@orrery/testing";
+import { ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
+import { CredentialStore, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
+import { COORDINATOR_MCP_SERVER } from "../src/coordinator/index.js";
+import { fixture } from "./fixture.js";
+
+type Answer = {
+  ok: boolean;
+  result?: Record<string, unknown>;
+  error?: { code: string; details?: { reason?: string } };
+};
+
+const closers: (() => Promise<void> | void)[] = [];
+beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "coordinator"));
+afterEach(async () => {
+  for (const close of closers.splice(0).reverse()) await close();
+  vi.unstubAllEnvs();
+});
+
+const AGENT = AgentSpecSchema.parse({ id: "coord", command: "scripted-coordinator" });
+
+interface Setup {
+  script?: ScriptedCoordinatorOptions;
+  /** The session factory, in place of the scripted one. */
+  factory?: (options: OpenSessionOptions) => Promise<AgentSession>;
+  slots?: SessionSlots;
+  journal?: InMemoryCoordinatorJournal;
+  agent?: string | null;
+  flag?: boolean;
+}
+
+async function setup(options: Setup = {}) {
+  if (options.flag === false) vi.stubEnv("ORRERY_INCUBATING", "");
+  const f = await fixture();
+  const reads = new ReadModel({ orchestrator: f.orchestrator });
+  const credentials = new CredentialStore();
+  const owner = (await credentials.issue({ principal: "laptop", preset: "owner" })).token;
+  const other = (await credentials.issue({ principal: "desk", preset: "owner" })).token;
+  const workspaceId = randomUUID();
+  const identity = { workspaceId, instanceId: randomUUID() };
+  const scratchRoot = await mkdtemp(join(tmpdir(), "orrery-coordinator-"));
+  closers.push(() => rm(scratchRoot, { recursive: true, force: true }));
+  const records: ScriptedCoordinatorRecord[] = [];
+  const opened: OpenSessionOptions[] = [];
+  const scripted = scriptedCoordinatorFactory({
+    turns: [[{ say: "Looking." }]],
+    ...options.script,
+    onOpen: (record) => records.push(record),
+  });
+  const factory = options.factory ?? scripted;
+  const registry = new AgentRegistry().addHost(new LocalHost({ id: "local", type: "local" })).addAgent(AGENT);
+  const slots = options.slots ?? new SessionSlots();
+  const journal = options.journal ?? new InMemoryCoordinatorJournal();
+  const daemon = await startDaemon({
+    orreryVersion: "test",
+    capabilities: ["runs.read", "runs.control"],
+    workspaceId,
+    identity,
+    reads,
+    source: f.orchestrator,
+    control: new ControlModel({ orchestrator: f.orchestrator, reads }),
+    operatorSources: { events: f.stores.events },
+    coordinatorSource: {
+      service: {
+        journal,
+        config: () => ({
+          ...(options.agent === null ? {} : { agent: options.agent ?? AGENT.id }),
+          maxLiveSessions: 1,
+          idleCloseMinutes: 10,
+        }),
+        host: {
+          sessionFactory: async (o) => {
+            opened.push(o);
+            return factory(o);
+          },
+          agents: () => registry,
+          slots,
+          scratchRoot,
+        },
+        updateIntervalMs: 5,
+        cancelGraceMs: 200,
+      },
+    },
+    auth: {
+      mode: "token",
+      credentials,
+      ownership: new OwnershipStore(),
+      resolver: orchestratorResolver(f.orchestrator),
+    },
+  });
+  closers.push(() => daemon.close());
+  const call = async (token: string, method: string, params: unknown = {}): Promise<Answer> => {
+    const response = await fetch(`${daemon.url}/rpc`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ kind: "request", id: 1, method, params }),
+    });
+    return (await response.json()) as Answer;
+  };
+  const thread = async (threadId: string, token = owner) =>
+    CoordinatorThreadResultSchema.parse((await call(token, "coordinator.threads.get", { threadId })).result).thread;
+  const openThread = async () =>
+    ((await call(owner, "coordinator.threads.open", {})).result as { thread: { id: string } }).thread.id;
+  /** Send `text` and wait for the turn it started to end. */
+  const turn = async (threadId: string, text = "What is running?") => {
+    const sent = await call(owner, "coordinator.send", { threadId, text });
+    expect(sent.ok).toBe(true);
+    const turnId = sent.result!.turnId as string;
+    await vi.waitFor(async () => expect((await thread(threadId)).runningTurn).toBeUndefined(), { timeout: 5000 });
+    return turnId;
+  };
+  const socket = async (token = owner) => {
+    const ws = new WebSocket(daemon.socketUrl!, ["orrery.v1"], { headers: { authorization: `Bearer ${token}` } });
+    await new Promise<void>((resolve, reject) => {
+      ws.once("open", resolve);
+      ws.once("error", reject);
+    });
+    closers.push(() => ws.close());
+    const updates: Record<string, unknown>[] = [];
+    const waiting = new Map<number, (answer: Answer) => void>();
+    let nextId = 1;
+    ws.on("message", (bytes: Buffer) => {
+      const frame = JSON.parse(bytes.toString("utf8")) as Answer & {
+        kind: string;
+        id?: number;
+        method?: string;
+        params?: Record<string, unknown>;
+      };
+      if (frame.kind === "response" && frame.id !== undefined) waiting.get(frame.id)?.(frame);
+      if (frame.method === COORDINATOR_UPDATE) updates.push(frame.params!);
+    });
+    const request = (method: string, params: unknown = {}) =>
+      new Promise<Answer>((resolve) => {
+        const id = nextId++;
+        waiting.set(id, resolve);
+        ws.send(JSON.stringify({ kind: "request", id, method, params }));
+      });
+    expect((await request("subscribe", {})).ok).toBe(true);
+    return { request, updates };
+  };
+  return {
+    call,
+    thread,
+    openThread,
+    turn,
+    socket,
+    tokens: { owner, other },
+    records,
+    opened,
+    slots,
+    journal,
+    scratchRoot,
+    daemon,
+  };
+}
+
+describe("coordinator service", () => {
+  it("a turn that calls list_runs streams updates and journals the call and its result", async () => {
+    const s = await setup({
+      script: {
+        turns: [[{ say: "Checking runs. " }, { call: "list_runs", arguments: { limit: 10 } }, { say: "Done." }]],
+      },
+    });
+    const listener = await s.socket();
+    const threadId = await s.openThread();
+    const turnId = await s.turn(threadId);
+
+    const thread = await s.thread(threadId);
+    expect(thread.turns).toEqual([expect.objectContaining({ id: turnId, status: "completed", cause: "message" })]);
+    expect(thread.toolCalls).toHaveLength(1);
+    const [call] = thread.toolCalls;
+    expect(call).toMatchObject({
+      turnId,
+      tool: "list_runs",
+      argsDigest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+    });
+    expect(call!.result).toMatchObject({ outcome: "ok", resultDigest: expect.stringMatching(/^sha256:/) });
+    // Identifiers, not bodies: the fixture's runs are named, and nothing else of them is kept.
+    expect(call!.result!.refs).toEqual(expect.arrayContaining(["run-parent", "run-gate"]));
+    expect(JSON.stringify(thread.toolCalls)).not.toContain("workflowId");
+    expect(thread.messages.map((m) => [m.role, m.text])).toEqual([
+      ["user", "What is running?"],
+      ["agent", "Checking runs. Done."],
+    ]);
+
+    // The agent was answered the page itself, read as the person.
+    const record = s.records[0]!;
+    expect(record.calls).toHaveLength(1);
+    expect(record.calls[0]!.result.isError).toBeUndefined();
+    expect(JSON.parse(record.calls[0]!.result.content[0]!.text).items.map((r: { id: string }) => r.id)).toContain(
+      "run-parent",
+    );
+
+    // Streamed to the owner: the tool call and the text, for this turn.
+    await vi.waitFor(() => {
+      const items = listener.updates.flatMap((u) => u.updates as { kind: string }[]);
+      expect(items).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ kind: "tool", tool: "list_runs", callId: call!.id }),
+          expect.objectContaining({ kind: "text" }),
+        ]),
+      );
+    });
+    for (const update of listener.updates) expect(update).toMatchObject({ threadId, turnId });
+    const text = listener.updates
+      .flatMap((u) => u.updates as { kind: string; text?: string }[])
+      .filter((i) => i.kind === "text")
+      .map((i) => i.text)
+      .join("");
+    expect(text).toBe("Checking runs. Done.");
+  });
+
+  it("opens a tool-only session: no tools of its own, deny-all, an empty scratch directory, the gateway only", async () => {
+    const s = await setup();
+    const threadId = await s.openThread();
+    await s.turn(threadId);
+    const options = s.opened[0]!;
+    expect(options.ownTools).toBe("none");
+    expect(options.agent.permissions).toEqual({ default: "deny", rules: [] });
+    expect(options.agent.mcpServers).toEqual([]);
+    expect(options.cwd).toBe(join(s.scratchRoot, threadId));
+    expect(await readdir(options.cwd)).toEqual([]);
+    expect(options.localMcpServers?.map((m) => m.name)).toEqual([COORDINATOR_MCP_SERVER]);
+    expect(await options.askPermission?.({} as never)).toBeUndefined();
+    // Reads only, and only those within the coordinator's narrowed grants.
+    const tools = options.localMcpServers![0]!.tools.map((t) => t.name);
+    expect(tools).toEqual(expect.arrayContaining(["list_runs", "list_steps", "get_events", "discover_orrery"]));
+    for (const absent of [
+      "cancel_run",
+      "start_workflow",
+      "respond_to_approval",
+      "submit_request",
+      "list_launch_choices",
+      "get_configuration_status",
+      "get_daemon_resources",
+      "preflight_launch",
+    ])
+      expect(tools).not.toContain(absent);
+  });
+
+  it("refuses an agent whose session keeps its own tools, and frees its slot", async () => {
+    const slots = new SessionSlots();
+    const s = await setup({ slots, script: { turns: [[{ say: "hi" }]], ownTools: "kept" } });
+    const threadId = await s.openThread();
+    await s.turn(threadId);
+    const thread = await s.thread(threadId);
+    expect(thread.turns[0]).toMatchObject({ status: "failed", code: "NOT_SUPPORTED" });
+    expect(s.records[0]!.closed).toBe(true);
+    expect(s.records[0]!.prompts).toEqual([]);
+    expect(slots.reservedInUse()).toEqual({});
+  });
+
+  it("a daemon with every session slot busy still answers a coordinator turn", async () => {
+    const slots = new SessionSlots(() => ({ maxAgentSessions: 1, agents: {}, hosts: {} }));
+    const step = slots.tryAcquire({ agentId: "builder", hostId: "local", caps: () => ({ daemon: 1 }) });
+    expect(step).toBeDefined();
+    expect(slots.tryAcquire({ agentId: "builder", hostId: "local", caps: () => ({ daemon: 1 }) })).toBeUndefined();
+    const s = await setup({ slots, script: { turns: [[{ call: "list_runs" }, { say: "Two runs are live." }]] } });
+    const threadId = await s.openThread();
+    await s.turn(threadId);
+    expect((await s.thread(threadId)).turns[0]).toMatchObject({ status: "completed" });
+    // Its slot is the coordinator's own: the step's cap is untouched.
+    expect(slots.reservedInUse()).toEqual({ coordinator: 1 });
+    expect(slots.view().inUse.total).toBe(1);
+    step!.release();
+  });
+
+  it("the wire tool call answers no credential, and the session's binding ends with the session", async () => {
+    const s = await setup({ script: { turns: [[{ say: "ok" }]] } });
+    const threadId = await s.openThread();
+    await s.turn(threadId);
+    const call = { threadId, turnId: "turn_x", callId: "c1", tool: "list_runs", arguments: {} };
+    // No person's credential calls a tool as the agent: the stdio host's token (#1855) is the only door.
+    expect(await s.call(s.tokens.owner, "coordinator.tools.call", call)).toMatchObject({
+      ok: false,
+      error: { code: "NOT_SUPPORTED", details: { reason: "session-credential-required" } },
+    });
+    // Another principal's thread answers as one that does not exist.
+    expect(await s.call(s.tokens.other, "coordinator.tools.call", call)).toMatchObject({
+      ok: false,
+      error: { details: { reason: "not-found" } },
+    });
+    // tools.list answers the owner with the gateway's tools.
+    const listed = await s.call(s.tokens.owner, "coordinator.tools.list", { threadId });
+    expect((listed.result!.tools as { name: string }[]).map((t) => t.name)).toContain("list_runs");
+
+    // Outside a turn the binding refuses; once the session is stopped it refuses for good.
+    const server = s.opened[0]!.localMcpServers![0]!;
+    const between = await server.call("list_runs", {}, new AbortController().signal);
+    expect(between.isError).toBe(true);
+    expect(await s.call(s.tokens.owner, "coordinator.stop")).toMatchObject({ ok: true, result: { sessionsClosed: 1 } });
+    const after = await server.call("list_runs", {}, new AbortController().signal);
+    expect(after).toMatchObject({ isError: true });
+    expect(after.content[0]!.text).toContain("ended");
+    expect((await s.thread(threadId)).toolCalls).toEqual([]);
+  });
+
+  it("cancels a running turn", async () => {
+    const s = await setup({ script: { turns: [[{ say: "thinking" }, { hang: true }]] } });
+    const threadId = await s.openThread();
+    const sent = await s.call(s.tokens.owner, "coordinator.send", { threadId, text: "wait" });
+    const turnId = sent.result!.turnId as string;
+    await vi.waitFor(() => expect(s.records[0]?.prompts.length).toBe(1));
+    expect(await s.call(s.tokens.owner, "coordinator.send", { threadId, text: "again" })).toMatchObject({
+      ok: false,
+      error: { details: { reason: "turn-running" } },
+    });
+    expect(await s.call(s.tokens.owner, "coordinator.cancelTurn", { threadId })).toMatchObject({
+      ok: true,
+      result: { cancelled: true, turnId },
+    });
+    expect((await s.thread(threadId)).turns[0]).toMatchObject({ id: turnId, status: "cancelled" });
+  });
+
+  it("a fresh session is primed from the journal; a loaded one is not", async () => {
+    for (const loads of [false, true]) {
+      const s = await setup({ script: { turns: [[{ say: "first" }], [{ say: "second" }]], loads } });
+      const threadId = await s.openThread();
+      await s.turn(threadId, "one");
+      expect(s.records[0]!.prompts[0]).toContain("You are the Orrery coordinator");
+      await s.call(s.tokens.owner, "coordinator.stop");
+      await s.turn(threadId, "two");
+      // The thread's earlier session is asked for again.
+      expect(s.opened[1]!.resumeSessionId).toBe("scripted-coordinator-1");
+      const prompt = s.records[1]!.prompts[0]!;
+      if (loads) expect(prompt).toBe("two");
+      else expect(prompt).toMatch(/Person: one\nYou: first[\s\S]*two$/);
+    }
+  });
+
+  it("restarting mid-turn marks the turn interrupted", async () => {
+    const journal = new InMemoryCoordinatorJournal();
+    const first = await setup({ journal, script: { turns: [[{ call: "list_runs" }, { hang: true }]] } });
+    const threadId = await first.openThread();
+    const sent = await first.call(first.tokens.owner, "coordinator.send", { threadId, text: "watch" });
+    const turnId = sent.result!.turnId as string;
+    await vi.waitFor(async () => expect((await first.thread(threadId)).toolCalls[0]?.result).toBeDefined());
+    // A second daemon over the same journal, with the first never shut down: as after a kill.
+    const second = await setup({ journal });
+    await vi.waitFor(async () => expect((await journal.state(threadId)).thread!.runningTurn).toBeUndefined());
+    const thread = (await journal.state(threadId)).thread!;
+    expect(thread.turns[turnId]).toMatchObject({ status: "interrupted", code: "daemon-restart" });
+    // The call it made was answered before the cut; nothing is repeated, and no session is opened.
+    expect(Object.values(thread.toolCalls)).toEqual([
+      expect.objectContaining({ result: expect.objectContaining({ outcome: "ok" }) }),
+    ]);
+    expect(second.opened).toEqual([]);
+  });
+
+  it("with the flag off the service is not mounted and opens nothing", async () => {
+    const s = await setup({ flag: false });
+    const hello = await s.call(s.tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
+    expect(hello.result!.methods as string[]).not.toContain("coordinator.send");
+    expect((await s.call(s.tokens.owner, "coordinator.send", { threadId: "thr_x", text: "x" })).ok).toBe(false);
+    expect(s.opened).toEqual([]);
+  });
+
+  it("without coordinator.agent a message is recorded and no turn starts", async () => {
+    const s = await setup({ agent: null });
+    const threadId = await s.openThread();
+    const sent = await s.call(s.tokens.owner, "coordinator.send", { threadId, text: "hello" });
+    expect(sent.ok).toBe(true);
+    expect(sent.result!.turnId).toBeUndefined();
+    expect(s.opened).toEqual([]);
+  });
+});

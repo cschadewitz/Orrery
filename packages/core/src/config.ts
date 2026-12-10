@@ -357,8 +357,58 @@ export const OrreryConfigSchema = z
           .default({ pinKinds: [], pinConfirmations: 2, pinReads: 5, fadeDays: 90 }),
       })
       .optional(),
+    /**
+     * The coordinator agent (#1881; incubating flag `coordinator`, ADR 0013): read only with the
+     * flag on. Like every setting outside `RELOADABLE_CONFIG_FIELDS`, an edit applies when the
+     * daemon restarts.
+     */
+    coordinator: z
+      .object({
+        /**
+         * The `agents[]` id that hosts the coordinator's session. Absent: no coordinator agent, so a
+         * person's message is recorded and no turn starts. The agent must be one whose route can
+         * take its own tools away (see `ownTools` in `@orrery/agents`); any other is refused when
+         * the first turn opens it, with the reason.
+         */
+        agent: z.string().min(1).optional(),
+        /**
+         * How many coordinator sessions may be live at once. Each holds a slot reserved for the
+         * coordinator, outside `limits.maxAgentSessions` and every agent and host cap, so a daemon
+         * whose slots are all busy can still be asked what is running.
+         */
+        maxLiveSessions: z.number().int().positive().max(16).default(1),
+        /** A live session with no turn for this long is closed; its thread stays. */
+        idleCloseMinutes: z
+          .number()
+          .int()
+          .positive()
+          .max(24 * 60)
+          .default(10),
+        /**
+         * What the gateway does with each side-effect class of tool. `read` runs as the thread's
+         * owner (`allow`) or is not offered (`deny`). The other classes wait for a person (`ask`)
+         * or are not offered (`deny`); none is offered before the action gate lands (#1885).
+         */
+        approvals: z
+          .object({
+            read: z.enum(["allow", "deny"]).default("allow"),
+            message: z.enum(["ask", "deny"]).default("ask"),
+            mutate: z.enum(["ask", "deny"]).default("ask"),
+            run: z.enum(["ask", "deny"]).default("ask"),
+          })
+          .strict()
+          .default({ read: "allow", message: "ask", mutate: "ask", run: "ask" }),
+      })
+      .strict()
+      .optional(),
   })
   .superRefine((config, ctx) => {
+    if (config.coordinator?.agent !== undefined && !config.agents.some((a) => a.id === config.coordinator!.agent))
+      ctx.addIssue({
+        code: "custom",
+        path: ["coordinator", "agent"],
+        message: `no agents[] entry has id ${config.coordinator.agent}`,
+      });
     // Catalog references in the config scopes are checked here, so a typo fails the config
     // rather than the first run that reaches the agent (#335).
     for (const issue of [...validateCapabilitiesConfig(config).errors, ...validateSecretReferences(config)])

@@ -61,7 +61,7 @@ import { methodsFor, type MethodContext, type MethodTable } from "./methods.js";
 import type { daemonExecutionRuntime } from "./execution-runtime.js";
 import { Maintenance } from "./maintenance.js";
 import { attachSocket } from "./socket.js";
-import { Authorizer, bindPrincipal, principalOf } from "./auth/guard.js";
+import { Authorizer, bindPrincipal, principalOf, type RequestMeta } from "./auth/guard.js";
 import { SecretsReadModel, type SecretsSource } from "./secrets-model.js";
 import { directAdmissionAuthority } from "./admission-retry.js";
 import { holds, type Principal } from "./auth/principal.js";
@@ -70,6 +70,19 @@ import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { stubCoordinatorModel, type CoordinatorModel, type StubCoordinatorOptions } from "./coordinator-model.js";
+import {
+  CoordinatorGateway,
+  CoordinatorHost,
+  CoordinatorService,
+  COORDINATOR_READ_PERMISSIONS,
+  inProcessToolTransport,
+  type CoordinatorApprovals,
+  type CoordinatorHostOptions,
+  type CoordinatorInvoke,
+  type CoordinatorServiceConfig,
+  type CoordinatorToolTransport,
+} from "./coordinator/index.js";
+import type { CoordinatorJournal } from "@orrery/store";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
   HostResourceReadModel,
@@ -122,7 +135,7 @@ export interface DaemonOptions extends MethodContext {
    * flag is on: the stub service over the thread journal until the host session lands (#1881), or
    * a model an embedder or a test supplies.
    */
-  coordinatorSource?: StubCoordinatorOptions | { model: CoordinatorModel };
+  coordinatorSource?: StubCoordinatorOptions | { model: CoordinatorModel } | { service: CoordinatorServiceSource };
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -170,6 +183,20 @@ export interface DaemonOptions extends MethodContext {
   methods?: MethodTable | undefined;
   /** Overridable so a test can close the agent-output batch window by hand. */
   batchMs?: number | undefined;
+}
+
+/**
+ * The coordinator service's parts (#1881) a daemon's embedder supplies; the daemon adds the gateway's
+ * on-behalf invocation over its own guarded method table.
+ */
+export interface CoordinatorServiceSource {
+  journal: CoordinatorJournal;
+  /** The `coordinator:` section in force, with its approvals. */
+  config: () => (CoordinatorServiceConfig & { approvals?: CoordinatorApprovals | undefined }) | undefined;
+  /** How sessions are opened. Absent: no agent, so a message starts no turn. */
+  host?: (Omit<CoordinatorHostOptions, "transport"> & { transport?: CoordinatorToolTransport }) | undefined;
+  updateIntervalMs?: number;
+  cancelGraceMs?: number;
 }
 
 export interface DaemonHandle {
@@ -792,9 +819,38 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
-  if (opts.coordinatorSource && featureEnabled("coordinator"))
-    ctx.coordinator =
-      "model" in opts.coordinatorSource ? opts.coordinatorSource.model : stubCoordinatorModel(opts.coordinatorSource);
+  // The coordinator's gateway calls the guarded table as the thread's owner (#1881); the table is
+  // built below, so the call is bound once it exists.
+  let coordinatorInvoke: CoordinatorInvoke = async () => {
+    throw new OrreryError("NOT_SUPPORTED", "the daemon is not ready");
+  };
+  let coordinatorService: CoordinatorService | undefined;
+  if (opts.coordinatorSource && featureEnabled("coordinator")) {
+    const source = opts.coordinatorSource;
+    if ("service" in source) {
+      const svc = source.service;
+      const hostOptions = svc.host;
+      coordinatorService = new CoordinatorService({
+        journal: svc.journal,
+        config: svc.config,
+        gateway: new CoordinatorGateway({
+          invoke: (actor, method, params) => coordinatorInvoke(actor, method, params),
+          approvals: () => svc.config()?.approvals,
+        }),
+        ...(hostOptions
+          ? {
+              host: new CoordinatorHost({
+                ...hostOptions,
+                transport: hostOptions.transport ?? inProcessToolTransport(),
+              }),
+            }
+          : {}),
+        ...(svc.updateIntervalMs !== undefined ? { updateIntervalMs: svc.updateIntervalMs } : {}),
+        ...(svc.cancelGraceMs !== undefined ? { cancelGraceMs: svc.cancelGraceMs } : {}),
+      });
+      ctx.coordinator = coordinatorService;
+    } else ctx.coordinator = "model" in source ? source.model : stubCoordinatorModel(source);
+  }
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);
     ctx.hostResourceRead = (params, invocation) => {
@@ -1089,6 +1145,25 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
     ]),
   );
+  if (coordinatorService)
+    coordinatorInvoke = async (actor, name, params) => {
+      // Only a person's credential: a loopback daemon has no operator reads to offer anyway.
+      if (auth.mode !== "token" || !actor.credentialId)
+        throw new OrreryError("NOT_SUPPORTED", "the coordinator's tools need token authentication");
+      const latest = auth.credentials.current(actor.credentialId);
+      if (!latest.ok) throw authInvalid();
+      if (latest.principal.id !== actor.principalId) throw authForbidden();
+      // As the person, narrowed to the coordinator's reads: never more than the person holds now.
+      const narrowed: Principal = {
+        ...latest.principal,
+        permissions: new Set([...latest.principal.permissions].filter((p) => COORDINATOR_READ_PERMISSIONS.includes(p))),
+      };
+      const meta: RequestMeta = { transport: "coordinator" };
+      const method = Object.hasOwn(methods, name) ? methods[name] : undefined;
+      authorizer.checkOperation(narrowed, name, method !== undefined, meta);
+      if (!method) throw new OrreryError("NOT_SUPPORTED", `this daemon does not answer ${name}`);
+      return method.handle(method.params.parse(params), bindPrincipal(ctx, narrowed, meta));
+    };
   // One request handler per listener: each listener has its own gate (#1644).
   const handlerFor = (gate: TransportGate) => (req: IncomingMessage, res: ServerResponse) => {
     void (async () => {
@@ -1231,6 +1306,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
             })
           : undefined;
         await Promise.all([stopped, detachSocket?.(), ingressStopped, ingress?.detach?.()]);
+        // Every coordinator turn ends and every coordinator session closes with the daemon.
+        await coordinatorService?.shutdown();
         // Handler rejection still settles its work. Dispatch retains the original error.
         await Promise.allSettled(pending);
         await admissionsStopped;

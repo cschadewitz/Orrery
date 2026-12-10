@@ -374,7 +374,7 @@ that the two match. A method that is missing from the table is refused with
 | `coordinator.cancelTurn` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread (#1880) | mutation |
 | `coordinator.stop` | `coordinator.use` | flag on; absent on `--read-only`; closes every live coordinator session on the daemon and ends every mandate; threads stay readable (#1880) | mutation |
 | `coordinator.tools.list` | `coordinator.use` | flag on; the caller's own thread; the tools the gateway offers that thread (#1880) | — |
-| `coordinator.tools.call` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread, inside its running turn; every write waits on the action gate (#1880) | mutation |
+| `coordinator.tools.call` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread. Refused to every credential (`NOT_SUPPORTED`, `details.reason: "session-credential-required"`) until the stdio tool host's per-session token exists (#1855): the host session reaches the gateway in process (#1881) | mutation |
 | `subscribe` | any authenticated principal | a run-scoped stream needs `runs.read` and the run; each notification is checked separately | — |
 | `unsubscribe` | any authenticated principal | only the caller's own connection's subscriptions | — |
 | `maintenance` | `daemon.maintenance` | workspace-wide | mutation |
@@ -523,6 +523,19 @@ requires authenticating from scratch, and a resumed subscription (`since`) is au
 against the principal's grants at the time of reconnection. Holding an old connection, a
 subscription id or a run id grants nothing.
 
+### The coordinator's gateway
+
+The coordinator's host session (#1881, incubating flag `coordinator`) calls no transport. Its
+tool calls reach the gateway through a binding to its own thread and session, which can list and
+call the gateway's tools and nothing else, carries no credential, and is refused once the session
+ends. The gateway calls the guarded method table itself, as the thread's owner: under that
+person's current credential, checked again on every call, with its permissions intersected with
+the coordinator's reads (`runs.read`, `artifacts.read`, `workflows.read`, `plan.read`,
+`agents.read`). It offers only `read` tools of the operator registry whose method and collection
+need nothing outside that set; a tool that changes anything waits on the action gate (#1885) and
+is not offered yet. Each such call is checked and audited like any other, with `transport:
+"coordinator"`.
+
 ## Deployment
 
 ### Loopback (the default)
@@ -644,6 +657,9 @@ line has this shape:
 | `authz.denied`      | An operation or resource refusal, with an internal `reason`.              |
 | `authn.denied`      | A transport refusal: missing, malformed, unknown, mismatch, expired, revoked, origin, host, proxy. |
 | `connection.closed` | A socket closed because its credential lapsed.                            |
+
+`transport` is `http` or `socket` for a call, `engine` for a decision the daemon makes for a run,
+and `coordinator` for a read the coordinator's gateway made on behalf of a thread's owner (#1881).
 
 Targets are identifiers only: run, workflow, request, work item, artifact, plan, document,
 subscription, and which `always` decision was chosen. The `origin` a `runs.admit` states
