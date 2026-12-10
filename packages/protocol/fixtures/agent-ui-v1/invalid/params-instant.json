@@ -1,0 +1,36 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 0
+  },
+  "title": "Runs",
+  "data": {
+    "runs": {
+      "source": "runs.list",
+      "params": {
+        "createdFrom": "2026-01-01T00:00:00Z"
+      }
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "runs-table",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          {
+            "field": "run",
+            "label": "Run"
+          },
+          {
+            "field": "status",
+            "label": "Status"
+          }
+        ]
+      }
+    ]
+  }
+}

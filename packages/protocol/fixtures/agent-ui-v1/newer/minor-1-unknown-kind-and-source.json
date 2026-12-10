@@ -1,0 +1,52 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 1
+  },
+  "title": "Runs",
+  "data": {
+    "runs": {
+      "source": "runs.list"
+    },
+    "trend": {
+      "source": "runs.countByTime",
+      "params": {
+        "bucket": "PT1H"
+      }
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "runs-table",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          {
+            "field": "run",
+            "label": "Run"
+          },
+          {
+            "field": "status",
+            "label": "Status"
+          }
+        ]
+      },
+      {
+        "id": "trend",
+        "kind": "timeline",
+        "data": "trend",
+        "buckets": 24,
+        "children": [
+          {
+            "id": "inner",
+            "kind": "note",
+            "text": "Never read."
+          }
+        ]
+      }
+    ]
+  }
+}

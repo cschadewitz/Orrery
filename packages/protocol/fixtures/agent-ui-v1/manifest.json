@@ -1,0 +1,366 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 0
+  },
+  "valid": [
+    {
+      "file": "valid/active-work.json",
+      "warnings": []
+    },
+    {
+      "file": "valid/minimal.json",
+      "warnings": []
+    },
+    {
+      "file": "valid/note-with-url.json",
+      "warnings": []
+    },
+    {
+      "file": "valid/plan-board.json",
+      "warnings": []
+    },
+    {
+      "file": "valid/run-detail.json",
+      "warnings": []
+    },
+    {
+      "file": "valid/advice-only.json",
+      "warnings": ["emoji", "sentence-case"]
+    }
+  ],
+  "invalid": [
+    {
+      "file": "invalid/pass-through-style.json",
+      "codes": ["unknown-key"],
+      "why": "style and class are not keys of any component"
+    },
+    {
+      "file": "invalid/pass-through-link-handler-markup.json",
+      "codes": ["unknown-key"],
+      "why": "href, onClick, html and src are not keys of any component"
+    },
+    {
+      "file": "invalid/top-level-extra-key.json",
+      "codes": ["unknown-key"],
+      "why": "the envelope is strict too"
+    },
+    {
+      "file": "invalid/unknown-kind-button.json",
+      "codes": ["unknown-kind"],
+      "why": "the catalog has no button, and spec 1.0 has no newer kinds"
+    },
+    {
+      "file": "invalid/unknown-kind-image.json",
+      "codes": ["unknown-kind"],
+      "why": "the catalog has no image"
+    },
+    {
+      "file": "invalid/unknown-source-events.json",
+      "codes": ["unknown-source"],
+      "why": "no source reads event text"
+    },
+    {
+      "file": "invalid/params-free-text-filter.json",
+      "codes": ["unknown-key"],
+      "why": "params are closed: there is no free-text filter"
+    },
+    {
+      "file": "invalid/params-unknown-status.json",
+      "codes": ["invalid-params"],
+      "why": "status is one of the eight run statuses"
+    },
+    {
+      "file": "invalid/params-window-not-fixed.json",
+      "codes": ["invalid-params"],
+      "why": "only the four fixed windows exist"
+    },
+    {
+      "file": "invalid/params-instant.json",
+      "codes": ["unknown-key"],
+      "why": "a spec never holds an instant"
+    },
+    {
+      "file": "invalid/params-missing-required.json",
+      "codes": ["invalid-params"],
+      "why": "run.steps needs a runId"
+    },
+    {
+      "file": "invalid/params-id-shape.json",
+      "codes": ["invalid-params"],
+      "why": "an id is letters, digits and . _ : -"
+    },
+    {
+      "file": "invalid/unused-binding.json",
+      "codes": ["unused-binding"],
+      "why": "a binding nobody uses would still be queried"
+    },
+    {
+      "file": "invalid/unknown-binding.json",
+      "codes": ["unknown-binding", "unused-binding"],
+      "why": "the table names a binding data does not declare"
+    },
+    {
+      "file": "invalid/wrong-data-shape.json",
+      "codes": ["wrong-data-shape"],
+      "why": "a table draws rows and agents.sessionSlots answers a record"
+    },
+    {
+      "file": "invalid/unknown-field-not-in-allowlist.json",
+      "codes": ["unknown-field"],
+      "why": "waitingDetail is on the read model and not in the allowlist"
+    },
+    {
+      "file": "invalid/presentation-not-allowed.json",
+      "codes": ["presentation-not-allowed"],
+      "why": "object only on a typed id, status only on a status field"
+    },
+    {
+      "file": "invalid/stat-on-rows-field.json",
+      "codes": ["wrong-data-shape"],
+      "why": "a stat reads a count of a record, or $count of rows"
+    },
+    {
+      "file": "invalid/stat-wrong-field-type.json",
+      "codes": ["wrong-field-type"],
+      "why": "a stat's value must be a count"
+    },
+    {
+      "file": "invalid/list-status-slot-wrong-type.json",
+      "codes": ["wrong-field-type"],
+      "why": "the status slot shows a status, health or schedule field"
+    },
+    {
+      "file": "invalid/status-counts-not-by-status.json",
+      "codes": ["wrong-field-type"],
+      "why": "status-counts needs groups keyed by run status"
+    },
+    {
+      "file": "invalid/duplicate-id.json",
+      "codes": ["duplicate-id"],
+      "why": "ids are the anchors feedback and compare use"
+    },
+    {
+      "file": "invalid/too-many-notes.json",
+      "codes": ["too-many-notes"],
+      "why": "six notes a view"
+    },
+    {
+      "file": "invalid/grid-nesting.json",
+      "codes": ["grid-nesting"],
+      "why": "a grid may hold a grid, and no deeper"
+    },
+    {
+      "file": "invalid/grid-columns.json",
+      "codes": ["invalid"],
+      "why": "one to four columns"
+    },
+    {
+      "file": "invalid/text-bidi-override.json",
+      "codes": ["forbidden-character"],
+      "why": "a bidi override reorders what a person reads"
+    },
+    {
+      "file": "invalid/text-zero-width.json",
+      "codes": ["forbidden-character"],
+      "why": "zero-width characters hide text"
+    },
+    {
+      "file": "invalid/text-control.json",
+      "codes": ["forbidden-character"],
+      "why": "control characters"
+    },
+    {
+      "file": "invalid/text-title-line-break.json",
+      "codes": ["forbidden-character"],
+      "why": "every string but a note is one line"
+    },
+    {
+      "file": "invalid/text-not-nfc.json",
+      "codes": ["not-nfc"],
+      "why": "strings are NFC"
+    },
+    {
+      "file": "invalid/text-tag-characters.json",
+      "codes": ["forbidden-character"],
+      "why": "tag characters carry hidden text"
+    },
+    {
+      "file": "invalid/text-private-use.json",
+      "codes": ["forbidden-character"],
+      "why": "a private-use code point could be given a glyph by a bundled face"
+    },
+    {
+      "file": "invalid/text-untrimmed.json",
+      "codes": ["untrimmed"],
+      "why": "no padding"
+    },
+    {
+      "file": "invalid/title-too-long.json",
+      "codes": ["too-long"],
+      "why": "a title is at most 80 characters"
+    },
+    {
+      "file": "invalid/note-too-long.json",
+      "codes": ["too-long"],
+      "why": "a note is at most 600 characters"
+    },
+    {
+      "file": "invalid/note-too-many-lines.json",
+      "codes": ["too-many-lines"],
+      "why": "a note is at most eight lines"
+    },
+    {
+      "file": "invalid/spec-major-2.json",
+      "codes": ["spec-version"],
+      "why": "a major the reader does not speak is not read"
+    },
+    {
+      "file": "invalid/forbidden-key-proto.json",
+      "codes": ["forbidden-key"],
+      "why": "prototype keys are refused anywhere"
+    },
+    {
+      "file": "invalid/forbidden-key-constructor.json",
+      "codes": ["forbidden-key"],
+      "why": "prototype keys are refused anywhere"
+    },
+    {
+      "file": "invalid/limit-on-record.json",
+      "codes": ["limit-not-allowed"],
+      "why": "a record has no rows to limit"
+    },
+    {
+      "file": "invalid/limit-over-maximum.json",
+      "codes": ["invalid"],
+      "why": "at most 100 rows a binding"
+    },
+    {
+      "file": "invalid/container-without-children.json",
+      "codes": ["invalid"],
+      "why": "a container needs at least one child"
+    },
+    {
+      "file": "invalid/children-on-leaf.json",
+      "codes": ["unknown-key"],
+      "why": "a table takes no children"
+    },
+    {
+      "file": "invalid/missing-title.json",
+      "codes": ["invalid"],
+      "why": "a title is required"
+    },
+    {
+      "file": "invalid/expression-as-value.json",
+      "codes": ["invalid"],
+      "why": "there are no expressions: a value is a binding and a field"
+    },
+    {
+      "file": "invalid/too-many-columns.json",
+      "codes": ["too-many-items"],
+      "why": "eight columns a table"
+    },
+    {
+      "file": "invalid/id-shape.json",
+      "codes": ["invalid"],
+      "why": "an id is a letter, then letters, digits, _ or -"
+    },
+    {
+      "file": "invalid/binding-id-shape.json",
+      "codes": ["invalid"],
+      "why": "a binding id is an id too"
+    },
+    {
+      "file": "invalid/not-an-object.json",
+      "codes": ["invalid"],
+      "why": "a spec is one JSON object"
+    },
+    {
+      "file": "invalid/root-is-markup-string.json",
+      "codes": ["invalid"],
+      "why": "root is a node, never a string"
+    },
+    {
+      "file": "invalid/source-id-shape.json",
+      "codes": ["invalid"],
+      "why": "a source id has the shape of one"
+    }
+  ],
+  "limits": [
+    {
+      "file": "limits/nodes-at-limit.json",
+      "valid": true
+    },
+    {
+      "file": "limits/nodes-over.json",
+      "valid": false,
+      "codes": ["too-many-nodes"]
+    },
+    {
+      "file": "limits/depth-at-limit.json",
+      "valid": true
+    },
+    {
+      "file": "limits/depth-over.json",
+      "valid": false,
+      "codes": ["too-deep"]
+    },
+    {
+      "file": "limits/bindings-at-limit.json",
+      "valid": true
+    },
+    {
+      "file": "limits/bindings-over.json",
+      "valid": false,
+      "codes": ["too-many-bindings"]
+    },
+    {
+      "file": "limits/strings-at-limit.json",
+      "valid": true
+    },
+    {
+      "file": "limits/bytes-at-limit.json",
+      "valid": true
+    },
+    {
+      "file": "limits/bytes-over.json",
+      "valid": false,
+      "codes": ["too-large"]
+    }
+  ],
+  "newer": [
+    {
+      "file": "newer/minor-1-unknown-kind-and-source.json",
+      "refuse": ["spec-version"],
+      "placeholders": [
+        {
+          "id": "trend",
+          "of": "timeline"
+        }
+      ],
+      "opaqueBindings": ["trend"]
+    },
+    {
+      "file": "newer/minor-1-known-kind-still-strict.json",
+      "refuse": ["spec-version"],
+      "placeholderCodes": ["unknown-key"]
+    },
+    {
+      "file": "newer/minor-1-malformed-kind.json",
+      "refuse": ["spec-version"],
+      "placeholderCodes": ["unknown-kind"]
+    }
+  ],
+  "data": [
+    {
+      "file": "data/active-work.json",
+      "spec": "valid/active-work.json",
+      "conforms": true
+    },
+    {
+      "file": "data/active-work-states.json",
+      "spec": "valid/active-work.json",
+      "conforms": false
+    }
+  ]
+}

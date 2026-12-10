@@ -382,3 +382,4 @@ Recorded in [docs/adr/](adr/):
 | 0010 | Versioned tool execution guard ports |
 | 0011 | SQLite for durable metadata; graph and key-value stores deferred |
 | 0012 | Project memory: scoped entries on a journal, read through one owner and place filter (incubating, `project-memory`) |
+| 0014 | Agent-designed UI: a view is a declarative spec over two closed catalogs, filled in by the daemon as the viewer (incubating, `agent-ui`) |

@@ -1,0 +1,1211 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "201 components",
+  "data": { "slots": { "source": "agents.sessionSlots" } },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "stat-1",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-2",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-3",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-4",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-5",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-6",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-7",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-8",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-9",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-10",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-11",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-12",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-13",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-14",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-15",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-16",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-17",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-18",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-19",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-20",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-21",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-22",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-23",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-24",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-25",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-26",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-27",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-28",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-29",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-30",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-31",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-32",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-33",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-34",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-35",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-36",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-37",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-38",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-39",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-40",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-41",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-42",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-43",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-44",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-45",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-46",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-47",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-48",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-49",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-50",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-51",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-52",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-53",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-54",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-55",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-56",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-57",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-58",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-59",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-60",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-61",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-62",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-63",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-64",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-65",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-66",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-67",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-68",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-69",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-70",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-71",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-72",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-73",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-74",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-75",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-76",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-77",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-78",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-79",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-80",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-81",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-82",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-83",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-84",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-85",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-86",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-87",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-88",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-89",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-90",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-91",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-92",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-93",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-94",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-95",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-96",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-97",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-98",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-99",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-100",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-101",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-102",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-103",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-104",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-105",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-106",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-107",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-108",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-109",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-110",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-111",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-112",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-113",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-114",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-115",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-116",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-117",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-118",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-119",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-120",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-121",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-122",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-123",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-124",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-125",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-126",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-127",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-128",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-129",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-130",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-131",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-132",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-133",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-134",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-135",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-136",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-137",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-138",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-139",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-140",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-141",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-142",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-143",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-144",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-145",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-146",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-147",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-148",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-149",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-150",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-151",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-152",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-153",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-154",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-155",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-156",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-157",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-158",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-159",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-160",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-161",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-162",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-163",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-164",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-165",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-166",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-167",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-168",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-169",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-170",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-171",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-172",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-173",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-174",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-175",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-176",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-177",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-178",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-179",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-180",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-181",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-182",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-183",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-184",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-185",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-186",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-187",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-188",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-189",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-190",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-191",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-192",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-193",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-194",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-195",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-196",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-197",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-198",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-199",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      },
+      {
+        "id": "stat-200",
+        "kind": "stat",
+        "label": "Agent sessions in use",
+        "value": { "data": "slots", "field": "inUse" }
+      }
+    ]
+  }
+}

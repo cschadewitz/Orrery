@@ -1,0 +1,148 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "17 bindings",
+  "data": {
+    "runs1": { "source": "runs.list", "limit": 100 },
+    "runs2": { "source": "runs.list", "limit": 100 },
+    "runs3": { "source": "runs.list", "limit": 100 },
+    "runs4": { "source": "runs.list", "limit": 100 },
+    "runs5": { "source": "runs.list", "limit": 100 },
+    "runs6": { "source": "runs.list", "limit": 100 },
+    "runs7": { "source": "runs.list", "limit": 100 },
+    "runs8": { "source": "runs.list", "limit": 100 },
+    "runs9": { "source": "runs.list", "limit": 100 },
+    "runs10": { "source": "runs.list", "limit": 100 },
+    "runs11": { "source": "runs.list", "limit": 100 },
+    "runs12": { "source": "runs.list", "limit": 100 },
+    "runs13": { "source": "runs.list", "limit": 100 },
+    "runs14": { "source": "runs.list", "limit": 100 },
+    "runs15": { "source": "runs.list", "limit": 100 },
+    "runs16": { "source": "runs.list", "limit": 100 },
+    "runs17": { "source": "runs.list", "limit": 100 }
+  },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "count-runs1",
+        "kind": "stat",
+        "label": "Runs",
+        "value": { "data": "runs1", "field": "$count" },
+        "noun": "run"
+      },
+      {
+        "id": "count-runs2",
+        "kind": "stat",
+        "label": "Runs",
+        "value": { "data": "runs2", "field": "$count" },
+        "noun": "run"
+      },
+      {
+        "id": "count-runs3",
+        "kind": "stat",
+        "label": "Runs",
+        "value": { "data": "runs3", "field": "$count" },
+        "noun": "run"
+      },
+      {
+        "id": "count-runs4",
+        "kind": "stat",
+        "label": "Runs",
+        "value": { "data": "runs4", "field": "$count" },
+        "noun": "run"
+      },
+      {
+        "id": "count-runs5",
+        "kind": "stat",
+        "label": "Runs",
+        "value": { "data": "runs5", "field": "$count" },
+        "noun": "run"
+      },
+      {
+        "id": "count-runs6",
+        "kind": "stat",
+        "label": "Runs",
+        "value": { "data": "runs6", "field": "$count" },
+        "noun": "run"
+      },
+      {
+        "id": "count-runs7",
+        "kind": "stat",
+        "label": "Runs",
+        "value": { "data": "runs7", "field": "$count" },
+        "noun": "run"
+      },
+      {
+        "id": "count-runs8",
+        "kind": "stat",
+        "label": "Runs",
+        "value": { "data": "runs8", "field": "$count" },
+        "noun": "run"
+      },
+      {
+        "id": "count-runs9",
+        "kind": "stat",
+        "label": "Runs",
+        "value": { "data": "runs9", "field": "$count" },
+        "noun": "run"
+      },
+      {
+        "id": "count-runs10",
+        "kind": "stat",
+        "label": "Runs",
+        "value": { "data": "runs10", "field": "$count" },
+        "noun": "run"
+      },
+      {
+        "id": "count-runs11",
+        "kind": "stat",
+        "label": "Runs",
+        "value": { "data": "runs11", "field": "$count" },
+        "noun": "run"
+      },
+      {
+        "id": "count-runs12",
+        "kind": "stat",
+        "label": "Runs",
+        "value": { "data": "runs12", "field": "$count" },
+        "noun": "run"
+      },
+      {
+        "id": "count-runs13",
+        "kind": "stat",
+        "label": "Runs",
+        "value": { "data": "runs13", "field": "$count" },
+        "noun": "run"
+      },
+      {
+        "id": "count-runs14",
+        "kind": "stat",
+        "label": "Runs",
+        "value": { "data": "runs14", "field": "$count" },
+        "noun": "run"
+      },
+      {
+        "id": "count-runs15",
+        "kind": "stat",
+        "label": "Runs",
+        "value": { "data": "runs15", "field": "$count" },
+        "noun": "run"
+      },
+      {
+        "id": "count-runs16",
+        "kind": "stat",
+        "label": "Runs",
+        "value": { "data": "runs16", "field": "$count" },
+        "noun": "run"
+      },
+      {
+        "id": "count-runs17",
+        "kind": "stat",
+        "label": "Runs",
+        "value": { "data": "runs17", "field": "$count" },
+        "noun": "run"
+      }
+    ]
+  }
+}
