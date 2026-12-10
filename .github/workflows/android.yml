@@ -31,9 +31,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request supersedes its older run. A push to main does not: every main
+# commit keeps its own result.
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -66,12 +68,17 @@ jobs:
           set -euo pipefail
           echo "7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
 
-      # Dependencies only. The Gradle distribution is deliberately not cached: the wrapper checks
-      # its pinned SHA-256 (gradle-wrapper.properties) when it downloads, so every run verifies
-      # the distribution it executes.
+      # Downloaded dependencies and their transforms only. The Gradle distribution is deliberately
+      # not cached: the wrapper checks its pinned SHA-256 (gradle-wrapper.properties) when it
+      # downloads, so every run verifies the distribution it executes. Nor is the local build
+      # cache, whose entries this key (which ignores sources) would keep serving stale, or
+      # Gradle's lock and gc.properties files.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.gradle/caches
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/caches/transforms-*
+            ~/.gradle/caches/jars-*
           key: android-gradle-${{ runner.os }}-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle.kts') }}
           restore-keys: |
             android-gradle-${{ runner.os }}-
