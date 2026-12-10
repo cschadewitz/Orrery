@@ -10,7 +10,9 @@
  *
  * The action records (`action.*`) are reserved here for the action gate: a change the agent asks for
  * is proposed, decided by a person (or a mandate) and executed as that person. Nothing proposes one
- * yet.
+ * yet. Durable, idempotent journaling of an action (a flushed append keyed by the action id before
+ * the call, an idempotency key derived from it, reconciliation after a restart, ADR 0014) is a
+ * prerequisite for any live effect; the plain append this journal has today does not provide it.
  *
  * Everything here is data (zod schemas). Nothing outside coordinator/* and the store reads it yet.
  */
