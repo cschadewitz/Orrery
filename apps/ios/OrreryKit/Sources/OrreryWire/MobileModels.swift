@@ -1,0 +1,390 @@
+// The Codable models of the mobile read contract, one for each schema in
+// packages/protocol/src/mobile.ts and with the same field names. Values off the wire must come
+// through `MobileWire`, which enforces the contract; `Codable` is for the phone's own storage.
+
+import Foundation
+
+/// The eight statuses a run or step may carry (`DISPLAY_STATUSES`), never a ninth.
+public enum MobileDisplayStatus: String, Sendable, Codable, CaseIterable {
+    case running, waiting, succeeded, failed, cancelled, blocked, held, stale
+}
+
+/// How much of a bounded collection a packet holds. Never inferred from a row count.
+public enum MobileCompleteness: String, Sendable, Codable, CaseIterable {
+    case complete, truncated, omitted
+}
+
+/// The packet kinds this build reads.
+public enum MobilePacketKind: String, Sendable, Codable, CaseIterable {
+    case session, runs, approvals, artifact
+}
+
+public struct MobileVersion: Sendable, Hashable, Codable {
+    public var major: Int
+    public var minor: Int
+}
+
+/// Who a packet was produced for. The phone compares it with its enrollment before rendering.
+public struct MobileContext: Sendable, Hashable, Codable {
+    public var workspaceId: String
+    /// The daemon boot. A change resets cursors and live asks.
+    public var instanceId: String
+    public var principalId: String
+    public var enrollmentId: String
+    public var policyRevision: String
+}
+
+// MARK: - session
+
+public enum MobileSessionMode: String, Sendable, Codable, CaseIterable {
+    case readOnly = "read-only"
+    case commands
+}
+
+public enum MobileRunVisibility: String, Sendable, Codable, CaseIterable {
+    case owned, all
+}
+
+/// `"*"` or a list of workflow ids.
+public enum MobileWorkflowScope: Sendable, Hashable, Codable {
+    case all
+    case only([String])
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let star = try? container.decode(String.self), star == "*" {
+            self = .all
+        } else {
+            self = .only(try container.decode([String].self))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .all: try container.encode("*")
+        case .only(let ids): try container.encode(ids)
+        }
+    }
+}
+
+public struct MobileVisibility: Sendable, Hashable, Codable {
+    public var runs: MobileRunVisibility
+    public var workflows: MobileWorkflowScope
+}
+
+public struct MobileSessionLimits: Sendable, Hashable, Codable {
+    public var pageSize: Int
+    public var maxPageSize: Int
+    public var textBytes: Int
+    public var packetBytes: Int
+}
+
+public struct MobileSessionData: Sendable, Hashable, Codable {
+    public var `protocol`: MobileVersion
+    /// `commands` is declared for the later command surface; a view-only build stays view only.
+    public var mode: MobileSessionMode
+    public var visibility: MobileVisibility
+    /// Open names. One this build does not know enables nothing.
+    public var capabilities: [String]
+    public var credentialExpiresAt: String
+    public var limits: MobileSessionLimits
+}
+
+// MARK: - runs
+
+public struct MobileStep: Sendable, Hashable, Codable {
+    public var stepRunId: String
+    public var nodeId: String
+    public var status: MobileDisplayStatus
+    public var updatedAt: String
+}
+
+public struct MobileArtifactReference: Sendable, Hashable, Codable {
+    public var artifactId: String
+    public var stepRunId: String
+    public var mediaType: String
+    public var revision: String
+}
+
+public struct MobileDetailCompleteness: Sendable, Hashable, Codable {
+    public var steps: MobileCompleteness
+    public var artifacts: MobileCompleteness
+}
+
+public struct MobileRun: Sendable, Hashable, Codable {
+    public var runId: String
+    public var workflowId: String
+    public var status: MobileDisplayStatus
+    /// The public projection of the run's title, never a launch variable or a prompt.
+    public var title: String
+    public var updatedAt: String
+    /// This run's own event position. Never compared with another run's.
+    public var observedSeq: Int
+    public var steps: [MobileStep]
+    public var artifacts: [MobileArtifactReference]
+    public var detailCompleteness: MobileDetailCompleteness
+}
+
+public struct MobileRunsData: Sendable, Hashable, Codable {
+    public var items: [MobileRun]
+    public var nextCursor: String?
+    /// About the page of runs only; each run says how complete its own detail is.
+    public var truncated: Bool
+    /// The page no longer continues the one before it: drop the cursors and read page one.
+    public var restartRequired: Bool
+
+    private enum CodingKeys: String, CodingKey { case items, nextCursor, truncated, restartRequired }
+
+    public init(items: [MobileRun], nextCursor: String?, truncated: Bool, restartRequired: Bool) {
+        self.items = items
+        self.nextCursor = nextCursor
+        self.truncated = truncated
+        self.restartRequired = restartRequired
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(items, forKey: .items)
+        try container.encode(nextCursor, forKey: .nextCursor)  // `null` at the end, never absent
+        try container.encode(truncated, forKey: .truncated)
+        try container.encode(restartRequired, forKey: .restartRequired)
+    }
+}
+
+// MARK: - approvals
+
+/// The attention sources this build renders in full. Any other value renders generically.
+public enum MobileAttentionSource: String, Sendable, Codable, CaseIterable {
+    case gate, permission, failure
+}
+
+public enum MobileAttentionLifetime: String, Sendable, Codable, CaseIterable {
+    case durable, live
+}
+
+public enum MobileAttentionState: String, Sendable, Codable, CaseIterable {
+    case pending, answered, expired
+}
+
+public enum MobileAttentionOwner: String, Sendable, Codable, CaseIterable {
+    case available, unavailable, unknown
+}
+
+public struct MobileEvidence: Sendable, Hashable, Codable {
+    public var completeness: MobileCompleteness
+    public var artifactIds: [String]
+}
+
+public struct MobileAttentionItem: Sendable, Hashable, Codable {
+    public var source: MobileAttentionSource
+    public var runId: String
+    public var stepRunId: String?
+    /// A human-input id, not a Request id.
+    public var requestId: String?
+    public var lifetime: MobileAttentionLifetime
+    public var state: MobileAttentionState
+    public var summary: String
+    public var openedAt: String
+    public var owner: MobileAttentionOwner
+    public var evidence: MobileEvidence
+}
+
+/// What is kept of an item whose `source` this build does not know: enough to place a row that
+/// says something is waiting on the desktop, and nothing whose meaning that source defines.
+public struct MobileGenericAttentionItem: Sendable, Hashable, Codable {
+    public var source: String
+    public var runId: String
+    public var openedAt: String
+
+    public init(source: String, runId: String, openedAt: String) {
+        self.source = source
+        self.runId = runId
+        self.openedAt = openedAt
+    }
+}
+
+/// One attention row: an item this build renders, or a generic open-on-desktop row.
+public enum MobileAttentionRow: Sendable, Hashable, Codable {
+    case known(MobileAttentionItem)
+    case generic(MobileGenericAttentionItem)
+
+    public var runId: String {
+        switch self {
+        case .known(let item): item.runId
+        case .generic(let item): item.runId
+        }
+    }
+
+    public var openedAt: String {
+        switch self {
+        case .known(let item): item.openedAt
+        case .generic(let item): item.openedAt
+        }
+    }
+
+    public var known: MobileAttentionItem? {
+        if case .known(let item) = self { return item }
+        return nil
+    }
+
+    public init(from decoder: any Decoder) throws {
+        if let item = try? MobileAttentionItem(from: decoder) {
+            self = .known(item)
+        } else {
+            self = .generic(try MobileGenericAttentionItem(from: decoder))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .known(let item): try item.encode(to: encoder)
+        case .generic(let item): try item.encode(to: encoder)
+        }
+    }
+}
+
+public struct MobileAttentionData: Sendable, Hashable, Codable {
+    public var items: [MobileAttentionRow]
+    /// The daemon's one count of what waits on a person. Never tallied from `items`.
+    public var waiting: Int
+    public var nextCursor: String?
+    public var truncated: Bool
+
+    private enum CodingKeys: String, CodingKey { case items, waiting, nextCursor, truncated }
+
+    public init(items: [MobileAttentionRow], waiting: Int, nextCursor: String?, truncated: Bool) {
+        self.items = items
+        self.waiting = waiting
+        self.nextCursor = nextCursor
+        self.truncated = truncated
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(items, forKey: .items)
+        try container.encode(waiting, forKey: .waiting)
+        try container.encode(nextCursor, forKey: .nextCursor)
+        try container.encode(truncated, forKey: .truncated)
+    }
+}
+
+// MARK: - artifact
+
+public enum MobileArtifactState: String, Sendable, Codable, CaseIterable {
+    case available, redacted, missing, binary, tooLarge
+}
+
+public struct MobileArtifactData: Sendable, Hashable, Codable {
+    public var runId: String
+    public var stepRunId: String
+    public var artifactId: String
+    public var revision: String
+    public var mediaType: String
+    public var state: MobileArtifactState
+    /// Inert text. Markup and links in it are shown as written, never rendered or followed.
+    public var text: String?
+    public var truncated: Bool
+}
+
+// MARK: - packets
+
+/// One packet: the envelope every `mobile.*` read answers with.
+public struct MobilePacket<Payload: Sendable & Hashable & Codable>: Sendable, Hashable, Codable {
+    public var schema: MobileVersion
+    public var kind: MobilePacketKind
+    public var context: MobileContext
+    /// UTC, for presentation only.
+    public var asOf: String
+    /// Opaque: compare for equality, never order.
+    public var revision: String
+    public var data: Payload
+}
+
+/// A decoded packet of any kind.
+public enum AnyMobilePacket: Sendable, Hashable, Codable {
+    case session(MobilePacket<MobileSessionData>)
+    case runs(MobilePacket<MobileRunsData>)
+    case approvals(MobilePacket<MobileAttentionData>)
+    case artifact(MobilePacket<MobileArtifactData>)
+
+    public var kind: MobilePacketKind {
+        switch self {
+        case .session: .session
+        case .runs: .runs
+        case .approvals: .approvals
+        case .artifact: .artifact
+        }
+    }
+
+    public var context: MobileContext {
+        switch self {
+        case .session(let packet): packet.context
+        case .runs(let packet): packet.context
+        case .approvals(let packet): packet.context
+        case .artifact(let packet): packet.context
+        }
+    }
+
+    public var asOf: String {
+        switch self {
+        case .session(let packet): packet.asOf
+        case .runs(let packet): packet.asOf
+        case .approvals(let packet): packet.asOf
+        case .artifact(let packet): packet.asOf
+        }
+    }
+
+    public var revision: String {
+        switch self {
+        case .session(let packet): packet.revision
+        case .runs(let packet): packet.revision
+        case .approvals(let packet): packet.revision
+        case .artifact(let packet): packet.revision
+        }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let kind = try decoder.container(keyedBy: KindKey.self).decode(MobilePacketKind.self, forKey: .kind)
+        switch kind {
+        case .session: self = .session(try MobilePacket(from: decoder))
+        case .runs: self = .runs(try MobilePacket(from: decoder))
+        case .approvals: self = .approvals(try MobilePacket(from: decoder))
+        case .artifact: self = .artifact(try MobilePacket(from: decoder))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        switch self {
+        case .session(let packet): try packet.encode(to: encoder)
+        case .runs(let packet): try packet.encode(to: encoder)
+        case .approvals(let packet): try packet.encode(to: encoder)
+        case .artifact(let packet): try packet.encode(to: encoder)
+        }
+    }
+
+    private enum KindKey: String, CodingKey { case kind }
+}
+
+// MARK: - mobile.invalidated
+
+public enum MobileInvalidatedCollection: String, Sendable, Codable, CaseIterable {
+    case runs, attention, session
+}
+
+/// `mobile.invalidated`: reread `collection`, or one run of it. `seq` is that run's source event
+/// position, not a projection revision and not a cursor across runs.
+public struct MobileInvalidatedParams: Sendable, Hashable, Codable {
+    public var collection: MobileInvalidatedCollection
+    public var runId: String?
+    public var seq: Int?
+    /// A sanitized word for logs and tests. Never shown.
+    public var reason: String
+
+    public init(collection: MobileInvalidatedCollection, runId: String? = nil, seq: Int? = nil, reason: String) {
+        self.collection = collection
+        self.runId = runId
+        self.seq = seq
+        self.reason = reason
+    }
+}
