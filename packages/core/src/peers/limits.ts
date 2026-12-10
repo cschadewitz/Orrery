@@ -19,7 +19,7 @@ export interface PeerLimits {
   readonly maxBodyBytes: number;
   /** Artifact references on one message. */
   readonly maxArtifactRefs: number;
-  /** Live (not terminal) deliveries queued for one recipient. */
+  /** Live deliveries (`pending` or `claimed`, `PEER_LIVE_DELIVERY_STATES`) queued for one recipient. */
   readonly mailboxDepth: number;
   /** Messages one participant may send in any minute. */
   readonly sendsPerMinute: number;

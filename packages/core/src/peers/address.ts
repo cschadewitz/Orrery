@@ -64,12 +64,23 @@ export function peerContentHash(content: PeerContent): string {
 }
 
 /**
- * The idempotency key for a `peer_send` that names none: one per participant, generation and
+ * The idempotency key for a `peer_send` that names none: one per participant, generation, turn and
  * tool call, so a repeated transport call of the same tool call cannot send twice.
+ *
+ * `toolCallId` must be unique within its turn on every route. A route whose only id is a
+ * per-connection counter (an MCP JSON-RPC request id, say) can repeat it across a reconnect or a
+ * follow-up turn of the same session; with `turnId` in the derivation such a repeat in another
+ * turn is a new key, not a replay of the earlier send or an idempotency conflict. Every route
+ * passes the turn it bound the call to (`PeerToolCallContext.turnId`); the three-argument form is
+ * kept only for callers that have no turn.
  */
-export function derivedPeerIdempotencyKey(participantId: string, generation: number, toolCallId: string): string {
-  const digest = createHash("sha256")
-    .update([participantId, String(generation), toolCallId].join("\u0000"))
-    .digest("hex");
+export function derivedPeerIdempotencyKey(
+  participantId: string,
+  generation: number,
+  toolCallId: string,
+  turnId?: string,
+): string {
+  const parts = [participantId, String(generation), toolCallId, ...(turnId === undefined ? [] : [turnId])];
+  const digest = createHash("sha256").update(parts.join("\u0000")).digest("hex");
   return `tool-call:${digest}`;
 }

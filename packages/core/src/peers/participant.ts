@@ -9,8 +9,10 @@
  * Node-free: re-exported by `@orrery/core/schemas`.
  */
 import { z } from "zod";
+import { PeerTimeSchema } from "./time.js";
 import { PeerGroupNameSchema, PeerParticipantIdSchema, PeerScopeIdSchema } from "./ids.js";
 import { PeerActionSchema } from "./scope.js";
+import { PEER_LIMIT_CEILINGS } from "./limits.js";
 
 /**
  * What a participant is bound to.
@@ -130,12 +132,12 @@ export const PeerParticipantSchema = z.object({
   /** Its node opted in to in-turn steering (`collaboration.steer: true`, #1854). Default off. */
   steer: z.boolean(),
   /** Extra inbox turns its step may take per visit (`collaboration.inboxTurns`, default 1, 0 off). */
-  inboxTurns: z.number().int().min(0).max(3),
+  inboxTurns: z.number().int().min(0).max(PEER_LIMIT_CEILINGS.inboxTurns),
   bridged: PeerBridgedOriginSchema.optional(),
   state: PeerParticipantStateSchema,
   closeReason: PeerCloseReasonSchema.optional(),
   /** ISO 8601, as every time in the journal. */
-  registeredAt: z.string().min(1),
-  closedAt: z.string().min(1).optional(),
+  registeredAt: PeerTimeSchema,
+  closedAt: PeerTimeSchema.optional(),
 });
 export type PeerParticipant = z.infer<typeof PeerParticipantSchema>;
