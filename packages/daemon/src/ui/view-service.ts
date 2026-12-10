@@ -42,6 +42,7 @@ import {
   type UiViewRefusalReason,
   type UiViewResult,
   type UiViewRevisionInfo,
+  type UiViewSpec,
   type UiViewSummary,
   type UiViewsActivateParams,
   type UiViewsDeleteParams,
@@ -209,6 +210,30 @@ export class UiViewService {
       history: state.view.revisions.map(info),
       asOf: this.now().toISOString(),
     };
+  }
+
+  /**
+   * One revision's spec, validated, for something that is about to act on it as the caller (the
+   * data query, #1968). The same ownership rule as `get`: a view that is not the caller's is
+   * `missing`. A stored spec this daemon's validator no longer accepts is refused with reason
+   * `spec` and its issues, so nothing downstream ever runs on a spec that did not validate here.
+   */
+  async validated(
+    params: { viewId: string; revision: number },
+    actor: MutationActor | undefined,
+  ): Promise<{ viewId: string; revision: number; digest: string; spec: UiViewSpec }> {
+    const owner = required(actor).principalId;
+    await this.fresh();
+    const state = this.owned(owner, params.viewId);
+    const revision = uiViewRevision(state.view, params.revision);
+    if (!revision)
+      throw invalid("revision-missing", `view ${params.viewId} holds no revision ${params.revision}`, {
+        viewId: params.viewId,
+        revision: params.revision,
+      });
+    const check = validateUiSpec(JSON.parse(revision.spec));
+    if (!check.ok) throw refusedSpec(check.issues);
+    return { viewId: params.viewId, revision: revision.number, digest: revision.digest, spec: check.spec };
   }
 
   // Writes. Each is the caller's own, over a view the caller owns.

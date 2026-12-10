@@ -428,6 +428,24 @@ describe("an owner's views", () => {
     expect(got.revision.spec).toEqual(newer);
     expect(got.revision.issues!.map((issue) => issue.code)).toContain("unknown-kind");
     expect((await reopened.get({ viewId }, actor)).revision.issues).toBeUndefined();
+
+    // What acts on a spec as the caller is handed one only when it validates here, and only theirs.
+    const usable = await reopened.validated({ viewId, revision: 1 }, actor);
+    expect(usable).toMatchObject({ viewId, revision: 1, digest: sealUiSpec(EXAMPLE).digest });
+    expect(usable.spec).toEqual(EXAMPLE);
+    await expect(reopened.validated({ viewId, revision: 2 }, actor)).rejects.toMatchObject({
+      code: "UI_VIEW_INVALID",
+      details: { reason: "spec" },
+    });
+    await expect(reopened.validated({ viewId, revision: 3 }, actor)).rejects.toMatchObject({
+      details: { reason: "revision-missing" },
+    });
+    await expect(reopened.validated({ viewId, revision: 1 }, { principalId: "robin" })).rejects.toMatchObject({
+      details: { reason: "missing", viewId },
+    });
+    await expect(reopened.validated({ viewId, revision: 1 }, undefined)).rejects.toMatchObject({
+      code: "NOT_SUPPORTED",
+    });
   });
 });
 
