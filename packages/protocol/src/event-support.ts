@@ -24,6 +24,10 @@ export const EVENT_TYPES_SINCE: Readonly<Record<string, ProtocolVersion>> = {
   "agent.session.controlled": { major: 2, minor: 70 },
   // A mark an agent left on the record (#1401; incubating flag `project-memory`).
   "agent.memory.marked": { major: 2, minor: 16 },
+  // Peer messages handed to an agent (#376, #377; incubating flag `peer-collaboration`, the
+  // branch's reserved block 2.100-2.105). Ids, counts and mode, never bodies. Workstream B's
+  // checkpoint delivery appends it; its version is fixed here with the inspection reads.
+  "agent.peer.delivered": { major: 2, minor: 100 },
 };
 
 /** Whether a client reading events in `reader` (2.0 when absent) can parse an event of `type`. */

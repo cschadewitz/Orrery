@@ -1,0 +1,239 @@
+/**
+ * Peer collaboration's operator reads (#377, protocol 2.100; incubating flag `peer-collaboration`,
+ * ADR 0013): `peers.participants.list`, `peers.messages.list`, `peers.messages.get`, and the change
+ * seam `peers.changed` is pushed from.
+ *
+ * A thin projection over the one `PeerService` (workstream A's journal-backed service, or
+ * `FakePeerService` in tests): the same functions the peer tools call, so an operator sees exactly
+ * the state an agent acted on. The guard has already checked `runs.read` on the named run before a
+ * call gets here (auth/operations.ts, resource `run`), and a run's access is its root run's, so the
+ * scope is found from the root: one root run and every run under it (`peerRunScopeId`).
+ *
+ * Three rules this layer keeps:
+ *
+ * - **Hidden equals missing.** A run that does not exist answers `RUN_NOT_FOUND` exactly as the
+ *   guard answers a hidden one. A message outside the named run's scope answers `PEER_NOT_FOUND`
+ *   exactly as an id that was never issued. A participant filter naming someone outside the scope
+ *   answers an empty page, as one naming a participant with no messages does.
+ * - **Bodies appear only in `peers.messages.get`.** Summaries carry the body's size, never its text.
+ * - **Unknown is not zero.** A queue figure the service cannot know (a run another process drives)
+ *   stays `null` on the wire.
+ *
+ * Constructed only when the daemon has a peer service and the flag is on, so with the flag off the
+ * methods are not in the table at all and answer as unknown methods do.
+ */
+import {
+  OrreryError,
+  peerBodyBytes,
+  peerRunScopeId,
+  type PeerMessageRecord,
+  type PeerParticipantSnapshot,
+  type PeerService,
+} from "@orrery/core";
+import type {
+  PeerDeliveryView,
+  PeerMessageSummaryView,
+  PeerMessageView,
+  PeerParticipantView,
+  PeersMessagesGetParams,
+  PeersMessagesGetResult,
+  PeersMessagesListParams,
+  PeersMessagesListResult,
+  PeersParticipantsListParams,
+  PeersParticipantsListResult,
+} from "@orrery/protocol";
+import { runNotFound } from "./auth/errors.js";
+
+/** A run's parent, from its `run.created`; `undefined` when there is no such run. */
+export type PeerRunLookup = (runId: string) => Promise<{ parentRunId?: string | undefined } | undefined>;
+
+export interface PeersModelOptions {
+  service: PeerService;
+  run: PeerRunLookup;
+  now?: () => string;
+}
+
+/** One `peers.changed`: which root run's scope moved, and the journal sequence behind it. */
+export interface PeersChange {
+  runId: string;
+  seq: number;
+}
+
+/** What a subscription needs to push `peers.changed`. */
+export interface PeersChangeSource {
+  onChange(listener: (change: PeersChange) => void): () => void;
+}
+
+export interface PeersModel {
+  participants(params: PeersParticipantsListParams): Promise<PeersParticipantsListResult>;
+  messages(params: PeersMessagesListParams): Promise<PeersMessagesListResult>;
+  message(params: PeersMessagesGetParams): Promise<PeersMessagesGetResult>;
+  /** The scope of the run's root, or `RUN_NOT_FOUND`. For the control methods beside these reads. */
+  scopeOf(runId: string): Promise<{ rootRunId: string; scopeId: string }>;
+  /** The service's change seam with each scope named by its root run. Unresolvable scopes are dropped. */
+  readonly changes: PeersChangeSource;
+}
+
+/** The deepest a parent chain is followed before the run is treated as missing. */
+const MAX_DEPTH = 64;
+
+/** The same answer, word for word, as an id that was never issued (peers/errors.ts). */
+export function peerNotFound(): OrreryError {
+  return new OrreryError("PEER_NOT_FOUND", "no such peer or message");
+}
+
+export function participantView(snapshot: PeerParticipantSnapshot): PeerParticipantView | undefined {
+  const { participant } = snapshot;
+  // A principal-bound participant is reserved (ADR 0013); this release never registers one.
+  if (participant.binding.kind !== "step") return undefined;
+  const { binding } = participant;
+  return {
+    participantId: participant.participantId,
+    label: participant.label,
+    ...(participant.role !== undefined ? { role: participant.role } : {}),
+    groups: [...participant.groups],
+    runId: binding.runId,
+    nodeId: binding.nodeId,
+    ...(binding.branchKey !== undefined ? { branchKey: binding.branchKey } : {}),
+    stepRunId: participant.attempt.stepRunId,
+    generation: participant.generation,
+    deliveryMode: participant.deliveryMode,
+    presence: snapshot.presence,
+    state: participant.state,
+    ...(participant.closeReason !== undefined ? { closeReason: participant.closeReason } : {}),
+    steer: participant.steer,
+    ...(participant.bridged ? { bridgedFrom: { workspaceId: participant.bridged.workspaceId } } : {}),
+    queueDepth: snapshot.queueDepth,
+    ...(snapshot.oldestPendingAt !== undefined ? { oldestPendingAt: snapshot.oldestPendingAt } : {}),
+    ...(snapshot.lastReceivedAt !== undefined ? { lastReceivedAt: snapshot.lastReceivedAt } : {}),
+  };
+}
+
+function deliveryViews(record: PeerMessageRecord): PeerDeliveryView[] {
+  return Object.values(record.deliveries)
+    .map((delivery) => ({
+      recipient: delivery.recipient,
+      seq: delivery.seq,
+      state: delivery.state,
+      attempts: delivery.attempts,
+      ...(delivery.receivedVia !== undefined ? { receivedVia: delivery.receivedVia } : {}),
+      ...(delivery.redelivery ? { redelivery: true } : {}),
+      ...(delivery.undeliverableReason !== undefined ? { undeliverableReason: delivery.undeliverableReason } : {}),
+      ...(delivery.cancelledBy !== undefined ? { cancelledBy: delivery.cancelledBy } : {}),
+      updatedAt: delivery.updatedAt,
+    }))
+    .sort((a, b) => a.recipient.localeCompare(b.recipient));
+}
+
+/** A message's metadata. `bodyBytes` is the stored body's size; the text itself is never copied. */
+export function messageSummary(record: PeerMessageRecord, bodyBytes: number): PeerMessageSummaryView {
+  const { envelope } = record;
+  return {
+    messageId: envelope.messageId,
+    sender: { participantId: envelope.sender.participantId, generation: envelope.sender.generation },
+    kind: envelope.kind,
+    priority: envelope.priority,
+    intent: envelope.intent,
+    ...(envelope.inReplyTo !== undefined ? { inReplyTo: envelope.inReplyTo } : {}),
+    ...(envelope.threadId !== undefined ? { threadId: envelope.threadId } : {}),
+    createdAt: envelope.createdAt,
+    expiresAt: envelope.expiresAt,
+    bodyBytes,
+    artifactRefCount: envelope.artifactRefs.length,
+    group: envelope.provenance.group,
+    deliveries: deliveryViews(record),
+  };
+}
+
+export function messageView(record: PeerMessageRecord): PeerMessageView {
+  return {
+    ...messageSummary(record, peerBodyBytes(record.envelope.body)),
+    body: record.envelope.body,
+    artifactRefs: record.envelope.artifactRefs.map((ref) => ({ ...ref })),
+  };
+}
+
+export function peersModel(options: PeersModelOptions): PeersModel {
+  const { service } = options;
+  const now = options.now ?? (() => new Date().toISOString());
+  /** Scope id to root run, learned from reads and resolved for changes; a root never changes. */
+  const roots = new Map<string, string>();
+
+  const rootOf = async (runId: string): Promise<string> => {
+    let current = runId;
+    for (let depth = 0; depth < MAX_DEPTH; depth++) {
+      const facts = await options.run(current);
+      if (!facts) throw runNotFound(runId);
+      if (facts.parentRunId === undefined) return current;
+      current = facts.parentRunId;
+    }
+    throw runNotFound(runId);
+  };
+  const scopeOf = async (runId: string) => {
+    const rootRunId = await rootOf(runId);
+    const scopeId = peerRunScopeId(rootRunId);
+    roots.set(scopeId, rootRunId);
+    return { rootRunId, scopeId };
+  };
+  /** The root run of a scope no read has named yet: from any of its step participants. */
+  const rootOfScope = async (scopeId: string): Promise<string | undefined> => {
+    const known = roots.get(scopeId);
+    if (known) return known;
+    for (const { participant } of await service.participants(scopeId)) {
+      if (participant.binding.kind !== "step") continue;
+      const root = await rootOf(participant.binding.runId).catch(() => undefined);
+      if (root !== undefined && peerRunScopeId(root) === scopeId) {
+        roots.set(scopeId, root);
+        return root;
+      }
+    }
+    return undefined;
+  };
+
+  return {
+    scopeOf,
+    async participants(params) {
+      const { scopeId } = await scopeOf(params.runId);
+      const observedAt = now();
+      const participants = (await service.participants(scopeId))
+        .map(participantView)
+        .filter((view): view is PeerParticipantView => view !== undefined)
+        .sort((a, b) => a.label.localeCompare(b.label) || a.participantId.localeCompare(b.participantId));
+      return { participants, observedAt };
+    },
+    async messages(params) {
+      const { scopeId } = await scopeOf(params.runId);
+      const page = await service.messages(scopeId, {
+        ...(params.participantId !== undefined ? { participantId: params.participantId } : {}),
+        ...(params.state !== undefined ? { state: params.state } : {}),
+        ...(params.cursor !== undefined ? { cursor: params.cursor } : {}),
+        limit: params.limit ?? 50,
+      });
+      const messages: PeerMessageSummaryView[] = [];
+      for (const record of page.items) {
+        // The service leaves bodies out of a page; one lookup per row (at most 200) gives the size.
+        const full = await service.message(scopeId, record.envelope.messageId);
+        messages.push(messageSummary(record, full ? peerBodyBytes(full.envelope.body) : 0));
+      }
+      return { messages, ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}) };
+    },
+    async message(params) {
+      const { scopeId } = await scopeOf(params.runId);
+      const record = await service.message(scopeId, params.messageId);
+      if (!record) throw peerNotFound();
+      return { message: messageView(record) };
+    },
+    changes: {
+      onChange(listener) {
+        return service.onChange((change) => {
+          void rootOfScope(change.scopeId).then(
+            (runId) => {
+              if (runId !== undefined) listener({ runId, seq: change.seq });
+            },
+            () => undefined,
+          );
+        });
+      },
+    },
+  };
+}

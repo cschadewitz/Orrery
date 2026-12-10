@@ -1,7 +1,10 @@
 // Peer collaboration's wire shapes (#1853, ADR 0013): parse, bound and stay unregistered until the
-// pull request that serves each method.
+// pull request that serves each method (the reads and `peers.changed` at 2.100, #377).
 import { describe, expect, it } from "vitest";
 import {
+  EVENT_TYPES_SINCE,
+  eventTypeReadable,
+  parseNotification,
   NOTIFICATION_METHODS,
   PEERS_CHANGED,
   PEER_CONTROL_METHODS,
@@ -80,8 +83,14 @@ describe("peer views", () => {
 });
 
 describe("registration", () => {
-  it("is not done yet: peers.changed is not a notification method in pull request 0", () => {
-    expect(NOTIFICATION_METHODS as readonly string[]).not.toContain(PEERS_CHANGED);
+  it("registers peers.changed at 2.100 and keeps every peer method under peers.", () => {
+    expect(NOTIFICATION_METHODS as readonly string[]).toContain(PEERS_CHANGED);
+    expect(EVENT_TYPES_SINCE["agent.peer.delivered"]).toEqual({ major: 2, minor: 100 });
+    expect(eventTypeReadable("agent.peer.delivered", { major: 2, minor: 99 })).toBe(false);
+    expect(parseNotification({ method: PEERS_CHANGED, params: { subscriptionId: "s", runId: "r", seq: 3 } })).toEqual({
+      method: PEERS_CHANGED,
+      params: { subscriptionId: "s", runId: "r", seq: 3 },
+    });
     expect([...PEER_READ_METHODS, ...PEER_CONTROL_METHODS].every((method) => method.startsWith("peers."))).toBe(true);
   });
 });

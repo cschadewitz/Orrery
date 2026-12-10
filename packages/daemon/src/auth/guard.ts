@@ -33,6 +33,7 @@ import {
   INPUT_OPENED,
   PLAN_CHANGED,
   MEMORY_CHANGED,
+  PEERS_CHANGED,
   RUN_CHANGED,
   STEP_CHANGED,
   WORKFLOWS_CHANGED,
@@ -42,6 +43,7 @@ import {
   type ClaimView,
   type AgentsListResult,
   type HelloResult,
+  type PeersMessagesGetResult,
   type ItemsListResult,
   type JournalListResult,
   type PlanItemView,
@@ -152,6 +154,8 @@ const RUN_NOTIFICATIONS = new Set<string>([
   INPUT_ANSWERED,
   INPUT_INVALIDATED,
   EVENT_APPENDED,
+  // A scoped invalidation naming a root run (#377): runs.read and that run, like the rest.
+  PEERS_CHANGED,
 ]);
 
 /** Pages are read this long when a restricted list has to see everything to filter it. */
@@ -566,6 +570,9 @@ export class Authorizer {
         const result = await (restricted
           ? rethrowAs(original(params), "RUN_NOT_FOUND", () => runNotFound(runId))
           : original(params));
+        // A peer message's artifact references (#377): none without `artifacts.read`, and never
+        // one naming a run the caller cannot read. The count follows what is shown.
+        if (name === "peers.messages.get") return this.peerMessageRefs(principal, result as PeersMessagesGetResult);
         if (!holds(principal, "artifacts.read")) {
           if (name === "runs.get") return runWithoutArtifacts(result as RunsGetResult);
           if (name === "runs.events") {
@@ -907,6 +914,16 @@ export class Authorizer {
       total: rows.length,
       asOf: stamp,
     };
+  }
+
+  private async peerMessageRefs(principal: Principal, result: PeersMessagesGetResult): Promise<PeersMessagesGetResult> {
+    const { message } = result;
+    const refs = [];
+    if (holds(principal, "artifacts.read"))
+      for (const ref of message.artifactRefs)
+        if (ref.runId === undefined || (await this.runs.allows(principal, ref.runId, "read"))) refs.push(ref);
+    if (refs.length === message.artifactRefs.length) return result;
+    return { message: { ...message, artifactRefs: refs, artifactRefCount: refs.length } };
   }
 
   private async visible<T>(principal: Principal, rows: readonly T[], runOf: (row: T) => string): Promise<T[]> {

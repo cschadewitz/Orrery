@@ -41,6 +41,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
 | 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
+| 2.100–2.105 | peer collaboration, numbered on the held `feature/peer-collaboration` branch behind the `peer-collaboration` flag: the reads `peers.participants.list`, `peers.messages.list`, `peers.messages.get`, the `peers.changed` notification and the `agent.peer.delivered` event (2.100, #377); 2.101 to 2.105 reserved for cancel and the peer error codes, the delegation bridge and `peers.tool.call`, steering, principal participants and a spare |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
@@ -348,6 +349,7 @@ The conditions use these words:
 | `remotes.enroll` | `config.write` and `config.read` | a remotes source, which `orrery serve` supplies only when writable |
 | `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
+| `peers.participants.list`, `peers.messages.list`, `peers.messages.get` | `runs.read` | a peer source, flag `peer-collaboration`; `runId` names any run of the scope, access is its root run's |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
@@ -946,7 +948,8 @@ five are not about a run and carry no `runId`: `agent.changed`,
 files and have no cursor at all, `plan.changed` is about a plan and carries the *plan
 journal's* sequence number, which is not something `subscribe({ since })` takes, and
 `memory.changed` is about project memory and is sent only with that feature on. Each has its
-own section below.
+own section below. `peers.changed` (2.100, behind `peer-collaboration`) names a root run and a
+mailbox journal sequence that is not a run cursor; see its section.
 
 - **`run.changed`** — `status`, the `run.*` `event`, and `outcome?` / `reason?` / `error?`.
 - **`step.changed`** — `stepRunId`, `status`, `event`, plus `nodeId`/`nodeType`/`attempt` on
@@ -1108,6 +1111,21 @@ the flag on sends it, only on store-wide subscriptions, and only to a subscriber
 only for a change that can alter what that subscriber sees: one touching a shared entry or
 their own person's. Like `plan.changed` it hears this process's writes. A client re-reads
 `memory.list`. A 2.14 client drops it as a method it does not know.
+
+### `peers.changed` — a run's peer collaboration moved
+
+```ts
+params: { subscriptionId; runId; seq }
+```
+
+Added in **2.100** (#377), behind the incubating `peer-collaboration` flag. A scoped
+invalidation like `plan.changed`: something about the peers of the run tree rooted at `runId`
+changed (a participant registered, advanced or closed, a message was admitted, delivered,
+acknowledged, cancelled or expired). It names no participant or message. `seq` is the scope's
+mailbox journal sequence, not a run cursor. Gated like a run notification: `runs.read` and the
+run visible. A store-wide subscription hears every scope; a run-scoped one only its own root's.
+A client re-reads `peers.participants.list` and `peers.messages.list`. A 2.99 client drops it as
+a method it does not know.
 
 ## The control methods
 
