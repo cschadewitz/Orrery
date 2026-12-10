@@ -141,11 +141,11 @@ export function ntfsDiagnosed(r) {
 const atFloor = (m, acked) =>
   m?.state === "absent" || (m?.state === "valid" && Number.isInteger(m.count) && m.count >= acked);
 
-/** The only failures the probe may report on a diagnosed state: the ledger files changed around a refusal. */
-const CHANGED = [
-  "a refused reservation changed the ledger",
-  "a reservation refused under a held lock changed the ledger",
-];
+/**
+ * The only failure the probe may report on a diagnosed state: the ledger files changed around the ordinary next-start
+ * refusal. A held lock's refusal keeps its strict evidence (no change before the owner's cleanup).
+ */
+const CHANGED = ["a refused reservation changed the ledger"];
 
 /**
  * The scoped claim's extra case: on a volume NTFS itself diagnosed as damaged in this state, the tested next start
@@ -162,7 +162,7 @@ export function corruptRefused(r) {
     failures !== undefined &&
     ((r.exit === 0 && failures.length === 0) || (r.exit === 1 && failures.length > 0)) &&
     failures.every((f) => CHANGED.includes(f)) &&
-    (r.lock?.before !== true || (r.lock.refused === true && r.lock.removed === true)) &&
+    (r.lock?.before !== true || (lockRefused(r) && r.lock.removed === true)) &&
     ntfsDiagnosed(r) &&
     atFloor(r.meaning?.before, r.acked) &&
     atFloor(r.meaning?.after, r.acked)

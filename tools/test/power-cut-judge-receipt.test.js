@@ -206,6 +206,12 @@ it("counts a diagnosed state for the scoped claim only from affirmative evidence
   const meaning = (before, after = before) => ({ ...damagedState, meaning: { before, after } });
   expect(corruptRefused(meaning(valid(13), { state: "absent" }))).toBe(true); // repaired away afterwards
   expect(corruptRefused(meaning(valid(14)))).toBe(true);
+  expect(
+    corruptRefused({
+      ...damagedState,
+      lock: { before: true, refused: true, removed: true, evidence: ledger({ budget: A, anchor: B }) },
+    }),
+  ).toBe(true); // a held lock refused without a change, then the ordinary refusal on the damaged volume
   for (const control of [
     meaning(valid(12)), // a readable, valid count below the acknowledgements
     meaning({ state: "absent" }, valid(12)),
@@ -222,6 +228,31 @@ it("counts a diagnosed state for the scoped claim only from affirmative evidence
     { ...damagedState, failures: [] }, // exit 1 with nothing said
     { ...damagedState, failures: undefined },
     { ...damagedState, lock: { before: true, refused: false, removed: true } },
+    // A held lock: its refusal must still show both files unchanged before the owner's cleanup.
+    { ...damagedState, lock: { before: true, refused: true, removed: true } },
+    {
+      ...damagedState,
+      failures: ["a reservation refused under a held lock changed the ledger"],
+      lock: {
+        before: true,
+        refused: true,
+        removed: true,
+        evidence: ledger({ budget: A, anchor: B }, { budget: C, anchor: B }),
+      },
+    },
+    {
+      ...damagedState,
+      failures: [
+        "a reservation refused under a held lock changed the ledger",
+        "a refused reservation changed the ledger",
+      ],
+      lock: {
+        before: true,
+        refused: true,
+        removed: true,
+        evidence: ledger({ budget: A, anchor: B }, { budget: A, anchor: C }),
+      },
+    },
   ])
     expect(corruptRefused(control)).toBe(false);
 });

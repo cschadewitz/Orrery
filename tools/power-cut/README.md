@@ -91,8 +91,8 @@ below the acknowledged count: a state may also pass it when NTFS itself reported
 D: inside that state's window (a corruption or repair event, captured before any scan; the scan
 is recorded only as corroboration), the next start refused, and `budget.json` before and after
 the attempt was affirmatively absent or a valid budget at or above the acknowledged count
-(unreadable or unknown bytes prove nothing). The strict result is always reported; the job's
-result follows the scoped one. Neither says anything about later starts. The report is the `judge-budget-power-cut-report`
+(unreadable or unknown bytes prove nothing). The job's result is the strict receipt's; the
+scoped one is only reported. Neither says anything about later starts. The report is the `judge-budget-power-cut-report`
 artifact.
 
 ## Limits

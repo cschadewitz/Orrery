@@ -524,7 +524,7 @@ function finishJudge() {
     "",
     `**Strict receipt: ${strictPassed ? "PASSED" : "FAILED"}.** Every acknowledged reservation still counted, or the ledger refused with both files byte for byte unchanged, in every replayed state.`,
     "",
-    `**Scoped receipt: ${scopedPassed ? "PASSED" : "FAILED"}.** In the replayed states, no tested next-start reservation succeeded below the acknowledged count: each state passes the strict rule, or NTFS itself reported damage on the volume in that state and the next start refused with budget.json absent or at or above the acknowledged count (${scoped.corruptRefused.length} states). This job's result follows the scoped receipt; the strict one is reported, never replaced.`,
+    `**Scoped receipt: ${scopedPassed ? "PASSED" : "FAILED"}.** In the replayed states, no tested next-start reservation succeeded below the acknowledged count: each state passes the strict rule, or NTFS itself reported damage on the volume in that state and the next start refused with budget.json absent or at or above the acknowledged count (${scoped.corruptRefused.length} states). Reported only: this job's result is the strict receipt's.`,
     "",
     "### Strict receipt",
     "",
@@ -580,5 +580,6 @@ function finishJudge() {
   if (process.env.GITHUB_STEP_SUMMARY)
     writeFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n", { flag: "a" });
   process.stdout.write(lines.join("\n") + "\n");
-  if (!scopedPassed) process.exitCode = 1;
+  // The job's result is the strict receipt's; the scoped one is reported beside it, never as this job's status.
+  if (!strictPassed) process.exitCode = 1;
 }
