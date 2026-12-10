@@ -164,24 +164,40 @@ messages together, so one lock orders registration, admission, quota counts and 
 - **Base:** it wraps the shared durable inbox (`durable-inbox.ts`, #450), never a second inbox.
   Each journal event is one inbox item whose body is the event and whose key is `seq:<n>`; the
   inbox's gap-free item order is the journal's `seq`.
-- **Identity:** `(scopeId, seq)`. A scope id is `psc_` and 26 Crockford base32 characters; the
-  file is named by its lower-case spelling, which names the same scope.
+- **Identity:** `(scopeId, seq)`. A scope id is `psc_` and 26 Crockford base32 characters, in its
+  one canonical spelling; anything else is refused with `PEER_INVALID` before the store is
+  touched. The file is named by its lower-case spelling. A journal is bound to the scope it is
+  stored under: an append whose `scope.opened` names another scope is refused (no journal is
+  left), and a stored journal whose first event names another scope fails every read.
 - **Validity:** `append(scopeId, decide, { limits, guard })` folds the journal, calls `decide`
   with the state at the `seq` the write will take, checks the event it returns with
   `applyPeerEvent` (the structural rules always, the admission rules when `limits` is given),
   and writes it only if the log has not moved since (`expectedSeq`). Another writer taking that
   `seq` first makes the append fold and decide again; `decide` must have no side effects. An
   event that does not apply is refused with its peer code and writes nothing, so a stored
-  journal always replays. Appends from one handle to one scope run one at a time.
-- **Guard:** `guard` runs under the log's lock with the event built and nothing written: the place
-  to check that the writer still holds the run's lease. A throw refuses the write.
+  journal always replays. A malformed proposal is `PEER_INVALID` too, with the issues. Appends
+  from one handle to one scope run one at a time.
+- **State:** `state()`, `decide`'s argument and an append's result are deeply frozen: a caller
+  cannot change what a later decision sees. The handle's fold cache is used only while the log
+  still begins with the items it folded (the last one's digest is compared), and keeps at most 256
+  scopes.
+- **Guard:** `guard` is the place to check that the writer still holds the run's lease. It runs
+  before the journal is touched at all, and again under the log's lock with the event built and
+  nothing written. A throw refuses the write, and a writer whose guard already throws changes no
+  byte. (Between those two calls the shared inbox base can still settle another writer's complete
+  last line without the guard; that is the base's to fix, see #1874.)
 - **Durability:** an acknowledged append is synced (file and directories) before `append`
   resolves, by the inbox's `appendDurableUnique`. Reads take no lock and see committed lines only;
-  a torn last line is ignored until the next append settles it; a log that does not replay fails
-  every read.
+  a log that does not replay, or that holds a record that is not the journal's next event, fails
+  every read (`read()` included). A last line with no newline is ignored until the next append
+  settles it: one that is not complete JSON is truncated; a complete one (a writer that crashed
+  before its newline) is adopted, so that write's outcome is unknown, not refused, and the next
+  event follows it.
 - **Ordering, retention:** `seq` is gap-free from 0. Nothing is pruned in v1; the scope's
-  lifetime message cap bounds the log. A record is at most 64 KiB (the inbox's bound); a larger
-  event is refused as `PEER_LIMIT` (`maxBodyBytes`).
+  lifetime message cap bounds the log. A record is at most 64 KiB as JSON (the inbox's bound); a
+  larger event is refused as `PEER_LIMIT` with `reason: "record-too-large"` and no limit name. It
+  is not a configured limit: JSON escaping can make a body inside `maxBodyBytes` (a body of
+  control characters takes six bytes each) too large for one record.
 - **Files on every durable backend:** `peers/<scopeId>.jsonl` beside the file store and beside the
   SQLite database alike: no table, migration or format epoch.
 - **Capability `mailbox.durable`:** true for file and SQLite, false for memory.
