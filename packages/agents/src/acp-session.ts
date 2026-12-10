@@ -1331,11 +1331,11 @@ async function openPlanned(
   // A configured server keeps its name: Orrery's own server of that name is never served beside
   // it (the relay leaves it out too), so nothing is allowed or reported under a name it did not serve.
   const configuredNames = new Set(mcpServers.map((m) => m.name));
-  const localServers = localOnly
-    ? (opts.localMcpServers ?? []).filter(
-        (server) => opts.relayLocalOnly!.servers.includes(server.name) && !configuredNames.has(server.name),
-      )
-    : (opts.localMcpServers ?? []);
+  const localServers = (
+    localOnly
+      ? (opts.localMcpServers ?? []).filter((server) => opts.relayLocalOnly!.servers.includes(server.name))
+      : (opts.localMcpServers ?? [])
+  ).filter((server) => !configuredNames.has(server.name));
   const relay: McpRelay | undefined =
     (opts.relayMcpServers && (mcpServers.length || localServers.length)) || (localOnly && localServers.length)
       ? createMcpRelay({
@@ -1649,8 +1649,8 @@ async function openPlanned(
       );
     // Orrery's own servers beside the configured ones, for an agent that can take them (#376).
     const relayedLocal = relay !== undefined && localOnly && mcpOverAcp && opts.relayLocalOnly!.agent(agentInfo);
-    if (relayed || relayedLocal)
-      servedLocal = localServers.map((server) => server.name).filter((name) => !configuredNames.has(name));
+    if (relayed) servedLocal = localServers.map((server) => server.name);
+    else if (relayedLocal) servedLocal = localServers.map((server) => server.name);
     const newSession: acp.NewSessionRequest = {
       cwd: opts.cwd,
       mcpServers: relayed
