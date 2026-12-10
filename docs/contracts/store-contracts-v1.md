@@ -198,6 +198,32 @@ runs on memory, file and SQLite.
 - **Retention:** nothing is removed. A seam that needs compaction or purge adds it with its own
   contract.
 
+## Built on the inbox: effect outbox (`EffectOutbox`, incubating flag `feedback-triggers`)
+
+The outbox of external writes for feedback-triggered workflows (#1852), shaped so the tracker
+outbox (#350) can reuse it instead of a second ledger. It is a wrapper over a `DurableInbox`, in
+`packages/store/src/effect-outbox.ts`; `packages/store/test/conformance/effect-outbox-conformance.test.ts`
+runs on memory, file and SQLite. Nothing is wired to it yet, and it is not yet in
+`STORE_CONTRACT_VERSIONS`: it gets an entry when the publisher starts writing to it.
+
+- **Identity:** `(outboxId, effectId)`. A feedback outbox id is `github-<repositoryId>`, the
+  repository's provider id, never its name.
+- **Intent before effect:** `recordIntent` resolves only once the intent is synced. The caller makes
+  the external write after that, never before. An intent is immutable: the same intent again
+  (whatever its `createdAt`) returns the stored one with `fresh: false`; another intent under the
+  id is `RETRY_CONFLICT`.
+- **One settled outcome:** `success`, `failed` or `held`, at most once per effect, and only for a
+  stored intent of the same kind (`INBOX_INVALID`: `effect-unknown`, `effect-kind`). The same
+  outcome again (whatever its `at`) replays; another is `RETRY_CONFLICT`.
+- **Uncertain:** the first `uncertain` record is kept; later ones replay it. It does not settle the
+  effect, and it is refused once the effect is settled (`REVISION_STALE`, `effect-settled`). An
+  intent with no outcome reads as `pending`: after a crash nobody knows whether the write
+  happened, so the caller reconciles a pending effect exactly as an uncertain one, by reading the
+  provider, before any retry.
+- **Fencing, durability, storage, bounds:** the inbox's. Writes take its fence and guard;
+  `<dir>/<outboxId>.jsonl` under `effects/` on every durable backend. Reads never write.
+- **Retention:** nothing is removed.
+
 ## Capability matrix
 
 | Capability | memory | file | sqlite |
