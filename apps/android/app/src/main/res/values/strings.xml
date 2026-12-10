@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Orrery</string>
+    <string name="view_only">View only. Use Orrery on your desktop to act.</string>
+    <string name="synthetic_preview">Synthetic preview</string>
+    <string name="tab_attention">Attention</string>
+    <string name="tab_runs">Runs</string>
+    <string name="tab_connection">Connection</string>
+    <string name="not_paired_title">Not paired</string>
+    <string name="not_paired_body">This build cannot connect to a daemon yet. There is nothing to show.</string>
+    <string name="empty_attention">No pending decisions.</string>
+    <string name="empty_runs">No runs in this scope.</string>
+    <string name="lifetime_durable">Durable gate</string>
+    <string name="lifetime_live">Live ask</string>
+    <string name="approval_pending">pending</string>
+    <string name="approval_answered">answered</string>
+    <string name="approval_expired">expired</string>
+    <string name="review_on_desktop">Review on desktop.</string>
+    <string name="connection_schema">Contract schema %1$d.%2$d</string>
+    <string name="connection_protocol">Daemon protocol %1$d.%2$d</string>
+    <string name="connection_last_read">Last successful read: %1$s</string>
+    <string name="connection_no_read">No successful read yet.</string>
+</resources>

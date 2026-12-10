@@ -1,0 +1,11 @@
+.gradle/
+# Kotlin 2.x compiler state (session and error files).
+.kotlin/
+build/
+local.properties
+*.apk
+*.aab
+# Signing material and Firebase configuration never belong in the repository (#1845).
+*.jks
+*.keystore
+google-services.json

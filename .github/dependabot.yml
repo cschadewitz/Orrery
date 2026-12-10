@@ -45,3 +45,18 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # The Android companion (apps/android) is a Gradle build of its own, outside the pnpm
+  # workspace. One grouped pull request a week; the Android workflow builds it.
+  # A Gradle wrapper bump (here or by hand) changes gradle/wrapper/gradle-wrapper.jar, and the
+  # Android workflow (.github/workflows/android.yml, "Verify the Gradle wrapper jar") pins that
+  # jar's SHA-256: the same pull request must update the pinned SHA, or the check fails.
+  - package-ecosystem: gradle
+    directory: /apps/android
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    labels: [dependencies, no-changelog]
+    groups:
+      android:
+        patterns: ["*"]
