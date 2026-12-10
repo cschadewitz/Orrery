@@ -41,7 +41,6 @@ import { daemonStartReason, type BundledDaemon, type DaemonExit } from "./daemon
 import type { MacOwnedStopResult } from "./mac-update-restart.js";
 import {
   assertNoFirstRunOwnership,
-  FIRST_RUN_OWNERSHIP_REFUSAL,
   FirstRunOwnershipRefusal,
   reserveFirstRunOwnership,
   type FirstRunOwnership,
@@ -1789,6 +1788,11 @@ function sameRuntimeTarget(
  * stopped. The retained start keeps this app session from starting another writer; the way out is a
  * restart of the app, then whatever recovery setup offers there.
  */
+// The cautions of FIRST_RUN_OWNERSHIP_REFUSAL without its own recovery step,
+// so a composed start-failure refusal names exactly one recovery instruction.
+const START_FAILURE_CAUTIONS =
+  "Preserve the selected workspace and its .orrery-first-run-ownership evidence. Retrying or checking a PID cannot clear it. Missing or altered evidence requires operator review; preserve all files.";
+
 function startFailureMessage(reason: string | undefined, retry: boolean): string {
   const first = retry
     ? "The last start of this workspace's local daemon did not finish, so this app session cannot start another."
@@ -1797,7 +1801,7 @@ function startFailureMessage(reason: string | undefined, retry: boolean): string
     first,
     reason,
     "Quit and reopen Orrery. If Settings, under Project setup, then offers Review same-boot recovery, reconcile there before connecting again; if it does not, preserve the workspace and follow the recovery or configuration guidance setup shows.",
-    FIRST_RUN_OWNERSHIP_REFUSAL,
+    START_FAILURE_CAUTIONS,
   ]
     .filter(Boolean)
     .join(" ");

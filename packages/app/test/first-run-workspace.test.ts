@@ -235,11 +235,14 @@ it.each([
     expect(first).toMatch(/^This workspace's local daemon did not finish starting\. Quit and reopen Orrery\./);
     expect(first).not.toMatch(/stopped|exited/);
     expect(first).toContain("if it does not, preserve the workspace");
-    expect(first).toContain("requires reconciliation");
+    expect(first).toContain("Retrying or checking a PID cannot clear it.");
+    expect(first).toContain("Preserve the selected workspace and its .orrery-first-run-ownership evidence.");
+    expect(first.split("Review same-boot recovery")).toHaveLength(2);
     const retry = refusalMessage(
       await f.workspace.prepareFirstRunConnection(selectedPath).catch((error: unknown) => error),
     );
     expect(retry).toMatch(/^The last start of this workspace's local daemon did not finish/);
+    expect(retry.split("Review same-boot recovery")).toHaveLength(2);
     // The hold is unchanged: no second start, and other work stays refused as busy.
     expect(f.start).toHaveBeenCalledOnce();
     await expect(f.workspace.prepareUpdate("token")).rejects.toThrow("busy");
@@ -957,12 +960,14 @@ it.skipIf(typeof process.getuid !== "function")(
       'A workflow is invalid: fs1034: workflow(fs1034).nodes.write.agent: agent selector {"role":"builder"} cannot be resolved.',
     );
     expect(firstMessage).toContain("Quit and reopen Orrery");
-    expect(firstMessage).toContain("requires reconciliation");
+    expect(firstMessage).toContain("Retrying or checking a PID cannot clear it.");
+    expect(firstMessage.split("Review same-boot recovery")).toHaveLength(2);
     expect(firstMessage).not.toContain(selected);
     // A retry in the same app session says why it cannot start, not "check your folders".
     const retry = refusalMessage(await setup.connect(() => owner.assertEpoch(0)).catch((error: unknown) => error));
     expect(retry).toContain("The last start of this workspace's local daemon did not finish");
     expect(retry).toContain("A workflow is invalid: fs1034");
+    expect(retry.split("Review same-boot recovery")).toHaveLength(2);
     expect(retry).not.toContain("Check ownership, access and Git");
     expect(start).toHaveBeenCalledOnce();
   },
