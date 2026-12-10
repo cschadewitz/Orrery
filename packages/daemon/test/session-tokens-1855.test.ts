@@ -1,0 +1,241 @@
+/**
+ * Session capability tokens and `POST /session-rpc` (#1855): a token speaks for one subject at one
+ * generation on one toolset, is taken only on its own path from a loopback peer for that
+ * toolset's methods, and is refused everywhere else exactly as an unknown one. Synthetic tokens
+ * and participants only.
+ */
+import { afterEach, describe, expect, it } from "vitest";
+import type { PeerToolBinding, PeerToolCallContext, PeerToolHandlers } from "@orrery/agents";
+import { peerRunScopeId } from "@orrery/core";
+import { JournalPeerService, LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { AgentRegistry } from "@orrery/agents";
+import { silentLogger, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { InMemoryMailboxJournal, memoryStores } from "@orrery/store";
+import { PEERS_TOOL_CALL_METHOD, SESSION_RPC_PATH, SESSION_TOOLS_LIST_METHOD } from "@orrery/protocol";
+import {
+  CredentialStore,
+  MemoryAuditSink,
+  OwnershipStore,
+  SessionTokenStore,
+  orchestratorResolver,
+  peerParticipantSubject,
+  peerTokenLifecycle,
+  peersToolset,
+  startDaemon,
+  type DaemonHandle,
+} from "../src/index.js";
+
+const binding: PeerToolBinding = {
+  scopeId: peerRunScopeId("run_ROOT"),
+  participantId: "ppt_0000000000000000000000000A",
+  generation: 2,
+  runId: "run_ROOT",
+  stepRunId: "step_2",
+  delegationId: "step_1",
+};
+
+describe("SessionTokenStore", () => {
+  it("verifies a live token for its toolset only, and keeps no secret", () => {
+    let now = Date.parse("2026-12-10T00:00:00Z");
+    const tokens = new SessionTokenStore({ now: () => now, ttlMs: 1_000 });
+    const { claims, secret } = tokens.issue({ toolset: "peers", subject: peerParticipantSubject(binding, ["send"]) });
+    expect(secret.startsWith("orsess1.")).toBe(true);
+    expect(tokens.verify(secret, "peers")).toEqual(claims);
+    expect(JSON.stringify(claims)).not.toContain(secret.split(".")[2]!);
+    // Tampered, truncated or a principal credential: the same refusal.
+    for (const bad of [secret.slice(0, -1) + (secret.endsWith("A") ? "B" : "A"), secret.slice(0, 20), "orca1.x.y", ""])
+      expect(() => tokens.verify(bad, "peers")).toThrow(expect.objectContaining({ code: "AUTH_INVALID" }));
+    now += 999;
+    expect(tokens.renew(claims.tokenId)?.expiresAt).toBe(new Date(now + 1_000).toISOString());
+    now += 1_000;
+    expect(() => tokens.verify(secret, "peers")).toThrow(expect.objectContaining({ code: "AUTH_INVALID" }));
+    expect(tokens.size).toBe(0);
+  });
+
+  it("refuses a subject kind its toolset does not serve", () => {
+    const tokens = new SessionTokenStore();
+    expect(() =>
+      tokens.issue({ toolset: "peers", subject: { kind: "coordinator-session", id: "x", generation: 1 } }),
+    ).toThrow(/does not serve/);
+  });
+
+  it("revokes a participant's older generations when it advances, and all of them when it closes", async () => {
+    const revoked: string[] = [];
+    const tokens = new SessionTokenStore({
+      onRevoke: (claims, reason) => revoked.push(`${claims.subject.generation}:${reason}`),
+    });
+    const service = new JournalPeerService({
+      journal: new InMemoryMailboxJournal(),
+      onLifecycle: peerTokenLifecycle(tokens),
+    });
+    const scope = { kind: "run" as const, scopeId: peerRunScopeId("run_ROOT"), rootRunId: "run_ROOT" };
+    const p = await service.register({
+      scope,
+      binding: { kind: "step", runId: "run_ROOT", delegationId: "step_1", nodeId: "api" },
+      groups: ["build-team"],
+      label: "api",
+      ownerPrincipalId: "owner",
+      attempt: { stepRunId: "step_1" },
+      can: ["receive"],
+      deliveryMode: "checkpoint",
+      steer: false,
+      inboxTurns: 1,
+    });
+    const at = (generation: number) =>
+      tokens.issue({
+        toolset: "peers",
+        subject: peerParticipantSubject({ ...binding, participantId: p.participantId, generation }, ["receive"]),
+      }).secret;
+    const first = at(1);
+    await service.advanceGeneration({
+      scopeId: scope.scopeId,
+      participantId: p.participantId,
+      attempt: { stepRunId: "step_2" },
+      deliveryMode: "checkpoint",
+    });
+    expect(() => tokens.verify(first, "peers")).toThrow(expect.objectContaining({ code: "AUTH_INVALID" }));
+    const second = at(2);
+    tokens.verify(second, "peers");
+    await service.close({ scopeId: scope.scopeId, participantId: p.participantId, reason: "step-completed" });
+    expect(() => tokens.verify(second, "peers")).toThrow(expect.objectContaining({ code: "AUTH_INVALID" }));
+    expect(revoked).toEqual(["1:generation-advanced", "2:subject-ended"]);
+  });
+});
+
+describe("POST /session-rpc", () => {
+  let daemon: DaemonHandle | undefined;
+  afterEach(async () => {
+    await daemon?.close();
+    daemon = undefined;
+  });
+
+  async function fixture(options: { turn?: string | undefined } = { turn: "turn-1" }) {
+    const turn = options.turn;
+    const orc = new Orchestrator({
+      stores: memoryStores(),
+      logger: silentLogger,
+      agents: new AgentRegistry(),
+      workflows: new WorkflowRegistry(),
+      templates: new TemplateRegistry(),
+      workspaceProvider: new LocalWorkspaceProvider(process.cwd()),
+    });
+    const credentials = new CredentialStore();
+    const owner = await credentials.issue({ principal: "owner", preset: "owner" });
+    const tokens = new SessionTokenStore();
+    const audit = new MemoryAuditSink();
+    const calls: { tool: string; args: unknown; context: PeerToolCallContext }[] = [];
+    const record =
+      (tool: string) =>
+      async (args: unknown, context: PeerToolCallContext): Promise<{ refused: false; value: never }> => {
+        calls.push({ tool, args, context });
+        return { refused: false, value: { ok: tool } as never };
+      };
+    const handlers = {
+      peers_list: record("peers_list"),
+      peer_send: record("peer_send"),
+      inbox_read: record("inbox_read"),
+      inbox_wait: record("inbox_wait"),
+      inbox_ack: record("inbox_ack"),
+    } as unknown as PeerToolHandlers;
+    daemon = await startDaemon({
+      capabilities: ["runs.read"],
+      orreryVersion: "test",
+      source: orc,
+      auth: {
+        mode: "token",
+        credentials,
+        ownership: new OwnershipStore(),
+        resolver: orchestratorResolver(orc),
+        audit,
+      },
+      sessionTools: { tokens, toolsets: { peers: peersToolset({ handlers, turnId: () => turn }) }, audit },
+    });
+    const post = async (path: string, token: string, method: string, params: unknown, headers = {}) => {
+      const response = await fetch(`${daemon!.url}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...headers },
+        body: JSON.stringify({ kind: "request", id: 7, method, params }),
+      });
+      return { status: response.status, body: (await response.json()) as { ok: boolean; result?: any; error?: any } };
+    };
+    return { tokens, owner, post, calls, audit };
+  }
+
+  it("lists the tools the participant's grant allows and calls them as the token's participant", async () => {
+    const f = await fixture();
+    const { secret } = f.tokens.issue({
+      toolset: "peers",
+      subject: peerParticipantSubject(binding, ["receive", "send"]),
+    });
+    const list = await f.post(SESSION_RPC_PATH, secret, SESSION_TOOLS_LIST_METHOD, {});
+    expect(list.status).toBe(200);
+    expect(list.body.result.tools.map((t: { name: string }) => t.name)).toEqual([
+      "peer_send",
+      "inbox_read",
+      "inbox_wait",
+      "inbox_ack",
+    ]);
+    const call = await f.post(SESSION_RPC_PATH, secret, PEERS_TOOL_CALL_METHOD, {
+      tool: "peer_send",
+      callId: "c1",
+      arguments: { to: ["ppt_0000000000000000000000000B"], body: "hi" },
+    });
+    expect(call.body).toMatchObject({
+      ok: true,
+      result: { isError: false, text: JSON.stringify({ ok: "peer_send" }) },
+    });
+    expect(f.calls[0]!.context).toMatchObject({ binding, turnId: "turn-1" });
+    expect(f.calls[0]!.context.toolCallId).toContain(":c1");
+    // Outside the grant, or malformed: a tool error, and the handler is never called.
+    const listed = await f.post(SESSION_RPC_PATH, secret, PEERS_TOOL_CALL_METHOD, {
+      tool: "peers_list",
+      callId: "c2",
+      arguments: {},
+    });
+    expect(listed.body.result.isError).toBe(true);
+    const bad = await f.post(SESSION_RPC_PATH, secret, PEERS_TOOL_CALL_METHOD, {
+      tool: "peer_send",
+      callId: "c3",
+      arguments: { to: "nobody" },
+    });
+    expect(bad.body.result.isError).toBe(true);
+    expect(f.calls).toHaveLength(1);
+  });
+
+  it("refuses the token everywhere else, and anything but a live session token here, the same way", async () => {
+    const f = await fixture();
+    const { claims, secret } = f.tokens.issue({
+      toolset: "peers",
+      subject: peerParticipantSubject(binding, ["receive"]),
+    });
+    // Not on /rpc.
+    expect((await f.post("/rpc", secret, "hello", {})).status).toBe(401);
+    // Not for another method.
+    const other = await f.post(SESSION_RPC_PATH, secret, "runs.list", {});
+    expect([other.status, other.body.error.code]).toEqual([401, "AUTH_INVALID"]);
+    // A principal credential is not a session token.
+    expect((await f.post(SESSION_RPC_PATH, f.owner.token, SESSION_TOOLS_LIST_METHOD, {})).status).toBe(401);
+    // Not from a browser.
+    expect(
+      (await f.post(SESSION_RPC_PATH, secret, SESSION_TOOLS_LIST_METHOD, {}, { origin: "http://localhost:1" })).status,
+    ).toBe(401);
+    // Revoked: gone.
+    f.tokens.revoke(claims.tokenId, "subject-ended");
+    const gone = await f.post(SESSION_RPC_PATH, secret, SESSION_TOOLS_LIST_METHOD, {});
+    expect([gone.status, gone.body.error.code]).toEqual([401, "AUTH_INVALID"]);
+    const sessionAudit = f.audit.records.filter((r) => r.event === "session.tool");
+    expect(sessionAudit.map((r) => r.reason)).toEqual([
+      "method-outside-toolset",
+      "not-a-session-token",
+      "token-invalid",
+    ]);
+    expect(JSON.stringify(f.audit.records)).not.toContain(secret);
+  });
+
+  it("passes no turn when the step has none running, so the handlers refuse", async () => {
+    const f = await fixture({});
+    const { secret } = f.tokens.issue({ toolset: "peers", subject: peerParticipantSubject(binding, ["receive"]) });
+    await f.post(SESSION_RPC_PATH, secret, PEERS_TOOL_CALL_METHOD, { tool: "inbox_read", callId: "c", arguments: {} });
+    expect(f.calls[0]!.context.turnId).toBeUndefined();
+  });
+});

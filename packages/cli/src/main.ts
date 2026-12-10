@@ -31,6 +31,7 @@ const OPTIONS = {
   config: { type: "string" },
   endpoint: { type: "string" },
   "token-env": { type: "string" },
+  toolset: { type: "string" },
   cwd: { type: "string" },
   var: { type: "string", multiple: true },
   "var-json": { type: "string", multiple: true },

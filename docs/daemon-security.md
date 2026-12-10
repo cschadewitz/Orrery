@@ -488,6 +488,31 @@ credentials get one identical response; the reason appears only in the audit log
 
 `GET /health` is unauthenticated and always answers exactly `{ "ok": true }`.
 
+### Session toolsets `/session-rpc`
+
+`POST /session-rpc` (#1855; incubating, for the `peers` toolset `peer-collaboration`) is the
+one path a **session capability token** is taken on. Orrery issues such a token to the stdio
+MCP server it starts beside an agent session that cannot take its tools over ACP
+(`orrery mcp --toolset peers`). A session token is not a principal credential, and the agent
+still holds none:
+
+- It is bound to one subject (for peers, one participant at one generation) and one toolset.
+  It may call that toolset's methods (`session.tools.list` and, for peers, `peers.tool.call`)
+  and nothing else. It is refused on `/rpc` and `/socket`, for any other method, and once it
+  is expired or revoked. Every refusal is the same `401 AUTH_INVALID`, and the reason goes
+  only to the audit log (`session.tool`).
+- It is taken only from a loopback peer on the TCP listener, never through a proxy or the
+  tailnet ingress, with no `Origin`, and only in `Authorization: Bearer`. An agent on an SSH
+  host reaches it through that host's tunnel.
+- It lives ten minutes unless renewed. Its subject's next generation revokes it, and so does
+  the subject's end (the participant closing). The daemon keeps only its digest, in memory: a
+  restart ends every token.
+- It is handed over in `ORRERY_SESSION_TOKEN` or an inherited descriptor
+  (`ORRERY_SESSION_TOKEN_FD`), never written to the workspace. The stdio server reads it once
+  and removes it from its environment.
+- It grants nothing by itself. Each peer tool call still checks the run owner's live
+  `peers.use`, the participant's grant and its generation, exactly as on every other route.
+
 ### WebSocket `/socket`
 
 Authenticate the upgrade request in one of two ways:

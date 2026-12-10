@@ -53,6 +53,7 @@ import {
   isProtocolFault,
   parseMessage,
   protocolError,
+  SESSION_RPC_PATH,
   socketUrlFor,
   type ProtocolError,
   type ResponseMessage,
@@ -69,6 +70,7 @@ import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
+import { sessionBearer, sessionRpc, sessionRpcRefusal, type SessionRpcOptions } from "./session-rpc.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
   HostResourceReadModel,
@@ -116,6 +118,11 @@ export interface DaemonOptions extends MethodContext {
    * `project-memory` flag is on (the CLI passes it only when it constructed the memory service).
    */
   memorySource?: MemoryModelOptions;
+  /**
+   * Session toolsets (#1855): the session capability tokens and the toolsets they may call, on
+   * `POST /session-rpc` only, from a loopback peer on the TCP listener. Absent: that path is 404.
+   */
+  sessionTools?: SessionRpcOptions;
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -1080,43 +1087,68 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     ]),
   );
   // One request handler per listener: each listener has its own gate (#1644).
-  const handlerFor = (gate: TransportGate) => (req: IncomingMessage, res: ServerResponse) => {
-    void (async () => {
-      const path = (req.url ?? "").split("?")[0];
-      if (req.method === "GET" && path === "/health") return sendJson(res, 200, { ok: true });
-      if (req.method === "POST" && path === "/rpc") {
-        const admission = gate.admit(req, "http");
-        if (!admission.ok) {
-          // Refused on its headers: the body is never read, so it is never parsed or buffered.
-          const refusal = refusalOf(admission);
-          req.resume();
-          return sendJson(res, refusal.status, refusal.body, { ...refusal.headers, connection: "close" });
+  const handlerFor =
+    (gate: TransportGate, viaIngress = false) =>
+    (req: IncomingMessage, res: ServerResponse) => {
+      void (async () => {
+        const path = (req.url ?? "").split("?")[0];
+        if (req.method === "GET" && path === "/health") return sendJson(res, 200, { ok: true });
+        // A session capability token's one path (#1855): never a principal's, never through ingress.
+        if (req.method === "POST" && path === SESSION_RPC_PATH && opts.sessionTools) {
+          const refused = sessionRpcRefusal(req, { viaIngress });
+          if (refused) {
+            req.resume();
+            return sendJson(res, refused.status, refused.body, { connection: "close" });
+          }
+          let body: string;
+          try {
+            body = await readBody(req);
+          } catch (e) {
+            return sendJson(res, 413, { kind: "response", id: 0, ok: false, error: describeErrorForClient(e) });
+          }
+          const aborted = new AbortController();
+          res.once("close", () => aborted.abort());
+          const answer = await sessionRpc(sessionBearer(req), body, opts.sessionTools, aborted.signal);
+          return sendJson(res, answer.status, answer.body);
         }
-        let body: string;
-        try {
-          body = await readBody(req);
-        } catch (e) {
-          return sendJson(res, 413, { kind: "response", id: 0, ok: false, error: describeErrorForClient(e) });
+        if (req.method === "POST" && path === "/rpc") {
+          const admission = gate.admit(req, "http");
+          if (!admission.ok) {
+            // Refused on its headers: the body is never read, so it is never parsed or buffered.
+            const refusal = refusalOf(admission);
+            req.resume();
+            return sendJson(res, refusal.status, refusal.body, { ...refusal.headers, connection: "close" });
+          }
+          let body: string;
+          try {
+            body = await readBody(req);
+          } catch (e) {
+            return sendJson(res, 413, { kind: "response", id: 0, ok: false, error: describeErrorForClient(e) });
+          }
+          // Body receipt can outlive a credential or its grants. Keep the early rejection,
+          // then authenticate again at dispatch and bind only the current authority.
+          const current = gate.admit(req, "http");
+          if (!current.ok) {
+            const refusal = refusalOf(current);
+            return sendJson(res, refusal.status, refusal.body, refusal.headers);
+          }
+          const { principal, meta } = current;
+          return sendJson(
+            res,
+            200,
+            await dispatch(body, methods, bindPrincipal(ctx, principal, meta), (method, exists) =>
+              authorizer.checkOperation(principal, method, exists, meta),
+            ),
+          );
         }
-        // Body receipt can outlive a credential or its grants. Keep the early rejection,
-        // then authenticate again at dispatch and bind only the current authority.
-        const current = gate.admit(req, "http");
-        if (!current.ok) {
-          const refusal = refusalOf(current);
-          return sendJson(res, refusal.status, refusal.body, refusal.headers);
-        }
-        const { principal, meta } = current;
-        return sendJson(
-          res,
-          200,
-          await dispatch(body, methods, bindPrincipal(ctx, principal, meta), (method, exists) =>
-            authorizer.checkOperation(principal, method, exists, meta),
-          ),
-        );
-      }
-      sendJson(res, 404, { kind: "response", id: 0, ok: false, error: protocolError("PROTOCOL_METHOD", "not found") });
-    })();
-  };
+        sendJson(res, 404, {
+          kind: "response",
+          id: 0,
+          ok: false,
+          error: protocolError("PROTOCOL_METHOD", "not found"),
+        });
+      })();
+    };
   const socketFor = (listener: Server, listenerGate: TransportGate) =>
     ctx.source
       ? attachSocket(listener, {
@@ -1145,7 +1177,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       const ingressGate = new TransportGate(auth, host, authorizer, {
         appCapability: opts.tailnetIngress.appCapability,
       });
-      ingressServer = createServer(handlerFor(ingressGate));
+      ingressServer = createServer(handlerFor(ingressGate, true));
       ingressDetach = socketFor(ingressServer, ingressGate);
       const listening = ingressServer;
       await new Promise<void>((resolve, reject) => {
