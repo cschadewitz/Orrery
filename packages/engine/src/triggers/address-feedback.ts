@@ -130,7 +130,7 @@ const refuse = (code: OrreryErrorCode, message: string) => new OrreryError(code,
  * The binding and batch a run was admitted for, when the run may address feedback at all.
  * Re-read at every node: nothing is carried in working vars between them.
  */
-async function admitted(ctx: StepContext, source: AddressFeedbackSource | undefined) {
+export async function admittedFeedbackRun(ctx: StepContext, source: AddressFeedbackSource | undefined) {
   if (!source) throw refuse("NOT_SUPPORTED", "feedback triggers are off on this daemon");
   const [created] = await ctx.stores.events.readTypes(ctx.run.id, ["run.created"]);
   if (
@@ -189,7 +189,7 @@ export function renderFeedback(items: readonly AddressFeedbackItem[]): string {
     .join("\n\n");
 }
 
-const refused = (error: unknown) =>
+export const refusedFeedbackStep = (error: unknown) =>
   failed(
     error instanceof OrreryError ? error.code : error instanceof z.ZodError ? "RUN_STATE" : "INTERNAL",
     error instanceof z.ZodError
@@ -215,7 +215,7 @@ export function feedbackLoadExecutor(source: AddressFeedbackSource | undefined):
     type: "custom:feedback-load",
     async execute(ctx) {
       try {
-        const { batch, items } = await admitted(ctx, source);
+        const { batch, items } = await admittedFeedbackRun(ctx, source);
         // Protect every text before anything that carries it is written: the public log and
         // views redact it, the run reads it exactly.
         const texts = items.map((item) => item.body).filter((body) => body.length > 0);
@@ -244,7 +244,7 @@ export function feedbackLoadExecutor(source: AddressFeedbackSource | undefined):
         });
         return completed({ data: { items: items.length } });
       } catch (error) {
-        return refused(error);
+        return refusedFeedbackStep(error);
       }
     },
   };
@@ -256,7 +256,7 @@ export function feedbackReportExecutor(source: AddressFeedbackSource | undefined
     type: "custom:feedback-report",
     async execute(ctx) {
       try {
-        const { binding, batch, items, launch } = await admitted(ctx, source);
+        const { binding, batch, items, launch } = await admittedFeedbackRun(ctx, source);
         const [answer] = await ctx.resolveInputs([{ kind: FEEDBACK_OUTCOME_KIND, required: true }]);
         if (answer!.producedBy.runId !== ctx.run.id)
           return failed("ARTIFACT_INVALID", "the outcome was not written by this run", {}, false, "none");
@@ -326,7 +326,7 @@ export function feedbackReportExecutor(source: AddressFeedbackSource | undefined
           data: { items: report.items.length, verifyPassed: report.verifyPassed },
         });
       } catch (error) {
-        return refused(error);
+        return refusedFeedbackStep(error);
       }
     },
   };

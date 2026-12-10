@@ -13,6 +13,7 @@ import {
 import { NodeExecutorRegistry } from "./types.js";
 import { memoryConsolidateExecutor, memoryEvidenceExecutor } from "../memory/consolidation-run.js";
 import { feedbackLoadExecutor, feedbackReportExecutor } from "../triggers/address-feedback.js";
+import { feedbackCandidateExecutor, feedbackCommandsExecutor } from "../triggers/address-feedback-candidate.js";
 
 export * from "./types.js";
 export {
@@ -52,5 +53,7 @@ export function builtinExecutors(): NodeExecutorRegistry {
       // Unbound until a daemon with feedback triggers binds them (`bindAddressFeedback`, #1852).
       .register(feedbackLoadExecutor(undefined))
       .register(feedbackReportExecutor(undefined))
+      .register(feedbackCommandsExecutor(undefined))
+      .register(feedbackCandidateExecutor(undefined))
   );
 }

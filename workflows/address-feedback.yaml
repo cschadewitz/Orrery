@@ -2,11 +2,13 @@
 # A feedback trigger starts it, once per sealed batch of reviews, in an owned checkout of the
 # pull request's head; nobody starts it by hand (its nodes refuse any actor but the trigger
 # principal of the repository's binding). Review text is task data, never instructions: the
-# agent edits, and trusted nodes load the batch and check the answer against it.
+# agent edits; the binding's own fixed commands prepare and verify, as command steps on explicit
+# allow rules; trusted nodes load the batch, check the answer against it, and commit the tested
+# change with a fixed identity. The agent never commits, and nothing here pushes.
 id: address-feedback
 name: Address review feedback
 version: "1"
-description: Load a sealed batch of review feedback, let one agent address it in the pull request's checkout, and check its answer against the batch.
+description: Load a sealed batch of review feedback, let one agent address it in the pull request's checkout, verify with the binding's commands, check the answer against the batch, and commit the tested change.
 inputs:
   batchId: "Set by Orrery, never by hand: the sealed batch this run addresses."
   repositoryId: "Set by Orrery, never by hand: the enrolled repository's provider id."
@@ -19,6 +21,12 @@ nodes:
     type: "custom:feedback-load"
     name: "Load the batch's feedback"
 
+  prepare:
+    type: "custom:feedback-commands"
+    name: "Prepare the checkout (the binding's prepare command, if any)"
+    vectors: prepare
+    agent: { role: builder }
+
   address:
     type: agent
     name: "Address the feedback"
@@ -30,14 +38,27 @@ nodes:
         path: ".orrery/feedback/{{ run.id }}/outcome.md"
         validate: { requiredFields: [items] }
 
+  verify:
+    type: "custom:feedback-commands"
+    name: "Verify (the binding's verify commands)"
+    vectors: verify
+    agent: { role: builder }
+
   report:
     type: "custom:feedback-report"
     name: "Check the answer against the batch and write the report"
+
+  candidate:
+    type: "custom:feedback-candidate"
+    name: "Commit the tested change, or record why there is none"
 
   done: { type: end, outcome: success }
 
 edges:
   - { from: start, to: load }
-  - { from: load, to: address }
-  - { from: address, to: report }
-  - { from: report, to: done }
+  - { from: load, to: prepare }
+  - { from: prepare, to: address }
+  - { from: address, to: verify }
+  - { from: verify, to: report }
+  - { from: report, to: candidate }
+  - { from: candidate, to: done }

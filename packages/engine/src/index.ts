@@ -58,3 +58,4 @@ export * from "./dry-run.js";
 export * from "./hook-telemetry-ingest.js";
 export * from "./live-sessions.js";
 export * from "./triggers/address-feedback.js";
+export * from "./triggers/address-feedback-candidate.js";
