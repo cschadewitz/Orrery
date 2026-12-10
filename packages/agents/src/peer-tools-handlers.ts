@@ -88,8 +88,28 @@ export function peerInboxMessage(m: PeerHandedMessage): PeerInboxMessage {
 }
 
 /** The five peer tools over `service`. */
-export function peerToolHandlers(service: PeerService, options: PeerToolHandlerOptions = {}): PeerToolHandlers {
+/**
+ * The handlers, and the receipt boundary for what `inbox_read` handed out. A tool's answer can be
+ * lost between Orrery and the agent (the relay, a dropped connection, a turn that ended), so
+ * returning it is not receipt. A batch stays claimed until the agent names one of its messages in
+ * `inbox_ack` (its explicit receipt: the claim is confirmed, then acknowledged); whatever is still
+ * open when the turn ends is released as possibly delivered (`settleReceipts`), and comes back
+ * marked as a possible repeat. A claim nobody settles lapses at its deadline, with the same mark.
+ */
+export interface PeerToolHandlersWithReceipts extends PeerToolHandlers {
+  /** The turn of `binding`'s session ended: release its open `inbox_read` batches as possibly delivered. */
+  settleReceipts(binding: Pick<PeerToolBinding, "scopeId" | "participantId" | "generation">): Promise<void>;
+}
+
+export function peerToolHandlers(
+  service: PeerService,
+  options: PeerToolHandlerOptions = {},
+): PeerToolHandlersWithReceipts {
   const limits = options.limits ?? PEER_LIMIT_DEFAULTS;
+  /** `inbox_read` batches handed out and not yet received, by caller generation: claim id → message ids. */
+  const open = new Map<string, Map<string, readonly string[]>>();
+  const keyOf = (c: Pick<PeerCaller, "scopeId" | "participantId" | "generation">) =>
+    `${c.scopeId}\u0000${c.participantId}\u0000${c.generation}`;
   /** The verified caller, or the refusal for a call that has none or is outside a live turn. */
   const callerOf = (context: PeerToolCallContext): PeerCaller | PeerToolRefusal => {
     if (!context.binding) return { refused: true, code: "PEER_FORBIDDEN", text: PEER_TOOL_REFUSALS.notParticipant };
@@ -123,6 +143,14 @@ export function peerToolHandlers(service: PeerService, options: PeerToolHandlerO
   };
 
   return {
+    settleReceipts: async (binding) => {
+      const key = keyOf(binding);
+      const mine = open.get(key);
+      open.delete(key);
+      const caller = { scopeId: binding.scopeId, participantId: binding.participantId, generation: binding.generation };
+      for (const claimId of mine?.keys() ?? [])
+        await service.release(caller, claimId, { mayHaveReached: true }).catch(() => undefined);
+    },
     peers_list: (args, context) =>
       run("peers_list", context, async (caller) => {
         const page = await service.discover(caller, {
@@ -191,12 +219,13 @@ export function peerToolHandlers(service: PeerService, options: PeerToolHandlerO
             return { value: peerRefusal("PEER_NO_TURN") };
           }
           context.committing?.();
-          try {
-            await service.confirm(caller, batch.claimId);
-          } catch (error) {
-            await service.release(caller, batch.claimId, { mayHaveReached: true }).catch(() => undefined);
-            throw error;
-          }
+          // Not confirmed here: handing the answer out is not receipt (see `settleReceipts`).
+          const mine = open.get(keyOf(caller)) ?? new Map<string, readonly string[]>();
+          mine.set(
+            batch.claimId,
+            batch.messages.map((m) => m.messageId),
+          );
+          open.set(keyOf(caller), mine);
         }
         const value: PeerToolOutcome<"inbox_read"> = ok({
           notice: PEER_MESSAGE_NOTICE,
@@ -220,6 +249,14 @@ export function peerToolHandlers(service: PeerService, options: PeerToolHandlerO
 
     inbox_ack: (args, context) =>
       run("inbox_ack", context, async (caller) => {
+        // Naming a message is the agent's receipt of the batch that carried it.
+        const mine = open.get(keyOf(caller));
+        if (mine)
+          for (const [claimId, ids] of [...mine]) {
+            if (!ids.some((id) => args.message_ids.includes(id))) continue;
+            mine.delete(claimId);
+            await service.confirm(caller, claimId);
+          }
         const acked = await service.acknowledge(caller, args.message_ids);
         const value: PeerToolOutcome<"inbox_ack"> = ok({
           acknowledged: acked.acknowledged,
