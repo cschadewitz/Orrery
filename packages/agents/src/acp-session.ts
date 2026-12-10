@@ -74,6 +74,7 @@ import {
 } from "./mcp-relay.js";
 import { nativeToolHookRefused } from "./native-tool-hook-session.js";
 import { isOrreryPeerTool, ORRERY_PEERS_SERVER } from "./peer-tools.js";
+import { offeredOrreryPeerTools } from "./peer-tools-mcp.js";
 import { claudeSdkNotAcp, claudeSdkRequested } from "./claude-sdk/launch.js";
 import { codexExecGateRefused } from "./codex-exec-gate-session.js";
 import { codexAppServerRefused } from "./codex-app-server.js";
@@ -956,13 +957,12 @@ async function openPlanned(
    * relay and at the agent's own permission ask, so the run never waits on a person for them.
    */
   const memoryTools = new Set(offeredOrreryMemoryTools(opts.localMcpServers));
-  /** The peer tools this session was offered (#376), by name: what the node's collaboration grant allows. */
-  const peerTools = new Set(
-    (opts.localMcpServers ?? [])
-      .filter((server) => server.name === ORRERY_PEERS_SERVER)
-      .flatMap((server) => server.tools.map((tool) => tool.name))
-      .filter((tool) => isOrreryPeerTool(ORRERY_PEERS_SERVER, tool)),
-  );
+  /**
+   * The peer tools this session was offered (#376), by name: what the node's collaboration grant
+   * allows. Allowed by default at the agent's own ask only once `session/new` actually served
+   * Orrery's `orrery-peers` (`servedLocal`), never for a server of that name Orrery did not serve.
+   */
+  const offeredPeerTools = new Set(offeredOrreryPeerTools(opts.localMcpServers));
 
   /**
    * How Orrery's policy decides a call to one of its own memory tools, read fresh. The owner's opt-in
@@ -1322,8 +1322,13 @@ async function openPlanned(
   let servedLocal: string[] = [];
   // Only Orrery's own named servers over the relay, the configured ones in `session/new` (#376).
   const localOnly = !opts.relayMcpServers && opts.relayLocalOnly !== undefined;
+  // A configured server keeps its name: Orrery's own server of that name is never served beside
+  // it (the relay leaves it out too), so nothing is allowed or reported under a name it did not serve.
+  const configuredNames = new Set(mcpServers.map((m) => m.name));
   const localServers = localOnly
-    ? (opts.localMcpServers ?? []).filter((server) => opts.relayLocalOnly!.servers.includes(server.name))
+    ? (opts.localMcpServers ?? []).filter(
+        (server) => opts.relayLocalOnly!.servers.includes(server.name) && !configuredNames.has(server.name),
+      )
     : (opts.localMcpServers ?? []);
   const relay: McpRelay | undefined =
     (opts.relayMcpServers && (mcpServers.length || localServers.length)) || (localOnly && localServers.length)
@@ -1373,9 +1378,10 @@ async function openPlanned(
       // Claude Code asks for an MCP tool before it calls it, and so for Orrery's own memory tools:
       // allowed without a person where only the policy's default would decide, as at the relay
       // that serves the call and decides it again. Only a tool this session was offered, named exactly as Claude Code names it.
-      const memoryTool =
-        offeredMemoryToolAsk(ctx.params, memoryTools) ??
-        offeredMemoryToolAsk(ctx.params, peerTools, ORRERY_PEERS_SERVER);
+      const peerTools = servedLocal.includes(ORRERY_PEERS_SERVER) ? offeredPeerTools : new Set<string>();
+      const memoryAsk = offeredMemoryToolAsk(ctx.params, memoryTools);
+      const peerAsk = memoryAsk ? undefined : offeredMemoryToolAsk(ctx.params, peerTools, ORRERY_PEERS_SERVER);
+      const memoryTool = memoryAsk ?? peerAsk;
       if (memoryTool) {
         const allow = ctx.params.options.find((o) => o.kind === "allow_once");
         // A rule that asks or denies is answered below, as for any tool.
@@ -1383,9 +1389,7 @@ async function openPlanned(
           opts.onPermission?.({
             ...(ctx.params.toolCall.toolCallId ? { toolCallId: ctx.params.toolCall.toolCallId } : {}),
             title: memoryTool.title,
-            decision: memoryTool.title.startsWith(`${ORRERY_PEERS_SERVER}: `)
-              ? "allow:orrery-peers"
-              : "allow:orrery-memory",
+            decision: peerAsk ? "allow:orrery-peers" : "allow:orrery-memory",
           });
           return { outcome: { outcome: "selected", optionId: allow.optionId } };
         }
@@ -1639,8 +1643,8 @@ async function openPlanned(
       );
     // Orrery's own servers beside the configured ones, for an agent that can take them (#376).
     const relayedLocal = relay !== undefined && localOnly && mcpOverAcp && opts.relayLocalOnly!.agent(agentInfo);
-    if (relayed) servedLocal = localServers.map((server) => server.name);
-    else if (relayedLocal) servedLocal = localServers.map((server) => server.name);
+    if (relayed || relayedLocal)
+      servedLocal = localServers.map((server) => server.name).filter((name) => !configuredNames.has(name));
     const newSession: acp.NewSessionRequest = {
       cwd: opts.cwd,
       mcpServers: relayed

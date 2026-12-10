@@ -69,6 +69,8 @@ interface SessionState {
   peers: Map<string, string>;
   /** The message ids the last `inbox_read` answered. */
   received: string[];
+  /** The last `inbox_read` answer's receipt, for `inbox_ack`. */
+  receipt?: string;
 }
 
 /** Sleep that returns early when the session is cancelled. */
@@ -446,14 +448,18 @@ function remember(tool: string, outcome: McpCallOutcome, session: SessionState):
     for (const p of json["peers"] as { id?: unknown; label?: unknown }[])
       if (typeof p.id === "string" && typeof p.label === "string") session.peers.set(p.label, p.id);
   }
-  if (tool === "inbox_read" && Array.isArray(json?.["messages"]))
+  if (tool === "inbox_read" && Array.isArray(json?.["messages"])) {
     session.received = (json["messages"] as { message_id?: unknown }[])
       .map((m) => m.message_id)
       .filter((id): id is string => typeof id === "string");
+    const receipt = json["receipt"];
+    if (typeof receipt === "string") session.receipt = receipt;
+    else delete session.receipt;
+  }
 }
 
 /**
- * The call's arguments with `{peer:<label>}`, `"{received}"` and `{var:NAME}` filled in. A
+ * The call's arguments with `{peer:<label>}`, `"{received}"`, `"{receipt}"` and `{var:NAME}` filled in. A
  * placeholder that finds nothing becomes `unknown-peer:<label>` / `unknown-var:NAME` (sent as is,
  * so the call stays deterministic) and is added to `unresolved` for the log.
  */
@@ -465,6 +471,10 @@ function resolveArgs(
 ): unknown {
   if (typeof value === "string") {
     if (value === "{received}") return [...session.received];
+    if (value === "{receipt}") {
+      if (session.receipt === undefined) unresolved.push("receipt");
+      return session.receipt ?? "unknown-receipt";
+    }
     return value
       .replace(/\{peer:([^}]+)\}/g, (_, label: string) => {
         const id = session.peers.get(label);
