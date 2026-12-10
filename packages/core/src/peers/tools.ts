@@ -67,6 +67,11 @@ export const InboxWaitArgsSchema = z
 export const InboxAckArgsSchema = z
   .object({
     message_ids: z.array(PeerMessageIdSchema).min(1).max(PEER_LIMIT_CEILINGS.maxBatchMessages),
+    /**
+     * The `receipt` of the `inbox_read` answer that handed these messages over: proof that this
+     * answer, not an earlier one, reached the agent. With it the whole batch counts as received.
+     */
+    receipt: z.string().min(1).max(200).optional(),
   })
   .strict();
 

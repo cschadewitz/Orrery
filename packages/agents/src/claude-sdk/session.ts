@@ -84,7 +84,8 @@ import {
 import { claudeSandboxAvailability, claudeSandboxRequested, claudeSdkSettingOptions } from "../claude-code-options.js";
 import { contextRecoveryFailure, type PermissionInvocation, type SessionContinuity } from "../acp-session.js";
 import { redactError, redactingLogger } from "../secrets.js";
-import { redactSecretValues } from "@orrery/core";
+import { isPeerToolName, redactSecretValues } from "@orrery/core";
+import { claudeSdkPeerToolName } from "../peer-tools.js";
 import { CLAUDE_SDK_PACKAGE, claudeOwnMemorySettings, ownMemoryRecord } from "../agent-profiles/own-memory.js";
 import { CLAUDE_AGENT_SDK_VERSION } from "./attestation.js";
 import type { AgentHost } from "../host.js";
@@ -172,8 +173,9 @@ export interface ClaudeSdkSessionOptions {
   /**
    * Orrery's peer tools (#376; incubating `peer-collaboration`): the engine's `orrery-peers` server,
    * served on the in-process `orrery` server (`mcp__orrery__peer_send`, …), so they work on an SSH
-   * host too. Not on a session that may take a spare process, whose servers were fixed before it was
-   * asked for: `servedLocalMcpServers` then says it got none.
+   * host too. A session with them never takes a prewarmed spare. Not beside role subagents, whose
+   * calls Orrery cannot yet hold to their role's rules: `servedLocalMcpServers` then says it got
+   * none. Each call is decided by Orrery's policy as on the ACP relay (`authorizePeerTool`).
    */
   peerTools?: LocalMcpServer | undefined;
   agent: Pick<AgentSpec, "id" | "cancelGraceMs"> & Partial<Pick<AgentSpec, "permissions" | "claudeCode">>;
@@ -754,7 +756,8 @@ async function openClaudeSdkProcess(
         typedResult: options.outputSchema !== undefined,
         fileCheckpoints: options.fileCheckpoints === true,
         caps: caps.maxTurns !== undefined || caps.maxBudgetUsd !== undefined,
-        orreryTools: orreryRead,
+        // The peer tools (#376) are registered at start too: a collaborating session starts cold.
+        orreryTools: orreryRead || options.peerTools !== undefined,
         subagents: subagents.length > 0,
         mcpServers: options.mcpServers?.length ?? 0,
         secretValues: options.secretValues?.filter((v) => v.length > 0).length ?? 0,
@@ -874,8 +877,16 @@ async function openClaudeSdkProcess(
    * spares (#1143): a spare is started before any session's tools exist.
    */
   const stepHost = options.spares && options.spares.count > 0 ? undefined : options.host;
-  // The peer tools (#376) only where the session's servers are its own (no spare).
-  const peerToolsOffered = options.spares && options.spares.count > 0 ? undefined : options.peerTools;
+  // The peer tools (#376) only where the session's servers are its own (it took no spare, which a
+  // session with them never does), and not beside role subagents: Orrery decides a peer call by the
+  // session agent's rules alone, so it cannot yet hold a role subagent's call to its role's, as for
+  // the read. Without them the participant receives at checkpoints only.
+  const peerToolsOffered = spare || subagents.length > 0 ? undefined : options.peerTools;
+  if (options.peerTools && !peerToolsOffered)
+    logger.info("this Claude Code session is not given the peer tools; it receives peer messages at checkpoints", {
+      agentId: options.agent.id,
+      why: spare ? "it took a prewarmed spare" : "it defines roles as subagents",
+    });
   const bridge = claudeSdkPermissionBridge({
     // A typed result's answer tool (#1137) is Claude handing in its answer, not a tool call.
     ...(outputSchema ? { typedResult: true } : {}),
@@ -955,7 +966,9 @@ async function openClaudeSdkProcess(
             ...(orreryRead ? [CLAUDE_ORRERY_READ] : []),
             // The peer tools (#376): the workflow's collaboration grant offered them.
             ...(peerToolsOffered
-              ? peerToolsOffered.tools.map((tool) => `mcp__${ORRERY_SDK_SERVER}__${tool.name}`)
+              ? peerToolsOffered.tools.flatMap((tool) =>
+                  isPeerToolName(tool.name) ? [claudeSdkPeerToolName(tool.name)] : [],
+                )
               : []),
           ]),
         }
@@ -1009,7 +1022,18 @@ async function openClaudeSdkProcess(
   const orreryServer =
     stepHost || orreryRead || peerTools
       ? claudeSdkOrreryServer({
-          ...(peerTools ? { peers: { server: peerTools, liveTurn: orreryLive } } : {}),
+          ...(peerTools
+            ? {
+                peers: {
+                  server: peerTools,
+                  liveTurn: () =>
+                    activeTurn && !activeTurn.cancelReason && !activeTurn.abort.signal.aborted
+                      ? { id: activeTurn.id, signal: activeTurn.abort.signal }
+                      : undefined,
+                  authorize: bridge.authorizePeerTool,
+                },
+              }
+            : {}),
           ...(stepHost
             ? {
                 step: {

@@ -7,15 +7,25 @@
  *   count and bytes) and frames them as one block under the fixed notice, each with its verified
  *   sender, id and age. The caller appends the block to the prompt it is about to send.
  * - **Confirmation order** (as revision delivery's): the claim is recorded first, then the prompt
- *   is sent, then the claim is confirmed (`received`) when that prompt's turn completes. Session
- *   updates are not bound to a turn, so none of them confirms a claim. A prompt Orrery refused
- *   before sending (`details.promptSent === false`) releases the claim untouched; every other
- *   failure releases it as possibly delivered, so the message comes back marked as a possible
- *   duplicate. A claim that is never settled lapses at its deadline.
+ *   is sent, then the claim is confirmed (`received`) when that prompt's turn completes, and only
+ *   when it completed as the driver's own answer to it (not `cancelled`: a route may resolve a
+ *   cancelled turn without having sent anything). Session updates are not bound to a turn, so
+ *   none of them confirms a claim. A prompt Orrery refused before sending
+ *   (`details.promptSent === false`) releases the claim untouched; every other failure, and a
+ *   cancelled turn, releases it as possibly delivered, so the message comes back marked as a
+ *   possible duplicate.
+ * - **Settling never fails a turn.** The turn's work stands whatever the mailbox says. A confirm
+ *   or release that fails (a store error, or a claim that lapsed because the turn outlived the
+ *   scope's `claimTtlMs`) leaves the claim to lapse at its deadline, which hands the message back
+ *   marked as a possible duplicate: the safe outcome. A failed attempt is not remembered, so a
+ *   later call tries again. Claims cannot be renewed yet, so a scope whose turns routinely run
+ *   longer than `claimTtlMs` sees its checkpoint messages come back as possible repeats.
+ * - **Not for a delegated step.** Its session sends the step's task to another daemon, not the
+ *   prompt text, so a block appended to the prompt never leaves; the caller does not claim for it.
  * - **Never mid-turn.** Nothing here prompts a session; the caller sends only between turns, so a
  *   message that arrives during a turn waits (`pending`, the participant `busy`).
  * - **Inbox turns.** `inboxTurnPrompt` is the prompt of one extra turn that carries messages that
- *   arrived during the step's last turn, up to the node's `inboxTurns`.
+ *   arrived during the step's last turn, up to the node's `inboxTurns` per attempt.
  *
  * Nothing here needs a workflow step: a session that is not one (a daemon-level coordinator's) can
  * claim, frame and confirm the same way and keep its one active prompt.
@@ -28,7 +38,7 @@ export interface StepPeerDelivery {
   readonly service: PeerService;
   /** The participant's current generation; undefined once the step let go of it. Read at every claim. */
   readonly caller: () => PeerCaller | undefined;
-  /** Extra inbox turns the node allows per visit (`collaboration.inboxTurns`; 0 is off). */
+  /** Extra inbox turns the node allows per attempt (`collaboration.inboxTurns`; 0 is off). */
   readonly inboxTurns: number;
   readonly limits: Pick<PeerLimits, "maxBatchMessages" | "maxBatchBytes">;
   /** Milliseconds since the epoch, for a message's age. Default `Date.now`. */
@@ -53,7 +63,7 @@ export interface CheckpointClaim {
   readonly block: string;
   /** Pending deliveries left after this batch. */
   readonly remaining: number;
-  /** `received`: the agent accepted the turn that carried it. Once; later calls are no-ops. */
+  /** `received`: the agent took the turn that carried it. A no-op once settled; a failure may be retried. */
   confirm(): Promise<void>;
   /** Back to `pending`, marked a possible duplicate when `mayHaveReached`. A no-op once settled. */
   release(mayHaveReached: boolean): Promise<void>;
@@ -129,15 +139,28 @@ export async function claimCheckpoint(delivery: StepPeerDelivery): Promise<Check
     maxMessages: delivery.limits.maxBatchMessages,
     maxBytes: delivery.limits.maxBatchBytes,
   });
-  if (!batch.claimId || batch.messages.length === 0) return undefined;
+  if (!batch.claimId) return undefined;
   const claimId = batch.claimId;
+  if (batch.messages.length === 0) {
+    // Nothing to carry: give the (empty) claim back at once rather than leave it to lapse.
+    await delivery.service.release(caller, claimId, { mayHaveReached: false }).catch(() => undefined);
+    return undefined;
+  }
   let state: "confirmed" | "released" | undefined;
   let settling: Promise<void> | undefined;
   const settle = (next: "confirmed" | "released", run: () => Promise<void>): Promise<void> => {
+    if (state) return Promise.resolve();
     if (settling) return settling;
-    settling = run().then(() => {
-      state = next;
-    });
+    // A failed attempt is forgotten, so the next call tries again.
+    settling = run().then(
+      () => {
+        state = next;
+      },
+      (error: unknown) => {
+        settling = undefined;
+        throw error;
+      },
+    );
     return settling;
   };
   return {
@@ -166,10 +189,16 @@ export function promptMayHaveReached(error: unknown): boolean {
 
 /**
  * Sends one prompt that carries `claim` (or none), in the confirmation order: confirmed once that
- * prompt's turn completed; released on a failure, as possibly delivered unless Orrery said it
- * never sent the prompt.
+ * prompt's turn completed as its answer (`taken`, default: any answer; a step passes "not
+ * `cancelled`"); otherwise released, as possibly delivered unless Orrery said it never sent the
+ * prompt. Settling never throws: the turn's own result or error is what the caller gets, and
+ * `claim.settled()` says how the claim ended (undefined: it is left to lapse).
  */
-export async function sendWithCheckpoint<T>(claim: CheckpointClaim | undefined, send: () => Promise<T>): Promise<T> {
+export async function sendWithCheckpoint<T>(
+  claim: CheckpointClaim | undefined,
+  send: () => Promise<T>,
+  taken: (result: T) => boolean = () => true,
+): Promise<T> {
   if (!claim) return send();
   let result: T;
   try {
@@ -178,7 +207,8 @@ export async function sendWithCheckpoint<T>(claim: CheckpointClaim | undefined, 
     if (claim.settled() === undefined) await claim.release(promptMayHaveReached(error)).catch(() => undefined);
     throw error;
   }
-  await claim.confirm();
+  if (taken(result)) await claim.confirm().catch(() => undefined);
+  else await claim.release(true).catch(() => undefined);
   return result;
 }
 
