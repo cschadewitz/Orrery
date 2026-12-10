@@ -483,7 +483,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * nothing new is admitted. A different command under the key is still `RETRY_CONFLICT`. Only a
  * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 77 };
+/**
+ * 2.140 opens the block agent-designed UI numbers its minors in (2.140-2.149; #1963, ADR 0014),
+ * behind the incubating flag `agent-ui`. The gap below it is other workstreams' blocks, numbered
+ * on branches held apart from main like 2.30-2.41 above; nothing is implied about 2.78-2.139, and
+ * a client finds a feature by its method in `hello.methods`, never by the minor.
+ *
+ * 2.140 itself (#1965) adds view spec v1 with its component and data-source catalogs
+ * (agent-ui-spec.ts, agent-ui-catalog.ts) and two reads, `ui.catalog` and `ui.views.validate`,
+ * under the new permission `ui.read`. A daemon with the flag off lists neither, and an earlier
+ * client never calls a method it does not know.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 140 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
