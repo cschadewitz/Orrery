@@ -35,6 +35,7 @@ import {
   publisherGitEnv,
   spawnGit,
   withScratchRepository,
+  PUBLISHER_REFS,
   type FeedbackPushIntent,
   type GitResult,
   type GitRunner,
@@ -174,18 +175,20 @@ export async function checkFeedbackPublicationGates(
   )
     return held("protected-ref");
 
-  // What reaches git's argv below: full object ids only, never anything that reads as an option.
+  // Full object ids only. They reach git through stdin, as the scratch repository's fixed refs,
+  // which are all that its argv names.
   if (!OBJECT_ID.test(intent.candidate) || !OBJECT_ID.test(batch.headSha)) return held("candidate-mismatch");
 
   const git = options.git ?? spawnGit;
   const env = publisherGitEnv();
-  const run = (repo: string, args: string[], maxOutputBytes?: number): Promise<GitResult> =>
+  const run = (repo: string, args: string[], maxOutputBytes?: number, stdin?: string): Promise<GitResult> =>
     git({
       args,
       cwd: repo,
       env,
       timeoutMs: options.timeoutMs ?? 120_000,
       ...(maxOutputBytes === undefined ? {} : { maxOutputBytes }),
+      ...(stdin === undefined ? {} : { input: stdin }),
     });
   const whole = (r: GitResult) => r.code === 0 && !r.truncated;
   const secrets = [...new Set(input.secrets.filter((s) => s !== ""))].map((s) => Buffer.from(s, "utf8"));
@@ -199,8 +202,16 @@ export async function checkFeedbackPublicationGates(
       ...(options.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
     },
     async (repo): Promise<FeedbackGateResult> => {
+      // `update-ref` refuses an object the repository lacks: a missing commit is not published.
+      const pinned = await run(
+        repo,
+        ["update-ref", "--stdin"],
+        undefined,
+        `update ${PUBLISHER_REFS.candidate} ${intent.candidate}\nupdate ${PUBLISHER_REFS.expected} ${batch.headSha}\n`,
+      );
+      if (pinned.code !== 0) return held("candidate-mismatch");
       // 2, in git: a commit with exactly the one parent.
-      const commit = await run(repo, ["cat-file", "commit", intent.candidate], 1024 * 1024);
+      const commit = await run(repo, ["cat-file", "commit", PUBLISHER_REFS.candidate], 1024 * 1024);
       if (!whole(commit)) return held("candidate-mismatch");
       const header = commit.raw.subarray(0, Math.max(commit.raw.indexOf("\n\n"), 0)).toString("utf8");
       const parents = header
@@ -220,8 +231,8 @@ export async function checkFeedbackPublicationGates(
           "--no-renames",
           "--no-commit-id",
           "--no-ext-diff",
-          batch.headSha,
-          intent.candidate,
+          PUBLISHER_REFS.expected,
+          PUBLISHER_REFS.candidate,
         ],
         4 * 1024 * 1024,
       );

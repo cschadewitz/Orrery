@@ -46,13 +46,16 @@ describe("feedback git publisher", () => {
     expect(await headOf(f)).toBe(f.candidate);
     const push = spy.calls.find((c) => c.args[0] === "push")!;
     // The lease: the scratch repository's tracking ref names exactly the expected head.
-    const lease = spy.calls.find((c) => c.args[0] === "update-ref")!;
-    expect(lease.args).toEqual(["update-ref", "refs/remotes/origin/feature", f.head]);
+    const pins = spy.calls.filter((c) => c.args[0] === "update-ref").map((c) => c.input);
+    expect(pins).toContain(`update refs/remotes/origin/feature ${f.head}\n`);
+    expect(pins).toContain(`update refs/publisher/candidate ${f.candidate}\n`);
     expect(push.args).toContain("--force-with-lease");
-    expect(push.args.slice(-3)).toEqual(["--", "origin", `${f.candidate}:refs/heads/feature`]);
+    expect(push.args.slice(-2)).toEqual(["--", "origin"]);
     expect(push.args.some((a) => a === "--force" || a === "-f" || a.startsWith("+"))).toBe(false);
-    // The remote is named in the child's config, never on argv.
-    expect(spy.calls.some((c) => c.args.includes(f.remote.url))).toBe(false);
+    expect(Object.values(push.env)).toContain("refs/publisher/candidate:refs/heads/feature");
+    // No caller value is ever on argv: not the remote, the ref or an object id.
+    for (const value of [f.remote.url, f.head, f.candidate, "refs/heads/feature", scratchRoot])
+      expect(spy.calls.some((c) => c.args.some((a) => a.includes(value)))).toBe(false);
     expect(Object.values(push.env)).toContain(f.remote.url);
 
     const before = spy.calls.length;
