@@ -512,6 +512,12 @@ still holds none:
   and removes it from its environment.
 - It grants nothing by itself. Each peer tool call still checks the run owner's live
   `peers.use`, the participant's grant and its generation, exactly as on every other route.
+- It is checked for the whole of a call, not only at its start. A call runs under a fence that
+  aborts when the token is revoked (so a pending `inbox_wait` stops), and its answer, result or
+  error, is released only if the token is still live for the same subject and generation when
+  the call returns. Otherwise the caller gets the same `401 AUTH_INVALID` and nothing of the
+  outcome (audit reason `revoked-in-flight`). A peer call's answer also goes only to the turn
+  that was live when it arrived: if the step's turn changed meanwhile, the answer is refused.
 
 ### WebSocket `/socket`
 
