@@ -88,7 +88,7 @@ import { redactSecretValues } from "@orrery/core";
 import { CLAUDE_SDK_PACKAGE, claudeOwnMemorySettings, ownMemoryRecord } from "../agent-profiles/own-memory.js";
 import { CLAUDE_AGENT_SDK_VERSION } from "./attestation.js";
 import type { AgentHost } from "../host.js";
-import { createMcpRelay, type McpRelay, type RelayedMcpServer } from "../mcp-relay.js";
+import { createMcpRelay, type LocalMcpServer, type McpRelay, type RelayedMcpServer } from "../mcp-relay.js";
 import { ORRERY_CLIENT_INFO } from "../acp-session.js";
 import { checkClaudeSdkMcpServers, claudeSdkMcpServers } from "./mcp-servers.js";
 import {
@@ -169,6 +169,13 @@ import {
 } from "./prewarm.js";
 
 export interface ClaudeSdkSessionOptions {
+  /**
+   * Orrery's peer tools (#376; incubating `peer-collaboration`): the engine's `orrery-peers` server,
+   * served on the in-process `orrery` server (`mcp__orrery__peer_send`, …), so they work on an SSH
+   * host too. Not on a session that may take a spare process, whose servers were fixed before it was
+   * asked for: `servedLocalMcpServers` then says it got none.
+   */
+  peerTools?: LocalMcpServer | undefined;
   agent: Pick<AgentSpec, "id" | "cancelGraceMs"> & Partial<Pick<AgentSpec, "permissions" | "claudeCode">>;
   hostId: string;
   cwd: string;
@@ -867,6 +874,8 @@ async function openClaudeSdkProcess(
    * spares (#1143): a spare is started before any session's tools exist.
    */
   const stepHost = options.spares && options.spares.count > 0 ? undefined : options.host;
+  // The peer tools (#376) only where the session's servers are its own (no spare).
+  const peerToolsOffered = options.spares && options.spares.count > 0 ? undefined : options.peerTools;
   const bridge = claudeSdkPermissionBridge({
     // A typed result's answer tool (#1137) is Claude handing in its answer, not a tool call.
     ...(outputSchema ? { typedResult: true } : {}),
@@ -939,11 +948,15 @@ async function openClaudeSdkProcess(
     ...(telemetry ? { onToolCallTelemetry: (line: HookTelemetryLine) => telemetry.record(line) } : {}),
     ...(hostGrantsOn ? { sandboxHostGrants: true, onHostGrantRevoked: () => stopForHostGrant() } : {}),
     // Orrery's own tools (#1142) decide what they do when they run.
-    ...(stepHost || orreryRead
+    ...(stepHost || orreryRead || peerToolsOffered
       ? {
           orreryTools: new Set([
             ...(stepHost ? [CLAUDE_ORRERY_DELIVERABLE, CLAUDE_ORRERY_PLAN] : []),
             ...(orreryRead ? [CLAUDE_ORRERY_READ] : []),
+            // The peer tools (#376): the workflow's collaboration grant offered them.
+            ...(peerToolsOffered
+              ? peerToolsOffered.tools.map((tool) => `mcp__${ORRERY_SDK_SERVER}__${tool.name}`)
+              : []),
           ]),
         }
       : {}),
@@ -992,9 +1005,11 @@ async function openClaudeSdkProcess(
   // and the read only when the agent turned it on.
   const orreryLive = () =>
     activeTurn && !activeTurn.cancelReason && !activeTurn.abort.signal.aborted ? { id: activeTurn.id } : undefined;
+  const peerTools = peerToolsOffered;
   const orreryServer =
-    stepHost || orreryRead
+    stepHost || orreryRead || peerTools
       ? claudeSdkOrreryServer({
+          ...(peerTools ? { peers: { server: peerTools, liveTurn: orreryLive } } : {}),
           ...(stepHost
             ? {
                 step: {
@@ -2003,6 +2018,7 @@ async function openClaudeSdkProcess(
     hostId: options.hostId,
     cwd,
     acpSessionId,
+    servedLocalMcpServers: peerTools ? [peerTools.name] : [],
     ...(fork ? { forkedFrom: { sessionId: fork.sessionId, ...(fork.at !== undefined ? { at: fork.at } : {}) } } : {}),
     get forkPoint() {
       return forkPoint;

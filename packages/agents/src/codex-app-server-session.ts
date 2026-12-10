@@ -160,6 +160,8 @@ import {
   isCodexGateEnvironment,
   type CodexAppServerExecutor,
 } from "./codex-app-server-exec-gate.js";
+import type { LocalMcpServer } from "./mcp-relay.js";
+import { ORRERY_PEERS_SERVER } from "./peer-tools.js";
 import type { FsAuthorizationRecord, FsOutcomeRecorder, PermissionInvocation } from "./acp-session.js";
 import {
   answerCodexOrreryTool,
@@ -300,7 +302,15 @@ export interface OpenCodexAppServerSessionOptions {
    * session is refused before anything starts. Without it the read is not declared, and a
    * call to it is refused before anything is looked at.
    */
-  orreryTools?: { read?: boolean };
+  orreryTools?: {
+    read?: boolean;
+    /**
+     * The peer tools (#376; incubating `peer-collaboration`): the engine's `orrery-peers` server, its
+     * tools declared in the `orrery` namespace on a new thread. `servedLocalMcpServers` says
+     * whether this session declared them.
+     */
+    peers?: LocalMcpServer | undefined;
+  };
   /**
    * The engine's durable record of Orrery's own file executor (#703): required for Orrery's read,
    * whose authorization is recorded before the I/O and its outcome after.
@@ -2531,6 +2541,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           redact: (text) => redactSecretValues(text, values),
         })
       : undefined;
+  /** Whether this session declared the peer tools on the thread it started (#376). */
+  let peerToolsDeclared = false;
   const orreryTools = opts.orreryTools
     ? (c: Connection): CodexOrreryToolsOptions => ({
         sessionId: id,
@@ -2576,6 +2588,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         ...(opts.orreryTools?.read && opts.recordFsOperation
           ? { read: { recordFsOperation: opts.recordFsOperation } }
           : {}),
+        ...(opts.orreryTools?.peers ? { peers: opts.orreryTools.peers } : {}),
         onPermission: opts.onPermission,
         emit,
         logger,
@@ -3589,13 +3602,17 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         // Experimental, so not in the stable types Orrery pins (#1173).
         ...(opts.orreryTools
           ? ({
-              dynamicTools: codexOrreryToolSpecs({ read: opts.orreryTools.read === true }),
+              dynamicTools: codexOrreryToolSpecs({
+                read: opts.orreryTools.read === true,
+                peers: opts.orreryTools.peers,
+              }),
             } as Partial<ThreadStartParams>)
           : {}),
       };
       if (conn.foreignEnvironment) throw foreignEnvironmentRefusal();
       if (conn.executorLost) throw executorLostRefusal();
       opened = acceptThread("thread/start", await conn.client.request("thread/start", params));
+      peerToolsDeclared = opts.orreryTools?.peers !== undefined;
       threadId = opened.id;
     }
     verified = await verifyConfig(conn, threadId);
@@ -4504,6 +4521,9 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     hostId: opts.host.id,
     cwd: opts.cwd,
     acpSessionId: threadId,
+    get servedLocalMcpServers() {
+      return peerToolsDeclared ? [ORRERY_PEERS_SERVER] : [];
+    },
     closed,
     terminated,
     promptCapabilities: { embeddedContext: false },

@@ -51,6 +51,7 @@ import {
   type PermissionInvocation,
 } from "./acp-session.js";
 import { isHostFileMissing, type AgentHost } from "./host.js";
+import type { LocalMcpServer } from "./mcp-relay.js";
 import { explainFsCall, fsToolCall, resolveOwnedFsTarget, stricterExplanation } from "./owned-fs-gate.js";
 import { judgedAllowStillHolds, type JudgedLane } from "./judged-lane.js";
 import { bindOwnedFs, OwnedFsNotDispatched, OwnedFsTooLarge, stillBound, type OwnedFsBinding } from "./owned-fs-io.js";
@@ -65,6 +66,7 @@ import {
 import type { TurnDeliverable } from "./session.js";
 import type { DynamicToolCallResponse } from "./codex-protocol/0.171.0/v2/DynamicToolCallResponse.js";
 import type { DynamicToolSpec } from "./codex-protocol/0.171.0/v2/DynamicToolSpec.js";
+import type { JsonValue } from "./codex-protocol/0.171.0/serde_json/JsonValue.js";
 
 /** The namespace Codex shows Orrery's tools under, as the Claude route's in-process server is named. */
 export const CODEX_ORRERY_NAMESPACE = "orrery";
@@ -199,7 +201,7 @@ const DELIVERABLE_DESCRIPTION =
  * The `dynamicTools` Orrery declares on `thread/start`: one namespace, `orrery`, with the plan and
  * deliverable tools, and the read only when `read` admits it.
  */
-export function codexOrreryToolSpecs(o: { read: boolean }): DynamicToolSpec[] {
+export function codexOrreryToolSpecs(o: { read: boolean; peers?: LocalMcpServer | undefined }): DynamicToolSpec[] {
   return [
     {
       type: "namespace",
@@ -223,6 +225,14 @@ export function codexOrreryToolSpecs(o: { read: boolean }): DynamicToolSpec[] {
           description: DELIVERABLE_DESCRIPTION,
           inputSchema: DELIVERABLE_INPUT_SCHEMA,
         },
+        // The peer tools (#376), as the node's grant lists them.
+        ...(o.peers?.tools ?? []).map((tool) => ({
+          type: "function" as const,
+          name: tool.name,
+          description: tool.description,
+          // JSON Schema from `peerToolInputSchema`: plain JSON.
+          inputSchema: tool.inputSchema as JsonValue,
+        })),
       ],
     },
   ];
@@ -287,6 +297,12 @@ export interface CodexOrreryToolsOptions {
     ((info: { toolCallId?: string; title: string; decision: string; rule?: PermissionRuleRecord }) => void) | undefined;
   /** The session's updates: a plan, a reported deliverable. */
   emit: (update: acp.SessionUpdate) => void;
+  /**
+   * The peer tools (#376; incubating `peer-collaboration`): the engine's `orrery-peers` server, its
+   * tools answered in this namespace. Only for the session's own thread, as every tool here: a
+   * subagent thread's call is refused, and it shares no participant of its own.
+   */
+  peers?: LocalMcpServer | undefined;
   logger: Logger;
 }
 
@@ -340,8 +356,20 @@ export async function answerCodexOrreryTool(
       return updatePlan(o, await liveTurn(), p.arguments);
     case ORRERY_DELIVERABLE_TOOL:
       return reportDeliverable(o, await liveTurn(), callId, p.arguments);
-    default:
+    default: {
+      const peers = o.peers;
+      if (typeof p.tool === "string" && peers?.tools.some((tool) => tool.name === p.tool)) {
+        // Outside the live turn the handlers refuse it; inside, the call ends with the turn.
+        const turn = await liveTurn();
+        const ended = new AbortController();
+        if (!turn) ended.abort();
+        const result = await peers.call(p.tool, p.arguments ?? {}, turn?.signal ?? ended.signal, {
+          ...(turn ? { turnId: turn.id } : {}),
+        });
+        return answer(result.content.map((c) => c.text).join("\n"), result.isError !== true);
+      }
       return refusal(ORRERY_TOOL_REFUSALS.unknown);
+    }
   }
 }
 

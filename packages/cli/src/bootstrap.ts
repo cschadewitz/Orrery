@@ -606,6 +606,10 @@ export function makeSessionFactory(
       // Asked last, immediately before Claude starts and is handed its servers (#337, #1125).
       await options.authorizeCapabilityDelivery?.();
       return openClaudeSdkSession({
+        // Orrery's peer tools (#376), in process on this route, local or SSH host alike.
+        ...(peersOffered
+          ? { peerTools: options.localMcpServers!.find((server) => server.name === ORRERY_PEERS_SERVER) }
+          : {}),
         agent: options.agent,
         hostId: options.host.id,
         cwd: options.cwd,
