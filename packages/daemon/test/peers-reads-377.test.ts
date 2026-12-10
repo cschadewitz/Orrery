@@ -453,10 +453,33 @@ describe("peers.messages.cancel (#377, 2.101)", () => {
     ]);
   });
 
-  it("the bot that owns the run may cancel in it", async () => {
+  it("the bot that owns the run tree may cancel in it, naming the root or a child", async () => {
     const { call, tokens, messageId } = await pending();
-    const answer = await call(tokens.bot, PEERS_MESSAGES_CANCEL_METHOD, { runId: "run-root", messageId });
+    const answer = await call(tokens.bot, PEERS_MESSAGES_CANCEL_METHOD, { runId: "run-child", messageId });
     expect(answer.ok).toBe(true);
+  });
+
+  it("needs control of the tree's root: a scoped credential cannot cancel through a child run", async () => {
+    const f = await pending();
+    // eve controls her own tree only; naming bot's child run does not reach its root's mailbox.
+    const eve = await f.call(f.tokens.eve, PEERS_MESSAGES_CANCEL_METHOD, {
+      runId: "run-child",
+      messageId: f.messageId,
+    });
+    expect(eve.error?.code).toBe("RUN_NOT_FOUND");
+    // runs.read on every run is not runs.control on any.
+    const reader = await f.call(f.tokens.reader, PEERS_MESSAGES_CANCEL_METHOD, {
+      runId: "run-child",
+      messageId: f.messageId,
+    });
+    expect(reader.error?.code).toBe("AUTH_FORBIDDEN");
+    const denied = f.audit.records.filter((r) => r.operation === PEERS_MESSAGES_CANCEL_METHOD);
+    expect(denied.every((r) => r.outcome !== "succeeded")).toBe(true);
+    const after = await f.call(f.tokens.owner, "peers.messages.get", { runId: "run-root", messageId: f.messageId });
+    expect((after.result!.message as { deliveries: { state: string }[] }).deliveries.map((d) => d.state)).toEqual([
+      "pending",
+      "pending",
+    ]);
   });
 
   it("is not served with the flag off", async () => {

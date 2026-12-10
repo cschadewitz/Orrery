@@ -46,7 +46,7 @@ import {
   rowState,
   statesText,
 } from "./peers-model.js";
-import { usePeerMessage, usePeerMessages, usePeerParticipants } from "./use-peers.js";
+import { unanswered, usePeerMessage, usePeerMessages, usePeerParticipants } from "./use-peers.js";
 import "./peers.css";
 
 export interface MessagesPanelProps {
@@ -382,7 +382,12 @@ function MessageDetail({
               );
             })}
           </ul>
-          <CancelMessage runId={runId} message={state.message} onDone={() => setRefresh((n) => n + 1)} />
+          <CancelMessage
+            key={state.message.messageId}
+            runId={runId}
+            message={state.message}
+            onDone={() => setRefresh((n) => n + 1)}
+          />
         </>
       )}
     </div>
@@ -439,7 +444,11 @@ function CancelMessage({
 
   const confirm = async (): Promise<void> => {
     setBusy(true);
-    const answer = await window.orrery.peers!.cancel({ runId, messageId: message.messageId });
+    // A call that rejects never reached an answer: the cancel may or may not have happened. Say
+    // so, read the message again, and leave any second attempt to the operator.
+    const answer = await window.orrery
+      .peers!.cancel({ runId, messageId: message.messageId })
+      .catch((cause: unknown) => ({ ok: false as const, error: unanswered(cause) }));
     setBusy(false);
     setArmed(false);
     if (answer.ok) {

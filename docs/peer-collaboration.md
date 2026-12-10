@@ -96,7 +96,8 @@ orrery peers cancel <messageId> --run <runId>     # cancel its deliveries not ye
   participant or message; the client reads again.
 
 **Cancel** (protocol 2.101) stops every delivery of a message that has not been received yet,
-as an operator: it needs `runs.control` on the run, is not offered by a `--read-only` daemon, and
+as an operator: it needs `runs.control` on the run tree's root, since a message belongs to the
+whole tree's mailbox (naming a child run reaches the same messages and needs the same grant). It is not offered by a `--read-only` daemon, and
 is written to the audit log. Receipt wins a race. A delivery that reached the agent first stays
 `received`, and cancel never takes a message back from an agent that has it. Cancelled deliveries
 say `cancelled` by `operator`. When nothing is left to cancel the daemon answers `PEER_STATE`
@@ -116,7 +117,9 @@ Press a participant to see only its messages. `J`/`K` move through the list and 
 **Open message**) opens one in place, with its body framed as another agent's words and every
 recipient's state and reason. With cancel served and a delivery still pending, **Cancel
 undelivered** arms first (Keep, then ✕ Confirm cancel) and the result is said in the live
-region. A step that joined a peer group shows a **Peers** strip in its
+region. If the call itself fails before the daemon answers, the tab says the outcome could not
+be confirmed, reads the message again to show where each delivery is, and never sends the cancel
+a second time on its own. A step that joined a peer group shows a **Peers** strip in its
 detail; **Open messages** opens the tab on that step's agent. The tab re-reads on
 `peers.changed` and on reconnect, says "Not live" with the time of what it shows while the
 connection is down, and says newly arrived messages once in the live region. With the flag off
