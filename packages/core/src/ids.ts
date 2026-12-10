@@ -49,7 +49,9 @@ export type IdPrefix =
   | "dec" // Decision
   | "pev" // Plan journal event
   | "mem" // Memory entry
-  | "mev"; // Memory journal event
+  | "mev" // Memory journal event
+  | "view" // Agent-designed view (#1966)
+  | "vev"; // View journal event
 
 export function newId(prefix: IdPrefix, now?: number): string {
   return `${prefix}_${ulid(now)}`;
