@@ -109,6 +109,24 @@ prove Electron keychain restart or the full key lifecycle in #331.
   `changelog.d/`, unless the PR has `no-changelog` or `release`. Label changes do not trigger
   it. Release notes are still required.
 
+## The Android companion
+
+`apps/android` is a Gradle build of its own (tracking #1844): outside the pnpm workspace, the
+TypeScript project references and every release artifact, so none of the commands above reach
+it. It has two parts:
+
+- `wire/` is pure Kotlin on the JVM. It decodes the shared mobile read contract and is tested
+  against the one copy of the contract fixtures in
+  `docs/archive/preparation/swiftui-readonly-pilot/fixtures` and against
+  `packages/design/semantics.json`, both read from the repository. It needs a JDK and no
+  Android SDK: `./gradlew -p wire check` from `apps/android`.
+- `app/` is the Compose shell. It needs the Android SDK (`ANDROID_HOME`):
+  `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`.
+
+The **Android** workflow (`.github/workflows/android.yml`) runs all of that on a GitHub-hosted
+runner for a pull request or a push to `main` that touches `apps/android`, those fixtures or
+`semantics.json`, and uploads the debug APK. It is not a required check and holds no secret.
+
 ## Documentation-only review
 
 For a prose-only change:

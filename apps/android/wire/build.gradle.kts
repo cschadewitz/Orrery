@@ -1,0 +1,45 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.kotlin.jvm)
+}
+
+group = "com.schadewitz.orrery.companion"
+version = "0.0.0"
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+kotlin {
+    explicitApi()
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_17
+        allWarningsAsErrors = true
+    }
+}
+
+dependencies {
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlin.test.junit)
+}
+
+// The conformance tests read the one copy of the shared contract fixtures and the design
+// vocabulary straight from the repository. Nothing is copied into this directory, so the
+// Android decoder cannot drift from what the iPhone and the daemon are tested against.
+val repositoryRoot = rootDir.resolve("../../..").canonicalFile
+val sharedContract = repositoryRoot.resolve("docs/archive/preparation/swiftui-readonly-pilot")
+val designSemantics = repositoryRoot.resolve("packages/design/semantics.json")
+
+tasks.test {
+    useJUnit()
+    inputs.dir(sharedContract.resolve("fixtures")).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(designSemantics).withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("orrery.contract.fixtures", sharedContract.resolve("fixtures").path)
+    systemProperty("orrery.design.semantics", designSemantics.path)
+    testLogging {
+        events("failed")
+        showStandardStreams = false
+    }
+}

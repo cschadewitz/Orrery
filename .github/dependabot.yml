@@ -45,3 +45,15 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # The Android companion (apps/android) is a Gradle build of its own, outside the pnpm
+  # workspace. One grouped pull request a week; the Android workflow builds it.
+  - package-ecosystem: gradle
+    directory: /apps/android
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    labels: [dependencies, no-changelog]
+    groups:
+      android:
+        patterns: ["*"]

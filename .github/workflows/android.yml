@@ -1,0 +1,93 @@
+# The Android companion (apps/android, tracking #1844): tests, lint and a debug APK.
+#
+# Runs only for changes that can alter what it builds: the app itself, the shared mobile contract
+# fixtures its conformance tests read from the repository, the design vocabulary those tests
+# compare against, and this file. GitHub-hosted on purpose: the hosted image carries the Android
+# SDK, and this never takes a self-hosted runner from the required `check`.
+#
+# It holds no secret. Release signing and distribution are a separate, protected job (#1845);
+# a pull request, from a fork or not, can never reach a signing key through this workflow.
+#
+# Not a required check: a pull request that does not touch these paths starts no run, and a
+# required check that never reports would block it.
+name: Android
+
+on:
+  pull_request:
+    paths:
+      - "apps/android/**"
+      - "docs/archive/preparation/swiftui-readonly-pilot/fixtures/**"
+      - "packages/design/semantics.json"
+      - ".github/workflows/android.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/android/**"
+      - "docs/archive/preparation/swiftui-readonly-pilot/fixtures/**"
+      - "packages/design/semantics.json"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: test, lint and debug APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Verifies the committed wrapper jar against Gradle's published checksums before anything
+      # runs it, and caches dependencies (written only from main).
+      - uses: gradle/actions/setup-gradle@9de80aa3c95575db3e2f0b073e31fbed0151b9b6 # v6.5.0
+        with:
+          validate-wrappers: true
+
+      # The contract decoder alone, on a plain JVM: the shared-fixture conformance tests. First,
+      # so a contract failure is reported even if the Android build cannot start.
+      - name: Wire conformance tests
+        run: ./gradlew --no-daemon -p wire check
+
+      - name: App unit tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
+
+      - name: Android lint
+        run: ./gradlew --no-daemon :app:lintDebug
+
+      - name: Debug APK
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Upload the debug APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: orrery-android-debug-${{ github.sha }}
+          path: apps/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload test and lint reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: orrery-android-reports-${{ github.sha }}
+          path: |
+            apps/android/wire/build/reports/
+            apps/android/app/build/reports/
+          if-no-files-found: ignore
+          retention-days: 14
