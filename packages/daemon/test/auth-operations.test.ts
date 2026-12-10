@@ -73,6 +73,7 @@ function everyAnsweredMethod(): string[] {
     },
     remotes: present,
     memory: present,
+    triggers: present,
   };
   // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`).
   const saved = process.env.ORRERY_EXPERIMENTAL;

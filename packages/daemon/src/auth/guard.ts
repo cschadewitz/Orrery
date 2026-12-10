@@ -33,6 +33,7 @@ import {
   INPUT_OPENED,
   PLAN_CHANGED,
   MEMORY_CHANGED,
+  TRIGGERS_CHANGED,
   RUN_CHANGED,
   STEP_CHANGED,
   WORKFLOWS_CHANGED,
@@ -943,6 +944,9 @@ export class Authorizer {
       // whose entries they touched (`MemoryModel.changesFor`, #1397).
       case MEMORY_CHANGED:
         return holds(principal, "memory.read");
+      // Ids only (#1852); every binding in the workspace is visible to a holder of the grant.
+      case TRIGGERS_CHANGED:
+        return holds(principal, "triggers.read");
       default:
         return false;
     }

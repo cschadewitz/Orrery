@@ -139,6 +139,13 @@ import {
 } from "@orrery/protocol";
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
+import type { TriggersModel } from "./triggers-model.js";
+import {
+  TRIGGERS_GET_METHOD,
+  TRIGGERS_LIST_METHOD,
+  TriggersGetParamsSchema,
+  TriggersListParamsSchema,
+} from "@orrery/protocol";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -363,6 +370,8 @@ export interface MethodContext {
    * the guard bound to it, never one from the params.
    */
   memory?: MemoryModel | undefined;
+  /** Feedback triggers' reads (#1852), present only with `feedback-triggers` on and the stores wired. */
+  triggers?: TriggersModel | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
@@ -1218,6 +1227,14 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         handle: (p: z.infer<typeof MemoryDeclinePinParamsSchema>, call) => memory.declinePin(p, call.mutationActor),
       };
     }
+  }
+  if (ctx.triggers) {
+    const triggers = ctx.triggers;
+    table[TRIGGERS_LIST_METHOD] = { params: TriggersListParamsSchema, handle: () => triggers.list() };
+    table[TRIGGERS_GET_METHOD] = {
+      params: TriggersGetParamsSchema,
+      handle: (p: z.infer<typeof TriggersGetParamsSchema>) => triggers.get(p),
+    };
   }
   if (ctx.hostResourceRead) {
     table["operator.hostResources"] = {

@@ -483,7 +483,21 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * nothing new is admitted. A different command under the key is still `RETRY_CONFLICT`. Only a
  * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 77 };
+/**
+ * 2.78 is reserved for feedback triggers' engine guard (#1852, `expectedGitRefObject` on
+ * `runs.admit`), which lands on its own.
+ */
+/**
+ * 2.79 (#1852) adds the feedback-trigger reads, behind the incubating flag `feedback-triggers`:
+ * `triggers.list` and `triggers.get` under the new permission `triggers.read`, and the
+ * `triggers.changed` notification. A second new permission, `triggers.manage`, is minted for the
+ * trigger mutations that follow; nothing answers under it yet. Both are stored in a credential's
+ * separate `triggerPermissions`, as `memoryPermissions` are, so a release from before them reads
+ * the file and grants neither. The methods are listed in `hello.methods` only with the flag on
+ * and the trigger stores wired, so a 2.78 client sees nothing new and drops `triggers.changed` as
+ * a method it does not know.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 79 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

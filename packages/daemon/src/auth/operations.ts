@@ -344,6 +344,12 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "memory.undo": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.declinePin": { permission: "memory.write", resource: "none", audit: "mutation" },
 
+  // Feedback triggers (#1852, incubating flag `feedback-triggers`): answered only with the flag on
+  // and the trigger stores wired. Read from the stores alone; no reviewer text, token or secret id.
+  // Workspace-wide grants, so only an unrestricted scope holds them.
+  "triggers.list": { permission: "triggers.read", resource: "none" },
+  "triggers.get": { permission: "triggers.read", resource: "none" },
+
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.
   subscribe: { permission: null, resource: "subscription" },

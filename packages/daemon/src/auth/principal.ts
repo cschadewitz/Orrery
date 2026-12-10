@@ -65,6 +65,10 @@ export const PERMISSIONS = [
   "memory.read",
   /** Project memory writes (#1395): add, supersede, pin, unpin, forget; never in the bounded client preset. */
   "memory.write",
+  /** Feedback trigger reads (#1852, incubating flag `feedback-triggers`): triggers.list/get and triggers.changed. */
+  "triggers.read",
+  /** Feedback trigger mutations (#1852): pause and resume a binding. Nothing answers under it in 2.79. */
+  "triggers.manage",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const PermissionSchema = z.enum(PERMISSIONS);
@@ -77,9 +81,26 @@ export const PermissionSchema = z.enum(PERMISSIONS);
  */
 export const MEMORY_PERMISSIONS: readonly Permission[] = ["memory.read", "memory.write"];
 
-/** The owner preset's permissions as issued now: the memory grants only with `project-memory` on. */
+/**
+ * Feedback triggers' grants (#1852), on the same terms as `MEMORY_PERMISSIONS`: with the owner
+ * preset only while `feedback-triggers` is on, and stored apart from `permissions`
+ * (`triggerPermissions`) so a release from before them reads the file and grants neither.
+ */
+export const TRIGGER_PERMISSIONS: readonly Permission[] = ["triggers.read", "triggers.manage"];
+
+/** Grants the owner preset carries only while their flag is on. */
+const FLAGGED_PERMISSIONS: readonly Permission[] = [...MEMORY_PERMISSIONS, ...TRIGGER_PERMISSIONS];
+
+/**
+ * The owner preset's permissions as issued now: the memory grants only with `project-memory` on,
+ * the trigger grants only with `feedback-triggers` on.
+ */
 export function ownerPresetPermissions(): Permission[] {
-  return [...PRESETS.owner.permissions, ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : [])];
+  return [
+    ...PRESETS.owner.permissions,
+    ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : []),
+    ...(featureEnabled("feedback-triggers") ? TRIGGER_PERMISSIONS : []),
+  ];
 }
 
 /**
@@ -102,6 +123,8 @@ export const WORKSPACE_PERMISSIONS: readonly Permission[] = [
   "secrets.read",
   "memory.read",
   "memory.write",
+  "triggers.read",
+  "triggers.manage",
 ];
 
 /**
@@ -431,7 +454,7 @@ export const PRESETS = {
    * daemon machine's load is what it needs before launching more. Local bootstrap credential.
    */
   owner: {
-    permissions: PERMISSIONS.filter((p) => !MEMORY_PERMISSIONS.includes(p)),
+    permissions: PERMISSIONS.filter((p) => !FLAGGED_PERMISSIONS.includes(p)),
     scope: UNRESTRICTED,
     secrets: "*",
     capabilities: EVERY_CAPABILITY,

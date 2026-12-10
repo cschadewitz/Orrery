@@ -88,6 +88,24 @@ Record shapes are in `packages/core/src/model/feedback-triggers.ts`. Those inclu
 envelope, batch, lane, binding, dispatch intent, effect intent and outcome, and the stable
 `FEEDBACK_REASON_CODES`.
 
+## Operator visibility
+
+Reads over the daemon (protocol 2.79, incubating):
+
+| Method | Permission | What it answers |
+| --- | --- | --- |
+| `triggers.list` | `triggers.read` | Each binding: state and reason, source health (last complete scan, dropped and saturated counts), intake counts by state, and how many lanes are in each state. |
+| `triggers.get` | `triggers.read` | One binding with its lanes. Each lane shows its most recent batches, the events in each by id, the dispatch receipt (operation, admission, run) and each effect with its outcome. |
+| `triggers.changed` | `triggers.read` | A notification that a binding, its source, a lane or an effect changed. It carries ids only. |
+
+The reads are answered from the stores and never write. They carry ids, logins for display,
+object ids, digests, counts and reason codes. They never carry reviewer text, tokens, secret
+ids or command lines. `triggers.read` and `triggers.manage` are workspace-wide grants. The
+owner preset gets them only while the flag is on. They are stored apart from the other
+permissions (`triggerPermissions`), so a release from before them grants neither. Nothing
+answers under `triggers.manage` yet. The stores that back these reads are still being built,
+so no daemon serves them yet.
+
 ## Promotion
 
 When v1 is complete, one pull request moves the flag to `experimental` with a warning: the
