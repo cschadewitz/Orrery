@@ -218,7 +218,9 @@ export interface OpenSessionOptions {
    * agent `agent` accepts that offers MCP over ACP, while the configured MCP servers still go to
    * `session/new` with their commands as before. Used where `relayMcpServers` is not set: an agent
    * it does not accept, or without MCP over ACP, goes without them (`servedLocalMcpServers` says
-   * which it got), and that alone never refuses the session.
+   * which it got), and that alone never refuses the session. An accepted agent without MCP over
+   * ACP on a local host gets a server's `stdioFallback` in `session/new` instead, when it names one
+   * (#1855).
    */
   relayLocalOnly?: {
     readonly servers: readonly string[];
@@ -1647,6 +1649,27 @@ async function openPlanned(
     const relayedLocal = relay !== undefined && localOnly && mcpOverAcp && opts.relayLocalOnly!.agent(agentInfo);
     if (relayed) servedLocal = localServers.map((server) => server.name);
     else if (relayedLocal) servedLocal = localServers.map((server) => server.name);
+    // An accepted agent without MCP over ACP gets the stdio stand-ins of Orrery's own servers that
+    // name one (#1855: `orrery mcp --toolset peers`), on a local host only: the stand-in reaches the
+    // daemon on loopback. Their environment can hold a session token, so every value is redacted.
+    const stdioLocal: acp.McpServer[] = [];
+    if (localOnly && !mcpOverAcp && opts.host.spec.type === "local" && opts.relayLocalOnly!.agent(agentInfo))
+      for (const server of localServers) {
+        const fallback = await server.stdioFallback?.();
+        if (!fallback) continue;
+        const secrets = Object.values(fallback.env).filter((value) => value.length > 0);
+        if (secrets.length) {
+          values.push(...secrets);
+          opts.onSecretValues?.(secrets);
+        }
+        stdioLocal.push({
+          name: server.name,
+          command: fallback.command,
+          args: [...fallback.args],
+          env: Object.entries(fallback.env).map(([name, value]) => ({ name, value })),
+        });
+        servedLocal.push(server.name);
+      }
     const newSession: acp.NewSessionRequest = {
       cwd: opts.cwd,
       mcpServers: relayed
@@ -1660,6 +1683,7 @@ async function openPlanned(
               env: Object.entries(literalEnv(m.env)).map(([name, value]) => ({ name, value })),
             })),
             ...(relayedLocal ? relay.declare(conn.agent) : []),
+            ...stdioLocal,
           ],
     };
     if (opts.additionalDirectories) newSession.additionalDirectories = opts.additionalDirectories;
