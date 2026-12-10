@@ -493,6 +493,19 @@ export interface OrreryBridge {
       params: import("@orrery/protocol").MemoryDeclinePinParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>;
   };
+  /**
+   * Feedback triggers (#1852, incubating flag `feedback-triggers`): the reads and pause/resume,
+   * offered only while `hello.methods` lists each.
+   */
+  triggers?: {
+    list: () => Promise<BridgeResult<import("@orrery/protocol").TriggersListResult>>;
+    get: (
+      params: import("@orrery/protocol").TriggersGetParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").TriggersGetResult>>;
+    setEnabled: (
+      params: import("@orrery/protocol").TriggersSetEnabledParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").TriggersSetEnabledResult>>;
+  };
   inputs: {
     revise?: (
       params: import("@orrery/protocol").InputsReviseParams,

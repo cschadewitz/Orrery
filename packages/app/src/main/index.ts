@@ -766,6 +766,12 @@ handle("orrery:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) =
 handle("orrery:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
   client().memoryDeclinePin(params),
 );
+// Feedback triggers (#1852): offered by the renderer only while `hello.methods` lists each.
+handle("orrery:triggers.list", () => client().triggersList());
+handle("orrery:triggers.get", (params: Parameters<DaemonClient["triggersGet"]>[0]) => client().triggersGet(params));
+handle("orrery:triggers.setEnabled", (params: Parameters<DaemonClient["triggersSetEnabled"]>[0]) =>
+  client().triggersSetEnabled(params),
+);
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
 handle("orrery:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));

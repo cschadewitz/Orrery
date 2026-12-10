@@ -104,6 +104,11 @@ import type {
   MemoryDigestResult,
   MemoryEntryResult,
   MemoryForgetResult,
+  TriggersGetParams,
+  TriggersGetResult,
+  TriggersListResult,
+  TriggersSetEnabledParams,
+  TriggersSetEnabledResult,
 } from "@orrery/protocol";
 import { hostResourceFixture, isAfterRunsListCursor, runsListCursor } from "@orrery/protocol";
 import type {
@@ -189,7 +194,10 @@ export type MethodName =
   | "memory.reject"
   | "memory.undo"
   | "memory.pin"
-  | "memory.declinePin";
+  | "memory.declinePin"
+  | "triggers.list"
+  | "triggers.get"
+  | "triggers.setEnabled";
 
 type Answer<T> = BridgeResult<T> | Promise<BridgeResult<T>>;
 
@@ -258,6 +266,9 @@ export interface Handlers {
   "memory.undo": (params: { id: string }) => Answer<MemoryForgetResult>;
   "memory.pin": (params: import("@orrery/protocol").MemoryPinParams) => Answer<MemoryEntryResult>;
   "memory.declinePin": (params: { id: string }) => Answer<import("@orrery/protocol").MemoryDeclinePinResult>;
+  "triggers.list": (params: Record<string, never>) => Answer<TriggersListResult>;
+  "triggers.get": (params: TriggersGetParams) => Answer<TriggersGetResult>;
+  "triggers.setEnabled": (params: TriggersSetEnabledParams) => Answer<TriggersSetEnabledResult>;
 }
 
 export interface BridgeCall {
@@ -842,6 +853,12 @@ const defaults: Handlers = {
   "memory.undo": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.pin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.declinePin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+
+  // Feedback triggers (#1852, incubating): nothing enrolled. Not in `HELLO.methods`, so the
+  // Runs surface shows no Triggers view unless a test lists the methods.
+  "triggers.list": () => ok({ triggers: [], asOf: AS_OF }),
+  "triggers.get": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),
+  "triggers.setEnabled": ({ bindingId }) => err("TRIGGER_NOT_FOUND", `no feedback trigger ${bindingId}`),
 };
 
 /** A fake `window.orrery`. Nothing is installed until `install()` is called. */
@@ -953,6 +970,11 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       pin: (params) => call("memory.pin", params) as Promise<BridgeResult<MemoryEntryResult>>,
       declinePin: (params) =>
         call("memory.declinePin", params) as Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>,
+    },
+    triggers: {
+      list: () => call("triggers.list", {}) as Promise<BridgeResult<TriggersListResult>>,
+      get: (params) => call("triggers.get", params) as Promise<BridgeResult<TriggersGetResult>>,
+      setEnabled: (params) => call("triggers.setEnabled", params) as Promise<BridgeResult<TriggersSetEnabledResult>>,
     },
     claims: {
       list: (params = {}) => call("claims.list", params) as Promise<BridgeResult<ClaimsListResult>>,

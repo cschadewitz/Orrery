@@ -113,6 +113,12 @@ them only while the flag is on. They are stored apart from the other permissions
 (`triggerPermissions`), so a release from before them grants neither. The stores behind these
 methods are still being built, so `orrery serve` does not offer them yet.
 
+In the app, **Runs** has a **Triggers** view beside **Board** when the daemon lists
+`triggers.list` and `triggers.get`. It shows each binding with its state, source health, intake
+counts and how many lanes are in each state. **Pause** and **Resume** call `triggers.setEnabled`
+without `cancel`, and only on a daemon that lists it. The view reads when it is opened and again
+on `triggers.changed`; it never polls.
+
 ## Promotion
 
 When v1 is complete, one pull request moves the flag to `experimental` with a warning: the
