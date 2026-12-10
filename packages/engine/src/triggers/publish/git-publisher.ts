@@ -34,6 +34,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { devNull } from "node:os";
 import { join } from "node:path";
 import {
+  FeedbackEffectIntentSchema,
   OrreryError,
   systemClock,
   type Clock,
@@ -197,11 +198,35 @@ function checkRemoteUrl(url: string): string {
   } catch {
     throw new OrreryError("CONFIG_INVALID", "the publish remote is not a URL", { reason: "remote-url" });
   }
-  if ((parsed.protocol !== "https:" && parsed.protocol !== "file:") || parsed.username || parsed.password)
+  if (
+    url.startsWith("-") ||
+    (parsed.protocol !== "https:" && parsed.protocol !== "file:") ||
+    parsed.username ||
+    parsed.password
+  )
     throw new OrreryError("CONFIG_INVALID", "the publish remote must be an https or file URL with no credentials", {
       reason: "remote-url",
     });
   return url;
+}
+
+/**
+ * The intent's values that reach git's argv, checked before any git runs: full object ids and a
+ * `refs/heads/` branch, none of which can read as an option. Callers may hand in anything.
+ */
+function checkPushIntent(intent: FeedbackPushIntent): FeedbackPushIntent {
+  const parsed = FeedbackEffectIntentSchema.safeParse(intent);
+  const values = [intent.candidate, intent.expectedHead, intent.ref];
+  if (
+    !parsed.success ||
+    parsed.data.kind !== "push" ||
+    values.some((value) => typeof value !== "string" || value.startsWith("-")) ||
+    !OBJECT_ID.test(intent.candidate) ||
+    !OBJECT_ID.test(intent.expectedHead) ||
+    !intent.ref.startsWith("refs/heads/")
+  )
+    throw new OrreryError("INBOX_INVALID", "not a push intent the publisher accepts", { reason: "push-intent" });
+  return parsed.data;
 }
 
 export class GitPublisher {
@@ -219,7 +244,8 @@ export class GitPublisher {
    * Publish `intent` once. A new intent is checked and pushed; one already in the outbox is
    * returned when settled and reconciled when not (`reconcile`).
    */
-  async publish(intent: FeedbackPushIntent, target: GitPushTarget): Promise<PublishResult> {
+  async publish(input: FeedbackPushIntent, target: GitPushTarget): Promise<PublishResult> {
+    const intent = checkPushIntent(input);
     const remoteUrl = checkRemoteUrl(target.remoteUrl);
     const existing = await this.o.outbox.get(this.o.outboxId, intent.effectId);
     if (existing) return this.reconcile(intent, target);
@@ -262,9 +288,9 @@ export class GitPublisher {
     if (!view)
       throw new OrreryError("INBOX_INVALID", `no intent for effect ${intent.effectId}`, { reason: "effect-unknown" });
     if (view.outcome) return { state: view.state, outcome: view.outcome };
-    const stored = view.intent;
-    if (stored.kind !== "push")
+    if (view.intent.kind !== "push")
       throw new OrreryError("INBOX_INVALID", `effect ${intent.effectId} is not a push`, { reason: "effect-kind" });
+    const stored = checkPushIntent(view.intent);
     const token = await target.credential?.();
     return this.inScratch(target, (repo) => this.reconcileIn(repo, publisherGitEnv(token), stored, remoteUrl));
   }
