@@ -1,10 +1,10 @@
 /**
  * `orrery coordinator ...` - talk to the daemon's coordinator from a terminal (#1884, C1.7), for a
- * server reached over SSH and for tests. Incubating: behind the `coordinator` flag (ADR 0013).
+ * server reached over SSH and for tests. Incubating: behind the `coordinator` flag (ADR 0014).
  *
  *   coordinator threads [--status open|closed] [--limit n] [--json]   your threads, newest first
  *   coordinator chat [<threadId>] [--title text] [--message text]     open or resume a thread and talk
- *   coordinator stop                                                  close every live session, end every mandate
+ *   coordinator stop                                                  stop your sessions, turns and mandates
  *
  * Every command goes over the same daemon methods the app uses (protocol 2.83), with the
  * credential this CLI presents: the workspace's local token, `ORRERY_DAEMON_TOKEN`, or the file
@@ -62,8 +62,8 @@ line by line. With --message it sends that one message, prints the answer and ex
 /close closes the thread and /quit (or end of input) leaves it open. Ctrl-C while the coordinator
 answers cancels the turn your message started (never another client's); a second Ctrl-C stops
 following it.
-stop closes every live coordinator session on the daemon and ends every mandate. Threads stay
-readable.
+stop closes your live coordinator sessions, cancels your running turns and ends the mandates you
+granted; another person's are untouched. Threads stay readable.
 What the coordinator says is printed inert: control characters show as ?.
 --endpoint <url>, --host/--port or ORRERY_DAEMON_URL choose the daemon (default 127.0.0.1:6722).
 A remote daemon needs https and a credential holding coordinator.use: ORRERY_DAEMON_TOKEN, or
@@ -158,7 +158,7 @@ export async function coordinatorCommand(
       const call = await connect(ctx, url);
       const result = CoordinatorStopResultSchema.parse(await call(COORDINATOR_STOP_METHOD, {}));
       ctx.out(
-        `stopped: ${result.sessionsClosed} live ${result.sessionsClosed === 1 ? "session" : "sessions"} closed, ${result.turnsCancelled} ${result.turnsCancelled === 1 ? "turn" : "turns"} cancelled, ${result.mandatesEnded} ${result.mandatesEnded === 1 ? "mandate" : "mandates"} ended. Threads stay readable.`,
+        `stopped your coordinator work: ${result.sessionsClosed} live ${result.sessionsClosed === 1 ? "session" : "sessions"} closed, ${result.turnsCancelled} ${result.turnsCancelled === 1 ? "turn" : "turns"} cancelled, ${result.mandatesEnded} ${result.mandatesEnded === 1 ? "mandate" : "mandates"} ended. Threads stay readable.`,
       );
       return 0;
     }

@@ -53,13 +53,13 @@ function scripted(journal: InMemoryCoordinatorJournal): CoordinatorModel {
       await journal.append(params.threadId, {
         type: "turn.started",
         origin: { kind: "daemon" },
-        payload: { turnId, cause: "message" },
+        payload: { turnId, cause: "message", sessionId: "ses_test" },
       });
       setTimeout(() => {
         void (async () => {
           await journal.append(params.threadId, {
             type: "message.agent",
-            origin: { kind: "agent" },
+            origin: { kind: "agent", sessionId: "ses_test" },
             payload: { turnId, text: AGENT_TEXT },
           });
           await journal.append(params.threadId, {
@@ -96,7 +96,7 @@ function hanging(
       await journal.append(params.threadId, {
         type: "turn.started",
         origin: { kind: "daemon" },
-        payload: { turnId, cause: "message" },
+        payload: { turnId, cause: "message", sessionId: "ses_test" },
       });
       return { ...sent, turnId };
     },
@@ -118,7 +118,7 @@ function hanging(
       await journal.append(params.threadId, {
         type: "turn.started",
         origin: daemonOrigin,
-        payload: { turnId: "turn_desk", cause: "message" },
+        payload: { turnId: "turn_desk", cause: "message", sessionId: "ses_test" },
       });
       return stub.cancelTurn(params, actor);
     },
@@ -221,7 +221,7 @@ describe("orrery coordinator", () => {
     const stop = context(["stop"]);
     expect(await coordinatorCommand(stop.ctx, url)).toBe(0);
     expect(stop.out[0]).toBe(
-      "stopped: 0 live sessions closed, 0 turns cancelled, 0 mandates ended. Threads stay readable.",
+      "stopped your coordinator work: 0 live sessions closed, 0 turns cancelled, 0 mandates ended. Threads stay readable.",
     );
   });
 
