@@ -5,13 +5,16 @@
  *
  * - **Intent before effect.** The push intent is synced to the outbox before git runs. A replayed
  *   intent that is already settled returns its outcome and runs nothing.
- * - **Exact lease, never forced.** `git push --force-with-lease -- origin <candidate>:<ref>`, with
- *   the scratch repository's remote-tracking ref for the branch set to exactly `expectedHead`:
- *   the remote moves the ref only while it still names `expectedHead`, a compare-and-swap at the
- *   write boundary. The remote's URL is in the child's config, not on argv. The lease is git's only way to name
- *   an exact expected value, and it would also allow a non-fast-forward, so the push runs only
- *   when `expectedHead` is an ancestor of `candidate`; anything else is `held`
- *   (`candidate-mismatch`) and nothing is sent. No `+` refspec, no `--force`, one branch ref.
+ * - **Exact lease, never forced.** `git push --force-with-lease -- origin`, pushing the candidate
+ *   to the branch, with the scratch repository's remote-tracking ref for the branch set to exactly
+ *   `expectedHead`: the remote moves the ref only while it still names `expectedHead`, a
+ *   compare-and-swap at the write boundary. The lease is git's only way to name an exact expected
+ *   value, and it would also allow a non-fast-forward, so the push runs only when `expectedHead`
+ *   is an ancestor of `candidate`; anything else is `held` (`candidate-mismatch`) and nothing is
+ *   sent. No `+` refspec, no `--force`, one branch ref.
+ * - **No caller value on argv.** The intent's object ids are written to fixed refs of the scratch
+ *   repository through `update-ref --stdin`; the remote's URL and the push and fetch refspecs are
+ *   in the child's config. Every git argument is a constant.
  * - **Credentials only in the child's environment.** The token is read from the caller's resolver
  *   at the moment of use and reaches git as an `http.extraHeader` in `GIT_CONFIG_*` variables of
  *   that one process, never in argv or a URL. The process gets a fixed, small environment: no
@@ -55,6 +58,8 @@ export interface GitInvocation {
   timeoutMs: number;
   /** Stdout kept, in bytes; more is dropped and `truncated` set. Default 64 KiB. */
   maxOutputBytes?: number;
+  /** Written to the child's stdin, which is otherwise closed. */
+  input?: string;
 }
 export interface GitResult {
   /** `null` when the process was killed or could not start. */
@@ -105,6 +110,15 @@ export interface PublishResult {
 const OUTPUT_LIMIT = 64 * 1024;
 const DEFAULT_TIMEOUT_MS = 120_000;
 const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+/** Remote branches listed at most (`ls-remote`), in bytes of output; more is a read that failed. */
+const LISTING_LIMIT = 8 * 1024 * 1024;
+
+/** The scratch repository's fixed refs: what git's argv names instead of the intent's values. */
+export const PUBLISHER_REFS = {
+  candidate: "refs/publisher/candidate",
+  expected: "refs/publisher/expected",
+  remote: "refs/publisher/remote",
+} as const;
 
 /** Config every publisher git process runs with, on top of an empty system and global config. */
 const CONTAINED_CONFIG: readonly (readonly [string, string])[] = [
@@ -124,7 +138,10 @@ const CONTAINED_CONFIG: readonly (readonly [string, string])[] = [
 
 export const spawnGit: GitRunner = (call) =>
   new Promise((resolve) => {
-    const child = spawn("git", call.args, { cwd: call.cwd, env: call.env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn("git", call.args, { cwd: call.cwd, env: call.env, stdio: ["pipe", "pipe", "pipe"] });
+    // Stdin carries `input` and is closed after it, so git never waits on it.
+    child.stdin.on("error", () => undefined);
+    child.stdin.end(call.input ?? "");
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     const limit = call.maxOutputBytes ?? OUTPUT_LIMIT;
@@ -309,6 +326,7 @@ export class GitPublisher {
   ): Promise<PublishResult> {
     const view = await this.o.outbox.get(this.o.outboxId, intent.effectId);
     if (view?.outcome) return { state: view.state, outcome: view.outcome };
+    await this.pin(repo, env, intent);
     const decided = await this.decide(repo, env, intent);
     if (decided !== "not-applied") return decided;
     if (!(await this.fastForward(repo, env, intent))) return this.settle(intent, "held", "candidate-mismatch");
@@ -319,9 +337,9 @@ export class GitPublisher {
     // The lease's expected value is the remote-tracking ref of the scratch repository's only
     // remote, set to exactly the expected head: no caller value is ever an option on argv.
     const tracking = `refs/remotes/origin/${intent.ref.slice("refs/heads/".length)}`;
-    const set = await this.run(repo, env, ["update-ref", tracking, intent.expectedHead]);
+    const set = await this.run(repo, env, ["update-ref", "--stdin"], `update ${tracking} ${intent.expectedHead}\n`);
     if (set.code !== 0) throw new OrreryError("INTERNAL", "could not set the publisher's lease", { reason: "scratch" });
-    const result = await this.run(repo, env, [
+    const result = await this.run(repo, this.refspecEnv(env, { push: `${PUBLISHER_REFS.candidate}:${intent.ref}` }), [
       "push",
       "--porcelain",
       "--no-verify",
@@ -330,7 +348,6 @@ export class GitPublisher {
       "--force-with-lease",
       "--",
       "origin",
-      `${intent.candidate}:${intent.ref}`,
     ]);
     if (result.code === 0) return this.settle(intent, "success", undefined, intent.candidate);
     // Refused, failed or unacknowledged: what happened is read from the remote, never guessed.
@@ -344,8 +361,15 @@ export class GitPublisher {
     env: Record<string, string>,
     intent: FeedbackPushIntent,
   ): Promise<PublishResult | "not-applied"> {
-    const listed = await this.run(repo, env, ["ls-remote", "--refs", "--", "origin", intent.ref]);
-    if (listed.code !== 0) return this.settle(intent, "uncertain", "effect-uncertain");
+    // Every branch: a pattern would put the caller's ref on argv. Too many to read is a failed read.
+    const listed = await this.run(
+      repo,
+      env,
+      ["ls-remote", "--refs", "--heads", "--", "origin"],
+      undefined,
+      LISTING_LIMIT,
+    );
+    if (listed.code !== 0 || listed.truncated) return this.settle(intent, "uncertain", "effect-uncertain");
     const lines = listed.stdout.split("\n").filter(Boolean);
     const match = lines.map((line) => line.split("\t")).filter(([, name]) => name === intent.ref);
     if (match.length > 1 || (match[0] && !OBJECT_ID.test(match[0][0] ?? "")))
@@ -355,34 +379,71 @@ export class GitPublisher {
     if (remote === intent.expectedHead) return "not-applied";
     if (remote === undefined) return this.settle(intent, "failed", "head-moved");
     // Something else: the candidate may be under it (pushed, then built on). Fetch it to see.
-    const fetched = await this.run(repo, env, [
+    const fetched = await this.run(repo, this.refspecEnv(env, { fetch: `+${intent.ref}:${PUBLISHER_REFS.remote}` }), [
       "fetch",
       "--no-tags",
       "--no-write-fetch-head",
       "--no-recurse-submodules",
       "--",
       "origin",
-      `${intent.ref}:refs/publisher/remote`,
     ]);
     if (fetched.code !== 0) return this.settle(intent, "uncertain", "effect-uncertain");
-    const named = await this.run(repo, env, ["rev-parse", "--verify", "--quiet", "refs/publisher/remote^{commit}"]);
+    const named = await this.run(repo, env, ["rev-parse", "--verify", "--quiet", `${PUBLISHER_REFS.remote}^{commit}`]);
     // The ref may have moved again since the read: decide on the commit fetched, whatever it is.
     const head = named.stdout.trim();
     if (named.code !== 0 || !OBJECT_ID.test(head)) return this.settle(intent, "uncertain", "effect-uncertain");
     if (head === intent.candidate) return this.settle(intent, "success", undefined, head);
     if (head === intent.expectedHead) return "not-applied";
-    const under = await this.run(repo, env, ["merge-base", "--is-ancestor", intent.candidate, head]);
+    const under = await this.run(repo, env, [
+      "merge-base",
+      "--is-ancestor",
+      PUBLISHER_REFS.candidate,
+      PUBLISHER_REFS.remote,
+    ]);
     if (under.code === 0) return this.settle(intent, "success", undefined, head);
     if (under.code === 1) return this.settle(intent, "failed", "head-moved");
     return this.settle(intent, "uncertain", "effect-uncertain");
   }
 
-  /** Whether pushing `candidate` over `expectedHead` is a fast-forward of a commit we hold. */
+  /**
+   * Name the intent's commits in the scratch repository's fixed refs, which every later command
+   * reads instead of the values. `update-ref` refuses an object the repository lacks: that ref is
+   * then missing, and whatever reads it fails.
+   */
+  private async pin(repo: string, env: Record<string, string>, intent: FeedbackPushIntent): Promise<void> {
+    await this.run(repo, env, ["update-ref", "--stdin"], `update ${PUBLISHER_REFS.candidate} ${intent.candidate}\n`);
+    await this.run(repo, env, ["update-ref", "--stdin"], `update ${PUBLISHER_REFS.expected} ${intent.expectedHead}\n`);
+  }
+
+  /** Whether pushing `candidate` over `expectedHead` is a fast-forward of commits we hold. */
   private async fastForward(repo: string, env: Record<string, string>, intent: FeedbackPushIntent): Promise<boolean> {
-    const present = await this.run(repo, env, ["cat-file", "-e", `${intent.candidate}^{commit}`]);
+    await this.pin(repo, env, intent);
+    const present = await this.run(repo, env, ["cat-file", "-e", `${PUBLISHER_REFS.candidate}^{commit}`]);
     if (present.code !== 0) return false;
-    const under = await this.run(repo, env, ["merge-base", "--is-ancestor", intent.expectedHead, intent.candidate]);
+    const under = await this.run(repo, env, [
+      "merge-base",
+      "--is-ancestor",
+      PUBLISHER_REFS.expected,
+      PUBLISHER_REFS.candidate,
+    ]);
     return under.code === 0 && intent.expectedHead !== intent.candidate;
+  }
+
+  /** `env` with the remote's fetch or push refspec replaced: refspecs never go on argv. */
+  private refspecEnv(env: Record<string, string>, refspecs: { fetch?: string; push?: string }): Record<string, string> {
+    const next = { ...env };
+    const count = Number(env.GIT_CONFIG_COUNT ?? "0");
+    let added = count;
+    for (const [key, value] of Object.entries(refspecs)) {
+      if (value === undefined) continue;
+      const name = `remote.origin.${key}`;
+      const at = [...Array(count).keys()].find((i) => env[`GIT_CONFIG_KEY_${i}`] === name);
+      const i = at ?? added++;
+      next[`GIT_CONFIG_KEY_${i}`] = name;
+      next[`GIT_CONFIG_VALUE_${i}`] = value;
+    }
+    next.GIT_CONFIG_COUNT = String(added);
+    return next;
   }
 
   private async settle(
@@ -409,8 +470,21 @@ export class GitPublisher {
     return this.o.writeOptions?.() ?? {};
   }
 
-  private run(cwd: string, env: Record<string, string>, args: string[]): Promise<GitResult> {
-    return this.git({ args, cwd, env, timeoutMs: this.timeoutMs });
+  private run(
+    cwd: string,
+    env: Record<string, string>,
+    args: string[],
+    input?: string,
+    maxOutputBytes?: number,
+  ): Promise<GitResult> {
+    return this.git({
+      args,
+      cwd,
+      env,
+      timeoutMs: this.timeoutMs,
+      ...(input === undefined ? {} : { input }),
+      ...(maxOutputBytes === undefined ? {} : { maxOutputBytes }),
+    });
   }
 
   private inScratch<T>(target: GitPushTarget, work: (repo: string) => Promise<T>): Promise<T> {
@@ -435,7 +509,7 @@ export async function withScratchRepository<T>(
   const repo = await mkdtemp(join(o.scratchRoot, "git-"));
   try {
     const init = await (o.git ?? spawnGit)({
-      args: ["init", "--bare", "--quiet", "--template=", repo],
+      args: ["init", "--bare", "--quiet", "--template="],
       cwd: repo,
       env: publisherGitEnv(),
       timeoutMs: o.timeoutMs ?? DEFAULT_TIMEOUT_MS,
