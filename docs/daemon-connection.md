@@ -60,9 +60,12 @@ explicit current-authority `runs.resume` boundary documented in
 
 ## Saved HTTPS connections (#1646)
 
-With the experimental `tailnet-hosts` flag on, the connection dialog also lists saved HTTPS
-connections: a name and a daemon's `https://` URL, for example a Linux host's tailnet ingress
-behind `tailscale serve` ([multi-machine](MULTI-MACHINE.md#reaching-a-linux-host-without-ssh-https-ingress)),
+With the experimental `tailnet-hosts` flag on, or the incubating `docker-images` flag (#1863),
+the connection dialog also lists saved HTTPS connections: a name and a daemon's `https://` URL,
+for example a Linux host's tailnet ingress behind `tailscale serve`
+([multi-machine](MULTI-MACHINE.md#reaching-a-linux-host-without-ssh-https-ingress)) or a
+containerized daemon's proxy socket behind a Tailscale or Caddy sidecar
+([daemon security](daemon-security.md#proxy-socket-behind-a-tls-sidecar-containers-linux)),
 plus a credential issued for this computer on the host with
 `orrery auth issue <principal> --preset client`. Save the printed credential to a file and use
 **Import credential…**: main reads the file through its own picker and seals the credential with
@@ -79,6 +82,13 @@ change is refused. Removing a connection deletes the sealed credential on this c
 revoke it on the host with `orrery auth revoke`. Saved connections live in
 `<userData>/https-daemons/` (`connections.json`, `credentials/`). The Machines surface does not
 watch them yet.
+
+With saved HTTPS connections offered, **Add a machine** also has **Running in Docker…** (#1863).
+A container has no systemd user manager and no SSH server, so this choice never inspects or sets
+up a machine over SSH. It shows the steps (start the container with a TLS sidecar, issue a
+credential with `docker exec <container> orrery auth issue <name> --preset client --expires-at
+<time>`, save it to a file) and opens the HTTPS connection form, where **Import credential…**
+pairs this computer.
 
 ## SSH connection profiles (#874)
 
