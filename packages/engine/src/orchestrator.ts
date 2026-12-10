@@ -102,12 +102,16 @@ import {
 } from "@orrery/core";
 import {
   featureEnabled,
+  PEER_COLLABORATION_FLAG,
+  resolveNodeCollaboration,
+  type PeerCloseReason,
   MEMORY_MARK_LABEL_CHARS,
   MEMORY_MARK_LINE_CHARS,
   reduceRun,
   type OrreryConfig,
 } from "@orrery/core";
 import { firstAttemptOf } from "./executors/agent-step.js";
+import type { PeerStepParticipant, PeerStepSeam } from "./peers/lifecycle.js";
 import { restoreStepFiles } from "./file-restore.js";
 import {
   DEFAULT_LEASE_TTL_MS,
@@ -671,6 +675,15 @@ export class Orchestrator {
    * offered them, and each is offered only where the source says the run may use it.
    */
   memoryTools: MemoryToolsSource | undefined;
+  /**
+   * Peer collaboration (#373; incubating flag `peer-collaboration`): turns an agent step whose
+   * node selects `collaboration` into a peer participant for as long as the step holds it. Set by
+   * `orrery serve` with the flag on; unset, a collaborating step runs as if it selected nothing
+   * (a direct `orrery run` refuses such a workflow at launch instead).
+   */
+  peers: PeerStepSeam | undefined;
+  /** Each running step's participant, by step run (#373). */
+  private readonly peerSteps = new Map<string, { runId: string; participant: PeerStepParticipant }>();
   /**
    * Reserves what an agent step of a memory consolidation (#1402) may spend, in US dollars, or
    * answers undefined for no cap: asked before each agent step of a consolidation run, or of a
@@ -2442,14 +2455,18 @@ export class Orchestrator {
             },
           });
           if (willRetry) {
+            // The next attempt is the same participant at its next generation (#373).
+            this.peerSteps.delete(stepRunId);
             attempt++;
             continue;
           }
+          await this.closePeerStep(stepRunId, "step-failed");
           await rc.emit({ type: "run.failed", payload: { error: outcome.error } });
           return rc.state;
         }
 
         await rc.emit({ type: "step.completed", payload: { stepRunId, result: outcome.result } });
+        await this.closePeerStep(stepRunId, "step-completed");
         // Terminal by result, not by node type: any executor may end the run by returning an outcome.
         if (outcome.result.outcome) {
           await rc.emit({
@@ -2505,6 +2522,7 @@ export class Orchestrator {
       }
       return rc.state;
     } finally {
+      await this.closePeerSteps(rc);
       await this.closeRunSessions(runId);
       if (rc.state.run.workItemId && isTerminal(rc.state))
         await rc.withOwnership(() => this.plan.onRunFinished(rc.state.run));
@@ -2532,7 +2550,8 @@ export class Orchestrator {
         error: { code: "NOT_SUPPORTED", message: `no executor registered for node type '${node.type}'` },
         retryable: false,
       };
-    const ctx = this.stepContext(rc, step, node);
+    const peer = await this.peerStep(rc, step, node);
+    const ctx = this.stepContext(rc, step, node, peer);
     await rc.emit({ type: "step.started", payload: { stepRunId: step.id, inputArtifactIds: [] } });
     try {
       return await executor.execute(ctx);
@@ -2555,10 +2574,13 @@ export class Orchestrator {
     }
   }
 
-  private stepContext(rc: RunContext, step: StepRun, node: NodeDef): StepContext {
+  private stepContext(rc: RunContext, step: StepRun, node: NodeDef, peer?: PeerStepParticipant): StepContext {
     const self = this;
+    // Checkpoint delivery's view of the step's participant (#373, #376): `StepContext.peers`.
+    const peerDelivery = peer ? { peers: peer.delivery() } : {};
     const ctx: StepContext = {
       ...this.revisionRuntime?.forStep(rc, step),
+      ...peerDelivery,
       run: rc,
       step,
       nodeId: step.nodeId,
@@ -2731,6 +2753,13 @@ export class Orchestrator {
       },
       openSession: async (selector, options) => {
         const opened = await self.openSession(rc, step, selector, options);
+        // The step's participant registers (or moves to the next generation) once its session
+        // opened and the delivery mode can be read from what it serves (#373).
+        if (peer)
+          await peer.opened(opened.session, opened.session.agentId).catch(async (error: unknown) => {
+            await opened.release();
+            throw error;
+          });
         // Steerable while this step holds it (#1144); a pooled session is held by one step at a time.
         const letGo = self.liveSessions.hold({
           runId: rc.id,
@@ -3986,8 +4015,12 @@ export class Orchestrator {
         // for a delegated worker; the session offers them only to an agent that takes relayed servers.
         ...(() => {
           if (agent.type === "orrery-daemon") return {};
-          const servers = this.memoryToolServers(rc, agent.id, current, () => session.id);
-          return servers ? { localMcpServers: servers } : {};
+          // And the step's peer tools (#373, #376): a seat that answers once the participant registered.
+          const servers = [
+            ...(this.memoryToolServers(rc, agent.id, current, () => session.id) ?? []),
+            ...(this.peerSteps.get(step.id)?.participant.servers() ?? []),
+          ];
+          return servers.length > 0 ? { localMcpServers: servers } : {};
         })(),
         // Secret references are read on the session's own host, at this open, every time (#336).
         secrets: registry.secrets(),
@@ -4621,6 +4654,71 @@ export class Orchestrator {
     const plan = await this.plan.planForRun(run);
     if (!plan) return undefined;
     return (await this.plan.schedule(plan.id)).priorities[run.workItemId]?.score;
+  }
+
+  /**
+   * The peer participant of `step`, when its node is an agent step that selects `collaboration`
+   * and peer collaboration is on (#373), or undefined. The configuration is the run's pinned one.
+   */
+  private async peerStep(rc: RunContext, step: StepRun, node: NodeDef): Promise<PeerStepParticipant | undefined> {
+    if (!this.peers || !featureEnabled(PEER_COLLABORATION_FLAG)) return undefined;
+    if (node.type !== "agent" || !node.collaboration) return undefined;
+    const generation = this.contextGenerations.get(rc);
+    const resolved = resolveNodeCollaboration(
+      generation ? generation.snapshot.config.collaboration : this.peers.options.collaboration,
+      node.collaboration,
+    );
+    if (!resolved.ok)
+      throw new OrreryError(
+        "CONFIG_INVALID",
+        `step ${step.nodeId}'s collaboration does not hold under the run's configuration: ` +
+          resolved.errors.map((issue) => `collaboration${issue.path}: ${issue.message}`).join("; "),
+        { nodeId: step.nodeId, errors: resolved.errors },
+      );
+    // The scope is the root run's; the participant runs under its starter's `peers.use`.
+    const root = rc.state.run;
+    let rootSummary: { parentRunId?: string | undefined; startedBy?: { principalId: string } | undefined } = root;
+    let rootRunId = root.id;
+    for (let depth = 0; rootSummary.parentRunId && depth < 64; depth++) {
+      rootRunId = rootSummary.parentRunId;
+      rootSummary = await this.getSummary(rootRunId);
+    }
+    const participant = this.peers.forStep({
+      rootRunId,
+      ownerPrincipalId: rootSummary.startedBy?.principalId ?? root.startedBy?.principalId ?? "unattributed",
+      runId: rc.id,
+      stepRunId: step.id,
+      delegationId: firstAttemptOf(rc.state, step),
+      nodeId: step.nodeId,
+      label: node.name ?? step.nodeId,
+      collaboration: resolved.value,
+    });
+    this.peerSteps.set(step.id, { runId: rc.id, participant });
+    return participant;
+  }
+
+  /** Let a step's participant go (#373): the step completed or failed for good. */
+  private async closePeerStep(stepRunId: string, reason: PeerCloseReason): Promise<void> {
+    const held = this.peerSteps.get(stepRunId);
+    if (!held) return;
+    this.peerSteps.delete(stepRunId);
+    await held.participant.close(reason).catch((error: unknown) => {
+      // The journal keeps it open; the run's end or a later sweep closes it.
+      this.logger.warn("peer participant not closed", { stepRunId, reason, error: describeError(error) });
+    });
+  }
+
+  /**
+   * At the end of a drive of `rc`: a finished run lets every participant of its steps go; a run
+   * that paused or stopped here keeps them registered for whoever drives it next (#373).
+   */
+  private async closePeerSteps(rc: RunContext): Promise<void> {
+    for (const [stepRunId, held] of [...this.peerSteps]) {
+      if (held.runId !== rc.id) continue;
+      if (isTerminal(rc.state) && !rc.leaseLost)
+        await this.closePeerStep(stepRunId, rc.state.run.status === "cancelled" ? "cancelled" : "run-ended");
+      else this.peerSteps.delete(stepRunId);
+    }
   }
 
   private async closeRunSessions(runId: string): Promise<void> {

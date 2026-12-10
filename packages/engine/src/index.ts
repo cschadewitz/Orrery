@@ -3,6 +3,8 @@ export * from "./orchestrator.js";
 export * from "./session-slots.js";
 export * from "./capabilities.js";
 export * from "./peers/collaboration.js";
+export * from "./peers/service.js";
+export * from "./peers/lifecycle.js";
 export * from "./run-context.js";
 export * from "./human-input.js";
 export * from "./plugin.js";
