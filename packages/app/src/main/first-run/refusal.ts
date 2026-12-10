@@ -40,3 +40,36 @@ export function failureCode(error: unknown): string | undefined {
   const code = (error as { code?: unknown }).code;
   return typeof code === "string" && /^[A-Z][A-Z0-9_]{1,63}$/.test(code) ? code : undefined;
 }
+
+/**
+ * What failed, without the "choose again" advice `failureReason` gives initial creation: for a reopen step whose own
+ * control already says what to do next (#1839). Reads only the code and the failed command, like `failureReason`.
+ */
+export function failureCause(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const code = "code" in error ? (error as { code?: unknown }).code : undefined;
+  const cmd = "cmd" in error ? (error as { cmd?: unknown }).cmd : undefined;
+  if (typeof cmd === "string" && /^"?git(\.exe)?"? /.test(cmd)) {
+    if (code === "ENOENT") return "Git was not found on the PATH this app starts with";
+    if ("killed" in error && (error as { killed?: unknown }).killed) return "Git took too long to read the project";
+    return "Git could not read the selected project folder";
+  }
+  if (code === "EACCES" || code === "EPERM") return "your account cannot read and write a selected folder";
+  if (code === "ENOENT") return "a selected folder or one of its setup files no longer exists";
+  if (code === "EBUSY") return "a selected folder or setup file is in use by another program";
+  if (code === "ENOSPC") return "the app workspace drive is full";
+  if (code === "EROFS") return "the app workspace is on a read-only drive";
+  return undefined;
+}
+
+/**
+ * The unexpected-failure wording for a reopen step whose control gives its own next step: what failed and its sanitized
+ * code, never an instruction of its own, so the control's guidance stays the only one (#1839).
+ */
+export function stepFailure(step: string): (error: unknown) => string {
+  return (error) => {
+    const cause = failureCause(error);
+    const code = failureCode(error);
+    return `${step} did not complete${cause ? `: ${cause}` : ""}${code ? ` (${code})` : ""}. ${PRESERVED}`;
+  };
+}

@@ -20,7 +20,7 @@ import {
   previousBootAttempt,
 } from "./recovery.js";
 import { inspectLocalTool } from "./agent-preflight.js";
-import { FirstRunRefusal, PRESERVED, failureCode, failureReason } from "./refusal.js";
+import { FirstRunRefusal, PRESERVED, failureCode, failureReason, stepFailure } from "./refusal.js";
 import type { DaemonClient } from "../../client/daemon-client.js";
 import { appSpeaks } from "../../client/protocol-window.js";
 import { basename, dirname, join, isAbsolute } from "node:path";
@@ -476,7 +476,7 @@ export class FirstRunSetup {
       assertCurrent();
       await endPreviousBootSession(receipt.workspace.path, id, assertCurrent);
       return this.prepared(receipt);
-    });
+    }, stepFailure("Marking the previous session ended"));
   }
   async reviewConfiguration(assertCurrent: () => void): Promise<FirstRunStatus> {
     return this.exclusive(async () => {
@@ -563,7 +563,7 @@ export class FirstRunSetup {
         state: "configuration-review",
         review: { id, revision: doc.revision, agentCount: config.agents.length, checks },
       };
-    });
+    }, stepFailure("Reviewing the saved configuration"));
   }
   /** Withdraw the ephemeral review handle; this never binds configuration or changes the selected directories. */
   async cancelConfigurationReview(assertCurrent: () => void): Promise<FirstRunStatus> {
@@ -618,7 +618,7 @@ export class FirstRunSetup {
       assertCurrent();
       await rename(temporary, this.deps.receiptPath);
       return this.prepared(receipt);
-    }, bindFailure);
+    }, stepFailure("Binding the reviewed saved configuration"));
   }
   async connect(
     assertCurrent: () => void,
@@ -689,13 +689,10 @@ export class FirstRunSetup {
     }
   }
   /**
-   * Run one setup step alone. `unexpected` words a failure no curated reason covers for that step; without it the
-   * initial-creation advice (choose a fresh empty workspace) applies.
+   * Run one setup step alone. `unexpected` words any failure that is not already a refusal for that step (a reopen step
+   * whose control gives its own next step); without it initial creation's curated reasons and fresh-workspace advice apply.
    */
-  private async exclusive<T>(
-    operation: () => Promise<T>,
-    unexpected?: (code: string | undefined) => string,
-  ): Promise<T> {
+  private async exclusive<T>(operation: () => Promise<T>, unexpected?: (error: unknown) => string): Promise<T> {
     if (this.busy)
       throw new FirstRunRefusal("Project setup is already in progress. Wait for it to finish, then retry.");
     this.busy = true;
@@ -703,8 +700,8 @@ export class FirstRunSetup {
       return await operation();
     } catch (error) {
       if (error instanceof FirstRunOwnershipRefusal || error instanceof FirstRunRefusal) throw error;
+      if (unexpected) throw new FirstRunRefusal(unexpected(error), { cause: error });
       const code = failureCode(error);
-      if (unexpected) throw new FirstRunRefusal(unexpected(code), { cause: error });
       const reason = failureReason(error);
       throw new FirstRunRefusal(
         reason
@@ -716,15 +713,6 @@ export class FirstRunSetup {
       this.busy = false;
     }
   }
-}
-
-/**
- * A Bind that failed for a reason setup has no words for: name only the sanitized code. The one instruction (keep this
- * workspace and its evidence, read setup again and review before retrying) is the Bind control's own guidance, so this
- * never adds the initial-creation advice to choose a fresh workspace (#1839).
- */
-function bindFailure(code: string | undefined): string {
-  return `Binding the reviewed saved configuration did not complete${code ? ` (${code})` : ""}. ${PRESERVED}`;
 }
 
 /** The literal half of an agent's env: a secret reference (#336) has no value here. */

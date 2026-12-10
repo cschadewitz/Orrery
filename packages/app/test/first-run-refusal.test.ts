@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
 import { installFirstRunIPC, refusalMessage } from "../src/main/first-run/ipc.js";
 import { FirstRunOwnershipRefusal } from "../src/main/first-run/ownership.js";
-import { FirstRunRefusal, failureCode, failureReason } from "../src/main/first-run/refusal.js";
+import { FirstRunRefusal, failureCode, failureReason, stepFailure } from "../src/main/first-run/refusal.js";
 import { FirstRunSetup } from "../src/main/first-run/setup.js";
 
 it("passes setup's own refusals through and replaces anything else", () => {
@@ -100,7 +100,8 @@ it("words an unexpected Bind failure for Bind across IPC: its code, no fresh-wor
     },
   });
   const id = "33333333-3333-4333-8333-333333333333";
-  // A review in progress whose boundary then fails with a native code no curated reason covers.
+  // A review in progress whose boundary then fails with a native code no curated reason covers. Partial on purpose:
+  // `bindConfiguration` checks the boundary before it reads the receipt, so `receipt` is never used here.
   (setup as unknown as { configReview: unknown }).configReview = {
     id,
     receipt: {},
@@ -150,4 +151,27 @@ it("keeps initial creation's fresh-workspace advice, now with the failure's code
   expect(message).toContain("could not verify the selected directories or write its new files (EINVAL).");
   expect(message).toContain("choose a fresh empty workspace");
   expect(message).not.toContain("needle");
+});
+
+it("names what failed in a reopen step without initial creation's advice, Git included (#1839)", () => {
+  const bind = stepFailure("Binding the reviewed saved configuration");
+  // Git exits nonzero: a numeric code, so the cause is named and no code is shown.
+  const git = Object.assign(new Error("fatal: /private/needle"), {
+    code: 128,
+    cmd: "git -C /private/needle rev-parse",
+  });
+  expect(bind(git)).toBe(
+    "Binding the reviewed saved configuration did not complete: Git could not read the selected project folder. Existing files were preserved.",
+  );
+  expect(bind(Object.assign(new Error("/private/needle"), { code: "ENOSPC" }))).toBe(
+    "Binding the reviewed saved configuration did not complete: the app workspace drive is full (ENOSPC). Existing files were preserved.",
+  );
+  expect(bind(new Error("/private/needle"))).toBe(
+    "Binding the reviewed saved configuration did not complete. Existing files were preserved.",
+  );
+  for (const error of [git, Object.assign(new Error("/private/needle"), { code: "EBUSY" })]) {
+    const message = stepFailure("Reviewing the saved configuration")(error);
+    expect(message).not.toContain("needle");
+    expect(message).not.toMatch(/choose|fresh/i);
+  }
 });
