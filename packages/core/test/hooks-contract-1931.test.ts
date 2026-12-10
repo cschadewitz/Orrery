@@ -398,6 +398,7 @@ describe("envelope fixtures", () => {
       { ...envelope, payload: { ...payload, token: "secret" } },
       { ...envelope, daemon: { ...(envelope.daemon as object), credentialId: "cred_1" } },
       { ...envelope, version: 2 },
+      { ...envelope, payloadMode: "metadata" },
     ])
       expect(HookEnvelopeSchema.safeParse(extra).success).toBe(false);
   });
@@ -411,14 +412,16 @@ describe("envelope fixtures", () => {
     expect(HookEnvelopeSchema.safeParse({ ...daemon, run: fixture("tool.pre").run }).success).toBe(false);
   });
 
-  it("carries prompt and tool output as length and digest, with text optional", () => {
+  it("carries prompt and tool output as length and digest, with text only under payload: full", () => {
     const prompt = fixture("prompt.pre");
+    expect(prompt.payloadMode).toBe("summary");
     expect((prompt.payload as { prompt: object }).prompt).not.toHaveProperty("text");
-    const full = {
+    const withText = {
       ...prompt,
       payload: { followUp: 0, prompt: { length: 2, digest: `sha256:${"0".repeat(64)}`, text: "hi" } },
     };
-    expect(HookEnvelopeSchema.safeParse(full).success).toBe(true);
+    expect(HookEnvelopeSchema.safeParse(withText).success).toBe(false);
+    expect(HookEnvelopeSchema.safeParse({ ...withText, payloadMode: "full" }).success).toBe(true);
   });
 });
 

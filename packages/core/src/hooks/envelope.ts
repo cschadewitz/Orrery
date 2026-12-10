@@ -5,10 +5,16 @@
  * `HOOK_EVENT_CONTEXT` says. A field this version does not list is refused, so nothing reaches a
  * hook by accident. A later version adds a member to the union under a new `version`; version 1
  * never changes meaning.
+ *
+ * Each event's envelope is itself a union on `payloadMode`, the hook's `payload` setting: a
+ * `summary` envelope's payload is `HOOK_SUMMARY_PAYLOAD_SCHEMAS`, which has nowhere to put content
+ * text or an absolute path, and only a `full` envelope may carry either. This schema says what an
+ * envelope may hold; whether one may leave Orrery (redacted, within its byte bound) is
+ * `delivery.ts`'s.
  */
 import { z } from "zod";
 import { HOOK_EVENT_CONTEXT, HOOK_EVENTS, type HookContextPresence, type HookEventName } from "./events.js";
-import { HOOK_PAYLOAD_SCHEMAS } from "./payloads.js";
+import { HOOK_PAYLOAD_SCHEMAS, HOOK_SUMMARY_PAYLOAD_SCHEMAS, type HookPayloadMode } from "./payloads.js";
 
 export const HOOK_ENVELOPE_VERSION = 1;
 
@@ -52,13 +58,27 @@ export const HookEnvelopeLimitsSchema = z.strictObject({
 const context = <T extends z.ZodType>(presence: HookContextPresence, schema: T) =>
   presence === "required" ? { schema } : presence === "optional" ? { schema: schema.optional() } : undefined;
 
-const envelope = <E extends HookEventName>(event: E) => {
+/** One event's envelope in one payload mode, with `limits` as given (`delivery.ts` narrows it). */
+export const hookEnvelopeMember = <
+  E extends HookEventName,
+  M extends HookPayloadMode,
+  L extends z.ZodType = typeof HookEnvelopeLimitsSchema,
+>(
+  event: E,
+  mode: M,
+  limits: L = HookEnvelopeLimitsSchema as unknown as L,
+) => {
   const { run, step } = HOOK_EVENT_CONTEXT[event];
   const runField = context(run, HookEnvelopeRunSchema);
   const stepField = context(step, HookEnvelopeStepSchema);
+  const payload = (
+    mode === "summary" ? HOOK_SUMMARY_PAYLOAD_SCHEMAS[event] : HOOK_PAYLOAD_SCHEMAS[event]
+  ) as M extends "summary" ? (typeof HOOK_SUMMARY_PAYLOAD_SCHEMAS)[E] : (typeof HOOK_PAYLOAD_SCHEMAS)[E];
   return z.strictObject({
     version: z.literal(HOOK_ENVELOPE_VERSION),
     event: z.literal(event),
+    /** The hook's `payload` setting, which decides what `payload` may hold. */
+    payloadMode: z.literal(mode),
     hookId: id,
     /** Stable across redeliveries of the same delivery, so a receiver can drop a duplicate. */
     deliveryId: id,
@@ -69,22 +89,34 @@ const envelope = <E extends HookEventName>(event: E) => {
     daemon: HookEnvelopeDaemonSchema,
     ...(runField ? { run: runField.schema } : {}),
     ...(stepField ? { step: stepField.schema } : {}),
-    payload: HOOK_PAYLOAD_SCHEMAS[event],
-    limits: HookEnvelopeLimitsSchema,
+    payload,
+    limits,
   });
 };
 
+/** One event's envelope: a `summary` member and a `full` member, told apart by `payloadMode`. */
+export const hookEnvelopeSchema = <E extends HookEventName, L extends z.ZodType = typeof HookEnvelopeLimitsSchema>(
+  event: E,
+  limits: L = HookEnvelopeLimitsSchema as unknown as L,
+) =>
+  z.discriminatedUnion("payloadMode", [
+    hookEnvelopeMember(event, "summary", limits),
+    hookEnvelopeMember(event, "full", limits),
+  ]);
+
+type EventEnvelopeSchema<E extends HookEventName> = ReturnType<typeof hookEnvelopeSchema<E>>;
+
 /** One envelope schema per event. */
-export const HOOK_ENVELOPE_SCHEMAS = Object.fromEntries(HOOK_EVENTS.map((event) => [event, envelope(event)])) as {
-  readonly [E in HookEventName]: ReturnType<typeof envelope<E>>;
-};
+export const HOOK_ENVELOPE_SCHEMAS = Object.fromEntries(
+  HOOK_EVENTS.map((event) => [event, hookEnvelopeSchema(event)]),
+) as { readonly [E in HookEventName]: EventEnvelopeSchema<E> };
 
 /** Any version 1 envelope. */
 export const HookEnvelopeSchema = z.discriminatedUnion(
   "event",
   HOOK_EVENTS.map((event) => HOOK_ENVELOPE_SCHEMAS[event]) as unknown as [
-    ReturnType<typeof envelope<HookEventName>>,
-    ...ReturnType<typeof envelope<HookEventName>>[],
+    EventEnvelopeSchema<HookEventName>,
+    ...EventEnvelopeSchema<HookEventName>[],
   ],
 );
 export type HookEnvelope = z.infer<typeof HookEnvelopeSchema>;
