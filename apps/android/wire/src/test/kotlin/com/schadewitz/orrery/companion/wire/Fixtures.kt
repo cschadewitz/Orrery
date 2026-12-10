@@ -46,32 +46,7 @@ internal object Fixtures {
     private fun parseFile(file: File): JsonValue = StrictJson.parse(file.readBytes())
 
     /** Sets (or, with a null [replacement], removes) the value at a JSON Pointer. */
-    fun patch(value: JsonValue, pointer: List<String>, replacement: JsonValue?): JsonValue {
-        val head = pointer.first()
-        val rest = pointer.drop(1)
-        return when (value) {
-            is JsonValue.Obj -> {
-                val members = LinkedHashMap(value.members)
-                if (rest.isEmpty()) {
-                    if (replacement == null) members.remove(head) else members[head] = replacement
-                } else {
-                    members[head] = patch(members.getValue(head), rest, replacement)
-                }
-                JsonValue.Obj(members)
-            }
-            is JsonValue.Arr -> {
-                val items = value.items.toMutableList()
-                val index = head.toInt()
-                if (rest.isEmpty()) {
-                    if (replacement == null) items.removeAt(index) else items[index] = replacement
-                } else {
-                    items[index] = patch(items[index], rest, replacement)
-                }
-                JsonValue.Arr(items)
-            }
-            else -> error("pointer walks into a scalar")
-        }
-    }
+    fun patch(value: JsonValue, pointer: List<String>, replacement: JsonValue?): JsonValue = FixturePatch.apply(value, pointer, replacement)
 
     fun encode(value: JsonValue): ByteArray = StringBuilder().also { write(value, it) }.toString().toByteArray(Charsets.UTF_8)
 

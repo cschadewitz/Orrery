@@ -26,8 +26,9 @@ dependencies {
 }
 
 // The conformance tests read the one copy of the shared contract fixtures and the design
-// vocabulary straight from the repository. Nothing is copied into this directory, so the
-// Android decoder cannot drift from what the iPhone and the daemon are tested against.
+// vocabulary and colour tokens straight from the repository. Nothing is copied into this
+// directory, so the Android decoder cannot drift from what the iPhone and the daemon are tested
+// against.
 //
 // Which contract: the read-only pilot's preparation draft (#471), the only one on main today.
 // The canonical contract is being written into @orrery/protocol with its fixtures under
@@ -37,13 +38,16 @@ dependencies {
 val repositoryRoot = rootDir.resolve("../../..").canonicalFile
 val sharedContract = repositoryRoot.resolve("docs/archive/preparation/swiftui-readonly-pilot")
 val designSemantics = repositoryRoot.resolve("packages/design/semantics.json")
+val designTokens = repositoryRoot.resolve("packages/design/tokens.json")
 
 tasks.test {
     useJUnit()
     inputs.dir(sharedContract.resolve("fixtures")).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(designSemantics).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.file(designTokens).withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("orrery.contract.fixtures", sharedContract.resolve("fixtures").path)
     systemProperty("orrery.design.semantics", designSemantics.path)
+    systemProperty("orrery.design.tokens", designTokens.path)
     testLogging {
         events("failed")
         showStandardStreams = false

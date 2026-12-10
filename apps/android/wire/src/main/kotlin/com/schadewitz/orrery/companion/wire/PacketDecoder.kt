@@ -51,14 +51,16 @@ public object PacketDecoder {
             } catch (_: WireRejected) {
                 null
             }
-        return members.orEmpty().mapValues { (_, member) ->
-            try {
-                Decoded.Accepted(packet(member))
-            } catch (refused: WireRejected) {
-                Decoded.Rejected(refused.reason, refused.path)
-            }
-        }
+        return members.orEmpty().mapValues { (_, member) -> decodeValue(member) }
     }
+
+    /** Decodes an already parsed packet: fixture playback, after the bundle's own byte bound. */
+    internal fun decodeValue(value: JsonValue): Decoded =
+        try {
+            Decoded.Accepted(packet(value))
+        } catch (refused: WireRejected) {
+            Decoded.Rejected(refused.reason, refused.path)
+        }
 
     private fun packet(root: JsonValue): Packet {
         val top = Fields(root as? JsonValue.Obj ?: reject(WireRejection.WRONG_TYPE, ""), "")
