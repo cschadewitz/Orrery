@@ -1109,6 +1109,20 @@ describe("Release (sync main) on a rerun", () => {
     expect(calls()).toContain(`release commit \`${release}\``);
   });
 
+  it("stops, changing nothing, when the history it would walk is shallow (#1997)", () => {
+    git(clone, "fetch", "-q", "--depth=1", "origin", "release/0.7");
+    let failure;
+    try {
+      run();
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure?.status).toBe(1);
+    expect(String(failure?.stdout)).toContain("::error::the checkout's history is shallow or unreadable");
+    expect(() => branchHead()).toThrow();
+    expect(calls()).not.toContain("pr create");
+  });
+
   it("says it deleted none when the release consumed none, as a candidate's (#1997)", () => {
     git(origin, "checkout", "-q", "release/0.7");
     git(origin, "reset", "-q", "--hard", `${sha}^`);

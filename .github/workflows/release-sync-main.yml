@@ -120,13 +120,27 @@ jobs:
           # The release commit: the commit that first added this version's CHANGELOG section. The
           # tag can sit on a later fix-forward commit (v0.9.0-rc.1 did), whose own diff holds no
           # consumed fragments, so walk back first parents while the parent already has the section.
-          # Fails closed: a read that fails, or no addition within 500 parents, stops the run.
+          # Fails closed: a read that fails, or no addition within 500 parents, stops the run. A
+          # shallow history would show its boundary as a root, so it is refused outright.
+          if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error::the checkout's history is shallow or unreadable; main is left alone"; exit 1
+          fi
           release="$SHA"
           heading="^## ${VERSION//./\\.} - "
           found=
           for _ in $(seq 1 500); do
-            if ! parent=$(git rev-parse -q --verify "$release^1^{commit}"); then found=1; break; fi
-            if ! git cat-file -e "$parent:CHANGELOG.md" 2>/dev/null; then found=1; break; fi
+            # The commit itself must read back; only then does "no first parent" mean a root commit.
+            if ! parents=$(git rev-list --parents -n 1 "$release"); then
+              echo "::error::could not read commit $release; main is left alone"; exit 1
+            fi
+            read -r _ parent _ <<<"$parents"
+            if [ -z "${parent:-}" ]; then found=1; break; fi
+            # A successful tree listing decides whether CHANGELOG.md is absent there; a listed file
+            # that then fails to read stops the run below.
+            if ! listed=$(git ls-tree --name-only "$parent" -- CHANGELOG.md); then
+              echo "::error::could not read the tree of $parent; main is left alone"; exit 1
+            fi
+            if [ -z "$listed" ]; then found=1; break; fi
             if ! git show "$parent:CHANGELOG.md" > "$RUNNER_TEMP/parent-CHANGELOG.md"; then
               echo "::error::could not read CHANGELOG.md at $parent; main is left alone"; exit 1
             fi
