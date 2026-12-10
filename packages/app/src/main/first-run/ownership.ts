@@ -251,22 +251,6 @@ const rebindSchema = z
     authority: z.enum(["reviewed-config-read", "reviewed-quiescent-config"]),
   })
   .strict();
-/**
- * A configuration edited by hand after its attempt settled (#1839): the app had quit cleanly, so no
- * live writer or config read exists to bind against. Bound only by a person's review while the
- * fence is held (no writer), after the attempt's own settlement, and chained from its effective
- * hash, so the next claim must carry exactly the reviewed bytes.
- */
-export const SETTLED_REBIND = /^config-rebind-settled-([0-9]{6})\.json$/;
-export const settledRebindSchema = z
-  .object({
-    version: z.literal(1),
-    reservationId: z.string().uuid(),
-    previousHash: digest,
-    savedHash: digest,
-    authority: z.literal("reviewed-quiescent-config-after-settlement"),
-  })
-  .strict();
 export const recoveryRequestSchema = z
   .object({
     version: z.literal(2),
@@ -363,12 +347,7 @@ export function inspectFirstRunOwnership(path: string, allowUnsettled = false, a
         REBOOT_SETTLEMENT,
       ]);
       const bindings = entries.filter((entry) => /^config-rebind-[0-9]{6}\.json$/.test(entry));
-      const settledBindings = entries.filter((entry) => SETTLED_REBIND.test(entry));
-      if (
-        bindings.length > 32 ||
-        settledBindings.length > 32 ||
-        entries.some((entry) => !allowed.has(entry) && !bindings.includes(entry) && !settledBindings.includes(entry))
-      )
+      if (bindings.length > 32 || entries.some((entry) => !allowed.has(entry) && !bindings.includes(entry)))
         return refuse();
       const texts = Object.fromEntries(entries.map((entry) => [entry, read(join(attempt.path, entry), attempt)]));
       const claim = claimSchema.parse(JSON.parse(texts["claim.json"]!));
@@ -471,13 +450,6 @@ export function inspectFirstRunOwnership(path: string, allowUnsettled = false, a
           return refuse();
         settled = true;
       }
-      // Hand edits bound after this attempt settled (#1839), in order, each from the hash before it.
-      for (const [i, binding] of settledBindings.entries()) {
-        if (!settled || binding !== `config-rebind-settled-${pad(i + 1)}.json`) return refuse();
-        const rebound = settledRebindSchema.parse(JSON.parse(texts[binding]!));
-        if (rebound.reservationId !== claim.reservationId || rebound.previousHash !== effectiveHash) return refuse();
-        effectiveHash = rebound.savedHash;
-      }
       if (!settled && (!allowUnsettled || index !== attempts.length - 1)) return refuse();
       latest = { attempt, reservationId: claim.reservationId, texts, settled };
       previous = hash(texts["claim.json"]!);
@@ -513,7 +485,7 @@ export function rebootEvidenceHash(texts: Record<string, string>): string {
   return hash(
     JSON.stringify(
       Object.entries(texts)
-        .filter(([name]) => name !== REBOOT_SETTLEMENT && !SETTLED_REBIND.test(name))
+        .filter(([name]) => name !== REBOOT_SETTLEMENT)
         .sort(([a], [b]) => a.localeCompare(b)),
     ),
   );
@@ -523,13 +495,7 @@ export function recoveryEvidenceHash(texts: Record<string, string>): string {
     JSON.stringify(
       Object.entries(texts)
         // A request left pending at a restart is resolved by the later settlement, which therefore follows it.
-        .filter(
-          ([name]) =>
-            name !== "recovery-request.json" &&
-            name !== "recovery.json" &&
-            name !== REBOOT_SETTLEMENT &&
-            !SETTLED_REBIND.test(name),
-        )
+        .filter(([name]) => name !== "recovery-request.json" && name !== "recovery.json" && name !== REBOOT_SETTLEMENT)
         .sort(([a], [b]) => a.localeCompare(b)),
     ),
   );
