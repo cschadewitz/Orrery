@@ -60,6 +60,16 @@ remote daemons, and a store journal added without a format change (the memory jo
   permission the underlying method needs, and the daemon executes it as that person, with an
   optional `via` naming the thread and action on the event and the audit record. A denial is a
   tool result; an undecided action expires, never into a yes.
+- **Durable, idempotent action journaling comes before any live effect.** No approved action
+  reaches a method, on this daemon, a linked daemon or through the app relay, until the journal
+  that records it is durable and idempotent. Its `action.*` events are written with a durable,
+  keyed append (flushed to disk before the call starts, keyed by the action id so a retried
+  append is never written twice), the call carries an idempotency key derived from the action
+  id, and after a crash or restart an approved action with no `action.executed` is reconciled by
+  that key or its receipt, never made a second time. A call whose outcome cannot be reconciled
+  is recorded `unknown` and left for a person, never retried by itself. The first journal's
+  plain append does not meet this, so until the action gate (#1885) adds that append the
+  coordinator executes no action at all.
 - **Bounded mandates.** One approved card may cover a named series: listed tools and target
   patterns, a maximum number of actions and an expiry, within `coordinator.mandates`. A mandate
   never covers publishing a workflow, answering an input, revising one, the first use of a linked
@@ -167,6 +177,10 @@ The slices that build the runtime are accepted only with tests for these boundar
 5. A credentials file holding a coordinator-purpose record, read by a release from before 2.89
    (its credential schema), loads the other credentials and grants that record no permission, so
    `inputs.answer` through it is refused for every input kind.
+6. No approved action takes effect before its approval is durably journaled under a key derived
+   from the action id: a crash between the approval and the call, or between the call and
+   `action.executed`, leaves an action that is reconciled by that key or its receipt after a
+   restart and is never executed twice.
 
 ## Consequences
 + The coordinator is composition: one new service, one journal, one permission (`coordinator.use`),
