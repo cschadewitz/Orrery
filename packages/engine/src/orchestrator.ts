@@ -385,6 +385,11 @@ export interface StartRunOptions {
    */
   gitRefObject?: string;
   /**
+   * `gitRef` again when trusted composition allows it for this one run beyond the workspace's
+   * `allowedRefs` (#1852): the direct admission's `gitRefAllowance`, never a caller's field.
+   */
+  allowedGitRef?: string;
+  /**
    * Launch vars to protect as if the workflow declared them `sensitive` (#363): a delegating
    * daemon names its prompt variable when the task holds a value its own run protects.
    */
@@ -854,6 +859,8 @@ export class Orchestrator {
     );
     if (opts.gitRefObject !== undefined && (opts.gitRef === undefined || !/^[a-f0-9]{40,64}$/.test(opts.gitRefObject)))
       throw new OrreryError("RUN_STATE", "a pinned git ref object needs its ref");
+    if (opts.allowedGitRef !== undefined && opts.allowedGitRef !== opts.gitRef)
+      throw new OrreryError("RUN_STATE", "a git ref allowance covers only the run's own ref");
     if (opts.gitRef !== undefined) {
       // Only a root run with no inherited or supplied workspace gets a checkout of its own.
       if (opts.workspace || opts.parentRunId || opts.workItemId || opts.requestId || opts.inline || opts.checkpoint)
@@ -864,7 +871,7 @@ export class Orchestrator {
           : this.workspaceProvider;
       if (!provider.checkRef)
         throw gitRefRefusal(opts.gitRef, `the '${provider.name}' workspace does not give runs a checkout of a ref`);
-      const gitRefObject = await provider.checkRef(opts.gitRef);
+      const gitRefObject = await provider.checkRef(opts.gitRef, opts.allowedGitRef);
       if (opts.gitRefObject !== undefined && gitRefObject !== opts.gitRefObject)
         throw gitRefMoved(opts.gitRef, "it moved after the run was admitted; admit the run again");
       return { definition: def, vars: inputs.vars, ...(generation ? { generation } : {}), gitRefObject };
@@ -983,6 +990,7 @@ export class Orchestrator {
         workItem,
         parent: opts.parentRunId ? (await this.executionState(opts.parentRunId)).run.workspace : undefined,
         ...(opts.gitRef !== undefined ? { gitRef: opts.gitRef, gitRefObject } : {}),
+        ...(opts.allowedGitRef !== undefined ? { allowedGitRef: opts.allowedGitRef } : {}),
       }));
     // A provider that ignored the ref, or the pin, must not leave the run on some other checkout.
     if (
