@@ -57,6 +57,13 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Run Codex through its app-server: agents with driver: codex-app-server open sessions instead of being refused.",
   },
   {
+    name: "peer-collaboration",
+    stage: "incubating",
+    issue: 1853,
+    summary:
+      "Let agent steps in one request find each other and exchange short, durable messages through peer tools and checkpoint delivery, with operator inspection.",
+  },
+  {
     name: "project-memory",
     stage: "incubating",
     issue: 1387,

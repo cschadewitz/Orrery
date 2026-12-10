@@ -12,6 +12,7 @@ import { childBundle } from "./child-bundle.js";
 export { CHILD_BUNDLE_DIR_ENV, childBundle, type ChildBundleOptions } from "./child-bundle.js";
 
 export { ScriptedAgent, type ScriptedAgentOptions } from "./scripted-agent/agent.js";
+export { FakePeerService, type FakePeerServiceOptions } from "./peers/fake-peer-service.js";
 export {
   parsePlaybook,
   PlaybookSchema,

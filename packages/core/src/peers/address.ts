@@ -1,0 +1,75 @@
+/**
+ * Deriving peer ids and digests (ADR 0013): a scope's id from its root run, a participant's address
+ * from its scope and delegation, a message's content hash, and the idempotency key the tool layer
+ * derives when an agent gives none.
+ *
+ * Deterministic on purpose: the same inputs always give the same id, so a retried registration or a
+ * replayed tool call converges on one record instead of writing two. Uses `node:crypto`, so it is
+ * exported from the package root only, not from `@orrery/core/schemas`.
+ */
+import { createHash } from "node:crypto";
+import { keyedId } from "../ids.js";
+import type { PeerArtifactRef, PeerIntent, PeerMessageKind, PeerPriority } from "./envelope.js";
+
+/** The scope of the `run` kind: one root run and every run under it. */
+export function peerRunScopeId(rootRunId: string): string {
+  return keyedId("psc", "run", rootRunId);
+}
+
+/**
+ * A step participant's address: stable for the step visit, because `delegationId`
+ * (`TurnContext.delegationId`) is the first attempt's step run id and every retry shares it.
+ */
+export function peerParticipantId(scopeId: string, delegationId: string): string {
+  return keyedId("ppt", scopeId, "step", delegationId);
+}
+
+/** A participant mirrored from a delegated remote run into its home scope (the bridge, #376). */
+export function bridgedPeerParticipantId(
+  scopeId: string,
+  remoteWorkspaceId: string,
+  remoteParticipantId: string,
+): string {
+  return keyedId("ppt", scopeId, "bridged", remoteWorkspaceId, remoteParticipantId);
+}
+
+/** What a message's content hash covers: everything the sender chose, nothing the service adds. */
+export interface PeerContent {
+  readonly recipients: readonly string[];
+  readonly kind: PeerMessageKind;
+  readonly priority: PeerPriority;
+  readonly intent: PeerIntent;
+  readonly body: string;
+  readonly inReplyTo?: string;
+  readonly threadId?: string;
+  readonly artifactRefs: readonly PeerArtifactRef[];
+}
+
+/**
+ * sha256 hex of the canonical content. Recipients are compared as a set, so the same message to the
+ * same peers in another order is the same content; artifact references keep their order.
+ */
+export function peerContentHash(content: PeerContent): string {
+  const canonical = JSON.stringify([
+    [...new Set(content.recipients)].sort(),
+    content.kind,
+    content.priority,
+    content.intent,
+    content.body,
+    content.inReplyTo ?? null,
+    content.threadId ?? null,
+    content.artifactRefs.map((ref) => [ref.artifactId, ref.runId ?? null]),
+  ]);
+  return createHash("sha256").update(canonical).digest("hex");
+}
+
+/**
+ * The idempotency key for a `peer_send` that names none: one per participant, generation and
+ * tool call, so a repeated transport call of the same tool call cannot send twice.
+ */
+export function derivedPeerIdempotencyKey(participantId: string, generation: number, toolCallId: string): string {
+  const digest = createHash("sha256")
+    .update([participantId, String(generation), toolCallId].join("\u0000"))
+    .digest("hex");
+  return `tool-call:${digest}`;
+}
