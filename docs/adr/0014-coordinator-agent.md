@@ -82,6 +82,16 @@ remote daemons, and a store journal added without a format change (the memory jo
     refuses a `permission`-kind input for any credential with that purpose. The preset, the purpose
     and this check arrive in the same protocol minor (2.89), so no daemon can issue a coordinator
     credential without enforcing the refusal; a daemon one release behind cannot issue one at all.
+    A release that predates them must not read a stored coordinator credential as an ordinary one
+    either, as it would after a downgrade of the linked daemon. So, following the precedent of
+    `planPermissions` and `memoryPermissions` (ADR 0012), a coordinator-purpose record keeps every
+    grant out of `permissions`, which stays empty: its grants sit in a separate key
+    (`coordinatorPermissions`) beside `purpose` and the owner bound below, and are honoured only
+    together with them. An older reader drops the keys it does not know, reads the rest of the
+    file, and finds a credential that holds no permission at all, so it refuses every call through
+    it, `inputs.answer` included. No coordinator grant is a permission name that an older reader
+    rejects inside `permissions`, which would make it refuse the whole credentials file instead of
+    one credential.
   - **App relay.** The relay's fixed allowlist excludes answers to `permission`-kind inputs,
     checked against the bundled daemon's own input record, and the bundled daemon also refuses a
     relayed call (one carrying a coordinator `via`) that answers a `permission` input. The bundled
@@ -104,10 +114,18 @@ remote daemons, and a store journal added without a format change (the memory jo
   scope there, and only threads that person owns may use the link. A thread whose owner did not
   enroll a link gets no reads or actions through it (fail closed), so a link credential never
   widens what a thread can read, and the linked daemon enforces that bound itself because the
-  credential carries it. A linked daemon one release behind offers fewer tools: the coordinator
-  leaves out any tool whose method its `hello.methods` lacks. There is no workflow authoring on a
-  linked daemon in this plan: a workflow reaches one through the existing copy step, so the preset
-  reads and starts workflows but never edits or publishes them there.
+  credential carries it. The bound is live, not a snapshot taken at enrollment. The credential
+  names its owner's principal on the linked daemon, and the linked daemon authorizes every call
+  through it against the intersection of the link's own grant and scope with what the owner's
+  live credentials there grant at the time of the call (unrevoked and unexpired, other
+  coordinator-purpose credentials excluded), never a copy cached at issue. So when the owner's
+  grant there narrows, the next call through the link is narrowed with it. When the owner has no
+  live credential left there, or their principal is removed, the link credential is refused and
+  the linked daemon revokes it; it stays revoked if the owner is granted access again, and the
+  link must be enrolled again. A linked daemon one release behind offers fewer tools: the
+  coordinator leaves out any tool whose method its `hello.methods` lacks. There is no workflow
+  authoring on a linked daemon in this plan: a workflow reaches one through the existing copy
+  step, so the preset reads and starts workflows but never edits or publishes them there.
 - **App relay for the bundled daemon.** No daemon can dial the app's bundled daemon, so a remote
   coordinator reaches it only through the open app: per remote daemon, off by default, the
   app's main process forwards the methods behind coordinator tools, and an action passes only
@@ -140,9 +158,15 @@ The slices that build the runtime are accepted only with tests for these boundar
    relay's allowlist and by the bundled daemon for a relayed call.
 3. An answer to any other input kind passes only with the person's recorded, current approval of
    that exact answer.
-4. A linked-daemon read returns nothing the thread owner could not read there: a link is usable
-   only by threads whose owner enrolled it, and its credential is no broader than that owner's
-   scope on the linked daemon.
+4. A linked-daemon read returns nothing the thread owner could not read there at the time of
+   the call: a link is usable only by threads whose owner enrolled it, and its credential is no
+   broader than that owner's scope on the linked daemon. That holds after enrollment too: once
+   the owner's grant on the linked daemon narrows, the next call through the link is narrowed to
+   it, and once the owner's last live credential there is revoked or expires, the link credential
+   is refused and revoked, and stays revoked when the owner is granted access again.
+5. A credentials file holding a coordinator-purpose record, read by a release from before 2.89
+   (its credential schema), loads the other credentials and grants that record no permission, so
+   `inputs.answer` through it is refused for every input kind.
 
 ## Consequences
 + The coordinator is composition: one new service, one journal, one permission (`coordinator.use`),
