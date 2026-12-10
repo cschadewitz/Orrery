@@ -155,6 +155,49 @@ backend makes no durability promise (`durable: false`).
   caller must keep secrets out of them, and must enforce that before it enables writes.
 - **Errors:** an unknown journal reads as empty.
 
+## Shared base: durable inbox (`DurableInbox`, incubating)
+
+Not a seam of its own and not in `STORE_CONTRACT_VERSIONS`: a base that seams build on. The
+intake journal (#450) is planned on it, and peer mailboxes (#375) are meant to adopt it rather
+than add a second one. Nothing uses it yet. Types and backends are in
+`packages/store/src/durable-inbox.ts`; `packages/store/test/conformance/durable-inbox-conformance.ts`
+runs on memory, file and SQLite.
+
+- **Identity:** `(inboxId, seq)`, and for an item also its caller-supplied `key`. An inbox id has
+  the memory journal's portable spelling.
+- **One log per inbox:** items, cursor moves and fence acquisitions are records of one log, so
+  one lock and one gap-free `seq` order all of them. Every write is decided against the whole log
+  as it is under that lock; a refused write appends nothing, and a stored log always replays (a
+  read of one that does not is `INBOX_INVALID`, never skipped). A refused write can leave an
+  empty log file, which reads as an empty inbox.
+- **Append-unique:** the same key with the same content digest (by default SHA-256 of the body's
+  canonical JSON; the caller may supply its own) returns the stored item with `fresh: false`,
+  synced again, and writes nothing. The same key with another digest is `RETRY_CONFLICT`
+  (`reason: "key-conflict"`) and replaces nothing.
+- **Ordering:** `seq` is per inbox, gap-free from 0. An item may name a `stream` (a recipient);
+  `streamSeq` numbers the items of one stream gap-free from 0.
+- **Cursors:** a named consumer's cursor is the `seq` of the last record it handled. It moves only
+  forward (`REVISION_STALE`, `cursor-behind`), never to or past the end (`INBOX_INVALID`,
+  `cursor-past-end`); moving it to where it is writes nothing. Consumers do not take items from
+  each other.
+- **Fencing:** `acquireFence(holder)` appends a fence with the next token. While an inbox has a
+  fence every write must present it, holder and token both (`REVISION_STALE`: `fence-required`,
+  `fence-stale`, or `fence-unknown` for a fence on an inbox that has none). A replay by a stale
+  holder is refused too. The token does not decide who may acquire it: the caller's lease does,
+  checked in the write's `guard`, which runs under the inbox's lock before a new record only.
+  `expectedSeq` ties a caller's own check to the write (`REVISION_STALE`, `moved`).
+- **Durability:** a write resolves after the file and its directories are synced
+  (`JsonlLogDir.appendDurableUnique`). A complete record whose acknowledgement was lost is
+  returned on replay, not written twice. Reads take no lock and never write: they see
+  newline-terminated records only, and leave a torn tail for the next write to truncate.
+- **Storage:** `<dir>/<inboxId>.jsonl`, the directory chosen by the seam, on the file and the
+  SQLite backend alike: no table, migration or format epoch. The memory backend keeps copies in
+  the process and makes no durability promise.
+- **Bounds:** a record is at most 64 KiB as one JSON line (`INBOX_MAX_RECORD_BYTES`), checked
+  before any I/O. Seams set their own, smaller bounds and keep large bodies in protected storage.
+- **Retention:** nothing is removed. A seam that needs compaction or purge adds it with its own
+  contract.
+
 ## Capability matrix
 
 | Capability | memory | file | sqlite |

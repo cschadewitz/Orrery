@@ -95,6 +95,12 @@ export type OrreryErrorCode =
    * original. `details` has `seq` and `type`, and `entryId` when there is one.
    */
   | "MEMORY_INVALID"
+  /**
+   * A durable inbox (store `durable-inbox.ts`) refused a write or could not replay its log: an id,
+   * key or body it does not accept, a record over its size bound, a cursor moved past the end, or
+   * a stored log that is not valid. `details.reason` says which; nothing was written.
+   */
+  | "INBOX_INVALID"
   | "DEPENDENCY_CYCLE"
   | "STORE_LOCK_TIMEOUT"
   /** A lock holder found, just before committing, that its lock had been recovered by another process. */
