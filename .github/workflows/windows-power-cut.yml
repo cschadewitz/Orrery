@@ -339,4 +339,6 @@ jobs:
       - name: Evaluate the scoped receipt from the same attempt's report
         env:
           POWER_CUT_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: node tools/power-cut/judge-scoped.mjs "$RUNNER_TEMP/judge-report/report.json"
+        run: |
+          set -euo pipefail
+          POWER_CUT_CHECKOUT=$(git rev-parse HEAD) node tools/power-cut/judge-scoped.mjs "$RUNNER_TEMP/judge-report/report.json"

@@ -34,11 +34,11 @@ export function evaluate(text, expected) {
   if (report.incomplete) reasons.push(`incomplete: ${report.incomplete}`);
   if (!Array.isArray(report.results) || report.results.length === 0) reasons.push("no replayed states");
   if (!Number.isInteger(report.workload?.acked)) reasons.push("no workload acknowledgement count");
-  if (reasons.length) return { passed: false, reasons };
+  if (reasons.length) return { passed: false, reasons, run: report.run };
   const scoped = scopedJudgeReceipt(report.results, report.workload);
   if (scoped.unproved.length) reasons.push(`no proof from ${scoped.unproved.join(", ")}`);
   if (scoped.missing.length) reasons.push(`not reached: ${scoped.missing.join("; ")}`);
-  return { passed: reasons.length === 0, reasons, scoped };
+  return { passed: reasons.length === 0, reasons, scoped, run: report.run };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
@@ -62,6 +62,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     "Claim: in the replayed states, no tested next-start reservation succeeded below the acknowledged count. The strict receipt is the power-cut job's own result and is not replaced.",
     "",
     `**Scoped receipt: ${verdict.passed ? "PASSED" : "FAILED"}.**`,
+    "",
+    `Report from run ${verdict.run?.id ?? "?"} attempt ${verdict.run?.attempt ?? "?"}, PR head ${verdict.run?.head ?? "?"}, checkout ${verdict.run?.checkout ?? "?"}; this job's checkout ${process.env.POWER_CUT_CHECKOUT ?? "?"}.`,
+    "",
     ...verdict.reasons.map((r) => `- ${r}`),
     ...(verdict.scoped?.corruptRefused ?? []).map(
       (r) =>

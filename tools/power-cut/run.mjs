@@ -84,6 +84,8 @@ const report = {
     id: process.env.GITHUB_RUN_ID ?? null,
     attempt: process.env.GITHUB_RUN_ATTEMPT ?? null,
     head: process.env.POWER_CUT_HEAD_SHA ?? null,
+    // The commit actually checked out and run (for a pull request, GitHub's merge commit), as evidence beside the label.
+    checkout: run("git", ["rev-parse", "HEAD"], { allowFailure: true }).stdout?.trim() || null,
   },
   seed,
   startedAt: new Date().toISOString(),
