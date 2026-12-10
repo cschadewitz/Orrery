@@ -562,4 +562,118 @@ describe("JournalPeerService", () => {
     const second = await service.claim(b, { via: "tools", maxMessages: 1 });
     expect(second).toMatchObject({ messages: [{ body: "cccc" }], remaining: 1 });
   });
+
+  it("fails closed on artifact references with no verifier wired, and leaves plain messages alone", async () => {
+    const store = new InMemoryMailboxJournal(new TestClock());
+    const unverified = setup({ journal: store });
+    const a = await unverified.join("api");
+    const b = await unverified.join("web");
+    // Nothing proves the sender may read the reference, so the message is refused as if it were missing.
+    expect(
+      await code(
+        unverified.service.send(a, {
+          to: [b.participantId],
+          body: "see this",
+          idempotencyKey: "ref",
+          artifactRefs: [{ artifactId: "art_any" }],
+        }),
+      ),
+    ).toBe("PEER_NOT_FOUND");
+    expect((await unverified.service.messages(scope.scopeId)).items).toHaveLength(0);
+    await unverified.send(a, [b], "plain");
+    // A reference admitted where a verifier was wired is withheld where none is.
+    const verified = setup({ journal: store, artifactVisible: () => true });
+    await verified.service.send(a, {
+      to: [b.participantId],
+      body: "with a ref",
+      idempotencyKey: "ref-ok",
+      artifactRefs: [{ artifactId: "art_any" }],
+    });
+    const batch = await unverified.service.claim(b, { via: "tools" });
+    expect(batch.messages.map((m) => [m.body, m.artifactRefs.length, m.droppedRefs])).toEqual([
+      ["plain", 0, 0],
+      ["with a ref", 0, 1],
+    ]);
+  });
+
+  it("reserves only steer requests for a steer claim, and only for a participant that opted in", async () => {
+    const { service, join, send } = setup();
+    const a = await join("api");
+    const b = await join("web", { steer: true });
+    const plain = await join("docs");
+    await send(a, [b], "inbox one");
+    await send(a, [b], "steer me", { intent: "steer" });
+    await send(a, [b], "inbox two", { priority: "high" });
+    const steered = await service.claim(b, { via: "steer" });
+    expect(steered.messages.map((m) => [m.body, m.intent])).toEqual([["steer me", "steer"]]);
+    expect(steered.remaining).toBe(0);
+    // Nothing else is a steer request: a second steer claim takes nothing, and the inbox
+    // messages wait for the checkpoint or the tools.
+    expect(await service.claim(b, { via: "steer" })).toEqual({ messages: [], remaining: 0 });
+    const inbox = await service.claim(b, { via: "tools" });
+    expect(inbox.messages.map((m) => m.body)).toEqual(["inbox two", "inbox one"]);
+    await send(a, [plain], "steer you", { intent: "steer" });
+    expect(await code(service.claim(plain, { via: "steer" }))).toBe("PEER_FORBIDDEN");
+  });
+
+  it("refuses a scope id its root run does not derive, and a re-registration that names other attributes", async () => {
+    const { service, join } = setup();
+    expect(
+      await code(service.register(registration("api", { scope: { ...scope, scopeId: peerRunScopeId("run_OTHER") } }))),
+    ).toBe("PEER_INVALID");
+    const a = await join("api");
+    expect(await code(join("api", { ownerPrincipalId: "someone-else" }))).toBe("PEER_INVALID");
+    expect(await code(join("api", { groups: ["ops-team"] }))).toBe("PEER_INVALID");
+    expect((await join("api", { attempt: { stepRunId: "step_api_retry" } })).participantId).toBe(a.participantId);
+    expect(await service.participants(scope.scopeId)).toHaveLength(1);
+  });
+
+  it("keeps a key for the retention it admitted the message under, whatever the next process configures", async () => {
+    const store = await tempStore();
+    const clock = new TestClock();
+    const week = 7 * 24 * 60 * 60_000;
+    const first = setup({
+      journal: new JsonlMailboxJournal(store, clock),
+      testClock: clock,
+      limits: { idempotencyRetentionMs: week, ttlMs: 60_000 },
+    });
+    const a = await first.join("api");
+    const b = await first.join("web");
+    await first.service.send(a, { to: [b.participantId], body: "once", idempotencyKey: "k" });
+    await first.service.confirm(b, (await first.service.claim(b, { via: "tools" })).claimId!);
+    clock.t += 2 * 24 * 60 * 60_000;
+    // Two days on, a process configured with the default (one day) still holds the key.
+    const second = setup({ journal: new JsonlMailboxJournal(store, clock), testClock: clock });
+    expect(await code(second.service.send(a, { to: [b.participantId], body: "different", idempotencyKey: "k" }))).toBe(
+      "PEER_IDEMPOTENCY_CONFLICT",
+    );
+  });
+
+  it("keeps journal time moving forward when the clock steps back", async () => {
+    const { service, join, send, advance } = setup();
+    const a = await join("api");
+    const b = await join("web");
+    await send(a, [b], "before");
+    advance(-60_000);
+    await send(a, [b], "after the step back");
+    const batch = await service.claim(b, { via: "tools" });
+    expect(batch.messages.map((m) => m.body)).toEqual(["before", "after the step back"]);
+  });
+
+  it("ends a wait when a newer generation takes the participant, or it closes", async () => {
+    const { service, join } = setup();
+    const b = await join("web");
+    const stale = service.wait(b, { timeoutMs: 60_000 });
+    await service.advanceGeneration({
+      scopeId: scope.scopeId,
+      participantId: b.participantId,
+      attempt: { stepRunId: "step_web_2" },
+      deliveryMode: "tools",
+    });
+    expect(await code(stale)).toBe("PEER_STALE");
+    const current = { ...b, generation: 2 };
+    const closing = service.wait(current, { timeoutMs: 60_000 });
+    await service.close({ scopeId: scope.scopeId, participantId: b.participantId, reason: "step-completed" });
+    expect(await code(closing)).toBe("PEER_CLOSED");
+  });
 });
