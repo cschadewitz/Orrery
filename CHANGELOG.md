@@ -29,6 +29,793 @@ Pending entries live in [`changelog.d/`](changelog.d/), one file per entry; prep
 release renders them into a dated section below. Run `node tools/release.js notes --unreleased`
 to read them as they stand.
 
+## 0.9.0-rc.2 - 2026-12-10
+
+### Store format
+
+The current store format (`operator-journals-v4`) is unchanged: stores already using
+`operator-journals-v4` do not need format conversion. On Windows, an older store is now
+converted to it once, when this release first opens it, after an owner-only copy is written to
+`format-backups/`. There is no supported way yet to restore that copy, to recover a refused store
+or to go back to an older release (#1797); see the Windows store entry under Changed before
+trying a release that reads only the old format.
+
+### Added
+
+- **Codex app-server: the judge can advise on a network access, by host (experimental, off by default).** With `review.plainRules.experimental.kinds.networkHosts` on and its own disclosure grant (`--judge-disclosure-kind network-hosts`), a plain-language rule with `network` is shown to the judge for the network access a Codex command ask carries, when the command itself is already allowed by a typed rule. The judge sees only the host and protocol. Its verdict is advice shown to you with the ask: you still decide, and Orrery never accepts the host amendment Codex proposes. (#1184)
+- **Codex app-server: the judge's read lane through Orrery's own read tool (experimental, off by default).** When a session admits Orrery's read tool for Codex, a plain-language read rule can allow one read through it, once, of a file Orrery verified and bound by identity; a hard-linked, linked or swapped file goes to a person. Codex's own shell reads are not judged. (#1186)
+- **Codex app-server: the judge can advise on an MCP server's form and on a delegated task (experimental, off by default).** With `review.plainRules.experimental.kinds.elicitations` on, the judge's view of an MCP server's form is shown on the form, the server's text labelled as its claim; you still answer it. With `incomingPrompts` on, a delegated run's task is shown to the judge when the step starts, and its advice is recorded beside the turn. Neither ever answers anything. (#1187)
+
+#### agents
+
+- `driver: claude-agent-sdk` for a Claude agent (#1118, in progress): Orrery checks the person's own installed `claude` and their own `claude auth login` before a session and takes no Claude or Anthropic credential from the daemon's environment. The session itself runs through the SDK (#1120).
+- a `driver: claude-agent-sdk` agent now runs its session through the Claude Agent SDK (#1120, in progress): one Claude Code process per session with no settings files, MCP servers or session files, turns that end on Claude's result, interrupt on cancel, and the run's usual text, thinking, tool and plan updates. Windows is refused, and the SDK's bundled CLI packages are never installed. The session offers Claude Code's own model list as its `model` option, and an `effort` option for models that take one, so a run's model choice reaches Claude.
+- a `driver: claude-agent-sdk` session can resume an earlier session's transcript by its id (#1121), with the context-recovery guarantees of `session/load` on the ACP route: a required recovery that fails or times out is refused and opens nothing fresh, an optional one falls back to a fresh session and says so, and only a session id in UUID form is passed on to Claude Code.
+- on a `driver: claude-agent-sdk` session, the note a person writes when declining a tool call reaches Claude with the decline (at most 2,000 characters, marked as theirs) (#1122).
+- a `driver: claude-agent-sdk` session now decides every tool call with the agent's permission rules, people and answerer (#1122): a denied call never runs, an asked one goes to the person even where Claude would have run it unasked, and an allow covers that one call only, never remembered by Claude. Asks outside a live turn or after a cancel are denied, and a decline tells the model why. Glob and Grep stay denied.
+- on a `driver: claude-agent-sdk` session Orrery's native tool hook runs in process (#1123): every call is decided as the ACP route's hook decides it, including asking a person about a call that runs outside the workspace; with `diagnostics.toolCalls: keep` it records the same tool-call telemetry lines (#1000). `nativeToolHook: on` is refused on this route as on ACP.
+- a `driver: claude-agent-sdk` session attests the Claude Code Orrery starts (#1124): with `nativeToolHook: experimental` the `claude` file must be an image pinned for the SDK (0.3.337 with Claude Code 2.1.337, Linux x64) before Orrery runs anything, and what runs is Orrery's own read-only copy of the bytes it checked; the image its running child executes is checked again before the session is given work. Otherwise a mismatch is only logged. Nothing the CLI reports about itself is run.
+- a `driver: claude-agent-sdk` session serves the agent's `mcpServers` to Claude (#1125). Orrery runs each server through the same MCP relay and checks as the ACP route and gives Claude only an in-process server by name; a tool call reaches the server only as the call the permission rules decided, in the live turn. Skills on this route are refused rather than dropped.
+- a `driver: claude-agent-sdk` session takes secret references in the agent's `env` (#1126), planned, checked, read and redacted as on the ACP route, with every variable a secret is read from withheld from Claude. No inherited `CLAUDE_*` variable but `CLAUDE_CONFIG_DIR` reaches Claude, `additionalDirectories` are passed on, and a checkout's Claude settings, hooks and permission rules do not load.
+- a `driver: claude-agent-sdk` agent's `claudeCode.settingSources` loads the Claude settings files it lists (none when left out), and `claudeCode.sandbox: on` runs Bash in Claude Code's command sandbox, as on the ACP route (#1126, #1134). A loaded file's allow rules, hooks and bypass mode cannot run a call Orrery's policy denies or asks about, but its hooks are programs Claude Code runs itself, so list only settings you trust.
+- a `driver: claude-agent-sdk` session reports usage and limits from what Claude Code sends (#1127): each turn's context, token totals and estimated cost reach the run, a subscription limit that is close shows as a warning with its reset time, and a turn a limit stopped ends the step with a clear message and when the limit resets (an API key's HTTP 429 is told apart). Orrery keeps the SDK's own entrypoint, calls no usage endpoint and reads no credentials.
+- an agent with `driver: claude-agent-sdk` runs on an SSH host (#1130). The SDK and Orrery's permission bridge stay on Orrery's machine; only `claude` runs on the host, started over its SSH configuration as the person's own login there, with that machine's Claude Code and sign-in and none of the daemon's environment. Environment values go to the remote shell over the connection's stdin, never a command line, and the host owns the launch: its processes carry a per-launch marker, launch and every stop share one lock and explicit states (a stop is confirmed only on evidence, otherwise reported unconfirmed and retried by the host), the host stops them by itself when Orrery's input ends or its heartbeat stops arriving, and every session end also stops them over a new connection, with a cleanup that cannot be confirmed reported as `remote-cleanup-unconfirmed` rather than closure. The host must be Linux with bash and flock. A `claude` that is not signed in there is refused with `claude auth login` guidance that names the host. Every call it makes is a person's to allow (no rule allows one, since Orrery cannot check a directory on that machine); secret references and `nativeToolHook: experimental` are refused there.
+- the Claude Agent SDK route (`driver: claude-agent-sdk`) ships as an experimental feature, off by default (#1132). Turn it on with `experimental: { claude-agent-sdk: true }` in `orrery.config.yaml`; until then such an agent is refused before anything runs. The integration is not officially approved by Anthropic and is used at your own risk: the app's Config review shows that warning and asks you to accept it before saving a change that turns it on, first run shows it when you pick the SDK route, and the daemon logs it. ACP stays Claude's default route.
+- Claude and Codex can ask you questions mid-turn. Orrery now offers ACP form
+  elicitation, so Claude's `AskUserQuestion`, Codex's questions and MCP server forms reach you
+  as a question card in Attention (or one prompt per field at the terminal), and your answer,
+  or your decline, goes back to the agent. Before, Claude could not ask at all and Codex got
+  blank answers. Only a person answers: an unattended run asks nobody, and forms that ask for
+  a secret, have no fields or point at a URL are declined. See `docs/agent-questions.md`.
+- `claudeCode: { settingSources, sandbox }` on a Claude ACP agent. `settingSources` chooses which of Claude Code's user, project and local settings files it reads (`[user]` leaves the checkout's `.claude/settings*.json` out, so a repository cannot add rules or servers Orrery did not choose); managed policy settings are not affected and still take precedence. `sandbox: on` (with `settingSources: []`, since loaded files would merge their own exceptions in) runs Bash in Claude Code's OS sandbox, failing the session if it cannot start and still asking about every command; sandboxed commands cannot write Orrery's store or read-only files, or read its private paths, but can read the store's ordinary state.
+- on the Claude Agent SDK driver, a form an MCP server asks during one of Claude's tool calls is put to a person, tied to that call, and the server gets only their answer; a run with nobody to ask answers cancel (#1135).
+- on the Claude Agent SDK driver, Claude's `AskUserQuestion` is put to a person as the same question card as over ACP, and their answer fills in the tool's input for that call (#1135). Only a person answers it; unattended or unanswered, the question is denied.
+- on the Claude Agent SDK driver, Claude Code never switches a flagged turn to another model unasked. A new per-agent setting, `claudeCode.modelFallbackOffer` (off by default), decides whether its offer to retry on the fallback model is put to a person; left out, the first offer asks once whether to turn retry offers on, and the answer is remembered. Only a person's pick retries, only from the session's model to another model it offers, and a retry nobody picked stops the session (#1135).
+- on the Claude Agent SDK driver, `claudeCode.sandbox` can set Claude Code's command sandbox per agent: extra write paths (never Orrery's protected paths) and a host allowlist. Sandboxed commands reach no other host, and nobody is asked to allow one; this holds for `sandbox: on` on that driver too (the ACP route is unchanged). Orrery refuses the session when the sandbox cannot start (#1136).
+- a `driver: claude-agent-sdk` session can be forked at a turn (#1140, held): the fork shares the source's history up to that point and diverges after it, always in its own workspace. Sessions and turn results report the point a fork would branch at.
+- on the Claude Agent SDK driver, a new per-agent setting, `claudeCode.read: orrery`, has Orrery perform every file read Claude makes: Claude Code's `Read` is replaced by Orrery's in-process `read_file` tool, each read is decided by the agent's permission rules, bound to the file that was decided and recorded on the step, as an ACP agent's reads are. Orrery's own machine only (#1142).
+- on the Claude Agent SDK driver, Claude gets two of Orrery's own tools in process: `report_deliverable`, which shows on the step that one of its deliverables is written (every deliverable is still checked when the turn ends), and `update_plan`, which sets the plan shown on the step as `TodoWrite` does. Not offered to an agent that keeps prewarmed spares. An agent's own MCP server may no longer be named `orrery` on that driver (#1142).
+- on the Claude Agent SDK driver, an agent can keep spare Claude Code processes started (`claudeCode.prewarm`, 0 to 4, off by default; about 250 MB each), so its sessions start without waiting for Claude Code. A spare only serves a session with the same setup, refuses every tool call until a session takes it, is attested before it is handed over when `nativeToolHook: experimental` is set, and falls back to a cold start whenever Claude Code refuses the hand-over (#1143).
+- a running Claude Agent SDK session offers live controls (switch model, `default` or `plan` permission mode, stop a background task, reconnect or turn off one of Orrery's MCP servers) and diagnostics (models, commands, context usage, MCP server status, background tasks) to the daemon; the app's controls follow (#1144).
+- the plain-language rule judge's experimental kinds reach `driver: claude-agent-sdk` agents as advice on the ask card (#1146, #1147, #1149, held): with `networkHosts` on, a `WebFetch` the rules ask about only by default is judged by its host (the judge sees the host and protocol only); with `mcpCalls` on, a call to a tool on one of the agent's own MCP servers is judged, only when Claude reports that server as Orrery's own in-process one; `edits` and `commands` add their advice too. The person still answers every one of these calls. All off by default.
+- on the Claude Agent SDK driver with `claudeCode.read: orrery`, the plain-language judge can allow one of Orrery's reads once, as it does for an ACP agent's reads: only the very file Orrery bound, checked again after the verdict and before the read, with a replaced file going to the person (#1148).
+- on the Claude Agent SDK driver with Claude Code's sandbox on, the judge's `networkHosts` kind can allow a sandboxed command to reach a host off the agent's allowlist, for that Claude Code process only. Orrery checks each such grant against the permission rules as they are now; once one no longer holds it stops Claude Code and every command it started, and the session continues in a new Claude Code on the same transcript, model and effort. (#1150).
+- on the Claude Agent SDK driver with Claude Code's sandbox on, a host off the agent's allowlist that no judged rule allows is now put to a person, on a card that says what a yes grants: "Allow for this Claude session". Claude Code keeps an allowed host for its whole session, so a person's grant lasts for that Claude Code process, and once a typed `deny` names the host Orrery restarts Claude Code on the same transcript without it, as it does for the judge's grants. A typed `deny` refuses the host before anyone is asked; with nobody to answer, or in a session with role subagents (whose stricter rules a process-wide grant would bypass), the host is refused as before (#1150).
+- the plain-language rule judge's advice kinds (#1151, #1152, held): `outsidePaths`, `plans`, `elicitations` and `incomingPrompts`. On `driver: claude-agent-sdk` agents the judge's view is shown on the ask for a path outside the workspace, beside a plan you are asked to approve, and on an MCP server's form, and recorded for a delegated run's prompts. Advice only, never an answer; all off by default. The app shows the judge's note on a form too.
+- `driver: codex-app-server` on an agent (#1154), experimental: Codex through its
+  own app-server on the user's own `codex login`, with no sign-in of Orrery's. Every session that
+  asks for it is refused for now, at the session factory, the ACP launch and delegation; config
+  rejects it on an `orrery-daemon` agent and together with `nativeToolHook` or `codexExecGate`.
+  Not a guard, and no support tier.
+- the Codex app-server driver has an SSH form, exercised by its tests only: Orrery's session factory still refuses an agent with this driver on an SSH host, with the experimental flag on or off, until the route is qualified (#1165). In that form the host checks its Codex against Orrery's pins and binds the started process to it, and Orrery confirms nothing of the launch is left running there when the session ends (#1166).
+- the experimental Codex app-server driver (`driver: codex-app-server`, still refused
+  for sessions) now has its own setup page (`docs/agents/codex-app-server.md`). The page covers the
+  pinned native build, your own `codex login`, and what the driver does not fix: calls Codex runs
+  in its sandbox, the IPC caveat, the hook's fail-open runner, and unconfirmed cancels. The app's
+  first-run review shows such an agent as experimental with those caveats. It also says whether
+  the executable's bytes match a Codex build Orrery pinned for the machine. Nothing is executed for
+  that check (#1167).
+- the Codex app-server route (`driver: codex-app-server`) ships as an experimental feature, off by default (#1168). Turn it on with `experimental: { codex-app-server: true }` in `orrery.config.yaml`; until then such an agent is refused before anything runs. codex-acp stays Codex's default route.
+- on the experimental Codex app-server driver, Codex's questions (`request_user_input`)
+  and forms the agent's MCP servers ask for reach a person as a question card, as on the ACP
+  route (#1170).
+- the experimental Codex app-server driver (the gate route is still refused at admission) can run with
+  Orrery's exec gate as each thread's only executor (`driver: codex-app-server` with
+  `codexExecGate: experimental`). Orrery tells Codex of the gate with `environment/add` and a
+  per-session bearer token the gate checks on every connection (the address itself carries no
+  secret), waits until Codex reports it ready, and starts or resumes every thread with the gate
+  as its only environment. A thread Codex reports on any other environment, the gate's
+  environment disconnecting, MCP servers on this route, and an SSH host all end or refuse the
+  session; nothing falls back to Codex's own executor (#1171).
+- the experimental Codex app-server driver gives Codex Orrery's step tools, the step's
+  plan and deliverable reports, as Codex dynamic tools. A file read Orrery performs itself is built
+  but off: it runs outside Codex's sandbox, so only a session that admits it explicitly, with the
+  run's record, offers it (#1173).
+- with the experimental Codex app-server driver, a person's note beside a declined
+  ask now reaches the model: Orrery steers the running turn with it (`turn/steer`), or sends it
+  ahead of the next prompt when the turn cannot be steered (#1174).
+- with the experimental Codex app-server driver, a session can hand a person's
+  guidance to the turn that is running (`turn/steer`), or ahead of the next prompt when no turn
+  can take it (#1174).
+- with the experimental Codex app-server driver, a session can open as a fork of
+  another thread (`thread/fork`) and take its own thread back to an earlier turn
+  (`thread/revert`, conversation only: files are not restored) (#1175).
+- with the experimental Codex app-server driver, a running session reports its model,
+  reasoning effort, Orrery's MCP servers and Codex's hooks, and takes a model or effort switch from
+  the next turn. No control changes the approval policy, the reviewer or the sandbox (#1181).
+- with the experimental Codex app-server driver and `diagnostics.toolCalls: keep`, Orrery
+  also keeps what Codex reports beside its tool calls: every hook run, with a failed pre-tool or
+  permission hook marked as a possible fail-open, and each applied file's diff, redacted and bounded
+  (#1182).
+- with the experimental Codex app-server driver, Codex subagents show under the step
+  and their asks go through the same policy, with the subagent named on the ask. A subagent's
+  turn is interrupted when its step is cancelled or ends. If one of its commands runs on after
+  that, Orrery takes no further prompt on the session (#1183).
+- on the Claude Agent SDK driver, project memory now switches Claude Code's own auto memory as it does over ACP (off unless the agent sets `ownMemory: on`), in the same settings layer, and the session records it (#1585).
+
+#### agents, app
+
+- on the `driver: claude-agent-sdk` route, a call Claude Code denied itself, a change to its settings and a compaction of the conversation now show in the run's timeline as rows of their own (#1145, held), whether or not the agent keeps diagnostics. They hold fixed text only (a built-in tool's name or a category, the settings source), never a reason, path or summary, and travel as agent notices, so no protocol change is needed.
+- the usage windows of the login an agent runs on show on its Agents card
+  (protocol 2.73, optional `usageLimits` on `AgentView`), and a workflow with
+  `usageLimits.holdBelowPercentLeft` holds an agent step while a window has less left, until the
+  person says to start it. Only the experimental Codex app-server driver reports limits, for a
+  ChatGPT login (#1179).
+
+#### agents, engine
+
+- on the Claude Agent SDK driver, an agent (`claudeCode.maxTurns`, `claudeCode.maxBudgetUsd`) or a single step (`limits`) can set turn and budget caps that Claude Code enforces itself. The budget ends the turn once Claude Code's estimate of its spend has passed it, so the call that crosses it is still spent; it is an estimate, not an invoice limit. A cap hit ends the step with `AGENT_CAP_REACHED`, the cap, and the turns and estimated spend so far; a capped step gets a session of its own, and caps on any other agent are refused rather than ignored (#1138).
+- a `driver: claude-agent-sdk` agent that keeps tool calls (`diagnostics.toolCalls: keep`) now also keeps its audit trail beside them (#1145, held): each tool call's result paired with its pre-tool record, Claude Code's own denials, config and watched-file changes, subagents, prompts and compactions, from observe-only in-process hooks. Tool outputs, prompts and compaction summaries are kept as fingerprints of the redacted text; `diagnostics.toolOutputs: keep` keeps a tool's output as redacted text too.
+
+#### agents, engine, daemon, cli, app
+
+- on the Claude Agent SDK driver, `claudeCode.fileCheckpoints: on` (off by default) has Claude Code keep a copy of each file before its edit tools change it, and Orrery records a digest of each such file before and after every edit. An operator can then restore an interrupted step's files to what they held when the step started (`orrery recovery restore-files <run> <step> --exclusive`, `runs.restoreFiles`, or **Restore Claude's edits** in the app). Claude Code writes the files in place, so a restore runs only when the operator states nothing else is editing them. Nothing is written unless every file Claude Code would put back still holds what Claude's last edit left, checked again after the restore is recorded as started and just before Claude Code is asked; each file is read again afterwards, and Claude Code is never asked twice. An edit made while the restore runs may be overwritten without detection. Reviewing a step no longer touches files. Files changed by shell commands or MCP tools are not restored; the restore lists those calls (#1139).
+
+#### app
+
+- the Machines surface shows the focused daemon's CPU, memory, swap, disk and temp headroom, its shared advisory warnings and how old the reading is, refreshed every ten seconds while the surface is open; where the daemon does not offer the read to the app's credential it says so instead (#492).
+- first-run setup asks which Claude agent the new configuration gets: Claude through ACP (`claude-agent-acp`, selected first), Claude through the Claude Agent SDK (experimental, offered only when `claude` is found on PATH and not on Windows), or none yet. Finding `claude` runs nothing; its sign-in is checked when a session opens, and setup offers no sign-in. The saved-configuration review also names `claude-agent-acp` as the Claude ACP route (#1131).
+- the Config form offers an agent's `driver` as a choice, with a note on the experimental `claude-agent-sdk` driver: it runs your own signed-in `claude` with your own Claude subscription or API key, one subscription per person, and Orrery never signs you in. Setup's saved-configuration review recognises a `driver: claude-agent-sdk` agent and checks its `claude` on PATH without running it (#1131). The agent support, hook coverage, integrations and plain-language rules pages describe the route.
+- a permission card shows the text an agent sends with its ask, verbatim, such as the plan Claude asks to start on (`ExitPlanMode`), in a box that scrolls on its own; text longer than the card shows can only be declined. On the Claude Agent SDK driver the plan now travels with the ask, a plan too long to show is sent back to Claude without asking anybody, and a decline's note tells Claude what to change (#1135).
+- a running step on a Claude Agent SDK session shows a Live session section: context usage, MCP server status, background tasks, models and commands, with controls to switch the model, set `default` or `plan` mode, stop a background task and reconnect or turn off an MCP server (#1144).
+- a running Codex step's Live session section has a Guidance box that sends a person's
+  words into the running turn, or ahead of the step's next prompt (#1174).
+- a running step on a Codex app-server session (experimental driver) shows a Live session section: model and reasoning effort, Orrery's MCP servers and Codex's hooks, with controls to switch the model or effort from the next turn (#1181). The section is the one #1144 adds for Claude Agent SDK sessions.
+- A remote daemon profile can be bound to a machine on your tailnet (#1226): it dials
+  that machine's current Tailscale address on every connect and refuses to connect to a
+  different machine that took its name. Its host key can be pinned from the keys the machine
+  advertises when it runs Tailscale SSH (#1227). A Tailscale SSH login that waits for approval
+  in your browser (check mode) now shows the approval link and waits for it, instead of timing
+  out (#1228). Only for a machine on your tailnet, and only a page on Tailscale's coordination
+  server, or on the control plane named in `ORRERY_TAILNET_LOGIN_ORIGIN`.
+- Config › Remote daemons adds a remote from your tailnet (#1229): pick the machine, and
+  **Add to configuration** puts its `remotes:` entry into the draft, filled from the machine and
+  from a saved profile for it, optionally adding it to an existing pool (#1237), to review, save
+  and apply like any other change; no YAML to copy. **Use the keys your tailnet advertises**
+  enrolls it as `orrery remote enroll --tailnet` does: the app reads the advertised host keys
+  when you enroll, refuses a machine that is not on your tailnet, shared in from another one or
+  without Tailscale SSH, and the daemon refuses a server that presents any other key.
+- The Machines surface says whether each watched machine from your tailnet is online
+  there, from this computer's Tailscale client while the surface is open, and shows "Offline on
+  your tailnet" with when it was last seen, beside why the connection failed (#1230).
+- Add a machine and Add profile list the machines on your tailnet (#1233, #1226).
+  Picking one binds the profile to it, hides the jump host, and allows setup only on an online
+  Linux machine. Setup carries the signed bundle to the machine (#1234). A Tailscale SSH login
+  that waits for approval is shown in the dialog with the page's host, and **Open approval
+  page** opens it (#1228). The confirmation says when the host keys come from your tailnet
+  (#1227).
+- Machines has an "Add a machine" button that opens the connection dialog straight into
+  adding a machine. Once a machine is set up and signed in, the dialog lists what is left, in
+  order, with a way to do each: install and sign in its agents, connect to it to give its own
+  configuration the pushed repository and installed agents, and **Add to this workspace**, which
+  opens Configuration's Remote daemons with "Add from your tailnet" on that machine (#1233).
+- While the app is connected to a managed server's profile, Config lists the agents
+  installed there. **Add to configuration** puts the entry that runs one into the draft, to review,
+  save and apply like any other change (#1235).
+- While the app is connected to a managed server's profile, Config lists the repositories
+  pushed there. **Use as workspace** puts the workspace settings that work in a pushed checkout
+  into the draft, to review, save and apply like any other change (#1235).
+- While the app is connected to a managed server's profile, Config lists this computer's
+  workflows. **Copy to configuration** copies the workflow and the prompt templates it needs that
+  the server lacks into `copied/` under the server root, never over a different file, and adds
+  them to the draft, to review, save and apply like any other change. A workflow id the server
+  already has is refused before anything is copied (#1235).
+- In the connection dialog, **Agents** on a set-up machine's profile lists the agents
+  Orrery can put there (Codex, GitHub Copilot CLI) and the state of each one (#1236): whether it is
+  installed and signed in, or why an install is not usable. **Install** carries the pinned
+  packages from this computer and shows the server config that runs the agent. **Sign in** runs
+  the agent's own sign-in there and shows its code. **Open sign-in page** opens the page in your
+  browser.
+- On the Machines surface, a connected server Orrery set up lists the agents Orrery can put
+  there (#1236): each with its name, kind and command as Agents shows them, the version installed,
+  and whether it is signed in, not signed in, not installed or not usable. It is read with the
+  same status as **Agents** in the connection dialog, once while the surface is open and again on
+  **Check again**. A status that could not be read says unknown and why, and a reading is dropped
+  when the connection or the machine's profile changes.
+- An agent's arguments and environment are edited in the settings form, so Codex, Gemini
+  CLI, OpenCode, Copilot CLI and Cline can be finished without Edit YAML. Arguments are
+  write-only: the form says how many are set and lets you add one, replace them all or clear
+  them, and shows the values only after **Show arguments** for that agent. Environment variables
+  are bound to a declared secret; a literal value is written in Edit YAML. Review summaries still
+  withhold every value.
+- Config offers **Restart daemon now** when an applied change, such as a new or changed agent, needs the daemon to restart. For the app's own workspace it stops the daemon through the same guards as an update, starts it again from the saved setup and reconnects, so the change is loaded without quitting Orrery; running runs and open asks are named first and the restart waits for a confirmation. Connected to a daemon Orrery did not start, Config says what to run instead, and a read-only store shows nothing.
+- An agent card says what the agent is: its display name (with the id under it), its kind (Claude Code, Codex, Gemini CLI and the other documented agents, read from the command), its default model and its command. "Handshake" and "Round trip" are now "Last connected" and "Time to connect". When the command is not found, **Check its command in Config** opens Config on that agent's entry (`orrery://config/agents/<id>`), and `orrery://agent/<id>` scrolls to the agent's card and selects it. A daemon before this release sends none of the new details, and its cards show the id as before.
+- Connect an agent looks for a preset's command where the daemon runs, so a remote daemon
+  answers for its own machine; an edited command, or an older daemon, is looked for on this
+  computer, and the line says which. The
+  setup review's agent check is one line per agent, saying what was found and the next step,
+  without the lines that were the same for every agent.
+- **Connect an agent** on the Agents surface (also its empty state's action, a palette command, and a button beside "Add agents entry" in Config's form) adds Claude Code, Codex, Gemini CLI, GitHub Copilot CLI, Cline, OpenCode, pi or another command in four steps: choose it, see whether its command is found on this computer with its install and sign-in commands to copy, pick roles and an optional default model, then save and test. The entry is written through Config's own validate, save and apply (the permission-policy confirmation included), the daemon restarts when the change needs it, and Test connection ends on ready or on the error with what to do next. Nothing is installed or signed in for you, and cancelling writes nothing. Each choice is the documented profile in `docs/agents/connect.md`, held to it by a test.
+- "Connect an agent" signs GitHub Copilot CLI in from the app. In the Install and sign
+  in step, **Sign in to GitHub Copilot CLI** runs Copilot's own device-code sign-in on this
+  computer, shows the code to enter and an **Open sign-in page** button, and says when Copilot is
+  signed in. Only the pinned build Orrery verified runs: the app asks first, in its own dialog
+  naming the exact executable, then runs a private copy that still hashes to that build, signing in only to an existing
+  Copilot profile that is private to the person and named in that dialog. Not
+  offered on Windows. **Cancel sign-in**, leaving the step, closing the panel or the timeout stops
+  the sign-in's whole process group. Copilot keeps its credential; the app stores and sends none.
+  Codex and the other agents keep the sign-in command to copy.
+- "Connect an agent" signs Codex in from the app too, on Linux x64. Give the new
+  optional **Codex executable** (the Codex 0.171.0 binary) and **Codex home** (a new empty folder
+  private to you, since Codex signs out what a home holds before it signs in) and **Sign in to Codex** runs `codex login --device-auth`, shows the code and
+  **Open sign-in page** (only on `auth.openai.com`). Only the Codex image Orrery attests before every
+  session runs, from a private copy, after the same native confirmation and profile checks as
+  Copilot CLI. Both fields are written to the agent's `env` (`CODEX_PATH`, `CODEX_HOME`), so the
+  adapter runs the Codex that signed in, with its account. Left empty, Codex keeps `codex login`
+  to run yourself.
+- create a workflow without leaving the app: New workflow (list header, empty list, palette) and Duplicate open a sheet with a name, a derived id and blank or a copy to start from, offer to add the folder to the configuration when no path covers it, and open the editor on the draft; never-published drafts are listed as "Draft, not published", publish as v1, and the viewer offers Launch this workflow.
+- The workflow editor offers lists for an agent step. **Agent** lists the configured roles and agent ids, and **Template** lists the prompt template catalog. Typed values still work. Setting a template removes the step's inline prompt in the same edit, so the step no longer fails with "must not set both 'template' and 'prompt'", and one undo brings the prompt back. A new agent step now names the configuration's first role instead of `builder`, which a fresh configuration does not have.
+- The workflow editor builds what Launch work asks for. With nothing selected, the
+  inspector edits each launch input's name, type, required, default and help, the policy for
+  other launch vars, and the workflow's variables; constraints it has no control for are kept,
+  and a problem with an input shows on its field before publish. Registered custom node types
+  appear in the palette and a node's type menu.
+- Rename and Delete on each editable workflow in the Workflows list. Each shows its review first (what refers to the workflow or what a rename rewrites, what could not be checked, unpublished drafts, and launches waiting on this computer for this workspace) and is offered only while nothing holds it back. The review is held by the desktop with the daemon target it was read on: the change is refused after a switch to another daemon or workspace, and a launch of the workflow cannot be submitted from this desktop while the change is being made. Past runs keep the definition they started on.
+- New prompt template on the Prompts tab, in the empty catalog and in the command palette: a name, an id and a blank skeleton or a copy to start from. The sheet says where the file goes and adds the templates path to the configuration when none covers it; the new template opens as a draft that the reviewed Save creates.
+- "Save as prompt template…" on an agent step in the workflow editor turns its inline prompt into a new prompt template, saves and applies it, and switches the step to it in one undoable change.
+- A dry run now shows, under **Simulated prompts** in the editor's dry run panel, the prompt each agent step would have been sent: the step's rendered prompt with the instructions and deliverables list Orrery adds to it, composed exactly as a live run composes them. The text goes only to whoever ran the dry run and is never stored; the run keeps a hash. Over the protocol (2.32), the `workflowDrafts.dryRun` answer carries it as `simulatedPrompts`, at most 64 KiB per prompt and 512 KiB in all, as encoded on the wire.
+- The prompt template editor has an **Insert variable** menu. It puts what a template can read at the cursor: the artifacts the template requires, the work item, request, workspace and run context, and the partials it can include. You no longer need to look these up in the docs.
+- Selecting an agent step in the workflow editor shows **Prompt this step sends**: the exact prompt from a dry run of the draft, including the instructions and deliverables the engine adds. No agent is called.
+- **Edit prompt template** on an agent step opens its prompt template from that step, and **Insert variable** then also offers the step's own inputs, variables and outputs, and the artifacts other steps produce.
+- saved HTTPS connections in the connection dialog (#1646), with the experimental
+  `tailnet-hosts` flag: a name and a daemon's `https://` URL, such as a Linux host's tailnet
+  ingress, and the credential issued for this computer, imported from a file and kept in the
+  system keychain. The credential is only ever sent to that exact URL, and changing the URL
+  forgets it.
+
+#### app, cli
+
+- Add a machine and `orrery remote add` set up a Windows machine as a managed Orrery
+  server over its OpenSSH Server. They ask the machine which system it runs, inspect it read
+  only, and after you confirm run the Windows setup in its own Windows PowerShell. That setup
+  downloads and verifies the signed Windows bundle and runs the daemon as a scheduled task that
+  starts at boot. Where the account may not register that, the task starts at the account's
+  logon instead, both say so, and a later setup as an administrator moves it to boot. Windows
+  machines on your tailnet can now be picked as hosts (#1238).
+
+#### app, cli, deploy
+
+- A Windows machine on your tailnet can now have its OpenSSH Server turned
+  on for Orrery. Add a machine shows a line for an administrator PowerShell there, and so does
+  `orrery remote windows-ssh`. The line downloads `orrery-windows-ssh.ps1` for your version and runs
+  it only if it matches the copy your Orrery install ships. When the OpenSSH Server is already on,
+  it changes nothing. Otherwise it lists each change and asks before making any:
+  - install the Windows feature;
+  - allow SSH over the Tailscale adapter, and block it on every other network adapter and from
+    every address outside Tailscale's, with a scheduled task that adds adapters appearing later to the
+    block and tries to stop `sshd` when it cannot;
+  - start `sshd`, only once that block is in place.
+
+  This is best-effort repair for a machine you trust, not a Tailscale-only boundary: at startup or
+  when an adapter appears, `sshd` can be running before the task updates the block, and it says so
+  before it asks. It refuses when the block would not hold, such as a firewall profile that is off or a policy
+  that turns local firewall rules off. Windows Update keeps the
+  OpenSSH Server updated; Orrery does not bundle it (#1238).
+
+#### app, core, engine
+
+- A pool member can be drained and then removed from its pool without
+  YAML (#1237). With `tailnet-hosts` on, Config › Remote daemons lists the draft's pools with
+  **Drain**, **Stop draining** and, once a member is draining, **Remove from pool**; each changes
+  the draft for review, and removal keeps the remote's own entry. A run bound to an older
+  configuration generation now sends no new step to a member the current configuration took out
+  of its pool (or whose pool it removed), as if that member were draining.
+
+#### app, daemon
+
+- the run tree shows a step that forked an earlier step's Claude session right after that step, marked as its fork and from which end (#1140, held). `runs.get` reports it as the step's `forkedFrom` (protocol 2.66).
+
+#### ci
+
+- Claude's `AskUserQuestion` runs through the pinned Claude ACP adapter in the Claude hook acceptance job (#1133): the question reaches Orrery as a live input with its form, and an answer handed to Orrery's live answer path is delivered to the model.
+
+#### cli
+
+- `orrery store retries compact <days> [limit] [next]` turns finished run admissions
+  and Request submissions whose run ended more than `<days>` days ago into small tombstones,
+  and stops counting them against the retry quotas. The idempotency key stays taken: sending
+  it again answers the new error `RETRY_EXPIRED` (protocol 2.77) with the original admission,
+  run and Request ids, and nothing new is admitted. Nothing runs it automatically, there is
+  no default age, and an older Orrery refuses a compacted journal. Not available on Windows yet.
+- `orrery store retries` reports what the admission retry journal holds and what it
+  costs on disk: claims by phase, kind and receipt, current and superseded record snapshots, key
+  mappings and how full the quotas are. It only measures and changes nothing. Retention itself is
+  planned in `docs/admission-retry-retention.md`; no cleanup exists yet.
+- `orrery store retries reclaim [limit]` removes admission retry record snapshots
+  that nothing reads again: the earlier phases of each claim, which a newer record has replaced.
+  About a third of the retry journal's files. It changes no answer the journal gives,
+  never releases an idempotency key, and is safe while the daemon runs. Nothing runs it
+  automatically. Not available on Windows yet.
+- `orrery remote enroll <id> --tailnet` enrolls a delegation remote with the host
+  keys your tailnet advertises for its host (#1229), instead of fingerprints read off the
+  worker's console with `--host-key`. The worker must run Tailscale SSH; a machine shared in
+  from another tailnet still needs `--host-key`.
+- `orrery auth issue … --permission P` (repeatable) issues exactly those permissions in place
+  of the preset's, with the preset's scope; the zero-touch setup uses it for a credential that
+  may only read and write the configuration (#1233).
+- `orrery remote add <machine> --tailnet` carries on after the install with `--pool ID`
+  (or `--join`), `--repo DIR` and `--agent ID`: it adds the machine to this workspace's
+  `remotes[]` and pool without YAML, enrolls it with the host keys just confirmed, pushes the
+  repository and installs and signs in the agents. Each finished step is journaled, bound to the
+  node, account, directory and host keys confirmed, so a re-run resumes and never reuses a step
+  on a different machine (#1233).
+- the zero-touch setup sets the server's own `workspace:` and `agents:` from this
+  computer and applies them on its daemon, with the plans the Config surface uses, through a
+  credential the server issues for that one change and that is revoked right after (#1233).
+- `orrery remote copy-workflows <host> --tailnet --workflow <id>` copies workflows from
+  this workspace to a managed server, with the prompt templates they use that the server lacks and
+  any workflow they run that it does not have yet, lists them in the server's own configuration
+  and applies it there. `orrery remote add --tailnet --workflow <id>` does the same as part of
+  the setup. It follows the same rules as the app's **Copy to configuration**, and lists nothing
+  unless every file arrived intact (#1235).
+- `orrery remote push-repo <host>` puts this repository on a server that `remote add`
+  set up (#1235). The current branch, or each `--ref`, is copied as a git bundle over the pinned
+  host key, and the host fetches it into a bare repository under the server root. A checkout
+  beside it has that repository as `origin`. The host needs no git credentials. A branch is
+  only moved forward, never overwritten. The command prints the `workspace:` settings for the
+  server's config.
+- `orrery remote agent install|login|status <host>` puts a pinned agent (Codex or
+  GitHub Copilot CLI) on a server that `remote add` set up, and signs it in there (#1236). This
+  computer downloads the agent's pinned npm packages, checks their integrity and copies them
+  over the pinned host key. The host unpacks them without npm or any install script. Sign-in is
+  the agent's own device-code flow, approved in this computer's browser, and the credential
+  stays on the host.
+- `orrery serve --tailnet-ingress <socket> [--tailnet-app-capability <name>]` opens the
+  tailnet ingress listener only when the running tailscaled is a vetted release (1.104.4 or a later 1.104.x),
+  prints the root `tailscale serve` command for it, and warns when the tailnet has no HTTPS
+  certificate domain (#1645).
+
+#### cli/app
+
+- `orrery remote add <machine> --tailnet` sets up a machine from your tailnet
+  by its name (#1233): the profile is bound to the machine, a Tailscale SSH login that needs
+  approval prints the link, and when the machine runs Tailscale SSH the server is checked
+  against the host keys your tailnet advertises instead of a first-seen key (#1227). A machine
+  without Tailscale SSH gets the one command to enable it. `--push-bundle` copies the signed
+  bundle from your computer (#1234). The desktop app's server check uses the advertised keys
+  the same way.
+- Claude Code can be installed on a managed server from this computer, like Codex and
+  GitHub Copilot CLI (#1236): `orrery remote agent install <host> --agent claude`, or
+  **Install** under **Agents** in the app. Orrery never signs Claude Code in. You run its own sign-in
+  on the server with your own account, and `status` and the app show the one command to run
+  there.
+
+#### config
+
+- `pools:` names groups of `remotes`, and a `type: orrery-daemon` agent can target one
+  with `pool:` instead of `profile:` (#1237). Each step goes to a member with a free slot under
+  that daemon's own session cap, the least used first, and waits with a message naming the
+  pool when every member is full. A retried step goes back to the member it was sent to, never
+  to another one. The config checks that every member is a remote listed once, that an agent
+  names a pool that exists, and that a pool agent opens a session per step.
+- experimental features can be turned on by their owner with `experimental: { <name>: true }` in `orrery.config.yaml` (#1239); an incubating or unknown name is refused. A feature whose risk must be accepted knowingly carries a warning: the app's Config review shows it and saves only once you accept it.
+
+#### core, engine, daemon
+
+- A pool member can be drained before it leaves: `pools[].draining`
+  lists members (each one of the pool's `remotes`) that take no new step (#1237). A step already
+  bound to a draining member, running there or retried by its delegation receipt, still goes
+  to it, so it can finish. A step waiting for a slot when its member starts draining goes to
+  another member. A member that starts draining after it was picked is checked again once its
+  session opens (the step then goes to another member) and right before the run is sent there,
+  after a protected task's hello (the step is refused, with nothing sent). When every member is draining, a pool step is
+  refused at once, naming the pool. The engine's session-slot view counts the slots held on
+  each remote, so a draining member can be seen to be idle.
+
+#### daemon
+
+- a run says who started and who cancelled it: `runs.get` and `runs.list` carry
+  `startedBy` and `cancelledBy` (protocol 2.14), read from the run's log. The public log now
+  names only the principal of every actor, never the credential it used, and a run whose log
+  and ownership record disagree about who started it is visible to no restricted principal
+  (#365).
+- A credential can be scoped to specific plans. `orrery auth issue --plan-scope <id or key>`
+  (repeatable) lets a bounded client, such as a bot that only sees its own runs, read and decide
+  on those plans without being granted the whole workspace. Any other plan answers as one that
+  does not exist, `plan.changed` reaches it only for its plans, and item, claim and journal views
+  leave out the ids of runs outside its run scope. See `docs/daemon-security.md`.
+- `orrery serve` answers `operator.hostResources` with an advisory snapshot of its own machine (CPU, memory, swap, disk and temp headroom), sampled only when asked and only for a credential that holds `host.telemetry.read`, which no preset grants yet (#490).
+- the operator surface answers an agent's question (#1133): a live question's `inputs` row shows its form, and `operator.answer` with a live decision delivers the JSON answer into the turn, checked against the form. A question or answer over the operator surface's size limits is pointed to the app instead.
+- `runs.liveSession` and `runs.controlSession` (protocol 2.67) read and steer a running step's Claude Agent SDK session; each control is recorded in the run's log as `agent.session.controlled` with who asked (#1144).
+- `runs.liveSession` and `runs.controlSession` (protocol 2.70 on the held Codex branch) read and steer a running step's Codex app-server session; each control is recorded in the run's log as `agent.session.controlled` with who asked (#1181, the methods of #1144).
+- An agent's `env` is described like a catalog MCP server's: variable names are
+  shown and every value stays opaque. `args` stays withheld.
+- A wrong field on a built-in step is reported on that field (`nodes.build.produces`)
+  instead of on the step's type, and a misspelt type says it is not a node type.
+- an opt-in tailnet ingress listener on a private Unix socket for `tailscale serve`
+  (Linux, token authentication only): https required, Funnel refused, an optional Tailscale
+  app-capability gate, and the bearer credential still the only identity (#1644).
+
+#### daemon/app
+
+- Enrolling a remote from Config › Remote daemons is held to the remote you
+  reviewed (#1229): the form reads it with `remotes.binding`, and `remotes.enroll` refuses,
+  without contacting the host or touching its credential, when its entry, credential or pinned
+  keys changed since.
+
+#### daemon/cli/app
+
+- A `remotes:` entry can be bound to a machine on your tailnet with
+  `tailnet: { node: <stable node ID> }` (#1229): delegation and enrollment dial that node's current
+  Tailscale address at each connect, so a rename or new address keeps working, and a node that
+  left, is offline or whose name now belongs to another machine is refused instead of dialled by
+  name. The binding is part of the enrolled route (enroll again after binding), is never combined
+  with `jump:`, and `orrery remote enroll --tailnet` reads the advertised keys of the bound node.
+  The zero-touch setup's `--join` and the app's **Add from your tailnet** write it, and bind an
+  entry they wrote earlier without it.
+
+#### deploy
+
+- `tools/deploy/server-bundle.py --platform win-x64` assembles the headless server
+  bundle for Windows x64 hosts as a deterministic zip with its own `node.exe`, and a Windows
+  check runs the unpacked bundle's version, demo, `validate` and daemon hello on every change to
+  how it is built (#1238).
+- The Windows server setup fetches the release's own Windows server bundle when no
+  bundle is carried to it: only once the release records all three files, each download checked
+  against that record before the signature check that always follows (#1238).
+- `tools/deploy/orrery-server-setup.ps1` sets up a Windows x64 machine as a managed Orrery
+  server in one step, as the Linux setup does: as the signed-in account, under
+  `%LOCALAPPDATA%\orrery-server`, it verifies the signed Windows server bundle with the pinned
+  cosign before unpacking it, runs it, receipts it, and runs the daemon from a per-user
+  scheduled task that starts at boot with no stored password. Every step is idempotent, an
+  installation it did not make is refused, and a failed or interrupted run is put back (#1238).
+
+#### deploy/app
+
+- A machine with no internet access can be set up as a managed server (#1234).
+  Your computer fetches the signed server bundle, the pinned cosign and Sigstore's trusted root,
+  checks their digests, and copies them over the profile's pinned SSH connection; the server
+  still checks the bundle's signature itself before installing it. Only with the explicit
+  `orrery-release.py stage --bundle --offline <dir>` does it use the carried cosign (only if it
+  matches the pinned digest) and `trusted_root.json` (only if this release pins its digest).
+  An offline stage never falls back to downloading a missing cosign. In the desktop app, the
+  setup confirmation for a machine on your tailnet can switch carrying off, so the machine
+  downloads and verifies the bundle itself.
+
+#### docs
+
+- The multi-machine guide describes WSL 2 with Tailscale SSH as an alternative for a
+  Windows host: the distribution joins the tailnet as a Linux machine and is set up by the Linux
+  path. Orrery does not build for or test it, and the guide lists what it costs (#1238).
+
+#### engine
+
+- agent steps can ask for a typed result: `output.schema` (a JSON Schema) makes the
+  agent's final answer JSON of that shape, which Orrery checks and records as a JSON artifact the
+  next step reads. Only the experimental Claude Agent SDK driver can ask for one; on other agents
+  the step is refused (#1137).
+- agent steps can ask for a typed result: `output.schema` (a JSON Schema) makes the
+  agent's final answer JSON of that shape, which Orrery checks and records as a JSON artifact the
+  next step reads. Only the experimental Codex app-server driver can ask for one; on other agents
+  the step is refused (#1172).
+- A pool step that cannot be opened on its member, because the member cannot be
+  reached, refuses the credential or protocol, or does not have the agent's workflow, goes to
+  the pool's next member with room instead (#1237). Nothing has been sent to the member it
+  leaves. When no member can take it, the step fails and names each member and why. A retried
+  step stays on the member it was sent to.
+
+#### engine, agents
+
+- an agent step can give a `driver: claude-agent-sdk` agent Orrery roles as subagents (`subagents:`, #1141, held). Each role has its own prompt, tools and model. Its tool calls are held to the rules of the agent that fills the role as well as the step's agent's rules, with the stricter applying, and asks and log entries name the role. A background role subagent can be stopped while the turn goes on. Incubating behind `ORRERY_INCUBATING=role-subagents`.
+
+#### engine, core
+
+- an agent step can fork an earlier step's session with `fork: { from, at: start | end }` (#1140, held): the fork keeps that step's history up to its start or end and works in a git worktree of its own. Only `driver: claude-agent-sdk` agents and the `git-worktree` workspace take it. The run log records which session and point each fork branched. Incubating behind `ORRERY_INCUBATING=session-fork`; a fork whose copied history includes another step's secret inputs, other MCP servers or skills, or a protected prompt is held. A fork of a session that was itself forked or resumed is held too.
+
+#### protocol
+
+- Remote daemon hosts can be found on your own Tailscale tailnet (#1225). Orrery reads
+  the Tailscale client you are already signed in to, by its fixed install path, and never changes
+  it or your tailnet. A profile picked from the tailnet is bound to the machine's stable node ID,
+  so a renamed or reused name cannot redirect it, and a machine that runs Tailscale SSH can have
+  its host key pinned from the keys your tailnet advertises instead of a fingerprint you check by
+  hand. Those keys are vouched for by your tailnet's coordination server; Tailnet Lock does not
+  sign them.
+- 2.34 adds optional `name`, `kind`, `command` and `defaultModel` to `AgentView`, and `agentKindOf` / `agentKindLabel`. No argument or environment value is on the view.
+- 2.36. `agents.detect` (under `agents.read`) reports whether a preset's
+  default command or a configured agent's command resolves on the daemon's own machine, and an
+  architecture mismatch, by looking only: it runs no agent, reads no credential and returns no
+  path. The caller names preset or agent ids, never a path, and an unknown id refuses the call.
+- 2.38. The draft operation `setWorkflow` also takes the workflow's `vars`, `inputs`
+  and `inputSchema` (each the whole new value, merged so comments beside unchanged parts survive;
+  `null` removes it), and a workflow draft lists `customNodeTypes`: the `custom:*` node types the
+  active configuration has an executor for.
+- `operator.discover` gains `allOperations` (up to 256), every method the caller may call. `operations` keeps its limit of 100 and leaves out methods added after 2.36, so a client from before 2.37 still parses a full grant's discovery. Clients read `discoveredOperations()`, which prefers the new field.
+
+#### protocol 2.21
+
+- `remotes.tailnetBinding` (`config.read`, `tailnet-hosts` only) answers
+  `remotes.binding`'s review plus the node a remote is bound to, so the app's **Use the keys your
+  tailnet advertises** reads keys for that node only (#1229). A daemon refuses a bound remote
+  through `remotes.binding` and through `remotes.enroll` without a reviewed binding (reason
+  `tailnet-bound`), so an older app cannot enroll a remote whose binding it cannot see.
+
+#### protocol, daemon
+
+- `workflowDrafts.create` and `workflowDrafts.listNew` (protocol 2.30): a draft of a workflow that does not exist yet, blank or copied from a registered one, which publish creates as `v1` with an exclusive create that never overwrites a file.
+- `templates.delete` (protocol 2.37): delete a prompt template file. The daemon refuses while any workflow step or template still uses it, naming those uses, and also refuses while a configured workflow or template cannot be parsed to check; `validateOnly` returns that review (`usedBy`, `unchecked`) without deleting.
+- `workflowDrafts.deleteWorkflow` (protocol 2.39): delete a published workflow's file and its layout, then activate a configuration without it. The daemon refuses while the program settings or a step in another workflow run it, naming those uses, while a configured workflow cannot be parsed to check or a step chooses its workflow at run time, and while anyone has an unpublished draft of it; `validateOnly` returns that review. History for past runs stays readable from the definitions the store recorded.
+- `workflowDrafts.renameWorkflow` (protocol 2.40): change a published workflow's id and rewrite every reference to it in the same reviewed change, the program settings and each step in another workflow that runs it, then activate one configuration generation. `validateOnly` returns the references and a review token; the rename is refused when anything it covers changed since review, while a reference cannot be checked or rewritten, or while anyone has an unpublished draft of it, and every file is put back if activation refuses it.
+- `templates.create` (protocol 2.33): the source of a new prompt template, a skeleton or a copy of a catalog template under a new id and name, which `templates.save` creates with an exclusive create that never overwrites a file. The catalog says where a new template goes and which `templates` pattern to add when none covers it.
+
+#### protocol, daemon, app
+
+- The Machines surface shows the focused daemon's remote pools
+  (#1237). Each pool has a line with its members, how many are draining and the sessions this
+  daemon holds on them; each remote has a line with the pools it is in, where it is draining,
+  and those sessions against the cap this daemon has learned from it, or that the cap is not
+  known until it answers. The panel says the counts are seen from this daemon and that a remote
+  at none may still be busy. Read from `agents.list` while the surface is open, again on
+  **Check again**, and dropped if the connection moved before the answer came. Protocol 2.19
+  adds the optional `pools` and `sessionSlots.inUse.remotes` to `agents.list`, sent only with
+  the flag on and only to a caller that also holds `config.read`.
+- start a new workflow from a standard one (protocol 2.31): the New workflow sheet offers `ai-sdlc`, `program` and `plan-resume`, shipped with the app and sent with their prompt templates, names the agent roles each asks for, and keeps any template already in the workspace instead of replacing it; publish writes the new templates with the workflow and removes them again if activation refuses them.
+- Rename a prompt template from Prompts (`templates.rename`, protocol 2.41). The review names every use it rewrites: the steps and decision-agent sources that select it, the templates that include it and includes in workflow text, each rewritten workflow published at its next version. The rename is refused while a configured source cannot be parsed, the new id is taken, or a use cannot be rewritten exactly; it activates one configuration generation and puts every file back if activation refuses it. Unpublished workflow drafts that name the template are listed, not rewritten.
+
+#### release
+
+- From the 0.9 line, Release (Windows server bundle) builds the Windows x64 server
+  bundle for every release, signs it keylessly with its own identity, verifies and runs it on a
+  clean Windows machine with a pinned cosign, and attaches it with its own record and receipt.
+  It is optional on a release while Windows hosts incubate: a final publishes without it, or
+  with all of it and its receipt, never with part of it (#1238).
+
+#### tailnet hosts
+
+- growing your pool of daemon hosts over your own Tailscale tailnet (#1225) is
+  now an experimental feature, off by default. The app's machine list, setup, agents and
+  workspace steps turn on with **Tailnet hosts (experimental)** in Config's App preferences
+  (after a restart); a daemon's pools, tailnet-bound remotes and the command line's `--tailnet`,
+  `push-repo` and `agent` commands turn on with `experimental: { tailnet-hosts: true }` in
+  `orrery.config.yaml` (read when the daemon starts), or `ORRERY_EXPERIMENTAL=tailnet-hosts`.
+
+#### tools
+
+- the #706 enforcement acceptance suite runs every case it can on the Claude Agent SDK route (`claude-sdk-hook`, #1128): Orrery's hook callback, its answer to Claude's ask and the MCP relay's check, in process. The route has its own support-matrix row, holds no tier and leaves the ACP route's claim untouched. The same cases also run through a real Claude Code on that route, with a model stand-in and no account (`claude-sdk-connected`), and an installed receipt for the route binds the Agent SDK, the Claude Code image and the bundled session factory the run drove, and the settings it ran under. A Claude Agent SDK session now tells the model an ask nobody answered was unanswered, not that Orrery could not decide it.
+- the Claude Agent SDK route's installed receipt carries tier B lifecycle evidence (#1129): a cancelled ask has no effect, a fresh session decides afresh (an MCP call included), and a call Orrery cannot decide in time is blocked. The cases a live agent cannot show run as diagnostics on the same bundled bridge. No tier changes.
+
+#### workflows
+
+- an agent step with `review` runs the agent's own code review of the uncommitted
+  changes, a base branch or a commit, read-only, and records the findings as a `review` artifact.
+  Only the experimental Codex app-server driver runs one (#1176).
+- an agent step with `command` runs one command in the agent's sandbox without a
+  model turn, decided by Orrery's permission rules first, and records its exit code and output.
+  Only the experimental Codex app-server driver runs one (#1180).
+
+### Changed
+
+#### agents
+
+- The plain-language rule judge's eval reports keep the HTTP status code of a call the
+  provider refused (`httpStatus`, such as 401 or 429), and nothing else of the response, so a
+  failing real-key run says whether the key, the balance or the model was the problem. The judge
+  guide now says what the judge does on the Claude Agent SDK and Codex app-server routes now that
+  both are on main behind their experimental features.
+- on an SSH host, a file an agent reads or writes through Orrery's own file executor is now resolved on that host over SFTP (#1032): a link inside the workspace that leads outside the session roots is refused, the policy decides the file the path really reaches as well as the path as written, and only an ordinary file is read or written (never a directory, link, FIFO or device; new files are created exclusively). These checks are best effort, not proof of containment: the operations are still recorded as `unbound`, since SFTP cannot identify a file, and a create whose reply was lost is reported as an unknown effect. A host with no SFTP subsystem behaves as before.
+- on an SSH host with `python3`, Orrery's own file executor now binds each read and write to the exact file that was authorized, as it does locally (#1032): a small helper is sent over the ssh connection when the session starts (nothing is installed on the host), it resolves and checks the file on the host, and creates new files and their directories through descriptors of the checked directory. Reads, writes to existing files and new files in an existing folder are recorded as `bound`; a new file that needs new folders made first is recorded as `unbound` (best effort). A host without `python3` keeps the SFTP path checks, which are best effort and recorded as `unbound`.
+- on Linux, a new file an agent writes through Orrery's own file executor that needs directories made first is now created anchored to the checked directory (#1034): each directory is made and opened through the open directory above it, never by a name looked up again, so nothing is made outside that directory. It is still recorded as `compatibility` (best effort), since the new directories are checked only for type and device; a new file in a directory that exists stays `bound`. macOS and Windows are unchanged (best effort).
+- with the experimental Codex app-server driver, every ask Codex sends (a command,
+  network access, a file change, an MCP tool call, a write to a running terminal, a grant for
+  the turn) is mapped into the same neutral call Orrery's policy decides for the ACP and Claude
+  Agent SDK routes, so one policy decides all three. What Codex says beyond the call (the
+  command's directory and parsed actions, its reason) is kept with it, unverified, and never
+  decides. An MCP tool call Codex asks about is now decided as an unverified claim, as Gemini
+  CLI's are (#1021): a deny or ask for `server: tool` applies, but no allow or remembered grant
+  does, so a person is asked each time (#1155).
+- the experimental Codex app-server driver (still refused for sessions) now checks
+  Codex's whole package before every start, not only its executable: the bundled sandbox
+  (`bwrap`), the code-mode host and `rg` must each be a plain file with the SHA-256 Orrery pinned
+  for that Codex version. Codex prefers a `bwrap` on its `PATH` to its own and checks only its
+  own, so Orrery also refuses to start it when a `bwrap` on that `PATH` could be replaced by your
+  own user, rather than being root's alone, and refuses an agent whose `PATH` comes from a secret
+  (#1286).
+- the experimental Codex app-server driver now checks before every start whether the
+  start is sealed: Codex's executable and its pinned package files, and every directory and link
+  on the way to them, owned by root and writable by no one else, so no process of your own user
+  can change what Orrery checked before Codex starts. It logs whether the start is sealed, and a
+  session opened with `launchSeal: "require"` refuses an install that is not (#1286).
+
+#### all
+
+- ORCA is now **Orrery**. <!-- rename-keep: the old product name -->
+  The app, the desktop packages, the command line and the documentation use the new name: the
+  desktop CLI on `PATH` is `orrery` on Windows and Ubuntu, the Linux package is
+  `orrery-desktop`, and the macOS bundle id is `com.schadewitz.orrery`. Installs of 0.8.1 and
+  later accept Orrery releases from the update feed (#1311).
+
+#### app
+
+- Connect an agent says which part of Claude is missing. When the preset's `claude-agent-acp`
+  adapter is not found on this computer, the sheet also looks for Claude Code's own `claude`
+  and says whether Claude Code is installed and only its adapter is missing, or neither is. The
+  shipped example configs and the multi-machine and integration guides now name
+  `claude-agent-acp`, the adapter the Claude Code preset installs, instead of the retired
+  `claude-code-acp`.
+- on macOS and Windows, the desktop app now ships a small native addon that creates a new file an agent writes through Orrery's own file executor through handles from the checked directory, directories and all (#1034): every directory and the file are made through handles from the checked anchor, never by a name looked up again. On Windows each directory is made by a create that returns that very directory, held so it cannot be renamed away meanwhile. A new file in a directory that exists is recorded as `bound`; one whose directories must be made first is recorded as `compatibility` (best effort), as on Linux. Without the addon (a Windows server bundle) new files stay `compatibility`.
+- The settings form on Config is short. A first-run workspace shows about fifteen
+  controls with labels in words (agent id, name, command, roles and default model; where work
+  happens, the folder or repository and the base branch), and everything else is under
+  **Advanced** in named groups that open one at a time. Keys meant for the file only, such as
+  `nativeToolHook`, `humanInput` and `storeDir`, are not drawn; when the file sets one, the form
+  names it and keeps it through a save. Durations are shown in seconds. Raw is now **Edit
+  YAML**, under Advanced. Hosts and Remote daemons are not drawn while only this computer is
+  listed and no remote daemon is set.
+- Changing a setting takes one review and one button. After **Validate and review**,
+  **Save and apply** (also Ctrl/Cmd+S) saves exactly what was reviewed and makes it active, and
+  says so in one sentence. A permission-policy change still needs its confirmation first. If the
+  change is saved but does not become active, the message says so and what to do next, and
+  **Apply saved configuration** appears only then. Saved revision and active generation ids
+  move under **Details**. On/Off settings are real switches, and deleting a number's text
+  clears it back to its default.
+- Permissions are edited in one place, Agents › Permissions. An agent's configured rules
+  and its fallthrough are editable there beside the rules "allow always" wrote; the edits join
+  the settings draft and are saved through Configuration's review. Configuration's Permissions
+  section and the settings form link to each agent's permissions instead of listing them, and
+  new links `orrery://agent/<id>/permissions` and `orrery://config/settings` open those places.
+  Machines are named one way in copy: SSH host, connection profile and remote daemon.
+- Each settings concept has one place in the form. A workspace's and an agent's tools
+  and skills are one checklist each instead of eight lists, writing the same keys: each entry is
+  On, Off or As inherited (with what it inherits), and separately can grant workflows leave to
+  turn it on at that scope. Concurrency limits holds the daemon's cap and every
+  agent's and host's own, and points to the planning setting. Role overrides lists every role
+  an agent fills, with which agent fills it. An agent's inline MCP servers point to the catalog.
+- Config is now called **Settings** in the sidebar, its header and the palette, and app
+  preferences are headed **App** with one line saying where they are kept. `orrery://config` links
+  and the `⌘6` shortcut work as before. **Launch work** moved out of Settings: it is the first
+  button on Runs and stays in the palette, and closing it returns to the surface it was opened
+  from.
+- Desktop first-run now registers the default `workflows/` and `templates/` folders
+  beside the sample workflow and creates them empty, so a workflow or prompt template saved
+  there is loaded the next time the daemon starts, with no edit to the path lists. Workspaces
+  set up by an earlier version keep reopening unchanged.
+- A prompt template preview asks for sample values in a form built from what the template and its partials read, one field per artifact or context value, in place of hand-written JSON. When the preview cannot render, it says why, for example an unknown function or an output bound.
+- Prompt templates have a home on the Workflows surface. A **Prompts** tab beside **Workflows** lists every prompt template, partial and pack variant, with what uses each, and edits the one selected. It has its own link (`orrery://prompts/<id>`) and a **Prompt templates** palette command. The **Templates** button in Config's header is gone. So is the separate template assignment form, which wrote the workflow file around the draft system: choose a step's template in the workflow editor instead.
+- Changing a prompt template takes one review and one confirmation. On the **Prompts** tab, **Validate and review** checks the change, and **Save and apply** saves it and makes future launches use it in the same press. If the change is saved but cannot be applied, the message gives the daemon's reason, and **Apply all saved templates** applies the whole saved template catalog once fixed. This replaces the separate Save, Review for Apply and Apply buttons.
+- The app says **prompt template** for the reusable prompt a step sends, and **prompt** for the text written on a step, everywhere: the Prompts editor no longer says "instruction template", "template source" or "Templates and packs", and the step inspector's field is **Prompt template**. The editor and the pack field say in one line what a prompt template, a pack and a partial are. A step's **Inputs** field is now **Step inputs**, and Launch work heads the workflow's own values **Launch inputs**, so the two are no longer both called inputs. `docs/WORKFLOWS.md` explains the same words.
+
+#### auth
+
+- credentials issued from the `client` preset now include `host.telemetry.read`, so the app shows CPU, memory and disk for a machine reached through an SSH profile once that profile's credential is next issued. A read-only profile's `viewer` credential still does not have it (#490).
+- credentials issued from the `owner` preset now include `host.telemetry.read`, so the desktop app's connection to its own daemon can read that machine's resources after the daemon restarts. Rotating an existing credential does not add it, and `operator` and `viewer` credentials still need an explicit grant (#491).
+
+#### cli
+
+- the session factory now opens the experimental Codex app-server driver
+  (`driver: codex-app-server`) on Orrery's own machine, instead of refusing it. It is still
+  experimental and not qualified as a guard (#1165), is never the default, and logs that for
+  every session; on an SSH host (#1166) and on any other host it stays refused (#1154).
+  Every session of the driver is refused, before anything starts or any secret is read, when a
+  `CODEX_EXEC_SERVER_*` variable (such as `CODEX_EXEC_SERVER_URL`) would reach Codex, since Codex
+  would take its executor from it.
+
+#### daemon
+
+- a restricted credential's `runs.list`, `inputs.list`, `claims.list` and store-wide `artifacts.list` are filtered inside the read model before any run's log is read, so they cost the runs the caller can see rather than every run in the store. Rows, totals and paging are unchanged.
+- The plain-language rule judge's budget has a Windows ledger, still off. On Windows the
+  budget and its anchor (`%LOCALAPPDATA%\Orrery\judge-budget-anchors`) would be written only
+  through Orrery's native Windows layer: owner-only directories, a check of each before every
+  reservation, and a flushed file renamed in place. The judge stays unavailable on Windows until
+  that layer is accepted as the budget's durability evidence.
+- The settings form now shows the default of non-secret fields, such as the store
+  folder, timeouts and the workflow and template folders, from an audited table. Fields that
+  may carry credentials still show none.
+
+#### protocol
+
+- 2.35. Each field of `config.get`'s `formSchema` may carry a `presentation` (label,
+  tier, group and help), so every client draws the same settings, and `config.get` takes
+  `flatSchema: false` to leave out the older flat `schema` description, which is now optional in
+  the result. An older client still gets it, and the app falls back to its own copy of the labels
+  against an older daemon.
+
+#### store
+
+- A store lock's holder now refreshes a heartbeat on its owner token, and a writer
+  that times out waiting (`STORE_LOCK_TIMEOUT`) reports in `details.holder` where the holder ran
+  (this host, another container, another machine or another host) and whether its heartbeat was
+  still moving. A silent heartbeat is evidence for a person and never clears a lock. On Linux a
+  holder in another container that shares this host name, or on another machine with the same
+  host name, is no longer judged by a process id that means nothing here: its lock is left in
+  place, as one from another host already was.
+- Windows now carries a store forward to a new store format, as Linux and macOS do. Until now every Windows carryover was refused and the store stayed on its old format. The design (#910) is checked by the new automated power-cut test on NTFS (#947), which replays the carryover's writes to every flush point and to sampled states between flushes (random cuts and torn writes) and found the store intact or correctly refused in each. Restoring a Windows backup is not supported yet. Switching a store to SQLite or back is still refused on Windows.
+
+  What this means on Windows: stores already using the current file-store format (`operator-journals-v4`, the format 0.8.2 writes for new stores) are not converted. The store's format marker decides this, not the last app version that used it. An older store is converted once, after its pre-conversion copy is written to an owner-only backup slot (`format-backups/store-backup-N.zip`). If a conversion is cut short, the next start finishes it when the store still matches the archive; otherwise the store is refused (`INTERRUPTED`) and the archive is kept. What you cannot do yet is restore that archive, either to recover a refused store or to go back to an older release (#1797). Unzipping it by hand gives back the files but not the owner-only access that protects the execution key and private records, so do not use that as a restore.
+
+  Known limitation until #1797: if an older Orrery release refuses a converted Windows store as newer (`NEWER`) and suggests restoring a named backup, do not extract the Windows backup archive. Keep `format-backups/` as it is and open the store with a build that reads its format, this release or later.
+
+### Fixed
+
+#### agents
+
+- under an agent's default permission policy, a hooked Claude Code session no longer waits on a person for Orrery's own memory tools (`memory_search`, `memory_mark`, `memory_propose`): its own permission ask and Orrery's pre-tool hook now allow them where only the policy's default would decide, as the relay already did (a rule that asks about or denies one still decides it, now at the relay too), and the tools are in the model's tool list from the start instead of behind Claude Code's tool search (#1398, #1401; incubating flag `project-memory`).
+
+#### app
+
+- Launch work can launch a workflow again from a fresh review once its earlier
+  guided launch has finished. The earlier launch is released when the daemon confirms its
+  run succeeded, failed or was cancelled, instead of refusing every later launch of that
+  workflow until it was restored and abandoned by hand. A launch whose run may still be
+  running, or whose end cannot be confirmed, is kept and refused as before, and a review
+  that was already launched is refused rather than launched twice.
+- On Windows, project setup no longer refuses every folder on a secondary data drive because of the drive root's stock "Authenticated Users: Modify" permission, and a refused folder now says which folder failed and why instead of "could not verify the selected directories" (#1217).
+- On Linux, Orrery's window no longer freezes while the system keyring's unlock prompt
+  is open. The run-intent journal now asks the keyring without blocking, and still refuses
+  exactly as before when the prompt is cancelled: nothing is written without the keyring's key.
+- An agent card names Codex or Claude Code installed on a managed server instead of
+  calling it a custom command. Its command is that server's own Node, so the card now reads Node's
+  first argument, and only to recognise an ACP adapter package's entry point.
+- On Linux, Orrery's window no longer freezes while the system keyring's unlock prompt
+  is open during a remote profile credential import or a connect that signs in. Profile
+  credentials now ask the keyring without blocking, and still refuse exactly as before when the
+  prompt is cancelled: nothing is written without the keyring's key. Credentials saved by 0.8.x
+  stay readable.
+- The Linux `.deb` installs its icon in every standard size, so GNOME shows the Orrery icon instead of a generic gear in the app grid, dock and Alt+Tab.
+- Runs keeps a usable height for the run tree and the Event timeline at high display scaling or in a short window, and scrolls the surface as a whole instead of collapsing the timeline to no rows.
+- In a narrow window at high scaling, Runs no longer draws its empty state under the status bar, the status bar cuts long text with an ellipsis (the full text is in its tooltip), and the run tree keeps its duration column.
+- On Windows the title bar keeps its content clear of the minimize, maximize and close buttons at any scaling, and the window has a minimum size (560×380) at which every surface still lays out.
+- Config keeps a withheld field's name and its "Value withheld" note on separate lines instead of running them together.
+- Launch work on Runs scrolls in its own pane again, so the permission review and **Launch** can be reached in a window shorter than the page.
+- an SSH profile has a **Sign in as** choice: Client (the default, as before), Owner, or Read only. Choose Owner for your own server, for example during **Add a machine**, so the Agents and Settings surfaces work; changing the choice replaces the credential on the next connect. The Agents surface says plainly when a sign-in cannot read agents instead of showing `AUTH_FORBIDDEN`.
+- **Import credential…** is disabled on the SSH profile the app is connected to, with the same "Connect to another daemon first" reason as Edit and Remove, and an import the profile would refuse is now refused before the file picker opens instead of silently after a file is picked.
+
+#### cli
+
+- `orrery validate` with no file arguments now checks agent selectors and node capabilities against the config's agents, as `serve` does at start, so a pass means the daemon will start with those workflows. With file arguments it still checks each file against its own selectors and says so. The starter server config names the roles the release workflows need.
+
+#### cli, daemon
+
+- A managed server set up on 0.8 keeps its shipped workflows and templates
+  after it updates itself to 0.9: `${ORCA_RELEASE}` in a config's `workflows:` and `templates:` <!-- rename-keep: the 0.8 config placeholder -->
+  is read as `${ORRERY_RELEASE}`, with a deprecation warning, until 0.10 (#1824).
+
+#### core
+
+- Mermaid exports (`orrery graph`, `orrery validate --mermaid` and the plan graph) write
+  node names, edge labels, conditions and decision keys as quoted text, so quotes, `|`, `#`,
+  brackets, markup and line breaks in them show as typed instead of breaking the diagram. A
+  node id Mermaid reads as syntax, such as `end`, is given a stand-in id, and a title that is
+  not plain text is quoted.
+- The plan graph's Mermaid export gives every plan item, decision and external
+  dependency its own node id. Two ids that differ only in punctuation, such as `wi_a-b` and
+  `wi_a.b`, no longer merge into one node, and an id Mermaid reads as syntax gets a stand-in.
+
+#### daemon
+
+- a delegated step no longer fails when the remote daemon's admission catalog is briefly busy with another parent's admission (`STORE_LOCK_TIMEOUT`); the step sends the same admission again, which can only admit the one run.
+- cancelling a delegated step right after its remote run was admitted now cancels that run. The remote may refuse the first cancel while it is still starting the run (`RUN_LEASED_ELSEWHERE`); the delegating daemon now sends it again instead of leaving the remote run waiting.
+- an HTTP refusal or a host-resource reply built from a thrown non-`Error` value now names only the kind of value and never echoes its text. Step and event errors are unchanged. The `minimatch` security override now requires 11.0.10 (GHSA-3924-r96c-gp9w).
+
+#### delegation
+
+- enrolling a remote now issues its credential for the workflows of agents
+  that reach it through a `pool:` as well as those that name it as their `profile:`, so a
+  machine that only serves a pool can be enrolled (#1237, #1233).
+
+#### desktop
+
+- on Windows, first-run setup interrupted by a restart is now recognized after the restart, so the app offers to end the previous session. The fence named the boot by Windows' boot environment GUID, which stays the same across a restart; it now names it by Windows' boot counter and machine id, read natively. Found by the new Windows 11 restart check (#1768).
+
+#### engine
+
+- cancelling a run in the moment it parks at a gate no longer leaves it parked; the cancel was answered as done and the run waited at its gate. The run now ends cancelled.
+
+#### integrations, protocol
+
+- The JEV endpoint (construction and restoration) and the
+  daemon's WebSocket URL drop trailing `/` characters with a single linear pass instead of a
+  regular expression whose time grew with the square of a long run of slashes. Endpoints
+  resolve exactly as before.
+
+#### security
+
+- code scanning findings fixed in code: slug and profile-id trimming and the typed sidecar's duplicate-key check no longer use regexes that can backtrack, keychain slot ids are drawn without modulo bias, host configuration edits refuse prototype keys at every step, and the Linux server bundle build no longer uses a dependency cache.
+
+#### store
+
+- on Windows, a store lock left behind by a power cut or crash is now cleared on the next start when it provably belongs to an earlier start of the same machine (Windows' boot counter and machine id, read natively), as on Linux since #1197. Before, it stayed held and every start timed out until the lock was removed by hand. Found by the new Windows power-cut test (#947).
+- on Windows, a power cut while the format carryover was writing its backup archive no longer leaves the store refused as "interrupted". A partly written archive (one whose entries fail their checksums) was never complete, so the format was never changed. The next start keeps that archive, takes a fresh backup in the other slot and finishes the carryover. Found by the Windows power-cut test (#947).
+
 ## 0.8.2 - 2026-12-01
 
 ### Store format
