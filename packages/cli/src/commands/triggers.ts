@@ -11,8 +11,9 @@
  *   triggers unenroll <bindingId>
  *
  * Run on the daemon's machine by the owner, like `orrery auth issue` and `orrery remote enroll`:
- * it writes the workspace's bindings file beside the config (FileFeedbackBindingStore), which
- * the daemon re-reads. Every subcommand refuses while the flag is off.
+ * it writes the workspace's bindings file beside the config (FileFeedbackBindingStore) and the
+ * binding's restricted trigger principal into the credentials file, both of which the daemon
+ * re-reads. Every subcommand refuses while the flag is off.
  *
  * Command vectors are JSON arrays of strings (`--verify '["pnpm","test"]'`), never a shell line
  * split by a guess.
@@ -24,9 +25,11 @@ import {
   unenrollFeedbackBinding,
   type FeedbackProfileCheck,
   type FeedbackProviderDirectory,
+  type FeedbackTriggerPrincipals,
 } from "@orrery/engine";
+import { issueTriggerPrincipal, openAuthDirectory, revokeTriggerPrincipal } from "@orrery/daemon";
 import { FileFeedbackBindingStore, workspaceIdentity, type FeedbackBindingStore } from "@orrery/store";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { loadConfig } from "../bootstrap.js";
 import type { CommandContext } from "./index.js";
 
@@ -51,6 +54,17 @@ export interface TriggersCommandDeps {
   directory(input: { config: unknown; configDir: string; sourceSecret: string }): Promise<FeedbackProviderDirectory>;
   checkProfile(input: { config: unknown; configDir: string }): FeedbackProfileCheck;
   store?(configDir: string): FeedbackBindingStore;
+  /** The workspace's credential store by default (`auth/` beside the config). */
+  principals?(configDir: string): FeedbackTriggerPrincipals;
+}
+
+/** Trigger principals in the workspace's own credentials file, which the daemon re-reads. */
+export function workspaceTriggerPrincipals(configDir: string): FeedbackTriggerPrincipals {
+  const { credentials } = openAuthDirectory(join(configDir, "auth"));
+  return {
+    issue: (binding) => issueTriggerPrincipal(credentials, binding),
+    revoke: (principal) => revokeTriggerPrincipal(credentials, principal),
+  };
 }
 
 /** Not wired yet: the GitHub read client and the profile check are later slices of #1852. */
@@ -108,6 +122,7 @@ export async function triggersCommand(
   const [sub, ...args] = ctx.positionals;
   const { config, configDir } = await loadConfig(ctx.cwd, ctx.configPath);
   const store = deps.store?.(configDir) ?? FileFeedbackBindingStore.forConfigDir(configDir);
+  const principals = () => deps.principals?.(configDir) ?? workspaceTriggerPrincipals(configDir);
   const oneId = () => {
     if (args.length !== 1) throw new OrreryError("CONFIG_INVALID", `triggers ${sub} takes one binding id`);
     return args[0]!;
@@ -149,6 +164,7 @@ export async function triggersCommand(
           store,
           directory: await deps.directory({ config, configDir, sourceSecret }),
           checkProfile: deps.checkProfile({ config, configDir }),
+          principals: principals(),
         },
       );
       if (ctx.flags.json) ctx.out(JSON.stringify(binding, null, 2));
@@ -173,8 +189,8 @@ export async function triggersCommand(
       return 0;
     }
     case "unenroll": {
-      const binding = await unenrollFeedbackBinding(store, oneId());
-      ctx.out(`Unenrolled ${binding.bindingId} (${binding.repositoryName}).`);
+      const binding = await unenrollFeedbackBinding(store, principals(), oneId());
+      ctx.out(`Unenrolled ${binding.bindingId} (${binding.repositoryName}); its trigger principal is revoked.`);
       return 0;
     }
     default:

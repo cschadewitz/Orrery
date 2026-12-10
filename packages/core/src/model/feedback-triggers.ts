@@ -405,6 +405,12 @@ export const FeedbackBindingSchema = z
     limits: FeedbackLimitsSchema.default(() => ({ ...FEEDBACK_LIMIT_DEFAULTS })),
     /** Set once the baseline is complete; a binding cannot be enabled without it. */
     baseline: z.strictObject({ maxPrNumber: Count, completedAt: Timestamp }).optional(),
+    /**
+     * The restricted trigger principal enrollment issued for this binding: its name and the
+     * credential that holds its grants. Admission runs as it only while that credential is
+     * current, so revoking it fails admission closed. Absent: nothing is admitted.
+     */
+    principal: z.strictObject({ id: Id, credentialId: Id }).optional(),
   })
   .superRefine((binding, ctx) => {
     const issue = (message: string, path: string) => ctx.addIssue({ code: "custom", message, path: [path] });

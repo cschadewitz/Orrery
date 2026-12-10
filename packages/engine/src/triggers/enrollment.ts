@@ -9,8 +9,9 @@
  * provider answers for under a different spelling than the one typed (a renamed repository or
  * user the provider redirects to) is refused, so the owner enrolls what they meant.
  *
- * The new binding is `enrolling`. It is enabled only once the daemon has taken its baseline, so
- * nothing that exists at enrollment is ever dispatched.
+ * Enrollment also issues the binding's restricted trigger principal and records it in the
+ * binding. The new binding is `enrolling`. It is enabled only once the daemon has taken its
+ * baseline, so nothing that exists at enrollment is ever dispatched.
  *
  * The provider is reached through `FeedbackProviderDirectory`, so this module needs no client of
  * its own and tests run without a network.
@@ -63,10 +64,23 @@ export interface FeedbackEnrollmentRequest {
   optOutLabel?: string;
 }
 
+/**
+ * Issues and revokes a binding's restricted trigger principal (the daemon's credential store;
+ * see `issueTriggerPrincipal` in @orrery/daemon).
+ */
+export interface FeedbackTriggerPrincipals {
+  issue(binding: Pick<FeedbackBinding, "bindingId" | "workflowId" | "repositoryName">): Promise<{
+    id: string;
+    credentialId: string;
+  }>;
+  revoke(principal: { credentialId: string }): Promise<unknown>;
+}
+
 export interface FeedbackEnrollmentDeps {
   store: FeedbackBindingStore;
   directory: FeedbackProviderDirectory;
   checkProfile: FeedbackProfileCheck;
+  principals: FeedbackTriggerPrincipals;
   /** A new binding id; `newFeedbackBindingId` by default. */
   newId?: () => string;
 }
@@ -124,9 +138,10 @@ export async function enrollFeedbackRepository(
     verify: request.verify,
   });
 
-  const binding = FeedbackBindingSchema.parse({
+  const bindingId = (deps.newId ?? newFeedbackBindingId)();
+  const draft = {
     v: FEEDBACK_RECORD_VERSION,
-    bindingId: (deps.newId ?? newFeedbackBindingId)(),
+    bindingId,
     revision: 1,
     provider: "github",
     repositoryId: repository.id,
@@ -145,8 +160,22 @@ export async function enrollFeedbackRepository(
     ...(request.protectedBranches?.length ? { protectedBranches: request.protectedBranches } : {}),
     ...(request.protectedPaths?.length ? { protectedPaths: request.protectedPaths } : {}),
     ...(optOutLabelId !== undefined ? { optOutLabelId } : {}),
+  };
+  // Refuse a malformed binding before a credential exists for it.
+  FeedbackBindingSchema.parse(draft);
+  // The principal exists before the binding names it; a binding that could not be stored takes
+  // its principal with it, so no credential outlives a failed enrollment.
+  const principal = await deps.principals.issue({
+    bindingId,
+    workflowId: request.workflowId,
+    repositoryName: repository.fullName,
   });
-  return deps.store.create(binding);
+  try {
+    return await deps.store.create(FeedbackBindingSchema.parse({ ...draft, principal }));
+  } catch (error) {
+    await deps.principals.revoke(principal);
+    throw error;
+  }
 }
 
 /** Suspension reasons only a re-verified profile clears (`orrery triggers enroll --update`). */
@@ -180,9 +209,14 @@ export async function setFeedbackBindingEnabled(
   });
 }
 
-/** Remove a binding. An enabled binding is disabled first, so nothing is removed mid-dispatch. */
+/**
+ * Remove a binding, then revoke its trigger principal. An enabled binding must be disabled
+ * first, so nothing is removed mid-dispatch. The binding goes first: once it is gone nothing
+ * admits as its principal, whether or not the revocation that follows succeeds.
+ */
 export async function unenrollFeedbackBinding(
   store: FeedbackBindingStore,
+  principals: Pick<FeedbackTriggerPrincipals, "revoke">,
   bindingId: string,
 ): Promise<FeedbackBinding> {
   const current = await store.get(bindingId);
@@ -190,5 +224,6 @@ export async function unenrollFeedbackBinding(
   if (current.state === "enabled")
     throw refuse(`${bindingId} is enabled; disable it first (orrery triggers disable ${bindingId})`);
   await store.remove(bindingId, current.revision);
+  if (current.principal) await principals.revoke(current.principal);
   return current;
 }

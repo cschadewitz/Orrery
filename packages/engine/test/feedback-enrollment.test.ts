@@ -49,11 +49,30 @@ const request: FeedbackEnrollmentRequest = {
   verify: [["pnpm", "test"]],
 };
 
+/** A credential store stand-in that records what was issued and revoked. */
+function principals() {
+  const issued: string[] = [];
+  const revoked: string[] = [];
+  return {
+    issued,
+    revoked,
+    issue: async (binding: { bindingId: string }) => {
+      issued.push(binding.bindingId);
+      return { id: `feedback-trigger.${binding.bindingId}`, credentialId: `cred${issued.length}` };
+    },
+    revoke: async (principal: { credentialId: string }) => {
+      revoked.push(principal.credentialId);
+      return true;
+    },
+  };
+}
+
 function deps(store = new InMemoryFeedbackBindingStore(), dir = directory()) {
   return {
     store,
     directory: dir,
     checkProfile: async () => ({ profileDigest: digest("d") }),
+    principals: principals(),
     newId: () => "fb-0000000000000001",
   };
 }
@@ -80,6 +99,7 @@ describe("enrollFeedbackRepository", () => {
       optOutLabelId: 3001,
       prepare: ["pnpm", "install", "--offline"],
       protectedBranches: ["main", "release/*"],
+      principal: { id: "feedback-trigger.fb-0000000000000001", credentialId: "cred1" },
     });
     expect(binding.baseline).toBeUndefined();
     expect(await store.get(binding.bindingId)).toEqual(binding);
@@ -117,13 +137,23 @@ describe("enrollFeedbackRepository", () => {
     ).rejects.toThrow(/already enrolled as fb-0000000000000001/);
   });
 
-  it("stores nothing when the profile check or the provider refuses", async () => {
+  it("stores nothing and issues no principal when the profile check or the provider refuses", async () => {
     const store = new InMemoryFeedbackBindingStore();
     const refused = { ...deps(store), checkProfile: () => Promise.reject(new Error("profile refused")) };
     await expect(enrollFeedbackRepository(request, refused)).rejects.toThrow("profile refused");
     const offline = deps(store, directory({ tokenAccount: () => Promise.reject(new Error("401")) }));
     await expect(enrollFeedbackRepository(request, offline)).rejects.toThrow("401");
     expect(await store.list()).toEqual([]);
+    expect([...refused.principals.issued, ...offline.principals.issued]).toEqual([]);
+  });
+
+  it("revokes the principal it issued when the binding cannot be stored", async () => {
+    const store = new InMemoryFeedbackBindingStore();
+    const failing = deps(store);
+    failing.store.create = () => Promise.reject(new Error("disk full"));
+    await expect(enrollFeedbackRepository(request, failing)).rejects.toThrow("disk full");
+    expect(failing.principals.issued).toEqual(["fb-0000000000000001"]);
+    expect(failing.principals.revoked).toEqual(["cred1"]);
   });
 });
 
@@ -167,12 +197,15 @@ describe("enable, disable and unenroll", () => {
     expect(enabled.reason).toBeUndefined();
   });
 
-  it("unenrolls only a binding that is not enabled", async () => {
+  it("unenrolls only a binding that is not enabled, and revokes its principal", async () => {
     const { store, id } = await enrolled();
-    await expect(unenrollFeedbackBinding(store, id)).rejects.toThrow(/disable it first/);
+    const p = principals();
+    await expect(unenrollFeedbackBinding(store, p, id)).rejects.toThrow(/disable it first/);
+    expect(p.revoked).toEqual([]);
     await setFeedbackBindingEnabled(store, id, false);
-    await unenrollFeedbackBinding(store, id);
+    await unenrollFeedbackBinding(store, p, id);
     expect(await store.list()).toEqual([]);
-    await expect(unenrollFeedbackBinding(store, id)).rejects.toThrow(/no feedback binding/);
+    expect(p.revoked).toEqual(["cred1"]);
+    await expect(unenrollFeedbackBinding(store, p, id)).rejects.toThrow(/no feedback binding/);
   });
 });

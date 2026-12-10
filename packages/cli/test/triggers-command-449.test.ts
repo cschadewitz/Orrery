@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FileFeedbackBindingStore } from "@orrery/store";
+import { openAuthDirectory } from "@orrery/daemon";
 import {
   DEFAULT_TRIGGERS_DEPS,
   parseArgv,
@@ -90,6 +91,10 @@ describe("orrery triggers", () => {
       profileDigest: digest,
     });
     expect(out.join("\n")).toMatch(/nothing is dispatched until the daemon has taken/);
+    // Its trigger principal is in the workspace's credentials file, which the daemon re-reads.
+    const credential = openAuthDirectory(join(dir, "auth")).credentials.list()[0]!;
+    expect(binding!.principal).toEqual({ id: `feedback-trigger.${binding!.bindingId}`, credentialId: credential.id });
+    expect(credential.scope).toEqual({ workflows: ["address-feedback"], runs: "owned" });
     out = [];
     expect(await run(["list"])).toBe(0);
     expect(out[0]).toContain(`${binding!.bindingId}  acme/widgets (#7001)  enrolling`);
@@ -132,6 +137,7 @@ describe("orrery triggers", () => {
     await run(["disable", id]);
     expect(await run(["unenroll", id])).toBe(0);
     expect(await store.list()).toEqual([]);
+    expect(openAuthDirectory(join(dir, "auth")).credentials.list()[0]!.revokedAt).toBeDefined();
   });
 
   it("says plainly that this build cannot reach GitHub yet", async () => {
