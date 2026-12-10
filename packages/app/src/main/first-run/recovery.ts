@@ -267,7 +267,10 @@ export async function bindQuiescentConfiguration(
 ) {
   const snapshot = inspectFirstRunOwnership(path, true, true);
   const latest = snapshot.latest;
-  if (!latest || latest.texts["recovery-request.json"] || snapshot.configHash !== savedHash) return refuse();
+  // A pending same-boot request still needs its reconciliation; one already resolved (`recovery.json`, settled) is a
+  // clean quit like any other settled attempt and binds below (#1839).
+  if (!latest || (latest.texts["recovery-request.json"] && !latest.settled) || snapshot.configHash !== savedHash)
+    return refuse();
   if (latest.settled) return bindSettledConfiguration(path, snapshot, expectedHash, savedHash, assertCurrent);
   const claim = JSON.parse(latest.texts["claim.json"]!) as { version: number; configHash: string; store: unknown };
   if (claim.version !== 2) return refuse();
@@ -301,7 +304,7 @@ export async function bindQuiescentConfiguration(
     // Idempotently publish a receipt after a prior successful journal append was interrupted.
     if (snapshot.effectiveHash === savedHash) return;
     if (snapshot.effectiveHash !== expectedHash || latest.settled) return refuse();
-    const count = Object.keys(latest.texts).filter((name) => name.startsWith("config-rebind-")).length;
+    const count = Object.keys(latest.texts).filter((name) => /^config-rebind-[0-9]{6}\.json$/.test(name)).length;
     if (count >= 32) return refuse();
     write(
       join(latest.attempt.path, `config-rebind-${String(count + 1).padStart(6, "0")}.json`),

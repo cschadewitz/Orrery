@@ -1,6 +1,6 @@
 /** Real temporary directory/Git setup tests with synthetic native connection candidates. No daemon or provider runs. */
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { chmod, mkdtemp, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -887,7 +887,17 @@ it("binds a config edited by hand after a clean quit, then reopens it with exact
   expect(Object.keys(latest.texts)).toContain("config-rebind-settled-000001.json");
   expect(latest.texts["config-rebind-settled-000001.json"]).toContain("reviewed-quiescent-config-after-settlement");
   expect((await new FirstRunSetup(f.deps).status()).state).toBe("prepared");
-  // The next attempt claims exactly the reviewed bytes; another hand edit is unbound again.
+  // Another hand edit before reopening is unbound again, and binds as the next record in the chain.
+  await writeFile(path, (await readFile(path, "utf8")) + "# edited again\n");
+  const again = new FirstRunSetup(f.deps);
+  expect(await again.status()).toMatchObject({ state: "selection-required", reason: UNBOUND_CONFIGURATION });
+  const second = await again.reviewConfiguration(f.assertCurrent);
+  if (second.state !== "configuration-review") throw new Error("Expected config review");
+  expect(await again.bindConfiguration(second.review.id, f.assertCurrent)).toMatchObject({ state: "prepared" });
+  expect(Object.keys(inspectFirstRunOwnership(f.workspace, true).latest!.texts)).toContain(
+    "config-rebind-settled-000002.json",
+  );
+  // The next attempt claims exactly the reviewed bytes.
   expect(() => reserveFirstRunOwnership(f.workspace)).not.toThrow();
   expect(f.prepareConnection).not.toHaveBeenCalled();
 });
@@ -926,6 +936,41 @@ it("refuses a settled-attempt binding that skips, reorders or forges the chain (
   await rm(join(attempt, "config-rebind-settled-000001.json"));
   // A gap in the numbering.
   await writeFile(join(attempt, "config-rebind-settled-000002.json"), record(effective, hash("saved")));
+  expect(() => inspectFirstRunOwnership(f.workspace, true, true)).toThrow(FirstRunOwnershipRefusal);
+  await rm(join(attempt, "config-rebind-settled-000002.json"));
+  // Another reservation's record.
+  const forged = JSON.parse(record(effective, hash("saved"))) as Record<string, unknown>;
+  await writeFile(
+    join(attempt, "config-rebind-settled-000001.json"),
+    JSON.stringify({ ...forged, reservationId: randomUUID() }) + "\n",
+  );
+  expect(() => inspectFirstRunOwnership(f.workspace, true, true)).toThrow(FirstRunOwnershipRefusal);
+  await rm(join(attempt, "config-rebind-settled-000001.json"));
+  // An unknown authority.
+  await writeFile(
+    join(attempt, "config-rebind-settled-000001.json"),
+    JSON.stringify({ ...forged, authority: "reviewed-config-read" }) + "\n",
+  );
+  expect(() => inspectFirstRunOwnership(f.workspace, true, true)).toThrow(FirstRunOwnershipRefusal);
+});
+it("refuses a settled-attempt binding record on an attempt that has not settled (#1839)", async () => {
+  const f = await rig();
+  await f.prepare();
+  const { reserveFirstRunOwnership, inspectFirstRunOwnership, hash } =
+    await import("../src/main/first-run/ownership.js");
+  reserveFirstRunOwnership(f.workspace);
+  const latest = inspectFirstRunOwnership(f.workspace, true).latest!;
+  expect(latest.settled).toBe(false);
+  await writeFile(
+    join(f.workspace, ".orrery-first-run-ownership", "000001", "config-rebind-settled-000001.json"),
+    JSON.stringify({
+      version: 1,
+      reservationId: latest.reservationId,
+      previousHash: inspectFirstRunOwnership(f.workspace, true).effectiveHash,
+      savedHash: hash("saved"),
+      authority: "reviewed-quiescent-config-after-settlement",
+    }) + "\n",
+  );
   expect(() => inspectFirstRunOwnership(f.workspace, true, true)).toThrow(FirstRunOwnershipRefusal);
 });
 it("explicitly binds Save-before-Bind after app recreation, without a live daemon or replay", async () => {

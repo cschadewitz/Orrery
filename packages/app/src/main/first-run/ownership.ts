@@ -695,7 +695,7 @@ export function reserveFirstRunOwnership(path: string): FirstRunOwnership {
         )
           return refuse();
         digest.parse(savedHash);
-        const count = [...texts.keys()].filter((name) => name.startsWith("config-rebind-")).length;
+        const count = [...texts.keys()].filter((name) => /^config-rebind-[0-9]{6}\.json$/.test(name)).length;
         if (count >= 32) return refuse();
         put(`config-rebind-${String(count + 1).padStart(6, "0")}.json`, {
           reservationId,
