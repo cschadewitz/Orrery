@@ -1846,12 +1846,37 @@ runs `validateUiSpec` on it before using it.
 
 | Module | What it holds |
 | --- | --- |
-| [`agent-ui-limits.ts`](src/agent-ui-limits.ts) | `UI_SPEC_VERSION` (1.0), `UI_LIMITS` (64 KiB, 200 nodes, depth 8, 16 bindings and the rest), the text rules (`uiTextProblem`: NFC, trimmed, no control, bidirectional, zero-width or private-use characters) and `uiInertText` for drawing a string the rules were never applied to |
-| [`agent-ui-catalog.ts`](src/agent-ui-catalog.ts) | `UI_COMPONENTS`: ten kinds, each with strict props, whether it takes children and the data shapes it draws. `UI_DATA_SOURCES`: twelve sources, each naming the read method and permission it goes through, strict params, and an allowlist of fields with their types |
+| [`agent-ui-limits.ts`](src/agent-ui-limits.ts) | `UI_SPEC_VERSION` (1.1), `UI_LIMITS` (64 KiB, 200 nodes, depth 8, 16 bindings and the rest), the windows a count over time may cover with the bucket each is cut into (`UI_TIME_BUCKETS`), the text rules (`uiTextProblem`: NFC, trimmed, no control, bidirectional, zero-width or private-use characters) and `uiInertText` for drawing a string the rules were never applied to |
+| [`agent-ui-catalog.ts`](src/agent-ui-catalog.ts) | `UI_COMPONENTS`: thirteen kinds (ten of spec 1.0, three of 1.1), each with strict props, whether it takes children and the data shapes it draws. `UI_DATA_SOURCES`: sixteen sources (twelve of 1.0, four of 1.1), each naming the read method and permission it goes through, strict params, and an allowlist of fields with their types |
 | [`agent-ui-spec.ts`](src/agent-ui-spec.ts) | `UiViewSpecSchema` and `validateUiSpec(input, options?)`, which is pure, never throws, and answers `{ ok: true, spec, warnings }` or `{ ok: false, issues }`, each issue `{ path, code, message }` with a code from `UI_SPEC_ISSUE_CODES` |
 | [`agent-ui-data.ts`](src/agent-ui-data.ts) | the shapes a binding's data arrives in (`rows`, `record`, `groups`) and the four states it can be in (`ok`, `forbidden`, `not-found`, `unavailable`), and the params and result of `ui.data.query` |
 | [`agent-ui.ts`](src/agent-ui.ts) | the methods below |
 | [`fixtures/agent-ui-v1/`](fixtures/agent-ui-v1/manifest.json) | valid, invalid, limit and newer-minor specs with the issue codes each must answer, and canned data results; a second implementation of the validator or a renderer is tested against these |
+
+**Spec 1.1** (#1976) added the kinds `timeline`, `workflow-graph` and `dependency-graph` and
+the sources `runs.countByTime`, `plan.dependencies`, `workflow.nodes` and `workflow.edges`,
+each marked `since: 1` in its catalog entry and listed in `UI_SPEC_MINORS`. A spec may use one
+only when it says `spec.minor` 1: a spec that says 1.0 and names one is refused with
+`spec-version`, so the minor a stored spec states is always true and a 1.0 reader meets a 1.1
+kind only in a spec that told it to expect one. Nothing else about a spec changed.
+
+- `runs.countByTime` answers one row a bucket: `start`, `end`, `total` and a count for each of
+  the eight statuses. Its `window` is `P1D` (24 buckets of an hour), `P7D` or `P30D` (buckets
+  of a day), ending at the end of the daemon's current clock hour; `by` is `created` (the
+  default) or `finished`. A spec never chooses a bucket width, an axis or an instant. A bucket
+  is counted in full or not answered: past the scan bound the answer is `truncated` and holds
+  only the buckets that are whole.
+- `workflow.nodes` and `workflow.edges` answer the top-level graph of one workflow as written
+  on disk: a node's id, type and name, an edge's two ends. Never a node's configuration (a
+  prompt, a question, vars), an edge's condition or label, or a nested graph.
+- `plan.dependencies` answers one plan's dependencies as edges: both work items, what kind of
+  target it is, the type, the stored status and the scheduler's live state. No rationale, no
+  resolution, no decision or external key.
+- A `timeline` draws a binding with time buckets; a `workflow-graph` takes a `nodes` and an
+  `edges` binding of one workflow and optionally a `run.steps` binding to overlay; a
+  `dependency-graph` takes `plan.items` and `plan.dependencies` of one plan. The validator
+  checks each slot by the fields it needs (`UI_NEEDED_FIELDS`). A view holds at most four
+  graphs.
 
 A spec's `spec.major` must be 1. A reader given a higher `spec.minor` may pass
 `{ newerMinor: "placeholder" }`: a well-formed node of a kind it does not know becomes a

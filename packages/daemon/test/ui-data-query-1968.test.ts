@@ -97,12 +97,15 @@ describe("the registry of resolvers", () => {
       [
         "agents.list",
         "claims.list",
+        // Spec 1.1 (#1976): a plan's dependencies and one workflow's graph.
+        "dependencies.list",
         "inputs.list",
         "items.list",
         "plans.list",
         "runs.get",
         "runs.list",
         "schedule.get",
+        "workflows.get",
         "workflows.list",
       ].sort(),
     );

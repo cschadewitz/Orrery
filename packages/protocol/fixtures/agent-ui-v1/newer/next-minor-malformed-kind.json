@@ -1,7 +1,7 @@
 {
   "spec": {
     "major": 1,
-    "minor": 1
+    "minor": 2
   },
   "title": "Runs",
   "data": {
@@ -26,8 +26,12 @@
             "field": "status",
             "label": "Status"
           }
-        ],
-        "style": "x"
+        ]
+      },
+      {
+        "id": "x",
+        "kind": "<script>",
+        "children": []
       }
     ]
   }

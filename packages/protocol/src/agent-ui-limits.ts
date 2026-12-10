@@ -9,8 +9,12 @@
  */
 import { z } from "zod";
 
-/** The spec version this build reads and writes. A reader refuses any other `major`. */
-export const UI_SPEC_VERSION = { major: 1, minor: 0 } as const;
+/**
+ * The spec version this build reads and writes. A reader refuses any other `major`. Minor 1
+ * (#1976) added the time buckets and the two embedded graphs; `UI_SPEC_MINORS` says what each
+ * minor added.
+ */
+export const UI_SPEC_VERSION = { major: 1, minor: 1 } as const;
 
 export const UI_LIMITS = {
   /** A spec as canonical JSON (sorted keys, no whitespace), in UTF-8 bytes. */
@@ -37,6 +41,10 @@ export const UI_LIMITS = {
   gridNesting: 2,
   /** `note` components in a view. */
   notes: 6,
+  /** Spec 1.1: `workflow-graph` and `dependency-graph` components in a view. */
+  graphs: 4,
+  /** Spec 1.1: buckets a `runs.countByTime` binding answers, and bars a `timeline` draws. */
+  timeBuckets: 30,
   noteChars: 600,
   /** Lines of one note. */
   noteLines: 8,
@@ -168,6 +176,27 @@ export const UI_WINDOW_MS: Readonly<Record<UiWindow, number>> = {
   P7D: 7 * 86_400_000,
   P30D: 30 * 86_400_000,
 };
+
+/**
+ * Spec 1.1 (#1976): the windows a count over time may cover, and the bucket each is cut into.
+ * A day is counted by the hour, a week and thirty days by the day. The pairs are fixed here, so
+ * a spec chooses a window and never a bucket width, an axis or an instant, and no window makes
+ * more than `UI_LIMITS.timeBuckets` buckets.
+ */
+export const UI_TIME_WINDOWS = ["P1D", "P7D", "P30D"] as const satisfies readonly UiWindow[];
+export const UiTimeWindowSchema = z.enum(UI_TIME_WINDOWS);
+export type UiTimeWindow = z.infer<typeof UiTimeWindowSchema>;
+
+export const UI_TIME_BUCKETS: Readonly<Record<UiTimeWindow, { bucketMs: number; buckets: number }>> = {
+  P1D: { bucketMs: 3_600_000, buckets: 24 },
+  P7D: { bucketMs: 86_400_000, buckets: 7 },
+  P30D: { bucketMs: 86_400_000, buckets: 30 },
+};
+
+/** Spec 1.1: which instant of a run a count over time buckets it by. */
+export const UI_TIME_FIELDS = ["created", "finished"] as const;
+export const UiTimeFieldSchema = z.enum(UI_TIME_FIELDS);
+export type UiTimeField = z.infer<typeof UiTimeFieldSchema>;
 
 /**
  * `value` as canonical JSON: object keys sorted, no white space. What a spec's size is measured

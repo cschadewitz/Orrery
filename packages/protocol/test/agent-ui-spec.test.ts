@@ -7,6 +7,7 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  UI_COMPONENTS,
   UI_COUNT_FIELD,
   UI_DATA_SOURCES,
   UI_EXAMPLE_SPEC,
@@ -112,9 +113,7 @@ describe("the agent-ui-v1 fixtures", () => {
       for (const { node } of uiNodes(spec)) kinds.add(node.kind);
       for (const binding of Object.values(spec.data)) sources.add(binding.source);
     }
-    expect([...kinds].sort()).toEqual(
-      ["bar-list", "grid", "key-value", "list", "note", "section", "stack", "stat", "status-counts", "table"].sort(),
-    );
+    expect([...kinds].sort()).toEqual(Object.keys(UI_COMPONENTS).sort());
     expect([...sources].sort()).toEqual(Object.keys(UI_DATA_SOURCES).sort());
   });
 
@@ -229,7 +228,7 @@ describe("a spec from a newer minor", () => {
 
   it("never accepts a $placeholder a spec wrote itself, in either mode", () => {
     const spec = read("valid/minimal.json") as Record<string, unknown>;
-    for (const minor of [0, 1]) {
+    for (const minor of [0, 1, 2]) {
       const forged = {
         ...spec,
         spec: { major: 1, minor },

@@ -1,7 +1,7 @@
 {
   "spec": {
     "major": 1,
-    "minor": 1
+    "minor": 2
   },
   "title": "Runs",
   "data": {
@@ -9,7 +9,7 @@
       "source": "runs.list"
     },
     "trend": {
-      "source": "runs.countByTime",
+      "source": "runs.durationByWorkflow",
       "params": {
         "bucket": "PT1H"
       }
@@ -36,7 +36,7 @@
       },
       {
         "id": "trend",
-        "kind": "timeline",
+        "kind": "heatmap",
         "data": "trend",
         "buckets": 24,
         "children": [

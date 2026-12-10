@@ -1,0 +1,144 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 0
+  },
+  "title": "Release train",
+  "summary": "Runs over the last week, the release workflow and the plan's dependencies.",
+  "data": {
+    "week": {
+      "source": "runs.countByTime",
+      "params": {
+        "window": "P7D"
+      }
+    },
+    "finishedToday": {
+      "source": "runs.countByTime",
+      "params": {
+        "window": "P1D",
+        "by": "finished",
+        "workflowId": "ai-sdlc"
+      }
+    },
+    "nodes": {
+      "source": "workflow.nodes",
+      "params": {
+        "workflowId": "ai-sdlc"
+      }
+    },
+    "edges": {
+      "source": "workflow.edges",
+      "params": {
+        "workflowId": "ai-sdlc"
+      }
+    },
+    "steps": {
+      "source": "run.steps",
+      "params": {
+        "runId": "run_01JF2Q8ZK4M7N9P3R5T7V9X001"
+      }
+    },
+    "items": {
+      "source": "plan.items",
+      "params": {
+        "planId": "sso"
+      },
+      "limit": 100
+    },
+    "deps": {
+      "source": "plan.dependencies",
+      "params": {
+        "planId": "sso",
+        "status": ["open", "failed"]
+      }
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "over-time",
+        "kind": "section",
+        "title": "Runs over time",
+        "children": [
+          {
+            "id": "week-bars",
+            "kind": "timeline",
+            "data": "week",
+            "label": "Created each day",
+            "noun": "runs",
+            "empty": "No runs in the last week."
+          },
+          {
+            "id": "today-bars",
+            "kind": "timeline",
+            "data": "finishedToday"
+          },
+          {
+            "id": "week-table",
+            "kind": "table",
+            "data": "week",
+            "columns": [
+              {
+                "field": "start",
+                "label": "From"
+              },
+              {
+                "field": "total",
+                "label": "Runs"
+              },
+              {
+                "field": "failed",
+                "label": "Failed"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "graphs",
+        "kind": "grid",
+        "columns": 2,
+        "children": [
+          {
+            "id": "release-flow",
+            "kind": "workflow-graph",
+            "nodes": "nodes",
+            "edges": "edges",
+            "steps": "steps",
+            "label": "Release workflow",
+            "empty": "This workflow has no nodes."
+          },
+          {
+            "id": "plan-graph",
+            "kind": "dependency-graph",
+            "items": "items",
+            "edges": "deps",
+            "label": "What blocks what"
+          }
+        ]
+      },
+      {
+        "id": "open-deps",
+        "kind": "table",
+        "data": "deps",
+        "columns": [
+          {
+            "field": "from",
+            "label": "Item"
+          },
+          {
+            "field": "to",
+            "label": "Depends on"
+          },
+          {
+            "field": "state",
+            "label": "State"
+          }
+        ],
+        "empty": "Nothing is waiting on anything."
+      }
+    ]
+  }
+}
