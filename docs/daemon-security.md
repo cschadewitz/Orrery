@@ -505,7 +505,9 @@ still holds none:
   tailnet ingress, with no `Origin`, and only in `Authorization: Bearer`. An agent on an SSH
   host reaches it through that host's tunnel.
 - It lives ten minutes unless renewed. Its subject's next generation revokes it, and so does
-  the subject's end (the participant closing). The daemon keeps only its digest, in memory: a
+  the subject's end (the participant closing). A token handed to a shim before its session
+  opens is provisional: it is refused everywhere until the open binds it to the generation that
+  open reserved, it is not renewed before then, and it is revoked if the open fails. The daemon keeps only its digest, in memory: a
   restart ends every token.
 - It is handed over in `ORRERY_SESSION_TOKEN` or an inherited descriptor
   (`ORRERY_SESSION_TOKEN_FD`), never written to the workspace. The stdio server reads it once

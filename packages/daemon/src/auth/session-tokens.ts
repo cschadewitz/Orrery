@@ -15,6 +15,10 @@
  *   restart ends every token, as it ends the sessions that held them.
  * - Grants nothing by itself: every call still runs every check its toolset makes (for peers, the
  *   run owner's live `peers.use`, the participant's grant and generation).
+ * - May be issued provisional (`pending`), before its subject's generation exists: it verifies
+ *   nowhere until `bind` names the generation its subject actually took, and is revoked like any
+ *   other. So a token handed to a process before a session opens speaks for exactly the generation
+ *   that session was given, never one predicted from a snapshot.
  * - Holds for the whole of a call, not only its start: a call in flight runs under a `fence` whose
  *   signal aborts when the token is revoked, and its answer is released only if `isLive` still
  *   holds for the same claims when it is ready.
@@ -39,6 +43,7 @@ export const SESSION_TOKENS_MAX = 4_096;
 export interface SessionSubject {
   readonly kind: string;
   readonly id: string;
+  /** The subject's generation; 0 on a provisional token, until `bind` names it. */
   readonly generation: number;
   readonly attributes?: Readonly<Record<string, string>>;
 }
@@ -67,7 +72,11 @@ export interface SessionTokenIssue {
 interface Held {
   claims: SessionTokenClaims;
   readonly digest: Buffer;
+  /** Provisional: issued before its subject's generation was known, and refused until `bind`. */
+  pending: boolean;
 }
+
+const validGeneration = (generation: number) => Number.isSafeInteger(generation) && generation >= 1;
 
 const digestOf = (secret: string) => createHash("sha256").update(secret, "utf8").digest();
 const TOKEN_ID = /^stk_[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -97,13 +106,21 @@ export class SessionTokenStore {
     this.onRevoke = options.onRevoke;
   }
 
-  /** Issue a token for `subject` on `toolset`. Refuses a subject kind the toolset does not serve. */
-  issue(input: { toolset: SessionToolsetName; subject: SessionSubject }): SessionTokenIssue {
+  /**
+   * Issue a token for `subject` on `toolset`. Refuses a subject kind the toolset does not serve.
+   * `pending`: a provisional token, whose subject's generation is not known yet (give 0); it is
+   * refused everywhere until `bind`.
+   */
+  issue(input: { toolset: SessionToolsetName; subject: SessionSubject; pending?: boolean }): SessionTokenIssue {
     if (!isSessionToolsetName(input.toolset)) throw new Error(`unknown toolset ${String(input.toolset)}`);
     if (SESSION_TOOLSETS[input.toolset].subjectKind !== input.subject.kind)
       throw new Error(`toolset ${input.toolset} does not serve subject kind ${input.subject.kind}`);
-    if (!Number.isSafeInteger(input.subject.generation) || input.subject.generation < 1)
-      throw new Error("a session token's subject needs a generation of 1 or more");
+    if (input.pending ? input.subject.generation !== 0 : !validGeneration(input.subject.generation))
+      throw new Error(
+        input.pending
+          ? "a provisional session token's subject has no generation yet (0)"
+          : "a session token's subject needs a generation of 1 or more",
+      );
     this.purge();
     if (this.tokens.size >= SESSION_TOKENS_MAX) throw new Error("too many session tokens are live");
     const now = this.now();
@@ -121,8 +138,25 @@ export class SessionTokenStore {
       issuedAt: new Date(now).toISOString(),
       expiresAt: new Date(now + this.ttlMs).toISOString(),
     };
-    this.tokens.set(tokenId, { claims, digest: digestOf(secret) });
+    this.tokens.set(tokenId, { claims, digest: digestOf(secret), pending: input.pending === true });
     return { claims, secret };
+  }
+
+  /**
+   * Bind a provisional token to the generation its subject took. Returns the live claims, or
+   * undefined when the token is gone (revoked or expired meanwhile), or was bound already.
+   */
+  bind(tokenId: string, generation: number): SessionTokenClaims | undefined {
+    if (!validGeneration(generation)) throw new Error("a session token's subject needs a generation of 1 or more");
+    const held = this.tokens.get(tokenId);
+    if (!held?.pending) return undefined;
+    if (Date.parse(held.claims.expiresAt) <= this.now()) {
+      this.drop(tokenId, "expired");
+      return undefined;
+    }
+    held.pending = false;
+    held.claims = { ...held.claims, subject: { ...held.claims.subject, generation } };
+    return held.claims;
   }
 
   /** Whether `presented` looks like a session token at all (and so is never a principal credential). */
@@ -143,7 +177,7 @@ export class SessionTokenStore {
       this.drop(tokenId, "expired");
       throw sessionTokenInvalid();
     }
-    if (held.claims.toolset !== toolset) throw sessionTokenInvalid();
+    if (held.pending || held.claims.toolset !== toolset) throw sessionTokenInvalid();
     return held.claims;
   }
 
@@ -161,7 +195,7 @@ export class SessionTokenStore {
    */
   isLive(claims: SessionTokenClaims): boolean {
     const held = this.tokens.get(claims.tokenId);
-    if (!held) return false;
+    if (!held || held.pending) return false;
     if (Date.parse(held.claims.expiresAt) <= this.now()) {
       this.drop(claims.tokenId, "expired");
       return false;
@@ -198,10 +232,14 @@ export class SessionTokenStore {
     };
   }
 
-  /** Extend a live token's life by one TTL from now. Returns the new claims, or undefined when it is gone. */
+  /**
+   * Extend a live token's life by one TTL from now. Returns the new claims, or undefined when it is
+   * gone or still provisional.
+   */
   renew(tokenId: string): SessionTokenClaims | undefined {
     const held = this.tokens.get(tokenId);
-    if (!held) return undefined;
+    // A provisional token lives one TTL at most: renewal starts once it is bound.
+    if (!held || held.pending) return undefined;
     if (Date.parse(held.claims.expiresAt) <= this.now()) {
       this.drop(tokenId, "expired");
       return undefined;
@@ -212,14 +250,15 @@ export class SessionTokenStore {
 
   /**
    * Revoke a subject's tokens: all of them, or only those of a generation below `below` (the
-   * subject moved on). Returns how many it revoked.
+   * subject moved on; a provisional token has no generation yet and is kept: `bind` names it).
+   * Returns how many it revoked.
    */
   revokeSubject(input: { kind: string; id: string; below?: number; reason: SessionTokenRevocation }): number {
     let revoked = 0;
     for (const [tokenId, held] of [...this.tokens]) {
       const { subject } = held.claims;
       if (subject.kind !== input.kind || subject.id !== input.id) continue;
-      if (input.below !== undefined && subject.generation >= input.below) continue;
+      if (input.below !== undefined && (held.pending || subject.generation >= input.below)) continue;
       this.drop(tokenId, input.reason);
       revoked++;
     }

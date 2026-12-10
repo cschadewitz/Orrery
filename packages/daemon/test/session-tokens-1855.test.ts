@@ -6,11 +6,11 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionToolCallResult } from "@orrery/protocol";
-import type { PeerToolBinding, PeerToolCallContext, PeerToolHandlers } from "@orrery/agents";
+import type { AgentSession, PeerToolBinding, PeerToolCallContext, PeerToolHandlers } from "@orrery/agents";
 import { peerRunScopeId } from "@orrery/core";
-import { JournalPeerService, LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
+import { JournalPeerService, LocalWorkspaceProvider, Orchestrator, PeerStepSeam } from "@orrery/engine";
 import { AgentRegistry } from "@orrery/agents";
-import { silentLogger, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
+import { resolveNodeCollaboration, silentLogger, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
 import { InMemoryMailboxJournal, memoryStores } from "@orrery/store";
 import {
   PEERS_TOOL_CALL_METHOD,
@@ -264,12 +264,43 @@ describe("peerShimLauncher", () => {
     expect(tokens.size).toBe(0);
   });
 
+  it("issues a provisional token that works only once bound to the generation the open reserved", async () => {
+    const tokens = new SessionTokenStore();
+    const shim = peerShimLauncher({ tokens, endpoint: () => "http://127.0.0.1:1", command: "node", args: [] });
+    // The seat's generation is not known before the open; whatever it says, the token has none.
+    const launch = (await shim({ seat: { ...binding, generation: 0, can: ["receive"] } }))!;
+    const secret = launch.env[SESSION_TOKEN_ENV]!;
+    expect(() => tokens.verify(secret, "peers")).toThrow(expect.objectContaining({ code: "AUTH_INVALID" }));
+    // An advance of the participant meanwhile does not revoke it: it names no generation yet.
+    peerTokenLifecycle(tokens)({ kind: "generation", participantId: binding.participantId, generation: 5 });
+    expect(launch.bind(5)).toBe(true);
+    expect(tokens.verify(secret, "peers").subject.generation).toBe(5);
+    expect(launch.bind(6)).toBe(false);
+    // Bound, it is revoked as any other: the next generation ends it.
+    peerTokenLifecycle(tokens)({ kind: "generation", participantId: binding.participantId, generation: 6 });
+    expect(() => tokens.verify(secret, "peers")).toThrow(expect.objectContaining({ code: "AUTH_INVALID" }));
+  });
+
+  it("revokes the provisional token when the open fails or is cancelled", async () => {
+    const revoked: string[] = [];
+    const tokens = new SessionTokenStore({ onRevoke: (_claims, reason) => revoked.push(reason) });
+    const shim = peerShimLauncher({ tokens, endpoint: () => "http://127.0.0.1:1", command: "node", args: [] });
+    const launch = (await shim({ seat: { ...binding, generation: 0, can: ["receive"] } }))!;
+    launch.release();
+    launch.release();
+    expect(tokens.size).toBe(0);
+    expect(revoked).toEqual(["subject-ended"]);
+    expect(launch.bind(2)).toBe(false);
+  });
+
   it("keeps the token alive while the participant holds its generation, and lets it go once revoked", async () => {
     vi.useFakeTimers();
     try {
       const tokens = new SessionTokenStore({ ttlMs: 1_000 });
       const shim = peerShimLauncher({ tokens, endpoint: () => "http://127.0.0.1:1", command: "node", args: [] });
-      const secret = (await shim({ seat: { ...binding, can: ["receive"] } }))!.env[SESSION_TOKEN_ENV]!;
+      const launch = (await shim({ seat: { ...binding, generation: 0, can: ["receive"] } }))!;
+      const secret = launch.env[SESSION_TOKEN_ENV]!;
+      expect(launch.bind(binding.generation)).toBe(true);
       vi.advanceTimersByTime(5_000);
       const claims = tokens.verify(secret, "peers");
       tokens.revokeSubject({ kind: claims.subject.kind, id: claims.subject.id, reason: "subject-ended" });
@@ -315,7 +346,7 @@ describe("peerShimLauncher", () => {
         toolsets: {
           peers: peersToolset({
             handlers,
-            turnId: (b) => (b.generation === binding.generation ? `peer-step:${b.stepRunId}` : undefined),
+            turnId: (b) => (b.generation === binding.generation ? "turn-live" : undefined),
           }),
         },
         audit,
@@ -329,8 +360,9 @@ describe("peerShimLauncher", () => {
       args: ["/opt/orrery/cli.js"],
       env: { ORRERY_INCUBATING: "peer-collaboration" },
     });
-    const launch = await shim({ seat: { ...binding, can: ["receive"] } });
+    const launch = await shim({ seat: { ...binding, generation: 0, can: ["receive"] } });
     expect(launch).toBeDefined();
+    expect(launch!.bind(binding.generation)).toBe(true);
     expect(launch!.command).toBe("/usr/bin/node");
     expect(launch!.args).toEqual(["/opt/orrery/cli.js", "mcp", "--toolset", "peers"]);
     expect(launch!.env[SESSION_DAEMON_URL_ENV]).toBe(url);
@@ -355,7 +387,7 @@ describe("peerShimLauncher", () => {
     const body = (await response.json()) as { ok: boolean; result?: { isError: boolean } };
     expect(body).toMatchObject({ ok: true, result: { isError: false } });
     expect(seen[0]).toMatchObject({ binding: { participantId: binding.participantId, generation: 2 } });
-    expect(seen[0]!.turnId).toBe("peer-step:step_2");
+    expect(seen[0]!.turnId).toBe("turn-live");
     expect(JSON.stringify(audit.records)).not.toContain(secret);
   });
 });
@@ -485,5 +517,86 @@ describe("a call in flight when its authority ends", () => {
     const refused = await toolset.call(claims, { tool: "inbox_read", callId: "d", arguments: {} }, aborted.signal);
     expect(refused.isError).toBe(true);
     expect(seen).toHaveLength(1);
+  });
+});
+
+describe("a shim call and the step's live turn (#1855)", () => {
+  it("is tied to the turn live when it arrived: a delayed call never inherits the next turn", async () => {
+    vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+    try {
+      const config = { groups: { "build-team": { maxParticipants: 8 } } };
+      const resolved = resolveNodeCollaboration(config, { group: "build-team", can: ["receive"] });
+      if (!resolved.ok) throw new Error("fixture");
+      const seam = new PeerStepSeam({
+        service: new JournalPeerService({ journal: new InMemoryMailboxJournal() }),
+        collaboration: () => config,
+      });
+      const step = seam.forStep({
+        rootRunId: "run_ROOT",
+        ownerPrincipalId: "owner",
+        runId: "run_ROOT",
+        stepRunId: "step_1",
+        delegationId: "step_1",
+        nodeId: "work",
+        label: "work",
+        collaboration: resolved.value,
+      });
+      let turn: string | undefined;
+      const session = {
+        id: "sess_1",
+        agentId: "plain-acp",
+        activeTurnId: () => turn,
+        servedLocalMcpServers: [],
+      } as unknown as AgentSession;
+      const participant = await step.opened(session, "plain-acp");
+      const seat: PeerToolBinding = {
+        scopeId: step.scopeId,
+        participantId: step.participantId,
+        generation: participant.generation,
+        runId: "run_ROOT",
+        stepRunId: "step_1",
+        delegationId: "step_1",
+      };
+      const reads: { context: PeerToolCallContext; answer: (value: unknown) => void }[] = [];
+      const handlers = {
+        inbox_read: (_args: unknown, context: PeerToolCallContext) =>
+          new Promise((resolve) => reads.push({ context, answer: (value) => resolve({ refused: false, value }) })),
+      } as unknown as PeerToolHandlers;
+      const toolset = peersToolset({ handlers, turnId: (b) => seam.turnOf(b) });
+      const tokens = new SessionTokenStore();
+      const { claims } = tokens.issue({ toolset: "peers", subject: peerParticipantSubject(seat, ["receive"]) });
+      const read = (callId: string) =>
+        toolset.call(claims, { tool: "inbox_read", callId, arguments: {} }, new AbortController().signal);
+
+      turn = "turn-a";
+      const delayed = read("c1");
+      await vi.waitFor(() => expect(reads).toHaveLength(1));
+      expect(reads[0]!.context.turnId).toBe("turn-a");
+      // turn-a ends and turn-b starts while the call is still running.
+      turn = undefined;
+      turn = "turn-b";
+      const fresh = read("c2");
+      await vi.waitFor(() => expect(reads).toHaveLength(2));
+      expect(reads[1]!.context.turnId).toBe("turn-b");
+      reads[0]!.answer({ messages: [{ body: "for turn-a" }] });
+      reads[1]!.answer({ messages: [{ body: "for turn-b" }] });
+      const [late, current] = await Promise.all([delayed, fresh]);
+      expect(late.isError).toBe(true);
+      expect(late.text).not.toContain("for turn-a");
+      expect(current).toMatchObject({ isError: false });
+      expect(current.text).toContain("for turn-b");
+      // Between turns, and after the step let go of its participant, there is no turn to answer.
+      turn = undefined;
+      const idle = read("c3");
+      await vi.waitFor(() => expect(reads).toHaveLength(3));
+      expect(reads[2]!.context.turnId).toBeUndefined();
+      reads[2]!.answer({});
+      await idle;
+      turn = "turn-c";
+      step.detach();
+      expect(seam.turnOf(seat)).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

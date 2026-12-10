@@ -132,6 +132,11 @@ export interface LocalMcpStdioFallback {
   readonly command: string;
   readonly args: readonly string[];
   readonly env: Readonly<Record<string, string>>;
+  /**
+   * The session that asked for this fallback did not open (its setup failed or was cancelled):
+   * whatever credential `env` holds is revoked. The session calls it at most once; idempotent.
+   */
+  release?(): void;
 }
 
 export interface McpRelayOptions {

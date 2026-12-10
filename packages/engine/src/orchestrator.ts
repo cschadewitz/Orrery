@@ -2774,6 +2774,8 @@ export class Orchestrator {
             // A live control begun under this step, and the put-back of what it changed, finish before
             // the session can reach another step (Cal on PR 1639).
             await letGo();
+            // Its turns are no longer this step's: a shim call now finds no live turn (#1855).
+            peer?.sessionReleased(opened.session);
             await opened.release();
           },
         };

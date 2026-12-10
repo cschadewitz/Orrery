@@ -93,10 +93,22 @@ export interface PeerStepSeamOptions {
   readonly now?: () => number;
   /**
    * The stdio shim for an agent that cannot take the peer tools over ACP (#1855): `orrery mcp
-   * --toolset peers` with a session token for the participant at the generation it will have once
-   * the session opens. Absent: such an agent gets no tools (checkpoint delivery only).
+   * --toolset peers` with a provisional session token for the participant. The seat's generation
+   * is 0: it is not known until the session opens, when `bind` names the one registration reserved.
+   * Absent: such an agent gets no tools (checkpoint delivery only).
    */
-  readonly shim?: (input: { readonly seat: PeerStepSeat }) => Promise<LocalMcpStdioFallback | undefined>;
+  readonly shim?: (input: { readonly seat: PeerStepSeat }) => Promise<PeerShimLaunch | undefined>;
+}
+
+/** One shim launch, for one session about to open (#1855). */
+export interface PeerShimLaunch extends LocalMcpStdioFallback {
+  /**
+   * The session opened and the participant took `generation`: the token now speaks for that
+   * generation only. False when the token is gone (revoked or expired meanwhile).
+   */
+  bind(generation: number): boolean;
+  /** This launch will not be the participant's session: revoke its token. Idempotent. */
+  release(): void;
 }
 
 /** One step visit's place in a scope, as the orchestrator knows it before the session opens. */
@@ -155,18 +167,22 @@ export class PeerStepSeam {
   }
 
   /**
-   * The live turn a shim call of `seat` belongs to (#1855): the step's, while that step holds its
-   * session in this process at that generation; undefined otherwise, and the call is refused as
-   * outside a turn. The shim's agent process lives only while its step runs.
+   * The live turn a shim call of `seat` belongs to (#1855): the id of the turn the step's session
+   * is running now, as the session itself reports it, while that step holds the session in this
+   * process at that generation. Undefined between turns, once the step let go of its session or
+   * participant, and for any other generation or step: the call is then refused as outside a turn.
+   * Each turn has its own id, so a call still running when its turn ends is never answered to the
+   * next one (the toolset checks the turn again before it answers).
    */
   turnOf(seat: {
     readonly participantId: string;
     readonly generation: number;
     readonly stepRunId: string;
   }): string | undefined {
-    const now = this.open.get(seat.participantId)?.seat();
-    if (!now || now.generation !== seat.generation || now.stepRunId !== seat.stepRunId) return undefined;
-    return `peer-step:${now.stepRunId}`;
+    const held = this.open.get(seat.participantId);
+    const now = held?.seat();
+    if (!held || !now || now.generation !== seat.generation || now.stepRunId !== seat.stepRunId) return undefined;
+    return held.liveTurn();
   }
 }
 
@@ -175,6 +191,10 @@ export class PeerStepParticipant {
   readonly participantId: string;
   private participant: PeerParticipant | undefined;
   private closed = false;
+  /** The session the participant answers for, while the step holds it. */
+  private session: AgentSession | undefined;
+  /** The shim launched for the session about to open, if the agent asked for one. */
+  private launch: PeerShimLaunch | undefined;
 
   constructor(
     private readonly options: PeerStepSeamOptions,
@@ -220,12 +240,21 @@ export class PeerStepParticipant {
       for (const server of servers)
         if (server.name === PEER_TOOLS_SERVER_NAME)
           // Mutated, not copied: a server may be a class whose methods a spread would drop.
-          server.stdioFallback = async () => shim({ seat: await this.nextSeat() });
+          server.stdioFallback = async () => {
+            const seat = await this.launchSeat();
+            this.launch?.release();
+            this.launch = await shim({ seat });
+            return this.launch;
+          };
     return servers;
   }
 
-  /** The seat this step's session will hold once it opens: the next generation if one is open. */
-  private async nextSeat(): Promise<PeerStepSeat> {
+  /**
+   * The seat a shim is launched for, before the session opens. Its generation is 0: the one the
+   * session will hold is reserved by `opened`, which binds the launch's token to it.
+   */
+  private async launchSeat(): Promise<PeerStepSeat> {
+    if (this.closed) throw new OrreryError("PEER_CLOSED", "the step let go of its participant");
     const snapshot = (await this.options.service.participants(this.scopeId)).find(
       (s) => s.participant.participantId === this.participantId,
     );
@@ -233,7 +262,7 @@ export class PeerStepParticipant {
     return {
       scopeId: this.scopeId,
       participantId: this.participantId,
-      generation: snapshot ? snapshot.participant.generation + 1 : 1,
+      generation: 0,
       runId: this.input.runId,
       stepRunId: this.input.stepRunId,
       delegationId: this.input.delegationId,
@@ -247,6 +276,34 @@ export class PeerStepParticipant {
    * participant, or advance the one an earlier attempt or session registered.
    */
   async opened(session: AgentSession, agentId: string): Promise<PeerParticipant> {
+    // The shim launched for this open (if any) is bound to the generation reserved here, or
+    // revoked if the open does not go through.
+    const launch = this.launch;
+    this.launch = undefined;
+    try {
+      const participant = await this.register(session, agentId);
+      if (launch) launch.bind(participant.generation);
+      this.session = session;
+      this.registry.set(this.participantId, this);
+      return participant;
+    } catch (error) {
+      launch?.release();
+      throw error;
+    }
+  }
+
+  /** The id of the turn the step's session is running now, or undefined (see `PeerStepSeam.turnOf`). */
+  liveTurn(): string | undefined {
+    if (!this.participant || this.closed) return undefined;
+    return this.session?.activeTurnId?.();
+  }
+
+  /** The step put its session back (to a pool, or closed it): no turn of it is this step's any more. */
+  sessionReleased(session: AgentSession): void {
+    if (this.session === session) this.session = undefined;
+  }
+
+  private async register(session: AgentSession, agentId: string): Promise<PeerParticipant> {
     if (this.closed) throw new OrreryError("PEER_CLOSED", "the step let go of its participant");
     const { collaboration } = this.input;
     const mode = (this.options.deliveryMode ?? servedPeerDeliveryMode)(session, collaboration.can);
@@ -297,7 +354,6 @@ export class PeerStepParticipant {
           attempt,
           deliveryMode: mode,
         });
-    this.registry.set(this.participantId, this);
     return this.participant;
   }
 
@@ -317,7 +373,7 @@ export class PeerStepParticipant {
   async close(reason: PeerCloseReason): Promise<void> {
     if (this.closed) return;
     this.closed = true;
-    if (this.registry.get(this.participantId) === this) this.registry.delete(this.participantId);
+    this.letGo();
     if (!this.participant) {
       // Never opened in this process: close what an earlier one may have registered.
       const state = await this.options.service.participants(this.scopeId).catch(() => []);
@@ -329,6 +385,13 @@ export class PeerStepParticipant {
   /** Stop answering for the step without closing (a retry follows; the next attempt advances it). */
   detach(): void {
     this.participant = undefined;
+    this.letGo();
+  }
+
+  private letGo(): void {
+    this.session = undefined;
+    this.launch?.release();
+    this.launch = undefined;
     if (this.registry.get(this.participantId) === this) this.registry.delete(this.participantId);
   }
 }

@@ -167,36 +167,62 @@ export interface PeerShimLauncherOptions {
   readonly env?: Readonly<Record<string, string>>;
 }
 
+/** One shim launch, for one session about to open (the engine's `PeerShimLaunch`). */
+export interface PeerShimLauncherLaunch {
+  readonly command: string;
+  readonly args: string[];
+  readonly env: Record<string, string>;
+  /** The session opened and its participant took `generation`: the token speaks for that one. */
+  bind(generation: number): boolean;
+  /** This launch will not be the participant's session: its token is revoked. Idempotent. */
+  release(): void;
+}
+
 /**
  * The engine's `shim` for a peer participant (#1855): `orrery mcp --toolset peers`, with a session
- * token for the participant at the generation its session will hold, in the stdio server's
- * environment only. Issued at the open, renewed while it lives, revoked when the participant
- * advances or closes.
+ * token in the stdio server's environment only. The token is issued provisional, before the
+ * session opens, and works only once `bind` names the generation the open actually reserved for
+ * this participant (never one predicted from a snapshot). Renewed while it lives once bound;
+ * revoked when the participant advances or closes, or by `release` when the open fails.
  */
 export function peerShimLauncher(options: PeerShimLauncherOptions) {
   return async (input: {
     seat: PeerToolBinding & { readonly can: readonly PeerAction[] };
-  }): Promise<{ command: string; args: string[]; env: Record<string, string> } | undefined> => {
+  }): Promise<PeerShimLauncherLaunch | undefined> => {
     const endpoint = options.endpoint();
     if (!endpoint) return undefined;
     const { can, ...binding } = input.seat;
-    const { claims, secret } = options.tokens.issue({
+    const { tokens } = options;
+    const { claims, secret } = tokens.issue({
       toolset: "peers",
-      subject: peerParticipantSubject(binding, can),
+      subject: peerParticipantSubject({ ...binding, generation: 0 }, can),
+      pending: true,
     });
-    // Renewed while the participant holds this generation: an advance or close revokes the token,
-    // the next renewal finds it gone, and the timer stops. A session idle past one TTL keeps it.
-    const timer = setInterval(
-      () => {
-        if (!options.tokens.renew(claims.tokenId)) clearInterval(timer);
-      },
-      Math.max(1, Math.floor(options.tokens.ttlMs / 2)),
-    );
-    timer.unref?.();
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let released = false;
     return {
       command: options.command,
       args: [...options.args, "mcp", "--toolset", "peers"],
       env: { ...(options.env ?? {}), [SESSION_DAEMON_URL_ENV]: endpoint, [SESSION_TOKEN_ENV]: secret },
+      bind(generation) {
+        if (released || !tokens.bind(claims.tokenId, generation)) return false;
+        // Renewed while the participant holds this generation: an advance or close revokes the
+        // token, the next renewal finds it gone, and the timer stops.
+        timer = setInterval(
+          () => {
+            if (!tokens.renew(claims.tokenId)) clearInterval(timer);
+          },
+          Math.max(1, Math.floor(tokens.ttlMs / 2)),
+        );
+        timer.unref?.();
+        return true;
+      },
+      release() {
+        if (released) return;
+        released = true;
+        if (timer) clearInterval(timer);
+        tokens.revoke(claims.tokenId, "subject-ended");
+      },
     };
   };
 }
