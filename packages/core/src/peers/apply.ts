@@ -18,12 +18,19 @@
  *   admitted under a higher limit stays admitted.
  *
  * Idempotency keys are kept while their message is live (any delivery `pending` or `claimed`) and
- * for `retentionMs` after it ends; the reducer forgets a sender's older keys when that sender's
- * next message is admitted, using event times only, so the fold stays deterministic.
+ * for the retention its `message.admitted` event recorded after it ends. The retention is journal
+ * data, never today's configuration, so a replay holds exactly the keys the writer held. Keys are
+ * sender-chosen strings, so they live in maps with no prototype and are read as own properties.
+ *
+ * Event time (`at`) never goes backwards, and every deadline, expiry and retention decision is made
+ * in it, so the fold stays deterministic.
  *
  * Pure and copy-on-write: the state passed in is never changed, so a reader may keep a state and
  * fold more events onto it later. Within one call the reducer copies each map it changes once
- * (`Draft`), so `replayPeerEvents` folds a whole journal in time proportional to its length.
+ * (`Draft`) and keeps an index of each recipient's live deliveries and of the open claim ids, so a
+ * generation, close, lapse or claim touches only the deliveries it concerns and
+ * `replayPeerEvents` folds a whole journal in time proportional to its length (each admission
+ * under `limits` still scans the scope once for `sendsPerMinute`).
  *
  * Node-free: re-exported by `@orrery/core/schemas`.
  */
@@ -51,15 +58,10 @@ import {
 export interface PeerReducerOptions {
   /**
    * Apply the admission rules with these limits. Set by the writer for the event it proposes;
-   * left out on a replay.
+   * left out on a replay. A `message.admitted` the writer proposes must record
+   * `limits.idempotencyRetentionMs` (absent only when that is the default).
    */
   readonly limits?: PeerLimits;
-  /**
-   * How long an idempotency key is kept after its message ends. Default
-   * `PEER_LIMIT_DEFAULTS.idempotencyRetentionMs`; `limits.idempotencyRetentionMs` when `limits` is
-   * given. Changing it only changes which old keys are still held, never whether an event applies.
-   */
-  readonly retentionMs?: number;
 }
 
 /**
@@ -92,14 +94,28 @@ const limitReached = (event: PeerEvent, limit: PeerLimitName, details: Record<st
 const ms = (iso: string): number => Date.parse(iso);
 const isLive = (state: PeerDeliveryState): boolean => PEER_LIVE_DELIVERY_STATES.includes(state);
 
+/** A map with no prototype, for keys someone else chose: `__proto__` or `constructor` are just keys. */
+function dict<T>(from?: Readonly<Record<string, T>>): Record<string, T> {
+  return Object.assign(Object.create(null) as Record<string, T>, from);
+}
+
+/** An own property, never an inherited one. */
+function own<T>(map: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.hasOwn(map, key) ? map[key] : undefined;
+}
+
 /**
  * A working copy of a state: each map is copied the first time it changes, each message the first
  * time one of its deliveries does, so nothing reachable from the base state is ever written.
+ *
+ * It also indexes, the first time a rule asks, each recipient's messages with a live delivery and
+ * the claim ids live deliveries hold, and keeps both current as deliveries move.
  */
 class Draft {
   nextSeq: number;
   scope: PeerScopeState["scope"];
   admittedCount: number;
+  lastAt: string | undefined;
   private participants: Record<string, PeerParticipant>;
   private messages: Record<string, PeerMessageRecord>;
   private nextRecipientSeq: Record<string, number>;
@@ -107,11 +123,16 @@ class Draft {
   private readonly owned = new Set<string>();
   private readonly ownedMessages = new Set<string>();
   private readonly ownedKeys = new Set<string>();
+  /** Recipient → ids of messages with a live delivery to it. */
+  private live: Map<string, Set<string>> | undefined;
+  /** Open claim id → how many live deliveries hold it. */
+  private claims: Map<string, number> | undefined;
 
   constructor(base: PeerScopeState) {
     this.nextSeq = base.nextSeq;
     this.scope = base.scope;
     this.admittedCount = base.admittedCount;
+    this.lastAt = base.lastAt;
     this.participants = base.participants;
     this.messages = base.messages;
     this.nextRecipientSeq = base.nextRecipientSeq;
@@ -148,17 +169,14 @@ class Draft {
   }
 
   participant(id: string): PeerParticipant | undefined {
-    return Object.hasOwn(this.participants, id) ? this.participants[id] : undefined;
-  }
-  allParticipants(): PeerParticipant[] {
-    return Object.values(this.participants);
+    return own(this.participants, id);
   }
   setParticipant(participant: PeerParticipant): void {
     this.ownParticipants()[participant.participantId] = participant;
   }
 
   message(id: string): PeerMessageRecord | undefined {
-    return Object.hasOwn(this.messages, id) ? this.messages[id] : undefined;
+    return own(this.messages, id);
   }
   allMessages(): PeerMessageRecord[] {
     return Object.values(this.messages);
@@ -166,47 +184,96 @@ class Draft {
   addMessage(record: PeerMessageRecord): void {
     this.ownMessages()[record.envelope.messageId] = record;
     this.ownedMessages.add(record.envelope.messageId);
+    if (this.live)
+      for (const delivery of Object.values(record.deliveries))
+        if (isLive(delivery.state)) this.liveSet(delivery.recipient).add(record.envelope.messageId);
   }
-  /** Replace one delivery of a message, copying the message the first time it changes. */
+
+  /** The messages with a live delivery to `recipient`, as they are now. */
+  liveMessages(recipient: string): PeerMessageRecord[] {
+    this.index();
+    return [...(this.live!.get(recipient) ?? [])].map((id) => this.messages[id]!);
+  }
+  /** Whether a live delivery holds `claimId`. */
+  claimInUse(claimId: string): boolean {
+    this.index();
+    return (this.claims!.get(claimId) ?? 0) > 0;
+  }
+
+  private liveSet(recipient: string): Set<string> {
+    let set = this.live!.get(recipient);
+    if (!set) this.live!.set(recipient, (set = new Set()));
+    return set;
+  }
+  private index(): void {
+    if (this.live) return;
+    this.live = new Map();
+    this.claims = new Map();
+    for (const message of Object.values(this.messages))
+      for (const delivery of Object.values(message.deliveries)) this.track(message.envelope.messageId, delivery, +1);
+  }
+  private track(messageId: string, delivery: PeerDelivery, sign: 1 | -1): void {
+    if (isLive(delivery.state)) {
+      if (sign > 0) this.liveSet(delivery.recipient).add(messageId);
+      else this.live!.get(delivery.recipient)?.delete(messageId);
+    }
+    if (delivery.claim)
+      this.claims!.set(delivery.claim.claimId, (this.claims!.get(delivery.claim.claimId) ?? 0) + sign);
+  }
+
+  /**
+   * Replace one delivery of a message, copying the message the first time it changes. When the
+   * message's last live delivery ends, stamp `endedAt` and start its idempotency key's retention.
+   */
   setDelivery(messageId: string, delivery: PeerDelivery, at: string): void {
     const messages = this.ownMessages();
     const current = messages[messageId]!;
-    let record: { envelope: PeerMessageRecord["envelope"]; deliveries: Record<string, PeerDelivery>; endedAt?: string };
+    let record: { -readonly [K in keyof PeerMessageRecord]: PeerMessageRecord[K] } & {
+      deliveries: Record<string, PeerDelivery>;
+    };
     if (this.ownedMessages.has(messageId)) record = current;
     else {
       record = { ...current, deliveries: { ...current.deliveries } };
       messages[messageId] = record;
       this.ownedMessages.add(messageId);
     }
+    const before = own(record.deliveries, delivery.recipient);
     const wasLive = Object.values(record.deliveries).some((d) => isLive(d.state));
+    if (this.live) {
+      if (before) this.track(messageId, before, -1);
+      this.track(messageId, delivery, +1);
+    }
     record.deliveries[delivery.recipient] = delivery;
     const nowLive = Object.values(record.deliveries).some((d) => isLive(d.state));
-    if (wasLive && !nowLive) record.endedAt = at;
+    if (wasLive && !nowLive) {
+      record.endedAt = at;
+      const { sender, idempotencyKey } = record.envelope;
+      const key = own(this.keys(sender.participantId), idempotencyKey);
+      if (key?.messageId === messageId)
+        this.setKey(sender.participantId, idempotencyKey, {
+          ...key,
+          forgetAfter: new Date(ms(at) + key.retentionMs).toISOString(),
+        });
+    }
   }
 
   recipientSeq(id: string): number {
-    return Object.hasOwn(this.nextRecipientSeq, id) ? this.nextRecipientSeq[id]! : 0;
+    return own(this.nextRecipientSeq, id) ?? 0;
   }
   setRecipientSeq(id: string, seq: number): void {
     this.ownRecipientSeq()[id] = seq;
   }
 
   keys(sender: string): Readonly<Record<string, PeerIdempotencyRecord>> {
-    return Object.hasOwn(this.idempotency, sender) ? this.idempotency[sender]! : {};
-  }
-  private ownKeys(sender: string): Record<string, PeerIdempotencyRecord> {
-    const all = this.ownIdempotency();
-    if (!this.ownedKeys.has(sender)) {
-      all[sender] = { ...(all[sender] ?? {}) };
-      this.ownedKeys.add(sender);
-    }
-    return all[sender] as Record<string, PeerIdempotencyRecord>;
+    return own(this.idempotency, sender) ?? EMPTY_KEYS;
   }
   setKey(sender: string, key: string, record: PeerIdempotencyRecord): void {
-    this.ownKeys(sender)[key] = record;
-  }
-  forgetKey(sender: string, key: string): void {
-    delete this.ownKeys(sender)[key];
+    const all = this.ownIdempotency();
+    if (!this.ownedKeys.has(sender)) {
+      all[sender] = dict(own(all, sender));
+      this.ownedKeys.add(sender);
+    }
+    (all[sender] as Record<string, PeerIdempotencyRecord>)[key] = record;
   }
 
   /** The state, frozen at the top; the maps it shares with the base were never written. */
@@ -219,8 +286,21 @@ class Draft {
       nextRecipientSeq: this.nextRecipientSeq,
       idempotency: this.idempotency,
       admittedCount: this.admittedCount,
+      ...(this.lastAt ? { lastAt: this.lastAt } : {}),
     });
   }
+}
+
+const EMPTY_KEYS: Readonly<Record<string, PeerIdempotencyRecord>> = Object.freeze(dict<PeerIdempotencyRecord>());
+
+/** A key still held at `now`: its message is live, or ended less than its retention ago. */
+function heldKey(
+  keys: Readonly<Record<string, PeerIdempotencyRecord>>,
+  key: string,
+  now: number,
+): PeerIdempotencyRecord | undefined {
+  const record = own(keys, key);
+  return record && !(record.forgetAfter !== undefined && ms(record.forgetAfter) <= now) ? record : undefined;
 }
 
 /**
@@ -256,18 +336,19 @@ function applyToDraft(draft: Draft, event: PeerEvent, options: PeerReducerOption
   if (event.seq !== draft.nextSeq)
     refuse("PEER_INVALID", event, `expected seq ${draft.nextSeq}`, { expectedSeq: draft.nextSeq });
   if (Number.isNaN(ms(event.at))) refuse("PEER_INVALID", event, "at is not a time");
+  if (draft.lastAt !== undefined && ms(event.at) < ms(draft.lastAt))
+    refuse("PEER_INVALID", event, "event time went backwards", { lastAt: draft.lastAt });
   if (event.type === "scope.opened") {
     if (draft.scope) refuse("PEER_INVALID", event, "the scope is already open");
     if (event.version !== PEER_JOURNAL_VERSION)
       refuse("PEER_UNSUPPORTED", event, `journal version ${String(event.version)}`);
     draft.scope = event.scope;
+    draft.lastAt = event.at;
     draft.nextSeq += 1;
     return;
   }
   if (!draft.scope) refuse("PEER_INVALID", event, "the journal does not start with scope.opened");
-  const retentionMs =
-    options.retentionMs ?? options.limits?.idempotencyRetentionMs ?? PEER_LIMIT_DEFAULTS.idempotencyRetentionMs;
-  const rules = new Rules(draft, event, options.limits, retentionMs);
+  const rules = new Rules(draft, event, options.limits);
   switch (event.type) {
     case "participant.registered":
       rules.registered(event);
@@ -306,6 +387,7 @@ function applyToDraft(draft: Draft, event: PeerEvent, options: PeerReducerOption
       rules.failed(event);
       break;
   }
+  draft.lastAt = event.at;
   draft.nextSeq += 1;
 }
 
@@ -316,7 +398,6 @@ class Rules {
     private readonly draft: Draft,
     private readonly event: PeerEvent,
     private readonly limits: PeerLimits | undefined,
-    private readonly retentionMs: number,
   ) {}
 
   // ------------------------------------------------------------ participants
@@ -351,9 +432,9 @@ class Rules {
       deliveryMode: event.deliveryMode,
     });
     // The old generation's claims lapse; what they held may have reached the old session.
-    for (const message of this.draft.allMessages()) {
-      const delivery = message.deliveries[event.participantId];
-      if (delivery?.state === "claimed") this.lapse(message, delivery, { mayHaveReached: true });
+    for (const message of this.draft.liveMessages(event.participantId)) {
+      const delivery = message.deliveries[event.participantId]!;
+      if (delivery.state === "claimed") this.lapse(message, delivery, { mayHaveReached: true });
     }
   }
 
@@ -361,11 +442,8 @@ class Rules {
     const current = this.open(event.participantId);
     this.draft.setParticipant({ ...current, state: "closed", closeReason: event.reason, closedAt: event.at });
     const reason = event.reason === "revoked" ? "revoked" : "recipient-closed";
-    for (const message of this.draft.allMessages()) {
-      const delivery = message.deliveries[event.participantId];
-      if (delivery && isLive(delivery.state))
-        this.move(message, delivery, "undeliverable", { undeliverableReason: reason });
-    }
+    for (const message of this.draft.liveMessages(event.participantId))
+      this.move(message, message.deliveries[event.participantId]!, "undeliverable", { undeliverableReason: reason });
   }
 
   // ----------------------------------------------------------------- messages
@@ -382,6 +460,8 @@ class Rules {
         current: sender.generation,
       });
     if (!sender.can.includes("send")) refuse("PEER_FORBIDDEN", event, "the sender may not send");
+    if (sender.deliveryMode === "checkpoint")
+      refuse("PEER_FORBIDDEN", event, "a checkpoint participant has no tools and cannot send");
     const group = envelope.provenance.group;
     if (!sender.groups.includes(group)) refuse("PEER_FORBIDDEN", event, "the sender is not in the message's group");
     if (
@@ -406,19 +486,27 @@ class Rules {
       if (reference && !this.draft.message(reference))
         refuse("PEER_NOT_FOUND", event, "the message it refers to is not in this scope", { messageId: reference });
 
-    this.forgetKeys(sender.participantId);
-    const held = this.draft.keys(sender.participantId)[envelope.idempotencyKey];
+    const retentionMs = event.idempotencyRetentionMs ?? PEER_LIMIT_DEFAULTS.idempotencyRetentionMs;
     if (this.limits) {
-      this.admissionLimits(event, sender.participantId);
-      if (held)
+      // The held key first: a retry of an admitted send is answered as that send, before any limit
+      // the original itself now fills (mailbox depth, rate, the scope's cap).
+      const held = heldKey(this.draft.keys(sender.participantId), envelope.idempotencyKey, ms(event.at));
+      if (held) {
+        const sameContent = held.contentHash === envelope.contentHash;
         refuse(
           "PEER_IDEMPOTENCY_CONFLICT",
           event,
-          held.contentHash === envelope.contentHash
-            ? "the idempotency key already admitted this content; replay it instead"
+          sameContent
+            ? "the idempotency key already admitted this content; answer with that message"
             : "the idempotency key was used for different content",
-          { messageId: held.messageId },
+          { messageId: held.messageId, sameContent },
         );
+      }
+      if (retentionMs !== this.limits.idempotencyRetentionMs)
+        refuse("PEER_INVALID", event, "the event must record the idempotency retention in force", {
+          idempotencyRetentionMs: this.limits.idempotencyRetentionMs,
+        });
+      this.admissionLimits(event, sender.participantId);
     }
 
     const records: Record<string, PeerDelivery> = {};
@@ -426,10 +514,11 @@ class Rules {
       records[recipient] = { recipient, seq, state: "pending", attempts: 0, updatedAt: event.at };
       this.draft.setRecipientSeq(recipient, seq + 1);
     }
-    this.draft.addMessage({ envelope, deliveries: records });
+    this.draft.addMessage({ envelope, deliveries: records, admittedAt: event.at });
     this.draft.setKey(sender.participantId, envelope.idempotencyKey, {
       messageId: envelope.messageId,
       contentHash: envelope.contentHash,
+      retentionMs,
     });
     this.draft.admittedCount += 1;
   }
@@ -441,11 +530,10 @@ class Rules {
     if (event.via === "tools" && recipient.deliveryMode !== "tools")
       refuse("PEER_UNSUPPORTED", event, "the participant has no tools");
     if (!(ms(event.deadline) > ms(event.at))) refuse("PEER_INVALID", event, "the claim's deadline has passed");
+    if (this.limits && ms(event.deadline) - ms(event.at) > this.limits.claimTtlMs) limitReached(event, "claimTtlMs");
     if (new Set(event.messageIds).size !== event.messageIds.length)
       refuse("PEER_INVALID", event, "a message is claimed twice");
-    for (const message of this.draft.allMessages())
-      if (Object.values(message.deliveries).some((d) => d.claim?.claimId === event.claimId))
-        refuse("PEER_INVALID", event, "the claim id is already in use");
+    if (this.draft.claimInUse(event.claimId)) refuse("PEER_INVALID", event, "the claim id is already in use");
     const claim: PeerClaim = {
       claimId: event.claimId,
       generation: event.generation,
@@ -468,6 +556,7 @@ class Rules {
 
   lapsed(event: Of<"message.claim-lapsed">): void {
     this.known(event.recipient);
+    if (ms(event.notBefore) < ms(event.at)) refuse("PEER_INVALID", event, "notBefore is before the lapse");
     const held = this.claimedUnder(event.recipient, event.claimId);
     if (held.length === 0) refuse("PEER_STALE", event, "no delivery holds this claim");
     for (const { message, delivery } of held)
@@ -586,16 +675,16 @@ class Rules {
 
   private delivery(messageId: string, recipient: string): { message: PeerMessageRecord; delivery: PeerDelivery } {
     const message = this.message(messageId);
-    const delivery = message.deliveries[recipient];
+    const delivery = own(message.deliveries, recipient);
     if (!delivery) refuse("PEER_NOT_FOUND", this.event, "no such message", { messageId });
     return { message, delivery: delivery! };
   }
 
   private claimedUnder(recipient: string, claimId: string): { message: PeerMessageRecord; delivery: PeerDelivery }[] {
     const out: { message: PeerMessageRecord; delivery: PeerDelivery }[] = [];
-    for (const message of this.draft.allMessages()) {
-      const delivery = message.deliveries[recipient];
-      if (delivery?.state === "claimed" && delivery.claim?.claimId === claimId) out.push({ message, delivery });
+    for (const message of this.draft.liveMessages(recipient)) {
+      const delivery = message.deliveries[recipient]!;
+      if (delivery.state === "claimed" && delivery.claim?.claimId === claimId) out.push({ message, delivery });
     }
     return out;
   }
@@ -650,16 +739,6 @@ class Rules {
     this.draft.setDelivery(message.envelope.messageId, next as PeerDelivery, this.event.at);
   }
 
-  /** Forget `sender`'s keys whose message ended more than the retention ago, by this event's time. */
-  private forgetKeys(sender: string): void {
-    const now = ms(this.event.at);
-    for (const [key, record] of Object.entries(this.draft.keys(sender))) {
-      const message = this.draft.message(record.messageId);
-      if (!message?.endedAt) continue;
-      if (ms(message.endedAt) + this.retentionMs <= now) this.draft.forgetKey(sender, key);
-    }
-  }
-
   private admissionLimits(event: Of<"message.admitted">, sender: string): void {
     const limits = this.limits!;
     const { envelope } = event;
@@ -667,18 +746,21 @@ class Rules {
     if (peerBodyBytes(envelope.body) > limits.maxBodyBytes) limitReached(event, "maxBodyBytes");
     if (envelope.artifactRefs.length > limits.maxArtifactRefs) limitReached(event, "maxArtifactRefs");
     if (ms(envelope.expiresAt) - ms(envelope.createdAt) > limits.ttlMs) limitReached(event, "ttlMs");
-    if (this.draft.admittedCount >= limits.maxMessagesPerScope) limitReached(event, "maxMessagesPerScope");
     const now = ms(event.at);
+    // A writer admits a message it created now, that has not expired yet.
+    if (ms(envelope.createdAt) > now) refuse("PEER_INVALID", event, "the message was created after its admission");
+    if (ms(envelope.expiresAt) <= now) refuse("PEER_INVALID", event, "the message expired before its admission");
+    if (this.draft.admittedCount >= limits.maxMessagesPerScope) limitReached(event, "maxMessagesPerScope");
     let recent = 0;
-    const depth = new Map<string, number>();
-    for (const message of this.draft.allMessages()) {
-      if (message.envelope.sender.participantId === sender && ms(message.envelope.createdAt) > now - 60_000) recent++;
-      for (const delivery of Object.values(message.deliveries))
-        if (isLive(delivery.state)) depth.set(delivery.recipient, (depth.get(delivery.recipient) ?? 0) + 1);
-    }
+    for (const message of this.draft.allMessages())
+      if (
+        message.envelope.sender.participantId === sender &&
+        ms(message.admittedAt ?? message.envelope.createdAt) > now - 60_000
+      )
+        recent++;
     if (recent >= limits.sendsPerMinute) limitReached(event, "sendsPerMinute");
     for (const recipient of envelope.recipients)
-      if ((depth.get(recipient) ?? 0) >= limits.mailboxDepth)
+      if (this.draft.liveMessages(recipient).length >= limits.mailboxDepth)
         limitReached(event, "mailboxDepth", { participantId: recipient });
   }
 }
