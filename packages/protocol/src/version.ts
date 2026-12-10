@@ -483,7 +483,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * nothing new is admitted. A different command under the key is still `RETRY_CONFLICT`. Only a
  * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 77 };
+/**
+ * 2.78 adds the optional `runs.admit` field `expectedGitRefObject` (#1852), listed in
+ * `hello.admitFields`: the object a named `gitRef` must name, or the admission ends with the
+ * final refusal `GIT_REF_MOVED` it already sends for a ref that moved before creation. An
+ * addition by this file's rule. A 2.77 daemon refuses the field (the params are strict) rather
+ * than admitting without the check, and a client asks `admitFields`, not the minor, before
+ * sending it. Nothing sent before is sent differently.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 78 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
