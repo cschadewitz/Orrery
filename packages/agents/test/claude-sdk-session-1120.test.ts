@@ -439,6 +439,24 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK session (#1120)",
     await until(() => !alive(pid));
   });
 
+  it("stops the whole process group when the stream ends under a running turn (#1951)", async () => {
+    const session = await open();
+    const events = collect(session);
+    await session.prompt("grandchild");
+    const pid = Number(texts(events)[0]);
+    try {
+      expect(alive(pid)).toBe(true);
+      // A clean exit mid-turn: the stream ends without a result and without an error, which is a
+      // dead session, not a close.
+      const failure = (await session.prompt("eof").catch((x: unknown) => x)) as OrreryError;
+      expect(failure.code).toBe("AGENT_TRANSPORT");
+      await session.closed;
+      await until(() => !alive(pid));
+    } finally {
+      if (alive(pid)) process.kill(pid, "SIGKILL");
+    }
+  });
+
   it("sends SIGTERM to a claude that outlives the end of its input, and SIGKILL if it stays", async () => {
     const logFile = join(dir, "log.jsonl");
     const session = await open({ STAND_IN_STUBBORN: "1", STAND_IN_LOG: logFile }, { exitGraceMs: 300 });

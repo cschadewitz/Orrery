@@ -1612,10 +1612,13 @@ async function openClaudeSdkProcess(
 
   void (async () => {
     let end: OrreryError;
-    let failed = false;
+    let failed: boolean;
     try {
       for await (const m of sdk) handle(m);
       end = new OrreryError("AGENT_TRANSPORT", `agent ${options.agent.id}: Claude Code ended the session`);
+      // The stream ending under a running turn that Orrery did not close is a dead session, not a
+      // close: it is marked failed before the turn is settled, so its whole group goes (#1951).
+      failed = activeTurn !== undefined && terminating === undefined;
     } catch (e) {
       failed = terminating === undefined;
       end = new OrreryError("AGENT_TRANSPORT", `agent ${options.agent.id}: the Claude Agent SDK session failed`, {
@@ -1624,8 +1627,9 @@ async function openClaudeSdkProcess(
     }
     ended = end;
     if (activeTurn) settle(activeTurn, end);
-    // A session that failed on its own takes the group; one that ended because Orrery closed it,
-    // or that Claude Code ended cleanly, stops Claude Code only (#1951).
+    // A session that failed on its own, or whose stream ended under a running turn, takes the
+    // group; one that ended because Orrery closed it, or that Claude Code ended cleanly between
+    // turns, stops Claude Code only (#1951).
     await terminate({ tree: failed });
   })();
 

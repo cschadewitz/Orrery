@@ -342,7 +342,7 @@ again once it has exited, so what Claude started in its group goes with it:
   is empty before the session restarts;
 - a turn does not end within the agent's `cancelGraceMs` of an interrupt;
 - the session fails: its permission answerer fails; the SDK session fails (for example Claude
-  Code exits with an error); Claude Code refuses to undo part of a model or effort change, does
+  Code exits with an error, or its output ends while a turn is running, even with a clean exit); Claude Code refuses to undo part of a model or effort change, does
   not confirm a permission mode Orrery set, or retries a turn on a model nobody approved; or a
   live control cannot be put back when its step ends;
 - the session never opens, or a prewarmed Claude Code cannot take it (below). A prewarmed Claude

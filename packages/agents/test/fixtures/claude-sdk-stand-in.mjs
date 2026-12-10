@@ -848,6 +848,10 @@ async function turn(text) {
     case "die":
       assistant([{ type: "text", text: "about to go" }]);
       return process.exit(7);
+    case "eof":
+      // The stream ends under a running turn with a clean exit: no result, no error code.
+      assistant([{ type: "text", text: "about to go" }]);
+      return process.exit(0);
     case "grandchild": {
       const c = spawn("sleep", ["300"], { stdio: "ignore" });
       assistant([{ type: "text", text: String(c.pid) }]);
