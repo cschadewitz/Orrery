@@ -5,10 +5,12 @@
  * and the concurrency limit. The programs are the fixtures in `fixtures/hook-runner/`, driven by
  * their literal arguments; nothing here waits on a clock except the hook timeouts under test.
  *
- * Runs on Linux and Windows (`.github/workflows/hooks-acceptance.yml`); where the platforms differ
- * the expectation says which and why.
+ * Runs on Linux and Windows (`.github/workflows/hooks-acceptance.yml`). Linux is where Orrery can
+ * show that everything a hook started has ended, and every case runs its program there. On Windows
+ * there is no such containment yet, so every case that would start a process runs and checks the
+ * refusal instead (`run`): nothing started, no scratch directory, the event's failure decision.
  */
-import { mkdtempSync, readFileSync, realpathSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,9 +22,11 @@ import {
   hookProgramDigest,
   runHookCommand,
   type HookCommandRequest,
+  type HookCommandResult,
   type HookRunnerOptions,
 } from "../src/hook-runner/index.js";
-import { serializeHookEnvelope, type HookEventName } from "@orrery/core";
+import { hookContainmentRefusal } from "../src/hook-runner/process-tree.js";
+import { hookFailureDecision, serializeHookEnvelope, type HookEventName } from "@orrery/core";
 
 const WINDOWS = process.platform === "win32";
 const FIXTURES = fileURLToPath(new URL("./fixtures/hook-runner/", import.meta.url));
@@ -68,7 +72,7 @@ beforeAll(async () => {
   for (const path of [HOOK, SHELL_PROBE, process.execPath]) digests.set(path, await hookProgramDigest(path));
 });
 afterAll(() => {
-  // A descendant the platform could not stop (Windows, see the orphan case) is ended here.
+  // A descendant a failing case left behind is ended here; a passing case leaves none.
   for (const pid of leftovers)
     try {
       process.kill(pid, "SIGKILL");
@@ -112,6 +116,52 @@ const options = (extra: Partial<HookRunnerOptions> = {}): HookRunnerOptions => (
   scratchRoot: work,
   ...extra,
 });
+
+/** Why this platform refuses command hooks; `undefined` on Linux. */
+const UNCONTAINED = hookContainmentRefusal(process.platform);
+
+/**
+ * Run `request`. Where command hooks are refused (Windows), check that refusal and give
+ * `undefined`: nothing started, no scratch directory made, the event's failure decision.
+ */
+async function run<E extends HookEventName>(
+  request: HookCommandRequest<E>,
+  opts: HookRunnerOptions,
+): Promise<HookCommandResult<E> | undefined> {
+  const scratches = () => readdirSync(work).filter((name) => name.startsWith("orrery-hook-")).length;
+  const before = scratches();
+  const result = await runHookCommand(request, opts);
+  if (UNCONTAINED === undefined) return result;
+  expect(result).toMatchObject({
+    outcome: "failed",
+    decision: hookFailureDecision(request.event, request.onFailure),
+    failure: "refused",
+    message: UNCONTAINED,
+    ended: "not-started",
+    exitCode: null,
+  });
+  expect(scratches()).toBe(before);
+  return undefined;
+}
+
+/** Whether `pid` is a live process (a zombie holds nothing and does not count). */
+function running(pid: number): boolean {
+  if (WINDOWS) {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const state = stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3);
+    return state !== "Z" && state !== "X";
+  } catch {
+    return false;
+  }
+}
 
 describe("every exit path", () => {
   const cases: {
@@ -216,47 +266,114 @@ describe("every exit path", () => {
     },
   ];
   it.each(cases)("$name", async ({ event, args, expected }) => {
-    const result = await runHookCommand(nodeHook(event, args), options());
+    const result = await run(nodeHook(event, args), options());
+    if (!result) return;
     expect(result).toMatchObject({ scratchRemoved: true, ...expected });
     if (expected.reason === undefined) expect(result.reason).toBeUndefined();
   });
 
   it("a failure counts as continue with onFailure: continue", async () => {
-    const result = await runHookCommand(nodeHook("step.pre", ["exit", "1"], { onFailure: "continue" }), options());
+    const result = await run(nodeHook("step.pre", ["exit", "1"], { onFailure: "continue" }), options());
+    if (!result) return;
     expect(result).toMatchObject({ outcome: "failed", decision: "continue", failure: "exit-code" });
   });
 
   it("a timeout kills the program and counts as the failure decision", async () => {
-    const result = await runHookCommand(nodeHook("tool.pre", ["hang"], { timeoutSeconds: 1 }), options());
+    const result = await run(nodeHook("tool.pre", ["hang"], { timeoutSeconds: 1 }), options());
+    if (!result) return;
     expect(result).toMatchObject({ outcome: "timeout", decision: "deny", failure: "timeout", ended: "observed" });
     expect(result.durationMs).toBeGreaterThanOrEqual(1000);
   });
 
   it("a program that ignores SIGTERM is still stopped (SIGKILL two seconds later on POSIX)", async () => {
-    const result = await runHookCommand(nodeHook("step.pre", ["hang-ignoring-term"], { timeoutSeconds: 1 }), options());
+    const result = await run(nodeHook("step.pre", ["hang-ignoring-term"], { timeoutSeconds: 1 }), options());
+    if (!result) return;
     expect(result).toMatchObject({ outcome: "timeout", decision: "block", ended: "observed", scratchRemoved: true });
   });
 
   it("a grandchild is killed with its parent at the timeout", async () => {
     const file = outFile();
-    const result = await runHookCommand(nodeHook("tool.pre", ["grandchild", file], { timeoutSeconds: 3 }), options());
+    const result = await run(nodeHook("tool.pre", ["grandchild", file], { timeoutSeconds: 3 }), options());
+    if (!result) return;
     // The grandchild never closes the stdout and stderr it inherited, so `ended: observed` (both
     // pipes closed) is only possible once it has exited.
     expect(readJson<{ pid: number }>(file).pid).toBeGreaterThan(0);
     expect(result).toMatchObject({ outcome: "timeout", decision: "deny", ended: "observed", scratchRemoved: true });
   });
 
-  it("a child that keeps the pipes open after the parent exits is a timeout, never a success", async () => {
+  it("a child that keeps the pipes open after the parent exits is left running, never a success", async () => {
     const file = outFile();
-    const result = await runHookCommand(nodeHook("tool.pre", ["orphan", file], { timeoutSeconds: 3 }), options());
+    const result = await run(nodeHook("tool.pre", ["orphan", file], { timeoutSeconds: 10 }), options());
+    if (!result) return;
     const { pid } = readJson<{ pid: number }>(file);
     leftovers.push(pid);
-    // The parent wrote a valid decision and exited 0, but its output never closed.
-    expect(result).toMatchObject({ outcome: "timeout", decision: "deny", failure: "timeout", exitCode: 0 });
-    // POSIX: the process group outlives its leader, so the group kill reaches the child.
-    // Windows: `taskkill /T` traces a tree through live parents only; the child is out of its
-    // reach, and the end is reported as unknown.
-    expect(result.ended).toBe(WINDOWS ? "unknown" : "observed");
+    // The parent wrote a valid decision and exited 0; its child was found when it exited, not at
+    // the timeout, and stopped before the result was given.
+    expect(result).toMatchObject({
+      outcome: "failed",
+      decision: "deny",
+      failure: "left-running",
+      exitCode: 0,
+      ended: "observed",
+      scratchRemoved: true,
+    });
+    expect(result.durationMs).toBeLessThan(10_000);
+    expect(running(pid)).toBe(false);
+  });
+
+  // A harmless, bounded descendant (`sleep` for at most 20 s) that closes every pipe it was given
+  // and outlives the program, which writes a valid decision and exits 0.
+  it.each([
+    { name: "in the hook's process group", how: [] as string[] },
+    { name: "after setsid (found by its environment)", how: ["setsid"] },
+    { name: "after setsid with an empty environment (found by its working directory)", how: ["setsid", "scrub"] },
+  ])("a descendant with every pipe closed, $name, is stopped and never a success", async ({ how }) => {
+    const file = outFile();
+    const result = await run(nodeHook("step.completing", ["detach", file, "20000", ...how]), options());
+    if (!result) return;
+    const { pid } = readJson<{ pid: number }>(file);
+    leftovers.push(pid);
+    expect(result).toMatchObject({
+      outcome: "failed",
+      decision: "fail",
+      failure: "left-running",
+      exitCode: 0,
+      ended: "observed",
+      scratchRemoved: true,
+    });
+    expect(result.message).toMatch(/still running after it exited/);
+    expect(result.durationMs).toBeLessThan(10_000);
+    expect(running(pid)).toBe(false);
+  });
+
+  it("a program that leaves nothing running is a success once its tree is read empty", async () => {
+    const result = await run(nodeHook("tool.pre", ["sleep", "50"]), options());
+    if (!result) return;
+    expect(result).toMatchObject({ outcome: "ok", decision: "continue", ended: "observed", scratchRemoved: true });
+  });
+});
+
+describe("where there is no containment to read back", () => {
+  it.each(["win32", "darwin", "freebsd"] as const)("%s is refused before anything starts", (platform) => {
+    expect(hookContainmentRefusal(platform)).toMatch(/cannot show|no containment/);
+  });
+
+  it("Linux without /proc is refused", () => {
+    expect(hookContainmentRefusal("linux", () => false)).toMatch(/need \/proc/);
+    expect(hookContainmentRefusal("linux", () => true)).toBeUndefined();
+  });
+
+  it(`this platform (${process.platform}) ${WINDOWS ? "refuses" : "runs"} a command hook`, async () => {
+    const file = outFile();
+    const result = await runHookCommand(nodeHook("tool.pre", ["probe", file]), options());
+    if (WINDOWS) {
+      expect(result).toMatchObject({ outcome: "failed", decision: "deny", failure: "refused", ended: "not-started" });
+      expect(result.message).toMatch(/do not run on Windows/);
+      expect(existsSync(file)).toBe(false);
+    } else {
+      expect(result).toMatchObject({ outcome: "ok", ended: "observed" });
+      expect(existsSync(file)).toBe(true);
+    }
   });
 });
 
@@ -291,7 +408,8 @@ describe("the payload reaches the program only on stdin", () => {
   it.each(routes)("$name", async ({ via }) => {
     const file = outFile();
     const request = { ...via(file), envelope: new TextEncoder().encode(payload) };
-    const result = await runHookCommand(request, options());
+    const result = await run(request, options());
+    if (!result) return;
     expect(result).toMatchObject({ outcome: "ok", decision: "continue" });
     const seen = readJson<{ argv: string[]; stdin: string }>(file);
     expect(seen.argv).toEqual(["probe", file]);
@@ -309,7 +427,8 @@ describe("environment and working directory", () => {
       env: { LITERAL_VAR: "literal" },
       run: { id: "run_1", stepRunId: "step_1", workspaceDir: "/work/space" },
     });
-    const result = await runHookCommand(request, options());
+    const result = await run(request, options());
+    if (!result) return;
     expect(result.outcome).toBe("ok");
     const { env, cwd, cwdMode } = readJson<{ env: Record<string, string>; cwd: string; cwdMode: number }>(file);
     const fold = (name: string) => (WINDOWS ? name.toUpperCase() : name);
@@ -358,10 +477,11 @@ describe("environment and working directory", () => {
       },
     };
     const file = outFile();
-    const probed = await runHookCommand(
+    const probed = await run(
       nodeHook("tool.pre", ["probe", file], { env: { TOKEN: { secret: "tok" } } }),
       options({ secrets }),
     );
+    if (!probed) return;
     expect(probed.outcome).toBe("ok");
     const { env } = readJson<{ env: Record<string, string> }>(file);
     expect(env.TOKEN).toBe("s3cr3t-token-value");
@@ -376,26 +496,26 @@ describe("environment and working directory", () => {
       },
     ]);
 
-    const blocked = await runHookCommand(
+    const blocked = await run(
       nodeHook("tool.pre", ["stderr-env", "TOKEN", "2"], { env: { TOKEN: { secret: "tok" } } }),
       options({ secrets }),
     );
+    if (!blocked) return;
     expect(blocked).toMatchObject({ outcome: "blocked", decision: "deny", reason: "[REDACTED]", stderr: "[REDACTED]" });
   });
 
   it("delivers no secret without a use check, and starts nothing", async () => {
-    const result = await runHookCommand(
-      nodeHook("tool.pre", ["empty"], { env: { TOKEN: { secret: "tok" } } }),
-      options(),
-    );
+    const result = await run(nodeHook("tool.pre", ["empty"], { env: { TOKEN: { secret: "tok" } } }), options());
+    if (!result) return;
     expect(result).toMatchObject({ outcome: "failed", decision: "deny", failure: "secret", ended: "not-started" });
   });
 
   it("redacts the caller's values from a decision's text", async () => {
-    const result = await runHookCommand(
+    const result = await run(
       nodeHook("tool.pre", ["print", '{"decision":"deny","reason":"token is run-secret-1"}']),
       options({ redact: ["run-secret-1"] }),
     );
+    if (!result) return;
     expect(result).toMatchObject({ outcome: "blocked", decision: "deny", reason: "token is [REDACTED]" });
   });
 });
@@ -455,14 +575,16 @@ describe("refusals before anything starts", () => {
 
   it("an interpreter that does not exist cannot start", async () => {
     const missing = WINDOWS ? "C:\\orrery-missing\\node.exe" : "/orrery-missing/node";
-    const result = await runHookCommand(nodeHook("tool.pre", ["empty"], { interpreter: missing }), options());
+    const result = await run(nodeHook("tool.pre", ["empty"], { interpreter: missing }), options());
+    if (!result) return;
     expect(result).toMatchObject({ outcome: "failed", decision: "deny", failure: "spawn", scratchRemoved: true });
   });
 
   it("a cancelled delivery", async () => {
     const controller = new AbortController();
     controller.abort();
-    const result = await runHookCommand(nodeHook("tool.pre", ["empty"]), options({ signal: controller.signal }));
+    const result = await run(nodeHook("tool.pre", ["empty"]), options({ signal: controller.signal }));
+    if (!result) return;
     expect(result).toMatchObject({ outcome: "failed", decision: "deny", failure: "cancelled", ended: "not-started" });
   });
 
@@ -479,10 +601,8 @@ describe("the concurrency limit", () => {
     const slots = hookProcessSlots(1);
     const release = await slots.acquire(new AbortController().signal);
     const file = outFile();
-    const result = await runHookCommand(
-      nodeHook("tool.pre", ["probe", file], { timeoutSeconds: 1 }),
-      options({ slots }),
-    );
+    const result = await run(nodeHook("tool.pre", ["probe", file], { timeoutSeconds: 1 }), options({ slots }));
+    if (!result) return;
     expect(result).toMatchObject({ outcome: "timeout", decision: "deny", failure: "timeout", ended: "not-started" });
     expect(existsSync(file)).toBe(false);
     expect(slots.waiting).toBe(0);

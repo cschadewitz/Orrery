@@ -8,17 +8,22 @@
  *    an envelope that fails the contract's delivery-ready check (`checkDeliverableHookEnvelope`:
  *    unredacted, content text or an absolute path in a summary, over its byte bound, not
  *    canonical) or is for another hook, event or delivery, a command line `hookCommandLine`
- *    refuses.
+ *    refuses, a platform without a containment Orrery can read back (`hookContainmentRefusal`:
+ *    anything but Linux, so Windows and macOS are refused).
  * 2. Wait for a daemon-wide slot (`HookProcessSlots`).
  * 3. Check the pinned program's bytes against its trusted digest.
  * 4. Read the hook's secret references (`resolveHookSecretEnv`), after one use check.
  * 5. Make a fresh owner-only scratch directory; build the allow-listed environment.
- * 6. Start the program in a process tree of its own, write the envelope to stdin and close it.
- * 7. Wait until it has exited and both output pipes have closed. At the timeout, at the
- *    caller's signal, or as soon as stdout passes 64 KiB, stop the whole tree: SIGTERM, then
- *    SIGKILL after two seconds (`taskkill /T /F` on Windows), through `processCleanup`. If the
- *    end is still not observed, it is reported as `unknown`, never as success.
- * 8. Remove the scratch directory; give the slot back.
+ * 6. Start the program leading a session of its own, write the envelope to stdin and close it.
+ * 7. Wait until it has exited and both output pipes have closed, then read `/proc` for anything
+ *    of the hook's still running (`hookProcessTree`). Something left is a failure
+ *    (`left-running`), found as soon as the program exits, and is stopped. At the timeout, at the
+ *    caller's signal, or as soon as stdout passes 64 KiB, the same stop: SIGTERM, then SIGKILL
+ *    after two seconds, to the program's group and to every process found
+ *    (`stopHookProcessTree`). A stop whose end is not seen is reported as `unknown`. Success needs
+ *    the exit, both pipes closed and nothing left, all seen.
+ * 8. Remove the scratch directory once that end is seen (it is kept when it is `unknown`, since
+ *    something may still be using it); give the slot back.
  *
  * The result's `decision` is what this run counts as at its event: the hook's own decision when it
  * succeeded, else `hookFailureDecision(event, onFailure)`. Nothing calls this yet but tests: the
@@ -44,7 +49,6 @@ import {
   type HookShell,
 } from "@orrery/core";
 import type { ProcessExit } from "../host.js";
-import { processCleanup } from "../process-cleanup.js";
 import { captureHead, captureStdout, STDERR_HEAD_BYTES, stderrReason } from "./capture.js";
 import { hookCommandLine, HookCommandRefused, type HookCommandLine } from "./command-line.js";
 import { hookEnvironment } from "./environment.js";
@@ -52,7 +56,13 @@ import { hookExitOutcome, type HookCommandFailure, type HookExitOutcome } from "
 import { pinnedProgramMatches, type PinnedHookProgram } from "./pinned-program.js";
 import { makeHookScratch, removeHookScratch } from "./scratch.js";
 import { HookSecretUnavailable, resolveHookSecretEnv, type HookSecrets } from "./secret-env.js";
-import { hookProcessHandle, spawnHookProcess } from "./process-tree.js";
+import {
+  hookContainmentRefusal,
+  hookProcessTree,
+  spawnHookProcess,
+  stopHookProcessTree,
+  type HookProcessTree,
+} from "./process-tree.js";
 import type { HookProcessSlots } from "./slots.js";
 
 /** The incubating flag the runner is behind. */
@@ -120,8 +130,9 @@ export interface HookCommandResult<E extends HookEventName = HookEventName> {
   readonly exitCode: number | null;
   readonly signal: NodeJS.Signals | null;
   /**
-   * `observed`: the program exited and every process holding its output let go. `unknown`: it
-   * was stopped and that end was not observed. `not-started`: no process was started.
+   * `observed`: the program exited, both output pipes closed and nothing of the hook's was left
+   * running, all seen. `unknown`: it was stopped and that end was not seen; the scratch directory
+   * is then kept. `not-started`: no process was started.
    */
   readonly ended: "observed" | "unknown" | "not-started";
   /** The first 2,000 characters of stderr, redacted. */
@@ -130,7 +141,7 @@ export interface HookCommandResult<E extends HookEventName = HookEventName> {
   readonly durationMs: number;
 }
 
-type Stop = "timeout" | "cancelled" | "over";
+type Stop = "timeout" | "cancelled" | "over" | "left-running";
 
 /** `cmd`'s path on this machine, for `shell: cmd`. */
 function comSpec(): string | undefined {
@@ -215,6 +226,8 @@ export async function runHookCommand<E extends HookEventName>(
     if (error instanceof HookCommandRefused) return failed("refused", error.message);
     throw error;
   }
+  const uncontained = hookContainmentRefusal(process.platform);
+  if (uncontained !== undefined) return failed("refused", uncontained);
 
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(), request.timeoutSeconds * 1000);
@@ -225,7 +238,9 @@ export async function runHookCommand<E extends HookEventName>(
       ? failed("cancelled", `cancelled ${where}`)
       : stop === "timeout"
         ? failed("timeout", `did not finish within ${request.timeoutSeconds} s (${where})`)
-        : failed("stdout-over-bound", "stdout is over 64 KiB");
+        : stop === "left-running"
+          ? failed("left-running", `a process it started was still running after it exited (${where})`)
+          : failed("stdout-over-bound", "stdout is over 64 KiB");
   try {
     // 2. A slot.
     let release: () => void;
@@ -280,8 +295,9 @@ export async function runHookCommand<E extends HookEventName>(
         // 6 and 7.
         return await runProcess(line, scratch, env);
       } finally {
-        // 8.
-        scratchRemoved = await removeHookScratch(scratch);
+        // 8. Not while something of the hook's may still be using it. (`runProcess` sets `ended`.)
+        const end = ended as HookCommandResult["ended"];
+        scratchRemoved = end === "unknown" ? false : await removeHookScratch(scratch);
       }
     } finally {
       release();
@@ -301,6 +317,8 @@ export async function runHookCommand<E extends HookEventName>(
     } catch (error) {
       return failed("spawn", `could not start: ${(error as NodeJS.ErrnoException).code ?? "an error"}`);
     }
+    // In this turn, before Node can reap the program.
+    const tree: HookProcessTree | undefined = child.pid === undefined ? undefined : hookProcessTree(child.pid, cwd);
     let onStop: (stop: Stop) => void = () => undefined;
     const stop = new Promise<Stop>((resolve) => (onStop = resolve));
     const out = captureStdout(child.stdout!, HOOK_LIMITS.stdoutBytes, () => onStop("over"));
@@ -314,41 +332,64 @@ export async function runHookCommand<E extends HookEventName>(
         if (child.pid === undefined) resolve(error.code ?? "an error");
       }),
     );
-    child.once("exit", (code, sig) => (exit = { code, signal: sig }));
+    child.once("exit", (code, sig) => {
+      exit = { code, signal: sig };
+      // Anything of the hook's still running once the program has exited is left behind; it may
+      // be what holds the pipes open, so it is looked for now, not at the timeout.
+      void tree?.members().then(
+        (members) => members.length > 0 && onStop("left-running"),
+        () => undefined,
+      );
+    });
     const onAbort = () => onStop(stopReason());
     stopped.addEventListener("abort", onAbort, { once: true });
     if (stopped.aborted) onAbort();
     // A program that exits without reading its stdin closes the pipe; that is its answer.
     child.stdin!.on("error", () => undefined);
     child.stdin!.end(request.envelope);
+    const stopTree = async (): Promise<void> => {
+      if (await stopHookProcessTree(child, tree!, closed)) ended = "observed";
+      else {
+        ended = "unknown";
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      }
+      stderr = stderrReason(err.bytes(), needles);
+    };
     try {
       const first = await Promise.race([
         closed.then((value) => ({ kind: "closed" as const, value })),
         stop.then((value) => ({ kind: "stop" as const, value })),
         spawnError.then((value) => ({ kind: "spawn" as const, value })),
       ]);
-      if (first.kind === "spawn" || child.pid === undefined) {
+      if (first.kind === "spawn" || child.pid === undefined || tree === undefined) {
         child.stdout?.destroy();
         child.stderr?.destroy();
         return failed("spawn", `could not start: ${first.kind === "spawn" ? first.value : "no process"}`);
       }
       if (first.kind === "closed") {
-        ended = "observed";
         exit = first.value;
+        // The pipes closing says only that nothing holds them; what closed them may still run.
+        let left: boolean;
+        try {
+          left = (await tree.members()).length > 0;
+        } catch {
+          left = true;
+        }
+        if (left) {
+          await stopTree();
+          return stopFailure("left-running", "found after its output closed");
+        }
+        ended = "observed";
         stderr = stderrReason(err.bytes(), needles);
         if (out.over) return failed("stdout-over-bound", "stdout is over 64 KiB");
         return finish(hookExitOutcome(request.event, first.value, out.bytes(), stderr));
       }
-      try {
-        await processCleanup(hookProcessHandle(child, closed))();
-        ended = "observed";
-      } catch {
-        ended = "unknown";
-        child.stdout?.destroy();
-        child.stderr?.destroy();
-      }
-      stderr = stderrReason(err.bytes(), needles);
-      return stopFailure(first.value, "the process tree was stopped");
+      await stopTree();
+      return stopFailure(
+        first.value,
+        first.value === "left-running" ? "found when it exited" : "the process tree was stopped",
+      );
     } finally {
       stopped.removeEventListener("abort", onAbort);
     }

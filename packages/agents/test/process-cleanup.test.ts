@@ -1,6 +1,6 @@
 /** Direct-child cleanup must observe exit, bound failures and share concurrent calls. */
 import { afterEach, expect, it, vi } from "vitest";
-import type { ProcessExit } from "@orrery/agents";
+import type { AgentProcessHandle, ProcessExit } from "@orrery/agents";
 import { processCleanup } from "../src/process-cleanup.js";
 
 afterEach(() => vi.useRealTimers());
@@ -12,7 +12,7 @@ function fixture(graceMs?: number) {
     exit = resolve;
   });
   const kill = vi.fn();
-  const cleanup = processCleanup({ exited, kill }, graceMs);
+  const cleanup = processCleanup({ exited, kill } as unknown as AgentProcessHandle, graceMs);
   return { exit: () => exit({ code: 0, signal: null }), kill, cleanup };
 }
 

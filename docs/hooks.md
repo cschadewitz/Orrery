@@ -50,8 +50,11 @@ arguments, the definition's `env`, the envelope's bytes (#1936), the timeout in 
 daemon-wide `hookProcessSlots(maxConcurrent)`. Before anything starts, it runs the envelope's
 bytes through the delivery-ready check again ([Delivery-ready](#delivery-ready)) and refuses
 bytes that fail it or that name another hook, event or delivery. Secret references are read only
-after one call to the caller's use check, which decides and audits them as `secret.use`. The suites run on Linux and
-Windows in `.github/workflows/hooks-acceptance.yml`.
+after one call to the caller's use check, which decides and audits them as `secret.use`. It runs
+command hooks only on Linux, where it can show that everything a hook started has ended
+([below](#the-command-handlers-contract)); on Windows, macOS and elsewhere it refuses them before
+anything starts. The suites run on Linux and Windows in `.github/workflows/hooks-acceptance.yml`:
+every case starts its program on Linux, and on Windows the same cases check the refusal.
 
 ## Principles
 
@@ -296,18 +299,35 @@ A refusal lists each problem by field path, never by value.
 | Working directory | `ORRERY_HOOK_SCRATCH`, a fresh owner-only directory removed afterwards. Never the workspace. |
 | Interpolation | Only `${ORRERY_HOOKS_DIR}` and `${ORRERY_CONFIG_DIR}` in the command's words, resolved when the hook is trusted. Payload values are never interpolated into arguments or environment names. |
 
-At a timeout the whole process tree is killed: on POSIX the process group gets SIGTERM, then
-SIGKILL after 2 seconds; on Windows `taskkill /T /F`. An exit that is never observed is reported
-as unknown, never as success.
+A hook has finished only when Orrery has seen three things: its program exited, both of its
+output pipes closed, and nothing it started is still running. Until all three are seen the result
+is never a success. The pipes closing proves nothing on its own: a descendant can close them and
+keep running, with the hook's environment and in its scratch directory.
 
-A hook has finished when its program has exited and both of its output pipes have closed, so a
-descendant that keeps stdout or stderr open after the program exits holds the hook until its
-timeout. Stdout over 64 KiB stops the tree at once. On Windows, `taskkill /T` reaches only
-descendants whose parent is still running: one left behind by an exited program is out of its
-reach, and its end is reported as unknown. The Windows runtime also copies a few system variables
-(`SYSTEMDRIVE`, `WINDIR`, `USERNAME` and the like) into every child's environment when they are
-absent. Under `shell: cmd`, Orrery quotes the command line itself and refuses a program path or
-argument holding `"`, `%` or a line break.
+On Linux the program leads a session and process group of its own, and Orrery reads the kernel's
+process table (`/proc`) when the program exits and again after its pipes close. A process counts
+as the hook's when it started no earlier than the program and is in its session or process group,
+or carries this run's `ORRERY_HOOK_SCRATCH` in its environment, or has its working directory in
+the scratch directory; so one that closed its pipes, called `setsid` or changed process group is
+found. Anything found makes the run a failure (`left-running`, the event's failure decision),
+whatever the exit code and stdout said, and is stopped before the result is given. At a timeout, a
+cancellation or stdout over 64 KiB, the same stop: SIGTERM to the program's group and to every
+process found, then SIGKILL after 2 seconds. A stop whose end Orrery does not see within that is
+reported as `ended: unknown`, a failure, and the scratch directory is then kept rather than
+removed from under a process that may still use it; otherwise it is removed once the end is seen.
+What this cannot see is a descendant that leaves the session and process group and also drops
+the scratch path from both its environment and its working directory (`setsid`, then `exec` with
+a cleared environment elsewhere). That is a deliberate escape by trusted, pinned code; a pid
+namespace or cgroup would close it.
+
+On Windows, macOS and other systems Orrery has no containment it can read back yet (`taskkill
+/T` follows only descendants whose parent is still running, and a process group alone cannot be
+read back for one that left it), so the runner refuses command hooks there before anything
+starts. The command line and environment rules for Windows below are kept for when it has one (a
+Job Object). The Windows runtime copies a few system variables (`SYSTEMDRIVE`, `WINDIR`,
+`USERNAME` and the like) into every child's environment when they are absent. Under `shell: cmd`,
+Orrery quotes the command line itself and refuses a program path or argument holding `"`, `%` or
+a line break.
 
 ## Configuration
 
@@ -485,7 +505,7 @@ stricter-only rule; a plugin is owner code already, so it needs no trust record.
 | Standing daemon | the daemon's host | the daemon's service account |
 | Agent on an SSH host | the daemon's host, not the SSH host | the daemon's account |
 | Step delegated to a remote daemon | the remote daemon runs its own hooks for the delegated run; the parent's hooks see the parent's own events for that step | each daemon's own account |
-| Windows | the same contract; `shell` must be named for `.cmd`, `.bat` and `.ps1`; payload paths use `/` | |
+| Windows | the same contract; `shell` must be named for `.cmd`, `.bat` and `.ps1`; payload paths use `/`. Refused until the runner has a containment there (#1935) | |
 
 Hook definitions are never sent to another daemon, never sent to the app and never put in a
 payload.

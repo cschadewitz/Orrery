@@ -1,7 +1,10 @@
 # Hooks acceptance (#1948, H17; docs/hooks.md): the hooks suites against real processes on
-# GitHub-hosted Linux and Windows. It starts with the command runner (#1935): every exit path, the
-# payload on stdin only, the allow-listed environment and the process-tree kill, which a platform
-# switch in a unit test cannot prove. Later phases add their suites here.
+# GitHub-hosted Linux and Windows. It starts with the command runner (#1935). On Linux every case
+# starts its program: every exit path, the payload on stdin only, the allow-listed environment, the
+# process-tree stop, and descendants left running after the program exits (in its group, after
+# setsid, with an empty environment), which must never count as a success. On Windows, where the
+# runner has no containment it can read back and refuses command hooks, the same cases run and
+# check that refusal. Later phases add their suites here.
 name: Hooks acceptance
 
 on:
@@ -10,7 +13,6 @@ on:
   pull_request:
     paths:
       - packages/agents/src/hook-runner/**
-      - packages/agents/src/process-cleanup.ts
       - packages/agents/test/hook-runner-*.test.ts
       - packages/agents/test/fixtures/hook-runner/**
       - packages/core/src/hooks/**
@@ -52,7 +54,7 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
-      # Fails if any case is skipped: every case runs on both platforms.
+      # Fails if any case is skipped: every case runs on both platforms (see the header).
       - name: Run the command runner suites natively
         run: |
           set -euo pipefail

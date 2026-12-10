@@ -6,14 +6,10 @@ import type { AgentProcessHandle } from "./host.js";
 const EXIT_GRACE_MS = 2000;
 
 /**
- * Only this live handle is owned. No descendant or remote-process exit is implied, unless the
- * handle's own `exited` and `kill` cover them (the hook runner's process tree does, #1935).
+ * Only this live handle is owned. No descendant or remote-process exit is implied.
  * `graceMs` replaces the per-signal wait; production leaves it at `EXIT_GRACE_MS`.
  */
-export function processCleanup(
-  proc: Pick<AgentProcessHandle, "exited" | "kill">,
-  graceMs: number = EXIT_GRACE_MS,
-): () => Promise<void> {
+export function processCleanup(proc: AgentProcessHandle, graceMs: number = EXIT_GRACE_MS): () => Promise<void> {
   let exited = false;
   const exit = proc.exited.then(() => {
     exited = true;

@@ -30,9 +30,12 @@ import type { ProcessExit } from "../host.js";
  *   match the digest it was trusted with.
  * - `secret`: a secret reference in its `env` could not be delivered.
  * - `spawn`: the process could not start.
- * - `timeout`: it did not finish (exit and output closed) within its timeout, which includes any
+ * - `timeout`: it did not finish (exit, output closed and nothing left running) within its timeout, which includes any
  *   wait for a concurrency slot.
  * - `cancelled`: the caller's signal stopped it.
+ * - `left-running`: something it started was still running after it exited (found in `/proc`
+ *   by its session, process group, environment or working directory), whatever its exit and
+ *   output said. That is stopped before the result is given.
  * - `stdout-over-bound`: it wrote more than 64 KiB to stdout.
  * - `stdout-invalid`: stdout after exit 0 was neither empty nor one JSON object.
  * - `decision-invalid`: one JSON object the event's decision schema refuses.
@@ -45,6 +48,7 @@ export type HookCommandFailure =
   | "spawn"
   | "timeout"
   | "cancelled"
+  | "left-running"
   | "stdout-over-bound"
   | "stdout-invalid"
   | "decision-invalid"
