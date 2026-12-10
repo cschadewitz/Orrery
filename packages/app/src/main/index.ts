@@ -1226,11 +1226,14 @@ const workspace = new Workspace({
     daemonClient.subscribe({
       params: {},
       onNotification: (n) => {
+        // A replaced daemon's stream is not the focused one's: `send` tags each frame with the
+        // target's epoch now, so a late frame from the stream that was closed on a swap would
+        // otherwise reach the new daemon's screens under the new daemon's name.
+        if (workspace.client !== daemonClient) return;
         // The existing stream already validated this closed failure verdict.
-        if (workspace.client === daemonClient && n.method === "run.changed" && n.params.event === "run.failed")
-          observeDiagnostic("run", "run_failed");
+        if (n.method === "run.changed" && n.params.event === "run.failed") observeDiagnostic("run", "run_failed");
         broadcast({ kind: "notification", method: n.method, params: n.params });
-        if (fleetStarted && workspace.client === daemonClient) fleet.focusedChanged(n);
+        if (fleetStarted) fleet.focusedChanged(n);
         // The cursor the stream would resume from. A sequence number is per-run, so this
         // store-wide subscription has none and the status bar shows no event number — see
         // the note on `ConnectionMachine.sawCursor`.
