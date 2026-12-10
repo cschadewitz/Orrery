@@ -429,6 +429,22 @@ the new run records its own index. A rerun of a recorded release changes nothing
 answers `tag` or nothing. Dry runs (`dry_run: true`) build and test but push, sign and record
 nothing.
 
+**Retention (#1867).** GHCR retention (`ghcr-retention.yml`) runs weekly from `main`, and on
+dispatch with an optional `dry_run`. Its `plan` job reads every package version, each version's
+manifest and every release's image record, drafts included. `tools/docker/ghcr-retention.mjs`
+then chooses:
+
+- untagged images older than 14 days that no record names (stopped runs, reruns);
+- an rc's image once release `vX.Y.Z` has been published for 30 days, except the line's last rc.
+
+It never chooses a final, a floating tag's target, any other tag, or anything a record names
+(other than those rcs). An image is deleted with its per-architecture manifests, signatures and
+attestations: referrers first, never one alone, and never anything a kept image uses. The listing
+and the plan are kept as an artifact, and the summary lists the plan. The `delete` job (the only
+one with `packages: write`) re-reads every planned version and deletes nothing if any has changed.
+It stops at the first failure and lists what it deleted. A dry run chooses exactly what the real
+run would for the same listing.
+
 **Verifying an image.** The signer identity is pinned in `tools/deploy/orrery-release.py`
 (`IMAGE_SIGNER`, beside `BUNDLE_SIGNER`) and here:
 
@@ -959,8 +975,10 @@ merge the result, and `gh release create vX.Y.Z --notes-file <(node tools/releas
   `ghcr.io/cschadewitz/orrery-server`: in the package's settings (Packages →
   `orrery-server` → Package settings), set **Danger Zone → Change visibility** to *Public*, so
   that the verify jobs, the weekly scan and users can pull it anonymously. Under **Manage
-  Actions access**, make sure this repository is listed with the *Write* role (a package first
-  pushed by this repository's workflow is linked to it, and normally already is). Until the
+  Actions access**, give this repository the *Admin* role. A package first pushed by this
+  repository's workflow is linked to it with *Write*, which is enough to push, sign and tag.
+  GHCR retention (#1867) deletes versions, and `GITHUB_TOKEN` may do that only with *Admin*;
+  until then its delete job fails with an error naming this step and deletes nothing. Until the
   package is public, the verify jobs stop with an error naming this step, and nothing is
   recorded. After the change, the next reconcile completes the release with no further action.
   Nothing in a run needs a person.

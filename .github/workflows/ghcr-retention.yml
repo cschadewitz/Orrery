@@ -1,0 +1,120 @@
+# Retention for the server image's GHCR package, ghcr.io/cschadewitz/orrery-server (#1867).
+#
+# Weekly and on dispatch, from main only. `plan` reads the package (every version, its manifest
+# and what refers to it) and every release's image record, drafts included, and decides with
+# tools/docker/ghcr-retention.mjs:
+#
+#   deleted  untagged images older than 14 days that no release record names (runs stopped before
+#            their record, reruns); an rc's image once its final has been published for 30 days,
+#            except the line's last rc
+#   kept     every final, every floating tag's target (latest, X.Y, preview), any other tag,
+#            anything a release record names (but for those rcs), and anything a kept image lists
+#            or refers to
+#
+# An image goes with its per-architecture manifests, signatures and attestations, never one of
+# them alone. The plan is kept as an artifact with the listing it came from and written to the
+# summary. `delete`, the only job with packages: write, re-reads each planned version and deletes
+# nothing if any changed; then it deletes in the plan's order, stops at the first failure and
+# lists what it deleted. `dry_run` plans and deletes nothing. A failure fails the run.
+#
+# One-time owner setting: GITHUB_TOKEN deletes package versions only when this repository has the
+# Admin role in the package's "Manage Actions access" (docs/RELEASING.md).
+name: GHCR retention
+
+on:
+  schedule:
+    - cron: "41 4 * * 2"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Plan and list what would be deleted, and delete nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghcr-retention
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/cschadewitz/orrery-server
+
+jobs:
+  plan:
+    name: plan (read-only)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      # contents: write only to list draft releases, whose records protect their images.
+      contents: write
+      packages: read
+    outputs:
+      count: ${{ steps.plan.outputs.count }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Read the package and the releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/retention"
+          node tools/docker/ghcr-retention.mjs collect --image "$IMAGE" --repo "$GITHUB_REPOSITORY" \
+            --out "$RUNNER_TEMP/retention/listing.json"
+
+      - name: Plan
+        id: plan
+        run: |
+          set -euo pipefail
+          node tools/docker/ghcr-retention.mjs plan --listing "$RUNNER_TEMP/retention/listing.json" \
+            --out "$RUNNER_TEMP/retention/plan.json" --summary "$GITHUB_STEP_SUMMARY"
+          echo "count=$(jq '.delete | length' "$RUNNER_TEMP/retention/plan.json")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ghcr-retention-plan
+          path: ${{ runner.temp }}/retention/
+          retention-days: 90
+          if-no-files-found: error
+
+  delete:
+    name: delete the planned versions
+    needs: plan
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.dry_run && needs.plan.outputs.count != '0' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ghcr-retention-plan
+          path: ${{ runner.temp }}/retention
+
+      - name: Delete
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node tools/docker/ghcr-retention.mjs delete --image "$IMAGE" \
+            --plan "$RUNNER_TEMP/retention/plan.json" --summary "$GITHUB_STEP_SUMMARY"
