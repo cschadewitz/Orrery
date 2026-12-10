@@ -23,13 +23,22 @@
  * again: if the turn it was made in has ended (cancelled, stopped, closed, or finished without it)
  * or the session it came through was closed (its binding revoked), the result is withheld. The
  * agent is answered `RUN_STATE`, and the journal records the call as an error (`turn-ended` or
- * `session-ended`) with no result digest or refs. A turn that ends with calls still outstanding
- * records each of them that way before `turn.finished`, and their late answers are then dropped.
- * The gateway makes the same check of the owner's credential.
+ * `session-ended`) with no result digest or refs. The gateway makes the same check of the owner's
+ * credential.
+ *
+ * A result that passes is journaled (`tool.result`: what was produced) and then checked a last time,
+ * at delivery: the captured turn and session must still be current and the owner's credential must
+ * still hold the method it was read through (`CoordinatorGateway.holds`). Only then is the body
+ * returned, with no await in between, and `tool.delivered` records `delivered`; otherwise it records
+ * `withheld` and the agent gets `RUN_STATE` or `AUTH_INVALID`. The call stays outstanding until that
+ * settles. A turn that ends with calls still outstanding records each of them before
+ * `turn.finished`: one with no result yet as an error result, one whose result is being journaled
+ * as `withheld` once it lands; their answers are then dropped.
  *
  * Restart: the journal is read back first (`ready`). A turn still marked running was cut off when
  * the daemon went away: it is written `turn.interrupted` (`daemon-restart`), after its unanswered
- * tool calls are written as errors (`interrupted`). Reads are never repeated.
+ * tool calls are written as errors (`interrupted`) and its results with no delivery record as
+ * `unknown`. Reads are never repeated.
  *
  * The wire `coordinator.tools.call` is the stdio tool host's door (#1855), and that host's session
  * token does not exist yet, so the method refuses every caller (`session-credential-required`):
@@ -103,8 +112,13 @@ interface RunningTurn {
   done: Promise<void>;
   pending: CoordinatorUpdateItem[];
   flush?: ReturnType<typeof setTimeout> | undefined;
-  /** The calls made in the turn that the gateway has not answered yet. */
-  readonly outstanding: Set<string>;
+  /**
+   * The calls made in the turn whose delivery has not settled: with no entry yet while the gateway
+   * reads, then `journaled` (whether its `tool.result` landed) while that result is written.
+   */
+  readonly outstanding: Map<string, { journaled?: Promise<boolean> }>;
+  /** `tool.delivered` records of calls whose delivery settled: the turn's end waits for them. */
+  readonly settling: Promise<unknown>[];
   /** Set as the turn starts to end: a call answered after this is withheld. */
   ended: boolean;
 }
@@ -134,6 +148,15 @@ interface Live {
 interface SessionBinding {
   revoked: boolean;
   readonly sessionKey: string;
+}
+
+/** The codes the daemon writes on a result it withheld before anything was produced. */
+const WITHHELD_CODES: ReadonlySet<string> = new Set(["turn-ended", "session-ended", "interrupted"]);
+
+/** Whether a journaled result carries an answer the gateway produced, so its delivery is recorded. */
+function produced(result: { outcome: string; code?: string }): boolean {
+  if (result.outcome === "waiting") return false;
+  return !(result.outcome === "error" && result.code !== undefined && WITHHELD_CODES.has(result.code));
 }
 
 function clip(text: string, max: number): string {
@@ -228,7 +251,8 @@ export class CoordinatorService implements CoordinatorModel {
         abort: new AbortController(),
         done: Promise.resolve(),
         pending: [],
-        outstanding: new Set(),
+        outstanding: new Map(),
+        settling: [],
         ended: false,
       };
       live.turn = turn;
@@ -312,13 +336,22 @@ export class CoordinatorService implements CoordinatorModel {
         const thread = (await journal.state(threadId)).thread;
         const turnId = thread?.runningTurn;
         if (!thread || turnId === undefined) continue;
-        for (const call of Object.values(thread.toolCalls))
-          if (call.turnId === turnId && !call.result)
+        for (const call of Object.values(thread.toolCalls)) {
+          if (call.turnId !== turnId) continue;
+          if (!call.result)
             await journal.append(threadId, {
               type: "tool.result",
               origin: { kind: "daemon" },
               payload: { callId: call.id, outcome: "error", code: "interrupted" },
             });
+          // Produced, and whether it reached the agent was never recorded: say so, not either way.
+          else if (!call.delivery && produced(call.result))
+            await journal.append(threadId, {
+              type: "tool.delivered",
+              origin: { kind: "daemon" },
+              payload: { callId: call.id, delivery: "unknown", code: "interrupted" },
+            });
+        }
         const event = await journal.append(threadId, {
           type: "turn.interrupted",
           origin: { kind: "daemon" },
@@ -371,12 +404,23 @@ export class CoordinatorService implements CoordinatorModel {
     turn.outstanding.clear();
     this.flush(live, turn);
     try {
-      for (const callId of unanswered)
-        await this.append(live, {
-          type: "tool.result",
-          origin: { kind: "daemon" },
-          payload: { callId, outcome: "error", code: "turn-ended", refs: [] },
-        });
+      // How each settled call's delivery came out is recorded first, so it lands before the turn's end.
+      await Promise.allSettled(turn.settling);
+      for (const [callId, { journaled }] of unanswered) {
+        if (journaled === undefined)
+          await this.append(live, {
+            type: "tool.result",
+            origin: { kind: "daemon" },
+            payload: { callId, outcome: "error", code: "turn-ended", refs: [] },
+          });
+        // Its result was being written as the turn ended: it is recorded produced, never delivered.
+        else if (await journaled)
+          await this.append(live, {
+            type: "tool.delivered",
+            origin: { kind: "daemon" },
+            payload: { callId, delivery: "withheld", code: "turn-ended" },
+          });
+      }
       if (said.trim())
         await this.append(live, {
           type: "message.agent",
@@ -504,30 +548,43 @@ export class CoordinatorService implements CoordinatorModel {
       payload: { turnId: turn.id, callId, tool, argsDigest: coordinatorDigest(args ?? {}), refs: argumentRefs(args) },
     });
     this.queue(live, turn, { kind: "tool", callId, tool });
-    turn.outstanding.add(callId);
+    turn.outstanding.set(callId, {});
     const answer: GatewayAnswer = await this.options.gateway.call(turn.actor, tool, args);
+    const late = (why: "turn-ended" | "session-ended" | "AUTH_INVALID"): CoordinatorToolsCallResult =>
+      why === "AUTH_INVALID"
+        ? {
+            ...this.refused(
+              "AUTH_INVALID",
+              "the owner's credential was revoked or replaced before the result was delivered; it is withheld",
+            ),
+            outcome: "denied",
+            callId,
+          }
+        : {
+            ...this.refused(
+              "RUN_STATE",
+              why === "session-ended"
+                ? "the coordinator session ended before the read completed; its result is withheld"
+                : "the turn ended before the read completed; its result is withheld",
+            ),
+            callId,
+          };
     // Still outstanding unless the turn's end has already recorded it unanswered.
-    const recorded = !turn.outstanding.delete(callId);
+    const entry = turn.outstanding.get(callId);
     // Rechecked now that the read is done: a turn or session that ended under it gets no result.
     const gone = this.withheld(live, turn, binding);
-    if (recorded || gone) {
-      if (!recorded)
+    if (!entry || gone) {
+      turn.outstanding.delete(callId);
+      if (entry)
         await this.append(live, {
           type: "tool.result",
           origin: { kind: "daemon" },
           payload: { callId, outcome: "error", code: gone!, refs: [] },
         });
-      return {
-        ...this.refused(
-          "RUN_STATE",
-          gone === "session-ended"
-            ? "the coordinator session ended before the read completed; its result is withheld"
-            : "the turn ended before the read completed; its result is withheld",
-        ),
-        callId,
-      };
+      return late(gone ?? "turn-ended");
     }
-    await this.append(live, {
+    // What was produced is journaled before delivery; the call stays outstanding until delivery settles.
+    const journaled = this.append(live, {
       type: "tool.result",
       origin: { kind: "daemon" },
       payload: {
@@ -537,7 +594,47 @@ export class CoordinatorService implements CoordinatorModel {
         refs: answer.refs,
         ...(answer.code ? { code: clip(answer.code, 64) } : {}),
       },
-    });
+    }).then(
+      () => true,
+      (error: unknown) => {
+        this.options.logger?.warn("coordinator tool result could not be journaled", {
+          threadId: live.threadId,
+          error: String(error),
+        });
+        return false;
+      },
+    );
+    entry.journaled = journaled;
+    const landed = await journaled;
+    // The turn's end took the call while its result was written: it recorded it withheld.
+    if (turn.outstanding.get(callId) !== entry) return late(this.withheld(live, turn, binding) ?? "turn-ended");
+    turn.outstanding.delete(callId);
+    // Final delivery: the captured turn and session, and the owner's authority, checked once more now
+    // that the journal has the result. Nothing is awaited between this check and the return.
+    const ended =
+      this.withheld(live, turn, binding) ??
+      (answer.method !== undefined && !this.options.gateway.holds(turn.actor, answer.method)
+        ? ("AUTH_INVALID" as const)
+        : undefined);
+    if (!landed) return late(ended ?? "turn-ended");
+    // How delivery came out is recorded without holding up the answer; the turn's end waits for it so
+    // it lands before `turn.finished` (and before any close).
+    turn.settling.push(
+      this.append(live, {
+        type: "tool.delivered",
+        origin: { kind: "daemon" },
+        payload: {
+          callId,
+          ...(ended ? { delivery: "withheld" as const, code: ended } : { delivery: "delivered" as const }),
+        },
+      }).catch((error: unknown) =>
+        this.options.logger?.warn("coordinator tool delivery could not be journaled", {
+          threadId: live.threadId,
+          error: String(error),
+        }),
+      ),
+    );
+    if (ended) return late(ended);
     return {
       callId,
       outcome: answer.outcome,

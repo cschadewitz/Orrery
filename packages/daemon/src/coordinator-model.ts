@@ -229,6 +229,7 @@ function itemsOf(events: readonly CoordinatorEvent[], thread: CoordinatorThread)
         break;
       case "tool.called":
       case "tool.result":
+      case "tool.delivered":
         changed.toolCalls.set(event.payload.callId, event.seq);
         break;
       case "action.proposed":
@@ -255,7 +256,8 @@ function itemsOf(events: readonly CoordinatorEvent[], thread: CoordinatorThread)
       id: t.id,
       view: { ...t, changedSeq: at("turns", t.id) },
     })),
-    ...Object.values(thread.toolCalls).map(({ result, refs, ...call }): Item => {
+    // Whether a result reached the agent is the journal's record of the service, not part of the wire view.
+    ...Object.values(thread.toolCalls).map(({ result, refs, delivery: _delivery, ...call }): Item => {
       const seq = at("toolCalls", call.id);
       return {
         kind: "toolCalls",
