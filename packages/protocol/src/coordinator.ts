@@ -8,12 +8,14 @@
  * exist does (`COORDINATOR_INVALID`, `details.reason: "not-found"`).
  *
  * - `coordinator.threads.list`, `coordinator.threads.get`: the caller's threads, and one of them
- *   with its messages, turns, tool calls and actions as the journal folds them.
+ *   with its messages, turns, tool calls and actions as the journal folds them. A get is a bounded
+ *   page (see "Paging a thread" below): never every collection whole.
  * - `coordinator.threads.open`, `coordinator.threads.close`: write a thread's first and last
  *   journal event. Opening starts no process.
  * - `coordinator.send`: the person's message. The service starts or resumes the agent's turn and
  *   says which (`turnId`); a daemon with no host session yet records the message and starts none.
- * - `coordinator.cancelTurn`: end the running turn, if there is one.
+ * - `coordinator.cancelTurn`: end the turn the caller names, only if it is still the running one.
+ *   A turn that ended, or another turn that started since, is never cancelled; the answer says so.
  * - `coordinator.stop`: close every live coordinator session on the daemon and end every mandate.
  *   Threads stay readable.
  * - `coordinator.tools.list`, `coordinator.tools.call`: the tool gateway the agent's tool server
@@ -23,6 +25,18 @@
  * unknown method does, so a 2.82 client and a newer daemon with the flag off see nothing new, and a
  * client offers the coordinator only to a daemon whose `hello.methods` lists them. A `--read-only`
  * daemon lists the reads only.
+ *
+ * Paging a thread. Every turn, tool call and action carries `changedSeq`, the journal sequence
+ * number of the last event that changed it (a message's is its `seq`). `coordinator.threads.get`
+ * (and the thread that open and close answer with) returns the items changed after its cursor, in
+ * (`changedSeq`, kind, id) order, at most `limit` items and at most `COORDINATOR_THREAD_PAGE_BYTES`
+ * of them as JSON, always at least one when any is left. `nextCursor` is the position after the
+ * last item returned; `complete` says whether the page reached the journal's `lastSeq`. A client
+ * reads on with `cursor: nextCursor` until `complete`, and upserts turns, calls and actions by id:
+ * one that changes again later comes again with its new state. A client is current through
+ * `lastSeq` only on a complete page; it never skips to `lastSeq` from an incomplete one. A cursor
+ * names only a position: it is checked against the caller's own thread like any read, and gives
+ * nothing of another principal's.
  *
  * Notifications (store-wide subscriptions only, to a subscriber holding `coordinator.use`, for
  * the subscriber's own threads only): `coordinator.changed` says a thread's journal moved, and
@@ -118,8 +132,12 @@ export const CoordinatorMessageViewSchema = z.object({
 });
 export type CoordinatorMessageView = z.infer<typeof CoordinatorMessageViewSchema>;
 
+/** The journal sequence number of the last event that changed an item: its place in a page. */
+const ChangedSeq = z.number().int().nonnegative();
+
 export const CoordinatorTurnViewSchema = z.object({
   id: z.string(),
+  changedSeq: ChangedSeq,
   cause: CoordinatorTurnCauseSchema,
   status: CoordinatorTurnStatusSchema,
   startedAt: z.string(),
@@ -131,6 +149,7 @@ export type CoordinatorTurnView = z.infer<typeof CoordinatorTurnViewSchema>;
 /** A tool call as the journal keeps it: a digest and the identifiers it named, never the body. */
 export const CoordinatorToolCallViewSchema = z.object({
   id: z.string(),
+  changedSeq: ChangedSeq,
   turnId: z.string(),
   tool: z.string(),
   argsDigest: z.string(),
@@ -150,15 +169,23 @@ export type CoordinatorToolCallView = z.infer<typeof CoordinatorToolCallViewSche
 
 export const CoordinatorActionViewSchema = z.object({
   id: z.string(),
+  changedSeq: ChangedSeq,
   callId: z.string(),
   tool: z.string(),
   effect: CoordinatorActionEffectSchema,
   argsDigest: z.string(),
   daemon: z.string().optional(),
+  /** The decision deadline. */
   expiresAt: z.string(),
   status: CoordinatorActionStatusSchema,
   proposedAt: z.string(),
   decidedAt: z.string().optional(),
+  /** The execution deadline an approval set. */
+  executeBy: z.string().optional(),
+  /** When an approval nobody acted on lapsed at `executeBy`. */
+  lapsedAt: z.string().optional(),
+  /** When the approved call was made. */
+  startedAt: z.string().optional(),
   decidedBy: z.string().optional(),
   mandateId: z.string().optional(),
   note: z.string().optional(),
@@ -169,9 +196,12 @@ export const CoordinatorActionViewSchema = z.object({
 });
 export type CoordinatorActionView = z.infer<typeof CoordinatorActionViewSchema>;
 
-/** A whole thread: the summary, and the conversation, turns, tool calls and actions in order. */
+/**
+ * A thread: the summary, and one page of what changed after the read's cursor (see "Paging a
+ * thread"), each collection in `changedSeq` order. Not the whole thread unless the page is
+ * `complete` and the read started from the beginning.
+ */
 export const CoordinatorThreadViewSchema = CoordinatorThreadSummaryViewSchema.extend({
-  /** In journal order; only those after `afterSeq` when the read named one. */
   messages: z.array(CoordinatorMessageViewSchema),
   turns: z.array(CoordinatorTurnViewSchema),
   toolCalls: z.array(CoordinatorToolCallViewSchema),
@@ -200,15 +230,41 @@ export const CoordinatorThreadsListResultSchema = z.object({
 });
 export type CoordinatorThreadsListResult = z.infer<typeof CoordinatorThreadsListResultSchema>;
 
+/** The most items (messages, turns, tool calls and actions together) one page returns. */
+export const COORDINATOR_THREAD_PAGE_MAX = 500;
+export const COORDINATOR_THREAD_PAGE_DEFAULT = 200;
+/**
+ * The most bytes of items one page returns, as JSON. Larger than the largest single item (a
+ * `COORDINATOR_MESSAGE_MAX` message, every character escaped), so a page always makes progress.
+ */
+export const COORDINATOR_THREAD_PAGE_BYTES = 512 * 1024;
+/** A page position: opaque to a client, which passes back a `nextCursor` as it was given. */
+export const CoordinatorThreadCursorSchema = z
+  .string()
+  .min(1)
+  .max(300)
+  .regex(/^(?:-1|0|[1-9][0-9]{0,15})(?:\.[0-3]\.[^\s]{1,256})?$/, "not a coordinator thread cursor");
+
 export const CoordinatorThreadsGetParamsSchema = z
   .object({
     threadId: ThreadId,
-    /** Only the messages after this journal sequence number: a client following a thread. */
+    /** Start after this journal sequence number: what changed since a client last heard `seq`. */
     afterSeq: z.number().int().min(-1).optional(),
+    /** Continue from a page's `nextCursor`. Not with `afterSeq`. Neither: from the beginning. */
+    cursor: CoordinatorThreadCursorSchema.optional(),
+    /** The most items the page returns, across all four collections. */
+    limit: z.number().int().min(1).max(COORDINATOR_THREAD_PAGE_MAX).default(COORDINATOR_THREAD_PAGE_DEFAULT),
   })
   .strict();
 export type CoordinatorThreadsGetParams = z.infer<typeof CoordinatorThreadsGetParamsSchema>;
-export const CoordinatorThreadResultSchema = z.object({ thread: CoordinatorThreadViewSchema, asOf: z.string() });
+export const CoordinatorThreadResultSchema = z.object({
+  thread: CoordinatorThreadViewSchema,
+  /** Pass back as `cursor` to read on. On a complete page, the place to follow the thread from. */
+  nextCursor: CoordinatorThreadCursorSchema,
+  /** True when this page reached `thread.lastSeq`: nothing changed after `nextCursor` as of `asOf`. */
+  complete: z.boolean(),
+  asOf: z.string(),
+});
 export type CoordinatorThreadResult = z.infer<typeof CoordinatorThreadResultSchema>;
 export type CoordinatorThreadsGetResult = CoordinatorThreadResult;
 
@@ -238,13 +294,29 @@ export const CoordinatorSendResultSchema = z.object({
 });
 export type CoordinatorSendResult = z.infer<typeof CoordinatorSendResultSchema>;
 
-export const CoordinatorCancelTurnParamsSchema = z.object({ threadId: ThreadId }).strict();
+export const CoordinatorCancelTurnParamsSchema = z
+  .object({
+    threadId: ThreadId,
+    /** The turn to cancel (a `coordinator.send` answer's `turnId`). No other turn is ever touched. */
+    turnId: RefId,
+  })
+  .strict();
 export type CoordinatorCancelTurnParams = z.infer<typeof CoordinatorCancelTurnParamsSchema>;
+/**
+ * Why a cancel cancelled nothing: the named turn already `ended` (another may be running now), or
+ * the thread has no such turn (`unknown`).
+ */
+export const CoordinatorCancelRefusalSchema = z.enum(["ended", "unknown"]);
 export const CoordinatorCancelTurnResultSchema = z.object({
   threadId: ThreadId,
-  /** False when no turn was running: nothing to cancel. */
+  /** The turn the caller named. */
+  turnId: z.string(),
+  /** True only when that turn was running and is now ended as cancelled. */
   cancelled: z.boolean(),
-  turnId: z.string().optional(),
+  /** When `cancelled` is false: why. */
+  reason: CoordinatorCancelRefusalSchema.optional(),
+  /** The named turn's status after the call, when the thread has it. */
+  turnStatus: CoordinatorTurnStatusSchema.optional(),
   asOf: z.string(),
 });
 export type CoordinatorCancelTurnResult = z.infer<typeof CoordinatorCancelTurnResultSchema>;

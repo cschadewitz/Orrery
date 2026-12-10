@@ -27,12 +27,19 @@ remote daemons, and a store journal added without a format change (the memory jo
   directory an older Orrery never opens, so no store epoch change and no SQLite migration. The
   journal is the source of truth; an agent's own transcript is a cache. Tool arguments and
   results are kept as identifiers and digests, not bodies. A closed thread can be purged.
-- **Hosting: an agent with no tools of its own.** Any agent in `agents[]` (`coordinator.agent`),
-  opened through the same `SessionFactory` the engine uses, so every existing guard, secret rule
-  and host check applies. Its working directory is an empty scratch directory under the store; a
-  built-in profile denies every tool of the agent's own (commands, edits, reads, network, other
-  MCP servers) and allows only the coordinator's; no judge, no secrets beyond the agent's own
-  login. One reserved session slot outside `limits.maxAgentSessions`.
+- **Hosting: an agent with no tools of its own, denied by capability.** `coordinator.agent` names an
+  agent in `agents[]`, opened through the same `SessionFactory` the engine uses, so every existing
+  guard, secret rule and host check applies. Naming an agent is not enough: the service starts a
+  coordinator session only on a supported route (agent and transport) that can enforce the
+  tool-only profile, in which every tool of the agent's own (commands, edits, reads, network,
+  other MCP servers) is denied by the route's own capability, not by asking the agent, and only the
+  coordinator's tools are allowed. The route must establish that restriction before the session
+  starts, and the service refuses to start, with an error naming the route, when it cannot (an
+  unknown agent, a transport with no tool-deny capability, a restriction the agent did not confirm).
+  A configured permission, a prompt, or an empty scratch working directory under the store does not
+  prove isolation and is never treated as the boundary; the scratch directory only keeps stray
+  output out of the workspace. No judge, no secrets beyond the agent's own login. One reserved
+  session slot outside `limits.maxAgentSessions`.
 - **Transport: a stable ACP agent with a stdio tool server first.** The session's MCP servers name
   `orrery mcp --toolset coordinator`, holding a per-session capability token that may call only
   `coordinator.tools.list` and `coordinator.tools.call` for its own thread, lives in memory only
@@ -56,18 +63,28 @@ remote daemons, and a store journal added without a format change (the memory jo
   never covers publishing a workflow, answering an input, revising one, the first use of a linked
   daemon, or a daemon it does not name. Each use is still an action in the journal and the audit
   log. Mandates are visible in the thread and revocable at the next call.
-- **It never answers a permission ask.** The coordinator lists inputs and can carry a person's own
-  click on a decision or question card; it refuses an input of kind `permission` and never
-  offers "always", so shell is never auto-allowed by construction. A turn nobody asked for (a
-  watch firing) may only read and notify unless a mandate covers the call.
+- **It never answers a permission ask, enforced where the answer lands.** The coordinator lists
+  inputs and can carry a person's own click on a decision or question card; it never offers
+  "always", so shell is never auto-allowed by construction. The refusal is not left to the
+  coordinator: the daemon that receives an answer (its own, a linked daemon, or the app relay)
+  refuses an answer to an input of kind `permission` from a coordinator session token or a
+  coordinator (linked-daemon) credential, whatever the caller claims. An answer to any other input
+  kind passes only with the person's exact, current approval of that answer: recorded for that
+  input and that value, given after the input was raised, not expired, and never covered by a
+  mandate. A turn nobody asked for (a watch firing) may only read and notify unless a mandate covers
+  the call.
 - **Linked daemons.** A coordinator reaches other daemons only by dialling out over a link it was
   enrolled on, through the existing `remotes:` enrollment (`orrery remote enroll <id>
   --coordinator`): host key pinned first, then a credential issued by the remote over the pinned
   connection with a new `coordinator` preset (runs, artifacts, workflows, plans and agents;
-  start, control and answer; no configuration, standing rules, secrets, memory or maintenance).
-  It is a separate credential generation from the delegation one, so either is revoked alone.
-  Approval is given and recorded on the coordinator's daemon; the linked daemon checks the
-  coordinator principal like any credential. A linked daemon one release behind offers fewer
+  start, control, and answer non-permission inputs; never a permission answer, which the linked
+  daemon refuses for this credential as above; no configuration, standing rules, secrets, memory
+  or maintenance). It is a separate credential generation from the delegation one, so either is
+  revoked alone. Approval is given and recorded on the coordinator's daemon; the linked daemon
+  checks the coordinator principal like any credential. A read through a link is bounded by the
+  thread owner's delegated scope as well as the link credential: the coordinator narrows each
+  linked call to what the owner may see on that daemon, and a broader link credential never widens
+  what a thread can read. A linked daemon one release behind offers fewer
   tools: the coordinator leaves out any tool whose method its `hello.methods` lacks.
 - **App relay for the bundled daemon.** No daemon can dial the app's bundled daemon, so a remote
   coordinator reaches it only through the open app: per remote daemon, off by default, the
@@ -89,6 +106,19 @@ remote daemons, and a store journal added without a format change (the memory jo
   minors 2.83 to 2.90 are reserved for it. The flag moves to `experimental` for single-daemon use
   once approvals, authoring, runs and mandates land; linked daemons stay incubating until their
   acceptance matrix passes.
+
+## Acceptance requirements for later slices
+The slices that build the runtime are accepted only with tests for these boundaries:
+1. Hosting refuses to start a coordinator session on a route that cannot enforce the tool-only
+   profile, and starts none when the restriction cannot be established; no test treats a
+   permission setting or the scratch directory as proof of isolation.
+2. The receiving daemon refuses a `permission`-kind answer from a coordinator session token and
+   from a coordinator linked-daemon credential; the `coordinator` preset grants no permission
+   answer.
+3. An answer to any other input kind passes only with the person's recorded, current approval of
+   that exact answer.
+4. A linked-daemon read returns nothing the thread owner could not read there, even when the link
+   credential could.
 
 ## Consequences
 + The coordinator is composition: one new service, one journal, one permission (`coordinator.use`),
