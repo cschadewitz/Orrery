@@ -1,9 +1,10 @@
 /**
  * #2003: the daemon dashboard's option seam. `startDaemon` accepts `dashboard`, and mounts
  * nothing unless the incubating `daemon-dashboard` flag is on, the option was given and it lists
- * a listener. No listener is a default, and `main` is refused unless it is loopback-only. No
- * route exists yet, so a `GET /dashboard/` the listener's gate admits answers the daemon's
- * ordinary 404 in every case; one the gate refuses gets the gate's refusal and reaches no route.
+ * a listener. No listener is a default, and `main` is refused unless it is loopback-only. The
+ * seam is tested here in front of an empty route table, so a `GET /dashboard/` the listener's
+ * gate admits answers the daemon's ordinary 404 in every case; one the gate refuses gets the
+ * gate's refusal and reaches no route.
  */
 import { request } from "node:http";
 import { chmod, mkdtemp, rm } from "node:fs/promises";
@@ -11,10 +12,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// The seam itself: a spy over the real (empty) route table, to see which requests reach it.
+// The seam itself: a spy in place of the route table, running an empty one, to see which
+// requests reach it. The routes behind the seam have tests of their own (the static files:
+// dashboard-static-2008.test.ts).
 vi.mock("../src/dashboard/routes.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/dashboard/routes.js")>();
-  return { ...actual, routeDashboard: vi.fn(actual.routeDashboard) };
+  return {
+    ...actual,
+    routeDashboard: vi.fn((request: Parameters<typeof actual.routeDashboard>[0]) =>
+      actual.runDashboardRoutes([], request),
+    ),
+  };
 });
 import {
   DASHBOARD_SESSION_LIMITS,
@@ -271,7 +279,7 @@ describe("the route table's contract", () => {
     expect(calls).toEqual([]);
   });
 
-  it("has no route yet", async () => {
+  it("hands the seam's requests to an empty table here, which claims none", async () => {
     expect(await routeDashboard(admitted())).toBe(false);
   });
 });

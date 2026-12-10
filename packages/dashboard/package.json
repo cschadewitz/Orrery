@@ -1,0 +1,36 @@
+{
+  "name": "@orrery/dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The daemon dashboard's web bundle (#2008): a React page on @orrery/design, built with Vite and embedded in the daemon's single-file bundle, served under /dashboard/.",
+  "type": "module",
+  "exports": {
+    "./embedded": {
+      "types": "./embedded.d.ts",
+      "import": "./dist/embedded.js"
+    }
+  },
+  "files": [
+    "dist/embedded.js",
+    "embedded.d.ts"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "dev:fixtures": "vite --mode fixtures",
+    "build": "vite build && node scripts/embed.js",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@orrery/design": "workspace:*",
+    "@orrery/protocol": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.1"
+  }
+}
