@@ -40,6 +40,14 @@ beforeEach(async () => {
     repositoryName: "octo/widgets",
     reviewerIds: new Set([reviewer.id]),
   };
+  // Enrolled when the repository had no pull request: everything after is new (baselines: github-baseline.test.ts).
+  await journal.writeBaseline({
+    repositoryId: repo.id,
+    bindingId: "b1",
+    maxPrNumber: 0,
+    prNumbers: [],
+    completedAt: new Date(gh.now()).toISOString(),
+  });
 });
 afterEach(async () => {
   await gh.close();

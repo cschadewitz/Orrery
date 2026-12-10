@@ -11,12 +11,24 @@
  *    is skipped (its head repository id differs).
  * 3. For each, list its reviews, review comments and (when asked) conversation comments, and
  *    normalize each one from an enrolled reviewer into an observation, journaled with its payload
- *    (payload first). Anything from another account is counted and dropped, never journaled.
+ *    (payload first). Anything else from another account is counted and dropped, never journaled.
  * 4. Compare with what the journal holds for that pull request: an edit is a new observation (a new
  *    content digest), a dismissal a new observation suppressed as `review-dismissed`, and an item
  *    that is gone from a list read in full is tombstoned (`event-deleted`). A list that was not
  *    read in full (over its bound, or failed) never implies that anything is gone.
  * 5. Only when every step succeeded and nothing was over a bound: write the checkpoint, last.
+ *
+ * Baseline without backfill (design 6.2): `baselineRepository` takes the same scan at enrollment
+ * and records every item on every open pull request, from any account, as `baseline` (ids and
+ * digests, no payload, never dispatched). Then it writes the binding's baseline record: the pull
+ * requests it read in full and the highest pull request number of any state. Until that record
+ * exists the binding is enrolling, and `reconcileRepository` refuses to scan it. A resumed
+ * baseline rescans and journals only what is missing. Afterwards:
+ * - an item already observed as `baseline` stays `baseline` when it is edited;
+ * - on a pull request in the baseline, or numbered above it, new items are observed as usual;
+ * - a pull request at or below the number and not in the baseline (closed or not yet open at
+ *   enrollment) is adopted the first time a scan reads it in full: what it holds then is baselined,
+ *   and the adoption is recorded after it.
  *
  * Time never decides whether something is new; identity and content digests do.
  */
@@ -32,6 +44,7 @@ import {
   INTAKE_PAYLOAD_MAX_BYTES,
   observeWithPayload,
   type FeedbackPayload,
+  type IntakeBaselineView,
   type IntakeCheckpoint,
   type IntakeJournal,
   type IntakeObservation,
@@ -53,6 +66,7 @@ import { GitHubRequestError } from "./transport.js";
 /** What the reconciler reads. `GitHubReadClient` is one; a test may hand in another. */
 export interface FeedbackSourceReader {
   repository(repositoryId: number, signal?: AbortSignal): Promise<GitHubRepository>;
+  latestPullRequestNumber(repositoryId: number, signal?: AbortSignal): Promise<number>;
   openPullRequests(repositoryId: number, options?: GitHubListOptions): Promise<GitHubList<GitHubPullRequest>>;
   reviews(repositoryId: number, number: number, options?: GitHubListOptions): Promise<GitHubList<GitHubReview>>;
   reviewComments(
@@ -88,7 +102,7 @@ export interface ReconcileBinding {
   repositoryId: number;
   /** `owner/name` as enrolled; compared, case-insensitively, with what the provider reports now. */
   repositoryName: string;
-  /** Enrolled reviewers by numeric id. Only their feedback is journaled. */
+  /** Enrolled reviewers by numeric id. Only their feedback is journaled outside the baseline. */
   reviewerIds: ReadonlySet<number>;
 }
 
@@ -99,7 +113,7 @@ export interface ReconcileOptions {
   /** The intake fence the caller holds. */
   fence?: IntakeWriteOptions["fence"];
   signal?: AbortSignal;
-  /** The writer's clock, for the checkpoint's `completedAt`. */
+  /** The writer's clock, for the checkpoint's and the baseline's `completedAt`. */
   now?: () => Date;
 }
 
@@ -108,11 +122,15 @@ export interface ReconcileCounts {
   scanned: number;
   /** Open pull requests from forks, not scanned. */
   forks: number;
-  /** New observations written (new events, edits, dismissals). */
+  /** New observations written (new events, edits, dismissals), baseline ones excepted. */
   observed: number;
+  /** New `baseline` observations written. */
+  baselined: number;
   /** Observations already in the journal. */
   unchanged: number;
   tombstoned: number;
+  /** Pull requests adopted into the baseline by this scan. */
+  adopted: number;
   /** Items from accounts that are not enrolled: counted, never journaled. */
   dropped: number;
   /** Items over the payload bound: journaled as `suppressed` without a payload. */
@@ -123,21 +141,45 @@ export interface ReconcileCounts {
   afterTombstone: number;
 }
 
+/**
+ * Some of it was journaled, but not all of it was read: a list over its bound (`saturated` names
+ * where) or a request that failed. Nothing was inferred from what was missing, and no checkpoint
+ * or baseline was written.
+ */
+export interface PartialScan {
+  status: "partial";
+  counts: ReconcileCounts;
+  saturated: { pullRequests: boolean; prNumbers: number[] };
+  error?: GitHubRequestError;
+}
+
+/** The repository is not the enrolled one (renamed or transferred, by name). Nothing was journaled. */
+export interface MismatchedScan {
+  status: "mismatch";
+  reason: Extract<FeedbackReasonCode, "repository-mismatch">;
+  counts: ReconcileCounts;
+}
+
 export type ReconcileOutcome =
   /** Everything was read in full and journaled; the checkpoint was written. */
   | { status: "complete"; checkpoint: IntakeCheckpoint; counts: ReconcileCounts }
-  /**
-   * Some of it was journaled, but not all of it was read: a list over its bound (`saturated`
-   * names where) or a request that failed. No checkpoint; nothing was inferred from what was missing.
-   */
-  | {
-      status: "partial";
-      counts: ReconcileCounts;
-      saturated: { pullRequests: boolean; prNumbers: number[] };
-      error?: GitHubRequestError;
-    }
-  /** The repository is not the enrolled one (renamed or transferred, by name). Nothing was journaled. */
-  | { status: "mismatch"; reason: Extract<FeedbackReasonCode, "repository-mismatch">; counts: ReconcileCounts };
+  /** The binding has no baseline yet: nothing was read or written. Take the baseline first. */
+  | { status: "enrolling"; counts: ReconcileCounts }
+  | PartialScan
+  | MismatchedScan;
+
+export type BaselineOutcome =
+  /** The baseline is complete: taken now, or earlier (then nothing was read). */
+  { status: "complete"; baseline: IntakeBaselineView; counts: ReconcileCounts } | PartialScan | MismatchedScan;
+
+type Deps = { reader: FeedbackSourceReader; journal: IntakeJournal; payloads: IntakePayloadStore };
+type Lists = {
+  reviews: GitHubList<GitHubReview>;
+  comments: GitHubList<GitHubReviewComment>;
+  issueComments?: GitHubList<GitHubIssueComment>;
+};
+/** How one pull request's items are recorded: as usual, or all as `baseline`. */
+type Mode = "watch" | "baseline";
 
 const key = (kind: FeedbackEventKind, nativeId: number) => `${kind}:${nativeId}`;
 
@@ -153,33 +195,121 @@ interface Normalized {
 
 const tooLarge = (payload: FeedbackPayload) => Buffer.byteLength(JSON.stringify(payload)) > INTAKE_PAYLOAD_MAX_BYTES;
 
+const zeroCounts = (): ReconcileCounts => ({
+  scanned: 0,
+  forks: 0,
+  observed: 0,
+  baselined: 0,
+  unchanged: 0,
+  tombstoned: 0,
+  adopted: 0,
+  dropped: 0,
+  tooLarge: 0,
+  skipped: 0,
+  afterTombstone: 0,
+});
+
 /**
- * Scan one repository once. Throws only for a journal or payload store failure (the caller treats
- * the scan as failed); provider failures come back as a `partial` outcome with the error.
+ * Scan one enrolled repository once. Throws only for a journal or payload store failure (the
+ * caller treats the scan as failed); provider failures come back as a `partial` outcome with the
+ * error.
  */
 export async function reconcileRepository(
-  deps: { reader: FeedbackSourceReader; journal: IntakeJournal; payloads: IntakePayloadStore },
+  deps: Deps,
   binding: ReconcileBinding,
   options: ReconcileOptions = {},
 ): Promise<ReconcileOutcome> {
+  const baseline = await deps.journal.baseline(binding.repositoryId, binding.bindingId);
+  if (!baseline) return { status: "enrolling", counts: zeroCounts() };
+  const inBaseline = new Set([...baseline.prNumbers, ...baseline.adopted]);
+  const scan = await scanRepository(deps, binding, options, {
+    mode: (pr) => (pr.number <= baseline.maxPrNumber && !inBaseline.has(pr.number) ? "baseline" : "watch"),
+    // Adopted after what it held was baselined: a crash in between baselines it again, never less.
+    done: async (pr, mode, write) => {
+      if (mode !== "baseline") return 0;
+      const { fresh } = await deps.journal.adopt(
+        { repositoryId: binding.repositoryId, bindingId: binding.bindingId, prNumber: pr.number },
+        write,
+      );
+      return fresh ? 1 : 0;
+    },
+  });
+  if (scan.status !== "read") return scan;
+  const { journal } = deps;
+  const generation = (await journal.checkpoint(binding.repositoryId))?.generation ?? 0;
+  const checkpoint = await journal.writeCheckpoint(
+    {
+      repositoryId: binding.repositoryId,
+      bindingId: binding.bindingId,
+      completedAt: (options.now?.() ?? new Date()).toISOString(),
+      prs: scan.prs,
+    },
+    generation,
+    scan.write,
+  );
+  return { status: "complete", checkpoint, counts: scan.counts };
+}
+
+/**
+ * Take the binding's baseline (design 6.2), or return the one it has. Resumable: a scan that was
+ * interrupted, over a bound or failed wrote no baseline record, and the next one journals only
+ * what is missing. The caller enables the binding only on `complete`.
+ */
+export async function baselineRepository(
+  deps: Deps,
+  binding: ReconcileBinding,
+  options: ReconcileOptions = {},
+): Promise<BaselineOutcome> {
+  const existing = await deps.journal.baseline(binding.repositoryId, binding.bindingId);
+  if (existing) return { status: "complete", baseline: existing, counts: zeroCounts() };
+  const scan = await scanRepository(deps, binding, options, { mode: () => "baseline", latest: true });
+  if (scan.status !== "read") return scan;
+  const { baseline } = await deps.journal.writeBaseline(
+    {
+      repositoryId: binding.repositoryId,
+      bindingId: binding.bindingId,
+      maxPrNumber: Math.max(scan.latest, ...scan.prs.map((pr) => pr.number)),
+      prNumbers: scan.prs.map((pr) => pr.number),
+      completedAt: (options.now?.() ?? new Date()).toISOString(),
+    },
+    scan.write,
+  );
+  return { status: "complete", baseline: { ...baseline, adopted: [] }, counts: scan.counts };
+}
+
+interface ScanPlan {
+  mode(pr: GitHubPullRequest): Mode;
+  /** After a pull request was read in full and recorded; returns how many were adopted. */
+  done?(pr: GitHubPullRequest, mode: Mode, write: IntakeWriteOptions): Promise<number>;
+  /** Read the highest pull request number first. */
+  latest?: boolean;
+}
+
+type ScanResult =
+  | PartialScan
+  | MismatchedScan
+  | {
+      status: "read";
+      counts: ReconcileCounts;
+      prs: IntakeCheckpoint["prs"];
+      latest: number;
+      write: IntakeWriteOptions;
+    };
+
+async function scanRepository(
+  deps: Deps,
+  binding: ReconcileBinding,
+  options: ReconcileOptions,
+  plan: ScanPlan,
+): Promise<ScanResult> {
   const limits = { ...RECONCILE_DEFAULTS, ...options.limits };
   const signal = options.signal;
   const write: IntakeWriteOptions = options.fence ? { fence: options.fence } : {};
-  const counts: ReconcileCounts = {
-    scanned: 0,
-    forks: 0,
-    observed: 0,
-    unchanged: 0,
-    tombstoned: 0,
-    dropped: 0,
-    tooLarge: 0,
-    skipped: 0,
-    afterTombstone: 0,
-  };
+  const counts = zeroCounts();
   const saturated = { pullRequests: false, prNumbers: [] as number[] };
   const { reader, journal } = deps;
   const repositoryId = binding.repositoryId;
-  const partial = (error?: GitHubRequestError): ReconcileOutcome => ({
+  const partial = (error?: GitHubRequestError): PartialScan => ({
     status: "partial",
     counts,
     saturated,
@@ -187,10 +317,13 @@ export async function reconcileRepository(
   });
 
   let pulls: GitHubList<GitHubPullRequest>;
+  let latest = 0;
   try {
     const repository = await reader.repository(repositoryId, signal);
     if (repository.id !== repositoryId || repository.fullName.toLowerCase() !== binding.repositoryName.toLowerCase())
       return { status: "mismatch", reason: "repository-mismatch", counts };
+    // Before the list: a pull request opened after this read is numbered above it, so it is new.
+    if (plan.latest) latest = await reader.latestPullRequestNumber(repositoryId, signal);
     pulls = await reader.openPullRequests(repositoryId, {
       limit: limits.maxPullRequests,
       ...(signal ? { signal } : {}),
@@ -216,8 +349,9 @@ export async function reconcileRepository(
         observation.state === "accepted"
           ? await observeWithPayload(deps, observation, payload, write)
           : await journal.observe({ ...observation, contentDigest: feedbackContentDigest(payload) }, write);
-      if (result.fresh) counts.observed++;
-      else counts.unchanged++;
+      if (!result.fresh) counts.unchanged++;
+      else if (observation.state === "baseline") counts.baselined++;
+      else counts.observed++;
     } catch (error) {
       if (error instanceof OrreryError && error.code === "RETRY_CONFLICT" && error.details?.reason === "tombstoned") {
         counts.afterTombstone++;
@@ -227,18 +361,14 @@ export async function reconcileRepository(
     }
   };
 
-  const scannedPrs: IntakeCheckpoint["prs"] = [];
+  const prs: IntakeCheckpoint["prs"] = [];
   let failure: GitHubRequestError | undefined;
   for (const pr of pulls.items) {
     if (pr.head.repositoryId !== repositoryId) {
       counts.forks++;
       continue;
     }
-    let lists: {
-      reviews: GitHubList<GitHubReview>;
-      comments: GitHubList<GitHubReviewComment>;
-      issueComments?: GitHubList<GitHubIssueComment>;
-    };
+    let lists: Lists;
     try {
       const list = (limit: number) => ({ limit, ...(signal ? { signal } : {}) });
       lists = {
@@ -257,8 +387,11 @@ export async function reconcileRepository(
       throw error;
     }
     counts.scanned++;
-    const items = normalize(binding, pr, lists, counts);
-    for (const item of items) await record(item);
+    const mode = plan.mode(pr);
+    const known = current.get(pr.number);
+    const baselined = (kind: FeedbackEventKind, nativeId: number) =>
+      mode === "baseline" || known?.get(key(kind, nativeId))?.state === "baseline";
+    for (const item of normalize(binding, pr, lists, counts, baselined)) await record(item);
 
     // Deletions, only from lists read in full: an event the journal holds that is gone now.
     const complete = {
@@ -266,14 +399,14 @@ export async function reconcileRepository(
       review_comment: lists.comments.complete,
       issue_comment: lists.issueComments?.complete === true,
     } satisfies Record<FeedbackEventKind, boolean>;
-    if (!lists.reviews.complete || !lists.comments.complete || lists.issueComments?.complete === false)
-      saturated.prNumbers.push(pr.number);
+    const full = lists.reviews.complete && lists.comments.complete && lists.issueComments?.complete !== false;
+    if (!full) saturated.prNumbers.push(pr.number);
     const present = new Set([
       ...lists.reviews.items.map((r) => key("review", r.id)),
       ...lists.comments.items.map((c) => key("review_comment", c.id)),
       ...(lists.issueComments?.items.map((c) => key("issue_comment", c.id)) ?? []),
     ]);
-    for (const event of current.get(pr.number)?.values() ?? []) {
+    for (const event of known?.values() ?? []) {
       if (event.state === "tombstoned" || !complete[event.kind] || present.has(key(event.kind, event.nativeId)))
         continue;
       const gone = await journal.tombstone(
@@ -282,34 +415,25 @@ export async function reconcileRepository(
       );
       if (gone?.fresh) counts.tombstoned++;
     }
-    scannedPrs.push({ number: pr.number, headSha: pr.head.sha });
+    if (full && plan.done) counts.adopted += await plan.done(pr, mode, write);
+    prs.push({ number: pr.number, headSha: pr.head.sha });
   }
 
   if (failure || saturated.pullRequests || saturated.prNumbers.length > 0) return partial(failure);
-  const generation = (await journal.checkpoint(repositoryId))?.generation ?? 0;
-  const checkpoint = await journal.writeCheckpoint(
-    {
-      repositoryId,
-      bindingId: binding.bindingId,
-      completedAt: (options.now?.() ?? new Date()).toISOString(),
-      prs: scannedPrs,
-    },
-    generation,
-    write,
-  );
-  return { status: "complete", checkpoint, counts };
+  return { status: "read", counts, prs, latest, write };
 }
 
-/** Every item of one pull request from an enrolled reviewer, as observations with payloads. */
+/**
+ * Every item of one pull request as an observation with its payload: `baseline` for what
+ * `baselined` names, whoever wrote it; otherwise only an enrolled reviewer's, accepted or
+ * suppressed.
+ */
 function normalize(
   binding: ReconcileBinding,
   pr: GitHubPullRequest,
-  lists: {
-    reviews: GitHubList<GitHubReview>;
-    comments: GitHubList<GitHubReviewComment>;
-    issueComments?: GitHubList<GitHubIssueComment>;
-  },
+  lists: Lists,
   counts: ReconcileCounts,
+  baselined: (kind: FeedbackEventKind, nativeId: number) => boolean,
 ): Normalized[] {
   const out: Normalized[] = [];
   const base = (kind: FeedbackEventKind, nativeId: number, author: GitHubAccount) => ({
@@ -321,13 +445,26 @@ function normalize(
     actor: actorOf(author),
     headSha: pr.head.sha,
   });
-  const enrolled = (author: GitHubAccount | null): author is GitHubAccount => {
-    if (author !== null && binding.reviewerIds.has(author.id)) return true;
-    counts.dropped++;
-    return false;
-  };
-  /** Accepted with its payload, or suppressed: dismissed, or over the payload bound. */
-  const state = (payload: FeedbackPayload, dismissed: boolean) => {
+  /**
+   * Baselined; or accepted with its payload; or suppressed: dismissed, or over the payload bound.
+   * Undefined when it is dropped (an account that is not enrolled, or none).
+   */
+  const state = (
+    kind: FeedbackEventKind,
+    nativeId: number,
+    author: GitHubAccount | null,
+    payload: FeedbackPayload,
+    dismissed: boolean,
+  ) => {
+    if (author === null) {
+      counts.dropped++;
+      return undefined;
+    }
+    if (baselined(kind, nativeId)) return { state: "baseline" as const };
+    if (!binding.reviewerIds.has(author.id)) {
+      counts.dropped++;
+      return undefined;
+    }
     if (dismissed) return { state: "suppressed" as const, reason: "review-dismissed" as const };
     if (tooLarge(payload)) {
       counts.tooLarge++;
@@ -341,14 +478,11 @@ function normalize(
       counts.skipped++;
       continue;
     }
-    if (!enrolled(review.author)) continue;
     const payload: FeedbackPayload = { kind: "review", nativeId: review.id, state: review.state, body: review.body };
+    const decided = state("review", review.id, review.author, payload, review.state === "DISMISSED");
+    if (!decided || !review.author) continue;
     out.push({
-      observation: {
-        ...base("review", review.id, review.author),
-        reviewState: review.state,
-        ...state(payload, review.state === "DISMISSED"),
-      },
+      observation: { ...base("review", review.id, review.author), reviewState: review.state, ...decided },
       payload,
     });
   }
@@ -357,7 +491,6 @@ function normalize(
       counts.skipped++;
       continue;
     }
-    if (!enrolled(comment.author)) continue;
     const payload: FeedbackPayload = {
       kind: "review_comment",
       nativeId: comment.id,
@@ -367,22 +500,18 @@ function normalize(
       line: comment.line,
       body: comment.body,
     };
+    const decided = state("review_comment", comment.id, comment.author, payload, false);
+    if (!decided || !comment.author) continue;
     out.push({
-      observation: {
-        ...base("review_comment", comment.id, comment.author),
-        reviewId: comment.reviewId,
-        ...state(payload, false),
-      },
+      observation: { ...base("review_comment", comment.id, comment.author), reviewId: comment.reviewId, ...decided },
       payload,
     });
   }
   for (const comment of lists.issueComments?.items ?? []) {
-    if (!enrolled(comment.author)) continue;
     const payload: FeedbackPayload = { kind: "issue_comment", nativeId: comment.id, body: comment.body };
-    out.push({
-      observation: { ...base("issue_comment", comment.id, comment.author), ...state(payload, false) },
-      payload,
-    });
+    const decided = state("issue_comment", comment.id, comment.author, payload, false);
+    if (!decided || !comment.author) continue;
+    out.push({ observation: { ...base("issue_comment", comment.id, comment.author), ...decided }, payload });
   }
   return out;
 }

@@ -186,6 +186,15 @@ Nothing writes it while the flag is off.
   each. A writer names the generation it read; another checkpoint written since is
   `RETRY_CONFLICT` (`checkpoint-moved`, or `key-conflict` for a race on the same generation), and
   a replay of the stored one returns it. The writer writes one only after a complete scan.
+- **Baseline:** one write-once record per binding (stream `baseline`, `writeBaseline`): the open
+  pull requests whose feedback was journaled as `baseline` in full, and the highest pull request
+  number of any state at enrollment. The writer writes it after those observations. The same
+  baseline again, whenever it completed, returns the stored one; another is `RETRY_CONFLICT`.
+  `adopt` records, idempotently and after its observations, a pull request at or below that
+  number and not in the baseline whose feedback was baselined on its first full read. It is
+  refused without a baseline (`no-baseline`) and for any other pull request (`not-adoptable`).
+  `baseline(repositoryId, bindingId)` returns the record with what was adopted; none means the
+  binding is enrolling.
 - **Consumers and fencing:** the base's. `pending(repositoryId, consumer)` and `advance` see
   observations only. After `acquireFence`, every write needs the current fence.
 - **Readers never write:** every read is a read of the log, with nothing cached or repaired.

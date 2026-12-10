@@ -192,6 +192,43 @@ export function runIntakeJournalConformance(backend: ConformanceBackend): void {
       expect(await journalOf(b).state(REPO)).toMatchObject({ generation: 1 });
     });
 
+    it("writes a binding's baseline once, after its observations, and adopts only below its number", async () => {
+      const b = await create();
+      const journal = journalOf(b);
+      expect(await journal.baseline(REPO, "b1")).toBeUndefined();
+      await expect(journal.adopt({ repositoryId: REPO, bindingId: "b1", prNumber: 3 })).rejects.toMatchObject({
+        code: "INBOX_INVALID",
+        details: { reason: "no-baseline" },
+      });
+      await journal.observe(reviewObservation(1, 1, { state: "baseline" }));
+      const input = {
+        repositoryId: REPO,
+        bindingId: "b1",
+        maxPrNumber: 9,
+        prNumbers: [7, 5, 7],
+        completedAt: b.clock.isoNow(),
+      };
+      const first = await journal.writeBaseline(input);
+      expect(first).toMatchObject({ fresh: true, baseline: { v: 1, prNumbers: [5, 7], maxPrNumber: 9 } });
+      // Taken again on resume: the same baseline, whenever it finished, is a replay.
+      const again = await journalOf(b).writeBaseline({ ...input, completedAt: new Date(0).toISOString() });
+      expect(again).toEqual({ fresh: false, baseline: first.baseline });
+      await expect(journalOf(b).writeBaseline({ ...input, maxPrNumber: 10 })).rejects.toMatchObject({
+        code: "RETRY_CONFLICT",
+      });
+      expect(await journal.adopt({ repositoryId: REPO, bindingId: "b1", prNumber: 3 })).toEqual({ fresh: true });
+      expect(await journalOf(b).adopt({ repositoryId: REPO, bindingId: "b1", prNumber: 3 })).toEqual({ fresh: false });
+      for (const prNumber of [7, 10])
+        await expect(journal.adopt({ repositoryId: REPO, bindingId: "b1", prNumber })).rejects.toMatchObject({
+          details: { reason: "not-adoptable" },
+        });
+      expect(await journalOf(b).baseline(REPO, "b1")).toEqual({ ...first.baseline, adopted: [3] });
+      // Another binding of the repository has none; baselines are neither observations nor checkpoints.
+      expect(await journal.baseline(REPO, "b2")).toBeUndefined();
+      expect(await journal.state(REPO)).toMatchObject({ observations: 1, generation: 0 });
+      expect(await journal.events(REPO)).toHaveLength(1);
+    });
+
     it("gives each consumer its own cursor over observations only", async () => {
       const b = await create();
       const journal = journalOf(b);
@@ -265,6 +302,7 @@ export function runIntakeJournalConformance(backend: ConformanceBackend): void {
       await journal.pending(REPO, "router");
       await journal.history(REPO, "review", 1);
       await journal.checkpoint(REPO);
+      await journal.baseline(REPO, "b1");
       await journal.events(9_999);
       await journal.checkpoint(9_999);
       expect(await journal.state(REPO)).toEqual(before);

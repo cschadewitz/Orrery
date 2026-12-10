@@ -15,6 +15,12 @@
  *   numbered by `generation` from 1, so it is ordered after every observation it covers by
  *   construction. A writer names the generation it read; another writer that got there first is
  *   `RETRY_CONFLICT` and nothing is written.
+ * - **Baseline.** Enrollment records what already existed as `baseline` observations, then one
+ *   write-once baseline record per binding (`baseline` stream): the open pull requests it read in
+ *   full and the highest pull request number at enrollment. A pull request at or below that number
+ *   that was not in the baseline is adopted (its existing feedback baselined) the first time a scan
+ *   reads it in full, and the adoption is recorded in the same stream. The binding is enrolling
+ *   until its baseline record exists.
  * - **Consumers and fencing** are the inbox's: named consumers with their own cursors (the router
  *   is one, a coordinator could be another), and a fence that refuses a writer that lost its lease.
  * - **Readers never write.** Every read is a read of the log; nothing is cached or repaired.
@@ -56,6 +62,9 @@ export const INTAKE_CHECKPOINT_MAX_PRS = 200;
 
 const OBSERVATION = "observation";
 const CHECKPOINT = "checkpoint";
+const BASELINE = "baseline";
+/** At most this many pull requests in one baseline. */
+export const INTAKE_BASELINE_MAX_PRS = 1_000;
 
 // The envelope less what the journal assigns.
 const { eventId: _eventId, observationSeq: _seq, observedAt: _at, ...observationShape } = FeedbackEventSchema.shape;
@@ -84,8 +93,37 @@ export type IntakeCheckpoint = z.infer<typeof IntakeCheckpointSchema>;
 
 const StoredCheckpointSchema = z.strictObject({ type: z.literal(CHECKPOINT), checkpoint: IntakeCheckpointSchema });
 
-/** The inbox body: an observation or a checkpoint. */
-export const IntakeRecordSchema = z.discriminatedUnion("type", [StoredObservationSchema, StoredCheckpointSchema]);
+/**
+ * What existed when a binding was enrolled. Written once, after the `baseline` observations of
+ * every pull request it names, and only when the scan read all of them in full.
+ */
+export const IntakeBaselineSchema = z.strictObject({
+  v: z.literal(FEEDBACK_RECORD_VERSION),
+  repositoryId: GitHubNumericIdSchema,
+  bindingId: z.string().min(1).max(200),
+  /** The highest pull request number of any state at enrollment; 0 when there was none. */
+  maxPrNumber: z.number().int().nonnegative(),
+  /** The open pull requests whose feedback was baselined, in full. */
+  prNumbers: z.array(GitHubNumericIdSchema).max(INTAKE_BASELINE_MAX_PRS),
+  completedAt: z.string().datetime({ offset: true }),
+});
+export type IntakeBaseline = z.infer<typeof IntakeBaselineSchema>;
+
+const StoredBaselineSchema = z.strictObject({ type: z.literal(BASELINE), baseline: IntakeBaselineSchema });
+/** A pull request at or below the baseline's number, not in it, whose feedback was baselined when first read. */
+const StoredAdoptionSchema = z.strictObject({
+  type: z.literal("adoption"),
+  bindingId: z.string().min(1).max(200),
+  prNumber: GitHubNumericIdSchema,
+});
+
+/** The inbox body: an observation, a checkpoint, a baseline or an adoption. */
+export const IntakeRecordSchema = z.discriminatedUnion("type", [
+  StoredObservationSchema,
+  StoredCheckpointSchema,
+  StoredBaselineSchema,
+  StoredAdoptionSchema,
+]);
 export type IntakeRecord = z.infer<typeof IntakeRecordSchema>;
 
 /** What a writer supplies for one observation. `state` is `baseline`, `accepted` or `suppressed`. */
@@ -117,6 +155,12 @@ export interface IntakeState {
 }
 
 export type IntakeWriteOptions = Pick<InboxWriteOptions, "fence" | "guard">;
+
+/** A binding's baseline as read: the record, and the pull requests adopted since. */
+export interface IntakeBaselineView extends IntakeBaseline {
+  /** Sorted. */
+  adopted: number[];
+}
 
 export interface IntakeJournal {
   /** Record one observation once; see the module comment. */
@@ -151,6 +195,25 @@ export interface IntakeJournal {
     expectedGeneration: number,
     options?: IntakeWriteOptions,
   ): Promise<IntakeCheckpoint>;
+  /** The binding's baseline, if it was completed. Until then the binding is enrolling. */
+  baseline(repositoryId: number, bindingId: string): Promise<IntakeBaselineView | undefined>;
+  /**
+   * Write the binding's baseline, once. A replay of the same record (whatever its `completedAt`)
+   * returns the stored one; a different one is `RETRY_CONFLICT`. The caller writes it after the observations it covers.
+   */
+  writeBaseline(
+    baseline: Omit<IntakeBaseline, "v">,
+    options?: IntakeWriteOptions,
+  ): Promise<{ baseline: IntakeBaseline; fresh: boolean }>;
+  /**
+   * Record that a pull request at or below the baseline's number, and not in it, had its existing
+   * feedback baselined. Idempotent. Refused without a baseline, or for a pull request that is in
+   * the baseline or above its number.
+   */
+  adopt(
+    target: { repositoryId: number; bindingId: string; prNumber: number },
+    options?: IntakeWriteOptions,
+  ): Promise<{ fresh: boolean }>;
   /** Take the source's fence; every write must present it from then on. */
   acquireFence(repositoryId: number, holder: string, options?: Pick<InboxWriteOptions, "guard">): Promise<InboxFence>;
   state(repositoryId: number): Promise<IntakeState>;
@@ -369,6 +432,58 @@ export class InboxIntakeJournal implements IntakeJournal {
       reason: "contended",
       repositoryId,
     });
+  }
+
+  async baseline(repositoryId: number, bindingId: string): Promise<IntakeBaselineView | undefined> {
+    const items = await this.inbox.items(intakeInboxId(repositoryId), { stream: BASELINE });
+    let baseline: IntakeBaseline | undefined;
+    const adopted: number[] = [];
+    for (const { body } of items) {
+      if (body.type === BASELINE && body.baseline.bindingId === bindingId) baseline = body.baseline;
+      else if (body.type === "adoption" && body.bindingId === bindingId) adopted.push(body.prNumber);
+    }
+    return baseline && { ...baseline, adopted: adopted.sort((a, b) => a - b) };
+  }
+
+  async writeBaseline(input: Omit<IntakeBaseline, "v">, options: IntakeWriteOptions = {}) {
+    const parsed = IntakeBaselineSchema.safeParse({ ...input, v: FEEDBACK_RECORD_VERSION });
+    if (!parsed.success) throw invalid("baseline", `intake ${input.repositoryId}: the baseline is not valid`);
+    const baseline = { ...parsed.data, prNumbers: [...new Set(parsed.data.prNumbers)].sort((a, b) => a - b) };
+    const { item, fresh } = await this.inbox.append(
+      intakeInboxId(baseline.repositoryId),
+      {
+        key: `baseline:${baseline.bindingId}`,
+        body: { type: BASELINE, baseline },
+        // The same baseline taken again (a resumed enrollment) is a replay, whenever it finished.
+        digest: inboxDigest({ ...baseline, completedAt: null }),
+        stream: BASELINE,
+      },
+      options,
+    );
+    return { baseline: (item.body as z.infer<typeof StoredBaselineSchema>).baseline, fresh };
+  }
+
+  async adopt(
+    target: { repositoryId: number; bindingId: string; prNumber: number },
+    options: IntakeWriteOptions = {},
+  ): Promise<{ fresh: boolean }> {
+    const { repositoryId, bindingId, prNumber } = target;
+    const parsed = StoredAdoptionSchema.safeParse({ type: "adoption", bindingId, prNumber });
+    if (!parsed.success) throw invalid("adoption", `intake ${repositoryId}: the adoption is not valid`);
+    // The baseline is write-once, so what is checked here cannot change before the append.
+    const baseline = await this.baseline(repositoryId, bindingId);
+    if (!baseline)
+      throw invalid("no-baseline", `intake ${repositoryId}: binding ${bindingId} has no baseline to adopt into`);
+    if (prNumber > baseline.maxPrNumber || baseline.prNumbers.includes(prNumber))
+      throw invalid("not-adoptable", `intake ${repositoryId}: pull request ${prNumber} is not adopted by a baseline`, {
+        prNumber,
+      });
+    const { fresh } = await this.inbox.append(
+      intakeInboxId(repositoryId),
+      { key: `adoption:${bindingId}:${prNumber}`, body: parsed.data, stream: BASELINE },
+      options,
+    );
+    return { fresh };
   }
 
   acquireFence(repositoryId: number, holder: string, options: Pick<InboxWriteOptions, "guard"> = {}) {
