@@ -41,6 +41,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
 | 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
+| 2.78 | `runs.admit` `expectedGitRefObject`, listed in `hello.admitFields` (#1852) |
 | 2.79 | feedback triggers, behind the `feedback-triggers` flag: `triggers.list`, `triggers.get` and the `triggers.changed` notification, with the `triggers.read` and `triggers.manage` permissions (#1852) |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
@@ -1296,6 +1297,13 @@ params schema itself holds `idempotencyKey` to 1–128 UTF-8 bytes, so a bad key
 `expectedScope`, when it is given, must name the caller's own verified principal and the
 daemon's workspace, or the call is `AUTH_FORBIDDEN` before anything is admitted. The
 resource guard applies `runs.start`'s `requestId` / `workItemId` grants.
+
+Since 2.78 (#1852), `expectedGitRefObject` goes with `gitRef`: the full lowercase hex id of the
+object the ref must name (for an annotated tag, the tag object). The daemon still checks the ref
+as for `gitRef` alone, then ends the admission with the final refusal `GIT_REF_MOVED` unless the
+ref names exactly that object. Like any `GIT_REF_MOVED`, it is final for the idempotency key, even
+if the ref moves back. Without `gitRef` it is `WORKFLOW_INPUT_INVALID`. Ask `hello.admitFields`
+for `expectedGitRefObject` before sending it; an older daemon refuses the field.
 
 `admissions.get` inspects and `admissions.reconcile` recovers a retained operation by
 `operationId`. Only the caller's own operations in this workspace are found; anything else

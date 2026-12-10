@@ -60,6 +60,12 @@ export interface DirectAdmissionCommand {
   origin?: { workspaceId: string; runId: string; stepRunId?: string | undefined } | undefined;
   /** A named git ref the run works from (#883): checked before admission, fetched at creation. */
   gitRef?: string | undefined;
+  /**
+   * The object `gitRef` must name (#1852, protocol 2.78): a commit, or an annotated tag's tag
+   * object. Admission ends with the final refusal `GIT_REF_MOVED` unless the ref names exactly
+   * this object when it is checked; only with `gitRef`.
+   */
+  expectedGitRefObject?: string | undefined;
   /** Launch vars protected as if the workflow declared them `sensitive` (#363). */
   sensitiveVars?: string[] | undefined;
   /** Values redacted wherever they appear in the run (#363). */
@@ -84,6 +90,13 @@ export type DirectAdmissionResult =
 export interface DirectAdmissionAuthority {
   readonly workspaceId: string;
   readonly actor: MutationActor;
+  /**
+   * A full ref the composing daemon code allows for this one admission beyond the workspace's
+   * `allowedRefs` (#1852): set only by trusted in-process composition (the feedback-trigger
+   * dispatcher, from the repository binding), never from the wire. It must be the command's own
+   * `gitRef`; the admission records it, and replay and recovery need the same allowance.
+   */
+  readonly gitRefAllowance?: string | undefined;
   authorize(command: DirectAdmissionCommand): Promise<void>;
   onRunAdmitted(runId: string): Promise<void>;
   /** Verify existing exact durable ownership without attributing or repairing it. */
