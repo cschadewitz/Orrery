@@ -5,6 +5,7 @@
  *   triggers enroll github <owner>/<repo> --reviewer <login>... --source-secret <id>
  *       --publish-secret <id> --agent <id> --verify '<json argv>'... [--prepare '<json argv>']
  *       [--workflow address-feedback] [--protected-branch <pattern>]... [--opt-out-label <name>]
+ *   triggers enroll --update <bindingId>
  *   triggers list [--json]
  *   triggers disable <bindingId>
  *   triggers enable <bindingId>
@@ -23,6 +24,7 @@ import {
   enrollFeedbackRepository,
   setFeedbackBindingEnabled,
   unenrollFeedbackBinding,
+  updateFeedbackProfile,
   type FeedbackProfileCheck,
   type FeedbackProviderDirectory,
   type FeedbackTriggerPrincipals,
@@ -31,6 +33,7 @@ import { issueTriggerPrincipal, openAuthDirectory, revokeTriggerPrincipal } from
 import { FileFeedbackBindingStore, workspaceIdentity, type FeedbackBindingStore } from "@orrery/store";
 import { join, resolve } from "node:path";
 import { loadConfig } from "../bootstrap.js";
+import { workspaceProfileCheck } from "../feedback-profile.js";
 import type { CommandContext } from "./index.js";
 
 export const TRIGGERS_HELP =
@@ -42,6 +45,7 @@ export const TRIGGERS_USAGE = `Incubating: needs ORRERY_INCUBATING=feedback-trig
       --source-secret <id> --publish-secret <id> --agent <id>
       --verify '<json argv>' [--verify ...] [--prepare '<json argv>']
       [--workflow address-feedback] [--protected-branch <pattern>...] [--opt-out-label <name>]
+  triggers enroll --update <bindingId>   re-verify the execution profile and accept its digest
   triggers list [--json]
   triggers disable <bindingId>     stop intake and new runs; running work is left alone
   triggers enable <bindingId>
@@ -52,7 +56,7 @@ export const TRIGGERS_USAGE = `Incubating: needs ORRERY_INCUBATING=feedback-trig
 export interface TriggersCommandDeps {
   /** The provider, read with the binding's source secret. */
   directory(input: { config: unknown; configDir: string; sourceSecret: string }): Promise<FeedbackProviderDirectory>;
-  checkProfile(input: { config: unknown; configDir: string }): FeedbackProfileCheck;
+  checkProfile(input: { cwd: string; configPath: string | undefined }): FeedbackProfileCheck;
   store?(configDir: string): FeedbackBindingStore;
   /** The workspace's credential store by default (`auth/` beside the config). */
   principals?(configDir: string): FeedbackTriggerPrincipals;
@@ -67,14 +71,13 @@ export function workspaceTriggerPrincipals(configDir: string): FeedbackTriggerPr
   };
 }
 
-/** Not wired yet: the GitHub read client and the profile check are later slices of #1852. */
+/** The GitHub read client is not wired yet (a later slice of #1852); the profile check is. */
 export const DEFAULT_TRIGGERS_DEPS: TriggersCommandDeps = {
   directory: () =>
     Promise.reject(
       new OrreryError("NOT_SUPPORTED", "enrollment needs the GitHub read client, which this build does not have yet"),
     ),
-  checkProfile: () => () =>
-    Promise.reject(new OrreryError("NOT_SUPPORTED", "this build cannot verify an execution profile yet")),
+  checkProfile: ({ cwd, configPath }) => workspaceProfileCheck(cwd, configPath),
 };
 
 const strings = (value: unknown): string[] =>
@@ -129,6 +132,16 @@ export async function triggersCommand(
   };
   switch (sub) {
     case "enroll": {
+      if (ctx.flags.update) {
+        const binding = await updateFeedbackProfile(
+          store,
+          deps.checkProfile({ cwd: ctx.cwd, configPath: ctx.configPath }),
+          oneId(),
+        );
+        ctx.out(describe(binding));
+        ctx.out(`The execution profile is re-verified; its digest is ${binding.profileDigest}.`);
+        return 0;
+      }
       const [provider, repository, ...extra] = args;
       if (provider !== "github" || !repository || extra.length)
         throw new OrreryError("CONFIG_INVALID", "usage: triggers enroll github <owner>/<repo> ...");
@@ -163,7 +176,7 @@ export async function triggersCommand(
         {
           store,
           directory: await deps.directory({ config, configDir, sourceSecret }),
-          checkProfile: deps.checkProfile({ config, configDir }),
+          checkProfile: deps.checkProfile({ cwd: ctx.cwd, configPath: ctx.configPath }),
           principals: principals(),
         },
       );

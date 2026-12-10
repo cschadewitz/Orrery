@@ -19,6 +19,7 @@ export * from "./memory/consolidation.js";
 export * from "./memory/consolidation-run.js";
 export * from "./triggers/router.js";
 export * from "./triggers/enrollment.js";
+export * from "./triggers/profile.js";
 
 export * from "./configuration-generation.js";
 export * from "./configuration-provenance.js";

@@ -227,3 +227,30 @@ export async function unenrollFeedbackBinding(
   if (current.principal) await principals.revoke(current.principal);
   return current;
 }
+
+/**
+ * `orrery triggers enroll --update`: re-verify a binding's execution profile and accept its
+ * digest as it is now. A binding suspended over its profile is enabled again; any other state
+ * is kept. Nothing else about the binding changes; names are not resolved again.
+ */
+export async function updateFeedbackProfile(
+  store: FeedbackBindingStore,
+  checkProfile: FeedbackProfileCheck,
+  bindingId: string,
+): Promise<FeedbackBinding> {
+  const current = await store.get(bindingId);
+  if (!current) throw refuse(`no feedback binding ${bindingId}`);
+  const { profileDigest } = await checkProfile({
+    workflowId: current.workflowId,
+    agentId: current.agentId,
+    ...(current.prepare ? { prepare: current.prepare } : {}),
+    verify: current.verify,
+  });
+  return store.update(bindingId, current.revision, (binding) => {
+    if (binding.state === "suspended" && binding.reason && PROFILE_REASONS.has(binding.reason)) {
+      const { reason: _reason, ...rest } = binding;
+      return { ...rest, state: "enabled", profileDigest };
+    }
+    return { ...binding, profileDigest };
+  });
+}
