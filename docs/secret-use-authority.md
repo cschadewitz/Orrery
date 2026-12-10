@@ -46,6 +46,19 @@ copies from the config. Such an entry covers only a judge connection's use at th
 destination, and an entry without them covers only delivery to an agent. A re-pin or a change of
 variable is not followed; rotating the value at the same variable needs no new grant. See [BYOK judge credentials](archive/preparation/review-judge-701/byok-credentials.md).
 
+A pinned secret may also name its `purpose`. Absent means `review-judge`. Feedback triggers
+(#1852, incubating, see [feedback-triggers.md](feedback-triggers.md)) add `feedback-source`
+(the read token) and `feedback-publisher` (the publish token). A judge refuses a secret pinned
+for any other purpose, and no source may be pinned for two purposes. These tokens are not
+granted through `secrets` and not by `orrery auth issue --secret`, which refuses them, and
+`secrets: "*"` does not cover them. A credential's separate `feedbackSecrets` field names each
+use exactly: secret, provider (`env`), host and its endpoint binding, purpose, destination and
+source binding. There is no wildcard. A release from before the field drops it and reads the
+credential as granting none. The use is decided for the principal the grant is on (a trigger's
+own), from its current credentials. The decision is made before the value is read and again,
+synchronously, before it is handed over (`packages/daemon/src/auth/feedback-secret.ts`). A
+release from before `purpose` refuses a config that sets it.
+
 ## The use decision
 
 `Orchestrator.secretUse({ runId, uses })` is asked at every session open, after the catalog

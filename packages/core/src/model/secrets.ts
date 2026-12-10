@@ -54,7 +54,24 @@ const binding = {
    * Only `provider: env` may be pinned for now.
    */
   destination: z.string().min(1).optional(),
+  /**
+   * What a pinned value is for. Absent on a pinned secret means `review-judge`, as before this
+   * field. `feedback-source` and `feedback-publisher` (#1852, incubating) are the read and the
+   * publish token of a feedback trigger, used only by Orrery's own GitHub client for the
+   * principal a grant names. A grant for one purpose never covers another, and no secret has two.
+   * Only with `destination`. A release from before this field refuses a config that sets it.
+   */
+  purpose: z.enum(["review-judge", "feedback-source", "feedback-publisher"]).optional(),
 };
+
+/** The uses a pinned secret (one with a `destination`) can be for. */
+export const SECRET_PURPOSES = ["review-judge", "feedback-source", "feedback-publisher"] as const;
+export type SecretPurpose = (typeof SECRET_PURPOSES)[number];
+
+/** What a pinned secret is for (`review-judge` when it names none); undefined for an unpinned one. */
+export function secretPurpose(def: { destination?: string | undefined; purpose?: SecretPurpose | undefined }) {
+  return def.destination === undefined ? undefined : (def.purpose ?? "review-judge");
+}
 
 /** Where a secret's value is read, on its host. Only metadata: never the value. */
 export const SecretSourceSchema = z.discriminatedUnion("provider", [
@@ -117,8 +134,8 @@ export function secretSourceKey(def: SecretDefinition, realm: SecretRealm = ONE_
 
 /**
  * True when secret `id` is read from the same source, in the same realm, as a secret pinned to
- * a destination (#701) other than its own pin, or when it is unpinned and any secret from its
- * source is pinned. A pin then cannot be side-stepped by declaring the same variable twice,
+ * a destination (#701) or a purpose other than its own pin, or when it is unpinned and any secret
+ * from its source is pinned. A pin then cannot be side-stepped by declaring the same variable twice,
  * under another id or another local host id.
  */
 export function sharesPinnedSource(
@@ -135,7 +152,7 @@ export function sharesPinnedSource(
       other !== id &&
       secretSourceKey(d, realm) === key &&
       (d.destination !== undefined || def.destination !== undefined) &&
-      d.destination !== def.destination,
+      (d.destination !== def.destination || secretPurpose(d) !== secretPurpose(def)),
   );
 }
 
@@ -180,6 +197,12 @@ export function validateSecretReferences(config: {
       issues.push({
         path: `secrets.${id}.host`,
         message: `secret '${id}' is pinned to a destination, so it must be bound to a local host: Orrery's own connection reads it on the daemon's machine`,
+      });
+  for (const [id, def] of Object.entries(secrets))
+    if (def.purpose !== undefined && def.destination === undefined)
+      issues.push({
+        path: `secrets.${id}.purpose`,
+        message: `secret '${id}' names a purpose but no destination: only a value pinned to a destination has one`,
       });
   for (const [id, def] of Object.entries(secrets))
     if (def.destination !== undefined && def.provider !== "env")
