@@ -23,6 +23,7 @@
 import { OrreryError, type FeedbackBinding, type FeedbackDispatchIntent } from "@orrery/core";
 import type { FeedbackAdmissionAnswer } from "@orrery/engine";
 import type {
+  DirectAdmissionAuthority,
   DirectAdmissionCommand,
   DirectAdmissionResult,
   RetryResult,
@@ -59,7 +60,7 @@ const codeOf = (error: unknown): string | undefined =>
     : undefined;
 
 /** The answer a resolved admission gives the dispatcher. */
-function answerOf(response: RetryResult<unknown>): FeedbackAdmissionAnswer {
+export function triggerAdmissionAnswer(response: RetryResult<unknown>): FeedbackAdmissionAnswer {
   if (response.state !== "resolved") return { kind: "pending", operationId: response.operationId };
   const { operationId } = response;
   const result = response.result as DirectAdmissionResult;
@@ -83,36 +84,58 @@ function answerOf(response: RetryResult<unknown>): FeedbackAdmissionAnswer {
   }
 }
 
+/** A trigger's authority for one intent, or why there is none. */
+export type TriggerAuthority =
+  | { ok: true; direct: DirectAdmissionAuthority; authorities: AdmissionAuthorities }
+  | { ok: false; reason: "admission-refused" | "principal-revoked" };
+
+/**
+ * The authority to admit, find or fence `intent` with: the binding's trigger principal in the
+ * daemon's workspace, re-read at every check, with the intent's ref allowed for it alone.
+ */
+export function triggerAuthority(
+  options: Pick<TriggerAdmissionOptions, "workspaceId" | "credentials" | "authorizer">,
+  binding: FeedbackBinding,
+  intent: FeedbackDispatchIntent,
+): TriggerAuthority {
+  if (
+    binding.workspaceId !== options.workspaceId ||
+    intent.lane.workspaceId !== options.workspaceId ||
+    intent.lane.repositoryId !== binding.repositoryId ||
+    intent.command.workflowId !== binding.workflowId
+  )
+    return { ok: false, reason: "admission-refused" };
+  const checked = resolveTriggerPrincipal(options.credentials, binding);
+  if (!checked.ok || checked.principal.id !== intent.principalId) return { ok: false, reason: "principal-revoked" };
+  const actor = { principalId: intent.principalId, credentialId: binding.principal!.credentialId };
+  const principal = async () => {
+    const now = resolveTriggerPrincipal(options.credentials, binding);
+    if (!now.ok) throw authInvalid();
+    return now.principal;
+  };
+  const direct: DirectAdmissionAuthority = {
+    ...directAdmissionAuthority({ workspaceId: options.workspaceId, actor, authorizer: options.authorizer, principal }),
+    gitRefAllowance: intent.command.gitRef,
+  };
+  const authorities: AdmissionAuthorities = {
+    principalId: actor.principalId,
+    workspaceId: options.workspaceId,
+    check: async () => {
+      if (!holds(await principal(), "runs.start")) throw authForbidden();
+    },
+    request: () => Promise.reject(new OrreryError("NOT_SUPPORTED", "a trigger submits no requests")),
+    direct: async () => direct,
+  };
+  return { ok: true, direct, authorities };
+}
+
 /** Admit a dispatch intent as its binding's trigger principal. */
 export function triggerAdmission(
   options: TriggerAdmissionOptions,
 ): (binding: FeedbackBinding, intent: FeedbackDispatchIntent) => Promise<FeedbackAdmissionAnswer> {
   return async (binding, intent) => {
-    if (
-      binding.workspaceId !== options.workspaceId ||
-      intent.lane.workspaceId !== options.workspaceId ||
-      intent.lane.repositoryId !== binding.repositoryId ||
-      intent.command.workflowId !== binding.workflowId
-    )
-      return { kind: "refused", reason: "admission-refused" };
-    const checked = resolveTriggerPrincipal(options.credentials, binding);
-    if (!checked.ok || checked.principal.id !== intent.principalId)
-      return { kind: "refused", reason: "principal-revoked" };
-    const actor = { principalId: intent.principalId, credentialId: binding.principal!.credentialId };
-    const principal = async () => {
-      const now = resolveTriggerPrincipal(options.credentials, binding);
-      if (!now.ok) throw authInvalid();
-      return now.principal;
-    };
-    const direct = {
-      ...directAdmissionAuthority({
-        workspaceId: options.workspaceId,
-        actor,
-        authorizer: options.authorizer,
-        principal,
-      }),
-      gitRefAllowance: intent.command.gitRef,
-    };
+    const authority = triggerAuthority(options, binding, intent);
+    if (!authority.ok) return { kind: "refused", reason: authority.reason };
     const command: DirectAdmissionCommand = {
       workflowId: intent.command.workflowId,
       expectedWorkflowRevision: intent.command.expectedWorkflowRevision,
@@ -121,27 +144,20 @@ export function triggerAdmission(
       vars: { ...intent.command.vars },
     };
     try {
-      return answerOf(await options.admissions.admitRetry(command, { idempotencyKey: intent.idempotencyKey }, direct));
+      return triggerAdmissionAnswer(
+        await options.admissions.admitRetry(command, { idempotencyKey: intent.idempotencyKey }, authority.direct),
+      );
     } catch (error) {
       const code = codeOf(error);
       if (code === "RETRY_CONFLICT") return { kind: "refused", reason: "retry-conflict" };
       // Final only if nothing is claimed under the key; a lookup that cannot answer is not known.
-      const authorities: AdmissionAuthorities = {
-        principalId: actor.principalId,
-        workspaceId: options.workspaceId,
-        check: async () => {
-          if (!holds(await principal(), "runs.start")) throw authForbidden();
-        },
-        request: () => Promise.reject(new OrreryError("NOT_SUPPORTED", "a trigger submits no requests")),
-        direct: async () => direct,
-      };
       let found: Awaited<ReturnType<AdmissionRetryModel["find"]>>;
       try {
-        found = await options.admissions.find(intent.idempotencyKey, authorities);
+        found = await options.admissions.find(intent.idempotencyKey, authority.authorities);
       } catch {
         return { kind: "pending" };
       }
-      if (found.state !== "absent") return answerOf(found);
+      if (found.state !== "absent") return triggerAdmissionAnswer(found);
       if (code === "GIT_REF_MOVED") return { kind: "refused", reason: "head-moved" };
       if (code === "AUTH_INVALID" || code === "AUTH_FORBIDDEN" || code === "AUTH_REQUIRED")
         return { kind: "refused", reason: "principal-revoked" };
