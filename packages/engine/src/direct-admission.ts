@@ -15,7 +15,7 @@ import type {
   RetryResult,
 } from "../../core/src/model/admission-retry.js";
 import type { Orchestrator } from "./orchestrator.js";
-import { isGitRefMoved } from "./workspace/provider.js";
+import { GIT_REF, gitRefMoved, isGitRefMoved } from "./workspace/provider.js";
 import type { BoundLaunchOptions, CapturedLaunch, LaunchSelection } from "./configuration-generation.js";
 import { canonicalJson, type RegisteredRetryClaims } from "./admission-retry.js";
 import {
@@ -24,23 +24,33 @@ import {
   type AdmissionExecutionBinding,
 } from "./admission-execution.js";
 
-export const DirectAdmissionCommandSchema = z.strictObject({
-  workflowId: z.string().min(1),
-  vars: z.record(z.string(), z.unknown()).optional(),
-  workflowVersion: z.string().min(1).optional(),
-  expectedWorkflowRevision: z.string().min(1).optional(),
-  expectedConfigGeneration: z.string().min(1).optional(),
-  requestId: z.string().min(1).optional(),
-  workItemId: z.string().min(1).optional(),
-  origin: RunOriginSchema.optional(),
-  /** A named git ref the run works from (#883): checked before admission, fetched at creation. */
-  gitRef: z.string().min(1).max(200).optional(),
-  /** Launch vars protected as if declared `sensitive` (#363). */
-  sensitiveVars: z.array(z.string().min(1).max(128)).min(1).max(64).optional(),
-  /** Values redacted wherever they appear in the run (#363). */
-  protectedValues: z.array(z.string().min(1).max(65_536)).min(1).max(256).optional(),
-  fence: z.literal(true).optional(),
-});
+const GIT_OBJECT = /^[a-f0-9]{40,64}$/;
+export const DirectAdmissionCommandSchema = z
+  .strictObject({
+    workflowId: z.string().min(1),
+    vars: z.record(z.string(), z.unknown()).optional(),
+    workflowVersion: z.string().min(1).optional(),
+    expectedWorkflowRevision: z.string().min(1).optional(),
+    expectedConfigGeneration: z.string().min(1).optional(),
+    requestId: z.string().min(1).optional(),
+    workItemId: z.string().min(1).optional(),
+    origin: RunOriginSchema.optional(),
+    /** A named git ref the run works from (#883): checked before admission, fetched at creation. */
+    gitRef: z.string().min(1).max(200).optional(),
+    /**
+     * The object `gitRef` must name (#1852): admission ends with the final `GIT_REF_MOVED` unless
+     * the ref names exactly this object when it is checked. Only with `gitRef`.
+     */
+    expectedGitRefObject: z.string().regex(GIT_OBJECT).optional(),
+    /** Launch vars protected as if declared `sensitive` (#363). */
+    sensitiveVars: z.array(z.string().min(1).max(128)).min(1).max(64).optional(),
+    /** Values redacted wherever they appear in the run (#363). */
+    protectedValues: z.array(z.string().min(1).max(65_536)).min(1).max(256).optional(),
+    fence: z.literal(true).optional(),
+  })
+  .refine((command) => command.expectedGitRefObject === undefined || command.gitRef !== undefined, {
+    message: "expectedGitRefObject needs gitRef",
+  });
 /** Reserved orchestrator/generation integration supplies this explicit capability. */
 export interface DirectCapturedLaunch extends CapturedLaunch {
   readonly admissionRunIds: true;
@@ -61,10 +71,14 @@ const MaterialSchema = z.object({
    * The object `command.gitRef` named when this admission checked it (#883), captured with the
    * rest of the material: creation and recovery provision exactly it, never a later lookup.
    */
-  gitRefObject: z
-    .string()
-    .regex(/^[a-f0-9]{40,64}$/)
-    .optional(),
+  gitRefObject: z.string().regex(GIT_OBJECT).optional(),
+  /**
+   * The authority's `gitRefAllowance` (#1852) when this admission was prepared: trusted
+   * composition allowed `command.gitRef` for this admission alone. Creation uses it; recovery
+   * creates the run from it only under an authority that carries the same allowance. An older worker ignores
+   * the field and provisions without it, so the allowlist refuses the ref: it fails closed.
+   */
+  gitRefAllowance: z.string().regex(GIT_REF).optional(),
 });
 type Material = z.infer<typeof MaterialSchema>;
 /**
@@ -187,7 +201,10 @@ export class DirectAdmissionService {
     });
     if (!launch.admissionRunIds)
       throw new OrreryError("NOT_SUPPORTED", "Direct launch provider must support reserved run identities");
-    const checked = await launch.validateStartRun(this.launchOptions(command, this.authority().actor));
+    const allowance = this.allowance(command);
+    const checked = await launch.validateStartRun(
+      this.launchOptions(command, this.authority().actor, undefined, allowance),
+    );
     const gitRefObject = checked ? checked.gitRefObject : undefined;
     // A ref is admitted only with the object it named: there is nothing else to bind creation to.
     if ((command.gitRef !== undefined) !== (gitRefObject !== undefined)) throw unavailable();
@@ -211,14 +228,28 @@ export class DirectAdmissionService {
       generationId: launch.generationId,
       workflow: launch.workflow,
       ...(gitRefObject !== undefined ? { gitRefObject } : {}),
+      ...(authority.gitRefAllowance !== undefined ? { gitRefAllowance: authority.gitRefAllowance } : {}),
     };
     await this.options.orchestrator.stores.execution.putGeneration(binding.materialId, material);
     return this.admit(command, context, binding, launch, material);
+  }
+  /**
+   * The authority's per-admission ref allowance (#1852), only for the command's own named ref.
+   * Anything else is refused before any launch is checked: an allowance is never a pattern and
+   * never widens what another admission may name.
+   */
+  private allowance(command: DirectAdmissionCommand): string | undefined {
+    const allowance = this.authority().gitRefAllowance;
+    if (allowance === undefined) return undefined;
+    if (command.fence || command.gitRef === undefined || allowance !== command.gitRef || !GIT_REF.test(allowance))
+      throw unavailable();
+    return allowance;
   }
   private launchOptions(
     command: DirectAdmissionCommand,
     actor: MutationActor,
     gitRefObject?: string,
+    allowedGitRef?: string,
   ): BoundLaunchOptions {
     return {
       actor,
@@ -228,6 +259,7 @@ export class DirectAdmissionService {
       ...(command.origin ? { origin: command.origin } : {}),
       ...(command.gitRef !== undefined ? { gitRef: command.gitRef } : {}),
       ...(gitRefObject !== undefined ? { gitRefObject } : {}),
+      ...(allowedGitRef !== undefined ? { allowedGitRef } : {}),
       ...(command.sensitiveVars ? { sensitiveVars: command.sensitiveVars } : {}),
       ...(command.protectedValues ? { protectedValues: command.protectedValues } : {}),
     };
@@ -244,6 +276,8 @@ export class DirectAdmissionService {
       // Do not repeat that uncertain side effect; preserve the reserved identity for inspection.
       if (await this.options.orchestrator.stores.execution.getInputs(binding.runId))
         return { state: "recoverable-failure", admissionId: binding.admissionId, runId: binding.runId, failure };
+      // Creating the run from a recorded allowance needs an authority that carries the same one.
+      if (material.gitRefAllowance !== this.authority().gitRefAllowance) throw unavailable();
       const launch = await this.options.restoreLaunch(material);
       if (
         !launch.admissionRunIds ||
@@ -298,9 +332,16 @@ export class DirectAdmissionService {
   ): Promise<DirectAdmissionResult> {
     try {
       await context.reauthorize();
+      // The ref must name the object the caller expected (#1852). Checked against the pin this
+      // admission persisted, so the refusal is final for the key even if the ref moves back.
+      if (
+        command.expectedGitRefObject !== undefined &&
+        (command.gitRef === undefined || reserved.gitRefObject !== command.expectedGitRefObject)
+      )
+        throw gitRefMoved(command.gitRef ?? "", "it does not name the object the admission expected");
       // Creation is bound to the reserved material, including the pinned ref object.
       const runId = await launch.startRun({
-        ...this.launchOptions(command, reserved.actor, reserved.gitRefObject),
+        ...this.launchOptions(command, reserved.actor, reserved.gitRefObject, reserved.gitRefAllowance),
         admissionRunId: binding.runId,
         directAdmissionId: binding.admissionId,
       });
