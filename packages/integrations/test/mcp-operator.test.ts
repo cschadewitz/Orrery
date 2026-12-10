@@ -84,9 +84,9 @@ function fixture() {
   };
   return { backend, calls, revoke: () => (denied = true), discovery: (v: OperatorDiscovery) => (view = v) };
 }
-async function connect(backend: AuthenticatedOperatorBackend) {
+async function connect(backend: AuthenticatedOperatorBackend, options?: Parameters<typeof createOperatorServer>[1]) {
   const [a, b] = InMemoryTransport.createLinkedPair();
-  const server = createOperatorServer(backend);
+  const server = createOperatorServer(backend, options);
   const client = new Client({ name: "orrery-reference", version: "1" });
   await server.connect(a);
   await client.connect(b);
@@ -98,6 +98,25 @@ async function connect(backend: AuthenticatedOperatorBackend) {
 }
 const output = (result: Awaited<ReturnType<Client["callTool"]>>) => JSON.stringify(result);
 describe("MCP operator adapter", () => {
+  it("never lists or calls a tool reserved for another audience, even when its method is discovered", async () => {
+    const f = fixture();
+    const base = OPERATOR_TOOLS.find((t) => t.name === "list_runs")!;
+    const tools = [
+      ...OPERATOR_TOOLS,
+      { ...base, name: "coordinator_only", audience: "coordinator" as const },
+      { ...base, name: "peer_only", audience: "agent-peer" as const },
+    ];
+    const client = await connect(f.backend, { tools });
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names).toContain("list_runs");
+    expect(names).not.toContain("coordinator_only");
+    expect(names).not.toContain("peer_only");
+    for (const name of ["coordinator_only", "peer_only"]) {
+      const response = await client.callTool({ name, arguments: { target } });
+      expect(output(response)).toContain("NOT_SUPPORTED");
+    }
+    expect(f.calls.filter((c) => c.operation === "page")).toEqual([]);
+  });
   it("discovers only wired authorized tools and returns typed safe target identity", async () => {
     const f = fixture();
     f.discovery({ ...discovery(), operations: ["operator.discover", "operator.page"] });
