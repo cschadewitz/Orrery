@@ -30,7 +30,7 @@ import {
   type PeerService,
   type ResolvedNodeCollaboration,
 } from "@orrery/core";
-import type { AgentSession, LocalMcpServer } from "@orrery/agents";
+import type { AgentSession, LocalMcpServer, LocalMcpStdioFallback } from "@orrery/agents";
 
 /** The session server name workstream B serves the peer tools under (`ORRERY_PEERS_SERVER`). */
 export const PEER_TOOLS_SERVER_NAME = "orrery-peers";
@@ -91,6 +91,12 @@ export interface PeerStepSeamOptions {
     mode: PeerDeliveryMode;
   }) => Error | undefined;
   readonly now?: () => number;
+  /**
+   * The stdio shim for an agent that cannot take the peer tools over ACP (#1855): `orrery mcp
+   * --toolset peers` with a session token for the participant at the generation it will have once
+   * the session opens. Absent: such an agent gets no tools (checkpoint delivery only).
+   */
+  readonly shim?: (input: { readonly seat: PeerStepSeat }) => Promise<LocalMcpStdioFallback | undefined>;
 }
 
 /** One step visit's place in a scope, as the orchestrator knows it before the session opens. */
@@ -134,6 +140,9 @@ function defaultRefusal(input: {
 }
 
 export class PeerStepSeam {
+  /** The participants whose step holds an open session in this process, by participant id. */
+  private readonly open = new Map<string, PeerStepParticipant>();
+
   constructor(readonly options: PeerStepSeamOptions) {}
 
   get service(): PeerService {
@@ -142,7 +151,22 @@ export class PeerStepSeam {
 
   /** The participant of one step visit. Nothing is written until its session opens. */
   forStep(input: PeerStepInput): PeerStepParticipant {
-    return new PeerStepParticipant(this.options, input);
+    return new PeerStepParticipant(this.options, input, this.open);
+  }
+
+  /**
+   * The live turn a shim call of `seat` belongs to (#1855): the step's, while that step holds its
+   * session in this process at that generation; undefined otherwise, and the call is refused as
+   * outside a turn. The shim's agent process lives only while its step runs.
+   */
+  turnOf(seat: {
+    readonly participantId: string;
+    readonly generation: number;
+    readonly stepRunId: string;
+  }): string | undefined {
+    const now = this.open.get(seat.participantId)?.seat();
+    if (!now || now.generation !== seat.generation || now.stepRunId !== seat.stepRunId) return undefined;
+    return `peer-step:${now.stepRunId}`;
   }
 }
 
@@ -155,6 +179,7 @@ export class PeerStepParticipant {
   constructor(
     private readonly options: PeerStepSeamOptions,
     readonly input: PeerStepInput,
+    private readonly registry: Map<string, PeerStepParticipant> = new Map(),
   ) {
     this.scopeId = peerRunScopeId(input.rootRunId);
     this.participantId = peerParticipantId(this.scopeId, input.delegationId);
@@ -183,13 +208,38 @@ export class PeerStepParticipant {
 
   /** The servers to offer the session about to open (the seat answers once it registered). */
   servers(): LocalMcpServer[] {
-    return [
+    const servers = [
       ...(this.options.servers?.({
         service: this.options.service,
         seat: () => this.seat(),
         collaboration: this.input.collaboration,
       }) ?? []),
     ];
+    const shim = this.options.shim;
+    if (shim)
+      for (const server of servers)
+        if (server.name === PEER_TOOLS_SERVER_NAME)
+          // Mutated, not copied: a server may be a class whose methods a spread would drop.
+          server.stdioFallback = async () => shim({ seat: await this.nextSeat() });
+    return servers;
+  }
+
+  /** The seat this step's session will hold once it opens: the next generation if one is open. */
+  private async nextSeat(): Promise<PeerStepSeat> {
+    const snapshot = (await this.options.service.participants(this.scopeId)).find(
+      (s) => s.participant.participantId === this.participantId,
+    );
+    if (snapshot?.participant.state === "closed") throw new OrreryError("PEER_CLOSED", "the participant is closed");
+    return {
+      scopeId: this.scopeId,
+      participantId: this.participantId,
+      generation: snapshot ? snapshot.participant.generation + 1 : 1,
+      runId: this.input.runId,
+      stepRunId: this.input.stepRunId,
+      delegationId: this.input.delegationId,
+      can: this.input.collaboration.can,
+      steer: this.input.collaboration.steer,
+    };
   }
 
   /**
@@ -247,6 +297,7 @@ export class PeerStepParticipant {
           attempt,
           deliveryMode: mode,
         });
+    this.registry.set(this.participantId, this);
     return this.participant;
   }
 
@@ -266,6 +317,7 @@ export class PeerStepParticipant {
   async close(reason: PeerCloseReason): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    if (this.registry.get(this.participantId) === this) this.registry.delete(this.participantId);
     if (!this.participant) {
       // Never opened in this process: close what an earlier one may have registered.
       const state = await this.options.service.participants(this.scopeId).catch(() => []);
@@ -277,5 +329,6 @@ export class PeerStepParticipant {
   /** Stop answering for the step without closing (a retry follows; the next attempt advances it). */
   detach(): void {
     this.participant = undefined;
+    if (this.registry.get(this.participantId) === this) this.registry.delete(this.participantId);
   }
 }

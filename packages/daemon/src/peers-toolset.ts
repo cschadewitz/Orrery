@@ -15,7 +15,13 @@ import {
   type PeerToolHandlers,
 } from "@orrery/agents";
 import { isPeerToolName, PEER_TOOL_ARGS, type PeerAction, type PeerToolArgs, type PeerToolName } from "@orrery/core";
-import type { SessionToolCallParams, SessionToolCallResult, SessionToolDefinition } from "@orrery/protocol";
+import {
+  SESSION_DAEMON_URL_ENV,
+  SESSION_TOKEN_ENV,
+  type SessionToolCallParams,
+  type SessionToolCallResult,
+  type SessionToolDefinition,
+} from "@orrery/protocol";
 import type { SessionSubject, SessionTokenClaims, SessionTokenStore } from "./auth/session-tokens.js";
 import type { SessionToolset } from "./session-rpc.js";
 
@@ -140,4 +146,36 @@ function callHandler(
     case "inbox_ack":
       return handlers.inbox_ack(args as PeerToolArgs["inbox_ack"], context);
   }
+}
+
+export interface PeerShimLauncherOptions {
+  readonly tokens: SessionTokenStore;
+  /** The daemon's loopback URL, once it listens. Undefined: no shim (the daemon is not serving yet). */
+  readonly endpoint: () => string | undefined;
+  /** How to start the CLI: the node binary and the CLI entry, as this daemon was started. */
+  readonly command: string;
+  readonly args: readonly string[];
+  /** Variables the shim needs besides its own (the incubating flags). Never a credential. */
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+/**
+ * The engine's `shim` for a peer participant (#1855): `orrery mcp --toolset peers`, with a session
+ * token for the participant at the generation its session will hold, in the stdio server's
+ * environment only. Issued at the open; revoked when the participant advances or closes.
+ */
+export function peerShimLauncher(options: PeerShimLauncherOptions) {
+  return async (input: {
+    seat: PeerToolBinding & { readonly can: readonly PeerAction[] };
+  }): Promise<{ command: string; args: string[]; env: Record<string, string> } | undefined> => {
+    const endpoint = options.endpoint();
+    if (!endpoint) return undefined;
+    const { can, ...binding } = input.seat;
+    const { secret } = options.tokens.issue({ toolset: "peers", subject: peerParticipantSubject(binding, can) });
+    return {
+      command: options.command,
+      args: [...options.args, "mcp", "--toolset", "peers"],
+      env: { ...(options.env ?? {}), [SESSION_DAEMON_URL_ENV]: endpoint, [SESSION_TOKEN_ENV]: secret },
+    };
+  };
 }

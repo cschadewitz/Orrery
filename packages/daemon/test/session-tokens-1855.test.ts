@@ -11,7 +11,13 @@ import { JournalPeerService, LocalWorkspaceProvider, Orchestrator } from "@orrer
 import { AgentRegistry } from "@orrery/agents";
 import { silentLogger, TemplateRegistry, WorkflowRegistry } from "@orrery/core";
 import { InMemoryMailboxJournal, memoryStores } from "@orrery/store";
-import { PEERS_TOOL_CALL_METHOD, SESSION_RPC_PATH, SESSION_TOOLS_LIST_METHOD } from "@orrery/protocol";
+import {
+  PEERS_TOOL_CALL_METHOD,
+  SESSION_DAEMON_URL_ENV,
+  SESSION_RPC_PATH,
+  SESSION_TOKEN_ENV,
+  SESSION_TOOLS_LIST_METHOD,
+} from "@orrery/protocol";
 import {
   CredentialStore,
   MemoryAuditSink,
@@ -19,6 +25,7 @@ import {
   SessionTokenStore,
   orchestratorResolver,
   peerParticipantSubject,
+  peerShimLauncher,
   peerTokenLifecycle,
   peersToolset,
   startDaemon,
@@ -237,5 +244,98 @@ describe("POST /session-rpc", () => {
     const { secret } = f.tokens.issue({ toolset: "peers", subject: peerParticipantSubject(binding, ["receive"]) });
     await f.post(SESSION_RPC_PATH, secret, PEERS_TOOL_CALL_METHOD, { tool: "inbox_read", callId: "c", arguments: {} });
     expect(f.calls[0]!.context.turnId).toBeUndefined();
+  });
+});
+
+describe("peerShimLauncher", () => {
+  let daemon: DaemonHandle | undefined;
+  afterEach(async () => {
+    await daemon?.close();
+    daemon = undefined;
+  });
+
+  it("starts no shim before the daemon listens", async () => {
+    const tokens = new SessionTokenStore();
+    const shim = peerShimLauncher({ tokens, endpoint: () => undefined, command: "node", args: ["cli.js"] });
+    expect(await shim({ seat: { ...binding, can: ["receive"] } })).toBeUndefined();
+    expect(tokens.size).toBe(0);
+  });
+
+  it("gives the stdio server a token for the seat in its environment only, which the daemon takes", async () => {
+    const orc = new Orchestrator({
+      stores: memoryStores(),
+      logger: silentLogger,
+      agents: new AgentRegistry(),
+      workflows: new WorkflowRegistry(),
+      templates: new TemplateRegistry(),
+      workspaceProvider: new LocalWorkspaceProvider(process.cwd()),
+    });
+    const tokens = new SessionTokenStore();
+    const audit = new MemoryAuditSink();
+    const seen: PeerToolCallContext[] = [];
+    const handlers = {
+      inbox_read: async (_args: unknown, context: PeerToolCallContext) => {
+        seen.push(context);
+        return { refused: false, value: { messages: [] } };
+      },
+    } as unknown as PeerToolHandlers;
+    daemon = await startDaemon({
+      capabilities: ["runs.read"],
+      orreryVersion: "test",
+      source: orc,
+      auth: {
+        mode: "token",
+        credentials: new CredentialStore(),
+        ownership: new OwnershipStore(),
+        resolver: orchestratorResolver(orc),
+        audit,
+      },
+      sessionTools: {
+        tokens,
+        toolsets: {
+          peers: peersToolset({
+            handlers,
+            turnId: (b) => (b.generation === binding.generation ? `peer-step:${b.stepRunId}` : undefined),
+          }),
+        },
+        audit,
+      },
+    });
+    const url = daemon.url;
+    const shim = peerShimLauncher({
+      tokens,
+      endpoint: () => url,
+      command: "/usr/bin/node",
+      args: ["/opt/orrery/cli.js"],
+      env: { ORRERY_INCUBATING: "peer-collaboration" },
+    });
+    const launch = await shim({ seat: { ...binding, can: ["receive"] } });
+    expect(launch).toBeDefined();
+    expect(launch!.command).toBe("/usr/bin/node");
+    expect(launch!.args).toEqual(["/opt/orrery/cli.js", "mcp", "--toolset", "peers"]);
+    expect(launch!.env[SESSION_DAEMON_URL_ENV]).toBe(url);
+    expect(launch!.env.ORRERY_INCUBATING).toBe("peer-collaboration");
+    const secret = launch!.env[SESSION_TOKEN_ENV]!;
+    expect(secret).toMatch(/^orsess1\./);
+    // The token is in the environment only, never on the command line.
+    expect(launch!.args.join(" ")).not.toContain(secret);
+    const claims = tokens.verify(secret, "peers");
+    expect(claims.subject).toEqual(peerParticipantSubject(binding, ["receive"]));
+
+    const response = await fetch(`${url}${SESSION_RPC_PATH}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${secret}` },
+      body: JSON.stringify({
+        kind: "request",
+        id: 1,
+        method: PEERS_TOOL_CALL_METHOD,
+        params: { tool: "inbox_read", callId: "c1", arguments: {} },
+      }),
+    });
+    const body = (await response.json()) as { ok: boolean; result?: { isError: boolean } };
+    expect(body).toMatchObject({ ok: true, result: { isError: false } });
+    expect(seen[0]).toMatchObject({ binding: { participantId: binding.participantId, generation: 2 } });
+    expect(seen[0]!.turnId).toBe("peer-step:step_2");
+    expect(JSON.stringify(audit.records)).not.toContain(secret);
   });
 });

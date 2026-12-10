@@ -14,7 +14,7 @@ import { PeerSweeper, type PeerRecoveryReport } from "./sweeper.js";
 export interface PeerRuntimeOptions
   extends
     Omit<JournalPeerServiceOptions, "journal" | "guard" | "limits">,
-    Pick<PeerStepSeamOptions, "servers" | "deliveryMode" | "refusal"> {
+    Pick<PeerStepSeamOptions, "servers" | "deliveryMode" | "refusal" | "shim"> {
   readonly stores: Stores;
   readonly orchestrator: Orchestrator;
   /** The workspace's live `collaboration` configuration. */
@@ -45,6 +45,7 @@ export function createPeerRuntime(options: PeerRuntimeOptions): PeerRuntime | un
     servers,
     deliveryMode,
     refusal,
+    shim,
     onError,
     ...rest
   } = options;
@@ -60,6 +61,7 @@ export function createPeerRuntime(options: PeerRuntimeOptions): PeerRuntime | un
     ...(servers ? { servers } : {}),
     ...(deliveryMode ? { deliveryMode } : {}),
     ...(refusal ? { refusal } : {}),
+    ...(shim ? { shim } : {}),
     ...(rest.clock ? { now: rest.clock } : {}),
   });
   const sweeper = new PeerSweeper({

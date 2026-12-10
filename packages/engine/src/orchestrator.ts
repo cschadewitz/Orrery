@@ -2456,6 +2456,7 @@ export class Orchestrator {
           });
           if (willRetry) {
             // The next attempt is the same participant at its next generation (#373).
+            this.peerSteps.get(stepRunId)?.participant.detach();
             this.peerSteps.delete(stepRunId);
             attempt++;
             continue;
@@ -4740,7 +4741,10 @@ export class Orchestrator {
       if (held.runId !== rc.id) continue;
       if (isTerminal(rc.state) && !rc.leaseLost)
         await this.closePeerStep(stepRunId, rc.state.run.status === "cancelled" ? "cancelled" : "run-ended");
-      else this.peerSteps.delete(stepRunId);
+      else {
+        held.participant.detach();
+        this.peerSteps.delete(stepRunId);
+      }
     }
   }
 

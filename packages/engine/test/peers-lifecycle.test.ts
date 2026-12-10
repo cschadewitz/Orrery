@@ -150,6 +150,61 @@ describe("PeerStepSeam", () => {
   });
 });
 
+describe("the stdio shim seam (#1855)", () => {
+  const input = {
+    rootRunId: "run_ROOT",
+    ownerPrincipalId: "owner",
+    runId: "run_ROOT",
+    stepRunId: "step_1",
+    delegationId: "step_1",
+    nodeId: "work",
+    label: "work",
+    collaboration: collaboration(),
+  };
+
+  it("offers a stdio fallback for the peer server, for the generation the session will hold", async () => {
+    const service = new JournalPeerService({ journal: new InMemoryMailboxJournal() });
+    const asked: PeerStepSeat[] = [];
+    const peers = new PeerStepSeam({
+      service,
+      collaboration: () => config,
+      servers: () => [
+        { name: "orrery-peers", tools: [], call: async () => ({ content: [] }) } as unknown as LocalMcpServer,
+        { name: "other", tools: [], call: async () => ({ content: [] }) } as unknown as LocalMcpServer,
+      ],
+      shim: async ({ seat }) => {
+        asked.push(seat);
+        return { command: "node", args: ["orrery", "mcp", "--toolset", "peers"], env: { T: String(seat.generation) } };
+      },
+    });
+    const first = peers.forStep(input);
+    const [server, other] = first.servers();
+    expect(other!.stdioFallback).toBeUndefined();
+    expect(await server!.stdioFallback!()).toMatchObject({ env: { T: "1" } });
+    expect(peers.turnOf({ participantId: first.participantId, generation: 1, stepRunId: "step_1" })).toBeUndefined();
+    await first.opened(session("sess_1", ["orrery-peers"]), "plain-acp");
+    expect(peers.turnOf({ participantId: first.participantId, generation: 1, stepRunId: "step_1" })).toBe(
+      "peer-step:step_1",
+    );
+    // The next attempt's session: the shim's token is for the generation it will advance to.
+    const retry = peers.forStep({ ...input, stepRunId: "step_2" });
+    const [next] = retry.servers();
+    expect(await next!.stdioFallback!()).toMatchObject({ env: { T: "2" } });
+    expect(asked.map((seat) => [seat.participantId, seat.generation, seat.stepRunId])).toEqual([
+      [first.participantId, 1, "step_1"],
+      [first.participantId, 2, "step_2"],
+    ]);
+    await retry.opened(session("sess_2", ["orrery-peers"]), "plain-acp");
+    expect(peers.turnOf({ participantId: first.participantId, generation: 1, stepRunId: "step_1" })).toBeUndefined();
+    expect(peers.turnOf({ participantId: first.participantId, generation: 2, stepRunId: "step_2" })).toBe(
+      "peer-step:step_2",
+    );
+    await retry.close("step-completed");
+    expect(peers.turnOf({ participantId: first.participantId, generation: 2, stepRunId: "step_2" })).toBeUndefined();
+    await expect(next!.stdioFallback!()).rejects.toMatchObject({ code: "PEER_CLOSED" });
+  });
+});
+
 describe("the orchestrator's peers seam", () => {
   function fixture() {
     const registry = new AgentRegistry().addHost(new LocalHost({ id: "local", type: "local" }));
