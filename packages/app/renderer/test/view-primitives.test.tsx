@@ -60,6 +60,14 @@ describe("Stat", () => {
     );
   });
 
+  it("lets the figure stand alone when there is no noun", () => {
+    expect(render(<Stat value={3} />).container.textContent).toBe("3");
+    cleanup();
+    expect(render(<Stat value={2} of={8} />).container.textContent).toBe(`2${NBSP}of${NBSP}8`);
+    cleanup();
+    expect(render(<Stat value={null} />).container.querySelector(".orrery-stat__noun")).toBeNull();
+  });
+
   it("names the tile by its label, which is cut at its end with the whole in title", () => {
     render(<Stat label="Waiting on you" value={3} noun="input" />);
     const tile = screen.getByRole("group", { name: "Waiting on you" });
@@ -160,6 +168,16 @@ describe("BarList", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual([`feature8${NBSP}runs`, `Review requests2${NBSP}runs`, `bugfix1${NBSP}run`]);
+  });
+
+  it("prints the bare number when there is no noun, and takes no name it was not given", () => {
+    const { container } = render(<BarList rows={rows} />);
+    expect([...container.querySelectorAll(".orrery-barlist__value")].map((value) => value.textContent)).toEqual([
+      "8",
+      "2",
+      "1",
+    ]);
+    expect(container.querySelector("ol")?.hasAttribute("aria-label")).toBe(false);
   });
 
   it("measures each bar against the longest row and hides it from a screen reader", () => {
