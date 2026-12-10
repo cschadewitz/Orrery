@@ -7,6 +7,27 @@
 import { SessionConfigOptionSchema } from "@orrery/core";
 import { z } from "zod";
 
+/**
+ * One MCP tool call the agent makes over MCP over ACP (#1853, #376): to a server Orrery declared
+ * for the session (`{ type: "acp" }` in `session/new`), by name. The agent advertises MCP over ACP
+ * only when the playbook says `mcpOverAcp` (or `ORRERY_MCP_OVER_ACP=1`). Each call and what came
+ * back is appended to the prompt log as `{ sessionId, turn, mcpCall }`, so a test can assert it.
+ *
+ * Placeholders in string arguments, resolved from what earlier calls of the same session answered:
+ * - `{peer:<label>}`: the id of the peer with that label in the last `peers_list` answer;
+ * - `"{received}"` as a whole array item or value: the message ids of the last `inbox_read` answer;
+ * - `{env:NAME}`: the agent process's environment variable.
+ */
+export const McpCallSchema = z.object({
+  /** The declared server's name. Default: Orrery's peer server. */
+  server: z.string().default("orrery-peers"),
+  tool: z.string(),
+  arguments: z.record(z.string(), z.unknown()).default({}),
+  /** Stop making calls in this turn when this one answers an error. */
+  stopOnError: z.boolean().default(false),
+});
+export type McpCall = z.infer<typeof McpCallSchema>;
+
 export const PlaybookEntrySchema = z.object({
   /** Front-matter data; merged into the artifact's YAML header. */
   data: z.record(z.string(), z.unknown()).optional(),
@@ -53,6 +74,8 @@ export const PlaybookEntrySchema = z.object({
    * unsolicited `config_option_update` (simulates an agent switching model by itself).
    */
   setConfig: z.object({ configId: z.string(), value: z.union([z.string(), z.boolean()]) }).optional(),
+  /** Tool calls over MCP over ACP made before this deliverable is written (`McpCallSchema`). */
+  mcpCalls: z.array(McpCallSchema).optional(),
 });
 export type PlaybookEntry = z.infer<typeof PlaybookEntrySchema>;
 
@@ -68,6 +91,17 @@ export const PlaybookSchema = z.object({
    * gets its own copy; `session/set_config_option` updates that copy's `currentValue`.
    */
   configOptions: z.array(SessionConfigOptionSchema).optional(),
+  /**
+   * Advertise MCP over ACP (`mcpCapabilities.acp`) at `initialize`, so Orrery may hand the session
+   * its own servers (the peer tools, project memory) over the ACP connection (#704, #1398, #376).
+   */
+  mcpOverAcp: z.boolean().default(false),
+  /**
+   * Tool calls made at the start of each turn of a session, before any deliverable: the first
+   * list in the first turn, the second in the second, and none after the last (an inbox turn, a
+   * follow-up). Runs whether or not the prompt has a deliverables block.
+   */
+  turnCalls: z.array(z.array(McpCallSchema)).default([]),
 });
 export type Playbook = z.infer<typeof PlaybookSchema>;
 /** What callers write (defaults optional). */

@@ -17,6 +17,8 @@ export {
   parsePlaybook,
   PlaybookSchema,
   PlaybookEntrySchema,
+  McpCallSchema,
+  type McpCall,
   type Playbook,
   type PlaybookEntry,
   type PlaybookInput,

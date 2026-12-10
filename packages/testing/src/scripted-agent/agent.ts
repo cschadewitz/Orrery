@@ -11,7 +11,9 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
-import * as acp from "@agentclientprotocol/sdk";
+// The unstable surface: `session/new` may then declare servers over ACP (`{ type: "acp" }`).
+import * as acp from "@agentclientprotocol/sdk/unstable";
+import { isMcpServerAcp, McpOverAcpCaller } from "@agentclientprotocol/sdk/unstable";
 import {
   appendJsonl,
   configOptionValues,
@@ -20,7 +22,7 @@ import {
   type SessionConfigOption,
 } from "@orrery/core";
 import { withFileLock } from "@orrery/store";
-import type { Playbook, PlaybookEntry } from "./playbook.js";
+import type { McpCall, Playbook, PlaybookEntry } from "./playbook.js";
 
 export interface ScriptedAgentOptions {
   playbook: Playbook;
@@ -35,6 +37,8 @@ export interface ScriptedAgentOptions {
   sessionLog?: string;
   /** Advertise ACP `promptCapabilities.embeddedContext` (inline `resource` blocks). */
   embeddedContext?: boolean;
+  /** Advertise MCP over ACP, whatever the playbook says (`ORRERY_MCP_OVER_ACP=1`). */
+  mcpOverAcp?: boolean;
   name?: string;
 }
 
@@ -51,6 +55,12 @@ interface SessionState {
   configOptions: SessionConfigOption[];
   /** Wakes the sleeping turn so cancellation is honoured promptly. */
   wake?: () => void;
+  /** The servers Orrery declared over ACP (`{ type: "acp" }`), by name. */
+  acpServers: Map<string, string>;
+  /** What the last `peers_list` answered: label to id. */
+  peers: Map<string, string>;
+  /** The message ids the last `inbox_read` answered. */
+  received: string[];
 }
 
 /** Sleep that returns early when the session is cancelled. */
@@ -69,7 +79,12 @@ const sleep = (ms: number, session: SessionState) =>
 
 export class ScriptedAgent {
   private readonly sessions = new Map<string, SessionState>();
+  private readonly mcp = new McpOverAcpCaller({ clientInfo: { name: "orrery-scripted-agent", version: "0.1.0" } });
   constructor(private readonly opts: ScriptedAgentOptions) {}
+
+  private get mcpOverAcp(): boolean {
+    return this.opts.mcpOverAcp === true || this.opts.playbook.mcpOverAcp;
+  }
 
   register(app: acp.AgentApp): acp.AgentApp {
     return app
@@ -77,6 +92,7 @@ export class ScriptedAgent {
         protocolVersion: acp.PROTOCOL_VERSION,
         agentCapabilities: {
           loadSession: false,
+          ...(this.mcpOverAcp ? { mcpCapabilities: { acp: true } } : {}),
           ...(this.opts.embeddedContext ? { promptCapabilities: { embeddedContext: true } } : {}),
         },
         agentInfo: { name: this.opts.name ?? "orrery-scripted-agent", version: "0.1.0" },
@@ -89,6 +105,7 @@ export class ScriptedAgent {
             cwd: ctx.params.cwd,
             mcpServers: ctx.params.mcpServers.map((m) => ({
               name: m.name,
+              ...(isMcpServerAcp(m) ? { type: "acp" } : {}),
               ...("command" in m ? { command: m.command, args: m.args, env: (m.env ?? []).map((e) => e.name) } : {}),
             })),
           });
@@ -96,7 +113,17 @@ export class ScriptedAgent {
         const sessionId = randomUUID();
         const advertised = this.opts.playbook.configOptions;
         const configOptions = advertised ? structuredClone(advertised) : [];
-        this.sessions.set(sessionId, { cwd: ctx.params.cwd, turns: 0, cancelled: false, configOptions });
+        const acpServers = new Map<string, string>();
+        for (const m of ctx.params.mcpServers) if (isMcpServerAcp(m)) acpServers.set(m.name, m.serverId);
+        this.sessions.set(sessionId, {
+          cwd: ctx.params.cwd,
+          turns: 0,
+          cancelled: false,
+          configOptions,
+          acpServers,
+          peers: new Map(),
+          received: [],
+        });
         return advertised ? { sessionId, configOptions: toWire(configOptions) } : { sessionId };
       })
       .onRequest(acp.methods.agent.session.setConfigOption, (ctx) => this.setConfigOption(ctx.params))
@@ -106,7 +133,51 @@ export class ScriptedAgent {
         session.cancelled = true;
         session.wake?.();
       })
+      .onNotification(acp.methods.agent.mcp.message, this.mcp.handleNotification)
       .onRequest(acp.methods.agent.session.prompt, (ctx) => this.prompt(ctx));
+  }
+
+  /**
+   * Makes `calls` in order over MCP over ACP, logging each with what came back. A call to a
+   * server Orrery did not declare is logged as `{ error: "not-declared" }` and sends nothing.
+   * Returns false when a call that says `stopOnError` failed.
+   */
+  private async mcpCalls(
+    ctx: acp.AgentRequestContext<acp.PromptRequest>,
+    sessionId: string,
+    session: SessionState,
+    calls: readonly McpCall[],
+  ): Promise<boolean> {
+    for (const call of calls) {
+      if (session.cancelled) return false;
+      const serverId = session.acpServers.get(call.server);
+      const args = resolveArgs(call.arguments, session) as Record<string, unknown>;
+      let outcome: McpCallOutcome;
+      if (!serverId) outcome = { error: "not-declared" };
+      else {
+        try {
+          const answer = await this.mcp.request(ctx.client, serverId, "tools/call", {
+            name: call.tool,
+            arguments: args,
+          });
+          outcome = "error" in answer ? { error: answer.error } : toolOutcome(answer.result);
+        } catch (error) {
+          outcome = { error: describe(error) };
+        }
+      }
+      remember(call.tool, outcome, session);
+      if (this.opts.promptLog) {
+        await mkdir(dirname(this.opts.promptLog), { recursive: true });
+        await appendJsonl(this.opts.promptLog, {
+          sessionId,
+          turn: session.turns,
+          mcpCall: { server: call.server, tool: call.tool, arguments: args, ...outcome },
+        });
+      }
+      const failed = "error" in outcome || outcome.isError === true;
+      if (failed && call.stopOnError) return false;
+    }
+    return true;
   }
 
   /**
@@ -188,6 +259,8 @@ export class ScriptedAgent {
     const delay = this.opts.playbook.delayMs;
 
     await say(this.opts.playbook.greeting + "\n");
+    const turnCalls = this.opts.playbook.turnCalls[session.turns - 1];
+    if (turnCalls?.length) await this.mcpCalls(ctx, sessionId, session, turnCalls);
     const deliverables = parseDeliverablesBlock(text);
     if (deliverables.length === 0) {
       await say("No deliverables block found; nothing to do.\n");
@@ -225,6 +298,10 @@ export class ScriptedAgent {
           break;
         }
         state.counts[d.kind] = n;
+        if (entry.mcpCalls?.length && !(await this.mcpCalls(ctx, sessionId, session, entry.mcpCalls))) {
+          await say(`A tool call for ${d.kind} failed; not writing it.\n`);
+          continue;
+        }
         if (entry.say) await say(substitute(entry.say, { kind: d.kind, path: d.path, n, prompt: text }, entry) + "\n");
         if (entry.skip) {
           await say(`Skipping ${d.kind} (playbook says skip).\n`);
@@ -303,6 +380,59 @@ export class ScriptedAgent {
     await mkdir(dirname(this.opts.stateFile), { recursive: true });
     return withFileLock(`${this.opts.stateFile}.lock`, deliver);
   }
+}
+
+/** What one MCP tool call answered: its text content and error flag, or a transport-level error. */
+type McpCallOutcome = { text: string; isError?: boolean; json?: unknown } | { error: unknown };
+
+function toolOutcome(result: unknown): McpCallOutcome {
+  const r = (result ?? {}) as { content?: { type?: string; text?: string }[]; isError?: boolean };
+  const text = (r.content ?? [])
+    .filter((c) => c.type === "text" && typeof c.text === "string")
+    .map((c) => c.text)
+    .join("\n");
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = undefined;
+  }
+  return { text, ...(r.isError ? { isError: true } : {}), ...(json !== undefined ? { json } : {}) };
+}
+
+function describe(error: unknown): string {
+  if (error && typeof error === "object" && "code" in error) return `code:${String(error.code)}`;
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Keeps what later placeholders resolve from: the peers by label, the ids last received. */
+function remember(tool: string, outcome: McpCallOutcome, session: SessionState): void {
+  if (!("json" in outcome) || outcome.isError) return;
+  const json = outcome.json as Record<string, unknown> | undefined;
+  if (tool === "peers_list" && Array.isArray(json?.["peers"])) {
+    session.peers.clear();
+    for (const p of json["peers"] as { id?: unknown; label?: unknown }[])
+      if (typeof p.id === "string" && typeof p.label === "string") session.peers.set(p.label, p.id);
+  }
+  if (tool === "inbox_read" && Array.isArray(json?.["messages"]))
+    session.received = (json["messages"] as { message_id?: unknown }[])
+      .map((m) => m.message_id)
+      .filter((id): id is string => typeof id === "string");
+}
+
+/** The call's arguments with `{peer:<label>}`, `"{received}"` and `{env:NAME}` filled in. */
+function resolveArgs(value: unknown, session: SessionState): unknown {
+  if (typeof value === "string") {
+    if (value === "{received}") return [...session.received];
+    return value
+      .replace(/\{peer:([^}]+)\}/g, (_, label: string) => session.peers.get(label) ?? `unknown-peer:${label}`)
+      .replace(/\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) => process.env[name] ?? "");
+  }
+  if (Array.isArray(value))
+    return value.flatMap((item) => (item === "{received}" ? [...session.received] : [resolveArgs(item, session)]));
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolveArgs(v, session)]));
+  return value;
 }
 
 /** A copy in the SDK's wire shape; the JSON round trip drops the keys zod leaves `undefined`. */
