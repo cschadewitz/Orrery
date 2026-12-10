@@ -73,6 +73,7 @@ import {
   type McpRelayDispatch,
 } from "./mcp-relay.js";
 import { nativeToolHookRefused } from "./native-tool-hook-session.js";
+import { isOrreryPeerTool, ORRERY_PEERS_SERVER } from "./peer-tools.js";
 import { claudeSdkNotAcp, claudeSdkRequested } from "./claude-sdk/launch.js";
 import { codexExecGateRefused } from "./codex-exec-gate-session.js";
 import { codexAppServerRefused } from "./codex-app-server.js";
@@ -206,6 +207,17 @@ export interface OpenSessionOptions {
    * policy for agent tools does not decide it, because it is Orrery's, not the agent's.
    */
   localMcpServers?: readonly LocalMcpServer[] | undefined;
+  /**
+   * Serves only these of Orrery's own `localMcpServers` over the relay (#376: `orrery-peers`), to an
+   * agent `agent` accepts that offers MCP over ACP, while the configured MCP servers still go to
+   * `session/new` with their commands as before. Used where `relayMcpServers` is not set: an agent
+   * it does not accept, or without MCP over ACP, goes without them (`servedLocalMcpServers` says
+   * which it got), and that alone never refuses the session.
+   */
+  relayLocalOnly?: {
+    readonly servers: readonly string[];
+    readonly agent: (agentInfo: { name: string; version: string } | undefined) => boolean;
+  };
   /** How long a relayed MCP server has to finish starting (`MCP_RELAY_START_TIMEOUT_MS`). */
   mcpStartTimeoutMs?: number | undefined;
   /** How long one relayed MCP request may take (`MCP_RELAY_REQUEST_TIMEOUT_MS`). */
@@ -944,6 +956,13 @@ async function openPlanned(
    * relay and at the agent's own permission ask, so the run never waits on a person for them.
    */
   const memoryTools = new Set(offeredOrreryMemoryTools(opts.localMcpServers));
+  /** The peer tools this session was offered (#376), by name: what the node's collaboration grant allows. */
+  const peerTools = new Set(
+    (opts.localMcpServers ?? [])
+      .filter((server) => server.name === ORRERY_PEERS_SERVER)
+      .flatMap((server) => server.tools.map((tool) => tool.name))
+      .filter((tool) => isOrreryPeerTool(ORRERY_PEERS_SERVER, tool)),
+  );
 
   /**
    * How Orrery's policy decides a call to one of its own memory tools, read fresh. The owner's opt-in
@@ -985,9 +1004,14 @@ async function openPlanned(
       logger.debug("mcp permission", { server: call.server, method: call.method, decision });
     };
     if (sessionLive.signal.aborted) throw new Error("the session has ended");
-    if (call.local && call.method === "tools/call" && isOrreryMemoryTool(call.server, call.tool)) {
-      // Orrery's own project memory tools (#1398, #1401), and only those: the owner opted in to each
-      // (`memory.search`, `memory.marks`) before it was offered, which stands in for the policy's
+    if (
+      call.local &&
+      call.method === "tools/call" &&
+      (isOrreryMemoryTool(call.server, call.tool) || isOrreryPeerTool(call.server, call.tool))
+    ) {
+      // Orrery's own project memory tools (#1398, #1401) and peer tools (#376), and only those: the
+      // owner opted in to each (`memory.search`, `memory.marks`; the workflow's collaboration grant
+      // under the owner's `peers.use`) before it was offered, which stands in for the policy's
       // default decision. A rule that matches still decides: deny (or a protected location)
       // refuses it, read now and again at the handoff, and ask puts it to a person below, as for any
       // tool. Only in the live turn, recorded on the step.
@@ -1294,14 +1318,22 @@ async function openPlanned(
   values.push(...secretValues.values());
   if (values.length) opts.onSecretValues?.([...values]);
   const mcpServers = fillMcpSecrets(secretPlan, secretValues);
-  const localServers = opts.localMcpServers ?? [];
+  /** Orrery's own local servers the agent was actually given (#376), once `session/new` says. */
+  let servedLocal: string[] = [];
+  // Only Orrery's own named servers over the relay, the configured ones in `session/new` (#376).
+  const localOnly = !opts.relayMcpServers && opts.relayLocalOnly !== undefined;
+  const localServers = localOnly
+    ? (opts.localMcpServers ?? []).filter((server) => opts.relayLocalOnly!.servers.includes(server.name))
+    : (opts.localMcpServers ?? []);
   const relay: McpRelay | undefined =
-    opts.relayMcpServers && (mcpServers.length || localServers.length)
+    (opts.relayMcpServers && (mcpServers.length || localServers.length)) || (localOnly && localServers.length)
       ? createMcpRelay({
           host: opts.host,
           cwd: opts.cwd,
           env: opts.env,
-          servers: mcpServers.map((m) => ({ name: m.name, command: m.command, args: m.args, env: literalEnv(m.env) })),
+          servers: localOnly
+            ? []
+            : mcpServers.map((m) => ({ name: m.name, command: m.command, args: m.args, env: literalEnv(m.env) })),
           local: localServers,
           withheldEnv: secretPlan.withheldEnv,
           redact: (text) => redactSecretValues(text, values),
@@ -1341,7 +1373,9 @@ async function openPlanned(
       // Claude Code asks for an MCP tool before it calls it, and so for Orrery's own memory tools:
       // allowed without a person where only the policy's default would decide, as at the relay
       // that serves the call and decides it again. Only a tool this session was offered, named exactly as Claude Code names it.
-      const memoryTool = offeredMemoryToolAsk(ctx.params, memoryTools);
+      const memoryTool =
+        offeredMemoryToolAsk(ctx.params, memoryTools) ??
+        offeredMemoryToolAsk(ctx.params, peerTools, ORRERY_PEERS_SERVER);
       if (memoryTool) {
         const allow = ctx.params.options.find((o) => o.kind === "allow_once");
         // A rule that asks or denies is answered below, as for any tool.
@@ -1349,7 +1383,9 @@ async function openPlanned(
           opts.onPermission?.({
             ...(ctx.params.toolCall.toolCallId ? { toolCallId: ctx.params.toolCall.toolCallId } : {}),
             title: memoryTool.title,
-            decision: "allow:orrery-memory",
+            decision: memoryTool.title.startsWith(`${ORRERY_PEERS_SERVER}: `)
+              ? "allow:orrery-peers"
+              : "allow:orrery-memory",
           });
           return { outcome: { outcome: "selected", optionId: allow.optionId } };
         }
@@ -1591,6 +1627,7 @@ async function openPlanned(
     const mcpOverAcp = (init.agentCapabilities?.mcpCapabilities as { acp?: unknown } | undefined)?.acp === true;
     const relayed =
       relay !== undefined &&
+      !localOnly &&
       (typeof opts.relayMcpServers === "function" ? opts.relayMcpServers(agentInfo) : true) &&
       // With only Orrery's own tools to give, an agent without MCP over ACP just goes without them.
       (mcpOverAcp || mcpServers.length > 0);
@@ -1600,17 +1637,24 @@ async function openPlanned(
         "the agent cannot be given its MCP servers through Orrery: it does not offer MCP over ACP",
         { agent: opts.agent.id },
       );
+    // Orrery's own servers beside the configured ones, for an agent that can take them (#376).
+    const relayedLocal = relay !== undefined && localOnly && mcpOverAcp && opts.relayLocalOnly!.agent(agentInfo);
+    if (relayed) servedLocal = localServers.map((server) => server.name);
+    else if (relayedLocal) servedLocal = localServers.map((server) => server.name);
     const newSession: acp.NewSessionRequest = {
       cwd: opts.cwd,
       mcpServers: relayed
         ? relay.declare(conn.agent)
-        : mcpServers.map((m) => ({
-            name: m.name,
-            command: m.command,
-            args: m.args,
-            // Every reference was resolved above, so only literal values remain.
-            env: Object.entries(literalEnv(m.env)).map(([name, value]) => ({ name, value })),
-          })),
+        : [
+            ...mcpServers.map((m) => ({
+              name: m.name,
+              command: m.command,
+              args: m.args,
+              // Every reference was resolved above, so only literal values remain.
+              env: Object.entries(literalEnv(m.env)).map(([name, value]) => ({ name, value })),
+            })),
+            ...(relayedLocal ? relay.declare(conn.agent) : []),
+          ],
     };
     if (opts.additionalDirectories) newSession.additionalDirectories = opts.additionalDirectories;
     const meta = await opts.sessionMeta?.(
@@ -1743,6 +1787,7 @@ async function openPlanned(
     closed,
     terminated,
     promptCapabilities: { embeddedContext },
+    servedLocalMcpServers: servedLocal,
 
     async prompt(input, options: PromptOptions = {}): Promise<TurnResult> {
       if (activeTurn) throw new OrreryError("RUN_STATE", "a prompt turn is already active on this session");
@@ -1838,10 +1883,11 @@ async function openPlanned(
 export function offeredMemoryToolAsk(
   request: Pick<acp.RequestPermissionRequest, "toolCall">,
   offered: ReadonlySet<string>,
+  server: string = ORRERY_MEMORY_SERVER,
 ): { tool: string; title: string } | undefined {
   const call = request.toolCall;
   if (call.kind !== "other") return undefined;
-  const prefix = `${ORRERY_MEMORY_SERVER}: `;
+  const prefix = `${server}: `;
   const title = call.title ?? "";
   if (!title.startsWith(prefix)) return undefined;
   const tool = title.slice(prefix.length);
@@ -1853,6 +1899,6 @@ export function offeredMemoryToolAsk(
     typeof claudeCode === "object" && claudeCode !== null
       ? (claudeCode as Record<string, unknown>)["toolName"]
       : undefined;
-  if (toolName !== `mcp__${ORRERY_MEMORY_SERVER}__${tool}`) return undefined;
+  if (toolName !== `mcp__${server}__${tool}`) return undefined;
   return { tool, title };
 }

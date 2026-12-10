@@ -55,6 +55,7 @@ import {
   hostIpcCaveat,
   hostIpcInventory,
   CLAUDE_ADAPTER_NAMES,
+  ORRERY_PEERS_SERVER,
   claudeModePin,
   claudeCodeSessionMeta,
   nativeToolHookNotQualified,
@@ -91,6 +92,7 @@ import {
   silentLogger,
   experimentalOptIns,
   featureEnabled,
+  PEER_COLLABORATION_FLAG,
   featuresAt,
   featureWarning,
   literalEnv,
@@ -491,8 +493,17 @@ export function makeSessionFactory(
             daemonEnv: process.env,
           })
         : undefined;
+    // Orrery's peer tools (#376, incubating `peer-collaboration`): served over the relay to any agent
+    // that offers MCP over ACP, not only Claude's adapter, while the configured servers keep going to
+    // `session/new` as before. An agent without MCP over ACP goes without them: its participant is
+    // then checkpoint-only (`servedLocalMcpServers`).
+    const peersOffered =
+      featureEnabled(PEER_COLLABORATION_FLAG) &&
+      options.relayMcpServers === undefined &&
+      (options.localMcpServers ?? []).some((server) => server.name === ORRERY_PEERS_SERVER);
     const bound = {
       ...options,
+      ...(peersOffered ? { relayLocalOnly: { servers: [ORRERY_PEERS_SERVER], agent: () => true } } : {}),
       permissionFiles,
       protectedPaths,
       ...(memory && Object.keys(memory.env).length > 0 ? { env: { ...(options.env ?? {}), ...memory.env } } : {}),

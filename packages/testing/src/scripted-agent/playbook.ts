@@ -27,6 +27,8 @@ export const McpCallSchema = z.object({
   stopOnError: z.boolean().default(false),
 });
 export type McpCall = z.infer<typeof McpCallSchema>;
+/** What a playbook writes for one call (defaults optional). */
+export type McpCallInput = z.input<typeof McpCallSchema>;
 
 export const PlaybookEntrySchema = z.object({
   /** Front-matter data; merged into the artifact's YAML header. */
