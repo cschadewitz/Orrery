@@ -1783,19 +1783,20 @@ function sameRuntimeTarget(
 }
 
 /**
- * What setup shows when the app's own daemon for the workspace stopped before it answered (#1840):
- * the daemon's own reason when it gave one, then how to get going again. The retained start keeps
- * this app session from starting another writer, so the way out is a restart of the app, then the
- * same-boot recovery setup offers on start.
+ * What setup shows when a start of the app's own daemon for the workspace returned no daemon (#1840):
+ * the daemon's own reason when it gave one, then how to get going again. That covers a failure
+ * before spawn and a handshake timeout as well as a child that exited, so it never claims the child
+ * stopped. The retained start keeps this app session from starting another writer; the way out is a
+ * restart of the app, then whatever recovery setup offers there.
  */
 function startFailureMessage(reason: string | undefined, retry: boolean): string {
   const first = retry
     ? "The last start of this workspace's local daemon did not finish, so this app session cannot start another."
-    : "This workspace's local daemon stopped before it answered.";
+    : "This workspace's local daemon did not finish starting.";
   return [
     first,
     reason,
-    "Quit and reopen Orrery, then in Settings, under Project setup, choose Review same-boot recovery and reconcile before connecting again.",
+    "Quit and reopen Orrery. If Settings, under Project setup, then offers Review same-boot recovery, reconcile there before connecting again; if it does not, preserve the workspace and follow the recovery or configuration guidance setup shows.",
     FIRST_RUN_OWNERSHIP_REFUSAL,
   ]
     .filter(Boolean)

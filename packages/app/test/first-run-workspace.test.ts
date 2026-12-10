@@ -18,7 +18,7 @@ import { DaemonClient } from "../src/client/daemon-client.js";
 import { LocalDaemonToken } from "../src/client/auth.js";
 import type { DaemonSubscription } from "../src/client/subscription.js";
 import type { BundledDaemon } from "../src/main/daemon-process.js";
-import { startBundledDaemon } from "../src/main/daemon-process.js";
+import { DaemonStartError, startBundledDaemon } from "../src/main/daemon-process.js";
 import { Workspace, type WorkspaceDeps } from "../src/main/workspace.js";
 import { FirstRunSetup } from "../src/main/first-run/setup.js";
 import { refusalMessage, startFirstRunWorkspace } from "../src/main/first-run/ipc.js";
@@ -218,6 +218,35 @@ it("setup activity refuses both updater reservation paths and explicit remote pr
   expect(f.start).not.toHaveBeenCalled();
   await f.workspace.close();
 });
+it.each([
+  [
+    "a handshake timeout with no exit",
+    new DaemonStartError("the bundled daemon did not answer hello within 30000ms", ""),
+  ],
+  ["a failure before spawn", new Error("store switch could not be prepared")],
+])(
+  "a first-run start that returns no daemon after %s keeps the hold and claims no exit (#1840)",
+  async (_, failure) => {
+    const f = rig();
+    f.start.mockRejectedValueOnce(failure);
+    const first = refusalMessage(
+      await f.workspace.prepareFirstRunConnection(selectedPath).catch((error: unknown) => error),
+    );
+    expect(first).toMatch(/^This workspace's local daemon did not finish starting\. Quit and reopen Orrery\./);
+    expect(first).not.toMatch(/stopped|exited/);
+    expect(first).toContain("if it does not, preserve the workspace");
+    expect(first).toContain("requires reconciliation");
+    const retry = refusalMessage(
+      await f.workspace.prepareFirstRunConnection(selectedPath).catch((error: unknown) => error),
+    );
+    expect(retry).toMatch(/^The last start of this workspace's local daemon did not finish/);
+    // The hold is unchanged: no second start, and other work stays refused as busy.
+    expect(f.start).toHaveBeenCalledOnce();
+    await expect(f.workspace.prepareUpdate("token")).rejects.toThrow("busy");
+    await expect(f.workspace.prepareFirstRunConnection(resolve("/other"))).rejects.toThrow("busy");
+    await f.workspace.close();
+  },
+);
 it("tells setup that ORRERY_DAEMON_URL, not the selected folders, stopped Connect", async () => {
   const f = rig({ explicitUrl: "http://127.0.0.1:6722" });
   const refusal = await f.workspace.prepareFirstRunConnection(selectedPath).catch((error: unknown) => error);
@@ -923,7 +952,7 @@ it.skipIf(typeof process.getuid !== "function")(
     }).catch((error: unknown) => error);
     const firstMessage = refusalMessage(first);
     // The daemon's own reason, with the workflow, node and selector to fix, then the way out.
-    expect(firstMessage).toContain("This workspace's local daemon stopped before it answered.");
+    expect(firstMessage).toContain("This workspace's local daemon did not finish starting.");
     expect(firstMessage).toContain(
       'A workflow is invalid: fs1034: workflow(fs1034).nodes.write.agent: agent selector {"role":"builder"} cannot be resolved.',
     );
