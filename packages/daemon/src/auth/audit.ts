@@ -34,8 +34,11 @@ export interface AuditActor {
 export interface AuditRecord {
   at: string;
   event: AuditEvent;
-  /** `engine` for a decision the daemon makes for a run, not for a call (a secret use). */
-  transport: "http" | "socket" | "engine";
+  /**
+   * `engine` for a decision the daemon makes for a run, not for a call (a secret use); `local`
+   * for an act of the OS user's own CLI against the store, with no daemon between (#1934).
+   */
+  transport: "http" | "socket" | "engine" | "local";
   actor?: AuditActor | undefined;
   operation?: string | undefined;
   target?: Record<string, string> | undefined;

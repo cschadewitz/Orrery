@@ -403,6 +403,18 @@ export class Authorizer {
               ...(plansRestricted(principal.scope)
                 ? { planScope: (plan: { id: string; key: string }) => planAllowed(principal.scope, plan) }
                 : {}),
+              // Hook trust with a reviewed save (#1934): the caller as it is now, or no one.
+              hookTrustActor: () => {
+                if (!this.currentPrincipal) return undefined;
+                try {
+                  const current = this.currentPrincipal(principal);
+                  return current.id === principal.id && current.credentialId === principal.credentialId
+                    ? { principal: current, transport: meta.transport }
+                    : undefined;
+                } catch {
+                  return undefined;
+                }
+              },
               configurationAuthority: async (write, read = true, grant = false) => {
                 if (!this.currentPrincipal) throw authRequired();
                 const current = this.currentPrincipal(principal);

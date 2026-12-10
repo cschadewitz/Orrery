@@ -27,6 +27,7 @@ import { admissionsCommand } from "./admissions.js";
 import { revisionsCommand } from "./revisions.js";
 import { FileContinuationLocatorStore, workspaceIdentity } from "@orrery/store";
 import { daemonMemoryHome } from "../memory-home.js";
+import { daemonHookTrust } from "../hook-trust-serve.js";
 import {
   localSubmissionAuthority,
   localDirectAdmissionAuthority,
@@ -138,6 +139,7 @@ import { storeCommand } from "./store.js";
 import { judgeCommand } from "./judge.js";
 import { planCommand } from "./plan.js";
 import { MEMORY_HELP, MEMORY_USAGE, memoryCommand } from "./memory.js";
+import { HOOKS_HELP, HOOKS_USAGE, hooksCommand } from "./hooks.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
 
 import { readOrreryVersion } from "../version.js";
@@ -648,6 +650,12 @@ export const commands: Record<string, Command> = {
     run: (ctx) => memoryCommand(ctx, daemonAddress(ctx)),
   },
 
+  hooks: {
+    help: HOOKS_HELP,
+    usage: HOOKS_USAGE,
+    run: hooksCommand,
+  },
+
   plan: {
     usage:
       "Subcommands:\n  list\n  show|schedule|graph|risks|decisions|journal [key]\n  explain <slug> [key]\n  depend <slug> <ref> [key]\n  waive|satisfy <dependencyId> [key] [--rationale text]\n  decide <decisionKey> <option> [key] [--rationale text]\n  risk <riskKey> --status <status> [key]\n  dispatch [key] [--workflow id] [--item-workflow id] [--agent role=id]... [--model [agent=]model]... [--quiet]\n    --workflow picks the program workflow (default plan-resume; it must contain a custom:plan-dispatch node);\n    --item-workflow picks the workflow each dispatched item runs (default program.itemWorkflow).\n--plan key overrides the positional plan. --json prints structured read results.\n",
@@ -1121,11 +1129,14 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   });
   // The two configuration documents, `--read-only` or not: `config.get` is a read, and
   // `config.set` is kept out by being in the control half of the table (#174, #266).
+  // Hooks (#1934, incubating flag `hooks`): trust with a reviewed save, and untrusted-hook attention.
+  const hookTrust = daemonHookTrust(app, storeDir);
   const config = new ConfigModel({
     generations: app.generations,
     configDir: app.configDir,
     ...(app.configFile ? { configFile: app.configFile } : {}),
     permissionsFile: permissionPolicyPath(app.configDir),
+    ...(hookTrust ? { hookTrust: hookTrust.configHookTrust } : {}),
   });
   const control = readOnly
     ? undefined
@@ -1167,6 +1178,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         mode: "loopback-unauthenticated" as const,
         allowedOrigins: ctx.flags["allow-origin"] as string[] | undefined,
       };
+  hookTrust?.start(authDir?.audit);
   // Refuse an unsafe bind before rotating the credential local clients already use.
   validateDeployment(auth, (ctx.flags.host as string | undefined) ?? "127.0.0.1");
   // The tailnet ingress (#1645): refused here, before anything starts, unless it may be enabled.

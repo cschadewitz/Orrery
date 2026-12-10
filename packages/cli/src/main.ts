@@ -95,6 +95,7 @@ const OPTIONS = {
   shareable: { type: "boolean" },
   reason: { type: "string" },
   yes: { type: "boolean" },
+  pending: { type: "boolean" },
   force: { type: "boolean" },
   quiet: { type: "boolean" },
   mermaid: { type: "boolean" },
