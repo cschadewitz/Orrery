@@ -5,16 +5,20 @@
  * Neither list polls. Both follow `peers.changed`, which carries the scope's root run rather
  * than the run on screen, so a change anywhere wakes the read and the daemon decides what this
  * run's answer is. At most one read is in flight with one dirty bit for a burst, the pattern
- * `use-artifacts.ts` uses, and what is held stays on screen while a re-read is out. A new
- * subscription generation (a reconnect) reads again, because a change during the outage was
- * never heard.
+ * `use-artifacts.ts` uses, and what is held stays on screen while a re-read of the same selection
+ * is out. A new subscription generation (a reconnect) starts over and reads again, because a
+ * change during the outage was never heard.
  */
 import { useEffect, useState } from "react";
 import type { PeerMessageSummaryView, PeerMessageView, PeerParticipantView, ProtocolError } from "@orrery/protocol";
 import { useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
 
-/** One page: enough for a run, and the daemon's own ceiling. */
+/**
+ * One page: enough for a run, and the daemon's own ceiling. The tab reads only this first page:
+ * with more, it says so (`more`) but has no next-page control yet; `orrery peers messages
+ * --cursor` reads the rest until cursor navigation lands here.
+ */
 export const PEER_MESSAGES_PAGE = 200;
 
 export interface PeerParticipantsState {
@@ -36,36 +40,54 @@ export interface PeerMessagesState {
 const NO_PARTICIPANTS: readonly PeerParticipantView[] = [];
 const NO_MESSAGES: readonly PeerMessageSummaryView[] = [];
 
+/** What a rejected bridge call reads as: the read never completed, so nothing is known from it. */
+export function unanswered(cause: unknown): ProtocolError {
+  return {
+    code: "AGENT_TRANSPORT",
+    message: cause instanceof Error && cause.message ? cause.message : "the daemon did not answer",
+  };
+}
+
 /**
  * Read once, then again on every `peers.changed` and every reconnect. `read` answers with the
- * next state from the current one; `runId` of `undefined` or `enabled` false reads nothing.
+ * next state from the current one; a `key` of `undefined` reads nothing.
+ *
+ * What is held is tagged with the identity it was read for (the key and the subscription
+ * generation), and only a state with the current identity is returned: in the render that
+ * changes the run, the filter, the message or the connection, the hook already answers
+ * `initial`, never the previous selection's rows. A rejected bridge call ends the read like a
+ * refusal does (an error, `loading` false), and the next change or reconnect reads again.
  */
-function useFollowedRead<S>(key: string | undefined, initial: S, read: () => Promise<(current: S) => S>): S {
+function useFollowedRead<S extends { loading: boolean; error?: ProtocolError }>(
+  key: string | undefined,
+  initial: S,
+  read: () => Promise<(current: S) => S>,
+): S {
   const stream = useNotifications();
   const generation = useSubscriptionGeneration();
-  const [state, setState] = useState<S>(initial);
+  const identity = key === undefined ? undefined : `${generation}\u0000${key}`;
+  const [held, setHeld] = useState<{ identity: string; value: S } | undefined>(undefined);
 
   useEffect(() => {
-    if (key === undefined) {
-      setState(initial);
-      return;
-    }
+    if (identity === undefined) return;
     let live = true;
     let reading = false;
     let dirty = false;
-    setState(initial);
+    const settle = (next: (current: S) => S): void => {
+      if (!live) return;
+      reading = false;
+      if (dirty) {
+        run();
+        return;
+      }
+      setHeld((prior) => ({ identity, value: next(prior?.identity === identity ? prior.value : initial) }));
+    };
     const run = (): void => {
       reading = true;
       dirty = false;
-      void read().then((next) => {
-        if (!live) return;
-        reading = false;
-        if (dirty) {
-          run();
-          return;
-        }
-        setState(next);
-      });
+      read().then(settle, (cause: unknown) =>
+        settle((current) => ({ ...current, loading: false, error: unanswered(cause) })),
+      );
     };
     const off = stream.on("peers.changed", () => {
       dirty = true;
@@ -76,10 +98,10 @@ function useFollowedRead<S>(key: string | undefined, initial: S, read: () => Pro
       live = false;
       off();
     };
-    // `read` and `initial` are rebuilt each render from what `key` is made of; `key` is the identity.
-  }, [stream, key, generation]);
+    // `read` and `initial` are rebuilt each render from what `key` is made of; `identity` is the identity.
+  }, [stream, identity]);
 
-  return state;
+  return held !== undefined && identity !== undefined && held.identity === identity ? held.value : initial;
 }
 
 /** The run's participants: who is in its peer groups and how each can be reached. */
