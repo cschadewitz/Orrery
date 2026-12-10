@@ -37,8 +37,12 @@ data class CompanionState(
     val runs: Section<RunSummary>? = null,
     /** The attention page as last read: every row, answered and expired ones included. */
     val attention: Section<AttentionRow>? = null,
-    /** Artifact text, memory only, keyed by the run, step and artifact that authorized it. */
-    val artifacts: Map<ArtifactKey, ArtifactData> = emptyMap(),
+    /**
+     * Artifact text, memory only, keyed by the run, step and artifact that authorized it, and
+     * bound to the daemon boot it was read under. Ids can repeat across boots, so a body is shown
+     * only for the boot it came from (see [runDetail]); a boot change discards every body.
+     */
+    val artifacts: Map<ArtifactKey, HeldArtifact> = emptyMap(),
     /** The highest sequence an invalidation hint named, per run. Never compared across runs. */
     val hintedSeq: Map<String, Long> = emptyMap(),
     /** The last read that failed, sanitized to a category. Cleared by the next successful read. */
@@ -66,6 +70,11 @@ data class SessionView(
 
 /** Which artifact a body belongs to: the run and step that list it, and its id. */
 data class ArtifactKey(val runId: String, val stepRunId: String, val artifactId: String)
+
+/** An artifact body as read, and the daemon boot ([PacketContext.instanceId]) that sent it. */
+data class HeldArtifact(val body: ArtifactData, val instanceId: String) {
+    override fun toString(): String = "HeldArtifact(state=${body.state})"
+}
 
 /**
  * One collection as last read. [invalidated] means something newer is known to exist: the rows

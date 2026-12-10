@@ -31,7 +31,9 @@ import com.schadewitz.orrery.companion.wire.checkIdentity
  * 2. A refused reply changes no data; it records a sanitized failure. A refused notification is
  *    still a reason to read again: everything held is marked stale.
  * 3. A reply for another workspace, person or enrollment purges everything shown and blocks.
- *    A reply from a new daemon boot or policy is not shown until a session rediscovers it.
+ *    A reply from a new daemon boot or policy is not shown until a session rediscovers it, and
+ *    a new boot discards every artifact body at once: ids can repeat across boots, so a body
+ *    read under the old boot must never sit beside a row read under the new one.
  *    A reply that reports a new policy also clears the old policy's rows and artifact bodies at
  *    once and closes the current generation: nothing but a session read is applied until a new
  *    session verifies, so a late answer from the old policy cannot show its data again.
@@ -66,14 +68,15 @@ private fun CompanionState.reply(decoded: Decoded<Packet>): CompanionState {
     if (rediscovering) return this
     // Same identity, but a new policy: the old policy's data goes now, not when a session says so.
     if (verdict == IdentityVerdict.POLICY_CHANGED) return policyChanged()
-    // Same identity, but a new boot: rediscover before showing anything it says.
-    if (verdict != IdentityVerdict.MATCH) return invalidatedAll()
+    // Same identity, but a new boot: rediscover before showing anything it says. Bodies read
+    // under the old boot go now; the rows stay, marked last observed.
+    if (verdict != IdentityVerdict.MATCH) return invalidatedAll().copy(artifacts = emptyMap())
     // Revoked, denied or blocked: nothing but a new session reopens the screens.
     if (access != Access.OPEN) return this
     return when (val data = packet.data) {
         is RunsPage -> if (can(Capability.RUNS)) runs(packet, data) else this
         is AttentionPage -> if (can(Capability.ATTENTION)) attention(packet, data) else this
-        is ArtifactData -> if (can(Capability.ARTIFACT)) artifact(data) else this
+        is ArtifactData -> if (can(Capability.ARTIFACT)) artifact(packet, data) else this
         is SessionData -> this
     }
 }
@@ -134,7 +137,9 @@ private fun CompanionState.session(packet: Packet, verdict: IdentityVerdict): Co
     if (newPolicy && !rediscovering) next = next.policyChanged()
     // A new boot resets cursors, per-run sequences and live asks; held rows are last observed
     // only, and are never compared with the new boot's sequences (see [Section.instanceId]).
-    if (newBoot) next = next.invalidatedAll().copy(hintedSeq = emptyMap())
+    // Artifact bodies go: the new boot may reuse their run, step and artifact ids, and no body
+    // has been read under it yet.
+    if (newBoot) next = next.invalidatedAll().copy(hintedSeq = emptyMap(), artifacts = emptyMap())
     return next.copy(session = view, access = Access.OPEN, failure = null, rediscovering = false)
 }
 
@@ -177,22 +182,25 @@ private fun CompanionState.attention(packet: Packet, page: AttentionPage): Compa
     )
 
 /**
- * Evidence is kept only when a run or an attention item this phone was allowed to read refers to
- * it, so an artifact bound to another run cannot stand in for the one that was asked for.
+ * Evidence is kept only when a run or an attention item this phone was allowed to read, in the
+ * same daemon boot, refers to it, so an artifact bound to another run, or a row from another
+ * boot that happens to share its ids, cannot stand in for the one that was asked for. The body
+ * is held with the boot it was read under.
  */
-private fun CompanionState.artifact(data: ArtifactData): CompanionState {
+private fun CompanionState.artifact(packet: Packet, data: ArtifactData): CompanionState {
+    val boot = packet.context.instanceId
     val key = ArtifactKey(data.runId, data.stepRunId, data.artifactId)
     val byRun =
-        runs?.items.orEmpty().any { run ->
+        runs?.takeIf { it.instanceId == boot }?.items.orEmpty().any { run ->
             run.runId == data.runId && run.artifacts.any { it.artifactId == data.artifactId && it.stepRunId == data.stepRunId }
         }
     val byAttention =
-        attention?.items.orEmpty().filterIsInstance<AttentionItem>().any { item ->
+        attention?.takeIf { it.instanceId == boot }?.items.orEmpty().filterIsInstance<AttentionItem>().any { item ->
             item.runId == data.runId &&
                 data.artifactId in item.evidenceArtifactIds &&
                 (item.stepRunId == null || item.stepRunId == data.stepRunId)
         }
-    return if (byRun || byAttention) copy(artifacts = artifacts + (key to data)) else this
+    return if (byRun || byAttention) copy(artifacts = artifacts + (key to HeldArtifact(data, boot))) else this
 }
 
 /**

@@ -112,7 +112,10 @@ sealed interface RunDetailView {
         val asOf: Instant,
         /** What waits on a person on this run, as last read. */
         val pending: List<AttentionRow>,
-        /** Each evidence reference the run lists, with its text if it has been read. */
+        /**
+         * Each evidence reference the run lists, with its text if it has been read under the
+         * verified session's boot and that session offers artifact reads; otherwise null.
+         */
         val evidence: List<Pair<ArtifactRef, ArtifactData?>>,
         val failure: Failure?,
     ) : RunDetailView {
@@ -133,9 +136,24 @@ fun CompanionState.runDetail(runId: String): RunDetailView {
         age = shown.age,
         asOf = shown.asOf,
         pending = pending,
-        evidence = run.artifacts.map { it to artifacts[ArtifactKey(run.runId, it.stepRunId, it.artifactId)] },
+        evidence = run.artifacts.map { it to artifactBody(ArtifactKey(run.runId, it.stepRunId, it.artifactId)) },
         failure = shown.failure,
     )
+}
+
+/**
+ * The body held for [key], only if it may be shown beside the rows on screen now: the verified
+ * session offers artifact reads, and the body, the session and the runs were all read under the
+ * same daemon boot. Run, step and artifact ids can repeat across boots, so the key alone never
+ * proves that a body belongs to the row it is shown with.
+ */
+private fun CompanionState.artifactBody(key: ArtifactKey): ArtifactData? {
+    val session = session ?: return null
+    if (Capability.ARTIFACT !in session.capabilities) return null
+    val held = artifacts[key] ?: return null
+    val boot = session.context.instanceId
+    if (held.instanceId != boot || runs?.instanceId != boot) return null
+    return held.body
 }
 
 /** The Connection screen: what this phone is connected to, and what it may read. */

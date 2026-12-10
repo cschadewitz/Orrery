@@ -1,6 +1,7 @@
 // The gates every delivery passes, one at a time.
 package com.schadewitz.orrery.companion.state
 
+import com.schadewitz.orrery.companion.wire.Capability
 import com.schadewitz.orrery.companion.wire.Decoded
 import com.schadewitz.orrery.companion.wire.Delivery
 import com.schadewitz.orrery.companion.wire.GenericAttentionItem
@@ -268,6 +269,69 @@ class ReducerTest {
         // Within boot 2, an older observation still never overwrites a newer one.
         val reordered = caughtUp.deliver(lowSeqs, 2)
         assertEquals(13, reordered.runs!!.items.single { it.runId == "synthetic-run-waiting" }.observedSeq)
+    }
+
+    /** The waiting run's detail evidence: each body the detail screen would attach. */
+    private fun CompanionState.waitingEvidence() =
+        assertIs<RunDetailView.Shown>(runDetail("synthetic-run-waiting")).evidence.map { it.second }
+
+    @Test
+    fun `a new boot drops artifact bodies, and a same-id row from it has none until a fresh read`() {
+        // Boot 1: the waiting run's evidence was read, and the detail screen shows its text.
+        val old = start.then("session", "runs", "artifact")
+        val oldBody = old.artifacts.values.single()
+        assertEquals(old.session!!.context.instanceId, oldBody.instanceId)
+        assertEquals(listOf(oldBody.body), old.waitingEvidence())
+
+        // The daemon restarts. Boot 2's session arrives: the bodies go now, the rows stay stale.
+        val rebooted = old.beginRead(2).deliver(packet("new-boot"), 2)
+        assertEquals(boot2, rebooted.session!!.context.instanceId)
+        assertTrue(rebooted.artifacts.isEmpty())
+        assertEquals(DataAge.STALE, assertIs<RunDetailView.Shown>(rebooted.runDetail("synthetic-run-waiting")).age)
+        assertEquals(listOf(null), rebooted.waitingEvidence())
+
+        // Boot 2 lists the same run, step and artifact ids. The newly read row has no body.
+        val reread = rebooted.deliver(packet("runs").under(boot = boot2), 2)
+        assertEquals(boot2, reread.runs!!.instanceId)
+        assertEquals(DataAge.CURRENT, assertIs<RunDetailView.Shown>(reread.runDetail("synthetic-run-waiting")).age)
+        assertEquals(listOf(null), reread.waitingEvidence())
+        // A late boot-1 artifact answer restores nothing, in the old generation or the new one.
+        assertSame(reread, reread.deliver(packet("artifact"), 1))
+        assertTrue(reread.deliver(packet("artifact"), 2).artifacts.isEmpty())
+
+        // Only a fresh artifact reply under boot 2 attaches text again, bound to boot 2.
+        val fresh = reread.deliver(packet("artifact").under(boot = boot2), 2)
+        assertEquals(boot2, fresh.artifacts.values.single().instanceId)
+        assertEquals(listOf(fresh.artifacts.values.single().body), fresh.waitingEvidence())
+
+        // The display enforces the binding too: a boot-1 body that somehow survived stays hidden.
+        val smuggled = reread.copy(artifacts = old.artifacts)
+        assertEquals(listOf(null), smuggled.waitingEvidence())
+    }
+
+    @Test
+    fun `a reply that reports a new boot drops artifact bodies before any session`() {
+        val old = start.then("session", "runs", "artifact")
+        assertEquals(1, old.artifacts.size)
+        // A runs answer from boot 2 arrives before the rediscovery session.
+        val changed = old.deliver(packet("runs").under(boot = boot2), 1)
+        assertTrue(changed.artifacts.isEmpty())
+        assertTrue(changed.runs!!.invalidated)
+        assertEquals(listOf(null), changed.waitingEvidence())
+    }
+
+    @Test
+    fun `the detail view withholds artifact text when the session does not offer artifact reads`() {
+        val shown = start.then("session", "runs", "artifact")
+        assertTrue(Capability.ARTIFACT in shown.session!!.capabilities)
+        assertEquals(listOf(shown.artifacts.values.single().body), shown.waitingEvidence())
+        // The same held body, under a verified session that no longer lists the capability.
+        val session = shown.session!!
+        val withoutArtifacts = shown.copy(session = session.copy(capabilities = session.capabilities - Capability.ARTIFACT))
+        assertEquals(1, withoutArtifacts.artifacts.size)
+        assertEquals(listOf(null), withoutArtifacts.waitingEvidence())
+        // Without a verified session at all, no body is attached either.
+        assertEquals(listOf(null), shown.copy(session = null).waitingEvidence())
     }
 
     @Test

@@ -154,7 +154,7 @@ class ScenarioTest {
         // Nothing cites the review artifact any more, so none of its classes is held either.
         assertTrue(state.artifacts.isEmpty())
         // No run or decision refers to the substituted artifact, so it is not held.
-        assertTrue(state.artifacts.values.none { it.runId == "synthetic-run-failed" })
+        assertTrue(state.artifacts.values.none { it.body.runId == "synthetic-run-failed" })
     }
 
     @Test
@@ -217,7 +217,7 @@ class ScenarioTest {
                 "artifact-tooLarge" to ArtifactState.TOO_LARGE,
             )) {
             val state = base.deliver(catalog.decode(case)!!, base.generation)
-            assertEquals(availability, state.artifacts.getValue(key).state, case)
+            assertEquals(availability, state.artifacts.getValue(key).body.state, case)
             val detail = assertIs<RunDetailView.Shown>(state.runDetail("synthetic-run-waiting"))
             assertEquals(availability, detail.evidence.single().second?.state, case)
         }
