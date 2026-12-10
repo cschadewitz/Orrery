@@ -11,15 +11,30 @@
  * back, then checks that near-miss names are refused and leave no file. Prints one JSON result;
  * exits non-zero on failure.
  */
+import { execFileSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import { windowsPrivateChild, windowsRead } from "@orrery/protocol/first-run-fence";
 import { directory, write } from "../../src/main/first-run/ownership.js";
 
 const failures: string[] = [];
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const workspace = join(homedir(), "orrery-ledger-probe");
+const me = execFileSync("whoami", ["/user", "/fo", "csv", "/nh"], { encoding: "utf8" })
+  .trim()
+  .split(",")[1]!
+  .replace(/"/g, "");
+/** This user's own profile from the registry: the process inherits the launcher's USERPROFILE. */
+const profile = (() => {
+  const text = execFileSync(
+    "reg",
+    ["query", `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\${me}`, "/v", "ProfileImagePath"],
+    { encoding: "utf8" },
+  );
+  const match = /ProfileImagePath\s+REG_(?:EXPAND_)?SZ\s+(.+)/.exec(text);
+  if (!match) throw new Error(`no profile for ${me}`);
+  return match[1]!.trim().replace(/%SystemDrive%/i, process.env.SystemDrive ?? "C:");
+})();
+const workspace = join(profile, "orrery-ledger-probe");
 rmSync(workspace, { recursive: true, force: true });
 windowsPrivateChild(workspace);
 const attemptPath = join(workspace, "attempt");
