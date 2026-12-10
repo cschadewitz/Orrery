@@ -88,6 +88,14 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   // Agent-designed UI (#1963, incubating flag `agent-ui`), from 2.140 on.
   "ui.catalog",
   "ui.views.validate",
+  "ui.views.list",
+  "ui.views.get",
+  "ui.views.save",
+  "ui.views.activate",
+  "ui.views.pin",
+  "ui.views.unpin",
+  "ui.views.rename",
+  "ui.views.delete",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

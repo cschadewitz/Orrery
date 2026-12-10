@@ -344,11 +344,21 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "memory.undo": { permission: "memory.write", resource: "none", audit: "mutation" },
   "memory.declinePin": { permission: "memory.write", resource: "none", audit: "mutation" },
 
-  // Agent-designed UI (#1965, incubating flag `agent-ui`): answered only with the flag on. Both
+  // Agent-designed UI (#1965, incubating flag `agent-ui`): answered only with the flag on. These two
   // read fixed registries and write nothing. A view's data is not read here: each binding is
   // resolved as its caller through that source's own row in this table.
   "ui.catalog": { permission: "ui.read", resource: "none" },
   "ui.views.validate": { permission: "ui.read", resource: "none" },
+  // A person's own views (#1967). The view service decides whose a view is from the actor the
+  // guard bound to the call; another principal's view answers as one that does not exist.
+  "ui.views.list": { permission: "ui.read", resource: "none" },
+  "ui.views.get": { permission: "ui.read", resource: "none" },
+  "ui.views.save": { permission: "ui.write", resource: "none", audit: "mutation" },
+  "ui.views.activate": { permission: "ui.write", resource: "none", audit: "mutation" },
+  "ui.views.pin": { permission: "ui.write", resource: "none", audit: "mutation" },
+  "ui.views.unpin": { permission: "ui.write", resource: "none", audit: "mutation" },
+  "ui.views.rename": { permission: "ui.write", resource: "none", audit: "mutation" },
+  "ui.views.delete": { permission: "ui.write", resource: "none", audit: "mutation" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.

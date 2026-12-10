@@ -66,11 +66,16 @@ export const PERMISSIONS = [
   /** Project memory writes (#1395): add, supersede, pin, unpin, forget; never in the bounded client preset. */
   "memory.write",
   /**
-   * Agent-designed UI reads (#1965, incubating flag `agent-ui`): the catalog and the validator.
-   * A view's data is never read under this grant: each binding is resolved as its caller, under
+   * Agent-designed UI reads (#1965, #1967; incubating flag `agent-ui`): the catalog, the
+   * validator, and the caller's own views with `ui.changed`. A view's data is never read under this grant: each binding is resolved as its caller, under
    * the grant its own source names. Never in the bounded client preset.
    */
   "ui.read",
+  /**
+   * Agent-designed UI writes (#1967): save a view or a revision, activate, pin, unpin, rename,
+   * delete. Over the caller's own views only. Never in the bounded client preset.
+   */
+  "ui.write",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const PermissionSchema = z.enum(PERMISSIONS);
@@ -90,7 +95,7 @@ export const MEMORY_PERMISSIONS: readonly Permission[] = ["memory.read", "memory
  * them they are not workspace-wide: they cover only the caller's own views, and what a view
  * shows is read as its caller, so a restricted scope may hold them.
  */
-export const UI_PERMISSIONS: readonly Permission[] = ["ui.read"];
+export const UI_PERMISSIONS: readonly Permission[] = ["ui.read", "ui.write"];
 
 /** Grants a flag adds to the owner preset, which `PRESETS.owner` itself therefore leaves out. */
 const FLAGGED_PERMISSIONS: readonly Permission[] = [...MEMORY_PERMISSIONS, ...UI_PERMISSIONS];

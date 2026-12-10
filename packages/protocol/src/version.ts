@@ -494,7 +494,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * under the new permission `ui.read`. A daemon with the flag off lists neither, and an earlier
  * client never calls a method it does not know.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 140 };
+/**
+ * 2.141 (#1967) adds a person's own views, behind the same flag: `ui.views.list` and
+ * `ui.views.get` under `ui.read`, and `ui.views.save`, `ui.views.activate`, `ui.views.pin`,
+ * `ui.views.unpin`, `ui.views.rename` and `ui.views.delete` under the new permission `ui.write`,
+ * with the notification `ui.changed`. A view belongs to the principal whose credential saved it;
+ * no params name an owner. A 2.140 client calls none of the methods and drops the notification
+ * as a method it does not know.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 141 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

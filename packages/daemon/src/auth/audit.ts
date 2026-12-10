@@ -69,6 +69,8 @@ const TARGET_KEYS = [
   "agentId",
   "subscriptionId",
   "action",
+  // An agent-designed view (#1967): its id, never its title or spec.
+  "viewId",
 ] as const;
 
 export function targetOf(

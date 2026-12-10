@@ -140,6 +140,8 @@ import {
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
 import { uiCatalogMethods } from "./ui/catalog-methods.js";
+import { uiViewMethods } from "./ui/view-methods.js";
+import type { UiViewService } from "./ui/view-service.js";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -364,6 +366,13 @@ export interface MethodContext {
    * the guard bound to it, never one from the params.
    */
   memory?: MemoryModel | undefined;
+  /**
+   * A person's own agent-designed views (#1967), present only while the `agent-ui` flag is on
+   * and the daemon authenticates its callers, since a view belongs to the principal whose
+   * credential saved it. Its two reads always, its writes only when the service may write
+   * (never `--read-only`). Each call names the actor the guard bound to it.
+   */
+  ui?: UiViewService | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
@@ -1170,6 +1179,8 @@ export function methodsFor(ctx: MethodContext): MethodTable {
   // Agent-designed UI (#1965, 2.140): with the incubating flag only. Both are reads that touch
   // no store, so a `--read-only` daemon answers them too.
   if (ctx.reads && featureEnabled("agent-ui")) Object.assign(table, uiCatalogMethods());
+  // A person's own views (#1967, 2.141): only where a view service was constructed.
+  if (ctx.ui) Object.assign(table, uiViewMethods(ctx.ui));
   if (ctx.memory) {
     const memory = ctx.memory;
     table[MEMORY_LIST_METHOD] = {
