@@ -133,10 +133,18 @@ export function resolveNodeCollaboration(
     errors.push({ path: ".limits", message: error instanceof Error ? error.message : String(error) });
   }
   const inboxTurns = Math.min(node.inboxTurns ?? 1, limits?.inboxTurns ?? 0);
+  // The effective limits combine the workspace's `collaboration.limits` with this node's own
+  // `.limits` (which only lower them), so a message names both places rather than guess which.
+  const source = node.limits ? "the effective limit (the workspace's and this node's .limits)" : "the workspace's";
   if (node.inboxTurns !== undefined && limits && node.inboxTurns > limits.inboxTurns)
     errors.push({
       path: ".inboxTurns",
-      message: `inboxTurns ${node.inboxTurns} is above the workspace's collaboration.limits.inboxTurns (${limits.inboxTurns})`,
+      message: `inboxTurns ${node.inboxTurns} is above ${source} collaboration.limits.inboxTurns (${limits.inboxTurns})`,
+    });
+  if (node.inboxTurns !== undefined && node.inboxTurns > 0 && !node.can.includes("receive"))
+    errors.push({
+      path: ".inboxTurns",
+      message: "inbox turns read messages, so a node that takes them must also be able to receive ('receive' in can)",
     });
   if (node.steer === true && !node.can.includes("receive"))
     errors.push({
@@ -146,7 +154,7 @@ export function resolveNodeCollaboration(
   if (node.steer === true && limits?.steersPerStep === 0)
     errors.push({
       path: ".steer",
-      message: "steering is turned off by the workspace's collaboration.limits.steersPerStep: 0",
+      message: `steering is turned off by ${source} collaboration.limits.steersPerStep: 0`,
     });
   if (errors.length > 0 || !limits) return { ok: false, errors };
   return {

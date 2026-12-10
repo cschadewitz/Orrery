@@ -146,8 +146,9 @@ export function workflowCollaboration(
   const canonical = nodes
     .map(({ nodeId, resolved }) => [
       nodeId,
-      resolved.groups,
-      resolved.can,
+      // Sorted: the digest names the resolution, not the order a document happened to list it in.
+      [...resolved.groups].sort(),
+      [...resolved.can].sort(),
       resolved.inboxTurns,
       resolved.steer,
       Object.entries(resolved.limits).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),

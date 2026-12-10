@@ -91,10 +91,18 @@ describe("resolveNodeCollaboration", () => {
     });
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.errors.map((e) => e.path)).toEqual([".group.1", ".group.2", ".can.1", ".inboxTurns", ".steer"]);
+    expect(result.errors.map((e) => e.path)).toEqual([
+      ".group.1",
+      ".group.2",
+      ".can.1",
+      ".inboxTurns",
+      ".inboxTurns",
+      ".steer",
+    ]);
     expect(result.errors[0]!.message).toMatch(/group 'ghosts' is not one the configuration names/);
     expect(result.errors[3]!.message).toMatch(/above the workspace's collaboration.limits.inboxTurns \(2\)/);
-    expect(result.errors[4]!.message).toMatch(/must also be able to receive/);
+    expect(result.errors[4]!.message).toMatch(/inbox turns read messages/);
+    expect(result.errors[5]!.message).toMatch(/must also be able to receive/);
   });
 
   it("knows no group when the configuration has no collaboration section", () => {
@@ -113,6 +121,34 @@ describe("resolveNodeCollaboration", () => {
       ok: true,
       value: { inboxTurns: 0 },
     });
+  });
+
+  it("refuses inbox turns on a node that cannot receive, instead of dropping them", () => {
+    const open = PeerCollaborationConfigSchema.parse({ groups: { a: {} } });
+    const result = resolveNodeCollaboration(open, { group: "a", can: ["send"], inboxTurns: 1 });
+    expect(result).toMatchObject({ ok: false, errors: [{ path: ".inboxTurns" }] });
+    expect(!result.ok && result.errors[0]!.message).toMatch(/must also be able to receive/);
+    expect(resolveNodeCollaboration(open, { group: "a", can: ["send"], inboxTurns: 0 }).ok).toBe(true);
+  });
+
+  it("names the node's own .limits when it is what lowered a limit", () => {
+    const open = PeerCollaborationConfigSchema.parse({ groups: { a: {} } });
+    const turns = resolveNodeCollaboration(open, {
+      group: "a",
+      can: ["receive"],
+      inboxTurns: 1,
+      limits: { inboxTurns: 0 },
+    });
+    expect(!turns.ok && turns.errors[0]!.message).toMatch(/the workspace's and this node's \.limits/);
+    const steer = resolveNodeCollaboration(open, {
+      group: "a",
+      can: ["receive"],
+      steer: true,
+      limits: { steersPerStep: 0 },
+    });
+    expect(!steer.ok && steer.errors[0]!.message).toMatch(
+      /this node's \.limits\) collaboration.limits.steersPerStep: 0/,
+    );
   });
 });
 
