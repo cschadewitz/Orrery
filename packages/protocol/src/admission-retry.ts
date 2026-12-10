@@ -29,6 +29,16 @@ export const RunsAdmitParamsSchema = RunsStartParamsSchema.extend({
    */
   gitRef: z.string().min(1).max(200).optional(),
   /**
+   * Protocol 2.78 (#1852): the object `gitRef` must name, a full lowercase hex object id (for an
+   * annotated tag, the tag object). The admission ends with the final refusal `GIT_REF_MOVED`
+   * unless the ref names exactly this object when the daemon checks it, even if it moves back
+   * later. Only with `gitRef`. Listed in `hello.admitFields` as `expectedGitRefObject`.
+   */
+  expectedGitRefObject: z
+    .string()
+    .regex(/^[a-f0-9]{40,64}$/)
+    .optional(),
+  /**
    * Protocol 2.11 (#363): launch vars to protect as if the workflow declared them `sensitive`:
    * kept in the encrypted execution store and redacted from run views, notifications and logs.
    * Listed in `hello.admitFields` as `sensitiveVars`. A delegating daemon names its prompt
