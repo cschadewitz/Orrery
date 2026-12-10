@@ -56,8 +56,22 @@ describe("operator tool registry", () => {
     }
   });
 
-  it("records the coordinator plan's intent: reads never ask, every other effect asks", () => {
-    for (const tool of OPERATOR_TOOLS) expect(tool.approval).toBe(tool.effect === "read" ? "never" : "ask");
+  it("pins each tool's approval: reads auto, answers and revisions ask-always, other writes ask", () => {
+    // #1875 decision 2 / ADR 0013: every answer always asks and a mandate never covers it.
+    // continue_run can carry an exact durable answer in the same intent, so it always asks too.
+    const askAlways = ["continue_run", "respond_to_approval", "revise_input"];
+    const ask = ["cancel_run", "reconcile_admission", "reconcile_continuation", "start_workflow", "submit_request"];
+    const byApproval = (approval: string) =>
+      OPERATOR_TOOLS.filter((t) => t.approval === approval)
+        .map((t) => t.name)
+        .sort();
+    expect(byApproval("ask-always")).toEqual(askAlways);
+    expect(byApproval("ask")).toEqual(ask);
+    expect(byApproval("auto")).toEqual(
+      OPERATOR_TOOLS.filter((t) => t.effect === "read")
+        .map((t) => t.name)
+        .sort(),
+    );
   });
 
   it("publishes, with every flag off, the tools and arguments it published before the coordinator flag", () => {
@@ -73,7 +87,7 @@ describe("operator tool registry", () => {
         expect(Object.keys((tool.input as unknown as { shape: object }).shape)).not.toContain(key);
   });
 
-  it("adds the coordinator's reads under its flag, each a read that never asks (#1882)", () => {
+  it("adds the coordinator's reads under its flag, each a read whose approval is auto (#1882)", () => {
     const on = operatorToolsWith((flag) => flag === "coordinator");
     const added = [
       "list_daemons",
@@ -85,7 +99,7 @@ describe("operator tool registry", () => {
     ];
     for (const name of added) {
       const tool = byName(on, name);
-      expect(tool).toMatchObject({ effect: "read", approval: "never", audience: "all", flag: "coordinator" });
+      expect(tool).toMatchObject({ effect: "read", approval: "auto", audience: "all", flag: "coordinator" });
     }
     expect(on.length).toBe(OPERATOR_TOOLS.length);
     expect(byName(on, "list_runs").input.safeParse({ target, status: ["running", "waiting"] }).success).toBe(true);
@@ -140,6 +154,11 @@ describe("operator tool registry", () => {
 
   it("offers every existing tool to every audience; coordinator and peer tools are reserved", () => {
     expect(OPERATOR_TOOLS.every((t) => t.audience === "all")).toBe(true);
+  });
+
+  it("freezes the registry and its entries, which several hosts in one process share", () => {
+    expect(Object.isFrozen(OPERATOR_TOOLS)).toBe(true);
+    for (const tool of OPERATOR_TOOLS) expect(Object.isFrozen(tool)).toBe(true);
   });
 
   it("treats exactly the audited mutation aliases and their writes as non-reads", () => {

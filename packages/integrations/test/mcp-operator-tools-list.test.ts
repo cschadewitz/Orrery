@@ -4,7 +4,7 @@
  * real operator read model, so the tool set each preset sees is what a deployment publishes.
  *
  * The bytes hashed are the JSON-RPC result the server writes to its transport, not the client's
- * parse of it. The whole result is about 2 MB across the four presets, so the snapshot keeps its
+ * parse of it. The whole result is about 700 KB across the four presets, so the snapshot keeps its
  * digest and length, and per tool the readable parts (name, description, annotations) with a
  * digest of each schema: a change anywhere fails the digest, and the per-tool lines say where.
  *

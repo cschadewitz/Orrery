@@ -29,6 +29,8 @@ const allowed = (tool: OperatorToolDefinition, discovery: OperatorDiscovery) =>
 export interface OperatorServerOptions {
   /** Whether an incubating flag is on; `featureEnabled` in this process by default. */
   features?: (flag: OperatorToolFlag) => boolean;
+  /** The registry to publish from; `OPERATOR_TOOLS` by default. Tests pass their own. */
+  tools?: readonly OperatorToolDefinition[];
 }
 
 const answerTooLong = (raw: unknown) => {
@@ -36,13 +38,18 @@ const answerTooLong = (raw: unknown) => {
   return typeof optionId === "string" && optionId.length > OPERATOR_ANSWER_CHARS;
 };
 
-/** Low-level SDK handlers deliberately authorize before validating tool arguments. */
+/**
+ * Low-level SDK handlers deliberately authorize before validating tool arguments. Both list and
+ * call see only the `all` audience tools of the registry (`tools`, which tests may pass) as this
+ * process's incubating flags have them.
+ */
 export function createOperatorServer(
   backend: AuthenticatedOperatorBackend,
   options: OperatorServerOptions = {},
 ): Server {
-  // The registry's tools for every audience, as this process's incubating flags have them.
-  const published = operatorToolsWith(options.features ?? featureEnabled).filter((tool) => tool.audience === "all");
+  const published = operatorToolsWith(options.features ?? featureEnabled, options.tools).filter(
+    (tool) => tool.audience === "all",
+  );
   const server = new Server(
     { name: "orrery-operator", version: "0.1.0" },
     {
