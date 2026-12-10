@@ -923,7 +923,9 @@ export class Authorizer {
       for (const ref of message.artifactRefs)
         if (ref.runId === undefined || (await this.runs.allows(principal, ref.runId, "read"))) refs.push(ref);
     if (refs.length === message.artifactRefs.length) return result;
-    return { message: { ...message, artifactRefs: refs, artifactRefCount: refs.length } };
+    // The count stays the message's own, as `peers.messages.list` shows it to the same caller: a
+    // reader learns that references were withheld, never which.
+    return { message: { ...message, artifactRefs: refs } };
   }
 
   private async visible<T>(principal: Principal, rows: readonly T[], runOf: (row: T) => string): Promise<T[]> {

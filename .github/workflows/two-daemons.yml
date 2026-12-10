@@ -12,7 +12,9 @@ name: Two daemons
 
 on:
   pull_request:
-    branches: [main]
+    # And the held feature branches (#1856): peer collaboration's delegation bridge (B6) lands on
+    # `feature/peer-collaboration`, where a delegation regression would otherwise go unseen.
+    branches: [main, "feature/**"]
     paths:
       - packages/testing/machine/**
       - packages/testing/test/two-daemons.test.ts

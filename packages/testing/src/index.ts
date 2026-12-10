@@ -14,6 +14,19 @@ export { CHILD_BUNDLE_DIR_ENV, childBundle, type ChildBundleOptions } from "./ch
 export { ScriptedAgent, type ScriptedAgentOptions } from "./scripted-agent/agent.js";
 export { FakePeerService, type FakePeerServiceOptions } from "./peers/fake-peer-service.js";
 export {
+  FIVE_AGENT_FAULTS,
+  FIVE_AGENT_LABELS,
+  runFiveAgents,
+  seededRandom,
+  writeFiveAgentEvidence,
+  type FiveAgentFault,
+  type FiveAgentFaultRecord,
+  type FiveAgentInvariant,
+  type FiveAgentLabel,
+  type FiveAgentsEvidence,
+  type FiveAgentsOptions,
+} from "./five-agents.js";
+export {
   parsePlaybook,
   PlaybookSchema,
   PlaybookEntrySchema,

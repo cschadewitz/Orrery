@@ -270,7 +270,8 @@ describe("peer reads (#377)", () => {
     const b = await join("run-root", "run-root", "b");
     const sent = await send(a, [b], "see this", { artifactRefs: [{ artifactId: "art-1", runId: "run-root" }] });
     const got = await call(tokens.reader, "peers.messages.get", { runId: "run-root", messageId: sent.messageId });
-    expect(got.result!.message).toMatchObject({ body: "see this", artifactRefs: [], artifactRefCount: 0 });
+    // The count is the list's: withheld, and said to be.
+    expect(got.result!.message).toMatchObject({ body: "see this", artifactRefs: [], artifactRefCount: 1 });
   });
 
   it("push peers.changed only to subscribers that can read the run, and to a run stream of that root", async () => {
