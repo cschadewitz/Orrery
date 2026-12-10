@@ -143,14 +143,45 @@ function absolutePaths(payload: Record<string, unknown>): Record<string, unknown
   };
 }
 
+/** The member of each event's payload that is content (`HookContentSchema`). */
+const CONTENT: Partial<Record<HookEventName, string>> = {
+  "prompt.pre": "prompt",
+  "tool.post": "output",
+  "memory.admitting": "text",
+};
+/** Harmless content text, as a producer that has the content hands it over. */
+const CONTENT_TEXT = "Run the migration, then report the row counts.";
+
+/**
+ * A fixture's payload as its producer hands it over: absolute paths, and content with its text.
+ * The fixtures' own content lengths and digests are illustrative: the builder computes them from
+ * the text, so the producer's are made up here to show they are not what it sends.
+ */
+function produced(source: Fixture): Record<string, unknown> {
+  const payload = absolutePaths(source.payload);
+  const key = CONTENT[source.event];
+  return key ? { ...payload, [key]: { length: 1, digest: sha("made up"), text: CONTENT_TEXT } } : payload;
+}
+
+/** The envelope expected from `produced(source)`: the fixture, its content digested from CONTENT_TEXT. */
+function expected(source: Fixture): Fixture {
+  const key = CONTENT[source.event];
+  if (!key) return source;
+  return {
+    ...source,
+    payload: { ...source.payload, [key]: { length: CONTENT_TEXT.length, digest: sha(CONTENT_TEXT) } },
+  };
+}
+
 describe("golden envelopes", () => {
   it.each([...HOOK_EVENTS])("%s: builds exactly its fixture, as canonical JSON", (event) => {
     const source = fixture(event);
-    const result = built(buildHookEnvelope(lifecycle(source, absolutePaths(source.payload)), contextOf(source)));
-    expect(result.parsed).toEqual(source);
-    expect(result.text).toBe(canonical(source));
-    expect(result.envelope).toEqual(source);
-    expect(HOOK_ENVELOPE_SCHEMAS[event].parse(result.parsed)).toEqual(source);
+    const want = expected(source);
+    const result = built(buildHookEnvelope(lifecycle(source, produced(source)), contextOf(source)));
+    expect(result.parsed).toEqual(want);
+    expect(result.text).toBe(canonical(want));
+    expect(result.envelope).toEqual(want);
+    expect(HOOK_ENVELOPE_SCHEMAS[event].parse(result.parsed)).toEqual(want);
   });
 
   it("gives the same bytes for the same event on every call, however its keys were ordered", () => {
@@ -173,7 +204,7 @@ describe("payload mode and the delivery-ready check", () => {
       for (const payload of [undefined, "summary", "full"] as const) {
         const result = built(
           buildHookEnvelope(
-            lifecycle(source, absolutePaths(source.payload)),
+            lifecycle(source, produced(source)),
             contextOf(source, { hook: { id: source.hookId, ...(payload ? { payload } : {}) } }),
           ),
         );
@@ -337,6 +368,133 @@ describe("redaction", () => {
     );
     expect(result.parsed.payload).toMatchObject({ decision: "allow", basis: "rule", kind: "[REDACTED]" });
     expect(result.parsed.payload.title).toEqual(source.payload.title);
+  });
+});
+
+describe("content metadata the builder cannot verify", () => {
+  const leaks = (text: string) => SECRETS.filter((secret) => text.includes(secret));
+  const modes = ["summary", "full"] as const;
+  const inMode = (source: Fixture, mode: (typeof modes)[number]) =>
+    contextOf(source, { hook: { id: source.hookId, payload: mode } });
+
+  it("leaves out optional content given as a length and digest alone, and says so", () => {
+    // Harmless: nothing secret about it, and still not passed on, since nothing shows what text it is of.
+    const source = fixture("tool.post");
+    const digest = sha("hello");
+    const event = lifecycle(source, { ...source.payload, output: { length: 5, digest } });
+    for (const mode of modes) {
+      const result = built(buildHookEnvelope(event, inMode(source, mode)));
+      expect(result.parsed.payload).not.toHaveProperty("output");
+      expect(result.text).not.toContain(digest);
+      expect(result.parsed.limits).toEqual({ truncated: ["payload.output"], redacted: true });
+      expect(checkDeliverableHookEnvelope(result.bytes).ok).toBe(true);
+    }
+  });
+
+  it.each([
+    ["prompt.pre", "prompt"],
+    ["memory.admitting", "text"],
+  ] as const)("refuses %s whose required content has no text, naming the field and never its digest", (event, key) => {
+    const source = fixture(event);
+    const digest = sha("hello");
+    for (const mode of modes) {
+      let message = "";
+      try {
+        buildHookEnvelope(lifecycle(source, { ...source.payload, [key]: { length: 5, digest } }), inMode(source, mode));
+      } catch (error) {
+        expect(error).toMatchObject({ code: "INTERNAL" });
+        message = (error as Error).message;
+      }
+      expect(message).toContain(`payload.${key}`);
+      expect(message).not.toContain(digest);
+    }
+  });
+
+  it("replaces a producer's length and digest with those of the redacted text", () => {
+    const source = fixture("prompt.pre");
+    const raw = `use ${INPUT_SECRET}`;
+    const event = lifecycle(source, { followUp: 0, prompt: { length: raw.length, digest: sha(raw), text: raw } });
+    const result = built(buildHookEnvelope(event, contextOf(source)));
+    expect(result.parsed.payload.prompt).toEqual({ length: "use [REDACTED]".length, digest: sha("use [REDACTED]") });
+    expect(result.text).not.toContain(sha(raw));
+  });
+
+  it("never says an envelope is redacted when the run's redaction did not finish", () => {
+    const source = fixture("tool.post");
+    const context = contextOf(source);
+    const secrets = {
+      redactSecrets: (): never => {
+        throw new Error("redaction unavailable");
+      },
+    };
+    expect(() =>
+      buildHookEnvelope(lifecycle(source, produced(source)), { ...context, run: { ...context.run!, secrets } }),
+    ).toThrow(/redaction unavailable/);
+  });
+
+  // The producers as #1932 maps them (`lifecycle/run-events.ts` on its branch, not yet on this
+  // one): the same fields, computed the same way, from records that hold a run secret.
+  describe("the mapped producers", () => {
+    /** `tool.post` as the mapper emits it for a completed call: output as length and digest of the log's body. */
+    const mappedToolPost = (title: string, body: { text: string; length: number }) => ({
+      toolCallId: "toolu_01",
+      kind: "execute",
+      title: { text: title.slice(0, HOOK_LIMITS.textChars), length: title.length },
+      status: "completed",
+      ...(body.length > body.text.length ? {} : { output: { length: body.length, digest: sha(body.text) } }),
+    });
+
+    it.each(SECRETS)("tool.post: a canary in the output and title never leaves, nor its digest", (canary) => {
+      const source = fixture("tool.post");
+      const body = { text: `token=${canary}\n`, length: canary.length + 7 };
+      const event = lifecycle(source, mappedToolPost(`cat ${canary}`, body));
+      for (const mode of modes) {
+        const result = built(buildHookEnvelope(event, inMode(source, mode)));
+        expect(leaks(result.text)).toEqual([]);
+        expect(result.text).not.toContain(sha(body.text));
+        expect(result.parsed.payload).not.toHaveProperty("output");
+        expect(result.parsed.payload.title).toEqual({ text: "cat [REDACTED]", length: "cat [REDACTED]".length });
+        expect(result.parsed.limits).toEqual({ truncated: ["payload.output"], redacted: true });
+      }
+      // Handed the body's text, the builder digests what it redacted, and only that.
+      const withText = lifecycle(source, {
+        ...mappedToolPost(`cat ${canary}`, body),
+        output: { length: body.length, digest: sha(body.text), text: body.text },
+      });
+      for (const mode of modes) {
+        const result = built(buildHookEnvelope(withText, inMode(source, mode)));
+        expect(leaks(result.text)).toEqual([]);
+        expect(result.parsed.payload.output).toEqual({
+          length: "token=[REDACTED]\n".length,
+          digest: sha("token=[REDACTED]\n"),
+          ...(mode === "full" ? { text: "token=[REDACTED]\n" } : {}),
+        });
+        expect(result.parsed.limits).toEqual({ truncated: [], redacted: true });
+      }
+    });
+
+    it("artifact.recorded: a canary in the artifact never leaves, and its digest is the stored body's", () => {
+      const source = fixture("artifact.recorded");
+      // As `recordArtifact` stores it: the body has the session's secrets replaced before it is
+      // hashed, and the mapper sends that hash, the artifact store's own address for the body.
+      const raw = `# Review\nDeployed with ${SESSION_SECRET}.\n`;
+      const stored = runContext.redactRuntimeSecrets(raw);
+      expect(stored).not.toContain(SESSION_SECRET);
+      const event = lifecycle(source, {
+        artifactId: "art_01",
+        kind: "review",
+        name: `review-${SESSION_SECRET}`,
+        size: Buffer.byteLength(stored, "utf8"),
+        digest: sha(stored),
+      });
+      for (const mode of modes) {
+        const result = built(buildHookEnvelope(event, inMode(source, mode)));
+        expect(leaks(result.text)).toEqual([]);
+        expect(result.text).not.toContain(sha(raw));
+        expect(result.parsed.payload).toMatchObject({ name: "review-[REDACTED]", digest: sha(stored) });
+        expect(result.parsed.limits).toEqual({ truncated: [], redacted: true });
+      }
+    });
   });
 });
 

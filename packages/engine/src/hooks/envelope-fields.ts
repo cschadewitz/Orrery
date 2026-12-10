@@ -13,9 +13,14 @@
  *   plus whatever the event's producer had already cut, so a secret's own length never shows. A
  *   field whose `text` is shorter than its `length` is listed in `limits.truncated`.
  * - **Content** (`HookContentSchema`: a prompt, a tool's output, a memory note) is redacted, then
- *   given as its length and `sha256:` digest, both of the redacted text, so the digest says
- *   nothing about a secret value. The text itself goes with it only under `payload: full`. Content
- *   the event carries without text keeps the length and digest its producer gave.
+ *   given as its length and `sha256:` digest, both computed here from the redacted text, so the
+ *   digest says nothing about a secret value. The text itself goes with it only under
+ *   `payload: full`. A length and digest the event's producer gave are never passed on: the
+ *   builder cannot tell what text they were taken from, so it cannot say they are redacted.
+ *   Content the event carries without its text is therefore left out, and its path listed in
+ *   `limits.truncated`, where the contract lets it be absent (`tool.post`'s `output`); where the
+ *   contract requires it (`prompt.pre`'s `prompt`, `memory.admitting`'s `text`), building throws,
+ *   since a producer that has the content in hand has to hand over its text.
  * - **Paths** (`payload.paths`) become workspace-relative, by the rule the permission policy
  *   matches paths with (`workspaceRelativePath`), and a path outside the workspace becomes
  *   `<outside>` unless `payload: full`, where it is kept, normalised to `/`. Then they are
@@ -70,6 +75,9 @@ export interface FieldOptions {
   omissible: Omissible[];
 }
 
+/** What `prepareField` gives for a member the envelope leaves out; its holder drops the key. */
+const OMITTED: unique symbol = Symbol("omitted");
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -89,11 +97,13 @@ export function cutText(text: string, max: number): string {
  */
 export function prepareField(value: unknown, node: SchemaNode, path: string, options: FieldOptions): unknown {
   if ((node as unknown) === HookTextSchema) return textField(value, path, options);
-  if ((node as unknown) === HookContentSchema) return contentField(value, path, options);
+  if ((node as unknown) === HookContentSchema) return contentField(value, path, options, false);
   const { def } = node;
   switch (def.type) {
     case "optional":
-      return value === undefined ? undefined : prepareField(value, def.innerType!, path, options);
+      if (value === undefined) return undefined;
+      if ((def.innerType as unknown) === HookContentSchema) return contentField(value, path, options, true);
+      return prepareField(value, def.innerType!, path, options);
     case "object": {
       if (!isObject(value)) return value;
       const out: Record<string, unknown> = {};
@@ -101,11 +111,12 @@ export function prepareField(value: unknown, node: SchemaNode, path: string, opt
         if (member === undefined) continue;
         const child = def.shape?.[key];
         const at = `${path}.${key}`;
-        out[key] = PATH_LISTS.has(at)
+        const prepared = PATH_LISTS.has(at)
           ? pathList(member, at, options)
           : child
             ? prepareField(member, child, at, options)
             : member;
+        if (prepared !== OMITTED) out[key] = prepared;
       }
       return out;
     }
@@ -144,8 +155,23 @@ function textField(value: unknown, path: string, options: FieldOptions): unknown
   return out;
 }
 
-function contentField(value: unknown, path: string, options: FieldOptions): unknown {
-  if (!isObject(value) || typeof value.text !== "string") return value;
+/**
+ * Content as the envelope carries it: the length and digest of its redacted text, computed here,
+ * and the text under `payload: full`. Without its text there is nothing to compute them from, and
+ * a producer's own length and digest are never passed on: optional content is left out
+ * (`OMITTED`, listed in `limits.truncated`), required content is a producer's fault.
+ */
+function contentField(value: unknown, path: string, options: FieldOptions, optional: boolean): unknown {
+  if (!isObject(value)) return value;
+  if (typeof value.text !== "string") {
+    if (!optional)
+      throw new OrreryError(
+        "INTERNAL",
+        `the hook envelope builder needs the text of ${path} to redact and digest it; a length and digest alone are not passed on`,
+      );
+    options.truncated.push(path);
+    return OMITTED;
+  }
   const { text: raw, ...rest } = value;
   const text = options.redact(raw);
   const digest = `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;

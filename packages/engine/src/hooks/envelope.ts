@@ -6,7 +6,11 @@
  * - **Redacted**: every string from the run passes the run's own `RunContext.redactSecrets`, the
  *   redaction its log, logger and tool telemetry use (`envelope-fields.ts` says field by field).
  *   The daemon's identity, the hook's and the delivery's ids and the event's time are Orrery's
- *   own, not text from the run, and go as they are.
+ *   own, not text from the run, and go as they are. A content length and digest are computed here
+ *   from the redacted text, never taken from the event: content that arrives without its text is
+ *   left out (or, where the contract requires it, refused), because nothing here could show what
+ *   it was taken from. `limits.redacted` is the builder's own statement, written only once every
+ *   value it emits has come through that walk; no producer's word is taken for it.
  * - **Bounded**: text fields are cut to the run log's bound with their length; the whole document
  *   is at most `HOOK_LIMITS.envelopeBytes` (`envelopeFullBytes` under `payload: full`), reached by
  *   leaving values out whole, never by cutting one (`envelope-bounds.ts`). Everything cut or left
@@ -116,6 +120,10 @@ export function buildHookEnvelope(event: LifecycleEvent, context: HookEnvelopeCo
   const field = (value: unknown, schema: unknown, path: string) =>
     prepareField(value, schema as SchemaNode, path, options);
 
+  // Everything from the run goes through the walk first: redacted, cut, and content digested here.
+  const run = scope ? field(scope.run, HookEnvelopeRunSchema, "run") : undefined;
+  const step = scope?.step ? field(scope.step, HookEnvelopeStepSchema, "step") : undefined;
+  const payload = field(event.payload, HOOK_PAYLOAD_SCHEMAS[event.name], "payload");
   const envelope: Record<string, unknown> = {
     version: HOOK_ENVELOPE_VERSION,
     event: event.name,
@@ -125,9 +133,10 @@ export function buildHookEnvelope(event: LifecycleEvent, context: HookEnvelopeCo
     redelivery: context.delivery.redelivery,
     at: event.at,
     daemon: context.daemon,
-    ...(scope ? { run: field(scope.run, HookEnvelopeRunSchema, "run") } : {}),
-    ...(scope?.step ? { step: field(scope.step, HookEnvelopeStepSchema, "step") } : {}),
-    payload: field(event.payload, HOOK_PAYLOAD_SCHEMAS[event.name], "payload"),
+    ...(run === undefined ? {} : { run }),
+    ...(step === undefined ? {} : { step }),
+    payload,
+    // Only now, with every value above prepared by the walk, does the builder say so.
     limits: { truncated, redacted: true },
   };
 

@@ -268,7 +268,21 @@ Version 1, the one document a hook receives:
   paths use `/` on every platform.
 - Fixed values (`decision`, `basis`, `status` and the other enumerations), numbers and booleans
   are Orrery's own and are not redacted, so redaction can never make an envelope invalid.
-  Content's length and digest are those of its redacted text.
+  Content's length and digest are those of its redacted text, computed by the builder from the
+  text the event carries. A length and digest that arrive without their text are never passed
+  on, since nothing shows what text they were taken from: optional content (`tool.post`'s
+  `output`) is left out and its path (`payload.output`) listed in `limits.truncated`, and
+  required content (`prompt.pre`'s `prompt`, `memory.admitting`'s `text`) is refused as
+  Orrery's own fault. A producer with content in hand hands over its text; the builder redacts
+  it, digests it, and keeps the text only under `payload: full`.
+- `artifact.recorded`'s `digest` is not content metadata the builder makes: it is the artifact's
+  `contentHash`, the artifact store's address for the stored body, which Orrery hashes after
+  replacing the session's secret values (#336) and which operator reads already show. The builder
+  redacts it as a string like any other and does not vouch for it further.
+- `limits.redacted` is `true` only because the builder wrote it, after every value it emits has
+  been through its walk. The delivery-ready check below takes the marker as given: it refuses an
+  envelope without it, but the marker is the producer's statement, not proof, and the builder is
+  what makes it true.
 - Prompt text, tool output and memory note text travel only as length and `sha256:` digest,
   unless `payload: full`.
 - No credential, credential id, token, sidecar digest, configuration text or launch input value
