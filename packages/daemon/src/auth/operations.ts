@@ -74,11 +74,16 @@ export interface OperationSpec {
  * The audience fence's table (#472): every method a device credential may call, and the mobile
  * grant each needs. A device principal is refused every method that is not here, before its
  * params are read, whatever its record says; a principal that is not a device is refused every
- * method that is. For now it holds the pairing side only. The read facade adds `mobile.*`.
+ * method that is. It holds the pairing side and the read facade's five `mobile.*` methods.
  */
 export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   "devices.pairClaim": "mobile.pair",
   "devices.pairStatus": "mobile.pair",
+  "mobile.session": "mobile.read",
+  "mobile.runs": "mobile.read",
+  "mobile.run": "mobile.read",
+  "mobile.attention": "mobile.read",
+  "mobile.artifact": "mobile.read",
 };
 
 /** The method string reserved by #330 for preflight validation of launch inputs. */
@@ -373,6 +378,14 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "devices.pairClaim": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.pair" },
   // Not audited per call: a phone polls it. Delivery of the credential is recorded by the model.
   "devices.pairStatus": { permission: null, resource: "none", mobile: "mobile.pair" },
+  // The mobile read facade (#472, protocol 2.121): an enrolled device's reads. `resource` is
+  // `none` because the facade enforces the device's scope itself, row by row, and rechecks its
+  // authority after each await (mobile-facade.ts). Reads, so not audited per call.
+  "mobile.session": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.runs": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.run": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.attention": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.artifact": { permission: null, resource: "none", mobile: "mobile.read" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.

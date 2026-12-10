@@ -11,7 +11,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DEVICE_METHODS, DEVICE_PAIRING_METHODS, type DevicesListResult, type PairingPayload } from "@orrery/protocol";
+import {
+  DEVICE_METHODS,
+  DEVICE_PAIRING_METHODS,
+  MOBILE_READ_METHODS,
+  type DevicesListResult,
+  type PairingPayload,
+} from "@orrery/protocol";
 import {
   DeviceRegistry,
   MOBILE_OPERATIONS,
@@ -149,7 +155,9 @@ const forbidden = { ok: false, error: { code: "AUTH_FORBIDDEN", message: "not pe
 
 describe("the mobile operations table", () => {
   it("names only inventoried device-audience methods, and the inventory agrees with it", () => {
-    expect(Object.keys(MOBILE_OPERATIONS).sort()).toEqual([...DEVICE_PAIRING_METHODS].sort());
+    expect(Object.keys(MOBILE_OPERATIONS).sort()).toEqual([...DEVICE_PAIRING_METHODS, ...MOBILE_READ_METHODS].sort());
+    for (const method of DEVICE_PAIRING_METHODS) expect(MOBILE_OPERATIONS[method]).toBe("mobile.pair");
+    for (const method of MOBILE_READ_METHODS) expect(MOBILE_OPERATIONS[method]).toBe("mobile.read");
     for (const [method, grant] of Object.entries(MOBILE_OPERATIONS)) {
       expect(MOBILE_PERMISSIONS).toContain(grant);
       expect(OPERATIONS[method]).toMatchObject({ permission: null, mobile: grant });
@@ -175,8 +183,9 @@ describe("a device credential over every operation", () => {
 
   for (const [name, call] of transports) {
     it(`is refused every method but the mobile ones on ${name}, before parameters, with nothing changed`, async () => {
-      // An enrolled device: `mobile.read` and `mobile.command`, which no method needs yet.
-      const enrolled = await device(["mobile.read", "mobile.command"]);
+      // `mobile.command`, which no method needs yet. What `mobile.read` reaches, and that it
+      // changes nothing either, is walked in mobile-facade.test.ts.
+      const enrolled = await device(["mobile.command"]);
       const before = await journals();
       const denialsBefore = h.audit.records.filter((r) => r.event === "authz.denied").length;
       for (const method of inventory) {
@@ -199,7 +208,7 @@ describe("a device credential over every operation", () => {
       const pairing = await device(["mobile.pair"]);
       for (const method of inventory) {
         const reply = await call(pairing.token, method, UNPARSEABLE);
-        if (Object.hasOwn(MOBILE_OPERATIONS, method))
+        if (MOBILE_OPERATIONS[method] === "mobile.pair")
           // Past the fence: the refusal is now about the parameters.
           expect(reply, method).toMatchObject({ ok: false, error: { code: "PROTOCOL_MESSAGE" } });
         else expect(reply, method).toMatchObject(forbidden);
@@ -208,7 +217,7 @@ describe("a device credential over every operation", () => {
   }
 
   it("is refused every method on /socket too, including subscribe, and is sent nothing", async () => {
-    const enrolled = await device(["mobile.read", "mobile.command"]);
+    const enrolled = await device(["mobile.command"]);
     const before = await journals();
     const socket = await openSocket(enrolled.token);
     for (const method of [...inventory, "no.such.method"]) {
@@ -228,7 +237,7 @@ describe("a device credential over every operation", () => {
 
   it("refuses the mobile methods to a credential that is not a device's, whatever it holds", async () => {
     for (const token of [admin, h.tokens.owner, h.tokens.viewer, h.tokens.alice])
-      for (const method of DEVICE_PAIRING_METHODS) {
+      for (const method of [...DEVICE_PAIRING_METHODS, ...MOBILE_READ_METHODS]) {
         expect(await overRpc(token, method, {})).toMatchObject(forbidden);
         expect(await overRpc(token, method, UNPARSEABLE)).toMatchObject(forbidden);
       }
@@ -276,7 +285,8 @@ describe("pairing over /rpc", () => {
     const again = await h.rpc(payload.pairingToken, "devices.pairStatus", { pairingId: payload.pairingId });
     expect(again.status).toBe(401);
     expect(again.body.error).toMatchObject({ code: "AUTH_INVALID" });
-    // The new device credential authenticates and can call nothing yet.
+    // The new device credential authenticates, and is still fenced from everything that is not
+    // a mobile read (this daemon has no read sources, so it answers none of those either).
     expect(await overRpc(credential.token, "hello", {})).toMatchObject(forbidden);
     expect(await overRpc(credential.token, "devices.pairStatus", { pairingId: payload.pairingId })).toMatchObject(
       forbidden,
@@ -358,6 +368,10 @@ describe("a daemon without a devices source", () => {
       });
       for (const method of ["hello", "runs.list", "devices.pairClaim", "devices.list"])
         expect((await plain.rpc(stray.token, method, {})).body).toMatchObject(forbidden);
+      // A mobile read it holds the grant for is past the fence, and nothing answers it here.
+      expect((await plain.rpc(stray.token, "mobile.session", {})).body.error).toMatchObject({
+        code: "PROTOCOL_METHOD",
+      });
     } finally {
       await plain.close();
     }

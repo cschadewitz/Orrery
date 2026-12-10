@@ -500,7 +500,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `hello.methods` lists them. A device credential is refused every other method, `hello`
  * included, with `AUTH_FORBIDDEN`.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 120 };
+/**
+ * 2.121 (#472, held feature/mobile-companion, protocol block 2.120-2.129) adds the mobile read
+ * facade: `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention` and
+ * `mobile.artifact`, each answering one packet of the v1 mobile read contract (`mobile.ts`).
+ * Only a device credential holding the mobile grant `mobile.read` may call them, within that
+ * device's resource scope; every other credential is refused them with `AUTH_FORBIDDEN`, and a
+ * device is still refused every method outside the mobile table. It also adds the error code
+ * `MOBILE_UNAVAILABLE`, whose `details` is `{ retryable: true }`. All behind the incubating flag
+ * `mobile-companion`: with it off a daemon registers none of the methods, so a 2.120 client
+ * sees nothing new. `mobile.invalidated` is still not sent.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 121 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
