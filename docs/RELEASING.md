@@ -499,9 +499,11 @@ request makes the image required for finals (publish refuses a final from the im
 without an accepted image, and `drop_image` goes) and adds "Release (accept image) passed" to
 the checklist in [Publishing a final](#publishing-a-final).
 
-On pull requests that change it, the workflow's `self-test` job builds an image from the
-checkout (unsigned, never pushed) and runs `accept-image.sh` against it as an upgrade from
-itself.
+On pull requests that change it, and on pushes to the combined tree (`feature/docker-images`,
+`claude/docker-integration-*`), the workflow's `self-test` job builds an image from the checkout
+(unsigned, never pushed) and runs `accept-image.sh` against it as an upgrade from itself. On a
+pull request stacked on a branch without the proxy socket (#1863) it says so and skips; on the
+combined tree it fails without it.
 
 ## The artifacts
 
