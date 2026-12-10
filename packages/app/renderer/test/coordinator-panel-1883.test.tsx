@@ -404,6 +404,152 @@ describe("the coordinator panel", () => {
     expect(await within(region).findByText("Plan review")).toBeTruthy();
   });
 
+  /** A running turn's text, pushed for the thread on screen. */
+  const streamed = (text: string, subscriptionId = "s") =>
+    fake.notify({
+      kind: "notification",
+      method: "coordinator.update",
+      params: { subscriptionId, threadId: THREAD, turnId: "turn_2", updates: [{ kind: "text", text }], at: LATER },
+    });
+  const changed = () =>
+    fake.notify({
+      kind: "notification",
+      method: "coordinator.changed",
+      params: { subscriptionId: "s", threadId: THREAD, seq: 7, status: "open", at: LATER },
+    });
+  /** Open THREAD with a turn streaming into it, and return the conversation. */
+  async function streaming(): Promise<{ region: HTMLElement; conversation: HTMLElement }> {
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const region = await panel();
+    const conversation = await within(region).findByRole("region", { name: "Conversation" });
+    await within(conversation).findByText("get_run");
+    act(() => streamed("Looking at the logs"));
+    expect(await within(conversation).findByText("Looking at the logs")).toBeTruthy();
+    return { region, conversation };
+  }
+
+  it("lets go of a thread the daemon now hides from this caller, stream and all", async () => {
+    mount();
+    const { region } = await streaming();
+    fake.script({
+      "coordinator.threads.get": ({ threadId }) => ({
+        ok: false,
+        error: { code: "COORDINATOR_INVALID", message: "no thread", details: { threadId, reason: "not-found" } },
+      }),
+    });
+    act(() => changed());
+    expect(await within(region).findByText("No such thread on this daemon")).toBeTruthy();
+    expect(within(region).queryByRole("region", { name: "Conversation" })).toBeNull();
+    expect(within(region).queryByText("Looking at the logs")).toBeNull();
+    expect(within(region).queryByText("Why did the nightly build fail?")).toBeNull();
+    // Shown again, it is read from the beginning: nothing of the old page or cursor was kept.
+    const cursors: (string | undefined)[] = [];
+    fake.script({
+      "coordinator.threads.get": ({ cursor }) => {
+        cursors.push(cursor);
+        return { ok: true, result: { thread: THREAD_VIEW, nextCursor: "5", complete: true, asOf: AT } };
+      },
+    });
+    act(() => changed());
+    expect(await within(region).findByRole("region", { name: "Conversation" })).toBeTruthy();
+    expect(cursors).toEqual([undefined]);
+    expect(within(region).queryByText("Looking at the logs")).toBeNull();
+  });
+
+  it("drops the thread, the list and the stream when the daemon refuses this caller", async () => {
+    mount();
+    const { region } = await streaming();
+    const refusal = { ok: false as const, error: { code: "AUTH_FORBIDDEN", message: "grant withdrawn" } };
+    fake.script({ "coordinator.threads.get": () => refusal, "coordinator.threads.list": () => refusal });
+    act(() => changed());
+    expect(await within(region).findByText("Could not read the thread")).toBeTruthy();
+    expect(within(region).getByText(/AUTH_FORBIDDEN: grant withdrawn/)).toBeTruthy();
+    expect(within(region).queryByRole("region", { name: "Conversation" })).toBeNull();
+    expect(within(region).queryByText("Looking at the logs")).toBeNull();
+    expect(within(region).queryByText("Why did the nightly build fail?")).toBeNull();
+    fireEvent.click(within(region).getByRole("button", { name: "← Threads" }));
+    expect(await within(region).findByText("Could not read the threads")).toBeTruthy();
+    expect(within(region).queryByText("Plan review")).toBeNull();
+  });
+
+  it("keeps a thread on screen through a read that fails for another reason", async () => {
+    mount();
+    const { region, conversation } = await streaming();
+    const reads = calls("coordinator.threads.get");
+    fake.script({
+      "coordinator.threads.get": () => ({ ok: false, error: { code: "INTERNAL", message: "busy" } }),
+    });
+    act(() => changed());
+    await waitFor(() => expect(calls("coordinator.threads.get")).toBeGreaterThan(reads));
+    expect(within(region).getByRole("region", { name: "Conversation" })).toBe(conversation);
+    expect(within(conversation).getByText("Why did the nightly build fail?")).toBeTruthy();
+    expect(within(conversation).getByText("Looking at the logs")).toBeTruthy();
+  });
+
+  it("forgets what it read when the coordinator methods leave and come back", async () => {
+    mount();
+    const { region } = await streaming();
+    act(() => fake.connect(connection([])));
+    expect(await within(region).findByText("The coordinator is not available here")).toBeTruthy();
+    // Back on, under the same grant and subscription: nothing from before is shown again.
+    const hold = fake.hold("coordinator.threads.get");
+    act(() => fake.connect(connection(METHODS)));
+    expect(await within(region).findByText("Reading the thread")).toBeTruthy();
+    expect(within(region).queryByText("Looking at the logs")).toBeNull();
+    expect(within(region).queryByText("Why did the nightly build fail?")).toBeNull();
+    hold();
+    const conversation = await within(region).findByRole("region", { name: "Conversation" });
+    expect(within(conversation).queryByText("Looking at the logs")).toBeNull();
+  });
+
+  it("never folds a frame that arrives after the grant moved into the new view", async () => {
+    mount();
+    act(() => fake.connect({ ...connection(METHODS), authority: 1, generation: 1 }));
+    const { region } = await streaming();
+    const hold = fake.hold("coordinator.threads.get");
+    // The grant moves and a frame lands before the panel has caught up: the frame is the old one's.
+    act(() => {
+      fake.connect({ ...connection(METHODS), authority: 2, generation: 1 });
+      streamed(" and the stale tail");
+    });
+    expect(await within(region).findByText("Reading the thread")).toBeTruthy();
+    expect(within(region).queryByText(/stale tail/)).toBeNull();
+    hold();
+    const conversation = await within(region).findByRole("region", { name: "Conversation" });
+    expect(within(conversation).queryByText(/Looking at the logs/)).toBeNull();
+    expect(within(conversation).queryByText(/stale tail/)).toBeNull();
+    // A frame under the new grant is this view's.
+    act(() => streamed("Fresh text"));
+    expect(await within(conversation).findByText("Fresh text")).toBeTruthy();
+  });
+
+  it("never folds a frame that arrives after the subscription or the daemon moved", async () => {
+    const target = movableTarget();
+    mount(METHODS, target);
+    act(() => fake.connect({ ...connection(METHODS), generation: 1 }));
+    const { region } = await streaming();
+    // A new subscription on the same daemon: the thread is read again; a frame from before is not kept.
+    const hold = fake.hold("coordinator.threads.get");
+    act(() => {
+      fake.connect({ ...connection(METHODS), generation: 2 });
+      streamed(" and the stale tail");
+    });
+    expect(await within(region).findByText("Reading the thread")).toBeTruthy();
+    hold();
+    expect(await within(region).findByRole("region", { name: "Conversation" })).toBeTruthy();
+    expect(within(region).queryByText(/stale tail/)).toBeNull();
+    expect(within(region).queryByText(/Looking at the logs/)).toBeNull();
+    // Another daemon: a frame that lands as the focus moves reaches no thread there.
+    act(() => {
+      target.focus(2);
+      streamed("from the old daemon");
+    });
+    await waitFor(() => expect(within(region).queryByRole("region", { name: "Conversation" })).toBeNull());
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    expect(await within(region).findByRole("region", { name: "Conversation" })).toBeTruthy();
+    expect(within(region).queryByText(/from the old daemon/)).toBeNull();
+  });
+
   it("says a thread this daemon does not have is not here", async () => {
     mount();
     act(() => fake.link(coordinatorUrl(OTHER)));

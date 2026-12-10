@@ -9,12 +9,22 @@
  * the selected thread, whose id means nothing there. The main process fences each call by the
  * same epoch (`callInConnection`), so a call made for one daemon never reaches the next.
  *
+ * **Let go on loss of access.** What was read is dropped, not only hidden, when access goes: a move
+ * of daemon, grant or subscription, the coordinator methods leaving `hello` (the flag turned off),
+ * or a read the daemon refuses for want of access (an authentication refusal, the method gone, or
+ * the thread now hidden from this caller, which reads as not found). A read that fails for any
+ * other reason keeps the thread on screen: that is a hiccup, not a refusal.
+ *
  * **Pushed, not polled.** `coordinator.changed` re-reads the list, and the thread on screen when
  * it is the one that moved; `coordinator.update` is folded into the stream for the thread on
  * screen. A new subscription reads both again, since frames between the two were never sent.
+ * Each listener belongs to the scope it was attached under and stamps what it folds with that
+ * scope, never with whichever is current when a frame arrives; a frame that arrives once the
+ * connection has moved past that scope, before the panel has caught up with the move, is dropped.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AUTH_ERROR_CODES,
   COORDINATOR_THREAD_NOT_FOUND,
   COORDINATOR_THREAD_PAGE_MAX,
   type CoordinatorThreadSummaryView,
@@ -83,6 +93,26 @@ const LOADING_THREAD: ThreadState = { phase: "loading" };
 const say = (error: ProtocolError): string => `${error.code}: ${error.message}`;
 const notFound = (error: ProtocolError): boolean =>
   error.code === "COORDINATOR_INVALID" && error.details?.["reason"] === COORDINATOR_THREAD_NOT_FOUND;
+/** A refusal that says this caller may no longer read here at all: not a passing failure. */
+export const accessLost = (error: ProtocolError): boolean =>
+  (AUTH_ERROR_CODES as readonly string[]).includes(error.code) || error.code === "PROTOCOL_METHOD";
+
+/** One daemon, one grant, one subscription: what a read or a pushed frame belongs to. */
+const scopeOf = (epoch: number, authority: number | undefined, generation: number): string =>
+  `${epoch}#${authority ?? "refused"}#${generation}`;
+
+/**
+ * The scope the bridge is on right now, read synchronously: React's copy follows a render behind,
+ * and a frame or an answer that lands in between must be judged against where the connection is.
+ */
+function liveScope(): string {
+  const snapshot = window.orrery.connection.read();
+  return scopeOf(window.orrery.daemonConnection?.read().epoch ?? 0, snapshot.authority, snapshot.generation ?? 0);
+}
+
+/** Whether what was started under `at` may still land: the panel's scope and the bridge's agree. */
+const still = (current: { readonly current: string | undefined }, at: string): boolean =>
+  current.current === at && liveScope() === at;
 
 /** The focused daemon's epoch and the facts that name its machine. */
 function useTarget(): { epoch: number; host: HostFacts } {
@@ -128,9 +158,11 @@ export function useCoordinator(
   const readable = support.read && bridge !== undefined;
 
   /** The daemon, grant and subscription everything below was read under. */
-  const scope = `${epoch}#${authority ?? "refused"}#${generation}`;
-  const current = useRef(scope);
-  current.current = scope;
+  const scope = scopeOf(epoch, authority, generation);
+  /** The scope while the panel may read here at all; undefined once the methods or bridge go. */
+  const access = readable ? scope : undefined;
+  const current = useRef(access);
+  current.current = access;
 
   /* Another daemon: the selected thread's id names nothing there. Not on a reconnect to the same
      one, where the thread is still the person's and is read again. */
@@ -154,13 +186,39 @@ export function useCoordinator(
   // What a send came to is said beside the thread it was sent in, not the next one opened.
   useEffect(() => setReportOf(undefined), [selected]);
 
+  /* The thread on screen as read so far, and the cursor its next read goes on from. */
+  const held = useRef<{ scope: string; id: string; thread: CoordinatorThreadView; cursor: string } | undefined>(
+    undefined,
+  );
+
+  /* Access moved or went (another daemon, grant or subscription; the methods or the bridge gone):
+     what the last one read is let go of, not kept out of sight. The render before this runs
+     already shows none of it, because nothing below is shown under a scope other than `access`. */
   useEffect(() => {
-    if (!readable) return;
+    held.current = undefined;
+    setThreadsOf(undefined);
+    setThreadOf(undefined);
+    setLiveOf(undefined);
+    setReportOf(undefined);
+  }, [access]);
+
+  /** A refusal that says access is gone: drop everything held under `at` and say why. */
+  const refused = useCallback((at: string, error: ProtocolError) => {
+    held.current = undefined;
+    setThreadsOf({ scope: at, state: { phase: "error", message: say(error) } });
+    const id = selectedRef.current;
+    setThreadOf(id === undefined ? undefined : { scope: at, id, state: { phase: "error", message: say(error) } });
+    setLiveOf(undefined);
+  }, []);
+
+  useEffect(() => {
+    if (access === undefined || !bridge) return;
     let live = true;
     void bridge.list({ limit: THREADS_SHOWN }).then((answer) => {
-      if (!live || current.current !== scope) return;
+      if (!live || !still(current, access)) return;
+      if (!answer.ok && accessLost(answer.error)) return refused(access, answer.error);
       setThreadsOf({
-        scope,
+        scope: access,
         state: answer.ok
           ? { phase: "ready", threads: answer.result.threads, total: answer.result.total }
           : { phase: "error", message: say(answer.error) },
@@ -169,21 +227,18 @@ export function useCoordinator(
     return () => {
       live = false;
     };
-  }, [readable, bridge, scope, listAttempt]);
+  }, [access, bridge, listAttempt, refused]);
 
   /* The thread on screen, read in bounded pages (protocol "Paging a thread"): from the beginning
      when it is chosen, then on from the last complete page's cursor each time it changes, folded
      into what is held. A read that runs past `THREAD_PAGES_PER_READ` pages shows what it has and
      the next change reads on from there. */
-  const held = useRef<{ scope: string; id: string; thread: CoordinatorThreadView; cursor: string } | undefined>(
-    undefined,
-  );
   useEffect(() => {
-    if (!readable || selected === undefined) return;
+    if (access === undefined || !bridge || selected === undefined) return;
     let live = true;
-    const fresh = () => live && current.current === scope && selectedRef.current === selected;
+    const fresh = () => live && still(current, access) && selectedRef.current === selected;
     void (async () => {
-      const prior = held.current?.scope === scope && held.current.id === selected ? held.current : undefined;
+      const prior = held.current?.scope === access && held.current.id === selected ? held.current : undefined;
       let thread = prior?.thread;
       let cursor = prior?.cursor;
       for (let pages = 0; pages < THREAD_PAGES_PER_READ; pages++) {
@@ -194,15 +249,17 @@ export function useCoordinator(
         });
         if (!fresh()) return;
         if (!answer.ok) {
-          // A thread already on screen stays there; a failed first read says why.
+          if (accessLost(answer.error)) return refused(access, answer.error);
+          if (notFound(answer.error)) {
+            // Gone, or hidden from this caller now: what was held of it goes with it.
+            if (held.current?.id === selected) held.current = undefined;
+            setThreadOf({ scope: access, id: selected, state: { phase: "missing", threadId: selected } });
+            setLiveOf((was) => (was?.live.threadId === selected ? undefined : was));
+            return;
+          }
+          // A passing failure: a thread already on screen stays there; a failed first read says why.
           if (thread === undefined)
-            setThreadOf({
-              scope,
-              id: selected,
-              state: notFound(answer.error)
-                ? { phase: "missing", threadId: selected }
-                : { phase: "error", message: say(answer.error) },
-            });
+            setThreadOf({ scope: access, id: selected, state: { phase: "error", message: say(answer.error) } });
           return;
         }
         thread = mergeThreadPage(thread, answer.result.thread);
@@ -210,62 +267,70 @@ export function useCoordinator(
         if (answer.result.complete) break;
       }
       if (thread === undefined || cursor === undefined) return;
-      held.current = { scope, id: selected, thread, cursor };
+      held.current = { scope: access, id: selected, thread, cursor };
       const shown = thread;
-      setThreadOf({ scope, id: selected, state: { phase: "ready", thread: shown } });
+      setThreadOf({ scope: access, id: selected, state: { phase: "ready", thread: shown } });
       // The journal has what was streamed: the stream goes.
       setLiveOf((was) =>
-        was !== undefined && was.scope === scope && !streamSettled(shown, was.live) ? was : undefined,
+        was !== undefined && was.scope === access && !streamSettled(shown, was.live) ? was : undefined,
       );
     })();
     return () => {
       live = false;
     };
-  }, [readable, bridge, scope, selected, threadAttempt]);
+  }, [access, bridge, selected, threadAttempt, refused]);
 
+  /* Listeners per scope: each folds only under the scope it was attached for, and only while the
+     bridge is still on it. A frame from before a move, delivered after it, lands nowhere. */
   useEffect(() => {
-    if (!readable) return;
+    if (access === undefined) return;
+    const bound = access;
     const offChanged = stream.on("coordinator.changed", (params) => {
+      if (!still(current, bound)) return;
       setListAttempt((n) => n + 1);
       if (params.threadId === selectedRef.current) setThreadAttempt((n) => n + 1);
     });
     const offUpdate = stream.on("coordinator.update", (params) => {
-      if (params.threadId !== selectedRef.current) return;
-      const at = current.current;
-      setLiveOf((prior) => ({ scope: at, live: foldUpdate(prior?.scope === at ? prior.live : undefined, params) }));
+      if (!still(current, bound) || params.threadId !== selectedRef.current) return;
+      setLiveOf((prior) => ({
+        scope: bound,
+        live: foldUpdate(prior?.scope === bound ? prior.live : undefined, params),
+      }));
     });
     return () => {
       offChanged();
       offUpdate();
     };
-  }, [readable, stream]);
+  }, [access, stream]);
 
   const open = useCallback(async (): Promise<string | undefined> => {
-    if (!bridge) return undefined;
     const started = current.current;
+    if (!bridge || started === undefined) return undefined;
     setBusy(true);
     const answer = await bridge.open({});
     setBusy(false);
-    if (current.current !== started) return undefined;
+    if (!still(current, started)) return undefined;
     if (!answer.ok) {
+      if (accessLost(answer.error)) refused(started, answer.error);
       setReportOf({ scope: started, report: { message: `No thread opened: ${answer.error.message}.`, failed: true } });
       return undefined;
     }
     setReportOf(undefined);
     setListAttempt((n) => n + 1);
     return answer.result.thread.id;
-  }, [bridge]);
+  }, [bridge, refused]);
 
   const send = useCallback(
     async (text: string): Promise<boolean> => {
       const threadId = selectedRef.current;
-      if (!bridge || threadId === undefined) return false;
       const started = current.current;
+      if (!bridge || threadId === undefined || started === undefined) return false;
       setBusy(true);
       const answer = await bridge.send({ threadId, text });
       setBusy(false);
-      if (current.current !== started) return false;
+      if (!still(current, started)) return false;
       if (!answer.ok) {
+        if (accessLost(answer.error)) refused(started, answer.error);
         setReportOf({ scope: started, report: { message: `Not sent: ${answer.error.message}.`, failed: true } });
         return false;
       }
@@ -283,18 +348,20 @@ export function useCoordinator(
       setThreadAttempt((n) => n + 1);
       return true;
     },
-    [bridge],
+    [bridge, refused],
   );
 
   /* Stop names the turn it was offered for: a turn that ended meanwhile, or another that started
      since, is never the one stopped (protocol 2.83's `cancelTurn`). */
   const cancel = useCallback(() => {
     const threadId = selectedRef.current;
-    const turnId = held.current?.id === threadId ? held.current?.thread.runningTurn : undefined;
-    if (!bridge || threadId === undefined || turnId === undefined) return;
     const started = current.current;
+    const turnId =
+      held.current?.scope === started && held.current?.id === threadId ? held.current?.thread.runningTurn : undefined;
+    if (!bridge || threadId === undefined || turnId === undefined || started === undefined) return;
     void bridge.cancelTurn({ threadId, turnId }).then((answer) => {
-      if (current.current !== started) return;
+      if (!still(current, started)) return;
+      if (!answer.ok && accessLost(answer.error)) refused(started, answer.error);
       setReportOf({
         scope: started,
         report: answer.ok
@@ -306,18 +373,20 @@ export function useCoordinator(
       });
       setThreadAttempt((n) => n + 1);
     });
-  }, [bridge]);
+  }, [bridge, refused]);
 
-  // What another daemon, grant or subscription read is never shown, not even while this one's read runs.
-  const threads = threadsOf?.scope === scope ? threadsOf.state : LOADING_THREADS;
+  // What another daemon, grant or subscription read, or what was read before access went, is never
+  // shown, not even for the render before it is let go of or while this one's read runs.
+  const threads = threadsOf !== undefined && threadsOf.scope === access ? threadsOf.state : LOADING_THREADS;
   const thread =
     selected === undefined
       ? NO_THREAD
-      : threadOf?.scope === scope && threadOf.id === selected
+      : threadOf !== undefined && threadOf.scope === access && threadOf.id === selected
         ? threadOf.state
         : LOADING_THREAD;
-  const live = liveOf?.scope === scope && liveOf.live.threadId === selected ? liveOf.live : undefined;
-  const report = reportOf?.scope === scope ? reportOf.report : undefined;
+  const live =
+    liveOf !== undefined && liveOf.scope === access && liveOf.live.threadId === selected ? liveOf.live : undefined;
+  const report = reportOf !== undefined && reportOf.scope === access ? reportOf.report : undefined;
   const unavailable =
     bridge === undefined
       ? "This build of the app has no coordinator."
