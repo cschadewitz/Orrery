@@ -214,7 +214,7 @@ class ServerBundleTests(unittest.TestCase):
         self.assertEqual((record["node"], record["entry"], record["sha"]), ("runtime/bin/node", "orrery-daemon.mjs", SHA))
         # The durable receipt: the exact signed files this release was verified from (#878).
         receipt = {}
-        for kind, name in zip(("archive", "manifest", "signature"), release.bundle_names("0.8.0")[1:]):
+        for kind, name in zip(("archive", "manifest", "signature"), release.bundle_names("0.8.0", target="linux-x64")[1:]):
             body = (self.files / name).read_bytes()
             receipt[kind + "Sha256"] = hashlib.sha256(body).hexdigest()
             receipt[kind + "Size"] = len(body)
@@ -481,6 +481,19 @@ class ServerBundleTests(unittest.TestCase):
             release.fetch_only(["--cache", str(self.tmp / "cache"), "--platform", "win-x64", "0.8.0",
                                 str(self.tmp / "win")])
 
+    def test_every_bundle_function_needs_its_platform_named(self):
+        # No default: an omitted platform is an error, never a quiet linux-x64 (#1858, Docker #1916).
+        source = release.BundleSource(self.tmp / "cache")
+        calls = (lambda: release.bundle_names("0.8.0"), lambda: release.bundle_record_token(),
+                 lambda: release.bundle_record_re(), lambda: release.bundle_product("0.8.0", bool),
+                 lambda: source.fetch_bundle("0.8.0", self.tmp), lambda: source.verify_bundle(self.tmp, "0.8.0"))
+        for call in calls:
+            with self.assertRaisesRegex(TypeError, "keyword-only argument: 'target'"):
+                call()
+        with self.assertRaisesRegex(TypeError, "positional"):
+            release.bundle_names("0.8.0", "orrery", "linux-arm64")
+        self.assertEqual(release.bundle_names("0.8.0", target="linux-arm64")[1], "orrery-server-0.8.0-linux-arm64.tar.xz")
+
     def test_versions_are_releases_or_candidates_never_dry_runs(self):
         for text in ("0.8.0-dryrun.12", "latest", "v0.8"):
             with self.assertRaisesRegex(RuntimeError, "release version"):
@@ -711,7 +724,7 @@ class ServerBundleTests(unittest.TestCase):
 
     def test_bridge_reads_a_server_channel_under_either_product_name(self):
         for product in ("orrery", "orrery"):
-            names = release.bundle_names("0.8.0", product)[1:]
+            names = release.bundle_names("0.8.0", product, target="linux-x64")[1:]
             lines = ["version: 0.8.0", "platform: linux-x64", "sourceSha: " + SHA]
             for kind, name in zip(("archive", "manifest", "signature"), names):
                 lines += [f"{kind}: {name}", f"{kind}Sha256: " + "b" * 64, f"{kind}Size: 10"]
