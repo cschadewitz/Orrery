@@ -181,7 +181,7 @@ describe("a peer message cannot answer a permission ask", () => {
     sessions.push(session);
     const out = join(root, "report.md");
     const claim = await claimCheckpoint(delivery);
-    await sendWithCheckpoint(claim, session, () =>
+    await sendWithCheckpoint(claim, () =>
       session.prompt(`${renderDeliverablesBlock([{ kind: "report", path: out, required: true }])}\n\n${claim!.block}`),
     );
     expect(asked).toHaveLength(1);
