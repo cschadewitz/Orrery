@@ -1,0 +1,316 @@
+// The coordinator thread journal, its reducer and its purge (incubating flag `coordinator`, ADR 0013).
+import { describe, expect, it } from "vitest";
+import {
+  CoordinatorEventSchema,
+  EMPTY_COORDINATOR_STATE,
+  OrreryError,
+  applyCoordinatorEvent,
+  purgeCoordinatorEvents,
+  purgedCoordinatorThread,
+  reduceCoordinatorThread,
+  type CoordinatorEvent,
+  type CoordinatorEventInput,
+  type CoordinatorOrigin,
+} from "../src/index.js";
+
+const THREAD = "thr_01JF0000000000000000000000";
+const casey: CoordinatorOrigin = { kind: "person", principal: "casey" };
+const someoneElse: CoordinatorOrigin = { kind: "person", principal: "tyler" };
+const agent: CoordinatorOrigin = { kind: "agent", agentId: "claude" };
+const daemon: CoordinatorOrigin = { kind: "daemon" };
+const DIGEST = `sha256:${"a".repeat(64)}`;
+
+/** A journal from inputs: seq from `from`, ids and times in order, each event parsed by its schema. */
+function journal(inputs: readonly CoordinatorEventInput[], from = 0): CoordinatorEvent[] {
+  return inputs.map((input, i) =>
+    CoordinatorEventSchema.parse({
+      ...input,
+      id: `cev_${from + i}`,
+      seq: from + i,
+      at: new Date(Date.UTC(2026, 11, 10, 0, 0, from + i)).toISOString(),
+    }),
+  );
+}
+
+const opened = (origin: CoordinatorOrigin = casey, owner = "casey"): CoordinatorEventInput => ({
+  type: "thread.opened",
+  origin,
+  payload: { threadId: THREAD, owner, title: "What failed overnight?" },
+});
+const said = (text: string, origin: CoordinatorOrigin = casey): CoordinatorEventInput => ({
+  type: "message.user",
+  origin,
+  payload: { text },
+});
+const answered = (turnId: string, text: string): CoordinatorEventInput => ({
+  type: "message.agent",
+  origin: agent,
+  payload: { turnId, text },
+});
+const started = (turnId: string): CoordinatorEventInput => ({
+  type: "turn.started",
+  origin: daemon,
+  payload: { turnId, cause: "message" },
+});
+const finished = (
+  turnId: string,
+  outcome: "completed" | "waiting" | "cancelled" = "completed",
+): CoordinatorEventInput => ({
+  type: "turn.finished",
+  origin: daemon,
+  payload: { turnId, outcome },
+});
+const called = (turnId: string, callId: string, tool = "list_runs"): CoordinatorEventInput => ({
+  type: "tool.called",
+  origin: agent,
+  payload: { turnId, callId, tool, argsDigest: DIGEST, refs: [] },
+});
+const result = (callId: string, outcome: "ok" | "waiting" | "denied" = "ok"): CoordinatorEventInput => ({
+  type: "tool.result",
+  origin: daemon,
+  payload: { callId, outcome, resultDigest: DIGEST, refs: ["run_1", "run_2"] },
+});
+const proposed = (actionId: string, callId: string, tool = "start_run"): CoordinatorEventInput => ({
+  type: "action.proposed",
+  origin: daemon,
+  payload: { actionId, callId, tool, effect: "run", argsDigest: DIGEST, expiresAt: "2026-12-11T00:00:00.000Z" },
+});
+const decided = (
+  actionId: string,
+  decision: "approved" | "denied" | "expired",
+  origin: CoordinatorOrigin = casey,
+): CoordinatorEventInput => ({ type: "action.decided", origin, payload: { actionId, decision } });
+const executed = (actionId: string): CoordinatorEventInput => ({
+  type: "action.executed",
+  origin: daemon,
+  payload: { actionId, outcome: "ok", receipt: "idem_1" },
+});
+const closed = (origin: CoordinatorOrigin = casey): CoordinatorEventInput => ({
+  type: "thread.closed",
+  origin,
+  payload: {},
+});
+
+/** A whole conversation: a read, an approved run, and a denial, over three turns. */
+const conversation: CoordinatorEventInput[] = [
+  opened(),
+  said("What failed overnight?"),
+  started("turn_1"),
+  called("turn_1", "call_1"),
+  result("call_1"),
+  answered("turn_1", "Two runs failed: run_1 and run_2."),
+  finished("turn_1"),
+  said("Start the nightly again."),
+  started("turn_2"),
+  called("turn_2", "call_2", "start_run"),
+  proposed("act_1", "call_2"),
+  result("call_2", "waiting"),
+  finished("turn_2", "waiting"),
+  decided("act_1", "approved"),
+  executed("act_1"),
+  result("call_2", "ok"),
+  { type: "thread.renamed", origin: daemon, payload: { title: "Overnight failures" } },
+];
+
+function refusal(fn: () => unknown): string {
+  try {
+    fn();
+  } catch (error) {
+    expect(error).toBeInstanceOf(OrreryError);
+    expect((error as OrreryError).code).toBe("COORDINATOR_INVALID");
+    return (error as OrreryError).message;
+  }
+  throw new Error("expected a refusal");
+}
+
+/** Fold `inputs` after `before`: what appending them to that journal would do. */
+const after = (before: readonly CoordinatorEventInput[], ...inputs: CoordinatorEventInput[]) => {
+  const events = journal([...before, ...inputs]);
+  return () => reduceCoordinatorThread(events);
+};
+
+describe("the coordinator thread reducer", () => {
+  it("folds a conversation into its messages, turns, tool calls and actions", () => {
+    const state = reduceCoordinatorThread(journal(conversation));
+    const thread = state.thread!;
+    expect(state.nextSeq).toBe(conversation.length);
+    expect(thread).toMatchObject({ id: THREAD, owner: "casey", title: "Overnight failures", status: "open" });
+    expect(thread.messages.map((m) => [m.role, m.text])).toEqual([
+      ["user", "What failed overnight?"],
+      ["agent", "Two runs failed: run_1 and run_2."],
+      ["user", "Start the nightly again."],
+    ]);
+    expect(thread.runningTurn).toBeUndefined();
+    expect(Object.values(thread.turns).map((t) => [t.id, t.status])).toEqual([
+      ["turn_1", "completed"],
+      ["turn_2", "waiting"],
+    ]);
+    expect(thread.toolCalls.call_1!.result).toMatchObject({ outcome: "ok", refs: ["run_1", "run_2"] });
+    expect(thread.toolCalls.call_2!.result?.outcome).toBe("ok");
+    expect(thread.actions.act_1).toMatchObject({
+      status: "executed",
+      decidedBy: "casey",
+      outcome: "ok",
+      receipt: "idem_1",
+    });
+  });
+
+  it("replays to the same thread however the journal is batched, and never changes a state it is given", () => {
+    const events = journal(conversation);
+    const whole = reduceCoordinatorThread(events);
+    for (let split = 0; split <= events.length; split++) {
+      const first = reduceCoordinatorThread(events.slice(0, split));
+      const snapshot = structuredClone(first);
+      expect(reduceCoordinatorThread(events.slice(split), first)).toEqual(whole);
+      expect(first).toEqual(snapshot);
+    }
+    let stepwise = EMPTY_COORDINATOR_STATE;
+    for (const event of events) stepwise = applyCoordinatorEvent(stepwise, event);
+    expect(stepwise).toEqual(whole);
+    // Through JSON, as the store keeps it.
+    const reread = events.map((e) => CoordinatorEventSchema.parse(JSON.parse(JSON.stringify(e))));
+    expect(reduceCoordinatorThread(reread)).toEqual(whole);
+  });
+
+  it("refuses an event out of sequence", () => {
+    const events = journal([opened(), said("hi")]);
+    expect(refusal(() => reduceCoordinatorThread([events[0]!, { ...events[1]!, seq: 2 }]))).toMatch(
+      /expected sequence number 1/,
+    );
+  });
+
+  it("starts with thread.opened, by the person who owns it, once", () => {
+    expect(refusal(() => reduceCoordinatorThread(journal([said("hi")])))).toMatch(/starts with thread.opened/);
+    expect(refusal(after([], opened(someoneElse)))).toMatch(/opened by the person who owns it/);
+    expect(refusal(after([], opened(daemon)))).toMatch(/opened by the person who owns it/);
+    expect(refusal(after([opened()], opened()))).toMatch(/already open/);
+  });
+
+  it("takes the person's messages from the owner only, and renames and closes from the owner or the daemon", () => {
+    expect(refusal(after([opened()], said("hi", someoneElse)))).toMatch(/only the thread's owner/);
+    expect(refusal(after([opened()], said("hi", agent)))).toMatch(/only the thread's owner/);
+    expect(refusal(after([opened()], { type: "thread.renamed", origin: agent, payload: { title: "x" } }))).toMatch(
+      /only the thread's owner/,
+    );
+    expect(after([opened()], closed(daemon))().thread?.status).toBe("closed");
+    expect(refusal(after([opened()], closed(someoneElse)))).toMatch(/only the thread's owner/);
+  });
+
+  it("runs one turn at a time, and keeps the agent's messages and calls inside it", () => {
+    const running = [opened(), said("hi"), started("turn_1")];
+    expect(refusal(after(running, started("turn_2")))).toMatch(/turn_1 is still running/);
+    expect(refusal(after([opened()], answered("turn_1", "hello")))).toMatch(/not the running turn/);
+    expect(refusal(after(running, answered("turn_9", "hello")))).toMatch(/not the running turn/);
+    expect(refusal(after(running, called("turn_9", "call_1")))).toMatch(/not the running turn/);
+    expect(refusal(after(running, { ...answered("turn_1", "hello"), origin: daemon }))).toMatch(/by the agent/);
+    expect(refusal(after(running, { ...started("turn_2"), origin: agent }))).toMatch(/by the daemon/);
+    expect(refusal(after([...running, finished("turn_1")], started("turn_1")))).toMatch(/turn_1 already ran/);
+    expect(refusal(after([...running, finished("turn_1")], finished("turn_1")))).toMatch(/not the running turn/);
+    expect(refusal(after([...running, called("turn_1", "call_1")], called("turn_1", "call_1")))).toMatch(
+      /already made/,
+    );
+  });
+
+  it("marks a turn that was running when the daemon went away as interrupted", () => {
+    const state = after([opened(), said("hi"), started("turn_1"), called("turn_1", "call_1")], {
+      type: "turn.interrupted",
+      origin: daemon,
+      payload: { turnId: "turn_1", reason: "daemon-restart" },
+    })();
+    expect(state.thread?.turns.turn_1).toMatchObject({ status: "interrupted", code: "daemon-restart" });
+    expect(state.thread?.runningTurn).toBeUndefined();
+    // The call's outcome is unknown and stays open for reconciliation; it is never answered twice.
+    expect(state.thread?.toolCalls.call_1?.result).toBeUndefined();
+  });
+
+  it("answers a call once, unless the answer was waiting, and only from the daemon", () => {
+    const call = [opened(), said("hi"), started("turn_1"), called("turn_1", "call_1")];
+    expect(refusal(after(call, result("call_9")))).toMatch(/no call call_9/);
+    expect(refusal(after([...call, result("call_1")], result("call_1")))).toMatch(/already answered/);
+    expect(refusal(after(call, { ...result("call_1"), origin: agent }))).toMatch(/by the daemon/);
+    const settled = after([...call, result("call_1", "waiting")], result("call_1", "denied"))();
+    expect(settled.thread?.toolCalls.call_1?.result?.outcome).toBe("denied");
+  });
+
+  it("keeps the reserved action records in order: proposed, decided, executed only when approved", () => {
+    const call = [opened(), said("go"), started("turn_1"), called("turn_1", "call_1", "start_run")];
+    const waiting = [...call, proposed("act_1", "call_1")];
+    expect(refusal(after(call, proposed("act_1", "call_9")))).toMatch(/no call call_9/);
+    expect(refusal(after(call, proposed("act_1", "call_1", "cancel_run")))).toMatch(/was to start_run/);
+    expect(refusal(after(waiting, proposed("act_1", "call_1")))).toMatch(/already exists/);
+    expect(refusal(after(waiting, proposed("act_2", "call_1")))).toMatch(/already has an action/);
+    expect(refusal(after(call, decided("act_1", "approved")))).toMatch(/no action act_1/);
+    expect(refusal(after(waiting, executed("act_1")))).toMatch(/is proposed, not approved/);
+    expect(refusal(after(waiting, decided("act_1", "approved", agent)))).toMatch(/a person decides/);
+    expect(refusal(after(waiting, decided("act_1", "expired", casey)))).toMatch(/by the daemon/);
+    expect(refusal(after([...waiting, decided("act_1", "denied")], executed("act_1")))).toMatch(/is denied/);
+    expect(refusal(after([...waiting, decided("act_1", "denied")], decided("act_1", "approved")))).toMatch(/is denied/);
+    // An expiry is never a yes.
+    expect(after(waiting, decided("act_1", "expired", daemon))().thread?.actions.act_1?.status).toBe("expired");
+    // A mandate only approves, and is applied by the daemon.
+    const byMandate = (decision: "approved" | "denied"): CoordinatorEventInput => ({
+      type: "action.decided",
+      origin: daemon,
+      payload: { actionId: "act_1", decision, mandateId: "mdt_1" },
+    });
+    expect(after(waiting, byMandate("approved"))().thread?.actions.act_1).toMatchObject({
+      status: "approved",
+      mandateId: "mdt_1",
+    });
+    expect(refusal(after(waiting, byMandate("denied")))).toMatch(/a mandate only approves/);
+  });
+
+  it("closes once nothing is running, withdraws what was waiting, and takes nothing after", () => {
+    const waiting = [
+      opened(),
+      said("go"),
+      started("turn_1"),
+      called("turn_1", "call_1", "start_run"),
+      proposed("act_1", "call_1"),
+    ];
+    expect(refusal(after(waiting, closed()))).toMatch(/still running; end it first/);
+    const state = after([...waiting, finished("turn_1", "waiting")], closed())();
+    expect(state.thread).toMatchObject({ status: "closed", closedAt: expect.any(String) });
+    expect(state.thread?.actions.act_1?.status).toBe("withdrawn");
+    expect(refusal(after([opened(), closed()], said("again")))).toMatch(/is closed/);
+    expect(refusal(after([opened(), closed()], closed()))).toMatch(/is closed/);
+  });
+
+  it("never appends a redacted event to a thread that was not purged", () => {
+    const redacted = {
+      type: "thread.redacted",
+      origin: daemon,
+      payload: { was: "message.user", purgedAt: "2026-12-10T01:00:00.000Z" },
+    } as unknown as CoordinatorEventInput;
+    expect(refusal(after([opened()], redacted))).toMatch(/only a purge redacts/);
+  });
+});
+
+describe("purging a closed thread", () => {
+  const PURGED_AT = "2026-12-20T00:00:00.000Z";
+
+  it("replays to the closed thread with its content gone, at every seq, and keeps only id and owner", () => {
+    const events = journal([...conversation, closed()]);
+    const before = reduceCoordinatorThread(events).thread!;
+    const purged = purgeCoordinatorEvents(events, PURGED_AT)!;
+    expect(purged.map((e) => [e.id, e.seq, e.at])).toEqual(events.map((e) => [e.id, e.seq, e.at]));
+    expect(purged.every((e) => e.type === "thread.redacted")).toBe(true);
+    const text = JSON.stringify(purged);
+    for (const gone of ["What failed overnight?", "Overnight failures", "run_1", "start_run", DIGEST, "claude"])
+      expect(text).not.toContain(gone);
+    const after = reduceCoordinatorThread(purged);
+    expect(after.nextSeq).toBe(events.length);
+    expect(after.thread).toEqual(purgedCoordinatorThread(before, PURGED_AT));
+    expect(after.thread).toMatchObject({ id: THREAD, owner: "casey", status: "closed", purgedAt: PURGED_AT });
+    expect(after.thread?.messages).toEqual([]);
+  });
+
+  it("refuses an open thread, does nothing to one already purged, and a purged thread takes no more events", () => {
+    const open = journal(conversation);
+    expect(refusal(() => purgeCoordinatorEvents(open, PURGED_AT))).toMatch(/is open; close it before purging/);
+    const purged = purgeCoordinatorEvents(journal([opened(), closed()]), PURGED_AT)!;
+    expect(purgeCoordinatorEvents(purged, PURGED_AT)).toBeUndefined();
+    const more = journal([said("hi")], purged.length)[0]!;
+    expect(refusal(() => reduceCoordinatorThread([...purged, more]))).toMatch(/is closed/);
+  });
+});

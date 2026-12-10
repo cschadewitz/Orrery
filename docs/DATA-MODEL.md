@@ -77,6 +77,19 @@ Incubating behind the `project-memory` flag (#1387); see [PROJECT-MEMORY.md](PRO
 `reduceMemory` (`memory/reduce.ts`) folds it into the entries, and `memoryInScope` /
 `selectMemory` (`memory/scope.ts`) decide what a session may read.
 
+## Coordinator thread and journal (`model/coordinator.ts`)
+
+Incubating behind the `coordinator` flag; the design is [ADR 0013](adr/0013-coordinator-agent.md).
+A thread (`thr_…`) is one conversation between a person and the daemon's coordinator agent,
+owned by the principal who opened it. Its journal (`cev_…`, gap-free `seq` from 0) is the source
+of truth: `thread.opened/renamed/closed`, `message.user/agent`, `turn.started/finished/interrupted`,
+`tool.called/result` (arguments and results as `sha256:` digests and the ids they named, never
+bodies) and the reserved `action.proposed/decided/executed`. `reduceCoordinatorThread`
+(`coordinator/reduce.ts`) folds it into the thread and refuses an event that does not follow.
+Stored as `coordinator/<threadId>.jsonl` through `JsonlLogDir`
+(`packages/store/src/coordinator-store.ts`). A purge rewrites a closed thread's events to
+`thread.redacted` at the same `seq`, keeping only its id and owner.
+
 ## Artifact (`model/artifact.ts`)
 
 | field | meaning |
