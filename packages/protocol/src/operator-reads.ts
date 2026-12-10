@@ -85,6 +85,9 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   // With it the owner's legacy list passes 100, so a client before 2.37 sees it only through a
   // daemon that does not mount it; current clients read it from `allOperations`.
   "operator.hostResources",
+  // Agent-designed UI (#1963, incubating flag `agent-ui`), from 2.140 on.
+  "ui.catalog",
+  "ui.views.validate",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

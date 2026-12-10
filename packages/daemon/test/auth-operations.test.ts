@@ -74,14 +74,18 @@ function everyAnsweredMethod(): string[] {
     remotes: present,
     memory: present,
   };
-  // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`).
-  const saved = process.env.ORRERY_EXPERIMENTAL;
+  // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`),
+  // and every incubating one (`ui.catalog` and `ui.views.validate` only with `agent-ui`, #1965).
+  const saved = { experimental: process.env.ORRERY_EXPERIMENTAL, incubating: process.env.ORRERY_INCUBATING };
   process.env.ORRERY_EXPERIMENTAL = "tailnet-hosts";
+  process.env.ORRERY_INCUBATING = "agent-ui";
   try {
     return Object.keys(methodsFor(full));
   } finally {
-    if (saved === undefined) delete process.env.ORRERY_EXPERIMENTAL;
-    else process.env.ORRERY_EXPERIMENTAL = saved;
+    if (saved.experimental === undefined) delete process.env.ORRERY_EXPERIMENTAL;
+    else process.env.ORRERY_EXPERIMENTAL = saved.experimental;
+    if (saved.incubating === undefined) delete process.env.ORRERY_INCUBATING;
+    else process.env.ORRERY_INCUBATING = saved.incubating;
   }
 }
 
