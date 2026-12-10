@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.77**
+Everything below is exported from the package root. Current main speaks protocol **2.150**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -41,6 +41,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
 | 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
+| 2.150 | the daemon dashboard's read contract, behind the `daemon-dashboard` flag: the packet envelope and section states (`dashboard.ts`), `dashboard.session` and `dashboard.overview` (#2004). Numbered from the block reserved for the dashboard workstream (2.150–2.159, #2002) |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
@@ -354,6 +355,7 @@ The conditions use these words:
 | `operator.preflight` | `runs.start` | operator, generations |
 | `operator.artifact` | `artifacts.read` and `runs.read` | operator, an artifact source |
 | `operator.hostResources` | `host.telemetry.read` | token, identity, a host-resource source; token-mode `orrery serve` supplies one |
+| `dashboard.session`, `dashboard.overview` | any authenticated principal; each section checks its own grant | flag `daemon-dashboard`, token, identity |
 | `operator.submitRequest` | `runs.start` and `plan.write` | operator, writable, the Request submission and admission retry services |
 | `operator.admitRun`, `operator.admission`, `operator.reconcileAdmission` | `runs.start` | operator, writable, the admission retry service |
 | `operator.cancel` | `runs.control` | operator, writable |
@@ -1615,6 +1617,58 @@ Where they differ from the methods they adapt:
   `{ runId, requestId, asOf }`.
 - **`operator.admission`, `reconcileAdmission`, `continuation` and
   `reconcileContinuation`** take `{ target, operationId }` or `{ target, continuationId }`.
+
+## The dashboard reads (2.150)
+
+Two reads for the daemon dashboard, behind the incubating flag `daemon-dashboard` and only
+on a token-mode daemon with a workspace identity. With the flag off neither is installed, so
+neither is in `hello.methods`. Both are read-only, take a bearer credential like every other
+method, and answer over HTTP and the socket. See [schemas](src/dashboard.ts), the fixtures in
+[`fixtures/dashboard-v1`](fixtures/dashboard-v1/README.md) and
+[ADR 0015](../../docs/adr/0015-daemon-dashboard.md).
+
+```
+dashboard.session    params: {}
+                     result: packet "session"  — data: { protocol; mode: "read-only";
+                               role: "standalone" | "hub"; scope; sections; limits;
+                               credentialExpiresAt? }
+dashboard.overview   params: { since? }
+                     result: packet "overview" — data: { daemon; runs; attention; sessions;
+                               agents; host }, or { unchanged: true } when `since` is
+                               the current revision
+```
+
+Every reply is one packet: `{ schema: { major, minor }, kind, context: { workspaceId,
+instanceId, principalId }, asOf, revision, data }`. A reader refuses a `schema.major` it does
+not know and ignores fields it does not know inside one it does. `revision` is opaque and
+bound to the daemon process, the caller and the counted values; it moves when a count, a
+health state, the host sample or the daemon boot changes. `asOf` alone never moves it.
+
+Each section of the overview carries its own state, and a missing value is never a zero:
+
+| State | Meaning |
+| --- | --- |
+| `ok` | `value` is present |
+| `forbidden` | the caller does not hold the section's grant; the read was not made |
+| `unavailable` | the daemon cannot supply it now: `reason` is `no-source`, `busy` or `failed`, never the error's text. A daemon with no host collector answers this for `host` |
+| `not-measured` | nothing on this daemon measures it. In the contract for later sections; no 2.150 section answers it |
+
+| Section | Grant | Value | Equals the caller's own |
+| --- | --- | --- | --- |
+| `runs` | `runs.read` | a count per status and their `total` | `runs.list` totals, one status at a time |
+| `attention` | `runs.read` | `waiting` | `inputs.list` |
+| `sessions` | none | `inUse`, `cap?`, `queued` | `hello.sessionSlots` |
+| `agents` | `agents.read` | a count per health state and their `total` | `agents.list` |
+| `host` | `host.telemetry.read` | the host-resource snapshot, without workstream counts | `operator.hostResources` |
+
+The daemon makes each of those reads as the caller, through the same guard, so a count is
+never larger than the one the caller could read directly, and a section the caller may not
+read costs no denial in the audit log. Neither reply carries a run's variables, agent
+output, an artifact body, error text or configuration.
+
+The row schemas the dashboard shares with other read clients (a run row, an attention item,
+page and text limits, the strict JSON reader) live in
+[`read-projections.ts`](src/read-projections.ts), which imports nothing from Node.
 
 ## Template authoring — `templates.*`
 

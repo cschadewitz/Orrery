@@ -306,6 +306,7 @@ import type { PlanChangeSource, SubscriptionSource } from "./subscriptions.js";
 
 import type { LiveInputChangeSource } from "./live-input-notifications.js";
 import { templateMethods } from "./template-methods.js";
+import { dashboardMethods, type DashboardFacadeSource } from "./dashboard/facade.js";
 import { workflowDraftMethods } from "./workflow-draft-methods.js";
 import { detectAgentCommands } from "./agent-detect.js";
 
@@ -363,6 +364,12 @@ export interface MethodContext {
    * the guard bound to it, never one from the params.
    */
   memory?: MemoryModel | undefined;
+  /**
+   * The daemon dashboard's read facade (#2004), present only while the incubating
+   * `daemon-dashboard` flag is on: `dashboard.session` and `dashboard.overview`, each built from
+   * the caller's own guarded reads. Absent means neither method is in the table or `hello.methods`.
+   */
+  dashboardReads?: DashboardFacadeSource | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
@@ -1219,6 +1226,7 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       };
     }
   }
+  if (ctx.dashboardReads) Object.assign(table, dashboardMethods(ctx.dashboardReads));
   if (ctx.hostResourceRead) {
     table["operator.hostResources"] = {
       params: z.unknown(),
