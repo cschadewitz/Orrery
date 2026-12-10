@@ -54,9 +54,28 @@ export interface TurnResult {
  * - `unknown`: the agent gave no usable answer, so it may have reached the turn. It is not sent again.
  */
 export interface SteerResult {
-  outcome: "steered" | "next-prompt" | "unknown";
+  /**
+   * `not-steered`: only with `holdForNext: false` (#1854): no turn could take it, and nothing was
+   * held; the caller keeps it (a peer message goes back to its mailbox for a checkpoint).
+   */
+  outcome: "steered" | "next-prompt" | "unknown" | "not-steered";
   /** Why it was not steered, for `next-prompt` and `unknown`. */
   reason?: string;
+}
+
+/** How `AgentSession.steer` frames and keeps what it is given. */
+export interface SteerOptions {
+  signal?: AbortSignal;
+  /**
+   * `person` (default): framed as a person's guidance. `peer` (#1854): the text is already framed
+   * by Orrery as messages from other agents and goes as it is.
+   */
+  from?: "person" | "peer";
+  /**
+   * Default true: what no running turn can take goes ahead of the next prompt (`next-prompt`).
+   * False: nothing is held (`not-steered`), so the caller can deliver it another way.
+   */
+  holdForNext?: boolean;
 }
 
 export interface SessionUpdateEvent {
@@ -378,10 +397,13 @@ export interface AgentSession {
   runCommand?(command: readonly string[], options?: CommandOptions): Promise<CommandResult>;
   /**
    * Hand a person's guidance to the turn that is running (#1174), marked as coming from a
-   * person. Only a session whose agent can add input to a running turn has it (the Codex
-   * app-server driver). Refuses a closed or stopped session and empty text.
+   * person, or Orrery's framed peer messages (#1854, `from: "peer"`). Only a session whose agent
+   * can add input to a running turn has it: the Codex app-server driver (`turn/steer`), and the
+   * Claude Agent SDK driver opened with `liveSteer` (at the turn's next main-thread tool boundary,
+   * through Orrery's PostToolUse hook). Never a second prompt. Refuses a closed or stopped
+   * session and empty text.
    */
-  steer?(text: string, options?: { signal?: AbortSignal }): Promise<SteerResult>;
+  steer?(text: string, options?: SteerOptions): Promise<SteerResult>;
   onUpdate(listener: (e: SessionUpdateEvent) => void): () => void;
   /**
    * The config options the agent advertises (model, mode, …), as last reported: from

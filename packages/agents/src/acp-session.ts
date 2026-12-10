@@ -113,6 +113,12 @@ export interface OpenSessionSubagent {
 
 export interface OpenSessionOptions {
   /**
+   * The step's node opted in to in-turn steering (#1854; incubating `peer-collaboration`). Only a
+   * driver that must set its steer up when the agent starts reads it (the Claude Agent SDK route,
+   * whose steer is a hook); Codex app-server steers natively, and ACP has no steer.
+   */
+  liveSteer?: boolean | undefined;
+  /**
    * The typed result the step asks for (#1137), for a driver that takes it only when the agent
    * starts (the Claude Agent SDK route). Other drivers ignore it: a session that cannot ask for
    * a shape does not report `structuredOutput`, and the engine refuses the step.

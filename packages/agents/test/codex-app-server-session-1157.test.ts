@@ -4974,6 +4974,46 @@ describe("a person's guidance into a running turn (#1174)", () => {
     await session.close();
   });
 
+  it("steers Orrery's framed peer messages as they are, unframed as a person's (#1854)", async () => {
+    const t = longTurn({ steer: "accept" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    const turn = session.prompt("go");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    await settle();
+    await expect(
+      session.steer!("--- Messages from other agents ---\n| hi", { from: "peer", holdForNext: false }),
+    ).resolves.toEqual({ outcome: "steered" });
+    expect(texts(s.peer, "turn/steer")).toEqual([["--- Messages from other agents ---\n| hi"]]);
+    t.finish();
+    await turn;
+    await session.close();
+  });
+
+  it("holds nothing with holdForNext false: the caller keeps what no turn took (#1854)", async () => {
+    const t = longTurn({ steer: "refuse" });
+    const s = scriptedHost(t.table);
+    const session = await open(s.host);
+    await expect(session.steer!("peer block", { from: "peer", holdForNext: false })).resolves.toMatchObject({
+      outcome: "not-steered",
+    });
+    const turn = session.prompt("first");
+    await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    await settle();
+    // Codex refuses the steer: not held either.
+    await expect(session.steer!("peer block 2", { from: "peer", holdForNext: false })).resolves.toMatchObject({
+      outcome: "not-steered",
+    });
+    t.finish();
+    await turn;
+    const next = session.prompt("second");
+    await vi.waitFor(() => expect(texts(s.peer, "turn/start")).toHaveLength(2));
+    t.finish();
+    await next;
+    expect(texts(s.peer, "turn/start")).toEqual([["first"], ["second"]]);
+    await session.close();
+  });
+
   it("sends and holds nothing for a call cancelled before it starts, idle or with a turn running", async () => {
     const t = longTurn({ steer: "accept" });
     const s = scriptedHost(t.table);

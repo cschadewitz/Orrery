@@ -194,7 +194,8 @@ async function fire(event, input, toolUseId) {
       }),
     ),
   );
-  log({ hook: event, answer: answers[0] });
+  // Every answer too when more than one hook took it (#1854: Orrery's steer hook beside the audit's).
+  log({ hook: event, answer: answers[0], ...(answers.length > 1 ? { answers } : {}) });
   return answers[0];
 }
 /** The dialog kinds the SDK declared at initialize. */
@@ -605,6 +606,16 @@ async function turn(text) {
       // A read outside the working directory: the hook lets it through, Claude Code then asks.
       const answer = await tool("t4", "Read", { file_path: "/etc/hostname" }, true);
       assistant([{ type: "text", text: answer }]);
+      return result();
+    }
+    case "steerable": {
+      // `steerable <path> [notool]` (#1854): a turn that works until `<path>` exists, then runs one
+      // tool (its PostToolUse hooks are where in-turn guidance lands) unless `notool`, and ends.
+      const [, path, how] = text.split(/\s+/);
+      assistant([{ type: "text", text: "working" }]);
+      while (!existsSync(path)) await new Promise((r) => setTimeout(r, 10));
+      if (how !== "notool") await tool(`st${nextRequest++}`, "Bash", { command: "true" });
+      assistant([{ type: "text", text: "done" }]);
       return result();
     }
     case "env":

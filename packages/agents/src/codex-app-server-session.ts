@@ -2475,9 +2475,12 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     why: string,
     stopped?: () => OrreryError | undefined,
     scope?: LiveControlScope,
+    hold = true,
   ): SteerResult => {
     const stop = stopped?.();
     if (stop) throw stop;
+    // The caller keeps it (#1854): nothing is held for the next prompt.
+    if (!hold) return { outcome: "not-steered", reason: why };
     logger.info("a person's words go with the next prompt", { agentId: agent.id, why });
     undelivered.push(scope ? { text, scope } : { text });
     return { outcome: "next-prompt", reason: why };
@@ -2489,9 +2492,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
     text: string,
     stopped?: () => OrreryError | undefined,
     scope?: LiveControlScope,
+    hold = true,
   ): Promise<SteerResult> => {
     if (conn !== c || active !== turn || turn.cancelReason || closing || isBroken())
-      return holdForNext(text, "the turn ended", stopped, scope);
+      return holdForNext(text, "the turn ended", stopped, scope, hold);
     // The last check before the words go out: a call cancelled by now sends nothing.
     const stop = stopped?.();
     if (stop) throw stop;
@@ -2504,7 +2508,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       });
     } catch (error) {
       // Codex refused: the words did not reach the turn.
-      if (error instanceof CodexRpcError) return holdForNext(text, error.message, stopped, scope);
+      if (error instanceof CodexRpcError) return holdForNext(text, error.message, stopped, scope, hold);
       const why = error instanceof Error ? error.message : "steer failed";
       logger.warn("whether a person's words reached the turn is unknown; they are not sent again", {
         agentId: agent.id,
@@ -4336,8 +4340,14 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
    * prompt when no turn can take it. Rechecks the caller's cancel, the step's hold on the session
    * (a live control), and the session before each thing it changes.
    */
-  const giveGuidance = (text: string, signal?: AbortSignal, scope?: LiveControlScope): Promise<SteerResult> =>
+  const giveGuidance = (
+    text: string,
+    signal?: AbortSignal,
+    scope?: LiveControlScope,
+    how: { from?: "person" | "peer"; hold?: boolean } = {},
+  ): Promise<SteerResult> =>
     redacted(async (): Promise<SteerResult> => {
+      const hold = how.hold !== false;
       const words = text.trim();
       if (!words) throw new OrreryError("NOT_SUPPORTED", "there is nothing to send: the guidance is empty");
       /** The caller's cancel and the session, checked again before each thing the call changes. */
@@ -4359,7 +4369,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
       };
       const stop = stopped();
       if (stop) throw stop;
-      const guidance = personGuidance(words);
+      // Peer messages (#1854) come framed by Orrery already; a person's words are framed here.
+      const guidance = how.from === "peer" ? words : personGuidance(words);
       const turn = active;
       // No turn is running: the words go first in the next one.
       if (!turn || turn.cancelReason || turn.review)
@@ -4372,6 +4383,7 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
               : "the turn was cancelled",
           stopped,
           scope,
+          hold,
         );
       // Before turn/start answers there is no turn id to bind the steer to: wait for it.
       if (!turn.turnId) {
@@ -4388,8 +4400,8 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         }
       }
       const c = conn;
-      if (!turn.turnId || !c) return holdForNext(guidance, "the turn ended", stopped, scope);
-      return steerTurn(c, turn, turn.turnId, guidance, stopped, scope);
+      if (!turn.turnId || !c) return holdForNext(guidance, "the turn ended", stopped, scope, hold);
+      return steerTurn(c, turn, turn.turnId, guidance, stopped, scope, hold);
     });
 
   const liveControls: LiveSessionControls = {
@@ -4854,7 +4866,11 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
 
     runCommand: (command, options: CommandOptions = {}) => redacted(() => runCommand(command, options)),
 
-    steer: (text, options = {}) => giveGuidance(text, options.signal),
+    steer: (text, options = {}) =>
+      giveGuidance(text, options.signal, undefined, {
+        ...(options.from ? { from: options.from } : {}),
+        ...(options.holdForNext !== undefined ? { hold: options.holdForNext } : {}),
+      }),
     cancel: async () => requestCancel("cancel requested"),
 
     close: () => redacted(terminate),

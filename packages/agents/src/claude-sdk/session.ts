@@ -66,6 +66,7 @@ import {
   type SDKMessage,
   type SDKRateLimitInfo,
   type SDKUserMessage,
+  type HookCallback,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
   configOptionValues,
@@ -112,8 +113,11 @@ import {
   type PromptOptions,
   type TurnContext,
   type SessionUpdateEvent,
+  type SteerOptions,
+  type SteerResult,
   type TurnResult,
 } from "../session.js";
+import { personGuidance } from "../codex-app-server-session.js";
 import {
   CLAUDE_SDK_DEFAULT_EFFORT,
   CLAUDE_SDK_EFFORT_OPTION,
@@ -169,6 +173,13 @@ import {
 } from "./prewarm.js";
 
 export interface ClaudeSdkSessionOptions {
+  /**
+   * In-turn steering (#1854; incubating `peer-collaboration`): `steer` hands text to the running
+   * turn at its next main-thread tool boundary, through Orrery's own `PostToolUse` hook
+   * (`additionalContext`), never as a second prompt. A turn that ends with no further tool call
+   * takes none of it. Off unless given.
+   */
+  liveSteer?: boolean | undefined;
   /**
    * Orrery's peer tools (#376; incubating `peer-collaboration`): the engine's `orrery-peers` server,
    * served on the in-process `orrery` server (`mcp__orrery__peer_send`, …), so they work on an SSH
@@ -756,6 +767,7 @@ async function openClaudeSdkProcess(
         caps: caps.maxTurns !== undefined || caps.maxBudgetUsd !== undefined,
         orreryTools: orreryRead,
         subagents: subagents.length > 0,
+        liveSteer: options.liveSteer === true,
         mcpServers: options.mcpServers?.length ?? 0,
         secretValues: options.secretValues?.filter((v) => v.length > 0).length ?? 0,
         settingSources: host.settingOptions.settingSources,
@@ -820,6 +832,40 @@ async function openClaudeSdkProcess(
   const input = new InputQueue();
   const abort = spare?.abort ?? new AbortController();
   let activeTurn: ActiveTurn | undefined;
+  /** Text waiting for the running turn's next main-thread tool boundary (#1854), by turn. */
+  let waitingSteers: { turnId: string; text: string; hold: boolean; resolve: (r: SteerResult) => void }[] = [];
+  /** Text held for the next prompt: a person's guidance no turn could take. */
+  let heldGuidance: string[] = [];
+  /**
+   * Orrery's own steer hook (#1854): after a tool call of the main thread in the live turn, the
+   * text waiting for that turn goes to the model with the tool's result. A subagent's tool calls
+   * take none.
+   */
+  const steerHook: HookCallback = async (input) => {
+    const turn = activeTurn;
+    if (!turn || turn.cancelReason || typeof (input as { agent_id?: unknown }).agent_id === "string") return {};
+    const mine = waitingSteers.filter((w) => w.turnId === turn.id);
+    if (mine.length === 0) return {};
+    waitingSteers = waitingSteers.filter((w) => w.turnId !== turn.id);
+    for (const w of mine) w.resolve({ outcome: "steered" });
+    return {
+      hookSpecificOutput: {
+        hookEventName: input.hook_event_name === "PostToolUseFailure" ? "PostToolUseFailure" : "PostToolUse",
+        additionalContext: mine.map((w) => w.text).join("\n\n"),
+      },
+    };
+  };
+  /** A turn ended: what still waits for it was not taken, and is held or handed back. */
+  const endSteers = (turnId: string) => {
+    const mine = waitingSteers.filter((w) => w.turnId === turnId);
+    waitingSteers = waitingSteers.filter((w) => w.turnId !== turnId);
+    for (const w of mine) {
+      if (w.hold) {
+        heldGuidance.push(w.text);
+        w.resolve({ outcome: "next-prompt", reason: "the turn ended before its next tool call" });
+      } else w.resolve({ outcome: "not-steered", reason: "the turn ended before its next tool call" });
+    }
+  };
   /**
    * The last entry of the session's own transcript chain Claude Code reported (#1140): where a
    * fork taken now would branch. A fork starts at its own fork point; a resumed session does not
@@ -1039,12 +1085,20 @@ async function openClaudeSdkProcess(
       : undefined;
   // The judge's advice on a prompt from elsewhere (#1152) observes beside the audit hooks, and
   // answers nothing; a prewarmed process forwards it as it does theirs.
-  const auditHooks = promptSubmitted
+  const observed = promptSubmitted
     ? {
         ...audit.hooks,
         UserPromptSubmit: [...(audit.hooks.UserPromptSubmit ?? []), { hooks: [promptSubmitted] }],
       }
     : audit.hooks;
+  // In-turn steering (#1854) rides beside them: it observes, and adds context only when text waits.
+  const auditHooks = options.liveSteer
+    ? {
+        ...observed,
+        PostToolUse: [...(observed.PostToolUse ?? []), { hooks: [steerHook] }],
+        PostToolUseFailure: [...(observed.PostToolUseFailure ?? []), { hooks: [steerHook] }],
+      }
+    : observed;
   // The retry offer is counted while it is open, so a live model switch waits for it (#1144).
   const callbacks = { preToolUse, canUseTool, auditHooks, userDialog: countedUserDialog, editHooks: edits?.hooks };
   /** The session's query: started here, or, for a spare, the claim's (made once it is attested). */
@@ -1455,6 +1509,7 @@ async function openClaudeSdkProcess(
   const settle = (turn: ActiveTurn, outcome: TurnResult | Error) => {
     if (activeTurn !== turn) return;
     activeTurn = undefined;
+    endSteers(turn.id);
     turn.abort.abort("turn ended");
     parents.clear();
     if (turn.grace) clearTimeout(turn.grace);
@@ -2112,7 +2167,10 @@ async function openClaudeSdkProcess(
             : `agent ${options.agent.id}: this Claude Agent SDK session was opened for a typed result and takes only prompts that ask for it`,
           { agentId: options.agent.id },
         );
-      const content = claudeContent(promptInput);
+      // A person's guidance no turn could take goes first (#1854).
+      const held = heldGuidance;
+      heldGuidance = [];
+      const content = [...held.map((text) => ({ type: "text" as const, text })), ...claudeContent(promptInput)];
       let turn!: ActiveTurn;
       const done = new Promise<TurnResult>((resolve, reject) => {
         turn = {
@@ -2149,6 +2207,39 @@ async function openClaudeSdkProcess(
         promptOptions.signal?.removeEventListener("abort", onAbort);
       }
     },
+
+    ...(options.liveSteer
+      ? {
+          steer: async (text: string, steerOptions: SteerOptions = {}): Promise<SteerResult> => {
+            const words = text.trim();
+            if (!words) throw new OrreryError("NOT_SUPPORTED", "there is nothing to send: the guidance is empty");
+            if (ended || terminating) throw new OrreryError("RUN_STATE", "the session is closed");
+            if (steerOptions.signal?.aborted)
+              throw new OrreryError("CANCELLED", String(steerOptions.signal.reason ?? "cancelled"));
+            const framed = steerOptions.from === "peer" ? words : personGuidance(words);
+            const hold = steerOptions.holdForNext !== false;
+            const turn = activeTurn;
+            if (!turn || turn.cancelReason) {
+              if (!hold) return { outcome: "not-steered", reason: "no turn is running" };
+              heldGuidance.push(framed);
+              return { outcome: "next-prompt", reason: "no turn is running" };
+            }
+            return await new Promise<SteerResult>((resolve, reject) => {
+              const entry = { turnId: turn.id, text: framed, hold, resolve };
+              waitingSteers.push(entry);
+              steerOptions.signal?.addEventListener(
+                "abort",
+                () => {
+                  if (!waitingSteers.includes(entry)) return;
+                  waitingSteers = waitingSteers.filter((w) => w !== entry);
+                  reject(new OrreryError("CANCELLED", String(steerOptions.signal?.reason ?? "cancelled")));
+                },
+                { once: true },
+              );
+            });
+          },
+        }
+      : {}),
 
     onUpdate(listener) {
       listeners.add(listener);

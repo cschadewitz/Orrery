@@ -610,6 +610,8 @@ export function makeSessionFactory(
         ...(peersOffered
           ? { peerTools: options.localMcpServers!.find((server) => server.name === ORRERY_PEERS_SERVER) }
           : {}),
+        // In-turn steering (#1854), only for a node that opted in: it costs the session a spare.
+        ...(featureEnabled(PEER_COLLABORATION_FLAG) && options.liveSteer === true ? { liveSteer: true } : {}),
         agent: options.agent,
         hostId: options.host.id,
         cwd: options.cwd,

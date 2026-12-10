@@ -1,0 +1,314 @@
+/**
+ * Live delivery into a running turn (#1854): one module for a peer's steer request and an
+ * operator's guidance. Opt-in per node, bounded, audited without text; a route with no native
+ * steer, a turn that ends first and a bound reached all fall back to the checkpoint; nothing here
+ * ever sends a prompt.
+ */
+import { describe, expect, it, vi } from "vitest";
+import {
+  OrreryError,
+  derivedPeerIdempotencyKey,
+  peerRunScopeId,
+  resolvePeerLimits,
+  type PeerCaller,
+  type PeerScope,
+} from "@orrery/core";
+import type { SteerOptions, SteerResult } from "@orrery/agents";
+import { FakePeerService } from "@orrery/testing";
+import { claimCheckpoint, type StepPeerDelivery } from "../src/peers/checkpoint.js";
+import { createLiveDelivery, type LiveAuditEntry, type LiveSession } from "../src/peers/live-delivery.js";
+
+const rootRunId = "run_ROOT";
+const scope: PeerScope = { kind: "run", scopeId: peerRunScopeId(rootRunId), rootRunId };
+
+async function setup(opts: { steer?: boolean; steersPerStep?: number; steersPerMinute?: number } = {}) {
+  const service = new FakePeerService();
+  const join = async (name: string): Promise<PeerCaller> => {
+    const p = await service.register({
+      scope,
+      binding: { kind: "step", runId: rootRunId, delegationId: `step_${name}`, nodeId: name },
+      groups: ["g"],
+      label: name,
+      ownerPrincipalId: "owner",
+      attempt: { stepRunId: `step_${name}` },
+      can: ["discover", "send", "receive"],
+      deliveryMode: "checkpoint",
+      steer: opts.steer ?? true,
+      inboxTurns: 1,
+    });
+    return { scopeId: scope.scopeId, participantId: p.participantId, generation: p.generation };
+  };
+  const rx = await join("rx");
+  const tx = await join("tx");
+  let n = 0;
+  const send = (body: string, intent: "inbox" | "steer" = "steer") =>
+    service.send(tx, {
+      to: [rx.participantId],
+      body,
+      intent,
+      idempotencyKey: derivedPeerIdempotencyKey(tx.participantId, 1, `c${++n}`),
+    });
+  const peers: StepPeerDelivery = { service, caller: () => rx, inboxTurns: 1, limits: resolvePeerLimits() };
+  const audits: LiveAuditEntry[] = [];
+  let clock = 1_000_000;
+  const live = createLiveDelivery(
+    { stepRunId: "step_rx", nodeId: "rx", steer: opts.steer ?? true, peers },
+    {
+      limits: { steersPerStep: opts.steersPerStep ?? 3, steersPerMinute: opts.steersPerMinute ?? 2 },
+      now: () => clock,
+      audit: (e) => audits.push(e),
+    },
+  );
+  const deliveries = async () =>
+    (await service.messages(scope.scopeId, { participantId: rx.participantId })).items.map(
+      (m) => m.deliveries[rx.participantId]!,
+    );
+  return { service, rx, tx, send, peers, live, audits, deliveries, tick: (ms: number) => (clock += ms) };
+}
+
+/** A session with a native steer that answers `answer`, and a prompt nothing may call. */
+function steering(answer: (text: string, options?: SteerOptions) => Promise<SteerResult> | SteerResult) {
+  const steer = vi.fn((text: string, options?: SteerOptions) => Promise.resolve(answer(text, options)));
+  const prompt = vi.fn();
+  return { session: { steer, prompt } as LiveSession & { prompt: typeof prompt }, steer, prompt };
+}
+
+describe("live delivery: peer steer requests (#1854)", () => {
+  it("steers a waiting steer request into the running turn, framed, then confirms it via steer", async () => {
+    const t = await setup();
+    const { session, steer, prompt } = steering(() => ({ outcome: "steered" }));
+    const steered: LiveAuditEntry[] = [];
+    const end = t.live.turn(session, "turn-1", (e) => steered.push(e));
+    const sent = await t.send("please stop editing api.ts");
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledTimes(1));
+    await end();
+    const [text, options] = steer.mock.calls[0]!;
+    expect(text).toContain("--- Messages from other agents (Orrery peer collaboration) ---");
+    expect(text).toContain("| please stop editing api.ts");
+    expect(options).toMatchObject({ from: "peer", holdForNext: false });
+    const [d] = await t.deliveries();
+    expect(d).toMatchObject({ state: "received", receivedVia: "steer" });
+    expect(steered).toHaveLength(1);
+    expect(steered[0]).toMatchObject({ outcome: "steered", messageIds: [sent.messageId], source: "peer" });
+    // Audited by id and size, never the text.
+    expect(JSON.stringify(t.audits)).not.toContain("api.ts");
+    expect(t.live.steers()).toBe(1);
+    expect(prompt).not.toHaveBeenCalled();
+  });
+
+  it("leaves inbox messages to the checkpoint: only a steer request claims", async () => {
+    const t = await setup();
+    const { session, steer } = steering(() => ({ outcome: "steered" }));
+    const end = t.live.turn(session, "turn-1");
+    await t.send("just fyi", "inbox");
+    await expect(t.live.deliver({ kind: "peer" })).resolves.toMatchObject({
+      outcome: "queued-for-checkpoint",
+      reason: "no steer request is waiting",
+    });
+    await end();
+    expect(steer).not.toHaveBeenCalled();
+    expect((await t.deliveries())[0]).toMatchObject({ state: "pending", attempts: 0 });
+  });
+
+  it("queues for the checkpoint, claiming nothing, when the node did not opt in", async () => {
+    const t = await setup({ steer: false });
+    const { session, steer } = steering(() => ({ outcome: "steered" }));
+    const end = t.live.turn(session, "turn-1");
+    await t.send("urgent");
+    await expect(t.live.deliver({ kind: "peer" })).resolves.toMatchObject({ outcome: "queued-for-checkpoint" });
+    await end();
+    expect(steer).not.toHaveBeenCalled();
+    expect((await t.deliveries())[0]).toMatchObject({ state: "pending", attempts: 0 });
+    // The checkpoint then delivers it as an inbox message.
+    const claim = await claimCheckpoint(t.peers);
+    expect(claim?.messages.map((m) => m.intent)).toEqual(["steer"]);
+  });
+
+  it("falls back to the checkpoint on a route with no native steer (ACP, the stdio shim)", async () => {
+    const t = await setup();
+    const end = t.live.turn({}, "turn-1");
+    await t.send("urgent");
+    await expect(t.live.deliver({ kind: "peer" })).resolves.toMatchObject({
+      outcome: "queued-for-checkpoint",
+      reason: "the agent's route has no native steer",
+    });
+    await end();
+    expect((await t.deliveries())[0]).toMatchObject({ state: "pending", attempts: 0 });
+  });
+
+  it("releases untouched what the turn could not take, and does not try it again in that turn", async () => {
+    const t = await setup();
+    const { session, steer } = steering(() => ({ outcome: "not-steered", reason: "the turn ended" }));
+    const end = t.live.turn(session, "turn-1");
+    await t.send("urgent");
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledTimes(1));
+    await end();
+    expect((await t.deliveries())[0]).toMatchObject({ state: "pending" });
+    expect((await t.deliveries())[0]!.redelivery).toBeUndefined();
+    // Nothing went out, so no steer is counted against the bounds.
+    expect(t.live.steers()).toBe(0);
+    expect(t.audits.at(-1)).toMatchObject({ outcome: "queued-for-checkpoint", bytes: 0 });
+    const claim = await claimCheckpoint(t.peers);
+    expect(claim?.messages[0]?.redelivery).toBe(false);
+  });
+
+  it("marks a batch whose steer outcome is unknown as a possible repeat", async () => {
+    const t = await setup();
+    const { session, steer } = steering(() => ({ outcome: "unknown", reason: "no answer" }));
+    const end = t.live.turn(session, "turn-1");
+    await t.send("urgent");
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledTimes(1));
+    await end();
+    const claim = await claimCheckpoint(t.peers);
+    expect(claim?.messages[0]?.redelivery).toBe(true);
+  });
+
+  it("releases untouched when the session refused before anything went out", async () => {
+    const t = await setup();
+    const { session, steer } = steering(() => {
+      throw new OrreryError("RUN_STATE", "the session is closed");
+    });
+    const end = t.live.turn(session, "turn-1");
+    await t.send("urgent");
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledTimes(1));
+    await end();
+    expect((await t.deliveries())[0]!.redelivery).toBeUndefined();
+    expect((await t.deliveries())[0]).toMatchObject({ state: "pending" });
+  });
+
+  it("keeps one steer in flight, and the turn's end waits for it", async () => {
+    const t = await setup();
+    let answer!: (r: SteerResult) => void;
+    const { session, steer } = steering(() => new Promise<SteerResult>((r) => (answer = r)));
+    const end = t.live.turn(session, "turn-1");
+    await t.send("first");
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledTimes(1));
+    await t.send("second");
+    await expect(t.live.deliver({ kind: "peer" })).resolves.toMatchObject({
+      outcome: "queued-for-checkpoint",
+      reason: expect.stringContaining("already in flight"),
+    });
+    expect(steer).toHaveBeenCalledTimes(1);
+    let ended = false;
+    const ending = end().then(() => (ended = true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(ended).toBe(false);
+    answer({ outcome: "not-steered", reason: "the turn ended" });
+    await ending;
+    // Ended: the second request is not tried in a turn that is over.
+    expect(steer).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds to steersPerStep and steersPerMinute; a peer steer over them waits as an inbox message", async () => {
+    const t = await setup({ steersPerStep: 3, steersPerMinute: 1 });
+    const { session, steer } = steering(() => ({ outcome: "steered" }));
+    const end = t.live.turn(session, "turn-1");
+    await t.send("one");
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledTimes(1));
+    await vi.waitFor(async () => expect((await t.deliveries())[0]!.state).toBe("received"));
+    await t.send("two");
+    await expect(t.live.deliver({ kind: "peer" })).resolves.toMatchObject({
+      outcome: "queued-for-checkpoint",
+      reason: expect.stringContaining("steersPerMinute"),
+    });
+    expect(steer).toHaveBeenCalledTimes(1);
+    t.tick(61_000);
+    await expect(t.live.deliver({ kind: "peer" })).resolves.toMatchObject({ outcome: "steered" });
+    await end();
+    expect(t.live.steers()).toBe(2);
+  });
+
+  it("refuses a peer source on a step that is not in a collaboration group", async () => {
+    const live = createLiveDelivery(
+      { stepRunId: "s", nodeId: "n", steer: true },
+      { limits: { steersPerStep: 3, steersPerMinute: 2 } },
+    );
+    await expect(live.deliver({ kind: "peer" })).resolves.toMatchObject({
+      outcome: "refused",
+      code: "PEER_UNSUPPORTED",
+    });
+  });
+});
+
+describe("live delivery: an operator's guidance (#1854)", () => {
+  const operator = (text: string) => ({ kind: "operator" as const, principalId: "user_1", text });
+
+  it("steers a step outside any collaboration group, framed as a person's guidance by the session", async () => {
+    const live = createLiveDelivery(
+      { stepRunId: "s", nodeId: "n", steer: true },
+      { limits: { steersPerStep: 3, steersPerMinute: 2 } },
+    );
+    const { session, steer, prompt } = steering(() => ({ outcome: "steered" }));
+    const end = live.turn(session, "turn-1");
+    await expect(live.deliver(operator("  use the small fixture "))).resolves.toEqual({
+      outcome: "steered",
+      messageIds: [],
+    });
+    await end();
+    expect(steer).toHaveBeenCalledWith("use the small fixture", { from: "person" });
+    expect(prompt).not.toHaveBeenCalled();
+  });
+
+  it("refuses without the node's opt-in, and over the bounds", async () => {
+    const off = createLiveDelivery(
+      { stepRunId: "s", nodeId: "n", steer: false },
+      { limits: { steersPerStep: 3, steersPerMinute: 2 } },
+    );
+    await expect(off.deliver(operator("hi"))).resolves.toMatchObject({ outcome: "refused", code: "NOT_SUPPORTED" });
+    const audits: LiveAuditEntry[] = [];
+    const live = createLiveDelivery(
+      { stepRunId: "s", nodeId: "n", steer: true },
+      { limits: { steersPerStep: 1, steersPerMinute: 2 }, audit: (e) => audits.push(e) },
+    );
+    const { session } = steering(() => ({ outcome: "steered" }));
+    live.turn(session, "turn-1");
+    await expect(live.deliver(operator("one"))).resolves.toMatchObject({ outcome: "steered" });
+    await expect(live.deliver(operator("two"))).resolves.toMatchObject({
+      outcome: "refused",
+      code: "PEER_LIMIT",
+      reason: expect.stringContaining("steersPerStep"),
+    });
+    expect(audits.map((a) => [a.source, a.principalId, a.outcome])).toEqual([
+      ["operator", "user_1", "steered"],
+      ["operator", "user_1", "refused"],
+    ]);
+    expect(JSON.stringify(audits)).not.toContain("one");
+  });
+
+  it("queues for the next prompt on a route with no native steer, or with no turn running", async () => {
+    const live = createLiveDelivery(
+      { stepRunId: "s", nodeId: "n", steer: true },
+      { limits: { steersPerStep: 3, steersPerMinute: 2 } },
+    );
+    await expect(live.deliver(operator("before any turn"))).resolves.toMatchObject({
+      outcome: "queued-for-checkpoint",
+      reason: "no turn is running",
+    });
+    const end = live.turn({}, "turn-1");
+    await expect(live.deliver(operator("on ACP"))).resolves.toMatchObject({ outcome: "queued-for-checkpoint" });
+    await end();
+    expect(live.takeQueued()).toEqual([
+      "A person sent you this guidance while you work: before any turn",
+      "A person sent you this guidance while you work: on ACP",
+    ]);
+    expect(live.takeQueued()).toEqual([]);
+    expect(live.steers()).toBe(0);
+  });
+
+  it("reports a session that held the words itself as queued, and an unknown answer as uncertain", async () => {
+    const live = createLiveDelivery(
+      { stepRunId: "s", nodeId: "n", steer: true },
+      { limits: { steersPerStep: 3, steersPerMinute: 5 } },
+    );
+    const held = steering(() => ({ outcome: "next-prompt", reason: "the turn ended" }));
+    let end = live.turn(held.session, "turn-1");
+    await expect(live.deliver(operator("a"))).resolves.toMatchObject({ outcome: "queued-for-checkpoint" });
+    await end();
+    expect(live.takeQueued()).toEqual([]);
+    const unknown = steering(() => ({ outcome: "unknown", reason: "no answer" }));
+    end = live.turn(unknown.session, "turn-2");
+    await expect(live.deliver(operator("b"))).resolves.toMatchObject({ outcome: "steered", uncertain: "no answer" });
+    await end();
+    expect(live.steers()).toBe(1);
+  });
+});
