@@ -297,7 +297,7 @@
     {
       "id": "claude-sdk",
       "driver": "claude-agent-sdk",
-      "tuple": "Claude Code 2.1.337 driven through the Claude Agent SDK 0.3.337, linux-x64 (CLAUDE_SDK_VERIFIED_PAIRS); not pinned here until a trusted receipt exists",
+      "tuple": "Claude Code 2.1.337 driven through the Claude Agent SDK 0.3.337, linux-x64 (CLAUDE_SDK_VERIFIED_PAIRS); pinned to the signed installed receipt claude-sdk-claude-sdk-hook.json from guard-receipts.yml run 48657325573 at build 0178d3f311753490e0657d58d08da0499f71c101 (main)",
       "pin": {
         "agentVersion": "2.1.337",
         "sdkVersion": "0.3.337",
@@ -314,7 +314,7 @@
       "notAsserted": ["A02", "A04", "B01", "F05", "P03"],
       "receipts": ["tools/guard-qualification/receipts/claude-sdk-claude-sdk-hook.json"],
       "unverified": [
-        "No signed installed receipt yet: enforcement-installed-claude-sdk-1128.test.js writes one in claude-sdk-acceptance.yml, unsigned",
+        "The signed installed receipt covers linux-x64 only, from build 0178d3f311753490e0657d58d08da0499f71c101 (guard-receipts.yml run 48657325573, against the scripted stand-in model); no other host or Claude Code version is covered",
         "bridgeSha256 names the bundle of the daemon's session factory that the run imported and drove (installed/claude-sdk-factory.js), built from the receipt's commit; it is not the digest of a release's orrery-daemon.mjs",
         "Cases outside a B claim (notAsserted): the installed agent cannot make them or refuses them before Orrery answers, so its handling is not observed; they run on the bundled bridge as diagnostics only",
         "That events and logs about its calls are redacted"
@@ -325,7 +325,7 @@
         "The in-process hook and permission callback are not an operating-system boundary; Claude Code's sandbox and Orrery's protected-path rules stay in force beside them",
         "The runtime attestation runs once when the session opens; nothing re-checks the Claude Code image during the session"
       ],
-      "next": "#1128: sign and record the installed receipt (guard-receipts.yml), then a scoped A claim; #1129: a B claim proposal once signed. Ships in 0.9.0 experimental and off by default with no tier (#1132); any signed receipt or tier change needs its own review and authorization"
+      "next": "#1128: a scoped A claim on the signed installed receipt; #1129: a B claim proposal. Ships in 0.9.0 experimental and off by default with no tier (#1132); any signed receipt or tier change needs its own review and authorization"
     },
     {
       "id": "codex",
