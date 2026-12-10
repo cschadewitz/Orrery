@@ -93,7 +93,11 @@ proposal's `expiresAt` is refused, the approval sets an execution deadline `exec
 action from `expiresAt` and lapse an unexecuted approval from `executeBy`, never earlier. Every
 time is an ISO 8601 instant with an offset. A gated call's final `tool.result` follows its action
 (`denied` after a denial, expiry or withdrawal; `ok` or `error` after its execution), and a thread
-does not close while an approved action has neither run nor lapsed. `turn.started` names the agent
+does not close while an approved action has neither run nor lapsed. The journal's appends are
+plain, not durable or keyed, so the `action.*` events are reserved only: durable, idempotent
+journaling of an action (a flushed append keyed by the action id before the call, an idempotency
+key derived from it, reconciliation after a restart) is a prerequisite for any live effect, and
+the action gate executes nothing until it has it. `turn.started` names the agent
 session it was started for, and only that session writes the turn's messages and calls. Stored as
 `coordinator/<threadId>.jsonl` through `JsonlLogDir` (`packages/store/src/coordinator-store.ts`);
 reads see only newline-terminated events, refuse a journal that opens another thread, and never
