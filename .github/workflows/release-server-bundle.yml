@@ -675,6 +675,29 @@ jobs:
           echo "::warning title=linux-arm64 server bundle not recorded::$message"
           echo "$message" >> "$GITHUB_STEP_SUMMARY"
 
+  # Release (server image), release-image.yml (#1865), builds the image from the recorded linux
+  # bundles. Dispatched once both attach jobs are done, whatever they concluded: it builds only
+  # when both bundles are recorded and its own 6-hourly reconcile retries anything missed. It
+  # continues on error, so it never changes the conclusion the bundle's receipt checks.
+  image:
+    name: dispatch the server image
+    # After attach-arm64, which itself follows linux-x64's attach: nothing else waits on attach.
+    needs: [resolve, attach-arm64]
+    if: ${{ !cancelled() && needs.resolve.result == 'success' }}
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch Release (server image)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.source_sha }}
+        run: |
+          gh workflow run release-image.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f version="$VERSION" -f source_sha="$SHA"
+
   reconcile:
     name: dispatch bundles still missing
     if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'

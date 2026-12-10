@@ -60,6 +60,15 @@ BUNDLE_SIGNER = f"https://github.com/{BUNDLE_REPOSITORY}/.github/workflows/relea
 BUNDLE_ISSUER = "https://token.actions.githubusercontent.com"
 BUNDLE_TRIGGER = "workflow_dispatch"
 BUNDLE_SCHEMA = f"{BUNDLE_PRODUCT}-server-bundle/1"
+# The server image (#1865), beside the bundle it is built from: published by Release (server
+# image) from main and signed keylessly by that workflow alone. Verify a pulled image with
+# `cosign verify IMAGE_NAME@sha256:... --certificate-identity IMAGE_SIGNER
+# --certificate-oidc-issuer IMAGE_ISSUER` (docs/RELEASING.md, "The server image"). Renaming the
+# workflow changes this identity: a reviewed change here, in release-image.yml and in the docs.
+IMAGE_NAME = "ghcr.io/cschadewitz/orrery-server"
+IMAGE_SIGNER = f"https://github.com/{BUNDLE_REPOSITORY}/.github/workflows/release-image.yml@refs/heads/main"
+IMAGE_ISSUER = BUNDLE_ISSUER
+IMAGE_TRIGGER = "workflow_dispatch"
 # The Linux bundle a host stages is the one for its own machine (#1858): linux-x64 on x86_64,
 # linux-arm64 on aarch64. Both are signed by the same workflow and identity (BUNDLE_SIGNER), and
 # each has its own record in the release notes. linux-x64 is the update feed's server channel

@@ -90,3 +90,23 @@ jobs:
         run: |
           gh workflow run release-sync-main.yml --repo "$GITHUB_REPOSITORY" --ref main \
             -f version="$VERSION" -f release_id="$ID"
+
+  # A final's server image (#1865) is pushed by digest only while it is a draft: Release (server
+  # image) adds the immutable X.Y.Z tag to the recorded index now that it is published. Its
+  # 6-hourly reconcile retries a missed dispatch; a release without an image record needs nothing.
+  image:
+    name: tag the server image
+    needs: publish
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch Release (server image)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.source_sha }}
+        run: |
+          gh workflow run release-image.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f version="$VERSION" -f source_sha="$SHA"
