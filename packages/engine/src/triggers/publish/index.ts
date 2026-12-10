@@ -1,0 +1,7 @@
+/**
+ * The publisher of feedback-triggered workflows (#1852, incubating flag `feedback-triggers`): the
+ * git publisher, the summary comment publisher and the effect tag both rely on.
+ */
+export * from "./effect-tag.js";
+export * from "./git-publisher.js";
+export * from "./comment-publisher.js";
