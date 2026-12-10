@@ -1184,6 +1184,18 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     people: memoryPeople(authDir?.credentials),
     ...(memoryHome ? { home: memoryHome } : {}),
   });
+  // The lifecycle bus (#1932, incubating flag `hooks`) reads project memory's journals when memory
+  // says one changed; both exist only with their flags on.
+  const memoryJournal = app.orchestrator.stores.memory;
+  const changes = app.memory;
+  if (app.lifecycle && changes && memoryJournal)
+    void app.lifecycle
+      .attachMemory({ journal: memoryJournal, onChange: (listener) => changes.onChange(() => listener()) })
+      .catch((error: unknown) =>
+        app.logger.warn("lifecycle bus: project memory not attached", {
+          error: error instanceof Error ? error.message : String(error),
+        }),
+      );
   // Each agent step's brief (#1396): the workspace identity, and the repo only as the owner
   // configured it, never the checkout's remote; scoped by the run's admitted settings and the
   // live ones together.

@@ -170,6 +170,8 @@ import type * as acp from "@agentclientprotocol/sdk";
 import { SessionSlots, type ConfiguredSessionLimits, type SessionSlot, type SessionSlotCaps } from "./session-slots.js";
 import { LiveSessions } from "./live-sessions.js";
 import { poolDrainingMembers } from "./pool-draining.js";
+import { gateEvent } from "./lifecycle/event.js";
+import type { LifecycleGateRunner } from "./lifecycle/gates.js";
 
 /** Opens an agent session; defaults to ACP over stdio (local or ssh). Integrations can substitute other transports. */
 /**
@@ -665,6 +667,11 @@ export class Orchestrator {
    * (incubating flag `project-memory`); unset, no step is given one and prompts are as before.
    */
   memoryBrief: MemoryBriefSource | undefined;
+  /**
+   * The lifecycle gates decision points ask (#1932, docs/hooks.md). Set by bootstrap only with the
+   * incubating flag `hooks` on; unset, no gate is asked and every step starts as before.
+   */
+  lifecycleGates: LifecycleGateRunner | undefined;
   /**
    * Answers a step's project memory tools: `memory_search` (#1398), `memory_mark` and
    * `memory_propose` (#1401). Set by `orrery serve` with project memory on; unset, no session is
@@ -2532,6 +2539,8 @@ export class Orchestrator {
         error: { code: "NOT_SUPPORTED", message: `no executor registered for node type '${node.type}'` },
         retryable: false,
       };
+    const blocked = await this.stepPreGate(rc, step);
+    if (blocked) return blocked;
     const ctx = this.stepContext(rc, step, node);
     await rc.emit({ type: "step.started", payload: { stepRunId: step.id, inputArtifactIds: [] } });
     try {
@@ -2553,6 +2562,41 @@ export class Orchestrator {
           err.code !== "DELEGATION_REFUSED",
       };
     }
+  }
+
+  /**
+   * The `step.pre` gate (#1932): asked before the step starts, only when a gate is registered
+   * there. A `block` fails the step `HOOK_BLOCKED`, naming the gate, before it did anything, so it
+   * is not retried and states no effect outside Orrery.
+   */
+  private async stepPreGate(rc: RunContext, step: StepRun): Promise<StepOutcome | undefined> {
+    const gates = this.lifecycleGates;
+    if (!gates?.has("step.pre")) return undefined;
+    const event = gateEvent(
+      "step.pre",
+      this.clock.isoNow(),
+      { runId: rc.id, stepRunId: step.id },
+      { inputArtifactIds: [] },
+    );
+    const verdict = await gates.decide(event, "continue", rc.abort.signal);
+    if (verdict.decision !== "block") return undefined;
+    const by = verdict.decidedBy;
+    return {
+      kind: "failed",
+      error: {
+        code: "HOOK_BLOCKED",
+        message: `step.pre gate ${by?.gateId ?? "(unknown)"} blocked the step${
+          by?.failed ? " (the gate failed, which counts as a block)" : ""
+        }${by?.reason ? `: ${by.reason}` : ""}`,
+        details: {
+          gate: by?.gateId,
+          failed: by?.failed ?? false,
+          ...(by?.reason === undefined ? {} : { reason: by.reason }),
+        },
+      },
+      retryable: false,
+      effect: "none",
+    };
   }
 
   private stepContext(rc: RunContext, step: StepRun, node: NodeDef): StepContext {
