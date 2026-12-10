@@ -24,32 +24,47 @@ afterEach(async () => {
 const BOB = "ppt_0000000000000000000000000B";
 const MSG = "msg_00000000000000000000000001";
 
-/** A stand-in `orrery-peers` server: answers each tool with fixed JSON and records the calls. */
-function peersStub(calls: { tool: string; args: unknown }[]): LocalMcpServer {
+/**
+ * A stand-in `orrery-peers` server: answers each tool with fixed JSON and records the calls.
+ * `refuse` answers with a tool error (`isError`); `inbox_wait` blocks until its request ends.
+ */
+function peersStub(calls: { tool: string; args: unknown }[], seen?: { aborted?: boolean }): LocalMcpServer {
   const answers: Record<string, unknown> = {
     peers_list: { peers: [{ id: BOB, label: "bob", receives: true }] },
     peer_send: { message_id: MSG, accepted: true, replayed: false, recipients: 1, expires_at: "2026-12-10T00:00:00Z" },
     inbox_read: { notice: "n", messages: [{ message_id: MSG, body: "hi" }], remaining: 0 },
     inbox_ack: { acknowledged: [MSG], not_acknowledged: [] },
+    refuse: { code: "PEER_DENIED" },
+    inbox_wait: { outcome: "timeout" },
   };
   return {
     name: "orrery-peers",
     serverInfo: { name: "orrery-peers", version: "1" },
     tools: Object.keys(answers).map((name) => ({ name, description: name, inputSchema: { type: "object" } })),
-    async call(tool, args) {
+    async call(tool, args, signal) {
       calls.push({ tool, args });
-      return { content: [{ type: "text", text: JSON.stringify(answers[tool]) }] };
+      if (tool === "inbox_wait")
+        await new Promise<void>((resolve) => {
+          if (signal.aborted) return resolve();
+          signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+      if (tool === "inbox_wait" && signal.aborted && seen) seen.aborted = true;
+      return {
+        content: [{ type: "text", text: JSON.stringify(answers[tool]) }],
+        ...(tool === "refuse" ? { isError: true } : {}),
+      };
     },
   };
 }
 
-async function open(playbook: PlaybookInput, local: LocalMcpServer[]) {
+async function open(playbook: PlaybookInput, local: LocalMcpServer[], spec: { mcpOverAcp?: boolean } = {}) {
   const session = await openAcpSession({
     host: new LocalHost({ id: "local", type: "local" }),
     agent: scriptedAgentSpec({
       playbookJson: playbook,
       promptLog: join(root, "prompts.jsonl"),
       permissions: { default: "allow", rules: [] },
+      ...spec,
     }),
     cwd: root,
     relayMcpServers: true,
@@ -163,6 +178,81 @@ describe("scripted agent: MCP over ACP", () => {
       ["no_such_tool", "error", ["body"]],
       ["t", "error", ["body"]],
     ]);
+  });
+
+  it("advertises MCP over ACP when the spec says so, whatever the playbook says", async () => {
+    const calls: { tool: string; args: unknown }[] = [];
+    const session = await open({ turnCalls: [[{ tool: "peers_list" }]] }, [peersStub(calls)], { mcpOverAcp: true });
+    await session.prompt("work");
+    expect(calls.map((c) => c.tool)).toEqual(["peers_list"]);
+  });
+
+  it("fills {received} inside a nested array, and logs placeholders that found nothing", async () => {
+    const calls: { tool: string; args: unknown }[] = [];
+    const session = await open(
+      {
+        mcpOverAcp: true,
+        turnCalls: [
+          [
+            { tool: "inbox_read" },
+            { tool: "inbox_ack", arguments: { message_ids: ["msg_first", "{received}"] } },
+            { tool: "peer_send", arguments: { to: ["{peer:carol}"], body: "{var:MISSING}" } },
+          ],
+        ],
+      },
+      [peersStub(calls)],
+    );
+    await session.prompt("work");
+    expect(calls[1]).toEqual({ tool: "inbox_ack", args: { message_ids: ["msg_first", MSG] } });
+    expect(calls[2]).toEqual({ tool: "peer_send", args: { to: ["unknown-peer:carol"], body: "unknown-var:MISSING" } });
+    const log = await logged();
+    expect(log[1]?.["unresolved"]).toBeUndefined();
+    expect(log[2]).toMatchObject({ tool: "peer_send", unresolved: ["peer:carol", "var:MISSING"] });
+  });
+
+  it("makes a deliverable's own calls before writing it, and skips the write after a stopOnError tool error", async () => {
+    const calls: { tool: string; args: unknown }[] = [];
+    const session = await open(
+      {
+        mcpOverAcp: true,
+        kinds: {
+          kept: [{ mcpCalls: [{ tool: "peers_list" }] }],
+          refused: [{ mcpCalls: [{ tool: "refuse", stopOnError: true }, { tool: "peers_list" }] }],
+        },
+      },
+      [peersStub(calls)],
+    );
+    const kept = join(root, "kept.md");
+    const refused = join(root, "refused.md");
+    const turn = await session.prompt(
+      renderDeliverablesBlock([
+        { kind: "kept", path: kept, required: true },
+        { kind: "refused", path: refused, required: true },
+      ]),
+    );
+    expect(turn.stopReason).toBe("end_turn");
+    expect(calls.map((c) => c.tool)).toEqual(["peers_list", "refuse"]);
+    expect(await readFile(kept, "utf8")).toContain("kept");
+    await expect(readFile(refused, "utf8")).rejects.toThrow();
+    expect((await logged()).map((c) => [c["tool"], c["outcome"]])).toEqual([
+      ["peers_list", "ok"],
+      ["refuse", "is-error"],
+    ]);
+  });
+
+  it("a cancel aborts the tool call in flight and ends the turn as cancelled", async () => {
+    const calls: { tool: string; args: unknown }[] = [];
+    const seen: { aborted?: boolean } = {};
+    const session = await open({ mcpOverAcp: true, turnCalls: [[{ tool: "inbox_wait" }, { tool: "peers_list" }]] }, [
+      peersStub(calls, seen),
+    ]);
+    const controller = new AbortController();
+    const turn = session.prompt("work", { signal: controller.signal });
+    await expect.poll(() => calls.length).toBe(1);
+    controller.abort("stop");
+    expect((await turn).stopReason).toBe("cancelled");
+    await expect.poll(() => seen.aborted).toBe(true);
+    expect(calls.map((c) => c.tool)).toEqual(["inbox_wait"]);
   });
 
   it("fills {var:NAME} only from the playbook's vars, never the process environment", async () => {

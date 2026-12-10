@@ -4,6 +4,7 @@
  * last one repeats), which lets a test model "reviewer asks for changes, then
  * approves" without any LLM.
  */
+import { ORRERY_PEERS_SERVER } from "@orrery/agents";
 import { SessionConfigOptionSchema } from "@orrery/core";
 import { z } from "zod";
 
@@ -23,7 +24,7 @@ import { z } from "zod";
  */
 export const McpCallSchema = z.object({
   /** The declared server's name. Default: Orrery's peer server. */
-  server: z.string().default("orrery-peers"),
+  server: z.string().default(ORRERY_PEERS_SERVER),
   tool: z.string(),
   arguments: z.record(z.string(), z.unknown()).default({}),
   /**
@@ -82,7 +83,15 @@ export const PlaybookEntrySchema = z.object({
    * unsolicited `config_option_update` (simulates an agent switching model by itself).
    */
   setConfig: z.object({ configId: z.string(), value: z.union([z.string(), z.boolean()]) }).optional(),
-  /** Tool calls over MCP over ACP made before this deliverable is written (`McpCallSchema`). */
+  /**
+   * Tool calls over MCP over ACP made before this deliverable is written (`McpCallSchema`). A
+   * cancel during them leaves the entry unconsumed, like a cancel during `delayMs`.
+   *
+   * With a `stateFile`, deliverables are written under that file's cross-process lock, and these
+   * calls run inside it. Every agent sharing the state file waits for them, so a blocking call
+   * (`inbox_wait`) or one that depends on another agent's call deadlocks or stalls until the
+   * lock's timeout. Put such calls in `turnCalls`, which run outside the lock.
+   */
   mcpCalls: z.array(McpCallSchema).optional(),
 });
 export type PlaybookEntry = z.infer<typeof PlaybookEntrySchema>;
