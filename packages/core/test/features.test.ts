@@ -80,7 +80,7 @@ describe("the feature flag registry", () => {
   });
 });
 
-describe("the coordinator flag (ADR 0013)", () => {
+describe("the coordinator flag (ADR 0014)", () => {
   afterEach(() => setProcessOptIns({}));
 
   it("is incubating and off by default; only ORRERY_INCUBATING turns it on, never an opt-in", () => {
