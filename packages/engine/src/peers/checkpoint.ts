@@ -7,10 +7,11 @@
  *   count and bytes) and frames them as one block under the fixed notice, each with its verified
  *   sender, id and age. The caller appends the block to the prompt it is about to send.
  * - **Confirmation order** (as revision delivery's): the claim is recorded first, then the prompt
- *   is sent, then the claim is confirmed (`received`) once the agent accepted the turn: its first
- *   update for the turn, or the turn's end. A prompt refused before it went out releases the claim
- *   untouched; one whose outcome is unknown releases it as possibly delivered, so the message comes
- *   back marked as a possible duplicate. A claim that is never settled lapses at its deadline.
+ *   is sent, then the claim is confirmed (`received`) when that prompt's turn completes. Session
+ *   updates are not bound to a turn, so none of them confirms a claim. A prompt Orrery refused
+ *   before sending (`details.promptSent === false`) releases the claim untouched; every other
+ *   failure releases it as possibly delivered, so the message comes back marked as a possible
+ *   duplicate. A claim that is never settled lapses at its deadline.
  * - **Never mid-turn.** Nothing here prompts a session; the caller sends only between turns, so a
  *   message that arrives during a turn waits (`pending`, the participant `busy`).
  * - **Inbox turns.** `inboxTurnPrompt` is the prompt of one extra turn that carries messages that
@@ -32,6 +33,12 @@ export interface StepPeerDelivery {
   readonly limits: Pick<PeerLimits, "maxBatchMessages" | "maxBatchBytes">;
   /** Milliseconds since the epoch, for a message's age. Default `Date.now`. */
   readonly now?: () => number;
+  /**
+   * The session's peer tools' turn-end receipt boundary (`PeerSessionTools.settleReceipts`): what
+   * `inbox_read` handed out and the agent never acknowledged goes back as possibly delivered.
+   * Called after every turn; absent on a session without the tools.
+   */
+  readonly settleReceipts?: () => Promise<void>;
 }
 
 /** How a batch reached the session, for `agent.peer.delivered`. */
@@ -73,6 +80,19 @@ export function frameLines(body: string): string[] {
   return body.split(LINE_BREAKS).map((line) => line.replace(CONTROLS, "\uFFFD"));
 }
 
+/** At most this many characters of one metadata field (a label, a role, an id) in the frame. */
+const META_MAX = 120;
+
+/**
+ * A metadata field (sender label and role, ids, artifact ids) as one control-safe line: a
+ * verified identity does not make its display string safe to print inside the frame, so line
+ * breaks and control characters become U+FFFD and it is cut to a bounded length.
+ */
+export function frameMeta(value: string): string {
+  const one = frameLines(value).join("\uFFFD");
+  return one.length > META_MAX ? `${one.slice(0, META_MAX - 1)}\u2026` : one;
+}
+
 /**
  * The framed block: the fixed notice, then each message with its verified sender, id and age.
  * The body is set apart so it cannot pass for Orrery's own text; a body that tries to close the
@@ -81,16 +101,18 @@ export function frameLines(body: string): string[] {
 export function peerCheckpointBlock(messages: readonly PeerHandedMessage[], now: number = Date.now()): string {
   const lines = ["--- Messages from other agents (Orrery peer collaboration) ---", PEER_MESSAGE_NOTICE, ""];
   for (const m of messages) {
-    const from = `${m.sender.label}${m.sender.role ? ` (${m.sender.role})` : ""}, id ${m.sender.participantId}`;
+    const from =
+      `${frameMeta(m.sender.label)}${m.sender.role ? ` (${frameMeta(m.sender.role)})` : ""}, ` +
+      `id ${frameMeta(m.sender.participantId)}`;
     lines.push(
-      `Message ${m.messageId} from ${from}, ${m.kind}, sent ${age(m.createdAt, now)}` +
-        (m.inReplyTo ? `, in reply to ${m.inReplyTo}` : "") +
+      `Message ${frameMeta(m.messageId)} from ${from}, ${frameMeta(m.kind)}, sent ${age(m.createdAt, now)}` +
+        (m.inReplyTo ? `, in reply to ${frameMeta(m.inReplyTo)}` : "") +
         (m.redelivery ? " (possibly a repeat of a message you already saw)" : "") +
         ":",
     );
     for (const line of frameLines(m.body)) lines.push(`| ${line}`);
     if (m.artifactRefs.length)
-      lines.push(`Artifacts referenced: ${m.artifactRefs.map((r) => r.artifactId).join(", ")}`);
+      lines.push(`Artifacts referenced: ${m.artifactRefs.map((r) => frameMeta(r.artifactId)).join(", ")}`);
     if (m.droppedRefs > 0) lines.push(`(${m.droppedRefs} artifact reference(s) withheld: not visible to this step)`);
     lines.push("");
   }
@@ -132,42 +154,32 @@ export async function claimCheckpoint(delivery: StepPeerDelivery): Promise<Check
 }
 
 /**
- * Whether a failed prompt may have reached the agent. Only a refusal Orrery made before sending
- * (`promptSent: false`, a second prompt on a busy session, a cancel before the send) did not.
+ * Whether a failed prompt may have reached the agent. Only a refusal that says Orrery did not
+ * send it (`details.promptSent === false`) is taken as not; an error code alone (`RUN_STATE`,
+ * `NOT_SUPPORTED`, a cancel) does not establish that, so every other failure may have.
  */
 export function promptMayHaveReached(error: unknown): boolean {
   if (!(error instanceof OrreryError)) return true;
   const details = error.details as { promptSent?: unknown } | undefined;
-  if (details?.promptSent === false) return false;
-  return error.code !== "RUN_STATE" && error.code !== "NOT_SUPPORTED";
+  return details?.promptSent !== false;
 }
 
 /**
- * Sends one prompt that carries `claim` (or none), in the confirmation order: confirmed at the
- * session's first update for the turn or the turn's end; released on a failure, as possibly
- * delivered unless Orrery refused the prompt before it went out.
+ * Sends one prompt that carries `claim` (or none), in the confirmation order: confirmed once that
+ * prompt's turn completed; released on a failure, as possibly delivered unless Orrery said it
+ * never sent the prompt.
  */
-export async function sendWithCheckpoint<T>(
-  claim: CheckpointClaim | undefined,
-  session: { onUpdate(listener: () => void): () => void },
-  send: () => Promise<T>,
-): Promise<T> {
+export async function sendWithCheckpoint<T>(claim: CheckpointClaim | undefined, send: () => Promise<T>): Promise<T> {
   if (!claim) return send();
-  const confirmed = new Set<Promise<void>>();
-  const off = session.onUpdate(() => {
-    if (confirmed.size === 0) confirmed.add(claim.confirm().catch(() => undefined));
-  });
+  let result: T;
   try {
-    const result = await send();
-    off();
-    await claim.confirm();
-    return result;
+    result = await send();
   } catch (error) {
-    off();
-    await Promise.all(confirmed);
     if (claim.settled() === undefined) await claim.release(promptMayHaveReached(error)).catch(() => undefined);
     throw error;
   }
+  await claim.confirm();
+  return result;
 }
 
 /** The prompt of an inbox turn: the messages, and what the agent is asked to do with them. */

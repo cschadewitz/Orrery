@@ -499,13 +499,13 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           })),
         };
         // Peer messages waiting for this participant go with the prompt (#376), claimed first and
-        // confirmed once the agent took the turn. Never into a running turn.
+        // confirmed once that prompt's turn completed. Never into a running turn.
         const peerClaim = ctx.peers ? await claimCheckpoint(ctx.peers) : undefined;
         // An operator's guidance no turn could take goes first (#1854).
         const guidance = ctx.live?.takeQueued() ?? [];
         const sent = [...guidance, prompt, ...(peerClaim ? [peerClaim.block] : [])].join("\n\n");
         const endLive = openLiveTurn(ctx, session);
-        const turn = await sendWithCheckpoint(peerClaim, session, () =>
+        const turn = await sendWithCheckpoint(peerClaim, () =>
           session.prompt(sent, {
             signal: ctx.signal,
             timeoutMs,
@@ -518,7 +518,12 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.uncertain(revisionHandoff);
             throw error;
           })
-          .finally(endLive);
+          // The live turn's end (a steer in flight settles first), then what the peer tools handed
+          // out in the turn and the agent never acknowledged (#376, #1854).
+          .finally(async () => {
+            await endLive();
+            await ctx.peers?.settleReceipts?.().catch(() => undefined);
+          });
         if (peerClaim) await recordPeerDelivery(ctx, session.id, peerClaim, "prompt");
         if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.confirm(revisionHandoff);
         stopReason = turn.stopReason;
@@ -573,11 +578,15 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             followUp,
           },
         });
+        const peers = ctx.peers;
         const inboxGuidance = ctx.live?.takeQueued() ?? [];
         const endInboxLive = openLiveTurn(ctx, session);
-        const inboxTurn = await sendWithCheckpoint(claim, session, () =>
+        const inboxTurn = await sendWithCheckpoint(claim, () =>
           session.prompt([...inboxGuidance, inboxPrompt].join("\n\n"), { signal: ctx.signal, timeoutMs }),
-        ).finally(endInboxLive);
+        ).finally(async () => {
+          await endInboxLive();
+          await peers.settleReceipts?.().catch(() => undefined);
+        });
         await recordPeerDelivery(ctx, session.id, claim, "inbox-turn");
         await recorder.flush();
         await ctx.emit({

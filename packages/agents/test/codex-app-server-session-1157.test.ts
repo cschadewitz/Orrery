@@ -36,6 +36,7 @@ import {
   type SessionUpdateEvent,
 } from "../src/index.js";
 import type { TurnContext } from "../src/session.js";
+import type { LocalMcpServer } from "../src/mcp-relay.js";
 import type { PermissionRuleRecord } from "../src/permissions.js";
 import {
   CONFIG_ANSWERS,
@@ -5991,5 +5992,77 @@ describe("the judge's advice on a delegated task (#1187)", () => {
       if (o.rules === undefined) expect(prompt).not.toHaveBeenCalled();
       expect(decisions.filter((d) => d.decision === "prompt:judged:advisory")).toEqual([]);
     }
+  });
+});
+
+describe("peer tools on a started and a resumed thread (#376)", () => {
+  /** A stand-in `orrery-peers` server: one tool, answered with its name. */
+  const peersServer = (): LocalMcpServer => ({
+    name: "orrery-peers",
+    serverInfo: { name: "orrery-peers", version: "1" },
+    tools: [{ name: "peers_list", description: "peers", inputSchema: { type: "object" } }],
+    call: async (tool) => ({ content: [{ type: "text", text: `answered ${tool}` }] }),
+  });
+  /** A turn during which Codex calls `orrery/peers_list`; resolves with Orrery's answer. */
+  const callingTurn = () => {
+    let answered!: (r: unknown) => void;
+    const answer = new Promise<unknown>((r) => (answered = r));
+    const table: Record<string, Responder> = {
+      ...BASE,
+      "thread/resume": () => THREAD(),
+      "thread/turns/list": () => ({ data: [], nextCursor: null, backwardsCursor: null }),
+      "turn/start": (_msg, peer) => {
+        setTimeout(() => {
+          peer.say({
+            id: "tool_1",
+            method: "item/tool/call",
+            params: {
+              threadId: "thr_1",
+              turnId: "turn_1",
+              callId: "call_1",
+              namespace: "orrery",
+              tool: "peers_list",
+              arguments: {},
+            },
+          });
+          const wait = setInterval(() => {
+            const reply = peer.received.find((m) => m.id === "tool_1" && m.method === undefined);
+            if (!reply) return;
+            clearInterval(wait);
+            answered(reply.result);
+            peer.notify("turn/completed", {
+              threadId: "thr_1",
+              turn: { id: "turn_1", status: "completed", error: null },
+            });
+          }, 5);
+        }, 10);
+        return { turn: { id: "turn_1", status: "inProgress" } };
+      },
+    };
+    return { table, answer };
+  };
+
+  it("serves and answers them on a thread this session started", async () => {
+    const t = callingTurn();
+    const s = scriptedHost(t.table);
+    const session = await open(s.host, { orreryTools: { peers: peersServer() } });
+    expect(session.servedLocalMcpServers).toEqual(["orrery-peers"]);
+    await session.prompt("go");
+    expect(await t.answer).toMatchObject({ success: true, contentItems: [{ text: "answered peers_list" }] });
+    await session.close();
+  });
+
+  it("neither serves nor answers them on a resumed thread, whose retained tools Orrery cannot verify", async () => {
+    const t = callingTurn();
+    const s = scriptedHost(t.table);
+    const session = await open(s.host, { resumeThreadId: "thr_1", orreryTools: { peers: peersServer() } });
+    expect(s.peer.received.some((m) => m.method === "thread/resume")).toBe(true);
+    expect(s.peer.received.some((m) => m.method === "thread/start")).toBe(false);
+    // The same fact for delivery and dispatch: checkpoint-only, and a call is refused.
+    expect(session.servedLocalMcpServers).toEqual([]);
+    await session.prompt("go");
+    expect(await t.answer).toMatchObject({ success: false });
+    expect(JSON.stringify(await t.answer)).not.toContain("answered");
+    await session.close();
   });
 });

@@ -69,7 +69,11 @@ async function open(
 ): Promise<AgentSession> {
   const session = await openAcpSession({
     host: new LocalHost({ id: "local", type: "local" }),
-    agent: scriptedAgentSpec({ playbookJson: playbook, promptLog: join(root, "prompts.jsonl") }),
+    // Every value here is synthetic, so the trace keeps the calls' arguments and answers.
+    agent: scriptedAgentSpec({
+      playbookJson: { mcpTrace: "full", ...playbook },
+      promptLog: join(root, "prompts.jsonl"),
+    }),
     cwd: root,
     ...(server ? { localMcpServers: [server] } : {}),
     relayLocalOnly: { servers: ["orrery-peers"], agent: () => true },
@@ -179,6 +183,28 @@ describe("orrery-peers over the ACP relay", () => {
       [true, PEER_TOOL_REFUSALS.stale],
       [true, PEER_TOOL_REFUSALS.stale],
     ]);
+  });
+
+  it("keeps a session on the generation it was enrolled with, when the live seat has moved on", async () => {
+    const { service, alice, seatOf } = await setup();
+    let current = alice;
+    const server = peerSessionTools({
+      service,
+      seat: () => seatOf(current),
+      can: ["discover", "send", "receive"],
+      limits,
+    });
+    const next = await service.advanceGeneration({
+      scopeId: scope.scopeId,
+      participantId: alice.participantId,
+      attempt: { stepRunId: "step_alice_2" },
+      deliveryMode: "tools",
+    });
+    // The seat now names the replacement generation; the old session must not take it.
+    current = { ...alice, generation: next.generation };
+    const session = await open(turn({ tool: "peers_list" }), server);
+    await session.prompt("work");
+    expect((await calls()).map((c) => [c.isError, c.text])).toEqual([[true, PEER_TOOL_REFUSALS.stale]]);
   });
 
   it("refuses every tool for a session that is not a participant", async () => {

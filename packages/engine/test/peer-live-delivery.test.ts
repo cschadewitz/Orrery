@@ -183,7 +183,7 @@ describe("live delivery: peer steer requests (#1854)", () => {
   it("releases untouched when the session refused before anything went out", async () => {
     const t = await setup();
     const { session, steer } = steering(() => {
-      throw new OrreryError("RUN_STATE", "the session is closed");
+      throw new OrreryError("RUN_STATE", "the session is closed", { promptSent: false });
     });
     const end = t.live.turn(session, "turn-1");
     await t.send("urgent");

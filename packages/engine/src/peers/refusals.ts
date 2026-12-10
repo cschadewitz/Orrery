@@ -11,18 +11,29 @@
  *   any prompt. A receive-only node on such a session is a `checkpoint` participant and goes ahead.
  *   Workflow validation (A3) refuses the same combination earlier, where the route is known.
  * - **Pooled sessions** (`peerSelectionKey`): a `per-run` session is reused only by a step with the
- *   same collaboration selection, so a session never carries one step's grant into another.
+ *   same effective collaboration (the A3 resolver's `ResolvedNodeCollaboration`: groups, grant,
+ *   steering, inbox turns and effective limits), so a session never carries one step's grant or
+ *   bounds into another.
  * - **Direct `orrery run`** (`directRunPeerRefusal`): with no daemon there are no blocking waits or
  *   wake-ups to serve a mailbox, so a workflow that selects collaboration is refused at launch.
+ *
+ * **Unwired:** these are helpers for the session-open and direct-run call sites (workstream A's
+ * orchestrator seam and the CLI). Nothing refuses anything until those call sites use them.
  */
-import { OrreryError, type PeerAction, type PeerDeliveryMode } from "@orrery/core";
+import { createHash } from "node:crypto";
+import { OrreryError, type PeerAction, type PeerDeliveryMode, type PeerLimits } from "@orrery/core";
 
-/** A node's collaboration selection, as the workflow states it (`collaboration` on an agent node). */
+/**
+ * A node's effective collaboration, as the resolver settled it: structurally the A3 resolver's
+ * `ResolvedNodeCollaboration`, so its value is passed as it is, never rebuilt from the workflow.
+ */
 export interface PeerSelection {
-  readonly group: string;
+  readonly groups: readonly string[];
   readonly can: readonly PeerAction[];
-  readonly steer?: boolean | undefined;
-  readonly inboxTurns?: number | undefined;
+  readonly steer: boolean;
+  readonly inboxTurns: number;
+  /** The effective limits (defaults, workspace, node). */
+  readonly limits: PeerLimits;
 }
 
 /** The actions that need the peer tools: only receiving works at checkpoints. */
@@ -50,17 +61,27 @@ export function peerSessionRefusal(input: {
   );
 }
 
-/** The part of a pooled session's key that keeps one collaboration selection from serving another. */
+/**
+ * The part of a pooled session's key that keeps one effective collaboration from serving another:
+ * a digest of the canonical selection (groups and grant as sets, every effective limit), so
+ * equivalent selections share it and any difference, a bound included, does not.
+ */
 export function peerSelectionKey(selection: PeerSelection | undefined): string {
   if (!selection) return "peers:none";
-  const can = [...new Set(selection.can)].sort().join(",");
-  return `peers:${selection.group}:${can}:${selection.steer === true ? "steer" : "no-steer"}:${selection.inboxTurns ?? "default"}`;
+  const canonical = JSON.stringify([
+    [...new Set(selection.groups)].sort(),
+    [...new Set(selection.can)].sort(),
+    selection.steer,
+    selection.inboxTurns,
+    Object.entries(selection.limits).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+  ]);
+  return `peers:${createHash("sha256").update(canonical).digest("hex").slice(0, 32)}`;
 }
 
 /** The refusal for a direct run (no daemon) of a workflow whose nodes select collaboration, or undefined. */
 export function directRunPeerRefusal(
   workflowId: string,
-  nodes: readonly { readonly id: string; readonly collaboration?: PeerSelection | undefined }[],
+  nodes: readonly { readonly id: string; readonly collaboration?: unknown }[],
 ): OrreryError | undefined {
   const selecting = nodes.filter((node) => node.collaboration !== undefined).map((node) => node.id);
   if (selecting.length === 0) return undefined;

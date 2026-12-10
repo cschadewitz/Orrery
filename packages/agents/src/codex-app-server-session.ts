@@ -2545,7 +2545,13 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
           redact: (text) => redactSecretValues(text, values),
         })
       : undefined;
-  /** Whether this session declared the peer tools on the thread it started (#376). */
+  /**
+   * Whether this session declared the peer tools on the thread it started (#376). A resumed or
+   * forked thread keeps whatever dynamic tools its first session declared, and Codex does not say
+   * which: Orrery does not assume them. Its peer tools are not served (`servedLocalMcpServers`
+   * is empty) and a call to one is refused, so the participant is checkpoint-only, and a node
+   * that needs the tools is refused at session open (`peerSessionRefusal`).
+   */
   let peerToolsDeclared = false;
   const orreryTools = opts.orreryTools
     ? (c: Connection): CodexOrreryToolsOptions => ({
@@ -2592,7 +2598,10 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         ...(opts.orreryTools?.read && opts.recordFsOperation
           ? { read: { recordFsOperation: opts.recordFsOperation } }
           : {}),
-        ...(opts.orreryTools?.peers ? { peers: opts.orreryTools.peers } : {}),
+        // Answered only where this session declared them (#376): the same fact as
+        // `servedLocalMcpServers`, so a resumed or forked thread, whose retained tools Orrery cannot
+        // verify, has its peer tool calls refused and receives at checkpoints only.
+        ...(opts.orreryTools?.peers && peerToolsDeclared ? { peers: opts.orreryTools.peers } : {}),
         onPermission: opts.onPermission,
         emit,
         logger,

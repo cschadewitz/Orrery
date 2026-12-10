@@ -2229,10 +2229,13 @@ async function openClaudeSdkProcess(
       ? {
           steer: async (text: string, steerOptions: SteerOptions = {}): Promise<SteerResult> => {
             const words = text.trim();
-            if (!words) throw new OrreryError("NOT_SUPPORTED", "there is nothing to send: the guidance is empty");
-            if (ended || terminating) throw new OrreryError("RUN_STATE", "the session is closed");
+            // Each refused before anything is handed to Claude Code (`promptSent: false`).
+            const unsent = { promptSent: false };
+            if (!words)
+              throw new OrreryError("NOT_SUPPORTED", "there is nothing to send: the guidance is empty", unsent);
+            if (ended || terminating) throw new OrreryError("RUN_STATE", "the session is closed", unsent);
             if (steerOptions.signal?.aborted)
-              throw new OrreryError("CANCELLED", String(steerOptions.signal.reason ?? "cancelled"));
+              throw new OrreryError("CANCELLED", String(steerOptions.signal.reason ?? "cancelled"), unsent);
             const framed = steerOptions.from === "peer" ? words : personGuidance(words);
             const hold = steerOptions.holdForNext !== false;
             const turn = activeTurn;
@@ -2249,7 +2252,12 @@ async function openClaudeSdkProcess(
                 () => {
                   if (!waitingSteers.includes(entry)) return;
                   waitingSteers = waitingSteers.filter((w) => w !== entry);
-                  reject(new OrreryError("CANCELLED", String(steerOptions.signal?.reason ?? "cancelled")));
+                  // Still waiting for a tool boundary: nothing was handed over.
+                  reject(
+                    new OrreryError("CANCELLED", String(steerOptions.signal?.reason ?? "cancelled"), {
+                      promptSent: false,
+                    }),
+                  );
                 },
                 { once: true },
               );
