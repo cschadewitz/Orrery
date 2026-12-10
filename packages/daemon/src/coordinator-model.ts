@@ -115,14 +115,36 @@ function closedError(threadId: string): OrreryError {
   });
 }
 
-/** A list position: after the thread updated at `updatedAt` with id `id`, in newest-first order. */
-const listCursor = (t: { updatedAt: string; id: string }) => `${t.updatedAt}~${t.id}`;
-/** Whether `t` is listed after `cursor` (updated earlier, or at the same time with a smaller id). */
-function listedAfter(t: { updatedAt: string; id: string }, cursor: string): boolean {
+/**
+ * A thread's place in `threads.list`: its `updatedAt` as an instant (epoch milliseconds), then its
+ * id. Journal times may carry any offset, and two strings for one instant (or a later instant
+ * with a smaller offset) do not sort by text, so the order never compares the raw strings.
+ */
+interface ListPosition {
+  readonly at: number;
+  readonly id: string;
+}
+const listPosition = (t: { updatedAt: string; id: string }): ListPosition => ({
+  at: Date.parse(t.updatedAt),
+  id: t.id,
+});
+/**
+ * The one list order, newest first: the later instant first, then the larger id (by code unit,
+ * never by locale). The sort and the cursor both use it, so a page continues exactly where the
+ * previous one stopped.
+ */
+function newestFirst(a: ListPosition, b: ListPosition): number {
+  if (a.at !== b.at) return b.at - a.at;
+  return a.id === b.id ? 0 : a.id < b.id ? 1 : -1;
+}
+/** A list position as a cursor: the instant in UTC and the id of the last thread a page returned. */
+const listCursor = (p: ListPosition) => `${new Date(p.at).toISOString()}~${p.id}`;
+function decodeListCursor(cursor: string): ListPosition {
   const split = cursor.lastIndexOf("~");
-  const updatedAt = cursor.slice(0, split);
-  const id = cursor.slice(split + 1);
-  return t.updatedAt < updatedAt || (t.updatedAt === updatedAt && t.id < id);
+  const at = split < 0 ? Number.NaN : Date.parse(cursor.slice(0, split));
+  if (!Number.isFinite(at))
+    throw new OrreryError("COORDINATOR_INVALID", "not a coordinator thread list cursor", { reason: "cursor" });
+  return { at, id: cursor.slice(split + 1) };
 }
 
 function summary(thread: CoordinatorThread, nextSeq: number): CoordinatorThreadSummaryView {
@@ -353,6 +375,8 @@ export function stubCoordinatorModel(options: StubCoordinatorOptions): Coordinat
   return {
     async list(params, actor) {
       const who = required(actor);
+      // The cursor is checked before any journal is read.
+      const after = params.cursor !== undefined ? decodeListCursor(params.cursor) : undefined;
       const mine: CoordinatorThreadSummaryView[] = [];
       for (const id of await journal.list()) {
         let state: CoordinatorThreadState;
@@ -368,14 +392,14 @@ export function stubCoordinatorModel(options: StubCoordinatorOptions): Coordinat
         if (params.status && thread.status !== params.status) continue;
         mine.push(summary(thread, state.nextSeq));
       }
-      mine.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id));
+      const placed = mine.map((view) => ({ view, pos: listPosition(view) })).sort((a, b) => newestFirst(a.pos, b.pos));
       const limit = Math.min(params.limit, COORDINATOR_THREADS_LIST_MAX);
-      const rest = params.cursor !== undefined ? mine.filter((t) => listedAfter(t, params.cursor!)) : mine;
-      const threads = rest.slice(0, limit);
+      const rest = after ? placed.filter((t) => newestFirst(after, t.pos) < 0) : placed;
+      const page = rest.slice(0, limit);
       return {
-        threads,
+        threads: page.map((t) => t.view),
         total: mine.length,
-        ...(rest.length > limit ? { nextCursor: listCursor(threads.at(-1)!) } : {}),
+        ...(rest.length > limit ? { nextCursor: listCursor(page.at(-1)!.pos) } : {}),
         asOf: now(),
       };
     },
