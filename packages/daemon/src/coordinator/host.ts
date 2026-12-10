@@ -1,5 +1,5 @@
 /**
- * The coordinator's host session (#1881; incubating flag `coordinator`, ADR 0013): one agent
+ * The coordinator's host session (#1881; incubating flag `coordinator`, ADR 0014): one agent
  * session for one thread, opened through the same `SessionFactory` the engine uses, so every guard,
  * secret rule and host check of a step's open applies to it.
  *

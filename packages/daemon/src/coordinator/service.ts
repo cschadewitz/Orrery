@@ -1,5 +1,5 @@
 /**
- * `CoordinatorService` (#1881; incubating flag `coordinator`, ADR 0013): the coordinator's methods
+ * `CoordinatorService` (#1881; incubating flag `coordinator`, ADR 0014): the coordinator's methods
  * with an agent behind them. It replaces the stub (#1880) behind the same `CoordinatorModel`, and
  * keeps the stub's thread reads and writes (open, list, get, close, the person's message) by
  * delegating to it over the same journal and change hub.
@@ -87,6 +87,8 @@ const PREAMBLE =
 
 interface RunningTurn {
   readonly id: string;
+  /** The session key the turn was started for (`turn.started`); only that session writes into it. */
+  readonly sessionId: string;
   /** The person whose message started it: tool calls run as their credential, narrowed. */
   readonly actor: MutationActor;
   readonly abort: AbortController;
@@ -101,7 +103,12 @@ interface Live {
   hosted?: HostedSession | undefined;
   opening?: Promise<HostedSession> | undefined;
   /** Revoked with the session it was made for. */
-  binding?: { revoked: boolean } | undefined;
+  binding?: SessionBinding | undefined;
+  /**
+   * The key of the thread's current agent session, or of the next one to open: it names the session
+   * on `turn.started` and on every agent event, and changes whenever a session is closed.
+   */
+  sessionKey: string;
   /** The agent's own id for the thread's last session, asked for again on the next open. */
   resumeId?: string | undefined;
   idle?: ReturnType<typeof setTimeout> | undefined;
@@ -109,6 +116,12 @@ interface Live {
   turn?: RunningTurn | undefined;
   /** Serializes send, cancel and close on the thread. */
   lock: Promise<unknown>;
+}
+
+/** One hosted session's door to the gateway, and the session key it writes under. */
+interface SessionBinding {
+  revoked: boolean;
+  readonly sessionKey: string;
 }
 
 function clip(text: string, max: number): string {
@@ -190,13 +203,15 @@ export class CoordinatorService implements CoordinatorModel {
       const config = this.options.config();
       if (!this.options.host || config?.agent === undefined || this.closed) return sent;
       const turnId = newId("turn", this.clock.now());
+      const sessionId = live.sessionKey;
       await this.append(live, {
         type: "turn.started",
         origin: { kind: "daemon" },
-        payload: { turnId, cause: "message" },
+        payload: { turnId, cause: "message", sessionId },
       });
       const turn: RunningTurn = {
         id: turnId,
+        sessionId,
         actor: who,
         abort: new AbortController(),
         done: Promise.resolve(),
@@ -231,8 +246,9 @@ export class CoordinatorService implements CoordinatorModel {
 
   async stop(actor: MutationActor | undefined) {
     await this.ready;
-    required(actor);
-    const { sessions, turns } = await this.closeAll("stopped");
+    const who = required(actor);
+    // Only the caller's own threads: another principal's sessions and turns are neither stopped nor counted.
+    const { sessions, turns } = await this.closeAll("stopped", who.principalId);
     return { sessionsClosed: sessions, turnsCancelled: turns, mandatesEnded: 0, asOf: this.clock.isoNow() };
   }
 
@@ -340,7 +356,7 @@ export class CoordinatorService implements CoordinatorModel {
       if (said.trim())
         await this.append(live, {
           type: "message.agent",
-          origin: { kind: "agent", ...(config.agent ? { agentId: config.agent } : {}) },
+          origin: { kind: "agent", ...(config.agent ? { agentId: config.agent } : {}), sessionId: turn.sessionId },
           payload: { turnId: turn.id, text: clip(said, COORDINATOR_MESSAGE_MAX) },
         });
       await this.append(live, {
@@ -389,7 +405,7 @@ export class CoordinatorService implements CoordinatorModel {
     const host = this.options.host;
     if (!host) throw new OrreryError("NOT_SUPPORTED", "no coordinator host");
     live.opening ??= (async () => {
-      const binding = { revoked: false };
+      const binding: SessionBinding = { revoked: false, sessionKey: live.sessionKey };
       const open = () => host.open(live.threadId, config, this.bindingFor(live, binding), live.resumeId);
       let hosted: HostedSession;
       try {
@@ -415,7 +431,7 @@ export class CoordinatorService implements CoordinatorModel {
   }
 
   /** The gateway pair for one session of one thread. */
-  private bindingFor(live: Live, binding: { revoked: boolean }): GatewaySessionBinding {
+  private bindingFor(live: Live, binding: SessionBinding): GatewaySessionBinding {
     return {
       threadId: live.threadId,
       list: async () => {
@@ -427,6 +443,9 @@ export class CoordinatorService implements CoordinatorModel {
         const turn = live.turn;
         if (binding.revoked) return this.refused("RUN_STATE", "the coordinator session has ended");
         if (!turn) return this.refused("RUN_STATE", "a tool is called only inside a turn");
+        // A session writes only into a turn started for it, never into a later session's turn.
+        if (turn.sessionId !== binding.sessionKey)
+          return this.refused("RUN_STATE", "this session does not run the current turn");
         return this.toolCall(live, turn, tool, args);
       },
     };
@@ -447,7 +466,7 @@ export class CoordinatorService implements CoordinatorModel {
     const config = this.options.config();
     await this.append(live, {
       type: "tool.called",
-      origin: { kind: "agent", ...(config?.agent ? { agentId: config.agent } : {}) },
+      origin: { kind: "agent", ...(config?.agent ? { agentId: config.agent } : {}), sessionId: turn.sessionId },
       payload: { turnId: turn.id, callId, tool, argsDigest: coordinatorDigest(args ?? {}), refs: argumentRefs(args) },
     });
     this.queue(live, turn, { kind: "tool", callId, tool });
@@ -499,7 +518,13 @@ export class CoordinatorService implements CoordinatorModel {
   private liveFor(thread: CoordinatorThread): Live {
     let live = this.live.get(thread.id);
     if (!live) {
-      live = { threadId: thread.id, owner: thread.owner, lastUsed: this.clock.now(), lock: Promise.resolve() };
+      live = {
+        threadId: thread.id,
+        owner: thread.owner,
+        sessionKey: newId("sess", this.clock.now()),
+        lastUsed: this.clock.now(),
+        lock: Promise.resolve(),
+      };
       this.live.set(thread.id, live);
     }
     return live;
@@ -530,11 +555,17 @@ export class CoordinatorService implements CoordinatorModel {
     return true;
   }
 
-  private forget(live: Live, hosted: HostedSession): void {
-    if (live.hosted !== hosted) return;
+  /** Drop `live`'s session: its binding is revoked, and the next session gets a new key. */
+  private release(live: Live): void {
     if (live.binding) live.binding.revoked = true;
     live.hosted = undefined;
     live.binding = undefined;
+    live.sessionKey = newId("sess", this.clock.now());
+  }
+
+  private forget(live: Live, hosted: HostedSession): void {
+    if (live.hosted !== hosted) return;
+    this.release(live);
     void hosted.close();
   }
 
@@ -542,17 +573,17 @@ export class CoordinatorService implements CoordinatorModel {
     if (live.idle) clearTimeout(live.idle);
     const hosted = live.hosted;
     if (!hosted) return false;
-    if (live.binding) live.binding.revoked = true;
-    live.hosted = undefined;
-    live.binding = undefined;
+    this.release(live);
     await hosted.close();
     return true;
   }
 
-  private async closeAll(why: string): Promise<{ sessions: number; turns: number }> {
+  /** End the turns and close the sessions of `owner`'s threads, or of every thread when no owner is named. */
+  private async closeAll(why: string, owner?: string): Promise<{ sessions: number; turns: number }> {
     let sessions = 0;
     let turns = 0;
     for (const live of [...this.live.values()]) {
+      if (owner !== undefined && live.owner !== owner) continue;
       await live.opening?.catch(() => undefined);
       if (await this.endTurn(live, why)) turns++;
       if (await this.closeSession(live)) sessions++;
@@ -563,7 +594,15 @@ export class CoordinatorService implements CoordinatorModel {
   // ------------------------------------------------------------------------------- journal
 
   private async owned(threadId: string, actor: MutationActor): Promise<CoordinatorThread> {
-    const thread = (await this.options.journal.state(threadId)).thread;
+    let thread: CoordinatorThread | undefined;
+    try {
+      thread = (await this.options.journal.state(threadId)).thread;
+    } catch (error) {
+      // A journal that cannot be read as this thread (another thread's copy, a line that is not an
+      // event) is, to the caller, not their thread.
+      if (error instanceof OrreryError && error.code === "COORDINATOR_INVALID") throw notFound(threadId);
+      throw error;
+    }
     if (!thread || thread.owner !== actor.principalId) throw notFound(threadId);
     return thread;
   }

@@ -2,7 +2,7 @@
  * Tool-only sessions (#1881): which routes can open an agent with no tools of its own, and the
  * refusal for those that cannot.
  *
- * The coordinator's host session (ADR 0013) must have no command, edit, read, search or network
+ * The coordinator's host session (ADR 0014) must have no command, edit, read, search or network
  * of the agent's own: every tool its model has must be one Orrery serves it. That is a property of
  * the route, not of a policy. A deny-all permission policy decides only the calls a route lets
  * Orrery see (an ACP agent runs many of its tools without asking, and a hook covers what it

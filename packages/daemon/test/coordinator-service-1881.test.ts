@@ -337,6 +337,40 @@ describe("coordinator service", () => {
     expect((await s.thread(threadId)).turns[0]).toMatchObject({ id: turnId, status: "cancelled" });
   });
 
+  it("stops only the caller's own sessions and turns, and counts only those", async () => {
+    const s = await setup({ script: { turns: [[{ say: "thinking" }, { hang: true }]] } });
+    const threadId = await s.openThread();
+    const sent = await s.call(s.tokens.owner, "coordinator.send", { threadId, text: "wait" });
+    const turnId = sent.result!.turnId as string;
+    await vi.waitFor(() => expect(s.records[0]?.prompts.length).toBe(1));
+    // Another principal with a thread of their own stops nothing of the owner's, and hears no count of it.
+    expect((await s.call(s.tokens.other, "coordinator.threads.open", {})).ok).toBe(true);
+    expect(await s.call(s.tokens.other, "coordinator.stop")).toMatchObject({
+      ok: true,
+      result: { sessionsClosed: 0, turnsCancelled: 0, mandatesEnded: 0 },
+    });
+    expect((await s.thread(threadId)).runningTurn).toBe(turnId);
+    // The owner's own stop ends them.
+    expect(await s.call(s.tokens.owner, "coordinator.stop")).toMatchObject({
+      ok: true,
+      result: { sessionsClosed: 1, turnsCancelled: 1 },
+    });
+    expect((await s.thread(threadId)).turns[0]).toMatchObject({ id: turnId, status: "cancelled" });
+  });
+
+  it("journals the agent's writes under the session its turn was started for", async () => {
+    const s = await setup({ script: { turns: [[{ call: "list_runs" }, { say: "done" }]] } });
+    const threadId = await s.openThread();
+    await s.turn(threadId);
+    const events = await s.journal.read(threadId);
+    const started = events.find((e) => e.type === "turn.started")!;
+    const session = (started.payload as { sessionId: string }).sessionId;
+    expect(session).toMatch(/^sess_/);
+    const agentEvents = events.filter((e) => e.origin.kind === "agent");
+    expect(agentEvents.map((e) => e.type)).toEqual(["tool.called", "message.agent"]);
+    for (const e of agentEvents) expect(e.origin).toMatchObject({ kind: "agent", sessionId: session });
+  });
+
   it("a fresh session is primed from the journal; a loaded one is not", async () => {
     for (const loads of [false, true]) {
       const s = await setup({ script: { turns: [[{ say: "first" }], [{ say: "second" }]], loads } });

@@ -358,7 +358,7 @@ export const OrreryConfigSchema = z
       })
       .optional(),
     /**
-     * The coordinator agent (#1881; incubating flag `coordinator`, ADR 0013): read only with the
+     * The coordinator agent (#1881; incubating flag `coordinator`, ADR 0014): read only with the
      * flag on. Like every setting outside `RELOADABLE_CONFIG_FIELDS`, an edit applies when the
      * daemon restarts.
      */

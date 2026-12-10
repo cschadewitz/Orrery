@@ -6,7 +6,8 @@
   narrowed to runs, artifacts, workflows, plans and agents; each call and result is journaled as
   digests and ids. Output streams as `coordinator.update`. A session idle for
   `coordinator.idleCloseMinutes` closes; the next turn resumes it or primes a fresh one from the
-  journal, and a turn cut off by a restart is marked interrupted. A new `coordinator:` config
+  journal, and a turn cut off by a restart is marked interrupted. `coordinator.stop` ends only the
+  caller's own sessions and turns. A new `coordinator:` config
   section (`agent`, `maxLiveSessions`, `idleCloseMinutes`, `approvals`) applies on restart. An
   agent is accepted only on a route that takes its own tools away; none of the routes Orrery
   ships does yet, so each refuses with the reason, and the coordinator runs today only with an

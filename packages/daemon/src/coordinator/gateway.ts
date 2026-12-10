@@ -1,5 +1,5 @@
 /**
- * The coordinator's tool gateway (#1881; incubating flag `coordinator`, ADR 0013): the one function
+ * The coordinator's tool gateway (#1881; incubating flag `coordinator`, ADR 0014): the one function
  * every tool call of the coordinator's session reaches, whatever transport carried it.
  *
  * Tools come from the shared operator registry (`OPERATOR_TOOLS`, `@orrery/protocol`). This phase

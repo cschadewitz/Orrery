@@ -115,11 +115,11 @@ it("recovery answers a call left unanswered as interrupted, then the turn", asyn
   await journal.append(threadId, {
     type: "turn.started",
     origin: { kind: "daemon" },
-    payload: { turnId: "turn_1", cause: "message" },
+    payload: { turnId: "turn_1", cause: "message", sessionId: "sess_1" },
   });
   await journal.append(threadId, {
     type: "tool.called",
-    origin: { kind: "agent" },
+    origin: { kind: "agent", sessionId: "sess_1" },
     payload: { turnId: "turn_1", callId: "call_1", tool: "list_runs", argsDigest: `sha256:${"0".repeat(64)}` },
   });
   const s = service(journal);
