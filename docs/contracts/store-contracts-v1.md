@@ -21,7 +21,7 @@ There are two independent version numbers, and neither implies the other:
 | **Contract version**, one per seam | `STORE_CONTRACT_VERSIONS` | A documented guarantee below is weakened or changed. Adding an optional capability does not bump it. |
 | **Store format epoch** | `store-format.json`, `STORE_FORMAT_EPOCH` | The bytes on disk change shape. Governed by #566 and #897. |
 
-All eight seams are at contract version **1**. A backend's
+All nine seams are at contract version **1**. A backend's
 `StoreCapabilityMatrix` states the contract versions it meets and every optional
 capability as `true` or `false`; `Stores.capabilities` carries it.
 
@@ -37,8 +37,9 @@ capability as `true` or `false`; `Stores.capabilities` carries it.
 | Journal | The plan's append-only log (`plans/<planId>.jsonl`). | Plan read models. The plan/dependency/risk/decision collections are documents of their own, authoritative for current state. |
 | Workflow version | The first snapshot written for `(id, version)`. | `versions()` is a directory listing. |
 | Memory journal | Each journal's append-only log (`memory/<journalId>.jsonl`, on every durable backend). | The current entries (`state()`): the journal folded by `reduceMemory`. |
+| Mailbox journal | Each scope's append-only log (`peers/<scopeId>.jsonl`, on every durable backend). | Participants, messages, deliveries and held idempotency keys (`state()`): the journal folded by `applyPeerEvent`. Presence and queue figures are computed on read. |
 
-## The eight seams
+## The nine seams
 
 Each seam lists identity, ordering, durability, retention and errors. "Durable"
 means the file backend has synced the bytes before the call resolves; the memory
@@ -155,6 +156,39 @@ backend makes no durability promise (`durable: false`).
   caller must keep secrets out of them, and must enforce that before it enables writes.
 - **Errors:** an unknown journal reads as empty.
 
+### 9. Mailbox journal (`MailboxJournal`, incubating flag `peer-collaboration`)
+
+Peer mailboxes (#375, ADR 0013). One log per collaboration scope holds its participants and
+messages together, so one lock orders registration, admission, quota counts and fencing.
+
+- **Base:** it wraps the shared durable inbox (`durable-inbox.ts`, #450), never a second inbox.
+  Each journal event is one inbox item whose body is the event and whose key is `seq:<n>`; the
+  inbox's gap-free item order is the journal's `seq`.
+- **Identity:** `(scopeId, seq)`. A scope id is `psc_` and 26 Crockford base32 characters; the
+  file is named by its lower-case spelling, which names the same scope.
+- **Validity:** `append(scopeId, decide, { limits, guard })` folds the journal, calls `decide`
+  with the state at the `seq` the write will take, checks the event it returns with
+  `applyPeerEvent` (the structural rules always, the admission rules when `limits` is given),
+  and writes it only if the log has not moved since (`expectedSeq`). Another writer taking that
+  `seq` first makes the append fold and decide again; `decide` must have no side effects. An
+  event that does not apply is refused with its peer code and writes nothing, so a stored
+  journal always replays. Appends from one handle to one scope run one at a time.
+- **Guard:** `guard` runs under the log's lock with the event built and nothing written: the place
+  to check that the writer still holds the run's lease. A throw refuses the write.
+- **Durability:** an acknowledged append is synced (file and directories) before `append`
+  resolves, by the inbox's `appendDurableUnique`. Reads take no lock and see committed lines only;
+  a torn last line is ignored until the next append settles it; a log that does not replay fails
+  every read.
+- **Ordering, retention:** `seq` is gap-free from 0. Nothing is pruned in v1; the scope's
+  lifetime message cap bounds the log. A record is at most 64 KiB (the inbox's bound); a larger
+  event is refused as `PEER_LIMIT` (`maxBodyBytes`).
+- **Files on every durable backend:** `peers/<scopeId>.jsonl` beside the file store and beside the
+  SQLite database alike: no table, migration or format epoch.
+- **Capability `mailbox.durable`:** true for file and SQLite, false for memory.
+  `requireDurableMailbox(stores)` refuses collaboration with `PEER_UNAVAILABLE` on a store
+  without it; only tests pass `allowMemory`.
+- **Errors:** an unknown scope reads as empty.
+
 ## Capability matrix
 
 | Capability | memory | file | sqlite |
@@ -169,6 +203,7 @@ backend makes no durability promise (`durable: false`).
 | `event.observation` | yes | yes | yes |
 | `artifact.verifiedContent` | no | yes | yes |
 | `artifact.orphanInventory` | no | yes | yes |
+| `mailbox.durable` | no | yes | yes |
 
 ### SQLite backend (#339)
 
@@ -205,7 +240,7 @@ format epoch that goes with that, wait for the format carry-over gates (#897,
 
 ## Adding a backend
 
-1. Implement the eight interfaces, `VersionedDocumentStore` for collections when
+1. Implement the nine interfaces, `VersionedDocumentStore` for collections when
    you can, and `Stores.unitOfWork` only if writes across metadata collections
    really commit together.
 2. Declare a `StoreCapabilityMatrix` that states only what you guarantee.
