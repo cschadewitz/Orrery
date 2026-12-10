@@ -1087,6 +1087,28 @@ describe("Release (sync main) on a rerun", () => {
     expect(calls()).toContain("deletes the 1 changelog.d/ fragments it released");
   });
 
+  it("finds the release commit behind a fix-forward tag even with a large changelog (#1997)", () => {
+    // Large enough that a reader stopping at the first match would leave Git writing into a closed pipe.
+    const filler = Array.from({ length: 40000 }, (_, i) => `- older entry ${i}`).join("\n");
+    git(origin, "checkout", "-q", "release/0.7");
+    git(origin, "reset", "-q", "--hard", "main");
+    writeFileSync(
+      join(origin, "CHANGELOG.md"),
+      header + section("0.7.1", "no crash") + "\n" + section("0.7.0", "first") + filler + "\n",
+    );
+    rmSync(join(origin, "changelog.d", "12-crash.fixed.md"));
+    const release = commitAll(origin, "release 0.7.1 with a long history");
+    writeFileSync(join(origin, "README.md"), "fix forward\n");
+    sha = commitAll(origin, "fix forward on the line");
+    git(origin, "checkout", "-q", "main");
+    writeFileSync(join(origin, "CHANGELOG.md"), header + section("0.7.0", "first") + filler + "\n");
+    commitAll(origin, "main has the long history too");
+    git(clone, "fetch", "-q", "--force", "origin", "release/0.7");
+    run();
+    expect(git(origin, "ls-tree", "--name-only", branchHead(), "changelog.d/")).toBe("");
+    expect(calls()).toContain(`release commit \`${release}\``);
+  });
+
   it("says it deleted none when the release consumed none, as a candidate's (#1997)", () => {
     git(origin, "checkout", "-q", "release/0.7");
     git(origin, "reset", "-q", "--hard", `${sha}^`);
