@@ -4,11 +4,16 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { derivedPeerIdempotencyKey, peerRunScopeId, type PeerCaller, type PeerRegistration } from "@orrery/core";
+import {
+  PeersMessagesGetResultSchema,
+  PeersMessagesListResultSchema,
+  PeersParticipantsListResultSchema,
+} from "@orrery/protocol";
 import { ReadModel, startDaemon } from "@orrery/daemon";
 import { FakePeerService } from "@orrery/testing";
 import { CredentialStore, OwnershipStore, orchestratorResolver } from "../../daemon/src/auth/index.js";
 import { emptyFixture } from "../../daemon/test/fixture.js";
-import { peersCommand } from "../src/commands/peers.js";
+import { messageDetail, messageLine, participantLine, peersCommand } from "../src/commands/peers.js";
 import type { CommandContext } from "../src/commands/index.js";
 
 const workspace = { hostId: "local", cwd: "/work/peers", repo: "peers", branch: "main" };
@@ -128,6 +133,65 @@ describe("orrery peers", () => {
     const asJson = context(["list", "run-root"], { json: true });
     await peersCommand(asJson.ctx, url);
     expect(JSON.parse(asJson.out.join("\n")).participants).toHaveLength(2);
+  });
+
+  it("writes terminal controls in agent-written text as visible escapes, and leaves JSON as is", async () => {
+    const { url, service, join } = await daemon();
+    const api = await join("api");
+    const web = await join("web");
+    // Synthetic hostile text: an ANSI clear-screen, a C1 CSI, a carriage return, a bell, and a
+    // right-to-left override that would reorder the line.
+    const hostile = "a\u001b[2Jb\u009bc\rd\u0007e\u202ef\u2066g";
+    const body = `first ${hostile}\nsecond\tline`;
+    const sent = await service.send(api, {
+      to: [web.participantId],
+      body,
+      idempotencyKey: derivedPeerIdempotencyKey(api.participantId, 1, "c1"),
+    });
+
+    const show = context(["show", sent.messageId], { run: "run-root" });
+    expect(await peersCommand(show.ctx, url)).toBe(0);
+    expect(show.out).toContain("    first a\\u001b[2Jb\\u009bc\\u000dd\\u0007e\\u202ef\\u2066g");
+    expect(show.out).toContain("    second\\u0009line");
+
+    // Every free-text field an agent or another daemon writes, through every human formatter
+    // (closed sets such as close reasons are refused by the schema before they are shown).
+    const json = (flags: CommandContext["flags"], ...positionals: string[]) => {
+      const run = context(positionals, { ...flags, json: true });
+      return peersCommand(run.ctx, url).then(() => JSON.parse(run.out.join("\n")) as unknown);
+    };
+    const { participants } = PeersParticipantsListResultSchema.parse(await json({}, "list", "run-root"));
+    const { messages } = PeersMessagesListResultSchema.parse(await json({}, "messages", "run-root"));
+    const message = PeersMessagesGetResultSchema.parse({
+      message: await json({ run: "run-root" }, "show", sent.messageId),
+    });
+    // JSON keeps the body exactly as sent: escaping is for the terminal only.
+    expect(message.message.body).toBe(body);
+
+    const participant = {
+      ...participants[0]!,
+      label: `lab${hostile}`,
+      role: `role${hostile}`,
+      nodeId: `node${hostile}`,
+      branchKey: `branch${hostile}`,
+      bridgedFrom: { workspaceId: `ws${hostile}` },
+    };
+    const name = () => `name${hostile}`;
+    const summary = messages[0]!;
+    const detail = {
+      ...message.message,
+      group: `group${hostile}`,
+      artifactRefs: [{ artifactId: `art${hostile}`, runId: `run${hostile}` }],
+    };
+    const lines = [
+      participantLine(participant),
+      ...messageLine(summary, name).split("\n"),
+      ...messageDetail(detail, name),
+    ];
+    // eslint-disable-next-line no-control-regex -- matching control characters is the point here
+    const raw = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
+    for (const line of lines) expect(line).not.toMatch(raw);
+    expect(lines[0]).toContain("laba\\u001b[2Jb");
   });
 
   it("filters by state, pages with a cursor, and refuses an unknown state", async () => {
