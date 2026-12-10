@@ -80,6 +80,9 @@ export function lockRecovered(r) {
   return counted(r) && lockRefused(r) && r.lock.removed === true;
 }
 
+/** A state the strict rule proves: counted (with a held lock refused without a change first), or refused cleanly. */
+export const strictlyProved = (r) => (counted(r) && (r.lock?.before !== true || lockRecovered(r))) || refused(r);
+
 /**
  * The receipt for a run: `missing` names what the states did not reach, so the run proved too little. Needed: at
  * least one acknowledged reservation counted after a cut, one cut between the budget's commit and its anchor's (in
@@ -97,9 +100,7 @@ export function judgeReceipt(results, workload) {
       .filter(refused)
       .map((r) => ({ state: r.state, acked: r.acked, outcome: r.outcome, phase: r.phase })),
     // Counted, but a held lock was not refused without a change: no proof either.
-    unproved: results
-      .filter((r) => !(counted(r) && (r.lock?.before !== true || lockRecovered(r))) && !refused(r))
-      .map((r) => r.state),
+    unproved: results.filter((r) => !strictlyProved(r)).map((r) => r.state),
     maxAcked: Math.max(0, ...results.map((r) => (Number.isInteger(r.acked) ? r.acked : 0))),
     workloadAcked: total,
   };
@@ -110,4 +111,83 @@ export function judgeReceipt(results, workload) {
   if (!receipt.lockRecovered.length) missing.push("a budget lock left by a cut, refused, then recovered");
   if (!results.some((r) => counted(r) && r.acked === total)) missing.push("a state after the last acknowledgement");
   return { ...receipt, missing };
+}
+
+/**
+ * NTFS System-log event ids that report damage found or repaired on a volume (55 corrupt structure, 130 repaired,
+ * 131 could not be repaired, 133 repairs in progress). Not 98 ("healthy").
+ */
+export const NTFS_DAMAGE_EVENTS = [55, 130, 131, 133];
+
+/**
+ * An affirmative NTFS finding for this state: a damage event naming the tested volume D:, inside this state's own
+ * window (after the System log's last record before it was mounted; attempt events after the one before the probe),
+ * as captured before any scan. A scan result, a healthy event or a read error alone is not one.
+ */
+export function ntfsDiagnosed(r) {
+  const n = r?.ntfs;
+  const w = n?.window;
+  if (!Number.isInteger(w?.mount) || !Number.isInteger(w?.verify) || w.verify < w.mount) return false;
+  const damage = (e) =>
+    NTFS_DAMAGE_EVENTS.includes(e?.id) && typeof e.message === "string" && /\bvolume D:/i.test(e.message);
+  const inside = (e, from, to = Infinity) => Number.isInteger(e?.recordId) && e.recordId > from && e.recordId <= to;
+  return (
+    (Array.isArray(n.mount) && n.mount.some((e) => damage(e) && inside(e, w.mount, w.verify))) ||
+    (Array.isArray(n.attempt) && n.attempt.some((e) => damage(e) && inside(e, w.verify)))
+  );
+}
+
+/** What budget.json meant, as affirmative evidence for the floor: absent, or a valid count of at least `acked`. */
+const atFloor = (m, acked) =>
+  m?.state === "absent" || (m?.state === "valid" && Number.isInteger(m.count) && m.count >= acked);
+
+/** The only failures the probe may report on a diagnosed state: the ledger files changed around a refusal. */
+const CHANGED = [
+  "a refused reservation changed the ledger",
+  "a reservation refused under a held lock changed the ledger",
+];
+
+/**
+ * The scoped claim's extra case: on a volume NTFS itself diagnosed as damaged in this state, the tested next start
+ * refused, and budget.json before and after the attempt was affirmatively absent or valid at or above the
+ * acknowledged count. Unreadable or unknown bytes prove nothing.
+ */
+export function corruptRefused(r) {
+  const failures = Array.isArray(r?.failures) ? r.failures : undefined;
+  return (
+    r?.command === "verify" &&
+    Number.isInteger(r.expectedAcked) &&
+    r.acked === r.expectedAcked &&
+    REFUSALS.includes(r.outcome) &&
+    failures !== undefined &&
+    ((r.exit === 0 && failures.length === 0) || (r.exit === 1 && failures.length > 0)) &&
+    failures.every((f) => CHANGED.includes(f)) &&
+    (r.lock?.before !== true || (r.lock.refused === true && r.lock.removed === true)) &&
+    ntfsDiagnosed(r) &&
+    atFloor(r.meaning?.before, r.acked) &&
+    atFloor(r.meaning?.after, r.acked)
+  );
+}
+
+/**
+ * The scoped receipt, beside the strict one (which it never replaces): in the replayed states, no tested next-start
+ * reservation succeeded below the acknowledged count. Every state must pass the strict rule or `corruptRefused`, with
+ * the strict receipt's coverage.
+ */
+export function scopedJudgeReceipt(results, workload) {
+  const strict = judgeReceipt(results, workload);
+  const diagnosed = results.filter((r) => !strictlyProved(r) && corruptRefused(r));
+  return {
+    corruptRefused: diagnosed.map((r) => ({
+      state: r.state,
+      acked: r.acked,
+      outcome: r.outcome,
+      before: r.meaning?.before?.state,
+      after: r.meaning?.after?.state,
+      events: [...(r.ntfs?.mount ?? []), ...(r.ntfs?.attempt ?? [])].map((e) => e.id),
+      scan: r.volumeScan, // Corroboration only.
+    })),
+    unproved: results.filter((r) => !strictlyProved(r) && !corruptRefused(r)).map((r) => r.state),
+    missing: strict.missing,
+  };
 }

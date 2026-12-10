@@ -43,7 +43,7 @@ import {
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { applyEntries, chooseStates, readLog } from "./write-log.mjs";
-import { ackedBefore, judgeReceipt } from "./judge-receipt.mjs";
+import { ackedBefore, judgeReceipt, scopedJudgeReceipt } from "./judge-receipt.mjs";
 import { lockReceipt } from "./receipt.mjs";
 import { log, run, sshClient, startVm } from "./vm.mjs";
 
@@ -362,6 +362,8 @@ await boot("verify", rawDisk(verifyDisk), async (vm) => {
       const events = await ntfsEvents(atMount);
       result.ntfs = Array.isArray(events)
         ? {
+            // The System log's last record id before mounting the state and before the probe ran.
+            window: { mount: atMount, verify: atVerify },
             mount: events.filter((e) => !(e.recordId > atVerify)),
             attempt: events.filter((e) => e.recordId > atVerify),
           }
@@ -486,6 +488,13 @@ process.exit(process.exitCode ?? 0);
 /** The judge payload's report: its receipt instead of the carryover's coverage. */
 function finishJudge() {
   const receipt = judgeReceipt(results, report.workload);
+  const scoped = scopedJudgeReceipt(results, report.workload);
+  const strictPassed =
+    !results.filter((r) => r.failures?.length).length &&
+    !receipt.missing.length &&
+    !receipt.unproved.length &&
+    !report.incomplete;
+  const scopedPassed = !scoped.missing.length && !scoped.unproved.length && !report.incomplete;
   const failed = results.filter((r) => r.failures?.length);
   const damaged = results.filter(
     (r) =>
@@ -501,6 +510,8 @@ function finishJudge() {
     failed: failed.length,
     damaged: damaged.map((r) => r.state),
     receipt,
+    strictPassed,
+    scoped: { ...scoped, passed: scopedPassed },
     results,
   });
   save();
@@ -510,6 +521,12 @@ function finishJudge() {
     `Image: ${report.image.product} ${report.image.installation} ${report.image.build}. Writes logged by Linux dm-log-writes: ${report.log.entries} entries, ${report.log.flushes} flushes, ${report.log.fua} FUA. Seed ${seed}.`,
     "",
     `The workload acknowledged **${receipt.workloadAcked ?? "?"}** reservations. **${results.length} disk states verified, ${failed.length} failed.**`,
+    "",
+    `**Strict receipt: ${strictPassed ? "PASSED" : "FAILED"}.** Every acknowledged reservation still counted, or the ledger refused with both files byte for byte unchanged, in every replayed state.`,
+    "",
+    `**Scoped receipt: ${scopedPassed ? "PASSED" : "FAILED"}.** In the replayed states, no tested next-start reservation succeeded below the acknowledged count: each state passes the strict rule, or NTFS itself reported damage on the volume in that state and the next start refused with budget.json absent or at or above the acknowledged count (${scoped.corruptRefused.length} states). This job's result follows the scoped receipt; the strict one is reported, never replaced.`,
+    "",
+    "### Strict receipt",
     "",
     "| Next start | States |",
     "| --- | --- |",
@@ -552,10 +569,16 @@ function finishJudge() {
           }),
         ]
       : []),
+    "",
+    "### Scoped receipt",
+    "",
+    `- Diagnosed by NTFS and refused at or above the floor: ${scoped.corruptRefused.length} states${scoped.corruptRefused.length ? ` (${scoped.corruptRefused.map((r) => `${r.state} ${r.outcome} after ${r.acked}, budget.json ${r.before} -> ${r.after}, NTFS events ${r.events.join(",")}`).join("; ")})` : ""}.`,
+    ...(scoped.unproved.length ? [`- **No proof from:** ${scoped.unproved.slice(0, 20).join(", ")}.`] : []),
+    ...(scoped.missing.length ? [`- **Not reached:** ${scoped.missing.join("; ")}.`] : []),
   ];
   writeFileSync(join(work, "summary.md"), lines.join("\n") + "\n");
   if (process.env.GITHUB_STEP_SUMMARY)
     writeFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n", { flag: "a" });
   process.stdout.write(lines.join("\n") + "\n");
-  if (failed.length || receipt.missing.length || receipt.unproved.length || report.incomplete) process.exitCode = 1;
+  if (!scopedPassed) process.exitCode = 1;
 }

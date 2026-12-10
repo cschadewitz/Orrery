@@ -56,6 +56,46 @@ const options = (expected: Expected, now: number) => ({
 });
 
 /**
+ * What `budget.json` means for today's count of the key, explicitly: `absent` (ENOENT on the known path),
+ * `unreadable` (any other read error), `unknown` (bytes that are not a budget file as the ledger writes it, or a day
+ * after today), or `valid` with today's count. Only `valid` carries a number; nothing else is read as one.
+ */
+type Meaning =
+  | { state: "absent" }
+  | { state: "unreadable"; code: string }
+  | { state: "unknown" }
+  | { state: "valid"; day: string; sequence: number; count: number };
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const FILE_KEYS = ["version", "budgetId", "sequence", "day", "counts", "initializedDay"];
+function meaningOf(read: { text?: string; error?: string }): Meaning {
+  if (read.error !== undefined)
+    return read.error === "ENOENT" ? { state: "absent" } : { state: "unreadable", code: read.error };
+  let v: unknown;
+  try {
+    v = JSON.parse(read.text!);
+  } catch {
+    return { state: "unknown" };
+  }
+  // The same shape the ledger's own reader accepts (packages/agents/src/review-judge/judge-budget.ts, version 3).
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return { state: "unknown" };
+  const f = v as Record<string, unknown>;
+  if (Object.keys(f).length !== FILE_KEYS.length || !FILE_KEYS.every((k) => Object.hasOwn(f, k)))
+    return { state: "unknown" };
+  if (f.version !== 3 || typeof f.budgetId !== "string" || !/^[0-9a-f-]{36}$/.test(f.budgetId))
+    return { state: "unknown" };
+  if (!Number.isSafeInteger(f.sequence) || (f.sequence as number) < 0) return { state: "unknown" };
+  if (typeof f.day !== "string" || !DAY.test(f.day) || f.day > DAY2_TEXT) return { state: "unknown" };
+  if (typeof f.initializedDay !== "string" || !DAY.test(f.initializedDay) || f.initializedDay > f.day)
+    return { state: "unknown" };
+  const counts = f.counts;
+  if (counts === null || typeof counts !== "object" || Array.isArray(counts)) return { state: "unknown" };
+  const values = Object.values(counts as Record<string, unknown>);
+  if (!values.every((n) => Number.isSafeInteger(n) && (n as number) >= 0)) return { state: "unknown" };
+  const today = f.day === DAY2_TEXT ? ((counts as Record<string, number>)[KEY] ?? 0) : 0;
+  return { state: "valid", day: f.day, sequence: f.sequence as number, count: today };
+}
+
+/**
  * What the ledger files say, read raw: the budget's sequence and today's count for the key, the anchor's sequence,
  * and each file's evidence (`sha256:<hex>` of its bytes, or `error:<code>` when it cannot be read) to compare before
  * and after a step.
@@ -94,6 +134,7 @@ function files(expected: Expected) {
   });
   return {
     evidence: { budget: budgetRead.evidence, anchor: anchorRead.evidence },
+    meaning: meaningOf(budgetRead),
     budget:
       budget === undefined
         ? (budgetRead.error ?? "missing")
@@ -205,8 +246,9 @@ if (command === "prepare") {
   const session = await existingJudgeBudget(options(expected, DAY2));
   const reserved = session.status === "durable" && (await session.budget.reserve(KEY, BIG));
   const after = files(expected);
-  const recordedBefore = typeof before.budget === "object" ? Number(before.budget.count) : undefined;
-  const recordedAfter = typeof after.budget === "object" ? Number(after.budget.count) : undefined;
+  // Only a valid budget file's count is a number; absent, unreadable or unknown bytes are none.
+  const recordedBefore = before.meaning.state === "valid" ? before.meaning.count : undefined;
+  const recordedAfter = after.meaning.state === "valid" ? after.meaning.count : undefined;
   let outcome: string;
   if (reserved) {
     outcome = "counted";
@@ -238,6 +280,8 @@ if (command === "prepare") {
         : "unreadable",
     // Both ledger files before the session check and reservation (after any lock cleanup) and after them.
     ledger: { before: start.evidence, after: after.evidence },
+    // What budget.json meant before the attempt (after any lock cleanup) and after it.
+    meaning: { before: start.meaning, after: after.meaning },
     files: { before, after },
     failures,
   });

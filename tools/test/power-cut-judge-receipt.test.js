@@ -1,6 +1,15 @@
 /** The judge budget payload's receipt (#701, tools/power-cut/judge-receipt.mjs): only positive evidence counts. */
 import { expect, it } from "vitest";
-import { ackedBefore, counted, judgeReceipt, lockRecovered, refused } from "../power-cut/judge-receipt.mjs";
+import {
+  ackedBefore,
+  corruptRefused,
+  counted,
+  judgeReceipt,
+  lockRecovered,
+  ntfsDiagnosed,
+  refused,
+  scopedJudgeReceipt,
+} from "../power-cut/judge-receipt.mjs";
 
 const A = `sha256:${"a".repeat(64)}`;
 const B = `sha256:${"b".repeat(64)}`;
@@ -148,4 +157,94 @@ it("names what a run did not reach, and nothing when it reached everything", () 
     acked: 3,
   });
   expect(noLockEvidence.unproved).toEqual(["y"]);
+});
+
+const repaired = (recordId) => ({
+  recordId,
+  id: 130,
+  level: "Warning",
+  message: "The file system structure on volume D: has now been repaired.",
+});
+const damagedState = {
+  command: "verify",
+  state: "torn@323..327:325h",
+  exit: 1,
+  failures: ["a refused reservation changed the ledger"],
+  expectedAcked: 13,
+  acked: 13,
+  outcome: "refused-not-ready",
+  lock: { before: false },
+  meaning: { before: { state: "absent" }, after: { state: "absent" } },
+  ntfs: { window: { mount: 1000, verify: 1080 }, mount: [], attempt: [repaired(1084)] },
+  volumeScan: "ScanErrorsFoundAndFixedOnline",
+};
+
+it("takes only an NTFS damage event on volume D:, inside the state's own window, as a diagnosis", () => {
+  expect(ntfsDiagnosed(damagedState)).toBe(true);
+  const at = (ntfs) => ntfsDiagnosed({ ...damagedState, ntfs: { ...damagedState.ntfs, ...ntfs } });
+  expect(at({ mount: [repaired(1050)], attempt: [] })).toBe(true); // while mounting
+  for (const ntfs of [
+    { attempt: [{ ...repaired(1084), message: "The file system structure on volume C: has now been repaired." }] }, // wrong volume
+    { attempt: [repaired(999)] }, // before the state was mounted
+    { mount: [repaired(1090)], attempt: [] }, // a mount event after the probe started
+    { attempt: [{ ...repaired(1084), id: 98, message: "Volume D: (\\Device\\HarddiskVolume3) is healthy." }] }, // healthy
+    { attempt: [] },
+    { attempt: [{ ...repaired(1084), recordId: undefined }] },
+    { window: { mount: 1000 } }, // no record id before the probe
+    { window: undefined },
+  ])
+    expect(at(ntfs)).toBe(false);
+  // A scan alone, whatever it says, is not a diagnosis.
+  for (const volumeScan of ["ScanErrorsFoundAndFixedOnline", "Unknown", "", undefined])
+    expect(ntfsDiagnosed({ ...damagedState, volumeScan, ntfs: { ...damagedState.ntfs, attempt: [] } })).toBe(false);
+  expect(ntfsDiagnosed({ ...damagedState, ntfs: { error: "no record id before the attempt" } })).toBe(false);
+});
+
+it("counts a diagnosed state for the scoped claim only from affirmative evidence at or above the floor", () => {
+  expect(corruptRefused(damagedState)).toBe(true);
+  const valid = (count) => ({ state: "valid", day: "2026-11-23", sequence: 13, count });
+  const meaning = (before, after = before) => ({ ...damagedState, meaning: { before, after } });
+  expect(corruptRefused(meaning(valid(13), { state: "absent" }))).toBe(true); // repaired away afterwards
+  expect(corruptRefused(meaning(valid(14)))).toBe(true);
+  for (const control of [
+    meaning(valid(12)), // a readable, valid count below the acknowledgements
+    meaning({ state: "absent" }, valid(12)),
+    meaning({ state: "unreadable", code: "UNKNOWN" }), // indeterminate
+    meaning({ state: "absent" }, { state: "unreadable", code: "EIO" }),
+    meaning({ state: "unknown" }), // bytes with no ledger meaning
+    meaning({ state: "valid", count: undefined }),
+    meaning(undefined),
+    { ...damagedState, ntfs: { ...damagedState.ntfs, attempt: [] } }, // no diagnosis
+    { ...damagedState, outcome: "counted" }, // a success must meet the full counted rule instead
+    { ...damagedState, outcome: "refused-platform" },
+    { ...damagedState, acked: 12 },
+    { ...damagedState, failures: ["a lock left by the cut was taken over"] },
+    { ...damagedState, failures: [] }, // exit 1 with nothing said
+    { ...damagedState, failures: undefined },
+    { ...damagedState, lock: { before: true, refused: false, removed: true } },
+  ])
+    expect(corruptRefused(control)).toBe(false);
+});
+
+it("keeps the strict receipt and lists diagnosed states apart in the scoped one", () => {
+  const results = [
+    { ...ok, state: "flush@1", expectedAcked: 0, acked: 0, recordedBefore: 0, recordedAfter: 1 },
+    { ...ok, state: "flush@20", phase: "budget-ahead-of-anchor" },
+    {
+      ...ok,
+      state: "cut@20..25:1",
+      lock: { before: true, refused: true, removed: true, evidence: ledger({ budget: A, anchor: B }) },
+    },
+    { ...ok, state: "end", expectedAcked: 24, acked: 24, recordedBefore: 24, recordedAfter: 25 },
+    damagedState,
+    { ...damagedState, meaning: { before: { state: "unreadable", code: "UNKNOWN" }, after: { state: "absent" } } },
+  ];
+  const strict = judgeReceipt(results, { acked: 24 });
+  expect(strict.unproved).toEqual([damagedState.state, damagedState.state]); // the strict receipt is unchanged
+  const scoped = scopedJudgeReceipt(results, { acked: 24 });
+  expect(scoped.corruptRefused).toHaveLength(1);
+  expect(scoped.corruptRefused[0]).toMatchObject({ acked: 13, before: "absent", after: "absent", events: [130] });
+  expect(scoped.unproved).toEqual([damagedState.state]); // the indeterminate one still proves nothing
+  expect(scoped.missing).toEqual([]);
+  expect(scopedJudgeReceipt([damagedState], { acked: 24 }).missing).toContain("a state after the last acknowledgement");
 });

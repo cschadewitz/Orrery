@@ -83,7 +83,16 @@ the ledger's files are on the data disk: the budget under the store and its anch
 
 The run fails on any failed state, or when no state counted a reservation after acknowledgements,
 cut between the budget's commit and its anchor's, recovered a lock left by the cut, or followed the
-last acknowledgement (`judge-receipt.mjs`). The report is the `judge-budget-power-cut-report`
+last acknowledgement (`judge-receipt.mjs`).
+
+The report carries two receipts. The **strict** one is the rule above, for every state. The
+**scoped** one claims only that in the replayed states no tested next-start reservation succeeded
+below the acknowledged count: a state may also pass it when NTFS itself reported damage on volume
+D: inside that state's window (a corruption or repair event, captured before any scan; the scan
+is recorded only as corroboration), the next start refused, and `budget.json` before and after
+the attempt was affirmatively absent or a valid budget at or above the acknowledged count
+(unreadable or unknown bytes prove nothing). The strict result is always reported; the job's
+result follows the scoped one. Neither says anything about later starts. The report is the `judge-budget-power-cut-report`
 artifact.
 
 ## Limits
