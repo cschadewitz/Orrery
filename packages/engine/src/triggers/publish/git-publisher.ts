@@ -51,11 +51,17 @@ export interface GitInvocation {
   cwd: string;
   env: Readonly<Record<string, string>>;
   timeoutMs: number;
+  /** Stdout kept, in bytes; more is dropped and `truncated` set. Default 64 KiB. */
+  maxOutputBytes?: number;
 }
 export interface GitResult {
   /** `null` when the process was killed or could not start. */
   code: number | null;
   stdout: string;
+  /** Stdout as bytes, for content that is not text. */
+  raw: Buffer;
+  /** Stdout went past `maxOutputBytes`: what was kept is a prefix. */
+  truncated: boolean;
   stderr: string;
   timedOut: boolean;
 }
@@ -119,12 +125,19 @@ export const spawnGit: GitRunner = (call) =>
     const child = spawn("git", call.args, { cwd: call.cwd, env: call.env, stdio: ["ignore", "pipe", "pipe"] });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
-    let size = 0;
-    const take = (into: Buffer[]) => (chunk: Buffer) => {
-      if ((size += chunk.length) <= OUTPUT_LIMIT) into.push(chunk);
-    };
-    child.stdout.on("data", take(out));
-    child.stderr.on("data", take(err));
+    const limit = call.maxOutputBytes ?? OUTPUT_LIMIT;
+    let outSize = 0;
+    let errSize = 0;
+    let truncated = false;
+    child.stdout.on("data", (chunk: Buffer) => {
+      const room = limit - outSize;
+      if (chunk.length > room) truncated = true;
+      if (room > 0) out.push(chunk.subarray(0, room));
+      outSize += Math.min(chunk.length, Math.max(room, 0));
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      if ((errSize += chunk.length) <= OUTPUT_LIMIT) err.push(chunk);
+    });
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -132,9 +145,12 @@ export const spawnGit: GitRunner = (call) =>
     }, call.timeoutMs);
     const done = (code: number | null) => {
       clearTimeout(timer);
+      const raw = Buffer.concat(out);
       resolve({
         code: timedOut ? null : code,
-        stdout: Buffer.concat(out).toString("utf8"),
+        stdout: raw.toString("utf8"),
+        raw,
+        truncated,
         stderr: Buffer.concat(err).toString("utf8"),
         timedOut,
       });
@@ -216,6 +232,24 @@ export class GitPublisher {
       if (!fits) return this.settle(intent, "held", "candidate-mismatch");
       return this.push(repo, env, intent, remoteUrl);
     });
+  }
+
+  /**
+   * Record `intent` as refused by a publication gate, before anything is sent: the intent and a
+   * `held` outcome with `reason`. An intent already settled is returned as it is; one already
+   * recorded and not settled may have been pushed, so it is refused (`REVISION_STALE`).
+   */
+  async hold(intent: FeedbackPushIntent, reason: FeedbackReasonCode): Promise<PublishResult> {
+    const { fresh } = await this.o.outbox.recordIntent(this.o.outboxId, intent, this.write());
+    if (!fresh) {
+      // An intent that was already there may have been pushed: only a reconcile can say.
+      const view = await this.o.outbox.get(this.o.outboxId, intent.effectId);
+      if (view?.outcome) return { state: view.state, outcome: view.outcome };
+      throw new OrreryError("REVISION_STALE", `effect ${intent.effectId} may have been sent; reconcile it`, {
+        reason: "effect-unsettled",
+      });
+    }
+    return this.settle(intent, "held", reason);
   }
 
   /**
@@ -348,23 +382,39 @@ export class GitPublisher {
     return this.git({ args, cwd, env, timeoutMs: this.timeoutMs });
   }
 
-  /** A new bare repository that borrows `target.objectsDir`, removed afterwards. */
-  private async inScratch<T>(target: GitPushTarget, work: (repo: string) => Promise<T>): Promise<T> {
-    await mkdir(this.o.scratchRoot, { recursive: true, mode: 0o700 });
-    const repo = await mkdtemp(join(this.o.scratchRoot, "push-"));
-    try {
-      const init = await this.run(repo, publisherGitEnv(), ["init", "--bare", "--quiet", "--template=", repo]);
-      if (init.code !== 0)
-        throw new OrreryError("INTERNAL", "could not prepare the publisher's scratch repository", {
-          reason: "scratch",
-        });
-      await mkdir(join(repo, "objects", "info"), { recursive: true });
-      if (/[\r\n]/.test(target.objectsDir))
-        throw new OrreryError("CONFIG_INVALID", "the source object directory spans lines", { reason: "objects-dir" });
-      await writeFile(join(repo, "objects", "info", "alternates"), `${target.objectsDir}\n`);
-      return await work(repo);
-    } finally {
-      await rm(repo, { recursive: true, force: true, maxRetries: 3 });
-    }
+  private inScratch<T>(target: GitPushTarget, work: (repo: string) => Promise<T>): Promise<T> {
+    return withScratchRepository(
+      { scratchRoot: this.o.scratchRoot, objectsDir: target.objectsDir, git: this.git, timeoutMs: this.timeoutMs },
+      work,
+    );
+  }
+}
+
+/**
+ * Run `work` in a new bare repository under `scratchRoot` that borrows `objectsDir` through
+ * `objects/info/alternates`, and remove it afterwards. Nothing runs under the source's config.
+ */
+export async function withScratchRepository<T>(
+  o: { scratchRoot: string; objectsDir: string; git?: GitRunner; timeoutMs?: number },
+  work: (repo: string) => Promise<T>,
+): Promise<T> {
+  if (/[\r\n]/.test(o.objectsDir))
+    throw new OrreryError("CONFIG_INVALID", "the source object directory spans lines", { reason: "objects-dir" });
+  await mkdir(o.scratchRoot, { recursive: true, mode: 0o700 });
+  const repo = await mkdtemp(join(o.scratchRoot, "git-"));
+  try {
+    const init = await (o.git ?? spawnGit)({
+      args: ["init", "--bare", "--quiet", "--template=", repo],
+      cwd: repo,
+      env: publisherGitEnv(),
+      timeoutMs: o.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    });
+    if (init.code !== 0)
+      throw new OrreryError("INTERNAL", "could not prepare the publisher's scratch repository", { reason: "scratch" });
+    await mkdir(join(repo, "objects", "info"), { recursive: true });
+    await writeFile(join(repo, "objects", "info", "alternates"), `${o.objectsDir}\n`);
+    return await work(repo);
+  } finally {
+    await rm(repo, { recursive: true, force: true, maxRetries: 3 });
   }
 }

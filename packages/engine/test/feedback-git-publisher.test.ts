@@ -155,7 +155,7 @@ describe("feedback git publisher", () => {
       try {
         return await spy.git(call);
       } catch {
-        return { code: null, stdout: "", stderr: "", timedOut: true };
+        return { code: null, stdout: "", raw: Buffer.alloc(0), truncated: false, stderr: "", timedOut: true };
       }
     });
     expect(await publisher.publish(f.intent, target)).toMatchObject({
