@@ -1,0 +1,5 @@
+# The build context of docker/server/Dockerfile is the repository root; it reads only these.
+# The bundle comes in through its own `bundle` build context (tools/docker/build-image.sh).
+*
+!docker/server/
+!tools/deploy/orrery-release.py

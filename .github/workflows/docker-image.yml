@@ -1,0 +1,67 @@
+# Builds the Orrery server image (docker/server/Dockerfile, #1859) from this commit and smoke
+# tests it. The seed of #1864's image CI, which adds linux/arm64 (once #1858's bundle exists),
+# hadolint, compose checks, the SBOM and the vulnerability scan here.
+#
+# The bundle is assembled from this checkout exactly as release-server-bundle.yml's build job
+# does, unsigned, so the image is built with `--unsigned-dev` and labelled a development build.
+# A release image is only ever built from the signed bundle (tools/docker/build-image.sh
+# --release or --signed). Nothing is pushed; no secrets, no OIDC.
+name: Docker image
+
+on:
+  pull_request:
+    paths:
+      - docker/**
+      - tools/docker/**
+      - tools/deploy/orrery-release.py
+      - tools/deploy/server-bundle.py
+      - tools/deploy/test_docker_image.py
+      - packages/app/scripts/build-daemon.js
+      - .github/workflows/docker-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: build and smoke test (linux/amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # The bundle carries this Node as its runtime, as the release build's does.
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Build the image from an unsigned bundle of this commit
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+        run: tools/docker/build-image.sh --unsigned-dev --from-checkout --tag orrery-server:ci
+
+      - name: Smoke test
+        run: node tools/docker/smoke.mjs --image orrery-server:ci
+
+      - name: Rebuild and compare (reproducibility)
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+        run: |
+          set -euo pipefail
+          first=$(docker image inspect --format '{{.Id}}' orrery-server:ci)
+          tools/docker/build-image.sh --unsigned-dev --from-checkout --tag orrery-server:ci-again -- --no-cache
+          second=$(docker image inspect --format '{{.Id}}' orrery-server:ci-again)
+          echo "first build $first, second build $second" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$first" != "$second" ]; then
+            echo "::warning::two builds from the same commit differ ($first, $second)"
+          fi

@@ -45,3 +45,12 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # The Orrery server image's base images (docker/server/Dockerfile, #1859), pinned by digest:
+  # a weekly bump keeps the digest current. Its Debian packages move with DEBIAN_SNAPSHOT there,
+  # by hand, to the snapshot the new base digest was built from.
+  - package-ecosystem: docker
+    directory: /docker/server
+    schedule:
+      interval: weekly
+    labels: [dependencies, no-changelog]
