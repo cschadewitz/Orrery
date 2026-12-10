@@ -498,9 +498,9 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           })),
         };
         // Peer messages waiting for this participant go with the prompt (#376), claimed first and
-        // confirmed once the agent took the turn. Never into a running turn.
+        // confirmed once that prompt's turn completed. Never into a running turn.
         const peerClaim = ctx.peers ? await claimCheckpoint(ctx.peers) : undefined;
-        const turn = await sendWithCheckpoint(peerClaim, session, () =>
+        const turn = await sendWithCheckpoint(peerClaim, () =>
           session.prompt(peerClaim ? `${prompt}\n\n${peerClaim.block}` : prompt, {
             signal: ctx.signal,
             timeoutMs,
@@ -566,7 +566,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             followUp,
           },
         });
-        const inboxTurn = await sendWithCheckpoint(claim, session, () =>
+        const inboxTurn = await sendWithCheckpoint(claim, () =>
           session.prompt(inboxPrompt, { signal: ctx.signal, timeoutMs }),
         );
         await recordPeerDelivery(ctx, session.id, claim, "inbox-turn");

@@ -1790,7 +1790,10 @@ async function openPlanned(
     servedLocalMcpServers: servedLocal,
 
     async prompt(input, options: PromptOptions = {}): Promise<TurnResult> {
-      if (activeTurn) throw new OrreryError("RUN_STATE", "a prompt turn is already active on this session");
+      // Refused before anything is sent (`promptSent: false`): a caller holding a claim for this
+      // prompt releases it untouched (#376).
+      if (activeTurn)
+        throw new OrreryError("RUN_STATE", "a prompt turn is already active on this session", { promptSent: false });
       if (options.signal?.aborted) throw new OrreryError("CANCELLED", String(options.signal.reason ?? "cancelled"));
       const blocks: acp.ContentBlock[] = typeof input === "string" ? [{ type: "text", text: input }] : input;
       const started = clock.now();

@@ -107,13 +107,13 @@ describe("checkpoint delivery", () => {
     expect(await claimCheckpoint(delivery)).toBeUndefined();
   });
 
-  it("sends the block with the prompt and confirms it once the agent took the turn", async () => {
+  it("sends the block with the prompt and confirms it once that prompt's turn completed", async () => {
     const { send, delivery, states } = await setup();
     await send("the schema is v2");
     const session = await open();
     const claim = await claimCheckpoint(delivery);
     expect(await states()).toEqual(["claimed"]);
-    await sendWithCheckpoint(claim, session, () => session.prompt(`do the work\n\n${claim!.block}`));
+    await sendWithCheckpoint(claim, () => session.prompt(`do the work\n\n${claim!.block}`));
     expect(await states()).toEqual(["received"]);
     expect((await prompts())[0]).toContain("| the schema is v2");
   });
@@ -126,9 +126,7 @@ describe("checkpoint delivery", () => {
     // Mid-turn the message only waits.
     expect(await states()).toEqual(["pending"]);
     const claim = await claimCheckpoint(delivery);
-    const refused = await sendWithCheckpoint(claim, session, () => session.prompt(claim!.block)).catch(
-      (e: unknown) => e,
-    );
+    const refused = await sendWithCheckpoint(claim, () => session.prompt(claim!.block)).catch((e: unknown) => e);
     expect(refused).toBeInstanceOf(OrreryError);
     expect((refused as OrreryError).code).toBe("RUN_STATE");
     expect(await states()).toEqual(["pending"]);
@@ -136,7 +134,7 @@ describe("checkpoint delivery", () => {
     // At the next boundary (an inbox turn) it goes, not marked as a repeat.
     const next = (await claimCheckpoint(delivery))!;
     expect(next.messages.map((m) => m.redelivery)).toEqual([false]);
-    await sendWithCheckpoint(next, session, () => session.prompt(inboxTurnPrompt(next)));
+    await sendWithCheckpoint(next, () => session.prompt(inboxTurnPrompt(next)));
     expect(await states()).toEqual(["received"]);
     expect((await prompts()).filter((p) => p.includes("arrived mid-turn"))).toHaveLength(1);
     void service;
@@ -147,9 +145,8 @@ describe("checkpoint delivery", () => {
     const { send, delivery, states } = await setup();
     await send("are you there?");
     const claim = await claimCheckpoint(delivery);
-    const lost = { onUpdate: () => () => undefined };
     await expect(
-      sendWithCheckpoint(claim, lost, () => Promise.reject(new OrreryError("AGENT_TRANSPORT", "connection lost"))),
+      sendWithCheckpoint(claim, () => Promise.reject(new OrreryError("AGENT_TRANSPORT", "connection lost"))),
     ).rejects.toThrow("connection lost");
     expect(await states()).toEqual(["pending"]);
     const again = (await claimCheckpoint(delivery))!;
@@ -160,9 +157,44 @@ describe("checkpoint delivery", () => {
     expect(await claimCheckpoint(delivery)).toBeUndefined();
   });
 
+  it("does not confirm on an update that is not this prompt's, and a send that fails after it is a possible repeat", async () => {
+    const { send, delivery, states } = await setup();
+    await send("hello");
+    const claim = (await claimCheckpoint(delivery))!;
+    // An update arrives (a late one from an earlier turn, say) and then the send fails.
+    let late!: () => void;
+    const session = {
+      onUpdate: (listener: () => void) => {
+        late = listener;
+        return () => undefined;
+      },
+    };
+    session.onUpdate(() => undefined);
+    await expect(
+      sendWithCheckpoint(claim, async () => {
+        late();
+        throw new OrreryError("AGENT_TRANSPORT", "the connection dropped after the prompt went");
+      }),
+    ).rejects.toThrow("dropped");
+    expect(await states()).toEqual(["pending"]);
+    expect((await claimCheckpoint(delivery))!.messages[0]!.redelivery).toBe(true);
+  });
+
+  it("treats an ambiguous failure as possibly delivered: only promptSent false is not", async () => {
+    const { send, delivery } = await setup();
+    await send("hello");
+    const claim = (await claimCheckpoint(delivery))!;
+    await expect(
+      sendWithCheckpoint(claim, () => Promise.reject(new OrreryError("RUN_STATE", "the session stopped"))),
+    ).rejects.toThrow();
+    expect((await claimCheckpoint(delivery))!.messages[0]!.redelivery).toBe(true);
+  });
+
   it("tells a refusal before the send from an unknown outcome", () => {
-    expect(promptMayHaveReached(new OrreryError("RUN_STATE", "busy"))).toBe(false);
+    expect(promptMayHaveReached(new OrreryError("RUN_STATE", "busy", { promptSent: false }))).toBe(false);
     expect(promptMayHaveReached(new OrreryError("AGENT_TRANSPORT", "x", { promptSent: false }))).toBe(false);
+    expect(promptMayHaveReached(new OrreryError("RUN_STATE", "busy"))).toBe(true);
+    expect(promptMayHaveReached(new OrreryError("NOT_SUPPORTED", "x"))).toBe(true);
     expect(promptMayHaveReached(new OrreryError("AGENT_TRANSPORT", "x"))).toBe(true);
     expect(promptMayHaveReached(new Error("x"))).toBe(true);
   });
