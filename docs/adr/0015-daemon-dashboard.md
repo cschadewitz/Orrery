@@ -34,8 +34,27 @@ The daemon already has most of what such a page needs, and none of what a browse
   dashboard's route table before its own 404; everything else behaves as it does today. Static
   files reach the daemon through an `AssetSource` (`get(path)` answers bytes, a content type and
   a content hash) that the caller passes in, so `@orrery/daemon` depends on no UI package and
-  the bundled daemon needs no files beside it. Nothing is mounted unless the flag is on and the
-  option is given.
+  the bundled daemon needs no files beside it. Nothing is mounted unless the flag is on, the
+  option is given and the option lists a listener by name. No listener is a default: an option
+  that lists none, or an empty list, serves nothing anywhere.
+  - The mount is resolved against what the daemon opens, and fails closed. A listener's name
+    says nothing about who can reach it, so `dashboardMount` reads the bind address and the
+    proxy policy before any listener opens. `main` carries the dashboard only while it is
+    loopback-only: bound to a loopback address, with no reverse proxy named in `trustedProxies`.
+    Listing `main` on any other daemon is a `DaemonSecurityError` and the daemon does not start.
+    `tailnet-ingress` carries it when the ingress socket is open. Any further listener is a
+    later, explicit opt-in of its own.
+  - The route table sits behind the listener's transport gate. A dashboard path is looked up
+    only after that listener's `TransportGate` admitted the request (`admitTransport`): the
+    trusted-proxy, peer and loopback `Host` rules on the main listener; https, no Funnel and the
+    app capability on the tailnet ingress; no credential in a URL on both. On the main listener
+    it also refuses a request that carries forwarding headers, because a proxy the policy does
+    not name is relaying it. A refused request gets the gate's refusal, is audited as a `/rpc`
+    refusal is, and reaches no route.
+  - Each route adds its own checks. The gate decides no caller for these paths, so every route
+    slice keeps the ingress restrictions above and adds its own: a route cannot be registered
+    without a guard, which checks its session cookie and requires an `Origin` equal to the
+    listener's own on anything that is not a plain read.
 - **The page reads only the `dashboard.*` facade.** The facade is an allowlisted projection over
   read models that exist: runs and steps, what waits on a person, agents, host resources. A
   browser session dispatches only a fixed list of `dashboard.*` reads. The clamp is that list,
@@ -55,16 +74,18 @@ The daemon already has most of what such a page needs, and none of what a browse
   member that is not current keeps its last answer, marked as such, and is left out of totals;
   it never reads as zero work.
 - **Exposure: loopback, the tailnet ingress, an opt-in local network listener, never public.**
-  - Loopback: the daemon's main listener, whenever the dashboard is on.
+  - Loopback: the daemon's main listener, when the caller lists it and it is loopback-only (see
+    the mount rule above). A main listener bound off loopback or behind a reverse proxy carries
+    no dashboard; a proxied route would need an opt-in of its own and is not decided here.
   - Tailnet: the ingress socket that already ships. Nothing new listens.
   - Local network: a separate listener, opt-in per machine by a start-up flag (never a
     configuration key, so a remote `config.set` cannot open it). It serves dashboard routes only
     (`/rpc` and `/socket` answer 404 there), always terminates TLS itself, binds one address of
     the machine in a private range, and refuses peers outside it.
   - Never the public internet: no dashboard listener starts on an unspecified or non-private
-    address, a Funnel request is refused on every dashboard route, and the local network
-    listener refuses requests that carry forwarding headers. Authentication is required on every
-    route regardless.
+    address, a Funnel request is refused on every dashboard route, and the main and local
+    network listeners refuse dashboard requests that carry forwarding headers. Authentication is
+    required on every route regardless.
 - **Read-only.** The dashboard has no write besides signing in and out. That is enforced by the
   route's method list, stated as `mode: "read-only"` in the session's own answer, and has to be
   proven by a table-driven test over the whole operation inventory. A write mode is a separate,
@@ -81,7 +102,8 @@ are not protocol methods and take none.
   a relaxation of this one.
 - **The `/rpc` and `/socket` rules.** Token or loopback mode, no credential in a URL, the
   `Origin` and `Host` checks: all as they are, on every listener that has them. Neither route
-  ever accepts a cookie.
+  ever accepts a cookie. The dashboard's paths reuse the same gate's listener rules; the one
+  rule added for them (forwarding headers on the main listener) applies to no other path.
 - **`allowedOrigins`.** It stays empty by default and is not how the dashboard is admitted. The
   page is same-origin only: the dashboard's own gate requires an `Origin` equal to its
   listener's origin on every write, and sends no CORS headers, so no other origin can read a
@@ -114,8 +136,11 @@ An answer the owner changes is recorded here, with the issues it adds or drops.
   a daemon and through a hub.
 + The hub needs no new transport and no new trust decision, and a compromised hub holds nothing
   that can start, steer or configure anything on a member.
-+ With the flag off, or with no option, a daemon behaves as it did before: `/dashboard/` is an
-  unknown path.
++ With the flag off, with no option, or with an option that lists no listener, a daemon behaves
+  as it did before: `/dashboard/` is an unknown path.
+− A daemon behind a reverse proxy cannot serve the dashboard on its main listener at this seam,
+  and the daemon cannot detect an undeclared proxy that strips its forwarding headers and
+  rewrites `Host`; the documentation has to say so.
 − The daemon gains what it never had: cookies, sessions, static files and rate limits, each a
   new surface to test and to keep strict.
 − A second read facade beside the operator reads, kept honest by sharing its projection with the

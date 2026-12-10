@@ -163,8 +163,9 @@ export interface DaemonOptions extends MethodContext {
   /**
    * Serve the daemon dashboard under `/dashboard/` (#2003, docs/adr/0015-daemon-dashboard.md):
    * where its static files come from, which listeners carry its routes, and its session limits.
-   * Nothing is mounted unless the incubating `daemon-dashboard` flag is on and this is given;
-   * with the flag off it is not read.
+   * Nothing is mounted unless the incubating `daemon-dashboard` flag is on, this is given and it
+   * lists a listener: none is a default. Listing `main` refuses the start unless this daemon is
+   * bound to loopback with no `trustedProxies`. With the flag off the option is not read.
    */
   dashboard?: DashboardOptions | undefined;
   /** `0` (the default) picks a free port; read the real one from `DaemonHandle.port`. */
@@ -296,9 +297,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   validateDeployment(opts.auth, host);
   const auth = opts.auth;
   if (opts.tailnetIngress) validateIngress(auth, { appCapability: opts.tailnetIngress.appCapability });
-  // Resolved before a listener opens, so a malformed option refuses the start. `undefined` with
-  // the `daemon-dashboard` flag off or no option: then no listener carries a dashboard route.
-  const dashboard = dashboardMount(opts.dashboard, opts.tailnetIngress ? ["main", "tailnet-ingress"] : ["main"]);
+  // Resolved before a listener opens, so a malformed option, or one that lists a main listener
+  // that is not loopback-only, refuses the start. `undefined` with the `daemon-dashboard` flag
+  // off or no option: then no listener carries a dashboard route.
+  const dashboard = dashboardMount(opts.dashboard, {
+    main: { host, trustedProxies: auth.mode === "token" ? (auth.trustedProxies ?? []) : [] },
+    tailnetIngress: opts.tailnetIngress !== undefined,
+  });
   const identity = opts.identity ?? (opts.workspaceId ? createDaemonIdentity(opts.workspaceId) : undefined);
   if (identity && opts.workspaceId && identity.workspaceId !== opts.workspaceId)
     throw new OrreryError("CONFIG_INVALID", "daemon identity does not match its workspace");
@@ -1127,10 +1132,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           ),
         );
       }
-      // The dashboard's routes join here, only on a listener that carries them. A path none of
-      // them answers gets the same 404 as any other unknown path.
-      if (dashboard?.listeners.has(name) && isDashboardPath(path))
-        if (await routeDashboard({ mount: dashboard, listener: name, path, req, res })) return;
+      // The dashboard's routes join here, only on a listener that carries them, and only behind
+      // that listener's gate: a request the gate refuses gets its refusal and reaches no route.
+      // The gate decides no caller here; each route checks its own cookie and Origin. A path no
+      // route answers gets the same 404 as any other unknown path.
+      if (dashboard?.listeners.has(name) && isDashboardPath(path)) {
+        const ingress = gate.admitTransport(req, "http");
+        if (!ingress.ok) {
+          const refusal = refusalOf(ingress);
+          req.resume();
+          return sendJson(res, refusal.status, refusal.body, { ...refusal.headers, connection: "close" });
+        }
+        if (await routeDashboard({ mount: dashboard, listener: name, ingress, path, req, res })) return;
+      }
       sendJson(res, 404, { kind: "response", id: 0, ok: false, error: protocolError("PROTOCOL_METHOD", "not found") });
     })();
   };

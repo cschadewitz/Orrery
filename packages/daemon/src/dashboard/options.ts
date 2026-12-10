@@ -3,12 +3,19 @@
  * gives `startDaemon` to have a daemon serve its dashboard, and the one place that decides
  * whether anything is mounted.
  *
- * Nothing is mounted unless the incubating `daemon-dashboard` flag is on and the caller passed
- * the option. Static files reach the daemon through `AssetSource`, so `@orrery/daemon` takes
- * them from its caller and depends on no UI package. The routes themselves (sessions, the read
- * facade, static files) are not here; see `routes.ts`.
+ * Nothing is mounted unless the incubating `daemon-dashboard` flag is on, the caller passed the
+ * option, and the option lists a listener by name. No listener is a default. A listener the
+ * option lists is checked here, where the mount is resolved, against what the daemon actually
+ * opens: its name proves nothing about who can reach it, so `dashboardMount` reads the bind
+ * address and the proxy policy and refuses the start when a listed listener cannot be shown to
+ * be loopback-only or the tailnet ingress.
+ *
+ * Static files reach the daemon through `AssetSource`, so `@orrery/daemon` takes them from its
+ * caller and depends on no UI package. The routes themselves (sessions, the read facade, static
+ * files) are not here; see `routes.ts`.
  */
 import { featureEnabled, OrreryError, type FeatureContext } from "@orrery/core";
+import { DaemonSecurityError, isLoopbackAddress } from "../auth/transport.js";
 
 /** The incubating flag everything about the dashboard is behind (packages/core/src/features.ts). */
 export const DASHBOARD_FLAG = "daemon-dashboard";
@@ -36,15 +43,27 @@ export interface AssetSource {
 }
 
 /**
- * A listener that can carry the dashboard's routes:
- * - `main`: the daemon's TCP listener (`host` and `port`). Loopback, unless the owner put a
- *   reverse proxy in front of it (`trustedProxies`).
+ * A listener that can carry the dashboard's routes, once the option lists it:
+ * - `main`: the daemon's TCP listener (`host` and `port`), and only while it is loopback-only:
+ *   bound to a loopback address with no reverse proxy named in `trustedProxies`. The name does
+ *   not say that, so `dashboardMount` checks it and refuses the start otherwise.
  * - `tailnet-ingress`: the Unix socket behind `tailscale serve` (`tailnetIngress`, #1644).
  */
 export type DashboardListener = "main" | "tailnet-ingress";
 
-/** Every listener that can carry the dashboard, in a fixed order. */
+/** Every listener that can carry the dashboard, in a fixed order. None of them is a default. */
 export const DASHBOARD_LISTENERS: readonly DashboardListener[] = ["main", "tailnet-ingress"];
+
+/**
+ * What the daemon opens, as `dashboardMount` needs it: the facts that decide who can reach each
+ * listener, not the listeners' names.
+ */
+export interface DashboardBindings {
+  /** The main TCP listener: the address it binds and the reverse proxies its policy trusts. */
+  readonly main: { readonly host: string; readonly trustedProxies: readonly string[] };
+  /** Whether this daemon opens the tailnet ingress socket. */
+  readonly tailnetIngress: boolean;
+}
 
 /** Limits on browser sessions. Sessions are held in memory, so a restart ends them all. */
 export interface DashboardSessionLimits {
@@ -71,8 +90,12 @@ export interface DashboardOptions {
   /** The web bundle's files. */
   assets: AssetSource;
   /**
-   * Which listeners carry the dashboard's routes. Left out: every listener this daemon opens.
-   * A listener named here that the daemon does not open carries nothing.
+   * Which listeners carry the dashboard's routes. Left out or empty: none, so nothing is served
+   * anywhere. Each listener is an explicit choice of the caller's.
+   *
+   * `main` is refused (the daemon does not start) unless it is loopback-only; see
+   * `DashboardListener`. `tailnet-ingress` listed on a daemon that opens no ingress socket
+   * carries nothing.
    */
   listeners?: readonly DashboardListener[] | undefined;
   /** Session limits; a limit left out takes its value from `DASHBOARD_SESSION_LIMITS`. */
@@ -82,7 +105,7 @@ export interface DashboardOptions {
 /** A dashboard that is mounted: the option, resolved against the listeners the daemon opens. */
 export interface DashboardMount {
   readonly assets: AssetSource;
-  /** The open listeners that carry the routes. May be empty. */
+  /** The open listeners that carry the routes: listed by the caller and checked. May be empty. */
   readonly listeners: ReadonlySet<DashboardListener>;
   readonly sessions: DashboardSessionLimits;
 }
@@ -102,25 +125,45 @@ function sessionLimits(given: Partial<DashboardSessionLimits> = {}): DashboardSe
 }
 
 /**
+ * Why the main listener may not carry the dashboard, or `undefined` when it is loopback-only.
+ * Fails closed: both facts must hold, and neither is inferred from the other.
+ */
+function mainNotLoopbackOnly(main: DashboardBindings["main"]): string | undefined {
+  if (!isLoopbackAddress(main.host)) return `it is bound to '${main.host}', which is not a loopback address`;
+  if (main.trustedProxies.length) return "a reverse proxy is in front of it (trustedProxies)";
+  return undefined;
+}
+
+/**
  * The dashboard this daemon mounts, or `undefined` when it mounts none: the `daemon-dashboard`
  * flag is off, or the caller passed no option. With the flag off the option is not read at all,
  * so a daemon behaves exactly as one that was never given it.
  *
- * `open` names the listeners this daemon opens.
+ * `bindings` says what this daemon opens. The no-public-listener rule is enforced here, before
+ * any listener opens: a listener carries the dashboard only when the option lists it and it is
+ * the tailnet ingress or a main listener that is loopback-only. Listing `main` on a daemon bound
+ * off loopback, or behind a reverse proxy, throws a `DaemonSecurityError`, so the daemon does not
+ * start. A later listener of its own (the local network one) is a separate, explicit opt-in.
  */
 export function dashboardMount(
   option: DashboardOptions | undefined,
-  open: readonly DashboardListener[],
+  bindings: DashboardBindings,
   context: FeatureContext = {},
 ): DashboardMount | undefined {
   if (!option || !featureEnabled(DASHBOARD_FLAG, context)) return undefined;
-  const wanted = option.listeners ?? DASHBOARD_LISTENERS;
+  const wanted = option.listeners ?? [];
   for (const name of wanted)
     if (!DASHBOARD_LISTENERS.includes(name))
       throw new OrreryError("CONFIG_INVALID", `dashboard listener "${String(name)}" is not one the daemon has`);
-  return {
-    assets: option.assets,
-    listeners: new Set(DASHBOARD_LISTENERS.filter((name) => wanted.includes(name) && open.includes(name))),
-    sessions: sessionLimits(option.sessions),
-  };
+  const listeners = new Set<DashboardListener>();
+  if (wanted.includes("main")) {
+    const exposed = mainNotLoopbackOnly(bindings.main);
+    if (exposed)
+      throw new DaemonSecurityError(
+        `the dashboard cannot be served on the main listener: ${exposed}, so it cannot be shown to be loopback-only`,
+      );
+    listeners.add("main");
+  }
+  if (wanted.includes("tailnet-ingress") && bindings.tailnetIngress) listeners.add("tailnet-ingress");
+  return { assets: option.assets, listeners, sessions: sessionLimits(option.sessions) };
 }
