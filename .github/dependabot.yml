@@ -47,10 +47,16 @@ updates:
         patterns: ["*"]
 
   # The Orrery server image's base images (docker/server/Dockerfile, #1859), pinned by digest:
-  # a weekly bump keeps the digest current. Its Debian packages move with DEBIAN_SNAPSHOT there,
-  # by hand, to the snapshot the new base digest was built from.
+  # a weekly bump keeps the digest current. The image's Debian packages come from the snapshot
+  # the base image itself names, so they move with it; the build then stops until
+  # docker/server/debian-packages.lock is updated to the lines it prints (a reviewable diff).
+  # Only digests and patch tags move here: a new Python minor for the verify stage is a change
+  # of its own.
   - package-ecosystem: docker
     directory: /docker/server
     schedule:
       interval: weekly
     labels: [dependencies, no-changelog]
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

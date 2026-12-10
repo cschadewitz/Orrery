@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Stage the server bundle as the Orrery image's `bundle` build context (#1859). Stdlib only.
 
-  stage-bundle.py --out NEW_DIR --release X.Y.Z [--cache DIR]
+  stage-bundle.py --out NEW_DIR --release X.Y.Z [--platform linux-x64|linux-arm64 ...] [--cache DIR]
   stage-bundle.py --out NEW_DIR --signed DIR [--cache DIR]
   stage-bundle.py --out NEW_DIR --unsigned-dev DIR
 
---release   downloads release vX.Y.Z's recorded linux-x64 bundle with tools/deploy/orrery-release.py
-            (`fetch-bundle`: the release's own record, then its signature against BUNDLE_SIGNER,
-            manifest and archive digest), exactly as a managed server does.
+--release   downloads release vX.Y.Z's recorded bundle for each --platform (default linux-x64; give
+            it more than once for both) with tools/deploy/orrery-release.py's fetch_bundle and
+            verify_bundle (the platform's own record, then its signature against BUNDLE_SIGNER,
+            manifest and archive digest), exactly as a managed server does. The platform is
+            named to the adapter on every call (docker/server/verify-bundle.py's for_platform).
+            Linux only: the adapter runs the Linux cosign.
 --signed    takes the signed files already in DIR (for example the release workflow's artifact,
             with a linux-arm64 bundle beside the linux-x64 one) as they are; the build verifies them.
 --unsigned-dev  takes a bundle tools/deploy/server-bundle.py assembled locally, unsigned.
@@ -37,6 +40,7 @@ import time
 
 REPO = Path(__file__).resolve().parents[2]
 ADAPTER = REPO / "tools" / "deploy" / "orrery-release.py"
+VERIFIER = REPO / "docker" / "server" / "verify-bundle.py"
 SIGSTORE_TUF = "https://tuf-repo-cdn.sigstore.dev"
 # The server bundle's platform names, to Docker's (the reverse of docker/server/verify-bundle.py).
 DOCKER_PLATFORMS = {"linux-x64": "linux/amd64", "linux-arm64": "linux/arm64"}
@@ -48,11 +52,27 @@ class Refused(RuntimeError):
     pass
 
 
-def load_adapter():
-    spec = importlib.util.spec_from_file_location("orrery_release", ADAPTER)
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def load_adapter():
+    return load("orrery_release", ADAPTER)
+
+
+def fetch_release(adapter, version, out, cache, platforms):
+    """Release vVERSION's recorded, verified bundle for each of PLATFORMS, into OUT."""
+    for_platform = load("verify_bundle", VERIFIER).for_platform
+    source = adapter.BundleSource(cache)
+    source.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    for target in platforms:
+        for_platform(adapter, source.fetch_bundle, version, out, platform=target)
+        manifest = for_platform(adapter, source.verify_bundle, out, version, platform=target)
+        if manifest.get("platform") != target:
+            raise Refused(f"release v{version}'s {target} bundle verified as {manifest.get('platform')!r}")
 
 
 def sha256(path):
@@ -132,17 +152,18 @@ def main(argv=None):
     kind.add_argument("--release")
     kind.add_argument("--signed", type=Path)
     kind.add_argument("--unsigned-dev", type=Path)
+    parser.add_argument("--platform", action="append", choices=sorted(DOCKER_PLATFORMS),
+                        help="with --release: the bundle platforms to fetch (default linux-x64)")
     options = parser.parse_args(argv)
+    if options.platform and options.release is None:
+        parser.error("--platform goes with --release; --signed and --unsigned-dev take every bundle in DIR")
     adapter = load_adapter()
     options.out.mkdir(mode=0o755)
     with tempfile.TemporaryDirectory(prefix="orrery-stage-") as scratch:
         cache = options.cache or Path(scratch) / "cache"
         if options.release is not None:
             version = adapter.bundle_version(options.release)
-            source = adapter.BundleSource(cache)
-            source.root.mkdir(mode=0o700, parents=True, exist_ok=True)
-            source.fetch_bundle(version, options.out)
-            source.verify_bundle(options.out, version)
+            fetch_release(adapter, version, options.out, cache, list(dict.fromkeys(options.platform or ["linux-x64"])))
         elif options.signed is not None:
             copy_bundles(options.signed, options.out, signed=True)
         else:

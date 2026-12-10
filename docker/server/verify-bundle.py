@@ -8,10 +8,11 @@ reaches the final image:
                    --revision SHA --source-date-epoch N --created ISO --trust signed|unsigned-dev --out OUT
 
 `signed` (the default, and the only mode a published image uses): DIR holds the release's three
-signed files for the target platform (orrery-server-X.Y.Z-linux-x64.tar.xz, its manifest and
-the manifest's Sigstore bundle), plus the pinned cosign for the build machine under its release
-asset name and Sigstore's `trusted_root.json`. The adapter's own offline verification (#1234)
-checks them: cosign and the trusted root against the digests the adapter pins, the signature
+signed files for the target platform (orrery-server-X.Y.Z-linux-x64.tar.xz or -linux-arm64, its
+manifest and the manifest's Sigstore bundle), plus the pinned cosign for the build machine under
+its release asset name and Sigstore's `trusted_root.json`. The adapter's own offline
+verification (#1234) checks them for exactly that platform, named to the adapter on every call
+(for_platform): cosign and the trusted root against the digests the adapter pins, the signature
 against BUNDLE_SIGNER, then the manifest and the archive's digest. Nothing here relaxes it.
 
 `unsigned-dev`: a locally assembled bundle (tools/deploy/server-bundle.py) with its manifest and
@@ -29,6 +30,7 @@ so a label cannot claim another release. ORRERY_CREATED is that time in UTC (ISO
 import argparse
 import hashlib
 import importlib.util
+import inspect
 import json
 import os
 from pathlib import Path
@@ -69,18 +71,34 @@ def stem(version, platform):
     return f"{PRODUCT}-server-{version}-{platform}"
 
 
+def for_platform(adapter, function, *args, platform):
+    """FUNCTION of the adapter (orrery-release.py) for the bundle of PLATFORM, always named.
+
+    The adapter takes the platform as the required keyword `target` (#1858). An adapter from
+    before it names every bundle by its module-level BUNDLE_PLATFORM, read when called: that is
+    set for the one call and put back, so either adapter checks exactly PLATFORM's files."""
+    if "target" in inspect.signature(function).parameters:
+        return function(*args, target=platform)
+    saved = adapter.BUNDLE_PLATFORM
+    adapter.BUNDLE_PLATFORM = platform
+    try:
+        return function(*args)
+    finally:
+        adapter.BUNDLE_PLATFORM = saved
+
+
 def verify_signed(adapter, bundle, version, platform):
     """The adapter's offline `stage --bundle` verification, for PLATFORM."""
-    # The adapter names its files for one platform (BUNDLE_PLATFORM); the image asks for its own.
-    adapter.BUNDLE_PLATFORM = platform
     with tempfile.TemporaryDirectory(prefix="orrery-verify-") as cache:
         source = adapter.BundleSource(cache)
         # Explicitly offline: cosign and the trusted root are the carried ones, each by its pin.
         source.pushed = bundle
         try:
-            manifest = source.verify_bundle(bundle, version)
+            manifest = for_platform(adapter, source.verify_bundle, bundle, version, platform=platform)
         except RuntimeError as error:
             raise Refused(str(error)) from error
+    if manifest.get("platform") != platform:
+        raise Refused(f"the verified manifest is for {manifest.get('platform')!r}, not {platform}")
     if manifest.get("name") != f"{PRODUCT}-server":
         raise Refused(f"the image takes an {PRODUCT}-server bundle, not {manifest.get('name')!r}")
     return manifest

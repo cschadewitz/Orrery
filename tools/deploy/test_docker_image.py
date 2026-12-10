@@ -8,9 +8,12 @@ import io
 import json
 import os
 from pathlib import Path
+import platform as host
 import shutil
+import subprocess
 import tarfile
 import tempfile
+import types
 import unittest
 from unittest.mock import patch
 
@@ -125,7 +128,7 @@ class VerifyBundle(unittest.TestCase):
         self.assertEqual((self.out / "opt" / "orrery" / "orrery-daemon.mjs").read_bytes(), b"arm\n")
         self.assertEqual(json.loads((self.out / verify.RECORD_DIR / "bundle.json").read_text())["platform"], "linux-arm64")
 
-    def signed(self, cosign_exit):
+    def signed(self, cosign_exit, platform="linux-x64"):
         """The adapter's offline verification with a stub cosign and a trusted root it pins."""
         adapter = verify.load_adapter(ADAPTER)
         root = self.bundle / adapter.PUSHED_TRUSTED_ROOT
@@ -136,8 +139,46 @@ class VerifyBundle(unittest.TestCase):
         script.chmod(0o755)
         with patch.object(adapter, "TRUSTED_ROOT_SHA256", (sha256(root.read_bytes()),)), \
                 patch.object(adapter.BundleSource, "cosign", lambda _self: script):
-            manifest = verify.verify_signed(adapter, self.bundle, VERSION, "linux-x64")
+            manifest = verify.verify_signed(adapter, self.bundle, VERSION, platform)
+        self.assertEqual(adapter.BUNDLE_PLATFORM, "linux-x64")
         return manifest, log.read_text().splitlines()
+
+    def test_a_signed_arm64_bundle_is_selected_and_verified_beside_the_x64_one(self):
+        # The image build for linux/arm64 checks the arm64 files, whichever adapter is in the
+        # tree: one that takes the platform as `target` (#1858) or one before it.
+        make_bundle(self.bundle, platform="linux-arm64", sha=SHA,
+                    files={"orrery-daemon.mjs": (b"arm\n", False), "runtime/bin/node": (b"arm node\n", True)})
+        manifest, args = self.signed(0, "linux-arm64")
+        self.assertEqual((manifest["platform"], manifest["root"]), ("linux-arm64", f"orrery-server-{VERSION}-linux-arm64"))
+        self.assertEqual(args[1], str(self.bundle / f"orrery-server-{VERSION}-linux-arm64.manifest.json"))
+        self.assertEqual(args[args.index("--bundle") + 1],
+                         str(self.bundle / f"orrery-server-{VERSION}-linux-arm64.manifest.json.sigstore.json"))
+        manifest, args = self.signed(0, "linux-x64")
+        self.assertEqual(manifest["platform"], "linux-x64")
+        self.assertEqual(args[1], str(self.bundle / f"orrery-server-{VERSION}-linux-x64.manifest.json"))
+
+    def test_every_adapter_call_names_its_platform(self):
+        # An adapter with the explicit `target` keyword gets it; one before it is driven by its
+        # BUNDLE_PLATFORM for exactly that call, and finds it unchanged afterwards.
+        legacy = types.SimpleNamespace(BUNDLE_PLATFORM="linux-x64")
+        seen = []
+        def before(directory, version):
+            seen.append(legacy.BUNDLE_PLATFORM)
+            raise RuntimeError("refused")
+        with self.assertRaisesRegex(RuntimeError, "refused"):
+            verify.for_platform(legacy, before, "dir", VERSION, platform="linux-arm64")
+        self.assertEqual((seen, legacy.BUNDLE_PLATFORM), (["linux-arm64"], "linux-x64"))
+        def explicit(directory, version, *, target):
+            return (directory, version, target, legacy.BUNDLE_PLATFORM)
+        self.assertEqual(verify.for_platform(legacy, explicit, "dir", VERSION, platform="linux-arm64"),
+                         ("dir", VERSION, "linux-arm64", "linux-x64"))
+        adapter = verify.load_adapter(ADAPTER)
+        for name in ("verify_bundle", "fetch_bundle"):
+            function = getattr(adapter.BundleSource, name)
+            if "target" in verify.inspect.signature(function).parameters:
+                # The adapter in this tree has no default to fall back on (#1858).
+                self.assertIs(verify.inspect.signature(function).parameters["target"].default,
+                              verify.inspect.Parameter.empty)
 
     def test_signed_bundles_go_through_the_adapters_pinned_offline_verification(self):
         manifest, args = self.signed(0)
@@ -180,6 +221,51 @@ class StageBundle(unittest.TestCase):
         make_bundle(self.tmp, platform="linux-arm64", sha="1" * 40)
         with self.assertRaisesRegex(stage.Refused, "disagree on version and commit"):
             stage.build_arguments(self.tmp, "signed")
+
+    def test_release_fetches_and_verifies_the_platform_it_names(self):
+        # `--release X --platform linux-arm64`: the arm64 files by their own record, verified as
+        # arm64, with the adapter in this tree, whichever API it has.
+        adapter = stage.load_adapter()
+        published = self.tmp / "published"
+        published.mkdir()
+        make_bundle(published)
+        make_bundle(published, platform="linux-arm64", files={"orrery-daemon.mjs": (b"arm\n", False),
+                                                              "runtime/bin/node": (b"arm node\n", True)})
+        def record(platform):
+            token = (adapter.bundle_record_token(target=platform) if hasattr(adapter, "bundle_record_token")
+                     else "-server-run")
+            digests = " ".join("sha256:" + sha256((published / f"orrery-server-{VERSION}-{platform}{suffix}").read_bytes())
+                               for suffix in (".tar.xz", ".manifest.json", ".manifest.json.sigstore.json"))
+            return f"<!-- orrery{token}: 55 {digests} -->"
+        explicit = hasattr(adapter, "bundle_record_token")
+        body = "Notes.\n\n" + ("\n\n".join((record("linux-x64"), record("linux-arm64"))) if explicit
+                                 else record("linux-arm64"))
+        release = {"tag_name": f"v{VERSION}", "draft": False, "prerelease": False, "body": body,
+                   "assets": [{"name": p.name, "browser_download_url": f"https://downloads.test/{p.name}",
+                               "digest": "sha256:" + sha256(p.read_bytes())} for p in sorted(published.iterdir())]}
+        fetched = []
+        def download(url, target, limit, accept=None):
+            if url.endswith(f"/releases/tags/v{VERSION}"):
+                Path(target).write_text(json.dumps(release))
+            else:
+                fetched.append(url.rsplit("/", 1)[1])
+                shutil.copyfile(published / url.rsplit("/", 1)[1], target)
+        script = self.tmp / "cosign"
+        script.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$2\" >> {self.tmp / 'cosign.log'}\nexit 0\n")
+        script.chmod(0o755)
+        out = self.tmp / "out"
+        out.mkdir()
+        with patch.object(adapter, "download", download), \
+                patch.object(adapter.BundleSource, "cosign", lambda _self: script):
+            stage.fetch_release(adapter, VERSION, out, self.tmp / "cache", ["linux-arm64"])
+        arm64 = [f"orrery-server-{VERSION}-linux-arm64{suffix}"
+                 for suffix in (".tar.xz", ".manifest.json", ".manifest.json.sigstore.json")]
+        self.assertEqual(sorted(fetched), sorted(arm64))
+        self.assertEqual(sorted(p.name for p in out.iterdir()), sorted(arm64))
+        self.assertEqual(set((self.tmp / "cosign.log").read_text().splitlines()),
+                         {str(out / f"orrery-server-{VERSION}-linux-arm64.manifest.json")})
+        self.assertEqual(stage.build_arguments(out, "signed")["ORRERY_PLATFORMS"], "linux/arm64")
+        self.assertEqual(adapter.BUNDLE_PLATFORM, "linux-x64")
 
     def test_an_unsigned_bundle_is_staged_without_signature_or_verifier(self):
         source = self.tmp / "source"
@@ -306,6 +392,175 @@ class OrreryAgents(unittest.TestCase):
         self.assertIn("unavailable for linux-arm64", lines[0]["detail"])
         self.assertTrue(all("unavailable for linux-arm64" in item["unavailable"] for item in lines[1]["status"]))
         self.assertFalse((self.root() / "agents").exists())
+
+
+class DebianPackages(unittest.TestCase):
+    """The apt layer's packages come from the base image's own snapshot, checked against the lock."""
+
+    def test_the_lock_is_one_sorted_line_per_package(self):
+        lines = [line for line in (REPO / "docker" / "server" / "debian-packages.lock").read_text().splitlines()
+                 if line and not line.startswith("#")]
+        self.assertTrue(lines)
+        for line in lines:
+            self.assertRegex(line, r"^[a-z0-9][a-z0-9.+-]+ (?:[0-9]+:)?[0-9][A-Za-z0-9.+~-]*$")
+            self.assertNotRegex(line, r"\+b[0-9]+$", "source versions only, the same on every architecture")
+        self.assertEqual(lines, sorted(lines, key=str.encode))
+        self.assertEqual(len({line.split()[0] for line in lines}), len(lines))
+
+    def test_the_snapshot_is_the_base_images_own_and_the_install_is_checked(self):
+        dockerfile = (REPO / "docker" / "server" / "Dockerfile").read_text()
+        self.assertNotIn("DEBIAN_SNAPSHOT", dockerfile)
+        self.assertIn("source=docker/server/debian-packages.lock", dockerfile)
+        self.assertIn('sed -n \'s|^# http://snapshot\\.debian\\.org/archive/debian', dockerfile)
+        self.assertIn("diff -u /tmp/packages.locked /tmp/packages.added", dockerfile)
+        # The install comes after the sources point at the snapshot, and the check after it.
+        order = [dockerfile.index(text) for text in ("could not point", "apt-get -o Acquire::Check-Valid-Until=false",
+                                                     "install -y", "diff -u /tmp/packages.locked")]
+        self.assertEqual(order, sorted(order))
+
+
+# A stand-in `docker` for build-image.sh: it logs every call, "builds" by writing the iid and
+# metadata files it is given, and answers the read-back of the built image from STUB_* files.
+STUB_DOCKER = r"""#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["STUB_LOG"], "a") as log:
+    log.write(json.dumps(args) + "\n")
+def value(flag):
+    return args[args.index(flag) + 1]
+if args[:2] == ["buildx", "build"]:
+    open(value("--iidfile"), "w").write("sha256:" + "1" * 64)
+    open(value("--metadata-file"), "w").write(os.environ.get("STUB_METADATA", "{}"))
+elif args[:2] == ["image", "inspect"]:
+    if os.environ.get("STUB_LOCAL") != "1":
+        sys.exit(1)
+    print(314572800 if "--format" in args else "[]")
+elif args[0] == "create":
+    print("probe")
+elif args[0] == "cp":
+    open(args[2], "w").write(open(os.environ["STUB_RECORD"]).read())
+elif args[:2] == ["container", "inspect"]:
+    print(open(os.environ["STUB_LABELS"]).read())
+"""
+BUILD_IMAGE = REPO / "tools" / "docker" / "build-image.sh"
+HOST = {"x86_64": ("linux-x64", "linux/amd64"), "aarch64": ("linux-arm64", "linux/arm64")}.get(host.machine())
+
+
+@unittest.skipUnless(HOST and shutil.which("bash"), "build-image.sh needs bash on Linux x86_64 or aarch64")
+class BuildImage(unittest.TestCase):
+    """build-image.sh decides what is built, and says only what it read back from the image."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="orrery-build-image-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp)
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "docker").write_text(STUB_DOCKER)
+        (bin_dir / "docker").chmod(0o755)
+        self.log = self.tmp / "docker.log"
+        self.bundle = self.tmp / "bundle"
+        self.bundle.mkdir()
+        make_bundle(self.bundle, platform=HOST[0])
+        self.record = {"trust": "unsigned-dev", "version": VERSION, "sourceSha": SHA, "platform": HOST[0]}
+        self.labels = {"io.github.cschadewitz.orrery.bundle-trust": "unsigned-dev",
+                       "org.opencontainers.image.version": VERSION, "org.opencontainers.image.revision": SHA,
+                       "org.opencontainers.image.created": CREATED}
+        self.env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "STUB_LOG": str(self.log),
+                    "STUB_LOCAL": "1", "STUB_RECORD": str(self.tmp / "record.json"),
+                    "STUB_LABELS": str(self.tmp / "labels.json")}
+        self.env.pop("GITHUB_STEP_SUMMARY", None)
+
+    def build(self, *args, script=BUILD_IMAGE):
+        (self.tmp / "record.json").write_text(json.dumps(self.record))
+        (self.tmp / "labels.json").write_text(json.dumps(self.labels))
+        return subprocess.run(["bash", str(script), *map(str, args)], env=self.env, capture_output=True, text=True)
+
+    def calls(self):
+        return [json.loads(line) for line in self.log.read_text().splitlines()] if self.log.exists() else []
+
+    def test_reserved_buildx_options_are_refused_before_docker_is_called(self):
+        reserved = (["--build-arg", "ORRERY_BUNDLE_TRUST=unsigned-dev"], ["--build-arg=DEBIAN_SNAPSHOT="],
+                    ["--build-context", "bundle=/elsewhere"], ["--file", "other/Dockerfile"], ["-f", "x"],
+                    ["--platform", "linux/arm64"], ["--target", "verify"], ["--label", "a=b"],
+                    ["--cache-from", "type=local,src=/x"], ["--output", "type=local,dest=/x"],
+                    ["--output=type=image,name=x,annotation.org.opencontainers.image.revision=0"],
+                    ["--builder"], ["--annotation", "org.opencontainers.image.version=9"])
+        for kind in (["--signed", self.tmp / "absent"], ["--release", "0.9.0"], ["--unsigned-dev", self.bundle]):
+            for extra in reserved:
+                with self.subTest(kind=kind[0], extra=extra):
+                    stage = self.tmp / "stage"
+                    result = self.build(*kind, "--stage", stage, "--", "--push", *extra)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("build-image: ", result.stderr)
+                    self.assertEqual(self.calls(), [])
+                    self.assertFalse(stage.exists())
+
+    def test_allowed_options_pass_and_the_summary_comes_from_the_image(self):
+        metadata = self.tmp / "out" / "metadata.json"
+        metadata.parent.mkdir()
+        result = self.build("--unsigned-dev", self.bundle, "--", "--builder", "ci", "--no-cache",
+                            "--metadata-file", metadata, "-t", "extra:name", "--progress=plain")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"unsigned-dev bundle {VERSION} at {SHA}, {HOST[1]}, checked in the image", result.stdout)
+        self.assertIn("300 MiB", result.stdout)
+        build = next(call for call in self.calls() if call[:2] == ["buildx", "build"])
+        # The wrapper's own inputs, once each, and the caller's options after them.
+        self.assertEqual(build.count("--file"), 1)
+        self.assertEqual(build[build.index("--file") + 1], str(REPO / "docker" / "server" / "Dockerfile"))
+        self.assertEqual([build[i + 1] for i, a in enumerate(build) if a == "--platform"], [HOST[1]])
+        self.assertIn("ORRERY_BUNDLE_TRUST=unsigned-dev", build)
+        self.assertEqual(build[-8:], ["--builder", "ci", "--no-cache", "-t", "extra:name", "--progress", "plain",
+                                      str(REPO)])
+        self.assertEqual([a for a in build if a == "--metadata-file"], ["--metadata-file"])
+        self.assertTrue(metadata.exists())
+        self.assertIn(["create", "--platform", HOST[1], "sha256:" + "1" * 64, "true"], self.calls())
+
+    def test_an_image_that_does_not_say_what_was_staged_is_not_reported(self):
+        for key, value in (("trust", "signed"), ("sourceSha", "0" * 40), ("platform", "linux-riscv64")):
+            with self.subTest(key=key):
+                self.record = {**self.record, key: value}
+                result = self.build("--unsigned-dev", self.bundle)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("does not say what was staged", result.stderr)
+                self.assertNotIn("Built", result.stdout)
+                self.record = {"trust": "unsigned-dev", "version": VERSION, "sourceSha": SHA, "platform": HOST[0]}
+        self.labels["io.github.cschadewitz.orrery.bundle-trust"] = "signed"
+        result = self.build("--unsigned-dev", self.bundle)
+        self.assertIn("label bundle-trust is 'signed'", result.stderr)
+        self.assertNotIn("Built", result.stdout)
+
+    def test_a_pushed_image_is_read_back_by_its_pushed_digest(self):
+        digest = "sha256:" + "2" * 64
+        self.env.update(STUB_LOCAL="0", STUB_METADATA=json.dumps(
+            {"containerimage.digest": digest, "image.name": "registry.test:5000/o/orrery-server:0.9.0,o/x:latest"}))
+        result = self.build("--unsigned-dev", self.bundle, "--", "--push")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(["create", "--platform", HOST[1], f"registry.test:5000/o/orrery-server@{digest}", "true"],
+                      self.calls())
+        self.assertNotIn("MiB", result.stdout)
+        # Neither loaded nor pushed: nothing to read back, so nothing is reported.
+        self.env.update(STUB_METADATA="{}")
+        result = self.build("--unsigned-dev", self.bundle, "--", "--output", "type=image,name=x")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("neither loaded here nor pushed", result.stderr)
+
+    def test_from_checkout_refuses_uncommitted_changes(self):
+        if not shutil.which("git"):
+            self.skipTest("needs git")
+        checkout = self.tmp / "checkout"
+        (checkout / "tools" / "docker").mkdir(parents=True)
+        script = checkout / "tools" / "docker" / "build-image.sh"
+        shutil.copyfile(BUILD_IMAGE, script)
+        git = ["git", "-C", str(checkout), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "add", "-A"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "x"], check=True)
+        with open(script, "a") as stream:
+            stream.write("# changed\n")
+        result = self.build("--unsigned-dev", "--from-checkout", script=script)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("uncommitted changes", result.stderr)
+        self.assertEqual(self.calls(), [])
 
 
 if __name__ == "__main__":
