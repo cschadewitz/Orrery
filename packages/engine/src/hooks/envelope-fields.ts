@@ -27,15 +27,13 @@
 import { createHash } from "node:crypto";
 import {
   HOOK_LIMITS,
+  HOOK_OUTSIDE_PATH,
   HookContentSchema,
   HookTextSchema,
   OrreryError,
   normalizePermissionPath,
   workspaceRelativePath,
 } from "@orrery/core";
-
-/** What a path outside the workspace becomes unless the hook asked for `payload: full`. */
-export const HOOK_OUTSIDE_PATH = "<outside>";
 
 /** The fields that hold paths: `tool.pre`'s and `permission.request`'s `paths`. */
 const PATH_LISTS: ReadonlySet<string> = new Set(["payload.paths"]);

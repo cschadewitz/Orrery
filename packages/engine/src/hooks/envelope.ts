@@ -11,28 +11,35 @@
  *   is at most `HOOK_LIMITS.envelopeBytes` (`envelopeFullBytes` under `payload: full`), reached by
  *   leaving values out whole, never by cutting one (`envelope-bounds.ts`). Everything cut or left
  *   out is named in `limits.truncated`.
- * - **Canonical**: keys sorted, no insignificant whitespace (`canonicalJson`), so the same event
- *   and context always give the same bytes, and a redelivery is byte-for-byte the first delivery.
- * - **Checked**: the result is parsed by the event's own strict envelope schema before it is
- *   returned, so nothing the contract does not list (configuration text, a credential id, a
- *   token, a sidecar digest) can reach a hook through it.
+ * - **Canonical**: keys sorted, no insignificant whitespace (`canonicalHookJson`), so the same
+ *   event and context always give the same bytes, and a redelivery is byte-for-byte the first
+ *   delivery.
+ * - **Moded**: `payloadMode` is the hook's `payload` setting (absent is `summary`), and the
+ *   payload is built to it: a summary envelope has no content text and no absolute path.
+ * - **Checked**: the result is parsed by the event's own strict envelope schema, so nothing the
+ *   contract does not list (configuration text, a credential id, a token, a sidecar digest) can
+ *   reach a hook through it. Last of all, the exact bytes pass the contract's delivery-ready check
+ *   (`checkDeliverableHookEnvelope`: redacted, true to the payload mode, within the byte bound,
+ *   canonical); bytes that fail it are never returned.
  *
  * Nothing calls it yet; the dispatcher (#1937) will, with the flag on.
  */
 import {
   HOOK_ENVELOPE_SCHEMAS,
   HOOK_ENVELOPE_VERSION,
-  HOOK_LIMITS,
   HookEnvelopeDaemonSchema,
   HookEnvelopeRunSchema,
   HookEnvelopeStepSchema,
   HOOK_PAYLOAD_SCHEMAS,
   OrreryError,
-  type HookEnvelope,
+  checkDeliverableHookEnvelope,
+  hookEnvelopeByteLimit,
+  serializeHookEnvelope,
+  type HookDeliveryEnvelope,
+  type HookPayloadMode,
   type LifecycleEvent,
 } from "@orrery/core";
 import type { z } from "zod";
-import { canonicalJson } from "../admission-retry.js";
 import type { RunContext } from "../run-context.js";
 import { boundEnvelope } from "./envelope-bounds.js";
 import { prepareField, type FieldOptions, type Omissible, type SchemaNode } from "./envelope-fields.js";
@@ -47,7 +54,7 @@ export type HookEnvelopeRedaction = Pick<RunContext, "redactSecrets">;
 /** Everything about one delivery that is not in the lifecycle event. */
 export interface HookEnvelopeContext {
   /** The hook, and its `payload` setting; absent is `summary`. */
-  hook: { id: string; payload?: "summary" | "full" | undefined };
+  hook: { id: string; payload?: HookPayloadMode | undefined };
   /** Stable across redeliveries of one delivery. */
   delivery: { id: string; redelivery: boolean };
   daemon: HookEnvelopeDaemon;
@@ -66,9 +73,9 @@ export interface HookEnvelopeContext {
 export type HookEnvelopeResult =
   | {
       ok: true;
-      /** The envelope as parsed by its event's schema. */
-      envelope: HookEnvelope;
-      /** Its canonical JSON, UTF-8: what the hook receives, at most the bound. */
+      /** The envelope as the delivery-ready check parsed it. */
+      envelope: HookDeliveryEnvelope;
+      /** Its canonical JSON, UTF-8: what the hook receives, at most the bound, checked last. */
       bytes: Uint8Array;
     }
   | {
@@ -80,9 +87,9 @@ export type HookEnvelopeResult =
       bound: number;
     };
 
-/** The envelope's bound in UTF-8 bytes for a hook with this `payload` setting. */
-export function hookEnvelopeBound(payload: "summary" | "full" | undefined): number {
-  return payload === "full" ? HOOK_LIMITS.envelopeFullBytes : HOOK_LIMITS.envelopeBytes;
+/** The envelope's bound in UTF-8 bytes for a hook with this `payload` setting (`hookEnvelopeByteLimit`). */
+export function hookEnvelopeBound(payload: HookPayloadMode | undefined): number {
+  return hookEnvelopeByteLimit(payload ?? "summary");
 }
 
 /** Build the envelope one hook receives for `event`. Pure apart from the run's redaction. */
@@ -96,10 +103,11 @@ export function buildHookEnvelope(event: LifecycleEvent, context: HookEnvelopeCo
     throw new OrreryError("INTERNAL", `a ${event.name} envelope needs the context of exactly the step its event names`);
 
   const redact = scope ? (text: string) => scope.secrets.redactSecrets(text) : (text: string) => text;
+  const payloadMode: HookPayloadMode = context.hook.payload ?? "summary";
   const truncated: string[] = [];
   const omissible: Omissible[] = [];
   const options: FieldOptions = {
-    full: context.hook.payload === "full",
+    full: payloadMode === "full",
     workspaceRoot: context.workspaceRoot,
     redact,
     truncated,
@@ -111,6 +119,7 @@ export function buildHookEnvelope(event: LifecycleEvent, context: HookEnvelopeCo
   const envelope: Record<string, unknown> = {
     version: HOOK_ENVELOPE_VERSION,
     event: event.name,
+    payloadMode,
     hookId: context.hook.id,
     deliveryId: context.delivery.id,
     redelivery: context.delivery.redelivery,
@@ -122,16 +131,18 @@ export function buildHookEnvelope(event: LifecycleEvent, context: HookEnvelopeCo
     limits: { truncated, redacted: true },
   };
 
-  const schema = HOOK_ENVELOPE_SCHEMAS[event.name];
-  check(schema, envelope, event.name, redact);
-  const bound = hookEnvelopeBound(context.hook.payload);
-  const size = boundEnvelope(omissible, truncated, bound, () => Buffer.byteLength(canonicalJson(envelope, false)));
+  check(HOOK_ENVELOPE_SCHEMAS[event.name], envelope, event.name, redact);
+  const bound = hookEnvelopeByteLimit(payloadMode);
+  const size = boundEnvelope(omissible, truncated, bound, () => serializeHookEnvelope(envelope).length);
   if (size > bound) return { ok: false, problem: "too-large", bytes: size, bound };
-  return {
-    ok: true,
-    envelope: check(schema, envelope, event.name, redact),
-    bytes: Buffer.from(canonicalJson(envelope, false)),
-  };
+  // The last check, on the exact bytes: whatever fails it, no bytes leave.
+  const delivery = checkDeliverableHookEnvelope(serializeHookEnvelope(envelope));
+  if (!delivery.ok)
+    throw new OrreryError(
+      "INTERNAL",
+      `a ${event.name} envelope is not deliverable: ${delivery.problems.map((problem) => redact(problem)).join("; ")}`,
+    );
+  return { ok: true, envelope: delivery.envelope, bytes: delivery.bytes };
 }
 
 /**
@@ -139,9 +150,9 @@ export function buildHookEnvelope(event: LifecycleEvent, context: HookEnvelopeCo
  * on the event that the contract does not list, or left one out), so it throws, naming only the
  * fields, redacted, never their values.
  */
-function check(schema: z.ZodType, envelope: unknown, event: string, redact: (text: string) => string): HookEnvelope {
+function check(schema: z.ZodType, envelope: unknown, event: string, redact: (text: string) => string): void {
   const result = schema.safeParse(envelope);
-  if (result.success) return result.data as HookEnvelope;
+  if (result.success) return;
   const paths = result.error.issues.flatMap((issue) =>
     issue.code === "unrecognized_keys" ? issue.keys.map((key) => [...issue.path, key]) : [issue.path],
   );

@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import {
   FakeClock,
   HOOK_ENVELOPE_SCHEMAS,
+  checkDeliverableHookEnvelope,
   HOOK_EVENTS,
   HOOK_LIMITS,
   parseWorkflow,
@@ -26,6 +27,7 @@ import { memoryStores } from "@orrery/store";
 const FIXTURES = new URL("../../core/test/fixtures/hooks/", import.meta.url);
 type Fixture = {
   event: HookEventName;
+  payloadMode: "summary" | "full";
   hookId: string;
   deliveryId: string;
   redelivery: boolean;
@@ -160,6 +162,53 @@ describe("golden envelopes", () => {
     expect(Buffer.from(b.bytes).equals(Buffer.from(a.bytes))).toBe(true);
     expect(Buffer.from(again.bytes).equals(Buffer.from(a.bytes))).toBe(true);
     expect(a.text).toBe(canonical(a.parsed));
+  });
+});
+
+describe("payload mode and the delivery-ready check", () => {
+  it.each([...HOOK_EVENTS])(
+    "%s: names the hook's payload mode, and its bytes pass the delivery check as they are",
+    (event) => {
+      const source = fixture(event);
+      for (const payload of [undefined, "summary", "full"] as const) {
+        const result = built(
+          buildHookEnvelope(
+            lifecycle(source, absolutePaths(source.payload)),
+            contextOf(source, { hook: { id: source.hookId, ...(payload ? { payload } : {}) } }),
+          ),
+        );
+        expect(result.parsed.payloadMode).toBe(payload ?? "summary");
+        const check = checkDeliverableHookEnvelope(result.bytes);
+        expect(check.ok).toBe(true);
+        expect(check.ok && check.bytes).toBe(result.bytes);
+        expect(result.envelope).toEqual(result.parsed);
+      }
+    },
+  );
+
+  it("builds a summary payload with nowhere to put content text, and a full one with it", () => {
+    const source = fixture("tool.post");
+    const output = { length: 0, digest: sha(""), text: "rows: 3" };
+    const event = lifecycle(source, { ...source.payload, output });
+    const summary = built(buildHookEnvelope(event, contextOf(source)));
+    expect(summary.parsed.payloadMode).toBe("summary");
+    expect(summary.parsed.payload.output).not.toHaveProperty("text");
+    const full = built(buildHookEnvelope(event, contextOf(source, { hook: { id: "h", payload: "full" } })));
+    expect(full.parsed.payloadMode).toBe("full");
+    expect(full.parsed.payload.output).toMatchObject({ text: "rows: 3" });
+  });
+
+  it("returns no bytes for an envelope the contract refuses after redaction", () => {
+    // A redaction that turned a summary path absolute would put the envelope outside its mode.
+    const source = fixture("tool.pre");
+    const context = contextOf(source);
+    const secrets = { redactSecrets: <T>(value: T): T => (value === "src/a.ts" ? "/src/a.ts" : value) as T };
+    expect(() =>
+      buildHookEnvelope(lifecycle(source, { ...source.payload, paths: [`${ROOT}/src/a.ts`] }), {
+        ...context,
+        run: { ...context.run!, secrets },
+      }),
+    ).toThrow(/payload\.paths\.0/);
   });
 });
 
@@ -438,6 +487,7 @@ describe("nothing outside the contract", () => {
         shape?: Record<string, { def: Record<string, unknown> }>;
         element?: { def: Record<string, unknown> };
         innerType?: { def: Record<string, unknown> };
+        options?: { def: Record<string, unknown> }[];
       };
       if (def.shape)
         for (const [key, child] of Object.entries(def.shape)) {
@@ -446,6 +496,8 @@ describe("nothing outside the contract", () => {
         }
       if (def.element) walk(def.element);
       if (def.innerType) walk(def.innerType);
+      // Each event's envelope is a union of its summary and full members.
+      for (const option of def.options ?? []) walk(option);
     };
     for (const event of HOOK_EVENTS) walk(HOOK_ENVELOPE_SCHEMAS[event] as unknown as { def: Record<string, unknown> });
     expect(keys.size).toBeGreaterThan(40);

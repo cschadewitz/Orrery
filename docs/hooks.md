@@ -46,9 +46,11 @@ The envelope builder is `buildHookEnvelope(event, context)` in `packages/engine/
 what the event does not carry: the hook's id and `payload` setting, the delivery's id and
 whether it is a redelivery, the daemon's identity, the workspace root, and, for an event in a
 run, the run's and step's context with the run's `RunContext` for its redaction. It returns the
-envelope and its bytes: canonical JSON (sorted keys, no whitespace) in UTF-8, checked against the
-event's envelope schema. If the envelope cannot fit its bound, it returns `too-large` and no
-bytes. `packages/engine/test/hooks-envelope-1936.test.ts` builds every golden envelope from its
+envelope and its bytes: canonical JSON (sorted keys, no whitespace) in UTF-8, with `payloadMode`
+set from the hook's `payload` setting, checked against the event's envelope schema and, last, by
+the delivery-ready check ([Delivery-ready](#delivery-ready)) on the exact bytes; an envelope that
+fails it throws and returns no bytes. If the envelope cannot fit its bound, it returns
+`too-large` and no bytes. `packages/engine/test/hooks-envelope-1936.test.ts` builds every golden envelope from its
 lifecycle event.
 
 ## Principles
