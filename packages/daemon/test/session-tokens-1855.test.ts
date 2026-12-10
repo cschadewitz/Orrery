@@ -281,6 +281,61 @@ describe("peerShimLauncher", () => {
     expect(() => tokens.verify(secret, "peers")).toThrow(expect.objectContaining({ code: "AUTH_INVALID" }));
   });
 
+  it("lets a provisional token list its tools and nothing else, which confirms the shim is served", async () => {
+    vi.useFakeTimers();
+    try {
+      const tokens = new SessionTokenStore();
+      const audit = new MemoryAuditSink();
+      const seen: PeerToolCallContext[] = [];
+      const handlers = {
+        inbox_read: async (_args: unknown, context: PeerToolCallContext) => (
+          seen.push(context),
+          { refused: false, value: {} }
+        ),
+      } as unknown as PeerToolHandlers;
+      const rpc = { tokens, toolsets: { peers: peersToolset({ handlers, turnId: () => "turn-1" }) }, audit };
+      const shim = peerShimLauncher({ tokens, endpoint: () => "http://127.0.0.1:1", command: "node", args: [] });
+      const launch = (await shim({ seat: { ...binding, generation: 0, can: ["receive"] } }))!;
+      const secret = launch.env[SESSION_TOKEN_ENV]!;
+      const request = (method: string, params: unknown) =>
+        sessionRpc(
+          secret,
+          JSON.stringify({ kind: "request", id: 1, method, params }),
+          rpc,
+          new AbortController().signal,
+        );
+      const served = launch.served(1_000);
+      // A call before the open bound it: refused as an unknown token, and the handler never runs.
+      const early = await request(PEERS_TOOL_CALL_METHOD, { tool: "inbox_read", callId: "c", arguments: {} });
+      expect(early.status).toBe(401);
+      expect(seen).toHaveLength(0);
+      // The shim starting up lists its tools: allowed, and that is the confirmation.
+      const list = await request(SESSION_TOOLS_LIST_METHOD, {});
+      expect(list.body).toMatchObject({ ok: true, result: { tools: [{ name: "inbox_read" }, {}, {}] } });
+      expect(await served).toBe(true);
+      expect(await launch.served(0)).toBe(true);
+      expect(launch.bind(binding.generation)).toBe(true);
+      const call = await request(PEERS_TOOL_CALL_METHOD, { tool: "inbox_read", callId: "c", arguments: {} });
+      expect(call.body).toMatchObject({ ok: true, result: { isError: false } });
+      expect(seen[0]!.binding!.generation).toBe(binding.generation);
+      expect(audit.records.filter((r) => r.event === "session.tool").map((r) => r.reason ?? r.outcome)).toEqual([
+        "token-not-bound",
+        "succeeded",
+      ]);
+
+      // Never listed: not confirmed within the wait; and revoked meanwhile: not confirmed either.
+      const quiet = (await shim({ seat: { ...binding, generation: 0, can: ["receive"] } }))!;
+      const waited = quiet.served(500);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(await waited).toBe(false);
+      const dropped = quiet.served(10_000);
+      quiet.release();
+      expect(await dropped).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("revokes the provisional token when the open fails or is cancelled", async () => {
     const revoked: string[] = [];
     const tokens = new SessionTokenStore({ onRevoke: (_claims, reason) => revoked.push(reason) });

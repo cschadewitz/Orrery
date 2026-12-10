@@ -10,7 +10,8 @@
  *
  * Authority is checked for the whole call, not only at its start: the toolset runs under a signal
  * that aborts when the token is revoked, and its answer (result or error) is released only if the
- * token is still live for the same claims when the call returns. Otherwise the caller gets the
+ * token is still live for the same claims when the call returns. A provisional token (issued
+ * before its session opened, not bound to a generation yet) lists tools and calls nothing. Otherwise the caller gets the
  * same `AUTH_INVALID` as for any token that does not verify, and nothing of the call's outcome.
  */
 import type { IncomingMessage } from "node:http";
@@ -99,7 +100,8 @@ export async function sessionRpc(
   }
   let claims: SessionTokenClaims;
   try {
-    claims = options.tokens.identify(presented);
+    // A provisional token (its session still opening) is taken here for listing tools only.
+    claims = options.tokens.identify(presented, { provisional: true });
   } catch {
     audit(undefined, "denied", { code: "AUTH_INVALID", reason: "token-invalid" });
     return invalid();
@@ -142,12 +144,14 @@ export async function sessionRpc(
   const callSignal = AbortSignal.any([signal, fence.signal]);
   let answer: SessionRpcAnswer | undefined;
   let outcome: (() => void) | undefined;
+  let listed = false;
   try {
     if (request.method === SESSION_TOOLS_LIST_METHOD) {
       if (!SessionToolsListParamsSchema.safeParse(request.params ?? {}).success)
         throw new ProtocolFault("PROTOCOL_MESSAGE", "invalid params");
       answer = respond({ tools: await toolset.list(claims, callSignal) });
-    } else if (request.method === SESSION_TOOLSETS[claims.toolset].callMethod) {
+      listed = true;
+    } else if (request.method === SESSION_TOOLSETS[claims.toolset].callMethod && !claims.provisional) {
       const params = SessionToolCallParamsSchema.safeParse(request.params);
       if (!params.success) throw new ProtocolFault("PROTOCOL_MESSAGE", "invalid params");
       const result = await toolset.call(claims, params.data, callSignal);
@@ -165,8 +169,11 @@ export async function sessionRpc(
     fence.release();
   }
   if (answer === undefined) {
-    // A method outside the token's toolset: as if the token were unknown.
-    audit(claims, "denied", { code: "AUTH_INVALID", reason: "method-outside-toolset" });
+    // A method outside the token's toolset, or a call on a token not bound yet: as if it were unknown.
+    audit(claims, "denied", {
+      code: "AUTH_INVALID",
+      reason: claims.provisional ? "token-not-bound" : "method-outside-toolset",
+    });
     return invalid(request.id);
   }
   // The token was revoked, its subject moved on, or it expired while the call ran: release nothing.
@@ -175,5 +182,7 @@ export async function sessionRpc(
     return invalid(request.id);
   }
   outcome?.();
+  // Its stdio server started and reached us: the session that launched it may say it is served.
+  if (listed) options.tokens.markServed(claims.tokenId);
   return answer;
 }

@@ -174,6 +174,8 @@ export interface PeerShimLauncherLaunch {
   readonly env: Record<string, string>;
   /** The session opened and its participant took `generation`: the token speaks for that one. */
   bind(generation: number): boolean;
+  /** The shim listed its tools with the token (it was started and reaches the daemon), within `timeoutMs`. */
+  served(timeoutMs: number): Promise<boolean>;
   /** This launch will not be the participant's session: its token is revoked. Idempotent. */
   release(): void;
 }
@@ -182,7 +184,8 @@ export interface PeerShimLauncherLaunch {
  * The engine's `shim` for a peer participant (#1855): `orrery mcp --toolset peers`, with a session
  * token in the stdio server's environment only. The token is issued provisional, before the
  * session opens, and works only once `bind` names the generation the open actually reserved for
- * this participant (never one predicted from a snapshot). Renewed while it lives once bound;
+ * this participant (never one predicted from a snapshot); before that it can only list the
+ * tools, which is how `served` learns the shim started. Renewed while it lives once bound;
  * revoked when the participant advances or closes, or by `release` when the open fails.
  */
 export function peerShimLauncher(options: PeerShimLauncherOptions) {
@@ -204,6 +207,7 @@ export function peerShimLauncher(options: PeerShimLauncherOptions) {
       command: options.command,
       args: [...options.args, "mcp", "--toolset", "peers"],
       env: { ...(options.env ?? {}), [SESSION_DAEMON_URL_ENV]: endpoint, [SESSION_TOKEN_ENV]: secret },
+      served: (timeoutMs) => (released ? Promise.resolve(false) : tokens.whenServed(claims.tokenId, timeoutMs)),
       bind(generation) {
         if (released || !tokens.bind(claims.tokenId, generation)) return false;
         // Renewed while the participant holds this generation: an advance or close revokes the

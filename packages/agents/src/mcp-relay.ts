@@ -133,8 +133,14 @@ export interface LocalMcpStdioFallback {
   readonly args: readonly string[];
   readonly env: Readonly<Record<string, string>>;
   /**
-   * The session that asked for this fallback did not open (its setup failed or was cancelled):
-   * whatever credential `env` holds is revoked. The session calls it at most once; idempotent.
+   * Whether the stand-in is confirmed served: it was started and reached Orrery (it listed its
+   * tools), now or within `timeoutMs`. A session says it serves the server only once this is true.
+   * Absent: never confirmed, so never said to be served.
+   */
+  served?(timeoutMs: number): Promise<boolean>;
+  /**
+   * This fallback will not be served (the session's setup failed or was cancelled, or the stand-in
+   * was not confirmed): whatever credential `env` holds is revoked. Idempotent.
    */
   release?(): void;
 }

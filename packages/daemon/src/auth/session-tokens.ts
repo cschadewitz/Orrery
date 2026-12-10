@@ -15,9 +15,10 @@
  *   restart ends every token, as it ends the sessions that held them.
  * - Grants nothing by itself: every call still runs every check its toolset makes (for peers, the
  *   run owner's live `peers.use`, the participant's grant and generation).
- * - May be issued provisional (`pending`), before its subject's generation exists: it verifies
- *   nowhere until `bind` names the generation its subject actually took, and is revoked like any
- *   other. So a token handed to a process before a session opens speaks for exactly the generation
+ * - May be issued provisional (`pending`), before its subject's generation exists: until `bind`
+ *   names the generation its subject actually took, it lists its toolset's tools (so the stdio
+ *   server can start, and be seen to, while its session opens) and does nothing else, and it is
+ *   revoked like any other. So a token handed to a process before a session opens speaks for exactly the generation
  *   that session was given, never one predicted from a snapshot.
  * - Holds for the whole of a call, not only its start: a call in flight runs under a `fence` whose
  *   signal aborts when the token is revoked, and its answer is released only if `isLive` still
@@ -61,6 +62,8 @@ export interface SessionTokenClaims {
   readonly issuedAt: string;
   /** ISO 8601. */
   readonly expiresAt: string;
+  /** Issued before its subject's generation was known, and not bound yet: it may only list tools. */
+  readonly provisional?: true;
 }
 
 export interface SessionTokenIssue {
@@ -88,6 +91,9 @@ export class SessionTokenStore {
   private readonly tokens = new Map<string, Held>();
   /** The calls in flight on each token, aborted when it is revoked. */
   private readonly fences = new Map<string, Set<AbortController>>();
+  /** Tokens whose stdio server listed its tools, and who waits to hear it did. */
+  private readonly served = new Set<string>();
+  private readonly servedWaiters = new Map<string, Set<(served: boolean) => void>>();
   private readonly now: () => number;
   /** How long a token lives from its issue or last renewal. */
   readonly ttlMs: number;
@@ -137,6 +143,7 @@ export class SessionTokenStore {
       },
       issuedAt: new Date(now).toISOString(),
       expiresAt: new Date(now + this.ttlMs).toISOString(),
+      ...(input.pending ? { provisional: true as const } : {}),
     };
     this.tokens.set(tokenId, { claims, digest: digestOf(secret), pending: input.pending === true });
     return { claims, secret };
@@ -155,7 +162,8 @@ export class SessionTokenStore {
       return undefined;
     }
     held.pending = false;
-    held.claims = { ...held.claims, subject: { ...held.claims.subject, generation } };
+    const { provisional: _provisional, ...claims } = held.claims;
+    held.claims = { ...claims, subject: { ...claims.subject, generation } };
     return held.claims;
   }
 
@@ -164,8 +172,11 @@ export class SessionTokenStore {
     return presented.startsWith(`${SESSION_TOKEN_PREFIX}.`);
   }
 
-  /** The claims of a live token for `toolset`, or `AUTH_INVALID`. */
-  verify(presented: string, toolset: SessionToolsetName): SessionTokenClaims {
+  /**
+   * The claims of a live token for `toolset`, or `AUTH_INVALID`. A provisional token verifies only
+   * where the caller says it may (`provisional`: listing tools), and its claims say so.
+   */
+  verify(presented: string, toolset: SessionToolsetName, options: { provisional?: boolean } = {}): SessionTokenClaims {
     const [prefix, tokenId, secret, ...rest] = presented.split(".");
     if (prefix !== SESSION_TOKEN_PREFIX || !tokenId || !secret || rest.length || !TOKEN_ID.test(tokenId))
       throw sessionTokenInvalid();
@@ -177,16 +188,48 @@ export class SessionTokenStore {
       this.drop(tokenId, "expired");
       throw sessionTokenInvalid();
     }
-    if (held.pending || held.claims.toolset !== toolset) throw sessionTokenInvalid();
+    if ((held.pending && !options.provisional) || held.claims.toolset !== toolset) throw sessionTokenInvalid();
     return held.claims;
   }
 
   /** The claims of a live token, whichever its toolset, or `AUTH_INVALID`: to find which toolset it is for. */
-  identify(presented: string): SessionTokenClaims {
+  identify(presented: string, options: { provisional?: boolean } = {}): SessionTokenClaims {
     const tokenId = presented.split(".")[1] ?? "";
     const held = TOKEN_ID.test(tokenId) ? this.tokens.get(tokenId) : undefined;
     if (!held) throw sessionTokenInvalid();
-    return this.verify(presented, held.claims.toolset);
+    return this.verify(presented, held.claims.toolset, options);
+  }
+
+  /**
+   * The stdio server holding the token answered for it (it listed its tools): it was started, and
+   * reaches the daemon. Resolves whoever waits in `whenServed`.
+   */
+  markServed(tokenId: string): void {
+    if (!this.tokens.has(tokenId) || this.served.has(tokenId)) return;
+    this.served.add(tokenId);
+    for (const resolve of this.servedWaiters.get(tokenId) ?? []) resolve(true);
+    this.servedWaiters.delete(tokenId);
+  }
+
+  /**
+   * Whether the token's stdio server is confirmed served: true at once if it already listed its
+   * tools, otherwise as soon as it does; false after `timeoutMs`, or when the token is revoked.
+   */
+  whenServed(tokenId: string, timeoutMs: number): Promise<boolean> {
+    if (this.served.has(tokenId)) return Promise.resolve(true);
+    if (!this.tokens.has(tokenId)) return Promise.resolve(false);
+    return new Promise<boolean>((resolve) => {
+      let waiters = this.servedWaiters.get(tokenId);
+      if (!waiters) this.servedWaiters.set(tokenId, (waiters = new Set()));
+      const settle = (value: boolean) => {
+        clearTimeout(timer);
+        this.servedWaiters.get(tokenId)?.delete(settle);
+        resolve(value);
+      };
+      const timer = setTimeout(() => settle(false), Math.max(0, timeoutMs));
+      timer.unref?.();
+      waiters.add(settle);
+    });
   }
 
   /**
@@ -195,7 +238,8 @@ export class SessionTokenStore {
    */
   isLive(claims: SessionTokenClaims): boolean {
     const held = this.tokens.get(claims.tokenId);
-    if (!held || held.pending) return false;
+    // A provisional token is live (for listing tools) only while it is still provisional.
+    if (!held || held.pending !== (claims.provisional === true)) return false;
     if (Date.parse(held.claims.expiresAt) <= this.now()) {
       this.drop(claims.tokenId, "expired");
       return false;
@@ -292,6 +336,9 @@ export class SessionTokenStore {
     const held = this.tokens.get(tokenId);
     if (!held) return;
     this.tokens.delete(tokenId);
+    this.served.delete(tokenId);
+    for (const settle of this.servedWaiters.get(tokenId) ?? []) settle(false);
+    this.servedWaiters.delete(tokenId);
     const calls = this.fences.get(tokenId);
     this.fences.delete(tokenId);
     for (const controller of calls ?? []) controller.abort(sessionTokenInvalid());
