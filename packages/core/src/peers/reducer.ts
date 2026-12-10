@@ -2,10 +2,10 @@
  * The mailbox journal's fold (ADR 0013): the state a scope's journal replays to, and the shape of
  * the pure reducer that checks every event against the state it follows.
  *
- * Pull request 0 fixes the contract only: the state, the applier's signature, the fold, and the
- * refusal of reserved kinds, which must hold from the first journal ever written. Workstream A
- * (#375, pull request A1) supplies `applyPeerEvent` with the full rules: generations, admission,
- * claim, receipt, acknowledgment, cancel, expiry, quotas and idempotency-key retention.
+ * This file is the contract: the state, the applier's signature, the fold, and the refusal of
+ * reserved kinds, which must hold from the first journal ever written. `applyPeerEvent` (apply.ts)
+ * is the applier with the full rules: generations, admission, claim, receipt, acknowledgment,
+ * cancel, expiry, quotas and idempotency-key retention.
  *
  * Like the memory journal's reducer (ADR 0012) it is pure and copy-on-write: applying an event never
  * changes the state it is given, so a reader may keep a state, fold more events onto it later, and

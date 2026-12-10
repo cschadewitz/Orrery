@@ -14,6 +14,8 @@ export * from "./delivery.js";
 export * from "./errors.js";
 export * from "./events.js";
 export * from "./reducer.js";
+export * from "./apply.js";
+export * from "./queries.js";
 export * from "./token.js";
 export * from "./tools.js";
 export type * from "./service.js";
