@@ -308,6 +308,7 @@ it("shows an unexpected Bind failure's code with only Bind's own recovery instru
   const bindConfiguration = vi.fn(async () => ({
     ok: false as const,
     error: {
+      code: "AGENT_TRANSPORT",
       message:
         "Binding the reviewed saved configuration did not complete (FIRST_RUN_WINDOWS_UNAVAILABLE). Existing files were preserved.",
     },
