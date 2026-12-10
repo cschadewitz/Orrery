@@ -33,6 +33,12 @@ export interface StepPeerDelivery {
   readonly limits: Pick<PeerLimits, "maxBatchMessages" | "maxBatchBytes">;
   /** Milliseconds since the epoch, for a message's age. Default `Date.now`. */
   readonly now?: () => number;
+  /**
+   * The session's peer tools' turn-end receipt boundary (`PeerSessionTools.settleReceipts`): what
+   * `inbox_read` handed out and the agent never acknowledged goes back as possibly delivered.
+   * Called after every turn; absent on a session without the tools.
+   */
+  readonly settleReceipts?: () => Promise<void>;
 }
 
 /** How a batch reached the session, for `agent.peer.delivered`. */

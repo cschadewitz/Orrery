@@ -508,10 +508,13 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             ...(fileCheckpoint ? { fileCheckpoint: fileCheckpoint.id } : {}),
             ...(spec.output ? { outputSchema: spec.output.schema } : {}),
           }),
-        ).catch(async (error: unknown) => {
-          if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.uncertain(revisionHandoff);
-          throw error;
-        });
+        )
+          .catch(async (error: unknown) => {
+            if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.uncertain(revisionHandoff);
+            throw error;
+          })
+          // What the peer tools handed out in the turn and the agent never acknowledged (#376).
+          .finally(() => ctx.peers?.settleReceipts?.().catch(() => undefined));
         if (peerClaim) await recordPeerDelivery(ctx, session.id, peerClaim, "prompt");
         if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.confirm(revisionHandoff);
         stopReason = turn.stopReason;
@@ -566,9 +569,10 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             followUp,
           },
         });
+        const peers = ctx.peers;
         const inboxTurn = await sendWithCheckpoint(claim, () =>
           session.prompt(inboxPrompt, { signal: ctx.signal, timeoutMs }),
-        );
+        ).finally(() => peers.settleReceipts?.().catch(() => undefined));
         await recordPeerDelivery(ctx, session.id, claim, "inbox-turn");
         await recorder.flush();
         await ctx.emit({
