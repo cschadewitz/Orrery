@@ -85,7 +85,7 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK in-turn steering 
     expect("steer" in session).toBe(false);
   });
 
-  it("hands the text to the running turn at its next tool call, through the PostToolUse hook", async () => {
+  it("hands the text to the running turn at its next tool call, and says unknown: Claude Code never confirms it", async () => {
     const session = await open(true);
     const turn = await underWay(session);
     const steered = session.steer!("--- Messages from other agents ---\n| stop editing api.ts", {
@@ -93,7 +93,8 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK in-turn steering 
       holdForNext: false,
     });
     await turn.go();
-    await expect(steered).resolves.toEqual({ outcome: "steered" });
+    // The model answers after the hook, but nothing ties that answer to the hook's output.
+    await expect(steered).resolves.toMatchObject({ outcome: "unknown" });
     await expect(turn.done).resolves.toMatchObject({ stopReason: "end_turn" });
     expect(await postToolAnswers()).toContainEqual({
       hookSpecificOutput: {
@@ -110,14 +111,14 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK in-turn steering 
     const turn = await underWay(session);
     const steered = session.steer!("look at the failing test first");
     await turn.go();
-    await expect(steered).resolves.toEqual({ outcome: "steered" });
+    await expect(steered).resolves.toMatchObject({ outcome: "unknown" });
     await turn.done;
     expect(JSON.stringify(await postToolAnswers())).toContain(
       "A person sent you this guidance while you work: look at the failing test first",
     );
   });
 
-  it("reports unknown when the hook took the text but the turn ended before the model answered after it", async () => {
+  it("reports unknown too when the turn ends right after the hook took the text", async () => {
     const session = await open(true);
     const turn = await underWay(session, "lasttool");
     const steered = session.steer!("peer block", { from: "peer", holdForNext: false });

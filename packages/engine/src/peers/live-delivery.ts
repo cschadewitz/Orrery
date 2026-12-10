@@ -20,10 +20,15 @@
  *   `steersPerMinute` per recipient. A peer steer over the bounds is delivered at the checkpoint
  *   as an inbox message; an operator's is refused. Every attempt is audited: ids, counts and
  *   outcomes, never the text.
- * - **Confirmation order.** A peer batch is claimed first, then handed to the turn, then confirmed
- *   when the session says it was steered. A turn that ends before it could take the batch releases
- *   it untouched (`not-steered`); an unknown answer or an error after the words may have gone
- *   releases it as possibly delivered, so it comes back marked as a possible repeat.
+ * - **Confirmation order.** A peer batch is claimed first (`via: "steer"`, which the service limits
+ *   to steer requests; a batch that holds anything else goes back untouched), then handed to the
+ *   turn, then confirmed only when the session says it was steered. A turn that ends before it
+ *   could take the batch releases it untouched (`not-steered`); an unknown answer (always, on the
+ *   Claude Agent SDK's hook, which Claude Code never confirms) or an error after the words may
+ *   have gone releases it as possibly delivered, so it comes back marked as a possible repeat.
+ * - **Shares of the bounds** are taken before the first await and given back by identity whenever
+ *   nothing was handed off: no steer request, a turn that ended, a mailbox read or claim that
+ *   failed, a refusal before the send.
  */
 import { OrreryError, type PeerCaller, type PeerHandedMessage, type PeerLimits } from "@orrery/core";
 import { personGuidance, type AgentSession, type SteerResult } from "@orrery/agents";
@@ -235,19 +240,33 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
         return queuedPeer(reserved.bound);
       }
       const share = reserved.share;
-      if (!(await steerWaiting(caller))) {
+      let batch: Awaited<ReturnType<typeof peers.service.claim>>;
+      try {
+        // A cheap look first, so a change that brought no steer request claims nothing. Never the
+        // gate: what the claim hands over is checked below, and the service's `via: "steer"`
+        // claim is what takes only steer requests.
+        if (!(await steerWaiting(caller))) {
+          giveBack(share);
+          return queuedPeer("no steer request is waiting");
+        }
+        if (live !== turn) {
+          giveBack(share);
+          return queuedPeer("the turn ended");
+        }
+        batch = await peers.service.claim(caller, {
+          via: "steer",
+          maxMessages: peers.limits.maxBatchMessages,
+          maxBytes: peers.limits.maxBatchBytes,
+        });
+      } catch (error) {
+        // The mailbox could not be read or claimed: nothing was handed off, so no steer was
+        // taken and the share goes back. The messages stay where they were (a claim that may have
+        // been written lapses back to pending), so the checkpoint delivers them.
         giveBack(share);
-        return queuedPeer("no steer request is waiting");
+        const reason = `the mailbox could not be read (${error instanceof Error ? error.message : "an error"}); the checkpoint delivers it`;
+        audit({ ...base, outcome: "queued-for-checkpoint", reason, messageIds: [], bytes: 0 });
+        return queuedPeer(reason);
       }
-      if (live !== turn) {
-        giveBack(share);
-        return queuedPeer("the turn ended");
-      }
-      const batch = await peers.service.claim(caller, {
-        via: "steer",
-        maxMessages: peers.limits.maxBatchMessages,
-        maxBytes: peers.limits.maxBatchBytes,
-      });
       if (!batch.claimId || batch.messages.length === 0) {
         giveBack(share);
         return queuedPeer("no steer request is waiting");
@@ -265,10 +284,17 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
       const back = async (reason: string, mayHaveReached: boolean, sent: number): Promise<LiveOutcome> => {
         for (const id of ids) tried.add(id);
         if (!mayHaveReached) giveBack(share);
-        await peers.service.release(caller, claimId, { mayHaveReached });
+        // A release that fails leaves the claim to lapse at its deadline, marked as a possible repeat.
+        await peers.service.release(caller, claimId, { mayHaveReached }).catch(() => undefined);
         audit(entry("queued-for-checkpoint", reason, sent));
         return queuedPeer(reason, ids);
       };
+      // Only steer requests go into a running turn, and none this turn could not take already:
+      // anything else in the batch sends the whole batch back untouched, to the checkpoint.
+      if (batch.messages.some((m) => m.intent !== "steer"))
+        return back("the claim held messages that did not ask to steer", false, 0);
+      if (batch.messages.some((m) => tried.has(m.messageId)))
+        return back("this turn could not take these already", false, 0);
       // The turn is checked again last thing before the words go: one that ended takes nothing.
       if (live !== turn || !turn.session.steer) return back("the turn ended", false, 0);
       const block = peerCheckpointBlock(batch.messages, (peers.now ?? Date.now)());
@@ -285,11 +311,17 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
       }
       switch (result.outcome) {
         case "steered": {
-          await peers.service.confirm(caller, claimId);
-          const done = entry("steered", undefined, bytes(block));
+          // The words reached the turn whatever the mailbox says now. A confirm that fails leaves
+          // the claim to lapse, so the batch comes back marked as a possible repeat.
+          const confirmed = await peers.service.confirm(caller, claimId).then(
+            () => true,
+            () => false,
+          );
+          const uncertain = confirmed ? undefined : "steered, but its receipt could not be recorded";
+          const done = entry("steered", uncertain, bytes(block));
           audit(done);
           turn.onSteered?.(done);
-          return { outcome: "steered", messageIds: ids };
+          return { outcome: "steered", messageIds: ids, ...(uncertain ? { uncertain } : {}) };
         }
         case "not-steered":
           return back(result.reason ?? "the turn could not take it", false, 0);

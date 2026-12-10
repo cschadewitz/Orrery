@@ -16,6 +16,7 @@ import {
   type PeerScope,
 } from "@orrery/core";
 import { LocalHost, openAcpSession, PEER_TOOL_REFUSALS, type AgentSession } from "@orrery/agents";
+import type { AgentSpec } from "@orrery/core";
 import { FakePeerService, scriptedAgentSpec, type McpCallInput, type PlaybookInput } from "@orrery/testing";
 import { peerDeliveryMode, peerSessionTools, type StepPeerSeat } from "../src/peers/tool-server.js";
 
@@ -66,17 +67,25 @@ async function setup() {
 async function open(
   playbook: PlaybookInput,
   server: ReturnType<typeof peerSessionTools> | undefined,
+  extra: {
+    mcpServers?: AgentSpec["mcpServers"];
+    accept?: boolean;
+    permissions?: AgentSpec["permissions"];
+  } = {},
 ): Promise<AgentSession> {
+  const spec = scriptedAgentSpec({
+    playbookJson: { mcpTrace: "full", ...playbook },
+    promptLog: join(root, "prompts.jsonl"),
+    sessionLog: join(root, "sessions.jsonl"),
+    ...(extra.permissions ? { permissions: extra.permissions } : {}),
+  });
   const session = await openAcpSession({
     host: new LocalHost({ id: "local", type: "local" }),
     // Every value here is synthetic, so the trace keeps the calls' arguments and answers.
-    agent: scriptedAgentSpec({
-      playbookJson: { mcpTrace: "full", ...playbook },
-      promptLog: join(root, "prompts.jsonl"),
-    }),
+    agent: extra.mcpServers ? { ...spec, mcpServers: extra.mcpServers } : spec,
     cwd: root,
     ...(server ? { localMcpServers: [server] } : {}),
-    relayLocalOnly: { servers: ["orrery-peers"], agent: () => true },
+    relayLocalOnly: { servers: ["orrery-peers"], agent: () => extra.accept ?? true },
   });
   sessions.push(session);
   return session;
@@ -113,7 +122,7 @@ describe("orrery-peers over the ACP relay", () => {
         { tool: "peers_list" },
         { tool: "peer_send", arguments: { to: ["{peer:bob}"], body: "hello" } },
         { tool: "inbox_read" },
-        { tool: "inbox_ack", arguments: { message_ids: "{received}" } },
+        { tool: "inbox_ack", arguments: { message_ids: "{received}", receipt: "{receipt}" } },
       ),
       server,
     );
@@ -228,14 +237,82 @@ describe("orrery-peers over the ACP relay", () => {
       },
       server,
     );
-    await session.prompt("one");
+    // Abort once the second wait is really waiting in the service, not on a clock.
     const controller = new AbortController();
-    const second = session.prompt("two", { signal: controller.signal });
-    setTimeout(() => controller.abort("stop"), 300);
-    await second.catch(() => undefined);
+    const waited: Promise<string>[] = [];
+    const wait = service.wait.bind(service);
+    service.wait = (caller, options) => {
+      const outcome = wait(caller, options);
+      waited.push(outcome.then((o) => o.outcome));
+      if (waited.length === 2) controller.abort("stop");
+      return outcome;
+    };
+    await session.prompt("one");
+    await session.prompt("two", { signal: controller.signal }).catch(() => undefined);
+    expect(await Promise.all(waited)).toEqual(["timeout", "cancelled"]);
     const log = await calls();
     expect(log[0]).toMatchObject({ tool: "inbox_wait", json: { outcome: "timeout" } });
     // The second wait did not hold the turn open: it ended with it.
     expect(log).toHaveLength(2);
+    expect(log[1]).toMatchObject({ tool: "inbox_wait" });
   }, 20_000);
+
+  it("serves orrery-peers beside the configured servers, which keep their commands", async () => {
+    const { service, alice, seatOf } = await setup();
+    const server = peerSessionTools({ service, seat: () => seatOf(alice), can: ["discover"], limits });
+    const session = await open(turn({ tool: "peers_list" }), server, {
+      mcpServers: [{ name: "docs", command: "/bin/docs-mcp", args: ["--stdio"], env: {} }],
+    });
+    expect(session.servedLocalMcpServers).toEqual(["orrery-peers"]);
+    const [opened] = (await readFile(join(root, "sessions.jsonl"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { mcpServers: unknown[] });
+    expect(opened?.mcpServers).toEqual([
+      { name: "docs", command: "/bin/docs-mcp", args: ["--stdio"], env: [] },
+      { name: "orrery-peers", type: "acp" },
+    ]);
+    await session.prompt("work");
+    expect((await calls()).map((c) => [c.tool, c.isError ?? false])).toEqual([["peers_list", false]]);
+  });
+
+  it("serves nothing to an agent the gate does not accept: checkpoint-only", async () => {
+    const { service, alice, seatOf } = await setup();
+    const server = peerSessionTools({ service, seat: () => seatOf(alice), can: ["receive"], limits });
+    const session = await open(turn({ tool: "inbox_read" }), server, { accept: false });
+    expect(session.servedLocalMcpServers).toEqual([]);
+    expect(peerDeliveryMode(session, ["receive"])).toBe("checkpoint");
+  });
+
+  it("never serves its own orrery-peers under a configured server's name, nor reports it served", async () => {
+    const { service, alice, seatOf } = await setup();
+    const server = peerSessionTools({ service, seat: () => seatOf(alice), can: ["receive"], limits });
+    const session = await open(turn({ tool: "inbox_read" }), server, {
+      mcpServers: [{ name: "orrery-peers", command: "/bin/not-orrery", args: [], env: {} }],
+    });
+    expect(session.servedLocalMcpServers).toEqual([]);
+    expect(peerDeliveryMode(session, ["receive"])).toBe("checkpoint");
+    const [opened] = (await readFile(join(root, "sessions.jsonl"), "utf8"))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { mcpServers: unknown[] });
+    expect(opened?.mcpServers).toEqual([{ name: "orrery-peers", command: "/bin/not-orrery", args: [], env: [] }]);
+  });
+
+  it("a deny rule refuses a peer tool at the relay; the grant stands in only for the default", async () => {
+    const { service, alice, seatOf } = await setup();
+    const server = peerSessionTools({ service, seat: () => seatOf(alice), can: ["discover", "send"], limits });
+    const session = await open(turn({ tool: "peers_list" }, { tool: "peer_send", arguments: { to: ["x"] } }), server, {
+      permissions: {
+        default: "ask",
+        rules: [{ match: { titlePattern: "^orrery-peers: peers_list$" }, decision: "deny" }],
+      },
+    });
+    await session.prompt("work");
+    const log = await calls();
+    expect(log[0]).toMatchObject({ tool: "peers_list" });
+    expect(log[0]!.isError === true || "error" in log[0]!).toBe(true);
+    // Not denied: the default (ask) does not decide Orrery's own tool, so it reached the handler.
+    expect(log[1]).toMatchObject({ tool: "peer_send", isError: true, text: PEER_TOOL_REFUSALS.badInput });
+  });
 });

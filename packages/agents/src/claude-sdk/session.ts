@@ -85,7 +85,8 @@ import {
 import { claudeSandboxAvailability, claudeSandboxRequested, claudeSdkSettingOptions } from "../claude-code-options.js";
 import { contextRecoveryFailure, type PermissionInvocation, type SessionContinuity } from "../acp-session.js";
 import { redactError, redactingLogger } from "../secrets.js";
-import { redactSecretValues } from "@orrery/core";
+import { isPeerToolName, redactSecretValues } from "@orrery/core";
+import { claudeSdkPeerToolName } from "../peer-tools.js";
 import { CLAUDE_SDK_PACKAGE, claudeOwnMemorySettings, ownMemoryRecord } from "../agent-profiles/own-memory.js";
 import { CLAUDE_AGENT_SDK_VERSION } from "./attestation.js";
 import type { AgentHost } from "../host.js";
@@ -177,14 +178,17 @@ export interface ClaudeSdkSessionOptions {
    * In-turn steering (#1854; incubating `peer-collaboration`): `steer` hands text to the running
    * turn at its next main-thread tool boundary, through Orrery's own `PostToolUse` hook
    * (`additionalContext`), never as a second prompt. A turn that ends with no further tool call
-   * takes none of it. Off unless given.
+   * takes none of it. Claude Code does not say whether a hook's added context reached the model,
+   * and nothing it sends afterwards is tied to that output, so text the hook handed over is
+   * `unknown`, never `steered`: a peer batch comes back as a possible repeat. Off unless given.
    */
   liveSteer?: boolean | undefined;
   /**
    * Orrery's peer tools (#376; incubating `peer-collaboration`): the engine's `orrery-peers` server,
    * served on the in-process `orrery` server (`mcp__orrery__peer_send`, …), so they work on an SSH
-   * host too. Not on a session that may take a spare process, whose servers were fixed before it was
-   * asked for: `servedLocalMcpServers` then says it got none.
+   * host too. A session with them never takes a prewarmed spare. Not beside role subagents, whose
+   * calls Orrery cannot yet hold to their role's rules: `servedLocalMcpServers` then says it got
+   * none. Each call is decided by Orrery's policy as on the ACP relay (`authorizePeerTool`).
    */
   peerTools?: LocalMcpServer | undefined;
   agent: Pick<AgentSpec, "id" | "cancelGraceMs"> & Partial<Pick<AgentSpec, "permissions" | "claudeCode">>;
@@ -765,7 +769,8 @@ async function openClaudeSdkProcess(
         typedResult: options.outputSchema !== undefined,
         fileCheckpoints: options.fileCheckpoints === true,
         caps: caps.maxTurns !== undefined || caps.maxBudgetUsd !== undefined,
-        orreryTools: orreryRead,
+        // The peer tools (#376) are registered at start too: a collaborating session starts cold.
+        orreryTools: orreryRead || options.peerTools !== undefined,
         subagents: subagents.length > 0,
         liveSteer: options.liveSteer === true,
         mcpServers: options.mcpServers?.length ?? 0,
@@ -834,8 +839,6 @@ async function openClaudeSdkProcess(
   let activeTurn: ActiveTurn | undefined;
   /** Text waiting for the running turn's next main-thread tool boundary (#1854), by turn. */
   let waitingSteers: { turnId: string; text: string; hold: boolean; resolve: (r: SteerResult) => void }[] = [];
-  /** Text the hook handed to Claude Code, waiting for the model's next answer in the turn. */
-  let handedSteers: typeof waitingSteers = [];
   /** Text held for the next prompt: a person's guidance no turn could take. */
   let heldGuidance: string[] = [];
   /**
@@ -849,9 +852,11 @@ async function openClaudeSdkProcess(
     const mine = waitingSteers.filter((w) => w.turnId === turn.id);
     if (mine.length === 0) return {};
     waitingSteers = waitingSteers.filter((w) => w.turnId !== turn.id);
-    // Handed to Claude Code, not yet known to be in the turn: `steered` once the model answers
-    // after it (the next main-thread assistant message), `unknown` if the turn ends first.
-    handedSteers.push(...mine);
+    // Handed to Claude Code, which never confirms that a hook's added context reached the model:
+    // no later message is tied to this output (the next assistant message is not proof), so the
+    // outcome stays `unknown`, and a peer batch goes back as a possible repeat.
+    for (const w of mine)
+      w.resolve({ outcome: "unknown", reason: "Claude Code does not confirm that a hook's context reached the model" });
     return {
       hookSpecificOutput: {
         hookEventName: input.hook_event_name === "PostToolUseFailure" ? "PostToolUseFailure" : "PostToolUse",
@@ -859,19 +864,8 @@ async function openClaudeSdkProcess(
       },
     };
   };
-  /** The model answered in the live turn after the hook: what was handed off reached it. */
-  const confirmSteers = (turnId: string) => {
-    const mine = handedSteers.filter((w) => w.turnId === turnId);
-    if (mine.length === 0) return;
-    handedSteers = handedSteers.filter((w) => w.turnId !== turnId);
-    for (const w of mine) w.resolve({ outcome: "steered" });
-  };
   /** A turn ended: what still waits for it was not taken, and is held or handed back. */
   const endSteers = (turnId: string) => {
-    const handed = handedSteers.filter((w) => w.turnId === turnId);
-    handedSteers = handedSteers.filter((w) => w.turnId !== turnId);
-    for (const w of handed)
-      w.resolve({ outcome: "unknown", reason: "the turn ended before the model answered after the hook" });
     const mine = waitingSteers.filter((w) => w.turnId === turnId);
     waitingSteers = waitingSteers.filter((w) => w.turnId !== turnId);
     for (const w of mine) {
@@ -935,8 +929,16 @@ async function openClaudeSdkProcess(
    * spares (#1143): a spare is started before any session's tools exist.
    */
   const stepHost = options.spares && options.spares.count > 0 ? undefined : options.host;
-  // The peer tools (#376) only where the session's servers are its own (no spare).
-  const peerToolsOffered = options.spares && options.spares.count > 0 ? undefined : options.peerTools;
+  // The peer tools (#376) only where the session's servers are its own (it took no spare, which a
+  // session with them never does), and not beside role subagents: Orrery decides a peer call by the
+  // session agent's rules alone, so it cannot yet hold a role subagent's call to its role's, as for
+  // the read. Without them the participant receives at checkpoints only.
+  const peerToolsOffered = spare || subagents.length > 0 ? undefined : options.peerTools;
+  if (options.peerTools && !peerToolsOffered)
+    logger.info("this Claude Code session is not given the peer tools; it receives peer messages at checkpoints", {
+      agentId: options.agent.id,
+      why: spare ? "it took a prewarmed spare" : "it defines roles as subagents",
+    });
   const bridge = claudeSdkPermissionBridge({
     // A typed result's answer tool (#1137) is Claude handing in its answer, not a tool call.
     ...(outputSchema ? { typedResult: true } : {}),
@@ -1016,7 +1018,9 @@ async function openClaudeSdkProcess(
             ...(orreryRead ? [CLAUDE_ORRERY_READ] : []),
             // The peer tools (#376): the workflow's collaboration grant offered them.
             ...(peerToolsOffered
-              ? peerToolsOffered.tools.map((tool) => `mcp__${ORRERY_SDK_SERVER}__${tool.name}`)
+              ? peerToolsOffered.tools.flatMap((tool) =>
+                  isPeerToolName(tool.name) ? [claudeSdkPeerToolName(tool.name)] : [],
+                )
               : []),
           ]),
         }
@@ -1070,7 +1074,18 @@ async function openClaudeSdkProcess(
   const orreryServer =
     stepHost || orreryRead || peerTools
       ? claudeSdkOrreryServer({
-          ...(peerTools ? { peers: { server: peerTools, liveTurn: orreryLive } } : {}),
+          ...(peerTools
+            ? {
+                peers: {
+                  server: peerTools,
+                  liveTurn: () =>
+                    activeTurn && !activeTurn.cancelReason && !activeTurn.abort.signal.aborted
+                      ? { id: activeTurn.id, signal: activeTurn.abort.signal }
+                      : undefined,
+                  authorize: bridge.authorizePeerTool,
+                },
+              }
+            : {}),
           ...(stepHost
             ? {
                 step: {
@@ -1595,8 +1610,6 @@ async function openClaudeSdkProcess(
       }
     }
     for (const update of sessionUpdates(m, tools)) emit(update);
-    // The model answered after Orrery's steer hook handed it text (#1854).
-    if (m.type === "assistant" && m.parent_tool_use_id === null && activeTurn) confirmSteers(activeTurn.id);
     // Usage and limits as Claude Code reports them (#1127).
     if (m.type === "assistant" && m.parent_tool_use_id === null) {
       if (activeTurn && m.message.usage && typeof m.message.model === "string")
