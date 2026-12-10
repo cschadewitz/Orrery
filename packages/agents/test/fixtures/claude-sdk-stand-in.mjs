@@ -9,10 +9,12 @@
  * `STAND_IN_REFUSE_CONFIG` refuses every model and effort change, `STAND_IN_REFUSE_SET_MODEL`
  * every model change, `STAND_IN_FLAGS_OK=n` every effort change after the first n;
  * `STAND_IN_CONFIG_DELAY_MS` answers changes that late.
- * `STAND_IN_STUBBORN`, when set, keeps it running after its input ends and through SIGTERM.
+ * `STAND_IN_STUBBORN`, when set, keeps it running after its input ends and through SIGTERM;
+ * `STAND_IN_STUBBORN=term` keeps it running after its input ends and exits on SIGTERM. Either
+ * way a SIGTERM is logged as `{ sigterm }`.
  * `STAND_IN_DEAF`, when set, stops reading its input once it has answered initialize.
  * `STAND_IN_DESCENDANT`, when set, starts a long `sleep` that outlives it unless its process
- * group is killed, and logs that process's pid as `{ descendant }`.
+ * group is killed, and logs that process's pid as `{ descendant, of }` (`of`: its own pid).
  * `STAND_IN_LOG`, when set, gets one JSON line per input line and the argv.
  * `STAND_IN_TRANSCRIPTS`, when set, is where sessions are kept: one file per `--session-id`,
  * holding its prompts, which `--resume <id>` continues and the `history` script reports. A resume
@@ -122,12 +124,15 @@ const mark = (uuid) => sessionFile && appendFileSync(sessionFile, JSON.stringify
 if (process.env.STAND_IN_DESCENDANT) {
   const child = spawn("sleep", ["600"], { stdio: "ignore" });
   child.unref();
-  log({ descendant: child.pid });
+  log({ descendant: child.pid, of: process.pid });
 }
-// Ignores the end of its input and SIGTERM, so only a kill stops it.
+// Ignores the end of its input, and SIGTERM unless `term`, so only a signal stops it.
 if (process.env.STAND_IN_STUBBORN) {
   setInterval(() => undefined, 1000);
-  process.on("SIGTERM", () => undefined);
+  process.on("SIGTERM", () => {
+    log({ sigterm: process.pid });
+    if (process.env.STAND_IN_STUBBORN === "term") process.exit(143);
+  });
 }
 
 /** The session's estimated spend so far, as the `loop` script runs it up. */

@@ -326,13 +326,35 @@ A pin moves only by a reviewed change with an acceptance run on the new pair.
 
 One session is one Claude Code process, started by the SDK from the executable checked above,
 with your login and the environment described in section 1. Orrery starts it in its own process
-group. When the session closes, or a turn has to be stopped, Orrery ends Claude's input, waits
-briefly, then kills that whole group, and kills it again once Claude has exited, so what Claude
-started in its group goes with it. A process that leaves the group on purpose (for example with
-`setsid`) is not covered.
+group.
+
+**What survives a close.** When the session closes normally, Orrery ends Claude's input and waits
+5 seconds for Claude Code to exit. If it has not, Orrery sends it SIGTERM, and SIGKILL 2 seconds
+later if it is still running. Only Claude Code's own process is signalled: a dev server, watcher or
+other background command Claude started keeps running after the session, as it does on the ACP
+route.
+
+**When the whole group is stopped.** In these cases Orrery also SIGKILLs Claude Code's whole
+process group, at once if Claude has not exited within those 5 seconds (no SIGTERM first), and
+again once it has exited, so what Claude started in its group goes with it:
+
+- a host grant is revoked (below): the group is killed straight away, and Orrery checks that it
+  is empty before the session restarts;
+- a turn does not end within the agent's `cancelGraceMs` of an interrupt;
+- the session fails: its permission answerer fails; the SDK session fails (for example Claude
+  Code exits with an error); Claude Code refuses to undo part of a model or effort change, does
+  not confirm a permission mode Orrery set, or retries a turn on a model nobody approved; or a
+  live control cannot be put back when its step ends;
+- the session never opens, or a prewarmed Claude Code cannot take it (below). A prewarmed Claude
+  Code that no session took also ends with its whole group.
+
+A process that leaves the group on purpose (for example with `setsid`) is not covered by a group
+kill. On an SSH host (above) the local `ssh` process's group is killed at every close, as before,
+and what runs on the remote machine is stopped there as described above.
 
 **Linux and macOS only for now.** On Windows the session is refused before anything starts:
-Orrery does not yet own the whole process tree there. Leave `driver` out to run Claude over ACP.
+Orrery cannot yet stop the whole process tree there when a session needs it. Leave `driver` out
+to run Claude over ACP.
 
 Orrery starts Claude with a fixed setup:
 
