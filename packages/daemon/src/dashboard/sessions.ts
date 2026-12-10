@@ -168,19 +168,40 @@ export const SIGN_IN_LIMITS: SignInLimits = { perAddress: 5, perDaemon: 30, wind
 const MAX_TRACKED_ADDRESSES = 4096;
 
 /**
+ * One sign-in attempt holding a slot in the limiter, taken by `SignInLimiter.reserve` before the
+ * request body is awaited. Settle it exactly once: `failed` counts it as a failed sign-in,
+ * `succeeded` gives the slot back. Later calls do nothing.
+ */
+export interface SignInAttempt {
+  failed(): void;
+  succeeded(): void;
+}
+
+/**
  * Failed sign-ins in a sliding window. A sign-in is refused before its credential is read once
  * its address, or the daemon as a whole, has used up the window's failures.
+ *
+ * Attempts still in flight count against the same limits (`reserve`): a slot is taken
+ * synchronously, before the body is read, and held until the attempt settles. So requests that
+ * arrive together cannot all pass the check and then all fail: at most `perAddress` attempts
+ * from one address, and `perDaemon` in all, are ever past the check without a recorded outcome.
  */
 export class SignInLimiter {
   private readonly byAddress = new Map<string, number[]>();
   private daemon: number[] = [];
+  /** Attempts reserved and not yet settled. */
+  private readonly pendingByAddress = new Map<string, number>();
+  private pendingDaemon = 0;
 
   constructor(
     private readonly limits: SignInLimits = SIGN_IN_LIMITS,
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** `undefined` to go ahead; otherwise the whole seconds until a sign-in may be tried. */
+  /**
+   * `undefined` to go ahead; otherwise the whole seconds until a sign-in may be tried. Counts
+   * recorded failures and attempts still in flight.
+   */
   retryAfter(address: string): number | undefined {
     const now = this.now();
     const from = now - this.limits.windowMs;
@@ -192,9 +213,45 @@ export class SignInLimiter {
     if (mine.length >= this.limits.perAddress) waits.push(mine[mine.length - this.limits.perAddress]!);
     if (this.daemon.length >= this.limits.perDaemon)
       waits.push(this.daemon[this.daemon.length - this.limits.perDaemon]!);
-    if (!waits.length) return undefined;
-    const until = Math.max(...waits) + this.limits.windowMs;
-    return Math.max(1, Math.ceil((until - now) / 1000));
+    if (waits.length) {
+      const until = Math.max(...waits) + this.limits.windowMs;
+      return Math.max(1, Math.ceil((until - now) / 1000));
+    }
+    // Full only because of attempts still in flight: one of them settles soon.
+    const pending = this.pendingByAddress.get(address) ?? 0;
+    if (mine.length + pending >= this.limits.perAddress) return 1;
+    if (this.daemon.length + this.pendingDaemon >= this.limits.perDaemon) return 1;
+    return undefined;
+  }
+
+  /**
+   * Check the limits and, if there is room, take a slot for one attempt from `address`, in one
+   * synchronous step. Answers the slot, or the whole seconds to wait.
+   */
+  reserve(address: string): { ok: true; attempt: SignInAttempt } | { ok: false; retryAfter: number } {
+    const wait = this.retryAfter(address);
+    if (wait !== undefined) return { ok: false, retryAfter: wait };
+    this.pendingDaemon += 1;
+    this.pendingByAddress.set(address, (this.pendingByAddress.get(address) ?? 0) + 1);
+    let settled = false;
+    const release = () => {
+      if (settled) return false;
+      settled = true;
+      this.pendingDaemon -= 1;
+      const left = (this.pendingByAddress.get(address) ?? 1) - 1;
+      if (left > 0) this.pendingByAddress.set(address, left);
+      else this.pendingByAddress.delete(address);
+      return true;
+    };
+    return {
+      ok: true,
+      attempt: {
+        failed: () => {
+          if (release()) this.failed(address);
+        },
+        succeeded: () => void release(),
+      },
+    };
   }
 
   /** Count a failed sign-in from `address`. */

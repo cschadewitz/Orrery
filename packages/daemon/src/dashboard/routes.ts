@@ -228,56 +228,73 @@ const signIn: DashboardRoute = {
   matches: ({ req, path }) => req.method === "POST" && path === SESSION_PATH,
   guard: apiGuard,
   handle: async (request) => {
-    const { runtime, listener, req, res, ingress } = request;
+    const { runtime, req, res, ingress } = request;
     const address = ingress.meta.remote ?? "unknown";
-    const wait = runtime.signIns.retryAfter(address);
-    if (wait !== undefined) {
+    // Check the limits and take this attempt's slot in one synchronous step, before any await:
+    // requests that arrive together cannot all pass the check and then all fail.
+    const slot = runtime.signIns.reserve(address);
+    if (!slot.ok) {
       req.resume();
       runtime.authorizer.denyAuthentication(ingress.meta, "AUTH_INVALID", "dashboard-sign-in-rate-limited");
       // The status and `Retry-After` say why; the envelope is the one every refused sign-in gets,
       // so a limited request learns nothing about the credential it carried, which is not read.
-      return sendRefusal(res, { status: 429, code: "AUTH_INVALID" }, { "retry-after": String(wait) });
+      return sendRefusal(res, { status: 429, code: "AUTH_INVALID" }, { "retry-after": String(slot.retryAfter) });
     }
-    const body = await readLimited(req, MAX_SIGN_IN_BYTES);
-    if (body === undefined) return tooLarge(request);
-    let credential: unknown;
     try {
-      credential = (JSON.parse(body) as { credential?: unknown } | null)?.credential;
-    } catch {
-      credential = undefined;
+      if (signInWith(request, await readLimited(req, MAX_SIGN_IN_BYTES))) slot.attempt.succeeded();
+    } finally {
+      // Anything but a session made counts as a failure: a bad credential, a body too large, a
+      // request that ended before its body did.
+      slot.attempt.failed();
     }
-    // Every way a sign-in can fail gets the one answer the transport gives an invalid credential.
-    const check =
-      typeof credential === "string"
-        ? runtime.credentials.authenticate(credential)
-        : ({ ok: false, reason: "malformed", credentialId: undefined } as const);
-    if (!check.ok || !check.principal.credentialId) {
-      runtime.signIns.failed(address);
-      const reason = check.ok ? "no-credential-id" : check.reason;
-      const credentialId = check.ok ? undefined : check.credentialId;
-      return void refuseAuth(request, 401, "AUTH_INVALID", reason, credentialId);
-    }
-    // No fixation: whatever cookie came in is ended, and the session gets a new id.
-    const previous = runtime.sessions.close(cookieValue(req, listener));
-    if (previous)
-      runtime.authorizer.dashboardSession(
-        "session.closed",
-        { id: previous.principal, credentialId: previous.credentialId },
-        ingress.meta,
-        listener,
-        "replaced",
-      );
-    const principal = check.principal;
-    const { value, session } = runtime.sessions.open(
-      { id: principal.id, credentialId: principal.credentialId!, expiresAt: principal.expiresAt },
-      listener,
-    );
-    runtime.authorizer.dashboardSession("session.opened", principal, ingress.meta, listener);
-    sendDashboardJson(res, 200, whoAmI(request, principal, session), {
-      "set-cookie": sessionCookie(listener, value, (session.expiresAt - session.createdAt) / 1000),
-    });
   },
 };
+
+/** Sign in with `body`, the request's whole body (`undefined`: too large). `true`: a session was made. */
+function signInWith(request: DashboardRequest, body: string | undefined): boolean {
+  const { runtime, listener, req, res, ingress } = request;
+  if (body === undefined) {
+    tooLarge(request);
+    return false;
+  }
+  let credential: unknown;
+  try {
+    credential = (JSON.parse(body) as { credential?: unknown } | null)?.credential;
+  } catch {
+    credential = undefined;
+  }
+  // Every way a sign-in can fail gets the one answer the transport gives an invalid credential.
+  const check =
+    typeof credential === "string"
+      ? runtime.credentials.authenticate(credential)
+      : ({ ok: false, reason: "malformed", credentialId: undefined } as const);
+  if (!check.ok || !check.principal.credentialId) {
+    const reason = check.ok ? "no-credential-id" : check.reason;
+    const credentialId = check.ok ? undefined : check.credentialId;
+    refuseAuth(request, 401, "AUTH_INVALID", reason, credentialId);
+    return false;
+  }
+  // No fixation: whatever cookie came in is ended, and the session gets a new id.
+  const previous = runtime.sessions.close(cookieValue(req, listener));
+  if (previous)
+    runtime.authorizer.dashboardSession(
+      "session.closed",
+      { id: previous.principal, credentialId: previous.credentialId },
+      ingress.meta,
+      listener,
+      "replaced",
+    );
+  const principal = check.principal;
+  const { value, session } = runtime.sessions.open(
+    { id: principal.id, credentialId: principal.credentialId!, expiresAt: principal.expiresAt },
+    listener,
+  );
+  runtime.authorizer.dashboardSession("session.opened", principal, ingress.meta, listener);
+  sendDashboardJson(res, 200, whoAmI(request, principal, session), {
+    "set-cookie": sessionCookie(listener, value, (session.expiresAt - session.createdAt) / 1000),
+  });
+  return true;
+}
 
 /** `GET /dashboard/api/session`: who the session is. */
 const whoIs: DashboardRoute = {
@@ -327,9 +344,37 @@ const rpc: DashboardRoute = {
       request.runtime.authorizer.deny(principal, meta, method, undefined, "AUTH_FORBIDDEN", "not-a-dashboard-method");
       throw authForbidden();
     });
+    // The dispatch can outlive the session or the credential too: a read still pending at
+    // sign-out, revocation, expiry or a narrowed grant is withheld, never answered.
+    if (!stillCurrent(request, current)) return;
     sendDashboardJson(request.res, 200, response);
   },
 };
+
+/**
+ * Whether the session `before` names is still live with the same credential, and that
+ * credential still grants at least what it did when the read was dispatched; otherwise the
+ * request has been refused. A narrowed grant keeps the session (its next request runs under the
+ * narrower grant) but withholds this answer, which was computed under the wider one.
+ */
+function stillCurrent(request: DashboardRequest, before: { principal: Principal; session: DashboardSession }): boolean {
+  const after = signedIn(request);
+  if (!after) return false;
+  if (after.session !== before.session) {
+    refuseAuth(request, 401, "AUTH_INVALID", "dashboard-session-replaced", before.session.credentialId);
+    return false;
+  }
+  const was = before.principal;
+  const now = after.principal;
+  const same =
+    now.id === was.id &&
+    now.credentialId === was.credentialId &&
+    [...was.permissions].every((permission) => now.permissions.has(permission)) &&
+    JSON.stringify(now.scope) === JSON.stringify(was.scope);
+  if (same) return true;
+  refuseAuth(request, 403, "AUTH_FORBIDDEN", "dashboard-grant-changed-during-read", was.credentialId);
+  return false;
+}
 
 /** A file name the bundle can hold: plain segments, none starting with a dot. */
 const ASSET_PATH = /^(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*$/;

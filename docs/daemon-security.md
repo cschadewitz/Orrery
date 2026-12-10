@@ -527,7 +527,10 @@ applies at once.
 
 - `POST /dashboard/api/rpc` dispatches one request envelope through the same guarded table as
   `/rpc`, but only for the read methods in `DASHBOARD_METHODS`. Every other operation is
-  `AUTH_FORBIDDEN` before its params are read, whatever the credential holds.
+  `AUTH_FORBIDDEN` before its params are read, whatever the credential holds. The session and
+  credential are checked again after the body is read and again after the method answers: a
+  read still pending at sign-out, revocation or expiry is withheld (`AUTH_INVALID`), and one
+  whose grant narrowed while it ran is withheld (`AUTH_FORBIDDEN`) while the session lives on.
 - `/rpc` and `/socket` never read the cookie.
 - Each listener keeps its transport rules (loopback `Host`, no undeclared proxy, no Funnel, no
   credential in a URL). On the tailnet ingress, where `tailscale serve` sends `Host: localhost`,
@@ -536,7 +539,9 @@ applies at once.
   an `Origin` equal to the listener's own (required on every non-GET); every non-GET needs a
   JSON content type. No dashboard response carries a CORS header.
 - Sign-in allows 5 failures a minute per client address and 30 per daemon, then answers 429
-  with `Retry-After`. Every invalid credential gets the same answer.
+  with `Retry-After`. Every invalid credential gets the same answer. Each attempt takes a slot
+  before its body is read and holds it until it succeeds or fails, so attempts in flight count
+  against the same limits and concurrent requests cannot all pass the check.
 
 ## Deployment
 
