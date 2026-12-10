@@ -79,6 +79,12 @@ const DATA_BYTES = 1 << 30;
 const LOG_BYTES = 16 * 2 ** 30;
 const report = {
   payload,
+  // Which run, attempt and tested head wrote this report, for a later job that reads it (judge-scoped.mjs).
+  run: {
+    id: process.env.GITHUB_RUN_ID ?? null,
+    attempt: process.env.GITHUB_RUN_ATTEMPT ?? null,
+    head: process.env.POWER_CUT_HEAD_SHA ?? null,
+  },
   seed,
   startedAt: new Date().toISOString(),
   image: JSON.parse(readFileSync(join(values.image, "image.json"), "utf8")),

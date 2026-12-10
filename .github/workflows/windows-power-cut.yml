@@ -293,6 +293,7 @@ jobs:
         env:
           CUTS: ${{ inputs.cuts || '64' }}
           SEED: ${{ inputs.seed }}
+          POWER_CUT_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           node tools/power-cut/run.mjs --payload judge-budget --image /mnt/power-cut-image \
@@ -311,3 +312,31 @@ jobs:
             /mnt/power-cut-work/run/*.serial.log
           if-no-files-found: ignore
           retention-days: 30
+
+  judge-budget-scoped:
+    # Reported only, never a gate or a replacement for the strict job above: the narrower scoped claim, evaluated from
+    # the strict job's report of this same run attempt (no second VM run). Runs after a strict failure too.
+    name: judge budget scoped receipt (reported)
+    needs: [judge-budget]
+    if: ${{ always() && needs.judge-budget.result != 'skipped' && needs.judge-budget.result != 'cancelled' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true # A missing report fails the next step, never skips it.
+        with:
+          name: judge-budget-power-cut-report
+          path: ${{ runner.temp }}/judge-report
+
+      - name: Evaluate the scoped receipt from the same attempt's report
+        env:
+          POWER_CUT_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: node tools/power-cut/judge-scoped.mjs "$RUNNER_TEMP/judge-report/report.json"
