@@ -246,12 +246,13 @@ describe("FeedbackIntakePoller", () => {
       ["b2", "baseline-incomplete"],
     ]);
     expect(healthOf(p, "b1")).toMatchObject({ state: "blocked", reason: "repository-mismatch" });
-    gh.advanceClock(60 * MINUTE);
-    // Suspended bindings are not read again, and their health is dropped.
+    // Suspended bindings are not read again, their health is dropped, and with nothing left to poll
+    // the lease is released.
     gh.clearRequests();
-    expect(await p.tick()).toEqual({ status: "ran", scanned: [] });
+    expect(await p.tick()).toEqual({ status: "idle" });
     expect(gh.requests).toEqual([]);
     expect(p.health()).toEqual([]);
+    expect(await leases.get(FEEDBACK_INTAKE_LEASE)).toBeUndefined();
   });
 
   it("runs cycles on its own from start() until close(), and then releases the lease", async () => {

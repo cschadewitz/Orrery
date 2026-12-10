@@ -7,6 +7,7 @@
  *   lease (`lease-store.ts`, kept alive by `keepLease`). A second daemon on the same store stands
  *   by. On taking the lease the poller takes each source's journal fence before it writes, so a
  *   poller that lost the lease is refused at the journal (`REVISION_STALE`) and stands by too.
+ * - **Idle** while no binding is enabled or enrolling: it lists the bindings and holds no lease.
  * - **A cycle** (every `intervalMs`, 60 s by default, with jitter) takes the enabled and enrolling
  *   sources that are due, round-robin from where the last cycle stopped, at most
  *   `sourcesPerCycle` of them. An enrolling source gets its baseline (`baselineRepository`) and is
@@ -131,6 +132,8 @@ export interface FeedbackIntakePollerOptions {
 
 export type IntakeTick =
   | { status: "ran"; scanned: string[] }
+  /** No enabled or enrolling source: no lease is held. */
+  | { status: "idle" }
   /** Another process holds the lease, or this one lost it during the cycle. */
   | { status: "standby" }
   | { status: "closed" };
@@ -188,11 +191,16 @@ export class FeedbackIntakePoller {
   /** One cycle. `start()` runs them; a test calls this directly. */
   async tick(): Promise<IntakeTick> {
     if (this.closed) return { status: "closed" };
-    if (!(await this.hold())) return { status: "standby" };
     const listed = (await this.opts.sources.list()).filter((s) => s.state === "enabled" || s.state === "enrolling");
     const ids = new Set(listed.map((s) => s.bindingId));
     for (const id of this.records.keys()) if (!ids.has(id)) this.records.delete(id);
     for (const id of this.etags.keys()) if (!ids.has(id)) this.etags.delete(id);
+    // Nothing to poll: hold no lease, so a daemon without bindings leaves no trace in the store.
+    if (listed.length === 0) {
+      await this.drop();
+      return { status: "idle" };
+    }
+    if (!(await this.hold())) return { status: "standby" };
     const now = this.now();
     const due = listed
       .filter((s) => (this.records.get(s.bindingId)?.nextAt ?? 0) <= now)
