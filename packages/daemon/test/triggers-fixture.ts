@@ -1,7 +1,8 @@
 /**
- * An in-memory `TriggersReadSource` for the trigger reads (#1852), until the binding, lane, outbox
- * and journal stores exist. Every record is parsed with its core schema, then deeply frozen: a
- * read model that tried to change one would throw. Synthetic ids only.
+ * In-memory `TriggersReadSource` and `IntakeReadSource` for the trigger reads (#1852), until the
+ * binding, lane, outbox and journal stores are wired. Every record is parsed with its core
+ * schema, then deeply frozen: a read model that tried to change one would throw. Synthetic ids
+ * only.
  */
 import {
   FeedbackBatchSchema,
@@ -9,6 +10,7 @@ import {
   FeedbackDispatchIntentSchema,
   FeedbackEffectIntentSchema,
   FeedbackEffectOutcomeSchema,
+  FeedbackEventSchema,
   FeedbackLaneSchema,
   type FeedbackBatch,
   type FeedbackBinding,
@@ -16,10 +18,12 @@ import {
   type FeedbackDispatchIntent,
   type FeedbackEffectIntent,
   type FeedbackEffectOutcome,
+  type FeedbackEvent,
   type FeedbackLane,
 } from "@orrery/core";
 import type { TriggerEventCountsView } from "@orrery/protocol";
 import type { TriggerChange, TriggerSourceHealth, TriggersReadSource } from "../src/triggers-model.js";
+import type { IntakePayload, IntakeReadSource } from "../src/intake-model.js";
 
 export const sha = (c: string) => c.repeat(40);
 export const digest = (c: string) => `sha256:${c.repeat(64)}`;
@@ -272,4 +276,57 @@ export function workspaceRecords(): FakeTriggerRecords {
     },
     counts: { fb_widgets: { baseline: 10, accepted: 4, suppressed: 2, superseded: 1, tombstoned: 0 } },
   };
+}
+
+/** One observation of the intake journal, parsed with its schema. */
+export function observation(seq: number, overrides: Partial<FeedbackEvent> = {}): FeedbackEvent {
+  return FeedbackEventSchema.parse({
+    v: 1,
+    eventId: `fev_${seq}`,
+    source: { provider: "github", bindingId: "fb_widgets", repositoryId: 7001 },
+    subject: { prNumber: 42, prNodeId: "PR_kwDOwidgets42" },
+    kind: "review",
+    nativeId: 900000 + seq,
+    reviewState: "CHANGES_REQUESTED",
+    actor: { id: 5001, login: "reviewer-one", type: "user" },
+    observedAt: AT,
+    observationSeq: seq,
+    headSha: sha("a"),
+    contentDigest: digest("e"),
+    payloadRef: `payloads/fev_${seq}`,
+    state: "accepted",
+    ...overrides,
+  });
+}
+
+/** An intake source over frozen observations and payloads, with its calls counted. */
+export function fakeIntakeSource(input: {
+  bindings: string[];
+  events: FeedbackEvent[];
+  payloads: Record<string, IntakePayload>;
+}) {
+  const records = frozen(structuredClone(input));
+  const calls: string[] = [];
+  const source: IntakeReadSource = {
+    async hasBinding(bindingId) {
+      calls.push("hasBinding");
+      return records.bindings.includes(bindingId);
+    },
+    async events(bindingId, page) {
+      calls.push("events");
+      return records.events
+        .filter((e) => e.source.bindingId === bindingId && (page.after === undefined || e.observationSeq > page.after))
+        .sort((a, b) => a.observationSeq - b.observationSeq)
+        .slice(0, page.limit);
+    },
+    async event(bindingId, eventId) {
+      calls.push("event");
+      return records.events.find((e) => e.source.bindingId === bindingId && e.eventId === eventId);
+    },
+    async payload(event) {
+      calls.push("payload");
+      return event.payloadRef === undefined ? undefined : records.payloads[event.payloadRef];
+    },
+  };
+  return { source, calls };
 }

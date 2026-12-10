@@ -70,6 +70,7 @@ import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { triggersModel, type TriggersReadSource } from "./triggers-model.js";
+import { intakeModel, type IntakeReadSource } from "./intake-model.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
   HostResourceReadModel,
@@ -122,6 +123,8 @@ export interface DaemonOptions extends MethodContext {
    * `feedback-triggers` flag is on. Read-only by its type.
    */
   triggersSource?: TriggersReadSource;
+  /** The intake journal's reads (#1852, 2.80): with the flag on, beside `triggersSource`. Read-only by its type. */
+  intakeSource?: IntakeReadSource;
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -793,6 +796,20 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
   if (opts.triggersSource && featureEnabled("feedback-triggers"))
     ctx.triggers = triggersModel({ source: opts.triggersSource });
+  if (opts.intakeSource && featureEnabled("feedback-triggers"))
+    ctx.intake = intakeModel({
+      source: opts.intakeSource,
+      // Feedback text needs `artifacts.read` too, as the caller's credential stands now.
+      mayReadPayload: (invocation) => {
+        const bound = principalOf(invocation);
+        if (!bound) return false;
+        if (auth.mode !== "token") return holds(bound.principal, "artifacts.read");
+        const latest = bound.principal.credentialId
+          ? auth.credentials.current(bound.principal.credentialId)
+          : undefined;
+        return !!latest?.ok && latest.principal.id === bound.principal.id && holds(latest.principal, "artifacts.read");
+      },
+    });
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);
     ctx.hostResourceRead = (params, invocation) => {

@@ -41,6 +41,7 @@ export * from "./admission-retry.js";
 export * from "./memory-people.js";
 export * from "./memory-model.js";
 export * from "./triggers-model.js";
+export * from "./intake-model.js";
 
 export * from "./revision-input.js";
 

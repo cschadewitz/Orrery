@@ -497,7 +497,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * and the trigger stores wired, so a 2.78 client sees nothing new and drops `triggers.changed` as
  * a method it does not know.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 79 };
+/**
+ * 2.80 (#1852) adds the intake journal's reads, behind `feedback-triggers` like 2.79's: `intake.list`
+ * (one binding's observations, paged by `observationSeq`, envelopes only) and `intake.get` (one
+ * observation; its feedback text only with `payload: true` and `artifacts.read` as well), both under
+ * `triggers.read`. Listed in `hello.methods` only with the flag on and the journal wired.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 80 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

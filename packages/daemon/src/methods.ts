@@ -140,7 +140,12 @@ import {
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
 import type { TriggersModel } from "./triggers-model.js";
+import type { IntakeModel } from "./intake-model.js";
 import {
+  INTAKE_GET_METHOD,
+  INTAKE_LIST_METHOD,
+  IntakeGetParamsSchema,
+  IntakeListParamsSchema,
   TRIGGERS_GET_METHOD,
   TRIGGERS_LIST_METHOD,
   TriggersGetParamsSchema,
@@ -372,6 +377,8 @@ export interface MethodContext {
   memory?: MemoryModel | undefined;
   /** Feedback triggers' reads (#1852), present only with `feedback-triggers` on and the stores wired. */
   triggers?: TriggersModel | undefined;
+  /** The intake journal's reads (#1852), present only with `feedback-triggers` on and the journal wired. */
+  intake?: IntakeModel | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
@@ -1234,6 +1241,17 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     table[TRIGGERS_GET_METHOD] = {
       params: TriggersGetParamsSchema,
       handle: (p: z.infer<typeof TriggersGetParamsSchema>) => triggers.get(p),
+    };
+  }
+  if (ctx.intake) {
+    const intake = ctx.intake;
+    table[INTAKE_LIST_METHOD] = {
+      params: IntakeListParamsSchema,
+      handle: (p: z.infer<typeof IntakeListParamsSchema>) => intake.list(p),
+    };
+    table[INTAKE_GET_METHOD] = {
+      params: IntakeGetParamsSchema,
+      handle: (p: z.infer<typeof IntakeGetParamsSchema>, call) => intake.get(p, call),
     };
   }
   if (ctx.hostResourceRead) {

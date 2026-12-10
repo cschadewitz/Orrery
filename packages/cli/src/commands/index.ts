@@ -169,7 +169,7 @@ export function attachEventPrinter(app: OrreryApp, ctx: CommandContext, quiet: b
 }
 
 /** Where `orrery serve` is expected to be listening: the same defaults `serve` binds to. */
-function daemonAddress(ctx: CommandContext): string {
+export function daemonAddress(ctx: CommandContext): string {
   if (process.env.ORRERY_DAEMON_URL && ctx.flags.host === undefined && ctx.flags.port === undefined)
     return process.env.ORRERY_DAEMON_URL;
   const host = (ctx.flags.host as string | undefined) ?? "127.0.0.1";
