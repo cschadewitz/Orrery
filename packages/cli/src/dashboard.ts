@@ -7,7 +7,8 @@
  * separated by commas) until `orrery serve --dashboard` replaces it (#2010). Unset or empty, the
  * dashboard is mounted nowhere: no listener is a default. The daemon still checks each listed
  * listener against what it opens (`dashboardMount`) and refuses to start on a `main` that is not
- * loopback-only.
+ * loopback-only. The static files are served on `main` only for now: listed, `tailnet-ingress`
+ * answers 404 under `/dashboard/` until the route adopts #2053's configured ingress-origin rule.
  *
  * A build that did not build `packages/dashboard` has no embedded module; the source is then
  * empty, and the daemon answers 503 under `/dashboard/` and serves everything else as usual.

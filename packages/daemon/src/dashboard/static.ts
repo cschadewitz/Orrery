@@ -23,6 +23,16 @@
  * a request whose `Origin` is not the listener's own and a subresource request that
  * `Sec-Fetch-Site` marks as coming from another site; a top-level navigation from another site
  * may still open the shell. Only `GET` and `HEAD` are answered; any other method gets 405.
+ *
+ * Loopback only, for now. The listener's own origin is taken from `Host`, which is the browser's
+ * authority only on the `main` listener, and `dashboardMount` lets `main` carry the dashboard
+ * only while it is loopback-only (the gate holds `Host` to a loopback name there). Behind
+ * `tailscale serve` the backend `Host` can be `localhost` while the page's `Origin` is the
+ * HTTPS tailnet name, so neither a legitimate asset request nor a forged one can be told apart
+ * by `Host`. Until this route adopts the configured ingress-origin rule of the session routes
+ * (#2053, the `ingressOrigin` option), the guard answers 404 to every request on the
+ * `tailnet-ingress` listener, whatever its `Origin`, and asks the bundle for nothing. The
+ * tailnet mount follows once #2053's origin rule lands.
  */
 import type { DashboardRequest, DashboardRoute } from "./routes.js";
 import { setDashboardHeaders } from "./headers.js";
@@ -65,11 +75,14 @@ export function staticTarget(path: string): StaticTarget {
   return { kind: "shell" };
 }
 
-/** This listener's own origin, as a browser on the page would send it. */
+/**
+ * This listener's own origin, as a browser on the page would send it. Only for `main`, which is
+ * loopback-only whenever it carries the dashboard, so its `Host` is the browser's authority.
+ */
 function ownOrigin(request: DashboardRequest): string | undefined {
   const host = request.req.headers.host;
   if (!host) return undefined;
-  return `${request.listener === "tailnet-ingress" ? "https" : "http"}://${host}`;
+  return `http://${host}`;
 }
 
 function header(request: DashboardRequest, name: string): string | undefined {
@@ -95,6 +108,12 @@ function plain(request: DashboardRequest, status: number, text: string, extra: R
  * through; otherwise it has answered it.
  */
 export function guardStatic(request: DashboardRequest): boolean {
+  if (request.listener !== "main") {
+    // Fail closed off loopback: see the file comment. The tailnet mount follows once #2053's
+    // configured ingress-origin rule lands and this guard checks `Origin` against it.
+    plain(request, 404, "Not found.");
+    return false;
+  }
   const method = request.req.method;
   if (method !== "GET" && method !== "HEAD") {
     plain(request, 405, "Method not allowed.", { allow: "GET, HEAD" });
