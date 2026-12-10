@@ -46,7 +46,7 @@ import {
   rowState,
   statesText,
 } from "./peers-model.js";
-import { usePeerMessage, usePeerMessages, usePeerParticipants } from "./use-peers.js";
+import { unanswered, usePeerMessage, usePeerMessages, usePeerParticipants } from "./use-peers.js";
 import "./peers.css";
 
 export interface MessagesPanelProps {
@@ -76,7 +76,7 @@ export function MessagesPanel({ runId, participantId, onFilter }: MessagesPanelP
     const { title, body } = readFailure((participants.error ?? messages.error)!);
     return <StateView kind="error" title={title} body={body} />;
   }
-  if (participants.loading || messages.loading) return <StateView kind="loading" title="Loading peer messages" />;
+  if (participants.loading) return <StateView kind="loading" title="Loading peer messages" />;
 
   if (openId !== undefined) {
     return (
@@ -93,14 +93,19 @@ export function MessagesPanel({ runId, participantId, onFilter }: MessagesPanelP
         </Text>
       )}
       <Participants list={participants.participants} selected={participantId} onFilter={onFilter} />
-      <MessageList
-        messages={messages.messages}
-        more={messages.more}
-        filtered={participantId !== undefined}
-        name={name}
-        live={live}
-        onOpen={setOpenId}
-      />
+      {/* A new filter reads its own page: the chips stay, so the one just pressed keeps focus. */}
+      {messages.loading ? (
+        <StateView kind="loading" title="Loading peer messages" />
+      ) : (
+        <MessageList
+          messages={messages.messages}
+          more={messages.more}
+          filtered={participantId !== undefined}
+          name={name}
+          live={live}
+          onOpen={setOpenId}
+        />
+      )}
     </div>
   );
 }
@@ -220,7 +225,9 @@ function MessageList({
     <div className="orrery-peers__messages">
       <div className="orrery-peers__bar">
         <Text style="caption" className="orrery-peers__count">
-          {more ? `First ${counted(messages.length, "message")}` : counted(messages.length, "message")}
+          {more
+            ? `First ${counted(messages.length, "message")}; the rest are not shown here yet`
+            : counted(messages.length, "message")}
         </Text>
         <span className="orrery-spacer" />
         <Button
@@ -375,7 +382,12 @@ function MessageDetail({
               );
             })}
           </ul>
-          <CancelMessage runId={runId} message={state.message} onDone={() => setRefresh((n) => n + 1)} />
+          <CancelMessage
+            key={state.message.messageId}
+            runId={runId}
+            message={state.message}
+            onDone={() => setRefresh((n) => n + 1)}
+          />
         </>
       )}
     </div>
@@ -432,7 +444,11 @@ function CancelMessage({
 
   const confirm = async (): Promise<void> => {
     setBusy(true);
-    const answer = await window.orrery.peers!.cancel({ runId, messageId: message.messageId });
+    // A call that rejects never reached an answer: the cancel may or may not have happened. Say
+    // so, read the message again, and leave any second attempt to the operator.
+    const answer = await window.orrery
+      .peers!.cancel({ runId, messageId: message.messageId })
+      .catch((cause: unknown) => ({ ok: false as const, error: unanswered(cause) }));
     setBusy(false);
     setArmed(false);
     if (answer.ok) {

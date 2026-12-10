@@ -102,6 +102,24 @@ function deliveryState(value: string) {
   return parsed.data;
 }
 
+/**
+ * C0 and C1 controls, DEL, and the bidirectional marks and overrides that can reorder what a
+ * terminal shows. Labels, roles, node ids, reasons and bodies are written by agents and by other
+ * daemons; none of them reaches the terminal raw.
+ */
+// eslint-disable-next-line no-control-regex -- matching control characters is the point here
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/** `text` with every terminal control written out as a visible `\uXXXX` escape. One line. */
+export function terminalText(text: string): string {
+  return text.replace(UNSAFE, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
+/** A message body for the terminal: its own line breaks kept, every other control escaped. */
+export function terminalBody(body: string): string[] {
+  return body.split("\n").map(terminalText);
+}
+
 /** A participant id's last six characters, as the app's `ObjectId` shows it. */
 export function shortId(id: string): string {
   return id.slice(-6);
@@ -124,7 +142,9 @@ export function participantLine(p: PeerParticipantView): string {
     ...(p.lastReceivedAt ? [`last received ${p.lastReceivedAt}`] : []),
     where,
     ...(p.bridgedFrom ? [`bridged from ${p.bridgedFrom.workspaceId}`] : []),
-  ].join("  ");
+  ]
+    .map(terminalText)
+    .join("  ");
 }
 
 function deliveryText(d: PeerDeliveryView, name: (id: string) => string): string {
@@ -150,11 +170,12 @@ export function messageLine(m: PeerMessageSummaryView, name: (id: string) => str
     ...(m.forwarding ? ["forwarding"] : []),
     m.createdAt,
   ].join("  ");
-  return `${head}\n    to ${m.deliveries.map((d) => deliveryText(d, name)).join("; ")}`;
+  const to = m.deliveries.map((d) => deliveryText(d, name)).join("; ");
+  return `${terminalText(head)}\n    to ${terminalText(to)}`;
 }
 
-function messageDetail(m: PeerMessageView, name: (id: string) => string): string[] {
-  return [
+export function messageDetail(m: PeerMessageView, name: (id: string) => string): string[] {
+  const fields = [
     m.messageId,
     `  kind:       ${m.kind}, priority ${m.priority}, ${m.intent === "steer" ? "steer" : "inbox"}`,
     `  from:       ${name(m.sender.participantId)} (generation ${m.sender.generation})`,
@@ -171,8 +192,8 @@ function messageDetail(m: PeerMessageView, name: (id: string) => string): string
         ]
       : []),
     `  body (${m.bodyBytes} bytes, from another agent; it grants nothing):`,
-    ...m.body.split("\n").map((line) => `    ${line}`),
-  ];
+  ].map(terminalText);
+  return [...fields, ...terminalBody(m.body).map((line) => `    ${line}`)];
 }
 
 /** Labels by participant id, for naming senders and recipients. */
@@ -232,7 +253,7 @@ export async function peersCommand(ctx: CommandContext, url: string): Promise<nu
         const name = await names(call, runId);
         for (const message of result.messages) ctx.out(messageLine(message, name));
       }
-      if (result.nextCursor) ctx.out(`more: --cursor ${result.nextCursor}`);
+      if (result.nextCursor) ctx.out(`more: --cursor ${terminalText(result.nextCursor)}`);
       return 0;
     }
     case "show": {

@@ -58,6 +58,25 @@ async function setup(options: { peers?: boolean; control?: boolean } = {}) {
   await created("run-root");
   await created("run-child", "run-root");
   await created("run-other");
+  /** An artifact the store places in `runId`, for references that leave their run out. */
+  const place = (id: string, runId: string) =>
+    stores.artifacts.put(
+      {
+        id,
+        kind: "notes",
+        name: "notes",
+        path: `/work/peers/.orrery/artifacts/${id}.md`,
+        mediaType: "text/markdown",
+        contentHash: `sha256:${id}`,
+        size: 4,
+        version: 1,
+        producedBy: { runId, stepRunId: `step-${id}`, agentId: "claude" },
+        parents: [],
+        data: {},
+        createdAt: "2026-12-10T09:00:00.000Z",
+      },
+      "note",
+    );
 
   const ownership = new OwnershipStore();
   ownership.record("run-root", "bot");
@@ -155,7 +174,7 @@ async function setup(options: { peers?: boolean; control?: boolean } = {}) {
     });
     return frames;
   };
-  return { call, tokens, service, join, send, listen, audit, advance: (ms: number) => (now += ms) };
+  return { call, tokens, service, join, send, listen, place, audit, advance: (ms: number) => (now += ms) };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
@@ -272,6 +291,68 @@ describe("peer reads (#377)", () => {
     const got = await call(tokens.reader, "peers.messages.get", { runId: "run-root", messageId: sent.messageId });
     // The count is the list's: withheld, and said to be.
     expect(got.result!.message).toMatchObject({ body: "see this", artifactRefs: [], artifactRefCount: 1 });
+  });
+
+  it("judge each reference by the run that holds the artifact, not the run it claims", async () => {
+    const { call, tokens, join, send, place } = await setup();
+    await place("art-mine", "run-child");
+    await place("art-eve", "run-other");
+    const a = await join("run-root", "run-root", "a");
+    const b = await join("run-root", "run-child", "b");
+    const refs = [
+      { artifactId: "art-mine" },
+      // No run named, but the artifact is in a run bot cannot read.
+      { artifactId: "art-eve" },
+      // A run bot can read is claimed; the artifact is not in it.
+      { artifactId: "art-eve", runId: "run-root" },
+      // The store places no such artifact.
+      { artifactId: "art-ghost" },
+    ];
+    const sent = await send(a, [b], "see these", { artifactRefs: refs });
+    const bot = await call(tokens.bot, "peers.messages.get", { runId: "run-root", messageId: sent.messageId });
+    expect(bot.result!.message).toMatchObject({ artifactRefs: [{ artifactId: "art-mine" }], artifactRefCount: 4 });
+    // The owner's credential is not restricted: every reference, as sent.
+    const owner = await call(tokens.owner, "peers.messages.get", { runId: "run-root", messageId: sent.messageId });
+    expect(owner.result!.message).toMatchObject({ artifactRefs: refs, artifactRefCount: 4 });
+  });
+
+  it("count a withheld reference but never name it, for a caller who may read only part of the tree", async () => {
+    // bot reads run-root's tree; the message also points into eve's run-other, which bot cannot.
+    const { call, tokens, join, send, place } = await setup();
+    await place("art-mine", "run-child");
+    await place("art-eve", "run-other");
+    const a = await join("run-root", "run-root", "a");
+    const b = await join("run-root", "run-child", "b");
+    const sent = await send(a, [b], "two references", {
+      artifactRefs: [{ artifactId: "art-mine" }, { artifactId: "art-eve", runId: "run-other" }],
+    });
+    const got = await call(tokens.bot, "peers.messages.get", { runId: "run-root", messageId: sent.messageId });
+    const listed = await call(tokens.bot, "peers.messages.list", { runId: "run-root" });
+    // The count is the message's own, in the list and in the detail alike: a reader learns that
+    // one reference was withheld, never which artifact or run it named.
+    expect(got.result!.message).toMatchObject({ artifactRefs: [{ artifactId: "art-mine" }], artifactRefCount: 2 });
+    const row = (listed.result!.messages as { messageId: string; artifactRefCount: number }[]).find(
+      (m) => m.messageId === sent.messageId,
+    );
+    expect(row?.artifactRefCount).toBe(2);
+    for (const answer of [got, listed]) {
+      expect(JSON.stringify(answer)).not.toContain("art-eve");
+      expect(JSON.stringify(answer)).not.toContain("run-other");
+    }
+  });
+
+  it("push peers.changed to a run stream on a child run, naming that run", async () => {
+    const { tokens, join, send, listen } = await setup();
+    const childStream = await listen(tokens.bot, { runId: "run-child" });
+    const rootStream = await listen(tokens.bot, { runId: "run-root" });
+    const a = await join("run-root", "run-root", "a");
+    const b = await join("run-root", "run-child", "b");
+    await send(a, [b], "hello");
+    await settle();
+    expect(childStream.length).toBeGreaterThan(0);
+    expect(childStream.length).toBe(rootStream.length);
+    expect(childStream.every((f) => f.runId === "run-child")).toBe(true);
+    expect(rootStream.every((f) => f.runId === "run-root")).toBe(true);
   });
 
   it("push peers.changed only to subscribers that can read the run, and to a run stream of that root", async () => {
@@ -398,10 +479,33 @@ describe("peers.messages.cancel (#377, 2.101)", () => {
     ]);
   });
 
-  it("the bot that owns the run may cancel in it", async () => {
+  it("the bot that owns the run tree may cancel in it, naming the root or a child", async () => {
     const { call, tokens, messageId } = await pending();
-    const answer = await call(tokens.bot, PEERS_MESSAGES_CANCEL_METHOD, { runId: "run-root", messageId });
+    const answer = await call(tokens.bot, PEERS_MESSAGES_CANCEL_METHOD, { runId: "run-child", messageId });
     expect(answer.ok).toBe(true);
+  });
+
+  it("needs control of the tree's root: a scoped credential cannot cancel through a child run", async () => {
+    const f = await pending();
+    // eve controls her own tree only; naming bot's child run does not reach its root's mailbox.
+    const eve = await f.call(f.tokens.eve, PEERS_MESSAGES_CANCEL_METHOD, {
+      runId: "run-child",
+      messageId: f.messageId,
+    });
+    expect(eve.error?.code).toBe("RUN_NOT_FOUND");
+    // runs.read on every run is not runs.control on any.
+    const reader = await f.call(f.tokens.reader, PEERS_MESSAGES_CANCEL_METHOD, {
+      runId: "run-child",
+      messageId: f.messageId,
+    });
+    expect(reader.error?.code).toBe("AUTH_FORBIDDEN");
+    const denied = f.audit.records.filter((r) => r.operation === PEERS_MESSAGES_CANCEL_METHOD);
+    expect(denied.every((r) => r.outcome !== "succeeded")).toBe(true);
+    const after = await f.call(f.tokens.owner, "peers.messages.get", { runId: "run-root", messageId: f.messageId });
+    expect((after.result!.message as { deliveries: { state: string }[] }).deliveries.map((d) => d.state)).toEqual([
+      "pending",
+      "pending",
+    ]);
   });
 
   it("is not served with the flag off", async () => {

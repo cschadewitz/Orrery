@@ -152,8 +152,8 @@ export interface SubscriptionOptions {
   memory?: MemoryChangeSource | undefined;
   /**
    * Peer collaboration's changes (#377), when this daemon has a peer service (flag on). Each names
-   * the scope's root run: a store-wide subscription hears every one, a run-scoped one only its
-   * own root's. Nothing to replay; `peers.participants.list` and `peers.messages.list` are the answer.
+   * the scope's root run: a store-wide subscription hears every one with that root named; a
+   * run-scoped one hears its own tree's, named by the run it subscribed to. Nothing to replay; `peers.participants.list` and `peers.messages.list` are the answer.
    */
   peers?: PeersChangeSource | undefined;
   /** Owner-local expiry, scoped and authorized like other run notifications. */
@@ -284,11 +284,21 @@ export class Subscription {
       });
 
     // A scoped invalidation about one root run's peers: no cursor of the run's, nothing to replay.
-    if (this.opts.peers)
-      this.detachPeers = this.opts.peers.onChange((change) => {
-        if (this.stopped || (runId !== undefined && runId !== change.runId)) return;
-        this.emit({ method: PEERS_CHANGED, params: { subscriptionId: this.id, runId: change.runId, seq: change.seq } });
-      });
+    // A run-scoped subscription matches on its run's root, so one on a child run hears its tree,
+    // and the frame names the subscribed run: the guard then judges exactly the run this
+    // subscriber was let in for, never a wider one (#377 review).
+    if (this.opts.peers) {
+      const peers = this.opts.peers;
+      const root = runId === undefined ? undefined : ((await peers.rootOf?.(runId)) ?? runId);
+      if (!this.stopped)
+        this.detachPeers = peers.onChange((change) => {
+          if (this.stopped || (root !== undefined && root !== change.runId)) return;
+          this.emit({
+            method: PEERS_CHANGED,
+            params: { subscriptionId: this.id, runId: runId ?? change.runId, seq: change.seq },
+          });
+        });
+    }
 
     let replayed = 0;
     let through = -1;

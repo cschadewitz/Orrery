@@ -9,7 +9,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useEffect, type JSX } from "react";
-import type { NotificationMessage } from "@orrery/protocol";
+import type { NotificationMessage, PeerMessageView } from "@orrery/protocol";
 import { useArtifactPanel } from "../src/artifacts/panel-context.js";
 import { DockedPanel } from "../src/chrome/docked-panel.js";
 import { useOptionalPeerPanel } from "../src/peers/peer-panel-context.js";
@@ -199,7 +199,23 @@ describe("the Messages tab", () => {
       expect(within(screen.getByRole("listbox", { name: "Peer messages" })).getAllByRole("option")).toHaveLength(3),
     );
     expect(said).toContain("1\u00a0new peer message.");
-    expect(screen.getByText("First 3 messages")).toBeTruthy();
+    expect(screen.getByText("First 3 messages; the rest are not shown here yet")).toBeTruthy();
+  });
+
+  it("says a read that never completed failed, and recovers on the next change", async () => {
+    bridge();
+    fake.script({ "peers.messages.list": () => Promise.reject(new Error("the bridge went away")) });
+    chrome();
+    await screen.findByRole("log", { name: /^Output of build/ });
+    toggleDock();
+    fireEvent.click(await waitFor(() => tabButton("Messages")));
+    await screen.findByText("Could not read peer messages");
+    expect(screen.queryByText("Loading peer messages")).toBeNull();
+
+    fake.script({ "peers.messages.list": () => ({ ok: true, result: { messages: MESSAGES } }) });
+    await act(async () => fake.notify(changed(6)));
+    const list = await screen.findByRole("listbox", { name: "Peer messages" });
+    expect(within(list).getAllByRole("option")).toHaveLength(2);
   });
 
   it("says hidden and missing as one, without telling them apart", async () => {
@@ -323,7 +339,7 @@ describe("the panel", () => {
 });
 
 describe("an operator's cancel (2.101)", () => {
-  const PENDING = {
+  const PENDING: PeerMessageView = {
     ...QUESTION_BODY,
     deliveries: [{ ...QUESTION_BODY.deliveries[0]!, state: "pending" as const, receivedVia: undefined }],
   };
@@ -379,6 +395,47 @@ describe("an operator's cancel (2.101)", () => {
     await screen.findByText("reviewer: cancelled");
     expect(screen.getByText("by an operator")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Cancel undelivered" })).toBeNull();
+  });
+
+  it("says a cancel whose answer was lost is unconfirmed, reads again, and never resends it", async () => {
+    let current = PENDING;
+    await openPending(CANCEL, {
+      "peers.messages.get": () => ({ ok: true, result: { message: current } }),
+      "peers.messages.cancel": () => {
+        // The daemon did it; the answer never came back.
+        current = {
+          ...PENDING,
+          deliveries: [{ ...PENDING.deliveries[0]!, state: "cancelled", cancelledBy: "operator" }],
+        };
+        return Promise.reject(new Error("the bridge went away"));
+      },
+    });
+    const reads = (): number => fake.calls.filter((c) => c.method === "peers.messages.get").length;
+    const before = reads();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel undelivered" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "✕ Confirm cancel" }));
+    });
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /^No answer came back, so whether the cancel took effect is not confirmed/,
+    );
+    await screen.findByText("reviewer: cancelled");
+    expect(reads()).toBeGreaterThan(before);
+    expect(fake.calls.filter((c) => c.method === "peers.messages.cancel")).toHaveLength(1);
+  });
+
+  it("is ready again after a lost answer when the delivery is still pending", async () => {
+    await openPending(CANCEL, {
+      "peers.messages.cancel": () => Promise.reject(new Error("the bridge went away")),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel undelivered" }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "✕ Confirm cancel" }));
+    });
+    await screen.findByRole("alert");
+    const again = screen.getByRole("button", { name: "Cancel undelivered" });
+    expect(again.getAttribute("aria-disabled")).not.toBe("true");
+    expect(fake.calls.filter((c) => c.method === "peers.messages.cancel")).toHaveLength(1);
   });
 
   it("says why a refused cancel did nothing", async () => {

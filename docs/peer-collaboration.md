@@ -106,13 +106,17 @@ orrery peers cancel <messageId> --run <runId>     # cancel its deliveries not ye
   one's age. A queue this daemon cannot see (a run another process drives) is `unknown`, never 0.
 - **Messages** list metadata and each recipient's delivery state, attempts and reason. Bodies
   appear only in `orrery peers show`, and artifact references only to a caller with
-  `artifacts.read` that may read the referenced run (a withheld reference is still counted). `received` is receipt and `acknowledged` is
-  the agent's `inbox_ack`; neither means the agent agreed.
+  `artifacts.read` that may read the run the artifact is really in (and the run the reference
+  claims, if it names one). A withheld reference is still counted: `artifactRefCount` is the
+  message's own in the list and in `show` alike, so a caller who may read only part of a run tree
+  learns that a reference was withheld, never which artifact or run it named. `received` is
+  receipt and `acknowledged` is the agent's `inbox_ack`; neither means the agent agreed.
 - **`peers.changed`** tells a subscribed client that a run tree's peers changed. It names no
   participant or message; the client reads again.
 
 **Cancel** (protocol 2.101) stops every delivery of a message that has not been received yet,
-as an operator: it needs `runs.control` on the run, is not offered by a `--read-only` daemon, and
+as an operator: it needs `runs.control` on the run tree's root, since a message belongs to the
+whole tree's mailbox (naming a child run reaches the same messages and needs the same grant). It is not offered by a `--read-only` daemon, and
 is written to the audit log. Receipt wins a race. A delivery that reached the agent first stays
 `received`, and cancel never takes a message back from an agent that has it. Cancelled deliveries
 say `cancelled` by `operator`. When nothing is left to cancel the daemon answers `PEER_STATE`
@@ -125,12 +129,16 @@ code, never on the message. A run the credential cannot read stays `RUN_NOT_FOUN
 In the app, a run whose daemon serves these reads has a **Messages** tab in the docked panel on
 Runs, beside the artifact. It lists the run's participants (presence, how each takes messages,
 its queue) and its messages in the daemon's order, up to 200, each marked with its least settled
-delivery.
+delivery. The tab shows only that first page: with more, its count reads "First 200 messages"
+and there is no next-page control yet. Until there is, read the rest with
+`orrery peers messages <runId> --cursor <cursor>`, or narrow the tab to one participant.
 Press a participant to see only its messages. `J`/`K` move through the list and `Enter` (or
 **Open message**) opens one in place, with its body framed as another agent's words and every
 recipient's state and reason. With cancel served and a delivery still pending, **Cancel
 undelivered** arms first (Keep, then ✕ Confirm cancel) and the result is said in the live
-region. A step that joined a peer group shows a **Peers** strip in its
+region. If the call itself fails before the daemon answers, the tab says the outcome could not
+be confirmed, reads the message again to show where each delivery is, and never sends the cancel
+a second time on its own. A step that joined a peer group shows a **Peers** strip in its
 detail; **Open messages** opens the tab on that step's agent. The tab re-reads on
 `peers.changed` and on reconnect, says "Not live" with the time of what it shows while the
 connection is down, and says newly arrived messages once in the live region. With the flag off

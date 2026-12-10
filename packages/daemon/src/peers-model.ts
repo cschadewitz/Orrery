@@ -64,6 +64,11 @@ export interface PeersChange {
 /** What a subscription needs to push `peers.changed`. */
 export interface PeersChangeSource {
   onChange(listener: (change: PeersChange) => void): () => void;
+  /**
+   * The root of the run tree `runId` is in, or `undefined` when the run is unknown. A run-scoped
+   * subscription on a child run uses it to hear its own tree's changes (#377 review).
+   */
+  rootOf?(runId: string): Promise<string | undefined>;
 }
 
 export interface PeersModel {
@@ -240,6 +245,7 @@ export function peersModel(options: PeersModelOptions): PeersModel {
       return { message: messageSummary(record, peerBodyBytes(record.envelope.body)) };
     },
     changes: {
+      rootOf: (runId) => rootOf(runId).catch(() => undefined),
       onChange(listener) {
         return service.onChange((change) => {
           void rootOfScope(change.scopeId).then(

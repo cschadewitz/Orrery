@@ -1,7 +1,8 @@
 /**
  * The five-agent proof against `FakePeerService` (#1856, #377 C5): every seed's conversation and
  * faults keep every invariant, a seed reproduces its run, and the evidence file is what C6's
- * report reads. Set ORRERY_PEER_EVIDENCE to a path to keep the evidence of the seeds below.
+ * report reads. Synthetic proof: without a durable restart and the bridge, a run is
+ * `incomplete`, never `passed`. Set ORRERY_PEER_EVIDENCE to a path to keep the evidence of the seeds below.
  */
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -31,12 +32,17 @@ describe("the five-agent proof", () => {
     const evidence = await fixture(seed);
     runs.push(evidence);
     expect(evidence.invariants.filter((invariant) => !invariant.held)).toEqual([]);
-    expect(evidence.passed).toBe(true);
+    expect(evidence.level).toBe("synthetic");
     expect(evidence.size.agents).toBe(5);
-    // Every fault was applied or says why not; the two this service cannot stage say so.
+    // Every required case has a result. The two this service cannot stage are skipped, so the
+    // run is incomplete rather than passed; every other case ran and passed.
     expect(evidence.faults.map((f) => f.fault).sort()).toEqual([...FIVE_AGENT_FAULTS].sort());
-    const skipped = evidence.faults.filter((f) => !f.applied).map((f) => f.fault);
-    expect(skipped).toEqual(expect.arrayContaining(["restart-daemon", "drop-tunnel"]));
+    expect(evidence.faults.every((f) => f.required)).toBe(true);
+    const skipped = evidence.faults.filter((f) => f.result === "skipped").map((f) => f.fault);
+    expect(skipped.sort()).toEqual(["drop-tunnel", "restart-daemon"]);
+    expect(evidence.faults.filter((f) => f.result === "failed")).toEqual([]);
+    expect(evidence.status).toBe("incomplete");
+    expect(evidence.missing.sort()).toEqual(["drop-tunnel", "restart-daemon"]);
     expect(evidence.participants.find((p) => p.label === "delegate")?.bridged).toBe(true);
     expect(evidence.states.pending ?? 0).toBe(0);
   });
@@ -58,12 +64,11 @@ describe("the five-agent proof", () => {
       const names = evidence.invariants.map((invariant) => invariant.name);
       const steer = evidence.faults.find((f) => f.fault === "steer")!;
       const shim = evidence.faults.find((f) => f.fault === "replace-session-with-shim")!;
-      // Applied unless an earlier fault in this seed's order closed the agent it needs.
-      if (steer.applied)
-        expect(names).toContain("a steer message to an opted-in node is received into the running turn");
-      else expect(steer.outcome).toMatch(/closed/);
-      if (shim.applied) expect(names).toContain("a checkpoint-only agent replaced by a shim session reads with tools");
-      else expect(shim.outcome).toMatch(/closed/);
+      // No ordering closes the agent either needs, so both always run.
+      expect(steer.result).toBe("passed");
+      expect(shim.result).toBe("passed");
+      expect(names).toContain("a steer message to an opted-in node is received into the running turn");
+      expect(names).toContain("a checkpoint-only agent replaced by a shim session reads with tools");
     }
   });
 
@@ -79,8 +84,44 @@ describe("the five-agent proof", () => {
       restart: async () => service,
       faults: ["restart-daemon", "replay-send"],
     });
-    expect(evidence.faults.find((f) => f.fault === "restart-daemon")?.applied).toBe(true);
-    expect(evidence.passed).toBe(true);
+    expect(evidence.faults.find((f) => f.fault === "restart-daemon")?.result).toBe("passed");
+    // The other required cases were not selected: covered by nothing here, so not passed.
+    expect(evidence.status).toBe("incomplete");
+    expect(evidence.missing).toHaveLength(FIVE_AGENT_FAULTS.length - 2);
+    expect(evidence.faults.find((f) => f.fault === "steer")?.outcome).toMatch(/not selected/);
+  });
+
+  it("passes only when every required case ran, and fails a run whose invariant broke", async () => {
+    let now = Date.parse("2026-12-10T09:00:00.000Z");
+    const service = new FakePeerService({ clock: () => now, limits: { mailboxDepth: 8 } });
+    let dropped = 0;
+    const whole = await runFiveAgents({
+      service,
+      seed: 11,
+      advance: (ms) => (now += ms),
+      restart: async () => service,
+      dropTunnel: async () => {
+        dropped++;
+      },
+    });
+    expect(dropped).toBe(1);
+    expect(whole.faults.every((f) => f.result === "passed")).toBe(true);
+    expect(whole.status).toBe("passed");
+    expect(whole.missing).toEqual([]);
+    // Still synthetic: the hooks above are the driver's seams, not a daemon and a tunnel.
+    expect(whole.level).toBe("synthetic");
+
+    // A restart that loses admitted messages breaks an invariant: that case fails, and so does the run.
+    let later = Date.parse("2026-12-10T09:00:00.000Z");
+    const lossy = await runFiveAgents({
+      service: new FakePeerService({ clock: () => later, limits: { mailboxDepth: 8 } }),
+      seed: 11,
+      advance: (ms) => (later += ms),
+      restart: async () => new FakePeerService({ clock: () => later }),
+      faults: ["restart-daemon"],
+    });
+    expect(lossy.faults.find((f) => f.fault === "restart-daemon")?.result).toBe("failed");
+    expect(lossy.status).toBe("failed");
   });
 
   it("writes the evidence file the report is generated from", async () => {

@@ -21,10 +21,22 @@
  * result to all four; `scribe` takes it with its next prompt. `planner-b` accepts steering, and
  * one message is sent to it as a steer.
  *
- * Faults are picked and ordered by `seed` (a small deterministic PRNG), so a failing seed
- * reproduces. Each is applied, or recorded as skipped with the reason: one this service cannot
- * stage (a daemon restart needs a durable journal and a `restart` hook; dropping the delegation
- * tunnel needs B6) says so in the evidence rather than passing silently.
+ * Faults are ordered by `seed` (a small deterministic PRNG), so a failing seed reproduces. Who
+ * each fault acts on is fixed where it matters, so no ordering can starve another case: only
+ * `kill-sender-after-admission` closes `planner-a` and only `revoke-mid-delivery` closes
+ * `ssh-worker`, which leaves `planner-b` (steer) and `scribe` (the shim) open for theirs.
+ *
+ * Every fault is required. Each has an explicit result: `passed` (applied, every invariant it
+ * checked held), `failed`, or `skipped` with the reason (a daemon restart needs a durable journal
+ * and a `restart` hook; dropping the delegation tunnel needs B6; a fault left out by `faults`).
+ * The run's `status` is `failed` if any invariant broke, else `incomplete` if any required fault
+ * was skipped, else `passed`. A skipped case is never a pass.
+ *
+ * This is synthetic proof (`level: "synthetic"`): the driver calls a `PeerService` directly, with
+ * no agent processes, no daemon transport and no real tunnel. It checks the mailbox's contract
+ * under the faults; it is not a native five-agent qualification of an installed Orrery, which
+ * has to run the same cases through real agents, the journal and the bridge and say so with its
+ * own level.
  *
  * Load figures state the test's size and make no latency promise.
  *
@@ -84,12 +96,27 @@ export interface FiveAgentsOptions {
   faults?: readonly FiveAgentFault[];
 }
 
+/** A required case's result: applied and every invariant it checked held, applied and one broke, or not run. */
+export type FiveAgentFaultResult = "passed" | "failed" | "skipped";
+
 export interface FiveAgentFaultRecord {
   fault: FiveAgentFault;
+  /** Every fault is part of the proof; a skipped required one leaves the run incomplete. */
+  required: true;
+  result: FiveAgentFaultResult;
   applied: boolean;
   /** What happened, or why it was skipped. */
   outcome: string;
 }
+
+/** `failed`: an invariant broke. `incomplete`: none broke, but a required case was skipped. */
+export type FiveAgentsStatus = "passed" | "failed" | "incomplete";
+
+/**
+ * What the evidence proves. `synthetic`: a driver against a `PeerService`, no agents, transport
+ * or tunnel. An installed qualification is a different run with its own level.
+ */
+export type FiveAgentsLevel = "synthetic";
 
 export interface FiveAgentInvariant {
   name: string;
@@ -99,7 +126,8 @@ export interface FiveAgentInvariant {
 
 export interface FiveAgentsEvidence {
   kind: "orrery.peer-five-agents.evidence";
-  version: 1;
+  version: 2;
+  level: FiveAgentsLevel;
   seed: number;
   scopeId: string;
   /** The test's size. Not a latency promise. */
@@ -109,8 +137,9 @@ export interface FiveAgentsEvidence {
   /** How many deliveries ended in each state. */
   states: Partial<Record<PeerDeliveryState, number>>;
   invariants: FiveAgentInvariant[];
-  /** Every invariant held. */
-  passed: boolean;
+  status: FiveAgentsStatus;
+  /** The required cases that were skipped, by name. */
+  missing: FiveAgentFault[];
 }
 
 /** mulberry32: small, fast and the same everywhere, which is all a fault order needs. */
@@ -246,8 +275,13 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
 
   const chosen = options.faults ?? shuffled(FIVE_AGENT_FAULTS, random);
   const faults: FiveAgentFaultRecord[] = [];
-  const applied = (fault: FiveAgentFault, outcome: string) => faults.push({ fault, applied: true, outcome });
-  const skipped = (fault: FiveAgentFault, outcome: string) => faults.push({ fault, applied: false, outcome });
+  /** Where this fault's own invariants start: its result is theirs. */
+  let mark = 0;
+  const heldSince = () => invariants.slice(mark).every((invariant) => invariant.held);
+  const applied = (fault: FiveAgentFault, outcome: string) =>
+    faults.push({ fault, required: true, result: heldSince() ? "passed" : "failed", applied: true, outcome });
+  const skipped = (fault: FiveAgentFault, outcome: string) =>
+    faults.push({ fault, required: true, result: "skipped", applied: false, outcome });
   const closed = new Set<FiveAgentLabel>();
   const open = (label: FiveAgentLabel) => !closed.has(label);
   /** An open recipient other than `not`, picked by the seed. */
@@ -258,6 +292,7 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
   const tools = (label: FiveAgentLabel) => records[label].deliveryMode === "tools";
 
   for (const fault of chosen) {
+    mark = invariants.length;
     try {
       switch (fault) {
         case "replay-send": {
@@ -286,10 +321,11 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
           break;
         }
         case "kill-sender-after-admission": {
-          const sender = pick(["scribe"], ["planner-a", "ssh-worker"]);
+          // planner-a only: the agents later cases need (planner-b, scribe) stay open.
+          const sender = pick([], ["planner-a"]);
           const to = sender && pick([sender, "delegate"]);
           if (!sender || !to) {
-            skipped(fault, "no open sender and recipient pair left");
+            skipped(fault, "planner-a is closed, or no recipient is left");
             break;
           }
           const sent = await send(sender, [to], `last words from ${sender}`);
@@ -312,7 +348,7 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
         }
         case "kill-recipient-at-claim": {
           const recipient = pick(["scribe", "delegate"]);
-          const sender = recipient && pick([recipient, "scribe", "delegate"]);
+          const sender = recipient && pick([recipient, "delegate"]);
           if (!recipient || !sender || !tools(recipient)) {
             skipped(fault, "no open tools recipient with a sender left");
             break;
@@ -370,10 +406,11 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
           break;
         }
         case "revoke-mid-delivery": {
-          const recipient = pick(["planner-a", "scribe", "delegate"]);
+          // ssh-worker only, for the same reason as kill-sender's planner-a.
+          const recipient = pick([], ["ssh-worker"]);
           const sender = recipient && pick([recipient, "delegate"]);
           if (!recipient || !sender) {
-            skipped(fault, "no open pair left");
+            skipped(fault, "ssh-worker is closed, or no sender is left");
             break;
           }
           const sent = await send(sender, [recipient], "this one will not arrive");
@@ -407,10 +444,11 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
           break;
         }
         case "cancel-during-delivery": {
-          const sender = pick(["delegate"]);
-          const first = sender && pick([sender, "delegate"]);
+          // The first recipient takes it with tools before the cancel, so it is picked from those.
+          const first = pick(["delegate"], FIVE_AGENT_LABELS.filter(tools));
+          const sender = first && pick([first, "delegate"]);
           const second = first && sender && pick([sender, first]);
-          if (!sender || !first || !second || !tools(first)) {
+          if (!sender || !first || !second) {
             skipped(fault, "not enough open participants");
             break;
           }
@@ -509,13 +547,29 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
     } catch (error) {
       // A fault the driver staged must not be refused by anything it did not expect.
       check(`${fault} ran without an unexpected refusal`, false, `${codeOf(error) ?? "error"}: ${String(error)}`);
-      faults.push({ fault, applied: false, outcome: `refused: ${codeOf(error) ?? String(error)}` });
+      faults.push({
+        fault,
+        required: true,
+        result: "failed",
+        applied: false,
+        outcome: `refused: ${codeOf(error) ?? String(error)}`,
+      });
     }
   }
+  // A required case `faults` left out is not covered by this run, and says so.
+  for (const fault of FIVE_AGENT_FAULTS)
+    if (!chosen.includes(fault)) skipped(fault, "not selected for this run (`faults`)");
 
   /* ---------- drain, then what the run left ---------- */
 
-  for (const label of FIVE_AGENT_LABELS) if (open(label)) await drain(label);
+  for (const label of FIVE_AGENT_LABELS)
+    if (open(label))
+      try {
+        await drain(label);
+      } catch (error) {
+        // A service that lost a participant (a restart that kept nothing) cannot be drained.
+        check(`${label} can be drained after the faults`, false, `${codeOf(error) ?? "error"}: ${String(error)}`);
+      }
   const all = [];
   let cursor: string | undefined;
   do {
@@ -535,14 +589,18 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
   const snapshots = await service.participants(scope.scopeId);
   check("five participants, one scope", snapshots.length === 5, `${snapshots.length}`);
 
+  const broken = invariants.some((invariant) => !invariant.held) || faults.some((f) => f.result === "failed");
+  const missing = faults.filter((f) => f.result === "skipped").map((f) => f.fault);
   return {
     kind: "orrery.peer-five-agents.evidence",
-    version: 1,
+    version: 2,
+    level: "synthetic",
     seed: options.seed,
     scopeId: scope.scopeId,
     size: { agents: 5, messages: all.length, deliveries, faults: faults.filter((f) => f.applied).length },
     participants: FIVE_AGENT_LABELS.map((label) => {
-      const snapshot = snapshots.find((s) => s.participant.participantId === id(label))!;
+      const snapshot = snapshots.find((s) => s.participant.participantId === id(label));
+      if (!snapshot) return { label, generation: 0, state: "missing", deliveryMode: "unknown", bridged: false };
       return {
         label,
         generation: snapshot.participant.generation,
@@ -554,7 +612,8 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
     faults,
     states,
     invariants,
-    passed: invariants.every((invariant) => invariant.held),
+    status: broken ? "failed" : missing.length ? "incomplete" : "passed",
+    missing,
   };
 }
 
@@ -563,7 +622,7 @@ export async function writeFiveAgentEvidence(path: string, runs: readonly FiveAg
   const document = {
     kind: "orrery.peer-five-agents.report-input",
     version: 1,
-    note: "Test size only; these figures make no latency promise.",
+    note: "Synthetic proof against a PeerService, not a native five-agent qualification. Test size only; these figures make no latency promise.",
     runs,
   };
   await writeFile(path, `${JSON.stringify(document, null, 2)}\n`, "utf8");
