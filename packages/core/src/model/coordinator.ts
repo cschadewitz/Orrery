@@ -1,5 +1,5 @@
 /**
- * Coordinator threads (incubating flag `coordinator`; ADR 0013): the journal of one conversation
+ * Coordinator threads (incubating flag `coordinator`; ADR 0014): the journal of one conversation
  * between a person and the daemon's coordinator agent.
  *
  * One append-only journal per thread is the source of truth; `reduceCoordinatorThread`
@@ -26,6 +26,12 @@ const RefId = z
   .max(256)
   .regex(/^[^\s]+$/, "an id has no whitespace");
 
+/**
+ * A time in the journal: an ISO 8601 instant with an offset (`Z` or `±hh:mm`), so the reducer's
+ * deadline checks compare instants, never free text.
+ */
+export const CoordinatorTimeSchema = z.string().datetime({ offset: true });
+
 /** `sha256:` and 64 lower-case hex digits: what a tool call's arguments or result hashed to. */
 export const CoordinatorDigestSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/, "not a sha256 digest");
 
@@ -39,11 +45,18 @@ const Refs = z.array(RefId).max(COORDINATOR_REFS_MAX).default([]);
 
 /**
  * Who wrote an event: a `person` (by principal), the coordinator's `agent` session, or the
- * `daemon` itself (the service, its gateway, recovery after a restart).
+ * `daemon` itself (the service, its gateway, recovery after a restart, a purge). An agent's
+ * `sessionId` is the session its turn was started for (`turn.started`); the reducer refuses an
+ * agent event from any other.
  */
 export const CoordinatorOriginSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("person"), principal: z.string().min(1) }),
-  z.object({ kind: z.literal("agent"), agentId: z.string().min(1).optional() }),
+  z.object({
+    kind: z.literal("agent"),
+    /** The configured agent (`coordinator.agent`). */
+    agentId: z.string().min(1).optional(),
+    sessionId: RefId.optional(),
+  }),
   z.object({ kind: z.literal("daemon") }),
 ]);
 export type CoordinatorOrigin = z.infer<typeof CoordinatorOriginSchema>;
@@ -81,7 +94,7 @@ const base = <T extends string, P extends z.ZodTypeAny>(type: T, payload: P) =>
     id: z.string().min(1),
     /** Per-thread sequence number, gap-free from 0, assigned by the journal. */
     seq: z.number().int().nonnegative(),
-    at: z.string(),
+    at: CoordinatorTimeSchema,
     type: z.literal(type),
     origin: CoordinatorOriginSchema,
     payload,
@@ -104,7 +117,8 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
   base("message.user", z.object({ text: z.string().min(1).max(COORDINATOR_MESSAGE_MAX) })),
   /** What the agent answered, in the turn it answered in. */
   base("message.agent", z.object({ turnId: RefId, text: z.string().min(1).max(COORDINATOR_MESSAGE_MAX) })),
-  base("turn.started", z.object({ turnId: RefId, cause: CoordinatorTurnCauseSchema })),
+  /** The daemon started a turn for one agent session; only that session writes into the turn. */
+  base("turn.started", z.object({ turnId: RefId, cause: CoordinatorTurnCauseSchema, sessionId: RefId })),
   base("turn.finished", z.object({ turnId: RefId, outcome: CoordinatorTurnEndSchema, code: Code.optional() })),
   /** Recovery: a turn that was running when the daemon or the session went away. */
   base("turn.interrupted", z.object({ turnId: RefId, reason: Code })),
@@ -139,7 +153,7 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
        * The decision deadline: an approval must be decided (by event time) strictly before it, and
        * the daemon expires the action at or after it. Must be after the proposal.
        */
-      expiresAt: z.string(),
+      expiresAt: CoordinatorTimeSchema,
     }),
   ),
   /**
@@ -157,7 +171,7 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
       mandateId: RefId.optional(),
       note: Note.optional(),
       /** Approvals only, and required there: the call must be started strictly before this time. */
-      executeBy: z.string().optional(),
+      executeBy: CoordinatorTimeSchema.optional(),
     }),
   ),
   /** Reserved: the approved call, made as its approver, started before its `executeBy`. */
@@ -166,7 +180,7 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
     z.object({
       actionId: RefId,
       /** When the daemon made the call: at or after the approval, strictly before `executeBy`, not after this event. */
-      startedAt: z.string(),
+      startedAt: CoordinatorTimeSchema,
       outcome: CoordinatorActionOutcomeSchema,
       /** The receipt or idempotency key the call was made under, to reconcile an `unknown`. */
       receipt: RefId.optional(),
@@ -175,8 +189,11 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
   ),
   /**
    * An event a purge emptied, in the place of the event it was: same `id`, `seq`, `at`, so the
-   * journal stays gap-free. Only the opening keeps anything: the thread's id and owner. Only a purge
-   * of a closed thread writes one; an append never does.
+   * journal stays gap-free. The opening keeps the thread's id and owner (and the owner as its
+   * writer); every other redacted event keeps only its id, sequence number, time and the type it
+   * was, written by the daemon. So the number of events, their types and their times remain, and no
+   * content, principal or session does. Only a purge of a closed thread writes one; an append never
+   * does.
    */
   base(
     "thread.redacted",
@@ -185,7 +202,7 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
         was: z.literal("thread.opened"),
         threadId: CoordinatorThreadIdSchema,
         owner: z.string().min(1),
-        purgedAt: z.string(),
+        purgedAt: CoordinatorTimeSchema,
       }),
       z.object({
         was: z.enum([
@@ -202,7 +219,7 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
           "action.decided",
           "action.executed",
         ]),
-        purgedAt: z.string(),
+        purgedAt: CoordinatorTimeSchema,
       }),
     ]),
   ),
@@ -242,6 +259,8 @@ export interface CoordinatorMessage {
 export interface CoordinatorTurn {
   readonly id: string;
   readonly cause: z.infer<typeof CoordinatorTurnCauseSchema>;
+  /** The agent session the turn was started for. */
+  readonly sessionId: string;
   readonly status: CoordinatorTurnStatus;
   readonly startedAt: string;
   readonly endedAt?: string;
