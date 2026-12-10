@@ -27,8 +27,13 @@
  *    sends it back in `devices.pairConfirm`. A different key gives a different code, so someone
  *    who photographed the QR code and claimed first is seen on the desktop before anything is
  *    issued.
- * 4. The phone polls `devices.pairStatus`. Once the pairing is confirmed, one call returns the
- *    device credential, exactly once, and the pairing credential is revoked.
+ * 4. The phone polls `devices.pairStatus`. Once the pairing is confirmed the answer is `confirmed`
+ *    and carries a `challenge`: a nonce the daemon made for this pairing, good for one use and
+ *    for `PAIRING_DELIVERY_NONCE_TTL_SECONDS`. The phone signs `pairingDeliveryProofMessage(...)`
+ *    with the key it claimed with and calls `devices.pairStatus` again with that `proof`. Only
+ *    that call returns the device credential, exactly once, and the pairing credential is
+ *    revoked. The pairing token alone never yields a credential: a caller without the confirmed
+ *    key gets none, and three proofs that fail void the pairing.
  *
  * The methods are in `hello.methods` only while the flag is on: with it off they are not
  * registered, so a 2.119 client and a newer daemon with the flag off see nothing new. A
@@ -63,8 +68,13 @@ export const PAIRING_MAX_TTL_SECONDS = 600;
 export const PAIRING_MIN_TTL_SECONDS = 30;
 /** Pairings that are neither finished, voided nor expired. `devices.pairBegin` refuses a sixth. */
 export const PAIRING_MAX_OPEN = 5;
-/** Claims that fail their proof, and confirmations with the wrong code, before a pairing is voided. */
+/**
+ * Claims that fail their proof, confirmations with the wrong code, and delivery proofs that fail,
+ * each counted on its own, before a pairing is voided.
+ */
 export const PAIRING_MAX_FAILED_ATTEMPTS = 3;
+/** How long a delivery challenge's nonce can be answered. It never outlives the pairing. */
+export const PAIRING_DELIVERY_NONCE_TTL_SECONDS = 60;
 /** How long a device credential lasts from the moment it is delivered. */
 export const DEVICE_CREDENTIAL_TTL_DAYS = 30;
 
@@ -81,6 +91,27 @@ export const PAIRING_CODE_DERIVATION = "sha256(spki | '|' | pairingId)[0..4] as 
  */
 export function pairingProofMessage(pairing: { pairingId: string; workspaceId: string; endpoint: string }): string {
   return ["orrery-pairing-v1", pairing.pairingId, pairing.workspaceId, pairing.endpoint].join("\n");
+}
+
+/**
+ * The exact text a device signs to be given its credential (`devices.pairStatus` with `proof`).
+ * The first line differs from the claim's, so a claim's signature is never a delivery proof. The
+ * nonce is the daemon's, fresh for each challenge; the enrollment id is the one the confirmed
+ * pairing becomes, so a proof made for one enrollment is not a proof for another.
+ */
+export function pairingDeliveryProofMessage(delivery: {
+  pairingId: string;
+  enrollmentId: string;
+  workspaceId: string;
+  nonce: string;
+}): string {
+  return [
+    "orrery-pairing-delivery-v1",
+    delivery.pairingId,
+    delivery.enrollmentId,
+    delivery.workspaceId,
+    delivery.nonce,
+  ].join("\n");
 }
 
 const Id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/);
@@ -207,7 +238,17 @@ export type DevicesPairConfirmResult = z.infer<typeof DevicesPairConfirmResultSc
 
 // ----------------------------------------------------------------- pairStatus
 
-export const DevicesPairStatusParamsSchema = z.object({ pairingId: Id }).strict();
+export const DevicesPairStatusParamsSchema = z
+  .object({
+    pairingId: Id,
+    /**
+     * Only in answer to a `confirmed` status: an ECDSA P-256 SHA-256 signature (DER, base64) by
+     * the claimed device key over `pairingDeliveryProofMessage(...)` with that answer's nonce.
+     * Absent, the call is a poll and never returns a credential.
+     */
+    proof: Base64(200).optional(),
+  })
+  .strict();
 export type DevicesPairStatusParams = z.infer<typeof DevicesPairStatusParamsSchema>;
 
 /** The device credential, delivered once. `token` is the bearer the phone keeps in its keychain. */
@@ -222,12 +263,34 @@ export const DeviceCredentialSchema = z.object({
 });
 export type DeviceCredential = z.infer<typeof DeviceCredentialSchema>;
 
+/** What a confirmed pairing asks the device to sign. Not a secret: only the key's signature counts. */
+export const PairingDeliveryChallengeSchema = z.object({
+  nonce: z.string().regex(/^[A-Za-z0-9_-]{32,64}$/),
+  /** After this the nonce is refused. Poll again for a new one. */
+  expiresAt: z.string(),
+});
+export type PairingDeliveryChallenge = z.infer<typeof PairingDeliveryChallengeSchema>;
+
 export const DevicesPairStatusResultSchema = z.discriminatedUnion("state", [
   /** Not claimed yet: only a phone that lost its claim's answer sees this. */
   z.object({ pairingId: Id, state: z.literal("open"), expiresAt: z.string() }),
   /** Claimed, and waiting for the desktop to confirm the code. */
   z.object({ pairingId: Id, state: z.literal("claimed"), expiresAt: z.string() }),
-  /** Confirmed. This answer is given once; the pairing token is refused afterwards. */
+  /**
+   * Confirmed by the owner, and waiting for the device to prove it holds the confirmed key. Each
+   * such answer carries a new nonce and ends the one before it.
+   */
+  z.object({
+    pairingId: Id,
+    state: z.literal("confirmed"),
+    /** The enrollment the pairing becomes: part of what the device signs. */
+    enrollmentId: Id,
+    challenge: PairingDeliveryChallengeSchema,
+    expiresAt: z.string(),
+  }),
+  /**
+   * The answer to a valid `proof`. It is given once; the pairing token is refused afterwards.
+   */
   z.object({ pairingId: Id, state: z.literal("paired"), credential: DeviceCredentialSchema }),
 ]);
 export type DevicesPairStatusResult = z.infer<typeof DevicesPairStatusResultSchema>;

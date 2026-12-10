@@ -1,6 +1,8 @@
 /**
  * `orrery devices`: the mobile device inventory and revocation (#472), from the command line.
- * Incubating: behind the `mobile-companion` flag.
+ * Incubating: `list` is behind the `mobile-companion` flag. `revoke` is not: taking a device's
+ * access away must work whatever the flag says, also after the flag was turned off again with
+ * devices still enrolled.
  *
  * It works on the workspace's auth directory itself, like `orrery auth`, not through the
  * daemon: a lost phone can be revoked while the daemon is stopped, and a running daemon notices
@@ -23,9 +25,10 @@ import { loadConfig } from "../bootstrap.js";
 import type { CommandContext } from "./index.js";
 
 export const DEVICES_HELP =
-  "devices [list | revoke <enrollmentId>]  Mobile devices paired with this workspace (incubating, flag mobile-companion): list them, or revoke one.";
+  "devices [list | revoke <enrollmentId>]  Mobile devices paired with this workspace (incubating, flag mobile-companion): list them, or revoke one. revoke works with the flag off.";
 
-export const DEVICES_USAGE = `Incubating: needs ORRERY_INCUBATING=mobile-companion here and on the daemon.
+export const DEVICES_USAGE = `Incubating: list needs ORRERY_INCUBATING=mobile-companion here and on the daemon.
+revoke needs no flag: it always works.
 
   devices list [--json]
   devices revoke <enrollmentId> [--json]
@@ -36,12 +39,13 @@ with the daemon stopped. Pair a device from the desktop app.
 `;
 
 export async function devicesCommand(ctx: CommandContext): Promise<number> {
-  if (!featureEnabled("mobile-companion"))
+  const [sub = "list", value, ...extra] = ctx.positionals;
+  // Revocation is never behind the flag: a device enrolled while it was on must stay revocable.
+  if (sub !== "revoke" && !featureEnabled("mobile-companion"))
     throw new OrreryError(
       "NOT_SUPPORTED",
-      "mobile devices are off: the feature is incubating; set ORRERY_INCUBATING=mobile-companion to try it",
+      "mobile devices are off: the feature is incubating; set ORRERY_INCUBATING=mobile-companion to try it (devices revoke <enrollmentId> works without it)",
     );
-  const [sub = "list", value, ...extra] = ctx.positionals;
   if (!["list", "revoke"].includes(sub)) throw new OrreryError("CONFIG_INVALID", "devices expects list or revoke");
   if (extra.length || (sub === "list" && value !== undefined))
     throw new OrreryError("CONFIG_INVALID", `unexpected arguments for devices ${sub}`);
