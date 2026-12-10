@@ -2,7 +2,8 @@
  * The five-agent proof read through a real daemon (#1856, #377 C5): after the seeded faults, two
  * clients that reconnect read the same participants and messages, a second principal that may see
  * only part sees exactly that part, and one that may not read the run sees nothing at all.
- * `FakePeerService` behind the daemon; synthetic credentials and ids only.
+ * `FakePeerService` behind the daemon; synthetic credentials and ids only. A projection check of
+ * the daemon's reads over the synthetic run, not a native five-agent qualification.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
@@ -108,7 +109,9 @@ async function setup(seed: number) {
 describe("the five-agent proof through the daemon (#1856)", () => {
   it.each([1, 1856])("shows two reconnecting clients the same run with seed %i", async (seed) => {
     const { view, listen, tokens, service, evidence } = await setup(seed);
-    expect(evidence.passed).toBe(true);
+    // Synthetic, and without a durable restart or the bridge here: incomplete, with nothing broken.
+    expect(evidence).toMatchObject({ level: "synthetic", status: "incomplete" });
+    expect(evidence.missing.sort()).toEqual(["drop-tunnel", "restart-daemon"]);
 
     const owner = await view(tokens.owner);
     const bot = await view(tokens.bot);

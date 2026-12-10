@@ -316,6 +316,31 @@ describe("peer reads (#377)", () => {
     expect(owner.result!.message).toMatchObject({ artifactRefs: refs, artifactRefCount: 4 });
   });
 
+  it("count a withheld reference but never name it, for a caller who may read only part of the tree", async () => {
+    // bot reads run-root's tree; the message also points into eve's run-other, which bot cannot.
+    const { call, tokens, join, send, place } = await setup();
+    await place("art-mine", "run-child");
+    await place("art-eve", "run-other");
+    const a = await join("run-root", "run-root", "a");
+    const b = await join("run-root", "run-child", "b");
+    const sent = await send(a, [b], "two references", {
+      artifactRefs: [{ artifactId: "art-mine" }, { artifactId: "art-eve", runId: "run-other" }],
+    });
+    const got = await call(tokens.bot, "peers.messages.get", { runId: "run-root", messageId: sent.messageId });
+    const listed = await call(tokens.bot, "peers.messages.list", { runId: "run-root" });
+    // The count is the message's own, in the list and in the detail alike: a reader learns that
+    // one reference was withheld, never which artifact or run it named.
+    expect(got.result!.message).toMatchObject({ artifactRefs: [{ artifactId: "art-mine" }], artifactRefCount: 2 });
+    const row = (listed.result!.messages as { messageId: string; artifactRefCount: number }[]).find(
+      (m) => m.messageId === sent.messageId,
+    );
+    expect(row?.artifactRefCount).toBe(2);
+    for (const answer of [got, listed]) {
+      expect(JSON.stringify(answer)).not.toContain("art-eve");
+      expect(JSON.stringify(answer)).not.toContain("run-other");
+    }
+  });
+
   it("push peers.changed to a run stream on a child run, naming that run", async () => {
     const { tokens, join, send, listen } = await setup();
     const childStream = await listen(tokens.bot, { runId: "run-child" });

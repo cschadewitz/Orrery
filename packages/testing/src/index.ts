@@ -21,10 +21,13 @@ export {
   writeFiveAgentEvidence,
   type FiveAgentFault,
   type FiveAgentFaultRecord,
+  type FiveAgentFaultResult,
   type FiveAgentInvariant,
   type FiveAgentLabel,
   type FiveAgentsEvidence,
+  type FiveAgentsLevel,
   type FiveAgentsOptions,
+  type FiveAgentsStatus,
 } from "./five-agents.js";
 export {
   parsePlaybook,
