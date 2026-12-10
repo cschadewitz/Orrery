@@ -780,10 +780,32 @@ itself. Orrery does not build for or test this setup, and it has costs you take 
 
 See [Install Tailscale on Windows with WSL 2](https://tailscale.com/kb/1295/install-windows-wsl2).
 
+## Peer collaboration across machines (incubating)
+
+With `ORRERY_INCUBATING=peer-collaboration` on the CLI and every daemon involved, agents in
+one request can message each other ([Peer collaboration](peer-collaboration.md)). Across
+machines:
+
+- **The mailbox is the root run's daemon's.** Whatever machine an agent runs on, its messages are
+  stored and delivered by the daemon that drives the request's root run. Inspect and cancel there.
+- **Agents on SSH hosts** (section 2) use that mailbox through the SSH connection their step
+  already has. Nothing new listens on the host, and the agent's short-lived peer credential is
+  passed to it, never written to the workspace.
+- **Agents in a delegated run** (section 4) join through the delegation bridge and show as
+  participants bridged from the other daemon's workspace. A dropped tunnel holds their
+  deliveries `pending` until it returns. A worker daemon that refuses one makes it
+  `undeliverable`.
+- **The app** shows a run's Messages tab from the daemon it is connected to. Open the root run on
+  the daemon that started it to see the whole conversation.
+
+The **Two daemons** workflow below also runs on pull requests into `feature/**` branches, so the
+delegation bridge is exercised on `feature/peer-collaboration` before it reaches `main`.
+
 ## How this is tested
 
 The **Two daemons** workflow (`.github/workflows/two-daemons.yml`) runs on every pull
-request that touches the daemon, CLI, protocol, host or delegation code:
+request into `main` or a `feature/**` branch that touches the daemon, CLI, protocol, host or
+delegation code:
 
 - **Two daemons over loopback ssh:** two daemons on one runner, with one behind a throwaway
   sshd. These are the enrollment, refusal and recovery cases from
