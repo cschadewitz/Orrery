@@ -7,6 +7,12 @@
 #   `--version`, `-…` or an orrery command   `orrery …` (`docker run --rm IMAGE --version`)
 #   any program on PATH                 that program (`docker run --rm -it IMAGE bash`)
 #
+# A bare word is a program on PATH first, then an orrery command, so a later layer or a derived
+# image that installs a program of the same name (say `ping`) changes what it means. The stable
+# form of a command is `orrery …`: `docker run --rm IMAGE orrery runs`, `docker exec NAME orrery runs`.
+# The daemon's port is ORRERY_DOCKER_PORT, which the healthcheck also reads; set it there rather
+# than passing `serve --port`.
+#
 # The daemon is exec'd, so tini forwards `docker stop`'s SIGTERM to it directly and reaps every
 # agent child it leaves behind.
 set -eu

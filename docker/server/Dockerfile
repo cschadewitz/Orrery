@@ -38,22 +38,42 @@ RUN --network=none --mount=type=bind,from=bundle,target=/bundle \
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS server
 ARG SOURCE_DATE_EPOCH=""
-# Debian packages come from snapshot.debian.org at this time, so a rebuild installs the same
-# versions. The base image digest above was built from the same snapshot. Empty: the base
-# image's own mirrors (not reproducible; only for when the snapshot service is down).
-ARG DEBIAN_SNAPSHOT=20261123T000000Z
+# Debian packages come from snapshot.debian.org at the snapshot this base image names in its own
+# debian.sources (`# http://snapshot.debian.org/archive/debian/<time>`), so the packages always
+# match the pinned base and a rebuild installs the same versions; when Dependabot moves the
+# base digest, the snapshot moves with it. The build stops if the base names no single snapshot
+# or the sources cannot be pointed at it, and unless the install added or changed exactly the
+# packages and versions in debian-packages.lock (signed indexes over plain HTTP, with the
+# snapshot's expired Valid-Until accepted, could otherwise be replayed from an older snapshot).
 # git and openssh-client for agents' repositories; tini as PID 1; root-owned, non-set-user-ID
 # bwrap (bubblewrap) and unshare (util-linux) in /usr/bin for agents' own sandboxes (#1862).
-RUN set -eu; \
-    cp /etc/apt/sources.list.d/debian.sources /tmp/debian.sources; \
-    if [ -n "$DEBIAN_SNAPSHOT" ]; then \
-      sed -E "s#^URIs: http://deb\.debian\.org/(debian|debian-security)\$#URIs: http://snapshot.debian.org/archive/\1/$DEBIAN_SNAPSHOT#" \
-        /tmp/debian.sources > /etc/apt/sources.list.d/debian.sources; \
-    fi; \
+RUN --mount=type=bind,source=docker/server/debian-packages.lock,target=/tmp/debian-packages.lock \
+    set -eu; \
+    sources=/etc/apt/sources.list.d/debian.sources; \
+    snapshots=$(sed -n 's|^# http://snapshot\.debian\.org/archive/debian\(-security\)\{0,1\}/\([0-9]\{8\}T[0-9]\{6\}Z\)$|\2|p' "$sources" | sort -u); \
+    [ -n "$snapshots" ] && [ "$(printf '%s\n' "$snapshots" | wc -l)" = 1 ] || \
+      { echo "the base image's $sources names no single snapshot.debian.org time: '$snapshots'" >&2; exit 1; }; \
+    cp "$sources" /tmp/debian.sources; \
+    sed -E "s#^URIs: http://deb\.debian\.org/(debian|debian-security)\$#URIs: http://snapshot.debian.org/archive/\1/$snapshots#" \
+      /tmp/debian.sources > "$sources"; \
+    [ "$(grep -c "^URIs: http://snapshot\.debian\.org/archive/debian\(-security\)\{0,1\}/$snapshots\$" "$sources")" = 2 ] && \
+      [ "$(grep -c '^URIs:' "$sources")" = 2 ] || \
+      { echo "could not point $sources at snapshot $snapshots:" >&2; cat "$sources" >&2; exit 1; }; \
+    installed() { dpkg-query -W -f '${db:Status-Abbrev} ${Package} ${source:Version}\n' | awk '$1 == "ii" { print $2, $3 }' | LC_ALL=C sort; }; \
+    installed > /tmp/packages.before; \
     apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Retries=5 update; \
     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
       bubblewrap ca-certificates git openssh-client tini util-linux; \
-    mv /tmp/debian.sources /etc/apt/sources.list.d/debian.sources; \
+    installed | LC_ALL=C comm -13 /tmp/packages.before - > /tmp/packages.added; \
+    grep -v -e '^#' -e '^$' /tmp/debian-packages.lock | LC_ALL=C sort > /tmp/packages.locked; \
+    if ! diff -u /tmp/packages.locked /tmp/packages.added; then \
+      echo "snapshot $snapshots installed other packages than docker/server/debian-packages.lock; after checking them, its lines are:" >&2; \
+      cat /tmp/packages.added >&2; \
+      exit 1; \
+    fi; \
+    echo "installed $(wc -l < /tmp/packages.added) locked packages from snapshot $snapshots"; \
+    mv /tmp/debian.sources "$sources"; \
+    rm -f /tmp/packages.before /tmp/packages.added /tmp/packages.locked; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/cache/debconf/*-old /var/lib/dpkg/*-old \
       /var/cache/ldconfig/aux-cache /var/log/apt /var/log/dpkg.log /var/log/alternatives.log; \
