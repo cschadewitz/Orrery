@@ -69,7 +69,7 @@ import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
-import { stubCoordinatorModel, type StubCoordinatorOptions } from "./coordinator-model.js";
+import { stubCoordinatorModel, type CoordinatorModel, type StubCoordinatorOptions } from "./coordinator-model.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
   HostResourceReadModel,
@@ -119,10 +119,10 @@ export interface DaemonOptions extends MethodContext {
   memorySource?: MemoryModelOptions;
   /**
    * The coordinator's methods and notifications (#1880): mounted only while the `coordinator`
-   * flag is on, over the thread journal (the stub service until the host session lands, #1881).
-   * An embedder may pass `coordinator` on the context instead.
+   * flag is on: the stub service over the thread journal until the host session lands (#1881), or
+   * a model an embedder or a test supplies.
    */
-  coordinatorSource?: StubCoordinatorOptions;
+  coordinatorSource?: StubCoordinatorOptions | { model: CoordinatorModel };
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -793,7 +793,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
   if (opts.coordinatorSource && featureEnabled("coordinator"))
-    ctx.coordinator = stubCoordinatorModel(opts.coordinatorSource);
+    ctx.coordinator =
+      "model" in opts.coordinatorSource ? opts.coordinatorSource.model : stubCoordinatorModel(opts.coordinatorSource);
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);
     ctx.hostResourceRead = (params, invocation) => {
