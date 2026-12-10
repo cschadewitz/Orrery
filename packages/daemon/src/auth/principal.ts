@@ -65,6 +65,12 @@ export const PERMISSIONS = [
   "memory.read",
   /** Project memory writes (#1395): add, supersede, pin, unpin, forget; never in the bounded client preset. */
   "memory.write",
+  /**
+   * The principal's runs may collaborate as peers (#373, incubating flag `peer-collaboration`):
+   * their agent steps may join collaboration groups and exchange messages. Asked again at every
+   * registration, admission, claim, acknowledgment, cancel and dereference.
+   */
+  "peers.use",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const PermissionSchema = z.enum(PERMISSIONS);
@@ -77,9 +83,27 @@ export const PermissionSchema = z.enum(PERMISSIONS);
  */
 export const MEMORY_PERMISSIONS: readonly Permission[] = ["memory.read", "memory.write"];
 
-/** The owner preset's permissions as issued now: the memory grants only with `project-memory` on. */
+/**
+ * Peer collaboration's grant (#373). Like the memory grants it is kept in a field of its own on a
+ * credential (`peerPermissions`) and given by the owner preset only while `peer-collaboration`
+ * is on, so a release from before it still reads the credentials file. It is not a workspace
+ * grant: a restricted principal's own runs may collaborate.
+ */
+export const PEER_PERMISSIONS: readonly Permission[] = ["peers.use"];
+
+/**
+ * Reserved (#373, ADR 0013 "Compatibility with a daemon-level coordinator"): a principal may itself
+ * be a participant. A different trust from `peers.use`; not grantable in this release.
+ */
+export const PEER_PARTICIPATE_PERMISSION = "peers.participate";
+
+/** The owner preset's permissions as issued now: the memory and peer grants only with their flags on. */
 export function ownerPresetPermissions(): Permission[] {
-  return [...PRESETS.owner.permissions, ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : [])];
+  return [
+    ...PRESETS.owner.permissions,
+    ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : []),
+    ...(featureEnabled("peer-collaboration") ? PEER_PERMISSIONS : []),
+  ];
 }
 
 /**
@@ -431,7 +455,7 @@ export const PRESETS = {
    * daemon machine's load is what it needs before launching more. Local bootstrap credential.
    */
   owner: {
-    permissions: PERMISSIONS.filter((p) => !MEMORY_PERMISSIONS.includes(p)),
+    permissions: PERMISSIONS.filter((p) => !MEMORY_PERMISSIONS.includes(p) && !PEER_PERMISSIONS.includes(p)),
     scope: UNRESTRICTED,
     secrets: "*",
     capabilities: EVERY_CAPABILITY,

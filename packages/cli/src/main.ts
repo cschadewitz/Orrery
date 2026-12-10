@@ -49,6 +49,7 @@ const OPTIONS = {
   "mcp-server": { type: "string", multiple: true },
   skill: { type: "string", multiple: true },
   "judge-disclosure": { type: "boolean" },
+  peers: { type: "boolean" },
   "judge-disclosure-kind": { type: "string", multiple: true },
   "host-key": { type: "string", multiple: true },
   permission: { type: "string", multiple: true },
