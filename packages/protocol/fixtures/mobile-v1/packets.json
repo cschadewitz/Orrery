@@ -17,13 +17,20 @@
     "data": {
       "protocol": {
         "major": 2,
-        "minor": 0
+        "minor": 78
       },
       "mode": "read-only",
-      "capabilities": ["runs.read", "approvals.read", "artifacts.read", "invalidations.read"],
       "visibility": {
         "runs": "owned",
-        "workflowIds": ["synthetic-workflow"]
+        "workflows": ["synthetic-workflow"]
+      },
+      "capabilities": ["runs", "attention", "artifact", "watch"],
+      "credentialExpiresAt": "2026-11-03T10:00:00Z",
+      "limits": {
+        "pageSize": 50,
+        "maxPageSize": 100,
+        "textBytes": 16384,
+        "packetBytes": 262144
       }
     }
   },
@@ -45,7 +52,7 @@
     "data": {
       "items": [
         {
-          "id": "synthetic-run-running",
+          "runId": "synthetic-run-running",
           "workflowId": "synthetic-workflow",
           "title": "Synthetic running example",
           "status": "running",
@@ -55,7 +62,8 @@
             {
               "stepRunId": "synthetic-step-live",
               "nodeId": "permission",
-              "status": "running"
+              "status": "running",
+              "updatedAt": "2026-10-04T10:00:00Z"
             }
           ],
           "artifacts": [],
@@ -65,7 +73,7 @@
           }
         },
         {
-          "id": "synthetic-run-waiting",
+          "runId": "synthetic-run-waiting",
           "workflowId": "synthetic-workflow",
           "title": "Synthetic waiting example",
           "status": "waiting",
@@ -75,14 +83,16 @@
             {
               "stepRunId": "synthetic-step-review",
               "nodeId": "review",
-              "status": "waiting"
+              "status": "waiting",
+              "updatedAt": "2026-10-04T10:00:00Z"
             }
           ],
           "artifacts": [
             {
-              "runId": "synthetic-run-waiting",
+              "artifactId": "synthetic-artifact-review",
               "stepRunId": "synthetic-step-review",
-              "artifactId": "synthetic-artifact-review"
+              "mediaType": "text/markdown",
+              "revision": "synthetic-content-1"
             }
           ],
           "detailCompleteness": {
@@ -91,7 +101,7 @@
           }
         },
         {
-          "id": "synthetic-run-succeeded",
+          "runId": "synthetic-run-succeeded",
           "workflowId": "synthetic-workflow",
           "title": "Synthetic succeeded example",
           "status": "succeeded",
@@ -101,7 +111,8 @@
             {
               "stepRunId": "synthetic-step-review",
               "nodeId": "review",
-              "status": "succeeded"
+              "status": "succeeded",
+              "updatedAt": "2026-10-04T10:00:00Z"
             }
           ],
           "artifacts": [],
@@ -111,7 +122,7 @@
           }
         },
         {
-          "id": "synthetic-run-failed",
+          "runId": "synthetic-run-failed",
           "workflowId": "synthetic-workflow",
           "title": "Synthetic failed example",
           "status": "failed",
@@ -121,7 +132,8 @@
             {
               "stepRunId": "synthetic-step-review",
               "nodeId": "review",
-              "status": "failed"
+              "status": "failed",
+              "updatedAt": "2026-10-04T10:00:00Z"
             }
           ],
           "artifacts": [],
@@ -131,7 +143,7 @@
           }
         },
         {
-          "id": "synthetic-run-cancelled",
+          "runId": "synthetic-run-cancelled",
           "workflowId": "synthetic-workflow",
           "title": "Synthetic cancelled example",
           "status": "cancelled",
@@ -141,7 +153,8 @@
             {
               "stepRunId": "synthetic-step-review",
               "nodeId": "review",
-              "status": "cancelled"
+              "status": "cancelled",
+              "updatedAt": "2026-10-04T10:00:00Z"
             }
           ],
           "artifacts": [],
@@ -151,7 +164,7 @@
           }
         },
         {
-          "id": "synthetic-run-blocked",
+          "runId": "synthetic-run-blocked",
           "workflowId": "synthetic-workflow",
           "title": "Synthetic blocked example",
           "status": "blocked",
@@ -161,7 +174,8 @@
             {
               "stepRunId": "synthetic-step-review",
               "nodeId": "review",
-              "status": "blocked"
+              "status": "blocked",
+              "updatedAt": "2026-10-04T10:00:00Z"
             }
           ],
           "artifacts": [],
@@ -171,7 +185,7 @@
           }
         },
         {
-          "id": "synthetic-run-held",
+          "runId": "synthetic-run-held",
           "workflowId": "synthetic-workflow",
           "title": "Synthetic held example",
           "status": "held",
@@ -181,7 +195,8 @@
             {
               "stepRunId": "synthetic-step-review",
               "nodeId": "review",
-              "status": "held"
+              "status": "held",
+              "updatedAt": "2026-10-04T10:00:00Z"
             }
           ],
           "artifacts": [],
@@ -191,7 +206,7 @@
           }
         },
         {
-          "id": "synthetic-run-stale",
+          "runId": "synthetic-run-stale",
           "workflowId": "synthetic-workflow",
           "title": "Synthetic stale example",
           "status": "stale",
@@ -201,7 +216,8 @@
             {
               "stepRunId": "synthetic-step-review",
               "nodeId": "review",
-              "status": "stale"
+              "status": "stale",
+              "updatedAt": "2026-10-04T10:00:00Z"
             }
           ],
           "artifacts": [],
@@ -234,37 +250,53 @@
     "data": {
       "items": [
         {
+          "source": "gate",
           "runId": "synthetic-run-waiting",
           "stepRunId": "synthetic-step-review",
           "requestId": "synthetic-input-durable",
           "lifetime": "durable",
-          "status": "pending",
+          "state": "pending",
           "summary": "Review the synthetic test report on desktop.",
-          "ownerAvailability": "available",
-          "evidence": "complete",
-          "artifacts": [
-            {
-              "runId": "synthetic-run-waiting",
-              "stepRunId": "synthetic-step-review",
-              "artifactId": "synthetic-artifact-review"
-            }
-          ]
+          "openedAt": "2026-10-04T09:58:00Z",
+          "owner": "available",
+          "evidence": {
+            "completeness": "complete",
+            "artifactIds": ["synthetic-artifact-review"]
+          }
         },
         {
+          "source": "permission",
           "runId": "synthetic-run-running",
           "stepRunId": "synthetic-step-live",
           "requestId": "synthetic-input-live",
           "lifetime": "live",
-          "status": "pending",
+          "state": "pending",
           "summary": "A synthetic live permission ask was last observed.",
-          "ownerAvailability": "unknown",
-          "evidence": "redacted",
-          "artifacts": []
+          "openedAt": "2026-10-04T09:59:30Z",
+          "owner": "unknown",
+          "evidence": {
+            "completeness": "omitted",
+            "artifactIds": []
+          }
+        },
+        {
+          "source": "failure",
+          "runId": "synthetic-run-failed",
+          "stepRunId": "synthetic-step-review",
+          "lifetime": "durable",
+          "state": "pending",
+          "summary": "The synthetic failed example stopped. Inspect it on desktop.",
+          "openedAt": "2026-10-04T09:57:00Z",
+          "owner": "unknown",
+          "evidence": {
+            "completeness": "omitted",
+            "artifactIds": []
+          }
         }
       ],
+      "waiting": 2,
       "nextCursor": null,
-      "truncated": false,
-      "restartRequired": false
+      "truncated": false
     }
   },
   "artifact": {
@@ -286,183 +318,11 @@
       "runId": "synthetic-run-waiting",
       "stepRunId": "synthetic-step-review",
       "artifactId": "synthetic-artifact-review",
-      "contentRevision": "synthetic-content-1",
+      "revision": "synthetic-content-1",
       "mediaType": "text/markdown",
-      "availability": "available",
+      "state": "available",
       "text": "# Synthetic review\n\nTwo synthetic checks passed. No real workspace was inspected.\n\n<script>doNotExecute()</script>\n![Do not fetch](https://example.invalid/image)\n[Do not navigate](file:///synthetic-only)\n",
       "truncated": false
-    }
-  },
-  "connected": {
-    "schema": {
-      "major": 1,
-      "minor": 0
-    },
-    "kind": "connection",
-    "context": {
-      "workspaceId": "11111111-1111-4111-8111-111111111111",
-      "instanceId": "22222222-2222-4222-8222-222222222222",
-      "principalId": "synthetic-human-a",
-      "enrollmentId": "synthetic-phone-a",
-      "policyRevision": "synthetic-policy-1"
-    },
-    "asOf": "2026-10-04T10:00:00Z",
-    "revision": "synthetic-revision-1",
-    "data": {
-      "state": "live",
-      "freshness": "fresh",
-      "lastSuccessAt": "2026-10-04T10:00:00Z",
-      "reason": "none"
-    }
-  },
-  "offline": {
-    "schema": {
-      "major": 1,
-      "minor": 0
-    },
-    "kind": "connection",
-    "context": {
-      "workspaceId": "11111111-1111-4111-8111-111111111111",
-      "instanceId": "22222222-2222-4222-8222-222222222222",
-      "principalId": "synthetic-human-a",
-      "enrollmentId": "synthetic-phone-a",
-      "policyRevision": "synthetic-policy-1"
-    },
-    "asOf": "2026-10-04T10:00:00Z",
-    "revision": "synthetic-revision-1",
-    "data": {
-      "state": "disconnected",
-      "freshness": "stale",
-      "lastSuccessAt": "2026-10-04T10:00:00Z",
-      "reason": "offline"
-    }
-  },
-  "reconnecting": {
-    "schema": {
-      "major": 1,
-      "minor": 0
-    },
-    "kind": "connection",
-    "context": {
-      "workspaceId": "11111111-1111-4111-8111-111111111111",
-      "instanceId": "22222222-2222-4222-8222-222222222222",
-      "principalId": "synthetic-human-a",
-      "enrollmentId": "synthetic-phone-a",
-      "policyRevision": "synthetic-policy-1"
-    },
-    "asOf": "2026-10-04T10:00:00Z",
-    "revision": "synthetic-revision-1",
-    "data": {
-      "state": "reconnecting",
-      "freshness": "stale",
-      "lastSuccessAt": "2026-10-04T10:00:00Z",
-      "reason": "recovering"
-    }
-  },
-  "offline-empty": {
-    "schema": {
-      "major": 1,
-      "minor": 0
-    },
-    "kind": "connection",
-    "context": {
-      "workspaceId": "11111111-1111-4111-8111-111111111111",
-      "instanceId": "22222222-2222-4222-8222-222222222222",
-      "principalId": "synthetic-human-a",
-      "enrollmentId": "synthetic-phone-a",
-      "policyRevision": "synthetic-policy-1"
-    },
-    "asOf": "2026-10-04T10:00:00Z",
-    "revision": "synthetic-revision-1",
-    "data": {
-      "state": "disconnected",
-      "freshness": "none",
-      "lastSuccessAt": null,
-      "reason": "offline"
-    }
-  },
-  "changed": {
-    "schema": {
-      "major": 1,
-      "minor": 0
-    },
-    "kind": "invalidation",
-    "context": {
-      "workspaceId": "11111111-1111-4111-8111-111111111111",
-      "instanceId": "22222222-2222-4222-8222-222222222222",
-      "principalId": "synthetic-human-a",
-      "enrollmentId": "synthetic-phone-a",
-      "policyRevision": "synthetic-policy-1"
-    },
-    "asOf": "2026-10-04T10:00:00Z",
-    "revision": "synthetic-revision-1",
-    "data": {
-      "collection": "runs",
-      "runId": "synthetic-run-waiting",
-      "seq": 13,
-      "reason": "changed"
-    }
-  },
-  "live-expired": {
-    "schema": {
-      "major": 1,
-      "minor": 0
-    },
-    "kind": "invalidation",
-    "context": {
-      "workspaceId": "11111111-1111-4111-8111-111111111111",
-      "instanceId": "22222222-2222-4222-8222-222222222222",
-      "principalId": "synthetic-human-a",
-      "enrollmentId": "synthetic-phone-a",
-      "policyRevision": "synthetic-policy-1"
-    },
-    "asOf": "2026-10-04T10:00:00Z",
-    "revision": "synthetic-revision-1",
-    "data": {
-      "collection": "approvals",
-      "runId": "synthetic-run-running",
-      "seq": null,
-      "reason": "live-expired"
-    }
-  },
-  "revoked": {
-    "schema": {
-      "major": 1,
-      "minor": 0
-    },
-    "kind": "error",
-    "context": {
-      "workspaceId": "11111111-1111-4111-8111-111111111111",
-      "instanceId": "22222222-2222-4222-8222-222222222222",
-      "principalId": "synthetic-human-a",
-      "enrollmentId": "synthetic-phone-a",
-      "policyRevision": "synthetic-policy-1"
-    },
-    "asOf": "2026-10-04T10:00:00Z",
-    "revision": "synthetic-revision-1",
-    "data": {
-      "code": "REVOKED",
-      "retryable": false
-    }
-  },
-  "unavailable": {
-    "schema": {
-      "major": 1,
-      "minor": 0
-    },
-    "kind": "error",
-    "context": {
-      "workspaceId": "11111111-1111-4111-8111-111111111111",
-      "instanceId": "22222222-2222-4222-8222-222222222222",
-      "principalId": "synthetic-human-a",
-      "enrollmentId": "synthetic-phone-a",
-      "policyRevision": "synthetic-policy-1"
-    },
-    "asOf": "2026-10-04T10:00:00Z",
-    "revision": "synthetic-revision-1",
-    "data": {
-      "code": "UNAVAILABLE",
-      "retryable": true
     }
   }
 }

@@ -332,7 +332,7 @@
     "steps": [
       {
         "event": "deliver",
-        "fixture": "missing-evidence",
+        "fixture": "omitted-evidence",
         "ticket": "read-1",
         "generation": 1
       },

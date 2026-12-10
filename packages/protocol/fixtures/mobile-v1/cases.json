@@ -73,7 +73,7 @@
       },
       {
         "path": "/data/protocol/minor",
-        "value": 1
+        "value": 79
       }
     ],
     "decode": "accept",
@@ -89,7 +89,8 @@
       }
     ],
     "decode": "reject",
-    "expectation": "Block incompatible reads."
+    "expectation": "Block incompatible reads.",
+    "reason": "schema-major"
   },
   {
     "id": "incompatible-protocol",
@@ -101,7 +102,8 @@
       }
     ],
     "decode": "reject",
-    "expectation": "Version mismatch, no RPC fallback."
+    "expectation": "Version mismatch, no RPC fallback.",
+    "reason": "protocol-major"
   },
   {
     "id": "unknown-status",
@@ -113,7 +115,8 @@
       }
     ],
     "decode": "reject",
-    "expectation": "Do not invent a ninth status."
+    "expectation": "Do not invent a ninth status.",
+    "reason": "invalid"
   },
   {
     "id": "fractional-seq",
@@ -125,7 +128,8 @@
       }
     ],
     "decode": "reject",
-    "expectation": "Exact portable integers required."
+    "expectation": "Exact portable integers required.",
+    "reason": "invalid"
   },
   {
     "id": "unsafe-seq",
@@ -137,7 +141,8 @@
       }
     ],
     "decode": "reject",
-    "expectation": "Reject precision loss."
+    "expectation": "Reject precision loss.",
+    "reason": "invalid"
   },
   {
     "id": "null-items",
@@ -149,7 +154,8 @@
       }
     ],
     "decode": "reject",
-    "expectation": "Null is not empty."
+    "expectation": "Null is not empty.",
+    "reason": "invalid"
   },
   {
     "id": "write-mode",
@@ -161,7 +167,8 @@
       }
     ],
     "decode": "reject",
-    "expectation": "Pilot does not become writable."
+    "expectation": "Pilot does not become writable.",
+    "reason": "invalid"
   },
   {
     "id": "missing-capability",
@@ -169,11 +176,11 @@
     "changes": [
       {
         "path": "/data/capabilities",
-        "value": ["runs.read"]
+        "value": ["runs"]
       }
     ],
     "decode": "accept",
-    "expectation": "Attention/artifacts unavailable; do not call unsupported methods."
+    "expectation": "Attention and artifacts unavailable; do not call unsupported methods."
   },
   {
     "id": "write-looking-capability",
@@ -181,7 +188,7 @@
     "changes": [
       {
         "path": "/data/capabilities",
-        "value": ["runs.read", "runs.control"]
+        "value": ["runs", "runs.control"]
       }
     ],
     "decode": "accept",
@@ -252,7 +259,7 @@
     "base": "changed",
     "changes": [
       {
-        "path": "/data/seq",
+        "path": "/params/seq",
         "value": 20
       }
     ],
@@ -264,7 +271,7 @@
     "base": "changed",
     "changes": [
       {
-        "path": "/data/seq",
+        "path": "/params/seq",
         "value": 11
       }
     ],
@@ -276,11 +283,11 @@
     "base": "changed",
     "changes": [
       {
-        "path": "/data/runId",
+        "path": "/params/runId",
         "value": "synthetic-run-running"
       },
       {
-        "path": "/data/seq",
+        "path": "/params/seq",
         "value": 11
       }
     ],
@@ -312,11 +319,11 @@
     "base": "approvals",
     "changes": [
       {
-        "path": "/data/items/1/status",
+        "path": "/data/items/1/state",
         "value": "expired"
       },
       {
-        "path": "/data/items/1/ownerAvailability",
+        "path": "/data/items/1/owner",
         "value": "unavailable"
       }
     ],
@@ -324,27 +331,27 @@
     "expectation": "No pending/live claim from expired callback."
   },
   {
-    "id": "missing-evidence",
+    "id": "omitted-evidence",
     "base": "approvals",
     "changes": [
       {
-        "path": "/data/items/0/evidence",
-        "value": "missing"
+        "path": "/data/items/0/evidence/completeness",
+        "value": "omitted"
       },
       {
-        "path": "/data/items/0/artifacts",
+        "path": "/data/items/0/evidence/artifactIds",
         "value": []
       }
     ],
     "decode": "accept",
-    "expectation": "Explicit missing evidence, no assurance of safety."
+    "expectation": "Evidence not included is explicit; no assurance of safety."
   },
   {
     "id": "truncated-evidence",
     "base": "approvals",
     "changes": [
       {
-        "path": "/data/items/0/evidence",
+        "path": "/data/items/0/evidence/completeness",
         "value": "truncated"
       }
     ],
@@ -356,7 +363,7 @@
     "base": "artifact",
     "changes": [
       {
-        "path": "/data/availability",
+        "path": "/data/state",
         "value": "redacted"
       },
       {
@@ -372,7 +379,7 @@
     "base": "artifact",
     "changes": [
       {
-        "path": "/data/availability",
+        "path": "/data/state",
         "value": "missing"
       },
       {
@@ -388,7 +395,7 @@
     "base": "artifact",
     "changes": [
       {
-        "path": "/data/availability",
+        "path": "/data/state",
         "value": "binary"
       },
       {
@@ -408,7 +415,7 @@
     "base": "artifact",
     "changes": [
       {
-        "path": "/data/availability",
+        "path": "/data/state",
         "value": "tooLarge"
       },
       {
@@ -450,10 +457,6 @@
       {
         "path": "/data/code",
         "value": "DENIED"
-      },
-      {
-        "path": "/context",
-        "value": null
       }
     ],
     "decode": "accept",
@@ -536,7 +539,8 @@
       }
     ],
     "decode": "reject",
-    "expectation": "An omitted nested collection must be empty."
+    "expectation": "An omitted nested collection must be empty.",
+    "reason": "invalid"
   },
   {
     "id": "nested-artifacts-truncated",
@@ -576,7 +580,8 @@
       }
     ],
     "decode": "reject",
-    "expectation": "An omitted nested collection must be empty."
+    "expectation": "An omitted nested collection must be empty.",
+    "reason": "invalid"
   },
   {
     "id": "missing-detail-completeness",
@@ -588,7 +593,8 @@
       }
     ],
     "decode": "reject",
-    "expectation": "Completeness cannot be inferred from outer page metadata or row count."
+    "expectation": "Completeness cannot be inferred from outer page metadata or row count.",
+    "reason": "invalid"
   },
   {
     "id": "missing-artifact-completeness",
@@ -600,7 +606,8 @@
       }
     ],
     "decode": "reject",
-    "expectation": "Both nested collections require explicit completeness."
+    "expectation": "Both nested collections require explicit completeness.",
+    "reason": "invalid"
   },
   {
     "id": "schema-minor-max",
@@ -624,7 +631,8 @@
       }
     ],
     "decode": "reject",
-    "expectation": "Version minor is a nonnegative portable integer no larger than 9007199254740991."
+    "expectation": "Version minor is a nonnegative portable integer no larger than 9007199254740991.",
+    "reason": "invalid"
   },
   {
     "id": "schema-minor-huge",
@@ -636,7 +644,8 @@
       }
     ],
     "decode": "reject",
-    "expectation": "Version minor is a nonnegative portable integer no larger than 9007199254740991."
+    "expectation": "Version minor is a nonnegative portable integer no larger than 9007199254740991.",
+    "reason": "invalid"
   },
   {
     "id": "protocol-minor-max",
@@ -660,7 +669,8 @@
       }
     ],
     "decode": "reject",
-    "expectation": "Version minor is a nonnegative portable integer no larger than 9007199254740991."
+    "expectation": "Version minor is a nonnegative portable integer no larger than 9007199254740991.",
+    "reason": "invalid"
   },
   {
     "id": "protocol-minor-huge",
@@ -672,6 +682,210 @@
       }
     ],
     "decode": "reject",
-    "expectation": "Version minor is a nonnegative portable integer no larger than 9007199254740991."
+    "expectation": "Version minor is a nonnegative portable integer no larger than 9007199254740991.",
+    "reason": "invalid"
+  },
+  {
+    "id": "commands-mode",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/mode",
+        "value": "commands"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Declared for the later command surface; a view-only build stays view only."
+  },
+  {
+    "id": "all-workflows",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/visibility",
+        "value": {
+          "runs": "all",
+          "workflows": "*"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Every workflow in scope; still only what the daemon projects."
+  },
+  {
+    "id": "wrong-limits",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/data/limits/maxPageSize",
+        "value": 500
+      }
+    ],
+    "decode": "reject",
+    "expectation": "The v1 limits are fixed; a session cannot raise them.",
+    "reason": "invalid"
+  },
+  {
+    "id": "unknown-kind",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/kind",
+        "value": "future-kind"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "A new surface arrives with a capability; an unknown kind is never guessed at.",
+    "reason": "unknown-kind"
+  },
+  {
+    "id": "unknown-source",
+    "base": "approvals",
+    "changes": [
+      {
+        "path": "/data/items/1/source",
+        "value": "coordinator-question"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "That one item becomes a generic open-on-desktop row; the other rows and the count are unchanged."
+  },
+  {
+    "id": "unknown-source-new-shape",
+    "base": "approvals",
+    "changes": [
+      {
+        "path": "/data/items/1",
+        "value": {
+          "source": "peer-mention",
+          "runId": "synthetic-run-running",
+          "openedAt": "2026-10-04T09:59:30Z",
+          "thread": {
+            "future": true
+          }
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A later source may carry other fields; only source, run and time survive in the generic row."
+  },
+  {
+    "id": "null-source",
+    "base": "approvals",
+    "changes": [
+      {
+        "path": "/data/items/1/source",
+        "value": null
+      }
+    ],
+    "decode": "reject",
+    "expectation": "An item with no source cannot be shown, even generically.",
+    "reason": "invalid"
+  },
+  {
+    "id": "known-source-malformed",
+    "base": "approvals",
+    "changes": [
+      {
+        "path": "/data/items/0/lifetime",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "expectation": "A known source is held to its full shape; it never degrades to a generic row.",
+    "reason": "invalid"
+  },
+  {
+    "id": "fractional-waiting",
+    "base": "approvals",
+    "changes": [
+      {
+        "path": "/data/waiting",
+        "value": 1.5
+      }
+    ],
+    "decode": "reject",
+    "expectation": "The waiting count is an exact nonnegative integer.",
+    "reason": "invalid"
+  },
+  {
+    "id": "omitted-evidence-with-rows",
+    "base": "approvals",
+    "changes": [
+      {
+        "path": "/data/items/0/evidence/completeness",
+        "value": "omitted"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Omitted evidence must list no artifacts.",
+    "reason": "invalid"
+  },
+  {
+    "id": "artifact-available-without-text",
+    "base": "artifact",
+    "changes": [
+      {
+        "path": "/data/text",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Available requires text.",
+    "reason": "invalid"
+  },
+  {
+    "id": "artifact-redacted-with-text",
+    "base": "artifact",
+    "changes": [
+      {
+        "path": "/data/state",
+        "value": "redacted"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Every state but available prohibits text.",
+    "reason": "invalid"
+  },
+  {
+    "id": "invalidation-session",
+    "base": "changed",
+    "changes": [
+      {
+        "path": "/params",
+        "value": {
+          "collection": "session",
+          "reason": "policy"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Reread the session; an invalidation never carries content."
+  },
+  {
+    "id": "invalidation-unknown-collection",
+    "base": "changed",
+    "changes": [
+      {
+        "path": "/params/collection",
+        "value": "future-collection"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Unknown collection: reread everything rather than guess.",
+    "reason": "invalid"
+  },
+  {
+    "id": "invalidation-null-seq",
+    "base": "changed",
+    "changes": [
+      {
+        "path": "/params/seq",
+        "value": null
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Absent members are left out; null is not absent.",
+    "reason": "invalid"
   }
 ]
