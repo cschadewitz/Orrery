@@ -74,6 +74,13 @@ export type CoordinatorTurnStatus = z.infer<typeof CoordinatorTurnStatusSchema>;
 /** What a tool call came to: an answer, an error, a refusal, or "waiting for approval" (an action). */
 export const CoordinatorToolOutcomeSchema = z.enum(["ok", "error", "denied", "waiting"]);
 
+/**
+ * Whether a call's answer reached the agent (`tool.delivered`): `delivered`, the body was handed to
+ * the session; `withheld`, the last check found the turn, the session or the owner's credential
+ * ended and it was not; `unknown`, recovery found no record (the daemon went away in between).
+ */
+export const CoordinatorToolDeliverySchema = z.enum(["delivered", "withheld", "unknown"]);
+
 /** The side-effect class of a gated tool (the shared operator tool registry's `effect`, minus `read`). */
 export const CoordinatorActionEffectSchema = z.enum(["message", "mutate", "run"]);
 export const CoordinatorActionDecisionSchema = z.enum(["approved", "denied", "expired"]);
@@ -138,6 +145,14 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
       code: Code.optional(),
     }),
   ),
+  /**
+   * Whether the answer `tool.result` recorded actually reached the agent. `tool.result` is what the
+   * gateway produced, written before the daemon checks the turn, the session and the owner's
+   * credential a last time; this is what that check came to. A result the daemon wrote with nothing
+   * produced (an error such as `turn-ended`, `session-ended` or `interrupted`) has none, since there
+   * was no body to deliver. At most one per call, after its result.
+   */
+  base("tool.delivered", z.object({ callId: RefId, delivery: CoordinatorToolDeliverySchema, code: Code.optional() })),
   /** Reserved for the action gate: a change a tool call asked for, waiting on a person. */
   base(
     "action.proposed",
@@ -215,6 +230,7 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
           "turn.interrupted",
           "tool.called",
           "tool.result",
+          "tool.delivered",
           "action.proposed",
           "action.decided",
           "action.executed",
@@ -279,6 +295,12 @@ export interface CoordinatorToolCall {
     readonly outcome: z.infer<typeof CoordinatorToolOutcomeSchema>;
     readonly resultDigest?: string;
     readonly refs: readonly string[];
+    readonly code?: string;
+    readonly at: string;
+  };
+  /** Whether that result reached the agent (`tool.delivered`); absent until it is recorded. */
+  readonly delivery?: {
+    readonly outcome: z.infer<typeof CoordinatorToolDeliverySchema>;
     readonly code?: string;
     readonly at: string;
   };

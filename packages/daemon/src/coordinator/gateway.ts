@@ -16,7 +16,8 @@
  * A read can take a while, and the person's authority can change under it. When the read completes,
  * the gateway asks again whether the credential it ran under is still the one in force and may still
  * call the method (`current`); if not, the result is withheld and the call answers `denied`
- * (`AUTH_INVALID`). The service makes the same check of the turn and the session (service.ts).
+ * (`AUTH_INVALID`). The service asks again (`holds`) at the moment it would hand the result to the
+ * agent, after journaling it, together with its own check of the turn and the session (service.ts).
  *
  * What the journal keeps of a call is a digest of its arguments and result and the identifiers they
  * named (`refs`), never the bodies.
@@ -87,6 +88,8 @@ export interface GatewayAnswer {
   resultDigest?: string;
   /** The identifiers the answer named. */
   refs: string[];
+  /** For `ok`: the method the result was read through, whose authority is asked again at delivery. */
+  method?: string;
 }
 
 /** The most bytes of arguments one call may carry, as the MCP operator adapter bounds them. */
@@ -214,6 +217,14 @@ export class CoordinatorGateway {
     );
   }
 
+  /**
+   * Whether `actor`'s credential is still in force and, narrowed, may still call `method`: asked
+   * again when a result is about to be handed to the agent. True when no check is configured.
+   */
+  holds(actor: MutationActor, method: string): boolean {
+    return this.options.current ? this.options.current(actor, method) : true;
+  }
+
   /** The tools `actor`'s coordinator is offered now. */
   async list(actor: MutationActor): Promise<CoordinatorToolView[]> {
     return this.offered(await this.discover(actor)).map((tool) => ({
@@ -268,6 +279,7 @@ export class CoordinatorGateway {
         result: safe.data,
         resultDigest: coordinatorDigest(safe.data),
         refs: resultRefs(safe.data),
+        method: tool.method,
       };
     } catch (error) {
       const code = errorCode(error);

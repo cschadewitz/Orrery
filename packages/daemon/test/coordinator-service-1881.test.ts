@@ -222,6 +222,28 @@ function holdDiscovery() {
   return { started, release };
 }
 
+/**
+ * Hold the next journal append of a produced `tool.result` (one the gateway answered, not one the
+ * daemon wrote as withheld) until `release`; `started` settles once it is held.
+ */
+function holdResultAppend(journal: InMemoryCoordinatorJournal) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => (entered = resolve));
+  const original = journal.append.bind(journal);
+  let held = false;
+  vi.spyOn(journal, "append").mockImplementation(async (threadId, input) => {
+    if (!held && input.type === "tool.result" && input.payload.outcome === "ok") {
+      held = true;
+      entered();
+      await gate;
+    }
+    return original(threadId, input);
+  });
+  return { started, release };
+}
+
 describe("coordinator service", () => {
   it("a turn that calls list_runs streams updates and journals the call and its result", async () => {
     const s = await setup({
@@ -246,6 +268,15 @@ describe("coordinator service", () => {
     // Identifiers, not bodies: the fixture's runs are named, and nothing else of them is kept.
     expect(call!.result!.refs).toEqual(expect.arrayContaining(["run-parent", "run-gate"]));
     expect(JSON.stringify(thread.toolCalls)).not.toContain("workflowId");
+    // The journal says the result was produced, then that it was delivered, before the turn ended.
+    const events = await s.journal.read(threadId);
+    const types = events.map((e) => e.type);
+    expect(types.indexOf("tool.result")).toBeLessThan(types.indexOf("tool.delivered"));
+    expect(types.indexOf("tool.delivered")).toBeLessThan(types.indexOf("turn.finished"));
+    expect(events.find((e) => e.type === "tool.delivered")!.payload).toEqual({
+      callId: call!.id,
+      delivery: "delivered",
+    });
     expect(thread.messages.map((m) => [m.role, m.text])).toEqual([
       ["user", "What is running?"],
       ["agent", "Checking runs. Done."],
@@ -454,6 +485,52 @@ describe("coordinator service", () => {
     expect(second.opened).toEqual([]);
   });
 
+  it("restarting after a result was journaled but before its delivery was records the delivery unknown", async () => {
+    const journal = new InMemoryCoordinatorJournal();
+    const threadId = "thr_01M4MA2C7QZ8Y5D3N0K6WXR4TB";
+    const daemon = { kind: "daemon" as const };
+    const agent = { kind: "agent" as const, sessionId: "sess_1" };
+    await journal.append(threadId, {
+      type: "thread.opened",
+      origin: { kind: "person", principal: "laptop" },
+      payload: { threadId, owner: "laptop" },
+    });
+    await journal.append(threadId, {
+      type: "message.user",
+      origin: { kind: "person", principal: "laptop" },
+      payload: { text: "runs?" },
+    });
+    await journal.append(threadId, {
+      type: "turn.started",
+      origin: daemon,
+      payload: { turnId: "turn_1", cause: "message", sessionId: "sess_1" },
+    });
+    for (const callId of ["call_1", "call_2"])
+      await journal.append(threadId, {
+        type: "tool.called",
+        origin: agent,
+        payload: { turnId: "turn_1", callId, tool: "list_runs", argsDigest: `sha256:${"a".repeat(64)}` },
+      });
+    await journal.append(threadId, {
+      type: "tool.result",
+      origin: daemon,
+      payload: { callId: "call_1", outcome: "ok", resultDigest: `sha256:${"b".repeat(64)}` },
+    });
+    await journal.append(threadId, {
+      type: "tool.result",
+      origin: daemon,
+      payload: { callId: "call_2", outcome: "error", code: "session-ended" },
+    });
+    await setup({ journal });
+    await vi.waitFor(async () => expect((await journal.state(threadId)).thread!.runningTurn).toBeUndefined());
+    const thread = (await journal.state(threadId)).thread!;
+    // Produced and never recorded as handed over: neither delivered nor withheld, but unknown.
+    expect(thread.toolCalls.call_1!.delivery).toMatchObject({ outcome: "unknown", code: "interrupted" });
+    // Withheld before anything was produced: nothing to deliver, so no record.
+    expect(thread.toolCalls.call_2!.delivery).toBeUndefined();
+    expect(thread.turns.turn_1).toMatchObject({ status: "interrupted" });
+  });
+
   it("with the flag off the service is not mounted and opens nothing", async () => {
     const s = await setup({ flag: false });
     const hello = await s.call(s.tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
@@ -610,4 +687,58 @@ describe("coordinator service", () => {
       for (const token of [s.tokens.owner, s.tokens.other]) expect(raw).not.toContain(token.split(".").at(-1)!);
     },
   );
+
+  it("withholds a result whose owner's credential is revoked while it is being journaled", async () => {
+    const s = await setup({ script: { turns: [[{ hang: true }]] } });
+    const threadId = await s.openThread();
+    await s.call(s.tokens.owner, "coordinator.send", { threadId, text: "wait" });
+    await vi.waitFor(() => expect(s.records[0]?.prompts.length).toBe(1));
+    const server = s.opened[0]!.localMcpServers![0]!;
+    // The read completes and passes every check; its `tool.result` append is then held.
+    const held = holdResultAppend(s.journal);
+    const late = server.call("list_runs", {}, new AbortController().signal);
+    await held.started;
+    expect(await s.credentials.revoke(s.ownerCredentialId)).toBe(true);
+    held.release();
+    const answer = await late;
+    expect(answer.isError).toBe(true);
+    expect(answer.content[0]!.text).toContain("AUTH_INVALID");
+    expect(answer.content[0]!.text).not.toContain("run-parent");
+    // Produced, and recorded as such; then recorded withheld, never delivered.
+    await vi.waitFor(async () =>
+      expect(Object.values((await s.journal.state(threadId)).thread!.toolCalls)[0]!.delivery).toBeDefined(),
+    );
+    const call = Object.values((await s.journal.state(threadId)).thread!.toolCalls)[0]!;
+    expect(call.result).toMatchObject({ outcome: "ok", resultDigest: expect.stringMatching(/^sha256:/) });
+    expect(call.delivery).toMatchObject({ outcome: "withheld", code: "AUTH_INVALID" });
+  });
+
+  it("withholds a result whose session is stopped while it is being journaled, and the turn waits for it", async () => {
+    const s = await setup({ script: { turns: [[{ hang: true }]] } });
+    const threadId = await s.openThread();
+    const sent = await s.call(s.tokens.owner, "coordinator.send", { threadId, text: "wait" });
+    const turnId = sent.result!.turnId as string;
+    await vi.waitFor(() => expect(s.records[0]?.prompts.length).toBe(1));
+    const server = s.opened[0]!.localMcpServers![0]!;
+    const held = holdResultAppend(s.journal);
+    const late = server.call("list_runs", {}, new AbortController().signal);
+    await held.started;
+    // The owner stops everything while the result is being written: the call is still outstanding,
+    // so the turn cannot finish until its delivery is settled.
+    const stopping = s.call(s.tokens.owner, "coordinator.stop");
+    await vi.waitFor(() => expect(s.records[0]!.closed).toBe(true));
+    expect((await s.journal.state(threadId)).thread!.runningTurn).toBe(turnId);
+    held.release();
+    expect(await stopping).toMatchObject({ ok: true, result: { turnsCancelled: 1 } });
+    const answer = await late;
+    expect(answer.isError).toBe(true);
+    expect(answer.content[0]!.text).toContain("withheld");
+    expect(answer.content[0]!.text).not.toContain("run-parent");
+    const events = await s.journal.read(threadId);
+    expect(events.map((e) => e.type).slice(-3)).toEqual(["tool.result", "tool.delivered", "turn.finished"]);
+    const call = Object.values((await s.journal.state(threadId)).thread!.toolCalls)[0]!;
+    expect(call.result).toMatchObject({ outcome: "ok" });
+    expect(call.delivery).toMatchObject({ outcome: "withheld", code: "turn-ended" });
+    expect((await s.journal.state(threadId)).thread!.turns[turnId]).toMatchObject({ status: "cancelled" });
+  });
 });
