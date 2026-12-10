@@ -97,6 +97,7 @@ export interface FeedbackGateOptions {
 export type FeedbackGateResult = { ok: true } | { ok: false; reason: FeedbackReasonCode };
 
 const ZERO = /^0+$/;
+const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const LINK_MODES = new Set(["120000", "160000"]);
 const held = (reason: FeedbackReasonCode): FeedbackGateResult => ({ ok: false, reason });
 
@@ -172,6 +173,9 @@ export async function checkFeedbackPublicationGates(
     binding.protectedBranches.some((pattern) => protectedBranchMatches(branch, pattern))
   )
     return held("protected-ref");
+
+  // What reaches git's argv below: full object ids only, never anything that reads as an option.
+  if (!OBJECT_ID.test(intent.candidate) || !OBJECT_ID.test(batch.headSha)) return held("candidate-mismatch");
 
   const git = options.git ?? spawnGit;
   const env = publisherGitEnv();

@@ -265,7 +265,8 @@ export class GitPublisher {
    * `held` outcome with `reason`. An intent already settled is returned as it is; one already
    * recorded and not settled may have been pushed, so it is refused (`REVISION_STALE`).
    */
-  async hold(intent: FeedbackPushIntent, reason: FeedbackReasonCode): Promise<PublishResult> {
+  async hold(input: FeedbackPushIntent, reason: FeedbackReasonCode): Promise<PublishResult> {
+    const intent = checkPushIntent(input);
     const { fresh } = await this.o.outbox.recordIntent(this.o.outboxId, intent, this.write());
     if (!fresh) {
       // An intent that was already there may have been pushed: only a reconcile can say.
