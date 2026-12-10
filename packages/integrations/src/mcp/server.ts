@@ -15,7 +15,8 @@ import {
 import { MCP_OPERATIONS, type AuthenticatedOperatorBackend, type McpOperation, type McpInput } from "./contracts.js";
 
 /** The tools this adapter publishes: the registry's, minus those reserved for other audiences. */
-const PUBLISHED_TOOLS = OPERATOR_TOOLS.filter((tool) => tool.audience === "all");
+const publishedTools = (registry: readonly OperatorToolDefinition[]): readonly OperatorToolDefinition[] =>
+  registry.filter((tool) => tool.audience === "all");
 const allowed = (tool: OperatorToolDefinition, discovery: OperatorDiscovery) =>
   discoveredOperations(discovery).includes(tool.method) &&
   (!tool.collection || discovery.collections.includes(tool.collection));
@@ -25,8 +26,15 @@ const answerTooLong = (raw: unknown) => {
   return typeof optionId === "string" && optionId.length > OPERATOR_ANSWER_CHARS;
 };
 
-/** Low-level SDK handlers deliberately authorize before validating tool arguments. */
-export function createOperatorServer(backend: AuthenticatedOperatorBackend): Server {
+/**
+ * Low-level SDK handlers deliberately authorize before validating tool arguments. `tools` is the
+ * registry to publish from (tests pass their own); both list and call see only its `all` tools.
+ */
+export function createOperatorServer(
+  backend: AuthenticatedOperatorBackend,
+  options: { readonly tools?: readonly OperatorToolDefinition[] } = {},
+): Server {
+  const published = publishedTools(options.tools ?? OPERATOR_TOOLS);
   const server = new Server(
     { name: "orrery-operator", version: "0.1.0" },
     {
@@ -51,31 +59,33 @@ export function createOperatorServer(backend: AuthenticatedOperatorBackend): Ser
   server.setRequestHandler("tools/list", async () => {
     const discovery = await discover();
     return {
-      tools: PUBLISHED_TOOLS.filter((t) => allowed(t, discovery)).map((t): Tool => ({
-        name: t.name,
-        description: t.description,
-        inputSchema: {
-          ...z.toJSONSchema(t.input, { io: "input", unrepresentable: "any" }),
-          type: "object",
-        } as Tool["inputSchema"],
-        outputSchema: {
-          ...z.toJSONSchema(t.output, { unrepresentable: "any" }),
-          type: "object",
-        },
-        annotations: {
-          readOnlyHint: t.effect === "read",
-          destructiveHint: t.effect !== "read",
-          idempotentHint: t.effect === "read",
-          openWorldHint: false,
-        },
-      })),
+      tools: published
+        .filter((t) => allowed(t, discovery))
+        .map((t): Tool => ({
+          name: t.name,
+          description: t.description,
+          inputSchema: {
+            ...z.toJSONSchema(t.input, { io: "input", unrepresentable: "any" }),
+            type: "object",
+          } as Tool["inputSchema"],
+          outputSchema: {
+            ...z.toJSONSchema(t.output, { unrepresentable: "any" }),
+            type: "object",
+          },
+          annotations: {
+            readOnlyHint: t.effect === "read",
+            destructiveHint: t.effect !== "read",
+            idempotentHint: t.effect === "read",
+            openWorldHint: false,
+          },
+        })),
     };
   });
   server.setRequestHandler("tools/call", async (request): Promise<CallToolResult> => {
     try {
       const discovery = await discover();
       const callEpoch = epoch;
-      const tool = PUBLISHED_TOOLS.find((t) => t.name === request.params.name && allowed(t, discovery));
+      const tool = published.find((t) => t.name === request.params.name && allowed(t, discovery));
       if (!tool) return errorResult("NOT_SUPPORTED", "Tool is unavailable for the current caller and deployment");
       const raw = request.params.arguments ?? {};
       // Shared by every answer; an agent question's answer can be longer, so say where it goes (#1133).
