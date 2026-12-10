@@ -1099,10 +1099,11 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
       });
       const final = f.run(ATTACH, ["server-target", "0.8.0", SHA]);
       expect(final.status, final.stderr).toBe(0);
-      expect(final.stdout).toBe("id=7\nkind=final\n");
+      // linux-arm64 starts with the 0.10 line, so nothing but linux-x64 is built for 0.8.
+      expect(final.stdout).toBe("id=7\nkind=final\nbuild-linux-x64=true\nbuild-linux-arm64=false\n");
       const rc = f.run(ATTACH, ["server-target", RC, SHA]);
       expect(rc.status, rc.stderr).toBe(0);
-      expect(rc.stdout).toBe("id=9\nkind=prerelease\n");
+      expect(rc.stdout).toBe("id=9\nkind=prerelease\nbuild-linux-x64=true\nbuild-linux-arm64=false\n");
     });
 
     it.each([
@@ -1620,6 +1621,359 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
             `source_sha=${SHA}`,
           ],
         ]);
+      });
+    });
+
+    describe("the linux-arm64 server bundle (#1858, incubating)", () => {
+      // The real script starts it with the 0.10 line, and these fixtures are 0.8.0 releases: the
+      // publishing and attach cases run a copy whose only change is that line, beside the real
+      // tools it calls. Its jobs run in the same Release (server bundle) run as linux-x64's (55).
+      const early = () => {
+        const root = mkdtempSync(join(tmpdir(), "orrery-arm64-attach-"));
+        dirs.push(root);
+        mkdirSync(join(root, "tools", "deploy"), { recursive: true });
+        const script = readFileSync(ATTACH, "utf8");
+        expect(script).toMatch(/^ARM64_SERVER_FROM=0\.10\.0$/m);
+        writeFileSync(
+          join(root, "tools", "deploy", "release-attach.sh"),
+          script
+            .replace(/^ARM64_SERVER_FROM=0\.10\.0$/m, "ARM64_SERVER_FROM=0.8.0")
+            .replace(/^WIN_SERVER_FROM=0\.9\.0$/m, "WIN_SERVER_FROM=0.8.0"),
+        );
+        symlinkSync(resolve("tools/deploy/feed-arches.js"), join(root, "tools", "deploy", "feed-arches.js"));
+        symlinkSync(resolve("tools/release-lane.js"), join(root, "tools", "release-lane.js"));
+        return join(root, "tools", "deploy", "release-attach.sh");
+      };
+      let ARM_ATTACH;
+      beforeEach(() => (ARM_ATTACH = early()));
+      const ARM_ENV = { SERVER_PLATFORM: "linux-arm64" };
+      const armFiles = (version = "0.8.0", sha = SHA, tag = "arm64", platform = "linux-arm64") => {
+        const names = ["tar.xz", "manifest.json", "manifest.json.sigstore.json"].map(
+          (ext) => `orrery-server-${version}-linux-arm64.${ext}`,
+        );
+        const archiveContent = `${tag} archive ${version}`;
+        const manifestContent = JSON.stringify({
+          schema: "orrery-server-bundle/1",
+          version,
+          sourceSha: sha,
+          platform,
+          archive: { name: names[0], sha256: sha256(archiveContent).slice(7) },
+        });
+        return [archiveContent, manifestContent, `${tag} sigstore bundle`].map((content, i) => ({
+          id: 961 + i,
+          name: names[i],
+          digest: sha256(content),
+          content,
+        }));
+      };
+      const ARM = armFiles();
+      const armRecord = (run = 55, files = ARM) =>
+        `<!-- orrery-server-linux-arm64-run: ${run} ${files.map((a) => a.digest).join(" ")} -->`;
+      const armReceipt = (id = 7, version = "0.8.0", sha = SHA, files = ARM) =>
+        `linux-arm64 server bundle receipt: release ${id} v${version} ${sha} ` +
+        sha256(
+          `orrery-server-receipt/1 platform=linux-arm64 release=${id} version=${version} sha=${sha} files=${files
+            .map((a) => a.digest)
+            .join(" ")}`,
+        );
+      const ARM_JOBS = [
+        "sign the linux-arm64 manifest (keyless, GitHub OIDC)",
+        "stage --bundle on a clean linux-arm64 host",
+        armReceipt(),
+      ];
+      const withArm64 = (st) => {
+        st.releases[0].assets.push(...ARM.map((file) => ({ ...file })));
+        st.releases[0].body += `\n\n${armRecord()}`;
+        st.jobs["55"].push(...ARM_JOBS.map((name) => ({ name, status: "completed", conclusion: "success" })));
+      };
+      const armDir = (files = ARM) => {
+        const dir = mkdtempSync(join(tmpdir(), "orrery-arm64-server-files-"));
+        dirs.push(dir);
+        for (const file of files) writeFileSync(join(dir, file.name), file.content);
+        return dir;
+      };
+      const publishEarly = (f) => f.run(ARM_ATTACH, ["publish", "7", "0.8.0", SHA, DEB.digest, f.digest]);
+      const dispatch = (version) => [
+        "workflow",
+        "run",
+        "release-server-bundle.yml",
+        "--repo",
+        "o/r",
+        "--ref",
+        "main",
+        "-f",
+        `version=${version}`,
+        "-f",
+        `source_sha=${SHA}`,
+      ];
+
+      it("starts with the 0.10 line: the real script builds and writes nothing for 0.8.0", () => {
+        const f = setup({ releases: [bare()] });
+        f.edit((st) => (st.onLine = [SHA]));
+        expect(f.run(ATTACH, ["server-target", "0.8.0", SHA], ARM_ENV).stderr).toContain(
+          "before the linux-arm64 server bundle's 0.10.0 line",
+        );
+        expect(f.run(ATTACH, ["server-attach", "7", SHA, "0.8.0", "55", armDir()], ARM_ENV).stderr).toContain(
+          "before the linux-arm64 server bundle's 0.10.0 line",
+        );
+        expect(f.writes()).toEqual([]);
+      });
+
+      it("binds its receipt to the platform, so it is never the linux-x64 bundle's", () => {
+        const f = setup();
+        const result = f.run(ATTACH, ["server-receipt", "7", SHA, "0.8.0", armDir()], ARM_ENV);
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toBe(
+          `digests=${ARM.map((a) => a.digest).join(" ")}\nreceipt=${armReceipt().split(" ").at(-1)}\n`,
+        );
+        expect(armReceipt().split(" ").at(-1)).not.toBe(serverReceipt(7, "0.8.0", SHA, ARM).split(" ").at(-1));
+      });
+
+      it.each([
+        ["neither recorded", (st) => (st.releases[0].body = "Notes."), "true", "true"],
+        ["linux-x64 recorded", () => {}, "false", "true"],
+        ["both recorded", withArm64, "false", "false"],
+        [
+          "a malformed linux-arm64 record",
+          (st) => (st.releases[0].body += "\n\n<!-- orrery-server-linux-arm64-run: 55 sha256:short -->"),
+          "false",
+          "true",
+        ],
+      ])("builds only what is not recorded yet: %s", (_label, change, x64, arm64) => {
+        const f = setup();
+        f.edit((st) => {
+          st.onLine = [SHA];
+          change(st);
+        });
+        const result = f.run(ARM_ATTACH, ["server-target", "0.8.0", SHA]);
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toBe(`id=7\nkind=final\nbuild-linux-x64=${x64}\nbuild-linux-arm64=${arm64}\n`);
+      });
+
+      it("attaches beside the linux-x64 bundle with its own record, which no bundle's commands mistake", () => {
+        const f = setup();
+        const first = f.run(ARM_ATTACH, ["server-attach", "7", SHA, "0.8.0", "55", armDir()], ARM_ENV);
+        expect(first.status, first.stderr).toBe(0);
+        const r = f.state().releases[0];
+        expect(r.assets.map((a) => a.digest)).toEqual([
+          DEB.digest,
+          ...SERVER.map((a) => a.digest),
+          ...ARM.map((a) => a.digest),
+        ]);
+        expect(r.body).toBe(`Notes.\n\n${SERVER_RECORD}\n\n${armRecord(55)}`);
+        // A rerun of the arm64 or the x64 attach finds its own record and writes nothing, and the
+        // Windows bundle still has none.
+        const writes = f.writes().length;
+        expect(f.run(ARM_ATTACH, ["server-attach", "7", SHA, "0.8.0", "55", armDir()], ARM_ENV).status).toBe(0);
+        const again = f.run(ARM_ATTACH, ["server-attach", "7", SHA, "0.8.0", "55", armDir(SERVER)]);
+        expect(again.status, again.stderr).toBe(0);
+        expect(f.writes()).toHaveLength(writes);
+        const other = f.run(
+          ARM_ATTACH,
+          ["server-attach", "7", SHA, "0.8.0", "56", armDir(armFiles("0.8.0", SHA, "other"))],
+          ARM_ENV,
+        );
+        expect(other.status).not.toBe(0);
+        expect(other.stderr).toContain("already records another linux-arm64 server bundle");
+        expect(f.writes()).toHaveLength(writes);
+      });
+
+      it("publishes a final without it, or with all of it and its receipt", () => {
+        const without = setup();
+        ready(without);
+        const alone = publishEarly(without);
+        expect(alone.status, alone.stderr).toBe(0);
+        expect(without.state().releases[0].assets).toHaveLength(6);
+
+        const withIt = setup();
+        ready(withIt);
+        withIt.edit(withArm64);
+        const both = publishEarly(withIt);
+        expect(both.status, both.stderr).toBe(0);
+        expect(withIt.state().releases[0].assets).toHaveLength(9);
+        expect(withIt.state().releases[0].draft).toBe(false);
+      });
+
+      it.each([
+        ["all of its files", () => true],
+        ["only part of its files", (file) => !file.name.endsWith(".manifest.json.sigstore.json")],
+      ])("removes %s left by an interrupted attach with no record, and publishes without it", (_label, keep) => {
+        const f = setup();
+        ready(f);
+        f.edit((st) => {
+          withArm64(st);
+          st.releases[0].body = st.releases[0].body.replace(`\n\n${armRecord()}`, "");
+          st.releases[0].assets = st.releases[0].assets.filter((a) => !a.name.includes("-linux-arm64.") || keep(a));
+        });
+        const before = f.writes().length;
+        const result = publishEarly(f);
+        expect(result.status, result.stderr).toBe(0);
+        const r = f.state().releases[0];
+        expect(r.draft).toBe(false);
+        expect(r.assets.filter((a) => a.name.includes("-linux-arm64."))).toEqual([]);
+        expect(r.assets).toHaveLength(6);
+        const deletes = f
+          .writes()
+          .slice(before)
+          .filter((w) => w[0] === "delete");
+        expect(deletes.map((w) => w[1]).sort()).toEqual(
+          ARM.filter(keep)
+            .map((a) => String(a.id))
+            .sort(),
+        );
+      });
+
+      it.each([
+        [
+          "a record but only part of its files",
+          (st) => {
+            withArm64(st);
+            st.releases[0].assets = st.releases[0].assets.filter((a) => !a.name.endsWith("-linux-arm64.tar.xz"));
+          },
+          "are not exactly the accepted",
+        ],
+        [
+          "a run whose arm64 signing did not pass",
+          (st) => {
+            withArm64(st);
+            st.jobs["55"].find((j) => j.name.startsWith("sign the linux-arm64")).conclusion = "failure";
+          },
+          "no successful 'sign the linux-arm64 manifest (keyless, GitHub OIDC)' job",
+        ],
+        [
+          "a run whose clean arm64 host check did not pass",
+          (st) => {
+            withArm64(st);
+            st.jobs["55"].find((j) => j.name === "stage --bundle on a clean linux-arm64 host").conclusion = "failure";
+          },
+          "no successful 'stage --bundle on a clean linux-arm64 host' job",
+        ],
+        [
+          "only the linux-x64 receipt",
+          (st) => {
+            withArm64(st);
+            st.jobs["55"] = st.jobs["55"].filter((j) => !j.name.startsWith("linux-arm64 server bundle receipt"));
+          },
+          "has no successful 'linux-arm64 server bundle receipt: release 7",
+        ],
+        [
+          "a failed run",
+          (st) => {
+            withArm64(st);
+            st.releases[0].body = st.releases[0].body.replace(armRecord(), armRecord(66));
+            st.runs["66"] = { ...serverRun(), conclusion: "failure" };
+            st.jobs["66"] = st.jobs["55"];
+          },
+          "is not a successful Release (server bundle) dispatch",
+        ],
+        [
+          "a manifest for linux-x64",
+          (st) => {
+            const files = armFiles("0.8.0", SHA, "arm64", "linux-x64");
+            withArm64(st);
+            st.releases[0].assets = [
+              ...st.releases[0].assets.filter((a) => !a.name.includes("-linux-arm64.")),
+              ...files,
+            ];
+            st.releases[0].body = st.releases[0].body.replace(armRecord(), armRecord(55, files));
+          },
+          "is not for v0.8.0 at",
+        ],
+      ])("refuses to publish a final with %s", (_label, change, message) => {
+        const f = setup();
+        ready(f);
+        f.edit(change);
+        const result = publishEarly(f);
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain(message);
+        expect(f.state().releases[0].draft).toBe(true);
+      });
+
+      it("publishes with every optional bundle that is complete, each checked by its own receipt", () => {
+        const f = setup();
+        ready(f);
+        f.edit((st) => {
+          withArm64(st);
+          const win = ["zip", "manifest.json", "manifest.json.sigstore.json"].map((ext, i) => {
+            const name = `orrery-server-0.8.0-win-x64.${ext}`;
+            const content =
+              i === 1
+                ? JSON.stringify({
+                    schema: "orrery-server-bundle/1",
+                    version: "0.8.0",
+                    sourceSha: SHA,
+                    platform: "win-x64",
+                    archive: { name: "orrery-server-0.8.0-win-x64.zip", sha256: sha256("win zip").slice(7) },
+                  })
+                : i === 0
+                  ? "win zip"
+                  : "win sig";
+            return { id: 971 + i, name, digest: sha256(content), content };
+          });
+          st.releases[0].assets.push(...win);
+          st.releases[0].body += `\n\n<!-- orrery-server-win-x64-run: 66 ${win.map((a) => a.digest).join(" ")} -->`;
+          st.runs["66"] = {
+            ...serverRun(),
+            path: ".github/workflows/release-server-bundle-windows.yml",
+            display_title: `Release (Windows server bundle) v0.8.0 at ${SHA}`,
+          };
+          const winReceipt =
+            `windows server bundle receipt: release 7 v0.8.0 ${SHA} ` +
+            sha256(
+              `orrery-server-receipt/1 platform=win-x64 release=7 version=0.8.0 sha=${SHA} files=${win
+                .map((a) => a.digest)
+                .join(" ")}`,
+            );
+          st.jobs["66"] = [
+            "sign the manifest (keyless, GitHub OIDC)",
+            "verify on a clean Windows host",
+            winReceipt,
+          ].map((name) => ({ name, status: "completed", conclusion: "success" }));
+        });
+        const result = publishEarly(f);
+        expect(result.status, result.stderr).toBe(0);
+        expect(f.state().releases[0].assets).toHaveLength(12);
+        expect(f.state().releases[0].draft).toBe(false);
+      });
+
+      it.each([
+        ["linux-x64 recorded, linux-arm64 missing", () => {}, true],
+        ["neither recorded", (st) => (st.releases[0].body = "Notes."), true],
+        ["both recorded", withArm64, false],
+        [
+          "a malformed linux-arm64 record (left for a fix by hand)",
+          (st) => (st.releases[0].body += "\n\n<!-- orrery-server-linux-arm64-run: 55 sha256:short -->"),
+          false,
+        ],
+        [
+          "linux-x64 missing beside a malformed linux-arm64 record (linux-x64 is not held by it)",
+          (st) => (st.releases[0].body = "Notes.\n\n<!-- orrery-server-linux-arm64-run: 55 sha256:short -->"),
+          true,
+        ],
+        [
+          "a malformed linux-x64 record (held, as always)",
+          (st) => (st.releases[0].body = "Notes.\n\n<!-- orrery-server-run: 55 sha256:short -->"),
+          false,
+        ],
+      ])("reconciles with one dispatch of the same workflow: %s", (_label, change, dispatched) => {
+        const f = setup();
+        f.edit(change);
+        const result = f.run(ARM_ATTACH, ["server-reconcile"]);
+        expect(result.status, result.stderr).toBe(0);
+        expect(f.writes()).toEqual(dispatched ? [dispatch("0.8.0")] : []);
+        // The arm64 commands reconcile the same workflow, never twice.
+        const again = f.run(ARM_ATTACH, ["server-reconcile"], ARM_ENV);
+        expect(again.status, again.stderr).toBe(0);
+        expect(f.writes()).toEqual(dispatched ? [dispatch("0.8.0"), dispatch("0.8.0")] : []);
+      });
+
+      it("refuses an unknown platform", () => {
+        const f = setup();
+        const result = f.run(ATTACH, ["server-receipt", "7", SHA, "0.8.0", armDir()], {
+          SERVER_PLATFORM: "darwin-arm64",
+        });
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain("SERVER_PLATFORM must be linux-x64, linux-arm64 or win-x64");
       });
     });
 

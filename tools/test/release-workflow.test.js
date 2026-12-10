@@ -385,17 +385,26 @@ it("signs the server bundle only from main, in a job that runs none of the relea
 
   // id-token only where nothing from the release commit runs, and nowhere else.
   for (const [name, job] of Object.entries(file.jobs))
-    expect(job.permissions?.["id-token"] ?? null, name).toBe(name === "sign" ? "write" : null);
-  expect(sign.permissions).toEqual({ contents: "read", "id-token": "write" });
-  expect(sign.steps.some((step) => step.uses?.startsWith("actions/checkout@"))).toBe(false);
-  expect(sign.steps.some((step) => /pnpm|node /.test(step.run ?? ""))).toBe(false);
-  const signing = sign.steps.find((step) => step.name === "Sign").run;
-  expect(signing).toContain('cosign sign-blob --yes --bundle "$manifest.sigstore.json" "$manifest"');
+    expect(job.permissions?.["id-token"] ?? null, name).toBe(["sign", "sign-arm64"].includes(name) ? "write" : null);
+  for (const signer of [sign, file.jobs["sign-arm64"]]) {
+    expect(signer.permissions).toEqual({ contents: "read", "id-token": "write" });
+    expect(signer.steps.some((step) => step.uses?.startsWith("actions/checkout@"))).toBe(false);
+    expect(signer.steps.some((step) => /pnpm|node /.test(step.run ?? ""))).toBe(false);
+    const signing = signer.steps.find((step) => step.name === "Sign").run;
+    expect(signing).toContain('cosign sign-blob --yes --bundle "$manifest.sigstore.json" "$manifest"');
+    // Only GitHub's own actions run while the job holds its OIDC token.
+    for (const step of signer.steps) if (step.uses) expect(step.uses).toMatch(/^actions\//);
+  }
 
   // The release commit is built with a read-only token; main's tooling does everything else.
   expect(build.permissions).toEqual({ contents: "read" });
   expect(build.steps[0].with).toEqual({ ref: "${{ inputs.source_sha }}", "persist-credentials": false });
-  for (const job of [resolve, verify, attach, reconcile])
+  expect(file.jobs["build-arm64"].permissions).toEqual({ contents: "read" });
+  expect(file.jobs["build-arm64"].steps[0].with).toEqual({
+    ref: "${{ inputs.source_sha }}",
+    "persist-credentials": false,
+  });
+  for (const job of [resolve, verify, attach, reconcile, file.jobs["verify-arm64"], file.jobs["attach-arm64"]])
     expect(job.steps[0].with).toEqual({ ref: "${{ github.sha }}", "persist-credentials": false });
 
   // The clean-host check gates the attach, and the attach shares the draft-writes queue: it
@@ -563,6 +572,87 @@ it("starts the Windows server bundle with the 0.9 line in the dispatch and in re
   expect(dispatch).toContain(`WIN_SERVER_FROM=${from}`);
   expect(dispatch.indexOf("WIN_SERVER_FROM=")).toBeLessThan(dispatch.indexOf("gh workflow run"));
   expect(dispatch).toContain("gh workflow run release-server-bundle-windows.yml");
+});
+
+it("builds, signs, checks and attaches linux-arm64 in the same run and identity, never holding up linux-x64 (#1858)", () => {
+  const file = workflow("release-server-bundle.yml");
+  const jobs = file.jobs;
+  const script = readFileSync("tools/deploy/release-attach.sh", "utf8");
+  // Native arm64 machines build and check it; the signing job is an ordinary one of this file.
+  expect(jobs["build-arm64"]["runs-on"]).toBe("ubuntu-24.04-arm");
+  expect(jobs["verify-arm64"]["runs-on"]).toBe("ubuntu-24.04-arm");
+  const assemble = jobs["build-arm64"].steps.find((s) => s.name === "Assemble the bundle and its manifest").run;
+  expect(assemble).toContain("--platform linux-arm64");
+  expect(assemble).toContain('[ "$(uname -m)" = aarch64 ] && [ "$(node -p process.arch)" = arm64 ]');
+  const node = jobs["build-arm64"].steps.find((step) => step.uses?.startsWith("actions/setup-node@"));
+  expect(node.with).toEqual({ "node-version": 24, "package-manager-cache": false });
+  // The same identity as linux-x64: BUNDLE_SIGNER is unchanged.
+  const identity =
+    '--certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release-server-bundle.yml@refs/heads/main"';
+  for (const job of ["sign", "sign-arm64"])
+    expect(jobs[job].steps.find((s) => s.name === "Sign").run).toContain(identity);
+  const install = (job) => jobs[job].steps.find((s) => s.name === "Install the pinned cosign");
+  expect(install("sign-arm64").env).toEqual(install("sign").env);
+  expect(install("sign-arm64").run).toBe(install("sign").run);
+  // The clean arm64 host stages exactly as the linux-x64 one; the receipt is bound to the platform.
+  const stage = (job) => jobs[job].steps.find((s) => s.name === "Stage it with Python 3 alone");
+  expect(stage("verify-arm64")).toEqual(stage("verify"));
+  expect(jobs["verify-arm64"].env).toEqual({ SERVER_PLATFORM: "linux-arm64" });
+  expect(jobs["attach-arm64"].env).toEqual({ SERVER_PLATFORM: "linux-arm64" });
+  const steps = jobs["verify-arm64"].steps.map((step) => step.name ?? step.uses);
+  expect(steps.indexOf("The receipt for exactly these bytes")).toBeGreaterThan(
+    steps.indexOf("Stage it with Python 3 alone"),
+  );
+  // The names release-attach.sh requires of the run.
+  for (const job of ["sign-arm64", "verify-arm64"]) expect(script).toContain(`echo "${jobs[job].name}"`);
+  expect(jobs["attach-arm64"].name).toBe(
+    "linux-arm64 server bundle receipt: release ${{ needs.resolve.outputs.id }} v${{ inputs.version }} ${{ inputs.source_sha }} ${{ needs.verify-arm64.outputs.receipt }}",
+  );
+  expect(script).toContain('prefix="linux-arm64 server bundle receipt"');
+  // Optional while it incubates: no arm64 job can fail the run linux-x64's receipt names, and
+  // the linux-x64 jobs never wait on arm64.
+  for (const job of ["build-arm64", "sign-arm64", "verify-arm64", "attach-arm64"])
+    expect(jobs[job]["continue-on-error"], job).toBe(true);
+  for (const job of ["resolve", "build", "sign", "verify", "attach"]) {
+    expect(jobs[job]["continue-on-error"], job).toBeUndefined();
+    expect(
+      [jobs[job].needs ?? []].flat().some((n) => n.endsWith("-arm64")),
+      job,
+    ).toBe(false);
+  }
+  // Each leg is built only when the release has no record of it yet, as server-target says.
+  expect(jobs.resolve.outputs["build-x64"]).toBe("${{ steps.target.outputs.build-linux-x64 }}");
+  expect(jobs.resolve.outputs["build-arm64"]).toBe("${{ steps.target.outputs.build-linux-arm64 }}");
+  expect(jobs.build.if).toBe("needs.resolve.outputs.build-x64 == 'true'");
+  expect(jobs["build-arm64"].if).toBe("needs.resolve.outputs.build-arm64 == 'true'");
+  // It writes only verified bytes, after linux-x64's attach passed or was not needed.
+  expect(jobs["sign-arm64"].needs).toEqual(["resolve", "build-arm64"]);
+  expect(jobs["verify-arm64"].needs).toEqual(["resolve", "sign-arm64"]);
+  expect(jobs["attach-arm64"].needs).toEqual(["resolve", "verify-arm64", "attach"]);
+  expect(jobs["attach-arm64"].if).toContain("needs.verify-arm64.outputs.receipt != ''");
+  expect(jobs["attach-arm64"].if).toContain("needs.attach.result == 'success'");
+  expect(jobs["attach-arm64"].if).toContain(
+    "(needs.attach.result == 'skipped' && needs.resolve.outputs.build-x64 == 'false')",
+  );
+  expect(jobs["attach-arm64"].concurrency).toEqual({
+    group: "release-draft-writes",
+    "cancel-in-progress": false,
+    queue: "max",
+  });
+  expect(jobs["attach-arm64"].steps.at(-1).env.VERIFIED).toBe("${{ needs.verify-arm64.outputs.digests }}");
+  expect(script).toMatch(/^ARM64_SERVER_FROM=0\.10\.0$/m);
+});
+
+it("proves the linux-arm64 bundle natively on every change to how it is built (#1858)", () => {
+  const check = workflow("linux-arm64-server-bundle.yml");
+  expect(check.permissions).toEqual({ contents: "read" });
+  expect(check.jobs.bundle["runs-on"]).toBe("ubuntu-24.04-arm");
+  for (const path of ["tools/deploy/server-bundle.py", "packages/app/scripts/build-daemon.js", "pnpm-lock.yaml"])
+    expect(check.on.pull_request.paths).toContain(path);
+  const run = check.jobs.bundle.steps.map((s) => s.run ?? "").join("\n");
+  expect(run).toContain("--platform linux-arm64");
+  expect(run).toContain("cmp ");
+  expect(run).toContain("node tools/deploy/server-bundle-smoke.mjs");
 });
 
 it("starts the server bundle with the 0.8 line in the dispatch and in release-attach.sh alike (#876)", () => {

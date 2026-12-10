@@ -338,6 +338,149 @@ class ServerBundleTests(unittest.TestCase):
             self.deployment.stage_bundle(str(self.files))
         self.assertFalse(self.cosign_log.exists())
 
+    # linux-arm64 (#1858): the same layout and signer as linux-x64, its own name and record.
+
+    def arm64_bundle(self, out="arm64", mtime=1700000000):
+        manifest = bundle.assemble("0.8.0", SHA, self.tmp / "node-runtime" / "bin" / "node", self.tmp / "daemon",
+                                   self.tmp / out, mtime, "v24.1.0", "linux-arm64")
+        return manifest
+
+    def on_machine(self, machine):
+        patcher = patch.object(release.platform, "machine", lambda: machine)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_arm64_bundle_is_deterministic_with_the_linux_layout(self):
+        manifest = self.arm64_bundle()
+        again = self.arm64_bundle("arm64-again")
+        self.assertEqual((self.tmp / "arm64" / "orrery-server-0.8.0-linux-arm64.tar.xz").read_bytes(),
+                         (self.tmp / "arm64-again" / "orrery-server-0.8.0-linux-arm64.tar.xz").read_bytes())
+        self.assertEqual(again["archive"], manifest["archive"])
+        self.assertNotEqual(self.arm64_bundle("arm64-later", 1700000002)["archive"]["sha256"],
+                            manifest["archive"]["sha256"])
+        self.assertEqual(manifest["platform"], "linux-arm64")
+        self.assertEqual(manifest["archive"]["name"], "orrery-server-0.8.0-linux-arm64.tar.xz")
+        self.assertEqual(manifest["root"], "orrery-server-0.8.0-linux-arm64")
+        self.assertEqual(manifest["node"], {"path": "runtime/bin/node", "version": "v24.1.0"})
+        with tarfile.open(self.tmp / "arm64" / manifest["archive"]["name"]) as tar:
+            arm64 = {member.name.partition("/")[2]: member for member in tar.getmembers()}
+            inside = json.loads(tar.extractfile("orrery-server-0.8.0-linux-arm64/orrery-server.json").read())
+        with tarfile.open(self.archive()) as tar:
+            x64 = {member.name.partition("/")[2]: member for member in tar.getmembers()}
+        # The same entries, modes, owners and times as the x64 bundle: only the name differs.
+        self.assertEqual(sorted(arm64), sorted(x64))
+        for name, member in arm64.items():
+            self.assertEqual((member.mode, member.uid, member.mtime, member.type),
+                             (x64[name].mode, x64[name].uid, x64[name].mtime, x64[name].type), name)
+        self.assertEqual((inside["platform"], inside["node"]), ("linux-arm64", "runtime/bin/node"))
+
+    def test_an_arm64_host_stages_the_arm64_bundle_with_the_same_signer(self):
+        self.on_machine("aarch64")
+        self.arm64_bundle()
+        (self.tmp / "arm64" / "orrery-server-0.8.0-linux-arm64.manifest.json.sigstore.json").write_text("{}")
+        staged = self.deployment.stage_bundle(str(self.tmp / "arm64"))
+        self.assertEqual(staged.name, "v0.8.0")
+        args = self.cosign_log.read_text().splitlines()
+        self.assertTrue(args[1].endswith("orrery-server-0.8.0-linux-arm64.manifest.json"))
+        self.assertIn(release.BUNDLE_SIGNER, args)
+        (_, record, _), = self.validated
+        self.assertEqual(record["bundle"]["archiveSha256"],
+                         release.file_sha256(self.tmp / "arm64" / "orrery-server-0.8.0-linux-arm64.tar.xz"))
+
+    def test_each_host_takes_only_its_own_architecture(self):
+        # An x64 host given only arm64 files, and an arm64 host given only x64 files, find no bundle.
+        self.arm64_bundle("only-arm64")
+        (self.tmp / "only-arm64" / "orrery-server-0.8.0-linux-arm64.manifest.json.sigstore.json").write_text("{}")
+        with self.assertRaisesRegex(RuntimeError, "Expected one server bundle"):
+            self.deployment.stage_bundle(str(self.tmp / "only-arm64"))
+        self.on_machine("aarch64")
+        with self.assertRaisesRegex(RuntimeError, "Expected one server bundle"):
+            self.deployment.stage_bundle(str(self.files))
+        # An arm64 manifest renamed to the x64 name is refused by its signed contents.
+        renamed = self.tmp / "renamed"
+        renamed.mkdir()
+        for name in ("tar.xz", "manifest.json", "manifest.json.sigstore.json"):
+            shutil.copyfile(self.tmp / "only-arm64" / f"orrery-server-0.8.0-linux-arm64.{name}",
+                            renamed / f"orrery-server-0.8.0-linux-x64.{name}")
+        self.on_machine("x86_64")
+        with self.assertRaisesRegex(RuntimeError, "manifest platform is 'linux-arm64', expected 'linux-x64'"):
+            self.deployment.stage_bundle(str(renamed))
+        self.assertEqual(self.validated, [])
+
+    def test_a_host_of_another_kind_is_refused(self):
+        for machine in ("riscv64", "armv7l"):
+            self.on_machine(machine)
+            with self.assertRaisesRegex(RuntimeError, "for Linux x64 and arm64 hosts only"):
+                self.deployment.stage_bundle(str(self.files))
+        self.assertFalse(self.cosign_log.exists())
+
+    def arm64_fetch_fixture(self, body):
+        """A published release carrying both Linux bundles; BODY's X64 and ARM64 are their records."""
+        self.arm64_bundle()
+        (self.tmp / "arm64" / "orrery-server-0.8.0-linux-arm64.manifest.json.sigstore.json").write_text("{}")
+        sources = {}
+        for directory in (self.files, self.tmp / "arm64"):
+            for path in directory.iterdir():
+                sources[path.name] = path
+
+        def record(token, platform_name):
+            ordered = [f"orrery-server-0.8.0-{platform_name}.{suffix}"
+                       for suffix in ("tar.xz", "manifest.json", "manifest.json.sigstore.json")]
+            return (f"<!-- orrery{token}: 7 "
+                    + " ".join("sha256:" + release.file_sha256(sources[n]) for n in ordered) + " -->")
+        api = {"tag_name": "v0.8.0", "draft": False, "prerelease": False,
+               "body": body.replace("X64", record("-server-run", "linux-x64"))
+                           .replace("ARM64", record("-server-linux-arm64-run", "linux-arm64")),
+               "assets": [{"name": n, "browser_download_url": "https://example.invalid/" + n,
+                           "digest": "sha256:" + release.file_sha256(p)} for n, p in sorted(sources.items())]}
+        fetched = []
+
+        def download(url, target, limit, accept=None):
+            if url.startswith("https://api.github.com/"):
+                Path(target).write_text(json.dumps(api))
+            else:
+                fetched.append(url.rsplit("/", 1)[1])
+                Path(target).write_bytes(sources[url.rsplit("/", 1)[1]].read_bytes())
+        patcher = patch.object(release, "download", download)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return fetched
+
+    def test_an_arm64_host_fetches_the_arm64_bundle_by_its_own_record(self):
+        self.on_machine("aarch64")
+        fetched = self.arm64_fetch_fixture("Notes.\n\nX64\n\nARM64")
+        self.assertEqual(self.deployment.stage_bundle("v0.8.0").name, "v0.8.0")
+        self.assertEqual(sorted(fetched), sorted(f"orrery-server-0.8.0-linux-arm64.{suffix}"
+                                                 for suffix in ("tar.xz", "manifest.json", "manifest.json.sigstore.json")))
+
+    def test_the_x64_record_never_vouches_for_arm64_nor_the_other_way(self):
+        self.on_machine("aarch64")
+        fetched = self.arm64_fetch_fixture("Notes.\n\nX64")
+        with self.assertRaisesRegex(RuntimeError, "no complete linux-arm64 server bundle yet"):
+            self.deployment.stage_bundle("v0.8.0")
+        self.assertEqual(fetched, [])
+        self.on_machine("x86_64")
+        fetched = self.arm64_fetch_fixture("Notes.\n\nARM64")
+        with self.assertRaisesRegex(RuntimeError, "no complete server bundle yet"):
+            self.deployment.stage_bundle("v0.8.0")
+        self.assertEqual(fetched, [])
+
+    def test_fetch_only_takes_the_machine_platform_or_the_one_named(self):
+        self.arm64_fetch_fixture("X64\n\nARM64")
+        with patch.object(release.BundleSource, "cosign", release.Deployment.cosign), \
+                patch("sys.stdout", new_callable=io.StringIO) as printed:
+            release.fetch_only(["--cache", str(self.tmp / "cache"), "0.8.0", str(self.tmp / "x64")])
+            release.fetch_only(["--cache", str(self.tmp / "cache"), "--platform", "linux-arm64", "0.8.0",
+                                str(self.tmp / "fetched-arm64")])
+        first, second = (json.loads(line) for line in printed.getvalue().splitlines())
+        self.assertEqual((first["platform"], second["platform"]), ("linux-x64", "linux-arm64"))
+        self.assertEqual(sorted(p.name for p in (self.tmp / "fetched-arm64").iterdir()),
+                         sorted(p.name for p in (self.tmp / "arm64").iterdir()))
+        self.assertIn(release.BUNDLE_SIGNER, self.cosign_log.read_text().splitlines())
+        with self.assertRaises(SystemExit), patch("sys.stderr", new_callable=io.StringIO):
+            release.fetch_only(["--cache", str(self.tmp / "cache"), "--platform", "win-x64", "0.8.0",
+                                str(self.tmp / "win")])
+
     def test_versions_are_releases_or_candidates_never_dry_runs(self):
         for text in ("0.8.0-dryrun.12", "latest", "v0.8"):
             with self.assertRaisesRegex(RuntimeError, "release version"):

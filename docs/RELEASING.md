@@ -258,7 +258,55 @@ yet". Check with
 `gh release view vX.Y.Z-rc.N --json body,assets --jq '[(.body | test("orrery-server-run")), [.assets[].name | select(startswith("orrery-server-"))]]'`.
 
 Dry runs build no server bundle: a rehearsed ref is untrusted and is never signed.
-linux-arm64 is deferred; the bundle is linux-x64 only.
+
+#### The linux-arm64 server bundle (incubating, #1858)
+
+From the 0.10 release line (`ARM64_SERVER_FROM=0.10.0` in `tools/deploy/release-attach.sh`, the
+first line whose release commits can assemble it) a release may also carry the headless server
+for Linux arm64 hosts: `orrery-server-X.Y.Z-linux-arm64.tar.xz` (exactly the linux-x64 layout,
+deterministic the same way, with `runtime/bin/node` the AArch64 build of Node 24 that
+`actions/setup-node` installs on the arm64 runner), its `.manifest.json` (`platform:
+linux-arm64`) and its `.manifest.json.sigstore.json`. The Docker images build their linux/arm64
+variant from it.
+
+The same **Release (server bundle)** run produces it, in jobs of its own beside the linux-x64
+ones: `build-arm64` builds the release commit natively on a GitHub-hosted `ubuntu-24.04-arm`
+runner (no emulation), `sign-arm64` signs the manifest with **the same identity** as linux-x64
+(this workflow on `refs/heads/main`, so `BUNDLE_SIGNER` is unchanged and existing servers verify
+both the same way), `verify-arm64` stages it with `orrery-release.py stage --bundle` in the
+same clean `python:3.12-slim` container on an arm64 runner (so with the pinned arm64 cosign),
+and `attach-arm64` attaches it. Its record is
+`<!-- orrery-server-linux-arm64-run: RUN archive manifest signature -->`, and its receipt job is
+named `linux-arm64 server bundle receipt: release ID vX.Y.Z SHA sha256:R`, where `R` is the
+SHA-256 of `orrery-server-receipt/1 platform=linux-arm64 release=ID version=X.Y.Z sha=SHA files=A M S`;
+its signing and clean-host jobs are `sign the linux-arm64 manifest (keyless, GitHub OIDC)` and
+`stage --bundle on a clean linux-arm64 host`. The server commands of `release-attach.sh` work
+on it with `SERVER_PLATFORM=linux-arm64`.
+
+While arm64 hosts incubate the arm64 bundle is **optional** on a release, exactly like the
+Windows one: a final is published without it, or with all three files, their record and its
+receipt, never with only part of it; files an interrupted attach left with no record are
+removed at publishing; a recorded set whose files or receipt do not match stops publishing. So
+that an arm64 failure never holds up linux-x64, the arm64 jobs continue on error (the run that
+linux-x64's receipt names still succeeds), and `attach-arm64` writes only after linux-x64's
+attach passed in the same run or was not needed, so a recorded arm64 bundle always names a
+successful run. `server-target` tells the run which bundles a release still lacks
+(`build-linux-x64=`, `build-linux-arm64=`), so the 6-hourly reconcile, which dispatches once
+for a release missing either, rebuilds only what is missing and never touches a recorded
+linux-x64 bundle. A malformed linux-arm64 record is left for a fix by hand and does not hold up
+linux-x64.
+
+On a server, `orrery-release.py stage --bundle` and `fetch-bundle` take the bundle for the
+machine they run on (`x86_64` is linux-x64, `aarch64` linux-arm64); `fetch-bundle --platform`
+names one explicitly, for an image build that packs another architecture. Each reads only its
+own platform's record. The update feed's server channel and **Add a machine** still offer
+linux-x64 only.
+
+The **Linux arm64 server bundle** check (`linux-arm64-server-bundle.yml`) proves it on every pull
+request that changes how it is built: on an arm64 runner it assembles the bundle twice from
+the same inputs (the archives must be identical), checks that the runtime is an AArch64
+program, and runs the unpacked bundle with `tools/deploy/server-bundle-smoke.mjs` (version,
+demo, `validate`, a temporary daemon's hello).
 
 #### The Windows server bundle (incubating, #1238)
 
@@ -307,10 +355,11 @@ versions agree by construction rather than by anyone checking:
 | **desktop** | The Electron app, with that same daemon build inside it. | `.deb`, `.AppImage`, `.tar.gz`, `.dmg`, `.zip`, `.exe` |
 
 A release from the 0.8 line on also carries the headless server bundles:
-`orrery-server-X.Y.Z-linux-x64.tar.xz` and, from 0.9 and optional while it incubates,
-`orrery-server-X.Y.Z-win-x64.zip`, each with its manifest and signature. Separate workflows
-build and attach them (`release-server-bundle.yml`, `release-server-bundle-windows.yml`); see
-[The server bundle](#the-server-bundle).
+`orrery-server-X.Y.Z-linux-x64.tar.xz`, from 0.9 and optional while it incubates
+`orrery-server-X.Y.Z-win-x64.zip`, and from 0.10 and optional while it incubates
+`orrery-server-X.Y.Z-linux-arm64.tar.xz`, each with its manifest and signature. Separate
+workflows build and attach them (`release-server-bundle.yml` both Linux bundles,
+`release-server-bundle-windows.yml`); see [The server bundle](#the-server-bundle).
 
 `.github/workflows/desktop.yml` builds the daemon and desktop artifacts on `macos-latest`,
 `windows-latest` and a Linux runner that `tools/linux-runner.js` picks: GitHub-hosted

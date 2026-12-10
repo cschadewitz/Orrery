@@ -60,7 +60,12 @@ BUNDLE_SIGNER = f"https://github.com/{BUNDLE_REPOSITORY}/.github/workflows/relea
 BUNDLE_ISSUER = "https://token.actions.githubusercontent.com"
 BUNDLE_TRIGGER = "workflow_dispatch"
 BUNDLE_SCHEMA = f"{BUNDLE_PRODUCT}-server-bundle/1"
+# The Linux bundle a host stages is the one for its own machine (#1858): linux-x64 on x86_64,
+# linux-arm64 on aarch64. Both are signed by the same workflow and identity (BUNDLE_SIGNER), and
+# each has its own record in the release notes. linux-x64 stays the default and the update
+# feed's server channel; linux-arm64 is optional on a release while it incubates.
 BUNDLE_PLATFORM = "linux-x64"
+BUNDLE_PLATFORMS = {"x86_64": "linux-x64", "aarch64": "linux-arm64"}
 BUNDLE_RECORD_RE = (r"<!-- (?:" + "|".join(BUNDLE_PRODUCTS) + r")-server-run: [0-9]+ sha256:([0-9a-f]{64})"
                     r" sha256:([0-9a-f]{64}) sha256:([0-9a-f]{64}) -->")
 # What the managed daemon is told about its own installation, and nothing else is (#879).
@@ -374,14 +379,36 @@ def file_sha256(path):
     return digest.hexdigest()
 
 
-def bundle_names(version, product=BUNDLE_PRODUCT):
-    stem = f"{product}-server-{version}-{BUNDLE_PLATFORM}"
+def machine_platform():
+    """The Linux bundle for this machine (BUNDLE_PLATFORMS); refused anywhere else."""
+    machine = platform.machine()
+    if platform.system() != "Linux" or machine not in BUNDLE_PLATFORMS:
+        raise RuntimeError(f"The server bundle is for Linux x64 and arm64 hosts only, not {platform.system()} {machine}")
+    return BUNDLE_PLATFORMS[machine]
+
+
+def bundle_names(version, product=BUNDLE_PRODUCT, target=BUNDLE_PLATFORM):
+    stem = f"{product}-server-{version}-{target}"
     return stem, stem + ".tar.xz", stem + ".manifest.json", stem + ".manifest.json.sigstore.json"
 
 
-def bundle_product(version, present):
+def bundle_record_token(target=BUNDLE_PLATFORM):
+    """The record's name after the product: `-server-run` for linux-x64 (as since 0.8), and
+    `-server-PLATFORM-run` for any other, so no record is ever a substring of another's."""
+    return "-server-run" if target == "linux-x64" else f"-server-{target}-run"
+
+
+def bundle_record_re(target=BUNDLE_PLATFORM):
+    if target == "linux-x64":
+        return BUNDLE_RECORD_RE
+    return (r"<!-- (?:" + "|".join(BUNDLE_PRODUCTS) + r")" + re.escape(bundle_record_token(target))
+            + r": [0-9]+ sha256:([0-9a-f]{64}) sha256:([0-9a-f]{64}) sha256:([0-9a-f]{64}) -->")
+
+
+def bundle_product(version, present, target=BUNDLE_PLATFORM):
     """The one product (BUNDLE_PRODUCTS) whose three bundle files for VERSION are all present."""
-    found = [product for product in BUNDLE_PRODUCTS if all(present(name) for name in bundle_names(version, product)[1:])]
+    found = [product for product in BUNDLE_PRODUCTS
+             if all(present(name) for name in bundle_names(version, product, target)[1:])]
     if len(found) != 1:
         raise RuntimeError(f"Expected exactly one server bundle for v{version}, found {len(found)}")
     return found[0]
@@ -713,9 +740,10 @@ class BundleSource:
             raise RuntimeError(f"{path} does not match the pinned cosign digest; remove it to fetch it again")
         return path
 
-    def fetch_bundle(self, version, directory):
-        """The three published assets of release vVERSION, by its API record: from the first of
-        BUNDLE_REPOSITORIES that has it (the rename bridge; a renamed repository also redirects)."""
+    def fetch_bundle(self, version, directory, target=BUNDLE_PLATFORM):
+        """The three published assets of release vVERSION for platform TARGET, by its API record:
+        from the first of BUNDLE_REPOSITORIES that has it (the rename bridge; a renamed repository
+        also redirects)."""
         record_file = directory / "release.json"
         for index, repository in enumerate(BUNDLE_REPOSITORIES):
             url = f"https://api.github.com/repos/{repository}/releases/tags/v{version}"
@@ -729,16 +757,19 @@ class BundleSource:
         published = json.loads(record_file.read_text())
         record_file.unlink()
         assets = {asset.get("name"): asset for asset in published.get("assets", [])}
-        _, *files = bundle_names(version, bundle_product(version, assets.__contains__))
+        _, *files = bundle_names(version, bundle_product(version, assets.__contains__, target), target)
         if (published.get("draft") or published.get("prerelease") is not ("-" in version)
                 or published.get("tag_name") != f"v{version}"):
             raise RuntimeError("Target is not a published release of that version")
         # A release candidate is published first and its bundle attached by a later run, which
         # records the three digests in the notes last. That record is the "ready" signal: until
         # it is there (exactly once), the bundle is not complete and is not fetched.
-        records = re.findall(BUNDLE_RECORD_RE, published.get("body") or "")
-        if len(records) != 1 or sum((published.get("body") or "").count(p + "-server-run") for p in BUNDLE_PRODUCTS) != 1:
-            raise RuntimeError(f"Release v{version} has no complete server bundle yet (no single orrery-server-run record); retry later")
+        token = bundle_record_token(target)
+        records = re.findall(bundle_record_re(target), published.get("body") or "")
+        if len(records) != 1 or sum((published.get("body") or "").count(p + token) for p in BUNDLE_PRODUCTS) != 1:
+            label = "" if target == BUNDLE_PLATFORM else target + " "
+            raise RuntimeError(f"Release v{version} has no complete {label}server bundle yet"
+                               f" (no single {BUNDLE_PRODUCT}{token} record); retry later")
         recorded = dict(zip(files, records[0]))
         for name in files:
             asset = assets.get(name) or {}
@@ -749,10 +780,10 @@ class BundleSource:
             if file_sha256(directory / name) != recorded[name]:
                 raise RuntimeError(f"Downloaded {name} is not the recorded file")
 
-    def verify_bundle(self, directory, version):
+    def verify_bundle(self, directory, version, target=BUNDLE_PLATFORM):
         """Signature first (pinned signer), then the manifest, then the archive's digest."""
-        product = bundle_product(version, lambda name: (directory / name).exists())
-        stem, archive, manifest_name, signature = bundle_names(version, product)
+        product = bundle_product(version, lambda name: (directory / name).exists(), target)
+        stem, archive, manifest_name, signature = bundle_names(version, product, target)
         manifest_path, archive_path = directory / manifest_name, directory / archive
         for path in (manifest_path, archive_path, directory / signature):
             if path.is_symlink() or not path.is_file():
@@ -784,7 +815,7 @@ class BundleSource:
             raise RuntimeError(f"Bundle signature refused: {detail[0]}")
         manifest = json.loads(manifest_path.read_text())
         expected = {"schema": f"{product}-server-bundle/1", "name": f"{product}-server", "version": version,
-                    "platform": BUNDLE_PLATFORM, "root": stem}
+                    "platform": target, "root": stem}
         for key, value in expected.items():
             if manifest.get(key) != value:
                 raise RuntimeError(f"Bundle manifest {key} is {manifest.get(key)!r}, expected {value!r}")
@@ -990,14 +1021,13 @@ class Deployment(BundleSource):
             raise RuntimeError("An offline stage takes a bundle directory")
         assertion = self.typed_guard("update")
         self.retain_typed_inspection(assertion)
-        if platform.system() != "Linux" or platform.machine() != "x86_64":
-            raise RuntimeError("The server bundle is linux-x64 only")
+        target = machine_platform()
         local = Path(source) if os.sep in source or source.startswith(".") else None
         if local is not None:
             if local.is_file():
                 local = local.parent
             found = [re.fullmatch(r"(?:" + "|".join(BUNDLE_PRODUCTS) + r")-server-(" + VERSION_RE
-                                  + r")-linux-x64\.manifest\.json", p.name) for p in local.iterdir()]
+                                  + r")-" + re.escape(target) + r"\.manifest\.json", p.name) for p in local.iterdir()]
             versions = {match.group(1) for match in found if match}
             if len(versions) != 1:
                 raise RuntimeError(f"Expected one server bundle in {local}")
@@ -1013,10 +1043,11 @@ class Deployment(BundleSource):
         downloads = Path(self.typed_dispatch(tempfile.mkdtemp, prefix=tag + ".bundle-", dir=self.root / "releases"))
         try:
             if local is None:
-                self.fetch_bundle(version, downloads)
+                self.fetch_bundle(version, downloads, target)
             else:
-                product = bundle_product(version, lambda name: (local / name).is_file() or (local / name).is_symlink())
-                for name in bundle_names(version, product)[1:]:
+                product = bundle_product(version, lambda name: (local / name).is_file() or (local / name).is_symlink(),
+                                         target)
+                for name in bundle_names(version, product, target)[1:]:
                     if (local / name).is_symlink() or not (local / name).is_file():
                         raise RuntimeError(f"Bundle file missing: {name}")
                     shutil.copyfile(local / name, downloads / name)
@@ -1026,14 +1057,14 @@ class Deployment(BundleSource):
                     shutil.copyfile(pushed_trusted_root(local), downloads / PUSHED_TRUSTED_ROOT)
                     self.pushed = local
             try:
-                manifest = self.verify_bundle(downloads, version)
+                manifest = self.verify_bundle(downloads, version, target)
             finally:
                 self.pushed = None
             product = manifest["name"][:-len("-server")]
             # The exact signed bytes this release was verified from, kept as its durable receipt:
             # a later reuse (auto-update) must match all three digests, not just the commit.
             receipt = {}
-            for kind, name in zip(("archive", "manifest", "signature"), bundle_names(version, product)[1:]):
+            for kind, name in zip(("archive", "manifest", "signature"), bundle_names(version, product, target)[1:]):
                 receipt[kind + "Sha256"] = file_sha256(downloads / name)
                 receipt[kind + "Size"] = (downloads / name).stat().st_size
             if receipt["archiveSha256"] != manifest["archive"]["sha256"]:
@@ -1440,21 +1471,25 @@ class Deployment(BundleSource):
 
 
 def fetch_only(argv):
-    """`fetch-bundle --cache DIR VERSION OUT`: download release vVERSION's recorded server
-    bundle into the new directory OUT and verify it exactly as `stage --bundle` does (pinned
-    signer, manifest, archive digest), without staging anything. Prints the manifest."""
+    """`fetch-bundle --cache DIR [--platform linux-x64|linux-arm64] VERSION OUT`: download release
+    vVERSION's recorded server bundle into the new directory OUT and verify it exactly as
+    `stage --bundle` does (pinned signer, manifest, archive digest), without staging anything.
+    Prints the manifest. The platform is this machine's unless given (#1858): an image build
+    for another architecture names the bundle it packs."""
     parser = argparse.ArgumentParser(prog="orrery-release.py fetch-bundle")
     parser.add_argument("--cache", required=True, type=Path)
+    parser.add_argument("--platform", choices=sorted(set(BUNDLE_PLATFORMS.values())))
     parser.add_argument("version")
     parser.add_argument("out", type=Path)
     options = parser.parse_args(argv)
     if not re.fullmatch(VERSION_RE, options.version):
         raise RuntimeError("Supply a version X.Y.Z or X.Y.Z-rc.N")
+    target = options.platform or machine_platform()
     options.out.mkdir(mode=0o700)
     source = BundleSource(options.cache)
     source.root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    source.fetch_bundle(options.version, options.out)
-    print(json.dumps(source.verify_bundle(options.out, options.version), sort_keys=True))
+    source.fetch_bundle(options.version, options.out, target)
+    print(json.dumps(source.verify_bundle(options.out, options.version, target), sort_keys=True))
 
 
 def main():
