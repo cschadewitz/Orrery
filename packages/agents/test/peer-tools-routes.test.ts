@@ -7,7 +7,14 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { derivedPeerIdempotencyKey, peerRunScopeId, silentLogger, type PeerCaller, type PeerScope } from "@orrery/core";
+import {
+  derivedPeerIdempotencyKey,
+  peerRunScopeId,
+  silentLogger,
+  type PeerCaller,
+  type PeerScope,
+  type PermissionPolicy,
+} from "@orrery/core";
 import {
   answerCodexOrreryTool,
   claudeSdkOrreryServer,
@@ -15,6 +22,8 @@ import {
   CODEX_ORRERY_NAMESPACE,
   codexOrreryToolSpecs,
   LocalHost,
+  decidePeerToolCall,
+  PEER_TOOL_POLICY_REFUSALS,
   PEER_TOOL_REFUSALS,
   peerToolHandlers,
   peerToolsMcpServer,
@@ -61,10 +70,33 @@ const clients: Client[] = [];
 afterEach(async () => {
   for (const c of clients.splice(0)) await c.close().catch(() => undefined);
 });
-async function claudeRoute(server: LocalMcpServer): Promise<{ call: Call; names: () => Promise<string[]> }> {
+const OPEN: PermissionPolicy = { default: "allow", rules: [] };
+
+async function claudeRoute(
+  server: LocalMcpServer,
+  policy: PermissionPolicy = OPEN,
+): Promise<{ call: Call; names: () => Promise<string[]> }> {
   const state = { live: true };
+  const turnSignal = new AbortController().signal;
   const sdk = claudeSdkOrreryServer({
-    peers: { server, liveTurn: () => (state.live ? { id: "turn-1" } : undefined) },
+    peers: {
+      server,
+      liveTurn: () => (state.live ? { id: "turn-1", signal: turnSignal } : undefined),
+      // As the permission bridge's `authorizePeerTool` decides it, with nobody to ask.
+      authorize: async (tool, toolUseId, signal) => {
+        const decided = await decidePeerToolCall({
+          tool,
+          toolCallId: toolUseId,
+          sessionId: "sess",
+          policy: async () => policy,
+          scope: { workspaceCwd: "/w" },
+          turn: { id: "turn-1", signal },
+          live: () => state.live,
+          note: () => undefined,
+        });
+        return decided.allowed ? undefined : PEER_TOOL_POLICY_REFUSALS[decided.refusal];
+      },
+    },
   });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
   await sdk.instance.connect(serverSide);
@@ -85,7 +117,11 @@ async function claudeRoute(server: LocalMcpServer): Promise<{ call: Call; names:
 }
 
 /** The Codex app-server route: `item/tool/call` answered as the session would. */
-function codexRoute(server: LocalMcpServer): { call: Call; options: (live: boolean) => CodexOrreryToolsOptions } {
+function codexRoute(
+  server: LocalMcpServer,
+  policy: PermissionPolicy = OPEN,
+  callId = "call_1",
+): { call: Call; options: (live: boolean) => CodexOrreryToolsOptions } {
   const controller = new AbortController();
   const options = (live: boolean): CodexOrreryToolsOptions => ({
     sessionId: "sess",
@@ -94,7 +130,7 @@ function codexRoute(server: LocalMcpServer): { call: Call; options: (live: boole
       id === "turn-1" && live ? { id, signal: controller.signal, live: () => live, deliverables: [] } : undefined,
     roots: ["/w"],
     host: new LocalHost({ id: "local", type: "local" }),
-    policy: async () => ({ default: "allow", rules: [] }),
+    policy: async () => policy,
     scope: { workspaceCwd: "/w" },
     emit: () => undefined,
     peers: server,
@@ -106,7 +142,7 @@ function codexRoute(server: LocalMcpServer): { call: Call; options: (live: boole
       const r = await answerCodexOrreryTool(options(live), {
         threadId: "thr",
         turnId: "turn-1",
-        callId: "call_1",
+        callId,
         namespace: CODEX_ORRERY_NAMESPACE,
         tool,
         arguments: args,
@@ -116,9 +152,9 @@ function codexRoute(server: LocalMcpServer): { call: Call; options: (live: boole
   };
 }
 
-const routes: [string, (server: LocalMcpServer) => Promise<{ call: Call }>][] = [
+const routes: [string, (server: LocalMcpServer, policy?: PermissionPolicy) => Promise<{ call: Call }>][] = [
   ["Claude Agent SDK", claudeRoute],
-  ["Codex app-server", async (server) => codexRoute(server)],
+  ["Codex app-server", async (server, policy) => codexRoute(server, policy)],
 ];
 
 describe.each(routes)("peer tools on the %s route", (_name, route) => {
@@ -149,6 +185,27 @@ describe.each(routes)("peer tools on the %s route", (_name, route) => {
     });
   });
 
+  it("is decided by Orrery's policy as orrery-peers: <tool>; the grant stands in for the default only", async () => {
+    const { server } = await peers();
+    const rule = (decision: "deny" | "ask") => ({
+      default: "allow" as const,
+      rules: [{ match: { kind: "other" as const, titlePattern: "^orrery-peers: peers_list$" }, decision }],
+    });
+    // A default that denies or asks does not decide Orrery's own tool.
+    for (const fallback of ["deny", "ask"] as const) {
+      const { call } = await route(server, { default: fallback, rules: [] });
+      expect((await call("peers_list", {})).isError).toBe(false);
+    }
+    const denied = await route(server, rule("deny"));
+    expect(await denied.call("peers_list", {})).toEqual({ text: PEER_TOOL_POLICY_REFUSALS.denied, isError: true });
+    // A rule that asks puts it to a person; here nobody can answer.
+    const asks = await route(server, rule("ask"));
+    expect(await asks.call("peers_list", {})).toEqual({
+      text: PEER_TOOL_POLICY_REFUSALS["no-answerer"],
+      isError: true,
+    });
+  });
+
   it("refuses a session whose participant moved on", async () => {
     const { service, me, server } = await peers();
     await service.advanceGeneration({
@@ -163,6 +220,15 @@ describe.each(routes)("peer tools on the %s route", (_name, route) => {
 });
 
 describe("route specifics", () => {
+  it("derives the send key from Codex's own call id, so a repeated delivery of one call sends once", async () => {
+    const { service, other, server } = await peers();
+    const again = codexRoute(server, OPEN, "call_same");
+    const first = await again.call("peer_send", { to: [other.participantId], body: "once" });
+    const second = await again.call("peer_send", { to: [other.participantId], body: "once" });
+    expect(JSON.parse(second.text)).toMatchObject({ message_id: JSON.parse(first.text).message_id, replayed: true });
+    expect((await service.claim(other, { via: "tools" })).messages).toHaveLength(1);
+  });
+
   it("names the tools mcp__orrery__<tool> on the Claude Agent SDK route", async () => {
     const { server } = await peers();
     const { names } = await claudeRoute(server);

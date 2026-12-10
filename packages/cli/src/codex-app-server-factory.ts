@@ -30,6 +30,10 @@ export function codexAppServerSessionOptions(
   orreryVersion: string,
 ): OpenCodexAppServerSessionOptions {
   const agent = options.agent;
+  // The peer tools (#376; incubating `peer-collaboration`), when the step's participant was offered them.
+  const peers = featureEnabled(PEER_COLLABORATION_FLAG)
+    ? options.localMcpServers?.find((server) => server.name === ORRERY_PEERS_SERVER)
+    : undefined;
   const refuse = (what: string, issue?: string) =>
     new OrreryError(
       "NOT_SUPPORTED",
@@ -112,12 +116,7 @@ export function codexAppServerSessionOptions(
     ...(options.readOnly
       ? {}
       : {
-          orreryTools: featureEnabled(PEER_COLLABORATION_FLAG)
-            ? (() => {
-                const peers = options.localMcpServers?.find((server) => server.name === ORRERY_PEERS_SERVER);
-                return peers ? { peers } : {};
-              })()
-            : {},
+          orreryTools: peers ? { peers } : {},
         }),
     // Run-level redaction: every secret value the app-server is given, before it says anything.
     ...(options.onSecretValues ? { onSecretValues: options.onSecretValues } : {}),

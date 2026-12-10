@@ -102,9 +102,10 @@ export function peerToolsMcpServer(options: PeerToolsMcpServerOptions): LocalMcp
       if (!isPeerToolName(tool) || !offered.includes(tool)) return peerToolResult(peerRefusal("PEER_FORBIDDEN"));
       const outcome = await callPeerTool(options.handlers, tool, args, {
         binding: options.binding(),
-        // The relay does not pass the agent's request id on, so a call gets its own id, and a
-        // `peer_send` without a key is not deduplicated across transport retries on this route.
-        toolCallId: randomUUID(),
+        // The agent's own id where the route has one (Codex, the Claude Agent SDK), so a repeated
+        // delivery of one call derives the same send key. The relay does not pass one on: there a
+        // call gets its own id, and a `peer_send` without a key is not deduplicated on retry.
+        toolCallId: context?.toolCallId ?? randomUUID(),
         turnId: context?.turnId,
         signal,
         ...(context?.committing ? { committing: context.committing } : {}),
