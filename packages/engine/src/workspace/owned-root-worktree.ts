@@ -195,17 +195,17 @@ export class OwnedRootWorktree {
    * remote under exactly that name. Run before admission; it fails closed when the remote
    * cannot be checked.
    */
-  async checkRef(ref: string): Promise<string> {
-    await this.admissible(ref);
+  async checkRef(ref: string, allowedGitRef?: string): Promise<string> {
+    await this.admissible(ref, allowedGitRef);
     return this.advertised(resolve(this.o.repo), ref);
   }
 
-  private async admissible(ref: string): Promise<void> {
+  private async admissible(ref: string, allowedGitRef: string | undefined): Promise<void> {
     if (!GIT_REF.test(ref))
       throw gitRefRefusal(ref, "it is not a fully qualified branch or tag (refs/heads/… or refs/tags/…)");
     if (!this.o.isolateRoots || !(this.o.host instanceof LocalHost) || process.platform !== "linux")
       throw gitRefRefusal(ref, "owned root worktrees are not available on this daemon");
-    if (!refAllowed(ref, this.o.allowedRefs))
+    if (!refAllowed(ref, this.o.allowedRefs, allowedGitRef))
       throw gitRefRefusal(ref, "the remote's workspace does not allow it (workspace.allowedRefs)");
     const repo = resolve(this.o.repo);
     if (!(await succeeds(repo, "check-ref-format", ref))) throw gitRefRefusal(ref, "it is not a valid ref name");
@@ -240,12 +240,13 @@ export class OwnedRootWorktree {
     runId: string,
     ref: string,
     expected: string | undefined,
+    allowedGitRef: string | undefined,
   ): Promise<{
     object: string;
     commit: string;
   }> {
     // Rechecked at provision: the allowlist may have changed since admission.
-    await this.admissible(ref);
+    await this.admissible(ref, allowedGitRef);
     if (expected === undefined || !/^[a-f0-9]{40,64}$/.test(expected))
       throw gitRefRefusal(ref, "it was not checked before provisioning");
     const local = `refs/orrery/fetched/${runId}`;
@@ -297,7 +298,9 @@ export class OwnedRootWorktree {
     }
     // A named ref is fetched before the reservation: a fetch changes no worktree, and the
     // commit it named is frozen in the receipt, so a retry never fetches again.
-    const fetched = input.gitRef ? await this.fetchRef(repo, input.runId, input.gitRef, input.gitRefObject) : undefined;
+    const fetched = input.gitRef
+      ? await this.fetchRef(repo, input.runId, input.gitRef, input.gitRefObject, input.allowedGitRef)
+      : undefined;
     const baseCommit =
       fetched?.commit ??
       (await git(repo, "rev-parse", "--verify", "--end-of-options", `${this.o.baseBranch ?? "main"}^{commit}`));

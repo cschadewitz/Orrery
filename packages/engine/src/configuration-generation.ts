@@ -407,6 +407,7 @@ export class ConfigurationGenerations {
         origin,
         gitRef,
         gitRefObject,
+        allowedGitRef,
         sensitiveVars,
         protectedValues,
       } = options;
@@ -460,6 +461,7 @@ export class ConfigurationGenerations {
         ...(origin ? { origin: structuredClone(origin) } : {}),
         ...(gitRef !== undefined ? { gitRef } : {}),
         ...(gitRefObject !== undefined ? { gitRefObject } : {}),
+        ...(allowedGitRef !== undefined ? { allowedGitRef } : {}),
         ...(sensitiveVars?.length ? { sensitiveVars: [...sensitiveVars] } : {}),
         ...(protectedValues?.length ? { protectedValues: [...protectedValues] } : {}),
       };
