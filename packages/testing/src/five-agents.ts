@@ -617,11 +617,11 @@ export async function runFiveAgents(options: FiveAgentsOptions): Promise<FiveAge
   };
 }
 
-/** Write evidence as the JSON file C6's report reads. One run per line of `runs`. */
+/** Write evidence as the JSON file C6's report reads (version 2: runs carry `level`, `status` and per-case results). */
 export async function writeFiveAgentEvidence(path: string, runs: readonly FiveAgentsEvidence[]): Promise<void> {
   const document = {
     kind: "orrery.peer-five-agents.report-input",
-    version: 1,
+    version: 2,
     note: "Synthetic proof against a PeerService, not a native five-agent qualification. Test size only; these figures make no latency promise.",
     runs,
   };

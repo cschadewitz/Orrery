@@ -132,10 +132,13 @@ describe("the five-agent proof", () => {
       await writeFiveAgentEvidence(path, evidence);
       const written = JSON.parse(await readFile(path, "utf8")) as {
         kind: string;
+        version: number;
         runs: FiveAgentsEvidence[];
         note: string;
       };
       expect(written.kind).toBe("orrery.peer-five-agents.report-input");
+      expect(written.version).toBe(2);
+      expect(written.note).toMatch(/not a native five-agent qualification/);
       expect(written.runs).toHaveLength(evidence.length);
       expect(written.note).toMatch(/no latency promise/);
     } finally {
