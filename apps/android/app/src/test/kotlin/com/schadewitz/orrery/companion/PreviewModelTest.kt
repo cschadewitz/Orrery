@@ -4,12 +4,16 @@ package com.schadewitz.orrery.companion
 import com.schadewitz.orrery.companion.wire.ApprovalStatus
 import com.schadewitz.orrery.companion.wire.ConnectionState
 import com.schadewitz.orrery.companion.wire.Decoded
+import com.schadewitz.orrery.companion.wire.IdentityVerdict
 import com.schadewitz.orrery.companion.wire.PacketDecoder
 import com.schadewitz.orrery.companion.wire.RunStatus
+import com.schadewitz.orrery.companion.wire.TrustedEnrollment
+import com.schadewitz.orrery.companion.wire.checkIdentity
 import com.schadewitz.orrery.companion.wire.WireLimits
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -36,6 +40,12 @@ class PreviewModelTest {
         val kindAt = bundleText.indexOf("\"kind\": \"runs\"")
         assertTrue(kindAt > 0)
         val foreign = bundleText.substring(0, kindAt) + bundleText.substring(kindAt).replaceFirst("synthetic-human-a", "synthetic-human-b")
+        // The rewritten packet is well formed: it is withheld for its identity, not refused.
+        val bundle = PacketDecoder.decodeBundle(foreign.toByteArray(Charsets.UTF_8))
+        val runs = assertIs<Decoded.Accepted>(bundle["runs"]).packet
+        val session = assertNotNull(assertIs<Decoded.Accepted>(bundle["session"]).packet.context)
+        val trusted = TrustedEnrollment(session.workspaceId, session.principalId, session.enrollmentId)
+        assertEquals(IdentityVerdict.MISMATCH, checkIdentity(trusted, session, runs.context))
         val model = assertNotNull(model(foreign))
         assertTrue(model.runs.isEmpty())
         assertEquals(2, model.pending.size)

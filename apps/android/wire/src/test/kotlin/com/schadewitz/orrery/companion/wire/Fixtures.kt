@@ -79,7 +79,7 @@ internal object Fixtures {
         when (value) {
             JsonValue.Null -> out.append("null")
             is JsonValue.Bool -> out.append(value.value)
-            is JsonValue.Num -> out.append(value.value.toString())
+            is JsonValue.Num -> out.append(value.token)
             is JsonValue.Str -> writeString(value.value, out)
             is JsonValue.Arr -> {
                 out.append('[')
