@@ -494,7 +494,21 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * under the new permission `ui.read`. A daemon with the flag off lists neither, and an earlier
  * client never calls a method it does not know.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 140 };
+/**
+ * 2.141 (#1967) adds a person's own views, behind the same flag: `ui.views.list` and
+ * `ui.views.get` under `ui.read`, and `ui.views.save`, `ui.views.activate`, `ui.views.pin`,
+ * `ui.views.unpin`, `ui.views.rename` and `ui.views.delete` under the new permission `ui.write`,
+ * with the notification `ui.changed`. A view belongs to the principal whose credential saved it;
+ * no params name an owner. A 2.140 client calls none of the methods and drops the notification
+ * as a method it does not know.
+ *
+ * 2.142 (#1968) adds `ui.data.query` under `ui.read`: the bindings of one stored revision of the
+ * caller's own view, each read by the daemon as the caller through that source's own method, so
+ * a view shows what its viewer may read and nothing a spec says can widen that. The answer's
+ * shapes were declared in 2.140 (agent-ui-data.ts). New error code `UI_RATE_LIMITED`, a
+ * retryable refusal past 60 calls a minute a principal. A 2.141 client never calls the method.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 142 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

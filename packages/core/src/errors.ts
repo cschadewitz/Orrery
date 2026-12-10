@@ -95,6 +95,19 @@ export type OrreryErrorCode =
    * original. `details` has `seq` and `type`, and `entryId` when there is one.
    */
   | "MEMORY_INVALID"
+  /**
+   * A view journal event that does not apply to the view it follows (#1966): a revision that does
+   * not exist, a deleted view, a stale revision number, a spec past its bound or not canonical, an
+   * event its author may not write. `details` has `reason` (`UiViewRefusal`), `seq` and `type`,
+   * and for a stale revision the `latestRevision` and `currentRevision` it met.
+   */
+  | "UI_VIEW_INVALID"
+  /**
+   * A principal asked for a view's data more often than the daemon answers (#1968). Nothing was
+   * read. Retryable: `details` has `retryable: true`, `retryAfterMs` (when one more call will be
+   * answered) and `limit` (calls a minute).
+   */
+  | "UI_RATE_LIMITED"
   | "DEPENDENCY_CYCLE"
   | "STORE_LOCK_TIMEOUT"
   /** A lock holder found, just before committing, that its lock had been recovered by another process. */

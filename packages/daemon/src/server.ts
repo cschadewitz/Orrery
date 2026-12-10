@@ -26,7 +26,7 @@ import {
   eventSnapshot,
   type OperatorReadOptions,
 } from "./operator-read-model.js";
-import type { EventStore, LeaseStore } from "@orrery/store";
+import { JsonlUiViewJournal, type EventStore, type LeaseStore } from "@orrery/store";
 /**
  * The daemon's HTTP surface: `POST /rpc` takes one request envelope and answers with one
  * response envelope; `GET /health` is for process supervisors.
@@ -42,7 +42,7 @@ import type { EventStore, LeaseStore } from "@orrery/store";
  * before its body is read, and every method runs behind the guard. `GET /health` is the one
  * unauthenticated answer, and all it ever says is `{ "ok": true }`.
  */
-import { isOrreryError, OrreryError, type OrreryConfig } from "@orrery/core";
+import { featureEnabled, isOrreryError, OrreryError, type OrreryConfig } from "@orrery/core";
 import type { createRevisionInputServices, createRevisionRuntime } from "@orrery/engine";
 import { createDaemonIdentity } from "./daemon-identity.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -69,6 +69,9 @@ import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
+import { UiViewService, type UiViewServiceOptions } from "./ui/view-service.js";
+import { uiDataAccess } from "./ui/data/access.js";
+import { UiDataRateLimiter } from "./ui/data/rate-limit.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
   HostResourceReadModel,
@@ -116,6 +119,12 @@ export interface DaemonOptions extends MethodContext {
    * `project-memory` flag is on (the CLI passes it only when it constructed the memory service).
    */
   memorySource?: MemoryModelOptions;
+  /**
+   * Where a person's agent-designed views are kept (#1967), read only while the `agent-ui` flag
+   * is on and the daemon authenticates its callers. Absent, a daemon with a `storeDir` keeps them
+   * in that store (`<store>/ui-views/`); a test gives an in-memory journal.
+   */
+  uiViewSource?: UiViewServiceOptions;
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -785,6 +794,35 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
+  // A person's own views (#1967): only with the flag on, and only where a caller is a principal,
+  // since a view belongs to the credential's principal. Constructing the journal and the service
+  // touches nothing on disk: `ui-views` appears with the first save. A daemon without a control
+  // model (`--read-only`) reads views and writes none.
+  if (featureEnabled("agent-ui") && auth.mode === "token" && ctx.reads) {
+    const source =
+      opts.uiViewSource ?? (opts.storeDir ? { journal: new JsonlUiViewJournal(opts.storeDir) } : undefined);
+    if (source) {
+      ctx.ui = new UiViewService({ ...source, readOnly: source.readOnly ?? !ctx.control });
+      ctx.ui.start();
+      // A view's data (#1968): each binding is read by calling the guarded table again as the
+      // caller. `methods` is built below, after this context, so it is read at each call.
+      ctx.uiData = {
+        views: ctx.ui,
+        limiter: new UiDataRateLimiter(),
+        access: uiDataAccess({
+          base: ctx,
+          methods: () => methods,
+          authorizer,
+          current: (principal) => {
+            if (!principal.credentialId) throw authRequired();
+            const latest = auth.credentials.current(principal.credentialId);
+            if (!latest.ok) throw authInvalid();
+            return latest.principal;
+          },
+        }),
+      };
+    }
+  }
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);
     ctx.hostResourceRead = (params, invocation) => {
@@ -1224,6 +1262,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         // Handler rejection still settles its work. Dispatch retains the original error.
         await Promise.allSettled(pending);
         await admissionsStopped;
+        await ctx.ui?.close();
       });
       return closing;
     },

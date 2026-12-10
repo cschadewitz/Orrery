@@ -1,22 +1,46 @@
 /**
- * Agent-designed UI over the daemon (protocol 2.140, #1965; incubating flag `agent-ui`, ADR
- * 0014).
+ * Agent-designed UI over the daemon (protocol 2.140 to 2.142, #1965, #1967 and #1968; incubating
+ * flag `agent-ui`, ADR 0014).
  *
- * - `ui.catalog` (`ui.read`): what a view may be made of on this daemon. Both catalogs as JSON
- *   Schema (the component kinds with their props, the data sources with their params and typed
- *   fields), the limits, the spec version the daemon accepts and one worked example. A designer,
- *   person or agent, designs against exactly what this daemon will accept.
- * - `ui.views.validate` (`ui.read`): `validateUiSpec` over the wire. It answers the parsed spec
- *   with any warnings, or the issues to fix. It stores nothing and reads no data.
+ * What a view may be made of (2.140, `ui.read`):
+ * - `ui.catalog`: both catalogs as JSON Schema (the component kinds with their props, the data
+ *   sources with their params and typed fields), the limits, the spec version the daemon accepts
+ *   and one worked example. A designer, person or agent, designs against exactly what this
+ *   daemon will accept.
+ * - `ui.views.validate`: `validateUiSpec` over the wire. It answers the parsed spec with any
+ *   warnings, or the issues to fix. It stores nothing and reads no data.
+ *
+ * A person's own views (2.141):
+ * - `ui.views.list` and `ui.views.get` (`ui.read`): the caller's views, and one revision's spec
+ *   with the view's history.
+ * - `ui.views.save` (`ui.write`): a new view, or a new revision of one. A save never changes
+ *   which revision the person sees.
+ * - `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete`
+ *   (`ui.write`): the person's own choices.
+ *
+ * A view belongs to the principal whose credential saved it. No params name an owner, and a view
+ * that is another principal's answers exactly as one that does not exist: `UI_VIEW_INVALID`
+ * with `details.reason: "missing"`.
+ *
+ * A view's data (2.142, #1968):
+ * - `ui.data.query` (`ui.read`): the bindings of one stored revision of the caller's own view,
+ *   each read as the caller. Declared in agent-ui-data.ts beside the shapes it answers.
  *
  * The methods are in `hello.methods` only while the flag is on: with it off they answer as an
  * unknown method does, so an older client and a newer daemon with the flag off see nothing new.
- * Both are reads; a `--read-only` daemon lists them.
+ * A `--read-only` daemon lists the reads only.
  *
  * A spec travels as plain JSON in both directions, never as a typed tree: the side that
  * receives one runs `validateUiSpec` itself before it uses it.
  */
 import { z } from "zod";
+import {
+  UI_VIEW_LIMITS,
+  UiSpecDigestSchema,
+  UiViewAuthorSchema,
+  UiViewIdSchema,
+  UiViewStatusSchema,
+} from "@orrery/core/schemas";
 import {
   UI_COMPONENTS,
   UI_DATA_SHAPES,
@@ -27,20 +51,58 @@ import {
   type UiComponentDefinition,
   type UiDataSourceDefinition,
 } from "./agent-ui-catalog.js";
+import { UI_DATA_QUERY_METHOD } from "./agent-ui-data.js";
 import { UI_EXAMPLE_SPEC } from "./agent-ui-example.js";
-import { UI_COUNT_FIELD, UI_DATA_LIMITS, UI_LIMITS, UI_SPEC_VERSION, UI_WINDOWS } from "./agent-ui-limits.js";
+import { UI_COUNT_FIELD, UI_DATA_LIMITS, UI_LIMITS, UI_SPEC_VERSION, UI_WINDOWS, uiText } from "./agent-ui-limits.js";
 import { UiSpecIssueSchema } from "./agent-ui-spec.js";
 import { ProtocolVersionSchema } from "./version.js";
 
 export const UI_CATALOG_METHOD = "ui.catalog";
 export const UI_VIEWS_VALIDATE_METHOD = "ui.views.validate";
 
+export const UI_VIEWS_LIST_METHOD = "ui.views.list";
+export const UI_VIEWS_GET_METHOD = "ui.views.get";
+export const UI_VIEWS_SAVE_METHOD = "ui.views.save";
+export const UI_VIEWS_ACTIVATE_METHOD = "ui.views.activate";
+export const UI_VIEWS_PIN_METHOD = "ui.views.pin";
+export const UI_VIEWS_UNPIN_METHOD = "ui.views.unpin";
+export const UI_VIEWS_RENAME_METHOD = "ui.views.rename";
+export const UI_VIEWS_DELETE_METHOD = "ui.views.delete";
+
 /** The methods that read nothing a person stored: listed whenever the flag is on. */
 export const UI_CATALOG_METHODS = [UI_CATALOG_METHOD, UI_VIEWS_VALIDATE_METHOD] as const;
+/** The reads of a person's own views (2.141): listed by a daemon that keeps views. */
+export const UI_VIEW_READ_METHODS = [UI_VIEWS_LIST_METHOD, UI_VIEWS_GET_METHOD] as const;
+/**
+ * A view's data (2.142, #1968): `ui.data.query`, declared in agent-ui-data.ts beside the shapes
+ * it answers. Listed by a daemon that keeps views, `--read-only` included.
+ */
+export const UI_DATA_METHODS = [UI_DATA_QUERY_METHOD] as const;
+/**
+ * Why `ui.data.query` refused a whole call (2.142): `details.reason` of a `UI_VIEW_INVALID`
+ * error. The first three are the view methods' own (`UI_VIEW_REFUSALS`), met while reading the
+ * revision; `binding-missing` is a binding id the revision does not declare, named in
+ * `details.binding`, and nothing was read. A binding the caller may not read is not a refusal:
+ * it is that binding's `state` in the answer.
+ *
+ * Past the rate limit the error is `UI_RATE_LIMITED` instead, with `details.retryable: true`,
+ * `details.retryAfterMs` and `details.limit` (calls a minute).
+ */
+export const UI_DATA_QUERY_REFUSALS = ["missing", "revision-missing", "spec", "binding-missing"] as const;
+export type UiDataQueryRefusalReason = (typeof UI_DATA_QUERY_REFUSALS)[number];
 /** Every `ui.*` method that needs `ui.read`. */
-export const UI_READ_METHODS = [...UI_CATALOG_METHODS] as const;
+export const UI_READ_METHODS = [...UI_CATALOG_METHODS, ...UI_VIEW_READ_METHODS, ...UI_DATA_METHODS] as const;
+/** Every `ui.*` method that needs `ui.write` (2.141). A `--read-only` daemon lists none. */
+export const UI_WRITE_METHODS = [
+  UI_VIEWS_SAVE_METHOD,
+  UI_VIEWS_ACTIVATE_METHOD,
+  UI_VIEWS_PIN_METHOD,
+  UI_VIEWS_UNPIN_METHOD,
+  UI_VIEWS_RENAME_METHOD,
+  UI_VIEWS_DELETE_METHOD,
+] as const;
 /** Every `ui.*` method this protocol version declares. */
-export const UI_METHODS = [...UI_READ_METHODS] as const;
+export const UI_METHODS = [...UI_READ_METHODS, ...UI_WRITE_METHODS] as const;
 
 /** A view spec as it travels: a JSON object the receiver validates before use. */
 export const UiSpecJsonSchema = z.record(z.string(), z.unknown());
@@ -212,3 +274,199 @@ export const UiViewsValidateResultSchema = z.discriminatedUnion("valid", [
   }),
 ]);
 export type UiViewsValidateResult = z.infer<typeof UiViewsValidateResultSchema>;
+
+/**
+ * What the daemon keeps of a person's views (2.141, #1967). The per-view bounds are the
+ * journal's (`UI_VIEW_LIMITS` in core); the per-owner ones are the view service's.
+ */
+export const UI_VIEW_QUOTAS = Object.freeze({
+  /** The views one owner holds, drafts and kept together. */
+  views: 100,
+  /** The drafts one owner holds. */
+  drafts: 20,
+  /** The revisions one view holds; past it the oldest that is neither current nor latest is dropped. */
+  revisions: UI_VIEW_LIMITS.revisions,
+  /** A draft nobody kept is removed this many days after it last changed. */
+  draftDays: 14,
+  /** A revision's change note, in characters. */
+  noteChars: UI_VIEW_LIMITS.noteChars,
+});
+
+/**
+ * Why a view method refused: `details.reason` of a `UI_VIEW_INVALID` error.
+ *
+ * - `missing`: no such view for this caller. A view that is another principal's, one that was
+ *   deleted and an id nobody ever used all answer this, with the same message.
+ * - `spec`: the spec does not validate. `details.issues` holds the validator's issues, and
+ *   nothing was written.
+ * - `revision-stale`: `expectedRevision` is not the view's latest. `details.latestRevision` and
+ *   `details.currentRevision` say where the view is; read it again and save over that.
+ * - `revision-missing`: the view holds no such revision (never written, or dropped by the quota).
+ * - `quota`: over a bound in `UI_VIEW_QUOTAS`. `details.limit` names the bound, and `details.quota`
+ *   which one (`views` or `drafts`), when it is a per-owner one.
+ * - `unchanged`: the call would change nothing (already pinned, already current and kept, the
+ *   same title, the same spec as the latest revision).
+ */
+export const UI_VIEW_REFUSALS = [
+  "missing",
+  "spec",
+  "revision-stale",
+  "revision-missing",
+  "quota",
+  "unchanged",
+] as const;
+export type UiViewRefusalReason = (typeof UI_VIEW_REFUSALS)[number];
+
+/** A view's title as a person may set it: one line under the spec's text rules. */
+export const UiViewTitleParamSchema = uiText(UI_LIMITS.titleChars);
+/** A change note: what this revision changes, in the author's words. Up to eight lines. */
+export const UiViewNoteParamSchema = uiText(UI_VIEW_QUOTAS.noteChars, { multiline: true });
+
+const RevisionNumber = z.number().int().positive();
+
+/** One revision without its spec: what a history lists. */
+export const UiViewRevisionInfoSchema = z.object({
+  number: RevisionNumber,
+  /** `sha256:` and the hex digest of the spec's canonical JSON. Two revisions with one digest are one spec. */
+  digest: UiSpecDigestSchema,
+  /**
+   * Who saved it, as the daemon recorded it from the authenticated call: `person` for a person's
+   * own client, `agent` for a tool surface acting for them.
+   */
+  author: UiViewAuthorSchema,
+  at: z.string(),
+  note: z.string().optional(),
+});
+export type UiViewRevisionInfo = z.infer<typeof UiViewRevisionInfoSchema>;
+
+/** A view without any spec: what a list shows. */
+export const UiViewSummarySchema = z.object({
+  id: UiViewIdSchema,
+  title: z.string(),
+  /** `draft` until its owner keeps it (by activating a revision or pinning). */
+  status: UiViewStatusSchema,
+  pinned: z.boolean(),
+  /** The revision the person sees. Only their own `ui.views.activate` moves it. */
+  currentRevision: RevisionNumber,
+  /** The newest revision saved. Greater than `currentRevision` while a proposal waits. */
+  latestRevision: RevisionNumber,
+  /** Who saved the latest revision, and when. */
+  latest: z.object({ author: UiViewAuthorSchema, at: z.string() }),
+  /** The view journal's last sequence number: what `ui.changed` names. */
+  seq: z.number().int().nonnegative(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  /** A draft only: when the daemon removes it unless it is kept or changed first. */
+  expiresAt: z.string().optional(),
+});
+export type UiViewSummary = z.infer<typeof UiViewSummarySchema>;
+
+export const UiViewsListParamsSchema = z.strictObject({
+  status: UiViewStatusSchema.optional(),
+  pinned: z.boolean().optional(),
+});
+export type UiViewsListParams = z.infer<typeof UiViewsListParamsSchema>;
+
+export const UiViewsListResultSchema = z.object({
+  /** The caller's own views, most recently changed first. Never another principal's. */
+  views: z.array(UiViewSummarySchema).max(UI_VIEW_QUOTAS.views),
+  quotas: z.object({
+    views: z.number().int(),
+    drafts: z.number().int(),
+    revisions: z.number().int(),
+    draftDays: z.number().int(),
+  }),
+  asOf: z.string(),
+});
+export type UiViewsListResult = z.infer<typeof UiViewsListResultSchema>;
+
+export const UiViewsGetParamsSchema = z.strictObject({
+  viewId: UiViewIdSchema,
+  /** Which revision's spec to answer; the current one when absent. */
+  revision: RevisionNumber.optional(),
+});
+export type UiViewsGetParams = z.infer<typeof UiViewsGetParamsSchema>;
+
+export const UiViewsGetResultSchema = z.object({
+  view: UiViewSummarySchema,
+  revision: UiViewRevisionInfoSchema.extend({
+    /** The spec as stored. Validate it before use, as with any spec. */
+    spec: UiSpecJsonSchema,
+    /**
+     * Present when this daemon's validator no longer accepts the stored spec (it was saved by a
+     * build with a newer catalog). A client draws nothing from a spec that carries issues.
+     */
+    issues: z.array(UiSpecIssueSchema).max(UI_LIMITS.issues).optional(),
+  }),
+  /** Every revision the view still holds, oldest first, without specs. */
+  history: z.array(UiViewRevisionInfoSchema).max(UI_VIEW_QUOTAS.revisions),
+  asOf: z.string(),
+});
+export type UiViewsGetResult = z.infer<typeof UiViewsGetResultSchema>;
+
+/**
+ * `ui.views.save`. Without `viewId` it creates a view: a draft whose first revision is current,
+ * titled by the spec's `title`. With `viewId` it appends a revision, and `expectedRevision` must
+ * be the view's latest as the writer read it.
+ *
+ * The spec is validated with `validateUiSpec` first. A save never moves the current revision,
+ * whoever makes it: the person does that with `ui.views.activate`.
+ */
+export const UiViewsSaveParamsSchema = z
+  .strictObject({
+    viewId: UiViewIdSchema.optional(),
+    expectedRevision: RevisionNumber.optional(),
+    /** Any JSON; the validator decides. */
+    spec: z.unknown(),
+    note: UiViewNoteParamSchema.optional(),
+    /**
+     * Set to `tool` by a tool surface (an agent's tool call made for the person): the revision
+     * is recorded as agent-authored. A tool surface's own adapter sets it, never the model. It
+     * can only lower what the record claims: absent, the revision is recorded as the person's.
+     */
+    surface: z.literal("tool").optional(),
+  })
+  .refine((params) => (params.viewId === undefined) === (params.expectedRevision === undefined), {
+    message: "give viewId and expectedRevision together to add a revision, or neither to create a view",
+  });
+export type UiViewsSaveParams = z.infer<typeof UiViewsSaveParamsSchema>;
+
+export const UiViewsSaveResultSchema = z.object({
+  /** The view after the save; `status` says whether it is still a draft. */
+  view: UiViewSummarySchema,
+  /** The revision this call wrote. */
+  revision: RevisionNumber,
+  created: z.boolean(),
+  /** Advice from the validator that did not refuse the spec. */
+  warnings: z.array(UiSpecIssueSchema).max(UI_LIMITS.issues),
+  asOf: z.string(),
+});
+export type UiViewsSaveResult = z.infer<typeof UiViewsSaveResultSchema>;
+
+/** `ui.views.activate`: make a revision the one the person sees. Keeps a draft. */
+export const UiViewsActivateParamsSchema = z.strictObject({ viewId: UiViewIdSchema, revision: RevisionNumber });
+export type UiViewsActivateParams = z.infer<typeof UiViewsActivateParamsSchema>;
+
+/** `ui.views.pin` (which keeps a draft) and `ui.views.unpin`. */
+export const UiViewsPinParamsSchema = z.strictObject({ viewId: UiViewIdSchema });
+export type UiViewsPinParams = z.infer<typeof UiViewsPinParamsSchema>;
+
+export const UiViewsRenameParamsSchema = z.strictObject({ viewId: UiViewIdSchema, title: UiViewTitleParamSchema });
+export type UiViewsRenameParams = z.infer<typeof UiViewsRenameParamsSchema>;
+
+/** What activate, pin, unpin and rename answer: the view after the change. */
+export const UiViewResultSchema = z.object({ view: UiViewSummarySchema, asOf: z.string() });
+export type UiViewResult = z.infer<typeof UiViewResultSchema>;
+
+export const UiViewsDeleteParamsSchema = z.strictObject({ viewId: UiViewIdSchema });
+export type UiViewsDeleteParams = z.infer<typeof UiViewsDeleteParamsSchema>;
+
+export const UiViewsDeleteResultSchema = z.object({
+  viewId: UiViewIdSchema,
+  /** Journal events whose copy of the view's title, specs and notes this call emptied. */
+  purged: z.number().int().nonnegative(),
+  /** Where copies may remain, which the daemon cannot reach. */
+  remains: z.array(z.enum(["backups", "exported-copies"])),
+  asOf: z.string(),
+});
+export type UiViewsDeleteResult = z.infer<typeof UiViewsDeleteResultSchema>;

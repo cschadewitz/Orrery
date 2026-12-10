@@ -234,6 +234,9 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
                   }),
                 }
               : {}),
+            // A person's own views (#1967), present only with the `agent-ui` flag on: only
+            // changes to views this caller owns, read as each lands.
+            ...(opts.ctx.ui ? { ui: opts.ctx.ui.changesFor(() => current()?.id) } : {}),
             ...(opts.ctx.liveInputs ? { liveInputs: opts.ctx.liveInputs } : {}),
             ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
           });

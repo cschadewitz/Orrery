@@ -1,0 +1,592 @@
+/**
+ * The daemon's view service (#1967, protocol 2.141; incubating flag `agent-ui`, ADR 0014): who an
+ * agent-designed view belongs to, which revision its owner sees, and who may change what.
+ *
+ * It is the one writer of the view journal (`<store>/ui-views/`, #1966). What it holds, whatever
+ * calls it:
+ *
+ * - **Ownership comes from the credential.** Every call names the actor the guard bound to it
+ *   (`MethodContext.mutationActor`); no params name an owner. A view that is another principal's
+ *   answers exactly as one that does not exist, on every method, with the same error.
+ * - **A spec is validated before it is written and again when it is read.** `validateUiSpec` is
+ *   the only thing that decides what a spec is; core carries it as opaque sealed JSON.
+ * - **A save never changes what the person sees.** It appends a revision, recorded as the
+ *   person's or as agent-authored (a tool surface); only the person's own `activate` moves the
+ *   current revision, and only their own call keeps, pins, renames or deletes.
+ * - **Bounded.** 100 views and 20 drafts an owner, 50 revisions a view (the journal drops the
+ *   oldest that is neither current nor latest), and a draft nobody kept is removed 14 days after
+ *   it last changed.
+ *
+ * Constructed only while the flag is on, and constructing it touches nothing on disk: the
+ * journal's directory appears with the first save.
+ */
+import {
+  newId,
+  OrreryError,
+  sealUiSpec,
+  uiViewRefusal,
+  uiViewRevision,
+  type Logger,
+  type MutationActor,
+  type UiView,
+  type UiViewAuthor,
+  type UiViewEvent,
+  type UiViewEventInput,
+  type UiViewRevision,
+  type UiViewState,
+} from "@orrery/core";
+import {
+  UI_VIEW_QUOTAS,
+  validateUiSpec,
+  type UiSpecIssue,
+  type UiViewRefusalReason,
+  type UiViewResult,
+  type UiViewRevisionInfo,
+  type UiViewSpec,
+  type UiViewSummary,
+  type UiViewsActivateParams,
+  type UiViewsDeleteParams,
+  type UiViewsDeleteResult,
+  type UiViewsGetParams,
+  type UiViewsGetResult,
+  type UiViewsListParams,
+  type UiViewsListResult,
+  type UiViewsPinParams,
+  type UiViewsRenameParams,
+  type UiViewsSaveParams,
+  type UiViewsSaveResult,
+} from "@orrery/protocol";
+import { UI_VIEW_PURGE_REMAINS, type UiViewJournal, type UiViewPurgeResult } from "@orrery/store";
+import type { UiChangeSource } from "../subscriptions.js";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** How often a running daemon looks for drafts that expired. */
+const SWEEP_MS = 60 * 60 * 1000;
+/** How long a daemon that does not write trusts what it read: another process may be the writer. */
+const READ_ONLY_FRESH_MS = 2000;
+
+export interface UiViewServiceOptions {
+  journal: UiViewJournal;
+  /**
+   * A daemon that must not write (`--read-only`): it answers the reads from the journal as it
+   * stands, re-read every couple of seconds, and never removes an expired draft.
+   */
+  readOnly?: boolean | undefined;
+  now?: (() => Date) | undefined;
+  logger?: Pick<Logger, "warn"> | undefined;
+  /** Narrower bounds, for a test that cannot write a hundred views. */
+  quotas?: Partial<UiViewOwnerQuotas> | undefined;
+}
+
+/** The bounds this service holds an owner to; the defaults are `UI_VIEW_QUOTAS`. */
+export interface UiViewOwnerQuotas {
+  views: number;
+  drafts: number;
+  draftDays: number;
+}
+
+/** One change to one view, told to this process's listeners. The owner stays in the daemon. */
+export interface UiViewChange {
+  viewId: string;
+  owner: string;
+  /** The view journal's last sequence number after the change. */
+  seq: number;
+  at: string;
+}
+
+const invalid = (reason: UiViewRefusalReason, message: string, details: Record<string, unknown> = {}): OrreryError =>
+  new OrreryError("UI_VIEW_INVALID", message, { reason, ...details });
+
+/**
+ * The one answer for a view this caller has none of: another principal's, a deleted one, an id
+ * nobody used. The message and details are built from the id the caller sent and nothing else.
+ */
+const missing = (viewId: string): OrreryError => invalid("missing", `no view ${viewId}`, { viewId });
+
+/** No bound actor is no call: the guard always binds one, so this is an embedder's mistake. */
+function required(actor: MutationActor | undefined): MutationActor {
+  if (!actor) throw new OrreryError("NOT_SUPPORTED", "views need an authenticated caller");
+  return actor;
+}
+
+type Live = UiViewState & { view: UiView };
+const live = (state: UiViewState | undefined): state is Live => state?.view !== undefined;
+
+export class UiViewService {
+  private readonly journal: UiViewJournal;
+  private readonly readOnly: boolean;
+  private readonly now: () => Date;
+  private readonly logger: Pick<Logger, "warn"> | undefined;
+  private readonly quotas: UiViewOwnerQuotas;
+
+  /** Every view that exists, by id. Written through on each append; this process is the writer. */
+  private states = new Map<string, Live>();
+  private loading: Promise<void> | undefined;
+  private loadedAt = 0;
+  /** Writes run one at a time, so a quota is checked against the views the write will follow. */
+  private tail: Promise<unknown> = Promise.resolve();
+  private readonly listeners = new Set<(change: UiViewChange) => void>();
+  private timer: NodeJS.Timeout | undefined;
+  private closed = false;
+
+  constructor(options: UiViewServiceOptions) {
+    this.journal = options.journal;
+    this.readOnly = options.readOnly ?? false;
+    this.now = options.now ?? (() => new Date());
+    this.logger = options.logger;
+    this.quotas = {
+      views: options.quotas?.views ?? UI_VIEW_QUOTAS.views,
+      drafts: options.quotas?.drafts ?? UI_VIEW_QUOTAS.drafts,
+      draftDays: options.quotas?.draftDays ?? UI_VIEW_QUOTAS.draftDays,
+    };
+  }
+
+  /** Whether this service answers the writes. */
+  get writable(): boolean {
+    return !this.readOnly;
+  }
+
+  /**
+   * Remove the drafts that expired while the daemon was down, then look again on a timer, which
+   * never keeps the process alive. Reading a store that holds no views leaves it as it was.
+   */
+  start(): void {
+    if (this.readOnly || this.timer || this.closed) return;
+    const sweep = () => void this.sweep().catch((error: unknown) => this.warn("sweep", "drafts", error));
+    sweep();
+    this.timer = setInterval(sweep, SWEEP_MS);
+    this.timer.unref();
+  }
+
+  /** Stop the timer and wait for the write in flight. */
+  async close(): Promise<void> {
+    this.closed = true;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
+    await this.tail.catch(() => undefined);
+  }
+
+  // Reads.
+
+  async list(params: UiViewsListParams, actor: MutationActor | undefined): Promise<UiViewsListResult> {
+    const owner = required(actor).principalId;
+    await this.fresh();
+    const views = [...this.states.values()]
+      .filter((state) => state.view.owner === owner)
+      .filter((state) => params.status === undefined || state.view.status === params.status)
+      .filter((state) => params.pinned === undefined || state.view.pinned === params.pinned)
+      .map((state) => this.summary(state))
+      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : a.id < b.id ? -1 : 1));
+    return {
+      views,
+      quotas: {
+        views: this.quotas.views,
+        drafts: this.quotas.drafts,
+        revisions: UI_VIEW_QUOTAS.revisions,
+        draftDays: this.quotas.draftDays,
+      },
+      asOf: this.now().toISOString(),
+    };
+  }
+
+  async get(params: UiViewsGetParams, actor: MutationActor | undefined): Promise<UiViewsGetResult> {
+    const owner = required(actor).principalId;
+    await this.fresh();
+    const state = this.owned(owner, params.viewId);
+    const number = params.revision ?? state.view.currentRevision;
+    const revision = uiViewRevision(state.view, number);
+    if (!revision)
+      throw invalid("revision-missing", `view ${params.viewId} holds no revision ${number}`, {
+        viewId: params.viewId,
+        revision: number,
+      });
+    // The journal checked this text when it was appended: canonical JSON of an object.
+    const spec = JSON.parse(revision.spec) as Record<string, unknown>;
+    // Validated again on the way out: a spec saved under another build's catalog is said to be one.
+    const check = validateUiSpec(spec);
+    return {
+      view: this.summary(state),
+      revision: { ...info(revision), spec, ...(check.ok ? {} : { issues: check.issues }) },
+      history: state.view.revisions.map(info),
+      asOf: this.now().toISOString(),
+    };
+  }
+
+  /**
+   * One revision's spec, validated, for something that is about to act on it as the caller (the
+   * data query, #1968). The same ownership rule as `get`: a view that is not the caller's is
+   * `missing`. A stored spec this daemon's validator no longer accepts is refused with reason
+   * `spec` and its issues, so nothing downstream ever runs on a spec that did not validate here.
+   */
+  async validated(
+    params: { viewId: string; revision: number },
+    actor: MutationActor | undefined,
+  ): Promise<{ viewId: string; revision: number; digest: string; spec: UiViewSpec }> {
+    const owner = required(actor).principalId;
+    await this.fresh();
+    const state = this.owned(owner, params.viewId);
+    const revision = uiViewRevision(state.view, params.revision);
+    if (!revision)
+      throw invalid("revision-missing", `view ${params.viewId} holds no revision ${params.revision}`, {
+        viewId: params.viewId,
+        revision: params.revision,
+      });
+    const check = validateUiSpec(JSON.parse(revision.spec));
+    if (!check.ok) throw refusedSpec(check.issues);
+    return { viewId: params.viewId, revision: revision.number, digest: revision.digest, spec: check.spec };
+  }
+
+  // Writes. Each is the caller's own, over a view the caller owns.
+
+  async save(params: UiViewsSaveParams, actor: MutationActor | undefined): Promise<UiViewsSaveResult> {
+    const owner = required(actor).principalId;
+    // Before anything is read or queued: a spec that does not validate changes nothing.
+    const check = validateUiSpec(params.spec);
+    if (!check.ok) throw refusedSpec(check.issues);
+    const { spec, digest } = sealUiSpec(check.spec);
+    const author: UiViewAuthor =
+      params.surface === "tool" ? { kind: "agent", principal: owner } : { kind: "person", principal: owner };
+    const note = params.note === undefined ? {} : { note: params.note };
+
+    return this.write(async () => {
+      let viewId: string;
+      let input: UiViewEventInput;
+      if (params.viewId === undefined) {
+        this.admit(owner);
+        viewId = newId("view", this.now().getTime());
+        input = {
+          type: "view.created",
+          author,
+          payload: { viewId, owner, title: check.spec.title, spec, digest, ...note },
+        };
+      } else {
+        viewId = params.viewId;
+        const { view } = this.owned(owner, viewId);
+        const expected = params.expectedRevision!;
+        if (expected !== view.latestRevision) throw stale(view, expected);
+        if (uiViewRevision(view, view.latestRevision)?.digest === digest)
+          throw invalid("unchanged", `revision ${view.latestRevision} of view ${viewId} is already this spec`, {
+            viewId,
+            latestRevision: view.latestRevision,
+            currentRevision: view.currentRevision,
+          });
+        input = { type: "view.revised", author, payload: { number: expected + 1, spec, digest, ...note } };
+      }
+      const state = await this.append(viewId, input);
+      // Past the quota the journal still carries what the view dropped: empty those events.
+      if (input.type === "view.revised" && state.view.revisions.length >= UI_VIEW_QUOTAS.revisions)
+        await this.journal.compact(viewId).catch((error: unknown) => this.warn("compact", viewId, error));
+      return {
+        view: this.summary(state),
+        revision: state.view.latestRevision,
+        created: input.type === "view.created",
+        warnings: check.warnings,
+        asOf: this.now().toISOString(),
+      };
+    });
+  }
+
+  activate(params: UiViewsActivateParams, actor: MutationActor | undefined): Promise<UiViewResult> {
+    return this.change(actor, params.viewId, { type: "view.activated", payload: { revision: params.revision } });
+  }
+
+  pin(params: UiViewsPinParams, actor: MutationActor | undefined): Promise<UiViewResult> {
+    return this.change(actor, params.viewId, { type: "view.pinned", payload: {} });
+  }
+
+  unpin(params: UiViewsPinParams, actor: MutationActor | undefined): Promise<UiViewResult> {
+    return this.change(actor, params.viewId, { type: "view.unpinned", payload: {} });
+  }
+
+  rename(params: UiViewsRenameParams, actor: MutationActor | undefined): Promise<UiViewResult> {
+    return this.change(actor, params.viewId, { type: "view.renamed", payload: { title: params.title } });
+  }
+
+  async delete(params: UiViewsDeleteParams, actor: MutationActor | undefined): Promise<UiViewsDeleteResult> {
+    const owner = required(actor).principalId;
+    return this.write(async () => {
+      this.owned(owner, params.viewId);
+      const purged = await this.remove(params.viewId, { kind: "person", principal: owner }, undefined);
+      return {
+        viewId: params.viewId,
+        purged: purged.rewritten,
+        remains: [...purged.remains],
+        asOf: this.now().toISOString(),
+      };
+    });
+  }
+
+  // Changes, for `ui.changed`.
+
+  /** Every change this process writes, with its owner. Stays inside the daemon. */
+  onChange(listener: (change: UiViewChange) => void): () => void {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  }
+
+  /**
+   * The change seam for one subscriber: only changes to views `viewer` (read as each change
+   * lands) owns. A change to another principal's view is not told to them at all.
+   */
+  changesFor(viewer: () => string | undefined): UiChangeSource {
+    return {
+      onChange: (listener) =>
+        this.onChange(({ owner, ...change }) => {
+          if (viewer() === owner) listener(change);
+        }),
+    };
+  }
+
+  /**
+   * Remove every draft nobody kept within the time a draft is given. Returns how many it removed.
+   * A read-only daemon removes nothing.
+   */
+  sweep(): Promise<number> {
+    if (this.readOnly) return Promise.resolve(0);
+    return this.write(async () => {
+      const cutoff = this.now().getTime();
+      let removed = 0;
+      for (const state of [...this.states.values()]) {
+        if (state.view.status !== "draft" || this.expiry(state.view) > cutoff) continue;
+        try {
+          await this.remove(state.view.id, { kind: "system" }, "expired");
+          removed++;
+        } catch (error) {
+          this.warn("expire", state.view.id, error);
+        }
+      }
+      return removed;
+    });
+  }
+
+  // Internals.
+
+  private change(
+    actor: MutationActor | undefined,
+    viewId: string,
+    event: Omit<
+      Extract<UiViewEventInput, { type: `view.${"activated" | "pinned" | "unpinned" | "renamed"}` }>,
+      "author"
+    >,
+  ): Promise<UiViewResult> {
+    return this.write(async () => {
+      const owner = required(actor).principalId;
+      this.owned(owner, viewId);
+      const input = { ...event, author: { kind: "person", principal: owner } } as UiViewEventInput;
+      const state = await this.append(viewId, input);
+      return { view: this.summary(state), asOf: this.now().toISOString() };
+    });
+  }
+
+  /** The view `owner` holds under `viewId`, or the one refusal for every other case. */
+  private owned(owner: string, viewId: string): Live {
+    const state = this.states.get(viewId);
+    if (!state || state.view.owner !== owner) throw missing(viewId);
+    return state;
+  }
+
+  /** Refuse a new view past the owner's quotas. A new view is a draft. */
+  private admit(owner: string): void {
+    let views = 0;
+    let drafts = 0;
+    for (const { view } of this.states.values()) {
+      if (view.owner !== owner) continue;
+      views++;
+      if (view.status === "draft") drafts++;
+    }
+    if (views >= this.quotas.views)
+      throw invalid("quota", `you already have ${views} views, the most a person keeps; delete one first`, {
+        quota: "views",
+        limit: this.quotas.views,
+      });
+    if (drafts >= this.quotas.drafts)
+      throw invalid("quota", `you already have ${drafts} drafts; keep or delete one first`, {
+        quota: "drafts",
+        limit: this.quotas.drafts,
+      });
+  }
+
+  /** Append one event, fold it into what this service holds, and tell the listeners. */
+  private async append(viewId: string, input: UiViewEventInput): Promise<Live> {
+    let event: UiViewEvent;
+    try {
+      event = await this.journal.append(viewId, input);
+    } catch (error) {
+      throw refusal(error, viewId);
+    }
+    // Re-read, not folded here: the journal is the truth, and a quota may have dropped revisions.
+    const state = await this.journal.state(viewId);
+    if (!live(state)) throw new OrreryError("INTERNAL", `view journal ${viewId} did not replay to a view`, { viewId });
+    this.states.set(viewId, state);
+    this.tell({ viewId, owner: state.view.owner, seq: event.seq, at: event.at });
+    return state;
+  }
+
+  /** Delete a view and empty its journal of everything that held text. */
+  private async remove(
+    viewId: string,
+    author: UiViewAuthor,
+    reason: "expired" | undefined,
+  ): Promise<UiViewPurgeResult> {
+    const owner = this.states.get(viewId)?.view.owner;
+    let event: UiViewEvent;
+    try {
+      event = await this.journal.append(viewId, {
+        type: "view.deleted",
+        author,
+        payload: reason ? { reason } : {},
+      });
+    } catch (error) {
+      throw refusal(error, viewId);
+    }
+    this.states.delete(viewId);
+    if (owner !== undefined) this.tell({ viewId, owner, seq: event.seq, at: event.at });
+    try {
+      return await this.journal.purge(viewId);
+    } catch (error) {
+      // The view is gone either way; the next start empties what this could not.
+      this.warn("purge", viewId, error);
+      return { rewritten: 0, remains: UI_VIEW_PURGE_REMAINS };
+    }
+  }
+
+  private tell(change: UiViewChange): void {
+    for (const listener of [...this.listeners]) {
+      try {
+        listener(change);
+      } catch {
+        // A listener's failure is its own: the write stands.
+      }
+    }
+  }
+
+  private write<T>(run: () => Promise<T>): Promise<T> {
+    if (this.readOnly)
+      return Promise.reject(new OrreryError("NOT_SUPPORTED", "this daemon is read-only and keeps no views"));
+    const result = this.tail.then(async () => {
+      await this.fresh();
+      return run();
+    });
+    this.tail = result.catch(() => undefined);
+    return result;
+  }
+
+  /** Load the journals once; a daemon that does not write reads them again when they may have moved. */
+  private fresh(): Promise<void> {
+    if (this.readOnly && this.loading && this.now().getTime() - this.loadedAt > READ_ONLY_FRESH_MS)
+      this.loading = undefined;
+    this.loading ??= this.load().catch((error: unknown) => {
+      this.loading = undefined;
+      throw error;
+    });
+    return this.loading;
+  }
+
+  private async load(): Promise<void> {
+    const states = new Map<string, Live>();
+    for (const viewId of await this.journal.list()) {
+      let state: UiViewState;
+      try {
+        state = await this.journal.state(viewId);
+      } catch (error) {
+        // One journal that does not replay is one view nobody can open, not a daemon without views.
+        this.warn("read", viewId, error);
+        continue;
+      }
+      if (live(state)) {
+        // A view whose current revision a rewrite emptied was changed by hand: not readable.
+        if (state.hollow.includes(state.view.currentRevision)) this.warn("read", viewId, "current revision is empty");
+        else states.set(viewId, state);
+      } else if (state.deleted && !this.readOnly) {
+        // A delete that stopped before its purge: finish it. Already purged rewrites nothing.
+        await this.journal.purge(viewId).catch((error: unknown) => this.warn("purge", viewId, error));
+      }
+    }
+    this.states = states;
+    this.loadedAt = this.now().getTime();
+  }
+
+  /** When a draft is removed: the given days after it last changed. */
+  private expiry(view: UiView): number {
+    return Date.parse(view.updatedAt) + this.quotas.draftDays * DAY_MS;
+  }
+
+  private summary(state: Live): UiViewSummary {
+    const { view } = state;
+    const latest = uiViewRevision(view, view.latestRevision);
+    return {
+      id: view.id,
+      title: view.title,
+      status: view.status,
+      pinned: view.pinned,
+      currentRevision: view.currentRevision,
+      latestRevision: view.latestRevision,
+      latest: latest ? { author: latest.author, at: latest.at } : { author: { kind: "system" }, at: view.updatedAt },
+      seq: state.nextSeq - 1,
+      createdAt: view.createdAt,
+      updatedAt: view.updatedAt,
+      ...(view.status === "draft" ? { expiresAt: new Date(this.expiry(view)).toISOString() } : {}),
+    };
+  }
+
+  private warn(what: string, viewId: string, error: unknown): void {
+    this.logger?.warn(`view journal: could not ${what} ${viewId}`, {
+      viewId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+function info(revision: UiViewRevision): UiViewRevisionInfo {
+  return {
+    number: revision.number,
+    digest: revision.digest,
+    author: revision.author,
+    at: revision.at,
+    ...(revision.note === undefined ? {} : { note: revision.note }),
+  };
+}
+
+function refusedSpec(issues: readonly UiSpecIssue[]): OrreryError {
+  const first = issues[0];
+  const count = issues.length === 1 ? "1 issue" : `${issues.length} issues`;
+  return invalid("spec", `the spec does not validate (${count})${first ? `: ${first.message}` : ""}`, {
+    issues: [...issues],
+  });
+}
+
+function stale(view: UiView, expected: number): OrreryError {
+  return invalid(
+    "revision-stale",
+    `view ${view.id} is at revision ${view.latestRevision}, not ${expected}; read it again before saving`,
+    { viewId: view.id, latestRevision: view.latestRevision, currentRevision: view.currentRevision },
+  );
+}
+
+/** The journal's reasons a caller can act on, in the service's words; the rest stay the journal's. */
+const PASSED: ReadonlySet<string> = new Set<UiViewRefusalReason>([
+  "spec",
+  "quota",
+  "revision-stale",
+  "revision-missing",
+  "unchanged",
+]);
+
+/**
+ * A journal refusal as this service answers it. A view that was deleted under the call is the
+ * same `missing` as any other view the caller has none of; a reason only the journal's own
+ * bookkeeping can give (a sequence, a rewrite) is not the caller's to fix and stays as thrown.
+ */
+function refusal(error: unknown, viewId: string): unknown {
+  const reason = uiViewRefusal(error);
+  if (reason === undefined || !(error instanceof OrreryError)) return error;
+  if (reason === "deleted" || reason === "missing") return missing(viewId);
+  if (!PASSED.has(reason)) return error;
+  const { latestRevision, currentRevision, revision, limit } = error.details ?? {};
+  const kept = Object.fromEntries(
+    Object.entries({ latestRevision, currentRevision, revision, limit }).filter(([, value]) => value !== undefined),
+  );
+  // The journal's message leads with its own sequence number and event type: drop that prefix.
+  const message = error.message.replace(/^view journal #\d+ \([\w.]+\): /, "");
+  return invalid(reason as UiViewRefusalReason, message, { viewId, ...kept });
+}
