@@ -1,0 +1,331 @@
+// @vitest-environment happy-dom
+/**
+ * The coordinator in the docked panel (#1883, incubating flag `coordinator`): opened by its link
+ * beside whatever surface is on screen, the focused daemon's threads, one thread's conversation
+ * with tool rows that open what they named, a composer, the running turn's stream, and the
+ * unavailable state of a daemon that does not list the methods. Mounted through the chrome, like
+ * `attention-memory-1403.test.tsx`, because the dock, the route table and the palette are the app's.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  COORDINATOR_CANCEL_TURN_METHOD,
+  COORDINATOR_SEND_METHOD,
+  COORDINATOR_THREADS_GET_METHOD,
+  COORDINATOR_THREADS_LIST_METHOD,
+  COORDINATOR_THREADS_OPEN_METHOD,
+  type CoordinatorThreadSummaryView,
+  type CoordinatorThreadView,
+} from "@orrery/protocol";
+import type { ConnectionSnapshot, OrreryBridge } from "../../src/bridge.js";
+import type { DaemonTargetSnapshot } from "../../src/daemon-connection.js";
+import { coordinatorUrl, resolveCoordinatorLink, resolveRoute } from "../src/route-table.js";
+import { HELLO } from "./fixtures.js";
+import { harness, installBridge, renderChrome, stubMatchMedia, type Harness } from "./harness.js";
+import type { FakeBridge } from "./fake-bridge.js";
+
+const AT = "2026-12-10T09:00:00.000Z";
+const LATER = "2026-12-10T09:00:05.000Z";
+const THREAD = "thr_01M4MA2C7QZ8Y5D3N0K6WXR4TB";
+const OTHER = "thr_01M4MA2C7QZ8Y5D3N0K6WXR9ZZ";
+const RUN = "run_01M4M8A1WDAQMMX98Q6KJH7X8P";
+const METHODS = [
+  COORDINATOR_THREADS_LIST_METHOD,
+  COORDINATOR_THREADS_GET_METHOD,
+  COORDINATOR_THREADS_OPEN_METHOD,
+  COORDINATOR_SEND_METHOD,
+  COORDINATOR_CANCEL_TURN_METHOD,
+];
+
+const summary = (id: string, title: string, extra: Partial<CoordinatorThreadSummaryView> = {}) => ({
+  id,
+  owner: "casey",
+  title,
+  status: "open" as const,
+  openedAt: AT,
+  updatedAt: AT,
+  messageCount: 2,
+  pendingActions: 0,
+  lastSeq: 5,
+  ...extra,
+});
+
+const THREAD_VIEW: CoordinatorThreadView = {
+  ...summary(THREAD, "Why did the build fail?"),
+  messages: [
+    { seq: 1, at: AT, role: "user", text: "Why did the nightly build fail?" },
+    // Markup in agent text is data: it must reach the screen as these characters.
+    { seq: 4, at: LATER, role: "agent", text: "It failed in <b>tests</b>; see the run.", turnId: "turn_1" },
+  ],
+  turns: [{ id: "turn_1", cause: "message", status: "completed", startedAt: AT, endedAt: LATER }],
+  toolCalls: [
+    {
+      id: "call_1",
+      turnId: "turn_1",
+      tool: "get_run",
+      argsDigest: "sha256:aa",
+      refs: [RUN],
+      calledAt: "2026-12-10T09:00:02.000Z",
+      result: { outcome: "ok", refs: [], at: "2026-12-10T09:00:03.000Z" },
+    },
+  ],
+  actions: [],
+};
+
+const connection = (methods: readonly string[]): ConnectionSnapshot => ({
+  state: "live",
+  since: AT,
+  orreryVersion: HELLO.orreryVersion,
+  capabilities: HELLO.capabilities,
+  methods: [...(HELLO.methods ?? []), ...methods],
+});
+
+const teardown: (() => void)[] = [];
+let fake: FakeBridge;
+let h: Harness;
+
+/** A daemon target whose epoch a test can move, the way focusing another machine does. */
+function movableTarget(): { bridge: NonNullable<OrreryBridge["daemonConnection"]>; focus: (epoch: number) => void } {
+  let snapshot: DaemonTargetSnapshot = {
+    epoch: 1,
+    url: "http://127.0.0.1:6722",
+    source: "bundled",
+    environmentOverride: false,
+  };
+  const listeners = new Set<(target: DaemonTargetSnapshot) => void>();
+  return {
+    bridge: {
+      read: () => snapshot,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      show: () => {},
+      onShow: () => () => {},
+      connect: async () => ({ ok: true }),
+      cancel: () => {},
+      activate: () => {},
+    },
+    focus: (epoch) => {
+      snapshot = { ...snapshot, epoch, url: "http://127.0.0.1:7000" };
+      for (const listener of [...listeners]) listener(snapshot);
+    },
+  };
+}
+
+function mount(methods: readonly string[] = METHODS, target?: ReturnType<typeof movableTarget>): void {
+  stubMatchMedia(1440);
+  fake = installBridge({ connection: connection(methods) });
+  teardown.push(fake.install());
+  if (target) fake.bridge.daemonConnection = target.bridge;
+  fake.script({
+    "coordinator.threads.list": () => ({
+      ok: true,
+      result: {
+        threads: [summary(THREAD, "Why did the build fail?"), summary(OTHER, "Plan review")],
+        total: 2,
+        asOf: AT,
+      },
+    }),
+    "coordinator.threads.get": ({ threadId }) =>
+      threadId === THREAD
+        ? { ok: true, result: { thread: THREAD_VIEW, asOf: AT } }
+        : {
+            ok: false,
+            error: { code: "COORDINATOR_INVALID", message: "no thread", details: { threadId, reason: "not-found" } },
+          },
+  });
+  h = harness();
+  teardown.push(h.dispose);
+  renderChrome(h);
+}
+
+const panel = (): Promise<HTMLElement> => screen.findByRole("region", { name: "Coordinator" });
+const calls = (method: string): number => fake.calls.filter((c) => c.method === method).length;
+
+afterEach(() => {
+  cleanup();
+  while (teardown.length) teardown.pop()?.();
+  vi.restoreAllMocks();
+});
+
+describe("the coordinator link", () => {
+  it("names the panel, not a surface, and carries a thread", () => {
+    expect(resolveCoordinatorLink(coordinatorUrl())).toEqual({ kind: "coordinator" });
+    expect(resolveCoordinatorLink(coordinatorUrl(THREAD))).toEqual({ kind: "coordinator", threadId: THREAD });
+    expect(resolveCoordinatorLink(`${coordinatorUrl(THREAD)}/more`)).toBeUndefined();
+    expect(resolveCoordinatorLink("orrery://run/run_1")).toBeUndefined();
+    // The route table proper does not claim it: there is no surface to select.
+    expect(resolveRoute(coordinatorUrl(THREAD))).toBeUndefined();
+  });
+});
+
+describe("the coordinator panel", () => {
+  it("says why on a daemon that does not list the methods, and reads nothing", async () => {
+    mount([]);
+    await screen.findByTestId("attention");
+    // Not offered in the palette on such a daemon.
+    expect(h.keyboard.list().some((s) => s.label === "Open the coordinator")).toBe(false);
+    act(() => fake.link(coordinatorUrl()));
+    const region = await panel();
+    expect(within(region).getByText("The coordinator is not available here")).toBeTruthy();
+    expect(within(region).getByText(/does not list the coordinator methods/)).toBeTruthy();
+    expect(within(region).getByText(/ORRERY_INCUBATING=coordinator/)).toBeTruthy();
+    expect(calls("coordinator.threads.list")).toBe(0);
+  });
+
+  it("opens beside the surface on screen and lists the focused daemon's threads", async () => {
+    mount(METHODS, movableTarget());
+    await screen.findByTestId("attention");
+    await waitFor(() => expect(h.keyboard.list().some((s) => s.label === "Open the coordinator")).toBe(true));
+    expect(h.keyboard.list().some((s) => s.label === "New coordinator thread")).toBe(true);
+    act(() => fake.link(coordinatorUrl()));
+    const region = await panel();
+    const list = await within(region).findByRole("list", { name: "Threads" });
+    expect(within(list).getByText("Why did the build fail?")).toBeTruthy();
+    expect(within(list).getByText("Plan review")).toBeTruthy();
+    expect(within(region).getByText("2 threads")).toBeTruthy();
+    // The surface did not move: the panel stands beside it.
+    expect(screen.getByTestId("attention")).toBeTruthy();
+    expect(within(region).getByText("This computer")).toBeTruthy();
+  });
+
+  it("shows a thread: the person's text, inert agent text and a tool row that opens its run", async () => {
+    mount();
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const region = await panel();
+    const conversation = await within(region).findByRole("region", { name: "Conversation" });
+    expect(within(conversation).getByText("Why did the nightly build fail?")).toBeTruthy();
+    expect(within(conversation).getByText("It failed in <b>tests</b>; see the run.")).toBeTruthy();
+    expect(conversation.querySelector("b")).toBeNull();
+    expect(within(conversation).getByText("get_run")).toBeTruthy();
+    expect(within(conversation).getByText("done")).toBeTruthy();
+    // Nothing in the panel is a live region: streaming text is never announced (rule 11).
+    expect(region.querySelector("[aria-live]")).toBeNull();
+    // The run is an ObjectId link, and following it goes through the route table.
+    const link = within(conversation).getByRole("button", { name: /run JH7X8P/ });
+    fireEvent.click(link);
+    await waitFor(() => expect(document.querySelector('[data-surface="runs"]')).not.toBeNull());
+    // The panel stays open on the thread.
+    expect(within(await panel()).getByRole("region", { name: "Conversation" })).toBeTruthy();
+  });
+
+  it("sends a message and says when no agent answered", async () => {
+    mount();
+    const send = vi.fn(() => ({ ok: true as const, result: { threadId: THREAD, seq: 6, asOf: AT } }));
+    fake.script({ "coordinator.send": send });
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const region = await panel();
+    const field = await within(region).findByLabelText("Message the coordinator");
+    await waitFor(() => expect(document.activeElement).toBe(field));
+    fireEvent.change(field, { target: { value: "  Retry it please  " } });
+    const reads = calls("coordinator.threads.get");
+    fireEvent.click(within(region).getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith({ threadId: THREAD, text: "Retry it please" }));
+    expect(await within(region).findByText(/No coordinator agent answers on this daemon yet/)).toBeTruthy();
+    await waitFor(() => expect(calls("coordinator.threads.get")).toBeGreaterThan(reads));
+    expect((field as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("streams a running turn's text into the thread until the journal has it", async () => {
+    mount();
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const region = await panel();
+    const conversation = await within(region).findByRole("region", { name: "Conversation" });
+    await within(conversation).findByText("get_run");
+    act(() =>
+      fake.notify({
+        method: "coordinator.update",
+        params: {
+          subscriptionId: "s",
+          threadId: THREAD,
+          turnId: "turn_2",
+          updates: [
+            { kind: "text", text: "Looking at " },
+            { kind: "tool", callId: "call_2", tool: "list_runs" },
+            { kind: "text", text: "the logs" },
+          ],
+          at: LATER,
+        },
+      }),
+    );
+    expect(await within(conversation).findByText("Looking at the logs")).toBeTruthy();
+    expect(within(conversation).getByText("list_runs")).toBeTruthy();
+    expect(within(conversation).getByText("writing…")).toBeTruthy();
+    // Another thread's stream is not this one's.
+    act(() =>
+      fake.notify({
+        method: "coordinator.update",
+        params: {
+          subscriptionId: "s",
+          threadId: OTHER,
+          turnId: "t",
+          updates: [{ kind: "text", text: "elsewhere" }],
+          at: LATER,
+        },
+      }),
+    );
+    expect(within(conversation).queryByText(/elsewhere/)).toBeNull();
+    // The journal catches up: the answer is read back and the stream goes.
+    fake.script({
+      "coordinator.threads.get": () => ({
+        ok: true,
+        result: {
+          thread: {
+            ...THREAD_VIEW,
+            messages: [
+              ...THREAD_VIEW.messages,
+              { seq: 7, at: LATER, role: "agent", text: "Looking at the logs, done.", turnId: "turn_2" },
+            ],
+            turns: [...THREAD_VIEW.turns, { id: "turn_2", cause: "message", status: "completed", startedAt: LATER }],
+          },
+          asOf: LATER,
+        },
+      }),
+    });
+    act(() =>
+      fake.notify({
+        method: "coordinator.changed",
+        params: { subscriptionId: "s", threadId: THREAD, seq: 7, status: "open", at: LATER },
+      }),
+    );
+    expect(await within(conversation).findByText("Looking at the logs, done.")).toBeTruthy();
+    expect(within(conversation).queryByText("writing…")).toBeNull();
+  });
+
+  it("goes back to the list with focus on the thread it left", async () => {
+    mount();
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const region = await panel();
+    await within(region).findByRole("region", { name: "Conversation" });
+    const back = within(region).getByRole("button", { name: "← Threads" });
+    back.focus();
+    fireEvent.click(back);
+    const list = await within(region).findByRole("list", { name: "Threads" });
+    const row = list.querySelector(`[data-thread-id="${THREAD}"]`);
+    await waitFor(() => expect(document.activeElement).toBe(row));
+  });
+
+  it("lets go of the thread when focus moves to another daemon, and never shows its threads there", async () => {
+    const target = movableTarget();
+    mount(METHODS, target);
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const region = await panel();
+    await within(region).findByRole("region", { name: "Conversation" });
+    const hold = fake.hold("coordinator.threads.list");
+    act(() => target.focus(2));
+    // The new daemon's list has not answered: the old one's is not shown in the meantime.
+    await waitFor(() => expect(within(region).queryByRole("region", { name: "Conversation" })).toBeNull());
+    expect(within(region).queryByText("Why did the build fail?")).toBeNull();
+    expect(within(region).getByText("Reading threads")).toBeTruthy();
+    hold();
+    expect(await within(region).findByText("Plan review")).toBeTruthy();
+  });
+
+  it("says a thread this daemon does not have is not here", async () => {
+    mount();
+    act(() => fake.link(coordinatorUrl(OTHER)));
+    const region = await panel();
+    expect(await within(region).findByText("No such thread on this daemon")).toBeTruthy();
+  });
+});

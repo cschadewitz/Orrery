@@ -1,0 +1,121 @@
+/**
+ * The coordinator panel's arithmetic (#1883): what the daemon offers, the conversation's order,
+ * the streamed turn folded in and let go, and which ids a tool row can open.
+ */
+import { describe, expect, it } from "vitest";
+import type { CoordinatorThreadView } from "@orrery/protocol";
+import {
+  coordinatorSupport,
+  foldUpdate,
+  hostName,
+  sendReason,
+  streamSettled,
+  toolRefs,
+  transcript,
+  unavailableReason,
+} from "../src/coordinator/coordinator-model.js";
+
+const AT = "2026-12-10T09:00:00.000Z";
+const RUN = "run_01M4M8A1WDAQMMX98Q6KJH7X8P";
+const STEP = "step_01M4M899NFEG7WR79H3HC6SE2Q";
+const GATE = "hi_01M4M9GJ07FBCJC9NNGJQBY7RQ";
+
+const thread = (over: Partial<CoordinatorThreadView> = {}): CoordinatorThreadView => ({
+  id: "thr_01M4MA2C7QZ8Y5D3N0K6WXR4TB",
+  owner: "casey",
+  status: "open",
+  openedAt: AT,
+  updatedAt: AT,
+  messageCount: 0,
+  pendingActions: 0,
+  lastSeq: 0,
+  messages: [],
+  turns: [],
+  toolCalls: [],
+  actions: [],
+  ...over,
+});
+
+describe("what the daemon offers", () => {
+  it("reads only with both reads listed, and says why otherwise", () => {
+    expect(coordinatorSupport([]).read).toBe(false);
+    expect(coordinatorSupport(["coordinator.threads.list"]).read).toBe(false);
+    const reads = coordinatorSupport(["coordinator.threads.list", "coordinator.threads.get"]);
+    expect(reads).toEqual({ read: true, open: false, send: false, cancel: false });
+    expect(unavailableReason("0.9.0", reads)).toBeUndefined();
+    expect(unavailableReason("0.9.0", coordinatorSupport([]))).toMatch(/^orrery-daemon 0\.9\.0 does not list/);
+    expect(sendReason(reads)).toMatch(/read-only/);
+  });
+
+  it("names the host by the name the app already uses for it", () => {
+    expect(hostName({ fleetName: "build box", profileName: "ssh box" })).toBe("build box");
+    expect(hostName({ profileName: "ssh box", source: "saved" })).toBe("ssh box");
+    expect(hostName({ source: "bundled", url: "http://127.0.0.1:1" })).toBe("This computer");
+    expect(hostName({ source: "env", url: "http://10.0.0.2:6722" })).toBe("10.0.0.2:6722");
+  });
+});
+
+describe("tool refs", () => {
+  it("link a run, a gate, and a step through its one run; anything else is text", () => {
+    expect(toolRefs([RUN, STEP, GATE, "ai-sdlc", RUN])).toEqual([
+      { id: RUN, kind: "run", url: `orrery://run/${RUN}` },
+      { id: STEP, kind: "step", url: `orrery://run/${RUN}` },
+      { id: GATE, kind: "gate", url: `orrery://gate/${GATE}` },
+      { id: "ai-sdlc" },
+    ]);
+    // Two runs: which one a step belongs to is not knowable from the ids.
+    expect(toolRefs([STEP, RUN, "run_01M4M8A1WDAQMMX98Q6KJH7Y00"])[0]).toEqual({ id: STEP, kind: "step" });
+  });
+});
+
+describe("the conversation", () => {
+  it("merges messages and tool calls by time, messages first within an instant", () => {
+    const t = thread({
+      messages: [
+        { seq: 1, at: AT, role: "user", text: "why" },
+        { seq: 5, at: "2026-12-10T09:00:09.000Z", role: "agent", text: "because", turnId: "turn_1" },
+      ],
+      toolCalls: [{ id: "c1", turnId: "turn_1", tool: "get_run", argsDigest: "d", refs: [RUN], calledAt: AT }],
+    });
+    expect(transcript(t).map((e) => e.key)).toEqual(["m1", "tc1", "m5"]);
+    expect(transcript(t)[1]).toMatchObject({ kind: "tool", state: "running" });
+  });
+
+  it("folds a streamed turn in until the journal has its answer", () => {
+    let live = foldUpdate(undefined, {
+      subscriptionId: "s",
+      threadId: thread().id,
+      turnId: "turn_2",
+      updates: [
+        { kind: "text", text: "a" },
+        { kind: "tool", callId: "c9", tool: "list_runs" },
+      ],
+      at: AT,
+    });
+    live = foldUpdate(live, {
+      subscriptionId: "s",
+      threadId: thread().id,
+      turnId: "turn_2",
+      updates: [
+        { kind: "text", text: "b" },
+        { kind: "tool", callId: "c9", tool: "list_runs" },
+      ],
+      at: AT,
+    });
+    expect(live).toMatchObject({ text: "ab", tools: [{ callId: "c9", tool: "list_runs" }] });
+    const running = thread({ turns: [{ id: "turn_2", cause: "message", status: "running", startedAt: AT }] });
+    expect(transcript(running, live).map((e) => e.key)).toEqual(["tc9", "liveturn_2"]);
+    const answered = thread({ messages: [{ seq: 3, at: AT, role: "agent", text: "ab", turnId: "turn_2" }] });
+    expect(streamSettled(answered, live)).toBe(true);
+    expect(transcript(answered, live).map((e) => e.key)).toEqual(["m3"]);
+    // A new turn starts its own stream.
+    const next = foldUpdate(live, {
+      subscriptionId: "s",
+      threadId: thread().id,
+      turnId: "turn_3",
+      updates: [{ kind: "text", text: "c" }],
+      at: AT,
+    });
+    expect(next).toMatchObject({ turnId: "turn_3", text: "c", tools: [] });
+  });
+});

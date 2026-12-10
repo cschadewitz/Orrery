@@ -766,6 +766,27 @@ handle("orrery:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) =
 handle("orrery:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
   client().memoryDeclinePin(params),
 );
+// The coordinator (#1883, incubating flag `coordinator`): the focused daemon's threads, offered
+// by the renderer only while `hello.methods` lists them. `client()` is the focused daemon, so a
+// thread is always read from the daemon it belongs to; the renderer fences what it holds by epoch.
+handle("orrery:coordinator.threads.list", (params: Parameters<DaemonClient["coordinatorThreadsList"]>[0]) =>
+  client().coordinatorThreadsList(params),
+);
+handle("orrery:coordinator.threads.get", (params: Parameters<DaemonClient["coordinatorThreadsGet"]>[0]) =>
+  client().coordinatorThreadsGet(params),
+);
+handle("orrery:coordinator.threads.open", (params: Parameters<DaemonClient["coordinatorThreadsOpen"]>[0]) =>
+  client().coordinatorThreadsOpen(params),
+);
+handle("orrery:coordinator.threads.close", (params: Parameters<DaemonClient["coordinatorThreadsClose"]>[0]) =>
+  client().coordinatorThreadsClose(params),
+);
+handle("orrery:coordinator.send", (params: Parameters<DaemonClient["coordinatorSend"]>[0]) =>
+  client().coordinatorSend(params),
+);
+handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordinatorCancelTurn"]>[0]) =>
+  client().coordinatorCancelTurn(params),
+);
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
 handle("orrery:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));
