@@ -77,9 +77,12 @@ export interface PeerToolBinding {
 
 /** One call's context. */
 export interface PeerToolCallContext {
-  /** Absent when the session is not a participant: every tool then refuses with `notParticipant`. */
+  /** Absent when the session is not a participant: every tool then refuses `PEER_NOT_PARTICIPANT` (`notParticipant`). */
   readonly binding: PeerToolBinding | undefined;
-  /** The route's id for this tool call; with the binding it derives the idempotency key `peer_send` uses when none is given. */
+  /**
+   * The route's id for this tool call, unique within its turn; with the binding and `turnId` it
+   * derives the idempotency key `peer_send` uses when none is given (`derivedPeerIdempotencyKey`).
+   */
   readonly toolCallId: string;
   /** The live turn the call belongs to. Absent outside a live turn: every tool then refuses with `noTurn`. */
   readonly turnId: string | undefined;
@@ -137,7 +140,11 @@ export interface PeerToolResults {
 /** A refusal, with the fixed text the agent is told. A refusal is a tool error; the turn goes on. */
 export interface PeerToolRefusal {
   readonly refused: true;
-  readonly code: PeerErrorCode | "PEER_NO_TURN" | "PEER_BAD_INPUT";
+  /**
+   * A peer error code, or one of the tool layer's own: no live turn, arguments that did not parse,
+   * or a session that is not a participant (no binding).
+   */
+  readonly code: PeerErrorCode | "PEER_NO_TURN" | "PEER_BAD_INPUT" | "PEER_NOT_PARTICIPANT";
   readonly text: string;
 }
 
@@ -188,6 +195,8 @@ export function peerRefusal(code: PeerToolRefusal["code"], limit?: PeerLimitName
     switch (code) {
       case "PEER_NO_TURN":
         return PEER_TOOL_REFUSALS.noTurn;
+      case "PEER_NOT_PARTICIPANT":
+        return PEER_TOOL_REFUSALS.notParticipant;
       case "PEER_BAD_INPUT":
       case "PEER_INVALID":
         return PEER_TOOL_REFUSALS.badInput;

@@ -27,6 +27,7 @@ import {
   peerBodyBytes,
   peerContentHash,
   peerParticipantId,
+  peerRunScopeId,
   resolvePeerLimits,
   type PeerAckResult,
   type PeerArtifactRef,
@@ -88,6 +89,8 @@ interface Scope {
   keys: Map<string, Map<string, { messageId: string; contentHash: string }>>;
   /** Send times, by sender, for `sendsPerMinute`. */
   sends: Map<string, number[]>;
+  /** When each participant last confirmed a receipt, ISO 8601. */
+  lastReceivedAt: Map<string, string>;
   admitted: number;
 }
 
@@ -129,13 +132,21 @@ export class FakePeerService implements PeerService {
       return refuse("PEER_UNSUPPORTED", `binding kind "${input.binding.kind}" is reserved`);
     if (!PEER_SUPPORTED_DELIVERY_MODES.includes(input.deliveryMode))
       refuse("PEER_UNSUPPORTED", `delivery mode "${input.deliveryMode}" is reserved`);
+    if (input.scope.kind === "run" && input.scope.scopeId !== peerRunScopeId(input.scope.rootRunId))
+      refuse("PEER_INVALID", "the scope id is not the one its root run derives");
     const scope = this.openScope(input.scope);
+    if (canonical(scope.scope) !== canonical(input.scope))
+      refuse("PEER_INVALID", "the scope does not match the one this scope id was opened with");
     const participantId = input.bridged
       ? bridgedPeerParticipantId(scope.scope.scopeId, input.bridged.workspaceId, input.bridged.remoteParticipantId)
       : peerParticipantId(scope.scope.scopeId, input.binding.delegationId);
     const existing = scope.participants.get(participantId);
     if (existing?.state === "closed") refuse("PEER_CLOSED", "the participant is closed and does not reopen");
-    if (existing) return existing;
+    if (existing) {
+      if (!sameRegistration(existing, input))
+        refuse("PEER_INVALID", "the participant is registered with different attributes", { participantId });
+      return existing;
+    }
     const participant = PeerParticipantSchema.parse({
       participantId,
       scopeId: scope.scope.scopeId,
@@ -373,6 +384,7 @@ export class FakePeerService implements PeerService {
     if (held.length === 0) refuse("PEER_STALE", "the claim is unknown, lapsed or of another generation");
     for (const delivery of held)
       this.set(delivery, { state: "received", receivedVia: delivery.claim!.via, claim: undefined });
+    scope.lastReceivedAt.set(participant.participantId, this.iso());
     this.changed(scope);
   }
 
@@ -400,6 +412,8 @@ export class FakePeerService implements PeerService {
 
   async wait(caller: PeerCaller, options: { timeoutMs: number; signal?: AbortSignal }): Promise<PeerWaitOutcome> {
     const { scope, participant } = this.caller(caller);
+    // A waiter is re-checked as the caller at every wake: a newer generation or a close ends it
+    // with that refusal (`PEER_STALE`, `PEER_CLOSED`), never "ready" for a superseded session.
     const timeoutMs = Math.min(Math.max(options.timeoutMs, 0), this.limits.inboxWaitMaxMs);
     const ready = (): PeerWaitOutcome | undefined => {
       this.sweep(scope);
@@ -409,11 +423,14 @@ export class FakePeerService implements PeerService {
     const now = ready();
     if (now) return now;
     if (options.signal?.aborted) return { outcome: "cancelled" };
-    return new Promise<PeerWaitOutcome>((resolve) => {
-      const finish = (outcome: PeerWaitOutcome) => {
+    return new Promise<PeerWaitOutcome>((resolve, reject) => {
+      const settle = () => {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", onAbort);
         this.waiters.delete(waiter);
+      };
+      const finish = (outcome: PeerWaitOutcome) => {
+        settle();
         resolve(outcome);
       };
       const onAbort = () => finish({ outcome: "cancelled" });
@@ -422,6 +439,13 @@ export class FakePeerService implements PeerService {
         scopeId: scope.scope.scopeId,
         participantId: participant.participantId,
         wake: () => {
+          try {
+            this.caller(caller);
+          } catch (error) {
+            settle();
+            reject(error instanceof Error ? error : new Error(String(error)));
+            return;
+          }
           const outcome = ready();
           if (outcome) finish(outcome);
         },
@@ -437,18 +461,14 @@ export class FakePeerService implements PeerService {
     this.sweep(scope);
     return [...scope.participants.values()].map((participant) => {
       const live = this.queue(scope, participant.participantId);
-      const received = [...scope.messages.values()]
-        .map((message) => message.deliveries.get(participant.participantId))
-        .filter((delivery) => delivery?.receivedVia !== undefined)
-        .map((delivery) => delivery!.updatedAt)
-        .sort();
+      const lastReceivedAt = scope.lastReceivedAt.get(participant.participantId);
       const oldest = live.map(({ message }) => message.envelope.createdAt).sort()[0];
       return {
         participant,
         presence: this.presenceOf(participant),
         queueDepth: live.length,
         ...(oldest ? { oldestPendingAt: oldest } : {}),
-        ...(received.length > 0 ? { lastReceivedAt: received[received.length - 1]! } : {}),
+        ...(lastReceivedAt ? { lastReceivedAt } : {}),
       };
     });
   }
@@ -511,6 +531,7 @@ export class FakePeerService implements PeerService {
       nextRecipientSeq: new Map(),
       keys: new Map(),
       sends: new Map(),
+      lastReceivedAt: new Map(),
       admitted: 0,
     };
     this.scopes.set(scope.scopeId, created);
@@ -650,9 +671,35 @@ const record = (message: Message, withBody: boolean): PeerMessageRecord => ({
   deliveries: Object.fromEntries([...message.deliveries].map(([id, delivery]) => [id, { ...delivery }])),
 });
 
+/** A repeated registration must name what the first did; a mismatch is refused, never folded in. */
+const sameRegistration = (existing: PeerParticipant, input: PeerRegistration): boolean => {
+  const attributes = (p: PeerRegistration | PeerParticipant) => [
+    p.groups,
+    p.binding,
+    p.role ?? null,
+    p.label,
+    p.ownerPrincipalId,
+    p.can,
+    p.steer,
+    p.inboxTurns,
+    p.bridged ?? null,
+  ];
+  return canonical(attributes(existing)) === canonical(attributes(input));
+};
+
+/** JSON with object keys sorted, so two spellings of one record compare equal. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, inner: unknown) =>
+    inner && typeof inner === "object" && !Array.isArray(inner)
+      ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : inner,
+  );
+}
+
 function paged<T>(items: readonly T[], cursor: string | undefined, limit: number): PeerPage<T> {
+  if (cursor !== undefined && !/^(0|[1-9][0-9]*)$/.test(cursor))
+    refuse("PEER_INVALID", "the cursor is not one this service gave");
   const start = cursor ? Number.parseInt(cursor, 10) : 0;
-  if (!Number.isInteger(start) || start < 0) refuse("PEER_INVALID", "the cursor is not one this service gave");
   const page = items.slice(start, start + limit);
   const next = start + page.length;
   return next < items.length ? { items: page, nextCursor: String(next) } : { items: page };

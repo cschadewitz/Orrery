@@ -6,7 +6,7 @@
  * (`mailbox.durable`, `crossProcess`); a backend without `mailbox.durable` must be refused by
  * `requireDurableMailbox` unless a test allows it.
  */
-import { appendFile, readFile } from "node:fs/promises";
+import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -60,7 +60,25 @@ const register = (id: string): PeerEventDraft => ({
   participant: participant(id),
 });
 
+const LOST = () => {
+  throw new OrreryError("LEASE_NOT_FOUND", "lost the run lease");
+};
+
+/** One journal event as the file backend stores it: a complete inbox item line. */
+const itemLine = (seq: number, body: object, digest = `d${seq}`) =>
+  JSON.stringify({
+    type: "inbox.item",
+    seq,
+    at: at(9),
+    key: `seq:${seq}`,
+    digest,
+    streamSeq: seq,
+    body: { ...body, seq },
+  });
+
 function admit(state: PeerScopeState, n: number, body = `hello ${n}`): PeerEventDraft {
+  // Event time never goes backwards, so a writer deciding later in the journal writes later.
+  const t = 10 + state.nextSeq;
   const envelope: PeerEnvelope = {
     v: 1,
     messageId: keyedId("msg", "conformance", String(n)),
@@ -70,8 +88,8 @@ function admit(state: PeerScopeState, n: number, body = `hello ${n}`): PeerEvent
     kind: "note",
     priority: "normal",
     intent: "inbox",
-    createdAt: at(10 + n),
-    expiresAt: at(3_000 + n),
+    createdAt: at(t),
+    expiresAt: at(3_000 + t),
     body,
     artifactRefs: [],
     idempotencyKey: `k${n}`,
@@ -80,7 +98,7 @@ function admit(state: PeerScopeState, n: number, body = `hello ${n}`): PeerEvent
   };
   return {
     type: "message.admitted",
-    at: at(10 + n),
+    at: at(t),
     envelope,
     deliveries: [{ recipient: B, seq: state.nextRecipientSeq[B] ?? 0 }],
   };
@@ -158,21 +176,13 @@ export function runMailboxConformance(backend: ConformanceBackend): void {
             limits: resolvePeerLimits({ maxBodyBytes: 8 }),
           }),
         ).rejects.toMatchObject({ code: "PEER_LIMIT", details: expect.objectContaining({ limit: "maxBodyBytes" }) });
-        await expect(
-          journal.append(scopeId, () => register(B), {
-            guard: () => {
-              throw new OrreryError("LEASE_NOT_FOUND", "lost the run lease");
-            },
-          }),
-        ).rejects.toMatchObject({ code: "PEER_INVALID" });
+        await expect(journal.append(scopeId, () => register(B), { guard: LOST })).rejects.toMatchObject({
+          code: "PEER_INVALID",
+        });
         // A guard that throws on a valid event refuses it, and nothing is written.
-        await expect(
-          journal.append(scopeId, (s) => admit(s, 1), {
-            guard: () => {
-              throw new OrreryError("LEASE_NOT_FOUND", "lost the run lease");
-            },
-          }),
-        ).rejects.toMatchObject({ code: "LEASE_NOT_FOUND" });
+        await expect(journal.append(scopeId, (s) => admit(s, 1), { guard: LOST })).rejects.toMatchObject({
+          code: "LEASE_NOT_FOUND",
+        });
         expect((await journal.read(scopeId)).length).toBe(3);
       });
     });
@@ -218,6 +228,133 @@ export function runMailboxConformance(backend: ConformanceBackend): void {
         });
       });
 
+    it("binds a journal to the scope it is stored under", async () => {
+      await withJournal(async (journal) => {
+        // A first append that opens another scope is refused and leaves no journal.
+        await expect(journal.append(scopeId, () => opened(other))).rejects.toMatchObject({ code: "PEER_INVALID" });
+        expect(await journal.read(scopeId)).toEqual([]);
+        expect(await journal.list()).toEqual([]);
+        await seeded(journal);
+        expect((await journal.state(scopeId)).scope?.scopeId).toBe(scopeId);
+      });
+    });
+
+    it("refuses what is not a scope id, and one scope's other spelling", async () => {
+      await withJournal(async (journal) => {
+        await expect(journal.append("not-a-scope", () => opened())).rejects.toMatchObject({ code: "PEER_INVALID" });
+        await expect(journal.append(scopeId.toLowerCase(), () => opened())).rejects.toMatchObject({
+          code: "PEER_INVALID",
+        });
+        await expect(journal.read(scopeId.toLowerCase())).rejects.toMatchObject({ code: "PEER_INVALID" });
+        await expect(journal.state("psc_x")).rejects.toMatchObject({ code: "PEER_INVALID" });
+        expect(await journal.list()).toEqual([]);
+      });
+    });
+
+    it("refuses a malformed proposal with a peer code, and a record too large as itself, not as a limit", async () => {
+      await withJournal(async (journal) => {
+        await seeded(journal);
+        await expect(
+          journal.append(scopeId, () => ({ type: "scope.opened", at: at(0) }) as unknown as PeerEventDraft),
+        ).rejects.toMatchObject({
+          code: "PEER_INVALID",
+          details: expect.objectContaining({ issues: expect.any(Array) }),
+        });
+        // Within the default maxBodyBytes, but six bytes of JSON per character.
+        const escaped = "\u0001".repeat(16_320);
+        const refusal = await journal.append(scopeId, (s) => admit(s, 1, escaped)).catch((error: unknown) => error);
+        expect(refusal).toMatchObject({ code: "PEER_LIMIT", details: { reason: "record-too-large", scopeId } });
+        expect((refusal as OrreryError).details).not.toHaveProperty("limit");
+        expect((await journal.read(scopeId)).length).toBe(3);
+      });
+    });
+
+    it("hands out a state no caller can change, so later decisions see only the journal", async () => {
+      await withJournal(async (journal) => {
+        await journal.append(scopeId, () => opened());
+        await journal.append(scopeId, () => register(A));
+        const state = await journal.state(scopeId);
+        expect(() => {
+          (state.participants as Record<string, PeerParticipant>)[B] = participant(B);
+        }).toThrow(TypeError);
+        expect(() => {
+          (state.participants[A] as { label: string }).label = "changed";
+        }).toThrow(TypeError);
+        const { state: after, event } = await journal.append(scopeId, () => register(B));
+        expect(event?.seq).toBe(2);
+        expect(() => {
+          (after.participants[B] as { groups: string[] }).groups.push("other");
+        }).toThrow(TypeError);
+        const events = await journal.read(scopeId);
+        expect(events).toHaveLength(3);
+        expect(await journal.state(scopeId)).toEqual(replayPeerEvents(events));
+        expect((await journal.state(scopeId)).participants[A]!.label).toBe("p");
+      });
+    });
+
+    if (durable)
+      it("fails every read, not only state, on a log that does not replay or names another scope", async () => {
+        await withJournal(async (journal, again, dir) => {
+          if (!dir) return;
+          await seeded(journal);
+          const file = join(dir, MAILBOX_JOURNAL_DIR, `${mailboxInboxId(scopeId)}.jsonl`);
+          await appendFile(file, `${itemLine(3, register(A))}\n`);
+          await expect(again().read(scopeId)).rejects.toMatchObject({ code: "PEER_INVALID" });
+          await expect(again().state(scopeId)).rejects.toMatchObject({ code: "PEER_INVALID" });
+          // A journal stored under one scope that opened another is not returned as the first.
+          const elsewhere = join(dir, MAILBOX_JOURNAL_DIR, `${mailboxInboxId(other)}.jsonl`);
+          await writeFile(elsewhere, `${itemLine(0, opened(scopeId))}\n`);
+          await expect(again().read(other)).rejects.toMatchObject({ code: "PEER_INVALID" });
+          await expect(again().state(other)).rejects.toMatchObject({ code: "PEER_INVALID" });
+          // A record that is not a journal item fails closed too.
+          await writeFile(
+            elsewhere,
+            `${itemLine(0, opened(other))}\n${JSON.stringify({ type: "inbox.cursor", seq: 1, at: at(9), consumer: "c", after: 0 })}\n`,
+          );
+          await expect(again().state(other)).rejects.toMatchObject({ code: "PEER_INVALID" });
+        });
+      });
+
+    if (durable)
+      it("binds its cache to the log it folded, not only to its length", async () => {
+        await withJournal(async (journal, _again, dir) => {
+          if (!dir) return;
+          await seeded(journal);
+          expect(Object.keys((await journal.state(scopeId)).participants)).toHaveLength(2);
+          // The log is replaced by another, longer one (a restore): the same handle folds it afresh.
+          const file = join(dir, MAILBOX_JOURNAL_DIR, `${mailboxInboxId(scopeId)}.jsonl`);
+          const C = peerParticipantId(scopeId, "step_C");
+          const D = peerParticipantId(scopeId, "step_D");
+          const lines = [opened(), register(C), register(D), register(A)].map((e, i) => itemLine(i, e, `r${i}`));
+          await writeFile(file, `${lines.join("\n")}\n`);
+          expect(Object.keys((await journal.state(scopeId)).participants).sort()).toEqual([A, C, D].sort());
+          expect(await journal.state(scopeId)).toEqual(replayPeerEvents(await journal.read(scopeId)));
+        });
+      });
+
+    if (durable)
+      it("leaves the bytes alone when its guard refuses, even over another writer's unterminated last line", async () => {
+        await withJournal(async (journal, again, dir) => {
+          if (!dir) return;
+          await seeded(journal);
+          const file = join(dir, MAILBOX_JOURNAL_DIR, `${mailboxInboxId(scopeId)}.jsonl`);
+          const C = peerParticipantId(scopeId, "step_C");
+          // A writer crashed after writing its whole event but before the newline.
+          await appendFile(file, itemLine(3, register(C), "crashed"));
+          const before = await readFile(file);
+          await expect(again().append(scopeId, (s) => admit(s, 1), { guard: LOST })).rejects.toMatchObject({
+            code: "LEASE_NOT_FOUND",
+          });
+          expect(await readFile(file)).toEqual(before);
+          expect(await again().read(scopeId)).toHaveLength(3);
+          // The next writer that holds the lease settles it: the complete event is adopted (its
+          // outcome was unknown, not refused) and the new one follows it.
+          const { event } = await again().append(scopeId, (s) => admit(s, 1));
+          expect(event?.seq).toBe(4);
+          expect(Object.keys((await again().state(scopeId)).participants)).toContain(C);
+        });
+      });
+
     if (durable)
       it("ignores a torn last line and fails a read on a log that does not replay", async () => {
         await withJournal(async (journal, again, dir) => {
@@ -234,6 +371,7 @@ export function runMailboxConformance(backend: ConformanceBackend): void {
             `${JSON.stringify({ type: "inbox.item", seq: 4, at: at(9), key: "seq:4", digest: "x", streamSeq: 4, body: { ...register(A), seq: 4 } })}\n`,
           );
           await expect(again().state(scopeId)).rejects.toBeInstanceOf(OrreryError);
+          await expect(again().read(scopeId)).rejects.toBeInstanceOf(OrreryError);
         });
       });
   });
