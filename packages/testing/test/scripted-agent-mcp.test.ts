@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LocalHost, openAcpSession, type AgentSession, type LocalMcpServer } from "@orrery/agents";
+import { renderDeliverablesBlock } from "@orrery/core";
 import { scriptedAgentSpec, type PlaybookInput } from "@orrery/testing";
 
 let root: string;
@@ -75,7 +76,7 @@ const peerTurn = [
 describe("scripted agent: MCP over ACP", () => {
   it("calls the declared server's tools in order, filling placeholders from earlier answers", async () => {
     const calls: { tool: string; args: unknown }[] = [];
-    const session = await open({ mcpOverAcp: true, turnCalls: [peerTurn] }, [peersStub(calls)]);
+    const session = await open({ mcpOverAcp: true, mcpTrace: "full", turnCalls: [peerTurn] }, [peersStub(calls)]);
     await session.prompt("work");
     expect(calls).toEqual([
       { tool: "peers_list", args: {} },
@@ -105,11 +106,18 @@ describe("scripted agent: MCP over ACP", () => {
     await session.prompt("work");
     expect(calls).toEqual([]);
     expect(await logged()).toEqual([
-      { server: "orrery-peers", tool: "peers_list", arguments: {}, error: "not-declared" },
+      {
+        server: "orrery-peers",
+        tool: "peers_list",
+        argumentNames: [],
+        outcome: "error",
+        notDeclared: true,
+        answerBytes: 0,
+      },
     ]);
   });
 
-  it("stops the turn's calls at a failed call that says stopOnError", async () => {
+  it("ends the turn at a failed turn-level call that says stopOnError: no deliverable after it", async () => {
     const calls: { tool: string; args: unknown }[] = [];
     const session = await open(
       {
@@ -118,10 +126,60 @@ describe("scripted agent: MCP over ACP", () => {
       },
       [peersStub(calls)],
     );
-    await session.prompt("work");
+    const out = join(root, "out.md");
+    const turn = await session.prompt(renderDeliverablesBlock([{ kind: "note", path: out, required: true }]));
+    expect(turn.stopReason).toBe("end_turn");
     expect(calls).toEqual([]);
     const log = await logged();
     expect(log).toHaveLength(1);
-    expect(log[0]).toHaveProperty("error");
+    expect(log[0]).toMatchObject({ tool: "no_such_tool", outcome: "error" });
+    await expect(readFile(out, "utf8")).rejects.toThrow();
+  });
+
+  it("keeps argument values and answers out of the ordinary trace, errors included", async () => {
+    const CANARY = "canary-value-not-a-secret-1914";
+    const calls: { tool: string; args: unknown }[] = [];
+    const session = await open(
+      {
+        mcpOverAcp: true,
+        vars: { TOKENISH: CANARY },
+        turnCalls: [
+          [
+            { tool: "peer_send", arguments: { to: ["x"], body: "{var:TOKENISH}" } },
+            { tool: "no_such_tool", arguments: { body: "{var:TOKENISH}" } },
+            { server: "undeclared", tool: "t", arguments: { body: "{var:TOKENISH}" } },
+          ],
+        ],
+      },
+      [peersStub(calls)],
+    );
+    await session.prompt("work");
+    // The value went to the server: it is the call's argument.
+    expect(calls[0]).toEqual({ tool: "peer_send", args: { to: ["x"], body: CANARY } });
+    const raw = await readFile(join(root, "prompts.jsonl"), "utf8");
+    expect(raw).not.toContain(CANARY);
+    expect((await logged()).map((c) => [c["tool"], c["outcome"], c["argumentNames"]])).toEqual([
+      ["peer_send", "ok", ["body", "to"]],
+      ["no_such_tool", "error", ["body"]],
+      ["t", "error", ["body"]],
+    ]);
+  });
+
+  it("fills {var:NAME} only from the playbook's vars, never the process environment", async () => {
+    process.env["ORRERY_TEST_NOT_A_VAR_1914"] = "from-the-environment";
+    try {
+      const calls: { tool: string; args: unknown }[] = [];
+      const session = await open(
+        {
+          mcpOverAcp: true,
+          turnCalls: [[{ tool: "peer_send", arguments: { body: "{var:ORRERY_TEST_NOT_A_VAR_1914} {env:HOME}" } }]],
+        },
+        [peersStub(calls)],
+      );
+      await session.prompt("work");
+      expect(calls[0]?.args).toEqual({ body: "unknown-var:ORRERY_TEST_NOT_A_VAR_1914 {env:HOME}" });
+    } finally {
+      delete process.env["ORRERY_TEST_NOT_A_VAR_1914"];
+    }
   });
 });
