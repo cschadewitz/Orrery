@@ -1,0 +1,5 @@
+- **engine, daemon:** The publishing sweep (#453, #454): lanes whose run ended are published
+  through the outbox and leave `publishing` only when every effect of their batch is settled; a
+  pending or uncertain effect keeps the lane occupied and the next sweep reconciles it. A held or
+  refused push holds the lane with its reason; a branch that moved frees it to start over. The
+  run's evidence is read from its report and candidate artifacts. Not started by the daemon yet.

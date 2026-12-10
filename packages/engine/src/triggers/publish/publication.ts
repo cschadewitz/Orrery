@@ -53,6 +53,8 @@ export interface FeedbackRunEvidence extends FeedbackPublicationEvidence {
   }[];
   /** Display labels of the verify steps, in the order of `verify`. */
   verifyLabels: readonly string[];
+  /** Why there is no candidate, as the run recorded it. */
+  candidateReason?: Extract<FeedbackReasonCode, "no-candidate" | "verify-failed" | "candidate-mismatch">;
 }
 
 export interface FeedbackPublicationSource {
@@ -60,8 +62,11 @@ export interface FeedbackPublicationSource {
   binding(bindingId: string): Promise<FeedbackBinding | undefined>;
   /** The execution profile's digest, recomputed now. */
   profileDigest(binding: FeedbackBinding): Promise<string>;
-  /** What the run recorded; undefined when its report is missing (nothing is then published). */
-  evidence(runId: string): Promise<FeedbackRunEvidence | undefined>;
+  /**
+   * What the run recorded for the batch (`feedbackRunEvidence` over the run's artifacts);
+   * undefined when its report is missing (nothing is then published).
+   */
+  evidence(runId: string, batch: FeedbackBatch): Promise<FeedbackRunEvidence | undefined>;
   /** The pull request as the provider reports it now. */
   pullRequest(repositoryId: number, prNumber: number): Promise<FeedbackPullRequestFacts>;
   /** The reviewers whose events are in the batch, by id, with the login observed for that id. */
@@ -138,7 +143,7 @@ export class FeedbackPublication {
   async publish(end: FeedbackRunEnd): Promise<FeedbackPublicationResult> {
     const { batch, runId } = end;
     if (end.status !== "completed") return { complete: true, reason: "run-interrupted" };
-    const evidence = await this.o.source.evidence(runId);
+    const evidence = await this.o.source.evidence(runId, batch);
     if (!evidence) return { complete: true, reason: "no-candidate" };
     const ids = feedbackEffectIds(batch.batchId);
     const base = { batchId: batch.batchId, runId, lane: batch.lane };
@@ -147,7 +152,7 @@ export class FeedbackPublication {
     let push: PublishResult | undefined;
     let reason: FeedbackReasonCode | undefined;
     const verified = evidence.verify.every((v) => v.exitCode === 0);
-    if (!evidence.candidate) reason = verified ? "no-candidate" : "verify-failed";
+    if (!evidence.candidate) reason = verified ? (evidence.candidateReason ?? "no-candidate") : "verify-failed";
     else {
       const binding = await this.o.source.binding(batch.bindingId);
       const pr = await this.o.source.pullRequest(batch.lane.repositoryId, batch.lane.prNumber);

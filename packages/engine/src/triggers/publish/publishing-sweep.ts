@@ -1,0 +1,107 @@
+/**
+ * The publishing sweep (#453, #454; incubating flag `feedback-triggers`, #1852; design 9.5): walks
+ * the lanes in `publishing` (the recovery sweep moved them there when their run ended), publishes
+ * each batch's effects through `FeedbackPublication`, and frees the lane only when every effect
+ * the batch needs has a settled outcome.
+ *
+ * - **Bounded.** At most `limit` lanes per sweep, the longest-unchanged first.
+ * - **Occupied until settled.** A pending or uncertain effect leaves the lane in `publishing`, as
+ *   it is; the next sweep publishes again, which reconciles by reading, never by sending twice.
+ *   No timeout frees it. The effect's own state (and its reason) is in the outbox.
+ * - **How a batch ends.** Settled, the lane drops its batch and keeps its pending events:
+ *   - pushed, nothing to push, or a run that did not complete: free (`idle`, or `accumulating`
+ *     when events are waiting);
+ *   - a push refused by the remote because the branch moved (`head-moved`): free as well, so the
+ *     next batch seals against the new head;
+ *   - a push held by a gate or refused for any other reason: `held` with that reason, which the
+ *     batcher does not lift by itself unless it is one it checks again (the pull request reasons).
+ * - **Nothing guessed.** A run whose end cannot be read, a lane without its batch or intent, a run
+ *   id that was never recorded, or a read that failed: the lane stays as it is.
+ *
+ * Every lane write is a compare-and-swap under the writer's fence; a lane another writer moved is
+ * skipped for this sweep.
+ */
+import { OrreryError, type Clock, type FeedbackDispatchIntent, type FeedbackLane } from "@orrery/core";
+import type { FeedbackLaneStore, FeedbackLaneWriter } from "@orrery/store";
+import { FEEDBACK_RECOVERY_LIMIT } from "../recovery.js";
+import type { FeedbackPublication, FeedbackPublicationResult, FeedbackRunEnd } from "./publication.js";
+
+/** How a run ended, as publication needs it; `unknown` when it cannot be read now. */
+export type FeedbackRunEndState = FeedbackRunEnd["status"] | "unknown";
+
+export interface FeedbackPublishingDeps {
+  lanes: FeedbackLaneStore;
+  clock: Clock;
+  writer: FeedbackLaneWriter;
+  publication: Pick<FeedbackPublication, "publish">;
+  /** How the batch's run (`intent.receipt.runId`) ended. */
+  runEnd(intent: FeedbackDispatchIntent): Promise<FeedbackRunEndState>;
+  /** Lanes per sweep (default `FEEDBACK_RECOVERY_LIMIT`). */
+  limit?: number;
+}
+
+export type FeedbackPublishingOutcome =
+  | { key: FeedbackLane["key"]; kind: "ended" | "unchanged" | "skipped" }
+  /** Effects not yet settled: the lane stays in `publishing`. */
+  | { key: FeedbackLane["key"]; kind: "pending"; result: FeedbackPublicationResult }
+  | { key: FeedbackLane["key"]; kind: "held"; result: FeedbackPublicationResult }
+  /** Publishing failed before an outcome (a read that threw): the lane stays, the next sweep retries. */
+  | { key: FeedbackLane["key"]; kind: "error"; error: unknown };
+
+const isStale = (error: unknown) => error instanceof OrreryError && error.code === "REVISION_STALE";
+
+/** The lane's state once its batch's publication settled: the hold reason, or none (free). */
+export function feedbackPublicationHold(result: FeedbackPublicationResult) {
+  const push = result.push;
+  if (!push || push.state === "success") return undefined;
+  if (push.state === "failed" && push.outcome?.reason === "head-moved") return undefined;
+  return push.outcome?.reason ?? result.reason ?? "provider-refused";
+}
+
+export class FeedbackPublishingSweep {
+  constructor(private readonly deps: FeedbackPublishingDeps) {}
+
+  /** One bounded sweep. */
+  async sweep(): Promise<FeedbackPublishingOutcome[]> {
+    const limit = this.deps.limit ?? FEEDBACK_RECOVERY_LIMIT;
+    const lanes = (await this.deps.lanes.list())
+      .filter((lane) => lane.state === "publishing" && lane.activeBatchId !== undefined)
+      .sort((a, b) => a.updatedAt.localeCompare(b.updatedAt))
+      .slice(0, limit);
+    const outcomes: FeedbackPublishingOutcome[] = [];
+    for (const lane of lanes) {
+      try {
+        outcomes.push(await this.publish(lane));
+      } catch (error) {
+        // One lane's failure does not stop the others; its own state is left as it was.
+        outcomes.push(isStale(error) ? { key: lane.key, kind: "skipped" } : { key: lane.key, kind: "error", error });
+      }
+    }
+    return outcomes;
+  }
+
+  private async publish(lane: FeedbackLane): Promise<FeedbackPublishingOutcome> {
+    const { key } = lane;
+    const batchId = lane.activeBatchId!;
+    const [intent, batch] = await Promise.all([this.deps.lanes.getIntent(batchId), this.deps.lanes.getBatch(batchId)]);
+    const runId = intent?.receipt?.runId;
+    if (!intent || !batch || !runId) return { key, kind: "unchanged" };
+    const status = await this.deps.runEnd(intent);
+    if (status === "unknown") return { key, kind: "unchanged" };
+    const result = await this.deps.publication.publish({ batch, runId, status });
+    if (!result.complete) return { key, kind: "pending", result };
+
+    const { activeBatchId: _batch, reason: _reason, ...rest } = lane;
+    const at = this.deps.clock.isoNow();
+    const hold = feedbackPublicationHold(result);
+    const next: FeedbackLane = hold
+      ? { ...rest, state: "held", reason: hold, updatedAt: at }
+      : { ...rest, state: rest.pending.length ? "accumulating" : "idle", updatedAt: at };
+    await this.deps.lanes.write(
+      { ...next, generation: lane.generation + 1, fence: this.deps.writer.fence },
+      lane.generation,
+      this.deps.writer,
+    );
+    return hold ? { key, kind: "held", result } : { key, kind: "ended" };
+  }
+}
