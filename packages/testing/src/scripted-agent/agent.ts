@@ -7,6 +7,12 @@
  *     deliverables not yet written at that point are skipped).
  * It keeps a small state file so per-kind counters survive across processes
  * (Orrery opens a fresh process per step by default).
+ *
+ * It speaks the SDK's unstable surface, which `session/new` needs to declare servers over ACP
+ * (`{ type: "acp" }`), whether or not the playbook asks for MCP over ACP. The tradeoff: the many
+ * e2e tests that use this agent no longer prove Orrery sends only stable shapes to an agent that
+ * did not negotiate MCP over ACP. `acp-stable-boundary.test.ts` and the "no capability, no
+ * server" case in `scripted-agent-mcp.test.ts` keep that boundary covered.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -55,12 +61,16 @@ interface SessionState {
   configOptions: SessionConfigOption[];
   /** Wakes the sleeping turn so cancellation is honoured promptly. */
   wake?: () => void;
+  /** Aborted by `session/cancel`: ends this turn's in-flight MCP call (`$/cancel_request`). */
+  abort?: AbortController;
   /** The servers Orrery declared over ACP (`{ type: "acp" }`), by name. */
   acpServers: Map<string, string>;
   /** What the last `peers_list` answered: label to id. */
   peers: Map<string, string>;
   /** The message ids the last `inbox_read` answered. */
   received: string[];
+  /** The last `inbox_read` answer's receipt, for `inbox_ack`. */
+  receipt?: string;
 }
 
 /** Sleep that returns early when the session is cancelled. */
@@ -132,6 +142,7 @@ export class ScriptedAgent {
         if (!session) return;
         session.cancelled = true;
         session.wake?.();
+        session.abort?.abort();
       })
       .onNotification(acp.methods.agent.mcp.message, this.mcp.handleNotification)
       .onRequest(acp.methods.agent.session.prompt, (ctx) => this.prompt(ctx));
@@ -140,7 +151,8 @@ export class ScriptedAgent {
   /**
    * Makes `calls` in order over MCP over ACP, logging each with what came back. A call to a
    * server Orrery did not declare is logged as `{ error: "not-declared" }` and sends nothing.
-   * Returns false when a call that says `stopOnError` failed.
+   * Returns false when a call that says `stopOnError` failed, or when the turn was cancelled
+   * (which also aborts the call in flight).
    */
   private async mcpCalls(
     ctx: acp.AgentRequestContext<acp.PromptRequest>,
@@ -151,15 +163,19 @@ export class ScriptedAgent {
     for (const call of calls) {
       if (session.cancelled) return false;
       const serverId = session.acpServers.get(call.server);
-      const args = resolveArgs(call.arguments, session, this.opts.playbook.vars) as Record<string, unknown>;
+      const unresolved: string[] = [];
+      const args = resolveArgs(call.arguments, session, this.opts.playbook.vars, unresolved) as Record<string, unknown>;
       let outcome: McpCallOutcome;
       if (!serverId) outcome = { error: "not-declared" };
       else {
         try {
-          const answer = await this.mcp.request(ctx.client, serverId, "tools/call", {
-            name: call.tool,
-            arguments: args,
-          });
+          const answer = await this.mcp.request(
+            ctx.client,
+            serverId,
+            "tools/call",
+            { name: call.tool, arguments: args },
+            session.abort ? { signal: session.abort.signal } : undefined,
+          );
           outcome = "error" in answer ? { error: answer.error } : toolOutcome(answer.result);
         } catch (error) {
           outcome = { error: describe(error) };
@@ -171,12 +187,17 @@ export class ScriptedAgent {
         await appendJsonl(this.opts.promptLog, {
           sessionId,
           turn: session.turns,
-          mcpCall:
-            this.opts.playbook.mcpTrace === "full"
+          mcpCall: {
+            ...(this.opts.playbook.mcpTrace === "full"
               ? { server: call.server, tool: call.tool, arguments: args, ...outcome }
-              : traceMetadata(call, args, outcome),
+              : traceMetadata(call, args, outcome)),
+            // Placeholders that found nothing (`peer:<label>`, `var:NAME`): a fixture error to
+            // fix, not a value worth hiding. Logged in both modes.
+            ...(unresolved.length ? { unresolved } : {}),
+          },
         });
       }
+      if (session.cancelled) return false;
       const failed = "error" in outcome || outcome.isError === true;
       if (failed && call.stopOnError) return false;
     }
@@ -238,6 +259,7 @@ export class ScriptedAgent {
     if (!session) throw acp.RequestError.invalidParams({ sessionId, reason: "unknown session" });
     session.turns++;
     session.cancelled = false;
+    session.abort = new AbortController();
     const text = prompt.map((b) => (b.type === "text" ? b.text : `[${b.type}]`)).join("\n");
     if (this.opts.promptLog) {
       await mkdir(dirname(this.opts.promptLog), { recursive: true });
@@ -265,6 +287,10 @@ export class ScriptedAgent {
     const turnCalls = this.opts.playbook.turnCalls[session.turns - 1];
     // A failed `stopOnError` call ends the turn here: no deliverable is written after it.
     if (turnCalls?.length && !(await this.mcpCalls(ctx, sessionId, session, turnCalls))) {
+      if (session.cancelled) {
+        await say("Turn cancelled by the client during a tool call.\n");
+        return { stopReason: "cancelled" };
+      }
       await say("A turn-level tool call failed; stopping this turn.\n");
       return { stopReason: "end_turn" };
     }
@@ -298,6 +324,7 @@ export class ScriptedAgent {
           }
         }
         await sleep(entry.delayMs ?? delay, session);
+        const callsOk = entry.mcpCalls?.length ? await this.mcpCalls(ctx, sessionId, session, entry.mcpCalls) : true;
         if (session.cancelled) {
           // Leave the counter alone: the entry was never consumed, so a follow-up turn replays it.
           await say(`Turn cancelled by the client before writing ${d.kind}.\n`);
@@ -305,7 +332,7 @@ export class ScriptedAgent {
           break;
         }
         state.counts[d.kind] = n;
-        if (entry.mcpCalls?.length && !(await this.mcpCalls(ctx, sessionId, session, entry.mcpCalls))) {
+        if (!callsOk) {
           await say(`A tool call for ${d.kind} failed; not writing it.\n`);
           continue;
         }
@@ -421,28 +448,51 @@ function remember(tool: string, outcome: McpCallOutcome, session: SessionState):
     for (const p of json["peers"] as { id?: unknown; label?: unknown }[])
       if (typeof p.id === "string" && typeof p.label === "string") session.peers.set(p.label, p.id);
   }
-  if (tool === "inbox_read" && Array.isArray(json?.["messages"]))
+  if (tool === "inbox_read" && Array.isArray(json?.["messages"])) {
     session.received = (json["messages"] as { message_id?: unknown }[])
       .map((m) => m.message_id)
       .filter((id): id is string => typeof id === "string");
+    const receipt = json["receipt"];
+    if (typeof receipt === "string") session.receipt = receipt;
+    else delete session.receipt;
+  }
 }
 
-/** The call's arguments with `{peer:<label>}`, `"{received}"` and `{var:NAME}` filled in. */
-function resolveArgs(value: unknown, session: SessionState, vars: Readonly<Record<string, string>>): unknown {
+/**
+ * The call's arguments with `{peer:<label>}`, `"{received}"`, `"{receipt}"` and `{var:NAME}` filled in. A
+ * placeholder that finds nothing becomes `unknown-peer:<label>` / `unknown-var:NAME` (sent as is,
+ * so the call stays deterministic) and is added to `unresolved` for the log.
+ */
+function resolveArgs(
+  value: unknown,
+  session: SessionState,
+  vars: Readonly<Record<string, string>>,
+  unresolved: string[],
+): unknown {
   if (typeof value === "string") {
     if (value === "{received}") return [...session.received];
+    if (value === "{receipt}") {
+      if (session.receipt === undefined) unresolved.push("receipt");
+      return session.receipt ?? "unknown-receipt";
+    }
     return value
-      .replace(/\{peer:([^}]+)\}/g, (_, label: string) => session.peers.get(label) ?? `unknown-peer:${label}`)
-      .replace(/\{var:([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) =>
-        Object.hasOwn(vars, name) ? vars[name]! : `unknown-var:${name}`,
-      );
+      .replace(/\{peer:([^}]+)\}/g, (_, label: string) => {
+        const id = session.peers.get(label);
+        if (id === undefined) unresolved.push(`peer:${label}`);
+        return id ?? `unknown-peer:${label}`;
+      })
+      .replace(/\{var:([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) => {
+        if (Object.hasOwn(vars, name)) return vars[name]!;
+        unresolved.push(`var:${name}`);
+        return `unknown-var:${name}`;
+      });
   }
   if (Array.isArray(value))
     return value.flatMap((item) =>
-      item === "{received}" ? [...session.received] : [resolveArgs(item, session, vars)],
+      item === "{received}" ? [...session.received] : [resolveArgs(item, session, vars, unresolved)],
     );
   if (value && typeof value === "object")
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolveArgs(v, session, vars)]));
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolveArgs(v, session, vars, unresolved)]));
   return value;
 }
 
