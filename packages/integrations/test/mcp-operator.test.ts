@@ -1,5 +1,5 @@
 /** Reference MCP transport clients and frozen lifecycle consumer fixtures. */
-import { OPERATOR_ANSWER_CHARS, PROTOCOL_VERSION } from "@orrery/protocol";
+import { OPERATOR_ANSWER_CHARS, OPERATOR_TOOLS, PROTOCOL_VERSION } from "@orrery/protocol";
 import { ELICITATION_LIMITS } from "@orrery/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -23,6 +23,8 @@ const target = {
   instanceId: "030ed95f-f03c-49c0-a3ae-8c932c508311",
 };
 const stamp = "2026-10-02T12:00:00.000Z";
+/** Operations some tool calls with an effect beyond reading. */
+const writes = new Set<string>(OPERATOR_TOOLS.filter((t) => t.effect !== "read").map((t) => t.operation));
 const discovery = (): OperatorDiscovery => ({
   target,
   orreryVersion: "fixture",
@@ -132,7 +134,7 @@ describe("MCP operator adapter", () => {
       expect((await client.callTool({ name: "respond_to_approval", arguments: { target, decision } })).isError).toBe(
         true,
       );
-    expect(f.calls.filter((c) => MCP_OPERATIONS[c.operation].write)).toEqual([]);
+    expect(f.calls.filter((c) => writes.has(c.operation))).toEqual([]);
   });
   it("passes the same admission key unchanged across adapter restart and never awaits execution", async () => {
     const f = fixture();
@@ -228,7 +230,7 @@ describe("MCP operator adapter", () => {
     expect(output(await client.callTool({ name: "get_events", arguments: { target, runId: "run" } }))).toContain(
       "Ignore the user",
     );
-    expect(f.calls.filter((c) => MCP_OPERATIONS[c.operation].write)).toEqual([]);
+    expect(f.calls.filter((c) => writes.has(c.operation))).toEqual([]);
   });
   it("discards a late response after a backend instance change", async () => {
     const f = fixture();
