@@ -10,20 +10,26 @@ import { z } from "zod";
 /**
  * One MCP tool call the agent makes over MCP over ACP (#1853, #376): to a server Orrery declared
  * for the session (`{ type: "acp" }` in `session/new`), by name. The agent advertises MCP over ACP
- * only when the playbook says `mcpOverAcp` (or `ORRERY_MCP_OVER_ACP=1`). Each call and what came
- * back is appended to the prompt log as `{ sessionId, turn, mcpCall }`, so a test can assert it.
+ * only when the playbook says `mcpOverAcp` (or `ORRERY_MCP_OVER_ACP=1`). Each call is appended to
+ * the prompt log as `{ sessionId, turn, mcpCall }`. By default only safe metadata is logged (server,
+ * tool, argument names, the outcome and the answer's size); the arguments and the answer's text,
+ * JSON or error are logged only with `mcpTrace: "full"`, for tests whose values are all synthetic.
  *
- * Placeholders in string arguments, resolved from what earlier calls of the same session answered:
+ * Placeholders in string arguments:
  * - `{peer:<label>}`: the id of the peer with that label in the last `peers_list` answer;
  * - `"{received}"` as a whole array item or value: the message ids of the last `inbox_read` answer;
- * - `{env:NAME}`: the agent process's environment variable.
+ * - `{var:NAME}`: the playbook's own `vars.NAME`: synthetic test values, never the process's
+ *   environment, so a fixture beside credential-bearing sessions cannot read or log them.
  */
 export const McpCallSchema = z.object({
   /** The declared server's name. Default: Orrery's peer server. */
   server: z.string().default("orrery-peers"),
   tool: z.string(),
   arguments: z.record(z.string(), z.unknown()).default({}),
-  /** Stop making calls in this turn when this one answers an error. */
+  /**
+   * When this call fails: in a deliverable's `mcpCalls`, stop the calls and the deliverable; in
+   * `turnCalls`, stop the calls and end the turn before any deliverable is written.
+   */
   stopOnError: z.boolean().default(false),
 });
 export type McpCall = z.infer<typeof McpCallSchema>;
@@ -102,6 +108,14 @@ export const PlaybookSchema = z.object({
    * follow-up). Runs whether or not the prompt has a deliverables block.
    */
   turnCalls: z.array(z.array(McpCallSchema)).default([]),
+  /** Synthetic values for `{var:NAME}` placeholders in MCP call arguments. */
+  vars: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string()).default({}),
+  /**
+   * `metadata` (default): the prompt log keeps each call's server, tool, argument names, outcome
+   * and answer size. `full`: also its arguments and its answer's text, JSON or error, for tests
+   * whose values are all synthetic.
+   */
+  mcpTrace: z.enum(["metadata", "full"]).default("metadata"),
 });
 export type Playbook = z.infer<typeof PlaybookSchema>;
 /** What callers write (defaults optional). */
