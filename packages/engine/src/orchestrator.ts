@@ -4665,7 +4665,7 @@ export class Orchestrator {
     if (node.type !== "agent" || !node.collaboration) return undefined;
     const generation = this.contextGenerations.get(rc);
     const resolved = resolveNodeCollaboration(
-      generation ? generation.snapshot.config.collaboration : this.peers.options.collaboration,
+      generation ? generation.snapshot.config.collaboration : this.peers.options.collaboration?.(),
       node.collaboration,
     );
     if (!resolved.ok)
@@ -4695,6 +4695,29 @@ export class Orchestrator {
     });
     this.peerSteps.set(step.id, { runId: rc.id, participant });
     return participant;
+  }
+
+  /**
+   * The peer service's write fence for `runId` (#373): called under the mailbox journal's lock
+   * before a participant's event is written. A run this process drives and whose lease it lost
+   * may not write for its participants. A run this process does not drive is not refused here
+   * (recovery closes the participants of finished runs); its live sessions are elsewhere.
+   */
+  peerWriteFence(runId: string): void {
+    const rc = this.live.get(runId);
+    if (rc?.leaseLost) throw new OrreryError("RUN_LEASED", `ownership of run ${runId} was lost`, { runId });
+  }
+
+  /** A run's status for peer recovery (#375): finished, cancelled, missing, or to be driven again. */
+  async peerRunStatus(runId: string): Promise<"live" | "ended" | "cancelled" | "missing"> {
+    try {
+      const summary = await this.getSummary(runId);
+      if (summary.status === "cancelled") return "cancelled";
+      return isTerminalStatus(summary.status) ? "ended" : "live";
+    } catch (error) {
+      if (error instanceof OrreryError && error.code === "RUN_NOT_FOUND") return "missing";
+      throw error;
+    }
   }
 
   /** Let a step's participant go (#373): the step completed or failed for good. */

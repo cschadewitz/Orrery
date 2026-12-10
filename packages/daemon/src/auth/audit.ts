@@ -23,7 +23,11 @@ export type AuditEvent =
   | "connection.closed"
   | "secret.use"
   | "capability.use"
-  | "judge.disclosure";
+  | "judge.disclosure"
+  /** A peer participant operation refused by the run owner's live grant (#373). */
+  | "peer.use"
+  /** A peer mailbox fact: a message admitted, refused or cancelled, a participant revoked (#375). */
+  | "peer.mailbox";
 
 export interface AuditActor {
   principal: string;

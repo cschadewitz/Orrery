@@ -736,6 +736,26 @@ export class JournalPeerService implements PeerService {
     });
   }
 
+  /**
+   * The owner's `peers.use` was revoked (a credential revoked or narrowed): close every open
+   * participant of every scope that runs under `principalId`. Returns how many it closed.
+   */
+  async revokeOwner(principalId: string): Promise<number> {
+    let closed = 0;
+    for (const scopeId of await this.options.journal.list()) {
+      const state = await this.options.journal.state(scopeId);
+      for (const participant of Object.values(state.participants))
+        if (participant.state === "registered" && participant.ownerPrincipalId === principalId)
+          if (await this.revokeParticipant(scopeId, participant)) closed++;
+    }
+    return closed;
+  }
+
+  /** Wake the scope's waiters to look again (a backoff ended): nothing is written. */
+  nudge(scopeId: string): void {
+    for (const waiter of [...this.waiters]) if (waiter.scopeId === scopeId) waiter.wake();
+  }
+
   onChange(listener: (change: PeerChange) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
@@ -852,14 +872,55 @@ export class JournalPeerService implements PeerService {
     const state = await this.options.journal.state(caller.scopeId);
     if (!state.scope) notFound();
     const participant = this.check(state, caller);
-    await this.authorize({
-      operation,
-      scopeId: caller.scopeId,
-      rootRunId: state.scope!.kind === "run" ? state.scope!.rootRunId : "",
-      ownerPrincipalId: participant.ownerPrincipalId,
-      participantId: participant.participantId,
-    });
+    try {
+      await this.authorize({
+        operation,
+        scopeId: caller.scopeId,
+        rootRunId: state.scope!.kind === "run" ? state.scope!.rootRunId : "",
+        ownerPrincipalId: participant.ownerPrincipalId,
+        participantId: participant.participantId,
+      });
+    } catch (error) {
+      // The owner may no longer collaborate: the participant goes, and its queue with it, rather
+      // than waiting for the step to end while every call is refused.
+      await this.revokeParticipant(caller.scopeId, participant).catch(() => undefined);
+      throw error;
+    }
     return { state, participant };
+  }
+
+  /** Close `participant` as revoked, once, and say so in the audit. */
+  private async revokeParticipant(scopeId: string, participant: PeerParticipant): Promise<boolean> {
+    const { event } = await this.append(
+      scopeId,
+      (state) => {
+        const now = state.participants[participant.participantId];
+        if (!now || now.state === "closed") return undefined;
+        return {
+          type: "participant.closed",
+          at: this.iso(),
+          participantId: participant.participantId,
+          reason: "revoked",
+        };
+      },
+      participant,
+      { wakeAll: true },
+    );
+    if (!event) return false;
+    this.audit({
+      action: "revoked",
+      scopeId,
+      participantId: participant.participantId,
+      principalId: participant.ownerPrincipalId,
+      reason: "peers.use no longer granted",
+    });
+    this.options.onLifecycle?.({
+      kind: "closed",
+      scopeId,
+      participantId: participant.participantId,
+      generation: participant.generation,
+    });
+    return true;
   }
 
   /** The message ids `participant`'s current generation holds under `claimId`. */
