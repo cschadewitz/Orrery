@@ -502,8 +502,9 @@ export interface OrreryBridge {
     list: (
       params?: Partial<import("@orrery/protocol").CoordinatorThreadsListParams>,
     ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorThreadsListResult>>;
+    /** One bounded page; `limit` defaults to the daemon's. Read on with `cursor: nextCursor`. */
     get: (
-      params: import("@orrery/protocol").CoordinatorThreadsGetParams,
+      params: Omit<import("@orrery/protocol").CoordinatorThreadsGetParams, "limit"> & { limit?: number },
     ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorThreadResult>>;
     open: (
       params?: import("@orrery/protocol").CoordinatorThreadsOpenParams,

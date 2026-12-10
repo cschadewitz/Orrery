@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   COORDINATOR_THREAD_NOT_FOUND,
+  COORDINATOR_THREAD_PAGE_MAX,
   type CoordinatorThreadSummaryView,
   type CoordinatorThreadView,
   type ProtocolError,
@@ -25,12 +26,14 @@ import { useNotifications } from "../notifications-context.js";
 import {
   coordinatorSupport,
   foldUpdate,
+  mergeThreadPage,
   sendReason,
   streamSettled,
   unavailableReason,
   type CoordinatorSupport,
   type HostFacts,
   type LiveTurn,
+  THREAD_PAGES_PER_READ,
 } from "./coordinator-model.js";
 
 /** How many threads the panel lists: the most recently updated, as the daemon orders them. */
@@ -168,23 +171,53 @@ export function useCoordinator(
     };
   }, [readable, bridge, scope, listAttempt]);
 
+  /* The thread on screen, read in bounded pages (protocol "Paging a thread"): from the beginning
+     when it is chosen, then on from the last complete page's cursor each time it changes, folded
+     into what is held. A read that runs past `THREAD_PAGES_PER_READ` pages shows what it has and
+     the next change reads on from there. */
+  const held = useRef<{ scope: string; id: string; thread: CoordinatorThreadView; cursor: string } | undefined>(
+    undefined,
+  );
   useEffect(() => {
     if (!readable || selected === undefined) return;
     let live = true;
-    void bridge.get({ threadId: selected }).then((answer) => {
-      if (!live || current.current !== scope || selectedRef.current !== selected) return;
-      const state: ThreadState = answer.ok
-        ? { phase: "ready", thread: answer.result.thread }
-        : notFound(answer.error)
-          ? { phase: "missing", threadId: selected }
-          : { phase: "error", message: say(answer.error) };
-      setThreadOf({ scope, id: selected, state });
+    const fresh = () => live && current.current === scope && selectedRef.current === selected;
+    void (async () => {
+      const prior = held.current?.scope === scope && held.current.id === selected ? held.current : undefined;
+      let thread = prior?.thread;
+      let cursor = prior?.cursor;
+      for (let pages = 0; pages < THREAD_PAGES_PER_READ; pages++) {
+        const answer = await bridge.get({
+          threadId: selected,
+          limit: COORDINATOR_THREAD_PAGE_MAX,
+          ...(cursor !== undefined ? { cursor } : {}),
+        });
+        if (!fresh()) return;
+        if (!answer.ok) {
+          // A thread already on screen stays there; a failed first read says why.
+          if (thread === undefined)
+            setThreadOf({
+              scope,
+              id: selected,
+              state: notFound(answer.error)
+                ? { phase: "missing", threadId: selected }
+                : { phase: "error", message: say(answer.error) },
+            });
+          return;
+        }
+        thread = mergeThreadPage(thread, answer.result.thread);
+        cursor = answer.result.nextCursor;
+        if (answer.result.complete) break;
+      }
+      if (thread === undefined || cursor === undefined) return;
+      held.current = { scope, id: selected, thread, cursor };
+      const shown = thread;
+      setThreadOf({ scope, id: selected, state: { phase: "ready", thread: shown } });
       // The journal has what was streamed: the stream goes.
-      if (state.phase === "ready")
-        setLiveOf((prior) =>
-          prior !== undefined && prior.scope === scope && !streamSettled(state.thread, prior.live) ? prior : undefined,
-        );
-    });
+      setLiveOf((was) =>
+        was !== undefined && was.scope === scope && !streamSettled(shown, was.live) ? was : undefined,
+      );
+    })();
     return () => {
       live = false;
     };
@@ -253,16 +286,22 @@ export function useCoordinator(
     [bridge],
   );
 
+  /* Stop names the turn it was offered for: a turn that ended meanwhile, or another that started
+     since, is never the one stopped (protocol 2.83's `cancelTurn`). */
   const cancel = useCallback(() => {
     const threadId = selectedRef.current;
-    if (!bridge || threadId === undefined) return;
+    const turnId = held.current?.id === threadId ? held.current?.thread.runningTurn : undefined;
+    if (!bridge || threadId === undefined || turnId === undefined) return;
     const started = current.current;
-    void bridge.cancelTurn({ threadId }).then((answer) => {
+    void bridge.cancelTurn({ threadId, turnId }).then((answer) => {
       if (current.current !== started) return;
       setReportOf({
         scope: started,
         report: answer.ok
-          ? { message: answer.result.cancelled ? "Stopped." : "Nothing was running.", failed: false }
+          ? {
+              message: answer.result.cancelled ? "Stopped." : "That turn had already ended; nothing was stopped.",
+              failed: false,
+            }
           : { message: `Not stopped: ${answer.error.message}.`, failed: true },
       });
       setThreadAttempt((n) => n + 1);

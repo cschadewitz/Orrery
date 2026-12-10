@@ -492,7 +492,7 @@ export class DaemonClient {
   coordinatorThreadsList(params: Partial<CoordinatorThreadsListParams> = {}) {
     return this.call(COORDINATOR_THREADS_LIST_METHOD, params, CoordinatorThreadsListResultSchema);
   }
-  coordinatorThreadsGet(params: CoordinatorThreadsGetParams) {
+  coordinatorThreadsGet(params: Omit<CoordinatorThreadsGetParams, "limit"> & { limit?: number }) {
     return this.call(COORDINATOR_THREADS_GET_METHOD, params, CoordinatorThreadResultSchema);
   }
   coordinatorThreadsOpen(params: CoordinatorThreadsOpenParams = {}) {

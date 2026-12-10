@@ -66,6 +66,38 @@ export function threadName(thread: Pick<CoordinatorThreadSummaryView, "title">):
   return thread.title ?? "Untitled thread";
 }
 
+/* ------------------------------------------------------------------ paging a thread */
+
+/** The most pages one read follows before it shows what it holds: the next change reads on. */
+export const THREAD_PAGES_PER_READ = 20;
+
+/**
+ * Fold one page of `coordinator.threads.get` into the thread held so far (protocol "Paging a
+ * thread"): the summary is the page's, messages are kept once each by `seq`, and turns, tool calls
+ * and actions are upserted by id, because one that changes again comes again with its new state.
+ * Each collection stays in journal order.
+ */
+export function mergeThreadPage(
+  held: CoordinatorThreadView | undefined,
+  page: CoordinatorThreadView,
+): CoordinatorThreadView {
+  if (held === undefined || held.id !== page.id) return page;
+  const bySeq = new Map(held.messages.map((m) => [m.seq, m]));
+  for (const message of page.messages) bySeq.set(message.seq, message);
+  const upsert = <T extends { id: string; changedSeq: number }>(before: readonly T[], after: readonly T[]): T[] => {
+    const byId = new Map(before.map((item) => [item.id, item]));
+    for (const item of after) byId.set(item.id, item);
+    return [...byId.values()];
+  };
+  return {
+    ...page,
+    messages: [...bySeq.values()].sort((a, b) => a.seq - b.seq),
+    turns: upsert(held.turns, page.turns).sort((a, b) => a.startedAt.localeCompare(b.startedAt)),
+    toolCalls: upsert(held.toolCalls, page.toolCalls).sort((a, b) => a.calledAt.localeCompare(b.calledAt)),
+    actions: upsert(held.actions, page.actions).sort((a, b) => a.proposedAt.localeCompare(b.proposedAt)),
+  };
+}
+
 /* ------------------------------------------------------------------ streamed output */
 
 /** A running turn's output as `coordinator.update` streamed it, before the journal has it. */

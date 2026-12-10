@@ -61,8 +61,8 @@ it("sends each coordinator method on its own channel, with the params unchanged"
   expect(last()).toEqual(["orrery:coordinator.threads.close", { threadId: THREAD }]);
   await coordinator.send({ threadId: THREAD, text: "hi" });
   expect(last()).toEqual(["orrery:coordinator.send", { threadId: THREAD, text: "hi" }]);
-  await coordinator.cancelTurn({ threadId: THREAD });
-  expect(last()).toEqual(["orrery:coordinator.cancelTurn", { threadId: THREAD }]);
+  await coordinator.cancelTurn({ threadId: THREAD, turnId: "turn_1" });
+  expect(last()).toEqual(["orrery:coordinator.cancelTurn", { threadId: THREAD, turnId: "turn_1" }]);
 });
 
 it("the main process handles every channel the preload sends", () => {
@@ -96,11 +96,22 @@ it("DaemonClient sends each method as given and parses the answer", async () => 
   };
   const answers: Record<string, unknown> = {
     [COORDINATOR_THREADS_LIST_METHOD]: { threads: [], total: 0, asOf: AT },
-    [COORDINATOR_THREADS_GET_METHOD]: { thread: view, asOf: AT },
-    [COORDINATOR_THREADS_OPEN_METHOD]: { thread: view, asOf: AT },
-    [COORDINATOR_THREADS_CLOSE_METHOD]: { thread: { ...view, status: "closed" }, asOf: AT },
+    [COORDINATOR_THREADS_GET_METHOD]: { thread: view, nextCursor: "0", complete: true, asOf: AT },
+    [COORDINATOR_THREADS_OPEN_METHOD]: { thread: view, nextCursor: "0", complete: true, asOf: AT },
+    [COORDINATOR_THREADS_CLOSE_METHOD]: {
+      thread: { ...view, status: "closed" },
+      nextCursor: "0",
+      complete: true,
+      asOf: AT,
+    },
     [COORDINATOR_SEND_METHOD]: { threadId: THREAD, seq: 1, asOf: AT },
-    [COORDINATOR_CANCEL_TURN_METHOD]: { threadId: THREAD, cancelled: false, asOf: AT },
+    [COORDINATOR_CANCEL_TURN_METHOD]: {
+      threadId: THREAD,
+      turnId: "turn_1",
+      cancelled: false,
+      reason: "ended",
+      asOf: AT,
+    },
   };
   const seen: { method: string; params: unknown }[] = [];
   vi.spyOn(client, "call").mockImplementation(
@@ -114,7 +125,7 @@ it("DaemonClient sends each method as given and parses the answer", async () => 
   await client.coordinatorThreadsOpen({});
   await client.coordinatorThreadsClose({ threadId: THREAD });
   expect((await client.coordinatorSend({ threadId: THREAD, text: "hi" })).seq).toBe(1);
-  expect((await client.coordinatorCancelTurn({ threadId: THREAD })).cancelled).toBe(false);
+  expect((await client.coordinatorCancelTurn({ threadId: THREAD, turnId: "turn_1" })).reason).toBe("ended");
   expect(seen.map((s) => s.method)).toEqual([
     COORDINATOR_THREADS_LIST_METHOD,
     COORDINATOR_THREADS_GET_METHOD,

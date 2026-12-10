@@ -8,6 +8,7 @@ import {
   coordinatorSupport,
   foldUpdate,
   hostName,
+  mergeThreadPage,
   sendReason,
   streamSettled,
   toolRefs,
@@ -75,7 +76,9 @@ describe("the conversation", () => {
         { seq: 1, at: AT, role: "user", text: "why" },
         { seq: 5, at: "2026-12-10T09:00:09.000Z", role: "agent", text: "because", turnId: "turn_1" },
       ],
-      toolCalls: [{ id: "c1", turnId: "turn_1", tool: "get_run", argsDigest: "d", refs: [RUN], calledAt: AT }],
+      toolCalls: [
+        { id: "c1", changedSeq: 3, turnId: "turn_1", tool: "get_run", argsDigest: "d", refs: [RUN], calledAt: AT },
+      ],
     });
     expect(transcript(t).map((e) => e.key)).toEqual(["m1", "tc1", "m5"]);
     expect(transcript(t)[1]).toMatchObject({ kind: "tool", state: "running" });
@@ -103,7 +106,9 @@ describe("the conversation", () => {
       at: AT,
     });
     expect(live).toMatchObject({ text: "ab", tools: [{ callId: "c9", tool: "list_runs" }] });
-    const running = thread({ turns: [{ id: "turn_2", cause: "message", status: "running", startedAt: AT }] });
+    const running = thread({
+      turns: [{ id: "turn_2", changedSeq: 2, cause: "message", status: "running", startedAt: AT }],
+    });
     expect(transcript(running, live).map((e) => e.key)).toEqual(["tc9", "liveturn_2"]);
     const answered = thread({ messages: [{ seq: 3, at: AT, role: "agent", text: "ab", turnId: "turn_2" }] });
     expect(streamSettled(answered, live)).toBe(true);
@@ -117,5 +122,33 @@ describe("the conversation", () => {
       at: AT,
     });
     expect(next).toMatchObject({ turnId: "turn_3", text: "c", tools: [] });
+  });
+});
+
+describe("paging a thread", () => {
+  it("keeps each message once and upserts turns and calls by id", () => {
+    const first = thread({
+      lastSeq: 3,
+      messages: [{ seq: 1, at: AT, role: "user", text: "why" }],
+      turns: [{ id: "turn_1", changedSeq: 2, cause: "message", status: "running", startedAt: AT }],
+      toolCalls: [
+        { id: "c1", changedSeq: 3, turnId: "turn_1", tool: "get_run", argsDigest: "d", refs: [], calledAt: AT },
+      ],
+    });
+    const next = thread({
+      lastSeq: 5,
+      runningTurn: undefined,
+      messages: [{ seq: 4, at: AT, role: "agent", text: "because", turnId: "turn_1" }],
+      turns: [{ id: "turn_1", changedSeq: 5, cause: "message", status: "completed", startedAt: AT }],
+      toolCalls: [],
+    });
+    const merged = mergeThreadPage(first, next);
+    expect(merged.lastSeq).toBe(5);
+    expect(merged.messages.map((m) => m.seq)).toEqual([1, 4]);
+    expect(merged.turns).toEqual([next.turns[0]]);
+    expect(merged.toolCalls).toEqual(first.toolCalls);
+    expect(mergeThreadPage(merged, next).messages).toHaveLength(2);
+    // Another thread's page replaces, never merges.
+    expect(mergeThreadPage(first, { ...next, id: "thr_01M4MA2C7QZ8Y5D3N0K6WXR9ZZ" }).messages).toHaveLength(1);
   });
 });

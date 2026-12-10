@@ -268,7 +268,7 @@ export interface Handlers {
     params: Partial<import("@orrery/protocol").CoordinatorThreadsListParams>,
   ) => Answer<import("@orrery/protocol").CoordinatorThreadsListResult>;
   "coordinator.threads.get": (
-    params: import("@orrery/protocol").CoordinatorThreadsGetParams,
+    params: Omit<import("@orrery/protocol").CoordinatorThreadsGetParams, "limit"> & { limit?: number },
   ) => Answer<import("@orrery/protocol").CoordinatorThreadResult>;
   "coordinator.threads.open": (
     params: import("@orrery/protocol").CoordinatorThreadsOpenParams,

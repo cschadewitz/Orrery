@@ -57,10 +57,11 @@ const THREAD_VIEW: CoordinatorThreadView = {
     // Markup in agent text is data: it must reach the screen as these characters.
     { seq: 4, at: LATER, role: "agent", text: "It failed in <b>tests</b>; see the run.", turnId: "turn_1" },
   ],
-  turns: [{ id: "turn_1", cause: "message", status: "completed", startedAt: AT, endedAt: LATER }],
+  turns: [{ id: "turn_1", changedSeq: 5, cause: "message", status: "completed", startedAt: AT, endedAt: LATER }],
   toolCalls: [
     {
       id: "call_1",
+      changedSeq: 3,
       turnId: "turn_1",
       tool: "get_run",
       argsDigest: "sha256:aa",
@@ -129,7 +130,7 @@ function mount(methods: readonly string[] = METHODS, target?: ReturnType<typeof 
     }),
     "coordinator.threads.get": ({ threadId }) =>
       threadId === THREAD
-        ? { ok: true, result: { thread: THREAD_VIEW, asOf: AT } }
+        ? { ok: true, result: { thread: THREAD_VIEW, nextCursor: "5", complete: true, asOf: AT } }
         : {
             ok: false,
             error: { code: "COORDINATOR_INVALID", message: "no thread", details: { threadId, reason: "not-found" } },
@@ -235,6 +236,7 @@ describe("the coordinator panel", () => {
     await within(conversation).findByText("get_run");
     act(() =>
       fake.notify({
+        kind: "notification",
         method: "coordinator.update",
         params: {
           subscriptionId: "s",
@@ -255,6 +257,7 @@ describe("the coordinator panel", () => {
     // Another thread's stream is not this one's.
     act(() =>
       fake.notify({
+        kind: "notification",
         method: "coordinator.update",
         params: {
           subscriptionId: "s",
@@ -266,31 +269,110 @@ describe("the coordinator panel", () => {
       }),
     );
     expect(within(conversation).queryByText(/elsewhere/)).toBeNull();
-    // The journal catches up: the answer is read back and the stream goes.
+    // The journal catches up: the next page, read on from the last cursor, holds only what
+    // changed, and is folded into what is on screen; the stream goes.
+    const cursors: (string | undefined)[] = [];
     fake.script({
-      "coordinator.threads.get": () => ({
-        ok: true,
-        result: {
-          thread: {
-            ...THREAD_VIEW,
-            messages: [
-              ...THREAD_VIEW.messages,
-              { seq: 7, at: LATER, role: "agent", text: "Looking at the logs, done.", turnId: "turn_2" },
-            ],
-            turns: [...THREAD_VIEW.turns, { id: "turn_2", cause: "message", status: "completed", startedAt: LATER }],
+      "coordinator.threads.get": ({ cursor }) => {
+        cursors.push(cursor);
+        return {
+          ok: true,
+          result: {
+            thread: {
+              ...THREAD_VIEW,
+              lastSeq: 7,
+              messages: [{ seq: 7, at: LATER, role: "agent", text: "Looking at the logs, done.", turnId: "turn_2" }],
+              turns: [
+                {
+                  id: "turn_2",
+                  changedSeq: 7,
+                  cause: "message",
+                  status: "completed",
+                  startedAt: LATER,
+                  endedAt: LATER,
+                },
+              ],
+              toolCalls: [],
+            },
+            nextCursor: "7",
+            complete: true,
+            asOf: LATER,
           },
-          asOf: LATER,
-        },
-      }),
+        };
+      },
     });
     act(() =>
       fake.notify({
+        kind: "notification",
         method: "coordinator.changed",
         params: { subscriptionId: "s", threadId: THREAD, seq: 7, status: "open", at: LATER },
       }),
     );
     expect(await within(conversation).findByText("Looking at the logs, done.")).toBeTruthy();
     expect(within(conversation).queryByText("writing…")).toBeNull();
+    expect(cursors).toEqual(["5"]);
+    // What the first read held is still there.
+    expect(within(conversation).getByText("Why did the nightly build fail?")).toBeTruthy();
+    expect(within(conversation).getByText("get_run")).toBeTruthy();
+  });
+
+  it("reads a long thread page by page until the page is complete", async () => {
+    mount();
+    const asked: (string | undefined)[] = [];
+    fake.script({
+      "coordinator.threads.get": ({ cursor }) => {
+        asked.push(cursor);
+        const first = cursor === undefined;
+        return {
+          ok: true,
+          result: {
+            thread: {
+              ...THREAD_VIEW,
+              messages: first ? [THREAD_VIEW.messages[0]!] : [THREAD_VIEW.messages[1]!],
+              turns: first ? [] : THREAD_VIEW.turns,
+              toolCalls: first ? THREAD_VIEW.toolCalls : [],
+            },
+            nextCursor: first ? "3.1.call_1" : "5",
+            complete: !first,
+            asOf: AT,
+          },
+        };
+      },
+    });
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const conversation = await within(await panel()).findByRole("region", { name: "Conversation" });
+    expect(await within(conversation).findByText("It failed in <b>tests</b>; see the run.")).toBeTruthy();
+    expect(within(conversation).getByText("Why did the nightly build fail?")).toBeTruthy();
+    expect(asked).toEqual([undefined, "3.1.call_1"]);
+  });
+
+  it("stops the running turn by name", async () => {
+    mount();
+    fake.script({
+      "coordinator.threads.get": () => ({
+        ok: true,
+        result: {
+          thread: {
+            ...THREAD_VIEW,
+            runningTurn: "turn_9",
+            turns: [{ id: "turn_9", changedSeq: 5, cause: "message", status: "running", startedAt: LATER }],
+          },
+          nextCursor: "5",
+          complete: true,
+          asOf: AT,
+        },
+      }),
+    });
+    const cancel = vi.fn(() => ({
+      ok: true as const,
+      result: { threadId: THREAD, turnId: "turn_9", cancelled: true, turnStatus: "cancelled" as const, asOf: AT },
+    }));
+    fake.script({ "coordinator.cancelTurn": cancel });
+    act(() => fake.link(coordinatorUrl(THREAD)));
+    const region = await panel();
+    fireEvent.click(await within(region).findByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(cancel).toHaveBeenCalledWith({ threadId: THREAD, turnId: "turn_9" }));
+    expect(await within(region).findByText("Stopped.")).toBeTruthy();
   });
 
   it("goes back to the list with focus on the thread it left", async () => {
