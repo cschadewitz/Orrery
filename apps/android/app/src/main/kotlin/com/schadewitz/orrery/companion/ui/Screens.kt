@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -34,18 +34,20 @@ import com.schadewitz.orrery.companion.state.Access
 import com.schadewitz.orrery.companion.state.ConnectionView
 import com.schadewitz.orrery.companion.state.Listing
 import com.schadewitz.orrery.companion.state.RunDetailView
-import com.schadewitz.orrery.companion.wire.ApprovalLifetime
-import com.schadewitz.orrery.companion.wire.ApprovalStatus
-import com.schadewitz.orrery.companion.wire.ApprovalSummary
-import com.schadewitz.orrery.companion.wire.ArtifactAvailability
 import com.schadewitz.orrery.companion.wire.ArtifactData
 import com.schadewitz.orrery.companion.wire.ArtifactRef
+import com.schadewitz.orrery.companion.wire.ArtifactState
+import com.schadewitz.orrery.companion.wire.AttentionItem
+import com.schadewitz.orrery.companion.wire.AttentionLifetime
+import com.schadewitz.orrery.companion.wire.AttentionRow
+import com.schadewitz.orrery.companion.wire.AttentionSource
+import com.schadewitz.orrery.companion.wire.AttentionState
+import com.schadewitz.orrery.companion.wire.Capability
 import com.schadewitz.orrery.companion.wire.ColorToken
 import com.schadewitz.orrery.companion.wire.Completeness
 import com.schadewitz.orrery.companion.wire.ConnectionReason
-import com.schadewitz.orrery.companion.wire.EvidenceCompleteness
+import com.schadewitz.orrery.companion.wire.GenericAttentionItem
 import com.schadewitz.orrery.companion.wire.OwnerAvailability
-import com.schadewitz.orrery.companion.wire.ReadCapability
 import com.schadewitz.orrery.companion.wire.RunSummary
 import com.schadewitz.orrery.companion.wire.presentation
 import com.schadewitz.orrery.companion.wire.tone
@@ -106,7 +108,8 @@ private fun <T> ListingScreen(
 }
 
 private fun <T> LazyListScope.rows(items: List<T>, key: (T) -> String, row: @Composable (T) -> Unit) {
-    items(items, key = key) { item ->
+    // The index keeps keys unique even if a page repeats an id; the id keeps them stable.
+    itemsIndexed(items, key = { index, item -> "$index/${key(item)}" }) { _, item ->
         row(item)
         HorizontalDivider()
     }
@@ -121,71 +124,86 @@ private fun NotPaired() {
 }
 
 @Composable
-fun AttentionScreen(listing: Listing<ApprovalSummary>, onOpenRun: (String) -> Unit, onRetry: () -> Unit) {
+fun AttentionScreen(listing: Listing<AttentionRow>, onOpenRun: (String) -> Unit, onRetry: () -> Unit) {
     ListingScreen(
         listing,
         loading = R.string.loading_attention,
         empty = R.string.empty_attention,
         unsupported = R.string.unsupported_attention,
         onRetry = onRetry,
-        key = { "${it.runId}/${it.stepRunId}/${it.requestId}" },
-    ) { approval ->
-        // One stop for TalkBack per decision; opening it is a read, never an answer.
+        key = { it.runId },
+    ) { row ->
+        // One stop for TalkBack per row; opening it is a read, never an answer.
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .clickable(onClickLabel = stringResource(R.string.open_run), role = Role.Button) { onOpenRun(approval.runId) }
+                    .clickable(onClickLabel = stringResource(R.string.open_run), role = Role.Button) { onOpenRun(row.runId) }
                     .semantics(mergeDescendants = true) {}
                     .then(rowPadding),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            ApprovalBody(approval)
+            AttentionBody(row)
         }
     }
 }
 
 @Composable
-private fun ApprovalBody(approval: ApprovalSummary) {
+private fun AttentionBody(row: AttentionRow) {
     Text(
         stringResource(
-            when (approval.lifetime) {
-                ApprovalLifetime.DURABLE -> R.string.lifetime_durable
-                ApprovalLifetime.LIVE -> R.string.lifetime_live
+            when (row.lifetime) {
+                AttentionLifetime.DURABLE -> R.string.lifetime_durable
+                AttentionLifetime.LIVE -> R.string.lifetime_live
             },
         ) + ", " +
             stringResource(
-                when (approval.status) {
-                    ApprovalStatus.PENDING -> R.string.approval_pending
-                    ApprovalStatus.ANSWERED -> R.string.approval_answered
-                    ApprovalStatus.EXPIRED -> R.string.approval_expired
+                when (row.state) {
+                    AttentionState.PENDING -> R.string.attention_pending
+                    AttentionState.ANSWERED -> R.string.attention_answered
+                    AttentionState.EXPIRED -> R.string.attention_expired
                 },
             ),
         style = MaterialTheme.typography.labelLarge,
     )
-    // Literal text: nothing in a summary is rendered, linked or fetched.
-    Text(approval.summary, style = MaterialTheme.typography.bodyLarge)
-    Text(
-        stringResource(
-            when (approval.ownerAvailability) {
-                OwnerAvailability.AVAILABLE -> R.string.owner_available
-                OwnerAvailability.UNAVAILABLE -> R.string.owner_unavailable
-                OwnerAvailability.UNKNOWN -> R.string.owner_unknown
-            },
-        ),
-        style = MaterialTheme.typography.bodySmall,
-    )
-    Text(
-        stringResource(
-            when (approval.evidence) {
-                EvidenceCompleteness.COMPLETE -> R.string.evidence_complete
-                EvidenceCompleteness.MISSING -> R.string.evidence_missing
-                EvidenceCompleteness.REDACTED -> R.string.evidence_redacted
-                EvidenceCompleteness.TRUNCATED -> R.string.evidence_truncated
-            },
-        ),
-        style = MaterialTheme.typography.bodySmall,
-    )
+    when (row) {
+        is AttentionItem -> {
+            Text(
+                stringResource(
+                    when (row.source) {
+                        AttentionSource.GATE -> R.string.source_gate
+                        AttentionSource.PERMISSION -> R.string.source_permission
+                        AttentionSource.FAILURE -> R.string.source_failure
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            // Literal text: nothing in a summary is rendered, linked or fetched.
+            Text(row.summary, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                stringResource(
+                    when (row.owner) {
+                        OwnerAvailability.AVAILABLE -> R.string.owner_available
+                        OwnerAvailability.UNAVAILABLE -> R.string.owner_unavailable
+                        OwnerAvailability.UNKNOWN -> R.string.owner_unknown
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                stringResource(
+                    when (row.evidenceCompleteness) {
+                        Completeness.COMPLETE -> R.string.evidence_complete
+                        Completeness.TRUNCATED -> R.string.evidence_truncated
+                        Completeness.OMITTED -> R.string.evidence_omitted
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        // A source this build does not know: no summary, no source name, only where to look.
+        is GenericAttentionItem -> Text(stringResource(R.string.source_other), style = MaterialTheme.typography.bodyLarge)
+    }
     Text(stringResource(R.string.review_on_desktop), style = MaterialTheme.typography.bodySmall)
 }
 
@@ -197,13 +215,13 @@ fun RunsScreen(listing: Listing<RunSummary>, onOpenRun: (String) -> Unit, onRetr
         empty = R.string.empty_runs,
         unsupported = R.string.unsupported_runs,
         onRetry = onRetry,
-        key = { it.id },
+        key = { it.runId },
     ) { run ->
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .clickable(onClickLabel = stringResource(R.string.open_run), role = Role.Button) { onOpenRun(run.id) }
+                    .clickable(onClickLabel = stringResource(R.string.open_run), role = Role.Button) { onOpenRun(run.runId) }
                     .semantics(mergeDescendants = true) {}
                     .then(rowPadding),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -242,8 +260,8 @@ fun RunDetailScreen(view: RunDetailView, onRetry: () -> Unit) {
 
                     if (view.pending.isNotEmpty()) {
                         Heading(stringResource(R.string.heading_pending))
-                        for (approval in view.pending) {
-                            Column(modifier = Modifier.semantics(mergeDescendants = true) {}) { ApprovalBody(approval) }
+                        for (row in view.pending) {
+                            Column(modifier = Modifier.semantics(mergeDescendants = true) {}) { AttentionBody(row) }
                         }
                     }
 
@@ -292,13 +310,13 @@ private fun Evidence(ref: ArtifactRef, artifact: ArtifactData?) {
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(ref.artifactId, style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace)
         val omission =
-            when (artifact?.availability) {
+            when (artifact?.state) {
                 null -> R.string.artifact_not_read
-                ArtifactAvailability.AVAILABLE -> null
-                ArtifactAvailability.REDACTED -> R.string.artifact_redacted
-                ArtifactAvailability.MISSING -> R.string.artifact_missing
-                ArtifactAvailability.BINARY -> R.string.artifact_binary
-                ArtifactAvailability.TOO_LARGE -> R.string.artifact_too_large
+                ArtifactState.AVAILABLE -> null
+                ArtifactState.REDACTED -> R.string.artifact_redacted
+                ArtifactState.MISSING -> R.string.artifact_missing
+                ArtifactState.BINARY -> R.string.artifact_binary
+                ArtifactState.TOO_LARGE -> R.string.artifact_too_large
             }
         if (omission != null) Text(stringResource(omission), style = MaterialTheme.typography.bodySmall)
         val text = artifact?.text
@@ -353,10 +371,10 @@ fun ConnectionScreen(view: ConnectionView, picker: ScenarioPicker?, onRetry: () 
                 Text(
                     stringResource(
                         when (capability) {
-                            ReadCapability.RUNS -> R.string.capability_runs
-                            ReadCapability.APPROVALS -> R.string.capability_approvals
-                            ReadCapability.ARTIFACTS -> R.string.capability_artifacts
-                            ReadCapability.INVALIDATIONS -> R.string.capability_invalidations
+                            Capability.RUNS -> R.string.capability_runs
+                            Capability.ATTENTION -> R.string.capability_attention
+                            Capability.ARTIFACT -> R.string.capability_artifact
+                            Capability.WATCH -> R.string.capability_watch
                         },
                     ),
                     style = MaterialTheme.typography.bodyMedium,

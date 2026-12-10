@@ -1,9 +1,12 @@
 // The shared scenarios, played through the same reducer a connected client will feed.
 package com.schadewitz.orrery.companion.state
 
-import com.schadewitz.orrery.companion.wire.ApprovalStatus
-import com.schadewitz.orrery.companion.wire.ArtifactAvailability
-import com.schadewitz.orrery.companion.wire.EvidenceCompleteness
+import com.schadewitz.orrery.companion.wire.ArtifactState
+import com.schadewitz.orrery.companion.wire.AttentionLifetime
+import com.schadewitz.orrery.companion.wire.AttentionItem
+import com.schadewitz.orrery.companion.wire.AttentionState
+import com.schadewitz.orrery.companion.wire.Capability
+import com.schadewitz.orrery.companion.wire.Completeness
 import com.schadewitz.orrery.companion.wire.FixtureCatalog
 import com.schadewitz.orrery.companion.wire.RunStatus
 import java.io.File
@@ -14,9 +17,9 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * Each test names a scenario in the shared `scenarios.json` and checks the outcome that file
- * states for it, as far as fixture playback can show it. The fixtures are read from the
- * repository, never from a copy.
+ * Each test names a scenario in the canonical `scenarios.json` (packages/protocol/fixtures/mobile-v1)
+ * and checks the outcome that file states for it, as far as fixture playback can show it. The
+ * fixtures are read from the repository, never from a copy.
  */
 class ScenarioTest {
     private val catalog = Contract.catalog
@@ -26,6 +29,7 @@ class ScenarioTest {
     @Test
     fun `every scenario plays and stays synthetic`() {
         assertTrue(catalog.scenarios.size >= 18)
+        assertEquals(TESTED, catalog.scenarios.map { it.id }.toSet(), "a scenario in scenarios.json has no test here")
         for (scenario in catalog.scenarios) {
             val state = play(scenario.id)
             assertTrue(state.synthetic, scenario.id)
@@ -34,13 +38,14 @@ class ScenarioTest {
     }
 
     @Test
-    fun `happy-read shows all eight statuses, two pending decisions and current data`() {
+    fun `happy-read shows all eight statuses, every pending row and current data`() {
         val state = play("happy-read")
         val runs = assertIs<Listing.Shown<*>>(state.runsListing())
         assertEquals(RunStatus.entries.toSet(), state.runs!!.items.map { it.status }.toSet())
         assertEquals(DataAge.CURRENT, runs.age)
         val attention = assertIs<Listing.Shown<*>>(state.attentionListing())
-        assertEquals(2, attention.items.size)
+        // One row per known source; the daemon's own count of what waits is a separate number.
+        assertEquals(3, attention.items.size)
         assertEquals(DataAge.CURRENT, attention.age)
         // The waiting run's evidence was read, and it stays literal text.
         val detail = assertIs<RunDetailView.Shown>(state.runDetail("synthetic-run-waiting"))
@@ -80,11 +85,11 @@ class ScenarioTest {
     @Test
     fun `gap-and-old-response discards the late answer and keeps the newer run`() {
         val state = play("gap-and-old-response")
-        val waiting = state.runs!!.items.single { it.id == "synthetic-run-waiting" }
+        val waiting = state.runs!!.items.single { it.runId == "synthetic-run-waiting" }
         assertEquals(RunStatus.SUCCEEDED, waiting.status)
         assertEquals(20, waiting.observedSeq)
         assertEquals(DataAge.CURRENT, assertIs<Listing.Shown<*>>(state.runsListing()).age)
-        // No approval snapshot was read, so Attention is not current.
+        // No attention snapshot was read, so Attention is not current.
         assertEquals(Listing.Loading, state.attentionListing())
     }
 
@@ -118,7 +123,7 @@ class ScenarioTest {
         val state = play("wrong-identity")
         assertEquals(Listing.Blocked(Access.IDENTITY_MISMATCH), state.runsListing())
         assertEquals(null, state.runs)
-        assertEquals(null, state.approvals)
+        assertEquals(null, state.attention)
         assertEquals("synthetic-human-a", state.session!!.context.principalId)
     }
 
@@ -133,15 +138,21 @@ class ScenarioTest {
     fun `ephemeral-invalidation removes the expired live ask and offers nothing to do`() {
         val state = play("ephemeral-invalidation")
         val attention = assertIs<Listing.Shown<*>>(state.attentionListing())
-        assertEquals(1, attention.items.size)
-        assertTrue(state.approvals!!.items.any { it.status == ApprovalStatus.EXPIRED })
+        // The live permission ask expired; the durable gate and the failure still wait.
+        assertEquals(2, attention.items.size)
+        assertTrue(attention.items.none { (it as AttentionItem).lifetime == AttentionLifetime.LIVE })
+        assertTrue(state.attention!!.items.any { it.state == AttentionState.EXPIRED })
+        assertTrue(!state.attention!!.invalidated)
     }
 
     @Test
     fun `evidence-omission states what is missing and binds no substitute`() {
         val state = play("evidence-omission")
-        val missing = state.approvals!!.items.first()
-        assertEquals(EvidenceCompleteness.MISSING, missing.evidence)
+        val omitted = state.attention!!.items.first() as AttentionItem
+        assertEquals(Completeness.OMITTED, omitted.evidenceCompleteness)
+        assertTrue(omitted.evidenceArtifactIds.isEmpty())
+        // Nothing cites the review artifact any more, so none of its classes is held either.
+        assertTrue(state.artifacts.isEmpty())
         // No run or decision refers to the substituted artifact, so it is not held.
         assertTrue(state.artifacts.values.none { it.runId == "synthetic-run-failed" })
     }
@@ -160,7 +171,7 @@ class ScenarioTest {
         assertEquals(Failure(FailureKind.INCOMPATIBLE, retryable = false), state.failure)
         assertEquals(Listing.NothingSaved(offline = false, failure = state.failure), state.runsListing())
         // An unknown, write-looking capability grants nothing.
-        assertEquals(listOf(com.schadewitz.orrery.companion.wire.ReadCapability.RUNS), state.connectionView().capabilities)
+        assertEquals(listOf(Capability.RUNS), state.connectionView().capabilities)
     }
 
     @Test
@@ -189,34 +200,66 @@ class ScenarioTest {
         val state = play("incomplete-nested-detail")
         val detail = assertIs<RunDetailView.Shown>(state.runDetail("synthetic-run-waiting"))
         // The last delivery omits the artifacts list: it is "not included", never "no artifacts".
-        assertEquals(com.schadewitz.orrery.companion.wire.Completeness.OMITTED, detail.run.artifactsCompleteness)
+        assertEquals(Completeness.OMITTED, detail.run.artifactsCompleteness)
         assertTrue(detail.evidence.isEmpty())
     }
 
     @Test
     fun `artifact omission classes survive into the detail screen`() {
         val base = play("happy-read")
-        val ref = base.runs!!.items.single { it.id == "synthetic-run-waiting" }.artifacts.single()
+        val ref = base.runs!!.items.single { it.runId == "synthetic-run-waiting" }.artifacts.single()
+        val key = ArtifactKey("synthetic-run-waiting", ref.stepRunId, ref.artifactId)
         for ((case, availability) in
             listOf(
-                "artifact-redacted" to ArtifactAvailability.REDACTED,
-                "artifact-missing" to ArtifactAvailability.MISSING,
-                "artifact-binary" to ArtifactAvailability.BINARY,
-                "artifact-tooLarge" to ArtifactAvailability.TOO_LARGE,
+                "artifact-redacted" to ArtifactState.REDACTED,
+                "artifact-missing" to ArtifactState.MISSING,
+                "artifact-binary" to ArtifactState.BINARY,
+                "artifact-tooLarge" to ArtifactState.TOO_LARGE,
             )) {
             val state = base.deliver(catalog.decode(case)!!, base.generation)
-            assertEquals(availability, state.artifacts.getValue(ref).availability, case)
+            assertEquals(availability, state.artifacts.getValue(key).state, case)
+            val detail = assertIs<RunDetailView.Shown>(state.runDetail("synthetic-run-waiting"))
+            assertEquals(availability, detail.evidence.single().second?.state, case)
         }
     }
 
     object Contract {
         private val dir = File(System.getProperty("orrery.contract.fixtures") ?: error("orrery.contract.fixtures is not set"))
 
+        private fun file(name: String) = File(dir, "$name.json").readBytes()
+
         val catalog: FixtureCatalog =
             FixtureCatalog.load(
-                packets = File(dir, "packets.json").readBytes(),
-                cases = File(dir, "cases.json").readBytes(),
-                scenarios = File(dir, "scenarios.json").readBytes(),
+                packets = file("packets"),
+                notifications = file("notifications"),
+                local = file("local"),
+                cases = file("cases"),
+                scenarios = file("scenarios"),
+            )
+    }
+
+    private companion object {
+        /** Every scenario this class has a test for. */
+        val TESTED =
+            setOf(
+                "happy-read",
+                "cold-offline",
+                "cached-offline",
+                "empty-and-error",
+                "gap-and-old-response",
+                "duplicate-and-independent-run",
+                "suspension-and-new-boot",
+                "revocation-during-read",
+                "wrong-identity",
+                "policy-and-pagination",
+                "ephemeral-invalidation",
+                "evidence-omission",
+                "cache-expiry",
+                "capability-and-version",
+                "untrusted-notification",
+                "buffer-overflow",
+                "quiet-data-is-stale",
+                "incomplete-nested-detail",
             )
     }
 }

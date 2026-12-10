@@ -1,12 +1,11 @@
 // Everything the read-only screens can show, held in one immutable value.
 package com.schadewitz.orrery.companion.state
 
-import com.schadewitz.orrery.companion.wire.ApprovalSummary
 import com.schadewitz.orrery.companion.wire.ArtifactData
-import com.schadewitz.orrery.companion.wire.ArtifactRef
+import com.schadewitz.orrery.companion.wire.AttentionRow
+import com.schadewitz.orrery.companion.wire.Capability
 import com.schadewitz.orrery.companion.wire.ConnectionData
 import com.schadewitz.orrery.companion.wire.PacketContext
-import com.schadewitz.orrery.companion.wire.ReadCapability
 import com.schadewitz.orrery.companion.wire.RunSummary
 import com.schadewitz.orrery.companion.wire.RunVisibility
 import com.schadewitz.orrery.companion.wire.TrustedEnrollment
@@ -15,8 +14,8 @@ import java.time.Instant
 
 /**
  * The state behind every screen. It is built only by [deliver] and the lifecycle functions in
- * Reducer.kt, from packets that passed the decoder and the identity check, so a screen never
- * sees a packet directly. There is no write state: nothing here can approve, launch, cancel or
+ * Reducer.kt, from replies that passed the decoder and the identity check, notifications that
+ * passed the decoder, and the client's own local events, so a screen never sees a packet directly. There is no write state: nothing here can approve, launch, cancel or
  * resume anything.
  *
  * Time is two clocks, kept apart as the contract asks: [now] is the device's monotonic seconds,
@@ -36,9 +35,10 @@ data class CompanionState(
     val access: Access = Access.OPEN,
     val connection: ConnectionData? = null,
     val runs: Section<RunSummary>? = null,
-    val approvals: Section<ApprovalSummary>? = null,
-    /** Artifact text, memory only, keyed by the reference that authorized it. */
-    val artifacts: Map<ArtifactRef, ArtifactData> = emptyMap(),
+    /** The attention page as last read: every row, answered and expired ones included. */
+    val attention: Section<AttentionRow>? = null,
+    /** Artifact text, memory only, keyed by the run, step and artifact that authorized it. */
+    val artifacts: Map<ArtifactKey, ArtifactData> = emptyMap(),
     /** The highest sequence an invalidation hint named, per run. Never compared across runs. */
     val hintedSeq: Map<String, Long> = emptyMap(),
     /** The last read that failed, sanitized to a category. Cleared by the next successful read. */
@@ -59,10 +59,13 @@ data class SessionView(
     val context: PacketContext,
     val schema: Version,
     val protocol: Version,
-    val capabilities: Set<ReadCapability>,
+    val capabilities: Set<Capability>,
     val visibility: RunVisibility,
     val asOf: Instant,
 )
+
+/** Which artifact a body belongs to: the run and step that list it, and its id. */
+data class ArtifactKey(val runId: String, val stepRunId: String, val artifactId: String)
 
 /**
  * One collection as last read. [invalidated] means something newer is known to exist: the rows

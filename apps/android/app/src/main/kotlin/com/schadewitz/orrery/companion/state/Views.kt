@@ -1,14 +1,14 @@
 // What each screen shows, decided here in plain Kotlin so every state is tested without a device.
 package com.schadewitz.orrery.companion.state
 
-import com.schadewitz.orrery.companion.wire.ApprovalStatus
-import com.schadewitz.orrery.companion.wire.ApprovalSummary
 import com.schadewitz.orrery.companion.wire.ArtifactData
 import com.schadewitz.orrery.companion.wire.ArtifactRef
+import com.schadewitz.orrery.companion.wire.AttentionRow
+import com.schadewitz.orrery.companion.wire.AttentionState
+import com.schadewitz.orrery.companion.wire.Capability
 import com.schadewitz.orrery.companion.wire.ConnectionData
 import com.schadewitz.orrery.companion.wire.ConnectionState
 import com.schadewitz.orrery.companion.wire.Freshness
-import com.schadewitz.orrery.companion.wire.ReadCapability
 import com.schadewitz.orrery.companion.wire.RunSummary
 import java.time.Instant
 
@@ -61,15 +61,19 @@ sealed interface Listing<out T> {
     }
 }
 
-fun CompanionState.runsListing(): Listing<RunSummary> = listing(runs, ReadCapability.RUNS) { it }
+fun CompanionState.runsListing(): Listing<RunSummary> = listing(runs, Capability.RUNS) { it }
 
-/** Attention lists pending decisions only: an answered or expired one is not waiting on anyone. */
-fun CompanionState.attentionListing(): Listing<ApprovalSummary> =
-    listing(approvals, ReadCapability.APPROVALS) { items -> items.filter { it.status == ApprovalStatus.PENDING } }
+/**
+ * Attention lists what is pending only: an answered or expired row is not waiting on anyone. A
+ * row from a source this build does not know is listed too, as "open on desktop"; its state is
+ * common to every source, so it is filtered the same way.
+ */
+fun CompanionState.attentionListing(): Listing<AttentionRow> =
+    listing(attention, Capability.ATTENTION) { items -> items.filter { it.state == AttentionState.PENDING } }
 
 private fun <T> CompanionState.listing(
     section: Section<T>?,
-    capability: ReadCapability,
+    capability: Capability,
     select: (List<T>) -> List<T>,
 ): Listing<T> {
     if (trusted == null) return Listing.NotPaired
@@ -106,8 +110,8 @@ sealed interface RunDetailView {
         val run: RunSummary,
         val age: DataAge,
         val asOf: Instant,
-        /** The pending decisions on this run, as last read. */
-        val pending: List<ApprovalSummary>,
+        /** What waits on a person on this run, as last read. */
+        val pending: List<AttentionRow>,
         /** Each evidence reference the run lists, with its text if it has been read. */
         val evidence: List<Pair<ArtifactRef, ArtifactData?>>,
         val failure: Failure?,
@@ -122,14 +126,14 @@ sealed interface RunDetailView {
 fun CompanionState.runDetail(runId: String): RunDetailView {
     val listing = runsListing()
     val shown = listing as? Listing.Shown ?: return RunDetailView.Unavailable(listing)
-    val run = shown.items.firstOrNull { it.id == runId } ?: return RunDetailView.Unavailable(listing)
+    val run = shown.items.firstOrNull { it.runId == runId } ?: return RunDetailView.Unavailable(listing)
     val pending = (attentionListing() as? Listing.Shown)?.items.orEmpty().filter { it.runId == runId }
     return RunDetailView.Shown(
         run = run,
         age = shown.age,
         asOf = shown.asOf,
         pending = pending,
-        evidence = run.artifacts.map { it to artifacts[it] },
+        evidence = run.artifacts.map { it to artifacts[ArtifactKey(run.runId, it.stepRunId, it.artifactId)] },
         failure = shown.failure,
     )
 }
@@ -141,8 +145,8 @@ data class ConnectionView(
     val access: Access,
     val connection: ConnectionData?,
     val session: SessionView?,
-    /** The reads this session offers, in a fixed order. */
-    val capabilities: List<ReadCapability>,
+    /** The capabilities this session lists and this build knows, in a fixed order. */
+    val capabilities: List<Capability>,
     val failure: Failure?,
 )
 
@@ -153,6 +157,6 @@ fun CompanionState.connectionView(): ConnectionView =
         access = access,
         connection = connection,
         session = session,
-        capabilities = ReadCapability.entries.filter { session?.capabilities?.contains(it) == true },
+        capabilities = Capability.entries.filter { session?.capabilities?.contains(it) == true },
         failure = failure,
     )

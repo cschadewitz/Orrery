@@ -2,7 +2,9 @@
 package com.schadewitz.orrery.companion.state
 
 import com.schadewitz.orrery.companion.wire.Decoded
+import com.schadewitz.orrery.companion.wire.Delivery
 import com.schadewitz.orrery.companion.wire.FixtureCatalog
+import com.schadewitz.orrery.companion.wire.Packet
 import com.schadewitz.orrery.companion.wire.Scenario
 import com.schadewitz.orrery.companion.wire.ScenarioStep
 import com.schadewitz.orrery.companion.wire.TrustedEnrollment
@@ -32,7 +34,8 @@ class UnpairedRepository : CompanionRepository {
 
 /**
  * Plays the shared synthetic scenarios through the reducer, exactly as a connected client will
- * deliver packets: same decoder, same identity check, same late-answer rule. Its state is always
+ * deliver replies, notifications and its own local events: same decoders, same identity check,
+ * same late-answer rule. Its state is always
  * marked synthetic, and every screen says "Synthetic preview".
  */
 class FixturePlayback(private val catalog: FixtureCatalog, scenarioId: String = DEFAULT_SCENARIO) : CompanionRepository {
@@ -63,7 +66,8 @@ class FixturePlayback(private val catalog: FixtureCatalog, scenarioId: String = 
 
         /** The fixtures stand in for a pairing record: the enrollment the `session` packet names. */
         fun trustedEnrollment(catalog: FixtureCatalog): TrustedEnrollment? {
-            val context = (catalog.decode("session") as? Decoded.Accepted)?.packet?.context ?: return null
+            val reply = (catalog.decode("session") as? Delivery.Reply)?.decoded as? Decoded.Accepted<Packet> ?: return null
+            val context = reply.value.context
             return TrustedEnrollment(context.workspaceId, context.principalId, context.enrollmentId)
         }
 

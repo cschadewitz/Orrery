@@ -1,357 +1,317 @@
-// Turns untrusted bytes into an accepted Packet or a refusal, per the mobile read contract v1.
+// Turns untrusted bytes into an accepted packet or notification, or a refusal, per mobile contract v1.
 package com.schadewitz.orrery.companion.wire
 
-import java.math.BigDecimal
-import java.math.RoundingMode
-import java.time.Instant
-import java.time.format.DateTimeParseException
-
-public sealed interface Decoded {
-    public class Accepted(public val packet: Packet) : Decoded
+/** The outcome of decoding one reply body or notification frame. */
+public sealed interface Decoded<out T> {
+    public class Accepted<out T>(public val value: T) : Decoded<T>
 
     /**
-     * [path] names the contract field that failed (a JSON Pointer over known field names, empty
-     * for a refusal before the model). Neither it nor [reason] holds a value from the packet.
+     * [reason] and [path] are what `MobileDecodeResult` in @orrery/protocol reports for the same
+     * bytes: a fixed reason, and for `invalid` the dotted path of the first field that failed
+     * (`data.items.0.status`), relative to the packet or to the notification's `params`. The path
+     * is null for every other reason. Neither ever holds a value from what was refused.
      */
-    public data class Rejected(val reason: WireRejection, val path: String) : Decoded
+    public data class Rejected(val reason: WireRejection, val path: String? = null) : Decoded<Nothing>
 }
 
 /**
- * The decoder every screen and cache reads through. It fails closed: an unknown kind, status or
- * other enumerated value, a missing required field, an unexpected null, a schema major other
- * than 1, a session whose daemon protocol major is not 2 or whose mode is not read-only, and any
- * breach of [WireLimits] refuse the whole packet. Additive fields are accepted and dropped.
- *
- * The packet shapes are those of the read-only pilot's preparation draft (#471). The canonical
- * contract in @orrery/protocol (#472) renames some fields and binds the reads to JSON-RPC
- * methods; this decoder follows it when it lands, and the rules above do not change.
+ * The decoder every screen and cache reads through: `decodeMobilePacket` of
+ * packages/protocol/src/mobile.ts, rule for rule. It fails closed: an unknown kind, status or other
+ * enumerated value, a missing required field, an unexpected null, a schema major other than 1,
+ * a session whose protocol major is not 2, whose mode is not `read-only` or whose limits are not
+ * the v1 ceilings, and any breach of [WireLimits] refuse the whole packet. Additive fields are
+ * accepted and dropped. The one degradation is an attention item from a source this build does
+ * not know, which becomes a [GenericAttentionItem]; the rest of its packet is unchanged.
  *
  * Accepting a packet says only that it is well formed. Whether it may be shown is a separate
- * question, answered by [checkIdentity] against the enrollment the app trusts.
+ * question, answered by [checkIdentity] against the enrollment the app trusts, and by comparing
+ * the ids in `data` with what was asked for.
  */
 public object PacketDecoder {
-    public fun decode(bytes: ByteArray): Decoded =
+    /**
+     * Decodes one reply body. With [expected], a well-formed packet of another kind is refused as
+     * `unexpected-kind`: the answer to `mobile.runs` is `runs` and nothing else.
+     */
+    public fun decode(bytes: ByteArray, expected: PacketKind? = null): Decoded<Packet> =
         try {
-            Decoded.Accepted(packet(StrictJson.parse(bytes)))
+            Decoded.Accepted(packet(StrictJson.parse(bytes), expected))
         } catch (refused: WireRejected) {
             Decoded.Rejected(refused.reason, refused.path)
         }
 
-    /**
-     * Decodes a fixture bundle: one JSON object whose members are packets, the shape of the
-     * shared `packets.json`. Each member is accepted or refused on its own. This exists for
-     * fixture playback, which every screen labels "Synthetic preview"; nothing on the network
-     * path uses it.
-     */
-    public fun decodeBundle(bytes: ByteArray): Map<String, Decoded> {
-        val members =
-            try {
-                (StrictJson.parse(bytes) as? JsonValue.Obj)?.members
-            } catch (_: WireRejected) {
-                null
-            }
-        return members.orEmpty().mapValues { (_, member) -> decodeValue(member) }
+    /** `parseMobilePacket`: the checks that come before the schema, in its order, then the schema. */
+    private fun packet(root: JsonValue, expected: PacketKind?): Packet {
+        if (otherMajor(member(member(root, "schema"), "major"), WireLimits.SCHEMA_MAJOR)) reject(WireRejection.SCHEMA_MAJOR)
+        val kindName = member(root, "kind") as? JsonValue.Str ?: reject(WireRejection.INVALID, "kind")
+        val kind = PacketKind.entries.firstOrNull { it.wire == kindName.value } ?: reject(WireRejection.UNKNOWN_KIND)
+        if (expected != null && kind != expected) reject(WireRejection.UNEXPECTED_KIND)
+        val data = member(root, "data")
+        if (kind == PacketKind.SESSION && otherMajor(member(member(data, "protocol"), "major"), WireLimits.PROTOCOL_MAJOR)) {
+            reject(WireRejection.PROTOCOL_MAJOR)
+        }
+        // Bytes, not code points: the one limit that counts UTF-8 (README rule 8).
+        val text = if (kind == PacketKind.ARTIFACT) member(data, "text") as? JsonValue.Str else null
+        if (text != null && text.value.toByteArray(Charsets.UTF_8).size > WireLimits.MAX_TEXT_BYTES) reject(WireRejection.TEXT_TOO_LARGE)
+        val issues = Issues()
+        val packet = issues.packet(root, kind)
+        return packet ?: reject(WireRejection.INVALID, issues.first?.dotted())
     }
 
-    /** Decodes an already parsed packet: fixture playback, after the bundle's own byte bound. */
-    internal fun decodeValue(value: JsonValue): Decoded =
-        try {
-            Decoded.Accepted(packet(value))
-        } catch (refused: WireRejected) {
-            Decoded.Rejected(refused.reason, refused.path)
-        }
+    /** A well-formed major that is simply not [supported]: a version mismatch, not a malformed packet. */
+    private fun otherMajor(value: JsonValue?, supported: Long): Boolean = Integers.exact(value)?.let { it >= 0 && it != supported } ?: false
 
-    private fun packet(root: JsonValue): Packet {
-        val top = Fields(root as? JsonValue.Obj ?: reject(WireRejection.WRONG_TYPE, ""), "")
-        val schemaFields = top.obj("schema")
-        val schema = Version(schemaFields.integer("major"), schemaFields.integer("minor"))
-        if (schema.major != WireLimits.SCHEMA_MAJOR) reject(WireRejection.INCOMPATIBLE_SCHEMA, "/schema/major")
-        val kind = top.oneOf("kind", PacketKind.entries) { it.wire }
-        val context = top.objOrNull("context")?.let(::context)
-        if (context == null && kind != PacketKind.ERROR) reject(WireRejection.WRONG_TYPE, "/context")
-        val asOf = top.instant("asOf")
-        val revision = top.text("revision", min = 1, max = WireLimits.MAX_ID_LENGTH)
-        val data = top.obj("data")
-        return Packet(
-            schema = schema,
-            kind = kind,
-            context = context,
-            asOf = asOf,
-            revision = revision,
-            data =
+    internal fun member(value: JsonValue?, key: String): JsonValue? = membersOf(value)?.get(key)
+
+    internal fun reject(reason: WireRejection, path: String? = null): Nothing = throw WireRejected(reason, path)
+
+    // The schemas below read fields in the order packages/protocol/src/mobile.ts declares them.
+
+    private fun Issues.packet(value: JsonValue, kind: PacketKind): Packet? =
+        obj(value, emptyList()) { m, start ->
+            val schema =
+                obj(m["schema"], listOf("schema")) { s, _ ->
+                    val major = literal(s["major"], listOf("schema", "major"), WireLimits.SCHEMA_MAJOR)
+                    val minor = count(s["minor"], listOf("schema", "minor"))
+                    if (major == null || minor == null) null else Version(major, minor)
+                }
+            literal(m["kind"], listOf("kind"), kind.wire)
+            val context = context(m["context"], listOf("context"))
+            val asOf = instant(m["asOf"], listOf("asOf"))
+            val revision = id(m["revision"], listOf("revision"))
+            val data: PacketData? =
                 when (kind) {
-                    PacketKind.SESSION -> session(data)
-                    PacketKind.RUNS -> runs(data)
-                    PacketKind.APPROVALS -> approvals(data)
-                    PacketKind.ARTIFACT -> artifact(data)
-                    PacketKind.CONNECTION -> connection(data)
-                    PacketKind.INVALIDATION -> invalidation(data)
-                    PacketKind.ERROR -> ErrorData(data.oneOf("code", ErrorCode.entries) { it.wire }, data.bool("retryable"))
-                },
-        )
-    }
-
-    private fun context(f: Fields) =
-        PacketContext(
-            workspaceId = f.uuid("workspaceId"),
-            instanceId = f.uuid("instanceId"),
-            principalId = f.id("principalId"),
-            enrollmentId = f.id("enrollmentId"),
-            policyRevision = f.id("policyRevision"),
-        )
-
-    private fun session(f: Fields): SessionData {
-        val protocolFields = f.obj("protocol")
-        val protocol = Version(protocolFields.integer("major"), protocolFields.integer("minor"))
-        if (protocol.major != WireLimits.PROTOCOL_MAJOR) {
-            reject(WireRejection.INCOMPATIBLE_PROTOCOL, "${protocolFields.path}/major")
+                    PacketKind.SESSION -> session(m["data"], listOf("data"))
+                    PacketKind.RUNS -> runs(m["data"], listOf("data"))
+                    PacketKind.ATTENTION -> attention(m["data"], listOf("data"))
+                    PacketKind.ARTIFACT -> artifact(m["data"], listOf("data"))
+                }
+            if (size != start) null else Packet(schema!!, kind, context!!, asOf!!, revision!!, data!!)
         }
-        if (f.text("mode", min = 1, max = WireLimits.MAX_CAPABILITY_LENGTH) != "read-only") {
-            reject(WireRejection.NOT_READ_ONLY, "${f.path}/mode")
+
+    private fun Issues.context(value: JsonValue?, p: Path): PacketContext? =
+        obj(value, p) { m, start ->
+            val workspaceId = uuid(m["workspaceId"], p / "workspaceId")
+            val instanceId = uuid(m["instanceId"], p / "instanceId")
+            val principalId = id(m["principalId"], p / "principalId")
+            val enrollmentId = id(m["enrollmentId"], p / "enrollmentId")
+            val policyRevision = id(m["policyRevision"], p / "policyRevision")
+            if (size != start) null else PacketContext(workspaceId!!, instanceId!!, principalId!!, enrollmentId!!, policyRevision!!)
         }
-        val advertised =
-            f.array("capabilities", WireLimits.MAX_CAPABILITIES) { item, path ->
-                textOf(item, path, min = 1, max = WireLimits.MAX_CAPABILITY_LENGTH)
+
+    private fun Issues.session(value: JsonValue?, p: Path): SessionData? =
+        obj(value, p) { m, start ->
+            val protocol =
+                obj(m["protocol"], p / "protocol") { v, _ ->
+                    val major = literal(v["major"], p / "protocol" / "major", WireLimits.PROTOCOL_MAJOR)
+                    val minor = count(v["minor"], p / "protocol" / "minor")
+                    if (major == null || minor == null) null else Version(major, minor)
+                }
+            literal(m["mode"], p / "mode", "read-only")
+            val visibility =
+                obj(m["visibility"], p / "visibility") { v, from ->
+                    val runs = oneOf(v["runs"], p / "visibility" / "runs", RunVisibility.entries) { it.wire }
+                    val workflows = workflows(v["workflows"], p / "visibility" / "workflows")
+                    if (size != from) null else runs!! to workflows!!
+                }
+            val advertised = array(m["capabilities"], p / "capabilities", WireLimits.MAX_CAPABILITIES) { item, at -> name(item, at) }
+            val expires = instant(m["credentialExpiresAt"], p / "credentialExpiresAt")
+            obj(m["limits"], p / "limits") { v, _ ->
+                literal(v["pageSize"], p / "limits" / "pageSize", WireLimits.PAGE_SIZE.toLong())
+                literal(v["maxPageSize"], p / "limits" / "maxPageSize", WireLimits.MAX_ROWS.toLong())
+                literal(v["textBytes"], p / "limits" / "textBytes", WireLimits.MAX_TEXT_BYTES.toLong())
+                literal(v["packetBytes"], p / "limits" / "packetBytes", WireLimits.MAX_PACKET_BYTES.toLong())
             }
-        val visibility = f.obj("visibility")
-        return SessionData(
-            protocol = protocol,
-            // Unknown capabilities are dropped here, so no later code can branch on one.
-            capabilities = ReadCapability.entries.filterTo(LinkedHashSet()) { it.wire in advertised },
-            visibility = visibility.oneOf("runs", RunVisibility.entries) { it.wire },
-            workflowIds =
-                visibility.array("workflowIds", WireLimits.MAX_ROWS) { item, path ->
-                    textOf(item, path, min = 1, max = WireLimits.MAX_ID_LENGTH)
-                },
-        )
-    }
-
-    private fun runs(f: Fields) =
-        RunsPage(
-            items = f.array("items", WireLimits.MAX_ROWS) { item, path -> run(Fields(asObj(item, path), path)) },
-            nextCursor = f.textOrNull("nextCursor", min = 1, max = WireLimits.MAX_CURSOR_LENGTH),
-            truncated = f.bool("truncated"),
-            restartRequired = f.bool("restartRequired"),
-        )
-
-    private fun run(f: Fields): RunSummary {
-        val steps =
-            f.array("steps", WireLimits.MAX_ROWS) { item, path ->
-                val step = Fields(asObj(item, path), path)
-                StepSummary(step.id("stepRunId"), step.id("nodeId"), step.oneOf("status", RunStatus.entries) { it.wire })
+            if (size != start) {
+                null
+            } else {
+                SessionData(
+                    protocol = protocol!!,
+                    visibility = visibility!!.first,
+                    workflows = visibility.second,
+                    // Unknown capabilities are dropped here, so no later code can branch on one.
+                    capabilities = Capability.entries.filterTo(LinkedHashSet()) { it.wire in advertised!! },
+                    credentialExpiresAt = expires!!,
+                )
             }
-        val artifacts = f.references("artifacts")
-        val completeness = f.obj("detailCompleteness")
-        val stepsCompleteness = completeness.oneOf("steps", Completeness.entries) { it.wire }
-        val artifactsCompleteness = completeness.oneOf("artifacts", Completeness.entries) { it.wire }
-        // "Omitted" with rows would let a screen show part of a list as if it were none of it.
-        if (stepsCompleteness == Completeness.OMITTED && steps.isNotEmpty()) {
-            reject(WireRejection.INCONSISTENT, "${f.path}/steps")
         }
-        if (artifactsCompleteness == Completeness.OMITTED && artifacts.isNotEmpty()) {
-            reject(WireRejection.INCONSISTENT, "${f.path}/artifacts")
+
+    private fun Issues.workflows(value: JsonValue?, p: Path): WorkflowScope? =
+        union(
+            p,
+            { issues -> issues.literal(value, p, "*")?.let { WorkflowScope.All } },
+            { issues -> issues.array(value, p, WireLimits.MAX_ROWS) { item, at -> issues.id(item, at) }?.let { WorkflowScope.Listed(it) } },
+        )
+
+    private fun Issues.runs(value: JsonValue?, p: Path): RunsPage? =
+        obj(value, p) { m, start ->
+            val items = array(m["items"], p / "items", WireLimits.MAX_ROWS) { item, at -> run(item, at) }
+            val nextCursor = cursor(m["nextCursor"], p / "nextCursor")
+            val truncated = bool(m["truncated"], p / "truncated")
+            val restartRequired = bool(m["restartRequired"], p / "restartRequired")
+            if (size != start) null else RunsPage(items!!, nextCursor, truncated!!, restartRequired!!)
         }
-        return RunSummary(
-            id = f.id("id"),
-            workflowId = f.id("workflowId"),
-            title = f.text("title", min = 0, max = WireLimits.MAX_SUMMARY_LENGTH),
-            status = f.oneOf("status", RunStatus.entries) { it.wire },
-            updatedAt = f.instant("updatedAt"),
-            observedSeq = f.integer("observedSeq"),
-            steps = steps,
-            artifacts = artifacts,
-            stepsCompleteness = stepsCompleteness,
-            artifactsCompleteness = artifactsCompleteness,
-        )
-    }
 
-    private fun approvals(f: Fields) =
-        ApprovalsPage(
-            items =
-                f.array("items", WireLimits.MAX_ROWS) { item, path ->
-                    val a = Fields(asObj(item, path), path)
-                    ApprovalSummary(
-                        runId = a.id("runId"),
-                        stepRunId = a.id("stepRunId"),
-                        requestId = a.id("requestId"),
-                        lifetime = a.oneOf("lifetime", ApprovalLifetime.entries) { it.wire },
-                        status = a.oneOf("status", ApprovalStatus.entries) { it.wire },
-                        summary = a.text("summary", min = 0, max = WireLimits.MAX_SUMMARY_LENGTH),
-                        ownerAvailability = a.oneOf("ownerAvailability", OwnerAvailability.entries) { it.wire },
-                        evidence = a.oneOf("evidence", EvidenceCompleteness.entries) { it.wire },
-                        artifacts = a.references("artifacts"),
-                    )
-                },
-            nextCursor = f.textOrNull("nextCursor", min = 1, max = WireLimits.MAX_CURSOR_LENGTH),
-            truncated = f.bool("truncated"),
-            restartRequired = f.bool("restartRequired"),
-        )
+    /** `cursor.nullable()`: present, and null or a cursor. Absent is a missing field. */
+    private fun Issues.cursor(value: JsonValue?, p: Path): String? =
+        if (value == JsonValue.Null) null else string(value, p, min = 1, max = WireLimits.MAX_CURSOR_LENGTH)
 
-    private fun artifact(f: Fields): ArtifactData {
-        val availability = f.oneOf("availability", ArtifactAvailability.entries) { it.wire }
-        val text = if (f.has("text")) f.text("text", min = 0, max = WireLimits.MAX_TEXT_BYTES) else null
-        // Text is required when available and forbidden otherwise: an omission class must never
-        // arrive with content, and "available" must never arrive empty-handed.
-        if ((availability == ArtifactAvailability.AVAILABLE) != (text != null)) {
-            reject(WireRejection.INCONSISTENT, "${f.path}/text")
-        }
-        if (text != null && text.toByteArray(Charsets.UTF_8).size > WireLimits.MAX_TEXT_BYTES) {
-            reject(WireRejection.OUT_OF_RANGE, "${f.path}/text")
-        }
-        return ArtifactData(
-            runId = f.id("runId"),
-            stepRunId = f.id("stepRunId"),
-            artifactId = f.id("artifactId"),
-            contentRevision = f.id("contentRevision"),
-            mediaType = f.oneOf("mediaType", MediaType.entries) { it.wire },
-            availability = availability,
-            text = text,
-            truncated = f.bool("truncated"),
-        )
-    }
-
-    private fun connection(f: Fields) =
-        ConnectionData(
-            state = f.oneOf("state", ConnectionState.entries) { it.wire },
-            freshness = f.oneOf("freshness", Freshness.entries) { it.wire },
-            lastSuccessAt = f.instantOrNull("lastSuccessAt"),
-            reason = f.oneOf("reason", ConnectionReason.entries) { it.wire },
-        )
-
-    private fun invalidation(f: Fields) =
-        InvalidationData(
-            collection = f.oneOf("collection", InvalidatedCollection.entries) { it.wire },
-            runId = f.textOrNull("runId", min = 1, max = WireLimits.MAX_ID_LENGTH),
-            seq = f.integerOrNull("seq"),
-            reason = f.oneOf("reason", InvalidationReason.entries) { it.wire },
-        )
-
-    private fun reject(reason: WireRejection, path: String): Nothing = throw WireRejected(reason, path)
-
-    private fun asObj(value: JsonValue, path: String): JsonValue.Obj =
-        value as? JsonValue.Obj ?: reject(WireRejection.WRONG_TYPE, path)
-
-    private fun textOf(value: JsonValue, path: String, min: Int, max: Int): String {
-        val text = (value as? JsonValue.Str ?: reject(WireRejection.WRONG_TYPE, path)).value
-        // Lengths count code points, as JSON Schema does, so every platform agrees on the bound.
-        val length = text.codePointCount(0, text.length)
-        if (length < min || length > max) reject(WireRejection.OUT_OF_RANGE, path)
-        return text
-    }
-
-    /**
-     * A non-negative integer no larger than [WireLimits.MAX_SAFE_INTEGER], however it is written
-     * (`10`, `1.0e1`, `10.000`). Every step here costs time bounded by [MAX_INTEGER_TOKEN] alone:
-     * the token is bounded before a BigDecimal is built, a value below one is refused before it
-     * is rescaled (rescaling `1e-999999999` would compute ten to that power), and no step
-     * normalizes digit by digit (`stripTrailingZeros` divides once per trailing zero).
-     */
-    private fun integerOf(value: JsonValue, path: String): Long {
-        val token = (value as? JsonValue.Num ?: reject(WireRejection.WRONG_TYPE, path)).token
-        // No integer this contract carries needs more characters than this to be written.
-        if (token.length > MAX_INTEGER_TOKEN) reject(WireRejection.OUT_OF_RANGE, path)
-        // Grammar-valid tokens such as 1e9999999999 overflow BigDecimal's int scale and throw.
-        val number =
-            try {
-                BigDecimal(token)
-            } catch (_: NumberFormatException) {
-                reject(WireRejection.OUT_OF_RANGE, path)
+    private fun Issues.run(value: JsonValue, p: Path): RunSummary? =
+        obj(value, p) { m, start ->
+            val runId = id(m["runId"], p / "runId")
+            val workflowId = id(m["workflowId"], p / "workflowId")
+            val status = oneOf(m["status"], p / "status", RunStatus.entries) { it.wire }
+            val title = string(m["title"], p / "title", max = WireLimits.MAX_SUMMARY_LENGTH)
+            val updatedAt = instant(m["updatedAt"], p / "updatedAt")
+            val observedSeq = count(m["observedSeq"], p / "observedSeq")
+            val steps =
+                array(m["steps"], p / "steps", WireLimits.MAX_ROWS) { item, at ->
+                    obj(item, at) { s, from ->
+                        val stepRunId = id(s["stepRunId"], at / "stepRunId")
+                        val nodeId = id(s["nodeId"], at / "nodeId")
+                        val stepStatus = oneOf(s["status"], at / "status", RunStatus.entries) { it.wire }
+                        val stepUpdatedAt = instant(s["updatedAt"], at / "updatedAt")
+                        if (size != from) null else StepSummary(stepRunId!!, nodeId!!, stepStatus!!, stepUpdatedAt!!)
+                    }
+                }
+            val artifacts =
+                array(m["artifacts"], p / "artifacts", WireLimits.MAX_ROWS) { item, at ->
+                    obj(item, at) { a, from ->
+                        val artifactId = id(a["artifactId"], at / "artifactId")
+                        val stepRunId = id(a["stepRunId"], at / "stepRunId")
+                        val mediaType = string(a["mediaType"], at / "mediaType", min = 1, max = WireLimits.MAX_MEDIA_TYPE_LENGTH)
+                        val revision = id(a["revision"], at / "revision")
+                        if (size != from) null else ArtifactRef(artifactId!!, stepRunId!!, mediaType!!, revision!!)
+                    }
+                }
+            val completeness =
+                obj(m["detailCompleteness"], p / "detailCompleteness") { c, from ->
+                    val ofSteps = oneOf(c["steps"], p / "detailCompleteness" / "steps", Completeness.entries) { it.wire }
+                    val ofArtifacts = oneOf(c["artifacts"], p / "detailCompleteness" / "artifacts", Completeness.entries) { it.wire }
+                    if (size != from) null else ofSteps!! to ofArtifacts!!
+                }
+            // "Omitted" with rows would let a screen show part of a list as if it were none of it.
+            refine(start, p / "steps") { omittedIsEmpty(member(m["detailCompleteness"], "steps"), m["steps"]) }
+            refine(start, p / "artifacts") { omittedIsEmpty(member(m["detailCompleteness"], "artifacts"), m["artifacts"]) }
+            if (size != start) {
+                null
+            } else {
+                RunSummary(
+                    runId!!,
+                    workflowId!!,
+                    status!!,
+                    title!!,
+                    updatedAt!!,
+                    observedSeq!!,
+                    steps!!,
+                    artifacts!!,
+                    completeness!!.first,
+                    completeness.second,
+                )
             }
-        if (number.signum() < 0 || number > MAX_SAFE) reject(WireRejection.OUT_OF_RANGE, path)
-        if (number.signum() == 0) return 0L
-        // Between 0 and 1 exclusive: a fraction. Checked by magnitude, without rescaling.
-        if (number.precision() - number.scale() <= 0) reject(WireRejection.WRONG_TYPE, path)
-        // Now 1 <= value <= 2^53 - 1, so the scale lies within the token's length either way.
-        val integral =
-            try {
-                number.setScale(0, RoundingMode.UNNECESSARY)
-            } catch (_: ArithmeticException) {
-                reject(WireRejection.WRONG_TYPE, path)
+        }
+
+    /** Read from the raw members: a rule runs only once its fields' types are known to be right. */
+    private fun omittedIsEmpty(completeness: JsonValue?, rows: JsonValue?): Boolean =
+        (completeness as? JsonValue.Str)?.value != Completeness.OMITTED.wire || (rows as? JsonValue.Arr)?.items.isNullOrEmpty()
+
+    private fun Issues.attention(value: JsonValue?, p: Path): AttentionPage? =
+        obj(value, p) { m, start ->
+            val items =
+                array(m["items"], p / "items", WireLimits.MAX_ROWS) { item, at ->
+                    union<AttentionRow>(at, { issues -> issues.attentionItem(item, at) }, { issues -> issues.genericItem(item, at) })
+                }
+            val waiting = count(m["waiting"], p / "waiting")
+            val nextCursor = cursor(m["nextCursor"], p / "nextCursor")
+            val truncated = bool(m["truncated"], p / "truncated")
+            if (size != start) null else AttentionPage(items!!, waiting!!, nextCursor, truncated!!)
+        }
+
+    private fun Issues.attentionItem(value: JsonValue, p: Path): AttentionItem? =
+        obj(value, p) { m, start ->
+            val source = oneOf(m["source"], p / "source", AttentionSource.entries) { it.wire }
+            val runId = id(m["runId"], p / "runId")
+            val stepRunId = m["stepRunId"]?.let { id(it, p / "stepRunId") }
+            val requestId = m["requestId"]?.let { id(it, p / "requestId") }
+            val lifetime = oneOf(m["lifetime"], p / "lifetime", AttentionLifetime.entries) { it.wire }
+            val state = oneOf(m["state"], p / "state", AttentionState.entries) { it.wire }
+            val summary = string(m["summary"], p / "summary", max = WireLimits.MAX_SUMMARY_LENGTH)
+            val openedAt = instant(m["openedAt"], p / "openedAt")
+            val owner = oneOf(m["owner"], p / "owner", OwnerAvailability.entries) { it.wire }
+            val evidence =
+                obj(m["evidence"], p / "evidence") { e, from ->
+                    val completeness = oneOf(e["completeness"], p / "evidence" / "completeness", Completeness.entries) { it.wire }
+                    val artifactIds = array(e["artifactIds"], p / "evidence" / "artifactIds", WireLimits.MAX_ROWS) { item, at -> id(item, at) }
+                    if (size != from) null else completeness!! to artifactIds!!
+                }
+            refine(start, p / "evidence" / "artifactIds") { omittedIsEmpty(member(m["evidence"], "completeness"), member(m["evidence"], "artifactIds")) }
+            if (size != start) {
+                null
+            } else {
+                AttentionItem(source!!, runId!!, stepRunId, requestId, lifetime!!, state!!, summary!!, openedAt!!, owner!!, evidence!!.first, evidence.second)
             }
-        return integral.longValueExact()
-    }
-
-    /**
-     * RFC 3339 in UTC only: `Z`, seconds required, a fraction optional. The contract's times are
-     * UTC, and @orrery/protocol's `z.iso.datetime()` accepts no other offset, no hour 24 and no
-     * leap second. Digits past the nanosecond are accepted and dropped.
-     */
-    private fun instantOf(value: JsonValue, path: String): Instant {
-        val text = textOf(value, path, min = 1, max = 64)
-        val match = RFC3339_UTC.matchEntire(text) ?: reject(WireRejection.WRONG_TYPE, path)
-        val fraction = match.groupValues[2].take(9)
-        return try {
-            Instant.parse(match.groupValues[1] + (if (fraction.isEmpty()) "" else ".$fraction") + "Z")
-        } catch (_: DateTimeParseException) {
-            // Well formed, and not a date: 2026-02-30, month 13.
-            reject(WireRejection.WRONG_TYPE, path)
-        }
-    }
-
-    private const val MAX_INTEGER_TOKEN = 64
-
-    /**
-     * The time fields are checked here, not by Instant.parse, which also takes hour 24 and second
-     * 60; the date is left to Instant.parse, which refuses a day the month does not have.
-     */
-    private val RFC3339_UTC =
-        Regex("([0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9])(?:\\.([0-9]+))?Z")
-
-    private val MAX_SAFE = BigDecimal.valueOf(WireLimits.MAX_SAFE_INTEGER)
-    private val UUID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
-
-    /** The required-field reader for one JSON object. Every miss is a refusal, never a default. */
-    private class Fields(private val obj: JsonValue.Obj, val path: String) {
-        fun has(name: String): Boolean = obj.members.containsKey(name)
-
-        private fun at(name: String) = "$path/$name"
-
-        private fun required(name: String): JsonValue = obj.members[name] ?: reject(WireRejection.MISSING_FIELD, at(name))
-
-        /** Present and not null. */
-        private fun value(name: String): JsonValue =
-            required(name).also { if (it is JsonValue.Null) reject(WireRejection.WRONG_TYPE, at(name)) }
-
-        /** Present, and null allowed: the key itself may never be absent. */
-        private fun nullable(name: String): JsonValue? = required(name).takeUnless { it is JsonValue.Null }
-
-        fun obj(name: String) = Fields(asObj(value(name), at(name)), at(name))
-
-        fun objOrNull(name: String) = nullable(name)?.let { Fields(asObj(it, at(name)), at(name)) }
-
-        fun text(name: String, min: Int, max: Int) = textOf(value(name), at(name), min, max)
-
-        fun textOrNull(name: String, min: Int, max: Int) = nullable(name)?.let { textOf(it, at(name), min, max) }
-
-        fun id(name: String) = text(name, min = 1, max = WireLimits.MAX_ID_LENGTH)
-
-        fun uuid(name: String) = id(name).also { if (!UUID.matches(it)) reject(WireRejection.WRONG_TYPE, at(name)) }
-
-        fun integer(name: String) = integerOf(value(name), at(name))
-
-        fun integerOrNull(name: String) = nullable(name)?.let { integerOf(it, at(name)) }
-
-        fun instant(name: String) = instantOf(value(name), at(name))
-
-        fun instantOrNull(name: String) = nullable(name)?.let { instantOf(it, at(name)) }
-
-        fun bool(name: String) = (value(name) as? JsonValue.Bool ?: reject(WireRejection.WRONG_TYPE, at(name))).value
-
-        fun <T> oneOf(name: String, values: List<T>, wire: (T) -> String): T {
-            val text = (value(name) as? JsonValue.Str ?: reject(WireRejection.WRONG_TYPE, at(name))).value
-            return values.firstOrNull { wire(it) == text } ?: reject(WireRejection.UNKNOWN_VALUE, at(name))
         }
 
-        fun <T> array(name: String, max: Int, item: (JsonValue, String) -> T): List<T> {
-            val items = (value(name) as? JsonValue.Arr ?: reject(WireRejection.WRONG_TYPE, at(name))).items
-            if (items.size > max) reject(WireRejection.OUT_OF_RANGE, at(name))
-            return items.mapIndexed { index, element -> item(element, "${at(name)}/$index") }
+    private fun Issues.genericItem(value: JsonValue, p: Path): GenericAttentionItem? =
+        obj(value, p) { m, start ->
+            // A known source is held to its full shape: it never passes as generic.
+            val source = name(m["source"], p / "source")
+            if (source != null && AttentionSource.entries.any { it.wire == source }) add(p / "source", abort = false)
+            val runId = id(m["runId"], p / "runId")
+            val lifetime = oneOf(m["lifetime"], p / "lifetime", AttentionLifetime.entries) { it.wire }
+            val state = oneOf(m["state"], p / "state", AttentionState.entries) { it.wire }
+            val openedAt = instant(m["openedAt"], p / "openedAt")
+            if (size != start) null else GenericAttentionItem(source!!, runId!!, lifetime!!, state!!, openedAt!!)
         }
 
-        fun references(name: String): List<ArtifactRef> =
-            array(name, WireLimits.MAX_ROWS) { item, itemPath ->
-                val ref = Fields(asObj(item, itemPath), itemPath)
-                ArtifactRef(ref.id("runId"), ref.id("stepRunId"), ref.id("artifactId"))
-            }
+    private fun Issues.artifact(value: JsonValue?, p: Path): ArtifactData? =
+        obj(value, p) { m, start ->
+            val runId = id(m["runId"], p / "runId")
+            val stepRunId = id(m["stepRunId"], p / "stepRunId")
+            val artifactId = id(m["artifactId"], p / "artifactId")
+            val revision = id(m["revision"], p / "revision")
+            val mediaType = string(m["mediaType"], p / "mediaType", min = 1, max = WireLimits.MAX_MEDIA_TYPE_LENGTH)
+            val state = oneOf(m["state"], p / "state", ArtifactState.entries) { it.wire }
+            val text = m["text"]?.let { string(it, p / "text", max = WireLimits.MAX_TEXT_BYTES) }
+            val truncated = bool(m["truncated"], p / "truncated")
+            // Text exactly when available: an omission never arrives with content, and
+            // "available" never arrives empty-handed.
+            refine(start, p / "text") { ((m["state"] as? JsonValue.Str)?.value == ArtifactState.AVAILABLE.wire) == (m["text"] != null) }
+            if (size != start) null else ArtifactData(runId!!, stepRunId!!, artifactId!!, revision!!, mediaType!!, state!!, text, truncated!!)
+        }
+}
+
+/**
+ * Decodes one `mobile.invalidated` notification frame: the strict reader, the notification
+ * envelope, then `parseMobileInvalidated` on its `params`, whose paths are relative to `params`.
+ * A refusal is not a reason to ignore the notification: a phone that cannot read one rereads
+ * everything.
+ */
+public object InvalidationDecoder {
+    public fun decode(bytes: ByteArray): Decoded<Invalidation> =
+        try {
+            Decoded.Accepted(notification(StrictJson.parse(bytes)))
+        } catch (refused: WireRejected) {
+            Decoded.Rejected(refused.reason, refused.path)
+        }
+
+    private fun notification(root: JsonValue): Invalidation {
+        // The envelope (`NotificationMessageSchema`): this build reads one notification only.
+        // A frame that is not one is refused as invalid at the envelope field that is wrong.
+        if ((PacketDecoder.member(root, "kind") as? JsonValue.Str)?.value != "notification") PacketDecoder.reject(WireRejection.INVALID, "kind")
+        if ((PacketDecoder.member(root, "method") as? JsonValue.Str)?.value != MobileMethod.INVALIDATED.wire) PacketDecoder.reject(WireRejection.INVALID, "method")
+        val issues = Issues()
+        return issues.params(PacketDecoder.member(root, "params")) ?: PacketDecoder.reject(WireRejection.INVALID, issues.first?.dotted())
     }
+
+    private fun Issues.params(value: JsonValue?): Invalidation? =
+        obj(value, emptyList()) { m, start ->
+            val collection = oneOf(m["collection"], listOf("collection"), InvalidatedCollection.entries) { it.wire }
+            val runId = m["runId"]?.let { id(it, listOf("runId")) }
+            val seq = m["seq"]?.let { count(it, listOf("seq")) }
+            val reason = name(m["reason"], listOf("reason"))
+            // `seq` is one run's position, so it needs that run; only runs and attention narrow to one.
+            refine(start, listOf("seq")) { m["seq"] == null || m["runId"] != null }
+            refine(start, listOf("runId")) { m["runId"] == null || (m["collection"] as? JsonValue.Str)?.value != InvalidatedCollection.SESSION.wire }
+            if (size != start) null else Invalidation(collection!!, runId, seq, reason!!)
+        }
 }
