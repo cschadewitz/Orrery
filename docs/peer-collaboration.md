@@ -220,22 +220,32 @@ it skipped a required case, and `passed` only if every case ran and held. Today 
 durable journal and the bridge is `incomplete`: it lists the restart and the dropped tunnel as
 missing.
 
-This evidence is **synthetic** (its `level`): the driver calls the mailbox service directly, with
-no agent processes, daemon transport or tunnel. It checks the mailbox's contract under the
-faults. It is not a native five-agent qualification of an installed Orrery; that needs the same
-cases run through real agents, the journal and the bridge, reported at its own level. The daemon
-test over the same run (`packages/daemon/test/peers-five-agents-1856.test.ts`) checks what
-clients read through the daemon, not the agents. To produce the report:
+This is **fixture evidence** (level `synthetic`): the driver calls the mailbox service directly.
+It is not a native five-agent qualification of an installed Orrery; that needs the same cases run
+through real agents, the journal and the bridge, reported at its own level.
+
+| Route | Exercised by this evidence |
+| --- | --- |
+| The mailbox contract: send, replay, claim, receipt, acknowledgment, cancel, close, a new generation, expiry and the mailbox limit | Yes, against the in-memory service |
+| The daemon's reads and `peers.changed` over the same run, for an owner, a reader and a stranger | Yes, by `packages/daemon/test/peers-five-agents-1856.test.ts` |
+| Agent processes and their inbox tools, the `orrery peers-mcp` shim binary, steering into a live turn | No: the shim and steer cases change the participant's registration and delivery path, not a real session |
+| The SSH tunnel to a host agent | No: the SSH worker is registered like a local agent |
+| The delegation bridge to a second daemon, and a dropped tunnel | No: the delegate is registered as bridged; the dropped tunnel is reported as missing |
+| A daemon restart over the durable journal | No: reported as missing unless a `restart` hook over the journal is passed |
+
+The widened **Two daemons** workflow does not run this proof. To produce the report:
 
 ```sh
 ORRERY_PEER_EVIDENCE=/tmp/peer-evidence.json pnpm exec vitest run packages/testing/test/five-agents-1856.test.ts
 node tools/peer-evidence-report.js /tmp/peer-evidence.json --out peer-evidence.md
 ```
 
-The report states the level first, then each seed's status, each required case with how many runs
-passed, failed or skipped it and why, where each delivery ended and every invariant. It exits 0
-only when every run passed, 1 when one failed and 3 when none failed but one is incomplete. Its
-figures state the test's size and make no latency promise.
+The report checks the evidence's structure before it renders anything, and judges each run's
+status from its results rather than trusting the recorded one. It states the level first, then
+each seed's status, each required case with how many runs passed, failed or skipped it and why,
+where each delivery ended and every invariant. It exits 0 only when every run passed, 1 when one
+failed and 3 when none failed but one is incomplete. Its figures state the test's size and make
+no latency promise.
 
 ## For contributors: the contract
 
