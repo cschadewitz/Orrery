@@ -188,7 +188,10 @@ export const PeersToolCallResultSchema = z.object({
  */
 export const PeersChangedParamsSchema = z.object({
   subscriptionId: z.string(),
-  /** The scope's root run. */
+  /**
+   * The scope's root run on a store-wide subscription. On a run-scoped one, the run subscribed to,
+   * which may be a child of the root: the frame is about that run's tree.
+   */
   runId: z.string(),
   /** The mailbox journal's sequence number behind this frame. Not a run cursor. */
   seq: z.number().int().nonnegative(),

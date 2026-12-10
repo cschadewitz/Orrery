@@ -367,7 +367,7 @@ that the two match. A method that is missing from the table is refused with
 | `memory.declinePin` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over an active unpinned note that is theirs or shared; kept beside the journal with the read counters, so no entry changes; the policy neither suggests nor pins the note again until later work confirms it (#1404) | mutation |
 | `peers.participants.list` | `runs.read` | the run, whose root's collaboration scope is read; only with the `peer-collaboration` flag on and a peer service; participants with presence, delivery mode, generation and queue figures (`null` when unknown), no credentials, sessions or content (#377) | — |
 | `peers.messages.list` | `runs.read` | as `peers.participants.list`; metadata and per-recipient delivery state, never bodies; a participant filter outside the scope answers an empty page (#377) | — |
-| `peers.messages.get` | `runs.read` | as `peers.participants.list`; one message with its body; a message outside the scope answers `PEER_NOT_FOUND` as an unknown id; artifact references only with `artifacts.read` and only for runs the caller can read (#377) | — |
+| `peers.messages.get` | `runs.read` | as `peers.participants.list`; one message with its body; a message outside the scope answers `PEER_NOT_FOUND` as an unknown id; artifact references only with `artifacts.read`; for a restricted credential, only those whose artifact the store places in a run the caller can read, and whose claimed run (if any) the caller can also read (#377) | — |
 | `subscribe` | any authenticated principal | a run-scoped stream needs `runs.read` and the run; each notification is checked separately | — |
 | `unsubscribe` | any authenticated principal | only the caller's own connection's subscriptions | — |
 | `maintenance` | `daemon.maintenance` | workspace-wide | mutation |
@@ -411,7 +411,7 @@ that moment, before it is written to the socket:
 | Notification                                                                                   | Needs                                                  |
 | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
 | `run.changed`, `step.changed`, `agent.update`, `input.opened`, `input.answered`, `input.invalidated`, `event.appended` | `runs.read`, and the run visible                       |
-| `peers.changed`                                                                                | `runs.read`, and the root run it names visible (only with the `peer-collaboration` flag on) |
+| `peers.changed`                                                                                | `runs.read`, and the run it names visible: the root on a store-wide subscription, the subscribed run on a run-scoped one (only with the `peer-collaboration` flag on) |
 | `agent.changed`                                                                                | `agents.read`                                          |
 | `config.changed`                                                                               | `config.read`                                          |
 | `plan.changed`                                                                                 | `plan.read`, and the plan in the plan scope            |
