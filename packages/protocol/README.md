@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.142**
+Everything below is exported from the package root. Current main speaks protocol **2.143**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -41,7 +41,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
 | 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
-| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permission `ui.write` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, and the error code `UI_RATE_LIMITED` (2.142, #1968) |
+| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permission `ui.write` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, and the error code `UI_RATE_LIMITED` (2.142, #1968); a person's comments on a view, `ui.feedback.list`, `add` and `resolve`, `addresses` on a save and `openFeedback` on a view summary (2.143, #1972) |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
@@ -352,7 +352,8 @@ The conditions use these words:
 | `ui.catalog`, `ui.views.validate` | `ui.read` | store, flag `agent-ui` |
 | `ui.views.list`, `ui.views.get` | `ui.read` | store, token, flag `agent-ui` |
 | `ui.data.query` | `ui.read` | store, token, flag `agent-ui` |
-| `ui.views.save`, `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete` | `ui.write` | writable, store, token, flag `agent-ui` |
+| `ui.feedback.list` | `ui.read` | store, token, flag `agent-ui` |
+| `ui.views.save`, `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete`, `ui.feedback.add`, `ui.feedback.resolve` | `ui.write` | writable, store, token, flag `agent-ui` |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
@@ -452,7 +453,7 @@ compatibility window is open. `PREVIOUS_PROTOCOL` is `undefined` for 2.x, so tod
 current major is served; 3.0 is the first major meant to ship with a window
 ([Updating](../../docs/UPDATING.md#protocol-compatibility-window)). Otherwise the daemon
 refuses with `NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks
-2.142`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
+2.143`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
 never answers `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
 **`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
@@ -1125,7 +1126,8 @@ Added in **2.141** (#1967), behind the incubating `agent-ui` flag: only a daemon
 on sends it, only on store-wide subscriptions, and only to a subscriber holding `ui.read` who
 owns the view. A change to another principal's view is not told to them at all. It names the
 view and the last sequence number of its journal (`seq` on the view's summary in
-`ui.views.list`), and carries no title, spec or note. `seq` is not a resume cursor and there is
+`ui.views.list`), and carries no title, spec, note or comment. From 2.143 a comment added or
+resolved is such a change too (`ui.feedback.list` has it). `seq` is not a resume cursor and there is
 no replay: a client re-reads `ui.views.list`, where a deleted view is simply absent. Like
 `plan.changed` it hears this process's writes. A 2.140 client drops it as a method it does not
 know.
@@ -1851,7 +1853,7 @@ runs `validateUiSpec` on it before using it.
 | [`agent-ui-spec.ts`](src/agent-ui-spec.ts) | `UiViewSpecSchema` and `validateUiSpec(input, options?)`, which is pure, never throws, and answers `{ ok: true, spec, warnings }` or `{ ok: false, issues }`, each issue `{ path, code, message }` with a code from `UI_SPEC_ISSUE_CODES` |
 | [`agent-ui-data.ts`](src/agent-ui-data.ts) | the shapes a binding's data arrives in (`rows`, `record`, `groups`) and the four states it can be in (`ok`, `forbidden`, `not-found`, `unavailable`), and the params and result of `ui.data.query` |
 | [`agent-ui.ts`](src/agent-ui.ts) | the methods below |
-| [`fixtures/agent-ui-v1/`](fixtures/agent-ui-v1/manifest.json) | valid, invalid, limit and newer-minor specs with the issue codes each must answer, and canned data results; a second implementation of the validator or a renderer is tested against these |
+| [`fixtures/agent-ui-v1/`](fixtures/agent-ui-v1/manifest.json) | valid, invalid, limit and newer-minor specs with the issue codes each must answer, canned data results, and a canned `ui.feedback.list` result (`feedback/`, with the comments whose anchor is gone from the spec named in the manifest); a second implementation of the validator or a renderer is tested against these |
 
 A spec's `spec.major` must be 1. A reader given a higher `spec.minor` may pass
 `{ newerMinor: "placeholder" }`: a well-formed node of a kind it does not know becomes a
@@ -1895,9 +1897,9 @@ method. Present only on a token daemon, where a caller is a principal.
 ```ts
 // ui.read
 "ui.views.list"     params: { status?; pinned? }           result: { views: UiViewSummary[]; quotas; asOf }
-"ui.views.get"      params: { viewId; revision? }          result: { view; revision: { number; digest; author; at; note?; spec; issues? }; history; asOf }
+"ui.views.get"      params: { viewId; revision? }          result: { view; revision: { number; digest; author; at; note?; addresses?; spec; issues? }; history; asOf }
 // ui.write; absent on --read-only
-"ui.views.save"     params: { viewId?; expectedRevision?; spec; note?; surface? }
+"ui.views.save"     params: { viewId?; expectedRevision?; spec; note?; addresses?; surface? }
                     result: { view; revision; created; warnings; asOf }
 "ui.views.activate" params: { viewId; revision }           result: { view; asOf }
 "ui.views.pin"      params: { viewId }                     result: { view; asOf }
@@ -1906,7 +1908,7 @@ method. Present only on a token daemon, where a caller is a principal.
 "ui.views.delete"   params: { viewId }                     result: { viewId; purged; remains; asOf }
 
 UiViewSummary: { id; title; status: "draft" | "kept"; pinned; currentRevision; latestRevision;
-                 latest: { author; at }; seq; createdAt; updatedAt; expiresAt? }
+                 latest: { author; at }; seq; createdAt; updatedAt; expiresAt?; openFeedback? }
 ```
 
 - **A view is a `draft` until its owner keeps it**, by activating a revision or pinning. A
@@ -1922,8 +1924,10 @@ UiViewSummary: { id; title; status: "draft" | "kept"; pinned; currentRevision; l
 - **`get` answers the current revision's spec**, or the one `revision` names, with every
   revision the view still holds in `history` (no specs). The spec is validated again on the
   way out: `issues` is present when this daemon's validator no longer accepts it.
-- **`delete` empties the view's journal** of its title, specs and notes, and says where copies
-  may remain (`backups`, `exported-copies`).
+- **`delete` empties the view's journal** of its title, specs, notes and comments, and says
+  where copies may remain (`backups`, `exported-copies`).
+- **A revision may say which comments it addresses** (2.143): `addresses` on a save that adds a
+  revision, feedback ids of open comments on that view. See `ui.feedback.*` below.
 - **Bounds** (`UI_VIEW_QUOTAS`): 100 views and 20 drafts an owner, 50 revisions a view (past
   it the oldest that is neither current nor latest is dropped).
 
@@ -1937,6 +1941,64 @@ A refusal is the error `UI_VIEW_INVALID` with `details.reason` (`UI_VIEW_REFUSAL
 | `revision-missing` | the view holds no such revision | `viewId`, `revision` |
 | `quota` | the owner already holds 100 views or 20 drafts | `quota` (`views` or `drafts`), `limit` |
 | `unchanged` | the call would change nothing | `viewId` |
+| `feedback-missing` | 2.143: a save's `addresses` names a comment that is not an open comment of this view; nothing was written | `viewId`, `feedbackId` |
+
+### `ui.feedback.*` — a person's comments on a view
+
+```ts
+// ui.read
+"ui.feedback.list"    params: { viewId; open? }                     result: { view; feedback: UiViewFeedbackItem[]; asOf }
+// ui.write; absent on --read-only
+"ui.feedback.add"     params: { viewId; revision; nodeId?; text }   result: { feedback; view; asOf }
+"ui.feedback.resolve" params: { viewId; feedbackId }                result: { feedback; view; asOf }
+
+UiViewFeedbackItem: { id; revision; nodeId?; text; author; at; addressedIn?; resolvedAt? }
+```
+
+Added in **2.143** (#1972), on a daemon that keeps views. A comment is the person's own words
+about one of their own views, kept in that view's journal. Another principal's view answers
+`missing` on all three, as on every view method.
+
+- **A comment is anchored** to the revision it was written on (`revision`, which the view must
+  hold) and optionally to one component of it (`nodeId`, a node id of that revision's spec; an
+  id that names none is refused with `node-missing`). Without `nodeId` it is about the whole
+  view. The daemon stores the anchor as written and never moves it: a client drawing another
+  revision shows the comment on the node with the same id when that revision has one, and on
+  the view as a whole when it does not. The revision a comment was written on may since have
+  been dropped by the quota; the comment stays.
+- **`text`** is 1 to 1000 characters under the spec's text rules (`uiText`): NFC, trimmed, at
+  most eight lines broken with `\n`, and no control, bidirectional, zero-width or other
+  invisible character (a variation selector included), so what an agent later reads is what
+  the person saw. A client normalizes and trims before it sends; text that breaks a rule is
+  refused as `PROTOCOL_MESSAGE` and nothing is written.
+- **The author is the person.** The daemon records it from the authenticated call; no params
+  say who wrote a comment and there is no tool surface for writing or resolving one.
+- **`id`** is minted by the daemon (`vev_…`, the id of the journal event that recorded the
+  comment). It is what `resolve` and a save's `addresses` name.
+- **Open, addressed, resolved.** A comment is open until its owner calls `resolve`
+  (`resolvedAt`). A revision that names it in `addresses` marks it `addressedIn` that revision
+  (the latest one that named it) and leaves it open: the person looks at the revision and
+  resolves the comment, or leaves it open for the next one. Nothing reopens a resolved comment.
+- **`list`** answers oldest first: every comment the view holds, only the open ones
+  (`open: true`), or only the resolved ones (`open: false`). `view` is the view's summary, so
+  one call says where the view stands (`currentRevision`, `latestRevision`, `openFeedback`).
+- **`openFeedback`** on every `UiViewSummary` counts the comments nobody resolved, addressed
+  ones included. A daemon from 2.143 on always sends it.
+- **`ui.changed`** is sent for a comment added or resolved, as for any change to the view.
+- **Bounds** (`UI_VIEW_QUOTAS`): 200 comments a view, open and resolved together. Past it the
+  oldest resolved one is dropped to make room, and when all 200 are open a new one is refused
+  (`quota`). A revision addresses at most 50.
+
+A refusal is `UI_VIEW_INVALID` with `details.reason` from `UI_FEEDBACK_REFUSALS`:
+
+| `reason` | When | Also in `details` |
+| --- | --- | --- |
+| `missing` | no such view for this caller | `viewId` |
+| `revision-missing` | `add`: the view holds no such revision | `viewId`, `revision` |
+| `node-missing` | `add`: that revision's spec has no node with this id | `viewId`, `revision`, `nodeId` |
+| `feedback-missing` | `resolve`: the view holds no such comment | `viewId`, `feedbackId` |
+| `quota` | `add`: the view already holds 200 open comments | `viewId`, `quota: "feedback"`, `limit` |
+| `unchanged` | `resolve`: the comment is already resolved | `viewId` |
 
 ### `ui.data.query` — what a view shows, for the person looking
 

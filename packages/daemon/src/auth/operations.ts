@@ -363,6 +363,11 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // the caller's own view: there is no resource for the guard to check here. What the view shows
   // is then read by calling each binding's method through the guard again, as the caller.
   "ui.data.query": { permission: "ui.read", resource: "none" },
+  // A person's comments on their own view (#1972). As the view methods: whose a view is comes
+  // from the actor the guard bound, and a comment is recorded as that person's own.
+  "ui.feedback.list": { permission: "ui.read", resource: "none" },
+  "ui.feedback.add": { permission: "ui.write", resource: "none", audit: "mutation" },
+  "ui.feedback.resolve": { permission: "ui.write", resource: "none", audit: "mutation" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.
