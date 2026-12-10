@@ -424,8 +424,13 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         },
       };
     let prompt = basePrompt;
-    /** Inbox turns this visit has taken (#376), across its follow-ups. */
+    // The step's peer participant for checkpoint delivery (#376). Not for a delegated step: its
+    // session sends the step's task to the other daemon, never the prompt a block is appended to.
+    const peers = delegated ? undefined : ctx.peers;
+    /** Inbox turns this attempt has taken (#376), across its follow-ups. */
     let inboxTurnsTaken = 0;
+    /** The last main turn's context, which an inbox turn carries too (#376). */
+    let lastTurnContext: TurnContext | undefined;
     for (let followUp = 0; followUp <= spec.completion.maxFollowUps; followUp++) {
       if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
       // Claude Code's file checkpoint for this turn (#1139): its message's id, recorded before
@@ -438,6 +443,8 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         payload: {
           stepRunId: ctx.step.id,
           sessionId: session.id,
+          // The prompt as rendered. A peer checkpoint block (#376) is appended after this is
+          // recorded and is not covered; `agent.peer.delivered` names the messages it carried.
           promptHash: sha256(prompt),
           // A prompt rendered with a brief is withheld whole: the brief's text, or any part of it a
           // template transformed, stays out of every public projection.
@@ -497,25 +504,29 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             required: d.required,
           })),
         };
+        lastTurnContext = turnContext;
         // Peer messages waiting for this participant go with the prompt (#376), claimed first and
         // confirmed once that prompt's turn completed. Never into a running turn.
-        const peerClaim = ctx.peers ? await claimCheckpoint(ctx.peers) : undefined;
-        const turn = await sendWithCheckpoint(peerClaim, () =>
-          session.prompt(peerClaim ? `${prompt}\n\n${peerClaim.block}` : prompt, {
-            signal: ctx.signal,
-            timeoutMs,
-            turn: turnContext,
-            ...(fileCheckpoint ? { fileCheckpoint: fileCheckpoint.id } : {}),
-            ...(spec.output ? { outputSchema: spec.output.schema } : {}),
-          }),
+        const peerClaim = peers ? await claimCheckpoint(peers) : undefined;
+        const turn = await sendWithCheckpoint(
+          peerClaim,
+          () =>
+            session.prompt(peerClaim ? `${prompt}\n\n${peerClaim.block}` : prompt, {
+              signal: ctx.signal,
+              timeoutMs,
+              turn: turnContext,
+              ...(fileCheckpoint ? { fileCheckpoint: fileCheckpoint.id } : {}),
+              ...(spec.output ? { outputSchema: spec.output.schema } : {}),
+            }),
+          (result) => result.stopReason !== "cancelled",
         )
           .catch(async (error: unknown) => {
             if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.uncertain(revisionHandoff);
             throw error;
           })
           // What the peer tools handed out in the turn and the agent never acknowledged (#376).
-          .finally(() => ctx.peers?.settleReceipts?.().catch(() => undefined));
-        if (peerClaim) await recordPeerDelivery(ctx, session.id, peerClaim, "prompt");
+          .finally(() => peers?.settleReceipts?.().catch(() => undefined));
+        if (peerClaim?.settled() === "confirmed") await recordPeerDelivery(ctx, session.id, peerClaim, "prompt");
         if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.confirm(revisionHandoff);
         stopReason = turn.stopReason;
         finalAnswer = turn.finalAnswer;
@@ -554,8 +565,8 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
       // Messages that arrived while the turn ran get one more turn each, up to the node's bound
       // (#376), before the deliverables are collected. Not for a typed result, whose session's
       // every turn must answer in its shape, and not after a stop other than the turn's own end.
-      while (ctx.peers && !spec.output && stopReason === "end_turn" && inboxTurnsTaken < ctx.peers.inboxTurns) {
-        const claim = await claimCheckpoint(ctx.peers);
+      while (peers && !spec.output && stopReason === "end_turn" && inboxTurnsTaken < peers.inboxTurns) {
+        const claim = await claimCheckpoint(peers);
         if (!claim) break;
         inboxTurnsTaken++;
         const inboxPrompt = inboxTurnPrompt(claim);
@@ -567,13 +578,22 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             promptHash: sha256(inboxPrompt),
             promptPreview: "[peer messages]",
             followUp,
+            // Where it starts, so a fork of the step "at end" still finds where its last turn ended.
+            ...(forkable ? { forkPoint: session.forkPoint ?? null } : {}),
           },
         });
-        const peers = ctx.peers;
-        const inboxTurn = await sendWithCheckpoint(claim, () =>
-          session.prompt(inboxPrompt, { signal: ctx.signal, timeoutMs }),
+        // The step's turn context too: a route that reports deliverables by it (Codex) needs it.
+        const inboxTurn = await sendWithCheckpoint(
+          claim,
+          () =>
+            session.prompt(inboxPrompt, {
+              signal: ctx.signal,
+              timeoutMs,
+              ...(lastTurnContext ? { turn: lastTurnContext } : {}),
+            }),
+          (result) => result.stopReason !== "cancelled",
         ).finally(() => peers.settleReceipts?.().catch(() => undefined));
-        await recordPeerDelivery(ctx, session.id, claim, "inbox-turn");
+        if (claim.settled() === "confirmed") await recordPeerDelivery(ctx, session.id, claim, "inbox-turn");
         await recorder.flush();
         await ctx.emit({
           type: "agent.turn.completed",
@@ -582,6 +602,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             sessionId: session.id,
             stopReason: inboxTurn.stopReason,
             durationMs: inboxTurn.durationMs,
+            ...(forkable && inboxTurn.forkPoint !== undefined ? { forkPoint: inboxTurn.forkPoint } : {}),
           },
         });
         stopReason = inboxTurn.stopReason;
