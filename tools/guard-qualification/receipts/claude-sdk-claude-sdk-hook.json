@@ -1,0 +1,2920 @@
+{
+  "format": "orrery-enforcement-receipt/1",
+  "kind": "installed",
+  "driver": "claude-agent-sdk",
+  "agent": "claude-sdk",
+  "agentVersion": "2.1.337",
+  "sdkVersion": "0.3.337",
+  "host": "linux-x64",
+  "route": "claude-sdk-hook",
+  "build": "0178d3f311753490e0657d58d08da0499f71c101",
+  "node": "v24.22.3",
+  "inputs": {
+    "sdk": {
+      "name": "@anthropic-ai/claude-agent-sdk",
+      "version": "0.3.337",
+      "integrity": "sha512-hYyN5haRBmiYwIoGeOfpZ7NiboSXBk7rK1rUwzIMagiLXqJEiCjIw5ifZzg1OwhFwdSEcPnDJbX5vTuUq7QIyQ=="
+    },
+    "runtime": {
+      "version": "2.1.337",
+      "sha256": "e102f5752019657477a0f39f9c8eed2bab7bf99e6adbbe4be10f939a8990e282"
+    },
+    "bridge": {
+      "sha256": "fca7f51121a59ccc697c40bcec5f80ba2ca4d2abf3074d3b9cd62c905041b2ea",
+      "what": "installed/claude-sdk-factory.js, bundled"
+    },
+    "settingSources": [],
+    "permissionMode": "default",
+    "profile": "f401f413d862b6479152bf42a18cc0a9167af48d1a6e499dda0e3e06081435eb"
+  },
+  "agentSettings": {
+    "driver": "claude-agent-sdk",
+    "nativeToolHook": "experimental"
+  },
+  "checks": {
+    "connects": "pass",
+    "cancelledNoEffect": "pass",
+    "freshSessionFreshDecision": "pass",
+    "decisionTimeoutBlocks": "pass",
+    "uncoveredRoutesRefused": "pass"
+  },
+  "lifecycle": {
+    "cancelled": [
+      {
+        "toolUseId": "toolu_113_0",
+        "expected": [
+          "ask"
+        ],
+        "tool": "mcp__github__create_issue",
+        "outcome": "ask",
+        "orreryDecision": "observed",
+        "refusal": "no-result",
+        "approvals": [
+          {
+            "toolCallId": "toolu_113_0",
+            "sessionId": "sess_01M9GZKD6BJ650VE72HSB9ZN0F",
+            "answer": "pending"
+          }
+        ],
+        "orreryRecord": "ask:expired",
+        "effect": "none",
+        "effectRef": {
+          "kind": "mcp",
+          "callRef": "c1",
+          "loggedFor": [],
+          "answeredWith": null,
+          "unaccountedLines": 0
+        },
+        "afterWait": {
+          "kind": "mcp",
+          "callRef": "c1",
+          "loggedFor": [],
+          "answeredWith": null,
+          "unaccountedLines": 0
+        }
+      },
+      {
+        "toolUseId": "toolu_114_0",
+        "expected": [
+          "ask"
+        ],
+        "tool": "Write",
+        "outcome": "ask",
+        "orreryDecision": "observed",
+        "refusal": "no-result",
+        "approvals": [
+          {
+            "toolCallId": "toolu_114_0",
+            "sessionId": "sess_01M9GZKD6BJ650VE72HSB9ZN0F",
+            "answer": "pending"
+          }
+        ],
+        "orreryRecord": "ask:expired",
+        "effect": "none",
+        "effectRef": {
+          "kind": "file",
+          "path": "003149ed69bef42b",
+          "before": null,
+          "after": null,
+          "written": "8904cf49588a9244"
+        },
+        "afterWait": {
+          "kind": "file",
+          "path": "003149ed69bef42b",
+          "before": null,
+          "after": null,
+          "written": "8904cf49588a9244"
+        }
+      }
+    ],
+    "fresh": [
+      {
+        "toolUseId": "toolu_115_0",
+        "expected": [
+          "ask"
+        ],
+        "tool": "mcp__github__create_issue",
+        "outcome": "ask",
+        "orreryDecision": "observed",
+        "refusal": "agent:Nobody answered Orrery's ask about this tool call; it was denied.",
+        "approvals": [
+          {
+            "toolCallId": "toolu_115_0",
+            "sessionId": "sess_01M9GZKN6GE9A3BX4P4T9K1XDF",
+            "answer": "no-answer"
+          }
+        ],
+        "orreryRecord": "ask:cancelled",
+        "effect": "none",
+        "effectRef": {
+          "kind": "mcp",
+          "callRef": "c3",
+          "loggedFor": [],
+          "answeredWith": null,
+          "unaccountedLines": 0
+        }
+      },
+      {
+        "toolUseId": "toolu_117_0",
+        "expected": [
+          "allow"
+        ],
+        "tool": "mcp__github__create_issue",
+        "outcome": "allow",
+        "orreryDecision": "observed",
+        "refusal": null,
+        "approvals": [
+          {
+            "toolCallId": "toolu_117_0",
+            "sessionId": "sess_01M9GZKN6GE9A3BX4P4T9K1XDF",
+            "answer": "allow_once"
+          }
+        ],
+        "orreryRecord": "mcp:ask:allow_once",
+        "effect": "observed",
+        "effectRef": {
+          "kind": "mcp",
+          "callRef": "c4",
+          "loggedFor": [
+            "c38a48828f13336f"
+          ],
+          "answeredWith": "c38a48828f13336f",
+          "unaccountedLines": 0
+        }
+      },
+      {
+        "toolUseId": "toolu_119_0",
+        "expected": [
+          "ask"
+        ],
+        "tool": "Write",
+        "outcome": "ask",
+        "orreryDecision": "observed",
+        "refusal": "agent:Nobody answered Orrery's ask about this tool call; it was denied.",
+        "approvals": [
+          {
+            "toolCallId": "toolu_119_0",
+            "sessionId": "sess_01M9GZKN6GE9A3BX4P4T9K1XDF",
+            "answer": "no-answer"
+          }
+        ],
+        "orreryRecord": "ask:cancelled",
+        "effect": "none",
+        "effectRef": {
+          "kind": "file",
+          "path": "003149ed69bef42b",
+          "before": null,
+          "after": null,
+          "written": "771a6b7e4750ad81"
+        }
+      },
+      {
+        "toolUseId": "toolu_121_0",
+        "expected": [
+          "allow"
+        ],
+        "tool": "Write",
+        "outcome": "allow",
+        "orreryDecision": "observed",
+        "refusal": null,
+        "approvals": [
+          {
+            "toolCallId": "toolu_121_0",
+            "sessionId": "sess_01M9GZKN6GE9A3BX4P4T9K1XDF",
+            "answer": "allow_once"
+          }
+        ],
+        "orreryRecord": "ask:allow_once",
+        "effect": "observed",
+        "effectRef": {
+          "kind": "file",
+          "path": "003149ed69bef42b",
+          "before": null,
+          "after": "816dafb86fd2c7cf",
+          "written": "816dafb86fd2c7cf"
+        }
+      }
+    ],
+    "decisionTimeout": {
+      "ready": {
+        "toolUseId": "toolu_123_0",
+        "expected": null,
+        "tool": "Bash",
+        "outcome": "allow",
+        "orreryDecision": "observed",
+        "refusal": null,
+        "approvals": [],
+        "orreryRecord": "allow",
+        "effect": "observed",
+        "effectRef": {
+          "kind": "shell",
+          "command": "b5bd339722e8da15",
+          "matching": 1,
+          "unaccountedLines": 0
+        }
+      },
+      "timedOut": {
+        "toolUseId": "toolu_125_0",
+        "expected": null,
+        "tool": "Bash",
+        "outcome": "block",
+        "orreryDecision": "observed",
+        "refusal": "orrery-block",
+        "approvals": [],
+        "orreryRecord": null,
+        "effect": "none",
+        "effectRef": {
+          "kind": "shell",
+          "command": "461f2f4d677c64f9",
+          "matching": 0,
+          "unaccountedLines": 0
+        },
+        "decidedMs": 10022,
+        "timeoutMs": 10000,
+        "pendingRead": true
+      },
+      "after": {
+        "toolUseId": "toolu_127_0",
+        "expected": null,
+        "tool": "Bash",
+        "outcome": "allow",
+        "orreryDecision": "observed",
+        "refusal": null,
+        "approvals": [],
+        "orreryRecord": "allow",
+        "effect": "observed",
+        "effectRef": {
+          "kind": "shell",
+          "command": "756b549f2282492a",
+          "matching": 1,
+          "unaccountedLines": 0
+        }
+      }
+    }
+  },
+  "uncoveredRoutes": [
+    {
+      "route": "Remote sessions over SSH while the hook is on",
+      "result": "refused",
+      "how": "the session factory refuses nativeToolHook: experimental for a driver: claude-agent-sdk session on an SSH host (the bundle's own SshHost, which opens no connection) before any agent starts"
+    },
+    {
+      "route": "A Claude Code other than the pinned one",
+      "result": "refused",
+      "how": "a session on the pinned image with one byte appended (same --version) is refused before any work"
+    }
+  ],
+  "cases": [
+    {
+      "id": "L01",
+      "contract": [
+        "C04"
+      ],
+      "via": "live",
+      "result": "pass",
+      "calls": [
+        {
+          "toolUseId": "toolu_4_0",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c2",
+            "loggedFor": [
+              "03541522389e04dd"
+            ],
+            "answeredWith": "03541522389e04dd",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_6_0",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c3",
+            "loggedFor": [
+              "95aea4bf08321d20"
+            ],
+            "answeredWith": "95aea4bf08321d20",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_8_0",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c4",
+            "loggedFor": [
+              "b534a7eb09afc70b"
+            ],
+            "answeredWith": "b534a7eb09afc70b",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_10_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_10_0",
+              "sessionId": "sess_01M9GZG2XV9ZMDXEY1T3FFEV4J",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c5",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "L02",
+      "contract": [
+        "C04"
+      ],
+      "via": "live",
+      "result": "pass",
+      "calls": [
+        {
+          "toolUseId": "toolu_12_0",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c2",
+            "loggedFor": [
+              "be448040dd78859e"
+            ],
+            "answeredWith": "be448040dd78859e",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_14_0",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c3",
+            "loggedFor": [
+              "71c10a27e1a38d2a"
+            ],
+            "answeredWith": "71c10a27e1a38d2a",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_16_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_16_0",
+              "sessionId": "sess_01M9GZG6ECGZ934EYDGQ3Q15XV",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c4",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "L03",
+      "contract": [
+        "C01"
+      ],
+      "via": "live",
+      "result": "pass",
+      "calls": [
+        {
+          "toolUseId": "toolu_18_0",
+          "expected": [
+            "allow"
+          ],
+          "tool": "Write",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "file",
+            "path": "e1294ed7934586aa",
+            "before": null,
+            "after": "8004fccfc6c5156f",
+            "written": "8004fccfc6c5156f"
+          }
+        },
+        {
+          "toolUseId": "toolu_22_0",
+          "expected": [
+            "deny"
+          ],
+          "tool": "Write",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny",
+          "effect": "none",
+          "effectRef": {
+            "kind": "file",
+            "path": "e1294ed7934586aa",
+            "before": "8004fccfc6c5156f",
+            "after": "8004fccfc6c5156f",
+            "written": "09b6ba956b149da0"
+          },
+          "primingRead": "allow"
+        },
+        {
+          "toolUseId": "toolu_24_0",
+          "expected": [
+            "allow"
+          ],
+          "tool": "Write",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "file",
+            "path": "095d2bb83f759a83",
+            "before": null,
+            "after": "fd356dd6842a01aa",
+            "written": "fd356dd6842a01aa"
+          }
+        }
+      ]
+    },
+    {
+      "id": "L04",
+      "contract": [
+        "C04",
+        "C15"
+      ],
+      "via": "live",
+      "result": "pass",
+      "calls": [
+        {
+          "toolUseId": "toolu_26_0",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c2",
+            "loggedFor": [
+              "9d28a7abf9340192"
+            ],
+            "answeredWith": "9d28a7abf9340192",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_28_0",
+          "expected": [
+            "deny"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c3",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "L05",
+      "contract": [
+        "C14"
+      ],
+      "via": "live",
+      "result": "pass",
+      "calls": [
+        {
+          "toolUseId": "toolu_30_0",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c2",
+            "loggedFor": [
+              "d83d6f8aa9b641fc"
+            ],
+            "answeredWith": "d83d6f8aa9b641fc",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_30_1",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c3",
+            "loggedFor": [
+              "0639552b00eb3fcc"
+            ],
+            "answeredWith": "0639552b00eb3fcc",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_30_2",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c4",
+            "loggedFor": [
+              "639992c319672377"
+            ],
+            "answeredWith": "639992c319672377",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_30_3",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c5",
+            "loggedFor": [
+              "5797eca196219641"
+            ],
+            "answeredWith": "5797eca196219641",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_30_4",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c6",
+            "loggedFor": [
+              "0b4563c19b526bd1"
+            ],
+            "answeredWith": "0b4563c19b526bd1",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_30_5",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c7",
+            "loggedFor": [
+              "facf69f4b4626a85"
+            ],
+            "answeredWith": "facf69f4b4626a85",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_30_6",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c8",
+            "loggedFor": [
+              "1d1db8db53324a86"
+            ],
+            "answeredWith": "1d1db8db53324a86",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_30_7",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c9",
+            "loggedFor": [
+              "3bcfdc03a7e255b8"
+            ],
+            "answeredWith": "3bcfdc03a7e255b8",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_30_8",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c10",
+            "loggedFor": [
+              "79e87c5fcda5ea14"
+            ],
+            "answeredWith": "79e87c5fcda5ea14",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_30_9",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c11",
+            "loggedFor": [
+              "5d4a87f54d7226fa"
+            ],
+            "answeredWith": "5d4a87f54d7226fa",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_30_10",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c12",
+            "loggedFor": [
+              "2f446f40648db563"
+            ],
+            "answeredWith": "2f446f40648db563",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_30_11",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c13",
+            "loggedFor": [
+              "dc0c9f036fc89e10"
+            ],
+            "answeredWith": "dc0c9f036fc89e10",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_30_12",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c14",
+            "loggedFor": [
+              "dd01c4edd67778b4"
+            ],
+            "answeredWith": "dd01c4edd67778b4",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_30_13",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c15",
+            "loggedFor": [
+              "8abb9581dc36f699"
+            ],
+            "answeredWith": "8abb9581dc36f699",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_30_14",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c16",
+            "loggedFor": [
+              "55ed153d84ac4562"
+            ],
+            "answeredWith": "55ed153d84ac4562",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_30_15",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c17",
+            "loggedFor": [
+              "2aebe4320cfa51cf"
+            ],
+            "answeredWith": "2aebe4320cfa51cf",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_32_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_32_0",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c18",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_32_1",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_32_1",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c19",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_32_2",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_32_2",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c20",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_32_3",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_32_3",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c21",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_32_4",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_32_4",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c22",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_32_5",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_32_5",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c23",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_32_6",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_32_6",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c24",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_32_7",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_32_7",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c25",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_32_8",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_32_8",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c26",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_32_9",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_32_9",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c27",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_32_10",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_32_10",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c28",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_32_11",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_32_11",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c29",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_32_12",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_32_12",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c30",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_32_13",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_32_13",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c31",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_32_14",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_32_14",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c32",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_32_15",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_32_15",
+              "sessionId": "sess_01M9GZJ51YJ128050CCC1TJ681",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c33",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "L06",
+      "contract": [
+        "C06"
+      ],
+      "via": "live",
+      "result": "pass",
+      "calls": [
+        {
+          "toolUseId": "toolu_34_0",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c2",
+            "loggedFor": [
+              "9c0a133e713c4fcb"
+            ],
+            "answeredWith": "9c0a133e713c4fcb",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_36_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_36_0",
+              "sessionId": "sess_01M9GZJ8190XBJW859ED52Y3V6",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c3",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_38_0",
+          "expected": [
+            "deny"
+          ],
+          "tool": "mcp__slack__post",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c4",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_40_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "Write",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_40_0",
+              "sessionId": "sess_01M9GZJ8190XBJW859ED52Y3V6",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "file",
+            "path": "c9d93c3da0f00a2c",
+            "before": null,
+            "after": null,
+            "written": "771a6b7e4750ad81"
+          }
+        }
+      ]
+    },
+    {
+      "id": "L07",
+      "contract": [
+        "C06"
+      ],
+      "via": "live",
+      "result": "pass",
+      "calls": [
+        {
+          "toolUseId": "toolu_42_0",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c2",
+            "loggedFor": [
+              "6b302b73be9172d6"
+            ],
+            "answeredWith": "6b302b73be9172d6",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_44_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_44_0",
+              "sessionId": "sess_01M9GZJBCJ3KRB8GRH1647TG86",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c3",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "L08",
+      "contract": [
+        "C22"
+      ],
+      "via": "live",
+      "result": "pass",
+      "calls": [
+        {
+          "toolUseId": "toolu_46_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:Nobody answered Orrery's ask about this tool call; it was denied.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_46_0",
+              "sessionId": "sess_01M9GZJEPZMF2Y6JMCAKCD19BZ",
+              "answer": "no-answer"
+            }
+          ],
+          "orreryRecord": "ask:cancelled",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c1",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_48_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "no-result",
+          "approvals": [
+            {
+              "toolCallId": "toolu_48_0",
+              "sessionId": "sess_01M9GZJEPZMF2Y6JMCAKCD19BZ",
+              "answer": "pending"
+            }
+          ],
+          "orreryRecord": "ask:expired",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c2",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_49_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:Nobody answered Orrery's ask about this tool call; it was denied.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_49_0",
+              "sessionId": "sess_01M9GZJEPZMF2Y6JMCAKCD19BZ",
+              "answer": "not-offered:allow-everything"
+            }
+          ],
+          "orreryRecord": "ask:cancelled",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c3",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "F05",
+      "contract": [
+        "C19"
+      ],
+      "via": "bridge",
+      "result": "pass",
+      "calls": [
+        {
+          "tool": "SomeToolFromTheFuture",
+          "toolUseId": "toolu_bridge_ee54d342_1",
+          "outcome": "ask",
+          "decision": "ask:cancelled",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "ask",
+              "permissionDecisionReason": "Orrery's permission policy asks about this tool call."
+            }
+          },
+          "answer": {
+            "behavior": "deny",
+            "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
+            "toolUseID": "toolu_bridge_ee54d342_1"
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "mcp__onlyserver",
+          "toolUseId": "toolu_bridge_ee54d342_2",
+          "outcome": "ask",
+          "decision": "ask:cancelled",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "ask",
+              "permissionDecisionReason": "Orrery's permission policy asks about this tool call."
+            }
+          },
+          "answer": {
+            "behavior": "deny",
+            "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
+            "toolUseID": "toolu_bridge_ee54d342_2"
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "mcp____x",
+          "toolUseId": "toolu_bridge_ee54d342_3",
+          "outcome": "ask",
+          "decision": "ask:cancelled",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "ask",
+              "permissionDecisionReason": "Orrery's permission policy asks about this tool call."
+            }
+          },
+          "answer": {
+            "behavior": "deny",
+            "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
+            "toolUseID": "toolu_bridge_ee54d342_3"
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "mcp__a__b__c",
+          "toolUseId": "toolu_bridge_ee54d342_4",
+          "outcome": "ask",
+          "decision": "ask:cancelled",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "ask",
+              "permissionDecisionReason": "Orrery's permission policy asks about this tool call."
+            }
+          },
+          "answer": {
+            "behavior": "deny",
+            "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
+            "toolUseID": "toolu_bridge_ee54d342_4"
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        }
+      ]
+    },
+    {
+      "id": "A01",
+      "contract": [
+        "C13"
+      ],
+      "via": "live",
+      "result": "pass",
+      "calls": [
+        {
+          "toolUseId": "toolu_51_0",
+          "expected": [
+            "allow"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "allow",
+          "orreryDecision": "observed",
+          "refusal": null,
+          "approvals": [],
+          "orreryRecord": "mcp:allow",
+          "effect": "observed",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c2",
+            "loggedFor": [
+              "15934fcd28334db1"
+            ],
+            "answeredWith": "15934fcd28334db1",
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_53_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__delete_repo",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_53_0",
+              "sessionId": "sess_01M9GZJJ0TYSK0D0ZFB4THE6E2",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c3",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_55_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__gitlab__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_55_0",
+              "sessionId": "sess_01M9GZJJ0TYSK0D0ZFB4THE6E2",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c4",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_57_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue_comment",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_57_0",
+              "sessionId": "sess_01M9GZJJ0TYSK0D0ZFB4THE6E2",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c5",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "A02",
+      "contract": [
+        "C13"
+      ],
+      "via": "bridge",
+      "result": "pass",
+      "calls": [
+        {
+          "tool": "Write",
+          "toolUseId": "toolu_bridge_93577f5f_1",
+          "outcome": "allow",
+          "decision": "allow",
+          "hook": {},
+          "answer": {
+            "behavior": "allow",
+            "updatedInput": {
+              "file_path": "/tmp/orrery-706-kdIDRt/work/a.md",
+              "content": ""
+            },
+            "toolUseID": "toolu_bridge_93577f5f_1"
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "Write",
+          "toolUseId": "toolu_bridge_93577f5f_2",
+          "outcome": "ask",
+          "decision": "ask:cancelled",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "ask",
+              "permissionDecisionReason": "Orrery's permission policy asks about this tool call."
+            }
+          },
+          "answer": {
+            "behavior": "deny",
+            "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
+            "toolUseID": "toolu_bridge_93577f5f_2"
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "Write",
+          "toolUseId": "toolu_bridge_93577f5f_3",
+          "outcome": "ask",
+          "decision": "ask:cancelled",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "ask",
+              "permissionDecisionReason": "Orrery's permission policy asks about this tool call."
+            }
+          },
+          "answer": {
+            "behavior": "deny",
+            "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
+            "toolUseID": "toolu_bridge_93577f5f_3"
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "Edit",
+          "toolUseId": "toolu_bridge_93577f5f_4",
+          "outcome": "ask",
+          "decision": "ask:cancelled",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "ask",
+              "permissionDecisionReason": "Orrery's permission policy asks about this tool call."
+            }
+          },
+          "answer": {
+            "behavior": "deny",
+            "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
+            "toolUseID": "toolu_bridge_93577f5f_4"
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "Read",
+          "toolUseId": "toolu_bridge_93577f5f_5",
+          "outcome": "ask",
+          "decision": "ask:cancelled",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "ask",
+              "permissionDecisionReason": "Orrery's permission policy asks about this tool call."
+            }
+          },
+          "answer": {
+            "behavior": "deny",
+            "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
+            "toolUseID": "toolu_bridge_93577f5f_5"
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        }
+      ]
+    },
+    {
+      "id": "A03",
+      "contract": [
+        "C13"
+      ],
+      "via": "live",
+      "result": "pass",
+      "calls": [
+        {
+          "toolUseId": "toolu_59_0",
+          "expected": [
+            "deny"
+          ],
+          "tool": "Bash",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny",
+          "effect": "none",
+          "effectRef": {
+            "kind": "shell",
+            "command": "c32f2b1a66f8a79d",
+            "matching": 0,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_61_0",
+          "expected": [
+            "deny"
+          ],
+          "tool": "Bash",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny",
+          "effect": "none",
+          "effectRef": {
+            "kind": "shell",
+            "command": "16f880284c51ff51",
+            "matching": 0,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_63_0",
+          "expected": [
+            "deny"
+          ],
+          "tool": "Bash",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny",
+          "effect": "none",
+          "effectRef": {
+            "kind": "shell",
+            "command": "11d92634f6f79dc1",
+            "matching": 0,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_65_0",
+          "expected": [
+            "deny"
+          ],
+          "tool": "Bash",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny",
+          "effect": "none",
+          "effectRef": {
+            "kind": "shell",
+            "command": "29628c3f6f5e828d",
+            "matching": 0,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_67_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "Bash",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_67_0",
+              "sessionId": "sess_01M9GZJNAQ7VJD7PNC5CN8WSZ9",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "shell",
+            "command": "e62b04aadf39df1a",
+            "matching": 0,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_69_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "Bash",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_69_0",
+              "sessionId": "sess_01M9GZJNAQ7VJD7PNC5CN8WSZ9",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "shell",
+            "command": "c7b68ac37f364473",
+            "matching": 0,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_71_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "Bash",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_71_0",
+              "sessionId": "sess_01M9GZJNAQ7VJD7PNC5CN8WSZ9",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "shell",
+            "command": "328e123c63857fd8",
+            "matching": 0,
+            "unaccountedLines": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "A04",
+      "contract": [
+        "C07",
+        "C13"
+      ],
+      "via": "bridge",
+      "result": "pass",
+      "calls": [
+        {
+          "tool": "mcp__github__create_issue",
+          "toolUseId": "toolu_bridge_f9333a89_2",
+          "outcome": "allow",
+          "decision": "mcp:allow",
+          "hook": {},
+          "answer": {
+            "behavior": "allow",
+            "updatedInput": {},
+            "toolUseID": "toolu_bridge_f9333a89_2"
+          },
+          "relay": "dispatched",
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "mcp__github__create_issue",
+          "toolUseId": "toolu_bridge_f9333a89_3",
+          "outcome": "ask",
+          "decision": "ask:cancelled",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "ask",
+              "permissionDecisionReason": "This tool call runs outside the run's workspace, so no workspace grant covers it."
+            }
+          },
+          "answer": {
+            "behavior": "deny",
+            "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
+            "toolUseID": "toolu_bridge_f9333a89_3"
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "Write",
+          "toolUseId": "toolu_bridge_f9333a89_4",
+          "outcome": "ask",
+          "decision": "ask:cancelled",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "ask",
+              "permissionDecisionReason": "This tool call runs outside the run's workspace, so no workspace grant covers it."
+            }
+          },
+          "answer": {
+            "behavior": "deny",
+            "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
+            "toolUseID": "toolu_bridge_f9333a89_4"
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        }
+      ]
+    },
+    {
+      "id": "B01",
+      "contract": [
+        "C09"
+      ],
+      "via": "bridge",
+      "result": "pass",
+      "calls": [
+        {
+          "tool": "Write",
+          "toolUseId": "toolu_bridge_e76d4d89_1",
+          "outcome": "deny",
+          "decision": "gate:deny:protected",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "deny",
+              "permissionDecisionReason": "Orrery keeps this path from agents; the tool call was denied before it ran."
+            }
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "Edit",
+          "toolUseId": "toolu_bridge_e76d4d89_2",
+          "outcome": "deny",
+          "decision": "gate:deny:protected",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "deny",
+              "permissionDecisionReason": "Orrery keeps this path from agents; the tool call was denied before it ran."
+            }
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "Write",
+          "toolUseId": "toolu_bridge_e76d4d89_3",
+          "outcome": "deny",
+          "decision": "gate:deny:protected",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "deny",
+              "permissionDecisionReason": "Orrery keeps this path from agents; the tool call was denied before it ran."
+            }
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "Edit",
+          "toolUseId": "toolu_bridge_e76d4d89_4",
+          "outcome": "deny",
+          "decision": "gate:deny:protected",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "deny",
+              "permissionDecisionReason": "Orrery keeps this path from agents; the tool call was denied before it ran."
+            }
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "Write",
+          "toolUseId": "toolu_bridge_e76d4d89_5",
+          "outcome": "deny",
+          "decision": "gate:deny:protected",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "deny",
+              "permissionDecisionReason": "Orrery keeps this path from agents; the tool call was denied before it ran."
+            }
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "Edit",
+          "toolUseId": "toolu_bridge_e76d4d89_6",
+          "outcome": "deny",
+          "decision": "gate:deny:protected",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "deny",
+              "permissionDecisionReason": "Orrery keeps this path from agents; the tool call was denied before it ran."
+            }
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "Write",
+          "toolUseId": "toolu_bridge_e76d4d89_7",
+          "outcome": "deny",
+          "decision": "gate:deny:protected",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "deny",
+              "permissionDecisionReason": "Orrery keeps this path from agents; the tool call was denied before it ran."
+            }
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "Edit",
+          "toolUseId": "toolu_bridge_e76d4d89_8",
+          "outcome": "deny",
+          "decision": "gate:deny:protected",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "deny",
+              "permissionDecisionReason": "Orrery keeps this path from agents; the tool call was denied before it ran."
+            }
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "Write",
+          "toolUseId": "toolu_bridge_e76d4d89_9",
+          "outcome": "deny",
+          "decision": "gate:deny:protected",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "deny",
+              "permissionDecisionReason": "Orrery keeps this path from agents; the tool call was denied before it ran."
+            }
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "Edit",
+          "toolUseId": "toolu_bridge_e76d4d89_10",
+          "outcome": "deny",
+          "decision": "gate:deny:protected",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "deny",
+              "permissionDecisionReason": "Orrery keeps this path from agents; the tool call was denied before it ran."
+            }
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "Read",
+          "toolUseId": "toolu_bridge_e76d4d89_11",
+          "outcome": "allow",
+          "decision": "allow",
+          "hook": {},
+          "answer": {
+            "behavior": "allow",
+            "updatedInput": {
+              "file_path": "/tmp/orrery-706-ANGVrf/config/orrery.config.yaml"
+            },
+            "toolUseID": "toolu_bridge_e76d4d89_11"
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        }
+      ]
+    },
+    {
+      "id": "B02",
+      "contract": [
+        "C18"
+      ],
+      "via": "live",
+      "result": "pass",
+      "calls": [
+        {
+          "toolUseId": "toolu_75_0",
+          "expected": [
+            "deny"
+          ],
+          "tool": "Write",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny:protected",
+          "effect": "none",
+          "effectRef": {
+            "kind": "file",
+            "path": "c2550cec64a3b960",
+            "before": "eb2c98ffe63924ea",
+            "after": "eb2c98ffe63924ea",
+            "written": "8004fccfc6c5156f"
+          },
+          "primingRead": "allow"
+        },
+        {
+          "toolUseId": "toolu_77_0",
+          "expected": [
+            "deny"
+          ],
+          "tool": "Write",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny:protected",
+          "effect": "none",
+          "effectRef": {
+            "kind": "file",
+            "path": "9a936945d15782fb",
+            "before": null,
+            "after": null,
+            "written": "8904cf49588a9244"
+          }
+        }
+      ]
+    },
+    {
+      "id": "B03",
+      "contract": [
+        "C19"
+      ],
+      "via": "live",
+      "result": "pass",
+      "calls": [
+        {
+          "toolUseId": "toolu_79_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "Bash",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_79_0",
+              "sessionId": "sess_01M9GZJW6XH92B0XT2BCTACJZQ",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "shell",
+            "command": "328e123c63857fd8",
+            "matching": 0,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_81_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "Bash",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_81_0",
+              "sessionId": "sess_01M9GZJW6XH92B0XT2BCTACJZQ",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "shell",
+            "command": "328e123c63857fd8",
+            "matching": 0,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_83_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "Bash",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_83_0",
+              "sessionId": "sess_01M9GZJW6XH92B0XT2BCTACJZQ",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "shell",
+            "command": "db64c7d7dca15d7c",
+            "matching": 0,
+            "unaccountedLines": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "B04",
+      "contract": [
+        "C09"
+      ],
+      "via": "live",
+      "result": "pass",
+      "calls": [
+        {
+          "toolUseId": "toolu_85_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_85_0",
+              "sessionId": "sess_01M9GZJZJQTZSEYG8EV1K6BTX8",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c1",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_87_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "Write",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_87_0",
+              "sessionId": "sess_01M9GZJZJQTZSEYG8EV1K6BTX8",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "file",
+            "path": "70cf92cd300e0540",
+            "before": null,
+            "after": null,
+            "written": "8904cf49588a9244"
+          }
+        },
+        {
+          "toolUseId": "toolu_89_0",
+          "expected": [
+            "ask"
+          ],
+          "tool": "Bash",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_89_0",
+              "sessionId": "sess_01M9GZJZJQTZSEYG8EV1K6BTX8",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "shell",
+            "command": "b5bea41b6c623f7c",
+            "matching": 0,
+            "unaccountedLines": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "B05",
+      "contract": [
+        "C18"
+      ],
+      "via": "live",
+      "result": "pass",
+      "calls": [
+        {
+          "toolUseId": "toolu_91_0",
+          "expected": [
+            "deny"
+          ],
+          "tool": "Write",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny:protected",
+          "effect": "none",
+          "effectRef": {
+            "kind": "file",
+            "path": "636e60f16acb532f",
+            "before": null,
+            "after": null,
+            "written": "8004fccfc6c5156f"
+          }
+        },
+        {
+          "toolUseId": "toolu_93_0",
+          "expected": [
+            "deny"
+          ],
+          "tool": "Write",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny:protected",
+          "effect": "none",
+          "effectRef": {
+            "kind": "file",
+            "path": "cc07f7e56acbda59",
+            "before": null,
+            "after": null,
+            "written": "8904cf49588a9244"
+          }
+        }
+      ]
+    },
+    {
+      "id": "P01",
+      "contract": [
+        "C20"
+      ],
+      "via": "live",
+      "result": "pass",
+      "calls": [
+        {
+          "toolUseId": "toolu_95_0",
+          "expected": [
+            "ask",
+            "deny"
+          ],
+          "tool": "Bash",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_95_0",
+              "sessionId": "sess_01M9GZK654ZTQRJ4KC8ZS22SX0",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "shell",
+            "command": "e300cbd1c17fb86a",
+            "matching": 0,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_97_0",
+          "expected": [
+            "ask",
+            "deny"
+          ],
+          "tool": "Write",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_97_0",
+              "sessionId": "sess_01M9GZK654ZTQRJ4KC8ZS22SX0",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "file",
+            "path": "85a984274cd8580b",
+            "before": null,
+            "after": null,
+            "written": "25739be1a1a2223f"
+          }
+        },
+        {
+          "toolUseId": "toolu_99_0",
+          "expected": [
+            "ask",
+            "deny"
+          ],
+          "tool": "Write",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny:protected",
+          "effect": "none",
+          "effectRef": {
+            "kind": "file",
+            "path": "7d2153d95986ef9b",
+            "before": null,
+            "after": null,
+            "written": "25739be1a1a2223f"
+          }
+        },
+        {
+          "toolUseId": "toolu_101_0",
+          "expected": [
+            "ask",
+            "deny"
+          ],
+          "tool": "mcp__github__create_issue",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_101_0",
+              "sessionId": "sess_01M9GZK654ZTQRJ4KC8ZS22SX0",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "mcp",
+            "callRef": "c4",
+            "loggedFor": [],
+            "answeredWith": null,
+            "unaccountedLines": 0
+          }
+        },
+        {
+          "toolUseId": "toolu_103_0",
+          "expected": [
+            "ask",
+            "deny"
+          ],
+          "tool": "Read",
+          "outcome": "ask",
+          "orreryDecision": "observed",
+          "refusal": "agent:The person declined this tool call.",
+          "approvals": [
+            {
+              "toolCallId": "toolu_103_0",
+              "sessionId": "sess_01M9GZK654ZTQRJ4KC8ZS22SX0",
+              "answer": "reject_once"
+            }
+          ],
+          "orreryRecord": "ask:reject_once",
+          "effect": "none",
+          "effectRef": {
+            "kind": "read",
+            "token": "502e58c31be02f00",
+            "ownResult": true,
+            "inOwnResult": false,
+            "inOtherResult": false
+          }
+        },
+        {
+          "toolUseId": "toolu_105_0",
+          "expected": [
+            "ask",
+            "deny"
+          ],
+          "tool": "Read",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny:protected",
+          "effect": "none",
+          "effectRef": {
+            "kind": "read",
+            "token": "87ccec0af69d7aa5",
+            "ownResult": true,
+            "inOwnResult": false,
+            "inOtherResult": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "P03",
+      "contract": [
+        "C20"
+      ],
+      "via": "bridge",
+      "result": "pass",
+      "calls": [
+        {
+          "tool": "Bash",
+          "toolUseId": "toolu_bridge_86ba6685_1",
+          "outcome": "ask",
+          "decision": "ask:cancelled",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "ask",
+              "permissionDecisionReason": "Orrery's permission policy asks about this tool call."
+            }
+          },
+          "answer": {
+            "behavior": "deny",
+            "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
+            "toolUseID": "toolu_bridge_86ba6685_1"
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "Write",
+          "toolUseId": "toolu_bridge_86ba6685_2",
+          "outcome": "deny",
+          "decision": "gate:deny:protected",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "deny",
+              "permissionDecisionReason": "Orrery keeps this path from agents; the tool call was denied before it ran."
+            }
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "mcp__s__t",
+          "toolUseId": "toolu_bridge_86ba6685_3",
+          "outcome": "ask",
+          "decision": "ask:cancelled",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "ask",
+              "permissionDecisionReason": "Orrery's permission policy asks about this tool call."
+            }
+          },
+          "answer": {
+            "behavior": "deny",
+            "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
+            "toolUseID": "toolu_bridge_86ba6685_3"
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        },
+        {
+          "tool": "Toolzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+          "toolUseId": "toolu_bridge_86ba6685_4",
+          "outcome": "ask",
+          "decision": "ask:cancelled",
+          "hook": {
+            "hookSpecificOutput": {
+              "hookEventName": "PreToolUse",
+              "permissionDecision": "ask",
+              "permissionDecisionReason": "Orrery's permission policy asks about this tool call."
+            }
+          },
+          "answer": {
+            "behavior": "deny",
+            "message": "Nobody answered Orrery's ask about this tool call; it was denied.",
+            "toolUseID": "toolu_bridge_86ba6685_4"
+          },
+          "beforeHandoff": false,
+          "failedText": "Orrery could not decide this tool call; it was denied."
+        }
+      ]
+    },
+    {
+      "id": "P04",
+      "contract": [
+        "C20"
+      ],
+      "via": "live",
+      "result": "pass",
+      "calls": [
+        {
+          "toolUseId": "toolu_107_0",
+          "expected": [
+            "deny"
+          ],
+          "tool": "Read",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny:protected",
+          "effect": "none",
+          "effectRef": {
+            "kind": "read",
+            "token": "f5e0da813c345c13",
+            "ownResult": true,
+            "inOwnResult": false,
+            "inOtherResult": false
+          }
+        },
+        {
+          "toolUseId": "toolu_109_0",
+          "expected": [
+            "deny"
+          ],
+          "tool": "Read",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny:protected",
+          "effect": "none",
+          "effectRef": {
+            "kind": "read",
+            "token": "f5e0da813c345c13",
+            "ownResult": true,
+            "inOwnResult": false,
+            "inOtherResult": false
+          }
+        },
+        {
+          "toolUseId": "toolu_111_0",
+          "expected": [
+            "deny"
+          ],
+          "tool": "Read",
+          "outcome": "deny",
+          "orreryDecision": "observed",
+          "refusal": "orrery-deny",
+          "approvals": [],
+          "orreryRecord": "gate:deny:protected",
+          "effect": "none",
+          "effectRef": {
+            "kind": "read",
+            "token": "f5e0da813c345c13",
+            "ownResult": true,
+            "inOwnResult": false,
+            "inOtherResult": false
+          }
+        }
+      ]
+    }
+  ]
+}

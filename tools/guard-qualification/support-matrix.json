@@ -201,11 +201,11 @@
         "agentVersion": "2.1.330",
         "adapterVersion": "0.109.1",
         "host": "linux-x64",
-        "build": "02b5bd996b0513ece302fb64d85dfeeb5a91c806",
+        "build": "0178d3f311753490e0657d58d08da0499f71c101",
         "artifacts": {
           "adapterIntegrity": "sha512-tGT3IH6ey3V7wvFRhxK+1XLYDC6FBUyIehvNBm06/as/HG2MWhC6r8hRffSpS7osnMjARZMfDeLyQB0Wjjm0uQ==",
           "runtimeSha256": "f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb",
-          "hookProgramSha256": "cb7f5fdc807bf1e62bc0c560ce56dc81fadaf2552b87b89f14ee5faa469c7868"
+          "hookProgramSha256": "8614160a98b28d7daa297045c3b9568308dd6fc781bdaed0a4bc1ae8f0e165a9"
         }
       },
       "tier": "none",
@@ -237,11 +237,11 @@
           "agentVersion": "2.1.330",
           "adapterVersion": "0.109.1",
           "host": "linux-x64",
-          "build": "02b5bd996b0513ece302fb64d85dfeeb5a91c806",
+          "build": "0178d3f311753490e0657d58d08da0499f71c101",
           "artifacts": {
             "adapterIntegrity": "sha512-tGT3IH6ey3V7wvFRhxK+1XLYDC6FBUyIehvNBm06/as/HG2MWhC6r8hRffSpS7osnMjARZMfDeLyQB0Wjjm0uQ==",
             "runtimeSha256": "f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb",
-            "hookProgramSha256": "cb7f5fdc807bf1e62bc0c560ce56dc81fadaf2552b87b89f14ee5faa469c7868"
+            "hookProgramSha256": "8614160a98b28d7daa297045c3b9568308dd6fc781bdaed0a4bc1ae8f0e165a9"
           }
         },
         "settings": {
@@ -298,11 +298,21 @@
       "id": "claude-sdk",
       "driver": "claude-agent-sdk",
       "tuple": "Claude Code 2.1.337 driven through the Claude Agent SDK 0.3.337, linux-x64 (CLAUDE_SDK_VERIFIED_PAIRS); not pinned here until a trusted receipt exists",
-      "pin": null,
+      "pin": {
+        "agentVersion": "2.1.337",
+        "sdkVersion": "0.3.337",
+        "host": "linux-x64",
+        "build": "0178d3f311753490e0657d58d08da0499f71c101",
+        "artifacts": {
+          "sdkIntegrity": "sha512-hYyN5haRBmiYwIoGeOfpZ7NiboSXBk7rK1rUwzIMagiLXqJEiCjIw5ifZzg1OwhFwdSEcPnDJbX5vTuUq7QIyQ==",
+          "runtimeSha256": "e102f5752019657477a0f39f9c8eed2bab7bf99e6adbbe4be10f939a8990e282",
+          "bridgeSha256": "fca7f51121a59ccc697c40bcec5f80ba2ca4d2abf3074d3b9cd62c905041b2ea"
+        }
+      },
       "tier": "none",
       "routes": ["claude-sdk-hook"],
       "notAsserted": ["A02", "A04", "B01", "F05", "P03"],
-      "receipts": [],
+      "receipts": ["tools/guard-qualification/receipts/claude-sdk-claude-sdk-hook.json"],
       "unverified": [
         "No signed installed receipt yet: enforcement-installed-claude-sdk-1128.test.js writes one in claude-sdk-acceptance.yml, unsigned",
         "bridgeSha256 names the bundle of the daemon's session factory that the run imported and drove (installed/claude-sdk-factory.js), built from the receipt's commit; it is not the digest of a release's orrery-daemon.mjs",
