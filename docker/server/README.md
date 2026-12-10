@@ -159,3 +159,37 @@ identity. Never serve it while the original is still running (`docs/daemon-conne
 "Backup, independent clone and repair"). While the daemon runs,
 `docker exec orrery orrery store sqlite backup FILE` takes a consistent copy of the SQLite
 metadata alone. Carrying a store across image versions is #1866.
+
+## Compose: hardened defaults and sidecars (#1862, #1863)
+
+Run these from this directory, so that the relative paths resolve. Set `ORRERY_IMAGE` to the
+image to run. [docs/docker-security.md](../../docs/docker-security.md) is the threat model and
+explains each setting.
+
+| File | What it adds |
+| --- | --- |
+| `compose.yaml` | The daemon, hardened: uid 10001, read-only root, `/tmp` on tmpfs, `cap_drop: [ALL]`, `no-new-privileges`, the seccomp profile below, `init`, process, memory and CPU limits, and no published port. |
+| `compose.caddy.yaml` | Caddy in front of the daemon's proxy socket, with your own certificate in `caddy/certs/` (`cert.pem`, `key.pem`) and `ORRERY_HOSTNAME`. Caddy publishes 443; the daemon publishes nothing. |
+| `compose.tailscale.yaml` | Tailscale in front of the proxy socket: `https://<TS_HOSTNAME>.<tailnet>.ts.net`, with the auth key from the Docker secret file `tailscale/authkey` and `tailscale/serve.json`. |
+| `compose.egress.yaml` | An example egress policy: the daemon on an internal network, and a Squid proxy (`egress/`) that allows only HTTPS to `egress/allowed-domains.txt`. |
+| `compose.host-ssh.yaml` | Linux only: host networking, for an SSH profile to the Docker host instead of a sidecar. |
+| `seccomp/orrery.json` | Docker's default profile (`seccomp/docker-default.json`) plus user namespaces for agents' own sandboxes; written by `tools/docker/seccomp-profile.mjs`. |
+
+```sh
+ORRERY_IMAGE=orrery-server:0.9.0 ORRERY_HOSTNAME=orrery.example.com \
+  docker compose -f compose.yaml -f compose.caddy.yaml up -d
+docker exec orrery orrery auth issue laptop --preset client --expires-at 2027-06-01T00:00:00Z
+```
+
+Both sidecars share the proxy socket's directory, a tmpfs volume owned by uid 10001 with mode
+0700, and run as uid 10001 with no capabilities. The daemon listens there with
+`orrery serve --proxy-socket` (incubating flag `docker-images`, set in `compose.yaml`). Pair a
+client by saving the issued credential to a file: use it as `ORRERY_DAEMON_TOKEN_FILE` with
+`ORRERY_DAEMON_URL=https://…`, or with **Import credential…** on a saved HTTPS connection in the
+app.
+
+`tools/test/docker-compose-hardening.test.js` fails if a hardening setting is removed.
+`tools/docker/hardening-check.mjs --image IMAGE` checks a running container: settings, the daemon
+process's capabilities, the read-only root, the user-namespace probe under both profiles, and the
+Caddy route with a test CA. `.github/workflows/docker-hardening.yml` runs both, and runs the probe
+on amd64 and arm64.

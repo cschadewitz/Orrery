@@ -1,0 +1,68 @@
+# The Orrery daemon in Docker, hardened (#1862). The defaults here are the supported ones;
+# docs/docker-security.md says what each protects and what it does not.
+#
+#   ORRERY_IMAGE=ghcr.io/cschadewitz/orrery-server:<version> docker compose up -d
+#
+# Run the daemon's CLI in the container as its owner: `docker exec orrery orrery …`. This file
+# publishes no port. To reach the daemon from the desktop app, add a TLS sidecar in front of its
+# proxy socket (#1863):
+#
+#   docker compose -f compose.yaml -f compose.caddy.yaml up -d       # your own certificate
+#   docker compose -f compose.yaml -f compose.tailscale.yaml up -d   # https://<name>.<tailnet>.ts.net
+#
+# compose.egress.yaml adds an allow-list egress proxy, and compose.host-ssh.yaml is the Linux
+# host-network route for SSH profiles. A test (tools/test/docker-compose-hardening.test.js)
+# fails if a hardening setting below is removed.
+name: orrery
+
+services:
+  orrery:
+    image: ${ORRERY_IMAGE:?set ORRERY_IMAGE to the Orrery server image, for example ghcr.io/cschadewitz/orrery-server:<version>}
+    container_name: orrery
+    # The image's own account. Never root: the entrypoint refuses it.
+    user: "10001:10001"
+    # Nothing in the image is written at run time: state is in the volumes, scratch in /tmp.
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=1g,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      # Docker's default profile plus user-namespace creation, so agents' own sandboxes
+      # (bubblewrap) work unprivileged, with no capability added (#1862).
+      - seccomp=./seccomp/orrery.json
+      # bubblewrap mounts a new /proc in its pid namespace, which the kernel allows only where
+      # /proc is not partly masked. This unmasks the container's /proc and /sys paths Docker
+      # hides (readable kernel information; still not writable without capabilities). Remove it
+      # and the seccomp line above for Docker's default profile: the daemon then logs "agent
+      # sandboxes: unavailable" and routes that need a sandbox refuse.
+      - systempaths=unconfined
+    # tini is already the image's PID 1 (with -s); this also makes Docker's init reap orphans.
+    init: true
+    pids_limit: 1024
+    mem_limit: 8g
+    cpus: 4
+    stop_grace_period: 30s
+    environment:
+      # The container's routes and checks are behind this flag while they incubate (#1857).
+      ORRERY_INCUBATING: docker-images
+    volumes:
+      # The config directory: orrery.config.yaml, auth/, the store. One container only.
+      - orrery-state:/var/lib/orrery
+      # The workspace root. Agents clone repositories here (docs/docker-security.md,
+      # "Workspaces"); bind-mounting a host repository instead is supported, with risks.
+      - orrery-workspaces:/workspaces
+      # Agent profiles and caches.
+      - orrery-home:/home/orrery
+    # No ports: the daemon listens on 127.0.0.1 inside the container. A sidecar reaches it
+    # through the proxy socket, never through a published port.
+    restart: unless-stopped
+
+# Named as in docker/server/README.md, so `docker run` and compose use the same volumes.
+volumes:
+  orrery-state:
+    name: orrery-state
+  orrery-workspaces:
+    name: orrery-workspaces
+  orrery-home:
+    name: orrery-home

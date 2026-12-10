@@ -1,0 +1,140 @@
+# The server image's hardening (#1862) and its sidecar route (#1863), unattended on GitHub-hosted
+# runners: every compose combination validates, the seccomp profile is Docker's default plus its
+# one rule, a user-namespace probe is refused under Docker's default profile and succeeds under
+# docker/server/seccomp/orrery.json on Ubuntu 24.04 amd64 and arm64, and an image built from this
+# commit runs hardened (tools/docker/hardening-check.mjs), including the Caddy sidecar with a test
+# CA once the image has the proxy socket. Nothing is pushed; no secrets, no OIDC.
+name: Docker hardening
+
+on:
+  pull_request:
+    paths:
+      - docker/**
+      - tools/docker/**
+      - tools/test/docker-compose-hardening.test.js
+      - .github/workflows/docker-hardening.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-hardening-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compose:
+    name: compose files and seccomp profile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: The seccomp profile is Docker's default plus the one added rule
+        run: node tools/docker/seccomp-profile.mjs --check
+      - name: Every compose combination validates
+        working-directory: docker/server
+        env:
+          ORRERY_IMAGE: orrery-server:ci
+          ORRERY_HOSTNAME: orrery.test
+        run: |
+          set -euo pipefail
+          # The Tailscale example reads its auth key from this secret file.
+          touch tailscale/authkey
+          docker compose version
+          for overlays in "" compose.caddy.yaml compose.tailscale.yaml compose.egress.yaml compose.host-ssh.yaml \
+            "compose.caddy.yaml compose.egress.yaml" "compose.tailscale.yaml compose.egress.yaml"; do
+            args=(-f compose.yaml)
+            for overlay in $overlays; do args+=(-f "$overlay"); done
+            echo "docker compose ${args[*]} config"
+            docker compose "${args[@]}" config -q
+          done
+      - name: The egress proxy's configuration parses
+        working-directory: docker/server/egress
+        run: |
+          set -euo pipefail
+          docker build -q -t orrery-egress:ci .
+          docker run --rm --user 10001:10001 --read-only --cap-drop ALL --tmpfs /tmp \
+            -v "$PWD/squid.conf:/etc/squid/squid.conf:ro" -v "$PWD/allowed-domains.txt:/etc/squid/allowed-domains.txt:ro" \
+            --entrypoint /usr/sbin/squid orrery-egress:ci -k parse -f /etc/squid/squid.conf
+
+  sandbox:
+    name: user-namespace probe (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The image's own base and sandbox tools, without building the bundle (arm64 has none yet).
+      - name: A probe image
+        run: |
+          set -euo pipefail
+          docker build -q -t orrery-userns-probe:ci - <<'DOCKERFILE'
+          FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+          RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bubblewrap util-linux \
+            && rm -rf /var/lib/apt/lists/*
+          USER 10001:10001
+          DOCKERFILE
+      - name: The host
+        run: |
+          {
+            echo "### ${{ matrix.runner }}"
+            echo '```'
+            uname -srm
+            docker info --format 'docker {{.ServerVersion}}; security options: {{json .SecurityOptions}}'
+            for key in kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone user.max_user_namespaces; do
+              echo "$key = $(sysctl -n "$key" 2>/dev/null || echo absent)"
+            done
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Refused under Docker's default profile, made under the hardened one
+        run: |
+          set -uo pipefail
+          probe=(bwrap --unshare-user --unshare-pid --ro-bind / / --proc /proc --dev /dev /bin/true)
+          hardened=(--user 10001:10001 --read-only --cap-drop ALL --security-opt no-new-privileges:true)
+          docker run --rm "${hardened[@]}" orrery-userns-probe:ci "${probe[@]}" > default.txt 2>&1
+          default=$?
+          docker run --rm "${hardened[@]}" --security-opt seccomp=docker/server/seccomp/orrery.json \
+            --security-opt systempaths=unconfined orrery-userns-probe:ci "${probe[@]}" > orrery.txt 2>&1
+          profile=$?
+          {
+            echo "Docker's default profile: exit $default $(cat default.txt)"
+            echo
+            echo "docker/server/seccomp/orrery.json: exit $profile $(cat orrery.txt)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$default" -ne 0 ] || { echo "::error::a user namespace was made under Docker's default profile"; exit 1; }
+          [ "$profile" -eq 0 ] || { echo "::error::the user-namespace probe failed under docker/server/seccomp/orrery.json"; exit 1; }
+
+  image:
+    name: hardened image and Caddy sidecar (linux/amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: A pinned BuildKit builder
+        run: |
+          docker buildx create --name orrery --driver docker-container \
+            --driver-opt image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+      - name: Build the image from an unsigned bundle of this commit
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+        run: tools/docker/build-image.sh --unsigned-dev --from-checkout --tag orrery-server:ci -- --builder orrery
+      - name: Hardening and sidecar checks
+        run: node tools/docker/hardening-check.mjs --image orrery-server:ci --sandbox available

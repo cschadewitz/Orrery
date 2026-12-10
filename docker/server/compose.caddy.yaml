@@ -1,0 +1,58 @@
+# Caddy in front of the daemon's proxy socket, with your own certificate (#1863).
+#
+#   mkdir -p caddy/certs && cp cert.pem key.pem caddy/certs/   # readable by uid 10001
+#   ORRERY_IMAGE=… ORRERY_HOSTNAME=orrery.example.com \
+#     docker compose -f compose.yaml -f compose.caddy.yaml up -d
+#
+# Caddy terminates TLS on port 443 and proxies to the daemon's Unix socket; the daemon container
+# still publishes no port. Pair a client with a credential the daemon issues:
+#
+#   docker exec orrery orrery auth issue laptop --preset client --expires-at 2027-06-01T00:00:00Z
+#
+# then save it to a file and use it as ORRERY_DAEMON_TOKEN_FILE with
+# ORRERY_DAEMON_URL=https://orrery.example.com, or Import credential… on a saved HTTPS
+# connection in the app.
+services:
+  orrery:
+    # The proxy socket: a second listener on a Unix socket, for the sidecar only.
+    command: ["serve", "--proxy-socket", "/run/orrery-proxy/orrery.sock"]
+    volumes:
+      - orrery-proxy:/run/orrery-proxy
+
+  caddy:
+    image: ${ORRERY_CADDY_IMAGE:-caddy:2.11.9@sha256:05d7be1eb161002c57802c6e55758fb833decec4de0ad085a91306d42c7dba41}
+    # The daemon's account: the only one, besides root with capabilities, that can connect to
+    # the 0600 socket. Docker lets a container bind 443 without a capability.
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 512m
+    environment:
+      ORRERY_HOSTNAME: ${ORRERY_HOSTNAME:?set ORRERY_HOSTNAME to the name on your certificate}
+    ports:
+      - "443:443"
+    tmpfs:
+      - /data:uid=10001,gid=10001,mode=0700
+      - /config:uid=10001,gid=10001,mode=0700
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy/certs:/certs:ro
+      - orrery-proxy:/run/orrery-proxy
+    depends_on:
+      orrery:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  # The socket's directory, on tmpfs, owned by the daemon's account (10001) with mode 0700: the
+  # daemon refuses a directory anyone else can read. It is shared with this sidecar only.
+  orrery-proxy:
+    name: orrery-proxy
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "uid=10001,gid=10001,mode=0700,size=1m"

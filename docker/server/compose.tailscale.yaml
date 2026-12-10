@@ -1,0 +1,91 @@
+# Tailscale in front of the daemon's proxy socket (#1863): the daemon at
+# https://<TS_HOSTNAME>.<tailnet>.ts.net, reachable from your tailnet only.
+#
+#   printf %s 'tskey-auth-…' > tailscale/authkey     # a Docker secret, never an environment value
+#   ORRERY_IMAGE=… docker compose -f compose.yaml -f compose.tailscale.yaml up -d
+#
+# The tailnet needs MagicDNS and HTTPS certificates on. `tailscale serve` (configured by
+# tailscale/serve.json) terminates TLS and proxies to the daemon's Unix socket; Funnel is not
+# configured, and the daemon refuses a Funnel request anyway. Tailscale identity is never an
+# Orrery identity: pair a client with a credential the daemon issues,
+#
+#   docker exec orrery orrery auth issue laptop --preset client --expires-at 2027-06-01T00:00:00Z
+#
+# and Import credential… on a saved HTTPS connection in the app. Tailscale runs in userspace
+# networking as the daemon's account, with no capabilities: it needs neither /dev/net/tun nor
+# NET_ADMIN to serve.
+services:
+  orrery:
+    # The proxy socket: a second listener on a Unix socket, for the sidecar only.
+    command: ["serve", "--proxy-socket", "/run/orrery-proxy/orrery.sock"]
+    volumes:
+      - orrery-proxy:/run/orrery-proxy
+
+  # Makes the Tailscale state volume the daemon account's once; it changes nothing else.
+  tailscale-state-owner:
+    image: ${ORRERY_TAILSCALE_IMAGE:-ghcr.io/tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4}
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c", "chown 10001:10001 /var/lib/tailscale && chmod 0700 /var/lib/tailscale"]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+    restart: "no"
+
+  tailscale:
+    image: ${ORRERY_TAILSCALE_IMAGE:-ghcr.io/tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4}
+    hostname: ${TS_HOSTNAME:-orrery}
+    # The daemon's account: the only one, besides root with capabilities, that can connect to
+    # the 0600 socket.
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: 512m
+    environment:
+      TS_HOSTNAME: ${TS_HOSTNAME:-orrery}
+      TS_AUTHKEY: file:/run/secrets/tailscale-authkey
+      # Log in only when the state volume has no node yet, so a restart keeps the node.
+      TS_AUTH_ONCE: "true"
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "true"
+      TS_ACCEPT_DNS: "false"
+      TS_SOCKET: /tmp/tailscaled.sock
+      TS_SERVE_CONFIG: /config/serve.json
+    secrets:
+      - tailscale-authkey
+    tmpfs:
+      - /tmp:uid=10001,gid=10001,mode=0700
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./tailscale:/config:ro
+      - orrery-proxy:/run/orrery-proxy
+    depends_on:
+      tailscale-state-owner:
+        condition: service_completed_successfully
+      orrery:
+        condition: service_healthy
+    restart: unless-stopped
+
+secrets:
+  tailscale-authkey:
+    file: ./tailscale/authkey
+
+volumes:
+  # The socket's directory, on tmpfs, owned by the daemon's account (10001) with mode 0700: the
+  # daemon refuses a directory anyone else can read. It is shared with this sidecar only.
+  orrery-proxy:
+    name: orrery-proxy
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "uid=10001,gid=10001,mode=0700,size=1m"
+  tailscale-state:
+    name: orrery-tailscale-state
