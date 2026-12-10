@@ -472,6 +472,95 @@ describe("the coordinator panel", () => {
     expect(within(region).queryByText("Plan review")).toBeNull();
   });
 
+  it("drops a read admitted before a refusal on the same grant, and every frame after it", async () => {
+    mount();
+    act(() => fake.connect({ ...connection(METHODS), authority: 1, generation: 1 }));
+    const { region } = await streaming();
+    // A list read is admitted and held under this grant, then the thread read is refused under the
+    // same grant, subscription and daemon: the held list must not land once it answers.
+    const holdList = fake.hold("coordinator.threads.list");
+    const refusal = { ok: false as const, error: { code: "AUTH_FORBIDDEN", message: "grant withdrawn" } };
+    fake.script({ "coordinator.threads.get": () => refusal });
+    act(() => changed());
+    expect(await within(region).findByText("Could not read the thread")).toBeTruthy();
+    // A frame from the listener attached before the refusal folds nothing.
+    act(() => streamed("after the refusal"));
+    await act(async () => {
+      holdList();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    fireEvent.click(within(region).getByRole("button", { name: "← Threads" }));
+    // The list was read before the refusal and answers after it: it is not shown.
+    expect(await within(region).findByText("Could not read the threads")).toBeTruthy();
+    expect(within(region).queryByText("Plan review")).toBeNull();
+    expect(within(region).queryByText(/after the refusal/)).toBeNull();
+  });
+
+  it("drops a thread read admitted before a refusal that another request met", async () => {
+    mount();
+    act(() => fake.connect({ ...connection(METHODS), authority: 1, generation: 1 }));
+    const running = {
+      ...THREAD_VIEW,
+      runningTurn: "turn_2",
+      turns: [{ id: "turn_2", changedSeq: 5, cause: "message" as const, status: "running" as const, startedAt: LATER }],
+    };
+    fake.script({
+      "coordinator.threads.get": () => ({
+        ok: true,
+        result: { thread: running, nextCursor: "5", complete: true, asOf: AT },
+      }),
+    });
+    const { region } = await streaming();
+    // The thread read is held; a stop on the same grant, subscription and daemon is refused meanwhile.
+    const holdGet = fake.hold("coordinator.threads.get");
+    act(() => changed());
+    fake.script({
+      "coordinator.cancelTurn": () => ({ ok: false, error: { code: "AUTH_FORBIDDEN", message: "grant withdrawn" } }),
+    });
+    fireEvent.click(within(region).getByRole("button", { name: "Stop" }));
+    expect(await within(region).findByText("Could not read the thread")).toBeTruthy();
+    act(() => streamed(" and after the refusal"));
+    // The held read answers with the thread after the refusal: it is not shown again.
+    await act(async () => {
+      holdGet();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(within(region).queryByRole("region", { name: "Conversation" })).toBeNull();
+    expect(within(region).getByText("Could not read the thread")).toBeTruthy();
+    // Admitted again only by a read started after the refusal and answered: what was streamed
+    // before it is gone, and a frame now is this read's.
+    act(() => changed());
+    const conversation = await within(region).findByRole("region", { name: "Conversation" });
+    expect(within(conversation).queryByText(/Looking at the logs/)).toBeNull();
+    expect(within(conversation).queryByText(/after the refusal/)).toBeNull();
+    act(() => streamed("Fresh text"));
+    expect(await within(conversation).findByText("Fresh text")).toBeTruthy();
+  });
+
+  it("shuts the stream of a thread that reads as not found until it is read again", async () => {
+    mount();
+    const { region } = await streaming();
+    fake.script({
+      "coordinator.threads.get": ({ threadId }) => ({
+        ok: false,
+        error: { code: "COORDINATOR_INVALID", message: "no thread", details: { threadId, reason: "not-found" } },
+      }),
+    });
+    act(() => changed());
+    expect(await within(region).findByText("No such thread on this daemon")).toBeTruthy();
+    // A frame for it before it is read again is folded nowhere, so it never shows once it is back.
+    act(() => streamed("hidden tail"));
+    fake.script({
+      "coordinator.threads.get": () => ({
+        ok: true,
+        result: { thread: THREAD_VIEW, nextCursor: "5", complete: true, asOf: AT },
+      }),
+    });
+    act(() => changed());
+    const conversation = await within(region).findByRole("region", { name: "Conversation" });
+    expect(within(conversation).queryByText(/hidden tail/)).toBeNull();
+  });
+
   it("keeps a thread on screen through a read that fails for another reason", async () => {
     mount();
     const { region, conversation } = await streaming();
