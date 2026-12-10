@@ -188,12 +188,27 @@ const CHECKS = {
   },
 
   async reaping() {
-    // Agent children that outlive their parent are reaped: run the scripted-agent demo, then
-    // look for zombies in the container.
+    // Agent children that outlive their parent are reaped. The scripted-agent demo runs first;
+    // then a known orphan: a short-lived shell starts `sleep` in the background and exits, so
+    // the sleep is re-parented to PID 1 (tini). Once it exits it must disappear (be reaped)
+    // within the deadline; a zombie that stays is a failure. Polled, never settled by a sleep.
     const id = container("reap");
     await waitHealthy(id, 30);
     docker("exec", id, "orrery", "demo");
-    await sleep(1000);
+    const pid = docker("exec", id, "sh", "-c", "sleep 2 </dev/null >/dev/null 2>&1 & echo $!");
+    assert(/^[0-9]+$/.test(pid), `no orphan started: ${pid}`);
+    const status = () =>
+      docker("exec", id, "sh", "-c", `cat /proc/${pid}/status 2>/dev/null | grep -E '^(State|PPid):' || true`);
+    const adopted = status();
+    assert(/PPid:\s+1$/m.test(adopted), `the orphan ${pid} was not adopted by PID 1: ${adopted || "already gone"}`);
+    const deadline = Date.now() + 15_000;
+    let last = adopted;
+    while (Date.now() < deadline) {
+      last = status();
+      if (last === "") break;
+      await sleep(250);
+    }
+    assert(last === "", `orphan ${pid} was not reaped within 15s: ${last.replace(/\n/g, " ")}`);
     const zombies = docker(
       "exec",
       id,
@@ -202,7 +217,7 @@ const CHECKS = {
       "grep -l '^State:[[:space:]]*Z' /proc/[0-9]*/status 2>/dev/null || true",
     );
     assert(zombies === "", `zombie processes remain: ${zombies}`);
-    return "demo ran; no zombies";
+    return `demo ran; orphan ${pid} adopted by tini and reaped`;
   },
 
   async standIn() {
@@ -242,7 +257,9 @@ const CHECKS = {
     const seconds = (Date.now() - started) / 1000;
     const code = docker("inspect", "-f", "{{.State.ExitCode}}", id);
     assert(seconds < 30, `docker stop took ${seconds}s, the whole grace period`);
-    assert(code === "0" || code === "143", `exited ${code} on SIGTERM:\n${logs(id)}`);
+    // 0 only: 143 would mean SIGTERM's default action killed the daemon rather than its own
+    // clean shutdown.
+    assert(code === "0", `exited ${code} on SIGTERM, not 0:\n${logs(id)}`);
     return `stopped in ${seconds.toFixed(1)}s, exit ${code}`;
   },
   async volumes() {

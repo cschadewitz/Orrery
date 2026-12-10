@@ -51,7 +51,7 @@ on:
       - release-compatibility.json
       - package.json
       - pnpm-lock.yaml
-      - tsconfig.build.json
+      - tsconfig*.json
       - .github/workflows/docker-image.yml
   push:
     branches: [main]
@@ -76,7 +76,7 @@ on:
       - release-compatibility.json
       - package.json
       - pnpm-lock.yaml
-      - tsconfig.build.json
+      - tsconfig*.json
       - .github/workflows/docker-image.yml
   schedule:
     # Mondays: the newest published image against today's vulnerability data.
@@ -269,6 +269,9 @@ jobs:
 
       # The docker driver's classic image store ignores rewrite-timestamp; a BuildKit container
       # builder (pinned by digest) exports with every file time clamped to SOURCE_DATE_EPOCH.
+      # Dependabot does not see a pin inside `run:`, and this one also fixes the Dockerfile
+      # frontend (the Dockerfile has no `# syntax=` line, so no frontend image is pulled): it
+      # moves by hand, with this job proving the new one.
       - name: A pinned BuildKit builder
         run: |
           docker buildx create --name orrery --driver docker-container \
@@ -337,13 +340,18 @@ jobs:
           second=$(docker image inspect --format '{{.Id}}' orrery-server:ci-again)
           echo "Two builds from this commit: $first and $second" >> "$GITHUB_STEP_SUMMARY"
           if [ "$first" = "$second" ]; then exit 0; fi
-          # Say what differs, so the difference can be written down or removed.
+          # Say what differs, so the difference can be written down or removed: the layers, then
+          # every file of each image's exported filesystem (nothing is run, so no file is
+          # unreadable and nothing a running container mounts, like /etc/hosts, is compared).
           for image in "$TAG" orrery-server:ci-again; do
             name=${image##*:}
-            docker image inspect --format '{{range .RootFS.Layers}}{{println .}}{{end}}' "$image" > "$RUNNER_TEMP/layers-$name"
-            docker run --rm --entrypoint sh "$image" -c \
-              'find / -xdev \( -path /proc -o -path /sys \) -prune -o -type f -print0 | sort -z | xargs -0 sha256sum' \
-              > "$RUNNER_TEMP/files-$name"
+            docker image inspect --format '{{range .RootFS.Layers}}{{println .}}{{end}}' "$image" > "$RUNNER_TEMP/layers-$name" || true
+            mkdir -p "$RUNNER_TEMP/fs-$name"
+            container=$(docker create "$image")
+            docker export "$container" | tar -x -C "$RUNNER_TEMP/fs-$name" --no-same-owner 2>/dev/null || true
+            docker rm -f "$container" > /dev/null || true
+            (cd "$RUNNER_TEMP/fs-$name" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) \
+              > "$RUNNER_TEMP/files-$name" 2>&1 || true
           done
           diff "$RUNNER_TEMP/layers-${TAG##*:}" "$RUNNER_TEMP/layers-ci-again" || true
           diff "$RUNNER_TEMP/files-${TAG##*:}" "$RUNNER_TEMP/files-ci-again" || true

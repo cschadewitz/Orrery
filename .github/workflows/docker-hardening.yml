@@ -1,9 +1,19 @@
 # The server image's hardening (#1862) and its sidecar route (#1863), unattended on GitHub-hosted
-# runners: every compose combination validates, the seccomp profile is Docker's default plus its
-# one rule, a user-namespace probe is refused under Docker's default profile and succeeds under
+# runners: every compose combination parses, the seccomp profile is Docker's default plus its one
+# rule, a user-namespace probe is refused under Docker's default profile and succeeds under
 # docker/server/seccomp/orrery.json on Ubuntu 24.04 amd64 and arm64, and an image built from this
-# commit runs hardened (tools/docker/hardening-check.mjs), including the Caddy sidecar with a test
-# CA once the image has the proxy socket. Nothing is pushed; no secrets, no OIDC.
+# commit runs hardened (tools/docker/hardening-check.mjs). Nothing is pushed; no secrets, no OIDC.
+#
+# Two image jobs, never both on one event:
+# - "end-to-end" runs on the combined tree, where #1863's daemon change (the proxy socket) is in
+#   the same tree as the compose files: pushes to feature/docker-images and to
+#   claude/docker-integration-* branches, pull requests into feature/docker-images or main, and
+#   manual runs. It requires the Caddy sidecar route; an image without --proxy-socket fails it.
+# - "pre-integration smoke" runs on pull requests stacked on another branch, whose tree may not
+#   have the daemon change yet. It checks the hardened container only and does not exercise the
+#   Caddy route at all; it is not evidence for the sidecar contract.
+# The Tailscale overlay is only parsed (docker compose config) here. Its startup, its secret mount
+# and Funnel refusal through Tailscale itself are unverified at run time.
 name: Docker hardening
 
 on:
@@ -13,6 +23,10 @@ on:
       - tools/docker/**
       - tools/test/docker-compose-hardening.test.js
       - .github/workflows/docker-hardening.yml
+  push:
+    branches:
+      - feature/docker-images
+      - claude/docker-integration-*
   workflow_dispatch:
 
 permissions:
@@ -37,7 +51,9 @@ jobs:
           package-manager-cache: false
       - name: The seccomp profile is Docker's default plus the one added rule
         run: node tools/docker/seccomp-profile.mjs --check
-      - name: Every compose combination validates
+      # Parsing only: no overlay is started here. The Caddy route runs in the end-to-end job; the
+      # Tailscale overlay is unverified at run time.
+      - name: Every compose combination parses (the Tailscale overlay is not started)
         working-directory: docker/server
         env:
           ORRERY_IMAGE: orrery-server:ci
@@ -129,8 +145,11 @@ jobs:
             [ "$apparmor" -eq 0 ] || { echo "::error::the probe failed under orrery.json with apparmor/orrery-server"; exit 1; }
           fi
 
-  image:
-    name: hardened image and Caddy sidecar (linux/amd64)
+  # The combined tree: the proxy socket's daemon change and these compose files together. An
+  # image without --proxy-socket fails the Caddy check here.
+  end-to-end:
+    name: "end-to-end: hardened image and Caddy sidecar, combined tree (linux/amd64)"
+    if: ${{ github.event_name != 'pull_request' || github.base_ref == 'feature/docker-images' || github.base_ref == 'main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -154,5 +173,37 @@ jobs:
       # docs say to on such a host.
       - name: Load the AppArmor profile
         run: sudo apparmor_parser -r -W docker/server/apparmor/orrery-server
-      - name: Hardening and sidecar checks
-        run: node tools/docker/hardening-check.mjs --image orrery-server:ci --apparmor --sandbox available
+      - name: Hardening checks and the Caddy sidecar route (required)
+        run: node tools/docker/hardening-check.mjs --image orrery-server:ci --apparmor --sandbox available --caddy required
+
+  # A pull request stacked on another branch: its tree may not have the daemon change yet. This
+  # checks the hardened container only; the Caddy route is not exercised and nothing here is
+  # evidence for the sidecar contract.
+  pre-integration-smoke:
+    name: "pre-integration smoke: hardened image only, Caddy not exercised (linux/amd64)"
+    if: ${{ !(github.event_name != 'pull_request' || github.base_ref == 'feature/docker-images' || github.base_ref == 'main') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: A pinned BuildKit builder
+        run: |
+          docker buildx create --name orrery --driver docker-container \
+            --driver-opt image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+      - name: Build the image from an unsigned bundle of this commit
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+        run: tools/docker/build-image.sh --unsigned-dev --from-checkout --tag orrery-server:ci -- --builder orrery
+      # GitHub's Ubuntu runners have AppArmor: the daemon runs under the shipped profile, as the
+      # docs say to on such a host.
+      - name: Load the AppArmor profile
+        run: sudo apparmor_parser -r -W docker/server/apparmor/orrery-server
+      - name: Hardening checks, without the sidecar
+        run: node tools/docker/hardening-check.mjs --image orrery-server:ci --apparmor --sandbox available --caddy skip

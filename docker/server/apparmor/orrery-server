@@ -11,7 +11,7 @@
 #   docker compose -f compose.yaml -f compose.apparmor.yaml up -d
 #
 # Without it, Docker's docker-default profile denies those mounts, and the daemon logs
-# "agent sandboxes: unavailable" and routes that need a sandbox refuse.
+# "agent namespace preflight: failed" and routes that need a sandbox refuse.
 
 abi <abi/3.0>,
 #include <tunables/global>

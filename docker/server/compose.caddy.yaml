@@ -5,7 +5,10 @@
 #     docker compose -f compose.yaml -f compose.caddy.yaml up -d
 #
 # Caddy terminates TLS on port 443 and proxies to the daemon's Unix socket; the daemon container
-# still publishes no port. Pair a client with a credential the daemon issues:
+# still publishes no port. 443 is published on every interface of the Docker host, so this
+# route is internet-facing wherever the host is: the daemon cannot tell, and private ingress is
+# yours to enforce (bind it to a private address or firewall it; docs/daemon-security.md,
+# "What the socket cannot prove"). Pair a client with a credential the daemon issues:
 #
 #   docker exec orrery orrery auth issue laptop --preset client --expires-at 2027-06-01T00:00:00Z
 #
