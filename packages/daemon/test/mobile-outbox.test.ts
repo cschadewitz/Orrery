@@ -1,0 +1,598 @@
+/**
+ * The attention outbox (#475): which enrollments are alerted, when, how often, and with what.
+ * Driven with fake attention projections, a fake push provider and a clock the test moves, over
+ * real files: the device registry, the push address file and the outbox journal.
+ *
+ * Held here: the tiers (a permission ask at once, a gate after sixty seconds, a failure once);
+ * dedupe across passes and across restarts; a restart at each boundary of a pass; withdrawal of
+ * what was answered or revoked before it left; expiry; retry with backoff on 429, 5xx and network
+ * failures; `unregistered` deleting only the address that was sent to; saturation; and that no
+ * secret planted in what waits ever appears in a payload.
+ */
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { MOBILE_PUSH_COLLAPSE_KEY, MobilePushPayloadSchema, type DevicePushHealth } from "@orrery/protocol";
+import {
+  FAILURE_ALERT_WINDOW_MS,
+  FakePushProvider,
+  GATE_ALERT_DELAY_MS,
+  MobileOutbox,
+  OUTBOX_ENTRY_TTL_MS,
+  OUTBOX_MAX_TRACKED_PER_ENROLLMENT,
+  PUSH_BACKOFF_BASE_MS,
+  PushAddressBook,
+  pushBackoffMs,
+  readPushHealth,
+  type MobileSourceAttention,
+  type OutboxBoundary,
+} from "@orrery/daemon";
+import { CredentialStore, DeviceRegistry, type Principal } from "../src/auth/index.js";
+
+const TOKEN_A = "a".repeat(64);
+const TOKEN_B = "b".repeat(64);
+const T0 = Date.UTC(2026, 11, 10, 12, 0, 0);
+
+let dir: string;
+let clock: number;
+let registry: DeviceRegistry;
+let credentials: CredentialStore;
+let addresses: PushAddressBook;
+let provider: FakePushProvider;
+/** What waits, per enrollment id: what the projection answers for that device's principal. */
+let waiting: Map<string, { items: MobileSourceAttention[]; waiting: number }>;
+/** Runs no device may read. */
+let hidden: Set<string>;
+let failSource: boolean;
+let enrolled = 0;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "orrery-outbox-"));
+  clock = T0;
+  registry = new DeviceRegistry({ file: join(dir, "devices.json") });
+  credentials = new CredentialStore({ now: () => new Date(clock) });
+  addresses = new PushAddressBook(join(dir, "device-push.json"));
+  provider = new FakePushProvider();
+  waiting = new Map();
+  hidden = new Set();
+  failSource = false;
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+const iso = (at: number) => new Date(at).toISOString();
+const journalFile = () => join(dir, "mobile-outbox.json");
+
+function outbox(boundary?: (point: OutboxBoundary) => void, p: FakePushProvider = provider): MobileOutbox {
+  return new MobileOutbox({
+    file: journalFile(),
+    registry,
+    credentials,
+    addresses,
+    provider: p,
+    attention: [
+      {
+        read: async (principal: Principal) => {
+          if (failSource) throw new Error("source down");
+          return structuredClone(waiting.get(principal.device!.enrollmentId) ?? { items: [], waiting: 0 });
+        },
+      },
+    ],
+    allowsRun: async (_principal, runId) => !hidden.has(runId),
+    now: () => new Date(clock),
+    ...(boundary ? { boundary } : {}),
+  });
+}
+
+async function enroll(token = TOKEN_A): Promise<{ enrollmentId: string; credentialId: string }> {
+  const enrollmentId = `enrollment-${String(++enrolled).padStart(4, "0")}`;
+  const issued = await credentials.issue({
+    principal: "owner",
+    scope: { workflows: "*", runs: "all" },
+    device: { enrollmentId, audience: "mobile" },
+    mobilePermissions: ["mobile.read"],
+    ttlMs: 30 * 24 * 3_600_000,
+  });
+  await registry.transaction((draft) => {
+    draft.devices.push({
+      enrollmentId,
+      principal: "owner",
+      credentialId: issued.credential.id,
+      deviceKey: "synthetic-key",
+      label: "phone",
+      platform: "ios",
+      appVersion: "1.0.0",
+      scope: { workflows: "*", runs: "all" },
+      policy: { mode: "read-only" },
+      policyRevision: "policy-0001",
+      createdAt: iso(clock),
+      expiresAt: iso(clock + 30 * 24 * 3_600_000),
+    });
+  });
+  await addresses.register(
+    enrollmentId,
+    { token, environment: "sandbox", topic: "com.example.orrery" },
+    new Date(clock),
+    () => undefined,
+  );
+  waiting.set(enrollmentId, { items: [], waiting: 0 });
+  return { enrollmentId, credentialId: issued.credential.id };
+}
+
+const ask = (over: Partial<MobileSourceAttention> = {}): MobileSourceAttention => ({
+  source: "permission",
+  runId: "run-0001",
+  stepRunId: "step-0001",
+  requestId: "ask-0001",
+  lifetime: "live",
+  state: "pending",
+  owner: "available",
+  openedAt: iso(clock),
+  ...over,
+});
+const gate = (over: Partial<MobileSourceAttention> = {}) =>
+  ask({ source: "gate", lifetime: "durable", requestId: "gate-0001", ...over });
+const failure = (over: Partial<MobileSourceAttention> = {}) =>
+  ask({
+    source: "failure",
+    lifetime: "durable",
+    owner: "unknown",
+    requestId: undefined,
+    stepRunId: undefined,
+    ...over,
+  });
+
+function set(enrollmentId: string, items: MobileSourceAttention[], count = items.length): void {
+  waiting.set(enrollmentId, { items, waiting: count });
+}
+
+describe("tiers", () => {
+  it("alerts a permission ask at once, once, with the fixed payload", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    const box = outbox();
+    await box.reconcile();
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(1);
+    const [sent] = provider.sent;
+    expect(sent!.request).toMatchObject({
+      address: { token: TOKEN_A, environment: "sandbox", topic: "com.example.orrery" },
+      badge: 1,
+      collapseKey: MOBILE_PUSH_COLLAPSE_KEY,
+      expiresAt: iso(T0 + OUTBOX_ENTRY_TTL_MS),
+    });
+    expect(sent!.payload).toEqual({
+      aps: {
+        alert: { "loc-key": "ATTENTION_WAITING", "loc-args": ["1"] },
+        badge: 1,
+        "thread-id": "attention",
+        category: "ORRERY_ATTENTION",
+      },
+      h: sent!.request.template.hint,
+    });
+    expect(MobilePushPayloadSchema.parse(sent!.payload)).toEqual(sent!.payload);
+    expect(box.journal().entries).toMatchObject([{ state: "sent", tier: "permission", subject: "ask-0001" }]);
+  });
+
+  it("alerts a gate only after sixty seconds still pending", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [gate()]);
+    const box = outbox();
+    clock += GATE_ALERT_DELAY_MS - 1;
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(0);
+    clock += 1;
+    await box.reconcile();
+    clock += 60_000;
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(1);
+  });
+
+  it("never alerts a gate answered within its sixty seconds", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [gate()]);
+    const box = outbox();
+    clock += 30_000;
+    await box.reconcile();
+    set(device.enrollmentId, []);
+    clock += 60_000;
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(0);
+  });
+
+  it("alerts a gate that reopens as a new revision", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [gate({ openedAt: iso(T0 - GATE_ALERT_DELAY_MS) })]);
+    const box = outbox();
+    await box.reconcile();
+    set(device.enrollmentId, [gate({ openedAt: iso(T0 + 1_000) })]);
+    clock += GATE_ALERT_DELAY_MS + 1_000;
+    await box.reconcile();
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(2);
+  });
+
+  it("alerts a failure once, and never one from before the address or outside the window", async () => {
+    const device = await enroll();
+    clock += 1_000;
+    set(
+      device.enrollmentId,
+      [failure({ runId: "run-before", openedAt: iso(T0 - 1) }), failure({ runId: "run-after", openedAt: iso(clock) })],
+      0,
+    );
+    const box = outbox();
+    await box.reconcile();
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(1);
+    expect(box.journal().entries.map((e) => e.subject)).toEqual(["run-after"]);
+    // The waiting count is what waits on an answer; a failure does not add to it.
+    expect(provider.sent[0]!.request.badge).toBe(0);
+    clock += FAILURE_ALERT_WINDOW_MS + 1;
+    set(device.enrollmentId, [failure({ runId: "run-late", openedAt: iso(clock - FAILURE_ALERT_WINDOW_MS - 1) })], 0);
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(1);
+  });
+
+  it("ignores what is not pending, sources it does not tier, and runs the device may not read", async () => {
+    const device = await enroll();
+    hidden.add("run-hidden");
+    set(device.enrollmentId, [
+      ask({ state: "expired" }),
+      ask({ requestId: "ask-answered", state: "answered" }),
+      ask({ source: "question", requestId: "q-1" }),
+      ask({ runId: "run-hidden", requestId: "ask-hidden" }),
+    ]);
+    await outbox().reconcile();
+    expect(provider.sent).toHaveLength(0);
+  });
+
+  it("sends one alert per device per pass, carrying the device's own count", async () => {
+    const one = await enroll(TOKEN_A);
+    const two = await enroll(TOKEN_B);
+    set(one.enrollmentId, [ask({ requestId: "a-1" }), ask({ requestId: "a-2" }), ask({ requestId: "a-3" })]);
+    set(two.enrollmentId, [ask({ requestId: "b-1" })], 4);
+    await outbox().reconcile();
+    expect(provider.sent.map((s) => [s.request.address.token, s.request.badge])).toEqual([
+      [TOKEN_A, 3],
+      [TOKEN_B, 4],
+    ]);
+    expect(new Set(provider.sent.map((s) => s.request.template.hint)).size).toBe(2);
+  });
+});
+
+describe("who is alerted", () => {
+  it("never alerts a revoked enrollment, a revoked credential or a device with no address", async () => {
+    const revoked = await enroll();
+    const credentialGone = await enroll();
+    const noAddress = await enroll();
+    for (const d of [revoked, credentialGone, noAddress]) set(d.enrollmentId, [ask()]);
+    await registry.transaction((draft) => {
+      draft.devices.find((d) => d.enrollmentId === revoked.enrollmentId)!.revokedAt = iso(clock);
+    });
+    await credentials.revoke(credentialGone.credentialId);
+    await addresses.unregister(noAddress.enrollmentId);
+    await outbox().reconcile();
+    expect(provider.sent).toEqual([]);
+  });
+
+  it("withdraws a queued alert when the device is revoked before it is sent", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    let revokeNow = true;
+    const box = outbox(async (point) => {
+      if (point === "persisted" && revokeNow) {
+        revokeNow = false;
+        await credentials.revoke(device.credentialId);
+      }
+    });
+    await box.reconcile();
+    expect(provider.sent).toEqual([]);
+    expect(box.journal().entries).toMatchObject([{ state: "withdrawn" }]);
+    await box.reconcile();
+    expect(provider.sent).toEqual([]);
+    expect(box.journal().entries).toEqual([]);
+  });
+
+  it("leaves a device's entries alone while its source cannot be read", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    provider.answer({ outcome: "retry", errorClass: "server" });
+    const box = outbox();
+    await box.reconcile();
+    failSource = true;
+    await box.reconcile();
+    expect(box.journal().entries).toMatchObject([{ state: "queued", attempts: 1 }]);
+    failSource = false;
+    clock += PUSH_BACKOFF_BASE_MS;
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(2);
+    expect(box.journal().entries).toMatchObject([{ state: "sent" }]);
+  });
+});
+
+describe("restart", () => {
+  class Crash extends Error {}
+  const crashAt = (at: OutboxBoundary) => (point: OutboxBoundary) => {
+    if (point === at) throw new Crash(at);
+  };
+
+  it("before anything is written: decides again and sends once", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    await expect(outbox(crashAt("planned")).reconcile()).rejects.toBeInstanceOf(Crash);
+    expect(provider.sent).toHaveLength(0);
+    await outbox().reconcile();
+    await outbox().reconcile();
+    expect(provider.sent).toHaveLength(1);
+  });
+
+  it("after the alert is recorded as sending, before the provider: sends once", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    await expect(outbox(crashAt("persisted")).reconcile()).rejects.toBeInstanceOf(Crash);
+    expect(provider.sent).toHaveLength(0);
+    expect(JSON.parse(await readFile(journalFile(), "utf8"))).toMatchObject({
+      entries: [{ state: "sending", attempts: 1 }],
+    });
+    await outbox().reconcile();
+    await outbox().reconcile();
+    expect(provider.sent).toHaveLength(1);
+  });
+
+  it("after the provider accepted, before the answer is recorded: sends again, under the same collapse key", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    await expect(outbox(crashAt("sent")).reconcile()).rejects.toBeInstanceOf(Crash);
+    expect(provider.sent).toHaveLength(1);
+    await outbox().reconcile();
+    await outbox().reconcile();
+    // At least once: the repeat replaces the first on the phone.
+    expect(provider.sent).toHaveLength(2);
+    expect(new Set(provider.sent.map((s) => s.request.collapseKey))).toEqual(new Set([MOBILE_PUSH_COLLAPSE_KEY]));
+  });
+
+  it("after the answer is recorded: sends nothing more", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    await outbox().reconcile();
+    await outbox().reconcile();
+    await outbox().reconcile();
+    expect(provider.sent).toHaveLength(1);
+  });
+
+  it("does not repeat an alert when the item is answered while the daemon was down", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    await expect(outbox(crashAt("persisted")).reconcile()).rejects.toBeInstanceOf(Crash);
+    set(device.enrollmentId, []);
+    await outbox().reconcile();
+    expect(provider.sent).toHaveLength(0);
+  });
+
+  it("reads an unreadable journal as empty", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    await writeFile(journalFile(), "{ not json");
+    await outbox().reconcile();
+    expect(provider.sent).toHaveLength(1);
+  });
+});
+
+describe("duplicates and saturation", () => {
+  it("runs one pass at a time and dedupes concurrent reconciles", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    const box = outbox();
+    await Promise.all([box.reconcile(), box.reconcile(), box.reconcile()]);
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(1);
+  });
+
+  it("stays bounded with more waiting than it tracks, and alerts once with the whole count", async () => {
+    const device = await enroll();
+    const many = Array.from({ length: 1_500 }, (_, i) =>
+      ask({ requestId: `ask-${String(i).padStart(5, "0")}`, openedAt: iso(T0 - i) }),
+    );
+    set(device.enrollmentId, many);
+    const box = outbox();
+    await box.reconcile();
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(1);
+    expect(provider.sent[0]!.request.badge).toBe(1_500);
+    expect(box.journal().entries).toHaveLength(OUTBOX_MAX_TRACKED_PER_ENROLLMENT);
+    // Answering the tracked ones brings newer ones in, which are new to the device.
+    set(device.enrollmentId, many.slice(0, many.length - OUTBOX_MAX_TRACKED_PER_ENROLLMENT));
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(2);
+    expect(box.journal().entries.length).toBeLessThanOrEqual(OUTBOX_MAX_TRACKED_PER_ENROLLMENT);
+  });
+
+  it("forgets an entry once its item is no longer due", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    const box = outbox();
+    await box.reconcile();
+    set(device.enrollmentId, []);
+    await box.reconcile();
+    expect(box.journal().entries).toEqual([]);
+  });
+});
+
+describe("provider answers", () => {
+  const health = (id: string): DevicePushHealth | undefined =>
+    readPushHealth(join(dir, "device-push.json"), journalFile()).get(id);
+
+  for (const [name, answer, errorClass] of [
+    ["429", { outcome: "retry", errorClass: "rate-limited" }, "rate-limited"],
+    ["5xx", { outcome: "retry", errorClass: "server" }, "server"],
+  ] as const)
+    it(`backs off after ${name}, then sends, and keeps the error in health`, async () => {
+      const device = await enroll();
+      set(device.enrollmentId, [ask()]);
+      provider.answer(answer, answer);
+      const box = outbox();
+      await box.reconcile();
+      expect(health(device.enrollmentId)).toMatchObject({ registered: true, lastErrorClass: errorClass });
+      expect(health(device.enrollmentId)?.lastAcceptedAt).toBeUndefined();
+      // Inside the first backoff nothing is sent, however often it reconciles.
+      clock += PUSH_BACKOFF_BASE_MS - 1;
+      await box.reconcile();
+      expect(provider.sent).toHaveLength(1);
+      clock += 1;
+      await box.reconcile();
+      expect(provider.sent).toHaveLength(2);
+      // The second failure doubles the wait.
+      clock += pushBackoffMs(2) - 1;
+      await box.reconcile();
+      expect(provider.sent).toHaveLength(2);
+      clock += 1;
+      await box.reconcile();
+      expect(provider.sent).toHaveLength(3);
+      expect(box.journal().entries).toMatchObject([{ state: "sent", attempts: 3 }]);
+      expect(health(device.enrollmentId)).toMatchObject({
+        lastAcceptedAt: iso(clock),
+        lastErrorClass: errorClass,
+        environment: "sandbox",
+      });
+    });
+
+  it("honours a provider's longer retry-after, and reads a throw as a network failure", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    provider.answer({ outcome: "retry", errorClass: "rate-limited", retryAfterMs: 120_000 }, new Error("ECONNRESET"));
+    const box = outbox();
+    await box.reconcile();
+    clock += 119_999;
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(1);
+    clock += 1;
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(2);
+    expect(health(device.enrollmentId)).toMatchObject({ lastErrorClass: "network" });
+  });
+
+  it("expires an alert that cannot be sent in time, and never sends it late", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    for (let i = 0; i < 50; i++) provider.answer({ outcome: "retry", errorClass: "server" });
+    const box = outbox();
+    while (clock < T0 + OUTBOX_ENTRY_TTL_MS + 60_000) {
+      await box.reconcile();
+      clock += 30_000;
+    }
+    const sends = provider.sent.length;
+    expect(sends).toBeGreaterThan(1);
+    expect(sends).toBeLessThan(20);
+    for (const s of provider.sent) expect(Date.parse(s.request.expiresAt)).toBe(T0 + OUTBOX_ENTRY_TTL_MS);
+    // Still pending, still due: the expired entry is what keeps it from being queued again.
+    expect(box.journal().entries).toMatchObject([{ state: "expired" }]);
+    clock += 3_600_000;
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(sends);
+  });
+
+  it("deletes the address on unregistered, and sends nothing more", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    provider.answer({ outcome: "unregistered" });
+    const box = outbox();
+    await box.reconcile();
+    expect(addresses.read().has(device.enrollmentId)).toBe(false);
+    expect(health(device.enrollmentId)).toEqual({
+      registered: false,
+      lastErrorClass: "unregistered",
+      lastErrorAt: iso(clock),
+    });
+    set(device.enrollmentId, [ask(), ask({ requestId: "ask-0002" })]);
+    await box.reconcile();
+    expect(provider.sent).toHaveLength(1);
+  });
+
+  it("keeps an address registered while the unregistered answer was in flight", async () => {
+    const device = await enroll();
+    set(device.enrollmentId, [ask()]);
+    provider.answer({ outcome: "unregistered" });
+    await outbox(async (point) => {
+      if (point === "persisted")
+        await addresses.register(
+          device.enrollmentId,
+          { token: TOKEN_B, environment: "production", topic: "com.example.orrery" },
+          new Date(clock),
+          () => undefined,
+        );
+    }).reconcile();
+    // The address changed before the send: that alert was withdrawn, and the new one stays.
+    expect(provider.sent).toHaveLength(0);
+    expect(addresses.read().get(device.enrollmentId)?.token).toBe(TOKEN_B);
+    // The first `unregistered` answer was never used: that alert did not leave.
+    const box = outbox(async (point) => {
+      if (point === "sent")
+        await addresses.register(
+          device.enrollmentId,
+          { token: TOKEN_A, environment: "production", topic: "com.example.orrery" },
+          new Date(clock),
+          () => undefined,
+        );
+    });
+    set(device.enrollmentId, [ask({ requestId: "ask-0002" })]);
+    await box.reconcile();
+    expect(provider.sent.map((s) => s.request.address.token)).toEqual([TOKEN_B]);
+    expect(addresses.read().get(device.enrollmentId)?.token).toBe(TOKEN_A);
+  });
+});
+
+describe("what never leaves", () => {
+  it("puts none of the secrets planted in what waits into any payload or request", async () => {
+    const CANARY = [
+      "CANARY-RUN-7f3a",
+      "CANARY-REQUEST-91bc",
+      "CANARY-STEP-22de",
+      "CANARY-SOURCE-5a10",
+      "CANARY-ARTIFACT-c4d2",
+    ];
+    const device = await enroll();
+    clock += 1_000;
+    set(device.enrollmentId, [
+      ask({ runId: CANARY[0]!, requestId: CANARY[1]!, stepRunId: CANARY[2]!, artifactIds: [CANARY[4]!] }),
+      gate({ runId: CANARY[0]!, requestId: `${CANARY[1]}-gate`, openedAt: iso(T0 - GATE_ALERT_DELAY_MS) }),
+      failure({ runId: `${CANARY[0]}-failed`, openedAt: iso(clock) }),
+      ask({ source: CANARY[3]!, runId: CANARY[0]!, requestId: "x" }),
+    ]);
+    provider.answer({ outcome: "retry", errorClass: "server" });
+    const box = outbox();
+    await box.reconcile();
+    clock += PUSH_BACKOFF_BASE_MS;
+    await box.reconcile();
+    expect(provider.sent.length).toBeGreaterThan(0);
+    for (const sent of provider.sent) {
+      const wire = JSON.stringify(sent);
+      for (const secret of CANARY) expect(wire).not.toContain(secret);
+      expect(MobilePushPayloadSchema.parse(sent.payload)).toEqual(sent.payload);
+      expect(Object.keys(sent.request).sort()).toEqual(["address", "badge", "collapseKey", "expiresAt", "template"]);
+      expect(Object.keys(sent.request.template).sort()).toEqual(["hint", "kind", "waiting"]);
+    }
+  });
+
+  it("refuses a payload that is not the fixed template", () => {
+    const good = {
+      aps: {
+        alert: { "loc-key": "ATTENTION_WAITING", "loc-args": ["1"] },
+        badge: 1,
+        "thread-id": "attention",
+        category: "ORRERY_ATTENTION",
+      },
+      h: "A".repeat(22),
+    };
+    expect(MobilePushPayloadSchema.safeParse(good).success).toBe(true);
+    for (const bad of [
+      { ...good, run: "x" },
+      { ...good, aps: { ...good.aps, alert: { ...good.aps.alert, body: "Ship it?" } } },
+      { ...good, aps: { ...good.aps, alert: { ...good.aps.alert, "loc-args": ["Ship it?"] } } },
+      { ...good, aps: { ...good.aps, category: "OTHER" } },
+      { ...good, h: "not a hint" },
+    ])
+      expect(MobilePushPayloadSchema.safeParse(bad).success).toBe(false);
+  });
+});

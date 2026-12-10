@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. The held `feature/mobile-companion` branch speaks protocol **2.121** (main is at 2.77)
+Everything below is exported from the package root. The held `feature/mobile-companion` branch speaks protocol **2.123** (main is at 2.77)
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -43,6 +43,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
 | 2.120 | mobile devices, numbered on the held mobile companion branch (2.120 to 2.129) and behind the `mobile-companion` flag: the eight `devices.*` pairing, inventory and revocation methods, the `devices.manage` permission, and the `DEVICE_PAIRING` and `DEVICE_NOT_FOUND` error codes (#472) |
 | 2.121 | the mobile read facade, on the same held branch and behind the same flag: `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention` and `mobile.artifact` for a device credential holding `mobile.read`, and the `MOBILE_UNAVAILABLE` error code (#472) |
+| 2.123 | mobile attention alerts, on the same held branch and behind the same flag: `mobile.pushRegister` and `mobile.pushUnregister` for a device credential holding `mobile.read`, the fixed alert payload, and push health on each `devices.list` device (#475). 2.122 is `mobile.watch`, numbered on its own branch |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the

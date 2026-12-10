@@ -513,7 +513,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `mobile-companion`: with it off a daemon registers none of the methods, so a 2.120 client
  * sees nothing new. `mobile.invalidated` is still not sent.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 121 };
+/**
+ * 2.123 (#475, held feature/mobile-companion, protocol block 2.120-2.129; 2.122 is
+ * `mobile.watch`, numbered on its own branch) adds mobile attention alerts:
+ * `mobile.pushRegister { token, environment, topic }` and `mobile.pushUnregister {}`, which a
+ * device credential holding `mobile.read` calls to store or remove its push address and which
+ * write nothing but that address; and `push` on each `devices.list` device: whether an address
+ * is registered, when the push provider last accepted an alert, and the class of its last error.
+ * Every alert is the fixed `MobilePushPayloadSchema` template (`mobile-push.ts`). All behind the
+ * incubating flag `mobile-companion`: with it off a daemon registers none of the methods, so a
+ * 2.121 client sees nothing new, and a 2.121 desktop ignores `push`.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 123 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
