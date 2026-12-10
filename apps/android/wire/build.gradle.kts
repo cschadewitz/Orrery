@@ -28,6 +28,12 @@ dependencies {
 // The conformance tests read the one copy of the shared contract fixtures and the design
 // vocabulary straight from the repository. Nothing is copied into this directory, so the
 // Android decoder cannot drift from what the iPhone and the daemon are tested against.
+//
+// Which contract: the read-only pilot's preparation draft (#471), the only one on main today.
+// The canonical contract is being written into @orrery/protocol with its fixtures under
+// packages/protocol/fixtures/mobile-v1 and a JSON-RPC binding (`mobile.*` methods; #472, #1910).
+// When that reaches this branch's base, this path and the packet model move to it in one change
+// (#1847); this build defines no transport binding of its own in the meantime.
 val repositoryRoot = rootDir.resolve("../../..").canonicalFile
 val sharedContract = repositoryRoot.resolve("docs/archive/preparation/swiftui-readonly-pilot")
 val designSemantics = repositoryRoot.resolve("packages/design/semantics.json")

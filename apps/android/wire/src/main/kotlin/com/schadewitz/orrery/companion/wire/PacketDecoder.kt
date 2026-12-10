@@ -23,6 +23,10 @@ public sealed interface Decoded {
  * than 1, a session whose daemon protocol major is not 2 or whose mode is not read-only, and any
  * breach of [WireLimits] refuse the whole packet. Additive fields are accepted and dropped.
  *
+ * The packet shapes are those of the read-only pilot's preparation draft (#471). The canonical
+ * contract in @orrery/protocol (#472) renames some fields and binds the reads to JSON-RPC
+ * methods; this decoder follows it when it lands, and the rules above do not change.
+ *
  * Accepting a packet says only that it is well formed. Whether it may be shown is a separate
  * question, answered by [checkIdentity] against the enrollment the app trusts.
  */

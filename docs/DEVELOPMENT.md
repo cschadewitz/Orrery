@@ -117,7 +117,8 @@ it. It has two parts:
 
 - `wire/` is pure Kotlin on the JVM. It decodes the shared mobile read contract and is tested
   against the one copy of the contract fixtures in
-  `docs/archive/preparation/swiftui-readonly-pilot/fixtures` and against
+  `docs/archive/preparation/swiftui-readonly-pilot/fixtures` (the pilot's draft; it moves to
+  the canonical fixtures of `@orrery/protocol` when #472's contract lands) and against
   `packages/design/semantics.json`, both read from the repository. It needs a JDK and no
   Android SDK: `./gradlew -p wire check` from `apps/android`.
 - `app/` is the Compose shell. It needs the Android SDK (`ANDROID_HOME`):
