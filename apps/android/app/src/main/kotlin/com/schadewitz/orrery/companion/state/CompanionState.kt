@@ -43,8 +43,15 @@ data class CompanionState(
     val hintedSeq: Map<String, Long> = emptyMap(),
     /** The last read that failed, sanitized to a category. Cleared by the next successful read. */
     val failure: Failure? = null,
+    /**
+     * A reply reported a policy revision the verified session does not hold. The old policy's
+     * rows and bodies are already gone and its generation is closed; until a new session read
+     * verifies, nothing but a session (or an error that purges) is applied.
+     */
+    val rediscovering: Boolean = false,
 ) {
-    override fun toString(): String = "CompanionState(generation=$generation, access=$access, failure=$failure)"
+    override fun toString(): String =
+        "CompanionState(generation=$generation, access=$access, rediscovering=$rediscovering, failure=$failure)"
 }
 
 /** What the verified session says this phone may read. */
@@ -69,6 +76,11 @@ data class Section<T>(
     /** More rows exist than were read: never presented as the whole list. */
     val partial: Boolean,
     val invalidated: Boolean = false,
+    /**
+     * The daemon boot these rows were observed in. A run's `observedSeq` restarts with each boot,
+     * so a held row is compared with an incoming row or hint only when both come from this boot.
+     */
+    val instanceId: String? = null,
 ) {
     override fun toString(): String = "Section(size=${items.size}, partial=$partial, invalidated=$invalidated)"
 }

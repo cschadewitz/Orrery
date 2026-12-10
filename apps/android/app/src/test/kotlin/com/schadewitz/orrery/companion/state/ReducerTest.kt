@@ -2,13 +2,18 @@
 package com.schadewitz.orrery.companion.state
 
 import com.schadewitz.orrery.companion.wire.Decoded
+import com.schadewitz.orrery.companion.wire.Packet
 import com.schadewitz.orrery.companion.wire.PacketDecoder
+import com.schadewitz.orrery.companion.wire.RunStatus
+import com.schadewitz.orrery.companion.wire.RunSummary
+import com.schadewitz.orrery.companion.wire.RunsPage
 import com.schadewitz.orrery.companion.wire.WireRejection
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -134,6 +139,126 @@ class ReducerTest {
         for (text in listOf(state.toString(), state.runsListing().toString(), state.runDetail("synthetic-run-waiting").toString())) {
             assertTrue("Synthetic" !in text && "synthetic-" !in text, text)
         }
+    }
+
+    /** The same fixture reply, as if the daemon had sent it under another boot or policy. */
+    private fun Decoded.under(boot: String? = null, policy: String? = null): Decoded {
+        val p = assertIs<Decoded.Accepted>(this).packet
+        val c = p.context!!
+        val context = c.copy(instanceId = boot ?: c.instanceId, policyRevision = policy ?: c.policyRevision)
+        return Decoded.Accepted(Packet(p.schema, p.kind, context, p.asOf, p.revision, p.data))
+    }
+
+    /** A runs reply whose per-run sequences are [seqOf] of each fixture row: a fresh boot counts from low again. */
+    private fun Decoded.withSeqs(seqOf: (RunSummary) -> Long): Decoded {
+        val p = assertIs<Decoded.Accepted>(this).packet
+        val page = assertIs<RunsPage>(p.data)
+        val items =
+            page.items.map {
+                RunSummary(it.id, it.workflowId, it.title, it.status, it.updatedAt, seqOf(it), it.steps, it.artifacts, it.stepsCompleteness, it.artifactsCompleteness)
+            }
+        return Decoded.Accepted(Packet(p.schema, p.kind, p.context, p.asOf, p.revision, page.copy(items = items)))
+    }
+
+    private val policy2 = "synthetic-policy-2"
+    private val boot2 = "44444444-4444-4444-8444-444444444444"
+
+    @Test
+    fun `a non-session reply under a new policy clears the old policy's data at once`() {
+        val shown = start.then("session", "runs", "approvals", "artifact")
+        assertEquals(1, shown.artifacts.size)
+        // Three reads go out together in generation 2.
+        val reading = shown.beginRead(2)
+        // The approvals answer arrives first, and the daemon now runs under policy 2.
+        val changed = reading.deliver(packet("approvals").under(policy = policy2), 2)
+        assertNull(changed.runs)
+        assertNull(changed.approvals)
+        assertTrue(changed.artifacts.isEmpty())
+        assertTrue(changed.hintedSeq.isEmpty())
+        assertTrue(changed.rediscovering)
+        assertEquals(3, changed.generation)
+        // Nothing stale from policy 1 stays on screen: the lists wait for a read, never old rows.
+        assertEquals(Listing.Loading, changed.runsListing())
+        assertEquals(Listing.Loading, changed.attentionListing())
+        assertIs<RunDetailView.Unavailable>(changed.runDetail("synthetic-run-waiting"))
+
+        // The other two answers from that generation arrive late, under policy 1: both dropped.
+        assertSame(changed, changed.deliver(packet("runs"), 2))
+        assertSame(changed, changed.deliver(packet("artifact"), 2))
+        // Even tagged with the new generation, nothing but a session applies before one verifies:
+        // not a policy-1 answer, and not a policy-2 page the session has not yet scoped.
+        assertSame(changed, changed.deliver(packet("runs"), 3))
+        assertSame(changed, changed.deliver(packet("runs").under(policy = policy2), 3))
+        assertSame(changed, changed.deliver(packet("unavailable"), 3))
+        // A late policy-1 session from the closed generation does not verify anything.
+        assertSame(changed, changed.deliver(packet("session"), 2))
+
+        // The rediscovery session verifies policy 2 without closing its own generation again.
+        val verified = changed.deliver(packet("new-policy"), 3)
+        assertFalse(verified.rediscovering)
+        assertEquals(policy2, verified.session!!.context.policyRevision)
+        assertEquals(3, verified.generation)
+        assertEquals(Listing.Loading, verified.runsListing())
+        // Its reads apply; an old answer arriving after them still restores nothing.
+        val fresh = verified.deliver(packet("runs").under(policy = policy2), 3)
+        assertEquals(DataAge.CURRENT, assertIs<Listing.Shown<*>>(fresh.runsListing()).age)
+        assertSame(fresh, fresh.deliver(packet("approvals"), 2))
+        assertSame(fresh, fresh.deliver(packet("artifact"), 2))
+    }
+
+    @Test
+    fun `a revocation still purges while a new policy is being rediscovered`() {
+        val changed = start.then("session", "runs").deliver(packet("approvals").under(policy = policy2), 1)
+        assertTrue(changed.rediscovering)
+        val revoked = changed.deliver(packet("revoked"), changed.generation)
+        assertEquals(Access.REVOKED, revoked.access)
+        assertFalse(revoked.rediscovering)
+    }
+
+    @Test
+    fun `a session that reveals a new policy closes the generation its old-scope answers were in`() {
+        val shown = start.then("session", "runs", "approvals", "artifact")
+        val changed = shown.deliver(packet("new-policy"), 1)
+        assertNull(changed.runs)
+        assertTrue(changed.artifacts.isEmpty())
+        assertFalse(changed.rediscovering)
+        assertEquals(2, changed.generation)
+        assertSame(changed, changed.deliver(packet("runs"), 1))
+    }
+
+    @Test
+    fun `a new boot's lower sequences replace rows held from the old boot`() {
+        // Boot 1: the waiting run was last observed succeeded at seq 20.
+        val old = start.then("session", "runs", "newer-run")
+        assertEquals(20, old.runs!!.items.single { it.id == "synthetic-run-waiting" }.observedSeq)
+        val reading = old.beginRead(2)
+        // The daemon restarts. Boot 2's session arrives; the boot-1 rows stay, last observed only.
+        val rebooted = reading.deliver(packet("new-boot"), 2)
+        assertEquals(boot2, rebooted.session!!.context.instanceId)
+        assertTrue(rebooted.runs!!.invalidated)
+        assertTrue(rebooted.hintedSeq.isEmpty())
+        // A boot-2 hint at seq 13 is not "covered" by the boot-1 row at seq 20.
+        val hinted = rebooted.deliver(packet("changed").under(boot = boot2), 2)
+        assertEquals(mapOf("synthetic-run-waiting" to 13L), hinted.hintedSeq)
+        // Boot 2 counts from 1: its page is behind the boot-2 hint, so the rows show, but stale.
+        val lowSeqs = packet("runs").under(boot = boot2).withSeqs { it.observedSeq - 9 }
+        val behind = hinted.deliver(lowSeqs, 2)
+        val waiting = behind.runs!!.items.single { it.id == "synthetic-run-waiting" }
+        assertEquals(2, waiting.observedSeq)
+        assertEquals(RunStatus.WAITING, waiting.status)
+        assertEquals(boot2, behind.runs!!.instanceId)
+        assertEquals(DataAge.STALE, assertIs<Listing.Shown<*>>(behind.runsListing()).age)
+        // The boot-1 answer from the old read arrives last, with its higher seq: it is late.
+        assertSame(behind, behind.deliver(packet("newer-run"), 1))
+        // Tagged with the current generation it is still from another boot: it replaces nothing.
+        val stillBoot2 = behind.deliver(packet("newer-run"), 2)
+        assertEquals(2, stillBoot2.runs!!.items.single { it.id == "synthetic-run-waiting" }.observedSeq)
+        // A boot-2 read that reaches the hinted seq is current.
+        val caughtUp = hinted.deliver(packet("runs").under(boot = boot2).withSeqs { if (it.id == "synthetic-run-waiting") 13 else 1 }, 2)
+        assertEquals(DataAge.CURRENT, assertIs<Listing.Shown<*>>(caughtUp.runsListing()).age)
+        // Within boot 2, an older observation still never overwrites a newer one.
+        val reordered = caughtUp.deliver(lowSeqs, 2)
+        assertEquals(13, reordered.runs!!.items.single { it.id == "synthetic-run-waiting" }.observedSeq)
     }
 
     @Test

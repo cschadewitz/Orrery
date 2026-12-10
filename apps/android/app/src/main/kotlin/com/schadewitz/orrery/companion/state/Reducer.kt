@@ -29,7 +29,11 @@ import com.schadewitz.orrery.companion.wire.checkIdentity
  * 2. A refused packet changes no data; it records a sanitized failure.
  * 3. A packet for another workspace, person or enrollment purges everything shown and blocks.
  *    A packet from a new daemon boot or policy is not shown until a session rediscovers it.
- * 4. Only then is the packet's content applied, and never over newer state of the same run.
+ *    A reply that reports a new policy also clears the old policy's rows and artifact bodies at
+ *    once and closes the current generation: nothing but a session read is applied until a new
+ *    session verifies, so a late answer from the old policy cannot show its data again.
+ * 4. Only then is the packet's content applied, and never over newer state of the same run from
+ *    the same daemon boot.
  */
 fun CompanionState.deliver(decoded: Decoded, generation: Long): CompanionState {
     if (generation < this.generation) return this
@@ -47,7 +51,11 @@ fun CompanionState.deliver(decoded: Decoded, generation: Long): CompanionState {
         return if (error == null) purged(access) else purged(access).error(error)
     }
     if (packet.kind == PacketKind.SESSION) return session(packet, verdict)
-    // Same identity, but a new boot or policy: rediscover before showing anything it says.
+    // Waiting for a session under the new policy: every other answer is from the closed scope.
+    if (rediscovering) return late(packet)
+    // Same identity, but a new policy: the old policy's data goes now, not when a session says so.
+    if (verdict == IdentityVerdict.POLICY_CHANGED) return policyChanged()
+    // Same identity, but a new boot: rediscover before showing anything it says.
     if (verdict != IdentityVerdict.MATCH) return invalidatedAll()
     // Revoked, denied or blocked: nothing but a new session reopens the screens.
     if (access != Access.OPEN) return this
@@ -56,7 +64,7 @@ fun CompanionState.deliver(decoded: Decoded, generation: Long): CompanionState {
         is ApprovalsPage -> if (can(ReadCapability.APPROVALS)) approvals(packet, data) else this
         is ArtifactData -> if (can(ReadCapability.ARTIFACTS)) artifact(data) else this
         is ConnectionData -> copy(connection = data)
-        is InvalidationData -> invalidation(data)
+        is InvalidationData -> invalidation(packet, data)
         is ErrorData -> error(data)
         is SessionData -> this
     }
@@ -106,25 +114,57 @@ private fun CompanionState.session(packet: Packet, verdict: IdentityVerdict): Co
     val data = packet.data as? SessionData ?: return this
     val context = packet.context ?: return this
     val view = SessionView(context, packet.schema, data.protocol, data.capabilities, data.visibility, packet.asOf)
-    return when (verdict) {
-        // A new policy changes what may be read: pages from the old scope are discarded.
-        IdentityVerdict.POLICY_CHANGED ->
-            copy(session = view, access = Access.OPEN, failure = null, runs = null, approvals = null, artifacts = emptyMap(), hintedSeq = emptyMap())
-        // A new boot resets cursors and per-run sequences; held rows are last observed only.
-        IdentityVerdict.NEW_BOOT -> invalidatedAll().copy(session = view, access = Access.OPEN, failure = null, hintedSeq = emptyMap())
-        else -> copy(session = view, access = Access.OPEN, failure = null)
+    val previous = session?.context
+    // A new boot can come with a new policy; the identity check names only the boot then.
+    val newPolicy = verdict == IdentityVerdict.POLICY_CHANGED || (previous != null && previous.policyRevision != context.policyRevision)
+    val newBoot = verdict == IdentityVerdict.NEW_BOOT
+    var next = this
+    // A new policy changes what may be read: the old scope's pages and bodies are discarded, and
+    // other answers still in flight from this generation are late. When a reply already reported
+    // the change, that was done then, and this session is the read that verifies the new scope.
+    if (newPolicy && !rediscovering) next = next.policyChanged()
+    // A new boot resets cursors and per-run sequences; held rows are last observed only, and are
+    // never compared with the new boot's sequences (see [Section.instanceId]).
+    if (newBoot) next = next.invalidatedAll().copy(hintedSeq = emptyMap())
+    return next.copy(session = view, access = Access.OPEN, failure = null, rediscovering = false)
+}
+
+/**
+ * A reply reported a policy the verified session does not hold. What the old policy allowed may
+ * no longer be allowed, so its rows and artifact bodies go now rather than waiting, marked stale,
+ * for rediscovery; the generation closes so every answer still in flight is late; and until a
+ * session read verifies the new scope, nothing else is applied.
+ */
+private fun CompanionState.policyChanged(): CompanionState =
+    copy(
+        generation = generation + 1,
+        runs = null,
+        approvals = null,
+        artifacts = emptyMap(),
+        hintedSeq = emptyMap(),
+        rediscovering = true,
+    )
+
+/** An answer from a closed scope: only an error that removes content may still act. */
+private fun CompanionState.late(packet: Packet): CompanionState {
+    val error = packet.data as? ErrorData ?: return this
+    return when (error.code) {
+        ErrorCode.REVOKED, ErrorCode.DENIED, ErrorCode.IDENTITY_MISMATCH -> error(error)
+        else -> this
     }
 }
 
 private fun CompanionState.runs(packet: Packet, page: RunsPage): CompanionState {
     // A changed revision under a cursor: discard the pages and read page one again.
     if (page.restartRequired) return copy(runs = null)
-    val held = runs?.items.orEmpty().associateBy { it.id }
+    val boot = packet.context?.instanceId
+    // Sequences restart with each boot: rows held from another boot are replaced, never compared.
+    val held = runs?.takeIf { it.instanceId == boot }?.items.orEmpty().associateBy { it.id }
     // Never overwrite newer state of a run with an older observation of it in the same boot.
     val items = page.items.map { incoming -> held[incoming.id]?.takeIf { it.observedSeq > incoming.observedSeq } ?: incoming }
     val behind = items.any { run -> (hintedSeq[run.id] ?: Long.MIN_VALUE) > run.observedSeq }
     return copy(
-        runs = Section(items, packet.asOf, now, partial = page.truncated || page.nextCursor != null, invalidated = behind),
+        runs = Section(items, packet.asOf, now, partial = page.truncated || page.nextCursor != null, invalidated = behind, instanceId = boot),
         failure = null,
     )
 }
@@ -148,14 +188,16 @@ private fun CompanionState.artifact(data: ArtifactData): CompanionState {
     return if (referenced) copy(artifacts = artifacts + (ref to data)) else this
 }
 
-private fun CompanionState.invalidation(hint: InvalidationData): CompanionState {
+private fun CompanionState.invalidation(packet: Packet, hint: InvalidationData): CompanionState {
     val runId = hint.runId
     val seq = hint.seq
     return when (hint.collection) {
         InvalidatedCollection.APPROVALS -> copy(approvals = approvals?.copy(invalidated = true))
         InvalidatedCollection.RUNS -> {
             if (runId == null || seq == null) return copy(runs = runs?.copy(invalidated = true))
-            val held: RunSummary? = runs?.items?.firstOrNull { it.id == runId }
+            // Only a row from the hint's own boot can already cover it.
+            val held: RunSummary? =
+                runs?.takeIf { it.instanceId == packet.context?.instanceId }?.items?.firstOrNull { it.id == runId }
             // A hint the snapshot already covers changes nothing.
             if (held != null && held.observedSeq >= seq) return this
             // A gap forces a fresh run read and a fresh approval read.
@@ -190,6 +232,7 @@ private fun CompanionState.purged(access: Access): CompanionState =
         artifacts = emptyMap(),
         hintedSeq = emptyMap(),
         failure = null,
+        rediscovering = false,
     )
 
 private fun CompanionState.invalidatedAll(): CompanionState =
