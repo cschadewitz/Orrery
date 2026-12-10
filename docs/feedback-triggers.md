@@ -114,10 +114,16 @@ them only while the flag is on. They are stored apart from the other permissions
 methods are still being built, so `orrery serve` does not offer them yet.
 
 In the app, **Runs** has a **Triggers** view beside **Board** when the daemon lists
-`triggers.list` and `triggers.get`. It shows each binding with its state, source health, intake
-counts and how many lanes are in each state. **Pause** and **Resume** call `triggers.setEnabled`
-without `cancel`, and only on a daemon that lists it. The view reads when it is opened and again
-on `triggers.changed`; it never polls.
+`triggers.list` and `triggers.get`. It shows each binding with its source, intake counts and
+lanes. Opening a binding shows its lanes, recent batches with their dispatch receipt and each
+effect's outcome. A batch's run opens in the run tree. **Pause** and **Resume** call
+`triggers.setEnabled` without `cancel`, and only on a daemon that lists it. The view reads when it
+is opened and again on `triggers.changed`; it never polls.
+
+**Attention** has a **Feedback triggers** section when the daemon lists the reads. It lists each
+suspended binding with what clears it, and each held or uncertain pull request with its reason
+and, when the dispatch receipt names one, its run. It is not counted in the waiting badge,
+because a trigger blocks no run.
 
 ## Promotion
 

@@ -1,19 +1,28 @@
 /**
  * What the Triggers view says (#1852): reason codes as words with the code kept, an unknown code
- * as sent, lanes that ask for a person first, and pause or resume only where the daemon would
- * take it.
+ * as sent, lanes that ask for a person first, a dispatch named only by its receipt, an effect
+ * never done before its outcome, and pause or resume only where the daemon would take it.
  */
 import { describe, expect, it } from "vitest";
+import type { TriggerBatchView, TriggerEffectView } from "@orrery/protocol";
 import {
+  activeRunId,
+  attentionLanes,
   attentionText,
   bindingStateText,
+  dispatchText,
+  effectText,
   laneCountsText,
   pauseAction,
   reasonText,
   sourceCountsText,
+  suspendedHint,
   triggersSupport,
 } from "../src/runs/triggers/trigger-model.js";
+import { detail } from "./fixtures-triggers.js";
 import { NBSP } from "../src/ui/index.js";
+
+const AT = "2026-12-10T12:00:00.000Z";
 
 describe("the trigger model", () => {
   it("offers the view only with both reads, and pause only with setEnabled too", () => {
@@ -54,6 +63,27 @@ describe("the trigger model", () => {
     );
   });
 
+  it("names a dispatch only by what its receipt holds", () => {
+    const batch = { dispatch: undefined } as unknown as TriggerBatchView;
+    expect(dispatchText(batch)).toBe("Not dispatched");
+    expect(dispatchText({ ...batch, dispatch: { createdAt: AT } })).toBe("Admission intent recorded");
+    expect(dispatchText({ ...batch, dispatch: { createdAt: AT, operationId: "op_1" } })).toBe(
+      "Admission sent, answer not recorded yet",
+    );
+    expect(dispatchText({ ...batch, dispatch: { createdAt: AT, operationId: "op_1", runId: "run_1" } })).toBe(
+      "Run admitted",
+    );
+  });
+
+  it("never says an effect is done before it has an outcome", () => {
+    const effect: TriggerEffectView = { effectId: "fef_1", kind: "push", runId: "run_1", createdAt: AT };
+    expect(effectText(effect)).toBe("Push: not decided yet");
+    expect(effectText({ ...effect, outcome: { outcome: "success", at: AT } })).toBe("Push: published");
+    expect(
+      effectText({ ...effect, kind: "comment", outcome: { outcome: "uncertain", reason: "effect-uncertain", at: AT } }),
+    ).toBe("Comment: outcome unknown, publication outcome unknown (effect-uncertain)");
+  });
+
   it("offers pause on an enabled binding, resume on a paused or suspended one, and nothing the daemon refuses", () => {
     expect(pauseAction({ state: "enabled" })).toBe("pause");
     expect(pauseAction({ state: "disabled", reason: "binding-disabled" })).toBe("resume");
@@ -61,5 +91,19 @@ describe("the trigger model", () => {
     expect(pauseAction({ state: "suspended", reason: "profile-changed" })).toBeUndefined();
     expect(pauseAction({ state: "suspended", reason: "profile-unsupported" })).toBeUndefined();
     expect(pauseAction({ state: "enrolling" })).toBeUndefined();
+  });
+
+  it("picks the lanes that ask for a person, and a lane's run only from its active batch's receipt", () => {
+    const lanes = attentionLanes(detail);
+    expect(lanes.map((lane) => lane.prNumber)).toEqual([41]);
+    expect(activeRunId(lanes[0]!)).toBe("run-gate");
+    expect(activeRunId({ ...lanes[0]!, activeBatchId: undefined })).toBeUndefined();
+    const unreceipted = lanes[0]!.batches.map((batch) => ({ ...batch, dispatch: { createdAt: AT } }));
+    expect(activeRunId({ ...lanes[0]!, batches: unreceipted })).toBeUndefined();
+  });
+
+  it("says how to clear a suspension the way the daemon would take it", () => {
+    expect(suspendedHint({ state: "suspended", reason: "profile-changed" })).toMatch(/enroll --update/);
+    expect(suspendedHint({ state: "suspended", reason: "principal-revoked" })).toMatch(/^Resume it/);
   });
 });
