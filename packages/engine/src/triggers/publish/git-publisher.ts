@@ -5,9 +5,10 @@
  *
  * - **Intent before effect.** The push intent is synced to the outbox before git runs. A replayed
  *   intent that is already settled returns its outcome and runs nothing.
- * - **Exact lease, never forced.** `git push <candidate>:<ref>` with
- *   `--force-with-lease=<ref>:<expectedHead>`: the remote moves the ref only while it still names
- *   `expectedHead`, a compare-and-swap at the write boundary. The lease is git's only way to name
+ * - **Exact lease, never forced.** `git push --force-with-lease -- origin <candidate>:<ref>`, with
+ *   the scratch repository's remote-tracking ref for the branch set to exactly `expectedHead`:
+ *   the remote moves the ref only while it still names `expectedHead`, a compare-and-swap at the
+ *   write boundary. The remote's URL is in the child's config, not on argv. The lease is git's only way to name
  *   an exact expected value, and it would also allow a non-fast-forward, so the push runs only
  *   when `expectedHead` is an ancestor of `candidate`; anything else is `held`
  *   (`candidate-mismatch`) and nothing is sent. No `+` refspec, no `--force`, one branch ref.
@@ -145,8 +146,13 @@ export const spawnGit: GitRunner = (call) =>
   });
 
 /** The environment of one publisher git process; `token`, when given, only as a header. */
-export function publisherGitEnv(token?: string): Record<string, string> {
+export function publisherGitEnv(token?: string, remoteUrl?: string): Record<string, string> {
   const config: (readonly [string, string])[] = [...CONTAINED_CONFIG];
+  if (remoteUrl !== undefined)
+    config.push(
+      ["remote.origin.url", checkRemoteUrl(remoteUrl)],
+      ["remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"],
+    );
   if (token !== undefined) {
     if (token === "" || /[\r\n]/.test(token))
       throw new OrreryError("CONFIG_INVALID", "the publisher token is empty or spans lines", {
@@ -235,12 +241,12 @@ export class GitPublisher {
     if (existing) return this.reconcile(intent, target);
     const token = await target.credential?.();
     return this.inScratch(target, async (repo) => {
-      const env = publisherGitEnv(token);
+      const env = publisherGitEnv(token, remoteUrl);
       const fits = await this.fastForward(repo, env, intent);
       const { fresh } = await this.o.outbox.recordIntent(this.o.outboxId, intent, this.write());
-      if (!fresh) return this.reconcileIn(repo, env, intent, remoteUrl);
+      if (!fresh) return this.reconcileIn(repo, env, intent);
       if (!fits) return this.settle(intent, "held", "candidate-mismatch");
-      return this.push(repo, env, intent, remoteUrl);
+      return this.push(repo, env, intent);
     });
   }
 
@@ -258,43 +264,42 @@ export class GitPublisher {
       throw new OrreryError("INBOX_INVALID", `effect ${intent.effectId} is not a push`, { reason: "effect-kind" });
     const stored = checkPushIntent(view.intent);
     const token = await target.credential?.();
-    return this.inScratch(target, (repo) => this.reconcileIn(repo, publisherGitEnv(token), stored, remoteUrl));
+    return this.inScratch(target, (repo) => this.reconcileIn(repo, publisherGitEnv(token, remoteUrl), stored));
   }
 
   private async reconcileIn(
     repo: string,
     env: Record<string, string>,
     intent: FeedbackPushIntent,
-    remoteUrl: string,
   ): Promise<PublishResult> {
     const view = await this.o.outbox.get(this.o.outboxId, intent.effectId);
     if (view?.outcome) return { state: view.state, outcome: view.outcome };
-    const decided = await this.decide(repo, env, intent, remoteUrl);
+    const decided = await this.decide(repo, env, intent);
     if (decided !== "not-applied") return decided;
     if (!(await this.fastForward(repo, env, intent))) return this.settle(intent, "held", "candidate-mismatch");
-    return this.push(repo, env, intent, remoteUrl);
+    return this.push(repo, env, intent);
   }
 
-  private async push(
-    repo: string,
-    env: Record<string, string>,
-    intent: FeedbackPushIntent,
-    remoteUrl: string,
-  ): Promise<PublishResult> {
+  private async push(repo: string, env: Record<string, string>, intent: FeedbackPushIntent): Promise<PublishResult> {
+    // The lease's expected value is the remote-tracking ref of the scratch repository's only
+    // remote, set to exactly the expected head: no caller value is ever an option on argv.
+    const tracking = `refs/remotes/origin/${intent.ref.slice("refs/heads/".length)}`;
+    const set = await this.run(repo, env, ["update-ref", tracking, intent.expectedHead]);
+    if (set.code !== 0) throw new OrreryError("INTERNAL", "could not set the publisher's lease", { reason: "scratch" });
     const result = await this.run(repo, env, [
       "push",
       "--porcelain",
       "--no-verify",
       "--no-follow-tags",
       "--no-signed",
-      `--force-with-lease=${intent.ref}:${intent.expectedHead}`,
+      "--force-with-lease",
       "--",
-      remoteUrl,
+      "origin",
       `${intent.candidate}:${intent.ref}`,
     ]);
     if (result.code === 0) return this.settle(intent, "success", undefined, intent.candidate);
     // Refused, failed or unacknowledged: what happened is read from the remote, never guessed.
-    const decided = await this.decide(repo, env, intent, remoteUrl);
+    const decided = await this.decide(repo, env, intent);
     return decided === "not-applied" ? this.settle(intent, "uncertain", "effect-uncertain") : decided;
   }
 
@@ -303,9 +308,8 @@ export class GitPublisher {
     repo: string,
     env: Record<string, string>,
     intent: FeedbackPushIntent,
-    remoteUrl: string,
   ): Promise<PublishResult | "not-applied"> {
-    const listed = await this.run(repo, env, ["ls-remote", "--refs", "--", remoteUrl, intent.ref]);
+    const listed = await this.run(repo, env, ["ls-remote", "--refs", "--", "origin", intent.ref]);
     if (listed.code !== 0) return this.settle(intent, "uncertain", "effect-uncertain");
     const lines = listed.stdout.split("\n").filter(Boolean);
     const match = lines.map((line) => line.split("\t")).filter(([, name]) => name === intent.ref);
@@ -322,7 +326,7 @@ export class GitPublisher {
       "--no-write-fetch-head",
       "--no-recurse-submodules",
       "--",
-      remoteUrl,
+      "origin",
       `${intent.ref}:refs/publisher/remote`,
     ]);
     if (fetched.code !== 0) return this.settle(intent, "uncertain", "effect-uncertain");
