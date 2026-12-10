@@ -63,16 +63,21 @@ as run artifacts. Another job runs hadolint (`docker/server/hadolint.yaml`) and
 
 The gate (`tools/docker/scan-gate.mjs`) fails on a Critical or High finding in an OS package
 that has a fix. Other findings are reported in the job summary. A finding can be allowed only by
-an entry in `docker/server/vulnerability-exceptions.json` that names its id and package, gives a
-reason and expires within 90 days:
+an entry in `docker/server/vulnerability-exceptions.json` that gives a reason and expires within
+90 days. An entry names either one id in one package, or a pending package update:
 
 ```json
 { "id": "CVE-2026-12345", "package": "libexample1", "reason": "not reachable: …", "expires": "2027-02-28" }
+{ "package": "openssl", "version": "3.5.9-1~deb13u1", "fixedIn": "3.5.10-1~deb13u1", "upTo": "high", "reason": "…", "expires": "2027-01-10" }
 ```
 
-After it expires the finding fails again until someone reviews it. Usually the fix is the next
-base-digest bump (Dependabot) with its `DEBIAN_SNAPSHOT`. Every Monday the same workflow scans the
-newest published image for both architectures and fails on a new fixable Critical.
+The second form covers only findings in exactly that installed version whose fix is exactly
+`fixedIn`, up to High. A Critical, or a finding that needs a later version, still fails. It is for
+the weeks between Debian's fix and the next base-digest bump, when new advisories against the same
+version keep arriving. After an entry expires, its findings fail again until someone reviews them.
+Usually the fix is the next base-digest bump (Dependabot) with its `debian-packages.lock`. Every
+Monday the same workflow scans the newest published image for both architectures and fails on a
+new fixable Critical.
 
 ## Reproducibility
 

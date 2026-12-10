@@ -87,6 +87,44 @@ describe("the gate", () => {
     expect(() => readExceptions({}, TODAY)).toThrow(/"exceptions" array/);
   });
 
+  it("lets a pending package update through: that installed version, that fix, up to High", () => {
+    const update = exceptions({
+      package: "openssl",
+      version: "1.0",
+      fixedIn: "9.9",
+      reason: "fixed by the next base digest",
+      expires: "2027-01-01",
+    });
+    expect(update[0].upTo).toBe("high");
+    const later = match("CVE-4", "High", "fixed", "openssl");
+    later.vulnerability.fix.versions = ["10.0"];
+    const other = match("CVE-5", "High", "fixed", "openssl");
+    other.artifact.version = "1.1";
+    const result = evaluate(
+      report(
+        match("CVE-1", "High", "fixed", "openssl"),
+        match("CVE-2", "Medium", "fixed", "openssl"),
+        match("CVE-3", "Critical", "fixed", "openssl"),
+        later,
+        other,
+        match("CVE-6", "High", "fixed", "libssl3"),
+      ),
+      update,
+    );
+    expect(result.excepted.map((f) => f.id)).toEqual(["CVE-1"]);
+    expect(result.gating.map((f) => f.id)).toEqual(["CVE-3", "CVE-4", "CVE-5", "CVE-6"]);
+    expect(render(evaluate(report(), update))).toContain("Exception openssl 1.0 -> 9.9 matches nothing");
+  });
+
+  it("refuses a pending update without its versions, or one that would allow a Critical", () => {
+    const base = { package: "openssl", reason: "r", expires: "2027-01-01" };
+    expect(() => exceptions({ ...base, version: "1.0" })).toThrow(/"fixedIn" is missing/);
+    expect(() => exceptions({ ...base, version: "1.0", fixedIn: "9.9", upTo: "critical" })).toThrow(
+      /a Critical always needs its own review/,
+    );
+    expect(() => exceptions(base)).toThrow(/"id" is missing/);
+  });
+
   it("refuses a file that is not a Grype report", () => {
     expect(() => evaluate({ results: [] }, [])).toThrow(/Grype/);
   });
