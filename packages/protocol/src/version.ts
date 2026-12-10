@@ -494,7 +494,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * client reading events in 2.99 or earlier (`EVENT_TYPES_SINCE`), keeping cursors. New method
  * names, one notification a 2.77 client drops as unknown, one withheld event: additions.
  * The rest of the block: 2.101 cancel and the peer error codes, 2.102 the delegation bridge and
- * `peers.tool.call`, 2.103 peer steering, 2.104 principal participants, 2.105 spare.
+ * `peers.tool.call`, 2.103 peer steering, 2.104 and 2.105 spare.
  */
 /**
  * 2.101 (#377, the same held block and flag) adds `peers.messages.cancel`: an operator cancels

@@ -49,7 +49,7 @@ function setup(): Harness {
 const changed = (seq: number): NotificationMessage => ({
   kind: "notification",
   method: "peers.changed",
-  params: { subscriptionId: "sub-1", runId: "run-a", seq },
+  params: { subscriptionId: "sub-1", runId: "run-a", mailboxSeq: seq },
 });
 
 /** Every render's selection beside what the hook answered in that render. */
