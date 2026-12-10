@@ -48,6 +48,9 @@ ARG SOURCE_DATE_EPOCH=""
 # git and openssh-client for agents' repositories; tini as PID 1; root-owned, non-set-user-ID
 # bwrap (bubblewrap) and unshare (util-linux) in /usr/bin for agents' own sandboxes (#1862);
 # python3 for orrery-agents, which installs agents with the managed host's own program (#1861).
+# DL4006: this is dash, which has no pipefail; a failing pipe gives an empty or short list, which
+# the snapshot check or the comparison with debian-packages.lock refuses.
+# hadolint ignore=DL4006
 RUN --mount=type=bind,source=docker/server/debian-packages.lock,target=/tmp/debian-packages.lock \
     set -eu; \
     sources=/etc/apt/sources.list.d/debian.sources; \
