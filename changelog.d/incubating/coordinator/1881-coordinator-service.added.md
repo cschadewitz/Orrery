@@ -11,5 +11,5 @@
   closed or its owner's credential was revoked or rotated is withheld from the agent and journaled
   without a result. A new `coordinator:` config section (`agent`, `maxLiveSessions`,
   `idleCloseMinutes`, `approvals`) applies on restart. An agent is accepted only on a route that
-  takes its own tools away; of the routes Orrery ships only the Claude Agent SDK route does
-  (#1904), and every other refuses with the reason.
+  takes its own tools away; of the routes Orrery ships only the Claude Agent SDK route can,
+  experimentally (#1904), and every other refuses with the reason.

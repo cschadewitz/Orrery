@@ -46,7 +46,7 @@
  * `rewind_files` control request puts back every copy taken since that message, as Claude Code
  * does; `shell` writes a file the way a Bash command would, with no copy.
  * Tool-only sessions (#1904): `STAND_IN_INIT_TOOLS`, `STAND_IN_INIT_MCP` and `STAND_IN_INIT_PLUGINS`
- * (JSON arrays) replace what its init message reports; with `STAND_IN_INIT_SDK` it reports the SDK
+ * (JSON values) replace what its init message reports, and `STAND_IN_INIT_OMIT` sends none; with `STAND_IN_INIT_SDK` it reports the SDK
  * servers it was given and their tools (no tools and no servers otherwise). `mcpcall {"server":…,"name":…,"arguments":{…}}` uses one
  * of those tools as Claude Code does (`STAND_IN_SCRIPT` plays one script for every prompt): the `PreToolUse` hook, Claude's ask when the hook does not
  * decide, then `tools/call` on the in-process server; the turn's text is what came of it.
@@ -369,24 +369,30 @@ async function turn(prompt) {
   const word = text.split(/\s+/)[0];
   interrupted = undefined;
   await fire("UserPromptSubmit", { prompt: text, source: "sdk" });
-  out({
-    type: "system",
-    subtype: "init",
-    session_id: SESSION,
-    uuid: "init",
-    cwd: process.cwd(),
-    ...(claim ? { executable: claim, claude_code_path: claim } : {}),
-    tools: process.env.STAND_IN_INIT_TOOLS ? JSON.parse(process.env.STAND_IN_INIT_TOOLS) : (initTools ?? []),
-    ...(process.env.STAND_IN_INIT_MCP
-      ? { mcp_servers: JSON.parse(process.env.STAND_IN_INIT_MCP) }
-      : initServers
-        ? { mcp_servers: initServers }
-        : {}),
-    ...(process.env.STAND_IN_INIT_PLUGINS ? { plugins: JSON.parse(process.env.STAND_IN_INIT_PLUGINS) } : {}),
-    model: "stand-in",
-    // The mode it is in, as Claude Code reports it at each turn (#1144).
-    permissionMode: live.mode ?? "default",
-  });
+  // STAND_IN_INIT_OMIT: the turn runs with no init message at all (#1904: a missing handshake).
+  if (!process.env.STAND_IN_INIT_OMIT)
+    out({
+      type: "system",
+      subtype: "init",
+      session_id: SESSION,
+      uuid: "init",
+      cwd: process.cwd(),
+      ...(claim ? { executable: claim, claude_code_path: claim } : {}),
+      tools: process.env.STAND_IN_INIT_TOOLS ? JSON.parse(process.env.STAND_IN_INIT_TOOLS) : (initTools ?? []),
+      ...(process.env.STAND_IN_INIT_MCP
+        ? { mcp_servers: JSON.parse(process.env.STAND_IN_INIT_MCP) }
+        : initServers
+          ? { mcp_servers: initServers }
+          : {}),
+      ...(process.env.STAND_IN_INIT_PLUGINS
+        ? { plugins: JSON.parse(process.env.STAND_IN_INIT_PLUGINS) }
+        : process.env.STAND_IN_INIT_NO_PLUGINS
+          ? {}
+          : { plugins: [] }),
+      model: "stand-in",
+      // The mode it is in, as Claude Code reports it at each turn (#1144).
+      permissionMode: live.mode ?? "default",
+    });
   switch (word) {
     case "mcpcall": {
       const c = JSON.parse(text.slice("mcpcall ".length));

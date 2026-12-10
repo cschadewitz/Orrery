@@ -14,9 +14,14 @@
  *    step tools (#1142), the agent's MCP servers (#1125), role subagents (#1141), a typed result
  *    (#1137, which adds Claude Code's answer tool), file checkpoints, a fork, another machine
  *    (#1130) and a prewarmed spare (#1143, started before the session's tools exist).
- * 2. **Each turn.** Claude Code's `system/init` message lists the tools, MCP servers and plugins
- *    the turn runs with. Any tool other than the session's own, any MCP server but its own, or
- *    any plugin fails the turn and stops Claude Code (`claudeSdkToolOnlyBreach`).
+ * 2. **Inventory, before any call and each turn.** Claude Code's `system/init` message lists the
+ *    tools, MCP servers and plugins the turn runs with. The session's servers answer nothing until
+ *    this Claude Code process has reported one that shows exactly its own: every tool among the
+ *    session's, every MCP server its own and each of its own present, and an empty plugin list
+ *    (`claudeSdkToolOnlyBreach`; a list that is missing or not a list counts against it). That
+ *    evidence belongs to the one process: a replaced or restarted Claude Code starts unverified.
+ *    A tool, server or plugin beyond the session's own, a malformed report, or a turn that runs
+ *    with no report first fails the turn and stops Claude Code.
  * 3. **Each call.** The permission bridge denies every tool but the session's own before
  *    anything else decides it (`toolOnly` in `permission-bridge.ts`), in the `PreToolUse` hook
  *    and in `canUseTool`, so a native tool request (`Bash`, `Edit`, `Read`) is refused even if
@@ -122,8 +127,10 @@ export interface ClaudeSdkInitView {
 }
 
 /**
- * What in a turn's `system/init` shows Claude with more than `allowed` tools: each tool not among
- * them, each MCP server not among `servers`, each plugin. Empty when the turn is tool-only.
+ * What in a turn's `system/init` fails to show Claude with only `allowed` tools: each tool not among
+ * them, each MCP server not among `servers`, each of `servers` it does not report, each plugin, and
+ * each of the three lists that is missing or not a list. Empty only on positive evidence that the
+ * turn is tool-only.
  */
 export function claudeSdkToolOnlyBreach(
   init: ClaudeSdkInitView,
@@ -133,12 +140,18 @@ export function claudeSdkToolOnlyBreach(
   const found: string[] = [];
   if (!Array.isArray(init.tools)) found.push("its tools were not reported");
   else for (const t of init.tools) if (typeof t !== "string" || !allowed.has(t)) found.push(`tool ${String(t)}`);
-  if (Array.isArray(init.mcp_servers))
+  if (!Array.isArray(init.mcp_servers)) found.push("its MCP servers were not reported");
+  else {
+    const reported = new Set<string>();
     for (const s of init.mcp_servers) {
       const name = s && typeof s === "object" ? (s as { name?: unknown }).name : undefined;
       if (typeof name !== "string" || !servers.includes(name)) found.push(`MCP server ${String(name)}`);
+      else reported.add(name);
     }
-  if (Array.isArray(init.plugins))
+    for (const name of servers) if (!reported.has(name)) found.push(`its MCP server ${name} was not reported`);
+  }
+  if (!Array.isArray(init.plugins)) found.push("its plugins were not reported");
+  else
     for (const p of init.plugins) {
       const name = p && typeof p === "object" ? (p as { name?: unknown }).name : undefined;
       found.push(`plugin ${String(name)}`);
@@ -151,10 +164,14 @@ export function claudeSdkToolOnlyText(text: string): string {
   return text.trimStart().startsWith("/") ? `The person's message:\n${text}` : text;
 }
 
-/** Claude's view of one `LocalMcpServer`: an in-process SDK server answered in Orrery's process. */
+/**
+ * Claude's view of one `LocalMcpServer`: an in-process SDK server answered in Orrery's process, and
+ * only once `verified` says this Claude Code's inventory was shown to be the session's own.
+ */
 export function claudeSdkLocalServer(
   server: LocalMcpServer,
   liveTurn: () => { id: string } | undefined,
+  verified: () => boolean,
 ): McpSdkServerConfigWithInstance {
   const instance = new McpServer(
     { name: server.serverInfo.name, version: server.serverInfo.version },
@@ -172,6 +189,10 @@ export function claudeSdkLocalServer(
   instance.server.setRequestHandler(CallToolRequestSchema, async (request, extra): Promise<CallToolResult> => {
     const name = request.params.name;
     if (!names.has(name)) return failure(`no tool ${JSON.stringify(name).slice(0, 140)}`);
+    if (!verified())
+      return failure(
+        "Orrery has not verified that this Claude Code session has only these tools; this call was refused.",
+      );
     const turn = liveTurn();
     if (!turn) return failure("Orrery answers these tools only during a live turn; this call was refused.");
     const answer = await server.call(name, request.params.arguments ?? {}, extra.signal, { turnId: turn.id });

@@ -901,15 +901,21 @@ has no tools of its own, which Orrery enforces in three places:
   Claude Code's environment or arguments. Orrery's step tools and read, the agent's MCP servers,
   prewarmed spares, file checkpoints and Claude Code's own memory are left out. A session asked for
   a typed result, role subagents or a fork is refused before Claude Code starts.
-- **Each turn.** Claude Code's `system/init` lists the tools, MCP servers and plugins the turn
-  runs with. If it lists anything but the coordinator's tools and server, the turn fails and
-  Claude Code is stopped.
+- **Before any call, and each turn.** Claude Code's `system/init` lists the tools, MCP servers and
+  plugins the turn runs with. The coordinator's tools answer nothing until this Claude Code process
+  has reported exactly them, the `orrery-coordinator` server and no plugin. If a report lists
+  anything else, leaves out one of those lists or the coordinator's server, or a turn runs before
+  any report, the turn fails and Claude Code is stopped. A restarted or replaced Claude Code starts
+  unverified.
 - **Each call.** Any other tool (`Bash`, `Edit`, `Read`, `TodoWrite`, a question) is denied before
   your permission rules are read, in the hook and at Claude's ask.
 
 A person's message that starts with `/` is sent after a short lead-in, so Claude Code never runs it
 as a slash command. With either setting off, or on an SSH host, the coordinator refuses the agent
 before anything starts.
+
+This has been checked against a stand-in for Claude Code only. Until it is proven against an
+installed Claude Code, treat the route as experimental, not as a qualified coordinator host.
 
 ### Orrery's read (`claudeCode.read: orrery`)
 

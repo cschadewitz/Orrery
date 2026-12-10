@@ -1064,9 +1064,18 @@ async function openClaudeSdkProcess(
             : undefined,
         })
       : undefined;
-  // A tool-only session's servers (#1904), answered in this process, in a live turn only.
+  /**
+   * A tool-only session's inventory (#1904): set once this Claude Code process's `system/init`
+   * showed only the session's own tools and servers, and cleared on any report that does not. It
+   * belongs to this process: a replaced or restarted Claude Code starts unverified.
+   */
+  let toolOnlyVerified = false;
+  // A tool-only session's servers (#1904), answered in this process, in a live turn of a verified
+  // Claude Code only.
   const toolOnlyServers = toolOnly
-    ? Object.fromEntries(toolOnly.servers.map((s) => [s.name, claudeSdkLocalServer(s, orreryLive)]))
+    ? Object.fromEntries(
+        toolOnly.servers.map((s) => [s.name, claudeSdkLocalServer(s, orreryLive, () => toolOnlyVerified)]),
+      )
     : undefined;
   // The judge's advice on a prompt from elsewhere (#1152) observes beside the audit hooks, and
   // answers nothing; a prewarmed process forwards it as it does theirs.
@@ -1513,14 +1522,19 @@ async function openClaudeSdkProcess(
     void terminate();
   };
 
-  /** A turn's `system/init` showed Claude a tool beyond a tool-only session's own (#1904). */
+  /**
+   * A tool-only session's Claude Code (#1904) reported more than its given tools, reported them
+   * malformed, or ran a turn before reporting them at all: fail closed.
+   */
   const toolOnlyBreached = (found: string[]) => {
+    toolOnlyVerified = false;
+    if (ended) return;
     const error = new OrreryError(
       "NOT_SUPPORTED",
-      `agent ${options.agent.id}: Claude Code started a tool-only turn with more than its given tools (${found.join(", ")}); the session was stopped`,
+      `agent ${options.agent.id}: Claude Code did not show a tool-only turn with only its given tools (${found.join(", ")}); the session was stopped`,
       { agentId: options.agent.id, reason: "tool-only-breached" },
     );
-    logger.warn("Claude Code reported tools beyond a tool-only session's own; stopping the session", {
+    logger.warn("Claude Code did not show only a tool-only session's own tools; stopping the session", {
       agentId: options.agent.id,
       found,
     });
@@ -1530,13 +1544,24 @@ async function openClaudeSdkProcess(
   };
 
   const handle = (m: SDKMessage) => {
-    if (toolOnly && m.type === "system" && m.subtype === "init") {
-      const found = claudeSdkToolOnlyBreach(
-        m,
-        toolOnlyNames!,
-        toolOnly.servers.map((s) => s.name),
-      );
-      if (found.length > 0) return toolOnlyBreached(found);
+    if (toolOnly) {
+      if (m.type === "system" && m.subtype === "init") {
+        const found = claudeSdkToolOnlyBreach(
+          m,
+          toolOnlyNames!,
+          toolOnly.servers.map((s) => s.name),
+        );
+        if (found.length > 0) return toolOnlyBreached(found);
+        toolOnlyVerified = true;
+      } else if (
+        !toolOnlyVerified &&
+        (m.type === "assistant" ||
+          m.type === "result" ||
+          m.type === "stream_event" ||
+          (m.type === "user" && !("isReplay" in m && m.isReplay === true)))
+      )
+        // A turn ran with no inventory reported first: nothing shows it is tool-only.
+        return toolOnlyBreached(["no system/init reported its tools before the turn ran"]);
     }
     liveTasks.handle(m);
     if (m.type === "system" && (m.subtype === "init" || m.subtype === "status") && typeof m.permissionMode === "string")

@@ -10,16 +10,19 @@
  * route qualifies only when it removes the agent's own tools at the agent itself, and says so on
  * the session it opened (`AgentSession.ownTools`).
  *
- * One route qualifies, under conditions; the others never do:
+ * One route can, experimentally and under conditions; the others never do:
  *
  * - `acp` (any ACP adapter): the agent runs its own tools in its own process; Orrery sees the
  *   calls it asks about, its `fs/*` requests and, with the experimental pre-tool hook, what that
  *   hook covers. None of that takes a tool away.
- * - `claude-agent-sdk` qualifies (#1904) only with the `coordinator` incubating flag and the route's
- *   own experimental setting both on, and only on Orrery's own machine. Claude Code then starts with
- *   no built-in tools (the SDK's `tools: []`), no settings files, plugins or subagents, and only the
- *   session's in-process servers; each turn's `system/init` is checked, and every other tool is
- *   denied per call (`claude-sdk/tool-only.ts`). The session reports `ownTools: "none"`.
+ * - `claude-agent-sdk` can (#1904) only with the `coordinator` incubating flag and the route's own
+ *   experimental setting both on, and only on Orrery's own machine. Claude Code then starts with no
+ *   built-in tools (the SDK's `tools: []`), no settings files, plugins or subagents, and only the
+ *   session's in-process servers; those answer nothing until Claude Code's `system/init` has shown
+ *   exactly them, every report is checked, and every other tool is denied per call
+ *   (`claude-sdk/tool-only.ts`). The session reports `ownTools: "none"`. This is proven against a
+ *   stand-in for Claude Code only; it is not a qualified host until the separate proof against an
+ *   installed Claude Code passes.
  * - `codex-app-server`: Codex's shell and patch tools are built in. A sandbox narrows where they
  *   reach; it does not remove them.
  * - `orrery-daemon`: the steps run on another daemon's own agents, whose tools are not this

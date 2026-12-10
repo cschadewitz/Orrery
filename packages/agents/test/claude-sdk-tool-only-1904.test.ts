@@ -9,10 +9,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { AgentSpecSchema, silentLogger } from "@orrery/core";
 import {
   CLAUDE_SDK_BUILTIN_TOOLS,
   CLAUDE_SDK_DENIALS,
+  claudeSdkLocalServer,
   claudeSdkPermissionBridge,
   claudeSdkToolOnlyBreach,
   claudeSdkToolOnlyText,
@@ -167,8 +170,33 @@ describe.runIf(process.platform !== "win32")("a tool-only Claude Agent SDK sessi
     }
   });
 
+  it("fails closed, before any call, when a turn's inventory is missing or malformed", async () => {
+    const call = `mcpcall ${JSON.stringify({ server: SERVER, name: "list_runs" })}`;
+    for (const env of [
+      // No init at all: the turn runs, and the call is made, with nothing shown first.
+      { STAND_IN_INIT_SDK: "1", STAND_IN_INIT_OMIT: "1" },
+      // Lists that are absent or not lists are not evidence of anything.
+      { STAND_IN_INIT_TOOLS: JSON.stringify([LIST_RUNS]) },
+      { STAND_IN_INIT_SDK: "1", STAND_IN_INIT_NO_PLUGINS: "1" },
+      { STAND_IN_INIT_SDK: "1", STAND_IN_INIT_TOOLS: JSON.stringify({ tools: LIST_RUNS }) },
+      { STAND_IN_INIT_SDK: "1", STAND_IN_INIT_MCP: JSON.stringify(SERVER) },
+      // Its own server not reported: the tools it lists are not shown to come from it.
+      { STAND_IN_INIT_TOOLS: JSON.stringify([LIST_RUNS]), STAND_IN_INIT_MCP: "[]" },
+    ]) {
+      const { session, calls } = await open(env, {
+        agent: { id: "coord", cancelGraceMs: 2_000, permissions: { default: "allow", rules: [] } },
+      });
+      await expect(session.prompt(call)).rejects.toMatchObject({
+        code: "NOT_SUPPORTED",
+        details: { reason: "tool-only-breached" },
+      });
+      await session.closed;
+      expect(calls).toEqual([]);
+    }
+  });
+
   it("never sends a person's message as a slash command", async () => {
-    const { session } = await open();
+    const { session } = await open({ STAND_IN_INIT_SDK: "1" });
     await session.prompt("/init now");
     const sent = (await lines())
       .map((l) => l.in as { type?: string; message?: { content?: { text?: string }[] } } | undefined)
@@ -241,14 +269,53 @@ describe("tool-only on the Claude Agent SDK route, unit (#1904)", () => {
     expect(
       claudeSdkToolOnlyBreach({ tools: [LIST_RUNS], mcp_servers: [{ name: SERVER }], plugins: [] }, allowed, [SERVER]),
     ).toEqual([]);
-    expect(claudeSdkToolOnlyBreach({ tools: [LIST_RUNS, "Bash"] }, allowed, [SERVER])).toEqual(["tool Bash"]);
-    expect(claudeSdkToolOnlyBreach({}, allowed, [SERVER])).toEqual(["its tools were not reported"]);
-    expect(claudeSdkToolOnlyBreach({ tools: [], mcp_servers: [{ name: "x" }] }, allowed, [SERVER])).toEqual([
+    const own = { mcp_servers: [{ name: SERVER }], plugins: [] };
+    expect(claudeSdkToolOnlyBreach({ ...own, tools: [LIST_RUNS, "Bash"] }, allowed, [SERVER])).toEqual(["tool Bash"]);
+    // Absent or malformed lists fail closed: an empty report is not evidence of an empty inventory.
+    expect(claudeSdkToolOnlyBreach({}, allowed, [SERVER])).toEqual([
+      "its tools were not reported",
+      "its MCP servers were not reported",
+      "its plugins were not reported",
+    ]);
+    expect(claudeSdkToolOnlyBreach({ tools: "Bash", mcp_servers: {}, plugins: null }, allowed, [SERVER])).toEqual([
+      "its tools were not reported",
+      "its MCP servers were not reported",
+      "its plugins were not reported",
+    ]);
+    expect(claudeSdkToolOnlyBreach({ ...own, tools: [], mcp_servers: [{ name: "x" }] }, allowed, [SERVER])).toEqual([
       "MCP server x",
+      `its MCP server ${SERVER} was not reported`,
     ]);
     expect(CLAUDE_SDK_BUILTIN_TOOLS).toEqual(expect.arrayContaining(["Bash", "Edit", "Read", "Write"]));
     expect(claudeSdkToolOnlyText("  /compact")).toBe("The person's message:\n  /compact");
     expect(claudeSdkToolOnlyText("what is running?")).toBe("what is running?");
+  });
+
+  it("an in-process server answers nothing before the inventory is verified, nor outside a live turn", async () => {
+    const { server, calls } = gateway();
+    let verified = false;
+    let turn: { id: string } | undefined = { id: "turn-1" };
+    const config = claudeSdkLocalServer(
+      server,
+      () => turn,
+      () => verified,
+    );
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    await config.instance.connect(serverSide);
+    const client = new Client({ name: "test", version: "0" });
+    await client.connect(clientSide);
+    const call = () => client.callTool({ name: "list_runs", arguments: {} });
+    // A call before any inventory was shown is refused, even in a live turn.
+    expect(await call()).toMatchObject({ isError: true, content: [{ text: expect.stringMatching(/not verified/) }] });
+    expect(calls).toEqual([]);
+    verified = true;
+    expect(await call()).not.toHaveProperty("isError");
+    expect(calls).toEqual([expect.objectContaining({ tool: "list_runs", turnId: "turn-1" })]);
+    // Verified, but no live turn: still refused.
+    turn = undefined;
+    expect(await call()).toMatchObject({ isError: true });
+    expect(calls).toHaveLength(1);
+    await client.close();
   });
 
   it("the Claude Agent SDK route qualifies only with both settings on and on this machine", () => {
