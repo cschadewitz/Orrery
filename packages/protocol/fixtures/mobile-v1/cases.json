@@ -12,8 +12,8 @@
     "expectation": "Successful empty scope, not denied."
   },
   {
-    "id": "empty-approvals",
-    "base": "approvals",
+    "id": "empty-attention",
+    "base": "attention",
     "changes": [
       {
         "path": "/data/items",
@@ -73,7 +73,7 @@
       },
       {
         "path": "/data/protocol/minor",
-        "value": 79
+        "value": 1
       }
     ],
     "decode": "accept",
@@ -208,7 +208,7 @@
   },
   {
     "id": "wrong-principal",
-    "base": "approvals",
+    "base": "attention",
     "changes": [
       {
         "path": "/context/principalId",
@@ -316,7 +316,7 @@
   },
   {
     "id": "expired-live",
-    "base": "approvals",
+    "base": "attention",
     "changes": [
       {
         "path": "/data/items/1/state",
@@ -332,7 +332,7 @@
   },
   {
     "id": "omitted-evidence",
-    "base": "approvals",
+    "base": "attention",
     "changes": [
       {
         "path": "/data/items/0/evidence/completeness",
@@ -348,7 +348,7 @@
   },
   {
     "id": "truncated-evidence",
-    "base": "approvals",
+    "base": "attention",
     "changes": [
       {
         "path": "/data/items/0/evidence/completeness",
@@ -694,8 +694,9 @@
         "value": "commands"
       }
     ],
-    "decode": "accept",
-    "expectation": "Declared for the later command surface; a view-only build stays view only."
+    "decode": "reject",
+    "expectation": "Schema major 1 is read only; the command phase adds its own mode and capability.",
+    "reason": "invalid"
   },
   {
     "id": "all-workflows",
@@ -740,7 +741,7 @@
   },
   {
     "id": "unknown-source",
-    "base": "approvals",
+    "base": "attention",
     "changes": [
       {
         "path": "/data/items/1/source",
@@ -752,13 +753,15 @@
   },
   {
     "id": "unknown-source-new-shape",
-    "base": "approvals",
+    "base": "attention",
     "changes": [
       {
         "path": "/data/items/1",
         "value": {
           "source": "peer-mention",
           "runId": "synthetic-run-running",
+          "lifetime": "live",
+          "state": "pending",
           "openedAt": "2026-10-04T09:59:30Z",
           "thread": {
             "future": true
@@ -767,11 +770,11 @@
       }
     ],
     "decode": "accept",
-    "expectation": "A later source may carry other fields; only source, run and time survive in the generic row."
+    "expectation": "A later source may carry other fields; only source, run, lifetime, state and time survive in the generic row."
   },
   {
     "id": "null-source",
-    "base": "approvals",
+    "base": "attention",
     "changes": [
       {
         "path": "/data/items/1/source",
@@ -784,7 +787,7 @@
   },
   {
     "id": "known-source-malformed",
-    "base": "approvals",
+    "base": "attention",
     "changes": [
       {
         "path": "/data/items/0/lifetime",
@@ -797,7 +800,7 @@
   },
   {
     "id": "fractional-waiting",
-    "base": "approvals",
+    "base": "attention",
     "changes": [
       {
         "path": "/data/waiting",
@@ -810,7 +813,7 @@
   },
   {
     "id": "omitted-evidence-with-rows",
-    "base": "approvals",
+    "base": "attention",
     "changes": [
       {
         "path": "/data/items/0/evidence/completeness",
@@ -887,5 +890,326 @@
     "decode": "reject",
     "expectation": "Absent members are left out; null is not absent.",
     "reason": "invalid"
+  },
+  {
+    "id": "unknown-source-answered",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/items/1/source",
+        "value": "coordinator-question"
+      },
+      {
+        "path": "/data/items/1/state",
+        "value": "answered"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A generic row keeps its state: an answered item from an unknown source never reads as waiting."
+  },
+  {
+    "id": "unknown-source-without-state",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/items/1",
+        "value": {
+          "source": "peer-mention",
+          "runId": "synthetic-run-running",
+          "lifetime": "live",
+          "openedAt": "2026-10-04T09:59:30Z"
+        }
+      }
+    ],
+    "decode": "reject",
+    "expectation": "State is common to every source, so a generic row needs it.",
+    "reason": "invalid"
+  },
+  {
+    "id": "unknown-source-unknown-state",
+    "base": "attention",
+    "changes": [
+      {
+        "path": "/data/items/1/source",
+        "value": "coordinator-question"
+      },
+      {
+        "path": "/data/items/1/state",
+        "value": "future-state"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "A generic row holds state to the same three values.",
+    "reason": "invalid"
+  },
+  {
+    "id": "seq-integer-with-fraction",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/observedSeq",
+        "raw": "13.0"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Integer fields take the integer lexical form only: 13.0 is refused.",
+    "reason": "invalid"
+  },
+  {
+    "id": "seq-integer-with-exponent",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/observedSeq",
+        "raw": "1e2"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "An exponent is refused in an integer field even when the value is whole.",
+    "reason": "invalid"
+  },
+  {
+    "id": "seq-rounds-to-integer",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/observedSeq",
+        "raw": "4503599627370497.5"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "2^52 + 0.5 rounds to a whole double; the lexical rule refuses it before any rounding.",
+    "reason": "invalid"
+  },
+  {
+    "id": "seq-underflow",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/observedSeq",
+        "raw": "1e-400"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Underflows to zero as a double; refused as a non-integer token, not read as 0.",
+    "reason": "invalid"
+  },
+  {
+    "id": "seq-negative-zero",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/observedSeq",
+        "raw": "-0"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "-0 is the integer lexical form of zero and reads as 0."
+  },
+  {
+    "id": "schema-minor-with-fraction",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/schema/minor",
+        "raw": "0.0"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Version components are integers written as integers.",
+    "reason": "invalid"
+  },
+  {
+    "id": "decimal-in-unknown-field",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/futureField",
+        "raw": "[1.5,1e2,1e-400]"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A fraction or exponent in a field this build does not know decodes and is dropped."
+  },
+  {
+    "id": "asof-milliseconds",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/asOf",
+        "value": "2026-10-04T10:00:00.000Z"
+      },
+      {
+        "path": "/data/items/0/updatedAt",
+        "value": "2026-10-04T09:59:59.123Z"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Timestamps take whole seconds or exactly three fraction digits."
+  },
+  {
+    "id": "asof-microseconds",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/asOf",
+        "value": "2026-10-04T10:00:00.000000Z"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Fraction precision other than milliseconds is refused.",
+    "reason": "invalid"
+  },
+  {
+    "id": "asof-offset",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/asOf",
+        "value": "2026-10-04T12:00:00+02:00"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "UTC only, written with Z.",
+    "reason": "invalid"
+  },
+  {
+    "id": "title-500-code-points",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/title",
+        "value": "🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "Limits count Unicode code points: 500 non-BMP characters (1000 UTF-16 units) fit the 500 cap."
+  },
+  {
+    "id": "title-501-code-points",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/title",
+        "value": "🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰🛰"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "501 code points exceed the 500 cap.",
+    "reason": "invalid"
+  },
+  {
+    "id": "lone-surrogate",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/title",
+        "raw": "\"\\ud800\""
+      }
+    ],
+    "decode": "reject",
+    "expectation": "An unpaired surrogate escape is not Unicode text; refused before any field is read.",
+    "reason": "invalid-json"
+  },
+  {
+    "id": "lone-surrogate-key",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/futureField",
+        "raw": "{\"\\udc00\":1}"
+      }
+    ],
+    "decode": "reject",
+    "expectation": "A lone surrogate is refused in a member name too, in an unknown field too.",
+    "reason": "invalid-json"
+  },
+  {
+    "id": "paired-surrogate-escape",
+    "base": "runs",
+    "changes": [
+      {
+        "path": "/data/items/0/title",
+        "raw": "\"\\ud83d\\udef0\""
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A surrogate pair written as escapes is one code point and decodes."
+  },
+  {
+    "id": "byte-order-mark",
+    "base": "session",
+    "changes": [],
+    "decode": "reject",
+    "expectation": "A body that starts with a UTF-8 byte order mark is refused.",
+    "reason": "invalid-json",
+    "bytePrefix": "efbbbf"
+  },
+  {
+    "id": "depth-16-empty-container",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/futureField",
+        "value": [[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The packet is depth 0 and futureField depth 1, so the innermost empty array sits at depth 16, the limit."
+  },
+  {
+    "id": "depth-17-empty-container",
+    "base": "session",
+    "changes": [
+      {
+        "path": "/futureField",
+        "value": [[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]
+      }
+    ],
+    "decode": "reject",
+    "expectation": "One level more: an empty container at depth 17 is refused.",
+    "reason": "too-deep"
+  },
+  {
+    "id": "invalidation-seq-without-run",
+    "base": "changed",
+    "changes": [
+      {
+        "path": "/params/runId",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "expectation": "seq is one run's event position; without the run there is nothing to compare it with.",
+    "reason": "invalid"
+  },
+  {
+    "id": "invalidation-session-with-run",
+    "base": "changed",
+    "changes": [
+      {
+        "path": "/params/collection",
+        "value": "session"
+      },
+      {
+        "path": "/params/seq",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "expectation": "Only runs and attention narrow to one run.",
+    "reason": "invalid"
+  },
+  {
+    "id": "invalidation-attention-run-seq",
+    "base": "live-expired",
+    "changes": [
+      {
+        "path": "/params/seq",
+        "value": 4
+      }
+    ],
+    "decode": "accept",
+    "expectation": "An attention invalidation may name a run and its position."
   }
 ]
