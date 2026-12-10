@@ -1,5 +1,5 @@
 /**
- * The coordinator panel's arithmetic (#1883; incubating flag `coordinator`, ADR 0013), kept plain
+ * The coordinator panel's arithmetic (#1883; incubating flag `coordinator`, ADR 0014), kept plain
  * so it has a plain test: what the daemon offers, the conversation as one ordered list, the
  * running turn's streamed output folded in, and the identifiers a tool call named turned into
  * links the route table opens.

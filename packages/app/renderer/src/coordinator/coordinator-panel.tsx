@@ -1,5 +1,5 @@
 /**
- * The coordinator in the docked panel (#1883; incubating flag `coordinator`, ADR 0013): the focused
+ * The coordinator in the docked panel (#1883; incubating flag `coordinator`, ADR 0014): the focused
  * daemon's threads, one thread's conversation, and a composer.
  *
  * Where things are decided, so this file only draws:
