@@ -51,7 +51,7 @@ export const FEEDBACK_PREPARE_KIND = "feedback-prepare";
 /** The artifact kind of the candidate record `custom:feedback-candidate` writes. */
 export const FEEDBACK_CANDIDATE_KIND = "feedback-candidate";
 /** Where the agent's outcome deliverable is written in the checkout; never committed. */
-export const feedbackOutcomeDir = (runId: string) => `.orrery/feedback/${runId}`;
+export const feedbackOutcomeDir = (runId: string) => `.orrery/work/feedback/${runId}`;
 /** The fixed identity every candidate commit is authored and committed as. */
 export const FEEDBACK_COMMIT_IDENTITY = Object.freeze({
   name: "Orrery feedback",
