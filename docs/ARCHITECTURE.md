@@ -382,3 +382,4 @@ Recorded in [docs/adr/](adr/):
 | 0010 | Versioned tool execution guard ports |
 | 0011 | SQLite for durable metadata; graph and key-value stores deferred |
 | 0012 | Project memory: scoped entries on a journal, read through one owner and place filter (incubating, `project-memory`) |
+| 0015 | Daemon dashboard: a read-only web page each daemon serves from its own HTTP server, never on a public address (proposed; incubating, `daemon-dashboard`) |
