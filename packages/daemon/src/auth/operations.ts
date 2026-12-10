@@ -349,6 +349,10 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // resolved as its caller through that source's own row in this table.
   "ui.catalog": { permission: "ui.read", resource: "none" },
   "ui.views.validate": { permission: "ui.read", resource: "none" },
+  // `ui.data.query` (#1968) names a view and a revision, never a run or a plan, and answers only
+  // the caller's own view: there is no resource for the guard to check here. What the view shows
+  // is then read by calling each binding's method through the guard again, as the caller.
+  "ui.data.query": { permission: "ui.read", resource: "none" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.

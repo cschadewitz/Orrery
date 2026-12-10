@@ -11,6 +11,7 @@ import {
   DISCOVERY_ADDED_AFTER_2_36,
   PROTOCOL_VERSION,
   UI_CATALOG_METHOD,
+  UI_CATALOG_METHODS,
   UI_DATA_SOURCES,
   UI_EXAMPLE_SPEC,
   UI_LIMITS,
@@ -151,7 +152,7 @@ describe("with the agent-ui flag off", () => {
 describe("ui.catalog", () => {
   it("answers the owner with the registries this build enforces", async () => {
     const { call, methodsOf, tokens } = await setup();
-    expect(await methodsOf(tokens.owner)).toEqual(expect.arrayContaining([...UI_METHODS]));
+    expect(await methodsOf(tokens.owner)).toEqual(expect.arrayContaining([...UI_CATALOG_METHODS]));
     const answer = await call(tokens.owner, UI_CATALOG_METHOD);
     expect(answer.ok, JSON.stringify(answer.error)).toBe(true);
     const catalog = UiCatalogResultSchema.parse(answer.result);
@@ -197,7 +198,7 @@ describe("ui.catalog", () => {
   it("answers a restricted credential that holds ui.read by name, and nothing more", async () => {
     const { call, methodsOf, tokens } = await setup();
     const methods = await methodsOf(tokens.designer);
-    expect(methods).toEqual(expect.arrayContaining([...UI_METHODS]));
+    expect(methods).toEqual(expect.arrayContaining([...UI_CATALOG_METHODS]));
     expect((await call(tokens.designer, UI_CATALOG_METHOD)).ok).toBe(true);
     // The grant reads no run, plan or agent: every source's own method stays refused.
     for (const source of Object.values(UI_DATA_SOURCES)) {
@@ -210,7 +211,7 @@ describe("ui.catalog", () => {
 
   it("is answered by a read-only daemon", async () => {
     const { call, methodsOf, tokens } = await setup({ readOnly: true });
-    expect(await methodsOf(tokens.owner)).toEqual(expect.arrayContaining([...UI_METHODS]));
+    expect(await methodsOf(tokens.owner)).toEqual(expect.arrayContaining([...UI_CATALOG_METHODS]));
     expect((await call(tokens.owner, UI_CATALOG_METHOD)).ok).toBe(true);
     expect((await call(tokens.owner, UI_VIEWS_VALIDATE_METHOD, { spec: UI_EXAMPLE_SPEC })).ok).toBe(true);
   });

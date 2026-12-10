@@ -102,6 +102,12 @@ export type OrreryErrorCode =
    * and for a stale revision the `latestRevision` and `currentRevision` it met.
    */
   | "UI_VIEW_INVALID"
+  /**
+   * A principal asked for a view's data more often than the daemon answers (#1968). Nothing was
+   * read. Retryable: `details` has `retryable: true`, `retryAfterMs` (when one more call will be
+   * answered) and `limit` (calls a minute).
+   */
+  | "UI_RATE_LIMITED"
   | "DEPENDENCY_CYCLE"
   | "STORE_LOCK_TIMEOUT"
   /** A lock holder found, just before committing, that its lock had been recovered by another process. */

@@ -69,6 +69,9 @@ import type { JudgeBudgetInspection } from "./judge-budget.js";
 import { judgeKeyStatus, judgeStatus } from "./judge-status.js";
 import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js";
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
+import { uiDataAccess } from "./ui/data/access.js";
+import type { UiDataViews } from "./ui/data/method.js";
+import { UiDataRateLimiter } from "./ui/data/rate-limit.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
   HostResourceReadModel,
@@ -116,6 +119,11 @@ export interface DaemonOptions extends MethodContext {
    * `project-memory` flag is on (the CLI passes it only when it constructed the memory service).
    */
   memorySource?: MemoryModelOptions;
+  /**
+   * Where `ui.data.query` reads a stored revision (#1968): the caller's own views. Given only
+   * while the `agent-ui` flag is on, by a daemon that stores views.
+   */
+  uiDataViews?: UiDataViews;
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -785,6 +793,26 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
+  if (opts.uiDataViews) {
+    // A binding is read by calling the guarded table again as the caller (#1968). `methods` is
+    // built below, after this context, so it is read at each call.
+    ctx.uiData = {
+      views: opts.uiDataViews,
+      limiter: new UiDataRateLimiter(),
+      access: uiDataAccess({
+        base: ctx,
+        methods: () => methods,
+        authorizer,
+        current: (principal) => {
+          if (auth.mode !== "token") return principal;
+          if (!principal.credentialId) throw authRequired();
+          const latest = auth.credentials.current(principal.credentialId);
+          if (!latest.ok) throw authInvalid();
+          return latest.principal;
+        },
+      }),
+    };
+  }
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);
     ctx.hostResourceRead = (params, invocation) => {

@@ -9,6 +9,9 @@
  * - `ui.views.validate` (`ui.read`): `validateUiSpec` over the wire. It answers the parsed spec
  *   with any warnings, or the issues to fix. It stores nothing and reads no data.
  *
+ * - `ui.data.query` (`ui.read`, 2.142, #1968): the data of one stored revision of the caller's
+ *   own view, each binding read as the caller. See agent-ui-data.ts.
+ *
  * The methods are in `hello.methods` only while the flag is on: with it off they answer as an
  * unknown method does, so an older client and a newer daemon with the flag off see nothing new.
  * Both are reads; a `--read-only` daemon lists them.
@@ -27,6 +30,7 @@ import {
   type UiComponentDefinition,
   type UiDataSourceDefinition,
 } from "./agent-ui-catalog.js";
+import { UI_DATA_QUERY_METHOD } from "./agent-ui-data.js";
 import { UI_EXAMPLE_SPEC } from "./agent-ui-example.js";
 import { UI_COUNT_FIELD, UI_DATA_LIMITS, UI_LIMITS, UI_SPEC_VERSION, UI_WINDOWS } from "./agent-ui-limits.js";
 import { UiSpecIssueSchema } from "./agent-ui-spec.js";
@@ -37,8 +41,13 @@ export const UI_VIEWS_VALIDATE_METHOD = "ui.views.validate";
 
 /** The methods that read nothing a person stored: listed whenever the flag is on. */
 export const UI_CATALOG_METHODS = [UI_CATALOG_METHOD, UI_VIEWS_VALIDATE_METHOD] as const;
+/**
+ * A view's data (2.142, #1968): `ui.data.query`, declared in agent-ui-data.ts beside the shapes
+ * it answers. Listed only while the flag is on and the daemon stores views.
+ */
+export const UI_DATA_METHODS = [UI_DATA_QUERY_METHOD] as const;
 /** Every `ui.*` method that needs `ui.read`. */
-export const UI_READ_METHODS = [...UI_CATALOG_METHODS] as const;
+export const UI_READ_METHODS = [...UI_CATALOG_METHODS, ...UI_DATA_METHODS] as const;
 /** Every `ui.*` method this protocol version declares. */
 export const UI_METHODS = [...UI_READ_METHODS] as const;
 
