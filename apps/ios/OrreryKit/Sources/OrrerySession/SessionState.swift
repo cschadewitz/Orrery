@@ -51,11 +51,12 @@ public enum ReadResource: Sendable, Hashable {
     }
 }
 
-/// A read in flight: its ticket, the generation it was issued in and, when known, what it reads.
+/// A read in flight: its ticket, the generation it was issued in and what it reads. A reply is
+/// used only while its ticket is outstanding and only if it answers that resource.
 public struct Ticket: Sendable, Hashable {
     public let id: String
     public let generation: Int
-    public let resource: ReadResource?
+    public let resource: ReadResource
 }
 
 /// A snapshot as received: the value, the server's `asOf`, and the local monotonic receipt time.
@@ -96,15 +97,20 @@ public enum DeliveryOutcome: Sendable, Hashable {
 }
 
 public enum DropReason: Sendable, Hashable {
-    /// Issued in an older generation, or its ticket was cancelled.
+    /// Issued in an older generation.
     case staleGeneration
+    /// No read is outstanding under this ticket: never issued, cancelled, or already answered.
+    case unmatchedTicket
+    /// A reply for another resource than its ticket asked for.
+    case resourceMismatch
     /// The session is blocked and reads nothing.
     case blocked
     /// For another workspace, principal or enrollment.
     case identityMismatch
     /// From another daemon boot than the session has discovered.
     case bootMismatch
-    /// Produced under another policy revision than the current session's.
+    /// Produced under another policy revision than the current session's, or while a new
+    /// revision awaits rediscovery.
     case policyMismatch
     /// Not the artifact the phone asked for, or no artifact was asked for.
     case artifactMismatch
@@ -161,7 +167,7 @@ extension MobileCompleteness {
 /// One input to the reducer.
 public enum SessionEvent: Sendable {
     /// A read is issued under the current generation.
-    case beginRead(ticket: String, resource: ReadResource?)
+    case beginRead(ticket: String, resource: ReadResource)
     /// A reply to a read issued under `generation` with `ticket`.
     case deliver(ticket: String, generation: Int, Delivery)
     /// A `mobile.invalidated` notification that decoded.
@@ -205,6 +211,10 @@ public struct SessionState: Sendable, Hashable {
     /// The daemon boot and policy the session has discovered.
     public internal(set) var instanceId: String?
     public internal(set) var policyRevision: String?
+    /// A policy revision a verified reply showed before the session was read again. Protected
+    /// data was purged when it was first seen; nothing protected is held until a session
+    /// confirms it.
+    public internal(set) var pendingPolicyRevision: String?
 
     public internal(set) var session: Held<MobileSessionData>?
     public internal(set) var runs: Held<MobileRunsData>?

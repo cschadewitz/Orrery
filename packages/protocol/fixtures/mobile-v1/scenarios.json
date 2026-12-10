@@ -500,5 +500,119 @@
       "Truncated shows available rows and an incomplete notice. Omitted shows not included, not an empty-success message.",
       "No fabricated totals or nested pagination; use the desktop for fuller inspection."
     ]
+  },
+  {
+    "id": "duplicate-and-wrong-resource-reply",
+    "steps": [
+      {
+        "event": "deliver",
+        "fixture": "session",
+        "ticket": "read-1",
+        "generation": 1
+      },
+      {
+        "event": "begin-read",
+        "ticket": "runs-1",
+        "generation": 1,
+        "resource": "runs"
+      },
+      {
+        "event": "deliver",
+        "fixture": "runs",
+        "ticket": "runs-1",
+        "generation": 1
+      },
+      {
+        "event": "deliver",
+        "fixture": "newer-run",
+        "ticket": "runs-1",
+        "generation": 1
+      },
+      {
+        "event": "begin-read",
+        "ticket": "attention-1",
+        "generation": 1,
+        "resource": "attention"
+      },
+      {
+        "event": "deliver",
+        "fixture": "runs",
+        "ticket": "attention-1",
+        "generation": 1
+      },
+      {
+        "event": "deliver",
+        "fixture": "approvals",
+        "ticket": "attention-1",
+        "generation": 1
+      }
+    ],
+    "expected": [
+      "A reply needs an outstanding ticket for the resource it answers.",
+      "A duplicate on an answered ticket and a reply for another resource are dropped before any state changes; the ticket stays open for its own reply."
+    ]
+  },
+  {
+    "id": "policy-change-before-rediscovery",
+    "steps": [
+      {
+        "event": "deliver",
+        "fixture": "session",
+        "ticket": "read-1",
+        "generation": 1
+      },
+      {
+        "event": "deliver",
+        "fixture": "runs",
+        "ticket": "read-1",
+        "generation": 1
+      },
+      {
+        "event": "deliver",
+        "fixture": "approvals",
+        "ticket": "read-1",
+        "generation": 1
+      },
+      {
+        "event": "begin-read",
+        "ticket": "runs-2",
+        "generation": 1,
+        "resource": "runs"
+      },
+      {
+        "event": "deliver",
+        "fixture": "runs",
+        "ticket": "runs-2",
+        "generation": 1,
+        "changes": [
+          {
+            "path": "/context/policyRevision",
+            "value": "synthetic-policy-2"
+          }
+        ]
+      },
+      {
+        "event": "deliver",
+        "fixture": "new-policy",
+        "ticket": "discover-2",
+        "generation": 2
+      },
+      {
+        "event": "deliver",
+        "fixture": "runs",
+        "ticket": "read-2",
+        "generation": 2,
+        "changes": [
+          {
+            "path": "/context/policyRevision",
+            "value": "synthetic-policy-2"
+          }
+        ]
+      }
+    ],
+    "expected": [
+      "The first verified reply under a new policy revision purges protected data and cancels old reads before the session is read again.",
+      "Nothing protected is held until rediscovery confirms the revision; then page one is read under it."
+    ]
   }
 ]
