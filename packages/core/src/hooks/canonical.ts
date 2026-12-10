@@ -1,10 +1,12 @@
 /**
- * Hooks (#1933, incubating flag `hooks`; docs/hooks.md): the canonical JSON a hook's trust hash
- * is computed over. Object keys are sorted by UTF-16 code unit, there is no whitespace, arrays
- * keep their order and an object property whose value is `undefined` is left out (YAML and JSON
- * cannot write one). Anything JSON cannot hold exactly (a non-finite number, a bigint, a function,
- * a symbol, an object that is not a plain object or array) is refused rather than coerced, so two
- * different values never share a canonical form.
+ * Hooks (#1950, incubating flag `hooks`; docs/hooks.md): canonical JSON, the one serialization of
+ * a hook document: the bytes of an envelope (`delivery.ts`), so the same envelope is always the
+ * same bytes and its byte bound is measured on exactly what a hook receives, and the document a
+ * hook's trust hash is computed over (#1933). Object keys are sorted by UTF-16 code unit, there is
+ * no whitespace, arrays keep their order and an object property whose value is `undefined` is
+ * left out (YAML and JSON cannot write one). Anything JSON cannot hold exactly (a non-finite
+ * number, a bigint, a function, a symbol, an object that is not a plain object or array) is
+ * refused rather than coerced, so two different values never share a canonical form.
  */
 
 /** `value` as canonical JSON. Throws on a value JSON cannot represent exactly. */

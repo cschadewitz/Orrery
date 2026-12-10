@@ -14,6 +14,7 @@ export * from "./payloads.js";
 export * from "./definition.js";
 export * from "./lifecycle-event.js";
 export * from "./envelope.js";
+export * from "./delivery.js";
 export * from "./scope.js";
 export * from "./config.js";
 export * from "./secret-refs.js";

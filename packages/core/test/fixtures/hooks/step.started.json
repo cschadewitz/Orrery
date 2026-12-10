@@ -1,6 +1,7 @@
 {
   "version": 1,
   "event": "step.started",
+  "payloadMode": "summary",
   "hookId": "fixture-hook",
   "deliveryId": "hd_01JF8ZC011D3E4F5G6H7J8K9MN",
   "redelivery": false,
