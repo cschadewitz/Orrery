@@ -293,7 +293,7 @@ changed only under a cross-process lock, always taken before the credential stor
 Push addresses are kept apart in `auth/device-push.json`, so an address can never create or
 restore an enrollment. Revoking a device deletes its entry.
 
-**Pairing.** All four steps are authenticated calls; there is no route that skips the
+**Pairing.** All five steps are authenticated calls; there is no route that skips the
 credential check.
 
 1. A desktop holding `devices.manage` calls `devices.pairBegin` with a label, the `https`
@@ -310,15 +310,44 @@ credential check.
    id. The desktop reads the code from `devices.list` and sends it in `devices.pairConfirm`.
    Someone who photographed the QR code and claimed with their own key produces a different
    code than the owner's phone shows. Three wrong codes void the pairing.
-4. The phone polls `devices.pairStatus`. After confirmation, exactly one call issues and
-   returns the device credential (`mobile.read`, thirty days) and revokes the pairing
-   credential. No device credential exists before the owner confirms.
+4. The phone polls `devices.pairStatus`. After confirmation the answer is `confirmed` and
+   carries a challenge: a 256-bit nonce the daemon made, stored with the pairing, valid for
+   sixty seconds and never past the pairing's expiry. No credential is in it.
+5. The phone signs the delivery message with the key it claimed with and calls
+   `devices.pairStatus` again with that `proof`. Exactly one such call issues and returns the
+   device credential (`mobile.read`, thirty days) and revokes the pairing credential. No device
+   credential exists before the owner confirms and the confirmed key answers.
+
+**Delivery is bound to the confirmed key.** The pairing token is a bearer secret that was on a
+screen, so holding it and the pairing id earns nothing by itself. The delivery proof is an
+ECDSA P-256 SHA-256 signature over five lines: `orrery-pairing-delivery-v1`, the pairing id,
+the enrollment id, the workspace id and the nonce. The daemon builds that text from its own
+record of the pairing, never from what the caller sends, and verifies it against the key the
+owner confirmed. So:
+
+- A call with no proof is a poll. It gets a new challenge, which ends the previous one, and
+  never a credential. Polling is not counted as a failure.
+- A proof by another key, a claim's signature, or a proof over another pairing, enrollment,
+  workspace or nonce does not verify.
+- A nonce is answered once. The first proof that arrives spends it, whether or not it holds.
+  A replayed proof, a proof for a superseded or expired nonce, and a proof sent before the
+  owner confirmed all find nothing to answer.
+- Each of these failures is counted and audited. The third voids the pairing: its credential
+  is revoked and the owner begins a new one. The count is separate from the claim's and the
+  confirmation's.
+- A valid proof ends the pairing in the same registry transaction that issues the credential,
+  so of two concurrent calls with the same proof one is refused.
+
+The nonce is kept in `devices.json`. It is not a secret: it is sent to whoever holds the
+pairing token, and only a signature by the confirmed key over it counts.
 
 A voided or expired pairing is removed, its credential is revoked, and the owner begins a new
 one. A phone is told only that the pairing was refused; the reason goes to the audit log.
 
 **Revocation.** `devices.revoke`, or `orrery devices revoke <enrollmentId>` from the command
-line, marks the enrollment, revokes its credential and deletes its push address. The next
+line, marks the enrollment, revokes its credential and deletes its push address. The command
+needs no flag: with `mobile-companion` off it still revokes a device and cancels a pairing,
+so access given while the flag was on can always be taken away. The next
 request with that credential is refused, and its open sockets close with `4401` within the
 revalidation interval, as for any revoked credential. The command works on the auth directory
 itself, so a lost phone can be revoked while the daemon is stopped. `orrery auth revoke <id>`
@@ -534,7 +563,7 @@ that the two match. A method that is missing from the table is refused with
 | `devices.revoke` | `devices.manage` | flag on; revokes the enrollment's credential and deletes its push address, or voids a pairing in progress; the audit target is the `enrollmentId` (#472) | mutation |
 | `devices.setPolicy` | `devices.manage` | flag on; `read-only` is the only policy served; changes the enrollment's `policyRevision`; the audit target is the `enrollmentId` (#472) | mutation |
 | `devices.pairClaim` | `mobile.pair` | a device's pairing credential only, never a `Permission`; the pairing is the one that credential belongs to; a second claim, another workspace or an expired pairing voids it, and so do three failed proofs (#472) | mutation |
-| `devices.pairStatus` | `mobile.pair` | a device's pairing credential only; delivers the device credential once, after confirmation, and revokes the pairing credential; that delivery is audited by the model (#472) | — |
+| `devices.pairStatus` | `mobile.pair` | a device's pairing credential only; without `proof` a poll, which after confirmation returns a single-use, sixty-second nonce and never a credential; with `proof`, the confirmed device key's signature over the pairing, enrollment, workspace and nonce, delivers the device credential once and revokes the pairing credential; three failed proofs void the pairing; delivery and each failed proof are audited by the model (#472) | — |
 | `mobile.session` | `mobile.read` | an enrolled device's credential only, never a `Permission`; flag on; who the packet is for, the device's scope and what this daemon serves (#472) | — |
 | `mobile.runs` | `mobile.read` | an enrolled device only; runs within the device's scope, newest first, as ids, statuses and times (#472) | — |
 | `mobile.run` | `mobile.read` | an enrolled device only; one run within the scope with its steps and artifact references; a run outside the scope is `RUN_NOT_FOUND` (#472) | — |

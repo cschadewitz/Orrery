@@ -16,6 +16,7 @@ import {
   DEVICE_PAIRING_METHODS,
   MOBILE_READ_METHODS,
   type DevicesListResult,
+  type DevicesPairStatusResult,
   type PairingPayload,
 } from "@orrery/protocol";
 import {
@@ -273,7 +274,14 @@ describe("pairing over /rpc", () => {
     const listed = (await overRpc(admin, "devices.list", {})).result as DevicesListResult;
     const code = listed.pairings[0]!.device!.code;
     expect((await overRpc(admin, "devices.pairConfirm", { pairingId: payload.pairingId, code })).ok).toBe(true);
-    const status = await overRpc(payload.pairingToken, "devices.pairStatus", { pairingId: payload.pairingId });
+    // The pairing token and id alone get a challenge, never a credential.
+    const challenged = await overRpc(payload.pairingToken, "devices.pairStatus", { pairingId: payload.pairingId });
+    expect(challenged.result).toMatchObject({ state: "confirmed" });
+    expect(JSON.stringify(challenged.result)).not.toContain("orca1.");
+    const status = await overRpc(payload.pairingToken, "devices.pairStatus", {
+      pairingId: payload.pairingId,
+      proof: phone.answer(challenged.result as DevicesPairStatusResult, WORKSPACE),
+    });
     const credential = (status.result as { credential: { token: string; enrollmentId: string } }).credential;
     return { payload, credential };
   }
@@ -299,6 +307,33 @@ describe("pairing over /rpc", () => {
       { outcome: "succeeded", target: { pairingId: payload.pairingId } },
     ]);
     expect(h.audit.records.some((r) => r.operation === "devices.pairBegin" && r.outcome === "succeeded")).toBe(true);
+  });
+
+  it("delivers no credential over the wire to a caller without the confirmed key", async () => {
+    const phone = testPhone();
+    const thief = testPhone();
+    const begun = await overRpc(admin, "devices.pairBegin", { label: "phone", endpoint: ENDPOINT });
+    const payload = (begun.result as { payload: PairingPayload }).payload;
+    await overRpc(payload.pairingToken, "devices.pairClaim", phone.claim(payload));
+    const code = ((await overRpc(admin, "devices.list", {})).result as DevicesListResult).pairings[0]!.device!.code;
+    await overRpc(admin, "devices.pairConfirm", { pairingId: payload.pairingId, code });
+    const status = async (proof?: string) =>
+      overRpc(payload.pairingToken, "devices.pairStatus", {
+        pairingId: payload.pairingId,
+        ...(proof ? { proof } : {}),
+      });
+    const refusal = { ok: false, error: { code: "DEVICE_PAIRING", details: { reason: "refused" } } };
+    for (let i = 0; i < 2; i++) {
+      const challenged = await status();
+      expect(challenged.result).toMatchObject({ state: "confirmed" });
+      expect(await status(thief.answer(challenged.result as DevicesPairStatusResult, WORKSPACE))).toMatchObject(
+        refusal,
+      );
+    }
+    const listed = (await overRpc(admin, "devices.list", {})).result as DevicesListResult;
+    expect(listed.devices).toEqual([]);
+    expect(h.credentials.list().filter((c) => c.mobilePermissions?.includes("mobile.read"))).toEqual([]);
+    expect(JSON.stringify(h.audit.records)).not.toContain("credential-delivered");
   });
 
   it("refuses a reused claim over the wire and voids the pairing", async () => {

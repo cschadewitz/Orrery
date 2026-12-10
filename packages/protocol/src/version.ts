@@ -494,7 +494,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * inventory and revocation: `devices.pairBegin`, `devices.pairConfirm`, `devices.list`,
  * `devices.rename`, `devices.revoke` and `devices.setPolicy` under the new workspace permission
  * `devices.manage`, and `devices.pairClaim` and `devices.pairStatus` for a phone's single-use
- * pairing credential. It also adds the error codes `DEVICE_PAIRING` and `DEVICE_NOT_FOUND`. All
+ * pairing credential. `devices.pairStatus` delivers the device credential only against a `proof`:
+ * the confirmed device key's signature over a nonce from its `confirmed` answer, the pairing,
+ * the enrollment and the workspace. It also adds the error codes `DEVICE_PAIRING` and `DEVICE_NOT_FOUND`. All
  * behind the incubating flag `mobile-companion`: with it off a daemon registers none of the
  * methods, so a 2.77 client sees nothing new, and a client offers pairing only to a daemon whose
  * `hello.methods` lists them. A device credential is refused every other method, `hello`

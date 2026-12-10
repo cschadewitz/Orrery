@@ -129,8 +129,19 @@ describe("pairing a device", () => {
       enrollmentId: begun.enrollmentId,
       state: "confirmed",
     });
-    const status = DevicesPairStatusResultSchema.parse(
+    // Confirmed is not delivered: the poll answers with a challenge and issues nothing.
+    const challenged = DevicesPairStatusResultSchema.parse(
       await f.model.pairStatus({ pairingId: payload.pairingId }, f.phone(payload.pairingToken)),
+    );
+    expect(challenged).toMatchObject({ state: "confirmed", enrollmentId: begun.enrollmentId });
+    expect(challenged).not.toHaveProperty("credential");
+    expect((await f.model.list(f.owner)).devices).toEqual([]);
+    expect(f.credentials.list().filter((c) => c.mobilePermissions?.includes("mobile.read"))).toEqual([]);
+    const status = DevicesPairStatusResultSchema.parse(
+      await f.model.pairStatus(
+        { pairingId: payload.pairingId, proof: phone.answer(challenged, WORKSPACE) },
+        f.phone(payload.pairingToken),
+      ),
     );
     if (status.state !== "paired") throw new Error("expected the credential");
     expect(status.credential).toMatchObject({
@@ -399,6 +410,202 @@ describe("pairing a device", () => {
   });
 });
 
+describe("delivering the credential", () => {
+  /** A pairing the owner has confirmed for `phone`'s key. Nothing has been delivered. */
+  async function confirmed(f: Fixture, phone = testPhone()) {
+    const begun = await f.model.pairBegin({ label: "Casey's iPhone", endpoint: ENDPOINT }, f.owner);
+    const payload = PairingPayloadSchema.parse(begun.payload);
+    await f.model.pairClaim(phone.claim(payload), f.phone(payload.pairingToken));
+    await f.model.pairConfirm(
+      { pairingId: payload.pairingId, code: pairingCode(phone.der, payload.pairingId) },
+      f.owner,
+    );
+    const poll = async () => {
+      const status = await f.model.pairStatus({ pairingId: payload.pairingId }, f.phone(payload.pairingToken));
+      if (status.state !== "confirmed") throw new Error("expected a challenge");
+      return status;
+    };
+    const prove = (proof: string) =>
+      f.model.pairStatus({ pairingId: payload.pairingId, proof }, f.phone(payload.pairingToken));
+    return { phone, payload, enrollmentId: begun.enrollmentId, poll, prove };
+  }
+  /** No device credential exists and no enrollment is recorded. */
+  async function nothingIssued(f: Fixture) {
+    expect(f.credentials.list().filter((c) => c.mobilePermissions?.includes("mobile.read"))).toEqual([]);
+    expect(f.registry.read().devices).toEqual([]);
+    expect(f.audit.records.map((r) => r.reason)).not.toContain("credential-delivered");
+  }
+
+  it("gives a caller with the pairing token and pairing id, but no proof, a challenge and never a credential", async () => {
+    const f = fixture();
+    const p = await confirmed(f);
+    const seen = new Set<string>();
+    for (let i = 0; i < 5; i++) {
+      const status = await p.poll();
+      expect(DevicesPairStatusResultSchema.parse(status)).toMatchObject({
+        state: "confirmed",
+        pairingId: p.payload.pairingId,
+        enrollmentId: p.enrollmentId,
+      });
+      expect(JSON.stringify(status)).not.toContain("orca1.");
+      seen.add(status.challenge.nonce);
+      expect(Date.parse(status.challenge.expiresAt) - Date.parse("2026-12-10T10:00:00.000Z")).toBe(60_000);
+    }
+    // Every poll is a fresh nonce, and polling is not a failed attempt: the pairing is intact.
+    expect(seen.size).toBe(5);
+    expect(f.registry.read().pairings[0]).toMatchObject({ state: "confirmed", failedDeliveries: 0 });
+    await nothingIssued(f);
+  });
+
+  it("refuses a proof by any key but the confirmed one", async () => {
+    const f = fixture();
+    const p = await confirmed(f);
+    const thief = testPhone();
+    const challenge = await p.poll();
+    await expect(p.prove(thief.answer(challenge, WORKSPACE))).rejects.toMatchObject(refused);
+    await nothingIssued(f);
+    expect(f.audit.records.map((r) => r.reason)).toContain("delivery-proof");
+    // The failed proof spent the challenge: the right key cannot answer it afterwards either.
+    await expect(p.prove(p.phone.answer(challenge, WORKSPACE))).rejects.toMatchObject(refused);
+    await nothingIssued(f);
+    // The real phone still finishes with a new challenge.
+    expect(await p.prove(p.phone.answer(await p.poll(), WORKSPACE))).toMatchObject({ state: "paired" });
+  });
+
+  it("refuses the claim's signature and a malformed proof", async () => {
+    const f = fixture();
+    const p = await confirmed(f);
+    await p.poll();
+    await expect(p.prove(p.phone.proof(p.payload))).rejects.toMatchObject(refused);
+    await p.poll();
+    await expect(p.prove("AAAA")).rejects.toMatchObject(refused);
+    await nothingIssued(f);
+  });
+
+  it("refuses a proof bound to another enrollment, pairing or workspace", async () => {
+    const f = fixture();
+    const phone = testPhone();
+    // The same key is confirmed in two pairings; a proof for one is offered to the other.
+    const mine = await confirmed(f, phone);
+    const other = await confirmed(f, phone);
+    const challenge = await mine.poll();
+    const bound = {
+      pairingId: mine.payload.pairingId,
+      enrollmentId: mine.enrollmentId,
+      workspaceId: WORKSPACE,
+      nonce: challenge.challenge.nonce,
+    };
+    await expect(mine.prove(phone.deliveryProof({ ...bound, enrollmentId: other.enrollmentId }))).rejects.toMatchObject(
+      refused,
+    );
+    const second = (await mine.poll()).challenge.nonce;
+    await expect(
+      mine.prove(phone.deliveryProof({ ...bound, nonce: second, workspaceId: "99999999-9999-4999-8999-999999999999" })),
+    ).rejects.toMatchObject(refused);
+    // A proof that is valid for the other pairing's challenge earns nothing here.
+    const theirs = await other.poll();
+    await mine.poll();
+    await expect(mine.prove(phone.answer(theirs, WORKSPACE))).rejects.toMatchObject(refused);
+    await nothingIssued(f);
+    // Three failed proofs voided this pairing. The other is untouched and still finishes.
+    expect(f.registry.read().pairings.map((x) => x.pairingId)).toEqual([other.payload.pairingId]);
+    expect(await other.prove(phone.answer(await other.poll(), WORKSPACE))).toMatchObject({
+      state: "paired",
+      credential: { enrollmentId: other.enrollmentId },
+    });
+  });
+
+  it("answers a nonce once: a replayed proof, a superseded nonce and an expired one earn nothing", async () => {
+    const f = fixture();
+    const p = await confirmed(f);
+    // Superseded: a later poll ended the first challenge.
+    const first = await p.poll();
+    await p.poll();
+    await expect(p.prove(p.phone.answer(first, WORKSPACE))).rejects.toMatchObject(refused);
+    // Spent by that attempt, so there is nothing to answer now.
+    await expect(p.prove(p.phone.answer(first, WORKSPACE))).rejects.toMatchObject(refused);
+    expect(f.audit.records.map((r) => r.reason)).toContain("delivery-no-challenge");
+    await nothingIssued(f);
+
+    // Expired: a correct proof that arrives after the nonce's minute.
+    const g = fixture();
+    const q = await confirmed(g);
+    const stale = await q.poll();
+    g.advance(60_000);
+    await expect(q.prove(q.phone.answer(stale, WORKSPACE))).rejects.toMatchObject(refused);
+    expect(g.audit.records.map((r) => r.reason)).toContain("delivery-challenge-expired");
+    await nothingIssued(g);
+
+    // Replayed after a delivery: the proof that worked is refused, and no second credential exists.
+    const proof = q.phone.answer(await q.poll(), WORKSPACE);
+    const authority = g.phone(q.payload.pairingToken);
+    const delivered = await q.prove(proof);
+    expect(delivered).toMatchObject({ state: "paired" });
+    await expect(
+      g.model.pairStatus(
+        { pairingId: q.payload.pairingId, proof },
+        { credentialId: authority.credentialId, recheck: () => undefined },
+      ),
+    ).rejects.toMatchObject(refused);
+    expect(
+      g.credentials.list().filter((c) => c.mobilePermissions?.includes("mobile.read") && !c.revokedAt),
+    ).toHaveLength(1);
+  });
+
+  it("refuses a proof before the owner has confirmed", async () => {
+    const f = fixture();
+    const phone = testPhone();
+    const begun = await f.model.pairBegin({ label: "phone", endpoint: ENDPOINT }, f.owner);
+    const payload = PairingPayloadSchema.parse(begun.payload);
+    await f.model.pairClaim(phone.claim(payload), f.phone(payload.pairingToken));
+    const guess = phone.deliveryProof({
+      pairingId: payload.pairingId,
+      enrollmentId: begun.enrollmentId,
+      workspaceId: WORKSPACE,
+      nonce: "A".repeat(43),
+    });
+    await expect(
+      f.model.pairStatus({ pairingId: payload.pairingId, proof: guess }, f.phone(payload.pairingToken)),
+    ).rejects.toMatchObject(refused);
+    expect(f.audit.records.map((r) => r.reason)).toContain("delivery-not-confirmed");
+    await nothingIssued(f);
+  });
+
+  it("voids the pairing after three proofs that fail, and the right key is then too late", async () => {
+    const f = fixture();
+    const p = await confirmed(f);
+    const thief = testPhone();
+    for (let i = 0; i < 2; i++)
+      await expect(p.prove(thief.answer(await p.poll(), WORKSPACE))).rejects.toMatchObject(refused);
+    expect(f.registry.read().pairings[0]).toMatchObject({ state: "confirmed", failedDeliveries: 2 });
+    const last = await p.poll();
+    const authority = f.phone(p.payload.pairingToken);
+    await expect(p.prove(thief.answer(last, WORKSPACE))).rejects.toMatchObject(refused);
+    expect(f.registry.read().pairings).toEqual([]);
+    expect(f.credentials.authenticate(p.payload.pairingToken)).toMatchObject({ ok: false, reason: "revoked" });
+    expect(f.audit.records.map((r) => r.reason)).toContain("delivery-attempts");
+    await expect(
+      f.model.pairStatus(
+        { pairingId: p.payload.pairingId, proof: p.phone.answer(last, WORKSPACE) },
+        { credentialId: authority.credentialId, recheck: () => undefined },
+      ),
+    ).rejects.toMatchObject(refused);
+    await nothingIssued(f);
+  });
+
+  it("delivers to exactly one of two concurrent calls with the same valid proof", async () => {
+    const f = fixture();
+    const p = await confirmed(f);
+    const proof = p.phone.answer(await p.poll(), WORKSPACE);
+    const results = await Promise.allSettled([p.prove(proof), p.prove(proof)]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(
+      f.credentials.list().filter((c) => c.mobilePermissions?.includes("mobile.read") && !c.revokedAt),
+    ).toHaveLength(1);
+    expect(f.registry.read().devices).toHaveLength(1);
+  });
+});
+
 describe("the inventory and revocation", () => {
   async function paired(f: Fixture, label = "Casey's iPhone") {
     const phone = testPhone(label);
@@ -408,7 +615,11 @@ describe("the inventory and revocation", () => {
       { pairingId: payload.pairingId, code: pairingCode(phone.der, payload.pairingId) },
       f.owner,
     );
-    const status = await f.model.pairStatus({ pairingId: payload.pairingId }, f.phone(payload.pairingToken));
+    const challenged = await f.model.pairStatus({ pairingId: payload.pairingId }, f.phone(payload.pairingToken));
+    const status = await f.model.pairStatus(
+      { pairingId: payload.pairingId, proof: phone.answer(challenged, WORKSPACE) },
+      f.phone(payload.pairingToken),
+    );
     if (status.state !== "paired") throw new Error("expected the credential");
     return status.credential;
   }

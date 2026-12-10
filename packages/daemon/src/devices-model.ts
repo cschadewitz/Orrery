@@ -19,6 +19,12 @@
  *   crash between issuing a credential and recording it leaves, and what rotating a device
  *   credential by hand leaves. It fails closed: the phone pairs again.
  *
+ * A device credential is delivered only against possession of the confirmed device key. A
+ * confirmed pairing's status is a challenge: a nonce made here, stored with the pairing, good for
+ * one answer and a minute. The credential is issued by the one call whose `proof` is that key's
+ * signature over the nonce, the pairing, the enrollment and the workspace as this registry
+ * records them. The pairing token and pairing id alone yield nothing.
+ *
  * A caller's authority is rechecked inside the transaction, after the lock is held, the way the
  * configuration methods recheck theirs: a credential revoked while the call waited changes
  * nothing. The owner's methods take the verified principal from the guard, never from params.
@@ -29,7 +35,9 @@ import {
   DEVICE_CREDENTIAL_TTL_DAYS,
   PAIRING_MAX_FAILED_ATTEMPTS,
   PAIRING_MAX_OPEN,
+  PAIRING_DELIVERY_NONCE_TTL_SECONDS,
   PAIRING_MAX_TTL_SECONDS,
+  pairingDeliveryProofMessage,
   pairingProofMessage,
   type DeviceView,
   type DevicesListResult,
@@ -168,6 +176,7 @@ export class DevicesModel {
         state: "open",
         failedClaims: 0,
         failedConfirms: 0,
+        failedDeliveries: 0,
         createdAt: createdAt.toISOString(),
         expiresAt: expiresAt.toISOString(),
       });
@@ -339,15 +348,62 @@ export class DevicesModel {
         await this.void(draft, pairing, "status-other-pairing");
         return { refused: refusedToPhone() };
       }
-      if (pairing.state !== "confirmed" || !pairing.device)
+      // A proof that does not earn the credential: counted, and the third voids the pairing. The
+      // challenge it named, if any, is already spent.
+      const refuseProof = async (reason: string): Promise<Refusal> => {
+        pairing.failedDeliveries += 1;
+        if (pairing.failedDeliveries >= PAIRING_MAX_FAILED_ATTEMPTS)
+          await this.void(draft, pairing, "delivery-attempts");
+        else this.record("devices.pairStatus", pairing, "failed", reason);
+        return { refused: refusedToPhone() };
+      };
+      if (pairing.state !== "confirmed" || !pairing.device) {
+        // No challenge exists before the owner confirms, so a proof here answers nothing.
+        if (params.proof !== undefined) return refuseProof("delivery-not-confirmed");
         return {
           pairingId: pairing.pairingId,
           state: pairing.state as "open" | "claimed",
           expiresAt: pairing.expiresAt,
         };
+      }
+      const at = this.now().getTime();
+      if (params.proof === undefined) {
+        // A poll. The pairing token alone is never enough for the credential: the answer is a new
+        // challenge for the confirmed key, which replaces the one before it.
+        const challenge = {
+          nonce: randomBytes(32).toString("base64url"),
+          expiresAt: new Date(
+            Math.min(at + PAIRING_DELIVERY_NONCE_TTL_SECONDS * 1000, Date.parse(pairing.expiresAt)),
+          ).toISOString(),
+        };
+        pairing.delivery = challenge;
+        return {
+          pairingId: pairing.pairingId,
+          state: "confirmed" as const,
+          enrollmentId: pairing.enrollmentId,
+          challenge,
+          expiresAt: pairing.expiresAt,
+        };
+      }
+      // A proof spends the challenge whether or not it holds: a nonce is answered once.
+      const challenge = pairing.delivery;
+      delete pairing.delivery;
+      if (!challenge) return refuseProof("delivery-no-challenge");
+      if (Date.parse(challenge.expiresAt) <= at) return refuseProof("delivery-challenge-expired");
+      // The message is built from this pairing's own record, never from what the caller names, so
+      // a signature over another pairing, enrollment or workspace does not verify.
+      const key = parseDeviceKey(pairing.device.key);
+      const message = pairingDeliveryProofMessage({
+        pairingId: pairing.pairingId,
+        enrollmentId: pairing.enrollmentId,
+        workspaceId,
+        nonce: challenge.nonce,
+      });
+      if (!key || !verifyDeviceSignature(key, message, params.proof)) return refuseProof("delivery-proof");
 
-      // Confirmed: issue the device credential now, record the enrollment, and end the pairing.
-      // All inside this transaction, so the credential is delivered by exactly one call.
+      // Proven: the caller holds the key the owner confirmed. Issue the device credential now,
+      // record the enrollment, and end the pairing. All inside this transaction, so the
+      // credential is delivered by exactly one call.
       const createdAt = this.now();
       const expiresAt = new Date(createdAt.getTime() + DEVICE_CREDENTIAL_TTL_DAYS * 24 * 60 * 60 * 1000);
       const issued = await this.credentials.issue({

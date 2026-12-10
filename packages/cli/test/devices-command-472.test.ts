@@ -12,7 +12,7 @@ import {
   openAuthDirectory,
   pairingCode,
 } from "@orrery/daemon";
-import { pairingProofMessage } from "@orrery/protocol";
+import { pairingDeliveryProofMessage, pairingProofMessage } from "@orrery/protocol";
 import { devicesCommand } from "../src/commands/devices.js";
 import { commands, type CommandContext } from "../src/commands/index.js";
 
@@ -65,16 +65,44 @@ async function pair(label: string) {
     phone,
   );
   await model.pairConfirm({ pairingId: payload.pairingId, code: pairingCode(der, payload.pairingId) }, owner);
-  const status = await model.pairStatus({ pairingId: payload.pairingId }, phone);
+  const challenged = await model.pairStatus({ pairingId: payload.pairingId }, phone);
+  if (challenged.state !== "confirmed") throw new Error("expected a delivery challenge");
+  const delivery = pairingDeliveryProofMessage({
+    pairingId: payload.pairingId,
+    enrollmentId: challenged.enrollmentId,
+    workspaceId: WORKSPACE,
+    nonce: challenged.challenge.nonce,
+  });
+  const status = await model.pairStatus(
+    { pairingId: payload.pairingId, proof: sign("sha256", Buffer.from(delivery), privateKey).toString("base64") },
+    phone,
+  );
   if (status.state !== "paired") throw new Error("expected the credential");
   return { ...status.credential, model, owner };
 }
 
 describe("orrery devices", () => {
-  it("is registered, and refuses to run with the flag off", async () => {
+  it("is registered, and refuses to list with the flag off", async () => {
     expect(commands.devices?.help).toContain("mobile-companion");
     delete process.env.ORRERY_INCUBATING;
     await expect(run(["list"])).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    await expect(run([])).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    await expect(run(["pair"])).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+  });
+
+  it("revokes a device and cancels a pairing with the flag off", async () => {
+    const device = await pair("Lost phone");
+    const begun = await device.model.pairBegin(
+      { label: "Tablet", endpoint: "https://daemon.example.test" },
+      device.owner,
+    );
+    const auth = openAuthDirectory(join(dir, "auth"));
+    delete process.env.ORRERY_INCUBATING;
+    expect((await run(["revoke", device.enrollmentId])).out).toEqual([`revoked ${device.enrollmentId}`]);
+    expect(auth.credentials.authenticate(device.token)).toMatchObject({ ok: false, reason: "revoked" });
+    expect((await run(["revoke", begun.enrollmentId])).out).toEqual([`cancelled pairing ${begun.enrollmentId}`]);
+    expect(auth.credentials.authenticate(begun.payload.pairingToken)).toMatchObject({ ok: false, reason: "revoked" });
+    await expect(run(["revoke", "no-such-enrollment"])).rejects.toMatchObject({ code: "DEVICE_NOT_FOUND" });
   });
 
   it("lists nothing, then a paired device and a pairing in progress", async () => {

@@ -10,11 +10,14 @@ import {
   DevicesPairConfirmParamsSchema,
   DevicesPairStatusResultSchema,
   DevicesRevokeParamsSchema,
+  DevicesPairStatusParamsSchema,
+  PAIRING_DELIVERY_NONCE_TTL_SECONDS,
   PAIRING_MAX_FAILED_ATTEMPTS,
   PAIRING_MAX_OPEN,
   PAIRING_MAX_TTL_SECONDS,
   PROTOCOL_VERSION,
   PairingEndpointSchema,
+  pairingDeliveryProofMessage,
   pairingProofMessage,
 } from "../src/index.js";
 
@@ -33,6 +36,7 @@ describe("the device methods", () => {
     expect(PAIRING_MAX_TTL_SECONDS).toBe(600);
     expect(PAIRING_MAX_OPEN).toBe(5);
     expect(PAIRING_MAX_FAILED_ATTEMPTS).toBe(3);
+    expect(PAIRING_DELIVERY_NONCE_TTL_SECONDS).toBe(60);
   });
 });
 
@@ -104,6 +108,53 @@ describe("pairing parameters", () => {
       DevicesPairStatusResultSchema.safeParse({ pairingId: "pairing-0001", state: "claimed", expiresAt: "t" }).success,
     ).toBe(true);
     expect(DevicesPairStatusResultSchema.safeParse({ pairingId: "pairing-0001", state: "paired" }).success).toBe(false);
+  });
+
+  it("answer a confirmed pairing with a challenge, and take the proof only as base64", () => {
+    const confirmed = {
+      pairingId: "pairing-0001",
+      state: "confirmed",
+      enrollmentId: "enrollment-0001",
+      challenge: { nonce: "n".repeat(43), expiresAt: "t" },
+      expiresAt: "t",
+    };
+    expect(DevicesPairStatusResultSchema.safeParse(confirmed).success).toBe(true);
+    // Confirmed without a challenge is not an answer: the device would have nothing to sign.
+    expect(DevicesPairStatusResultSchema.safeParse({ ...confirmed, challenge: undefined }).success).toBe(false);
+    expect(
+      DevicesPairStatusResultSchema.safeParse({ ...confirmed, challenge: { nonce: "short", expiresAt: "t" } }).success,
+    ).toBe(false);
+    expect(DevicesPairStatusParamsSchema.safeParse({ pairingId: "pairing-0001" }).success).toBe(true);
+    expect(DevicesPairStatusParamsSchema.safeParse({ pairingId: "pairing-0001", proof: "AAAA" }).success).toBe(true);
+    expect(DevicesPairStatusParamsSchema.safeParse({ pairingId: "pairing-0001", proof: "" }).success).toBe(false);
+    expect(DevicesPairStatusParamsSchema.safeParse({ pairingId: "pairing-0001", proof: "not base64!" }).success).toBe(
+      false,
+    );
+    expect(DevicesPairStatusParamsSchema.safeParse({ pairingId: "pairing-0001", nonce: "x" }).success).toBe(false);
+  });
+});
+
+describe("the delivery proof", () => {
+  it("signs the pairing, the enrollment, the workspace and the nonce, and is never a claim's text", () => {
+    const delivery = {
+      pairingId: "pairing-0001",
+      enrollmentId: "enrollment-0001",
+      workspaceId: "workspace-1",
+      nonce: "nonce-1",
+    };
+    expect(pairingDeliveryProofMessage(delivery)).toBe(
+      "orrery-pairing-delivery-v1\npairing-0001\nenrollment-0001\nworkspace-1\nnonce-1",
+    );
+    for (const other of [
+      { pairingId: "pairing-0002" },
+      { enrollmentId: "enrollment-0002" },
+      { workspaceId: "workspace-2" },
+      { nonce: "nonce-2" },
+    ])
+      expect(pairingDeliveryProofMessage({ ...delivery, ...other })).not.toBe(pairingDeliveryProofMessage(delivery));
+    expect(pairingDeliveryProofMessage(delivery).split("\n")[0]).not.toBe(
+      pairingProofMessage({ pairingId: "p", workspaceId: "w", endpoint: "e" }).split("\n")[0],
+    );
   });
 });
 

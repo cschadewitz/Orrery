@@ -71,6 +71,14 @@ export const PairingRecordSchema = z.object({
   /** Claims that failed their proof, and confirmations with the wrong code. */
   failedClaims: z.number().int().nonnegative(),
   failedConfirms: z.number().int().nonnegative(),
+  /** Delivery proofs that failed: a wrong key, a nonce already used or expired, or none issued. */
+  failedDeliveries: z.number().int().nonnegative(),
+  /**
+   * The delivery challenge that can be answered now, once the pairing is confirmed. One at a
+   * time, removed by the first proof that names it, whether or not that proof holds. A nonce is
+   * not a secret: only a signature by the claimed key over it earns the credential.
+   */
+  delivery: z.object({ nonce: z.string().min(1), expiresAt: z.string() }).optional(),
   createdAt: z.string(),
   expiresAt: z.string(),
   /** What the claiming phone said about itself, once it has claimed. */
