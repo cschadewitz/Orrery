@@ -221,8 +221,10 @@ export type CoordinatorThreadView = z.infer<typeof CoordinatorThreadViewSchema>;
 export const COORDINATOR_THREADS_LIST_MAX = 200;
 
 /**
- * A list position: the `updatedAt` and id of the last thread a page returned. A thread updated
- * while a client pages moves to the front; `total` says how many matched.
+ * A list position: the `updatedAt` of the last thread a page returned, as an instant in UTC, and
+ * its id. Threads are ordered by that instant, never by the text of `updatedAt` (which may carry
+ * any offset), then by id, and a cursor continues in exactly that order. A thread updated while a
+ * client pages moves to the front; `total` says how many matched.
  */
 export const CoordinatorThreadsListCursorSchema = z
   .string()
