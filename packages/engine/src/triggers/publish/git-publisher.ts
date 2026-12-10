@@ -252,15 +252,40 @@ function checkPushIntent(intent: FeedbackPushIntent): FeedbackPushIntent {
   return parsed.data;
 }
 
+interface Runner {
+  git: GitRunner;
+  timeoutMs: number;
+}
+
+/**
+ * One git process. Module-private, and kept off the class: argv is only ever built here from
+ * the constants the publisher's own steps name.
+ */
+function run(
+  runner: Runner,
+  cwd: string,
+  env: Record<string, string>,
+  args: string[],
+  input?: string,
+  maxOutputBytes?: number,
+): Promise<GitResult> {
+  return runner.git({
+    args,
+    cwd,
+    env,
+    timeoutMs: runner.timeoutMs,
+    ...(input === undefined ? {} : { input }),
+    ...(maxOutputBytes === undefined ? {} : { maxOutputBytes }),
+  });
+}
+
 export class GitPublisher {
   private readonly clock: Clock;
-  private readonly git: GitRunner;
-  private readonly timeoutMs: number;
+  private readonly runner: Runner;
 
   constructor(private readonly o: GitPublisherOptions) {
     this.clock = o.clock ?? systemClock;
-    this.git = o.git ?? spawnGit;
-    this.timeoutMs = o.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    this.runner = { git: o.git ?? spawnGit, timeoutMs: o.timeoutMs ?? DEFAULT_TIMEOUT_MS };
   }
 
   /**
@@ -318,18 +343,20 @@ export class GitPublisher {
     // The lease's expected value is the remote-tracking ref of the scratch repository's only
     // remote, set to exactly the expected head: no caller value is ever an option on argv.
     const tracking = `refs/remotes/origin/${intent.ref.slice("refs/heads/".length)}`;
-    const set = await this.run(repo, env, ["update-ref", "--stdin"], `update ${tracking} ${intent.expectedHead}\n`);
+    const set = await run(
+      this.runner,
+      repo,
+      env,
+      ["update-ref", "--stdin"],
+      `update ${tracking} ${intent.expectedHead}\n`,
+    );
     if (set.code !== 0) throw new OrreryError("INTERNAL", "could not set the publisher's lease", { reason: "scratch" });
-    const result = await this.run(repo, this.refspecEnv(env, { push: `${PUBLISHER_REFS.candidate}:${intent.ref}` }), [
-      "push",
-      "--porcelain",
-      "--no-verify",
-      "--no-follow-tags",
-      "--no-signed",
-      "--force-with-lease",
-      "--",
-      "origin",
-    ]);
+    const result = await run(
+      this.runner,
+      repo,
+      this.refspecEnv(env, { push: `${PUBLISHER_REFS.candidate}:${intent.ref}` }),
+      ["push", "--porcelain", "--no-verify", "--no-follow-tags", "--no-signed", "--force-with-lease", "--", "origin"],
+    );
     if (result.code === 0) return this.settle(intent, "success", undefined, intent.candidate);
     // Refused, failed or unacknowledged: what happened is read from the remote, never guessed.
     const decided = await this.decide(repo, env, intent);
@@ -343,7 +370,8 @@ export class GitPublisher {
     intent: FeedbackPushIntent,
   ): Promise<PublishResult | "not-applied"> {
     // Every branch: a pattern would put the caller's ref on argv. Too many to read is a failed read.
-    const listed = await this.run(
+    const listed = await run(
+      this.runner,
       repo,
       env,
       ["ls-remote", "--refs", "--heads", "--", "origin"],
@@ -360,22 +388,25 @@ export class GitPublisher {
     if (remote === intent.expectedHead) return "not-applied";
     if (remote === undefined) return this.settle(intent, "failed", "head-moved");
     // Something else: the candidate may be under it (pushed, then built on). Fetch it to see.
-    const fetched = await this.run(repo, this.refspecEnv(env, { fetch: `+${intent.ref}:${PUBLISHER_REFS.remote}` }), [
-      "fetch",
-      "--no-tags",
-      "--no-write-fetch-head",
-      "--no-recurse-submodules",
-      "--",
-      "origin",
-    ]);
+    const fetched = await run(
+      this.runner,
+      repo,
+      this.refspecEnv(env, { fetch: `+${intent.ref}:${PUBLISHER_REFS.remote}` }),
+      ["fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--", "origin"],
+    );
     if (fetched.code !== 0) return this.settle(intent, "uncertain", "effect-uncertain");
-    const named = await this.run(repo, env, ["rev-parse", "--verify", "--quiet", `${PUBLISHER_REFS.remote}^{commit}`]);
+    const named = await run(this.runner, repo, env, [
+      "rev-parse",
+      "--verify",
+      "--quiet",
+      `${PUBLISHER_REFS.remote}^{commit}`,
+    ]);
     // The ref may have moved again since the read: decide on the commit fetched, whatever it is.
     const head = named.stdout.trim();
     if (named.code !== 0 || !OBJECT_ID.test(head)) return this.settle(intent, "uncertain", "effect-uncertain");
     if (head === intent.candidate) return this.settle(intent, "success", undefined, head);
     if (head === intent.expectedHead) return "not-applied";
-    const under = await this.run(repo, env, [
+    const under = await run(this.runner, repo, env, [
       "merge-base",
       "--is-ancestor",
       PUBLISHER_REFS.candidate,
@@ -392,16 +423,28 @@ export class GitPublisher {
    * then missing, and whatever reads it fails.
    */
   private async pin(repo: string, env: Record<string, string>, intent: FeedbackPushIntent): Promise<void> {
-    await this.run(repo, env, ["update-ref", "--stdin"], `update ${PUBLISHER_REFS.candidate} ${intent.candidate}\n`);
-    await this.run(repo, env, ["update-ref", "--stdin"], `update ${PUBLISHER_REFS.expected} ${intent.expectedHead}\n`);
+    await run(
+      this.runner,
+      repo,
+      env,
+      ["update-ref", "--stdin"],
+      `update ${PUBLISHER_REFS.candidate} ${intent.candidate}\n`,
+    );
+    await run(
+      this.runner,
+      repo,
+      env,
+      ["update-ref", "--stdin"],
+      `update ${PUBLISHER_REFS.expected} ${intent.expectedHead}\n`,
+    );
   }
 
   /** Whether pushing `candidate` over `expectedHead` is a fast-forward of commits we hold. */
   private async fastForward(repo: string, env: Record<string, string>, intent: FeedbackPushIntent): Promise<boolean> {
     await this.pin(repo, env, intent);
-    const present = await this.run(repo, env, ["cat-file", "-e", `${PUBLISHER_REFS.candidate}^{commit}`]);
+    const present = await run(this.runner, repo, env, ["cat-file", "-e", `${PUBLISHER_REFS.candidate}^{commit}`]);
     if (present.code !== 0) return false;
-    const under = await this.run(repo, env, [
+    const under = await run(this.runner, repo, env, [
       "merge-base",
       "--is-ancestor",
       PUBLISHER_REFS.expected,
@@ -451,29 +494,12 @@ export class GitPublisher {
     return this.o.writeOptions?.() ?? {};
   }
 
-  private run(
-    cwd: string,
-    env: Record<string, string>,
-    args: string[],
-    input?: string,
-    maxOutputBytes?: number,
-  ): Promise<GitResult> {
-    return this.git({
-      args,
-      cwd,
-      env,
-      timeoutMs: this.timeoutMs,
-      ...(input === undefined ? {} : { input }),
-      ...(maxOutputBytes === undefined ? {} : { maxOutputBytes }),
-    });
-  }
-
   /** A new bare repository that borrows `target.objectsDir`, removed afterwards. */
   private async inScratch<T>(target: GitPushTarget, work: (repo: string) => Promise<T>): Promise<T> {
     await mkdir(this.o.scratchRoot, { recursive: true, mode: 0o700 });
     const repo = await mkdtemp(join(this.o.scratchRoot, "push-"));
     try {
-      const init = await this.run(repo, publisherGitEnv(), ["init", "--bare", "--quiet", "--template="]);
+      const init = await run(this.runner, repo, publisherGitEnv(), ["init", "--bare", "--quiet", "--template="]);
       if (init.code !== 0)
         throw new OrreryError("INTERNAL", "could not prepare the publisher's scratch repository", {
           reason: "scratch",
