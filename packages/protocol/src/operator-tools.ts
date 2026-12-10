@@ -110,15 +110,17 @@ export type OperatorOperation = keyof typeof OPERATOR_OPERATIONS;
 export const OPERATOR_TOOL_EFFECTS = ["read", "message", "mutate", "run"] as const;
 export type OperatorToolEffect = (typeof OPERATOR_TOOL_EFFECTS)[number];
 /**
- * Whether a person is asked before a coordinator calls the tool: `never`, `ask` (a standing
- * answer may cover it) or `always-ask` (every call). Recorded intent only; nothing enforces it yet.
+ * Whether a person is asked before a coordinator calls the tool: `auto` (never asked), `ask` (asked
+ * unless a mandate covers it) or `ask-always` (asked on every call; a mandate never covers it).
+ * Every read is `auto`; every other tool names its own. Recorded intent only; nothing enforces it
+ * yet. The action gate and mandates are meant to read it.
  */
-export const OPERATOR_TOOL_APPROVALS = ["never", "ask", "always-ask"] as const;
+export const OPERATOR_TOOL_APPROVALS = ["auto", "ask", "ask-always"] as const;
 export type OperatorToolApproval = (typeof OPERATOR_TOOL_APPROVALS)[number];
 /**
  * Who may be offered the tool: `all` (every surface, the MCP operator adapter included), or only
  * the daemon's `coordinator` agent, or only an `agent-peer` in a collaboration scope. The last two
- * are reserved; every tool today is `all`.
+ * are reserved; every tool today is `all`. Only `all` tools are published over MCP.
  */
 export const OPERATOR_TOOL_AUDIENCES = ["all", "coordinator", "agent-peer"] as const;
 export type OperatorToolAudience = (typeof OPERATOR_TOOL_AUDIENCES)[number];
@@ -140,12 +142,17 @@ export interface OperatorToolDefinition {
   readonly audience: OperatorToolAudience;
 }
 
-type ToolSpec = Pick<OperatorToolDefinition, "name" | "description" | "operation" | "effect" | "collection"> &
-  Partial<Pick<OperatorToolDefinition, "approval" | "audience">>;
-/** Fills the method and schemas from the operation, and the coordinator plan's defaults. */
+/** A read never asks; any other effect must choose its approval, so no write inherits one. */
+type ToolSpec = Pick<OperatorToolDefinition, "name" | "description" | "operation" | "collection"> &
+  Partial<Pick<OperatorToolDefinition, "audience">> &
+  (
+    | { readonly effect: "read"; readonly approval?: "auto" }
+    | { readonly effect: Exclude<OperatorToolEffect, "read">; readonly approval: OperatorToolApproval }
+  );
+/** Fills the method and schemas from the operation. Entries are frozen: several hosts share them. */
 function tool(spec: ToolSpec): OperatorToolDefinition {
   const operation = OPERATOR_OPERATIONS[spec.operation];
-  return {
+  return Object.freeze({
     name: spec.name,
     description: spec.description,
     operation: spec.operation,
@@ -154,9 +161,9 @@ function tool(spec: ToolSpec): OperatorToolDefinition {
     input: spec.collection ? OperatorPageParamsSchema.omit({ collection: true }) : operation.input,
     output: operation.output,
     effect: spec.effect,
-    approval: spec.approval ?? (spec.effect === "read" ? "never" : "ask"),
+    approval: spec.effect === "read" ? "auto" : spec.approval,
     audience: spec.audience ?? "all",
-  };
+  });
 }
 
 const PAGE_TOOLS = [
@@ -175,7 +182,7 @@ const PAGE_TOOLS = [
 ] as const satisfies readonly (readonly [string, OperatorCollection])[];
 
 /** Every operator tool, in the order `tools/list` publishes them. */
-export const OPERATOR_TOOLS: readonly OperatorToolDefinition[] = [
+export const OPERATOR_TOOLS: readonly OperatorToolDefinition[] = Object.freeze([
   tool({
     name: "get_daemon_resources",
     operation: "hostResources",
@@ -223,6 +230,7 @@ export const OPERATOR_TOOLS: readonly OperatorToolDefinition[] = [
     name: "submit_request",
     operation: "submitRequest",
     effect: "run",
+    approval: "ask",
     description:
       "Only on explicit user instruction: submit a Request. Retain one idempotencyKey for this intent across timeouts/reconnect. A new key means intentional new work. Returns a durable admission receipt, not completion.",
   }),
@@ -230,6 +238,7 @@ export const OPERATOR_TOOLS: readonly OperatorToolDefinition[] = [
     name: "start_workflow",
     operation: "admitRun",
     effect: "run",
+    approval: "ask",
     description:
       "Only on explicit user instruction: directly admit a workflow without creating a Request. Requires preflight guards and an idempotencyKey retained across retries. Returns promptly before execution completes.",
   }),
@@ -243,6 +252,7 @@ export const OPERATOR_TOOLS: readonly OperatorToolDefinition[] = [
     name: "reconcile_admission",
     operation: "reconcileAdmission",
     effect: "run",
+    approval: "ask",
     description:
       "Only on explicit user instruction: reconcile the original admission; never create an intentional rerun.",
   }),
@@ -250,6 +260,7 @@ export const OPERATOR_TOOLS: readonly OperatorToolDefinition[] = [
     name: "cancel_run",
     operation: "cancel",
     effect: "mutate",
+    approval: "ask",
     description:
       "Only on explicit user instruction: cancel the exact run and supported descendants. Inspect afterward for final state.",
   }),
@@ -257,12 +268,14 @@ export const OPERATOR_TOOLS: readonly OperatorToolDefinition[] = [
     name: "respond_to_approval",
     operation: "answer",
     effect: "mutate",
+    approval: "ask-always",
     description: `Only apply the user's explicit answer to this exact pending input. Durable answers record with resume:false. Live answers require every owner/session/turn/invocation field. An agent's question (an input with a form) is answered live with optionId set to the JSON {"action":"accept","content":{...}} fitting its form, or {"action":"decline"}; never invent its content. A question whose row is omitted as ${OPERATOR_QUESTION_IN_APP}, or an answer over ${OPERATOR_ANSWER_CHARS} characters, is answered in the Orrery app instead. No standing grants. Notes are rationale, not workflow revisions.`,
   }),
   tool({
     name: "continue_run",
     operation: "continueRun",
     effect: "run",
+    approval: "ask-always",
     description:
       "Only on explicit user instruction: admit continuation at a server-issued durable boundary. An optional exact durable answer and continuation are one recoverable intent. No live callbacks. Retain the retry key.",
   }),
@@ -276,6 +289,7 @@ export const OPERATOR_TOOLS: readonly OperatorToolDefinition[] = [
     name: "reconcile_continuation",
     operation: "reconcileContinuation",
     effect: "run",
+    approval: "ask",
     description:
       "Only on explicit user instruction: reconcile the original continuation under current authority. Never resume terminal work blindly.",
   }),
@@ -283,7 +297,8 @@ export const OPERATOR_TOOLS: readonly OperatorToolDefinition[] = [
     name: "revise_input",
     operation: "revise",
     effect: "mutate",
+    approval: "ask-always",
     description:
       "Only on explicit user instruction and a revision-enabled durable pause: submit the exact projected destination/action and revision token. Revision text never grants tool permission.",
   }),
-];
+]);
