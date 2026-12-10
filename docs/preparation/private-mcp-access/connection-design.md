@@ -11,28 +11,10 @@ transport because it provides a request boundary at which #327 can validate user
 do not assume a stdio process inherits the remote user's verified identity. The precise
 HTTP transport/version must be validated with the selected client release.
 
-```mermaid
-flowchart LR
-  subgraph product[OpenAI product boundary]
-    C[Cal's actual conversation]
-    T[OpenAI tunnel endpoint]
-    C -->|MCP request| T
-  end
-  subgraph host[Approved private ORCA host]
-    B[tunnel-client]
-    M[Authenticated MCP adapter - issue 327]
-    D[ORCA daemon in token mode]
-    S[ORCA stores and authorization]
-    B -->|Private HTTP MCP| M
-    M -->|Per-principal credential over loopback RPC| D
-    D --> S
-  end
-  B -->|Outbound HTTPS polling and responses| T
-  T -.->|Queued requests over initiated connection| B
-  I[Approved OAuth authorization server]
-  C <-->|User linking and token flow| I
-  M -.->|Validate issuer, audience, subject and current authority| I
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../assets/diagrams/private-mcp-topology-dark.svg">
+  <img alt="The proposed topology: the conversation reaches the OpenAI tunnel endpoint, a tunnel-client on the approved private ORCA host polls it and calls the authenticated MCP adapter, which calls the ORCA daemon over loopback, and the adapter validates tokens against the approved OAuth authorization server." src="../../assets/diagrams/private-mcp-topology-light.svg">
+</picture>
 
 The external endpoint belongs to the tunnel service. Neither the raw daemon nor the MCP
 adapter gains an inbound public listener. Bind the colocated adapter and daemon to

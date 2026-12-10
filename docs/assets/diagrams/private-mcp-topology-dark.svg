@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600" role="img" aria-labelledby="proposed-private-mcp-topology-title proposed-private-mcp-topology-desc">
+<title id="proposed-private-mcp-topology-title">Proposed private MCP topology</title>
+<desc id="proposed-private-mcp-topology-desc">Inside the OpenAI product boundary, Cal's actual conversation sends MCP requests to the OpenAI tunnel endpoint. On the approved private ORCA host, the tunnel-client makes outbound HTTPS polling and responses to that endpoint, which passes queued requests back over the connection the client initiated. The tunnel-client calls the authenticated MCP adapter (issue 327) over private HTTP MCP; the adapter calls the ORCA daemon in token mode with a per-principal credential over loopback RPC; the daemon uses ORCA's stores and authorization. The conversation and the approved OAuth authorization server exchange user linking and the token flow, and the adapter validates issuer, audience, subject and current authority against that server.</desc>
+<style>.s{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}.m{font-family:'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}text{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}</style>
+<rect x="0.5" y="0.5" width="959" height="599" rx="10" fill="#131210" stroke="#272420"/>
+<rect x="24" y="24" width="220" height="280" rx="6" fill="#1a1815" stroke="#7d7669" stroke-width="1"/>
+<text x="38" y="46" class="s" font-size="13" font-weight="600" fill="#a9a296">OpenAI product boundary</text>
+<rect x="400" y="150" width="536" height="426" rx="6" fill="#1a1815" stroke="#7d7669" stroke-width="1"/>
+<text x="414" y="172" class="s" font-size="13" font-weight="600" fill="#a9a296">Approved private ORCA host</text>
+<path d="M134 120 L134 201.6" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M134 208 L130.4 200 L137.6 200 Z" fill="#797265"/>
+<rect x="89.25" y="156" width="89.51" height="19" rx="2" fill="#1a1815"/>
+<text x="134" y="168" class="s" font-size="13" fill="#a9a296" text-anchor="middle">MCP request</text>
+<path d="M234.4 92 L693.6 92" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M700 92 L692 95.6 L692 88.4 Z" fill="#797265"/>
+<path d="M228 92 L236 88.4 L236 95.6 Z" fill="#797265"/>
+<rect x="379.97" y="70" width="208.07" height="19" rx="2" fill="#131210"/>
+<text x="484" y="82" class="s" font-size="13" fill="#a9a296" text-anchor="middle">user linking and token flow</text>
+<path d="M424 226 L234.4 226" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M228 226 L236 222.4 L236 229.6 Z" fill="#797265"/>
+<text x="322" y="168" class="s" font-size="13" fill="#a9a296" text-anchor="middle">outbound HTTPS</text>
+<text x="322" y="185" class="s" font-size="13" fill="#a9a296" text-anchor="middle">polling and</text>
+<text x="322" y="202" class="s" font-size="13" fill="#a9a296" text-anchor="middle">responses</text>
+<path d="M228 246 L417.6 246" fill="none" stroke="#797265" stroke-width="1.5" stroke-dasharray="6 4" stroke-linejoin="round"/>
+<path d="M424 246 L416 249.6 L416 242.4 Z" fill="#797265"/>
+<text x="322" y="284" class="s" font-size="13" fill="#a9a296" text-anchor="middle">queued requests</text>
+<text x="322" y="301" class="s" font-size="13" fill="#a9a296" text-anchor="middle">over the initiated</text>
+<text x="322" y="318" class="s" font-size="13" fill="#a9a296" text-anchor="middle">connection</text>
+<path d="M534 264 L534 329.6" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M534 336 L530.4 328 L537.6 328 Z" fill="#797265"/>
+<rect x="542" y="292" width="126.56" height="19" rx="2" fill="#1a1815"/>
+<text x="546" y="304" class="s" font-size="13" fill="#a9a296">private HTTP MCP</text>
+<path d="M534 392 L534 481.6" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M534 488 L530.4 480 L537.6 480 Z" fill="#797265"/>
+<rect x="542" y="422" width="185.84" height="36" rx="2" fill="#1a1815"/>
+<text x="546" y="434" class="s" font-size="13" fill="#a9a296">per-principal credential</text>
+<text x="546" y="451" class="s" font-size="13" fill="#a9a296">over loopback RPC</text>
+<path d="M644 516 L709.6 516" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M716 516 L708 519.6 L708 512.4 Z" fill="#797265"/>
+<path d="M644 364 L810 364 Q818 364 818 356 L818 124.4" fill="none" stroke="#797265" stroke-width="1.5" stroke-dasharray="6 4" stroke-linejoin="round"/>
+<path d="M818 118 L821.6 126 L814.4 126 Z" fill="#797265"/>
+<rect x="676.03" y="222" width="133.97" height="70" rx="2" fill="#1a1815"/>
+<text x="806" y="234" class="s" font-size="13" fill="#a9a296" text-anchor="end">validate issuer,</text>
+<text x="806" y="251" class="s" font-size="13" fill="#a9a296" text-anchor="end">audience, subject</text>
+<text x="806" y="268" class="s" font-size="13" fill="#a9a296" text-anchor="end">and current</text>
+<text x="806" y="285" class="s" font-size="13" fill="#a9a296" text-anchor="end">authority</text>
+<rect x="40" y="64" width="188" height="56" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
+<text x="134" y="88.26" font-size="14" fill="#f2efe9" text-anchor="middle"><tspan class="s" font-weight="500">Cal's actual</tspan></text>
+<text x="134" y="105.42" class="s" font-size="13" fill="#a9a296" text-anchor="middle">conversation</text>
+<rect x="40" y="208" width="188" height="56" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
+<text x="134" y="232.26" font-size="14" fill="#f2efe9" text-anchor="middle"><tspan class="s" font-weight="500">OpenAI tunnel</tspan></text>
+<text x="134" y="249.42" class="s" font-size="13" fill="#a9a296" text-anchor="middle">endpoint</text>
+<rect x="700" y="62" width="236" height="56" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
+<text x="818" y="86.26" font-size="14" fill="#f2efe9" text-anchor="middle"><tspan class="s" font-weight="500">Approved OAuth</tspan></text>
+<text x="818" y="103.42" class="s" font-size="13" fill="#a9a296" text-anchor="middle">authorization server</text>
+<rect x="424" y="208" width="220" height="56" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
+<text x="534" y="240.76" font-size="14" fill="#f2efe9" text-anchor="middle"><tspan class="m" font-weight="500">tunnel-client</tspan></text>
+<rect x="424" y="336" width="220" height="56" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
+<text x="534" y="360.26" font-size="14" fill="#f2efe9" text-anchor="middle"><tspan class="s" font-weight="500">Authenticated MCP adapter</tspan></text>
+<text x="534" y="377.42" class="s" font-size="13" fill="#a9a296" text-anchor="middle">issue #327</text>
+<rect x="424" y="488" width="220" height="56" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
+<text x="534" y="512.26" font-size="14" fill="#f2efe9" text-anchor="middle"><tspan class="s" font-weight="500">ORCA daemon</tspan></text>
+<text x="534" y="529.42" class="s" font-size="13" fill="#a9a296" text-anchor="middle">in token mode</text>
+<rect x="716" y="488" width="196" height="56" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
+<text x="814" y="512.26" font-size="14" fill="#f2efe9" text-anchor="middle"><tspan class="s" font-weight="500">ORCA stores</tspan></text>
+<text x="814" y="529.42" class="s" font-size="13" fill="#a9a296" text-anchor="middle">and authorization</text>
+</svg>

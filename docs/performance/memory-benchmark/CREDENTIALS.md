@@ -75,22 +75,10 @@ share an account, with no secret in it and no evidence taken on its word.
 
 ## The shape
 
-```
- the workflow's account, the runner's own namespaces
- ┌───────────────────────────────────────────┐
- │ proxy: anthropic (key A)   proxy: openai (key B)      ──► the two providers' hosts
- └──────────▲────────────────────▲───────────┘
-            │ socket files only the workflow's account can open
- ┌──────────┴────────────────────┴───────────┐  the workflow's account, joined to the
- │ harness: scripted person, graders, report │  sandbox's network and to nothing else
- │ gateway: routes, metering, the leak view  │  of it
- └──────────▲────────────────────────────────┘
-            │ the sandbox's loopback
- ┌──────────┴────────────────────────────────┐  the sandbox: its own network, process and
- │ orrery-bench:  Orrery daemon ──► agents       │  mount namespaces, no privileges
- │ orrery-work:   the work, run to be graded   │
- └───────────────────────────────────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../assets/diagrams/memory-benchmark-shape-dark.svg">
+  <img alt="Three layers: the workflow's account runs the two provider proxies; the workflow's account joined to the sandbox's network runs the harness and gateway and reaches the proxies only through socket files; the sandbox runs orrery-bench and orrery-work and reaches the gateway layer only over its loopback." src="../../assets/diagrams/memory-benchmark-shape-light.svg">
+</picture>
 
 **The sandbox.** The job's own account creates it with root: a network namespace whose only
 interface is `lo`; a process namespace with its own `/proc`; an IPC namespace; a mount

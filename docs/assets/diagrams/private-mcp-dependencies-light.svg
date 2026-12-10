@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600" role="img" aria-labelledby="private-mcp-access-acceptance-dependencies-title private-mcp-access-acceptance-dependencies-desc">
+<title id="private-mcp-access-acceptance-dependencies-title">Private MCP access: acceptance dependencies</title>
+<desc id="private-mcp-access-acceptance-dependencies-desc">#327, the integrated MCP surface, needs #328 authority, #329 Request admission, #331 durable retries, #330 typed inputs, #332 safe generations and #237 live gates. #331 itself needs #328 and #329. #392, the operational bridge, needs #391, a positive capability decision. #393, the actual-Cal ORCA proof, needs #327, #391 and #392. The graph has no cycles.</desc>
+<style>.s{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}.m{font-family:'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}text{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}</style>
+<rect x="0.5" y="0.5" width="959" height="599" rx="10" fill="#f2efe9" stroke="#e4dfd5"/>
+<path d="M244 48 L536 48" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M244 128 L536 128" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M244 208 L536 208" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M244 288 L536 288" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M244 368 L536 368" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M500 88 L536 88" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M536 48 L536 368" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M536 204 L561.6 204" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M568 204 L560 207.6 L560 200.4 Z" fill="#8b8475"/>
+<path d="M272 48 L272 72 Q272 80 280 80 L293.6 80" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M300 80 L292 83.6 L292 76.4 Z" fill="#8b8475"/>
+<path d="M272 128 L272 104 Q272 96 280 96 L293.6 96" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M300 96 L292 99.6 L292 92.4 Z" fill="#8b8475"/>
+<circle cx="536" cy="48" r="2.5" fill="#8b8475"/>
+<circle cx="536" cy="128" r="2.5" fill="#8b8475"/>
+<circle cx="536" cy="208" r="2.5" fill="#8b8475"/>
+<circle cx="536" cy="288" r="2.5" fill="#8b8475"/>
+<circle cx="536" cy="368" r="2.5" fill="#8b8475"/>
+<circle cx="536" cy="88" r="2.5" fill="#8b8475"/>
+<circle cx="272" cy="48" r="2.5" fill="#8b8475"/>
+<circle cx="272" cy="128" r="2.5" fill="#8b8475"/>
+<path d="M244 472 L293.6 472" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M300 472 L292 475.6 L292 468.4 Z" fill="#8b8475"/>
+<path d="M500 472 L781.6 472" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M788 472 L780 475.6 L780 468.4 Z" fill="#8b8475"/>
+<path d="M272 472 L272 524 Q272 532 280 532 L854 532 Q862 532 862 524 L862 510.4" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M862 504 L865.6 512 L858.4 512 Z" fill="#8b8475"/>
+<circle cx="272" cy="472" r="2.5" fill="#8b8475"/>
+<path d="M768 204 L854 204 Q862 204 862 212 L862 433.6" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M862 440 L858.4 432 L865.6 432 Z" fill="#8b8475"/>
+<rect x="24" y="24" width="220" height="48" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="134" y="43.92" class="m" font-size="13" font-weight="500" fill="#5a544a" text-anchor="middle">#328</text>
+<text x="134" y="60.76" class="s" font-size="14" fill="#1e1b16" text-anchor="middle">authority</text>
+<rect x="24" y="104" width="220" height="48" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="134" y="123.92" class="m" font-size="13" font-weight="500" fill="#5a544a" text-anchor="middle">#329</text>
+<text x="134" y="140.76" class="s" font-size="14" fill="#1e1b16" text-anchor="middle">Request admission</text>
+<rect x="24" y="184" width="220" height="48" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="134" y="203.92" class="m" font-size="13" font-weight="500" fill="#5a544a" text-anchor="middle">#330</text>
+<text x="134" y="220.76" class="s" font-size="14" fill="#1e1b16" text-anchor="middle">typed inputs</text>
+<rect x="24" y="264" width="220" height="48" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="134" y="283.92" class="m" font-size="13" font-weight="500" fill="#5a544a" text-anchor="middle">#332</text>
+<text x="134" y="300.76" class="s" font-size="14" fill="#1e1b16" text-anchor="middle">safe generations</text>
+<rect x="24" y="344" width="220" height="48" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="134" y="363.92" class="m" font-size="13" font-weight="500" fill="#5a544a" text-anchor="middle">#237</text>
+<text x="134" y="380.76" class="s" font-size="14" fill="#1e1b16" text-anchor="middle">live gates</text>
+<rect x="300" y="64" width="200" height="48" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="400" y="83.92" class="m" font-size="13" font-weight="500" fill="#5a544a" text-anchor="middle">#331</text>
+<text x="400" y="100.76" class="s" font-size="14" fill="#1e1b16" text-anchor="middle">durable retries</text>
+<rect x="568" y="172" width="200" height="64" rx="6" fill="#ffffff" stroke="#635c4f" stroke-width="1"/>
+<text x="668" y="191.42" class="m" font-size="13" font-weight="500" fill="#5a544a" text-anchor="middle">#327</text>
+<text x="668" y="208.26" class="s" font-size="14" fill="#1e1b16" text-anchor="middle">integrated</text>
+<text x="668" y="225.26" class="s" font-size="14" fill="#1e1b16" text-anchor="middle">MCP surface</text>
+<rect x="24" y="448" width="220" height="48" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="134" y="467.92" class="m" font-size="13" font-weight="500" fill="#5a544a" text-anchor="middle">#391</text>
+<text x="134" y="484.76" class="s" font-size="14" fill="#1e1b16" text-anchor="middle">positive capability decision</text>
+<rect x="300" y="448" width="200" height="48" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="400" y="467.92" class="m" font-size="13" font-weight="500" fill="#5a544a" text-anchor="middle">#392</text>
+<text x="400" y="484.76" class="s" font-size="14" fill="#1e1b16" text-anchor="middle">operational bridge</text>
+<rect x="788" y="440" width="148" height="64" rx="6" fill="#ffffff" stroke="#635c4f" stroke-width="1"/>
+<text x="862" y="459.42" class="m" font-size="13" font-weight="500" fill="#5a544a" text-anchor="middle">#393</text>
+<text x="862" y="476.26" class="s" font-size="14" fill="#1e1b16" text-anchor="middle">actual-Cal</text>
+<text x="862" y="493.26" class="s" font-size="14" fill="#1e1b16" text-anchor="middle">ORCA proof</text>
+<text x="24" y="576" class="s" font-size="13" fill="#5a544a">An arrow runs from a prerequisite to the issue whose acceptance needs it. It is not a request to close issues first.</text>
+</svg>

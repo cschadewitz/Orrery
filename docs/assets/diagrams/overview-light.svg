@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="688" viewBox="0 0 960 688" role="img" aria-labelledby="how-orrery-runs-a-request-title how-orrery-runs-a-request-desc">
+<title id="how-orrery-runs-a-request-title">How Orrery runs a request</title>
+<desc id="how-orrery-runs-a-request-desc">A request (an issue, a Kepler task or an ACP prompt) enters Orrery's program workflow: decompose, register, assess-risks, decide (once per open decision), schedule, plan-gate (auto-approved unless the plan is large, has a critical risk or cannot run), dispatch and summarize. dispatch starts one ai-sdlc run per work item: plan (intent.md), design (spec.md), spec-gate, await-deps, build (plan.md, implementation.md), test (test-report.md), review (review.md) and deploy (deploy-report.md). spec-gate waits for a person only when the spec is high risk and approves itself otherwise. Failed tests and requested changes loop back to build only while the build and review budgets last; after that the run ends at exhausted. Agent steps run on a local agent over ACP on stdio, a remote agent over ACP on ssh -T, or, as groundwork that does not work yet, a t3code server through T3 Code threads.</desc>
+<style>.s{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}.m{font-family:'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}text{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}</style>
+<rect x="0.5" y="0.5" width="959" height="687" rx="10" fill="#f2efe9" stroke="#e4dfd5"/>
+<rect x="28" y="20" width="280" height="56" rx="6" fill="#ffffff" stroke="#635c4f" stroke-width="1"/>
+<text x="168" y="44.6" class="s" font-size="15" font-weight="600" fill="#1e1b16" text-anchor="middle">Request</text>
+<text x="168" y="61.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">an issue, a Kepler task or an ACP prompt</text>
+<rect x="16" y="104" width="928" height="428" rx="6" fill="#faf8f4" stroke="#857e6f" stroke-width="1"/>
+<text x="30" y="126" class="s" font-size="13" font-weight="600" fill="#1e1b16">Orrery</text>
+<rect x="28" y="132" width="904" height="152" rx="6" fill="#f2efe9" stroke="#857e6f" stroke-width="1"/>
+<text x="104" y="156" font-size="13" fill="#5a544a"><tspan class="m" font-weight="500">program</tspan><tspan class="s"> workflow · once per request</tspan></text>
+<path d="M138 196 L152.17 196" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M158.57 196 L150.57 199.6 L150.57 192.4 Z" fill="#8b8475"/>
+<path d="M244.57 196 L258.74 196" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M265.14 196 L257.14 199.6 L257.14 192.4 Z" fill="#8b8475"/>
+<path d="M383.14 196 L397.31 196" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M403.71 196 L395.71 199.6 L395.71 192.4 Z" fill="#8b8475"/>
+<path d="M473.71 196 L487.89 196" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M494.29 196 L486.29 199.6 L486.29 192.4 Z" fill="#8b8475"/>
+<path d="M580.29 196 L594.46 196" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M600.86 196 L592.86 199.6 L592.86 192.4 Z" fill="#8b8475"/>
+<path d="M694.86 196 L709.03 196" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M715.43 196 L707.43 199.6 L707.43 192.4 Z" fill="#8b8475"/>
+<path d="M801.43 196 L815.6 196" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M822 196 L814 199.6 L814 192.4 Z" fill="#8b8475"/>
+<path d="M91 76 L91 169.6" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M91 176 L87.4 168 L94.6 168 Z" fill="#8b8475"/>
+<rect x="44" y="176" width="94" height="40" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="91" y="200.42" class="m" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">decompose</text>
+<rect x="158.57" y="176" width="86" height="40" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="201.57" y="200.42" class="m" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">register</text>
+<rect x="265.14" y="176" width="118" height="40" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="324.14" y="200.42" class="m" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">assess-risks</text>
+<rect x="403.71" y="176" width="70" height="40" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="438.71" y="200.42" class="m" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">decide</text>
+<rect x="494.29" y="176" width="86" height="40" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="537.29" y="200.42" class="m" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">schedule</text>
+<rect x="600.86" y="176" width="94" height="40" rx="6" fill="#f8eedb" stroke="#8a5000" stroke-width="1"/>
+<text x="647.86" y="200.42" class="m" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">plan-gate</text>
+<rect x="715.43" y="176" width="86" height="40" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="758.43" y="200.42" class="m" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">dispatch</text>
+<rect x="822" y="176" width="94" height="40" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="869" y="200.42" class="m" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">summarize</text>
+<rect x="399.71" y="172" width="78" height="48" rx="8" fill="none" stroke="#857e6f" stroke-width="1"/>
+<text x="438.71" y="242" class="s" font-size="13" fill="#5a544a" text-anchor="middle">per open decision:</text>
+<text x="438.71" y="260" font-size="13" fill="#5a544a" text-anchor="middle"><tspan class="m">matrix</tspan><tspan class="s"> → </tspan><tspan class="m">resolve</tspan></text>
+<text x="647.86" y="242" class="s" font-size="13" fill="#5a544a" text-anchor="middle">human gate; auto-approved</text>
+<text x="647.86" y="260" class="s" font-size="13" fill="#5a544a" text-anchor="middle">unless large, critical risk</text>
+<text x="647.86" y="278" class="s" font-size="13" fill="#5a544a" text-anchor="middle">or something cannot run</text>
+<rect x="28" y="312" width="904" height="204" rx="6" fill="#f2efe9" stroke="#857e6f" stroke-width="1"/>
+<text x="97" y="336" font-size="13" fill="#5a544a"><tspan class="m" font-weight="500">ai-sdlc</tspan><tspan class="s"> workflow · one run per work item, in schedule order</tspan></text>
+<path d="M106 416 L136.17 416" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M142.57 416 L134.57 419.6 L134.57 412.4 Z" fill="#8b8475"/>
+<path d="M212.57 416 L242.74 416" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M249.14 416 L241.14 419.6 L241.14 412.4 Z" fill="#8b8475"/>
+<path d="M343.14 416 L373.31 416" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M379.71 416 L371.71 419.6 L371.71 412.4 Z" fill="#8b8475"/>
+<path d="M481.71 416 L511.89 416" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M518.29 416 L510.29 419.6 L510.29 412.4 Z" fill="#8b8475"/>
+<path d="M580.29 416 L610.46 416" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M616.86 416 L608.86 419.6 L608.86 412.4 Z" fill="#8b8475"/>
+<path d="M670.86 416 L701.03 416" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M707.43 416 L699.43 419.6 L699.43 412.4 Z" fill="#8b8475"/>
+<path d="M777.43 416 L807.6 416" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M814 416 L806 419.6 L806 412.4 Z" fill="#8b8475"/>
+<path d="M758.43 216 L758.43 290 Q758.43 298 750.43 298 L87 298 Q79 298 79 306 L79 389.6" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M79 396 L75.4 388 L82.6 388 Z" fill="#8b8475"/>
+<rect x="314.68" y="289" width="208.07" height="19" rx="2" fill="#faf8f4"/>
+<text x="418.71" y="301" class="s" font-size="13" fill="#5a544a" text-anchor="middle">one run per ready work item</text>
+<path d="M742.43 396 L742.43 378 Q742.43 370 734.43 370 L557.29 370 Q549.29 370 549.29 378 L549.29 389.6" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-dasharray="1 5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M549.29 396 L545.69 388 L552.89 388 Z" fill="#8b8475"/>
+<path d="M643.86 396 L643.86 374" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-dasharray="1 5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="595.4" y="348" width="96.92" height="19" rx="2" fill="#f2efe9"/>
+<text x="643.86" y="360" class="s" font-size="13" fill="#5a544a" text-anchor="middle">tests failed</text>
+<rect x="683.44" y="348" width="133.97" height="19" rx="2" fill="#f2efe9"/>
+<text x="750.43" y="360" class="s" font-size="13" fill="#5a544a" text-anchor="middle">changes requested</text>
+<rect x="52" y="396" width="54" height="40" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="79" y="420.42" class="m" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">plan</text>
+<rect x="142.57" y="396" width="70" height="40" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="177.57" y="420.42" class="m" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">design</text>
+<rect x="249.14" y="396" width="94" height="40" rx="6" fill="#f8eedb" stroke="#8a5000" stroke-width="1"/>
+<text x="296.14" y="420.42" class="m" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">spec-gate</text>
+<rect x="379.71" y="396" width="102" height="40" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="430.71" y="420.42" class="m" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">await-deps</text>
+<rect x="518.29" y="396" width="62" height="40" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="549.29" y="420.42" class="m" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">build</text>
+<rect x="616.86" y="396" width="54" height="40" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="643.86" y="420.42" class="m" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">test</text>
+<rect x="707.43" y="396" width="70" height="40" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="742.43" y="420.42" class="m" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">review</text>
+<rect x="814" y="396" width="70" height="40" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="849" y="420.42" class="m" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">deploy</text>
+<text x="79" y="456" class="m" font-size="13" fill="#5a544a" text-anchor="middle">intent.md</text>
+<text x="177.57" y="456" class="m" font-size="13" fill="#5a544a" text-anchor="middle">spec.md</text>
+<text x="549.29" y="456" class="m" font-size="13" fill="#5a544a" text-anchor="middle">plan.md</text>
+<text x="549.29" y="474" class="m" font-size="13" fill="#5a544a" text-anchor="middle">implementation.md</text>
+<text x="643.86" y="456" class="m" font-size="13" fill="#5a544a" text-anchor="middle">test-report.md</text>
+<text x="742.43" y="456" class="m" font-size="13" fill="#5a544a" text-anchor="middle">review.md</text>
+<text x="849" y="474" class="m" font-size="13" fill="#5a544a" text-anchor="middle">deploy-report.md</text>
+<text x="296.14" y="456" class="s" font-size="13" fill="#5a544a" text-anchor="middle">human review</text>
+<text x="296.14" y="474" class="s" font-size="13" fill="#5a544a" text-anchor="middle">only if high risk</text>
+<text x="430.71" y="456" class="s" font-size="13" fill="#5a544a" text-anchor="middle">build-phase deps</text>
+<text x="52" y="500" font-size="13" fill="#5a544a"><tspan class="s">Both loops back to build are bounded: once the build or review budget is spent, the run ends at </tspan><tspan class="m">exhausted</tspan><tspan class="s">.</tspan></text>
+<path d="M200 532 L200 601.6" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M200 608 L196.4 600 L203.6 600 Z" fill="#8b8475"/>
+<rect x="206" y="562" width="111.74" height="19" rx="2" fill="#f2efe9"/>
+<text x="210" y="574" class="s" font-size="13" fill="#5a544a">ACP over stdio</text>
+<rect x="88" y="608" width="224" height="48" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="200" y="636.76" class="s" font-size="14" font-weight="500" fill="#1e1b16" text-anchor="middle">local agent</text>
+<path d="M488 532 L488 601.6" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M488 608 L484.4 600 L491.6 600 Z" fill="#8b8475"/>
+<rect x="494" y="562" width="122.27" height="19" rx="2" fill="#f2efe9"/>
+<text x="498" y="574" font-size="13" fill="#5a544a"><tspan class="s">ACP over </tspan><tspan class="m">ssh -T</tspan></text>
+<rect x="376" y="608" width="224" height="48" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="488" y="636.76" class="s" font-size="14" font-weight="500" fill="#1e1b16" text-anchor="middle">remote agent</text>
+<path d="M776 532 L776 601.6" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-dasharray="3 3" stroke-linejoin="round"/>
+<path d="M776 608 L772.4 600 L779.6 600 Z" fill="#8b8475"/>
+<rect x="782" y="562" width="119.15" height="19" rx="2" fill="#f2efe9"/>
+<text x="786" y="574" class="s" font-size="13" fill="#5a544a">T3 Code threads</text>
+<rect x="664" y="608" width="224" height="60" rx="6" fill="#f2efe9" stroke="#857e6f" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="776" y="634.26" class="s" font-size="14" font-weight="500" fill="#1e1b16" text-anchor="middle">t3code server</text>
+<text x="776" y="651.42" class="s" font-size="13" fill="#5a544a" text-anchor="middle">groundwork; does not work yet</text>
+</svg>

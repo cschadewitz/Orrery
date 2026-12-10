@@ -60,21 +60,10 @@ bootstrap a parallel engine to bypass a daemon refusal.
 
 Arrows below mean a prerequisite for acceptance, not a request to close issues first.
 
-```mermaid
-flowchart LR
-  AUTH[328 authority] --> MCP[327 integrated MCP surface]
-  REQ[329 Request admission] --> RETRY[331 durable retries]
-  AUTH --> RETRY
-  REQ --> MCP
-  RETRY --> MCP
-  INPUT[330 typed inputs] --> MCP
-  GEN[332 safe generations] --> MCP
-  GATE[237 live gates] --> MCP
-  CAP[391 positive capability decision] --> OPS[392 operational bridge]
-  CAP --> PROOF[393 actual-Cal ORCA proof]
-  OPS --> PROOF
-  MCP --> PROOF
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../assets/diagrams/private-mcp-dependencies-dark.svg">
+  <img alt="Acceptance dependencies: #327 needs #328, #329, #330, #331, #332 and #237; #331 needs #328 and #329; #392 needs #391; and #393 needs #327, #391 and #392." src="../../assets/diagrams/private-mcp-dependencies-light.svg">
+</picture>
 
 #401 has no implementation hard blocker: unknowns are a valid preparation result.
 #391's isolated fixture does not require #327. #318 target identity is a required

@@ -2,25 +2,10 @@
 
 ## The window
 
-```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│ title bar   Orrery   ◆ 2 waiting           Check for updates    Commands ⌘K    │
-├────────────┬───────────────────────────────────────────┬─────────────────────┤
-│            │ object header                             │                     │
-│  sidebar   │   Request ▸ Work item ▸ Run ▸ Step         │   docked panel      │
-│  228px     ├───────────────────────────────────────────┤   420px             │
-│            │                                           │   (artifacts)       │
-│  Attention │              primary pane                 │                     │
-│  Runs      │                                           │                     │
-│  Plan      │                                           │                     │
-│  Workflows │                                           │                     │
-│  Agents    │                                           │                     │
-│  Settings  │                                           │                     │
-│            │                                           │                     │
-├────────────┴───────────────────────────────────────────┴─────────────────────┤
-│ status bar   ● connected · Connect to a daemon…            orrery-daemon 0.9.4 │
-└──────────────────────────────────────────────────────────────────────────────┘
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagrams/app-window-dark.svg">
+  <img alt="The app window: a title bar across the top, a 228px sidebar, the primary pane under its object header, a 420px docked panel for artifacts, and a status bar across the bottom." src="../assets/diagrams/app-window-light.svg">
+</picture>
 
 A custom title bar with `-webkit-app-region: drag`, no OS chrome relied upon, inset for the
 macOS traffic lights and for the Windows caption buttons by platform-detected padding only —

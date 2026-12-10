@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="316" viewBox="0 0 960 316" role="img" aria-labelledby="the-shipped-program-workflow-title the-shipped-program-workflow-desc">
+<title id="the-shipped-program-workflow-title">The shipped program workflow</title>
+<desc id="the-shipped-program-workflow-desc">decompose, then register, then assess-risks, then decide, which loops over each open decision running matrix then resolve; then schedule, then plan-gate. If the plan is approved, dispatch runs it and summarize writes the summary; if it is rejected, the run ends as rejected.</desc>
+<style>.s{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}.m{font-family:'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}text{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}</style>
+<rect x="0.5" y="0.5" width="959" height="315" rx="10" fill="#131210" stroke="#272420"/>
+<path d="M124 76 L157.6 76" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M164 76 L156 79.6 L156 72.4 Z" fill="#797265"/>
+<path d="M256 76 L289.6 76" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M296 76 L288 79.6 L288 72.4 Z" fill="#797265"/>
+<path d="M420 76 L453.6 76" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M460 76 L452 79.6 L452 72.4 Z" fill="#797265"/>
+<rect x="460" y="20" width="476" height="112" rx="6" fill="#1a1815" stroke="#9c9588" stroke-width="1"/>
+<text x="474" y="42" font-size="13" fill="#a9a296"><tspan class="m" font-weight="600" fill="#f2efe9">decide</tspan><tspan class="s"> · once per open decision</tspan></text>
+<path d="M560 76 L821.6 76" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M828 76 L820 79.6 L820 72.4 Z" fill="#797265"/>
+<path d="M870 96 L870 103 Q870 110 863 110 L525.8 110 Q522 110 522 106.2 L522 102.4" fill="none" stroke="#797265" stroke-width="1.5" stroke-dasharray="1 5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M522 96 L525.6 104 L518.4 104 Z" fill="#797265"/>
+<rect x="645.84" y="101" width="104.33" height="19" rx="2" fill="#1a1815"/>
+<text x="698" y="113" class="s" font-size="13" fill="#a9a296" text-anchor="middle">next decision</text>
+<rect x="484" y="56" width="76" height="40" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
+<text x="522" y="80.42" class="m" font-size="13" font-weight="500" fill="#f2efe9" text-anchor="middle">matrix</text>
+<rect x="828" y="56" width="84" height="40" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
+<text x="870" y="80.42" class="m" font-size="13" font-weight="500" fill="#f2efe9" text-anchor="middle">resolve</text>
+<path d="M698 132 L698 152 Q698 160 690 160 L78 160 Q70 160 70 168 L70 189.6" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M70 196 L66.4 188 L73.6 188 Z" fill="#797265"/>
+<path d="M116 216 L229.6 216" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M236 216 L228 219.6 L228 212.4 Z" fill="#797265"/>
+<path d="M336 216 L401.6 216" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M408 216 L400 219.6 L400 212.4 Z" fill="#797265"/>
+<rect x="342.07" y="196" width="59.87" height="19" rx="2" fill="#131210"/>
+<text x="372" y="208" class="s" font-size="13" fill="#a9a296" text-anchor="middle">approve</text>
+<path d="M500 216 L565.6 216" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M572 216 L564 219.6 L564 212.4 Z" fill="#797265"/>
+<path d="M286 236 L286 261.6" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M286 268 L282.4 260 L289.6 260 Z" fill="#797265"/>
+<rect x="290" y="238" width="52.46" height="19" rx="2" fill="#131210"/>
+<text x="294" y="250" class="s" font-size="13" fill="#a9a296">reject</text>
+<rect x="24" y="56" width="100" height="40" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
+<text x="74" y="80.42" class="m" font-size="13" font-weight="500" fill="#f2efe9" text-anchor="middle">decompose</text>
+<rect x="164" y="56" width="92" height="40" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
+<text x="210" y="80.42" class="m" font-size="13" font-weight="500" fill="#f2efe9" text-anchor="middle">register</text>
+<rect x="296" y="56" width="124" height="40" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
+<text x="358" y="80.42" class="m" font-size="13" font-weight="500" fill="#f2efe9" text-anchor="middle">assess-risks</text>
+<rect x="24" y="196" width="92" height="40" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
+<text x="70" y="220.42" class="m" font-size="13" font-weight="500" fill="#f2efe9" text-anchor="middle">schedule</text>
+<rect x="236" y="196" width="100" height="40" rx="6" fill="#33260f" stroke="#f0b757" stroke-width="1"/>
+<text x="286" y="220.42" class="m" font-size="13" font-weight="500" fill="#f2efe9" text-anchor="middle">plan-gate</text>
+<rect x="408" y="196" width="92" height="40" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
+<text x="454" y="220.42" class="m" font-size="13" font-weight="500" fill="#f2efe9" text-anchor="middle">dispatch</text>
+<rect x="572" y="196" width="100" height="40" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
+<text x="622" y="220.42" class="m" font-size="13" font-weight="500" fill="#f2efe9" text-anchor="middle">summarize</text>
+<rect x="234" y="268" width="104" height="32" rx="6" fill="#131210" stroke="#7d7669" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="286" y="288.42" class="m" font-size="13" fill="#f2efe9" text-anchor="middle">rejected</text>
+<path d="M672 216 L713.6 216" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M720 216 L712 219.6 L712 212.4 Z" fill="#797265"/>
+<rect x="720" y="200" width="72" height="32" rx="6" fill="#131210" stroke="#7d7669" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="756" y="220.42" class="m" font-size="13" fill="#f2efe9" text-anchor="middle">done</text>
+<text x="454" y="258" class="s" font-size="13" fill="#a9a296" text-anchor="middle">one ai-sdlc run</text>
+<text x="454" y="276" class="s" font-size="13" fill="#a9a296" text-anchor="middle">per work item</text>
+<text x="220" y="258" class="s" font-size="13" fill="#a9a296" text-anchor="end">auto-approves unless large,</text>
+<text x="220" y="276" class="s" font-size="13" fill="#a9a296" text-anchor="end">critical risk or unrunnable</text>
+</svg>
