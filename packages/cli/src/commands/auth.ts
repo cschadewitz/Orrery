@@ -16,6 +16,7 @@ import {
   type DisclosureGrant,
   DisclosureGrantSchema,
   ownerPresetPermissions,
+  PEER_PERMISSIONS,
   PermissionSchema,
 } from "@orrery/daemon";
 import { isAbsoluteCommand, mcpServerDefinitionDigest, secretHostBinding, secretSourceBinding } from "@orrery/agents";
@@ -291,6 +292,12 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
       const exact = only?.map((name) => {
         const parsed = PermissionSchema.safeParse(name);
         if (!parsed.success) throw new OrreryError("CONFIG_INVALID", `--permission ${name} is not a permission`);
+        // The same dark-launch rule as `--peers`, whichever spelling asks for the grant.
+        if (PEER_PERMISSIONS.includes(parsed.data) && !featureEnabled(PEER_COLLABORATION_FLAG))
+          throw new OrreryError(
+            "CONFIG_INVALID",
+            `--permission ${name} is incubating and off in this build (flag peer-collaboration)`,
+          );
         return parsed.data;
       });
       if (exact && preset === "owner")

@@ -156,7 +156,7 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
 | `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.digest`, `memory.changed` (#1395, #1397, #1403; incubating flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
 | `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` (#1395, #1397, #1403, #1404; incubating). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
-| `peers.use`          | The principal's runs may collaborate as peers: their agent steps may join the collaboration groups a workflow names and exchange messages (#373; incubating flag `peer-collaboration`). Asked of the run owner's current credential at every registration and participant operation, so revoking it stops delivery: the next operation is refused and the participant is closed as `revoked`, its queued deliveries undeliverable. A refusal is audited as `peer.use`; admitted, refused and cancelled messages and revoked participants as `peer.mailbox`, with ids and codes only, never a body. Not workspace-wide: a restricted principal's own runs may hold it. Given with the owner preset only while the flag is on, or by `orrery auth issue --peers`, and stored in the record's separate `peerPermissions` so a release from before it reads the file and grants none. `peers.participate` (a principal itself as a participant) is reserved and not grantable. |
+| `peers.use`          | The principal's runs may collaborate as peers: their agent steps may join the collaboration groups a workflow names and exchange messages (#373; incubating flag `peer-collaboration`). Asked of the run owner's current credential at every registration and participant operation, so revoking it stops delivery: the next operation is refused and the participant is closed as `revoked`, its queued deliveries undeliverable. A refusal is audited as `peer.use`; admitted, refused and cancelled messages and revoked participants as `peer.mailbox`, with ids and codes only, never a body. Not workspace-wide: a restricted principal's own runs may hold it. Issued only while the flag is on: by the owner preset, by `orrery auth issue --peers` or `--permission peers.use`, or by any other `CredentialStore.issue`; each of them is refused with the flag off. A stored grant counts only while the flag is on; rotation copies it verbatim without making it live. Kept in the record's separate `peerPermissions`, so a release from before it reads the file and grants none. `peers.participate` (a principal itself as a participant) is reserved and not grantable. |
 
 `config.read` authorizes legacy unredacted editor bytes. Every `config.set` form,
 including empty patch/structured edits and `validateOnly`, returns those bytes and
@@ -512,6 +512,12 @@ still holds none:
   and removes it from its environment.
 - It grants nothing by itself. Each peer tool call still checks the run owner's live
   `peers.use`, the participant's grant and its generation, exactly as on every other route.
+- It is checked for the whole of a call, not only at its start. A call runs under a fence that
+  aborts when the token is revoked (so a pending `inbox_wait` stops), and its answer, result or
+  error, is released only if the token is still live for the same subject and generation when
+  the call returns. Otherwise the caller gets the same `401 AUTH_INVALID` and nothing of the
+  outcome (audit reason `revoked-in-flight`). A peer call's answer also goes only to the turn
+  that was live when it arrived: if the step's turn changed meanwhile, the answer is refused.
 
 ### WebSocket `/socket`
 

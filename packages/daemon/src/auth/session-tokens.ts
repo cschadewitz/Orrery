@@ -15,6 +15,9 @@
  *   restart ends every token, as it ends the sessions that held them.
  * - Grants nothing by itself: every call still runs every check its toolset makes (for peers, the
  *   run owner's live `peers.use`, the participant's grant and generation).
+ * - Holds for the whole of a call, not only its start: a call in flight runs under a `fence` whose
+ *   signal aborts when the token is revoked, and its answer is released only if `isLive` still
+ *   holds for the same claims when it is ready.
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { newId } from "@orrery/core";
@@ -74,6 +77,8 @@ export const sessionTokenInvalid = (): ProtocolFault => new ProtocolFault("AUTH_
 
 export class SessionTokenStore {
   private readonly tokens = new Map<string, Held>();
+  /** The calls in flight on each token, aborted when it is revoked. */
+  private readonly fences = new Map<string, Set<AbortController>>();
   private readonly now: () => number;
   /** How long a token lives from its issue or last renewal. */
   readonly ttlMs: number;
@@ -150,6 +155,49 @@ export class SessionTokenStore {
     return this.verify(presented, held.claims.toolset);
   }
 
+  /**
+   * Whether the token `claims` came from is still live for the same subject, generation and
+   * toolset: checked again before a call's answer is released, since a call can outlive the token.
+   */
+  isLive(claims: SessionTokenClaims): boolean {
+    const held = this.tokens.get(claims.tokenId);
+    if (!held) return false;
+    if (Date.parse(held.claims.expiresAt) <= this.now()) {
+      this.drop(claims.tokenId, "expired");
+      return false;
+    }
+    const a = held.claims.subject;
+    const b = claims.subject;
+    return (
+      held.claims.toolset === claims.toolset && a.kind === b.kind && a.id === b.id && a.generation === b.generation
+    );
+  }
+
+  /**
+   * A fence for one call in flight on a token: its signal aborts when the token is revoked (its
+   * subject moved on or ended, or it was revoked by id), so a long call such as a wait stops
+   * rather than going on for a session whose authority ended. Already aborted for a token that is
+   * gone. `release` when the call ends.
+   */
+  fence(tokenId: string): { readonly signal: AbortSignal; release(): void } {
+    const controller = new AbortController();
+    if (!this.tokens.has(tokenId)) {
+      controller.abort(sessionTokenInvalid());
+      return { signal: controller.signal, release: () => undefined };
+    }
+    let calls = this.fences.get(tokenId);
+    if (!calls) this.fences.set(tokenId, (calls = new Set()));
+    calls.add(controller);
+    return {
+      signal: controller.signal,
+      release: () => {
+        const set = this.fences.get(tokenId);
+        set?.delete(controller);
+        if (set?.size === 0) this.fences.delete(tokenId);
+      },
+    };
+  }
+
   /** Extend a live token's life by one TTL from now. Returns the new claims, or undefined when it is gone. */
   renew(tokenId: string): SessionTokenClaims | undefined {
     const held = this.tokens.get(tokenId);
@@ -205,6 +253,9 @@ export class SessionTokenStore {
     const held = this.tokens.get(tokenId);
     if (!held) return;
     this.tokens.delete(tokenId);
+    const calls = this.fences.get(tokenId);
+    this.fences.delete(tokenId);
+    for (const controller of calls ?? []) controller.abort(sessionTokenInvalid());
     this.onRevoke?.(held.claims, reason);
   }
 }

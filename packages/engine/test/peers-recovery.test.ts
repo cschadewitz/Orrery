@@ -275,6 +275,93 @@ describe("restart recovery and the sweeper", () => {
     );
     await sweeper.stop();
   });
+
+  it("backs off a scope whose sweep keeps failing, reports it sparingly, and still sweeps the others", async () => {
+    const inner = new InMemoryMailboxJournal();
+    const otherScope: PeerScope = { kind: "run", scopeId: peerRunScopeId("run_OTHER"), rootRunId: "run_OTHER" };
+    let broken = false;
+    const fail = (scopeId: string) => {
+      if (broken && scopeId === scope.scopeId) throw new Error("journal unreadable");
+    };
+    // One store, two scopes: reads and writes of the first fail while `broken`.
+    const journal: MailboxJournal = {
+      durable: inner.durable,
+      append: async (scopeId, decide, options) => (fail(scopeId), inner.append(scopeId, decide, options)),
+      read: async (scopeId) => (fail(scopeId), inner.read(scopeId)),
+      state: async (scopeId) => (fail(scopeId), inner.state(scopeId)),
+      list: () => inner.list(),
+    };
+    const h = harness(journal, { limits: { claimTtlMs: 1_000 } });
+    const a = await h.join("api");
+    const b = await h.join("web");
+    await h.service.send(a, { to: [b.participantId], body: "x", idempotencyKey: "k" });
+    await h.service.claim(b, { via: "tools" });
+    const other = (name: string) =>
+      registration(name, {
+        scope: otherScope,
+        binding: { kind: "step", runId: "run_OTHER", delegationId: `step_${name}`, nodeId: name },
+      });
+    const oa = await h.service.register(other("api"));
+    const ob = await h.service.register(other("web"));
+    const ca = { scopeId: otherScope.scopeId, participantId: oa.participantId, generation: oa.generation };
+    const cb = { scopeId: otherScope.scopeId, participantId: ob.participantId, generation: ob.generation };
+    await h.service.send(ca, { to: [cb.participantId], body: "y", idempotencyKey: "k" });
+    await h.service.claim(cb, { via: "tools" });
+
+    const errors: { scopeId: string | undefined; attempts: number | undefined }[] = [];
+    const sweeper = new PeerSweeper({
+      service: h.service,
+      journal,
+      clock: h.clock,
+      retryBaseMs: 1_000,
+      retryMaxMs: 8_000,
+      onError: (_error, scopeId, attempts) => errors.push({ scopeId, attempts }),
+    });
+    await sweeper.recover();
+    broken = true;
+    h.advance(1_000);
+    // Both claims lapse now; the first scope's sweep fails, the other's goes through.
+    expect(await sweeper.tick()).toBe(1);
+    expect(sweeper.failures(scope.scopeId)).toBe(1);
+    expect(sweeper.failures(otherScope.scopeId)).toBe(0);
+    expect((await inner.state(otherScope.scopeId)).messages).toSatisfy((messages: object) =>
+      Object.values(messages).every(
+        (m: { deliveries: Record<string, { state: string }> }) => m.deliveries[cb.participantId]!.state === "pending",
+      ),
+    );
+    // Not due again until its backoff ends: no tight loop.
+    for (let i = 0; i < 5; i++) expect(await sweeper.tick()).toBe(0);
+    expect(sweeper.failures(scope.scopeId)).toBe(1);
+
+    // Keep failing for a while: retries back off 1s, 2s, 4s, then hold at 8s; errors on 1, 2, 4, 8, 16.
+    let ticks = 0;
+    for (let elapsed = 0; elapsed < 120_000; elapsed += 500) {
+      h.advance(500);
+      await sweeper.tick();
+      ticks++;
+    }
+    const failures = sweeper.failures(scope.scopeId);
+    expect(failures).toBeGreaterThan(10);
+    expect(failures).toBeLessThan(ticks / 4);
+    expect(errors.every((e) => e.scopeId === scope.scopeId)).toBe(true);
+    expect(errors.map((e) => e.attempts)).toEqual([1, 2, 4, 8, 16].filter((n) => n <= failures));
+
+    // The journal heals: the next retry sweeps the lapsed claim and the retry state clears.
+    broken = false;
+    h.advance(8_000);
+    expect(await sweeper.tick()).toBe(1);
+    expect(sweeper.failures(scope.scopeId)).toBe(0);
+    expect(Object.values((await inner.state(scope.scopeId)).messages)[0]!.deliveries[b.participantId]).toMatchObject({
+      state: "pending",
+      redelivery: true,
+    });
+    // A later failure starts again from the first backoff and is reported again.
+    errors.length = 0;
+    broken = true;
+    await sweeper.recover();
+    expect(sweeper.failures(scope.scopeId)).toBe(1);
+    expect(errors).toEqual([{ scopeId: scope.scopeId, attempts: 1 }]);
+  });
 });
 
 describe("contention", () => {

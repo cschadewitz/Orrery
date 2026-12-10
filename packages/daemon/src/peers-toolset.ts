@@ -6,6 +6,10 @@
  * call runs the same `PeerToolHandlers` as every other route (workstream B's, over the one
  * `PeerService`), so the participant's grant, generation and the run owner's live `peers.use`
  * are checked at the call exactly as on the relay. The token adds no authority of its own.
+ *
+ * A call is tied to what it started with: the token's participant and generation, and the turn
+ * live when it arrived. The handlers get the token fence's signal (a revoked token aborts a wait),
+ * and an answer is withheld when the step's turn changed while the call ran.
  */
 import {
   PEER_TOOL_REFUSALS,
@@ -121,7 +125,11 @@ export function peersToolset(options: PeersToolsetOptions): SessionToolset {
         turnId: options.turnId(binding),
         signal,
       };
+      if (signal.aborted) return { text: PEER_TOOL_REFUSALS.tokenInvalid, isError: true };
       const outcome = await callHandler(options.handlers, params.tool, parsed.data, context);
+      // Checked against the turn captured at the start: an answer goes only to the turn that asked.
+      // A send that went through stays deduplicated under its idempotency key if it is retried.
+      if (options.turnId(binding) !== context.turnId) return { text: PEER_TOOL_REFUSALS.noTurn, isError: true };
       return outcome.refused ? { text: outcome.text, isError: true } : { text: text(outcome.value), isError: false };
     },
   };

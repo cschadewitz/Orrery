@@ -25,6 +25,8 @@
  */
 import {
   claimablePeerDeliveries,
+  duePeerSweep,
+  heldPeerIdempotencyKey,
   livePeerDeliveries,
   newId,
   OrreryError,
@@ -38,6 +40,7 @@ import {
   peerContentHash,
   peerMessageInvolves,
   peerParticipantId,
+  peerRunScopeId,
   resolvePeerLimits,
   sharedPeerGroups,
   type PeerAckResult,
@@ -128,7 +131,9 @@ export interface JournalPeerServiceOptions {
   readonly provenance?: (participant: PeerParticipant) => Omit<PeerProvenance, "group">;
   /**
    * Whether `viewer`'s run may read an artifact reference (the ancestry rule). Asked at admission
-   * for the sender and at every hand-over for the recipient. Absent: every reference is readable.
+   * for the sender and at every hand-over for the recipient. Fails closed: absent, no reference is
+   * readable, so a message that names one is refused (`PEER_NOT_FOUND`) and a stored one is handed
+   * over without it. Plain messages are unaffected.
    */
   readonly artifactVisible?: (ref: PeerArtifactRef, viewer: PeerParticipant) => Promise<boolean> | boolean;
   /** Backoff per attempt before a released claim's deliveries may be claimed again. Default 1 s. */
@@ -184,6 +189,9 @@ export class JournalPeerService implements PeerService {
     if (!PEER_SUPPORTED_DELIVERY_MODES.includes(input.deliveryMode))
       refuse("PEER_UNSUPPORTED", `delivery mode "${input.deliveryMode}" is reserved`);
     const { scopeId, rootRunId } = input.scope;
+    // The scope id is the one its root run derives, never the caller's word.
+    if (scopeId !== peerRunScopeId(rootRunId))
+      refuse("PEER_INVALID", "the scope id is not the one its root run derives", { scopeId });
     const binding = input.binding;
     await this.authorize({
       operation: "register",
@@ -202,16 +210,26 @@ export class JournalPeerService implements PeerService {
     // The scope's first event, once.
     await this.options.journal.append(
       scopeId,
-      (state) => (state.scope ? undefined : { type: "scope.opened", at: this.iso(), version: 1, scope: input.scope }),
+      (state) => {
+        if (!state.scope) return { type: "scope.opened", at: this.at(state), version: 1, scope: input.scope };
+        if (canonical(state.scope) !== canonical(input.scope))
+          refuse("PEER_INVALID", "the scope does not match the one this scope id was opened with", { scopeId });
+        return undefined;
+      },
       { guard },
     );
     let registered: PeerParticipant | undefined;
     const { event, state } = await this.options.journal.append(
       scopeId,
       (state) => {
-        const existing = state.participants[participantId];
+        const existing = Object.hasOwn(state.participants, participantId)
+          ? state.participants[participantId]
+          : undefined;
         if (existing?.state === "closed") refuse("PEER_CLOSED", "the participant is closed and does not reopen");
         if (existing) {
+          // The same registration again returns it; one naming other attributes changes nothing.
+          if (!sameRegistration(existing, input))
+            refuse("PEER_INVALID", "the participant is registered with different attributes", { participantId });
           registered = existing;
           return undefined;
         }
@@ -243,9 +261,9 @@ export class JournalPeerService implements PeerService {
           inboxTurns: input.inboxTurns,
           ...(input.bridged ? { bridged: input.bridged } : {}),
           state: "registered",
-          registeredAt: this.iso(),
+          registeredAt: this.at(state),
         });
-        return { type: "participant.registered", at: this.iso(), participant: registered };
+        return { type: "participant.registered", at: this.at(state), participant: registered };
       },
       { guard },
     );
@@ -266,7 +284,7 @@ export class JournalPeerService implements PeerService {
         next = { ...now, generation: now.generation + 1, attempt: input.attempt, deliveryMode: input.deliveryMode };
         return {
           type: "participant.generation",
-          at: this.iso(),
+          at: this.at(state),
           participantId: input.participantId,
           generation: now.generation + 1,
           attempt: input.attempt,
@@ -292,7 +310,12 @@ export class JournalPeerService implements PeerService {
       (state) => {
         const now = state.participants[input.participantId] ?? notFound();
         if (now.state === "closed") return undefined;
-        return { type: "participant.closed", at: this.iso(), participantId: input.participantId, reason: input.reason };
+        return {
+          type: "participant.closed",
+          at: this.at(state),
+          participantId: input.participantId,
+          reason: input.reason,
+        };
       },
       current,
       { wakeAll: true },
@@ -391,10 +414,14 @@ export class JournalPeerService implements PeerService {
       caller.scopeId,
       (state) => {
         const current = this.check(state, caller);
-        const held = state.idempotency[current.participantId]?.[input.idempotencyKey];
+        const at = this.at(state);
+        const held = heldPeerIdempotencyKey(state, current.participantId, input.idempotencyKey, Date.parse(at));
         if (held) {
           if (held.contentHash !== contentHash)
-            refuse("PEER_IDEMPOTENCY_CONFLICT", "the idempotency key was used for different content");
+            refuse("PEER_IDEMPOTENCY_CONFLICT", "the idempotency key was used for different content", {
+              messageId: held.messageId,
+              sameContent: false,
+            });
           const original = state.messages[held.messageId]!.envelope;
           result = {
             messageId: original.messageId,
@@ -421,7 +448,7 @@ export class JournalPeerService implements PeerService {
           const referenced = state.messages[reference];
           if (!referenced || !peerMessageInvolves(referenced, current.participantId)) notFound();
         }
-        const now = this.clock();
+        const now = Date.parse(at);
         const messageId = newId("msg", now);
         const envelope = {
           v: 1 as const,
@@ -434,7 +461,7 @@ export class JournalPeerService implements PeerService {
           kind: content.kind,
           priority: content.priority,
           intent: content.intent,
-          createdAt: new Date(now).toISOString(),
+          createdAt: at,
           expiresAt: new Date(now + limits.ttlMs).toISOString(),
           body,
           artifactRefs,
@@ -445,9 +472,14 @@ export class JournalPeerService implements PeerService {
         result = { messageId, replayed: false, recipients: recipients.length, expiresAt: envelope.expiresAt };
         return {
           type: "message.admitted",
-          at: envelope.createdAt,
+          at,
           envelope,
-          deliveries: recipients.map((recipient) => ({ recipient, seq: state.nextRecipientSeq[recipient] ?? 0 })),
+          deliveries: recipients.map((recipient) => ({
+            recipient,
+            seq: Object.hasOwn(state.nextRecipientSeq, recipient) ? state.nextRecipientSeq[recipient]! : 0,
+          })),
+          // Journal data: how long this key is held, so a replay holds it exactly as this writer did.
+          idempotencyRetentionMs: limits.idempotencyRetentionMs,
         };
       },
       sender,
@@ -465,7 +497,11 @@ export class JournalPeerService implements PeerService {
       refuse("PEER_FORBIDDEN", "this participant does not receive messages");
     if (options.via === "tools" && participant.deliveryMode !== "tools")
       refuse("PEER_UNSUPPORTED", "this participant has no tools");
+    // In-turn steering (#1854) is only for a participant whose node opted in.
+    if (options.via === "steer" && !participant.steer)
+      refuse("PEER_FORBIDDEN", "this participant does not accept steering");
     const limits = this.limitsOf(participant);
+    const attempts = { maxDeliveryAttempts: limits.maxDeliveryAttempts };
     await this.sweep(caller.scopeId);
     const maxMessages = Math.min(options.maxMessages ?? limits.maxBatchMessages, limits.maxBatchMessages);
     const maxBytes = Math.min(options.maxBytes ?? limits.maxBatchBytes, limits.maxBatchBytes);
@@ -474,16 +510,11 @@ export class JournalPeerService implements PeerService {
       const { event } = await this.append(
         caller.scopeId,
         (state) => {
-          const spent = claimablePeerDeliveries(state, participant.participantId, this.clock()).find(
-            ({ delivery }) => delivery.attempts >= limits.maxDeliveryAttempts,
+          const spent = duePeerSweep(state, this.clock(), attempts).failed.find(
+            ({ recipient }) => recipient === participant.participantId,
           );
           return spent
-            ? {
-                type: "message.failed",
-                at: this.iso(),
-                messageId: spent.message.envelope.messageId,
-                recipient: participant.participantId,
-              }
+            ? { type: "message.failed", at: this.at(state), messageId: spent.messageId, recipient: spent.recipient }
             : undefined;
         },
         participant,
@@ -498,9 +529,15 @@ export class JournalPeerService implements PeerService {
       caller.scopeId,
       (state) => {
         const current = this.check(state, caller);
+        if (options.via === "steer" && !current.steer)
+          refuse("PEER_FORBIDDEN", "this participant does not accept steering");
+        const at = this.at(state);
         picked = [];
         let bytes = 0;
-        for (const { message } of claimablePeerDeliveries(state, current.participantId, this.clock())) {
+        for (const { message } of claimablePeerDeliveries(state, current.participantId, Date.parse(at), attempts)) {
+          // A steer claim takes only messages sent as steer requests; an inbox message is never
+          // reserved for a running turn. Checkpoint and tool claims take both.
+          if (options.via === "steer" && message.envelope.intent !== "steer") continue;
           if (picked.length >= maxMessages) break;
           const size = peerBodyBytes(message.envelope.body);
           if (picked.length > 0 && bytes + size > maxBytes) break;
@@ -510,19 +547,21 @@ export class JournalPeerService implements PeerService {
         if (picked.length === 0) return undefined;
         return {
           type: "message.claimed",
-          at: this.iso(),
+          at,
           recipient: current.participantId,
           generation: current.generation,
           claimId,
           via: options.via,
           messageIds: picked.map((m) => m.envelope.messageId),
-          deadline: new Date(this.clock() + limits.claimTtlMs).toISOString(),
+          deadline: new Date(Date.parse(at) + limits.claimTtlMs).toISOString(),
         };
       },
       participant,
       { limits },
     );
-    const remaining = claimablePeerDeliveries(state, participant.participantId, this.clock()).length;
+    const remaining = claimablePeerDeliveries(state, participant.participantId, this.clock(), attempts).filter(
+      ({ message }) => options.via !== "steer" || message.envelope.intent === "steer",
+    ).length;
     if (!event) return { messages: [], remaining };
     const handed = await Promise.all(
       picked.map((message) => this.hand(state, state.messages[message.envelope.messageId]!, participant)),
@@ -540,7 +579,7 @@ export class JournalPeerService implements PeerService {
         if (held.length === 0) refuse("PEER_STALE", "the claim is unknown, lapsed or of another generation");
         return {
           type: "message.received",
-          at: this.iso(),
+          at: this.at(state),
           recipient: current.participantId,
           generation: current.generation,
           claimId,
@@ -563,10 +602,10 @@ export class JournalPeerService implements PeerService {
         const attempts = Math.max(...held.map((id) => state.messages[id]!.deliveries[current.participantId]!.attempts));
         return {
           type: "message.claim-lapsed",
-          at: this.iso(),
+          at: this.at(state),
           recipient: current.participantId,
           claimId,
-          notBefore: new Date(this.clock() + backoff * Math.max(attempts, 1)).toISOString(),
+          notBefore: new Date(Date.parse(this.at(state)) + backoff * Math.max(attempts, 1)).toISOString(),
           mayHaveReached: options.mayHaveReached,
         };
       },
@@ -596,7 +635,7 @@ export class JournalPeerService implements PeerService {
           ? undefined
           : {
               type: "message.acknowledged",
-              at: this.iso(),
+              at: this.at(state),
               recipient: current.participantId,
               generation: current.generation,
               messageIds: fresh,
@@ -614,7 +653,9 @@ export class JournalPeerService implements PeerService {
     const ready = async (): Promise<PeerWaitOutcome | undefined> => {
       const state = await this.options.journal.state(caller.scopeId);
       this.check(state, caller);
-      const pending = claimablePeerDeliveries(state, caller.participantId, this.clock()).length;
+      const pending = claimablePeerDeliveries(state, caller.participantId, this.clock(), {
+        maxDeliveryAttempts: limits.maxDeliveryAttempts,
+      }).length;
       return pending > 0 ? { outcome: "ready", pending } : undefined;
     };
     const now = await ready();
@@ -716,7 +757,7 @@ export class JournalPeerService implements PeerService {
           });
         return {
           type: "message.cancelled",
-          at: this.iso(),
+          at: this.at(state),
           messageId,
           by: actor.kind,
           ...(actor.kind === "operator" ? { principalId: actor.principalId } : {}),
@@ -780,8 +821,8 @@ export class JournalPeerService implements PeerService {
   }
 
   private dueEvent(state: PeerScopeState): PeerEventDraft | undefined {
-    const now = this.clock();
-    const at = new Date(now).toISOString();
+    const at = this.at(state);
+    const now = Date.parse(at);
     for (const message of Object.values(state.messages)) {
       const live = Object.values(message.deliveries).filter((d) => PEER_LIVE_DELIVERY_STATES.includes(d.state));
       if (live.length === 0) continue;
@@ -808,8 +849,15 @@ export class JournalPeerService implements PeerService {
 
   // ---------------------------------------------------------------- internals
 
-  private iso(): string {
-    return new Date(this.clock()).toISOString();
+  /**
+   * The time for an event decided against `state`: now, or the journal's last event time if the
+   * clock stepped back since. Journal time never goes backwards (the reducer refuses it), so a
+   * wall-clock step back delays time-based decisions rather than wedging the scope.
+   */
+  private at(state: PeerScopeState): string {
+    const now = this.clock();
+    const last = state.lastAt === undefined ? Number.NEGATIVE_INFINITY : Date.parse(state.lastAt);
+    return new Date(Math.max(now, last)).toISOString();
   }
 
   private limitsOf(participant: PeerParticipant): PeerLimits {
@@ -826,7 +874,8 @@ export class JournalPeerService implements PeerService {
   }
 
   private async visible(ref: PeerArtifactRef, viewer: PeerParticipant): Promise<boolean> {
-    return this.options.artifactVisible ? this.options.artifactVisible(ref, viewer) : true;
+    // Fail closed: with no verifier wired, nothing proves a reference readable, so none is.
+    return this.options.artifactVisible ? (await this.options.artifactVisible(ref, viewer)) === true : false;
   }
 
   private async authorize(check: PeerAuthorityCheck): Promise<void> {
@@ -898,7 +947,7 @@ export class JournalPeerService implements PeerService {
         if (!now || now.state === "closed") return undefined;
         return {
           type: "participant.closed",
-          at: this.iso(),
+          at: this.at(state),
           participantId: participant.participantId,
           reason: "revoked",
         };
@@ -1002,6 +1051,35 @@ function limitReached(limit: string): never {
 }
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** JSON with object keys sorted, so two spellings of one record compare equal. */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, inner: unknown) =>
+    inner && typeof inner === "object" && !Array.isArray(inner)
+      ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => compare(a, b)))
+      : inner,
+  );
+}
+
+/**
+ * A repeated registration must name what the first did (PeerService.register): groups, binding,
+ * role, label, owner, actions, steering, inbox turns and bridge origin. A new attempt or delivery
+ * mode is `advanceGeneration`'s, not a mismatch.
+ */
+function sameRegistration(existing: PeerParticipant, input: PeerRegistration): boolean {
+  const attributes = (p: PeerParticipant | PeerRegistration) => [
+    p.groups,
+    p.binding,
+    p.role ?? null,
+    p.label,
+    p.ownerPrincipalId,
+    p.can,
+    p.steer,
+    p.inboxTurns,
+    p.bridged ?? null,
+  ];
+  return canonical(attributes(existing)) === canonical(attributes(input));
+}
 
 function withoutBody(message: PeerMessageRecord): PeerMessageRecord {
   const copy = structuredClone(message);

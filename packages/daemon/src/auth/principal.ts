@@ -67,8 +67,9 @@ export const PERMISSIONS = [
   "memory.write",
   /**
    * The principal's runs may collaborate as peers (#373, incubating flag `peer-collaboration`):
-   * their agent steps may join collaboration groups and exchange messages. Asked again at every
-   * registration, admission, claim, acknowledgment, cancel and dereference.
+   * their agent steps may join collaboration groups and exchange messages. Issued only while the
+   * flag is on, and counted only while it is on (`grantedPermissions`). Stored here; the peer
+   * service is what asks for it at each operation.
    */
   "peers.use",
 ] as const;

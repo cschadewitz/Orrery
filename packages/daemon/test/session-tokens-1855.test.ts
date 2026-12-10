@@ -5,6 +5,7 @@
  * and participants only.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SessionToolCallResult } from "@orrery/protocol";
 import type { PeerToolBinding, PeerToolCallContext, PeerToolHandlers } from "@orrery/agents";
 import { peerRunScopeId } from "@orrery/core";
 import { JournalPeerService, LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
@@ -28,8 +29,10 @@ import {
   peerShimLauncher,
   peerTokenLifecycle,
   peersToolset,
+  sessionRpc,
   startDaemon,
   type DaemonHandle,
+  type SessionToolset,
 } from "../src/index.js";
 
 const binding: PeerToolBinding = {
@@ -354,5 +357,133 @@ describe("peerShimLauncher", () => {
     expect(seen[0]).toMatchObject({ binding: { participantId: binding.participantId, generation: 2 } });
     expect(seen[0]!.turnId).toBe("peer-step:step_2");
     expect(JSON.stringify(audit.records)).not.toContain(secret);
+  });
+});
+
+describe("a call in flight when its authority ends", () => {
+  const deferred = <T>() => {
+    let resolve!: (value: T) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<T>((res, rej) => ((resolve = res), (reject = rej)));
+    return { promise, resolve, reject };
+  };
+  const SECRET_RESULT = "message body only the live session may read";
+
+  /** A fake toolset whose call waits until the test answers it. */
+  function pendingToolset() {
+    const started = deferred<AbortSignal>();
+    const answer = deferred<SessionToolCallResult>();
+    const toolset: SessionToolset = {
+      list: async () => [],
+      call: async (_claims, _params, signal) => {
+        started.resolve(signal);
+        return answer.promise;
+      },
+    };
+    return { toolset, started: started.promise, answer };
+  }
+
+  function setup() {
+    let now = Date.parse("2026-12-10T00:00:00Z");
+    const tokens = new SessionTokenStore({ now: () => now, ttlMs: 60_000 });
+    const audit = new MemoryAuditSink();
+    const fake = pendingToolset();
+    const issued = tokens.issue({ toolset: "peers", subject: peerParticipantSubject(binding, ["receive"]) });
+    const call = (tool = "inbox_read") =>
+      sessionRpc(
+        issued.secret,
+        JSON.stringify({
+          kind: "request",
+          id: 9,
+          method: PEERS_TOOL_CALL_METHOD,
+          params: { tool, callId: "c", arguments: {} },
+        }),
+        { tokens, toolsets: { peers: fake.toolset }, audit },
+        new AbortController().signal,
+      );
+    return { tokens, audit, fake, issued, call, advance: (ms: number) => (now += ms) };
+  }
+
+  const reasons = (audit: MemoryAuditSink) =>
+    audit.records.filter((r) => r.event === "session.tool").map((r) => [r.outcome, r.reason]);
+
+  it("withholds the result of a read when the participant's generation advances while it is pending", async () => {
+    const t = setup();
+    const answer = t.call();
+    const signal = await t.fake.started;
+    expect(signal.aborted).toBe(false);
+    // The resumed step registers again: its older tokens are revoked, and the call's fence aborts.
+    peerTokenLifecycle(t.tokens)({ kind: "generation", participantId: binding.participantId, generation: 3 });
+    expect(signal.aborted).toBe(true);
+    t.fake.answer.resolve({ text: SECRET_RESULT, isError: false });
+    const result = await answer;
+    expect(result.status).toBe(401);
+    expect(result.body).toMatchObject({ id: 9, ok: false, error: { code: "AUTH_INVALID" } });
+    expect(JSON.stringify(result.body)).not.toContain(SECRET_RESULT);
+    expect(reasons(t.audit)).toEqual([["denied", "revoked-in-flight"]]);
+  });
+
+  it("withholds a result, or an error, when the token is revoked, closed or expires mid-call", async () => {
+    // Closed: every token of the participant ends.
+    const closed = setup();
+    const a = closed.call();
+    await closed.fake.started;
+    peerTokenLifecycle(closed.tokens)({ kind: "closed", participantId: binding.participantId, generation: 2 });
+    closed.fake.answer.reject(new Error(SECRET_RESULT));
+    const ra = await a;
+    expect([ra.status, JSON.stringify(ra.body).includes(SECRET_RESULT)]).toEqual([401, false]);
+
+    // Expired while the call ran (nothing renewed it): no abort, but the answer is still withheld.
+    const expired = setup();
+    const b = expired.call();
+    await expired.fake.started;
+    expired.advance(60_000);
+    expired.fake.answer.resolve({ text: SECRET_RESULT, isError: false });
+    const rb = await b;
+    expect([rb.status, JSON.stringify(rb.body).includes(SECRET_RESULT)]).toEqual([401, false]);
+
+    // Still live at the end: released as usual, and the fence is gone.
+    const live = setup();
+    const c = live.call();
+    await live.fake.started;
+    live.fake.answer.resolve({ text: "ok", isError: false });
+    expect((await c).body).toMatchObject({ ok: true, result: { text: "ok" } });
+    expect(live.tokens.isLive(live.issued.claims)).toBe(true);
+  });
+
+  it("gives a call on a token that is already gone an aborted fence", () => {
+    const tokens = new SessionTokenStore();
+    const { claims } = tokens.issue({ toolset: "peers", subject: peerParticipantSubject(binding, ["receive"]) });
+    const fence = tokens.fence(claims.tokenId);
+    tokens.revoke(claims.tokenId, "owner-revoked");
+    expect(fence.signal.aborted).toBe(true);
+    expect(tokens.fence(claims.tokenId).signal.aborted).toBe(true);
+    expect(tokens.isLive(claims)).toBe(false);
+  });
+
+  it("answers a peer call only to the turn that asked: a read pending across a turn change discloses nothing", async () => {
+    let turn: string | undefined = "turn-1";
+    const pending = deferred<{ refused: false; value: unknown }>();
+    const seen: PeerToolCallContext[] = [];
+    const read = async (_args: unknown, context: PeerToolCallContext) => (seen.push(context), pending.promise);
+    const handlers = { inbox_read: read } as unknown as PeerToolHandlers;
+    const toolset = peersToolset({ handlers, turnId: () => turn });
+    const tokens = new SessionTokenStore();
+    const { claims } = tokens.issue({ toolset: "peers", subject: peerParticipantSubject(binding, ["receive"]) });
+    const call = toolset.call(claims, { tool: "inbox_read", callId: "c", arguments: {} }, new AbortController().signal);
+    await Promise.resolve();
+    expect(seen[0]).toMatchObject({ binding, turnId: "turn-1" });
+    // The turn ends, and the next one starts, before the read returns.
+    turn = "turn-2";
+    pending.resolve({ refused: false, value: { messages: [{ body: SECRET_RESULT }] } });
+    const result = await call;
+    expect(result.isError).toBe(true);
+    expect(result.text).not.toContain(SECRET_RESULT);
+    // An aborted fence stops the call before the handler runs.
+    const aborted = new AbortController();
+    aborted.abort();
+    const refused = await toolset.call(claims, { tool: "inbox_read", callId: "d", arguments: {} }, aborted.signal);
+    expect(refused.isError).toBe(true);
+    expect(seen).toHaveLength(1);
   });
 });
