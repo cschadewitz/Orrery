@@ -78,6 +78,16 @@ public enum Words {
         }
     }
 
+    /// The one line a row of a source this build does not know can say. `state` is common to
+    /// every source, so an answered or expired item never reads as waiting.
+    public static func genericSubject(_ state: MobileAttentionState) -> String {
+        switch state {
+        case .pending: "Something needs attention. Open Orrery on your desktop."
+        case .answered: "Something that needed attention was answered. Details are on your desktop."
+        case .expired: "Something that needed attention expired. Details are on your desktop."
+        }
+    }
+
     public static func owner(_ owner: MobileAttentionOwner) -> String {
         switch owner {
         case .available: "Owner available on the desktop"
@@ -197,9 +207,9 @@ public struct AttentionRowModel: Sendable, Hashable, Identifiable {
             isGeneric = false
         case .generic(let item):
             id = "generic:\(item.runId):\(index)"
-            subject = "Something needs attention. Open Orrery on your desktop."
-            kind = item.source
-            state = nil
+            subject = Words.genericSubject(item.state)
+            kind = item.source + (item.lifetime == .live ? ", live" : ", durable")
+            state = Words.state(item.state)
             missingContext = "This app does not show this kind of item."
             isGeneric = true
         }

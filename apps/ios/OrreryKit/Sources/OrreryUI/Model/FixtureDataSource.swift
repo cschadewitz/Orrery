@@ -64,14 +64,14 @@ public struct FixtureDataSource: Sendable {
                 switch packet {
                 case .session(let p): session = p
                 case .runs(let p): runs = p
-                case .approvals(let p): attention = p
+                case .attention(let p): attention = p
                 case .artifact(let p): artifacts[p.data.artifactId] = p
                 }
             }
         }
         guard let session else { throw FixtureDataSourceError.missing("session") }
         guard let runs else { throw FixtureDataSourceError.missing("runs") }
-        guard let attention else { throw FixtureDataSourceError.missing("approvals") }
+        guard let attention else { throw FixtureDataSourceError.missing("attention") }
         for (id, context) in contexts {
             let same =
                 context.workspaceId == session.context.workspaceId

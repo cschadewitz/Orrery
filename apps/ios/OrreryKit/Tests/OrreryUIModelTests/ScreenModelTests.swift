@@ -100,17 +100,23 @@ final class ScreenModelTests: XCTestCase {
         XCTAssertEqual(Set(rows.map(\.id)).count, rows.count, "row ids are unique")
     }
 
-    func testAnUnknownSourceIsAGenericRow() throws {
-        let unknown = Fixtures.cases.first { $0.base == "approvals" && $0.accepts && $0.id.contains("source") }
-        let packetValue = try XCTUnwrap(unknown?.materialize())
-        guard case .success(.approvals(let packet)) = MobileWire.parsePacket(packetValue) else {
-            return XCTFail("the unknown-source case decodes")
+    func testAnUnknownSourceIsAGenericRowThatKeepsItsState() throws {
+        func generic(_ id: String) throws -> AttentionRowModel {
+            let entry = try XCTUnwrap(Fixtures.cases.first { $0.id == id })
+            guard case .attention(let packet) = try MobileWire.decodePacket(entry.bytes, expecting: .attention).get()
+            else { throw MobileRefusal(.unexpectedKind) }
+            var snapshot = try source().snapshot()
+            snapshot.attention = packet
+            let rows = AttentionModel.rows(snapshot).filter(\.isGeneric)
+            XCTAssertEqual(rows.count, 1, id)
+            return try XCTUnwrap(rows.first)
         }
-        var snapshot = try source().snapshot()
-        snapshot.attention = packet
-        let generic = AttentionModel.rows(snapshot).filter(\.isGeneric)
-        XCTAssertEqual(generic.count, 1)
-        XCTAssertEqual(generic[0].subject, "Something needs attention. Open Orrery on your desktop.")
+        let pending = try generic("unknown-source")
+        XCTAssertEqual(pending.subject, "Something needs attention. Open Orrery on your desktop.")
+        XCTAssertEqual(pending.state, "Pending")
+        let answered = try generic("unknown-source-answered")
+        XCTAssertEqual(answered.subject, "Something that needed attention was answered. Details are on your desktop.")
+        XCTAssertEqual(answered.state, "Answered")
     }
 
     func testTheWaitingCountIsTheDaemonsNotATally() throws {

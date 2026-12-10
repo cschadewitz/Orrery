@@ -139,11 +139,15 @@ struct ApprovalSummaryScreen: View {
                 }
             case .generic(let item):
                 Section {
-                    Text("Something needs attention. Open Orrery on your desktop.")
+                    Text(Words.genericSubject(item.state))
                         .orreryText(.bodyStrong)
                     FactRowView(fact: FactRow("Source", item.source, machine: true))
                     FactRowView(fact: FactRow("Run", item.runId, machine: true))
+                    FactRowView(fact: FactRow("Observed", Words.state(item.state)))
                     FactRowView(fact: FactRow("Opened", Timestamps.absolute(item.openedAt)))
+                    Text(Words.lifetime(item.lifetime))
+                        .orreryText(.label)
+                        .foregroundStyle(Color.orrery(.inkSecondary))
                 }
             }
             Section {
