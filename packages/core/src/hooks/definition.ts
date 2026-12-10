@@ -21,6 +21,7 @@ import {
 import { HookOnFailureSchema } from "./decision.js";
 import { HOOK_LIMITS } from "./limits.js";
 import { hookMatchSchema } from "./match.js";
+import { HookPayloadModeSchema } from "./payloads.js";
 
 /** The only `${…}` references a command's words may hold, resolved when the hook is trusted. */
 export const HOOK_COMMAND_VARIABLES = ["ORRERY_HOOKS_DIR", "ORRERY_CONFIG_DIR"] as const;
@@ -134,7 +135,7 @@ export const HookDefinitionSchema = z
     /** Gates other than `tool.pre` and `permission.request` only. */
     onFailure: HookOnFailureSchema.optional(),
     /** `full` adds prompt, tool output and note text and absolute paths outside the workspace. */
-    payload: z.enum(["summary", "full"]).optional(),
+    payload: HookPayloadModeSchema.optional(),
     /** Variables added to the hook's environment: literal, or `{ secret: <id> }`. */
     env: z
       .record(

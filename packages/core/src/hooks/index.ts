@@ -11,3 +11,5 @@ export * from "./payloads.js";
 export * from "./definition.js";
 export * from "./lifecycle-event.js";
 export * from "./envelope.js";
+export * from "./canonical.js";
+export * from "./delivery.js";
