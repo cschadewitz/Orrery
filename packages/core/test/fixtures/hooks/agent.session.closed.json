@@ -1,6 +1,7 @@
 {
   "version": 1,
   "event": "agent.session.closed",
+  "payloadMode": "summary",
   "hookId": "fixture-hook",
   "deliveryId": "hd_01JF8ZC016D3E4F5G6H7J8K9MN",
   "redelivery": false,
