@@ -39,11 +39,13 @@ import {
   ARTIFACT_TEXT_LIMIT_BYTES,
   DisplayStatusSchema,
   MOBILE_ATTENTION_SOURCES,
+  MOBILE_CAPABILITIES,
   MOBILE_ERROR_MESSAGES,
   MOBILE_ERROR_RETRYABLE,
   MOBILE_MAX_PAGE_SIZE,
   MOBILE_PACKET_BYTES,
   MOBILE_PAGE_SIZE,
+  MOBILE_PROTOCOL_MAJOR,
   MOBILE_SCHEMA_MAJOR,
   MOBILE_SUMMARY_LENGTH,
   MOBILE_TEXT_BYTES,
@@ -65,9 +67,11 @@ import {
   type MobileAttentionData,
   type MobileAttentionPacket,
   type MobileAttentionRow,
+  type MobileCapability,
   type MobileCompleteness,
   type MobileContext,
   type MobileErrorCode,
+  type MobileGenericAttentionItem,
   type MobilePacketKind,
   type MobilePacketOf,
   type MobileRun,
@@ -426,8 +430,15 @@ export class MobileFacade {
   }
 
   /** What a session may list in `capabilities`: only what this daemon answers. */
-  get capabilities(): string[] {
-    return ["runs", "attention", ...(this.opts.source.artifact ? ["artifact"] : [])];
+  get capabilities(): MobileCapability[] {
+    // `watch` is in the contract and not here: the `mobile.invalidated` feed is not served yet.
+    const served: Record<MobileCapability, boolean> = {
+      runs: true,
+      attention: true,
+      artifact: this.opts.source.artifact !== undefined,
+      watch: false,
+    };
+    return (Object.keys(MOBILE_CAPABILITIES) as MobileCapability[]).filter((capability) => served[capability]);
   }
 
   session(raw: unknown, authority: MobileReadAuthority): Promise<MobileSessionPacket> {
@@ -438,8 +449,10 @@ export class MobileFacade {
       authority,
       async (viewer): Promise<MobileSessionData> => {
         const scope = viewer.principal.scope;
+        // The contract names one protocol major. A daemon on another does not claim to be on it.
+        if (this.opts.protocol.major !== MOBILE_PROTOCOL_MAJOR) throw mobileError("MOBILE_UNAVAILABLE");
         return {
-          protocol: { major: 2, minor: this.opts.protocol.minor },
+          protocol: { major: MOBILE_PROTOCOL_MAJOR, minor: this.opts.protocol.minor },
           // No command is served yet, whatever an enrollment's policy says.
           mode: "read-only",
           visibility: {
@@ -530,7 +543,7 @@ export class MobileFacade {
 
   /** What waits on a person within the scope, and the daemon's one count of it. */
   attention(raw: unknown, authority: MobileReadAuthority): Promise<MobileAttentionPacket> {
-    return this.answer("approvals", MobileAttentionParamsSchema, raw, authority, async (viewer, params, check) => {
+    return this.answer("attention", MobileAttentionParamsSchema, raw, authority, async (viewer, params, check) => {
       const principal = viewer.principal;
       const binding = this.binding(viewer, "attention", null);
       let offset = 0;
@@ -702,7 +715,7 @@ export class MobileFacade {
       status: status.data,
       // The workflow's id, which the packet carries anyway. A work item's or a request's title
       // is something a person or an agent wrote, and is not sent.
-      title: row.workflowId.slice(0, MOBILE_SUMMARY_LENGTH),
+      title: codePoints(row.workflowId, MOBILE_SUMMARY_LENGTH),
       updatedAt,
       observedSeq: head.observedSeq,
       steps,
@@ -720,8 +733,15 @@ export class MobileFacade {
     if (!openedAt) return undefined;
     const known = MOBILE_ATTENTION_SOURCES.find((source) => source === row.source);
     if (!known) {
-      // A source the contract does not know: a row that can only say "open on desktop".
-      const generic = MobileGenericAttentionItemSchema.safeParse({ source: row.source, runId: row.runId, openedAt });
+      // A source the contract does not know: a row that can only say "open on desktop", and
+      // whether it still waits. `lifetime` and `state` are common to every source.
+      const generic = MobileGenericAttentionItemSchema.safeParse({
+        source: row.source,
+        runId: row.runId,
+        lifetime: row.lifetime,
+        state: row.state,
+        openedAt,
+      } satisfies MobileGenericAttentionItem);
       return generic.success ? generic.data : undefined;
     }
     const ids = row.artifactIds;
@@ -804,7 +824,15 @@ function last<T>(rows: readonly T[] | undefined, count: number): readonly T[] {
   return rows === undefined || count <= 0 ? [] : rows.slice(-count);
 }
 
-/** A timestamp as the contract wants it: UTC, or `undefined` when it is not a time at all. */
+/** The first `count` Unicode code points of `value`: the contract's limits count those. */
+function codePoints(value: string, count: number): string {
+  return value.length <= count ? value : Array.from(value).slice(0, count).join("");
+}
+
+/**
+ * A timestamp as the contract wants it: UTC with exactly three fraction digits, or `undefined`
+ * when it is not a time at all.
+ */
 function utc(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
   const at = new Date(value);

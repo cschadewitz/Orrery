@@ -27,9 +27,9 @@
  *   integer field takes only the integer lexical form: `1.0`, `1e2` and `1e-400` are refused
  *   there, whatever double they would round to. `-0` is read as `0`.
  * - **Additive fields decode and are dropped.** A schema here is an allowlist: a field it does
- *   not name never reaches a screen, a cache or a log. The daemon facade, when it exists, must
- *   send the parsed output of these schemas, not the value it validated, so that a field not
- *   named here cannot leave the daemon either.
+ *   not name never reaches a screen, a cache or a log. The daemon facade sends the parsed output
+ *   of these schemas, not the value it validated, so that a field not named here cannot leave
+ *   the daemon either.
  * - **Unknown enum values fail the packet**, with one exception: an attention item whose `source`
  *   this build does not know becomes a {@link MobileGenericAttentionItem}, a row that can only
  *   say "open on desktop". The other items and the count are untouched. That is the seam later

@@ -16,8 +16,10 @@ import WebSocket from "ws";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sha256, type Artifact } from "@orrery/core";
 import {
+  MOBILE_CAPABILITIES,
   MOBILE_ERROR_MESSAGES,
   MOBILE_ERROR_RETRYABLE,
+  MOBILE_PROTOCOL_MAJOR,
   MOBILE_READ_METHODS,
   MOBILE_TEXT_BYTES,
   PROTOCOL_VERSION,
@@ -25,6 +27,7 @@ import {
   type InputsListResult,
   type MobileArtifactPacket,
   type MobileAttentionPacket,
+  type MobileCapability,
   type MobilePacketKind,
   type MobileRunsPacket,
   type MobileSessionPacket,
@@ -48,6 +51,8 @@ import { mobileArtifactBody } from "../src/auth/artifact-projection.js";
 import { harness, putArtifact, type Harness } from "./security-harness.js";
 
 const linux = process.platform === "linux";
+/** A timestamp as the facade writes it: UTC, exactly three fraction digits. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const WORKSPACE = "11111111-1111-4111-8111-111111111111";
 const ALL: ResourceScope = { workflows: "*", runs: "all" };
 const UNPARSEABLE = { __fence: ["not", "a", "valid", "param"], runId: 7 };
@@ -145,7 +150,7 @@ const session = (d: Device) => read<MobileSessionPacket>(d, "mobile.session", {}
 const runs = (d: Device, params: unknown = {}) => read<MobileRunsPacket>(d, "mobile.runs", params, "runs");
 const run = (d: Device, runId: string) => read<MobileRunsPacket>(d, "mobile.run", { runId }, "runs");
 const attention = (d: Device, params: unknown = {}) =>
-  read<MobileAttentionPacket>(d, "mobile.attention", params, "approvals");
+  read<MobileAttentionPacket>(d, "mobile.attention", params, "attention");
 const artifact = (d: Device, runId: string, artifactId: string) =>
   read<MobileArtifactPacket>(d, "mobile.artifact", { runId, artifactId }, "artifact");
 
@@ -218,6 +223,17 @@ describe("mobile.session", () => {
       visibility: { runs: "owned", workflows: ["gated"] },
       capabilities: ["runs", "attention", "artifact"],
     });
+    expect(packet.data.protocol).toEqual({ major: MOBILE_PROTOCOL_MAJOR, minor: PROTOCOL_VERSION.minor });
+    // Only capabilities the contract names, each with every method it enables registered. `watch`
+    // is not advertised: the `mobile.invalidated` feed is not served.
+    for (const capability of packet.data.capabilities) {
+      expect(Object.keys(MOBILE_CAPABILITIES)).toContain(capability);
+      for (const method of MOBILE_CAPABILITIES[capability as MobileCapability])
+        expect(MOBILE_READ_METHODS as readonly string[]).toContain(method);
+    }
+    expect(packet.data.capabilities).not.toContain("watch");
+    expect(packet.data.credentialExpiresAt).toMatch(INSTANT);
+    expect(packet.asOf).toMatch(INSTANT);
     expect(Date.parse(packet.data.credentialExpiresAt)).toBeGreaterThan(Date.now());
   });
 
@@ -383,7 +399,14 @@ describe("mobile.attention", () => {
       ((await h.rpc(h.tokens.owner, "inputs.list", {})).body.result as InputsListResult).waiting,
     );
     const question = packet.data.items.find((i) => i.source === "question");
-    expect(question).toEqual({ source: "question", runId: h.runs.bob, openedAt: expect.any(String) });
+    // A generic row says where it is and whether it still waits, and nothing else.
+    expect(question).toEqual({
+      source: "question",
+      runId: h.runs.bob,
+      lifetime: expect.stringMatching(/^(durable|live)$/),
+      state: "pending",
+      openedAt: expect.stringMatching(INSTANT),
+    });
     const failure = packet.data.items.at(-1);
     expect(failure).toMatchObject({
       source: "failure",
@@ -727,7 +750,14 @@ describe("what never leaves", () => {
                 question: CANARY.prompt,
                 summary: CANARY.prompt,
               } as never,
-              { source: "coordinator", runId: "r", openedAt: "2026-01-01T00:00:00Z", text: CANARY.output } as never,
+              {
+                source: "coordinator",
+                runId: "r",
+                lifetime: "live",
+                state: "expired",
+                openedAt: "2026-01-01T00:00:00Z",
+                text: CANARY.output,
+              } as never,
             ],
           }),
         },
@@ -741,9 +771,48 @@ describe("what never leaves", () => {
     });
     const sent = [await strict.runs({}, authority), await strict.attention({}, authority)];
     expect(sent[0]!.data.items).toHaveLength(1);
+    // Limits count code points: a long title is cut between characters, never inside one.
+    const long = new MobileFacade({
+      identity: { workspaceId: WORKSPACE, instanceId: "22222222-2222-4222-8222-222222222222" },
+      protocol: PROTOCOL_VERSION,
+      source: {
+        ...leaky,
+        runs: {
+          ...leaky.runs,
+          list: async () => [
+            {
+              runId: "r",
+              workflowId: `a${"\u{1F6F0}".repeat(505)}`,
+              status: "running",
+              createdAt: "2026-01-01T00:00:00Z",
+            },
+          ],
+        },
+      },
+      allowsRun: async () => true,
+    });
+    const title = (await long.runs({}, authority)).data.items[0]!.title;
+    expect(Array.from(title)).toHaveLength(500);
+    expect(encodeURIComponent(title)).toContain("%F0%9F%9B%B0");
     expect((sent[1] as MobileAttentionPacket).data.items.map((i) => i.source)).toEqual(["gate", "coordinator"]);
     expect(JSON.stringify(sent)).not.toContain("CANARY");
+    expect((sent[1] as MobileAttentionPacket).kind).toBe("attention");
+    expect((sent[1] as MobileAttentionPacket).data.items[1]).toEqual({
+      source: "coordinator",
+      runId: "r",
+      lifetime: "live",
+      state: "expired",
+      openedAt: "2026-01-01T00:00:00.000Z",
+    });
     expect((await strict.session({}, authority)).data.capabilities).toEqual(["runs", "attention"]);
+    // A daemon on another protocol major does not claim the contract's.
+    const other = new MobileFacade({
+      identity: { workspaceId: WORKSPACE, instanceId: "22222222-2222-4222-8222-222222222222" },
+      protocol: { major: PROTOCOL_VERSION.major + 1, minor: 0 },
+      source: leaky,
+      allowsRun: async () => true,
+    });
+    await expect(other.session({}, authority)).rejects.toMatchObject({ code: "MOBILE_UNAVAILABLE" });
     await expect(strict.artifact({ runId: "r", artifactId: "a" }, authority)).rejects.toMatchObject({
       code: "ARTIFACT_MISSING",
     });
