@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Smoke test of a built Orrery server image (docker/server/Dockerfile, #1859), for CI (#1864) and
+ * Smoke test of a built Orrery server image (docker/server/Dockerfile, #1859, #1860), for CI (#1864) and
  * contributors. It needs only the docker CLI and Node:
  *
  *   node tools/docker/smoke.mjs --image orrery-server:X.Y.Z-dev [--skip name,name] [--keep]
@@ -12,6 +12,9 @@
  */
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 
 const { values } = parseArgs({
@@ -36,6 +39,46 @@ function docker(...args) {
   if (result.status !== 0)
     throw new Error(`docker ${args.join(" ")} exited ${result.status}: ${(result.stderr || result.stdout).trim()}`);
   return result.stdout.trim();
+}
+
+/** docker with ARGS, expected perhaps to fail: its exit status and all it printed. */
+function attempt(...args) {
+  const result = spawnSync("docker", args, { encoding: "utf8", maxBuffer: 64 << 20 });
+  return { status: result.status, out: `${result.stdout}${result.stderr}`.trim() };
+}
+
+/** A new named volume, removed at the end. */
+function volume(name) {
+  const id = `${prefix}-${name}`;
+  made.volumes.push(id);
+  docker("volume", "create", id);
+  return id;
+}
+
+/** The three volumes of #1860, new and empty, as `-v` arguments. */
+function stateVolumes(name) {
+  return [
+    ["-v", `${volume(`${name}-state`)}:/var/lib/orrery`],
+    ["-v", `${volume(`${name}-workspaces`)}:/workspaces`],
+    ["-v", `${volume(`${name}-home`)}:/home/orrery`],
+  ].flat();
+}
+
+/** A one-off container as root on VOLUME at /var/lib/orrery, to set up a bad state directory. */
+function asRoot(volumeName, script) {
+  docker(
+    "run",
+    "--rm",
+    "--user",
+    "0",
+    "--entrypoint",
+    "sh",
+    "-v",
+    `${volumeName}:/var/lib/orrery`,
+    image,
+    "-c",
+    script,
+  );
 }
 
 function container(name, ...args) {
@@ -170,6 +213,129 @@ const CHECKS = {
     assert(seconds < 30, `docker stop took ${seconds}s, the whole grace period`);
     assert(code === "0" || code === "143", `exited ${code} on SIGTERM:\n${logs(id)}`);
     return `stopped in ${seconds.toFixed(1)}s, exit ${code}`;
+  },
+  async volumes() {
+    // Three empty named volumes: a working config is written once, the daemon starts, a credential
+    // issued through `docker exec` authenticates a CLI client, and all of it survives a restart.
+    const id = container("volumes", ...stateVolumes("volumes"));
+    await waitHealthy(id, 30);
+    const config = docker("exec", id, "cat", "/var/lib/orrery/orrery.config.yaml");
+    assert(/^ {2}root: \/workspaces$/m.test(config), `the generated config's workspace root:\n${config}`);
+    const modes = docker("exec", id, "sh", "-c", "cd /var/lib/orrery && stat -c '%a %U %n' auth auth/*");
+    for (const line of modes.split("\n")) {
+      const [mode, owner, path] = line.split(" ");
+      assert(owner === "orrery", `${path} is owned by ${owner}`);
+      assert(mode === (path === "auth" ? "700" : "600"), `${path} is mode ${mode}`);
+    }
+    const expires = new Date(Date.now() + 86_400_000).toISOString();
+    docker(
+      "exec",
+      id,
+      "sh",
+      "-c",
+      `umask 077; orrery auth issue smoke --preset client --expires-at ${expires} | sed -n 2p > /tmp/smoke.token`,
+    );
+    const cli = (file) => attempt("exec", "-w", "/", "-e", `ORRERY_DAEMON_TOKEN_FILE=${file}`, id, "orrery", "agents");
+    assert(
+      cli("/tmp/smoke.token").status === 0,
+      `the issued credential does not authenticate: ${cli("/tmp/smoke.token").out}`,
+    );
+    docker("exec", id, "sh", "-c", "t=$(cat /tmp/smoke.token); printf '%sX\\n' \"${t%?}\" > /tmp/wrong.token");
+    const wrong = cli("/tmp/wrong.token");
+    assert(wrong.status !== 0 && /AUTH_INVALID/.test(wrong.out), `a wrong token was not refused: ${wrong.out}`);
+    const token = docker("exec", id, "cat", "/tmp/smoke.token");
+    docker("restart", "-t", "30", id);
+    await waitHealthy(id, 30);
+    assert(docker("exec", id, "cat", "/var/lib/orrery/orrery.config.yaml") === config, "the config changed on restart");
+    assert(cli("/tmp/smoke.token").status === 0, "the issued credential no longer authenticates after a restart");
+    for (const [where, text] of [
+      ["docker inspect", docker("inspect", id)],
+      ["the logs", logs(id)],
+    ])
+      assert(!text.includes(token.split(".").pop()), `the token appears in ${where}`);
+    return "config written once, auth/ 0700 with 0600 files, credential issued, survives restart";
+  },
+
+  async secondWriter() {
+    const volumes = stateVolumes("writers");
+    const first = container("writer-1", ...volumes);
+    await waitHealthy(first, 30);
+    const second = attempt("run", "--rm", ...volumes, image);
+    assert(
+      second.status === 78 && /exactly one writer/.test(second.out),
+      `a second container on the state volume: ${second.out}`,
+    );
+    assert(
+      docker("inspect", "-f", "{{.State.Health.Status}}", first) === "healthy",
+      "the first container is no longer healthy",
+    );
+    return "the second container refused; the first kept serving";
+  },
+
+  async wrongOwner() {
+    // A state directory owned by another uid, or writable by group or others, refuses to start,
+    // names the fix and writes nothing. (A volume that is still empty takes the image's owner.)
+    const results = [];
+    for (const [name, script, message] of [
+      ["owner", "touch /var/lib/orrery/keep && chown 0:0 /var/lib/orrery", "is owned by uid 0"],
+      ["mode", "touch /var/lib/orrery/keep && chmod 0770 /var/lib/orrery", "writable by group or others"],
+    ]) {
+      const state = volume(`bad-${name}`);
+      asRoot(state, script);
+      const run = attempt("run", "--rm", "-v", `${state}:/var/lib/orrery`, image);
+      assert(
+        run.status === 78 && run.out.includes(message) && run.out.includes("chown 10001:10001"),
+        `${name}: ${run.out}`,
+      );
+      const left = docker(
+        "run",
+        "--rm",
+        "--user",
+        "0",
+        "--entrypoint",
+        "ls",
+        "-v",
+        `${state}:/var/lib/orrery`,
+        image,
+        "-A",
+        "/var/lib/orrery",
+      );
+      assert(left === "keep", `${name}: the refused start wrote ${left}`);
+      results.push(name);
+    }
+    return `refused ${results.join(" and ")}, wrote nothing`;
+  },
+
+  async namedUser() {
+    for (const user of ["4242:4242", "0"]) {
+      const run = attempt("run", "--rm", "--user", user, image);
+      assert(run.status === 78 && run.out.includes("--user 10001:10001"), `--user ${user}: ${run.out}`);
+    }
+    return "an unnamed uid and root are refused, naming --user 10001:10001";
+  },
+
+  async mountedConfig() {
+    // An operator's own config, bind-mounted, is byte-identical after any number of starts.
+    const dir = mkdtempSync(join(tmpdir(), "orrery-smoke-config-"));
+    try {
+      const file = join(dir, "orrery.config.yaml");
+      const text =
+        "# mounted by the smoke test\nversion: 1\nstoreDir: .orrery\nworkspace:\n  provider: local\n  root: /workspaces\nworkflows: []\n";
+      writeFileSync(file, text, { mode: 0o644 });
+      const id = container(
+        "mounted",
+        ...stateVolumes("mounted"),
+        "-v",
+        `${file}:/var/lib/orrery/orrery.config.yaml:ro`,
+      );
+      await waitHealthy(id, 30);
+      docker("restart", "-t", "30", id);
+      await waitHealthy(id, 30);
+      assert(readFileSync(file, "utf8") === text, "the mounted config changed");
+      return "unchanged after two starts";
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   },
 };
 

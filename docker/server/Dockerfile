@@ -63,7 +63,7 @@ RUN set -eu; \
     groupadd --gid 10001 orrery; \
     useradd --uid 10001 --gid 10001 --home-dir /home/orrery --create-home --no-log-init --shell /bin/bash orrery; \
     chmod 0700 /home/orrery; \
-    install -d -m 0700 -o 10001 -g 10001 /var/lib/orrery
+    install -d -m 0700 -o 10001 -g 10001 /var/lib/orrery /workspaces
 
 COPY --from=verify /out/opt/orrery /opt/orrery
 COPY --from=verify /out/usr/local/share/orrery-image /usr/local/share/orrery-image
@@ -71,6 +71,11 @@ COPY --chmod=0755 docker/server/orrery /usr/local/bin/orrery
 COPY --chmod=0755 docker/server/entrypoint /usr/local/bin/orrery-entrypoint
 COPY docker/server/healthcheck.mjs /usr/local/lib/orrery-image/healthcheck.mjs
 
+# Three volumes, each created owned by orrery from these directories (#1860):
+#   orrery-state       /var/lib/orrery  the config directory: orrery.config.yaml, auth/, the store,
+#                                       format-backups/. One container only; never shared.
+#   orrery-workspaces  /workspaces      workspace.root; never contains /var/lib/orrery
+#   orrery-home        /home/orrery     agent profiles and caches, kept across image upgrades
 # The shipped workflows and templates resolve as ${ORRERY_RELEASE}/... (release-assets.ts).
 ENV ORRERY_RELEASE=/opt/orrery \
     HOME=/home/orrery \
