@@ -11,6 +11,7 @@ export * from "./plan-store.js";
 export * from "./memory-store.js";
 export * from "./memory-usage.js";
 export * from "./durable-inbox.js";
+export * from "./intake-journal.js";
 export * from "./user-memory-home.js";
 export * from "./workflow-store.js";
 export * from "./execution-store.js";
