@@ -191,6 +191,16 @@ Nothing writes it while the flag is off.
 - **Readers never write:** every read is a read of the log, with nothing cached or repaired.
 - **Durability, storage, bounds, retention:** the base's. No table, migration or format epoch.
   Records hold no reviewer text, only ids, digests, states and reason codes.
+- **Payloads:** reviewer text is kept apart, in `intake-payloads.ts`: one authenticated,
+  encrypted, owner-only, write-once record per content digest
+  (`intake-payloads/github-<repositoryId>/<hex>.json`, the protected-file format of execution
+  records), at most 64 KiB as canonical JSON. `payloadRef` names it; a read checks that the
+  decrypted payload still has that digest and refuses it otherwise. `observeWithPayload` writes
+  the payload, synced, before the record that names it. A crash between the two leaves an
+  orphan payload that nothing names; a crash after the record leaves a record that the next scan
+  finds already present. The checkpoint is written last. A kill-point test in a child process
+  covers each boundary (`packages/store/test/intake-payloads.test.ts`). Payloads are not
+  removed yet.
 - **Errors:** an unknown source reads as empty.
 
 ## Shared base: durable inbox (`DurableInbox`, incubating)
