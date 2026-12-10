@@ -947,7 +947,7 @@ export class JournalPeerService implements PeerService {
         if (!now || now.state === "closed") return undefined;
         return {
           type: "participant.closed",
-          at: this.iso(),
+          at: this.at(state),
           participantId: participant.participantId,
           reason: "revoked",
         };
