@@ -1,57 +1,80 @@
 // Renders the five-agent proof's evidence (#1856, written by `writeFiveAgentEvidence` in
 // packages/testing/src/five-agents.ts) as the markdown report the operator guide links to
-// (docs/peer-collaboration.md, "Evidence"). One table per run: what was applied, what was skipped
-// and why, every invariant that did not hold, and where each delivery ended. The figures are the
-// test's size; the report makes no latency promise, and says so.
+// (docs/peer-collaboration.md, "Evidence"). It says first what the evidence is (its level; today
+// only `synthetic`, a driver against a PeerService, which is not a native five-agent
+// qualification), then one row per run with its status, one row per required case with how many
+// runs passed, failed or skipped it and why, where each delivery ended, and every invariant that
+// did not hold. A run that skipped a required case is `incomplete`, never passed. The figures are
+// the test's size; the report makes no latency promise, and says so.
 //
 // Usage:
 //   ORRERY_PEER_EVIDENCE=/tmp/peer-evidence.json pnpm exec vitest run packages/testing/test/five-agents-1856.test.ts
 //   node tools/peer-evidence-report.js /tmp/peer-evidence.json [--out report.md]
+// Exit status: 0 every run passed, 1 a run failed, 3 none failed but a run is incomplete, 2 usage.
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const STATES = ["pending", "claimed", "received", "acknowledged", "expired", "cancelled", "undeliverable", "failed"];
 
+/** What each level of evidence is, in the report's words. */
+const LEVELS = {
+  synthetic:
+    "Synthetic: a driver calls a PeerService directly, with no agent processes, daemon transport or tunnel. It checks the mailbox's contract under the faults. It is not a native five-agent qualification of an installed Orrery.",
+};
+
 /** A table cell: never a raw pipe or line break, which would split the row. */
 const cell = (value) => String(value).replaceAll("|", "\\|").replaceAll("\n", " ");
 
+const STATUS_WORD = { passed: "passed", failed: "**failed**", incomplete: "*incomplete*" };
+
+/** The worst status across runs: failed, then incomplete, then passed. */
+export function overallStatus(runs) {
+  if (runs.some((run) => run.status === "failed")) return "failed";
+  if (!runs.length || runs.some((run) => run.status !== "passed")) return "incomplete";
+  return "passed";
+}
+
 /**
- * The report, as markdown. Throws on a document that is not the five-agent evidence, so a wrong
- * file is a loud failure rather than an empty report.
+ * The report, as markdown. Throws on a document that is not version 2 five-agent evidence, so a
+ * wrong or older file is a loud failure rather than a report that reads as a pass.
  * @param {{ kind: string; version: number; note?: string; runs: any[] }} doc
  */
 export function renderPeerEvidence(doc) {
-  if (doc?.kind !== "orrery.peer-five-agents.report-input" || doc.version !== 1 || !Array.isArray(doc.runs))
-    throw new Error("not five-agent evidence: expected kind orrery.peer-five-agents.report-input, version 1");
+  if (doc?.kind !== "orrery.peer-five-agents.report-input" || doc.version !== 2 || !Array.isArray(doc.runs))
+    throw new Error("not five-agent evidence: expected kind orrery.peer-five-agents.report-input, version 2");
   const runs = doc.runs;
-  const passed = runs.filter((run) => run.passed).length;
+  const count = (status) => runs.filter((run) => run.status === status).length;
+  const levels = [...new Set(runs.map((run) => run.level))].sort();
   const faults = [...new Set(runs.flatMap((run) => run.faults.map((f) => f.fault)))].sort();
   const lines = [
     "# Peer collaboration: five-agent evidence",
     "",
-    `${runs.length} seeded run${runs.length === 1 ? "" : "s"}, ${passed} passed every invariant.`,
+    ...levels.map((level) => `**Level: ${level}.** ${LEVELS[level] ?? "A level this report does not know."}`),
+    "",
+    `Overall: ${STATUS_WORD[overallStatus(runs)]}. ${runs.length} seeded run${runs.length === 1 ? "" : "s"}: ${count("passed")} passed, ${count("incomplete")} incomplete, ${count("failed")} failed.`,
+    "A run is incomplete when it skipped a required case; a skipped case is never a pass.",
     "These figures state the test's size. They make no latency promise.",
     "",
     "## Runs",
     "",
-    "| Seed | Passed | Messages | Deliveries | Faults applied | Skipped |",
-    "| --- | --- | --- | --- | --- | --- |",
+    "| Seed | Level | Status | Messages | Deliveries | Cases passed | Missing |",
+    "| --- | --- | --- | --- | --- | --- | --- |",
     ...runs.map((run) => {
-      const skipped = run.faults.filter((f) => !f.applied).map((f) => f.fault);
-      return `| ${run.seed} | ${run.passed ? "yes" : "**no**"} | ${run.size.messages} | ${run.size.deliveries} | ${run.size.faults} | ${cell(skipped.join(", ") || "none")} |`;
+      const passed = run.faults.filter((f) => f.result === "passed").length;
+      return `| ${run.seed} | ${cell(run.level)} | ${STATUS_WORD[run.status] ?? cell(run.status)} | ${run.size.messages} | ${run.size.deliveries} | ${passed} of ${run.faults.length} | ${cell(run.missing.join(", ") || "none")} |`;
     }),
     "",
-    "## Faults",
+    "## Required cases",
     "",
-    "How many runs applied each fault, and why the others did not.",
+    "How many runs passed, failed and skipped each case, and why the skipped ones were not run.",
     "",
-    "| Fault | Applied | Not applied, because |",
-    "| --- | --- | --- |",
+    "| Case | Passed | Failed | Skipped | Skipped, because |",
+    "| --- | --- | --- | --- | --- |",
     ...faults.map((fault) => {
       const records = runs.map((run) => run.faults.find((f) => f.fault === fault)).filter(Boolean);
-      const applied = records.filter((r) => r.applied).length;
-      const reasons = [...new Set(records.filter((r) => !r.applied).map((r) => r.outcome))];
-      return `| ${fault} | ${applied} of ${runs.length} | ${cell(reasons.join("; ") || "—")} |`;
+      const of = (result) => records.filter((r) => r.result === result).length;
+      const reasons = [...new Set(records.filter((r) => r.result === "skipped").map((r) => r.outcome))];
+      return `| ${fault} | ${of("passed")} | ${of("failed")} | ${of("skipped")} | ${cell(reasons.join("; ") || "—")} |`;
     }),
     "",
     "## Where deliveries ended",
@@ -82,10 +105,11 @@ function main(argv) {
     return 2;
   }
   const out = rest[0] === "--out" ? rest[1] : undefined;
-  const report = renderPeerEvidence(JSON.parse(readFileSync(file, "utf8")));
+  const doc = JSON.parse(readFileSync(file, "utf8"));
+  const report = renderPeerEvidence(doc);
   if (out) writeFileSync(out, report);
   else process.stdout.write(report);
-  return report.includes("**no**") ? 1 : 0;
+  return { passed: 0, failed: 1, incomplete: 3 }[overallStatus(doc.runs)];
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)

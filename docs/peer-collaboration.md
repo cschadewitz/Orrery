@@ -211,18 +211,31 @@ driver injects these faults:
 - cancel during delivery;
 - a full mailbox;
 - a steer;
-- with a durable journal or the bridge, a daemon restart and a dropped tunnel.
+- a daemon restart, which needs a durable journal;
+- a dropped tunnel, which needs the delegation bridge.
 
-Every run records its invariants. To produce the report:
+Every case is required. Each run records, per case, `passed`, `failed` or `skipped` with the
+reason, and every invariant it checked. A run is `failed` if any invariant broke, `incomplete` if
+it skipped a required case, and `passed` only if every case ran and held. Today a run without a
+durable journal and the bridge is `incomplete`: it lists the restart and the dropped tunnel as
+missing.
+
+This evidence is **synthetic** (its `level`): the driver calls the mailbox service directly, with
+no agent processes, daemon transport or tunnel. It checks the mailbox's contract under the
+faults. It is not a native five-agent qualification of an installed Orrery; that needs the same
+cases run through real agents, the journal and the bridge, reported at its own level. The daemon
+test over the same run (`packages/daemon/test/peers-five-agents-1856.test.ts`) checks what
+clients read through the daemon, not the agents. To produce the report:
 
 ```sh
 ORRERY_PEER_EVIDENCE=/tmp/peer-evidence.json pnpm exec vitest run packages/testing/test/five-agents-1856.test.ts
 node tools/peer-evidence-report.js /tmp/peer-evidence.json --out peer-evidence.md
 ```
 
-The report lists each seed, every fault applied or skipped with the reason, where each delivery
-ended and every invariant. It exits non-zero if any invariant broke. Its figures state the test's
-size and make no latency promise.
+The report states the level first, then each seed's status, each required case with how many runs
+passed, failed or skipped it and why, where each delivery ended and every invariant. It exits 0
+only when every run passed, 1 when one failed and 3 when none failed but one is incomplete. Its
+figures state the test's size and make no latency promise.
 
 ## For contributors: the contract
 

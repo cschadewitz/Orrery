@@ -798,8 +798,12 @@ machines:
 - **The app** shows a run's Messages tab from the daemon it is connected to. Open the root run on
   the daemon that started it to see the whole conversation.
 
-The **Two daemons** workflow below also runs on pull requests into `feature/**` branches, so the
-delegation bridge is exercised on `feature/peer-collaboration` before it reaches `main`.
+The **Two daemons** workflow below also runs on pull requests into `feature/**` branches, so
+delegation itself is exercised on `feature/peer-collaboration` before it reaches `main`. It runs
+the existing two-daemon delegation test, not the five-agent peer proof: that proof is synthetic
+today (it drives the mailbox directly, without agents or a tunnel) and its cross-machine cases, a
+daemon restart and a dropped tunnel, are reported as missing until a run with the journal and the
+bridge wired exists ([Evidence](peer-collaboration.md#evidence)).
 
 ## How this is tested
 
