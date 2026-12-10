@@ -1,7 +1,7 @@
 /**
  * The peer tools as an MCP server Orrery answers in its own process (#376; incubating flag
  * `peer-collaboration`): `orrery-peers`, a `LocalMcpServer` that the ACP relay serves to an agent
- * that offers MCP over ACP (#1398's local servers), and that the `orrery mcp --toolset peers` shim
+ * that offers MCP over ACP (#1398's local servers), and that the `orrery peers-mcp` shim (#1855)
  * can serve over stdio.
  *
  * It only adapts `PeerToolHandlers` (peer-tools-handlers.ts): it lists the tools the node's grant
@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import { PEER_LIMIT_DEFAULTS, PEER_TOOL_ARGS, isPeerToolName, type PeerAction, type PeerToolName } from "@orrery/core";
 import type { LocalMcpServer, LocalMcpToolResult } from "./mcp-relay.js";
 import {
+  isOrreryPeerTool,
   ORRERY_PEERS_SERVER,
   peerRefusal,
   peerToolDefinitions,
@@ -29,6 +30,18 @@ export function peerToolsFor(can: readonly PeerAction[]): PeerToolName[] {
   if (can.includes("send")) out.push("peer_send");
   if (can.includes("receive")) out.push("inbox_read", "inbox_wait", "inbox_ack");
   return out;
+}
+
+/**
+ * The peer tools a session's local servers offer, by tool name (as `offeredOrreryMemoryTools`):
+ * what the node's grant allows on Orrery's own `orrery-peers`. The agent's ask and its pre-tool hook
+ * allow these by default unless a rule asks or denies, as the relay that serves them decides.
+ */
+export function offeredOrreryPeerTools(servers: readonly LocalMcpServer[] | undefined): string[] {
+  return (servers ?? [])
+    .filter((server) => server.name === ORRERY_PEERS_SERVER)
+    .flatMap((server) => server.tools.map((tool) => tool.name))
+    .filter((tool) => isOrreryPeerTool(ORRERY_PEERS_SERVER, tool));
 }
 
 /** Room over the longest `inbox_wait` for the call's own answer. */
@@ -89,8 +102,10 @@ export function peerToolsMcpServer(options: PeerToolsMcpServerOptions): LocalMcp
       if (!isPeerToolName(tool) || !offered.includes(tool)) return peerToolResult(peerRefusal("PEER_FORBIDDEN"));
       const outcome = await callPeerTool(options.handlers, tool, args, {
         binding: options.binding(),
-        // The relay does not pass the agent's request id on, so a call gets its own id.
-        toolCallId: randomUUID(),
+        // The agent's own id where the route has one (Codex, the Claude Agent SDK), so a repeated
+        // delivery of one call derives the same send key. The relay does not pass one on: there a
+        // call gets its own id, and a `peer_send` without a key is not deduplicated on retry.
+        toolCallId: context?.toolCallId ?? randomUUID(),
         turnId: context?.turnId,
         signal,
         ...(context?.committing ? { committing: context.committing } : {}),

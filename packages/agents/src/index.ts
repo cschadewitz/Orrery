@@ -21,6 +21,7 @@ export type { LocalMcpServer, LocalMcpStdioFallback, LocalMcpTool, LocalMcpToolR
 export * from "./peer-tools.js";
 export * from "./peer-tools-handlers.js";
 export * from "./peer-tools-mcp.js";
+export * from "./peer-tool-policy.js";
 export * from "./owned-fs-gate.js";
 export * from "./secrets.js";
 export * from "./capability-use.js";

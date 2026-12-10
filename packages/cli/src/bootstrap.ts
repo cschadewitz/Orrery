@@ -86,6 +86,7 @@ import {
   type OpenSessionOptions,
   type ProtectedPaths,
   offeredOrreryMemoryTools,
+  offeredOrreryPeerTools,
 } from "@orrery/agents";
 import {
   consoleLogger,
@@ -496,7 +497,9 @@ export function makeSessionFactory(
     // Orrery's peer tools (#376, incubating `peer-collaboration`): served over the relay to any agent
     // that offers MCP over ACP, not only Claude's adapter, while the configured servers keep going to
     // `session/new` as before. An agent without MCP over ACP goes without them: its participant is
-    // then checkpoint-only (`servedLocalMcpServers`).
+    // then checkpoint-only (`servedLocalMcpServers`). The plan's "and whose provider profile allows
+    // it" has nothing to read yet: Orrery has no per-provider profile, so the agent's own MCP over
+    // ACP capability is the whole gate until one exists.
     const peersOffered =
       featureEnabled(PEER_COLLABORATION_FLAG) &&
       options.relayMcpServers === undefined &&
@@ -764,6 +767,7 @@ export function makeSessionFactory(
       additionalDirectories: options.additionalDirectories,
       protectedPaths,
       memoryTools: offeredOrreryMemoryTools(options.localMcpServers),
+      peerTools: offeredOrreryPeerTools(options.localMcpServers),
       contextDir,
       runtime: hook.runtime,
       script: hook.script,

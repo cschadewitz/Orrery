@@ -112,6 +112,57 @@ describe("live delivery: peer steer requests (#1854)", () => {
     expect(prompt).not.toHaveBeenCalled();
   });
 
+  it("gives its share back when the mailbox cannot be read or claimed, and steers on the next try", async () => {
+    let failing: "messages" | "claim" | undefined = "messages";
+    const t = await setup({
+      wrap: (s) =>
+        Object.assign(Object.create(s) as PeerService, {
+          messages: (...a: Parameters<PeerService["messages"]>) =>
+            failing === "messages" ? Promise.reject(new Error("store unavailable")) : s.messages(...a),
+          claim: (...a: Parameters<PeerService["claim"]>) =>
+            failing === "claim" ? Promise.reject(new Error("store unavailable")) : s.claim(...a),
+        }),
+    });
+    const { session, steer } = steering(() => ({ outcome: "steered" }));
+    const end = t.live.turn(session, "turn-1");
+    await t.send("stop");
+    await settled();
+    expect(steer).not.toHaveBeenCalled();
+    expect(t.live.steers()).toBe(0);
+    failing = "claim";
+    expect(await t.live.deliver({ kind: "peer" })).toMatchObject({ outcome: "queued-for-checkpoint" });
+    expect(t.live.steers()).toBe(0);
+    expect(t.audits.length).toBeGreaterThan(0);
+    expect(t.audits.every((a) => a.outcome === "queued-for-checkpoint" && a.bytes === 0)).toBe(true);
+    failing = undefined;
+    expect(await t.live.deliver({ kind: "peer" })).toMatchObject({ outcome: "steered" });
+    expect(t.live.steers()).toBe(1);
+    await end();
+  });
+
+  it("sends a claimed batch back untouched when it holds a message that did not ask to steer", async () => {
+    // A service whose steer claim hands over anything pending: the check after the claim holds.
+    const t = await setup({
+      wrap: (s) =>
+        Object.assign(Object.create(s) as PeerService, {
+          claim: (caller: PeerCaller, o: Parameters<PeerService["claim"]>[1]) =>
+            s.claim(caller, { ...o, via: "checkpoint" }),
+        }),
+    });
+    const { session, steer } = steering(() => ({ outcome: "steered" }));
+    const end = t.live.turn(session, "turn-1");
+    await t.send("just fyi", "inbox");
+    await t.send("stop now");
+    await settled();
+    await end();
+    expect(steer).not.toHaveBeenCalled();
+    expect((await t.deliveries()).map((d) => [d.state, d.redelivery ?? false])).toEqual([
+      ["pending", false],
+      ["pending", false],
+    ]);
+    expect(t.live.steers()).toBe(0);
+  });
+
   it("leaves inbox messages to the checkpoint: only a steer request claims", async () => {
     const t = await setup();
     const { session, steer } = steering(() => ({ outcome: "steered" }));

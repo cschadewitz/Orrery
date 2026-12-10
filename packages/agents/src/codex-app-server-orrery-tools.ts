@@ -52,6 +52,12 @@ import {
 } from "./acp-session.js";
 import { isHostFileMissing, type AgentHost } from "./host.js";
 import type { LocalMcpServer } from "./mcp-relay.js";
+import {
+  boundedPeerSignal,
+  decidePeerToolCall,
+  PEER_TOOL_POLICY_REFUSALS,
+  peerToolPolicyTitle,
+} from "./peer-tool-policy.js";
 import { explainFsCall, fsToolCall, resolveOwnedFsTarget, stricterExplanation } from "./owned-fs-gate.js";
 import { judgedAllowStillHolds, type JudgedLane } from "./judged-lane.js";
 import { bindOwnedFs, OwnedFsNotDispatched, OwnedFsTooLarge, stillBound, type OwnedFsBinding } from "./owned-fs-io.js";
@@ -359,13 +365,44 @@ export async function answerCodexOrreryTool(
     default: {
       const peers = o.peers;
       if (typeof p.tool === "string" && peers?.tools.some((tool) => tool.name === p.tool)) {
+        const tool = p.tool;
         // Outside the live turn the handlers refuse it; inside, the call ends with the turn.
         const turn = await liveTurn();
+        if (turn) {
+          // Orrery's policy decides it as on the ACP relay: the grant stands in for the default only.
+          const decided = await decidePeerToolCall({
+            tool,
+            toolCallId: callId,
+            sessionId: o.sessionId,
+            policy: o.policy,
+            scope: o.scope,
+            turn,
+            live: turn.live,
+            ask: o.askPermission ? (request, invocation) => o.askPermission!(request, invocation) : undefined,
+            onAskFailed: o.onAskFailed,
+            note: (decision, rule) =>
+              o.onPermission?.({
+                ...(callId ? { toolCallId: callId } : {}),
+                title: peerToolPolicyTitle(tool),
+                decision,
+                ...(rule ? { rule } : {}),
+              }),
+          });
+          if (!decided.allowed) return refusal(PEER_TOOL_POLICY_REFUSALS[decided.refusal]);
+        }
         const ended = new AbortController();
         if (!turn) ended.abort();
-        const result = await peers.call(p.tool, p.arguments ?? {}, turn?.signal ?? ended.signal, {
-          ...(turn ? { turnId: turn.id } : {}),
-        });
+        // Bound by the turn and by the server's own deadline, as on the relay.
+        const result = await peers.call(
+          tool,
+          p.arguments ?? {},
+          boundedPeerSignal(turn?.signal ?? ended.signal, peers),
+          {
+            ...(turn ? { turnId: turn.id } : {}),
+            // Codex's own id for this call: a repeated delivery of it derives the same send key.
+            ...(callId ? { toolCallId: callId } : {}),
+          },
+        );
         return answer(result.content.map((c) => c.text).join("\n"), result.isError !== true);
       }
       return refusal(ORRERY_TOOL_REFUSALS.unknown);

@@ -66,6 +66,7 @@ import { bindOwnedFs, OwnedFsNotDispatched, OwnedFsTooLarge, stillBound } from "
 import { protectedPathFor, type PermissionRuleRecord, type ProtectedPaths } from "../permissions.js";
 import type { TurnDeliverable } from "../session.js";
 import type { LocalMcpServer } from "../mcp-relay.js";
+import { boundedPeerSignal } from "../peer-tool-policy.js";
 
 /** The in-process server's name: Claude's tools from it are `mcp__orrery__<tool>`. */
 export const ORRERY_SDK_SERVER = "orrery";
@@ -142,7 +143,9 @@ export interface OrreryStepToolsOptions {
  */
 export interface OrreryPeerToolsOptions {
   server: LocalMcpServer;
-  liveTurn: () => { id: string } | undefined;
+  liveTurn: () => { id: string; signal: AbortSignal } | undefined;
+  /** Orrery's policy for this call (`authorizePeerTool`): a refusal's text, or undefined to run it. */
+  authorize: (tool: string, toolUseId: string | undefined, signal: AbortSignal) => Promise<string | undefined>;
 }
 
 /** What the permission bridge decided for one read (`authorizeRead`). */
@@ -322,8 +325,20 @@ export function claudeSdkOrreryServer(o: {
     if (peers && peers.server.tools.some((tool) => tool.name === name)) {
       // Answered in Orrery's process for the session's live turn; outside one the handlers refuse.
       const turn = peers.liveTurn();
-      const answer = await peers.server.call(name, request.params.arguments ?? {}, extra.signal, {
+      if (turn) {
+        // Orrery's policy decides it as on the ACP relay: the grant stands in for the default only.
+        const refused = await peers.authorize(name, toolUseId, extra.signal);
+        if (refused !== undefined) return refusal(refused);
+      }
+      // Bound by the request, the turn (the call ends with it) and the server's own deadline.
+      const signal = boundedPeerSignal(
+        turn ? AbortSignal.any([extra.signal, turn.signal]) : extra.signal,
+        peers.server,
+      );
+      const answer = await peers.server.call(name, request.params.arguments ?? {}, signal, {
         ...(turn ? { turnId: turn.id } : {}),
+        // Claude's own tool use id: a repeated delivery of one call derives the same send key.
+        ...(toolUseId ? { toolCallId: toolUseId } : {}),
       });
       return { content: answer.content, ...(answer.isError ? { isError: true } : {}) };
     }

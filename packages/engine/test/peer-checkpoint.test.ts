@@ -119,7 +119,7 @@ describe("checkpoint delivery", () => {
   });
 
   it("gives a busy session no second prompt: the refused prompt releases the claim untouched", async () => {
-    const { send, delivery, states, service, rx } = await setup();
+    const { send, delivery, states } = await setup();
     const session = await open(1_500);
     const running = session.prompt("long work");
     await send("arrived mid-turn");
@@ -137,8 +137,42 @@ describe("checkpoint delivery", () => {
     await sendWithCheckpoint(next, () => session.prompt(inboxTurnPrompt(next)));
     expect(await states()).toEqual(["received"]);
     expect((await prompts()).filter((p) => p.includes("arrived mid-turn"))).toHaveLength(1);
-    void service;
-    void rx;
+  });
+
+  it("does not count a cancelled turn as received: the claim goes back as a possible repeat", async () => {
+    const { send, delivery, states } = await setup();
+    await send("hello");
+    const claim = (await claimCheckpoint(delivery))!;
+    // A route may resolve a cancelled turn without sending anything (Codex before turn/start).
+    const turn = await sendWithCheckpoint(
+      claim,
+      async () => ({ stopReason: "cancelled" }),
+      (result) => result.stopReason !== "cancelled",
+    );
+    expect(turn.stopReason).toBe("cancelled");
+    expect(claim.settled()).toBe("released");
+    expect(await states()).toEqual(["pending"]);
+    expect((await claimCheckpoint(delivery))!.messages[0]!.redelivery).toBe(true);
+  });
+
+  it("never fails a completed turn over its bookkeeping, and retries a confirm that failed", async () => {
+    const { send, delivery, states, service } = await setup();
+    await send("hello");
+    const claim = (await claimCheckpoint(delivery))!;
+    const confirm = service.confirm.bind(service);
+    let failures = 1;
+    service.confirm = (caller, claimId) =>
+      failures-- > 0 ? Promise.reject(new OrreryError("STORE_WRITE", "disk full")) : confirm(caller, claimId);
+    // The confirm after the turn fails: the turn's own answer still comes back.
+    await expect(sendWithCheckpoint(claim, async () => ({ stopReason: "end_turn" }))).resolves.toEqual({
+      stopReason: "end_turn",
+    });
+    expect(claim.settled()).toBeUndefined();
+    expect(await states()).toEqual(["claimed"]);
+    // The failed attempt is not remembered: the next one confirms.
+    await claim.confirm();
+    expect(claim.settled()).toBe("confirmed");
+    expect(await states()).toEqual(["received"]);
   });
 
   it("redelivers once, marked, when the send's outcome is unknown", async () => {
