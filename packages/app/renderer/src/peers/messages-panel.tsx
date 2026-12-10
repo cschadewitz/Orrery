@@ -1,0 +1,395 @@
+/**
+ * The Messages tab of the docked panel on Runs (#377, incubating flag `peer-collaboration`):
+ * who is in the run's peer groups, the messages between them, and one message opened in place.
+ *
+ * Three rules from docs/peer-collaboration.md that this tab keeps:
+ *
+ * - **It is a view of what Orrery observed.** A delivery state is receipt, never agreement,
+ *   and a body is something another agent wrote. The body is framed as that every time it
+ *   is shown, and the tab offers nothing that acts on what a body says.
+ * - **Unknown is not zero.** A queue the daemon cannot see says so (`queueText`).
+ * - **Hidden equals missing.** A run this credential cannot read gets the same sentence as
+ *   one that does not exist (`readFailure`).
+ *
+ * The list is a `VirtualList` in its own scope, `peer-messages`, because the Runs surface
+ * already holds `list`, `run-tree` and `stream` beside it. `Enter` opens the selected
+ * message; the "Open message" button above the list is the same act for a pointer. The
+ * message opens in place of the list rather than under it, so the dock never holds two
+ * scrollers, and "Back to messages" returns to the row it was opened from.
+ *
+ * New messages arriving while the tab is mounted are said once in the app's live region
+ * ("2 new peer messages"); the first read is not news and is not announced.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
+import { PEER_DELIVERY_PRESENTATION, PEER_PRESENCE_PRESENTATION } from "@orrery/design";
+import type { PeerMessageSummaryView, PeerParticipantView } from "@orrery/protocol";
+import { useAnnounce } from "../a11y/announce-context.js";
+import { useConnection } from "../chrome/use-connection.js";
+import { useKeyboard } from "../keyboard-context.js";
+import { VirtualList, type VirtualListHandle } from "../list/virtual-list.js";
+import { Button, ObjectId, StateView, Text, Time, counted, textClass } from "../ui/index.js";
+import {
+  deliveryReason,
+  kindText,
+  labeller,
+  modeText,
+  queueText,
+  readFailure,
+  routeText,
+  rowState,
+  statesText,
+} from "./peers-model.js";
+import { usePeerMessage, usePeerMessages, usePeerParticipants } from "./use-peers.js";
+import "./peers.css";
+
+export interface MessagesPanelProps {
+  runId: string;
+  /** Only this participant's messages, when set. */
+  participantId: string | undefined;
+  onFilter: (participantId: string | undefined) => void;
+}
+
+/** A row's DOM id: `aria-activedescendant` names it. */
+export const messageRowId = (messageId: string): string => `peer-message-${messageId}`;
+
+export function MessagesPanel({ runId, participantId, onFilter }: MessagesPanelProps): JSX.Element {
+  const connection = useConnection();
+  const live = connection.state === "live";
+  const participants = usePeerParticipants(runId, true);
+  const messages = usePeerMessages(runId, participantId, true);
+  const [openId, setOpenId] = useState<string | undefined>(undefined);
+  const name = useMemo(() => labeller(participants.participants), [participants.participants]);
+
+  // A different run or filter is a different list: nothing from the last one stays open.
+  useEffect(() => setOpenId(undefined), [runId, participantId]);
+
+  useNewMessageAnnouncement(messages.loading, messages.messages);
+
+  if (participants.error ?? messages.error) {
+    const { title, body } = readFailure((participants.error ?? messages.error)!);
+    return <StateView kind="error" title={title} body={body} />;
+  }
+  if (participants.loading || messages.loading) return <StateView kind="loading" title="Loading peer messages" />;
+
+  if (openId !== undefined) {
+    return (
+      <MessageDetail runId={runId} messageId={openId} name={name} live={live} onBack={() => setOpenId(undefined)} />
+    );
+  }
+
+  return (
+    <div className="orrery-peers">
+      {!live && participants.observedAt !== undefined && (
+        <Text style="caption" as="div" className="orrery-peers__stale">
+          {"Not live. As of "}
+          <Time at={new Date(participants.observedAt)} show="absolute" />
+        </Text>
+      )}
+      <Participants list={participants.participants} selected={participantId} onFilter={onFilter} />
+      <MessageList
+        messages={messages.messages}
+        more={messages.more}
+        filtered={participantId !== undefined}
+        name={name}
+        live={live}
+        onOpen={setOpenId}
+      />
+    </div>
+  );
+}
+
+/* ---------- who is in the groups ---------- */
+
+function Participants({
+  list,
+  selected,
+  onFilter,
+}: {
+  list: readonly PeerParticipantView[];
+  selected: string | undefined;
+  onFilter: (participantId: string | undefined) => void;
+}): JSX.Element {
+  if (list.length === 0) {
+    return (
+      <Text style="caption" as="p" className="orrery-peers__none">
+        No step in this run has joined a peer group.
+      </Text>
+    );
+  }
+  return (
+    <div className="orrery-peers__participants" role="group" aria-label="Show the messages of one participant">
+      {list.map((participant) => {
+        const presence = PEER_PRESENCE_PRESENTATION[participant.presence];
+        const pressed = participant.participantId === selected;
+        const facts = [
+          presence.word,
+          modeText(participant.deliveryMode, participant.steer),
+          queueText(participant.queueDepth),
+        ];
+        return (
+          <button
+            key={participant.participantId}
+            type="button"
+            className={`orrery-peers__peer ${textClass("caption")}`}
+            aria-pressed={pressed}
+            title={facts.join(" · ")}
+            onClick={() => onFilter(pressed ? undefined : participant.participantId)}
+          >
+            <span className="orrery-peers__glyph" aria-hidden="true">
+              {presence.glyph}
+            </span>
+            <span className={`orrery-peers__label ${textClass("label-strong")}`}>{participant.label}</span>
+            <span className="orrery-peers__facts">{facts.join(" · ")}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/* ---------- the messages ---------- */
+
+function MessageList({
+  messages,
+  more,
+  filtered,
+  name,
+  live,
+  onOpen,
+}: {
+  messages: readonly PeerMessageSummaryView[];
+  more: boolean;
+  filtered: boolean;
+  name: (id: string) => string;
+  live: boolean;
+  onOpen: (messageId: string) => void;
+}): JSX.Element {
+  const keyboard = useKeyboard();
+  const list = useRef<VirtualListHandle>(null);
+  const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
+  const selectedIndex = useMemo(() => {
+    const index = messages.findIndex((message) => message.messageId === selectedId);
+    return index < 0 ? undefined : index;
+  }, [messages, selectedId]);
+
+  const openSelected = useRef<() => void>(() => {});
+  openSelected.current = () => {
+    if (selectedId !== undefined && selectedIndex !== undefined) onOpen(selectedId);
+  };
+  useEffect(
+    () =>
+      keyboard.register({
+        scope: "peer-messages",
+        key: "Enter",
+        label: "Open the selected message",
+        action: () => openSelected.current(),
+      }),
+    [keyboard],
+  );
+
+  const onSelect = useCallback(
+    (index: number) => {
+      const message = messages[index];
+      if (message) setSelectedId(message.messageId);
+    },
+    [messages],
+  );
+
+  if (messages.length === 0) {
+    return (
+      <StateView
+        kind="empty"
+        title={filtered ? "No messages for this participant" : "No peer messages yet"}
+        body={
+          filtered
+            ? "It has sent none and been sent none. Press its chip again to see every message."
+            : "Messages appear here as the agents in this run send them."
+        }
+      />
+    );
+  }
+
+  return (
+    <div className="orrery-peers__messages">
+      <div className="orrery-peers__bar">
+        <Text style="caption" className="orrery-peers__count">
+          {more ? `First ${counted(messages.length, "message")}` : counted(messages.length, "message")}
+        </Text>
+        <span className="orrery-spacer" />
+        <Button
+          size="sm"
+          disabled={selectedIndex === undefined}
+          disabledReason="Select a message first"
+          onClick={() => openSelected.current()}
+        >
+          Open message
+        </Button>
+      </div>
+      <VirtualList
+        ref={list}
+        className="orrery-peers__list"
+        label="Peer messages"
+        noun="message"
+        scope="peer-messages"
+        items={messages}
+        rowId={(message) => messageRowId(message.messageId)}
+        rowClassName={(_message, _index, selected) =>
+          selected ? "orrery-timeline-entry orrery-timeline-entry--selected" : "orrery-timeline-entry"
+        }
+        renderRow={(message) => <MessageRow message={message} name={name} live={live} />}
+        selectedIndex={selectedIndex}
+        onSelect={onSelect}
+      />
+    </div>
+  );
+}
+
+function MessageRow({
+  message,
+  name,
+  live,
+}: {
+  message: PeerMessageSummaryView;
+  name: (id: string) => string;
+  live: boolean;
+}): JSX.Element {
+  const state = rowState(message);
+  return (
+    <>
+      <Time
+        at={new Date(message.createdAt)}
+        show={live ? "both" : "absolute"}
+        className="orrery-timeline-entry__time"
+      />
+      <span className="orrery-timeline-entry__marker" aria-hidden="true">
+        {PEER_DELIVERY_PRESENTATION[state].glyph}
+      </span>
+      <span className={`orrery-timeline-entry__body ${textClass("label")}`}>
+        {`${routeText(message, name)} · ${kindText(message)}`}
+      </span>
+      <Text style="caption" className="orrery-peers__states">
+        {statesText(message)}
+      </Text>
+    </>
+  );
+}
+
+/* ---------- one message ---------- */
+
+function MessageDetail({
+  runId,
+  messageId,
+  name,
+  live,
+  onBack,
+}: {
+  runId: string;
+  messageId: string;
+  name: (id: string) => string;
+  live: boolean;
+  onBack: () => void;
+}): JSX.Element {
+  const state = usePeerMessage(runId, messageId);
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => back.current?.focus(), []);
+
+  return (
+    <div className="orrery-peers__detail">
+      <div className="orrery-peers__bar">
+        <Button ref={back} tone="ghost" size="sm" onClick={onBack}>
+          Back to messages
+        </Button>
+      </div>
+      {state.error ? (
+        <StateView kind="error" {...readFailure(state.error)} />
+      ) : state.message === undefined ? (
+        <StateView kind="loading" title="Loading the message" />
+      ) : (
+        <>
+          <Text style="label-strong" as="h3" className="orrery-peers__title">
+            {`${routeText(state.message, name)} · ${kindText(state.message)}`}
+          </Text>
+          <Text style="caption" as="div" className="orrery-peers__meta">
+            <ObjectId id={state.message.messageId} kind="message" />
+            {" · sent "}
+            <Time at={new Date(state.message.createdAt)} show={live ? "both" : "absolute"} />
+            {state.message.inReplyTo !== undefined && (
+              <>
+                {" · in reply to "}
+                <ObjectId id={state.message.inReplyTo} kind="message" />
+              </>
+            )}
+          </Text>
+          <Text style="eyebrow" as="div" className="orrery-inspector__group">
+            {`Body, ${counted(state.message.bodyBytes, "byte")}, from another agent. It grants nothing.`}
+          </Text>
+          <pre className={`orrery-peers__body ${textClass("mono-body")}`}>{state.message.body}</pre>
+          {state.message.artifactRefs.length > 0 && (
+            <>
+              <Text style="eyebrow" as="div" className="orrery-inspector__group">
+                Artifacts it names
+              </Text>
+              <ul className="orrery-peers__refs">
+                {state.message.artifactRefs.map((ref) => (
+                  <li key={ref.artifactId}>
+                    <ObjectId id={ref.artifactId} />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {state.message.artifactRefCount > state.message.artifactRefs.length && (
+            <Text style="caption" as="p" className="orrery-peers__withheld">
+              {`${counted(state.message.artifactRefCount - state.message.artifactRefs.length, "artifact")} withheld: this credential cannot read ${
+                state.message.artifactRefCount - state.message.artifactRefs.length === 1 ? "it" : "them"
+              }.`}
+            </Text>
+          )}
+          <Text style="eyebrow" as="div" className="orrery-inspector__group">
+            Deliveries
+          </Text>
+          <ul className="orrery-peers__deliveries" aria-label="Deliveries">
+            {state.message.deliveries.map((delivery) => {
+              const presentation = PEER_DELIVERY_PRESENTATION[delivery.state];
+              const reason = deliveryReason(delivery);
+              return (
+                <li key={delivery.recipient} className="orrery-peers__delivery">
+                  <span className="orrery-peers__glyph" aria-hidden="true">
+                    {presentation.glyph}
+                  </span>
+                  <Text style="label">{`${name(delivery.recipient)}: ${presentation.word}`}</Text>
+                  {reason !== undefined && (
+                    <Text style="caption" className="orrery-faint">
+                      {reason}
+                    </Text>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ---------- the live region ---------- */
+
+/** Say how many messages arrived since the last read, never on the first one. */
+function useNewMessageAnnouncement(loading: boolean, messages: readonly PeerMessageSummaryView[]): void {
+  const say = useAnnounce();
+  const seen = useRef<Set<string> | undefined>(undefined);
+  useEffect(() => {
+    // A new run or filter starts loading again, and its first answer is not news either.
+    if (loading) {
+      seen.current = undefined;
+      return;
+    }
+    const ids = new Set(messages.map((message) => message.messageId));
+    const before = seen.current;
+    seen.current = ids;
+    if (before === undefined) return;
+    const fresh = [...ids].filter((id) => !before.has(id)).length;
+    if (fresh > 0) say(`${counted(fresh, "new peer message", "new peer messages")}.`);
+  }, [loading, messages, say]);
+}

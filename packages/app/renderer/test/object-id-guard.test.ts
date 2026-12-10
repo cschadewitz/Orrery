@@ -137,6 +137,9 @@ const NEVER_DISPLAYED: Readonly<Record<string, string>> = {
   pev: "A plan journal entry is shown by its sequence number and what it recorded.",
   mem: "No screen shows a memory entry yet; the Memory view (#1407) decides how it names one.",
   mev: "A memory journal entry is shown by its sequence number and what it recorded.",
+  psc: "A peer collaboration scope is its root run's; the run is what a screen names (#377).",
+  pcl: "A delivery claim is the mailbox's lease; a screen shows the delivery state, not the claim.",
+  ptk: "A participant capability token is a credential: no screen ever shows one, not even its id.",
 };
 
 /** The members of `IdPrefix`, read out of core's source: `| "req" // Request`. */

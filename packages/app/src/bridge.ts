@@ -493,6 +493,21 @@ export interface OrreryBridge {
       params: import("@orrery/protocol").MemoryDeclinePinParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>;
   };
+  /**
+   * Peer collaboration's reads (#377, incubating flag `peer-collaboration`): present in an app
+   * that knows the methods, and offered only while `hello.methods` lists each.
+   */
+  peers?: {
+    participants: (
+      params: import("@orrery/protocol").PeersParticipantsListParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersParticipantsListResult>>;
+    messages: (
+      params: import("@orrery/protocol").PeersMessagesListParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersMessagesListResult>>;
+    message: (
+      params: import("@orrery/protocol").PeersMessagesGetParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersMessagesGetResult>>;
+  };
   inputs: {
     revise?: (
       params: import("@orrery/protocol").InputsReviseParams,
