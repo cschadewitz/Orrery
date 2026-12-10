@@ -60,8 +60,7 @@ export const FEATURES: readonly FeatureFlag[] = [
     name: "mobile-companion",
     stage: "incubating",
     issue: 472,
-    summary:
-      "Pair a phone with the daemon and serve it the mobile read contract: runs, what is waiting, and safe artifact text.",
+    summary: "Reserved for pairing a phone with the daemon (the mobile read contract); nothing consults it yet.",
   },
   {
     name: "project-memory",
