@@ -3,7 +3,7 @@
 # Runs only for changes that can alter what it builds: the app itself, the shared mobile contract
 # fixtures its conformance tests read from the repository, the design vocabulary those tests
 # compare against, and this file. GitHub-hosted on purpose: the hosted image carries the Android
-# SDK, and this never takes a self-hosted runner from the required `check`.
+# SDK and a JDK, and this never takes a self-hosted runner from the required `check`.
 #
 # It holds no secret. Release signing and distribution are a separate, protected job (#1845);
 # a pull request, from a fork or not, can never reach a signing key through this workflow.
@@ -48,16 +48,32 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 21
+      # The hosted image carries JDK 21 and the Android SDK, so this job adds no setup action:
+      # every action it uses is one the repository already runs.
+      - name: Use the image's JDK 21
+        working-directory: .
+        run: |
+          set -euo pipefail
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          test -d "$ANDROID_HOME"
 
-      # Verifies the committed wrapper jar against Gradle's published checksums before anything
-      # runs it, and caches dependencies (written only from main).
-      - uses: gradle/actions/setup-gradle@9de80aa3c95575db3e2f0b073e31fbed0151b9b6 # v6.5.0
+      # The wrapper jar is the one binary here that runs before anything is reviewed by a build.
+      # It must stay exactly the jar the pinned Gradle version generated; a change to it has
+      # to change this line too, in the same reviewed diff.
+      - name: Verify the Gradle wrapper jar
+        run: |
+          set -euo pipefail
+          echo "7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          validate-wrappers: true
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: android-gradle-${{ runner.os }}-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle.kts') }}
+          restore-keys: |
+            android-gradle-${{ runner.os }}-
 
       # The contract decoder alone, on a plain JVM: the shared-fixture conformance tests. First,
       # so a contract failure is reported even if the Android build cannot start.
