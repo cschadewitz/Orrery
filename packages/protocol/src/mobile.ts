@@ -1,0 +1,575 @@
+/**
+ * The mobile companion's read contract, v1 (#472; incubating flag `mobile-companion`).
+ *
+ * A paired phone reads the daemon through `mobile.*` methods that answer one packet each, and
+ * hears `mobile.invalidated` when something it read went stale. This module is that contract and
+ * nothing else: the packet schemas, the limits, and the strict decoder a consumer puts in front
+ * of them. It registers no method. The daemon's facade and the method table come later in the
+ * workstream, so nothing here is reachable over the wire yet.
+ *
+ * | Method (reserved, not registered) | Answers |
+ * | --- | --- |
+ * | `mobile.session {}` | `session` |
+ * | `mobile.runs { status?, cursor?, limit? }` | `runs` |
+ * | `mobile.run { runId }` | `runs`, one item |
+ * | `mobile.attention { cursor?, limit? }` | `attention` |
+ * | `mobile.artifact { runId, artifactId }` | `artifact` |
+ *
+ * The rules that are easy to get wrong, all enforced here:
+ *
+ * - **Bytes before meaning.** {@link decodeMobileJson} refuses an oversized body, invalid UTF-8,
+ *   a byte order mark, duplicate keys, a lone surrogate escape, a number that does not fit a
+ *   double (`1e400`) and nesting past {@link MOBILE_MAX_DEPTH} before any value is built.
+ *   `JSON.parse` does none of that.
+ * - **Integers are written as integers.** Every number this contract names is an integer, and an
+ *   integer field takes only the integer lexical form: `1.0`, `1e2` and `1e-400` are refused
+ *   there, whatever double they would round to. `-0` is read as `0`.
+ * - **Additive fields decode and are dropped.** A schema here is an allowlist: a field it does
+ *   not name never reaches a screen, a cache or a log. The daemon facade, when it exists, must
+ *   send the parsed output of these schemas, not the value it validated, so that a field not
+ *   named here cannot leave the daemon either.
+ * - **Unknown enum values fail the packet**, with one exception: an attention item whose `source`
+ *   this build does not know becomes a {@link MobileGenericAttentionItem}, a row that can only
+ *   say "open on desktop". The other items and the count are untouched. That is the seam later
+ *   sources (a coordinator question, a peer mention) arrive through.
+ * - **`revision` is opaque**: compare for equality, never order. `asOf` is for presentation.
+ * - **A refusal is a fixed reason** ({@link MobileRejectReason}) and at most a path. It never
+ *   carries the text that was refused.
+ *
+ * The same fixtures hold every consumer to this: `packages/protocol/fixtures/mobile-v1/`, read by
+ * this package's tests today and meant to be read, by relative path, by the native clients. Its
+ * README lists the byte and string rules every consumer must match. The superseded draft that
+ * this grew from is `docs/archive/preparation/swiftui-readonly-pilot/contract.md`.
+ */
+import { z } from "zod";
+import { DISPLAY_STATUSES, DisplayStatusSchema } from "./status.js";
+
+/** The workstream's incubating flag (packages/core/src/features.ts). */
+export const MOBILE_COMPANION_FLAG = "mobile-companion";
+
+/** The packet schema major this build reads and writes. A change of mandatory meaning bumps it. */
+export const MOBILE_SCHEMA_MAJOR = 1;
+/** The daemon protocol major a session must report. */
+export const MOBILE_PROTOCOL_MAJOR = 2;
+
+/** Rows in a page when the caller names no `limit`. */
+export const MOBILE_PAGE_SIZE = 50;
+/** Rows in any one list: a page, a run's steps, a run's artifact references. */
+export const MOBILE_MAX_PAGE_SIZE = 100;
+/** UTF-8 bytes of artifact text in one packet. */
+export const MOBILE_TEXT_BYTES = 16 * 1024;
+/** Bytes of one decoded reply or frame, capped before parsing. */
+export const MOBILE_PACKET_BYTES = 256 * 1024;
+/** Nesting of one body: the outermost value is depth 0, and nothing may sit deeper than this. */
+export const MOBILE_MAX_DEPTH = 16;
+/** Unicode code points (not UTF-16 units, not graphemes) in an id or an opaque revision. */
+export const MOBILE_ID_LENGTH = 512;
+/** Unicode code points in a run title or an attention summary. */
+export const MOBILE_SUMMARY_LENGTH = 500;
+/** Unicode code points in an opaque page cursor. */
+export const MOBILE_CURSOR_LENGTH = 2048;
+/** Unicode code points in a capability, an attention source or an invalidation reason. */
+export const MOBILE_NAME_LENGTH = 80;
+/** Capabilities one session may list. */
+export const MOBILE_MAX_CAPABILITIES = 32;
+
+/** The notification a watching phone receives. It names what to reread and carries no content. */
+export const MOBILE_INVALIDATED = "mobile.invalidated";
+
+/**
+ * The capabilities this build knows, and the reserved methods (or, for `watch`, the
+ * notification) each one enables. A session that does not list a capability gets none of its
+ * methods called. `mobile.session` needs none. A capability not named here enables nothing.
+ */
+export const MOBILE_CAPABILITIES = {
+  runs: ["mobile.runs", "mobile.run"],
+  attention: ["mobile.attention"],
+  artifact: ["mobile.artifact"],
+  watch: [MOBILE_INVALIDATED],
+} as const satisfies Record<string, readonly string[]>;
+export type MobileCapability = keyof typeof MOBILE_CAPABILITIES;
+
+const id = z.string().min(1).max(MOBILE_ID_LENGTH);
+const name = z.string().min(1).max(MOBILE_NAME_LENGTH);
+/**
+ * A version component or a sequence: a nonnegative integer every consumer language holds exactly.
+ * {@link decodeMobileJson} reads a number written with a fraction or an exponent as a
+ * {@link MobileJsonDecimal}, which this refuses, so only the integer lexical form gets here.
+ */
+const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+/**
+ * UTC only, so two consumers never disagree about an offset, with whole seconds or exactly three
+ * fraction digits (what `Date.prototype.toISOString` writes). Any other precision is refused.
+ */
+const instant = z.iso.datetime().regex(/T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/);
+const cursor = z.string().min(1).max(MOBILE_CURSOR_LENGTH);
+
+/** Who a packet was produced for. The phone compares it with its enrollment before rendering. */
+export const MobileContextSchema = z.object({
+  workspaceId: z.uuid(),
+  /** The daemon boot. A change resets cursors and live asks. */
+  instanceId: z.uuid(),
+  principalId: id,
+  enrollmentId: id,
+  policyRevision: id,
+});
+export type MobileContext = z.infer<typeof MobileContextSchema>;
+
+/** How much of a bounded collection a packet holds. Never inferred from a row count. */
+export const MOBILE_COMPLETENESS = ["complete", "truncated", "omitted"] as const;
+export const MobileCompletenessSchema = z.enum(MOBILE_COMPLETENESS);
+export type MobileCompleteness = z.infer<typeof MobileCompletenessSchema>;
+
+export const MobileSessionDataSchema = z.object({
+  protocol: z.object({ major: z.literal(MOBILE_PROTOCOL_MAJOR), minor: count }),
+  /** The only mode of schema major 1. The command phase adds its own value with its own capability. */
+  mode: z.literal("read-only"),
+  visibility: z.object({
+    runs: z.enum(["owned", "all"]),
+    workflows: z.union([z.literal("*"), z.array(id).max(MOBILE_MAX_PAGE_SIZE)]),
+  }),
+  /** Open names. One this build does not know enables nothing. */
+  capabilities: z.array(name).max(MOBILE_MAX_CAPABILITIES),
+  credentialExpiresAt: instant,
+  limits: z.object({
+    pageSize: z.literal(MOBILE_PAGE_SIZE),
+    maxPageSize: z.literal(MOBILE_MAX_PAGE_SIZE),
+    textBytes: z.literal(MOBILE_TEXT_BYTES),
+    packetBytes: z.literal(MOBILE_PACKET_BYTES),
+  }),
+});
+export type MobileSessionData = z.infer<typeof MobileSessionDataSchema>;
+
+const omittedIsEmpty = (completeness: MobileCompleteness, rows: readonly unknown[]): boolean =>
+  completeness !== "omitted" || rows.length === 0;
+
+export const MobileRunSchema = z
+  .object({
+    runId: id,
+    workflowId: id,
+    status: DisplayStatusSchema,
+    /** The public projection of the run's title, never a launch variable or a prompt. */
+    title: z.string().max(MOBILE_SUMMARY_LENGTH),
+    updatedAt: instant,
+    /** This run's own event position. Never compared with another run's. */
+    observedSeq: count,
+    steps: z
+      .array(z.object({ stepRunId: id, nodeId: id, status: DisplayStatusSchema, updatedAt: instant }))
+      .max(MOBILE_MAX_PAGE_SIZE),
+    artifacts: z
+      .array(z.object({ artifactId: id, stepRunId: id, mediaType: z.string().min(1).max(255), revision: id }))
+      .max(MOBILE_MAX_PAGE_SIZE),
+    detailCompleteness: z.object({ steps: MobileCompletenessSchema, artifacts: MobileCompletenessSchema }),
+  })
+  .refine((run) => omittedIsEmpty(run.detailCompleteness.steps, run.steps), {
+    path: ["steps"],
+    message: "omitted steps must be empty",
+  })
+  .refine((run) => omittedIsEmpty(run.detailCompleteness.artifacts, run.artifacts), {
+    path: ["artifacts"],
+    message: "omitted artifacts must be empty",
+  });
+export type MobileRun = z.infer<typeof MobileRunSchema>;
+
+export const MobileRunsDataSchema = z.object({
+  items: z.array(MobileRunSchema).max(MOBILE_MAX_PAGE_SIZE),
+  nextCursor: cursor.nullable(),
+  /** About the page of runs only; each run says how complete its own detail is. */
+  truncated: z.boolean(),
+  /** The page no longer continues the one before it: drop the cursors and read page one. */
+  restartRequired: z.boolean(),
+});
+export type MobileRunsData = z.infer<typeof MobileRunsDataSchema>;
+
+/** The attention sources this build renders in full. Any other value renders generically. */
+export const MOBILE_ATTENTION_SOURCES = ["gate", "permission", "failure"] as const;
+export type MobileAttentionSource = (typeof MOBILE_ATTENTION_SOURCES)[number];
+const knownSource = (source: string): source is MobileAttentionSource =>
+  (MOBILE_ATTENTION_SOURCES as readonly string[]).includes(source);
+const attentionLifetime = z.enum(["durable", "live"]);
+const attentionState = z.enum(["pending", "answered", "expired"]);
+
+export const MobileAttentionItemSchema = z
+  .object({
+    source: z.enum(MOBILE_ATTENTION_SOURCES),
+    runId: id,
+    stepRunId: id.optional(),
+    /** A human-input id, not a Request id. */
+    requestId: id.optional(),
+    lifetime: attentionLifetime,
+    state: attentionState,
+    summary: z.string().max(MOBILE_SUMMARY_LENGTH),
+    openedAt: instant,
+    owner: z.enum(["available", "unavailable", "unknown"]),
+    evidence: z.object({ completeness: MobileCompletenessSchema, artifactIds: z.array(id).max(MOBILE_MAX_PAGE_SIZE) }),
+  })
+  .refine((item) => omittedIsEmpty(item.evidence.completeness, item.evidence.artifactIds), {
+    path: ["evidence", "artifactIds"],
+    message: "omitted evidence must list no artifacts",
+  });
+export type MobileAttentionItem = z.infer<typeof MobileAttentionItemSchema>;
+
+/**
+ * What is kept of an item whose `source` this build does not know: enough to place a row that
+ * says whether something is waiting on the desktop (or was answered, or expired), and nothing
+ * whose meaning that source defines. `state` and `lifetime` are common to every source.
+ */
+export const MobileGenericAttentionItemSchema = z.object({
+  source: name.refine((source) => !knownSource(source), "a known source is held to its full shape"),
+  runId: id,
+  lifetime: attentionLifetime,
+  state: attentionState,
+  openedAt: instant,
+});
+export type MobileGenericAttentionItem = z.infer<typeof MobileGenericAttentionItemSchema>;
+
+export type MobileAttentionRow = MobileAttentionItem | MobileGenericAttentionItem;
+
+/** Whether a decoded row came from a source this build knows, so it holds the full item. */
+export function isKnownAttentionItem(row: MobileAttentionRow): row is MobileAttentionItem {
+  return knownSource(row.source);
+}
+
+export const MobileAttentionDataSchema = z.object({
+  items: z.array(z.union([MobileAttentionItemSchema, MobileGenericAttentionItemSchema])).max(MOBILE_MAX_PAGE_SIZE),
+  /** The daemon's one count of what waits on a person. Never tallied from `items`. */
+  waiting: count,
+  nextCursor: cursor.nullable(),
+  truncated: z.boolean(),
+});
+export type MobileAttentionData = z.infer<typeof MobileAttentionDataSchema>;
+
+export const MobileArtifactDataSchema = z
+  .object({
+    runId: id,
+    stepRunId: id,
+    artifactId: id,
+    revision: id,
+    mediaType: z.string().min(1).max(255),
+    state: z.enum(["available", "redacted", "missing", "binary", "tooLarge"]),
+    /** Inert text. Markup and links in it are shown as written, never rendered or followed. */
+    text: z.string().max(MOBILE_TEXT_BYTES).optional(),
+    truncated: z.boolean(),
+  })
+  .refine((artifact) => (artifact.state === "available") === (artifact.text !== undefined), {
+    path: ["text"],
+    message: "text is present exactly when the artifact is available",
+  });
+export type MobileArtifactData = z.infer<typeof MobileArtifactDataSchema>;
+
+const packet = <K extends string, D extends z.ZodType>(kind: K, data: D) =>
+  z.object({
+    schema: z.object({ major: z.literal(MOBILE_SCHEMA_MAJOR), minor: count }),
+    kind: z.literal(kind),
+    context: MobileContextSchema,
+    asOf: instant,
+    revision: id,
+    data,
+  });
+
+export const MobileSessionPacketSchema = packet("session", MobileSessionDataSchema);
+export const MobileRunsPacketSchema = packet("runs", MobileRunsDataSchema);
+export const MobileAttentionPacketSchema = packet("attention", MobileAttentionDataSchema);
+export const MobileArtifactPacketSchema = packet("artifact", MobileArtifactDataSchema);
+export type MobileSessionPacket = z.infer<typeof MobileSessionPacketSchema>;
+export type MobileRunsPacket = z.infer<typeof MobileRunsPacketSchema>;
+export type MobileAttentionPacket = z.infer<typeof MobileAttentionPacketSchema>;
+export type MobileArtifactPacket = z.infer<typeof MobileArtifactPacketSchema>;
+
+const PACKET_SCHEMAS = {
+  session: MobileSessionPacketSchema,
+  runs: MobileRunsPacketSchema,
+  attention: MobileAttentionPacketSchema,
+  artifact: MobileArtifactPacketSchema,
+} as const;
+export type MobilePacketKind = keyof typeof PACKET_SCHEMAS;
+export const MOBILE_PACKET_KINDS = Object.keys(PACKET_SCHEMAS) as MobilePacketKind[];
+export type MobilePacketOf<K extends MobilePacketKind> = z.infer<(typeof PACKET_SCHEMAS)[K]>;
+export type MobilePacket = MobilePacketOf<MobilePacketKind>;
+
+/** The parameters of the reserved read methods, for the facade that will register them. */
+export const MobileSessionParamsSchema = z.strictObject({});
+export const MobileRunsParamsSchema = z.strictObject({
+  status: DisplayStatusSchema.optional(),
+  cursor: cursor.optional(),
+  limit: z.number().int().min(1).max(MOBILE_MAX_PAGE_SIZE).optional(),
+});
+export const MobileRunParamsSchema = z.strictObject({ runId: id });
+export const MobileAttentionParamsSchema = z.strictObject({
+  cursor: cursor.optional(),
+  limit: z.number().int().min(1).max(MOBILE_MAX_PAGE_SIZE).optional(),
+});
+export const MobileArtifactParamsSchema = z.strictObject({ runId: id, artifactId: id });
+
+/**
+ * `mobile.invalidated`: reread `collection`, or one run of it. `seq` is that run's source event
+ * position, not a projection revision and not a cursor across runs, so it comes only with a
+ * `runId`. A `runId` narrows `runs` or `attention` only; `session` is reread whole. An absent
+ * member is left out; `null` is refused.
+ */
+export const MobileInvalidatedParamsSchema = z
+  .object({
+    collection: z.enum(["runs", "attention", "session"]),
+    runId: id.optional(),
+    seq: count.optional(),
+    /** A sanitized word for logs and tests (`changed`, `live-expired`, `policy`). Never shown. */
+    reason: name,
+  })
+  .refine((params) => params.seq === undefined || params.runId !== undefined, {
+    path: ["seq"],
+    message: "seq is a run's position and needs that run",
+  })
+  .refine((params) => params.runId === undefined || params.collection !== "session", {
+    path: ["runId"],
+    message: "only runs and attention narrow to one run",
+  });
+export type MobileInvalidatedParams = z.infer<typeof MobileInvalidatedParamsSchema>;
+
+/** Why a body, a packet or a notification was refused. Fixed words: safe to log and to show. */
+export const MOBILE_REJECT_REASONS = [
+  "too-large",
+  "invalid-utf8",
+  "invalid-json",
+  "duplicate-key",
+  "nonfinite-number",
+  "too-deep",
+  "schema-major",
+  "unknown-kind",
+  "unexpected-kind",
+  "protocol-major",
+  "text-too-large",
+  "invalid",
+] as const;
+export type MobileRejectReason = (typeof MOBILE_REJECT_REASONS)[number];
+
+export type MobileDecodeResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | {
+      readonly ok: false;
+      readonly reason: MobileRejectReason;
+      /** Where an `invalid` value sits, as dotted member names and indices. Never the value. */
+      readonly path?: string;
+    };
+
+const refuse = (reason: MobileRejectReason, path?: string): { ok: false; reason: MobileRejectReason; path?: string } =>
+  path === undefined ? { ok: false, reason } : { ok: false, reason, path };
+
+class Refusal extends Error {
+  constructor(readonly reason: MobileRejectReason) {
+    super(reason);
+  }
+}
+
+const NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+const WHITESPACE = /[ \t\n\r]*/y;
+/** An unpaired UTF-16 surrogate: only an escape such as `\ud800` can produce one from valid UTF-8. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+/**
+ * A number written with a fraction or an exponent (`1.5`, `1.0`, `1e2`, `1e-400`), as
+ * {@link decodeMobileJson} reads it. No field of this contract takes one: every number it names
+ * is an integer, written as one. Kept as its own type, not a double, so an integer field refuses
+ * it whatever the double rounds to, while a field this build does not know may still carry one.
+ */
+export class MobileJsonDecimal {
+  constructor(
+    /** The number exactly as written. */
+    readonly text: string,
+  ) {}
+}
+
+/** A JSON reader that refuses what `JSON.parse` lets through: see {@link decodeMobileJson}. */
+function readJson(text: string): unknown {
+  let at = 0;
+  const bad = (): never => {
+    throw new Refusal("invalid-json");
+  };
+  const skip = () => {
+    WHITESPACE.lastIndex = at;
+    WHITESPACE.exec(text);
+    at = WHITESPACE.lastIndex;
+  };
+  const string = (): string => {
+    const from = at;
+    at += 1;
+    while (at < text.length && text[at] !== '"') at += text[at] === "\\" ? 2 : 1;
+    if (at >= text.length) bad();
+    at += 1;
+    let result: string;
+    try {
+      // One string token: JSON.parse applies the escape and control-character rules.
+      result = JSON.parse(text.slice(from, at)) as string;
+    } catch {
+      return bad();
+    }
+    // Not a Unicode string, and Swift's decoder refuses it: every consumer refuses it alike.
+    if (LONE_SURROGATE.test(result)) bad();
+    return result;
+  };
+  const value = (depth: number): unknown => {
+    if (depth > MOBILE_MAX_DEPTH) throw new Refusal("too-deep");
+    skip();
+    const char = text[at];
+    if (char === "{") {
+      const object: Record<string, unknown> = {};
+      at += 1;
+      skip();
+      if (text[at] === "}") return ((at += 1), object);
+      for (;;) {
+        skip();
+        if (text[at] !== '"') bad();
+        const key = string();
+        if (Object.hasOwn(object, key)) throw new Refusal("duplicate-key");
+        skip();
+        if (text[at] !== ":") bad();
+        at += 1;
+        // Defined, not assigned, so a member named `__proto__` is data like any other.
+        Object.defineProperty(object, key, {
+          value: value(depth + 1),
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+        skip();
+        if (text[at] === "}") return ((at += 1), object);
+        if (text[at] !== ",") bad();
+        at += 1;
+      }
+    }
+    if (char === "[") {
+      const array: unknown[] = [];
+      at += 1;
+      skip();
+      if (text[at] === "]") return ((at += 1), array);
+      for (;;) {
+        array.push(value(depth + 1));
+        skip();
+        if (text[at] === "]") return ((at += 1), array);
+        if (text[at] !== ",") bad();
+        at += 1;
+      }
+    }
+    if (char === '"') return string();
+    for (const [word, literal] of [
+      ["true", true],
+      ["false", false],
+      ["null", null],
+    ] as const) {
+      if (text.startsWith(word, at)) return ((at += word.length), literal);
+    }
+    NUMBER.lastIndex = at;
+    const match = NUMBER.exec(text);
+    if (!match) return bad();
+    at = NUMBER.lastIndex;
+    const literal = match[0];
+    const number = Number(literal);
+    // `1e400` is valid JSON and reads as Infinity. Refused wherever it sits, known field or not.
+    if (!Number.isFinite(number)) throw new Refusal("nonfinite-number");
+    if (/[.eE]/.test(literal)) return new MobileJsonDecimal(literal);
+    // `-0` is an integer written as one; it reads as 0, as it does in Swift and Kotlin.
+    return number === 0 ? 0 : number;
+  };
+  const result = value(0);
+  skip();
+  if (at !== text.length) bad();
+  return result;
+}
+
+/**
+ * Decode one reply body or frame, strictly, before anything reads it. Refuses more than
+ * {@link MOBILE_PACKET_BYTES}, invalid UTF-8, a leading byte order mark, anything that is not
+ * exactly one JSON value, a repeated member name, a lone surrogate escape, a number outside a
+ * double's range and nesting past {@link MOBILE_MAX_DEPTH}. A number with a fraction or an
+ * exponent comes back as a {@link MobileJsonDecimal}. Takes bytes on purpose: the cap applies to
+ * what arrived (after any decompression), not to a string someone already built from it.
+ */
+export function decodeMobileJson(bytes: Uint8Array): MobileDecodeResult<unknown> {
+  if (bytes.byteLength > MOBILE_PACKET_BYTES) return refuse("too-large");
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return refuse("invalid-utf8");
+  }
+  try {
+    return { ok: true, value: readJson(text) };
+  } catch (error) {
+    if (error instanceof Refusal) return refuse(error.reason);
+    throw error;
+  }
+}
+
+/** The depth and number rules again, for a value that did not come through {@link decodeMobileJson}. */
+function outOfBounds(value: unknown, depth = 0): MobileRejectReason | undefined {
+  if (depth > MOBILE_MAX_DEPTH) return "too-deep";
+  if (typeof value === "number") return Number.isFinite(value) ? undefined : "nonfinite-number";
+  if (value === null || typeof value !== "object" || value instanceof MobileJsonDecimal) return undefined;
+  for (const item of Array.isArray(value) ? value : Object.values(value)) {
+    const reason = outOfBounds(item, depth + 1);
+    if (reason) return reason;
+  }
+  return undefined;
+}
+
+const member = (value: unknown, key: string): unknown =>
+  value !== null && typeof value === "object" && !Array.isArray(value) && Object.hasOwn(value, key)
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
+
+/** A well-formed major that is simply not `supported`: a version mismatch, not a malformed packet. */
+const otherMajor = (value: unknown, supported: number): boolean =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value !== supported;
+
+const invalid = (error: z.ZodError) => refuse("invalid", error.issues[0]?.path.join("."));
+
+/**
+ * Validate one decoded packet. With `expected`, a well-formed packet of another kind is refused
+ * as `unexpected-kind`: the answer to `mobile.runs` is `runs` and nothing else. The value
+ * returned holds only the fields this contract names.
+ *
+ * Passing says the packet is well formed. It does not say it may be shown: the caller still
+ * compares `context` with its enrollment and the ids in `data` with what it asked for.
+ */
+export function parseMobilePacket<K extends MobilePacketKind = MobilePacketKind>(
+  value: unknown,
+  expected?: K,
+): MobileDecodeResult<MobilePacketOf<K>> {
+  const bounds = outOfBounds(value);
+  if (bounds) return refuse(bounds);
+  if (otherMajor(member(member(value, "schema"), "major"), MOBILE_SCHEMA_MAJOR)) return refuse("schema-major");
+  const kind = member(value, "kind");
+  if (typeof kind !== "string") return refuse("invalid", "kind");
+  if (!Object.hasOwn(PACKET_SCHEMAS, kind)) return refuse("unknown-kind");
+  if (expected !== undefined && kind !== expected) return refuse("unexpected-kind");
+  const data = member(value, "data");
+  if (kind === "session" && otherMajor(member(member(data, "protocol"), "major"), MOBILE_PROTOCOL_MAJOR))
+    return refuse("protocol-major");
+  const text = kind === "artifact" ? member(data, "text") : undefined;
+  if (typeof text === "string" && new TextEncoder().encode(text).byteLength > MOBILE_TEXT_BYTES)
+    return refuse("text-too-large");
+  const parsed = PACKET_SCHEMAS[kind as MobilePacketKind].safeParse(value);
+  return parsed.success ? { ok: true, value: parsed.data as MobilePacketOf<K> } : invalid(parsed.error);
+}
+
+/** {@link decodeMobileJson}, then {@link parseMobilePacket}: one reply body to one packet. */
+export function decodeMobilePacket<K extends MobilePacketKind = MobilePacketKind>(
+  bytes: Uint8Array,
+  expected?: K,
+): MobileDecodeResult<MobilePacketOf<K>> {
+  const decoded = decodeMobileJson(bytes);
+  return decoded.ok ? parseMobilePacket(decoded.value, expected) : decoded;
+}
+
+/**
+ * Validate the `params` of a `mobile.invalidated` notification. A refusal is not a reason to
+ * ignore the notification: a phone that cannot read one rereads everything.
+ */
+export function parseMobileInvalidated(value: unknown): MobileDecodeResult<MobileInvalidatedParams> {
+  const bounds = outOfBounds(value);
+  if (bounds) return refuse(bounds);
+  const parsed = MobileInvalidatedParamsSchema.safeParse(value);
+  return parsed.success ? { ok: true, value: parsed.data } : invalid(parsed.error);
+}
+
+/** The statuses a run or step in a packet may carry: the eight in `status.ts`, never a ninth. */
+export const MOBILE_RUN_STATUSES = DISPLAY_STATUSES;

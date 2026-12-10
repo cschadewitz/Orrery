@@ -57,6 +57,12 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Run Codex through its app-server: agents with driver: codex-app-server open sessions instead of being refused.",
   },
   {
+    name: "mobile-companion",
+    stage: "incubating",
+    issue: 472,
+    summary: "Reserved for pairing a phone with the daemon (the mobile read contract); nothing consults it yet.",
+  },
+  {
     name: "project-memory",
     stage: "incubating",
     issue: 1387,

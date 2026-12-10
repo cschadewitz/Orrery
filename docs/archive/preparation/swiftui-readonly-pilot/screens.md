@@ -48,7 +48,7 @@ Fixture playback is labeled “Synthetic preview”, never file mode or live ORC
 Do not inherit the desktop semantics' `writes: queued` presentation: mobile writes
 are absent in every state. New enums are protocol incompatibility, not a ninth run
 status. All eight canonical run statuses have examples in the `runs` packet in
-[fixtures/packets.json](fixtures/packets.json).
+[fixtures/packets.json](../../../../packages/protocol/fixtures/mobile-v1/packets.json).
 
 ## Native accessibility/design review gate
 
