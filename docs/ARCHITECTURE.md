@@ -71,7 +71,7 @@ One port carries both:
 `SubscriptionSource` seam that `Orchestrator` satisfies. `notifications.ts` turns events into
 notifications.
 
-The [notification contract](../packages/protocol/src/subscriptions.ts) has twelve methods:
+The [notification contract](../packages/protocol/src/subscriptions.ts) has fourteen methods:
 
 | Kind | Methods | Carries |
 | --- | --- | --- |
@@ -382,3 +382,4 @@ Recorded in [docs/adr/](adr/):
 | 0010 | Versioned tool execution guard ports |
 | 0011 | SQLite for durable metadata; graph and key-value stores deferred |
 | 0012 | Project memory: scoped entries on a journal, read through one owner and place filter (incubating, `project-memory`) |
+| 0014 | Coordinator agent: a daemon service hosting a tool-only session behind an approval gate (incubating, `coordinator`) |

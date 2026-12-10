@@ -21,9 +21,12 @@ import {
   type CoordinatorEvent,
   type CoordinatorEventInput,
 } from "@orrery/core";
-import { InMemoryCoordinatorJournal } from "@orrery/store";
-import { ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
-import { CredentialStore, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { InMemoryCoordinatorJournal, JsonlCoordinatorJournal } from "@orrery/store";
+import { ControlModel, ReadModel, startDaemon, stubCoordinatorModel } from "@orrery/daemon";
+import { CredentialStore, OwnershipStore, orchestratorResolver, targetOf } from "../src/auth/index.js";
 import { emptyFixture } from "./fixture.js";
 
 type Answer = {
@@ -240,9 +243,12 @@ describe("coordinator methods", () => {
     }
     expect((await call(tokens.other, "coordinator.threads.list", {})).result!.threads).toEqual([]);
     await call(tokens.owner, "coordinator.send", { threadId, text: "only mine" });
-    // The other principal hears nothing of a thread that is not theirs.
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(listener.changed).toEqual([]);
+    // The other principal hears nothing of a thread that is not theirs: its own thread's frame,
+    // sent after the owner's write, is the first and only one it hears.
+    const theirs = CoordinatorThreadResultSchema.parse((await listener.request("coordinator.threads.open", {})).result)
+      .thread.id;
+    await vi.waitFor(() => expect(listener.changed.length).toBeGreaterThan(0));
+    expect(listener.changed.map((frame) => frame.threadId)).toEqual([theirs]);
   });
 
   it("answers the stub's turn, stop and tool methods without an agent", async () => {
@@ -282,11 +288,11 @@ describe("coordinator methods", () => {
       history([
         { type: "thread.opened", origin: person, payload: { threadId, owner: "laptop" } },
         { type: "message.user", origin: person, payload: { text: "first" } },
-        { type: "turn.started", origin: daemon, payload: { turnId: "turn_1", cause: "message" } },
+        { type: "turn.started", origin: daemon, payload: { turnId: "turn_1", cause: "message", sessionId: "ses_1" } },
         { type: "turn.finished", origin: daemon, payload: { turnId: "turn_1", outcome: "completed" } },
         // Another client's message started a new turn before this client's Ctrl-C arrived.
         { type: "message.user", origin: person, payload: { text: "second, from another client" } },
-        { type: "turn.started", origin: daemon, payload: { turnId: "turn_2", cause: "message" } },
+        { type: "turn.started", origin: daemon, payload: { turnId: "turn_2", cause: "message", sessionId: "ses_1" } },
       ]),
     );
     const cancel = (turnId: string) => call(tokens.owner, "coordinator.cancelTurn", { threadId, turnId });
@@ -348,7 +354,7 @@ describe("the coordinator grant", () => {
 describe("paging coordinator.threads.get", () => {
   const threadId = "thr_01JF0000000000000000000002";
   const person = { kind: "person" as const, principal: "laptop" };
-  const agent = { kind: "agent" as const };
+  const agent = { kind: "agent" as const, sessionId: "ses_1" };
   const daemon = { kind: "daemon" as const };
   const digest = (n: number) => `sha256:${n.toString(16).padStart(64, "0")}`;
   const FAR = "2027-01-01T00:00:00.000Z";
@@ -367,7 +373,7 @@ describe("paging coordinator.threads.get", () => {
       const turnId = `turn_${t}`;
       const callId = `call_${t}`;
       inputs.push({ type: "message.user", origin: person, payload: { text: `ask ${t}` } });
-      inputs.push({ type: "turn.started", origin: daemon, payload: { turnId, cause: "message" } });
+      inputs.push({ type: "turn.started", origin: daemon, payload: { turnId, cause: "message", sessionId: "ses_1" } });
       inputs.push({
         type: "tool.called",
         origin: agent,
@@ -530,5 +536,81 @@ describe("paging coordinator.threads.get", () => {
       expect(unknown.error).toMatchObject({ code: "COORDINATOR_INVALID", details: { reason: "not-found" } });
       expect(JSON.stringify(answer)).not.toContain("é");
     }
+  });
+});
+
+describe("the stub coordinator model's edges (#1880)", () => {
+  const laptop = { principalId: "laptop" };
+
+  /** A journal whose next append lets another writer in first, as a concurrent call would. */
+  class RacingJournal extends InMemoryCoordinatorJournal {
+    before: (() => Promise<unknown>) | undefined;
+    override async append(...args: Parameters<InMemoryCoordinatorJournal["append"]>) {
+      const before = this.before;
+      this.before = undefined;
+      if (before) await before();
+      return super.append(...args);
+    }
+  }
+
+  it("answers a close that lost to another close as closed, and a send that lost to a close as closed", async () => {
+    const journal = new RacingJournal({ features: { env: { ORRERY_INCUBATING: "coordinator" } } });
+    const model = stubCoordinatorModel({ journal });
+    const threadId = (await model.open({}, laptop)).thread.id;
+    const closeNow = () =>
+      journal.append(threadId, { type: "thread.closed", origin: { kind: "person", principal: "laptop" }, payload: {} });
+    journal.before = closeNow;
+    expect((await model.close({ threadId }, laptop)).thread.status).toBe("closed");
+
+    const second = (await model.open({}, laptop)).thread.id;
+    journal.before = () =>
+      journal.append(second, { type: "thread.closed", origin: { kind: "person", principal: "laptop" }, payload: {} });
+    await expect(model.send({ threadId: second, text: "late" }, laptop)).rejects.toMatchObject({
+      code: "COORDINATOR_INVALID",
+      details: { reason: "closed" },
+    });
+  });
+
+  it("pages the caller's threads by cursor, newest first, and skips a journal that is not its thread's", async () => {
+    const journal = new SeededJournal({ features: { env: { ORRERY_INCUBATING: "coordinator" } } });
+    const model = stubCoordinatorModel({ journal });
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++) ids.push((await model.open({ title: `t${i}` }, laptop)).thread.id);
+    await model.open({}, { principalId: "desk" });
+    // A copy of another thread's journal under a new id is neither listed nor readable there.
+    const copy = "thr_01JF0000000000000000000009";
+    await journal.seed(copy, await journal.read(ids[0]!));
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let guard = 0; guard < 10; guard++) {
+      const page = await model.list({ limit: 2, ...(cursor ? { cursor } : {}) }, laptop);
+      expect(page.total).toBe(5);
+      seen.push(...page.threads.map((t) => t.id));
+      cursor = page.nextCursor;
+      if (!cursor) break;
+    }
+    expect(new Set(seen).size).toBe(5);
+    expect([...seen].sort()).toEqual([...ids].sort());
+    await expect(model.get({ threadId: copy, limit: 10 }, laptop)).rejects.toMatchObject({
+      details: { reason: "not-found" },
+    });
+  });
+
+  it("lists nothing on an empty store without creating the coordinator directory", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "orrery-coordinator-ro-"));
+    closers.push(() => rm(dir, { recursive: true, force: true }));
+    const model = stubCoordinatorModel({
+      journal: new JsonlCoordinatorJournal(dir, { features: { env: { ORRERY_INCUBATING: "coordinator" } } }),
+    });
+    expect((await model.list({ limit: 50 }, laptop)).threads).toEqual([]);
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it("names the thread, turn and call in an audit record's target, never the text", () => {
+    expect(targetOf({ threadId: "thr_1", turnId: "turn_1", callId: "call_1", text: "secret plan" })).toEqual({
+      threadId: "thr_1",
+      turnId: "turn_1",
+      callId: "call_1",
+    });
   });
 });

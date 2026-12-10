@@ -930,7 +930,7 @@ result: { stopped }
 ```
 
 `runId` absent means every authorized run in the store. `methods` absent or empty
-means all twelve notification methods, subject to current per-notification authority.
+means all fourteen notification methods, subject to current per-notification authority.
 `since` is a resume cursor and **requires `runId`** — see below. `stopped: false` means the
 id was not live; unsubscribing twice is not an error, and closing the socket ends every
 subscription on it.
@@ -939,14 +939,14 @@ Over `/rpc` these answer `NOT_SUPPORTED` — there is nowhere to push to. When t
 subscription source is installed, they join the method table; authenticated discovery
 and each call still apply current authority. The coarse capability is `runs.subscribe`.
 
-### The twelve notifications
+### The fourteen notifications
 
 Six are derived from a run log. Each carries `subscriptionId` (one connection may hold several),
 `runId`, `seq` — the sequence number, within that run, of the event behind it, and therefore
 **the cursor** — and `at`, the event's own timestamp rather than the moment the frame was
 sent. The seventh run-scoped method, `input.invalidated`, is ephemeral: it carries
 `runId` but no `seq`, is never replayed and never advances a run cursor. The other
-five are not about a run and carry no `runId`: `agent.changed`,
+seven are not about a run and carry no `runId`: `agent.changed`,
 `workflows.changed` and `config.changed` are about the process and about the workspace's
 files and have no cursor at all, `plan.changed` is about a plan and carries the *plan
 journal's* sequence number, which is not something `subscribe({ since })` takes, and
@@ -1136,7 +1136,12 @@ most `limit` items (default 200, at most 500) and at most `COORDINATOR_THREAD_PA
 says the page reached `thread.lastSeq`. A client upserts turns, calls and actions by id, reads
 on until `complete`, and counts itself current through `lastSeq` only then.
 `coordinator.cancelTurn` names the `turnId` it cancels and ends only that turn while it runs;
-otherwise it answers `cancelled: false` with `reason` `ended` or `unknown`. `coordinator.update` streams a running
+otherwise it answers `cancelled: false` with `reason` `ended` or `unknown`. `coordinator.stop`
+stops only the caller's own work (the live sessions of the caller's threads, their running
+turns and the mandates the caller granted) and counts only that. `coordinator.threads.list`
+pages newest first by `cursor` and answers `nextCursor` while more threads match.
+`coordinator.tools.call` is the agent's tool server's door, answered only for a coordinator
+session's own tool credential; the stub refuses every call. `coordinator.update` streams a running
 turn's output, coalesced like `agent.update`, and is never replayed: once said, it is in the
 journal. Agent text is data: render it inert. An older client drops both as methods it does not
 know.
