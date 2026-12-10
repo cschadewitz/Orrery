@@ -139,6 +139,7 @@ import {
 } from "@orrery/protocol";
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
+import { uiCatalogMethods } from "./ui/catalog-methods.js";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -1166,6 +1167,9 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       handle: (p: z.infer<typeof RemotesEnrollParamsSchema>) => remotes.enroll(p),
     };
   }
+  // Agent-designed UI (#1965, 2.140): with the incubating flag only. Both are reads that touch
+  // no store, so a `--read-only` daemon answers them too.
+  if (ctx.reads && featureEnabled("agent-ui")) Object.assign(table, uiCatalogMethods());
   if (ctx.memory) {
     const memory = ctx.memory;
     table[MEMORY_LIST_METHOD] = {

@@ -65,6 +65,12 @@ export const PERMISSIONS = [
   "memory.read",
   /** Project memory writes (#1395): add, supersede, pin, unpin, forget; never in the bounded client preset. */
   "memory.write",
+  /**
+   * Agent-designed UI reads (#1965, incubating flag `agent-ui`): the catalog and the validator.
+   * A view's data is never read under this grant: each binding is resolved as its caller, under
+   * the grant its own source names. Never in the bounded client preset.
+   */
+  "ui.read",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const PermissionSchema = z.enum(PERMISSIONS);
@@ -77,9 +83,28 @@ export const PermissionSchema = z.enum(PERMISSIONS);
  */
 export const MEMORY_PERMISSIONS: readonly Permission[] = ["memory.read", "memory.write"];
 
-/** The owner preset's permissions as issued now: the memory grants only with `project-memory` on. */
+/**
+ * Agent-designed UI's grants (#1965). Like the memory grants, a credential gets them with the
+ * owner preset only while the `agent-ui` flag is on, and a record keeps them apart from
+ * `permissions` (`uiPermissions`), so a release from before them still reads the file. Unlike
+ * them they are not workspace-wide: they cover only the caller's own views, and what a view
+ * shows is read as its caller, so a restricted scope may hold them.
+ */
+export const UI_PERMISSIONS: readonly Permission[] = ["ui.read"];
+
+/** Grants a flag adds to the owner preset, which `PRESETS.owner` itself therefore leaves out. */
+const FLAGGED_PERMISSIONS: readonly Permission[] = [...MEMORY_PERMISSIONS, ...UI_PERMISSIONS];
+
+/**
+ * The owner preset's permissions as issued now: the memory grants only with `project-memory`
+ * on, and the view grants only with `agent-ui` on.
+ */
 export function ownerPresetPermissions(): Permission[] {
-  return [...PRESETS.owner.permissions, ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : [])];
+  return [
+    ...PRESETS.owner.permissions,
+    ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : []),
+    ...(featureEnabled("agent-ui") ? UI_PERMISSIONS : []),
+  ];
 }
 
 /**
@@ -431,7 +456,7 @@ export const PRESETS = {
    * daemon machine's load is what it needs before launching more. Local bootstrap credential.
    */
   owner: {
-    permissions: PERMISSIONS.filter((p) => !MEMORY_PERMISSIONS.includes(p)),
+    permissions: PERMISSIONS.filter((p) => !FLAGGED_PERMISSIONS.includes(p)),
     scope: UNRESTRICTED,
     secrets: "*",
     capabilities: EVERY_CAPABILITY,
