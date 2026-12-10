@@ -7,6 +7,7 @@ import {
   DISPLAY_STATUSES,
   isKnownAttentionItem,
   MOBILE_ATTENTION_SOURCES,
+  MOBILE_CAPABILITIES,
   MOBILE_COMPANION_FLAG,
   MOBILE_INVALIDATED,
   MOBILE_MAX_DEPTH,
@@ -17,6 +18,7 @@ import {
   MOBILE_PROTOCOL_MAJOR,
   MOBILE_REJECT_REASONS,
   MOBILE_TEXT_BYTES,
+  MobileJsonDecimal,
   MobileRunsParamsSchema,
   NotificationMessageSchema,
   OPERATOR_CONTENT_BYTES,
@@ -37,10 +39,11 @@ type Json = Record<string, any>;
 interface Case {
   id: string;
   base: string;
-  changes: { path: string; value?: unknown; remove?: boolean }[];
+  changes: { path: string; value?: unknown; remove?: boolean; raw?: string }[];
   decode: "accept" | "reject";
   reason?: MobileRejectReason;
   expectation: string;
+  bytePrefix?: string;
 }
 
 const packets: Record<string, Json> = await fixture("packets");
@@ -49,10 +52,13 @@ const local: Record<string, Json> = await fixture("local");
 const cases: Case[] = await fixture("cases");
 const scenarios: { id: string; steps: Json[]; expected: string[] }[] = await fixture("scenarios");
 
-/** The fixtures' patch dialect (fixtures/mobile-v1/README.md). */
+/** A string no fixture holds, standing in for a `raw` change until the case is serialized. */
+const rawMarker = (index: number) => `@@mobile-v1-raw-${index}@@`;
+
+/** The fixtures' patch dialect (fixtures/mobile-v1/README.md), as a value. `raw` leaves a marker. */
 function materialize(entry: Case): Json {
   const result = structuredClone({ ...packets, ...notifications, ...local }[entry.base]!);
-  for (const change of entry.changes) {
+  entry.changes.forEach((change, index) => {
     const parts = change.path
       .slice(1)
       .split("/")
@@ -60,8 +66,25 @@ function materialize(entry: Case): Json {
     const last = parts.pop()!;
     const target = parts.reduce((at, part) => at[part], result);
     if (change.remove) delete target[last];
+    else if (change.raw !== undefined) target[last] = rawMarker(index);
     else target[last] = structuredClone(change.value);
-  }
+  });
+  return result;
+}
+
+const hex = (text: string) => Uint8Array.from(text.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16));
+
+/** The case as the bytes a consumer decodes: `raw` text spliced in verbatim, `bytePrefix` in front. */
+function serialize(entry: Case): Uint8Array {
+  let text = JSON.stringify(materialize(entry));
+  entry.changes.forEach((change, index) => {
+    if (change.raw !== undefined) text = text.replace(JSON.stringify(rawMarker(index)), () => change.raw!);
+  });
+  const body = new TextEncoder().encode(text);
+  const prefix = hex(entry.bytePrefix ?? "");
+  const result = new Uint8Array(prefix.length + body.length);
+  result.set(prefix);
+  result.set(body, prefix.length);
   return result;
 }
 
@@ -102,7 +125,7 @@ describe("mobile read contract v1: canonical packets", () => {
 
   it("covers the eight run statuses, each known source, and the limits a session states", () => {
     expect(packets.runs!.data.items.map((run: Json) => run.status)).toEqual([...DISPLAY_STATUSES]);
-    expect(packets.approvals!.data.items.map((item: Json) => item.source)).toEqual([...MOBILE_ATTENTION_SOURCES]);
+    expect(packets.attention!.data.items.map((item: Json) => item.source)).toEqual([...MOBILE_ATTENTION_SOURCES]);
     expect(packets.session!.data.limits).toEqual({
       pageSize: MOBILE_PAGE_SIZE,
       maxPageSize: MOBILE_MAX_PAGE_SIZE,
@@ -123,7 +146,7 @@ describe("mobile read contract v1: canonical packets", () => {
 
   it("references only what the fixtures hold: steps, artifacts and evidence line up", () => {
     const runs = new Map<string, Json>(packets.runs!.data.items.map((run: Json) => [run.runId, run]));
-    for (const item of packets.approvals!.data.items) {
+    for (const item of packets.attention!.data.items) {
       const run = runs.get(item.runId)!;
       expect(run.steps.map((step: Json) => step.stepRunId)).toContain(item.stepRunId);
       for (const artifactId of item.evidence.artifactIds)
@@ -154,9 +177,12 @@ describe("mobile read contract v1: notifications", () => {
 
 describe("mobile read contract v1: cases.json", () => {
   const decode = (entry: Case) => {
-    const value = materialize(entry);
-    if (entry.base in packets) return decodeMobilePacket(bytes(value));
-    if (entry.base in notifications) return parseMobileInvalidated(value.params);
+    if (entry.base in packets) return decodeMobilePacket(serialize(entry));
+    if (entry.base in notifications) {
+      const decoded = decodeMobileJson(serialize(entry));
+      if (!decoded.ok) return decoded;
+      return parseMobileInvalidated(NotificationMessageSchema.parse(decoded.value).params);
+    }
     return undefined;
   };
 
@@ -192,6 +218,54 @@ describe("mobile read contract v1: cases.json", () => {
     for (const kind of MOBILE_PACKET_KINDS) expect(decodable.some((entry) => entry.base === kind)).toBe(true);
   });
 
+  it("uses raw text and byte prefixes only on wire fixtures, never with a value", () => {
+    for (const entry of cases) {
+      const raw = entry.changes.filter((change) => change.raw !== undefined);
+      if (raw.length === 0 && entry.bytePrefix === undefined) continue;
+      expect(entry.base in local, entry.id).toBe(false);
+      for (const change of raw) expect(change.value, entry.id).toBeUndefined();
+      if (entry.bytePrefix !== undefined) expect(entry.bytePrefix, entry.id).toMatch(/^(?:[0-9a-f]{2})+$/);
+    }
+  });
+
+  it("has a case for each rule a native consumer must match", () => {
+    const outcome = (id: string) => {
+      const entry = cases.find((candidate) => candidate.id === id);
+      return entry === undefined ? "missing" : entry.decode === "accept" ? "accept" : entry.reason;
+    };
+    const expected = {
+      "commands-mode": "invalid",
+      "seq-integer-with-fraction": "invalid",
+      "seq-integer-with-exponent": "invalid",
+      "seq-rounds-to-integer": "invalid",
+      "seq-underflow": "invalid",
+      "seq-negative-zero": "accept",
+      "decimal-in-unknown-field": "accept",
+      "asof-milliseconds": "accept",
+      "asof-microseconds": "invalid",
+      "title-500-code-points": "accept",
+      "title-501-code-points": "invalid",
+      "lone-surrogate": "invalid-json",
+      "paired-surrogate-escape": "accept",
+      "byte-order-mark": "invalid-json",
+      "depth-16-empty-container": "accept",
+      "depth-17-empty-container": "too-deep",
+      "invalidation-seq-without-run": "invalid",
+      "invalidation-session-with-run": "invalid",
+      "unknown-source-answered": "accept",
+    };
+    expect(Object.fromEntries(Object.keys(expected).map((id) => [id, outcome(id)]))).toEqual(expected);
+  });
+
+  it("reads -0 as 0 and keeps a generic row's state", () => {
+    const zero = decode(cases.find((entry) => entry.id === "seq-negative-zero")!);
+    if (!zero?.ok) throw new Error("seq-negative-zero");
+    expect(Object.is((zero.value as Json).data.items[0].observedSeq, 0)).toBe(true);
+    const answered = decode(cases.find((entry) => entry.id === "unknown-source-answered")!);
+    if (!answered?.ok) throw new Error("unknown-source-answered");
+    expect((answered.value as Json).data.items[1]).toMatchObject({ source: "coordinator-question", state: "answered" });
+  });
+
   it("decodes an additive field and drops it", () => {
     const entry = cases.find((candidate) => candidate.id === "unknown-field")!;
     const parsed = decode(entry);
@@ -207,16 +281,16 @@ describe("mobile read contract v1: cases.json", () => {
 
 describe("mobile read contract v1: an unknown attention source", () => {
   const withSource = (index: number, source: unknown) => {
-    const value = packet("approvals");
+    const value = packet("attention");
     value.data.items[index].source = source;
     return value;
   };
 
   it("degrades that one item to a generic row and leaves the rest of the packet alone", () => {
-    const parsed = parseMobilePacket(withSource(1, "coordinator-question"), "approvals");
+    const parsed = parseMobilePacket(withSource(1, "coordinator-question"), "attention");
     if (!parsed.ok) throw new Error(parsed.reason);
     const { items, waiting } = parsed.value.data;
-    const original = packets.approvals!.data;
+    const original = packets.attention!.data;
     expect(waiting).toBe(original.waiting);
     expect(items).toHaveLength(original.items.length);
     expect(items[0]).toEqual(original.items[0]);
@@ -224,15 +298,17 @@ describe("mobile read contract v1: an unknown attention source", () => {
     expect(items[1]).toEqual({
       source: "coordinator-question",
       runId: original.items[1].runId,
+      lifetime: original.items[1].lifetime,
+      state: original.items[1].state,
       openedAt: original.items[1].openedAt,
     });
     expect(items.map(isKnownAttentionItem)).toEqual([true, false, true]);
   });
 
-  it("keeps nothing a later source defines, and needs only a run and a time", () => {
+  it("keeps nothing a later source defines, and needs only a run, its lifetime and state, and a time", () => {
     const parsed = decodeMobilePacket(
       bytes(materialize(cases.find((entry) => entry.id === "unknown-source-new-shape")!)),
-      "approvals",
+      "attention",
     );
     expect(parsed).toMatchObject({ ok: true });
     expect(JSON.stringify(parsed)).not.toContain("thread");
@@ -289,10 +365,10 @@ describe("mobile read contract v1: size limits", () => {
   });
 
   it("bounds an attention page and its evidence references", () => {
-    const page = packet("approvals");
+    const page = packet("attention");
     page.data.items = rows(MOBILE_MAX_PAGE_SIZE + 1, () => page.data.items[0]);
     expect(parseMobilePacket(page)).toEqual(refused("invalid"));
-    const evidence = packet("approvals");
+    const evidence = packet("attention");
     evidence.data.items[0].evidence.artifactIds = rows(MOBILE_MAX_PAGE_SIZE + 1, (index) => `synthetic-${index}`);
     expect(parseMobilePacket(evidence)).toEqual(refused("invalid"));
   });
@@ -313,7 +389,7 @@ describe("mobile read contract v1: size limits", () => {
       ["runs", (value) => (value.data.items[0].title = "x".repeat(501))],
       ["runs", (value) => (value.data.nextCursor = "x".repeat(2049))],
       ["runs", (value) => (value.revision = "x".repeat(513))],
-      ["approvals", (value) => (value.data.items[0].summary = "x".repeat(501))],
+      ["attention", (value) => (value.data.items[0].summary = "x".repeat(501))],
       ["session", (value) => (value.data.capabilities = rows(33, (index) => `capability-${index}`))],
       ["session", (value) => (value.data.capabilities = ["x".repeat(81)])],
     ];
@@ -407,11 +483,24 @@ describe("mobile read contract v1: the strict decoder", () => {
       expect(decodeMobileJson(bytes(text)), JSON.stringify(text)).toEqual({ ok: false, reason: "invalid-json" });
   });
 
-  it("reads what JSON.parse reads when the text is well formed", () => {
-    const text = ' {"a":[1,-2.5e3,"\\u00e9\\n\\"",true,false,null,{}],"__proto__":{"b":[]},"":0} ';
+  it("reads what JSON.parse reads when the text is well formed and its numbers are integers", () => {
+    const text = ' {"a":[1,-25,"\\u00e9\\n\\"\\ud83d\\udef0",true,false,null,{}],"__proto__":{"b":[]},"":0} ';
     const decoded = decodeMobileJson(bytes(text));
     expect(decoded).toEqual({ ok: true, value: JSON.parse(text) });
     expect(Object.getPrototypeOf((decoded as { value: object }).value)).toBe(Object.prototype);
+  });
+
+  it("keeps a number with a fraction or an exponent as written, so no integer field takes it", () => {
+    for (const literal of ["1.5", "1.0", "-2.5e3", "1e2", "1E+2", "1e-400", "4503599627370497.5"]) {
+      const decoded = decodeMobileJson(bytes(`[${literal}]`));
+      expect(decoded, literal).toEqual({ ok: true, value: [new MobileJsonDecimal(literal)] });
+    }
+    expect(decodeMobileJson(bytes("[-0]"))).toEqual({ ok: true, value: [0] });
+  });
+
+  it("refuses a lone surrogate escape, in a value or a member name", () => {
+    for (const text of ['"\\ud800"', '"\\udc00x"', '"x\\ud800"', '{"\\ud800":1}', '"\\udef0\\ud83d"'])
+      expect(decodeMobileJson(bytes(text)), text).toEqual({ ok: false, reason: "invalid-json" });
   });
 
   it("holds version components and sequences to exact nonnegative integers", () => {
@@ -425,7 +514,11 @@ describe("mobile read contract v1: the strict decoder", () => {
         ["9007199254740992", false],
         [`1${"0".repeat(100)}`, false],
         ["-1", false],
+        ["-0", true],
         ["0.5", false],
+        ["1.0", false],
+        ["1e0", false],
+        ["1e-400", false],
         ["true", false],
       ] as const) {
         const value = packet("session");
@@ -442,6 +535,25 @@ describe("mobile read contract v1: the strict decoder", () => {
     expect(parseMobilePacket(schema("1"))).toEqual(refused("invalid"));
     expect(parseMobilePacket(schema(1.5))).toEqual(refused("invalid"));
     for (const value of [null, [], "runs", 7, {}]) expect(parseMobilePacket(value)).toEqual(refused("invalid"));
+  });
+});
+
+describe("mobile read contract v1: capabilities", () => {
+  it("maps each known capability to reserved methods, and the canonical session lists exactly those", () => {
+    expect(packets.session!.data.capabilities).toEqual(Object.keys(MOBILE_CAPABILITIES));
+    const methods = Object.values(MOBILE_CAPABILITIES).flat();
+    expect(new Set(methods).size).toBe(methods.length);
+    for (const method of methods) expect(method).toMatch(/^mobile\.[a-z]+$/);
+    expect(methods).not.toContain("mobile.session");
+  });
+
+  it("gives an unknown or write-looking capability no method", () => {
+    for (const id of ["missing-capability", "write-looking-capability"]) {
+      const entry = cases.find((candidate) => candidate.id === id)!;
+      const listed: string[] = materialize(entry).data.capabilities;
+      const known = listed.filter((name) => Object.hasOwn(MOBILE_CAPABILITIES, name));
+      expect(known, id).toEqual(["runs"]);
+    }
   });
 });
 
