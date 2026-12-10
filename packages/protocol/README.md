@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.140**
+Everything below is exported from the package root. Current main speaks protocol **2.142**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -41,7 +41,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
 | 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
-| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965) |
+| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permission `ui.write` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, and the error code `UI_RATE_LIMITED` (2.142, #1968) |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
@@ -350,6 +350,9 @@ The conditions use these words:
 | `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
 | `ui.catalog`, `ui.views.validate` | `ui.read` | store, flag `agent-ui` |
+| `ui.views.list`, `ui.views.get` | `ui.read` | store, token, flag `agent-ui` |
+| `ui.data.query` | `ui.read` | store, token, flag `agent-ui` |
+| `ui.views.save`, `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete` | `ui.write` | writable, store, token, flag `agent-ui` |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
@@ -449,7 +452,7 @@ compatibility window is open. `PREVIOUS_PROTOCOL` is `undefined` for 2.x, so tod
 current major is served; 3.0 is the first major meant to ship with a window
 ([Updating](../../docs/UPDATING.md#protocol-compatibility-window)). Otherwise the daemon
 refuses with `NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks
-2.140`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
+2.142`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
 never answers `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
 **`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
@@ -927,7 +930,7 @@ result: { stopped }
 ```
 
 `runId` absent means every authorized run in the store. `methods` absent or empty
-means all twelve notification methods, subject to current per-notification authority.
+means all thirteen notification methods, subject to current per-notification authority.
 `since` is a resume cursor and **requires `runId`** — see below. `stopped: false` means the
 id was not live; unsubscribing twice is not an error, and closing the socket ends every
 subscription on it.
@@ -936,19 +939,20 @@ Over `/rpc` these answer `NOT_SUPPORTED` — there is nowhere to push to. When t
 subscription source is installed, they join the method table; authenticated discovery
 and each call still apply current authority. The coarse capability is `runs.subscribe`.
 
-### The twelve notifications
+### The thirteen notifications
 
 Six are derived from a run log. Each carries `subscriptionId` (one connection may hold several),
 `runId`, `seq` — the sequence number, within that run, of the event behind it, and therefore
 **the cursor** — and `at`, the event's own timestamp rather than the moment the frame was
 sent. The seventh run-scoped method, `input.invalidated`, is ephemeral: it carries
 `runId` but no `seq`, is never replayed and never advances a run cursor. The other
-five are not about a run and carry no `runId`: `agent.changed`,
+six are not about a run and carry no `runId`: `agent.changed`,
 `workflows.changed` and `config.changed` are about the process and about the workspace's
 files and have no cursor at all, `plan.changed` is about a plan and carries the *plan
 journal's* sequence number, which is not something `subscribe({ since })` takes, and
-`memory.changed` is about project memory and is sent only with that feature on. Each has its
-own section below.
+`memory.changed` is about project memory and is sent only with that feature on, and
+`ui.changed` is about one of the subscriber's own agent-designed views and is likewise sent
+only with that feature on. Each has its own section below.
 
 - **`run.changed`** — `status`, the `run.*` `event`, and `outcome?` / `reason?` / `error?`.
 - **`step.changed`** — `stepRunId`, `status`, `event`, plus `nodeId`/`nodeType`/`attempt` on
@@ -1110,6 +1114,21 @@ the flag on sends it, only on store-wide subscriptions, and only to a subscriber
 only for a change that can alter what that subscriber sees: one touching a shared entry or
 their own person's. Like `plan.changed` it hears this process's writes. A client re-reads
 `memory.list`. A 2.14 client drops it as a method it does not know.
+
+### `ui.changed` — one of your views changed
+
+```ts
+params: { subscriptionId; viewId; seq; at }
+```
+
+Added in **2.141** (#1967), behind the incubating `agent-ui` flag: only a daemon with the flag
+on sends it, only on store-wide subscriptions, and only to a subscriber holding `ui.read` who
+owns the view. A change to another principal's view is not told to them at all. It names the
+view and the last sequence number of its journal (`seq` on the view's summary in
+`ui.views.list`), and carries no title, spec or note. `seq` is not a resume cursor and there is
+no replay: a client re-reads `ui.views.list`, where a deleted view is simply absent. Like
+`plan.changed` it hears this process's writes. A 2.140 client drops it as a method it does not
+know.
 
 ## The control methods
 
@@ -1830,7 +1849,7 @@ runs `validateUiSpec` on it before using it.
 | [`agent-ui-limits.ts`](src/agent-ui-limits.ts) | `UI_SPEC_VERSION` (1.0), `UI_LIMITS` (64 KiB, 200 nodes, depth 8, 16 bindings and the rest), the text rules (`uiTextProblem`: NFC, trimmed, no control, bidirectional, zero-width or private-use characters) and `uiInertText` for drawing a string the rules were never applied to |
 | [`agent-ui-catalog.ts`](src/agent-ui-catalog.ts) | `UI_COMPONENTS`: ten kinds, each with strict props, whether it takes children and the data shapes it draws. `UI_DATA_SOURCES`: twelve sources, each naming the read method and permission it goes through, strict params, and an allowlist of fields with their types |
 | [`agent-ui-spec.ts`](src/agent-ui-spec.ts) | `UiViewSpecSchema` and `validateUiSpec(input, options?)`, which is pure, never throws, and answers `{ ok: true, spec, warnings }` or `{ ok: false, issues }`, each issue `{ path, code, message }` with a code from `UI_SPEC_ISSUE_CODES` |
-| [`agent-ui-data.ts`](src/agent-ui-data.ts) | the shapes a binding's data arrives in (`rows`, `record`, `groups`) and the four states it can be in (`ok`, `forbidden`, `not-found`, `unavailable`), for the data query a later minor adds |
+| [`agent-ui-data.ts`](src/agent-ui-data.ts) | the shapes a binding's data arrives in (`rows`, `record`, `groups`) and the four states it can be in (`ok`, `forbidden`, `not-found`, `unavailable`), and the params and result of `ui.data.query` |
 | [`agent-ui.ts`](src/agent-ui.ts) | the methods below |
 | [`fixtures/agent-ui-v1/`](fixtures/agent-ui-v1/manifest.json) | valid, invalid, limit and newer-minor specs with the issue codes each must answer, and canned data results; a second implementation of the validator or a renderer is tested against these |
 
@@ -1865,6 +1884,112 @@ result: { valid: true; spec; warnings; asOf } | { valid: false; issues; asOf }
 Added in **2.140** (#1965), under `ui.read`. Runs the validator a save runs and writes
 nothing. An invalid spec is an answer, not an error: `issues` holds up to 50,
 and `warnings` is advice (sentence case, no emoji) that refuses nothing.
+
+### `ui.views.*` — a person's own views
+
+Added in **2.141** (#1967). A view is a spec somebody saved, kept by the daemon with its
+revisions. It belongs to the principal whose credential saved it: no params name an owner, and
+a view that is another principal's answers exactly as one that does not exist, on every
+method. Present only on a token daemon, where a caller is a principal.
+
+```ts
+// ui.read
+"ui.views.list"     params: { status?; pinned? }           result: { views: UiViewSummary[]; quotas; asOf }
+"ui.views.get"      params: { viewId; revision? }          result: { view; revision: { number; digest; author; at; note?; spec; issues? }; history; asOf }
+// ui.write; absent on --read-only
+"ui.views.save"     params: { viewId?; expectedRevision?; spec; note?; surface? }
+                    result: { view; revision; created; warnings; asOf }
+"ui.views.activate" params: { viewId; revision }           result: { view; asOf }
+"ui.views.pin"      params: { viewId }                     result: { view; asOf }
+"ui.views.unpin"    params: { viewId }                     result: { view; asOf }
+"ui.views.rename"   params: { viewId; title }              result: { view; asOf }
+"ui.views.delete"   params: { viewId }                     result: { viewId; purged; remains; asOf }
+
+UiViewSummary: { id; title; status: "draft" | "kept"; pinned; currentRevision; latestRevision;
+                 latest: { author; at }; seq; createdAt; updatedAt; expiresAt? }
+```
+
+- **A view is a `draft` until its owner keeps it**, by activating a revision or pinning. A
+  draft nobody kept is removed 14 days after it last changed; `expiresAt` says when.
+- **`save` never changes what the person sees.** Without `viewId` it creates a draft whose
+  first revision is current, titled by the spec's `title`. With `viewId` and
+  `expectedRevision` (the view's latest, as the writer read it) it appends a revision, which
+  waits as `latestRevision` until the person calls `activate`. The spec is validated by
+  `validateUiSpec` first.
+- **The author is recorded by the daemon**: the principal, and `agent` in place of `person`
+  when the call says it came through a tool surface (`surface: "tool"`, set by the tool
+  surface's own adapter). Either way the revision does not become current by itself.
+- **`get` answers the current revision's spec**, or the one `revision` names, with every
+  revision the view still holds in `history` (no specs). The spec is validated again on the
+  way out: `issues` is present when this daemon's validator no longer accepts it.
+- **`delete` empties the view's journal** of its title, specs and notes, and says where copies
+  may remain (`backups`, `exported-copies`).
+- **Bounds** (`UI_VIEW_QUOTAS`): 100 views and 20 drafts an owner, 50 revisions a view (past
+  it the oldest that is neither current nor latest is dropped).
+
+A refusal is the error `UI_VIEW_INVALID` with `details.reason` (`UI_VIEW_REFUSALS`):
+
+| `reason` | When | Also in `details` |
+| --- | --- | --- |
+| `missing` | no such view for this caller: another principal's, a deleted one, an id never used | `viewId` |
+| `spec` | the spec does not validate; nothing was written | `issues` |
+| `revision-stale` | `expectedRevision` is not the view's latest | `viewId`, `latestRevision`, `currentRevision` |
+| `revision-missing` | the view holds no such revision | `viewId`, `revision` |
+| `quota` | the owner already holds 100 views or 20 drafts | `quota` (`views` or `drafts`), `limit` |
+| `unchanged` | the call would change nothing | `viewId` |
+
+### `ui.data.query` — what a view shows, for the person looking
+
+```ts
+params: { viewId; revision; bindings?: string[] }   // binding ids of that revision; all when absent
+result: { viewId; revision; asOf;
+          bindings: Record<string, UiBindingResult> }
+
+UiBindingResult:
+  | { state: "ok"; asOf; refreshOn: string[];
+      rows?:   { fields; items: UiRow[]; total; truncated };
+      record?: { fields; values: UiRow };
+      groups?: { fields; key; items: UiRow[]; truncated } }
+  | { state: "forbidden"; permission? }
+  | { state: "not-found" }
+  | { state: "unavailable" }
+```
+
+Added in **2.142** (#1968), under `ui.read`, on a daemon that keeps views (`--read-only`
+included). It is the only way a binding becomes values.
+
+- **The params name a view, a revision and binding ids, never a source or params.** Only a
+  query that sits in a stored, validated revision of the caller's own view can run. Another
+  principal's view answers `missing`, as on every view method.
+- **Each binding is read as the caller.** The daemon calls the source's method
+  (`sources[].method` in `ui.catalog`) through its own guarded method table with the caller's
+  credential as it stands at that moment, so the permission, the run and plan scope and the
+  list filters are those of the caller's own direct call. Holding `ui.read` reads nothing by
+  itself, and nothing in a spec can widen what its viewer may read.
+- **A binding answers on its own.** `forbidden` when the caller lacks the source's permission
+  (`permission` names it), `not-found` for a run, plan or workflow the binding names that the
+  caller cannot see (the same answer as one that does not exist), `unavailable` for a source
+  this daemon does not know or a read that failed. The other bindings still answer.
+- **Values are an allowlist of typed fields** (`fields`, from the source's catalog entry): ids
+  with their object kind, statuses, times, durations, counts, machine text. No event text,
+  agent output, artifact body, launch variable, error message, configuration or secret. Text
+  the engine recorded is one line, without control or invisible characters, at most 200
+  characters. Counts (`runs.countByStatus`, `runs.countByWorkflow`, the schedule's) count only
+  what the caller's own list answers.
+- **Bounds** (`UI_LIMITS`, `UI_DATA_LIMITS`): the binding's `limit`, at most 100 rows and
+  64 KiB a binding, 256 KiB a result. Rows left out are said: `truncated: true`, and `total`
+  is how many matched. A time window (`createdWithin: "P1D"`) is resolved against the
+  daemon's clock, once a call (`asOf`).
+- **`refreshOn`** names the notifications after which a client should ask again. There is no
+  push of data and no cache between calls.
+- **Rate limit**: 60 calls a minute a principal. Past it the error is `UI_RATE_LIMITED` with
+  `details: { retryable: true, retryAfterMs, limit }`, and nothing was read.
+
+A call that is refused whole is `UI_VIEW_INVALID` with `details.reason` from
+`UI_DATA_QUERY_REFUSALS`: `missing`, `revision-missing`, `spec` (the stored spec no longer
+validates on this daemon) or `binding-missing` (a binding id the revision does not declare,
+in `details.binding`). A credential that stops being valid while a view is being answered
+ends the call with the usual `AUTH_*` error.
 
 ## Remaining capability and acceptance work
 

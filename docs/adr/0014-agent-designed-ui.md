@@ -55,7 +55,12 @@ authority. The design must not depend on a model resisting an instruction.
   answers as one that does not exist. A view is a draft until a person keeps it. A revision
   saved through a tool surface is recorded as agent-authored and never becomes current by
   itself. Keeping, switching revision, pinning, renaming and deleting are the person's own
-  calls in the app and are not tools.
+  calls in the app and are not tools. No save moves the current revision, a person's own
+  included (#1967): only `ui.views.activate` does. A tool surface says it is one on the save
+  (`surface: "tool"`, set by the surface's adapter and never by the model), because the daemon
+  cannot tell an adapter in another process from the person's client by its credential. The
+  marker can only lower what the record claims, and a credential that holds `ui.write` is the
+  principal either way, so it is provenance and not a permission.
 - **A capability of the coordinator, not a second agent.** The `ui` tools are entries in the
   shared operator tool registry (`packages/protocol/src/operator-tools.ts`, #1878): read the
   catalog, validate a spec, list and read views, read feedback, propose a draft or a revision.

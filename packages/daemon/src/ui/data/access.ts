@@ -12,7 +12,7 @@
  * call was admitted with but that credential read again, so a credential revoked, expired or
  * narrowed while a view is being answered stops reading at the next binding.
  */
-import { OrreryError } from "@orrery/core";
+import { OrreryError, type MutationActor } from "@orrery/core";
 import type { Authorizer, Principal } from "../../auth/index.js";
 import { authForbidden, authRequired, principalOf, bindPrincipal } from "../../auth/index.js";
 import type { MethodContext, MethodTable } from "../../methods.js";
@@ -22,6 +22,8 @@ import type { UiDataInvoke } from "./types.js";
 export interface UiDataViewer {
   /** Who is looking: the owner a view must have, and the key of the rate limit. */
   readonly principalId: string;
+  /** The same, as the view service takes its caller: from the credential, never from params. */
+  readonly actor: MutationActor;
   /** Call a daemon method through the guarded table as this principal, as it stands now. */
   readonly invoke: UiDataInvoke;
   /** Whether this principal may call `method` at all, as the guard decides it. Reads nothing. */
@@ -66,6 +68,7 @@ export function uiDataAccess(options: UiDataAccessOptions): UiDataAccess {
       };
       return {
         principalId: admitted.id,
+        actor: { principalId: admitted.id, ...(admitted.credentialId ? { credentialId: admitted.credentialId } : {}) },
         invoke: async (name, params) => {
           const principal = latest();
           const method = options.methods()[name];

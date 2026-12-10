@@ -11,11 +11,10 @@ import {
   DISCOVERY_ADDED_AFTER_2_36,
   PROTOCOL_VERSION,
   UI_CATALOG_METHOD,
-  UI_CATALOG_METHODS,
   UI_DATA_SOURCES,
   UI_EXAMPLE_SPEC,
   UI_LIMITS,
-  UI_METHODS,
+  UI_CATALOG_METHODS,
   UI_VIEWS_VALIDATE_METHOD,
   UiCatalogResultSchema,
   UiViewsValidateResultSchema,
@@ -118,9 +117,9 @@ describe("with the agent-ui flag off", () => {
   it("lists neither method, and answers neither, even to the owner", async () => {
     const { call, methodsOf, tokens } = await setup({ flag: false });
     const methods = await methodsOf(tokens.owner);
-    for (const method of UI_METHODS) expect(methods).not.toContain(method);
+    for (const method of UI_CATALOG_METHODS) expect(methods).not.toContain(method);
     // The owner credential was issued without the grant, so the guard refuses before dispatch.
-    for (const method of UI_METHODS) {
+    for (const method of UI_CATALOG_METHODS) {
       const answer = await call(tokens.owner, method, method === UI_VIEWS_VALIDATE_METHOD ? { spec: {} } : {});
       expect(answer.ok).toBe(false);
       expect(answer.error!.code).toBe("AUTH_FORBIDDEN");
@@ -186,7 +185,7 @@ describe("ui.catalog", () => {
     const { call, methodsOf, tokens } = await setup();
     for (const token of [tokens.operator, tokens.viewer, tokens.client]) {
       const methods = await methodsOf(token);
-      for (const method of UI_METHODS) expect(methods).not.toContain(method);
+      for (const method of UI_CATALOG_METHODS) expect(methods).not.toContain(method);
       const answer = await call(token, UI_CATALOG_METHOD);
       expect(answer.ok).toBe(false);
       expect(answer.error!.code).toBe("AUTH_FORBIDDEN");
@@ -283,12 +282,12 @@ describe("ui.views.validate", () => {
 
 describe("the ui.read grant", () => {
   it("is what both methods need, and writes nothing", () => {
-    for (const method of UI_METHODS) {
+    for (const method of UI_CATALOG_METHODS) {
       expect(OPERATIONS[method], method).toEqual({ permission: "ui.read", resource: "none" });
       expect(DISCOVERY_ADDED_AFTER_2_36, method).toContain(method);
     }
-    expect(legacyOperations([...UI_METHODS, "runs.list"])).toEqual(["runs.list"]);
-    expect(UI_PERMISSIONS).toEqual(["ui.read"]);
+    expect(legacyOperations([...UI_CATALOG_METHODS, "runs.list"])).toEqual(["runs.list"]);
+    expect(UI_PERMISSIONS).toContain("ui.read");
     // Not workspace-wide: it shows nothing of the workspace, so a restricted scope may hold it.
     for (const permission of UI_PERMISSIONS) expect(WORKSPACE_PERMISSIONS).not.toContain(permission);
   });
@@ -310,9 +309,10 @@ describe("the ui.read grant", () => {
     const designer = records.find((record) => record.principal === "designer")!;
     for (const record of [owner, designer]) {
       expect(record.permissions).not.toContain("ui.read");
-      expect(record.uiPermissions).toEqual(["ui.read"]);
+      expect(record.uiPermissions).toContain("ui.read");
       expect(grantedPermissions(record)).toContain("ui.read");
     }
+    expect(designer.uiPermissions).toEqual(["ui.read"]);
     // A record that names it only in `permissions` (hand-edited) grants nothing by it.
     expect(grantedPermissions({ ...owner, permissions: ["runs.read", "ui.read"], uiPermissions: undefined })).toEqual([
       "runs.read",

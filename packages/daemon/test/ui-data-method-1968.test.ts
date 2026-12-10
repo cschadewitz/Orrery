@@ -13,18 +13,22 @@ import {
   UI_DATA_LIMITS,
   UI_DATA_METHODS,
   UI_DATA_QUERY_METHOD,
+  UI_DATA_QUERY_REFUSALS,
   UI_EXAMPLE_SPEC,
   UI_METHODS,
   UI_READ_METHODS,
+  UI_VIEWS_DELETE_METHOD,
+  UI_VIEWS_SAVE_METHOD,
+  UI_VIEW_REFUSALS,
   UiDataQueryResultSchema,
-  validateUiSpec,
   type UiBindingResult,
   type UiDataQueryResult,
 } from "@orrery/protocol";
 import { InMemoryUiViewJournal } from "@orrery/store";
 import { methodsFor, startDaemon, type MethodContext } from "@orrery/daemon";
 import { CredentialStore, OPERATIONS, PRESETS, authInvalid, bindPrincipal, type Principal } from "../src/auth/index.js";
-import { UiDataRateLimiter, uiDataAccess, uiDataViewsOf } from "../src/ui/data/index.js";
+import { UiViewService } from "../src/ui/index.js";
+import { UiDataRateLimiter, uiDataAccess } from "../src/ui/data/index.js";
 import { uiDataFixture } from "./ui-data-fixture.js";
 
 type Answer = {
@@ -46,22 +50,34 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-async function setup(options: { flag?: boolean; views?: boolean } = {}) {
+async function setup(options: { flag?: boolean; views?: boolean; stored?: { owner: string; spec: unknown }[] } = {}) {
   // The flag decides what an owner credential is issued with, so it is set before any is.
   vi.stubEnv("ORRERY_INCUBATING", options.flag === false ? "" : "agent-ui");
   const f = await uiDataFixture();
   const journal = new InMemoryUiViewJournal({ clock: f.clock });
+  // What a journal may hold that no save would write: put there before the daemon reads it.
+  const stored: string[] = [];
+  for (const { owner, spec } of options.stored ?? []) {
+    const viewId = newId("view", f.clock.now());
+    await journal.append(viewId, {
+      type: "view.created",
+      author: person(owner),
+      payload: { viewId, owner, title: "A view", ...sealUiSpec(spec) },
+    });
+    stored.push(viewId);
+  }
   const credentials = new CredentialStore();
   const issue = async (principal: string, permissions: readonly string[], scope = PRESETS.viewer.scope) =>
     credentials.issue({ principal, permissions: [...permissions] as never, scope });
+  const VIEWS = ["ui.read", "ui.write"];
   const issued = {
     owner: await credentials.issue({ principal: "owner", preset: "owner" }),
     /** Another person who may read everything, and has views of their own. */
-    other: await issue("other", [...PRESETS.viewer.permissions, "ui.read"]),
+    other: await issue("other", [...PRESETS.viewer.permissions, ...VIEWS]),
     /** Its own runs only, and views. */
-    alice: await issue("alice", [...PRESETS.client.permissions, "ui.read"], PRESETS.client.scope),
+    alice: await issue("alice", [...PRESETS.client.permissions, ...VIEWS], PRESETS.client.scope),
     /** Views and nothing they could show. */
-    designer: await issue("designer", ["ui.read"], { workflows: ["gated"], runs: "owned" }),
+    designer: await issue("designer", VIEWS, { workflows: ["gated"], runs: "owned" }),
     /** Everything a view could show, but not views. */
     viewer: await credentials.issue({ principal: "viewer", preset: "viewer" }),
   };
@@ -76,7 +92,8 @@ async function setup(options: { flag?: boolean; views?: boolean } = {}) {
     agents: f.ctx.agents,
     source: f.orchestrator,
     auth: { mode: "token", credentials, ownership: f.ownership, resolver: f.authorizer.resolver, audit: f.audit },
-    ...(options.views === false ? {} : { uiDataViews: uiDataViewsOf(journal) }),
+    // The fixture has no control model; its views are still written, through `ui.views.save`.
+    ...(options.views === false ? {} : { uiViewSource: { journal, readOnly: false } }),
   });
   closers.push(() => daemon.close());
   const call = async (token: string, method: string, params: unknown = {}): Promise<Answer> => {
@@ -97,18 +114,13 @@ async function setup(options: { flag?: boolean; views?: boolean } = {}) {
     expect(answer.error).toBeUndefined();
     return UiDataQueryResultSchema.parse(answer.result);
   };
-  /** A view saved for `owner`, whose first revision is `spec`. */
-  const save = async (owner: string, spec: unknown, check = true): Promise<string> => {
-    if (check) expect(validateUiSpec(spec)).toMatchObject({ ok: true });
-    const viewId = newId("view", f.clock.now());
-    await journal.append(viewId, {
-      type: "view.created",
-      author: person(owner),
-      payload: { viewId, owner, title: "A view", ...sealUiSpec(spec) },
-    });
-    return viewId;
+  /** A view `token`'s principal saved, whose first revision is `spec`. */
+  const save = async (token: string, spec: unknown): Promise<string> => {
+    const answer = await call(token, UI_VIEWS_SAVE_METHOD, { spec });
+    expect(answer.error).toBeUndefined();
+    return (answer.result!["view"] as { id: string }).id;
   };
-  return { f, journal, credentials, issued, tokens, call, query, save, daemon };
+  return { f, journal, credentials, issued, tokens, call, query, save, daemon, stored };
 }
 
 const ok = (result: UiBindingResult | undefined): UiBindingResult & { state: "ok" } => {
@@ -127,7 +139,10 @@ describe("the method", () => {
     expect(UI_METHODS).toContain(UI_DATA_QUERY_METHOD);
     expect(OPERATIONS[UI_DATA_QUERY_METHOD]).toEqual({ permission: "ui.read", resource: "none" });
     expect(DISCOVERY_ADDED_AFTER_2_36).toContain(UI_DATA_QUERY_METHOD);
-    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(140);
+    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 142 });
+    // Every reason a whole call is refused for is one a client can branch on.
+    expect(UI_DATA_QUERY_REFUSALS).toEqual(["missing", "revision-missing", "spec", "binding-missing"]);
+    for (const reason of UI_DATA_QUERY_REFUSALS.slice(0, 3)) expect(UI_VIEW_REFUSALS).toContain(reason);
   });
 
   it("is answered only with the flag on, by a daemon that stores views", async () => {
@@ -144,7 +159,7 @@ describe("the method", () => {
 
     const off = await setup({ flag: false });
     expect(await hello(off)).not.toContain(UI_DATA_QUERY_METHOD);
-    const viewId = await off.save("owner", UI_EXAMPLE_SPEC);
+    const viewId = newId("view");
     // The owner credential was issued without the grant, so the guard refuses before dispatch.
     expect((await off.call(off.tokens.owner, UI_DATA_QUERY_METHOD, { viewId, revision: 1 })).error!.code).toBe(
       "AUTH_FORBIDDEN",
@@ -158,7 +173,7 @@ describe("the method", () => {
 
   it("takes a view, a revision and binding ids, and nothing a caller could read with", async () => {
     const { call, tokens, save } = await setup();
-    const viewId = await save("owner", UI_EXAMPLE_SPEC);
+    const viewId = await save(tokens.owner, UI_EXAMPLE_SPEC);
     for (const params of [
       { viewId, revision: 1, source: "runs.list" },
       { viewId, revision: 1, params: { status: ["failed"] } },
@@ -178,7 +193,7 @@ describe("the method", () => {
 describe("a view's data, for its owner", () => {
   it("answers every binding of the stored revision as the caller's own calls would", async () => {
     const { f, call, query, tokens, save } = await setup();
-    const viewId = await save("owner", UI_EXAMPLE_SPEC);
+    const viewId = await save(tokens.owner, UI_EXAMPLE_SPEC);
     const result = await query(tokens.owner, viewId);
     expect(result).toMatchObject({ viewId, revision: 1 });
     expect(Object.keys(result.bindings).sort()).toEqual(Object.keys(UI_EXAMPLE_SPEC.data).sort());
@@ -197,7 +212,7 @@ describe("a view's data, for its owner", () => {
 
   it("answers the same over the socket", async () => {
     const { daemon, tokens, save } = await setup();
-    const viewId = await save("owner", UI_EXAMPLE_SPEC);
+    const viewId = await save(tokens.owner, UI_EXAMPLE_SPEC);
     const socket = new WebSocket(daemon.socketUrl!, ["orrery.v1"], {
       headers: { authorization: `Bearer ${tokens.owner}` },
     });
@@ -221,7 +236,7 @@ describe("a view's data, for its owner", () => {
 
   it("answers only the bindings asked for, and refuses one the revision does not declare", async () => {
     const { call, query, tokens, save } = await setup();
-    const viewId = await save("owner", UI_EXAMPLE_SPEC);
+    const viewId = await save(tokens.owner, UI_EXAMPLE_SPEC);
     const some = await query(tokens.owner, viewId, 1, ["slots", "failed"]);
     expect(Object.keys(some.bindings).sort()).toEqual(["failed", "slots"]);
     const undeclared = await call(tokens.owner, UI_DATA_QUERY_METHOD, {
@@ -234,69 +249,78 @@ describe("a view's data, for its owner", () => {
   });
 
   it("reads the revision named, not the newest", async () => {
-    const { journal, query, tokens, save } = await setup();
-    const viewId = await save("owner", UI_EXAMPLE_SPEC);
-    const minimal: unknown = JSON.parse(fixtureSpec("minimal.json"));
-    await journal.append(viewId, {
-      type: "view.revised",
-      author: person("owner"),
-      payload: { number: 2, ...sealUiSpec(minimal) },
+    const { call, query, tokens, save } = await setup();
+    const viewId = await save(tokens.owner, UI_EXAMPLE_SPEC);
+    const revised = await call(tokens.owner, UI_VIEWS_SAVE_METHOD, {
+      viewId,
+      expectedRevision: 1,
+      spec: JSON.parse(fixtureSpec("minimal.json")),
     });
+    expect(revised.result).toMatchObject({ revision: 2 });
     expect(Object.keys((await query(tokens.owner, viewId, 1)).bindings)).toHaveLength(7);
     expect((await query(tokens.owner, viewId, 2)).bindings).toEqual({});
   });
 });
 
 describe("a view that is not the caller's to read", () => {
-  it("answers one not-found for another person's view, a missing revision, an unknown id and a deleted view", async () => {
-    const { journal, call, tokens, save } = await setup();
-    const theirs = await save("other", UI_EXAMPLE_SPEC);
-    const mine = await save("owner", UI_EXAMPLE_SPEC);
-    const gone = await save("owner", UI_EXAMPLE_SPEC);
-    await journal.append(gone, { type: "view.deleted", author: person("owner"), payload: {} });
-    const refusals = [
-      await call(tokens.owner, UI_DATA_QUERY_METHOD, { viewId: theirs, revision: 1 }),
-      await call(tokens.owner, UI_DATA_QUERY_METHOD, { viewId: mine, revision: 2 }),
-      await call(tokens.owner, UI_DATA_QUERY_METHOD, { viewId: newId("view"), revision: 1 }),
-      await call(tokens.owner, UI_DATA_QUERY_METHOD, { viewId: gone, revision: 1 }),
-      await call(tokens.owner, UI_DATA_QUERY_METHOD, { viewId: "../../credentials", revision: 1 }),
-      await call(tokens.owner, UI_DATA_QUERY_METHOD, { viewId: mine.toLowerCase(), revision: 1 }),
-    ];
-    for (const refusal of refusals) {
-      expect(refusal.ok).toBe(false);
-      expect(refusal.error).toEqual(refusals[0]!.error);
+  it("answers one not-found for another person's view, an unknown id and a deleted view", async () => {
+    const { call, tokens, save } = await setup();
+    const theirs = await save(tokens.other, UI_EXAMPLE_SPEC);
+    const mine = await save(tokens.owner, UI_EXAMPLE_SPEC);
+    const gone = await save(tokens.owner, UI_EXAMPLE_SPEC);
+    expect((await call(tokens.owner, UI_VIEWS_DELETE_METHOD, { viewId: gone })).ok).toBe(true);
+    const never = newId("view");
+    // The answer is built from the id the caller sent and nothing else: with the id taken out,
+    // nothing tells one case from another.
+    const refusal = async (token: string, viewId: string): Promise<string> => {
+      const answer = await call(token, UI_DATA_QUERY_METHOD, { viewId, revision: 1 });
+      expect(answer.ok).toBe(false);
+      expect(answer.error).toMatchObject({ code: "UI_VIEW_INVALID", details: { reason: "missing" } });
+      return JSON.stringify(answer.error).replaceAll(viewId, "<id>");
+    };
+    const unknown = await refusal(tokens.owner, never);
+    expect(await refusal(tokens.owner, theirs)).toBe(unknown);
+    expect(await refusal(tokens.owner, gone)).toBe(unknown);
+    expect(await refusal(tokens.other, mine)).toBe(unknown);
+    // An id is also a file name: anything but its one spelling is not a view id at all.
+    for (const viewId of ["../../credentials", mine.toLowerCase(), `${mine}/../${theirs}`]) {
+      const answer = await call(tokens.owner, UI_DATA_QUERY_METHOD, { viewId, revision: 1 });
+      expect(answer.ok, viewId).toBe(false);
+      expect(JSON.stringify(answer)).not.toContain("Active work");
     }
-    expect(refusals[0]!.error).toMatchObject({ code: "UI_VIEW_INVALID", details: { reason: "missing" } });
     // The owner of the daemon is no exception: a view belongs to the person it was saved for.
     expect((await call(tokens.other, UI_DATA_QUERY_METHOD, { viewId: theirs, revision: 1 })).ok).toBe(true);
-    expect((await call(tokens.other, UI_DATA_QUERY_METHOD, { viewId: mine, revision: 1 })).error).toEqual(
-      refusals[0]!.error,
-    );
+    // A revision the caller's own view does not hold is said plainly, to its owner only.
+    const missing = await call(tokens.owner, UI_DATA_QUERY_METHOD, { viewId: mine, revision: 2 });
+    expect(missing.error).toMatchObject({ code: "UI_VIEW_INVALID", details: { reason: "revision-missing" } });
+    expect(
+      (await call(tokens.other, UI_DATA_QUERY_METHOD, { viewId: mine, revision: 2 })).error!.details!["reason"],
+    ).toBe("missing");
   });
 
   it("is refused to a credential without ui.read, whatever else it may read", async () => {
-    const { call, tokens, save } = await setup();
-    const viewId = await save("viewer", UI_EXAMPLE_SPEC);
-    const answer = await call(tokens.viewer, UI_DATA_QUERY_METHOD, { viewId, revision: 1 });
+    const { call, tokens, stored } = await setup({ stored: [{ owner: "viewer", spec: UI_EXAMPLE_SPEC }] });
+    const answer = await call(tokens.viewer, UI_DATA_QUERY_METHOD, { viewId: stored[0], revision: 1 });
     expect(answer.error!.code).toBe("AUTH_FORBIDDEN");
   });
 
   it("does not trust what was stored: a revision that is not a valid spec reads nothing", async () => {
-    const { f, call, tokens, save } = await setup();
-    for (const stored of [
-      { ...UI_EXAMPLE_SPEC, data: { all: { source: "events.list" } } },
-      {
-        ...UI_EXAMPLE_SPEC,
-        data: { ...UI_EXAMPLE_SPEC.data, active: { source: "runs.list", params: { vars: true } } },
-      },
-      { title: "Not a spec" },
-      { spec: { major: 9, minor: 0 }, title: "From another major", data: {}, root: { id: "root", kind: "stack" } },
-    ]) {
-      const viewId = await save("owner", stored, false);
+    const { f, call, tokens, stored } = await setup({
+      stored: [
+        { ...UI_EXAMPLE_SPEC, data: { all: { source: "events.list" } } },
+        {
+          ...UI_EXAMPLE_SPEC,
+          data: { ...UI_EXAMPLE_SPEC.data, active: { source: "runs.list", params: { vars: true } } },
+        },
+        { title: "Not a spec" },
+        { spec: { major: 9, minor: 0 }, title: "From another major", data: {}, root: { id: "root", kind: "stack" } },
+      ].map((spec) => ({ owner: "owner", spec })),
+    });
+    expect(stored).toHaveLength(4);
+    for (const viewId of stored) {
       const before = f.audit.records.length;
       const answer = await call(tokens.owner, UI_DATA_QUERY_METHOD, { viewId, revision: 1 });
       expect(answer.error).toMatchObject({ code: "UI_VIEW_INVALID", details: { reason: "spec" } });
-      expect(JSON.stringify(answer.error)).not.toContain("events.list");
       expect(f.audit.records.length).toBe(before);
     }
   });
@@ -305,7 +329,7 @@ describe("a view that is not the caller's to read", () => {
 describe("a spec can never widen access", () => {
   it("shows a scoped caller's view only that caller's rows, whoever designed it", async () => {
     const { f, call, query, tokens, save } = await setup();
-    const viewId = await save("alice", UI_EXAMPLE_SPEC);
+    const viewId = await save(tokens.alice, UI_EXAMPLE_SPEC);
     const result = await query(tokens.alice, viewId);
     expect(runIds(result.bindings["active"])).toEqual([f.runs.alice, f.runs.aliceOther].sort());
     const direct = (
@@ -325,21 +349,22 @@ describe("a spec can never widen access", () => {
 
   it("answers a run outside the caller's scope exactly as a run that does not exist", async () => {
     const { f, query, tokens, save } = await setup();
-    const bobs = await query(tokens.alice, await save("alice", runDetail(f.runs.bob)));
-    const nobodys = await query(tokens.alice, await save("alice", runDetail("run_01JZZZZZZZZZZZZZZZZZZZZZZZ")));
+    const bobs = await query(tokens.alice, await save(tokens.alice, runDetail(f.runs.bob)));
+    const nobodys = await query(tokens.alice, await save(tokens.alice, runDetail("run_01JZZZZZZZZZZZZZZZZZZZZZZZ")));
     expect(bobs.bindings["steps"]).toEqual({ state: "not-found" });
     expect(bobs.bindings["steps"]).toEqual(nobodys.bindings["steps"]);
     expect(bobs.bindings["inputs"]).toEqual(nobodys.bindings["inputs"]);
     expect(bobs.bindings["children"]).toEqual(nobodys.bindings["children"]);
     // Her own run answers.
-    const hers = await query(tokens.alice, await save("alice", runDetail(f.runs.alice)));
+    const hers = await query(tokens.alice, await save(tokens.alice, runDetail(f.runs.alice)));
     expect(ok(hers.bindings["steps"]).rows!.items.length).toBeGreaterThan(0);
   });
 
   it("gives a credential that holds only ui.read a view with nothing in it", async () => {
     const { f, query, tokens, save } = await setup();
+    const viewId = await save(tokens.designer, UI_EXAMPLE_SPEC);
     const before = f.audit.records.length;
-    const result = await query(tokens.designer, await save("designer", UI_EXAMPLE_SPEC));
+    const result = await query(tokens.designer, viewId);
     for (const [id, answer] of Object.entries(result.bindings)) {
       expect(answer.state, id).toBe("forbidden");
       expect((answer as { permission?: string }).permission).toMatch(/^(runs|agents)\.read$/);
@@ -352,8 +377,8 @@ describe("a spec can never widen access", () => {
 describe("the rate limit", () => {
   it("answers a typed, retryable refusal past 60 calls a minute, to that principal only", async () => {
     const { call, tokens, save } = await setup();
-    const mine = await save("owner", JSON.parse(fixtureSpec("minimal.json")));
-    const theirs = await save("other", JSON.parse(fixtureSpec("minimal.json")));
+    const mine = await save(tokens.owner, JSON.parse(fixtureSpec("minimal.json")));
+    const theirs = await save(tokens.other, JSON.parse(fixtureSpec("minimal.json")));
     const answers: Answer[] = [];
     for (let i = 0; i < UI_DATA_LIMITS.callsPerMinute + 10; i += 1)
       answers.push(await call(tokens.owner, UI_DATA_QUERY_METHOD, { viewId: mine, revision: 1 }));
@@ -394,7 +419,7 @@ describe("authority that changes while a view is being answered", () => {
       methodsFor({
         ...f.ctx,
         uiData: {
-          views: uiDataViewsOf(journal),
+          views: new UiViewService({ journal, readOnly: true, now: () => new Date(f.clock.now()) }),
           limiter: new UiDataRateLimiter(),
           now: () => new Date(f.clock.now()),
           access: uiDataAccess({

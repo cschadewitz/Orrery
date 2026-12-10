@@ -11,38 +11,43 @@
  * 1. The guard has checked `ui.read` (the method's row in `OPERATIONS`).
  * 2. The rate limit, per principal, before anything is read. Over it the answer is
  *    `UI_RATE_LIMITED` with `retryAfterMs`.
- * 3. The revision, from the caller's own views. Another principal's view, an id that names
- *    nothing, a deleted view and a revision the view no longer holds all answer the same
- *    not-found, so a view's existence is not disclosed to anyone but its owner.
- * 4. The stored spec is validated again, as a reader validates: what was valid when it was
- *    saved is not trusted to be valid now, and a spec a newer daemon saved is read for the
- *    parts this build knows.
- * 5. Each binding through `resolveUiBindings`, as the viewer (`UiDataAccess`), with the
+ * 3. The revision, from the view service (#1967), as the caller: another principal's view, an
+ *    id that names nothing and a deleted view all answer the one `missing` every view method
+ *    answers, so a view's existence is not disclosed to anyone but its owner. The service
+ *    validates the stored spec again before it hands it over; a spec that no longer validates
+ *    is refused and nothing is read.
+ * 4. Each binding through `resolveUiBindings`, as the viewer (`UiDataAccess`), with the
  *    caller's authority read again after each read.
  */
 import type { z } from "zod";
-import { OrreryError } from "@orrery/core";
+import { OrreryError, type MutationActor } from "@orrery/core";
 import {
   UI_DATA_LIMITS,
   UI_DATA_QUERY_METHOD,
   UiDataQueryParamsSchema,
-  validateUiSpec,
   type UiDataQueryResult,
+  type UiViewSpec,
 } from "@orrery/protocol";
 import type { MethodTable } from "../../methods.js";
 import type { UiDataAccess } from "./access.js";
 import { resolveUiBindings } from "./query.js";
 import type { UiDataRateLimiter } from "./rate-limit.js";
 
-/** Where `ui.data.query` reads a stored revision from: the view service, for the caller's own views. */
+/**
+ * Where `ui.data.query` reads a stored revision from: the view service, which is the one place
+ * that decides whose a view is (`UiViewService.validated`).
+ */
 export interface UiDataViews {
   /**
-   * The spec stored as `revision` of the view `viewId`, as JSON text or a parsed value, when
-   * `principalId` owns that view and the view still holds that revision. `undefined` for
-   * everything else: another principal's view, an id that names nothing, a deleted view, a
-   * revision never written or no longer kept.
+   * One revision's spec, validated on this daemon, when the view is `actor`'s. It throws for
+   * everything else: `UI_VIEW_INVALID` with reason `missing` for a view that is not the
+   * caller's or does not exist, `revision-missing` for a revision the caller's view does not
+   * hold, `spec` for a stored spec that does not validate.
    */
-  revision(principalId: string, viewId: string, revision: number): Promise<{ spec: unknown } | undefined>;
+  validated(
+    params: { viewId: string; revision: number },
+    actor: MutationActor | undefined,
+  ): Promise<{ spec: Pick<UiViewSpec, "data"> }>;
 }
 
 export interface UiDataMethodsOptions {
@@ -54,19 +59,6 @@ export interface UiDataMethodsOptions {
   /** Told about a binding whose read failed for a reason the viewer is not shown. */
   readonly report?: ((detail: { viewId: string; binding: string; error: unknown }) => void) | undefined;
 }
-
-/** One answer for every way a caller has no such revision: nothing in it says which. */
-const noSuchView = (): OrreryError =>
-  new OrreryError("UI_VIEW_INVALID", "No such view or revision", { reason: "missing" });
-
-const parsed = (spec: unknown): unknown => {
-  if (typeof spec !== "string") return spec;
-  try {
-    return JSON.parse(spec) as unknown;
-  } catch {
-    return undefined;
-  }
-};
 
 /** The `ui.data.query` method, for a daemon whose `agent-ui` flag is on. */
 export function uiDataMethods(options: UiDataMethodsOptions): MethodTable {
@@ -83,18 +75,14 @@ export function uiDataMethods(options: UiDataMethodsOptions): MethodTable {
             retryAfterMs: refused.retryAfterMs,
             limit: UI_DATA_LIMITS.callsPerMinute,
           });
-        const stored = await options.views.revision(viewer.principalId, params.viewId, params.revision);
+        const stored = await options.views.validated(
+          { viewId: params.viewId, revision: params.revision },
+          viewer.actor,
+        );
         viewer.recheck(UI_DATA_QUERY_METHOD);
-        if (!stored) throw noSuchView();
-        const spec = validateUiSpec(parsed(stored.spec), { newerMinor: "placeholder" });
-        if (!spec.ok)
-          throw new OrreryError("UI_VIEW_INVALID", "The stored revision is not a valid view spec", {
-            reason: "spec",
-            issues: spec.issues.length,
-          });
         const at = now();
         const bindings = await resolveUiBindings({
-          data: spec.spec.data,
+          data: stored.spec.data,
           bindings: params.bindings,
           invoke: viewer.invoke,
           permitted: (method) => viewer.permitted(method),
