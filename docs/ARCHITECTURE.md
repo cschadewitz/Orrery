@@ -71,7 +71,7 @@ One port carries both:
 `SubscriptionSource` seam that `Orchestrator` satisfies. `notifications.ts` turns events into
 notifications.
 
-The [notification contract](../packages/protocol/src/subscriptions.ts) has twelve methods:
+The [notification contract](../packages/protocol/src/subscriptions.ts) has fourteen methods:
 
 | Kind | Methods | Carries |
 | --- | --- | --- |
