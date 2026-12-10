@@ -137,6 +137,8 @@ const NEVER_DISPLAYED: Readonly<Record<string, string>> = {
   pev: "A plan journal entry is shown by its sequence number and what it recorded.",
   mem: "No screen shows a memory entry yet; the Memory view (#1407) decides how it names one.",
   mev: "A memory journal entry is shown by its sequence number and what it recorded.",
+  view: "No screen shows an agent-designed view yet; the Views surface (#1971) gives it a kind and leaves this list.",
+  vev: "A view journal entry is shown by its sequence number and what it recorded.",
 };
 
 /** The members of `IdPrefix`, read out of core's source: `| "req" // Request`. */
