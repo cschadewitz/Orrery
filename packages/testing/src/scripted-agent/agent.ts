@@ -151,7 +151,7 @@ export class ScriptedAgent {
     for (const call of calls) {
       if (session.cancelled) return false;
       const serverId = session.acpServers.get(call.server);
-      const args = resolveArgs(call.arguments, session) as Record<string, unknown>;
+      const args = resolveArgs(call.arguments, session, this.opts.playbook.vars) as Record<string, unknown>;
       let outcome: McpCallOutcome;
       if (!serverId) outcome = { error: "not-declared" };
       else {
@@ -171,7 +171,10 @@ export class ScriptedAgent {
         await appendJsonl(this.opts.promptLog, {
           sessionId,
           turn: session.turns,
-          mcpCall: { server: call.server, tool: call.tool, arguments: args, ...outcome },
+          mcpCall:
+            this.opts.playbook.mcpTrace === "full"
+              ? { server: call.server, tool: call.tool, arguments: args, ...outcome }
+              : traceMetadata(call, args, outcome),
         });
       }
       const failed = "error" in outcome || outcome.isError === true;
@@ -260,7 +263,11 @@ export class ScriptedAgent {
 
     await say(this.opts.playbook.greeting + "\n");
     const turnCalls = this.opts.playbook.turnCalls[session.turns - 1];
-    if (turnCalls?.length) await this.mcpCalls(ctx, sessionId, session, turnCalls);
+    // A failed `stopOnError` call ends the turn here: no deliverable is written after it.
+    if (turnCalls?.length && !(await this.mcpCalls(ctx, sessionId, session, turnCalls))) {
+      await say("A turn-level tool call failed; stopping this turn.\n");
+      return { stopReason: "end_turn" };
+    }
     const deliverables = parseDeliverablesBlock(text);
     if (deliverables.length === 0) {
       await say("No deliverables block found; nothing to do.\n");
@@ -420,19 +427,36 @@ function remember(tool: string, outcome: McpCallOutcome, session: SessionState):
       .filter((id): id is string => typeof id === "string");
 }
 
-/** The call's arguments with `{peer:<label>}`, `"{received}"` and `{env:NAME}` filled in. */
-function resolveArgs(value: unknown, session: SessionState): unknown {
+/** The call's arguments with `{peer:<label>}`, `"{received}"` and `{var:NAME}` filled in. */
+function resolveArgs(value: unknown, session: SessionState, vars: Readonly<Record<string, string>>): unknown {
   if (typeof value === "string") {
     if (value === "{received}") return [...session.received];
     return value
       .replace(/\{peer:([^}]+)\}/g, (_, label: string) => session.peers.get(label) ?? `unknown-peer:${label}`)
-      .replace(/\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) => process.env[name] ?? "");
+      .replace(/\{var:([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name: string) =>
+        Object.hasOwn(vars, name) ? vars[name]! : `unknown-var:${name}`,
+      );
   }
   if (Array.isArray(value))
-    return value.flatMap((item) => (item === "{received}" ? [...session.received] : [resolveArgs(item, session)]));
+    return value.flatMap((item) =>
+      item === "{received}" ? [...session.received] : [resolveArgs(item, session, vars)],
+    );
   if (value && typeof value === "object")
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolveArgs(v, session)]));
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolveArgs(v, session, vars)]));
   return value;
+}
+
+/** What the prompt log keeps of a call by default: no argument values, no answer content. */
+function traceMetadata(call: McpCall, args: Record<string, unknown>, outcome: McpCallOutcome) {
+  const failed = "error" in outcome;
+  return {
+    server: call.server,
+    tool: call.tool,
+    argumentNames: Object.keys(args).sort(),
+    outcome: failed ? ("error" as const) : outcome.isError === true ? ("is-error" as const) : ("ok" as const),
+    ...(failed && outcome.error === "not-declared" ? { notDeclared: true } : {}),
+    answerBytes: failed ? 0 : Buffer.byteLength(JSON.stringify(outcome), "utf8"),
+  };
 }
 
 /** A copy in the SDK's wire shape; the JSON round trip drops the keys zod leaves `undefined`. */
