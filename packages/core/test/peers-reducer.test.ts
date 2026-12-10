@@ -297,9 +297,9 @@ describe("peer reducer: admission", () => {
     expect(j.delivery(1, C).seq).toBe(0);
     expect(j.state.admittedCount).toBe(2);
     expect(j.refused(admit(3, A, [B], 1_200, {}, [5]))).toBe("PEER_INVALID");
-    expect(j.refused({ ...admit(3, A, [B], 1_200, {}, [2]), deliveries: [{ recipient: C, seq: 1 }] })).toBe(
-      "PEER_INVALID",
-    );
+    expect(
+      j.refused({ ...admit(3, A, [B], 1_200, {}, [2]), deliveries: [{ recipient: C, seq: 1 }] } as PeerEventDraft),
+    ).toBe("PEER_INVALID");
   });
 
   it("refuses an unknown or stale sender, a sender without send, and a recipient outside the group", () => {
@@ -513,8 +513,12 @@ describe("peer reducer: cancel, expiry, undeliverable", () => {
   it("expires only after the message's time, and a claim after it is refused", () => {
     const j = team();
     send(j, 1, A, [B], 1_000, { expiresAt: iso(10_000) });
-    const expire = (at: number) =>
-      ({ type: "message.expired", at: iso(at), messageId: msgId(1), recipients: [B] }) as const;
+    const expire = (at: number): PeerEventDraft => ({
+      type: "message.expired",
+      at: iso(at),
+      messageId: msgId(1),
+      recipients: [B],
+    });
     expect(j.refused(expire(9_999))).toBe("PEER_STATE");
     expect(j.refused(claim(B, [1], 1, 10_000))).toBe("PEER_STATE");
     expect(duePeerSweep(j.state, T0 + 10_000).expired.get(msgId(1))).toEqual([B]);
