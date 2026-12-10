@@ -176,6 +176,8 @@ export interface DaemonOptions extends MethodContext {
   methods?: MethodTable | undefined;
   /** Overridable so a test can close the agent-output batch window by hand. */
   batchMs?: number | undefined;
+  /** The `mobile.invalidated` coalescing window, for a test. Default one second. */
+  mobileIntervalMs?: number | undefined;
 }
 
 export interface DaemonHandle {
@@ -849,11 +851,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     // To read, never to act: a run that borrows its readers is visible, and nothing more.
     const allowsRun = (principal: Principal, runId: string) => authorizer.runs.allows(principal, runId, "read");
     const authority = mobileDeviceAuthority({ credentials: auth.credentials, registry: opts.devicesSource.registry });
+    const devices = ctx.devices?.model;
+    // The feed needs somewhere to push to: the socket, which exists only with an event feed.
+    const watch = ctx.source !== undefined;
     ctx.mobile = {
       facade: new MobileFacade({
         identity,
         protocol: PROTOCOL_VERSION,
         allowsRun,
+        watch,
+        ...(devices ? { renew: (params, device) => devices.renew(params, device) } : {}),
         source: operatorMobileSource({
           target: identity,
           events: sources.events,
@@ -865,6 +872,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         }),
       }),
       authority: (invocation) => authority.for(principalOf(invocation)?.principal),
+      ...(watch
+        ? {
+            feed: {
+              authority: (principal) => authority.for(principal),
+              allows: (principal, method, params) => authorizer.allowsMobileInvalidation(principal, method, params),
+            },
+          }
+        : {}),
     };
   }
   if (opts.hostResourceSource && identity && auth.mode === "token") {
@@ -1208,6 +1223,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           gate: listenerGate,
           authorizer,
           ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
+          ...(opts.mobileIntervalMs === undefined ? {} : { mobileIntervalMs: opts.mobileIntervalMs }),
         })
       : undefined;
   const server: Server = createServer(handlerFor(gate));

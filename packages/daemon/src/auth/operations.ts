@@ -74,7 +74,8 @@ export interface OperationSpec {
  * The audience fence's table (#472): every method a device credential may call, and the mobile
  * grant each needs. A device principal is refused every method that is not here, before its
  * params are read, whatever its record says; a principal that is not a device is refused every
- * method that is. It holds the pairing side and the read facade's five `mobile.*` methods.
+ * method that is. It holds the pairing side, the read facade's five `mobile.*` reads, and the
+ * feed and renewal methods that came with protocol 2.122.
  */
 export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   "devices.pairClaim": "mobile.pair",
@@ -84,6 +85,8 @@ export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   "mobile.run": "mobile.read",
   "mobile.attention": "mobile.read",
   "mobile.artifact": "mobile.read",
+  "mobile.watch": "mobile.read",
+  "mobile.renew": "mobile.read",
 };
 
 /** The method string reserved by #330 for preflight validation of launch inputs. */
@@ -386,6 +389,12 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "mobile.run": { permission: null, resource: "none", mobile: "mobile.read" },
   "mobile.attention": { permission: null, resource: "none", mobile: "mobile.read" },
   "mobile.artifact": { permission: null, resource: "none", mobile: "mobile.read" },
+  // The device's own feed and credential renewal (#472, protocol 2.122). `mobile.watch` starts
+  // the `mobile.invalidated` feed on a socket; each invalidation is authorized as it is sent
+  // (`Authorizer.allowsMobileInvalidation`). `mobile.renew` replaces the device credential
+  // against a signature by the enrolled device key, so it is audited as a mutation.
+  "mobile.watch": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.renew": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.

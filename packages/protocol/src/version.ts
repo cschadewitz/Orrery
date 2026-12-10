@@ -511,9 +511,25 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * device is still refused every method outside the mobile table. It also adds the error code
  * `MOBILE_UNAVAILABLE`, whose `details` is `{ retryable: true }`. All behind the incubating flag
  * `mobile-companion`: with it off a daemon registers none of the methods, so a 2.120 client
- * sees nothing new. `mobile.invalidated` is still not sent.
+ * sees nothing new. `mobile.invalidated` is not sent until 2.122.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 121 };
+/**
+ * 2.122 (#472, held feature/mobile-companion, protocol block 2.120-2.129) adds the device's feed,
+ * credential renewal and rate limits. `mobile.watch {}`, over `/socket` only, starts the one
+ * `mobile.invalidated` feed a connection has and answers `{ instanceId }`; the notification is
+ * now sent, at most once per collection and run per second, and `mobile.session` lists the
+ * `watch` capability. `mobile.renew { proof? }` answers a challenge and then, against the
+ * enrolled device key's signature over it, a new credential good for 30 more days; the old one
+ * is revoked by the same step. Both need a device credential holding `mobile.read`. It also adds
+ * the error code `MOBILE_RATE_LIMITED`, whose `details` is `{ retryable: true }`: one enrollment
+ * gets 120 reads a minute, 20 of them artifact reads, and 6 renewals. An enrollment holds one
+ * socket: a newer one closes the older with `4409`, and a feed whose device may no longer read
+ * closes with `4403`. All behind the incubating flag `mobile-companion`: with it off a daemon
+ * registers none of the methods, so a 2.121 client sees nothing new. A 2.121 phone that never
+ * calls `mobile.watch` is sent no notification; it can now be answered `MOBILE_RATE_LIMITED`,
+ * which its contract reads as a retryable failure only once it knows the code.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 122 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

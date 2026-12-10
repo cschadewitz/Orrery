@@ -25,6 +25,11 @@
  * signature over the nonce, the pairing, the enrollment and the workspace as this registry
  * records them. The pairing token and pairing id alone yield nothing.
  *
+ * A device credential is renewed the same way (`mobile.renew`, protocol 2.122): a challenge
+ * stored with the enrollment, good for one answer and a minute, and a new credential only for
+ * the enrolled key's signature over it. The old credential is rotated away inside the
+ * transaction, so the bearer token alone, copied off the phone, can never renew itself.
+ *
  * A caller's authority is rechecked inside the transaction, after the lock is held, the way the
  * configuration methods recheck theirs: a credential revoked while the call waited changes
  * nothing. The owner's methods take the verified principal from the guard, never from params.
@@ -33,10 +38,12 @@ import { randomBytes } from "node:crypto";
 import { OrreryError } from "@orrery/core";
 import {
   DEVICE_CREDENTIAL_TTL_DAYS,
+  MOBILE_RENEW_NONCE_TTL_SECONDS,
   PAIRING_MAX_FAILED_ATTEMPTS,
   PAIRING_MAX_OPEN,
   PAIRING_DELIVERY_NONCE_TTL_SECONDS,
   PAIRING_MAX_TTL_SECONDS,
+  mobileRenewProofMessage,
   pairingDeliveryProofMessage,
   pairingProofMessage,
   type DeviceView,
@@ -55,10 +62,13 @@ import {
   type DevicesRevokeResult,
   type DevicesSetPolicyParams,
   type DevicesSetPolicyResult,
+  type MobileRenewParams,
+  type MobileRenewResult,
   type PairingView,
 } from "@orrery/protocol";
 import type { AuditSink } from "./auth/audit.js";
 import type { CredentialStore } from "./auth/credentials.js";
+import { authForbidden } from "./auth/errors.js";
 import {
   deviceKeyFingerprint,
   pairingCode,
@@ -87,6 +97,14 @@ export interface DevicePairingAuthority {
   recheck(): void;
 }
 
+/** The verified device credential behind a renewal, and the enrollment it is bound to. */
+export interface DeviceRenewAuthority {
+  credentialId: string;
+  enrollmentId: string;
+  /** Throws unless that credential is still live, still this enrollment's and holds `mobile.read`. */
+  recheck(): void;
+}
+
 export interface DevicesModelOptions {
   registry: DeviceRegistry;
   credentials: CredentialStore;
@@ -103,7 +121,7 @@ export interface DevicesModelOptions {
 
 /** A refusal decided inside a transaction: thrown only after what it changed is written. */
 interface Refusal {
-  refused: OrreryError;
+  refused: Error;
 }
 
 const pairingError = (reason: string, message: string): OrreryError =>
@@ -451,6 +469,86 @@ export class DevicesModel {
     return outcome;
   }
 
+  /**
+   * Renew a device credential (`mobile.renew`). Without a proof the answer is a challenge. With
+   * one, the challenge is spent, and only the enrolled key's signature over it rotates the
+   * credential: a new secret, 30 days from now, for the same principal, scope and grants. The
+   * old credential is revoked by the same step, so every socket it opened closes.
+   *
+   * A refusal says `AUTH_FORBIDDEN` and nothing more; the reason is the audit log's. It does not
+   * revoke the enrollment: whoever holds a copied token must not be able to end the phone's
+   * access by failing on purpose. How often a device may try is the facade's rate limit.
+   */
+  async renew(params: MobileRenewParams, phone: DeviceRenewAuthority): Promise<MobileRenewResult> {
+    const workspaceId = this.workspaceId;
+    const outcome = await this.registry.transaction(async (draft): Promise<MobileRenewResult | Refusal> => {
+      phone.recheck();
+      await this.sweep(draft);
+      // The enrollment is the one the caller's credential is bound to and speaks for now.
+      const device = draft.devices.find((d) => d.enrollmentId === phone.enrollmentId);
+      if (!device || device.revokedAt || device.credentialId !== phone.credentialId) throw authForbidden();
+      const at = this.now();
+      if (Date.parse(device.expiresAt) <= at.getTime()) throw authForbidden();
+      const refuse = (reason: string): Refusal => {
+        this.recordDevice("mobile.renew", device, "failed", reason);
+        return { refused: authForbidden() };
+      };
+      if (params.proof === undefined) {
+        // The bearer token earns a challenge and nothing else. A new one replaces the one before.
+        const challenge = {
+          nonce: randomBytes(32).toString("base64url"),
+          expiresAt: new Date(
+            Math.min(at.getTime() + MOBILE_RENEW_NONCE_TTL_SECONDS * 1000, Date.parse(device.expiresAt)),
+          ).toISOString(),
+        };
+        device.renewal = challenge;
+        return {
+          state: "challenge" as const,
+          enrollmentId: device.enrollmentId,
+          credentialId: device.credentialId,
+          challenge,
+        };
+      }
+      // A proof spends the challenge whether or not it holds: a nonce is answered once.
+      const challenge = device.renewal;
+      delete device.renewal;
+      if (!challenge) return refuse("renew-no-challenge");
+      if (Date.parse(challenge.expiresAt) <= at.getTime()) return refuse("renew-challenge-expired");
+      // Built from the registry's own record, never from what the caller names.
+      const key = parseDeviceKey(device.deviceKey);
+      const message = mobileRenewProofMessage({
+        enrollmentId: device.enrollmentId,
+        workspaceId,
+        credentialId: device.credentialId,
+        nonce: challenge.nonce,
+      });
+      if (!key || !verifyDeviceSignature(key, message, params.proof)) return refuse("renew-proof");
+
+      // Proven: the caller holds the enrolled key. Rotate, and name the new credential here in
+      // the same transaction. A crash between the two leaves what the sweep fails closed on.
+      const expiresAt = new Date(at.getTime() + DEVICE_CREDENTIAL_TTL_DAYS * 24 * 60 * 60 * 1000);
+      const issued = await this.credentials.rotate(device.credentialId, { expiresAt });
+      device.credentialId = issued.credential.id;
+      device.expiresAt = expiresAt.toISOString();
+      device.lastSeenAt = at.toISOString();
+      this.recordDevice("mobile.renew", device, "succeeded", "credential-renewed");
+      return {
+        state: "renewed" as const,
+        credential: {
+          token: issued.token,
+          credentialId: issued.credential.id,
+          enrollmentId: device.enrollmentId,
+          workspaceId,
+          principalId: device.principal,
+          policyRevision: device.policyRevision,
+          expiresAt: device.expiresAt,
+        },
+      };
+    });
+    if ("refused" in outcome) throw outcome.refused;
+    return outcome;
+  }
+
   // -------------------------------------------------------------------- inside
 
   /** Remove a pairing for good and revoke its credential. */
@@ -533,6 +631,20 @@ export class DevicesModel {
       },
       operation,
       target: { pairingId: pairing.pairingId, enrollmentId: pairing.enrollmentId },
+      outcome,
+      reason,
+    });
+  }
+
+  /** A renewal's outcome and its reason, which the phone is never told. */
+  private recordDevice(operation: string, device: DeviceRecord, outcome: "succeeded" | "failed", reason: string): void {
+    this.audit?.record({
+      at: this.now().toISOString(),
+      event: "operation",
+      transport: "engine",
+      actor: { principal: device.principal, kind: "credential", credential: device.credentialId },
+      operation,
+      target: { enrollmentId: device.enrollmentId },
       outcome,
       reason,
     });
