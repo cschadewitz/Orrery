@@ -11,11 +11,17 @@
  * - token authentication only, and never together with `--tailnet-ingress`.
  *
  * The socket's directory must already exist, owned by the daemon's user with mode 0700; the
- * sidecar runs as root or as the daemon's user, so nothing else can connect.
+ * sidecar must run as root or as the daemon's user, so nothing else can connect.
+ *
+ * The socket's checks cannot prove the sidecar is private: refusing a request that carries
+ * Tailscale's Funnel marker says nothing about a public proxy that never sets it. Private
+ * ingress, the forwarded scheme and the forwarded client address are the sidecar's deployment
+ * requirements (docs/daemon-security.md); the bearer credential stays mandatory and the only
+ * identity.
  */
+import { namespacePreflightLine, type AgentSandboxStatus } from "@orrery/agents";
 import { featureEnabled, OrreryError } from "@orrery/core";
-
-export const DOCKER_IMAGES_FLAG = "docker-images";
+import { DOCKER_IMAGES_FLAG } from "@orrery/protocol/tailnet";
 
 export interface ProxySocketRequest {
   socketPath: string;
@@ -45,4 +51,25 @@ export function proxySocketRequest(
       "--proxy-socket and --tailnet-ingress open the same listener: give one of them",
     );
   return { socketPath };
+}
+
+/** What the namespace preflight needs from its caller; tests pass their own. */
+export interface NamespacePreflightContext {
+  env?: Readonly<Record<string, string | undefined>> | undefined;
+  platform?: NodeJS.Platform | undefined;
+  probe(this: void): Promise<AgentSandboxStatus>;
+}
+
+/**
+ * The agent namespace preflight at `orrery serve` start (#1862): only with the incubating
+ * `docker-images` flag and on Linux, otherwise nothing runs and nothing is printed. Started
+ * before the daemon listens so its deadline overlaps start-up; the caller awaits it when it
+ * prints. A failure is a warning line for stderr. Advisory either way.
+ */
+export function startNamespacePreflight(
+  context: NamespacePreflightContext,
+): Promise<{ line: string; warning: boolean }> | undefined {
+  if (!featureEnabled(DOCKER_IMAGES_FLAG, { env: context.env ?? process.env })) return undefined;
+  if ((context.platform ?? process.platform) !== "linux") return undefined;
+  return context.probe().then((status) => ({ line: namespacePreflightLine(status), warning: !status.available }));
 }

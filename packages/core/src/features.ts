@@ -61,7 +61,7 @@ export const FEATURES: readonly FeatureFlag[] = [
     stage: "incubating",
     issue: 1857,
     summary:
-      "Run the daemon in a container: the proxy socket a TLS sidecar fronts, saved HTTPS connections and Add a machine's Docker path in the app, and the agent sandbox self-check.",
+      "Run the daemon in a container: the proxy socket a TLS sidecar fronts, saved HTTPS connections and Add a machine's Docker path in the app, and the agent namespace preflight.",
   },
   {
     name: "project-memory",
