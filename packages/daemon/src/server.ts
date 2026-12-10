@@ -82,11 +82,13 @@ import { authInvalid, authRequired } from "./auth/errors.js";
 import { OwnershipStore } from "./auth/ownership.js";
 import type { ResourceResolver } from "./auth/resources.js";
 import {
+  DaemonSecurityError,
   TransportGate,
   validateDeployment,
   validateIngress,
   type Admission,
   type DaemonAuthOptions,
+  type TailnetIngressProfile,
 } from "./auth/transport.js";
 import { prepareIngressSocket } from "./tailnet-ingress.js";
 
@@ -158,6 +160,13 @@ export interface DaemonOptions extends MethodContext {
    * Tailscale version is vetted (#1645) and leaves this unset otherwise.
    */
   tailnetIngress?: { socketPath: string; appCapability?: string | undefined } | undefined;
+  /**
+   * The proxy socket (#1863): the same second listener, for a TLS-terminating sidecar in front
+   * of a containerized daemon (a Tailscale or Caddy container sharing the socket's directory).
+   * The same socket and request rules as `tailnetIngress`, without the app capability gate and
+   * without the Tailscale release check, which is the caller's. One or the other, never both.
+   */
+  proxySocket?: { socketPath: string } | undefined;
   /** `0` (the default) picks a free port; read the real one from `DaemonHandle.port`. */
   port?: number | undefined;
   methods?: MethodTable | undefined;
@@ -171,7 +180,7 @@ export interface DaemonHandle {
   url: string;
   /** The WebSocket URL, when this daemon was given an engine feed to subscribe to. */
   socketUrl?: string | undefined;
-  /** The tailnet ingress socket's path, when `tailnetIngress` was given. */
+  /** The ingress socket's path, when `tailnetIngress` or `proxySocket` was given. */
   ingressSocket?: string | undefined;
   /** Stop transports and await dispatched method handlers, including disconnected callers. */
   close: () => Promise<void>;
@@ -286,7 +295,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   // Before anything is built: an unsafe or absent policy is a refusal to start, not a warning.
   validateDeployment(opts.auth, host);
   const auth = opts.auth;
-  if (opts.tailnetIngress) validateIngress(auth, { appCapability: opts.tailnetIngress.appCapability });
+  if (opts.tailnetIngress && opts.proxySocket)
+    throw new DaemonSecurityError("the tailnet ingress and the proxy socket are one listener: give one of them");
+  const ingressOpts: (TailnetIngressProfile & { socketPath: string }) | undefined = opts.tailnetIngress
+    ? { socketPath: opts.tailnetIngress.socketPath, appCapability: opts.tailnetIngress.appCapability }
+    : opts.proxySocket
+      ? { socketPath: opts.proxySocket.socketPath, label: "proxy socket" }
+      : undefined;
+  if (ingressOpts) validateIngress(auth, ingressOpts);
   const identity = opts.identity ?? (opts.workspaceId ? createDaemonIdentity(opts.workspaceId) : undefined);
   if (identity && opts.workspaceId && identity.workspaceId !== opts.workspaceId)
     throw new OrreryError("CONFIG_INVALID", "daemon identity does not match its workspace");
@@ -1135,16 +1151,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     server.listen(opts.port ?? 0, host, () => resolve());
   });
   let ingress: { server: Server; path: string; detach: (() => Promise<void>) | undefined } | undefined;
-  if (opts.tailnetIngress) {
+  if (ingressOpts) {
     // Owned from the moment it exists: a failure at any later step closes it with the TCP
     // listener, so a daemon that reports a failed start leaves nothing serving.
     let ingressServer: Server | undefined;
     let ingressDetach: (() => Promise<void>) | undefined;
     try {
-      const path = await prepareIngressSocket(opts.tailnetIngress.socketPath);
-      const ingressGate = new TransportGate(auth, host, authorizer, {
-        appCapability: opts.tailnetIngress.appCapability,
-      });
+      const path = await prepareIngressSocket(ingressOpts.socketPath, { label: ingressOpts.label });
+      const ingressGate = new TransportGate(auth, host, authorizer, ingressOpts);
       ingressServer = createServer(handlerFor(ingressGate));
       ingressDetach = socketFor(ingressServer, ingressGate);
       const listening = ingressServer;

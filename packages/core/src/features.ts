@@ -57,6 +57,13 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Run Codex through its app-server: agents with driver: codex-app-server open sessions instead of being refused.",
   },
   {
+    name: "docker-images",
+    stage: "incubating",
+    issue: 1857,
+    summary:
+      "Run the daemon in a container: the proxy socket a TLS sidecar fronts, saved HTTPS connections and Add a machine's Docker path in the app, and the agent sandbox self-check.",
+  },
+  {
     name: "project-memory",
     stage: "incubating",
     issue: 1387,
