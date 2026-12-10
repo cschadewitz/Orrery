@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
 import { installFirstRunIPC, refusalMessage } from "../src/main/first-run/ipc.js";
 import { FirstRunOwnershipRefusal } from "../src/main/first-run/ownership.js";
-import { FirstRunRefusal, failureReason } from "../src/main/first-run/refusal.js";
+import { FirstRunRefusal, failureCode, failureReason } from "../src/main/first-run/refusal.js";
 import { FirstRunSetup } from "../src/main/first-run/setup.js";
 
 it("passes setup's own refusals through and replaces anything else", () => {
@@ -72,4 +72,16 @@ it("says the window changed when the caller's capture no longer holds, without i
   });
   expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining("Read setup again") } });
   expect(JSON.stringify(result)).not.toContain("previous window document");
+});
+
+it("names an uncurated failure's plain code, never its text (#1839)", () => {
+  const native = Object.assign(new Error("Windows first-run unavailable C:\\Users\\needle"), {
+    code: "FIRST_RUN_WINDOWS_UNAVAILABLE",
+  });
+  expect(failureReason(native)).toBeUndefined();
+  expect(failureCode(native)).toBe("FIRST_RUN_WINDOWS_UNAVAILABLE");
+  expect(failureCode(Object.assign(new Error("x"), { code: "EINVAL" }))).toBe("EINVAL");
+  expect(failureCode(Object.assign(new Error("x"), { code: "C:\\needle" }))).toBeUndefined();
+  expect(failureCode(Object.assign(new Error("x"), { code: 128 }))).toBeUndefined();
+  expect(failureCode(new Error("x"))).toBeUndefined();
 });

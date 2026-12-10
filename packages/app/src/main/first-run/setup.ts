@@ -20,7 +20,7 @@ import {
   previousBootAttempt,
 } from "./recovery.js";
 import { inspectLocalTool } from "./agent-preflight.js";
-import { FirstRunRefusal, PRESERVED, failureReason } from "./refusal.js";
+import { FirstRunRefusal, PRESERVED, failureCode, failureReason } from "./refusal.js";
 import type { DaemonClient } from "../../client/daemon-client.js";
 import { appSpeaks } from "../../client/protocol-window.js";
 import { basename, dirname, join, isAbsolute } from "node:path";
@@ -697,10 +697,11 @@ export class FirstRunSetup {
     } catch (error) {
       if (error instanceof FirstRunOwnershipRefusal || error instanceof FirstRunRefusal) throw error;
       const reason = failureReason(error);
+      const code = failureCode(error);
       throw new FirstRunRefusal(
         reason
           ? `${reason} ${PRESERVED}`
-          : `Project setup could not verify the selected directories or write its new files. Check ownership, access and Git, then choose a fresh empty workspace. ${PRESERVED}`,
+          : `Project setup could not verify the selected directories or write its new files${code ? ` (${code})` : ""}. Check ownership, access and Git, then choose a fresh empty workspace. ${PRESERVED}`,
         { cause: error },
       );
     } finally {

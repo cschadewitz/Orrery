@@ -29,3 +29,14 @@ export function failureReason(error: unknown): string | undefined {
   if (code === "EROFS") return "The app workspace is on a read-only drive. Choose a writable folder.";
   return undefined;
 }
+
+/**
+ * The error's code when it is a plain identifier (such as `FIRST_RUN_WINDOWS_UNAVAILABLE` or `EINVAL`), for a refusal
+ * no curated reason covers. Only the code is read, never the message, so no path or tool output reaches the screen,
+ * but the person and a reviewer can still tell which boundary refused (#1839 hid a native write refusal this way).
+ */
+export function failureCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null || !("code" in error)) return undefined;
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" && /^[A-Z][A-Z0-9_]{1,63}$/.test(code) ? code : undefined;
+}
