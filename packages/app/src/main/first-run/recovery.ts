@@ -26,6 +26,8 @@ import {
   sameDirectory,
   write,
   refuse,
+  SETTLED_REBIND,
+  settledRebindSchema,
 } from "./ownership.js";
 
 export class FirstRunRecovery {
@@ -266,6 +268,7 @@ export async function bindQuiescentConfiguration(
   const snapshot = inspectFirstRunOwnership(path, true, true);
   const latest = snapshot.latest;
   if (!latest || latest.texts["recovery-request.json"] || snapshot.configHash !== savedHash) return refuse();
+  if (latest.settled) return bindSettledConfiguration(path, snapshot, expectedHash, savedHash, assertCurrent);
   const claim = JSON.parse(latest.texts["claim.json"]!) as { version: number; configHash: string; store: unknown };
   if (claim.version !== 2) return refuse();
   const writer = latest.texts["writer.json"] ? WriterSchema.parse(JSON.parse(latest.texts["writer.json"])) : undefined;
@@ -308,6 +311,55 @@ export async function bindQuiescentConfiguration(
         savedHash,
         authority: "reviewed-quiescent-config",
       }) + "\n",
+      latest.attempt,
+    );
+    inspectFirstRunOwnership(path, true);
+  } finally {
+    await new Promise<void>((resolve) => fence.close(() => resolve()));
+  }
+}
+
+/**
+ * A configuration edited outside the app after its last attempt settled (#1839): the app quit cleanly and its child's
+ * end is on record, so there is no writer to fence against and no live config read to bind. A person reviewed these
+ * exact bytes; while the fence is held (no writer can start), a record chained from the attempt's effective hash is
+ * appended after its settlement. The next claim must then carry exactly the reviewed bytes. Nothing about the
+ * settlement, the store or the boot is relied on beyond what strict inspection already verified.
+ */
+async function bindSettledConfiguration(
+  path: string,
+  snapshot: ReturnType<typeof inspectFirstRunOwnership>,
+  expectedHash: string,
+  savedHash: string,
+  assertCurrent: () => void,
+) {
+  const latest = snapshot.latest!;
+  assertFenceVolume(path);
+  let fence;
+  try {
+    fence = await acquireFirstRunFence(snapshot.workspace, () => undefined);
+  } catch {
+    return refuse();
+  }
+  try {
+    assertCurrent();
+    if (JSON.stringify(inspectFirstRunOwnership(path, true, true)) !== JSON.stringify(snapshot)) return refuse();
+    // Idempotent after an interrupted receipt publication.
+    if (snapshot.effectiveHash === savedHash) return;
+    if (snapshot.effectiveHash !== expectedHash) return refuse();
+    const count = Object.keys(latest.texts).filter((name) => SETTLED_REBIND.test(name)).length;
+    if (count >= 32) return refuse();
+    write(
+      join(latest.attempt.path, `config-rebind-settled-${String(count + 1).padStart(6, "0")}.json`),
+      JSON.stringify(
+        settledRebindSchema.parse({
+          version: 1,
+          reservationId: latest.reservationId,
+          previousHash: expectedHash,
+          savedHash,
+          authority: "reviewed-quiescent-config-after-settlement",
+        }),
+      ) + "\n",
       latest.attempt,
     );
     inspectFirstRunOwnership(path, true);
