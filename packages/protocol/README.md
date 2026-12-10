@@ -1519,7 +1519,8 @@ operator.discover    params: {}
                                scope: { runs; workflows; permissions }; operations: string[];
                                collections: string[]; asOf }
 operator.page        params: { target; collection; runId?; workflowId?; workflowVersion?; stepRunId?;
-                               requestId?; cursor?; limit = 50 }              // limit at most 100
+                               requestId?; status?; planId?; itemId?; cursor?;
+                               limit = 50 }                                   // limit at most 100
                      result: { target; items: OperatorRow[]; asOf; revision; nextCursor?;
                                truncated: boolean; restartRequired: boolean }
 operator.config      params: { target }
@@ -1557,6 +1558,17 @@ advisory host read in [host resources](../../docs/host-resources.md). A token-mo
 | `workflows`, `graph` | `workflows.read` | no, but a caller with a restricted workflow scope names `workflowId` or `runId` |
 | `requests`, `items` | `plan.read` | no |
 | `choices` | `config.read` | no |
+| `agents` ¹ | `agents.read` | no |
+| `plans` ¹ | `plan.read` | no; `planId` names one plan |
+| `planItems`, `schedule` ¹ | `plan.read` | no, but `planId` is required; `schedule` takes `itemId` |
+
+¹ Protocol 2.84 (#1882), paged only with the incubating `coordinator` flag on; with it off the
+daemon refuses them, and discovery lists none of them. With the flag on, `inputs` also takes no
+`runId` and then reads every run the caller can see, and `runs` takes `status`, a list of display
+statuses. A 2.84 filter given to any other collection is `PROTOCOL_MESSAGE`. `agents` rows carry
+health, host and session counts, then one `session-slots` row; `planItems` rows are a plan's
+work items in schedule order, then its open decisions and open risks; `schedule` rows are what
+the scheduler has ready, waiting, held or unschedulable, with its `reasons`.
 
 A page stops at `limit` rows, or earlier when its JSON would pass
 `(OPERATOR_MAX_RESULT_BYTES − 4096) / 3` bytes, `OPERATOR_MAX_RESULT_BYTES` being 256 KiB;

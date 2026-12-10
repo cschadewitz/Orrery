@@ -44,6 +44,7 @@ import {
   OperatorBoundaryRowSchema,
   OperatorBoundaryProjectionSchema,
   OPERATOR_MAX_RESULT_BYTES,
+  OPERATOR_PAGE_FILTERS_2_84,
   type OperatorCollection,
   type OperatorDiscovery,
   type OperatorPageParams,
@@ -90,6 +91,12 @@ export interface OperatorReadOptions {
   now?: () => Date;
   /** One random boot key, shared by per-call model instances; never serialized. */
   cursorKey?: Uint8Array;
+  /**
+   * The 2.84 reads (#1882), on with the incubating `coordinator` flag: the `agents`, `plans`,
+   * `planItems` and `schedule` collections, the runs `status` filter and inputs across runs.
+   * Off, they are refused as a 2.83 daemon refuses them, and discovery lists none of them.
+   */
+  coordinatorReads?: boolean;
 }
 const permissions: Record<OperatorCollection, Permission> = {
   runs: "runs.read",
@@ -104,8 +111,16 @@ const permissions: Record<OperatorCollection, Permission> = {
   items: "plan.read",
   provenance: "runs.read",
   choices: "config.read",
+  agents: "agents.read",
+  plans: "plan.read",
+  planItems: "plan.read",
+  schedule: "plan.read",
 };
 const scoped = new Set<OperatorCollection>(["steps", "children", "events", "inputs", "artifacts", "provenance"]);
+/** The 2.84 collections (#1882), paged only with `coordinatorReads`. */
+const COORDINATOR_COLLECTIONS = new Set<OperatorCollection>(["agents", "plans", "planItems", "schedule"]);
+/** Run and workflow filters, which the workspace collections of 2.84 do not take. */
+const RUN_FILTERS = ["runId", "workflowId", "workflowVersion", "stepRunId", "requestId"] as const;
 const forbidden = () => new ProtocolFault("AUTH_FORBIDDEN", "Operation is not authorized");
 const unsupported = () => new OrreryError("NOT_SUPPORTED", "Operator projection is not available");
 
@@ -157,7 +172,10 @@ export class OperatorReadModel {
       allOperations: all,
       asOf: this.stamp(),
       collections: Object.keys(this.options.collections).filter(
-        (c) => holds(p, permissions[c as OperatorCollection]) && (c !== "artifacts" || holds(p, "runs.read")),
+        (c) =>
+          holds(p, permissions[c as OperatorCollection]) &&
+          (c !== "artifacts" || holds(p, "runs.read")) &&
+          (this.options.coordinatorReads || !COORDINATOR_COLLECTIONS.has(c as OperatorCollection)),
       ),
     });
   }
@@ -169,7 +187,9 @@ export class OperatorReadModel {
       throw forbidden();
     const params = OperatorPageParamsSchema.parse(raw);
     this.target(params.target);
-    if (scoped.has(params.collection) && !params.runId)
+    this.filters(params);
+    // Inputs across every run the caller can see are a 2.84 read (#1882).
+    if (scoped.has(params.collection) && !params.runId && !(params.collection === "inputs" && this.coordinator))
       throw new ProtocolFault("PROTOCOL_MESSAGE", "This collection requires runId");
     if (params.runId && !(await this.options.allowsRun(p, params.runId)))
       throw new OrreryError("RUN_NOT_FOUND", "Run is unavailable");
@@ -251,6 +271,26 @@ export class OperatorReadModel {
         restartRequired: true,
       };
     return result;
+  }
+  private get coordinator(): boolean {
+    return this.options.coordinatorReads === true;
+  }
+  /** The 2.84 collections and filters: each only where it applies, and none with the flag off. */
+  private filters(params: OperatorPageParams): void {
+    const refuse = (message: string) => new ProtocolFault("PROTOCOL_MESSAGE", message);
+    if (COORDINATOR_COLLECTIONS.has(params.collection)) {
+      if (!this.coordinator) throw unsupported();
+      for (const key of RUN_FILTERS)
+        if (params[key] !== undefined) throw refuse(`This collection does not take ${key}`);
+      if ((params.collection === "planItems" || params.collection === "schedule") && !params.planId)
+        throw refuse("This collection requires planId");
+    }
+    for (const [key, collections] of Object.entries(OPERATOR_PAGE_FILTERS_2_84) as [
+      keyof typeof OPERATOR_PAGE_FILTERS_2_84,
+      readonly OperatorCollection[],
+    ][])
+      if (params[key] !== undefined && (!this.coordinator || !collections.includes(params.collection)))
+        throw refuse(`This collection does not take ${key}`);
   }
   private async boundary(params: OperatorPageParams, before: OperatorRow, p: Principal): Promise<OperatorBoundaryRow> {
     const declaration = await this.options.declaredRevisionActionId!(params, structuredClone(before));
@@ -699,84 +739,107 @@ export function operatorEventCollections(options: {
   };
   if (options.liveState && !options.liveRevision)
     throw new OrreryError("CONFIG_INVALID", "Live input projection requires an invalidation revision");
+  /** The inputs still open in one run, read up to `endSeq`. */
+  async function* openInputs(runId: string, endSeq: number, params: OperatorPageParams): AsyncGenerator<OperatorRow> {
+    let after = -1;
+    for (;;) {
+      const page = await events.readRange(runId, {
+        after,
+        types: ["human.requested"],
+        limit: 100,
+        match: (e) => e.seq <= endSeq,
+      });
+      if (!page.length) return;
+      for (const event of page) {
+        after = event.seq;
+        if (event.type !== "human.requested") continue;
+        const p = event.payload;
+        if (params.stepRunId && p.stepRunId !== params.stepRunId) continue;
+        const answered = await events.readRange(runId, {
+          after: event.seq,
+          limit: 1,
+          types: ["human.answered", "run.completed", "run.cancelled", "run.failed"],
+          match: (e) => e.type !== "human.answered" || e.payload.requestId === p.requestId,
+        });
+        if (answered.length) continue;
+        const live = p.liveDecision
+          ? { runId, stepRunId: p.stepRunId, requestId: p.requestId, ...p.liveDecision }
+          : undefined;
+        // A legacy permission has no living invocation. Never advertise it as a durable gate.
+        // Nor an agent's question (#1133): only its live turn can take the answer.
+        const form = elicitationOf(p.context);
+        if ((p.kind === "permission" || form) && !live) continue;
+        // Two records suffice to disprove uniqueness; never hydrate the whole run.
+        // Do not infer a node from question text, active workflow defaults or another step.
+        const scheduled = await events.readRange(runId, {
+          types: ["step.scheduled"],
+          limit: 2,
+          match: (e) =>
+            e.type === "step.scheduled" && e.runId === runId && e.seq <= endSeq && e.payload.stepRunId === p.stepRunId,
+        });
+        const step = scheduled.length === 1 ? scheduled[0] : undefined;
+        const nodeId =
+          step?.type === "step.scheduled" && step.seq < event.seq && step.payload.nodeId
+            ? step.payload.nodeId
+            : undefined;
+        yield {
+          id: p.requestId,
+          kind: p.kind,
+          runId,
+          stepRunId: p.stepRunId,
+          requestId: p.requestId,
+          ...(nodeId ? { nodeId } : {}),
+          text: p.question,
+          options: p.options,
+          at: event.at,
+          ...(live ? { live: { target: live, state: options.liveState?.(live) ?? "owner-unavailable" } } : {}),
+          // An agent's question is answered with content that fits its form, so the form
+          // is shown (as recorded, redactions included); the rest of the context is not.
+          ...(form ? { form } : {}),
+          omitted: ["context", "artifact-links"],
+        };
+      }
+    }
+  }
   return {
     events: (p) => eventSnapshot(events, p),
     steps: (p) => eventSnapshot(events, p),
     children: (p) => eventSnapshot(events, p),
     artifacts: (p) => eventSnapshot(events, p),
     provenance: (p) => eventSnapshot(events, p),
-    inputs: async (params) => {
-      const runId = params.runId!;
-      const base = await eventSnapshot(events, params);
-      const endSeq = (await events.lastSeq(runId)) ?? -1;
-      const liveRevision = options.liveRevision?.() ?? "unavailable";
+    inputs: async (params, principal) => {
+      const liveRevision = () => options.liveRevision?.() ?? "unavailable";
+      if (params.runId) {
+        const runId = params.runId;
+        const base = await eventSnapshot(events, params);
+        const endSeq = (await events.lastSeq(runId)) ?? -1;
+        const revision = liveRevision();
+        return {
+          ...base,
+          revision: `${base.revision}:${revision}`,
+          currentRevision: async () => `${await base.currentRevision()}:${liveRevision()}`,
+          rows: openInputs(runId, endSeq, params),
+        };
+      }
+      // Every run the caller can see (2.84, #1882): a client credential sees its own runs' inputs.
+      const visible = async () => {
+        const rows: [string, string, number][] = [];
+        for (const id of await events.listRuns()) {
+          if (!(await options.allowsRun(principal, id))) continue;
+          rows.push([id, await eventRevision(events, id), (await events.lastSeq(id)) ?? -1]);
+        }
+        return rows;
+      };
+      const revisionOf = (rows: [string, string, number][], live: string) =>
+        createHmac("sha256", "operator-input-revision")
+          .update(JSON.stringify([rows.map(([id, revision]) => [id, revision]), live]))
+          .digest("hex");
+      const records = await visible();
       return {
-        ...base,
-        revision: `${base.revision}:${liveRevision}`,
-        currentRevision: async () => `${await base.currentRevision()}:${options.liveRevision?.() ?? "unavailable"}`,
+        revision: revisionOf(records, liveRevision()),
+        currentRevision: async () => revisionOf(await visible(), liveRevision()),
         rows: (async function* () {
-          let after = -1;
-          for (;;) {
-            const page = await events.readRange(runId, {
-              after,
-              types: ["human.requested"],
-              limit: 100,
-              match: (e) => e.seq <= endSeq,
-            });
-            if (!page.length) return;
-            for (const event of page) {
-              after = event.seq;
-              if (event.type !== "human.requested") continue;
-              const p = event.payload;
-              if (params.stepRunId && p.stepRunId !== params.stepRunId) continue;
-              const answered = await events.readRange(runId, {
-                after: event.seq,
-                limit: 1,
-                types: ["human.answered", "run.completed", "run.cancelled", "run.failed"],
-                match: (e) => e.type !== "human.answered" || e.payload.requestId === p.requestId,
-              });
-              if (answered.length) continue;
-              const live = p.liveDecision
-                ? { runId, stepRunId: p.stepRunId, requestId: p.requestId, ...p.liveDecision }
-                : undefined;
-              // A legacy permission has no living invocation. Never advertise it as a durable gate.
-              // Nor an agent's question (#1133): only its live turn can take the answer.
-              const form = elicitationOf(p.context);
-              if ((p.kind === "permission" || form) && !live) continue;
-              // Two records suffice to disprove uniqueness; never hydrate the whole run.
-              // Do not infer a node from question text, active workflow defaults or another step.
-              const scheduled = await events.readRange(runId, {
-                types: ["step.scheduled"],
-                limit: 2,
-                match: (e) =>
-                  e.type === "step.scheduled" &&
-                  e.runId === runId &&
-                  e.seq <= endSeq &&
-                  e.payload.stepRunId === p.stepRunId,
-              });
-              const step = scheduled.length === 1 ? scheduled[0] : undefined;
-              const nodeId =
-                step?.type === "step.scheduled" && step.seq < event.seq && step.payload.nodeId
-                  ? step.payload.nodeId
-                  : undefined;
-              yield {
-                id: p.requestId,
-                kind: p.kind,
-                runId,
-                stepRunId: p.stepRunId,
-                requestId: p.requestId,
-                ...(nodeId ? { nodeId } : {}),
-                text: p.question,
-                options: p.options,
-                at: event.at,
-                ...(live ? { live: { target: live, state: options.liveState?.(live) ?? "owner-unavailable" } } : {}),
-                // An agent's question is answered with content that fits its form, so the form
-                // is shown (as recorded, redactions included); the rest of the context is not.
-                ...(form ? { form } : {}),
-                omitted: ["context", "artifact-links"],
-              };
-            }
-          }
+          for (const [runId, , endSeq] of records) yield* openInputs(runId, endSeq, params);
         })(),
       };
     },
@@ -837,6 +900,14 @@ export function operatorEventCollections(options: {
                     (summary.status === "running" || summary.status === "waiting") && (await leaseLapsed(id)),
                 })
               : summary.status;
+            // The 2.84 filter (#1882) matches the display status: the row's own, or, without a
+            // lease store, the fold of the status the row shows with no lease to lapse.
+            const shown = options.leases
+              ? status
+              : displayStatusForRun(summary, {
+                  waitingOn: step?.type === "step.waiting" ? step.payload.on : undefined,
+                });
+            if (params.status && !(params.status as readonly string[]).includes(shown)) continue;
             yield {
               id,
               kind: "run",

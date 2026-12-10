@@ -137,6 +137,12 @@ There are no generic RPC, config-edit, shell, file-read, credential, grant or le
 | `list_workflows`, `get_workflow_graph` | `operator.page`, workflows/graph | workflowId/version, or runId for the pinned graph |
 | `list_requests`, `list_work_items` | `operator.page`, requests/items | optional runId/requestId, cursor, limit |
 | `get_run_provenance`, `list_launch_choices` | `operator.page`, provenance/choices | runId for provenance; cursor, limit |
+| `list_daemons` ¹ | `operator.discover`, projected by the adapter (`linkedDaemonsOf`) | none (also no target) |
+| `list_agents` ¹ | `operator.page`, agents | cursor, limit |
+| `get_plan` ¹ | `operator.page`, plans, or planItems with planId | optional planId (id or key), cursor, limit |
+| `get_schedule` ¹ | `operator.page`, schedule | planId, optional itemId (id or slug), cursor, limit |
+| `get_workflow_draft` ¹ | `workflowDrafts.get` (target checked, then left out) | workflowId |
+| `get_dry_run_report` ¹ | `runs.dryRunReport` (target checked, then left out) | runId |
 | `get_configuration_status` | `operator.config` | none |
 | `preflight_launch` | `operator.preflight`, #330 validator + #332 capture | purpose (`request`/`workflow`), optional workflowId/version, vars |
 | `get_artifact` | `operator.artifact`, existing protected artifact read | exact runId + artifactId, maxBytes |
@@ -148,6 +154,18 @@ There are no generic RPC, config-edit, shell, file-read, credential, grant or le
 | `continue_run` | `operator.continueRun` → parent ContinuationService.admit | production ContinuationCommand, retry |
 | `get_continuation`, `reconcile_continuation` | `operator.continuation/reconcileContinuation` | continuationId |
 | `revise_input` | `operator.revise` → #356 RevisionInputService.submit | production RevisionCommand, retry |
+
+¹ Protocol 2.84 (#1882), behind the incubating `coordinator` flag. The adapter publishes these
+tools, and `list_runs`'s optional `status` filter (display statuses), only while the flag is on
+in its own process (`operatorToolsWith`); with it off, `tools/list` takes the same arguments as
+before. The daemon pages the `agents`, `plans`, `planItems` and `schedule` collections, takes the
+`status`, `planId` and `itemId` filters, and reads `list_approvals` without a `runId` (across every
+run the caller can see: a client credential, its own runs) only while the flag is on in the
+daemon; otherwise it refuses them as a 2.83 daemon does and discovery lists none of the
+collections. A tool still appears only when discovery advertises its method and every collection
+it reads to the credential: the agents collection needs `agents.read`, the plan collections
+`plan.read`, `get_workflow_draft` `config.read`. `list_daemons` reports this daemon alone, id
+`here`, for now; linked daemons join it with #1898.
 
 Current `orrery serve` registers the five read/preflight operations when their sources are
 available and conditionally registers all ten mutation/receipt aliases when their production

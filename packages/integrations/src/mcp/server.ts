@@ -1,24 +1,35 @@
 /** MCP tool discovery and invocation, with current authority checked before arguments. */
 import { Server, type Tool, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { OrreryError } from "@orrery/core";
+import { featureEnabled, OrreryError } from "@orrery/core";
 import {
   ProtocolFault,
   discoveredOperations,
-  OPERATOR_TOOLS,
+  linkedDaemonsOf,
+  operatorToolsWith,
+  toolCollection,
+  toolCollections,
   OPERATOR_MAX_RESULT_BYTES,
   OPERATOR_ANSWER_CHARS,
   HOST_RESOURCE_LIMITS,
   type OperatorDiscovery,
   type OperatorToolDefinition,
+  type OperatorToolFlag,
 } from "@orrery/protocol";
 import { MCP_OPERATIONS, type AuthenticatedOperatorBackend, type McpOperation, type McpInput } from "./contracts.js";
 
-/** The tools this adapter publishes: the registry's, minus those reserved for other audiences. */
-const PUBLISHED_TOOLS = OPERATOR_TOOLS.filter((tool) => tool.audience === "all");
+/**
+ * A tool is offered only when the daemon advertises its method to this credential, and, for a
+ * page tool, lists every collection it reads.
+ */
 const allowed = (tool: OperatorToolDefinition, discovery: OperatorDiscovery) =>
   discoveredOperations(discovery).includes(tool.method) &&
-  (!tool.collection || discovery.collections.includes(tool.collection));
+  toolCollections(tool).every((collection) => discovery.collections.includes(collection));
+
+export interface OperatorServerOptions {
+  /** Whether an incubating flag is on; `featureEnabled` in this process by default. */
+  features?: (flag: OperatorToolFlag) => boolean;
+}
 
 const answerTooLong = (raw: unknown) => {
   const optionId = (raw as { decision?: { optionId?: unknown } } | null)?.decision?.optionId;
@@ -26,7 +37,12 @@ const answerTooLong = (raw: unknown) => {
 };
 
 /** Low-level SDK handlers deliberately authorize before validating tool arguments. */
-export function createOperatorServer(backend: AuthenticatedOperatorBackend): Server {
+export function createOperatorServer(
+  backend: AuthenticatedOperatorBackend,
+  options: OperatorServerOptions = {},
+): Server {
+  // The registry's tools for every audience, as this process's incubating flags have them.
+  const published = operatorToolsWith(options.features ?? featureEnabled).filter((tool) => tool.audience === "all");
   const server = new Server(
     { name: "orrery-operator", version: "0.1.0" },
     {
@@ -51,31 +67,33 @@ export function createOperatorServer(backend: AuthenticatedOperatorBackend): Ser
   server.setRequestHandler("tools/list", async () => {
     const discovery = await discover();
     return {
-      tools: PUBLISHED_TOOLS.filter((t) => allowed(t, discovery)).map((t): Tool => ({
-        name: t.name,
-        description: t.description,
-        inputSchema: {
-          ...z.toJSONSchema(t.input, { io: "input", unrepresentable: "any" }),
-          type: "object",
-        } as Tool["inputSchema"],
-        outputSchema: {
-          ...z.toJSONSchema(t.output, { unrepresentable: "any" }),
-          type: "object",
-        },
-        annotations: {
-          readOnlyHint: t.effect === "read",
-          destructiveHint: t.effect !== "read",
-          idempotentHint: t.effect === "read",
-          openWorldHint: false,
-        },
-      })),
+      tools: published
+        .filter((t) => allowed(t, discovery))
+        .map((t): Tool => ({
+          name: t.name,
+          description: t.description,
+          inputSchema: {
+            ...z.toJSONSchema(t.input, { io: "input", unrepresentable: "any" }),
+            type: "object",
+          } as Tool["inputSchema"],
+          outputSchema: {
+            ...z.toJSONSchema(t.output, { unrepresentable: "any" }),
+            type: "object",
+          },
+          annotations: {
+            readOnlyHint: t.effect === "read",
+            destructiveHint: t.effect !== "read",
+            idempotentHint: t.effect === "read",
+            openWorldHint: false,
+          },
+        })),
     };
   });
   server.setRequestHandler("tools/call", async (request): Promise<CallToolResult> => {
     try {
       const discovery = await discover();
       const callEpoch = epoch;
-      const tool = PUBLISHED_TOOLS.find((t) => t.name === request.params.name && allowed(t, discovery));
+      const tool = published.find((t) => t.name === request.params.name && allowed(t, discovery));
       if (!tool) return errorResult("NOT_SUPPORTED", "Tool is unavailable for the current caller and deployment");
       const raw = request.params.arguments ?? {};
       // Shared by every answer; an agent question's answer can be longer, so say where it goes (#1133).
@@ -89,18 +107,21 @@ export function createOperatorServer(backend: AuthenticatedOperatorBackend): Ser
       const parsed = tool.input.safeParse(raw);
       if (!parsed.success)
         return errorResult("PROTOCOL_MESSAGE", "Invalid tool arguments; consult this tool's input schema");
-      const input = {
-        ...parsed.data,
-        ...(tool.collection ? { collection: tool.collection } : {}),
-      } as McpInput<McpOperation>;
+      const collection = toolCollection(tool, parsed.data);
+      const input = { ...parsed.data, ...(collection ? { collection } : {}) } as McpInput<McpOperation>;
       if (
         "target" in input &&
         (input.target.workspaceId !== discovery.target.workspaceId ||
           input.target.instanceId !== discovery.target.instanceId)
       )
         return errorResult("RUN_STATE", "Target changed; discover Orrery and reselect the intended target");
+      // Discovery and the linked daemons are answered from the discovery just made.
       const result =
-        tool.operation === "discover" ? discovery : await backend.call<McpOperation>(tool.operation, input);
+        tool.operation === "discover"
+          ? discovery
+          : tool.operation === "daemons"
+            ? linkedDaemonsOf(discovery)
+            : await backend.call<McpOperation>(tool.operation, input);
       // No cached target authority. Check boot/workspace/revocation again before publishing a late response.
       const latest = await discover();
       if (epoch !== callEpoch)

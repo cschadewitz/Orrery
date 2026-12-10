@@ -483,7 +483,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * nothing new is admitted. A different command under the key is still `RETRY_CONFLICT`. Only a
  * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 77 };
+/**
+ * 2.84 (#1882, the coordinator workstream #1875; 2.83 is #1880's thread methods, and the two
+ * land in that order) adds the operator reads a coordinator needs, all behind the incubating
+ * `coordinator` flag: an optional `status` filter on the `operator.page` runs collection; the
+ * inputs collection without `runId`, across every run the caller can see; the collections
+ * `agents`, `plans`, `planItems` and `schedule` with their `planId` and `itemId` filters; and
+ * optional fields on `OperatorRow` for their rows. With the flag off a daemon refuses all of it,
+ * as a 2.83 daemon does, and lists none of the collections in discovery. No method is added:
+ * the new operator tools (`list_daemons`, `get_workflow_draft`, `get_dry_run_report`) call
+ * methods that exist. A 2.83 client strips the row fields and never sends the filters.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 84 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
