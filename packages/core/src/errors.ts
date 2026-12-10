@@ -96,7 +96,7 @@ export type OrreryErrorCode =
    */
   | "MEMORY_INVALID"
   /**
-   * A coordinator thread journal event that does not apply to the thread it follows (ADR 0013): a
+   * A coordinator thread journal event that does not apply to the thread it follows (ADR 0014): a
    * journal not opened by its owner, a message or call outside the running turn, a call answered
    * twice, an action decided or executed from the wrong state, anything after the close.
    * `details` has `seq` and `type`.

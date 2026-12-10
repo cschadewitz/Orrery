@@ -1,5 +1,5 @@
 /**
- * The coordinator over the daemon (#1880, protocol 2.83; incubating flag `coordinator`, ADR 0013).
+ * The coordinator over the daemon (#1880, protocol 2.83; incubating flag `coordinator`, ADR 0014).
  *
  * A person opens a thread with the daemon's coordinator agent, talks in it and reads it back. One
  * permission, `coordinator.use`, covers all of it; the daemon decides whose thread it is from the
@@ -7,22 +7,29 @@
  * principal that opened it. Another principal's thread answers exactly as a thread that does not
  * exist does (`COORDINATOR_INVALID`, `details.reason: "not-found"`).
  *
- * - `coordinator.threads.list`, `coordinator.threads.get`: the caller's threads, and one of them
- *   with its messages, turns, tool calls and actions as the journal folds them. A get is a bounded
- *   page (see "Paging a thread" below): never every collection whole.
+ * - `coordinator.threads.list`, `coordinator.threads.get`: the caller's threads, most recently
+ *   updated first and paged by `cursor`, and one of them with its messages, turns, tool calls and
+ *   actions as the journal folds them. A get is a bounded page (see "Paging a thread" below):
+ *   never every collection whole.
  * - `coordinator.threads.open`, `coordinator.threads.close`: write a thread's first and last
  *   journal event. Opening starts no process.
  * - `coordinator.send`: the person's message. The service starts or resumes the agent's turn and
  *   says which (`turnId`); a daemon with no host session yet records the message and starts none.
  * - `coordinator.cancelTurn`: end the turn the caller names, only if it is still the running one.
  *   A turn that ended, or another turn that started since, is never cancelled; the answer says so.
- * - `coordinator.stop`: close every live coordinator session on the daemon and end every mandate.
- *   Threads stay readable.
- * - `coordinator.tools.list`, `coordinator.tools.call`: the tool gateway the agent's tool server
- *   reaches. Only the gateway answers a call; nothing here bypasses the action gate.
+ * - `coordinator.stop`: stop the caller's own coordinator work: close the live agent sessions of the
+ *   caller's threads, cancel their running turns and end the mandates the caller granted. Another
+ *   principal's sessions, turns and mandates are untouched, and the counts cover only the caller's.
+ *   Threads stay readable. (A daemon-wide stop would need a maintenance-class grant; this is not it.)
+ * - `coordinator.tools.list`: what the gateway offers the thread's owner. `coordinator.tools.call`:
+ *   the door of the agent's stdio tool server, answered only for a coordinator session's own tool
+ *   credential and only for that session's thread (#1881, with the shared session tokens of #1855);
+ *   a person's credential never makes a call on the agent's behalf, and that session credential
+ *   reaches nothing but the gateway. The stub offers no tool and refuses every call; once tools
+ *   that change anything are offered, they wait on the action gate (#1885).
  *
  * The methods are in `hello.methods` only while the flag is on: with it off they answer as an
- * unknown method does, so a 2.82 client and a newer daemon with the flag off see nothing new, and a
+ * unknown method does, so an older client (2.77 or earlier) and a newer daemon with the flag off see nothing new, and a
  * client offers the coordinator only to a daemon whose `hello.methods` lists them. A `--read-only`
  * daemon lists the reads only.
  *
@@ -213,19 +220,32 @@ export type CoordinatorThreadView = z.infer<typeof CoordinatorThreadViewSchema>;
 
 export const COORDINATOR_THREADS_LIST_MAX = 200;
 
+/**
+ * A list position: the `updatedAt` and id of the last thread a page returned. A thread updated
+ * while a client pages moves to the front; `total` says how many matched.
+ */
+export const CoordinatorThreadsListCursorSchema = z
+  .string()
+  .max(120)
+  .regex(/^[0-9][0-9T:.+\-Z]{9,60}~thr_[0-9A-HJKMNP-TV-Z]{26}$/, "not a coordinator thread list cursor");
+
 export const CoordinatorThreadsListParamsSchema = z
   .object({
     /** Only threads in this state. Absent: both. */
     status: z.enum(["open", "closed"]).optional(),
     /** The most threads to return, most recently updated first. */
     limit: z.number().int().min(1).max(COORDINATOR_THREADS_LIST_MAX).default(50),
+    /** Continue after a page's `nextCursor`. */
+    cursor: CoordinatorThreadsListCursorSchema.optional(),
   })
   .strict();
 export type CoordinatorThreadsListParams = z.infer<typeof CoordinatorThreadsListParamsSchema>;
 export const CoordinatorThreadsListResultSchema = z.object({
   threads: z.array(CoordinatorThreadSummaryViewSchema),
-  /** How many of the caller's threads matched, of which `threads` is the first `limit`. */
+  /** How many of the caller's threads matched, wherever the page started. */
   total: z.number().int().nonnegative(),
+  /** Present when more matched after this page: pass it back as `cursor`. */
+  nextCursor: CoordinatorThreadsListCursorSchema.optional(),
   asOf: z.string(),
 });
 export type CoordinatorThreadsListResult = z.infer<typeof CoordinatorThreadsListResultSchema>;
@@ -323,12 +343,13 @@ export type CoordinatorCancelTurnResult = z.infer<typeof CoordinatorCancelTurnRe
 
 export const CoordinatorStopParamsSchema = z.object({}).strict();
 export type CoordinatorStopParams = z.infer<typeof CoordinatorStopParamsSchema>;
+/** Counts of the caller's own work only: another principal's is neither stopped nor counted. */
 export const CoordinatorStopResultSchema = z.object({
-  /** Live agent sessions closed. */
+  /** Live agent sessions of the caller's threads closed. */
   sessionsClosed: z.number().int().nonnegative(),
-  /** Running turns ended as cancelled. */
+  /** The caller's running turns ended as cancelled. */
   turnsCancelled: z.number().int().nonnegative(),
-  /** Mandates ended. */
+  /** Mandates the caller granted, ended. */
   mandatesEnded: z.number().int().nonnegative(),
   asOf: z.string(),
 });
@@ -385,7 +406,7 @@ export type CoordinatorToolsCallResult = z.infer<typeof CoordinatorToolsCallResu
  * `coordinator`). Store-wide subscriptions only, sent only to a subscriber holding
  * `coordinator.use`, and only about that subscriber's own threads. A client re-reads
  * `coordinator.threads.get` (with `afterSeq`) or the list. Like `memory.changed` it hears this
- * process's writes. A 2.82 client drops it as a method it does not know.
+ * process's writes. An older client (2.77 or earlier) drops it as a method it does not know.
  */
 export const CoordinatorChangedParamsSchema = z.object({
   subscriptionId: z.string(),

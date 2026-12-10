@@ -1,5 +1,5 @@
 /**
- * The coordinator's daemon methods (#1880, protocol 2.83; incubating flag `coordinator`, ADR 0013).
+ * The coordinator's daemon methods (#1880, protocol 2.83; incubating flag `coordinator`, ADR 0014).
  *
  * `CoordinatorModel` is what `MethodContext.coordinator` holds: every method of the wire surface,
  * each naming the verified actor the guard bound to the call (`MethodContext.mutationActor`). A
@@ -10,9 +10,11 @@
  * `stubCoordinatorModel` is the model this minor ships: the thread journal (#1879) behind the
  * methods, and no agent. It opens, reads, lists and closes threads and records a person's
  * messages; `coordinator.send` starts no turn, `coordinator.cancelTurn` ends only the turn it names
- * and only while that one runs, `coordinator.stop` has nothing to end, and the tool gateway offers
- * no tool. `coordinator.threads.get` answers one bounded page (protocol coordinator.ts, "Paging a
- * thread"). The real service and host session (#1881)
+ * and only while that one runs, `coordinator.stop` has nothing of the caller's to end, and the tool
+ * gateway offers no tool and refuses every call. `coordinator.threads.get` answers one bounded page
+ * (protocol coordinator.ts, "Paging a thread"). A close or send that loses a race with another
+ * writer answers from the journal as it then is: a close stays idempotent, and a send to a thread
+ * closed under it is refused with `reason: "closed"`. The real service and host session (#1881)
  * replace it behind the same interface. Constructed only while the flag is on, so with it off the
  * methods are not in the table at all and answer as unknown methods do.
  */
@@ -29,6 +31,7 @@ import {
 } from "@orrery/core";
 import {
   COORDINATOR_THREAD_NOT_FOUND,
+  COORDINATOR_THREADS_LIST_MAX,
   COORDINATOR_THREAD_PAGE_BYTES,
   COORDINATOR_THREAD_PAGE_DEFAULT,
   type CoordinatorCancelTurnParams,
@@ -103,6 +106,23 @@ function notFound(threadId: string): OrreryError {
     threadId,
     reason: COORDINATOR_THREAD_NOT_FOUND,
   });
+}
+
+function closedError(threadId: string): OrreryError {
+  return new OrreryError("COORDINATOR_INVALID", `coordinator thread ${threadId} is closed`, {
+    threadId,
+    reason: "closed",
+  });
+}
+
+/** A list position: after the thread updated at `updatedAt` with id `id`, in newest-first order. */
+const listCursor = (t: { updatedAt: string; id: string }) => `${t.updatedAt}~${t.id}`;
+/** Whether `t` is listed after `cursor` (updated earlier, or at the same time with a smaller id). */
+function listedAfter(t: { updatedAt: string; id: string }, cursor: string): boolean {
+  const split = cursor.lastIndexOf("~");
+  const updatedAt = cursor.slice(0, split);
+  const id = cursor.slice(split + 1);
+  return t.updatedAt < updatedAt || (t.updatedAt === updatedAt && t.id < id);
 }
 
 function summary(thread: CoordinatorThread, nextSeq: number): CoordinatorThreadSummaryView {
@@ -194,7 +214,8 @@ function itemsOf(events: readonly CoordinatorEvent[], thread: CoordinatorThread)
   const at = (kind: Exclude<Kind, "messages">, id: string) => changed[kind].get(id) ?? 0;
   const items: Item[] = [
     ...thread.messages.map((m): Item => ({ kind: "messages", seq: m.seq, id: String(m.seq), view: { ...m } })),
-    ...Object.values(thread.turns).map((t): Item => ({
+    // The agent session a turn ran in is the journal's binding, not part of the wire view.
+    ...Object.values(thread.turns).map(({ sessionId: _session, ...t }): Item => ({
       kind: "turns",
       seq: at("turns", t.id),
       id: t.id,
@@ -293,7 +314,8 @@ export function stubCoordinatorModel(options: StubCoordinatorOptions): Coordinat
     const events = await journal.read(threadId);
     const state = reduceCoordinatorThread(events);
     const thread = state.thread;
-    if (!thread || thread.owner !== actor.principalId) throw notFound(threadId);
+    // A journal answers only for the thread it is named after (a copied file lends no owner).
+    if (!thread || thread.id !== threadId || thread.owner !== actor.principalId) throw notFound(threadId);
     return { state, thread, events };
   };
   const person = (actor: MutationActor) => ({ kind: "person" as const, principal: actor.principalId });
@@ -308,19 +330,54 @@ export function stubCoordinatorModel(options: StubCoordinatorOptions): Coordinat
     return { ...page(events, thread, state.nextSeq, cursor, limit), asOf: now() };
   };
 
+  /**
+   * Append `input` to the caller's thread. When the journal refuses it because the thread moved
+   * under this call (another writer closed it), answer as the thread now is: `onClosed` decides.
+   */
+  const appendOrAnswer = async <T>(
+    threadId: string,
+    actor: MutationActor,
+    input: Parameters<CoordinatorJournal["append"]>[1],
+    onClosed: () => Promise<T>,
+  ): Promise<CoordinatorEvent | T> => {
+    try {
+      return await journal.append(threadId, input);
+    } catch (error) {
+      if (!(error instanceof OrreryError) || error.code !== "COORDINATOR_INVALID") throw error;
+      const { thread } = await owned(threadId, actor);
+      if (thread.status === "closed") return onClosed();
+      throw error;
+    }
+  };
+
   return {
     async list(params, actor) {
       const who = required(actor);
       const mine: CoordinatorThreadSummaryView[] = [];
       for (const id of await journal.list()) {
-        const state = await journal.state(id);
+        let state: CoordinatorThreadState;
+        try {
+          state = await journal.state(id);
+        } catch (error) {
+          // One unreadable journal (not an event, or another thread's copy) hides only itself.
+          if (error instanceof OrreryError && error.code === "COORDINATOR_INVALID") continue;
+          throw error;
+        }
         const thread = state.thread;
         if (!thread || thread.owner !== who.principalId) continue;
         if (params.status && thread.status !== params.status) continue;
         mine.push(summary(thread, state.nextSeq));
       }
       mine.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.id.localeCompare(a.id));
-      return { threads: mine.slice(0, params.limit), total: mine.length, asOf: now() };
+      const limit = Math.min(params.limit, COORDINATOR_THREADS_LIST_MAX);
+      const rest = params.cursor !== undefined ? mine.filter((t) => listedAfter(t, params.cursor!)) : mine;
+      const threads = rest.slice(0, limit);
+      return {
+        threads,
+        total: mine.length,
+        ...(rest.length > limit ? { nextCursor: listCursor(threads.at(-1)!) } : {}),
+        asOf: now(),
+      };
     },
     async get(params, actor) {
       const who = required(actor);
@@ -347,28 +404,31 @@ export function stubCoordinatorModel(options: StubCoordinatorOptions): Coordinat
       const who = required(actor);
       const { thread } = await owned(params.threadId, who);
       if (thread.status === "open") {
-        const event = await journal.append(params.threadId, {
-          type: "thread.closed",
-          origin: person(who),
-          payload: params.reason !== undefined ? { reason: params.reason } : {},
-        });
-        announce(who.principalId, params.threadId, event, "closed");
+        // A close that loses to another close is still a close: idempotent either way.
+        const event = await appendOrAnswer(
+          params.threadId,
+          who,
+          {
+            type: "thread.closed",
+            origin: person(who),
+            payload: params.reason !== undefined ? { reason: params.reason } : {},
+          },
+          async () => undefined,
+        );
+        if (event) announce(who.principalId, params.threadId, event, "closed");
       }
       return result(params.threadId, who);
     },
     async send(params, actor) {
       const who = required(actor);
       const { thread } = await owned(params.threadId, who);
-      if (thread.status === "closed")
-        throw new OrreryError("COORDINATOR_INVALID", `coordinator thread ${params.threadId} is closed`, {
-          threadId: params.threadId,
-          reason: "closed",
-        });
-      const event = await journal.append(params.threadId, {
-        type: "message.user",
-        origin: person(who),
-        payload: { text: params.text },
-      });
+      if (thread.status === "closed") throw closedError(params.threadId);
+      const event = await appendOrAnswer(
+        params.threadId,
+        who,
+        { type: "message.user", origin: person(who), payload: { text: params.text } },
+        () => Promise.reject(closedError(params.threadId)),
+      );
       announce(who.principalId, params.threadId, event, "open");
       // No agent behind the stub: the message is recorded and no turn starts.
       return { threadId: params.threadId, seq: event.seq, asOf: now() };
@@ -405,6 +465,7 @@ export function stubCoordinatorModel(options: StubCoordinatorOptions): Coordinat
       };
     },
     async stop(actor) {
+      // Only the caller's own sessions, turns and mandates are ever stopped; the stub has none.
       required(actor);
       return { sessionsClosed: 0, turnsCancelled: 0, mandatesEnded: 0, asOf: now() };
     },

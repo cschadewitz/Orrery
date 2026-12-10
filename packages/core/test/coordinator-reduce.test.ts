@@ -1,4 +1,4 @@
-// The coordinator thread journal, its reducer and its purge (incubating flag `coordinator`, ADR 0013).
+// The coordinator thread journal, its reducer and its purge (incubating flag `coordinator`, ADR 0014).
 import { describe, expect, it } from "vitest";
 import {
   CoordinatorEventSchema,
@@ -16,7 +16,7 @@ import {
 const THREAD = "thr_01JF0000000000000000000000";
 const casey: CoordinatorOrigin = { kind: "person", principal: "casey" };
 const someoneElse: CoordinatorOrigin = { kind: "person", principal: "tyler" };
-const agent: CoordinatorOrigin = { kind: "agent", agentId: "claude" };
+const agent: CoordinatorOrigin = { kind: "agent", agentId: "claude", sessionId: "ses_1" };
 const daemon: CoordinatorOrigin = { kind: "daemon" };
 const DIGEST = `sha256:${"a".repeat(64)}`;
 
@@ -56,7 +56,7 @@ const answered = (turnId: string, text: string): CoordinatorEventInput => ({
 const started = (turnId: string): CoordinatorEventInput => ({
   type: "turn.started",
   origin: daemon,
-  payload: { turnId, cause: "message" },
+  payload: { turnId, cause: "message", sessionId: "ses_1" },
 });
 const finished = (
   turnId: string,
@@ -233,6 +233,19 @@ describe("the coordinator thread reducer", () => {
     );
   });
 
+  it("takes the agent's messages and calls only from the session the turn was started for", () => {
+    const running = [opened(), said("hi"), started("turn_1")];
+    const otherSession: CoordinatorOrigin = { kind: "agent", agentId: "claude", sessionId: "ses_2" };
+    const noSession: CoordinatorOrigin = { kind: "agent", agentId: "claude" };
+    expect(refusal(after(running, { ...answered("turn_1", "hello"), origin: otherSession }))).toMatch(
+      /belongs to session ses_1/,
+    );
+    expect(refusal(after(running, { ...called("turn_1", "call_1"), origin: noSession }))).toMatch(
+      /belongs to session ses_1/,
+    );
+    expect(after(running, answered("turn_1", "hello"))().thread?.turns.turn_1?.sessionId).toBe("ses_1");
+  });
+
   it("marks a turn that was running when the daemon went away as interrupted", () => {
     const state = after([opened(), said("hi"), started("turn_1"), called("turn_1", "call_1")], {
       type: "turn.interrupted",
@@ -252,6 +265,24 @@ describe("the coordinator thread reducer", () => {
     expect(refusal(after(call, { ...result("call_1"), origin: agent }))).toMatch(/by the daemon/);
     const settled = after([...call, result("call_1", "waiting")], result("call_1", "denied"))();
     expect(settled.thread?.toolCalls.call_1?.result?.outcome).toBe("denied");
+  });
+
+  it("answers a gated call only as its action came out", () => {
+    const call = [opened(), said("go"), started("turn_1"), called("turn_1", "call_1", "start_run")];
+    const waiting = [...call, proposed("act_1", "call_1"), result("call_1", "waiting")];
+    // While the action is open the call can only be waiting.
+    expect(refusal(after(waiting, result("call_1", "ok")))).toMatch(/action is proposed; its answer cannot be ok/);
+    expect(refusal(after(waiting, result("call_1", "denied")))).toMatch(/action is proposed/);
+    const approved = [...waiting, decided("act_1", "approved")];
+    expect(refusal(after(approved, result("call_1", "ok")))).toMatch(/action is approved/);
+    // A denial, expiry or withdrawal answers `denied`, never `ok`.
+    const denied = [...waiting, decided("act_1", "denied")];
+    expect(refusal(after(denied, result("call_1", "ok")))).toMatch(/action is denied; its answer cannot be ok/);
+    expect(after(denied, result("call_1", "denied"))().thread?.toolCalls.call_1?.result?.outcome).toBe("denied");
+    // An execution answers `ok` or `error`, never `denied`.
+    const ran = [...approved, executed("act_1")];
+    expect(refusal(after(ran, result("call_1", "denied")))).toMatch(/action is executed/);
+    expect(after(ran, result("call_1", "ok"))().thread?.toolCalls.call_1?.result?.outcome).toBe("ok");
   });
 
   it("keeps the reserved action records in order: proposed, decided, executed only when approved", () => {
@@ -319,7 +350,6 @@ describe("the coordinator thread reducer", () => {
     expect(refusal(after(waiting.slice(0, 4), at(EXPIRES_AT, proposed("act_1", "call_1"))))).toMatch(
       /expires after it is proposed/,
     );
-    expect(refusal(after(waiting, decided("act_1", "approved", casey, "")))).toMatch(/not a time/);
     expect(
       refusal(
         after(waiting, {
@@ -390,7 +420,44 @@ describe("the coordinator thread reducer", () => {
     expect(state.thread).toMatchObject({ status: "closed", closedAt: expect.any(String) });
     expect(state.thread?.actions.act_1?.status).toBe("withdrawn");
     expect(refusal(after([opened(), closed()], said("again")))).toMatch(/is closed/);
+    // An approved action that has neither run nor lapsed holds the thread open, so its outcome can
+    // still be journaled; once it ran or lapsed, the thread closes.
+    const approved = [...waiting, finished("turn_1", "waiting"), decided("act_1", "approved")];
+    expect(refusal(after(approved, closed()))).toMatch(/act_1 is approved and has neither run nor lapsed/);
+    expect(after([...approved, executed("act_1")], closed())().thread?.status).toBe("closed");
+    const lapsed = [...approved, at(EXECUTE_BY, decided("act_1", "expired", daemon))];
+    expect(after(lapsed, at(EXECUTE_BY, closed()))().thread?.status).toBe("closed");
     expect(refusal(after([opened(), closed()], closed()))).toMatch(/is closed/);
+  });
+
+  it("takes only ISO 8601 instants with an offset as times", () => {
+    const base = {
+      id: "cev_0",
+      seq: 0,
+      type: "thread.opened",
+      origin: casey,
+      payload: { threadId: THREAD, owner: "casey" },
+    };
+    for (const bad of ["yesterday", "", "2026-12-10T00:00:00", "2026-12-10"])
+      expect(CoordinatorEventSchema.safeParse({ ...base, at: bad }).success).toBe(false);
+    for (const good of ["2026-12-10T00:00:00.000Z", "2026-12-10T01:00:00+01:00"])
+      expect(CoordinatorEventSchema.safeParse({ ...base, at: good }).success).toBe(true);
+    const proposal = {
+      ...base,
+      seq: 4,
+      type: "action.proposed",
+      origin: daemon,
+      at: "2026-12-10T00:00:04.000Z",
+      payload: { actionId: "act_1", callId: "call_1", tool: "start_run", effect: "run", argsDigest: DIGEST },
+    };
+    expect(
+      CoordinatorEventSchema.safeParse({ ...proposal, payload: { ...proposal.payload, expiresAt: "whenever" } })
+        .success,
+    ).toBe(false);
+    expect(
+      CoordinatorEventSchema.safeParse({ ...proposal, payload: { ...proposal.payload, expiresAt: EXPIRES_AT } })
+        .success,
+    ).toBe(true);
   });
 
   it("never appends a redacted event to a thread that was not purged", () => {
@@ -406,15 +473,25 @@ describe("the coordinator thread reducer", () => {
 describe("purging a closed thread", () => {
   const PURGED_AT = "2026-12-20T00:00:00.000Z";
 
-  it("replays to the closed thread with its content gone, at every seq, and keeps only id and owner", () => {
+  it("replays to the closed thread with its content gone, at every seq, and keeps only id, owner and shape", () => {
     const events = journal([...conversation, closed()]);
     const before = reduceCoordinatorThread(events).thread!;
     const purged = purgeCoordinatorEvents(events, PURGED_AT)!;
     expect(purged.map((e) => [e.id, e.seq, e.at])).toEqual(events.map((e) => [e.id, e.seq, e.at]));
     expect(purged.every((e) => e.type === "thread.redacted")).toBe(true);
     const text = JSON.stringify(purged);
-    for (const gone of ["What failed overnight?", "Overnight failures", "run_1", "start_run", DIGEST, "claude"])
+    for (const gone of [
+      "What failed overnight?",
+      "Overnight failures",
+      "run_1",
+      "start_run",
+      DIGEST,
+      "claude",
+      "ses_1",
+    ])
       expect(text).not.toContain(gone);
+    // Only the opening names a person (the owner); every other event's writer is the purging daemon.
+    expect(purged.slice(1).every((e) => e.origin.kind === "daemon")).toBe(true);
     const after = reduceCoordinatorThread(purged);
     expect(after.nextSeq).toBe(events.length);
     expect(after.thread).toEqual(purgedCoordinatorThread(before, PURGED_AT));
