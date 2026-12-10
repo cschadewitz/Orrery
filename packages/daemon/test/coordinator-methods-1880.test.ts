@@ -596,6 +596,65 @@ describe("the stub coordinator model's edges (#1880)", () => {
     });
   });
 
+  it("orders and pages the list by instant, not by text, across offsets and equal instants", async () => {
+    const journal = new SeededJournal({ features: { env: { ORRERY_INCUBATING: "coordinator" } } });
+    const model = stubCoordinatorModel({ journal });
+    const person = { kind: "person" as const, principal: "laptop" };
+    const thread = (n: number) => `thr_01JF00000000000000000000${n}0`;
+    // [thread, its only event's time, that time in UTC]. Text order and instant order disagree.
+    const fixtures: [string, string][] = [
+      [thread(1), "2026-12-10T10:00:00+05:00"], // 05:00Z, the largest string
+      [thread(2), "2026-12-10T06:00:00Z"], // 06:00Z
+      [thread(3), "2026-12-10T01:30:00-04:00"], // 05:30Z, the smallest string
+      // One instant, three spellings: the id decides, larger first.
+      [thread(4), "2026-12-10T07:00:00Z"],
+      [thread(5), "2026-12-10T09:00:00+02:00"],
+      [thread(6), "2026-12-10T07:00:00.000+00:00"],
+      [thread(7), "2026-12-10T03:00:00-05:00"], // 08:00Z, the newest
+    ];
+    for (const [threadId, at] of fixtures)
+      await journal.seed(threadId, [
+        CoordinatorEventSchema.parse({
+          id: "cev_0",
+          seq: 0,
+          at,
+          type: "thread.opened",
+          origin: person,
+          payload: { threadId, owner: "laptop" },
+        }),
+      ]);
+    const newestFirst = [thread(7), thread(6), thread(5), thread(4), thread(2), thread(3), thread(1)];
+
+    // Every page size puts a boundary somewhere in the equal-instant group or between offsets.
+    for (let limit = 1; limit <= fixtures.length; limit++) {
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      for (let guard = 0; guard <= fixtures.length; guard++) {
+        const page = CoordinatorThreadsListResultSchema.parse(
+          await model.list({ limit, ...(cursor ? { cursor } : {}) }, laptop),
+        );
+        expect(page.total).toBe(fixtures.length);
+        seen.push(...page.threads.map((t) => t.id));
+        cursor = page.nextCursor;
+        if (!cursor) break;
+      }
+      expect(seen, `limit ${limit}`).toEqual(newestFirst);
+    }
+
+    // A cursor names the instant in UTC, so the same place is reached from any spelling of it.
+    const first = await model.list({ limit: 2 }, laptop);
+    expect(first.nextCursor).toBe(`2026-12-10T07:00:00.000Z~${thread(6)}`);
+    const sameInstant = `2026-12-10T09:00:00+02:00~${thread(6)}`;
+    expect((await model.list({ limit: 2, cursor: sameInstant }, laptop)).threads.map((t) => t.id)).toEqual([
+      thread(5),
+      thread(4),
+    ]);
+    await expect(model.list({ limit: 2, cursor: `2026-19-40T00:00:00Z~${thread(6)}` }, laptop)).rejects.toMatchObject({
+      code: "COORDINATOR_INVALID",
+      details: { reason: "cursor" },
+    });
+  });
+
   it("lists nothing on an empty store without creating the coordinator directory", async () => {
     const dir = await mkdtemp(join(tmpdir(), "orrery-coordinator-ro-"));
     closers.push(() => rm(dir, { recursive: true, force: true }));
