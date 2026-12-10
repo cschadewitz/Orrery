@@ -27,7 +27,7 @@ nodes:
     completion: { maxAttempts: 1 }
     produces:
       - kind: feedback-outcome
-        path: ".orrery/feedback/{{ run.id }}/outcome.md"
+        path: ".orrery/work/feedback/{{ run.id }}/outcome.md"
         validate: { requiredFields: [items] }
 
   report:
