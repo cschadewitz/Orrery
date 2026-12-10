@@ -1,5 +1,6 @@
 // The peer tools' handlers over PeerService (#376): the binding is the engine's, refusals are fixed
-// texts chosen by code, a limit is named, and `inbox_read` confirms what it hands back.
+// texts chosen by code, a limit is named, and a batch `inbox_read` hands back is received only at
+// the receipt of that very answer.
 import { describe, expect, it } from "vitest";
 import { derivedPeerIdempotencyKey, peerRunScopeId, type PeerCaller, type PeerScope } from "@orrery/core";
 import {
@@ -106,7 +107,7 @@ describe("peerToolHandlers", () => {
       ]);
   });
 
-  it("counts a message received only at the agent's inbox_ack, never when the answer is handed out", async () => {
+  it("counts a batch received only at its own answer's receipt, never when the answer is handed out", async () => {
     const { service, a, b, ctx, handlers } = await setup();
     const sent = await service.send(b, {
       to: [a.participantId],
@@ -115,13 +116,51 @@ describe("peerToolHandlers", () => {
     });
     const state = async () =>
       (await service.message(scope.scopeId, sent.messageId))?.deliveries[a.participantId]?.state;
-    await handlers.inbox_read({}, ctx(a));
+    const read = await handlers.inbox_read({}, ctx(a));
+    if (read.refused) throw new Error("refused");
+    expect(read.value.receipt).toMatch(/^[A-Za-z0-9_-]{24}$/);
     // Handed out, but the answer may yet be lost on its way: still claimed.
     expect(await state()).toBe("claimed");
-    await expect(handlers.inbox_ack({ message_ids: [sent.messageId] }, ctx(a))).resolves.toMatchObject({
-      refused: false,
-      value: { acknowledged: [sent.messageId] },
+    await expect(
+      handlers.inbox_ack({ message_ids: [sent.messageId], receipt: read.value.receipt }, ctx(a)),
+    ).resolves.toMatchObject({ refused: false, value: { acknowledged: [sent.messageId] } });
+    expect(await state()).toBe("acknowledged");
+  });
+
+  it("an id alone, a stale receipt or another generation's receipt confirms nothing", async () => {
+    const { service, a, b, ctx, handlers } = await setup();
+    const sent = await service.send(b, {
+      to: [a.participantId],
+      body: "q",
+      idempotencyKey: derivedPeerIdempotencyKey(b.participantId, 1, "x"),
     });
+    const state = async () =>
+      (await service.message(scope.scopeId, sent.messageId))?.deliveries[a.participantId]?.state;
+    // The first answer is lost; the agent knows the id from it (say, an earlier attempt), not its receipt.
+    const first = await handlers.inbox_read({}, ctx(a));
+    if (first.refused) throw new Error("refused");
+    expect(await handlers.inbox_ack({ message_ids: [sent.messageId] }, ctx(a))).toMatchObject({
+      value: { acknowledged: [], not_acknowledged: [sent.messageId] },
+    });
+    expect(await state()).toBe("claimed");
+    // The same receipt from a session enrolled with another generation: not this caller's.
+    const other = { ...a, generation: a.generation + 1 };
+    await handlers
+      .inbox_ack({ message_ids: [sent.messageId], receipt: first.value.receipt }, ctx(other))
+      .catch(() => undefined);
+    expect(await state()).toBe("claimed");
+    // The turn ends: the unreceipted batch goes back as possibly delivered, and its receipt dies.
+    await handlers.settleReceipts(a);
+    expect(
+      await handlers.inbox_ack({ message_ids: [sent.messageId], receipt: first.value.receipt }, ctx(a)),
+    ).toMatchObject({ value: { not_acknowledged: [sent.messageId] } });
+    expect(await state()).toBe("pending");
+    // The next answer carries a new receipt, used once.
+    const again = await handlers.inbox_read({}, ctx(a));
+    if (again.refused) throw new Error("refused");
+    expect(again.value.receipt).not.toBe(first.value.receipt);
+    expect(again.value.messages.map((m) => m.redelivery)).toEqual([true]);
+    await handlers.inbox_ack({ message_ids: [sent.messageId], receipt: again.value.receipt }, ctx(a));
     expect(await state()).toBe("acknowledged");
   });
 
