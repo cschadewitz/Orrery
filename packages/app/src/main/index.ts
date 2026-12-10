@@ -109,6 +109,7 @@ import {
   type TailnetMachinesView,
 } from "../daemon-connection.js";
 import { httpsConnectionsEnabled, setProcessOptIns, tailnetEnabled } from "@orrery/protocol/tailnet";
+import { connectionOffers, whileHttpsConnectionsOffered } from "./https-gate.js";
 import { updateGoBackEnabled } from "@orrery/protocol/update-go-back";
 import { windowsSshBootstrap } from "@orrery/protocol/server-setup";
 import { isLoopbackDaemon, LocalDaemonToken } from "../client/auth.js";
@@ -1708,11 +1709,7 @@ ipcMain.handle("orrery:profiles.useAutomaticSignIn", (_event, id: unknown) =>
    `docker-images` flag (#1863). Connecting to one is `daemon.connect` with its URL; the
    credential is found by that URL in main. */
 function httpsResult<T>(run: () => T | Promise<T>): Promise<ProfileResult<T>> {
-  return profileResult(() => {
-    if (!httpsConnectionsEnabled())
-      throw new ConnectionRefusal("Saved HTTPS connections need the tailnet-hosts or docker-images flag.");
-    return run();
-  });
+  return profileResult(() => whileHttpsConnectionsOffered(run));
 }
 ipcMain.handle("orrery:https.list", () => (httpsConnectionsEnabled() ? httpsConnections.list() : []));
 ipcMain.handle("orrery:https.save", (_event, input: unknown) =>
@@ -1836,7 +1833,14 @@ ipcMain.on("orrery:profiles.tailnetHosts", (event) => {
 });
 /** Whether saved HTTPS connections are offered (#1646, #1863), as the preload reads it once. */
 ipcMain.on("orrery:https.enabled", (event) => {
-  event.returnValue = httpsConnectionsEnabled();
+  event.returnValue = connectionOffers().https;
+});
+/**
+ * Whether Add a machine offers the Docker path (#1863): the incubating `docker-images` flag
+ * alone, never `tailnet-hosts`, which Settings can turn on.
+ */
+ipcMain.on("orrery:docker.enabled", (event) => {
+  event.returnValue = connectionOffers().docker;
 });
 /** Windows whose end is already followed: each one's listeners are added once. */
 const presenceFollowed = new Set<number>();

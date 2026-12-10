@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 /**
- * Add a machine's Docker path (#1863): where saved HTTPS connections are offered, Add a machine
- * has a "Running in Docker" choice that shows the steps (a TLS sidecar, a credential issued with
- * `docker exec`) and opens the HTTPS connection form. It never inspects or sets a server up over
- * SSH, and it is absent where saved HTTPS connections are not offered.
+ * Add a machine's Docker path (#1863): with the incubating `docker-images` flag (the bridge's
+ * `dockerMachines`), Add a machine has a "Running in Docker" choice that shows the steps (a TLS
+ * sidecar, a credential issued with `docker exec`) and opens the HTTPS connection form. It never
+ * inspects or sets a server up over SSH. It is absent where saved HTTPS connections are not
+ * offered, and where they are offered by the experimental `tailnet-hosts` flag alone.
  */
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -21,7 +22,15 @@ afterEach(cleanup);
 
 const URL_B = "https://orrery.example.test";
 
-function rig({ withHttps, intent }: { withHttps: boolean; intent?: "add-machine" }) {
+function rig({
+  withHttps,
+  withDocker = withHttps,
+  intent,
+}: {
+  withHttps: boolean;
+  withDocker?: boolean;
+  intent?: "add-machine";
+}) {
   let list: HttpsConnectionView[] = [];
   const https: HttpsConnectionsBridge = {
     list: vi.fn(async () => list),
@@ -60,6 +69,7 @@ function rig({ withHttps, intent }: { withHttps: boolean; intent?: "add-machine"
     connect: vi.fn(async () => ({ ok: true as const })),
     profiles,
     ...(withHttps ? { https } : {}),
+    ...(withDocker ? { dockerMachines: true as const } : {}),
   };
   stubMatchMedia(1200);
   const h = harness();
@@ -76,7 +86,7 @@ it("shows the Docker steps and the HTTPS form, and never sets a server up over S
   await screen.findByText("No HTTPS connections yet.");
   fireEvent.click(screen.getByText("Running in Docker…"));
   const steps = screen.getByRole("region", { name: "Running in Docker" });
-  expect(within(steps).getByText(/docker exec orrery orrery auth issue/)).toBeTruthy();
+  expect(within(steps).getByText(/docker exec <container> orrery auth issue/)).toBeTruthy();
   const group = screen.getByRole("group", { name: "HTTPS connection" });
   const name = within(group).getByLabelText(/^Name/);
   await waitFor(() => expect(document.activeElement).toBe(name));
@@ -108,5 +118,20 @@ it("offers no Docker path where saved HTTPS connections are not offered", async 
   const r = rig({ withHttps: false });
   await screen.findByText("Add a machine…");
   expect(screen.queryByText("Running in Docker…")).toBeNull();
+  r.dispose();
+});
+
+it("offers no Docker path where saved HTTPS connections come from tailnet-hosts alone", async () => {
+  const r = rig({ withHttps: true, withDocker: false });
+  await screen.findByText("No HTTPS connections yet.");
+  expect(screen.getByText("Add a machine…")).toBeTruthy();
+  expect(screen.queryByText("Running in Docker…")).toBeNull();
+  r.dispose();
+});
+
+it("offers no switch to the Docker path from Add a machine with tailnet-hosts alone", async () => {
+  const r = rig({ withHttps: true, withDocker: false, intent: "add-machine" });
+  await screen.findByText(/systemd user service/);
+  expect(screen.queryByText("Running in Docker instead…")).toBeNull();
   r.dispose();
 });

@@ -93,10 +93,10 @@ export function ConnectionDialog({
             connect={(id) => void connect({ profile: id })}
             close={close}
             epoch={target.epoch}
-            {...(bridge.https ? { addDockerMachine: () => setDocker(true) } : {})}
+            {...(bridge.https && bridge.dockerMachines ? { addDockerMachine: () => setDocker(true) } : {})}
           />
         )}
-        {bridge.https && docker && !reason && (
+        {bridge.https && bridge.dockerMachines && docker && !reason && (
           <DockerMachineSteps
             done={() => {
               setDocker(false);
