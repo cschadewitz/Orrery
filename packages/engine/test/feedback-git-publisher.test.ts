@@ -45,9 +45,15 @@ describe("feedback git publisher", () => {
     expect(result).toMatchObject({ state: "success", outcome: { outcome: "success", remoteHead: f.candidate } });
     expect(await headOf(f)).toBe(f.candidate);
     const push = spy.calls.find((c) => c.args[0] === "push")!;
-    expect(push.args).toContain(`--force-with-lease=refs/heads/feature:${f.head}`);
-    expect(push.args.at(-1)).toBe(`${f.candidate}:refs/heads/feature`);
+    // The lease: the scratch repository's tracking ref names exactly the expected head.
+    const lease = spy.calls.find((c) => c.args[0] === "update-ref")!;
+    expect(lease.args).toEqual(["update-ref", "refs/remotes/origin/feature", f.head]);
+    expect(push.args).toContain("--force-with-lease");
+    expect(push.args.slice(-3)).toEqual(["--", "origin", `${f.candidate}:refs/heads/feature`]);
     expect(push.args.some((a) => a === "--force" || a === "-f" || a.startsWith("+"))).toBe(false);
+    // The remote is named in the child's config, never on argv.
+    expect(spy.calls.some((c) => c.args.includes(f.remote.url))).toBe(false);
+    expect(Object.values(push.env)).toContain(f.remote.url);
 
     const before = spy.calls.length;
     expect(await publisher.publish({ ...f.intent, createdAt: "2026-12-11T00:00:00.000Z" }, target)).toEqual(result);
