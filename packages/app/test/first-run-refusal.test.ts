@@ -85,3 +85,69 @@ it("names an uncurated failure's plain code, never its text (#1839)", () => {
   expect(failureCode(Object.assign(new Error("x"), { code: 128 }))).toBeUndefined();
   expect(failureCode(new Error("x"))).toBeUndefined();
 });
+
+it("words an unexpected Bind failure for Bind across IPC: its code, no fresh-workspace advice (#1839)", async () => {
+  const handlers = new Map<string, (event: IpcMainInvokeEvent, input: unknown, epoch: number) => unknown>();
+  const setup = new FirstRunSetup({
+    home: tmpdir(),
+    receiptPath: "/unused/receipt.json",
+    choose: async () => {
+      throw new Error("unused");
+    },
+    current: () => false,
+    prepareConnection: async () => {
+      throw new Error("unused");
+    },
+  });
+  const id = "33333333-3333-4333-8333-333333333333";
+  // A review in progress whose boundary then fails with a native code no curated reason covers.
+  (setup as unknown as { configReview: unknown }).configReview = {
+    id,
+    receipt: {},
+    revision: "r",
+    expires: Date.now() + 60_000,
+    boundary: {
+      check: () => {
+        throw Object.assign(new Error("Windows first-run unavailable C:\\Users\\needle"), {
+          code: "FIRST_RUN_WINDOWS_UNAVAILABLE",
+        });
+      },
+    },
+  };
+  installFirstRunIPC(setup, {
+    ipc: { handle: (channel, listener) => void handlers.set(channel, listener) },
+    ready: async () => {},
+    held: () => false,
+    capture: () => () => {},
+    connect: (check) => setup.connect(check),
+  });
+  const result = (await handlers.get("orrery:workspace.firstRun.bindConfiguration")!(
+    {} as IpcMainInvokeEvent,
+    id,
+    0,
+  )) as { ok: false; error: { message: string } };
+  expect(result).toMatchObject({ ok: false });
+  expect(result.error.message).toBe(
+    "Binding the reviewed saved configuration did not complete (FIRST_RUN_WINDOWS_UNAVAILABLE). Existing files were preserved.",
+  );
+  expect(result.error.message).not.toContain("fresh empty workspace");
+  expect(result.error.message).not.toContain("needle");
+});
+
+it("keeps initial creation's fresh-workspace advice, now with the failure's code (#1839)", async () => {
+  const setup = new FirstRunSetup({
+    home: tmpdir(),
+    receiptPath: "/unused/receipt.json",
+    choose: async () => {
+      throw Object.assign(new Error("invalid /private/needle"), { code: "EINVAL" });
+    },
+    current: () => false,
+    prepareConnection: async () => {
+      throw new Error("unused");
+    },
+  });
+  const message = refusalMessage(await setup.choose(() => {}).catch((error: unknown) => error));
+  expect(message).toContain("could not verify the selected directories or write its new files (EINVAL).");
+  expect(message).toContain("choose a fresh empty workspace");
+  expect(message).not.toContain("needle");
+});

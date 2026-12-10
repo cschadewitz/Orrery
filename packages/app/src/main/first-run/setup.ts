@@ -618,7 +618,7 @@ export class FirstRunSetup {
       assertCurrent();
       await rename(temporary, this.deps.receiptPath);
       return this.prepared(receipt);
-    });
+    }, bindFailure);
   }
   async connect(
     assertCurrent: () => void,
@@ -688,7 +688,14 @@ export class FirstRunSetup {
       await file.close();
     }
   }
-  private async exclusive<T>(operation: () => Promise<T>): Promise<T> {
+  /**
+   * Run one setup step alone. `unexpected` words a failure no curated reason covers for that step; without it the
+   * initial-creation advice (choose a fresh empty workspace) applies.
+   */
+  private async exclusive<T>(
+    operation: () => Promise<T>,
+    unexpected?: (code: string | undefined) => string,
+  ): Promise<T> {
     if (this.busy)
       throw new FirstRunRefusal("Project setup is already in progress. Wait for it to finish, then retry.");
     this.busy = true;
@@ -696,8 +703,9 @@ export class FirstRunSetup {
       return await operation();
     } catch (error) {
       if (error instanceof FirstRunOwnershipRefusal || error instanceof FirstRunRefusal) throw error;
-      const reason = failureReason(error);
       const code = failureCode(error);
+      if (unexpected) throw new FirstRunRefusal(unexpected(code), { cause: error });
+      const reason = failureReason(error);
       throw new FirstRunRefusal(
         reason
           ? `${reason} ${PRESERVED}`
@@ -708,6 +716,15 @@ export class FirstRunSetup {
       this.busy = false;
     }
   }
+}
+
+/**
+ * A Bind that failed for a reason setup has no words for: name only the sanitized code. The one instruction (keep this
+ * workspace and its evidence, read setup again and review before retrying) is the Bind control's own guidance, so this
+ * never adds the initial-creation advice to choose a fresh workspace (#1839).
+ */
+function bindFailure(code: string | undefined): string {
+  return `Binding the reviewed saved configuration did not complete${code ? ` (${code})` : ""}. ${PRESERVED}`;
 }
 
 /** The literal half of an agent's env: a secret reference (#336) has no value here. */
