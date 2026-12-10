@@ -51,6 +51,14 @@ export interface PeersModelOptions {
   service: PeerService;
   run: PeerRunLookup;
   now?: () => string;
+  /**
+   * Told when a change cannot be pushed because its scope's root run could not be found (an
+   * unreadable log, or a scope with no step participant yet). The next change to that scope tries
+   * again; nothing is cached for a failure.
+   */
+  warn?: (message: string) => void;
+  /** The most scope roots remembered; the oldest is forgotten first and found again when needed. */
+  maxCachedRoots?: number;
 }
 
 /** One `peers.changed`: which root run's scope moved, and the journal sequence behind it. */
@@ -75,12 +83,14 @@ export interface PeersModel {
   message(params: PeersMessagesGetParams): Promise<PeersMessagesGetResult>;
   /** The scope of the run's root, or `RUN_NOT_FOUND`. For the control methods beside these reads. */
   scopeOf(runId: string): Promise<{ rootRunId: string; scopeId: string }>;
-  /** The service's change seam with each scope named by its root run. Unresolvable scopes are dropped. */
+  /** The service's change seam with each scope named by its root run. Unresolvable ones are reported (`warn`). */
   readonly changes: PeersChangeSource;
 }
 
 /** The deepest a parent chain is followed before the run is treated as missing. */
 const MAX_DEPTH = 64;
+/** Scope roots remembered by default, like `RunAccess`'s bound on its own cache. */
+const MAX_CACHED_ROOTS = 1024;
 
 /** The same answer, word for word, as an id that was never issued (peers/errors.ts). */
 export function peerNotFound(): OrreryError {
@@ -163,6 +173,13 @@ export function peersModel(options: PeersModelOptions): PeersModel {
   const now = options.now ?? (() => new Date().toISOString());
   /** Scope id to root run, learned from reads and resolved for changes; a root never changes. */
   const roots = new Map<string, string>();
+  const maxRoots = Math.max(1, options.maxCachedRoots ?? MAX_CACHED_ROOTS);
+  const remember = (scopeId: string, rootRunId: string) => {
+    roots.delete(scopeId);
+    roots.set(scopeId, rootRunId);
+    // Insertion order is age: the first key is the one least recently learned or used.
+    while (roots.size > maxRoots) roots.delete(roots.keys().next().value!);
+  };
 
   const rootOf = async (runId: string): Promise<string> => {
     let current = runId;
@@ -177,18 +194,21 @@ export function peersModel(options: PeersModelOptions): PeersModel {
   const scopeOf = async (runId: string) => {
     const rootRunId = await rootOf(runId);
     const scopeId = peerRunScopeId(rootRunId);
-    roots.set(scopeId, rootRunId);
+    remember(scopeId, rootRunId);
     return { rootRunId, scopeId };
   };
   /** The root run of a scope no read has named yet: from any of its step participants. */
   const rootOfScope = async (scopeId: string): Promise<string | undefined> => {
     const known = roots.get(scopeId);
-    if (known) return known;
+    if (known) {
+      remember(scopeId, known);
+      return known;
+    }
     for (const { participant } of await service.participants(scopeId)) {
       if (participant.binding.kind !== "step") continue;
       const root = await rootOf(participant.binding.runId).catch(() => undefined);
       if (root !== undefined && peerRunScopeId(root) === scopeId) {
-        roots.set(scopeId, root);
+        remember(scopeId, root);
         return root;
       }
     }
@@ -217,8 +237,10 @@ export function peersModel(options: PeersModelOptions): PeersModel {
       const messages: PeerMessageSummaryView[] = [];
       for (const record of page.items) {
         // The service leaves bodies out of a page; one lookup per row (at most 200) gives the size.
+        // A message gone between the page and the lookup is left out, as a moment later it would
+        // be: its size is unknown, and unknown is never reported as 0.
         const full = await service.message(scopeId, record.envelope.messageId);
-        messages.push(messageSummary(record, full ? peerBodyBytes(full.envelope.body) : 0));
+        if (full) messages.push(messageSummary(record, peerBodyBytes(full.envelope.body)));
       }
       return { messages, ...(page.nextCursor !== undefined ? { nextCursor: page.nextCursor } : {}) };
     },
@@ -231,12 +253,17 @@ export function peersModel(options: PeersModelOptions): PeersModel {
     changes: {
       rootOf: (runId) => rootOf(runId).catch(() => undefined),
       onChange(listener) {
+        // A change whose root cannot be found is not pushed, but never silently: it is reported,
+        // and the next change to that scope looks again.
+        const dropped = (scopeId: string, why: string) =>
+          options.warn?.(`peers.changed for scope ${scopeId} not sent: ${why}`);
         return service.onChange((change) => {
           void rootOfScope(change.scopeId).then(
             (runId) => {
               if (runId !== undefined) listener({ runId, seq: change.seq });
+              else dropped(change.scopeId, "no root run found yet");
             },
-            () => undefined,
+            (error: unknown) => dropped(change.scopeId, error instanceof Error ? error.message : String(error)),
           );
         });
       },

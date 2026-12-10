@@ -7,6 +7,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import {
+  type PeerChange,
+  type PeerService,
   derivedPeerIdempotencyKey,
   peerRunScopeId,
   type OrreryEventInput,
@@ -22,7 +24,7 @@ import {
   PeersParticipantsListResultSchema,
 } from "@orrery/protocol";
 import { FakePeerService } from "@orrery/testing";
-import { ReadModel, startDaemon } from "@orrery/daemon";
+import { ReadModel, peersModel, startDaemon } from "@orrery/daemon";
 import { CredentialStore, MemoryAuditSink, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
 import { emptyFixture } from "./fixture.js";
 
@@ -171,7 +173,8 @@ async function setup(options: { peers?: boolean } = {}) {
   return { call, tokens, service, join, send, listen, place, audit, advance: (ms: number) => (now += ms) };
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+/** Until `ready` holds: a positive wait, never a fixed sleep. */
+const until = (ready: () => boolean) => vi.waitFor(() => expect(ready()).toBe(true), { timeout: 5000 });
 
 describe("peer reads (#377)", () => {
   it("are listed in hello and answer participants, summaries and one message with its body", async () => {
@@ -283,7 +286,10 @@ describe("peer reads (#377)", () => {
     const b = await join("run-root", "run-root", "b");
     const sent = await send(a, [b], "see this", { artifactRefs: [{ artifactId: "art-1", runId: "run-root" }] });
     const got = await call(tokens.reader, "peers.messages.get", { runId: "run-root", messageId: sent.messageId });
-    expect(got.result!.message).toMatchObject({ body: "see this", artifactRefs: [], artifactRefCount: 0 });
+    // The count is the list's: withheld, and said to be.
+    expect(got.result!.message).toMatchObject({ body: "see this", artifactRefs: [], artifactRefCount: 1 });
+    const listed = await call(tokens.reader, "peers.messages.list", { runId: "run-root" });
+    expect(listed.result!.messages).toEqual([expect.objectContaining({ artifactRefCount: 1 })]);
   });
 
   it("judge each reference by the run that holds the artifact, not the run it claims", async () => {
@@ -303,7 +309,7 @@ describe("peer reads (#377)", () => {
     ];
     const sent = await send(a, [b], "see these", { artifactRefs: refs });
     const bot = await call(tokens.bot, "peers.messages.get", { runId: "run-root", messageId: sent.messageId });
-    expect(bot.result!.message).toMatchObject({ artifactRefs: [{ artifactId: "art-mine" }], artifactRefCount: 1 });
+    expect(bot.result!.message).toMatchObject({ artifactRefs: [{ artifactId: "art-mine" }], artifactRefCount: 4 });
     // The owner's credential is not restricted: every reference, as sent.
     const owner = await call(tokens.owner, "peers.messages.get", { runId: "run-root", messageId: sent.messageId });
     expect(owner.result!.message).toMatchObject({ artifactRefs: refs, artifactRefCount: 4 });
@@ -316,9 +322,9 @@ describe("peer reads (#377)", () => {
     const a = await join("run-root", "run-root", "a");
     const b = await join("run-root", "run-child", "b");
     await send(a, [b], "hello");
-    await settle();
-    expect(childStream.length).toBeGreaterThan(0);
-    expect(childStream.length).toBe(rootStream.length);
+    // Three changes: two registrations and one admission.
+    await until(() => childStream.length === 3 && rootStream.length === 3);
+    expect(childStream.map((f) => f.mailboxSeq)).toEqual(rootStream.map((f) => f.mailboxSeq));
     expect(childStream.every((f) => f.runId === "run-child")).toBe(true);
     expect(rootStream.every((f) => f.runId === "run-root")).toBe(true);
   });
@@ -333,15 +339,18 @@ describe("peer reads (#377)", () => {
     const a = await join("run-root", "run-root", "a");
     const b = await join("run-root", "run-child", "b");
     await send(a, [b], "hello");
-    await settle();
-    expect(ownerFrames.length).toBeGreaterThan(0);
-    expect(ownerFrames.every((f) => f.runId === "run-root" && typeof f.seq === "number")).toBe(true);
-    expect(botFrames.length).toBe(ownerFrames.length);
-    expect(rootStream.length).toBe(ownerFrames.length);
-    expect(eveFrames).toEqual([]);
-    expect(otherStream).toEqual([]);
-    // Names no participant or message.
-    expect(Object.keys(ownerFrames[0]!).sort()).toEqual(["runId", "seq", "subscriptionId"]);
+    await until(() => ownerFrames.length === 3 && botFrames.length === 3 && rootStream.length === 3);
+    expect(ownerFrames.every((f) => f.runId === "run-root" && typeof f.mailboxSeq === "number")).toBe(true);
+    // A sentinel every stream that can read run-other hears, after run-root's changes: frames
+    // arrive in order on a socket, so once it is here anything about run-root would be too.
+    await join("run-other", "run-other", "x");
+    await until(() => ownerFrames.length === 4 && eveFrames.length === 1 && otherStream.length === 1);
+    expect(eveFrames.map((f) => f.runId)).toEqual(["run-other"]);
+    expect(otherStream.map((f) => f.runId)).toEqual(["run-other"]);
+    expect(botFrames).toHaveLength(3);
+    expect(rootStream).toHaveLength(3);
+    // Names no participant or message, and carries no run cursor.
+    expect(Object.keys(ownerFrames[0]!).sort()).toEqual(["mailboxSeq", "runId", "subscriptionId"]);
   });
 
   it("are not served with the flag off, or without a peer service", async () => {
@@ -355,5 +364,103 @@ describe("peer reads (#377)", () => {
     const none = await setup({ peers: false });
     const unknown = await none.call(none.tokens.owner, "peers.participants.list", { runId: "run-root" });
     expect(unknown).toMatchObject({ ok: false, error: { code: answer.error!.code } });
+  });
+});
+
+describe("the peer read model (#377 review)", () => {
+  /** Two scopes' worth of runs: every run is a root. */
+  const roots = async (runId: string) => (runId.startsWith("run-") ? {} : undefined);
+  const scope = (rootRunId: string) => ({ kind: "run" as const, scopeId: peerRunScopeId(rootRunId), rootRunId });
+  const registration = (rootRunId: string, name: string): PeerRegistration => ({
+    scope: scope(rootRunId),
+    binding: { kind: "step", runId: rootRunId, delegationId: `step-${name}`, nodeId: name },
+    groups: ["build-team"],
+    label: name,
+    ownerPrincipalId: "bot",
+    attempt: { stepRunId: `step-${name}` },
+    can: ["discover", "send", "receive"],
+    deliveryMode: "tools",
+    steer: false,
+    inboxTurns: 1,
+  });
+
+  it("leaves out a message gone between the page and its lookup, rather than sizing it 0", async () => {
+    const service = new FakePeerService({ clock: () => Date.parse("2026-12-10T09:00:00.000Z") });
+    const a = await service.register(registration("run-root", "a"));
+    const b = await service.register(registration("run-root", "b"));
+    const caller = { scopeId: scope("run-root").scopeId, participantId: a.participantId, generation: a.generation };
+    const kept = await service.send(caller, {
+      to: [b.participantId],
+      body: "kept",
+      idempotencyKey: derivedPeerIdempotencyKey(a.participantId, a.generation, "k1"),
+    });
+    const gone = await service.send(caller, {
+      to: [b.participantId],
+      body: "gone",
+      idempotencyKey: derivedPeerIdempotencyKey(a.participantId, a.generation, "k2"),
+    });
+    const vanishing: PeerService = Object.assign(Object.create(service) as PeerService, {
+      message: (scopeId: string, messageId: string) =>
+        messageId === gone.messageId ? Promise.resolve(undefined) : service.message(scopeId, messageId),
+    });
+    const model = peersModel({ service: vanishing, run: roots });
+    const { messages } = await model.messages({ runId: "run-root" });
+    expect(messages.map((m) => [m.messageId, m.bodyBytes])).toEqual([[kept.messageId, 4]]);
+  });
+
+  it("reports a change whose root it cannot find, and finds it on the next change", async () => {
+    let listener: ((change: PeerChange) => void) | undefined;
+    let participants: PeerService["participants"] = async () => [];
+    const service = {
+      onChange: (l: (change: PeerChange) => void) => ((listener = l), () => undefined),
+      participants: (scopeId: string) => participants(scopeId),
+    } as unknown as PeerService;
+    const warnings: string[] = [];
+    const heard: { runId: string; seq: number }[] = [];
+    const model = peersModel({ service, run: roots, warn: (message) => warnings.push(message) });
+    model.changes.onChange((change) => heard.push(change));
+    const scopeId = peerRunScopeId("run-root");
+
+    // No step participant names the scope yet: nothing to push, and it says so.
+    listener!({ scopeId, seq: 1 });
+    await vi.waitFor(() => expect(warnings).toHaveLength(1));
+    expect(warnings[0]).toContain(scopeId);
+    expect(heard).toEqual([]);
+
+    // A failing read is reported too, with its reason.
+    participants = () => Promise.reject(new Error("journal unreadable"));
+    listener!({ scopeId, seq: 2 });
+    await vi.waitFor(() => expect(warnings).toHaveLength(2));
+    expect(warnings[1]).toContain("journal unreadable");
+
+    // Nothing was cached for either failure: the next change finds the root.
+    const fake = new FakePeerService();
+    await fake.register(registration("run-root", "a"));
+    participants = (id) => fake.participants(id);
+    listener!({ scopeId, seq: 3 });
+    await vi.waitFor(() => expect(heard).toEqual([{ runId: "run-root", seq: 3 }]));
+    expect(warnings).toHaveLength(2);
+  });
+
+  it("remembers a bounded number of scope roots", async () => {
+    const service = new FakePeerService();
+    const lookups: string[] = [];
+    const model = peersModel({
+      service,
+      run: async (runId) => (lookups.push(runId), roots(runId)),
+      maxCachedRoots: 2,
+    });
+    const heard: string[] = [];
+    model.changes.onChange((change) => heard.push(change.runId));
+    for (const root of ["run-a", "run-b", "run-c"]) await model.participants({ runId: root });
+    // run-a's root was the oldest and is forgotten: the change looks it up again from its participant.
+    lookups.length = 0;
+    await service.register(registration("run-a", "a"));
+    await vi.waitFor(() => expect(heard).toEqual(["run-a"]));
+    expect(lookups).toEqual(["run-a"]);
+    // run-c is still remembered: a change there needs no lookup.
+    await service.register(registration("run-c", "c"));
+    await vi.waitFor(() => expect(heard).toEqual(["run-a", "run-c"]));
+    expect(lookups).toEqual(["run-a"]);
   });
 });

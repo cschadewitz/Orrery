@@ -85,7 +85,7 @@ _Filled in by pull request C6 (#377), with the evidence from #1856._
 | Ids, scope, participant, envelope, delivery states, limits, error codes, journal events, the reducer's signature, the capability token, tool arguments, `PeerService` | `packages/core/src/peers/` |
 | Address and digest derivation (`node:crypto`) | `packages/core/src/peers/address.ts` |
 | `PeerToolHandlers`, tool descriptions, fixed refusal texts, the delivered-message notice | `packages/agents/src/peer-tools.ts` |
-| Wire views, method params and results, `peers.changed` (not registered yet) | `packages/protocol/src/peers.ts` |
+| Wire views, method params and results, `peers.changed` (reads registered at 2.100) | `packages/protocol/src/peers.ts` |
 | An in-memory `PeerService` for tests | `FakePeerService` in `packages/testing/src/peers/` |
 
 Protocol minors for this work are reserved on the branch as 2.100 to 2.105 and renumbered above

@@ -71,12 +71,13 @@ One port carries both:
 `SubscriptionSource` seam that `Orchestrator` satisfies. `notifications.ts` turns events into
 notifications.
 
-The [notification contract](../packages/protocol/src/subscriptions.ts) has twelve methods:
+The [notification contract](../packages/protocol/src/subscriptions.ts) has thirteen methods:
 
 | Kind | Methods | Carries |
 | --- | --- | --- |
 | Run, from the log | `run.changed`, `step.changed`, `agent.update`, `input.opened`, `input.answered`, `event.appended` | `runId` and `seq` |
 | Run, ephemeral | `input.invalidated` | `runId`, no `seq`. Not replayed; never moves a cursor. |
+| Run, scoped invalidation | `peers.changed` (only with peer collaboration on) | `runId` and `mailboxSeq`, no `seq`. Not replayed; never moves a cursor. |
 | Store-wide | `agent.changed`, `workflows.changed`, `config.changed`, `plan.changed`, `memory.changed` (only with project memory on) | No `runId` |
 
 `config.changed` is sent by both config writers, so a screen showing a policy sees a grant a
