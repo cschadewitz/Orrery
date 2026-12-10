@@ -2162,6 +2162,10 @@ describe("the server image (#1865, incubating)", () => {
     writeFileSync(join(root, "tools", "deploy", "release-attach.sh"), readFileSync(ATTACH, "utf8"));
     symlinkSync(resolve("tools/deploy/feed-arches.js"), join(root, "tools", "deploy", "feed-arches.js"));
     symlinkSync(resolve("tools/release-lane.js"), join(root, "tools", "release-lane.js"));
+    symlinkSync(
+      resolve("tools/deploy/release-image-accept.sh"),
+      join(root, "tools", "deploy", "release-image-accept.sh"),
+    );
     return join(root, "tools", "deploy", "release-attach.sh");
   };
   const ready = () => {
@@ -2195,5 +2199,75 @@ describe("the server image (#1865, incubating)", () => {
     expect(result.stderr).toContain("server image record cannot be proven");
     expect(f.writes()).toHaveLength(before);
     expect(f.state().releases[0].draft).toBe(true);
+  });
+
+  // A record release-image.sh check proves: both bundles recorded (linux-arm64's record alone
+  // is read for the receipt; 0.8.0 is before its line, so publish asks for none of its files),
+  // and run 77 a successful Release (server image) run with its signing, verify and receipt jobs.
+  const INDEX = "sha256:" + "1".repeat(64);
+  const ARM_BUNDLE = ["a", "b", "f"].map((c) => "sha256:" + c.repeat(64));
+  const imageReceipt =
+    `server image receipt: release 7 v0.8.0 ${SHA} ` +
+    sha256(
+      `orrery-image-receipt/1 release=7 version=0.8.0 sha=${SHA} index=${INDEX} bundles=${SERVER[1].digest} ${ARM_BUNDLE[1]}`,
+    );
+  const passed = (names) => names.map((name) => ({ name, status: "completed", conclusion: "success" }));
+  const ACCEPTANCE = `image acceptance receipt: release 7 v0.8.0 ${SHA} ${INDEX}`;
+  const withImage = (f, notes = "", acceptance = ACCEPTANCE) =>
+    f.edit((st) => {
+      st.releases[0].body +=
+        `\n\n<!-- orrery-server-linux-arm64-run: 56 ${ARM_BUNDLE.join(" ")} -->\n\n<!-- orrery-image-run: 77 ${INDEX} -->` +
+        notes;
+      st.runs[77] = {
+        ...serverRun(),
+        path: ".github/workflows/release-image.yml",
+        display_title: `Release (server image) v0.8.0 at ${SHA}`,
+      };
+      st.jobs[77] = passed([
+        "sign the image index (keyless, GitHub OIDC)",
+        "verify on a clean runner (linux/amd64)",
+        "verify on a clean runner (linux/arm64)",
+        imageReceipt,
+      ]);
+      st.runs[88] = {
+        ...serverRun(),
+        path: ".github/workflows/release-accept-image.yml",
+        display_title: "Release (accept image)",
+      };
+      st.jobs[88] = passed([acceptance]);
+    });
+
+  it("publishes a proven image once Release (accept image) accepted it (#1869)", () => {
+    const f = ready();
+    withImage(f, `\n\n<!-- orrery-image-accepted: 88 ${INDEX} -->`);
+    const published = publishWith(f);
+    expect(published.status, published.stderr).toBe(0);
+    expect(published.stderr).toContain(`server image \`${INDEX}\` (accepted`);
+    expect(f.state().releases[0].draft).toBe(false);
+  });
+
+  it("holds a proven image without its acceptance, or with an acceptance its run does not prove", () => {
+    for (const [notes, acceptance] of [
+      ["", ACCEPTANCE],
+      [`\n\n<!-- orrery-image-accepted: 88 ${INDEX} -->`, ACCEPTANCE.replace("release 7", "release 8")],
+    ]) {
+      const f = ready();
+      withImage(f, notes, acceptance);
+      const before = f.writes().length;
+      const result = publishWith(f);
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("is not accepted; nothing published");
+      expect(f.writes()).toHaveLength(before);
+      expect(f.state().releases[0].draft).toBe(true);
+    }
+  });
+
+  it("publishes without the image after the drop_image decision", () => {
+    const f = ready();
+    withImage(f, "\n\n<!-- orrery-image-dropped -->");
+    const published = publishWith(f);
+    expect(published.status, published.stderr).toBe(0);
+    expect(published.stderr).not.toContain("server image `");
+    expect(f.state().releases[0].draft).toBe(false);
   });
 });

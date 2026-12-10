@@ -51,7 +51,9 @@
 #                                       names exactly this draft and the current Latest, and,
 #                                       from the 0.8 line, the server bundle with its receipt;
 #                                       a server image record (#1865, optional) only when
-#                                       release-image.sh check proves it
+#                                       release-image.sh check proves it and Release (accept
+#                                       image) accepted it (release-image-accept.sh check,
+#                                       #1869), or the draft records the drop_image decision
 #   release-attach.sh run-with-jobs RUN_ID
 #                                       print run RUN_ID with its latest attempt's jobs under
 #                                       "jobs", for feed-arches.js's upgrade baseline receipt
@@ -972,6 +974,17 @@ case "${1:-}" in
     # receipt (release-image.sh check). Never a record that cannot be proven.
     image=$(bash "$HERE/release-image.sh" check "$id" "$version" "$sha" | sed -n 's/^index=//p') ||
       fail "release $id's server image record cannot be proven; nothing published"
+    # A recorded image is published only once Release (accept image) accepted exactly it on both
+    # architectures (#1869), or with the recorded decision to publish without it (drop_image).
+    if [[ -n "$image" ]]; then
+      acceptance=$(bash "$HERE/release-image-accept.sh" check "$id" "$version" "$sha") ||
+        fail "release $id's server image $image is not accepted; nothing published"
+      case "$acceptance" in
+        image=dropped) image="" ;;
+        "image=accepted"$'\n'"digest=$image") ;;
+        *) fail "release $id's server image acceptance does not name its recorded image $image; nothing published" ;;
+      esac
+    fi
     gh api -X PATCH "repos/$REPO/releases/$id" -f tag_name="v$version" -f target_commitish="$sha" \
       -F draft=false -f make_latest=true >/dev/null
     after=$(gh api "repos/$REPO/releases/$id")
@@ -984,7 +997,7 @@ case "${1:-}" in
     done
     [[ "$(gh api "repos/$REPO/git/ref/tags/v$version" --jq .object.sha)" == "$sha" ]] || fail "tag v$version does not point at $sha"
     [[ "$(gh api "repos/$REPO/releases/latest" --jq .id)" == "$id" ]] || fail "release $id is not latest"
-    note "Published v$version (release \`$id\`, \`$sha\`): $deb_name \`$deb\`, $exe_name \`$exe\`${arm:+, $arm_name \`$arm\` (natively accepted)}${image:+, server image \`$image\` (tagged $version by Release (server image))}."
+    note "Published v$version (release \`$id\`, \`$sha\`): $deb_name \`$deb\`, $exe_name \`$exe\`${arm:+, $arm_name \`$arm\` (natively accepted)}${image:+, server image \`$image\` (accepted; tagged $version by Release (server image))}."
     ;;
   *) fail "usage: release-attach.sh wait-run RUN_ID | select RUN_ID | attach ID SHA VERSION RUN_ID FILE [ARM64_FILE] | reconcile | accept-select [ID] | accept ID SHA VERSION RUN_ID DIGEST | x64-only ID SHA VERSION | upgrade-target ID | upgrade-reconcile | record-upgrade ID SHA VERSION RUN_ID EXE_SHA256 FROM | publish ID VERSION SHA DEB_SHA256 EXE_SHA256 | run-with-jobs RUN_ID | server-receipt ID SHA VERSION DIR | server-target VERSION SHA | server-attach ID SHA VERSION RUN_ID DIR | server-reconcile" ;;
 esac
