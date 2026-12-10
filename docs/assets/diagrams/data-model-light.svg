@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="548" viewBox="0 0 960 548" role="img" aria-labelledby="orrery-data-model-title orrery-data-model-desc">
+<title id="orrery-data-model-title">Orrery data model</title>
+<desc id="orrery-data-model-desc">A Plan holds many Requests, Dependencies, Risks, Decisions and PlanEvents. A Request has many WorkItems. A Dependency runs from a work item to another item (optionally at a stage), a decision or something external; a Risk affects work items and is mitigated by others; a Decision blocks work items; PlanEvents are the plan's journal. A WorkItem has at most one Run. A Run has many StepRuns and many OrreryEvents, which are the source of truth for runs. A StepRun has many Artifacts and many child Runs (loop, parallel, subworkflow, dispatch).</desc>
+<style>.s{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}.m{font-family:'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}text{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}</style>
+<rect x="0.5" y="0.5" width="959" height="547" rx="10" fill="#f2efe9" stroke="#e4dfd5"/>
+<rect x="16" y="16" width="584" height="500" rx="6" fill="#faf8f4" stroke="#857e6f" stroke-width="1"/>
+<text x="36" y="46" font-size="16" fill="#1e1b16"><tspan class="m" font-weight="600">Plan</tspan></text>
+<text x="36" y="70" class="s" font-size="13" fill="#5a544a">Holds many of everything inside</text>
+<text x="36" y="88" class="s" font-size="13" fill="#5a544a">this box (1 → *).</text>
+<path d="M496 120 L496 184" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="506" y="138" class="m" font-size="13" font-weight="600" fill="#5a544a">1</text>
+<text x="506" y="178" class="m" font-size="13" font-weight="600" fill="#5a544a">*</text>
+<rect x="412" y="64" width="168" height="56" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="496" y="88.6" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">Request</text>
+<text x="496" y="105.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">the large ask</text>
+<path d="M236 212 L412 212" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="285.1" y="192" width="77.81" height="19" rx="2" fill="#faf8f4"/>
+<text x="324" y="204" font-size="13" fill="#5a544a" text-anchor="middle"><tspan class="m">from</tspan><tspan class="s"> · </tspan><tspan class="m">to</tspan></text>
+<path d="M236 292 L412 292" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="237.52" y="272" width="172.97" height="19" rx="2" fill="#faf8f4"/>
+<text x="324" y="284" font-size="13" fill="#5a544a" text-anchor="middle"><tspan class="m">affects</tspan><tspan class="s"> · </tspan><tspan class="m">mitigatedBy</tspan></text>
+<path d="M236 372 L412 372" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<rect x="296.21" y="352" width="55.58" height="19" rx="2" fill="#faf8f4"/>
+<text x="324" y="364" font-size="13" fill="#5a544a" text-anchor="middle"><tspan class="m">blocks</tspan></text>
+<rect x="40" y="184" width="196" height="56" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="138" y="200.1" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">Dependency</text>
+<text x="138" y="217.42" class="s" font-size="13" fill="#5a544a" text-anchor="middle">on item@stage, decision</text>
+<text x="138" y="234.42" class="s" font-size="13" fill="#5a544a" text-anchor="middle">or external</text>
+<rect x="40" y="264" width="196" height="56" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="138" y="288.6" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">Risk</text>
+<text x="138" y="305.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">likelihood × impact</text>
+<rect x="40" y="344" width="196" height="56" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="138" y="368.6" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">Decision</text>
+<text x="138" y="385.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">a weighted decision matrix</text>
+<rect x="40" y="424" width="196" height="56" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="138" y="448.6" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">PlanEvent</text>
+<text x="138" y="465.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">journal: the plan's audit trail</text>
+<rect x="412" y="184" width="168" height="216" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="496" y="212.6" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">WorkItem</text>
+<text x="496" y="229.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">one deliverable slice</text>
+<path d="M580 212 L652 212" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="588" y="204" class="m" font-size="13" font-weight="600" fill="#5a544a">1</text>
+<text x="644" y="204" class="m" font-size="13" font-weight="600" fill="#5a544a" text-anchor="end">0..1</text>
+<rect x="602.17" y="222" width="47.65" height="19" rx="2" fill="#f2efe9"/>
+<text x="626" y="234" font-size="13" fill="#5a544a" text-anchor="middle"><tspan class="m">runId</tspan></text>
+<path d="M718 240 L718 304" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="728" y="258" class="m" font-size="13" font-weight="600" fill="#5a544a">1</text>
+<text x="728" y="298" class="m" font-size="13" font-weight="600" fill="#5a544a">*</text>
+<path d="M718 360 L718 424" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="728" y="378" class="m" font-size="13" font-weight="600" fill="#5a544a">1</text>
+<text x="728" y="418" class="m" font-size="13" font-weight="600" fill="#5a544a">*</text>
+<path d="M784 212 L832 212" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="790" y="204" class="m" font-size="13" font-weight="600" fill="#5a544a">1</text>
+<text x="826" y="204" class="m" font-size="13" font-weight="600" fill="#5a544a" text-anchor="end">*</text>
+<path d="M784 332 L832 332" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<text x="790" y="324" class="m" font-size="13" font-weight="600" fill="#5a544a">1</text>
+<text x="826" y="324" class="m" font-size="13" font-weight="600" fill="#5a544a" text-anchor="end">*</text>
+<rect x="652" y="184" width="132" height="56" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="718" y="208.6" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">Run</text>
+<text x="718" y="225.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">a workflow run</text>
+<rect x="652" y="304" width="132" height="56" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="718" y="328.6" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">StepRun</text>
+<text x="718" y="345.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">a node's attempt</text>
+<rect x="652" y="424" width="132" height="56" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="718" y="448.6" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">Artifact</text>
+<text x="718" y="465.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">a step's output</text>
+<rect x="832" y="176" width="112" height="72" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="888" y="199.76" class="m" font-size="14" font-weight="500" fill="#1e1b16" text-anchor="middle">OrreryEvent</text>
+<text x="888" y="216.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">source of truth</text>
+<text x="888" y="233.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">for runs</text>
+<rect x="832" y="278" width="112" height="108" rx="6" fill="#f2efe9" stroke="#857e6f" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="888" y="302.76" class="m" font-size="14" font-weight="500" fill="#1e1b16" text-anchor="middle">Run</text>
+<text x="888" y="319.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">child run:</text>
+<text x="888" y="336.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">loop, parallel,</text>
+<text x="888" y="353.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">subworkflow,</text>
+<text x="888" y="370.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">dispatch</text>
+<text x="652" y="516" font-size="13" fill="#5a544a"><tspan class="m" font-weight="600">1</tspan><tspan class="s"> one   </tspan><tspan class="m" font-weight="600">0..1</tspan><tspan class="s"> zero or one   </tspan><tspan class="m" font-weight="600">*</tspan><tspan class="s"> many</tspan></text>
+</svg>

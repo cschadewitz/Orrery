@@ -53,29 +53,10 @@ checkpoint-tail disclosure; new observations do not mutate a pinned preview.
 
 ## Ready preview wireframe
 
-```text
-Diagnostic file preview                         [Cancel]
-Nothing has been sent. Review the entire file before saving.
-
-Included: versions, safe outcomes, relative timings and local aliases
-Unknown: [explanation of unknown values in this exact snapshot]
-Omitted: [unavailable / invalid / budget / expired counts, or unknown]
-Never included: prompts, code, outputs, logs, configuration, private records
-
-Exact file content — [actual byte count] bytes
-+-------------------------------------------------------+
-| [entire canonical JSON, read-only and scrollable]      |
-| [all fields and events, no ellipsis or hidden payload] |
-+-------------------------------------------------------+
-
-Save locally to: [chosen full local path; UI only] [Choose location]
-This JSON file is readable by anyone who can access it.
-Metadata may identify you in a small group. Choose carefully where
-it is saved; a synced folder may copy it elsewhere. You decide if
-and with whom to share it. Recipient copies cannot be recalled.
-
-[Back]                                      [Save local file]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../../assets/diagrams/diagnostics-preview-dark.svg">
+  <img alt="The ready diagnostic file preview: a statement that nothing has been sent, what is included, unknown, omitted and never included, the exact file content with its byte count, a local save path with its warnings, and Back and Save local file." src="../../assets/diagrams/diagnostics-preview-light.svg">
+</picture>
 
 The destination picker proposes `orca-diagnostic-<reportId>.json`; no date, username,
 workspace name or title. Saving stays disabled until the local destination is selected

@@ -8,23 +8,10 @@ the risks that bear on them, and the decisions that gate them. The scheduler
 reads that graph to decide which item an agent gets next, in which order, and
 records why.
 
-```
-                 Request A                 Request B                  orrery plan ...
-                    │                         │                            │
-              decompose (agent)         decompose (agent)          depend / decide / risk
-                    │                         │                            │
-   ┌────────────────▼─────────────────────────▼────────────────────────────▼───────────────┐
-   │                                     PLAN  (key: default)                              │
-   │   WorkItem ──dependency──▶ WorkItem      Risk ──affects──▶ WorkItem                   │
-   │   WorkItem ──dependency──▶ Decision      Risk ──mitigatedBy──▶ WorkItem               │
-   │   WorkItem ──dependency──▶ external      Decision ──blocks──▶ WorkItem                │
-   │                                          journal: every change, who/what/when          │
-   └──────────────────────────────────────────▲────────────────────────────────────────────┘
-                                              │ artifacts (spec.md risks:, dependencies:, decision-matrix, risk-register)
-                          scheduler ──▶ ready / waiting (why) / held (risk) / cannot run
-                                │
-                       custom:plan-dispatch ──▶ ai-sdlc run per item ──▶ custom:plan-await (build-phase deps)
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/planning-overview-dark.svg">
+  <img alt="The planning layer: decomposed requests, orrery plan commands and artifacts feed one plan of work items, dependencies, risks, decisions and a journal; the scheduler sorts items into ready, waiting, held and cannot run, and custom:plan-dispatch runs ai-sdlc per item, where custom:plan-await holds the build phase for its dependencies." src="assets/diagrams/planning-overview-light.svg">
+</picture>
 
 Everything is data plus pure functions (`packages/core/src/model/plan.ts`,
 `packages/core/src/plan/`), one service that owns mutations
@@ -323,9 +310,10 @@ instead of spawning them again. The same re-attach happens after a crash mid-dis
 
 ## Shipped program flow
 
-```
-decompose ─▶ register ─▶ assess-risks ─▶ decide (loop: matrix ─▶ resolve) ─▶ schedule ─▶ plan-gate ─▶ dispatch ─▶ summarize
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/program-flow-dark.svg">
+  <img alt="The shipped program workflow: decompose, register, assess-risks, decide (matrix then resolve, once per open decision), schedule, plan-gate, then dispatch and summarize on approve, or rejected on reject." src="assets/diagrams/program-flow-light.svg">
+</picture>
 
 - `assess-risks` (template `program/assess-risks`) produces the risk register.
 - `decide` iterates `vars.openDecisions`; each iteration is a child run whose

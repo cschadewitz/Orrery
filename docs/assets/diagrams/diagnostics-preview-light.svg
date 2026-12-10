@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="584" viewBox="0 0 760 584" role="img" aria-labelledby="diagnostic-file-preview-dialog-ready-state-title diagnostic-file-preview-dialog-ready-state-desc">
+<title id="diagnostic-file-preview-dialog-ready-state-title">Diagnostic file preview dialog, ready state</title>
+<desc id="diagnostic-file-preview-dialog-ready-state-desc">A dialog titled Diagnostic file preview with a Cancel button. It says nothing has been sent and asks the reader to review the entire file before saving; lists what is included, unknown, omitted and never included; shows the exact file content and its byte count in a read-only, scrollable well; offers a local save path with Choose location and warns who can read the file and that recipient copies cannot be recalled; and ends with Back and Save local file.</desc>
+<style>.s{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}.m{font-family:'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}text{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}</style>
+<rect x="0.5" y="0.5" width="759" height="583" rx="10" fill="#f2efe9" stroke="#e4dfd5"/>
+<rect x="24" y="20" width="712" height="544" rx="10" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="52" y="60" class="s" font-size="16" font-weight="600" fill="#1e1b16">Diagnostic file preview</text>
+<rect x="639" y="39" width="69" height="28" rx="4" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="673.5" y="58" class="s" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">Cancel</text>
+<text x="52" y="86" class="s" font-size="14" fill="#1e1b16">Nothing has been sent. Review the entire file before saving.</text>
+<text x="52" y="120" class="s" font-size="13" font-weight="500" fill="#5a544a">Included</text>
+<text x="176" y="120" font-size="13" fill="#1e1b16"><tspan class="s">versions, safe outcomes, relative timings and local aliases</tspan></text>
+<text x="52" y="144" class="s" font-size="13" font-weight="500" fill="#5a544a">Unknown</text>
+<text x="176" y="144" font-size="13" fill="#1e1b16"><tspan class="s" fill="#6b6458">[explanation of unknown values in this exact snapshot]</tspan></text>
+<text x="52" y="168" class="s" font-size="13" font-weight="500" fill="#5a544a">Omitted</text>
+<text x="176" y="168" font-size="13" fill="#1e1b16"><tspan class="s" fill="#6b6458">[unavailable / invalid / budget / expired counts, or unknown]</tspan></text>
+<text x="52" y="192" class="s" font-size="13" font-weight="500" fill="#5a544a">Never included</text>
+<text x="176" y="192" font-size="13" fill="#1e1b16"><tspan class="s">prompts, code, outputs, logs, configuration, private records</tspan></text>
+<text x="52" y="232" font-size="13" fill="#1e1b16"><tspan class="s" font-weight="500">Exact file content — </tspan><tspan class="s" fill="#6b6458">[actual byte count]</tspan><tspan class="s" font-weight="500"> bytes</tspan></text>
+<rect x="52" y="244" width="656" height="112" rx="4" fill="#eae6de" stroke="#857e6f" stroke-width="1"/>
+<text x="68" y="274" class="m" font-size="13" fill="#6b6458">[entire canonical JSON, read-only and scrollable]</text>
+<text x="68" y="296" class="m" font-size="13" fill="#6b6458">[all fields and events, no ellipsis or hidden payload]</text>
+<rect x="698" y="252" width="4" height="40" rx="2" fill="#857e6f"/>
+<text x="52" y="390" class="s" font-size="13" font-weight="500" fill="#1e1b16">Save locally to:</text>
+<rect x="164" y="371" width="360" height="28" rx="4" fill="#faf8f4" stroke="#857e6f" stroke-width="1"/>
+<text x="174" y="390" class="s" font-size="13" fill="#6b6458">[chosen full local path; UI only]</text>
+<rect x="534" y="371" width="136" height="28" rx="4" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="602" y="390" class="s" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">Choose location</text>
+<text x="52" y="424" class="s" font-size="13" font-weight="500" fill="#1e1b16">This JSON file is readable by anyone who can access it.</text>
+<text x="52" y="444" class="s" font-size="13" fill="#5a544a">Metadata may identify you in a small group. Choose carefully where it is saved;</text>
+<text x="52" y="464" class="s" font-size="13" fill="#5a544a">a synced folder may copy it elsewhere. You decide if and with whom to share it.</text>
+<text x="52" y="484" class="s" font-size="13" fill="#5a544a">Recipient copies cannot be recalled.</text>
+<rect x="24" y="504" width="712" height="1" fill="#e4dfd5"/>
+<rect x="52" y="520" width="54" height="28" rx="4" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="79" y="539" class="s" font-size="13" font-weight="500" fill="#1e1b16" text-anchor="middle">Back</text>
+<rect x="572" y="520" width="136" height="28" rx="4" fill="#0b6a63" stroke="#0b6a63" stroke-width="1"/>
+<text x="640" y="539" class="s" font-size="13" font-weight="500" fill="#f7fbfa" text-anchor="middle">Save local file</text>
+</svg>

@@ -7,16 +7,10 @@ Generated temporal identifiers are prefixed ULIDs (`req_…`, `wi_…`, `run_…
 Keyed planning entities also use deterministic IDs from `keyedId` in
 `packages/core/src/ids.ts`. Treat all IDs as opaque; do not infer a timestamp from every ID.
 
-```
-Plan 1──* Request 1──* WorkItem 1──? Run 1──* StepRun 1──* Artifact
- │                      │  ▲          │          │
- │                      │  │          │          └──* child Run (loop / parallel / subworkflow / dispatch)
- │                      │  │          └──* OrreryEvent (the source of truth for runs)
- ├──* Dependency ───────┘──┘ (from item → item@stage | decision | external)
- ├──* Risk (affects / mitigatedBy items)
- ├──* Decision (matrix; blocks items)
- └──* PlanEvent (journal: the audit trail for the plan)
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/data-model-dark.svg">
+  <img alt="The data model: a Plan holds Requests, Dependencies, Risks, Decisions and PlanEvents; a Request has WorkItems; a WorkItem has at most one Run; a Run has StepRuns and OrreryEvents; a StepRun has Artifacts and child Runs." src="assets/diagrams/data-model-light.svg">
+</picture>
 
 ## Request (`model/request.ts`)
 

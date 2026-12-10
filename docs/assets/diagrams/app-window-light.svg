@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="470" viewBox="0 0 960 470" role="img" aria-labelledby="the-orrery-app-window-title the-orrery-app-window-desc">
+<title id="the-orrery-app-window-title">The Orrery app window</title>
+<desc id="the-orrery-app-window-desc">The window has a full-width title bar (Orrery, the waiting count, Check for updates, Commands with its key cap), then three columns: a 228px sidebar (Attention, Runs, Plan, Workflows, Agents, Settings), the primary pane under an object header that shows the Request, Work item, Run, Step breadcrumb, and a 420px docked panel for artifacts. A full-width status bar at the bottom shows the connection, Connect to a daemon, and the daemon's version.</desc>
+<style>.s{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}.m{font-family:'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}text{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}</style>
+<rect x="0.5" y="0.5" width="959" height="469" rx="10" fill="#f2efe9" stroke="#e4dfd5"/>
+<rect x="48" y="36" width="120" height="1" fill="#857e6f"/>
+<rect x="48" y="31" width="1" height="11" fill="#857e6f"/>
+<rect x="167" y="31" width="1" height="11" fill="#857e6f"/>
+<rect x="85.48" y="27" width="45.05" height="19" rx="2" fill="#f2efe9"/>
+<text x="108" y="39" class="s" font-size="13" fill="#5a544a" text-anchor="middle">228px</text>
+<rect x="168" y="36" width="418" height="1" fill="#857e6f"/>
+<rect x="168" y="31" width="1" height="11" fill="#857e6f"/>
+<rect x="585" y="31" width="1" height="11" fill="#857e6f"/>
+<rect x="343.36" y="27" width="67.28" height="19" rx="2" fill="#f2efe9"/>
+<text x="377" y="39" class="s" font-size="13" fill="#5a544a" text-anchor="middle">the rest</text>
+<rect x="586" y="36" width="222" height="1" fill="#857e6f"/>
+<rect x="586" y="31" width="1" height="11" fill="#857e6f"/>
+<rect x="807" y="31" width="1" height="11" fill="#857e6f"/>
+<rect x="674.48" y="27" width="45.05" height="19" rx="2" fill="#f2efe9"/>
+<text x="697" y="39" class="s" font-size="13" fill="#5a544a" text-anchor="middle">420px</text>
+<rect x="48" y="56" width="760" height="380" rx="6" fill="#f2efe9" stroke="#857e6f" stroke-width="1"/>
+<rect x="168" y="96" width="418" height="310" fill="#faf8f4"/>
+<rect x="586" y="96" width="222" height="310" fill="#faf8f4"/>
+<rect x="48" y="96" width="760" height="1" fill="#857e6f"/>
+<rect x="48" y="406" width="760" height="1" fill="#857e6f"/>
+<rect x="168" y="96" width="1" height="310" fill="#857e6f"/>
+<rect x="586" y="96" width="1" height="310" fill="#857e6f"/>
+<rect x="168" y="152" width="418" height="1" fill="#857e6f"/>
+<text x="64" y="81" class="s" font-size="14" font-weight="600" fill="#1e1b16">Orrery</text>
+<rect x="124" y="65" width="92" height="22" rx="3" fill="#f8eedb" stroke="#8a5000" stroke-width="1"/>
+<text x="170" y="80" class="s" font-size="13" font-weight="500" fill="#8a5000" text-anchor="middle">◆ 2 waiting</text>
+<rect x="524" y="64" width="136" height="24" rx="4" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="592" y="80" class="s" font-size="13" fill="#1e1b16" text-anchor="middle">Check for updates</text>
+<rect x="672" y="64" width="122" height="24" rx="4" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="684" y="80" class="s" font-size="13" fill="#1e1b16">Commands</text>
+<rect x="762" y="68" width="24" height="16" rx="3" fill="#1e1b16"/>
+<text x="774" y="79" class="s" font-size="11" font-weight="500" fill="#faf8f4" text-anchor="middle">⌘K</text>
+<rect x="56" y="112" width="104" height="26" rx="4" fill="#dcebe9"/>
+<text x="66" y="130" class="s" font-size="13" font-weight="500" fill="#1e1b16">Attention</text>
+<text x="66" y="160" class="s" font-size="13" fill="#5a544a">Runs</text>
+<text x="66" y="190" class="s" font-size="13" fill="#5a544a">Plan</text>
+<text x="66" y="220" class="s" font-size="13" fill="#5a544a">Workflows</text>
+<text x="66" y="250" class="s" font-size="13" fill="#5a544a">Agents</text>
+<text x="66" y="280" class="s" font-size="13" fill="#5a544a">Settings</text>
+<text x="108" y="390" class="s" font-size="13" fill="#6b6458" text-anchor="middle" font-style="italic">sidebar</text>
+<text x="184" y="118" class="s" font-size="13" fill="#6b6458" font-style="italic">object header</text>
+<text x="184" y="140" font-size="14" fill="#1e1b16"><tspan class="s">Request</tspan><tspan class="s" fill="#6b6458">  ▸  </tspan><tspan class="s">Work item</tspan><tspan class="s" fill="#6b6458">  ▸  </tspan><tspan class="s">Run</tspan><tspan class="s" fill="#6b6458">  ▸  </tspan><tspan class="s" font-weight="600">Step</tspan></text>
+<text x="377" y="284" class="s" font-size="14" fill="#6b6458" text-anchor="middle" font-style="italic">primary pane</text>
+<text x="697" y="247" class="s" font-size="14" fill="#6b6458" text-anchor="middle" font-style="italic">docked panel</text>
+<text x="697" y="267" class="s" font-size="13" fill="#6b6458" text-anchor="middle" font-style="italic">artifacts</text>
+<text x="64" y="426" font-size="13" fill="#1e1b16"><tspan class="s" fill="#1d6b3f">●</tspan><tspan class="s"> connected</tspan><tspan class="s" fill="#6b6458">  ·  </tspan><tspan class="s" fill="#0b6a63">Connect to a daemon…</tspan></text>
+<text x="792" y="426" class="m" font-size="13" fill="#5a544a" text-anchor="end">orrery-daemon 0.9.4</text>
+<rect x="814" y="76" width="18" height="1" fill="#857e6f"/>
+<text x="838" y="81" class="s" font-size="13" fill="#5a544a">title bar</text>
+<rect x="814" y="421" width="18" height="1" fill="#857e6f"/>
+<text x="838" y="426" class="s" font-size="13" fill="#5a544a">status bar</text>
+</svg>

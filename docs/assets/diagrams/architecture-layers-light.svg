@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" role="img" aria-labelledby="orrery-package-layers-title orrery-package-layers-desc">
+<title id="orrery-package-layers-title">Orrery package layers</title>
+<desc id="orrery-package-layers-desc">The workspace packages and their direct dependencies. cli depends on daemon and integrations; app on protocol and design; daemon on engine and protocol; integrations on engine; engine on agents and store; store on protocol; agents and protocol on core. core and design depend on nothing. Every arrow points right or down.</desc>
+<style>.s{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}.m{font-family:'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}text{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}</style>
+<rect x="0.5" y="0.5" width="959" height="539" rx="10" fill="#f2efe9" stroke="#e4dfd5"/>
+<path d="M216 60 L257.6 60" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M264 60 L256 63.6 L256 56.4 Z" fill="#8b8475"/>
+<path d="M696 60 L737.6 60" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M744 60 L736 63.6 L736 56.4 Z" fill="#8b8475"/>
+<path d="M216 184 L257.6 184" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M264 184 L256 187.6 L256 180.4 Z" fill="#8b8475"/>
+<path d="M456 308 L497.6 308" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M504 308 L496 311.6 L496 304.4 Z" fill="#8b8475"/>
+<path d="M120 96 L120 141.6" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M120 148 L116.4 140 L123.6 140 Z" fill="#8b8475"/>
+<path d="M360 96 L360 141.6" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M360 148 L356.4 140 L363.6 140 Z" fill="#8b8475"/>
+<path d="M384 220 L384 265.6" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M384 272 L380.4 264 L387.6 264 Z" fill="#8b8475"/>
+<path d="M632 96 L632 265.6" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M632 272 L628.4 264 L635.6 264 Z" fill="#8b8475"/>
+<path d="M120 344 L120 389.6" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M120 396 L116.4 388 L123.6 388 Z" fill="#8b8475"/>
+<path d="M600 344 L600 389.6" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M600 396 L596.4 388 L603.6 388 Z" fill="#8b8475"/>
+<path d="M416 96 L416 114 Q416 122 424 122 L552 122 Q560 122 560 130 L560 265.6" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M560 272 L556.4 264 L563.6 264 Z" fill="#8b8475"/>
+<path d="M320 220 L320 238 Q320 246 312 246 L128 246 Q120 246 120 254 L120 265.6" fill="none" stroke="#8b8475" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M120 272 L116.4 264 L123.6 264 Z" fill="#8b8475"/>
+<rect x="24" y="24" width="192" height="72" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="120" y="56.6" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">cli</text>
+<text x="120" y="73.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">the orrery command</text>
+<rect x="264" y="24" width="192" height="72" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="360" y="48.1" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">daemon</text>
+<text x="360" y="65.42" class="s" font-size="13" fill="#5a544a" text-anchor="middle">serves the protocol</text>
+<text x="360" y="82.42" class="m" font-size="13" fill="#5a544a" text-anchor="middle">orrery serve</text>
+<rect x="504" y="24" width="192" height="72" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="600" y="56.6" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">app</text>
+<text x="600" y="73.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">Electron desktop app</text>
+<rect x="744" y="24" width="192" height="72" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="840" y="48.1" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">design</text>
+<text x="840" y="65.42" class="s" font-size="13" fill="#5a544a" text-anchor="middle">tokens, CSS components,</text>
+<text x="840" y="82.42" class="s" font-size="13" fill="#5a544a" text-anchor="middle">status maps</text>
+<rect x="24" y="148" width="192" height="72" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="120" y="172.1" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">integrations</text>
+<text x="120" y="189.42" class="m" font-size="13" fill="#5a544a" text-anchor="middle">acp-facade, kepler,</text>
+<text x="120" y="206.42" class="m" font-size="13" fill="#5a544a" text-anchor="middle">t3code</text>
+<rect x="264" y="148" width="192" height="72" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="360" y="172.1" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">engine</text>
+<text x="360" y="189.42" class="s" font-size="13" fill="#5a544a" text-anchor="middle">orchestrator,</text>
+<text x="360" y="206.42" class="s" font-size="13" fill="#5a544a" text-anchor="middle">plan service</text>
+<rect x="24" y="272" width="192" height="72" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="120" y="296.1" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">agents</text>
+<text x="120" y="313.42" class="s" font-size="13" fill="#5a544a" text-anchor="middle">hosts: ACP, SSH, local;</text>
+<text x="120" y="330.42" class="s" font-size="13" fill="#5a544a" text-anchor="middle">permission policies</text>
+<rect x="264" y="272" width="192" height="72" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="360" y="296.1" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">store</text>
+<text x="360" y="313.42" class="s" font-size="13" fill="#5a544a" text-anchor="middle">events, artifacts, docs,</text>
+<text x="360" y="330.42" class="s" font-size="13" fill="#5a544a" text-anchor="middle">plans, claims, journal</text>
+<rect x="504" y="272" width="192" height="72" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="600" y="296.1" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">protocol</text>
+<text x="600" y="313.42" class="s" font-size="13" fill="#5a544a" text-anchor="middle">wire contract: Zod</text>
+<text x="600" y="330.42" class="s" font-size="13" fill="#5a544a" text-anchor="middle">schemas, read models</text>
+<rect x="24" y="396" width="912" height="64" rx="6" fill="#ffffff" stroke="#857e6f" stroke-width="1"/>
+<text x="480" y="424.6" class="m" font-size="15" font-weight="500" fill="#1e1b16" text-anchor="middle">core</text>
+<text x="480" y="441.92" class="s" font-size="13" fill="#5a544a" text-anchor="middle">model, events, planning algorithms, expressions, templates · no I/O beyond reading files</text>
+<text x="24" y="492" font-size="13" fill="#5a544a"><tspan class="s">Each arrow is a direct dependency. One that is also reachable along other arrows is left out: </tspan><tspan class="m">cli</tspan><tspan class="s"> also imports</tspan></text>
+<text x="24" y="512" font-size="13" fill="#5a544a"><tspan class="m">engine</tspan><tspan class="s">, </tspan><tspan class="m">store</tspan><tspan class="s">, </tspan><tspan class="m">agents</tspan><tspan class="s">, </tspan><tspan class="m">protocol</tspan><tspan class="s"> and </tspan><tspan class="m">core</tspan><tspan class="s">, for example. Lint holds </tspan><tspan class="m">app</tspan><tspan class="s"> to </tspan><tspan class="m">protocol</tspan><tspan class="s"> and </tspan><tspan class="m">design</tspan><tspan class="s">.</tspan></text>
+</svg>

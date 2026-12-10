@@ -27,16 +27,10 @@ source. For what is accepted on real installs, see the [capability ledger](ROADM
 
 ## Layers
 
-```
- design ◀── app ──▶ protocol ◀── daemon
- (tokens,  (electron)  │           │
-  css)                 ▼           ▼
- cli ─────────────▶ integrations ──▶ engine ──▶ agents ──▶ core
-  │                   (acp-facade,     │ (orchestrator, (acp,      (model, events,
-  │                    kepler, t3code) │  plan service)  ssh, local) plan algorithms,
-  │                                    │                            expr, templates)
-  └────────────────────────────────────┴──▶ store (events, artifacts, docs, plan + journal)
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/architecture-layers-dark.svg">
+  <img alt="The package layers: cli depends on daemon and integrations, app on protocol and design, daemon on engine and protocol, integrations on engine, engine on agents and store, store on protocol, and agents and protocol on core; every arrow points right or down." src="assets/diagrams/architecture-layers-light.svg">
+</picture>
 
 Dependencies point only right or down.
 

@@ -28,18 +28,10 @@ your own risk. Orrery can also act as an ACP agent itself, so GitKraken Kepler, 
 can drive it. T3 Code is not an ACP client, so the T3 Code integration does not work yet
 ([INTEGRATIONS](docs/INTEGRATIONS.md)).
 
-```
-                    ┌───────────────────────────────────────────────────────────────┐
-  Request ───────▶  │ program workflow: decompose → plan (deps, risks, decisions)    │
-  (issue, Kepler    │                → decide → schedule → gate → dispatch          │
-   task, ACP prompt)│      ai-sdlc workflow per item:     ▼                          │
-                    │   plan ─▶ design ─▶ gate ─▶ build ─▶ test ─▶ review ─▶ deploy │
-                    │     │        │              ▲  │       │  ▲     │              │
-                    │  intent.md  spec.md         └──┘ retry  └──┘ changes-requested │
-                    └────────┬──────────────────────┬──────────────────────┬─────────┘
-                             │ ACP over stdio       │ ACP over ssh -T      ╎ T3 Code threads
-                          local agent            remote agent       t3code server (groundwork)
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/overview-dark.svg">
+  <img alt="How Orrery runs a request: the program workflow breaks it into work items, plans and schedules them, and runs each through the ai-sdlc workflow (plan, design, spec gate, build, test, review, deploy, with failed tests and requested changes looping back to build) on local, remote or T3 Code agents." src="docs/assets/diagrams/overview-light.svg">
+</picture>
 
 ## Quick start
 
