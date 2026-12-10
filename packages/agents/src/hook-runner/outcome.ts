@@ -25,8 +25,9 @@ import type { ProcessExit } from "../host.js";
 
 /**
  * Why a command hook failed:
- * - `refused`: it could not run as given (command line, environment, platform, timeout,
- *   envelope size) or its pinned program's bytes do not match the digest it was trusted with.
+ * - `refused`: it could not run as given (command line, environment, platform, timeout, an
+ *   envelope that is not deliverable or not this delivery's) or its pinned program's bytes do not
+ *   match the digest it was trusted with.
  * - `secret`: a secret reference in its `env` could not be delivered.
  * - `spawn`: the process could not start.
  * - `timeout`: it did not finish (exit and output closed) within its timeout, which includes any

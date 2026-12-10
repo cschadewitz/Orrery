@@ -22,11 +22,24 @@ import {
   type HookCommandRequest,
   type HookRunnerOptions,
 } from "../src/hook-runner/index.js";
-import type { HookEventName } from "@orrery/core";
+import { serializeHookEnvelope, type HookEventName } from "@orrery/core";
 
 const WINDOWS = process.platform === "win32";
 const FIXTURES = fileURLToPath(new URL("./fixtures/hook-runner/", import.meta.url));
 const HOOK = join(FIXTURES, "hook.mjs");
+/** The contract's golden envelopes, one per event (packages/core/test/fixtures/hooks). */
+const ENVELOPES = new URL("../../core/test/fixtures/hooks/", import.meta.url);
+const DELIVERY_ID = "hd_01JF8ZC003D3E4F5G6H7J8K9MN";
+
+/** The golden envelope for `event`, as this test's delivery of hook `fixture`, changed by `edit`. */
+function envelopeFor(event: HookEventName, edit: (envelope: Record<string, unknown>) => void = () => {}) {
+  const envelope = JSON.parse(readFileSync(new URL(`${event}.json`, ENVELOPES), "utf8")) as Record<string, unknown>;
+  Object.assign(envelope, { hookId: "fixture", deliveryId: DELIVERY_ID });
+  edit(envelope);
+  return envelope;
+}
+const envelopeBytes = (event: HookEventName, edit?: (envelope: Record<string, unknown>) => void) =>
+  serializeHookEnvelope(envelopeFor(event, edit));
 const SHELL_PROBE = WINDOWS ? join(FIXTURES, "probe.cmd") : join(FIXTURES, "probe.sh");
 const SHELL = WINDOWS ? "cmd" : "sh";
 
@@ -84,11 +97,11 @@ function nodeHook<E extends HookEventName>(
   return {
     hookId: "fixture",
     event,
-    deliveryId: "hd_01JF8ZC003D3E4F5G6H7J8K9MN",
+    deliveryId: DELIVERY_ID,
     program: { path: HOOK, digest: digest(HOOK) },
     interpreter: process.execPath,
     args,
-    envelope: new TextEncoder().encode('{"version":1}'),
+    envelope: envelopeBytes(event),
     timeoutSeconds: 10,
     ...extra,
   };
@@ -248,10 +261,12 @@ describe("every exit path", () => {
 });
 
 describe("the payload reaches the program only on stdin", () => {
-  const payload = JSON.stringify({
-    version: 1,
-    title: "$(touch pwned) `id` ; rm -rf / & echo %PATH% %USERPROFILE% \"quoted\" 'single'\nsecond line\r\nthird",
-  });
+  const title = "$(touch pwned) `id` ; rm -rf / & echo %PATH% %USERPROFILE% \"quoted\" 'single'\nsecond line\r\nthird";
+  const payload = new TextDecoder().decode(
+    envelopeBytes("tool.pre", (envelope) => {
+      (envelope.payload as Record<string, unknown>).title = { text: title, length: title.length };
+    }),
+  );
   const routes = [
     { name: "with node as interpreter", via: (file: string) => nodeHook("tool.pre", ["probe", file]) },
     {
@@ -386,6 +401,34 @@ describe("environment and working directory", () => {
 });
 
 describe("refusals before anything starts", () => {
+  const payloadOf = (envelope: Record<string, unknown>) => envelope.payload as Record<string, unknown>;
+  it.each([
+    [
+      "not redacted",
+      envelopeBytes("tool.pre", (e) => Object.assign(e, { limits: { truncated: [], redacted: false } })),
+    ],
+    [
+      "content text in a summary",
+      envelopeBytes("prompt.pre", (e) => Object.assign(payloadOf(e).prompt as object, { text: "the prompt" })),
+    ],
+    ["an absolute path in a summary", envelopeBytes("tool.pre", (e) => (payloadOf(e).paths = ["/etc/hosts"]))],
+    [
+      "over the summary bound",
+      envelopeBytes("tool.pre", (e) => (payloadOf(e).paths = Array.from({ length: 7_000 }, (_, i) => `src/f${i}.ts`))),
+    ],
+    ["not canonical", new TextEncoder().encode(JSON.stringify(envelopeFor("tool.pre"), null, 2))],
+    ["not JSON", new TextEncoder().encode('{"version":1')],
+    ["for another event", envelopeBytes("step.pre")],
+    ["for another delivery", envelopeBytes("tool.pre", (e) => (e.deliveryId = "hd_other"))],
+    ["for another hook", envelopeBytes("tool.pre", (e) => (e.hookId = "other-hook"))],
+  ])("an envelope %s", async (_, envelope) => {
+    const file = outFile();
+    const result = await runHookCommand({ ...nodeHook("tool.pre", ["probe", file]), envelope }, options());
+    expect(result).toMatchObject({ outcome: "failed", decision: "deny", failure: "refused", ended: "not-started" });
+    expect(result.message).toMatch(/the envelope is (not deliverable|for another hook, event or delivery)/);
+    expect(existsSync(file)).toBe(false);
+  });
+
   it("a pinned program whose bytes differ from its digest", async () => {
     const file = outFile();
     const request = nodeHook("tool.pre", ["probe", file], {

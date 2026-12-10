@@ -47,8 +47,10 @@ The command runner (#1935) is in `packages/agents/src/hook-runner/`, exported fr
 as at its event. It takes resolved inputs: the trust store's pinned copy and its trusted
 `sha256:` digest (#1934, checked before every run), the interpreter's absolute path, the literal
 arguments, the definition's `env`, the envelope's bytes (#1936), the timeout in seconds, and a
-daemon-wide `hookProcessSlots(maxConcurrent)`. Secret references are read only after one call to
-the caller's use check, which decides and audits them as `secret.use`. The suites run on Linux and
+daemon-wide `hookProcessSlots(maxConcurrent)`. Before anything starts, it runs the envelope's
+bytes through the delivery-ready check again ([Delivery-ready](#delivery-ready)) and refuses
+bytes that fail it or that name another hook, event or delivery. Secret references are read only
+after one call to the caller's use check, which decides and audits them as `secret.use`. The suites run on Linux and
 Windows in `.github/workflows/hooks-acceptance.yml`.
 
 ## Principles

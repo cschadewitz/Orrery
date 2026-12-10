@@ -5,7 +5,10 @@
  * In order, every step inside the hook's timeout:
  *
  * 1. Refuse what cannot run as given: the flag off (throws), a timeout outside the event's bounds,
- *    an envelope over 1 MiB, a command line `hookCommandLine` refuses.
+ *    an envelope that fails the contract's delivery-ready check (`checkDeliverableHookEnvelope`:
+ *    unredacted, content text or an absolute path in a summary, over its byte bound, not
+ *    canonical) or is for another hook, event or delivery, a command line `hookCommandLine`
+ *    refuses.
  * 2. Wait for a daemon-wide slot (`HookProcessSlots`).
  * 3. Check the pinned program's bytes against its trusted digest.
  * 4. Read the hook's secret references (`resolveHookSecretEnv`), after one use check.
@@ -26,6 +29,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChildProcess } from "node:child_process";
 import {
+  checkDeliverableHookEnvelope,
   featureEnabled,
   HOOK_LIMITS,
   hookFailureDecision,
@@ -70,7 +74,10 @@ export interface HookCommandRequest<E extends HookEventName = HookEventName> {
   readonly args?: readonly string[] | undefined;
   /** The definition's `env`: literals and secret references. */
   readonly env?: Readonly<Record<string, EnvValue>> | undefined;
-  /** The envelope as the builder serialized it (#1936): one JSON document, written to stdin as is. */
+  /**
+   * The envelope as the builder serialized it (#1936): one JSON document, written to stdin as is,
+   * once it passes the delivery-ready check again and names this hook, event and delivery.
+   */
   readonly envelope: Uint8Array;
   /** Whole seconds, within the event's bound; the definition's or the event's default. */
   readonly timeoutSeconds: number;
@@ -185,7 +192,15 @@ export async function runHookCommand<E extends HookEventName>(
   const { max } = hookTimeoutSeconds(request.event);
   if (!Number.isInteger(request.timeoutSeconds) || request.timeoutSeconds < 1 || request.timeoutSeconds > max)
     return failed("refused", `the timeout is whole seconds from 1 to ${max} for ${request.event}`);
-  if (request.envelope.length > HOOK_LIMITS.envelopeFullBytes) return failed("refused", "the envelope is over 1 MiB");
+  const deliverable = checkDeliverableHookEnvelope(request.envelope);
+  if (!deliverable.ok) return failed("refused", `the envelope is not deliverable: ${deliverable.problems.join("; ")}`);
+  const { envelope } = deliverable;
+  if (
+    envelope.hookId !== request.hookId ||
+    envelope.event !== request.event ||
+    envelope.deliveryId !== request.deliveryId
+  )
+    return failed("refused", "the envelope is for another hook, event or delivery");
   let line: HookCommandLine;
   try {
     line = hookCommandLine({
