@@ -1,0 +1,13 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 0
+  },
+  "title": "A note",
+  "data": {},
+  "root": {
+    "id": "root",
+    "kind": "note",
+    "text": "Nothing to show yet."
+  }
+}

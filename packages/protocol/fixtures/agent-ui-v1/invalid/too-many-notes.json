@@ -1,0 +1,68 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 0
+  },
+  "title": "Runs",
+  "data": {
+    "runs": {
+      "source": "runs.list"
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "runs-table",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          {
+            "field": "run",
+            "label": "Run"
+          },
+          {
+            "field": "status",
+            "label": "Status"
+          }
+        ]
+      },
+      {
+        "id": "n0",
+        "kind": "note",
+        "text": "Note 0."
+      },
+      {
+        "id": "n1",
+        "kind": "note",
+        "text": "Note 1."
+      },
+      {
+        "id": "n2",
+        "kind": "note",
+        "text": "Note 2."
+      },
+      {
+        "id": "n3",
+        "kind": "note",
+        "text": "Note 3."
+      },
+      {
+        "id": "n4",
+        "kind": "note",
+        "text": "Note 4."
+      },
+      {
+        "id": "n5",
+        "kind": "note",
+        "text": "Note 5."
+      },
+      {
+        "id": "n6",
+        "kind": "note",
+        "text": "Note 6."
+      }
+    ]
+  }
+}
