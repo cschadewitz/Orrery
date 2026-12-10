@@ -66,11 +66,12 @@ jobs:
           set -euo pipefail
           echo "7d3a4ac4de1c32b59bc6a4eb8ecb8e612ccd0cf1ae1e99f66902da64df296172  gradle/wrapper/gradle-wrapper.jar" | sha256sum --check --strict
 
+      # Dependencies only. The Gradle distribution is deliberately not cached: the wrapper checks
+      # its pinned SHA-256 (gradle-wrapper.properties) when it downloads, so every run verifies
+      # the distribution it executes.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
+          path: ~/.gradle/caches
           key: android-gradle-${{ runner.os }}-${{ hashFiles('apps/android/gradle/libs.versions.toml', 'apps/android/gradle/wrapper/gradle-wrapper.properties', 'apps/android/**/*.gradle.kts') }}
           restore-keys: |
             android-gradle-${{ runner.os }}-

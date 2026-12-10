@@ -184,8 +184,15 @@ internal object StrictJson {
                     if (at + 4 > text.length) malformed(path)
                     var code = 0
                     repeat(4) {
-                        val digit = Character.digit(text[at++], 16)
-                        if (digit < 0) malformed(path)
+                        // ASCII hex only. Character.digit would also take other scripts' digits
+                        // (fullwidth, Arabic-Indic), which JSON does not allow in an escape.
+                        val digit =
+                            when (val hex = text[at++]) {
+                                in '0'..'9' -> hex - '0'
+                                in 'a'..'f' -> hex - 'a' + 10
+                                in 'A'..'F' -> hex - 'A' + 10
+                                else -> malformed(path)
+                            }
                         code = code * 16 + digit
                     }
                     code.toChar()

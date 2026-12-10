@@ -85,4 +85,23 @@ class StrictJsonTest {
             assertEquals(if (json == "null" || json == "[]") WireRejection.WRONG_TYPE else WireRejection.MALFORMED_JSON, rejected.reason, json.take(40))
         }
     }
+
+    @Test
+    fun `a unicode escape takes four ASCII hex digits and nothing else`() {
+        for (escape in listOf("\\u0041", "\\u00e9", "\\u00E9", "\\uFFFD")) {
+            assertIs<Decoded.Accepted>(PacketDecoder.decode(withMember("\"future\":\"$escape\"").toByteArray()), escape)
+        }
+        for (escape in listOf(
+            "\\u\uFF10\uFF10\uFF14\uFF11", // fullwidth 0041
+            "\\u\u0660\u0660\u0664\u0661", // Arabic-Indic 0041
+            "\\u004\uFF21", // fullwidth A
+            "\\u00g1",
+            "\\u+041",
+            "\\u 041",
+            "\\u041",
+            "\\U0041",
+        )) {
+            assertEquals(WireRejection.MALFORMED_JSON, reason(withMember("\"future\":\"$escape\"")), escape)
+        }
+    }
 }
