@@ -6,7 +6,10 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import com.schadewitz.orrery.companion.wire.PacketDecoder
+import com.schadewitz.orrery.companion.state.CompanionRepository
+import com.schadewitz.orrery.companion.state.FixturePlayback
+import com.schadewitz.orrery.companion.state.UnpairedRepository
+import com.schadewitz.orrery.companion.wire.FixtureCatalog
 import java.io.IOException
 
 class MainActivity : ComponentActivity() {
@@ -15,18 +18,28 @@ class MainActivity : ComponentActivity() {
         // Run titles and decision summaries stay out of screenshots and the recent-apps preview.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         enableEdgeToEdge()
-        val preview = syntheticPreview()
-        setContent { CompanionApp(preview) }
+        val repository = repository()
+        setContent { CompanionApp(repository) }
     }
 
     /**
-     * Debug builds package the shared synthetic fixtures as an asset; release builds do not, and
-     * then there is nothing to show until pairing exists (#472).
+     * Debug builds package the shared synthetic fixtures as assets and play them; release builds
+     * do not, and then there is nothing to show until pairing exists (#472).
      */
-    private fun syntheticPreview(): PreviewModel? =
+    private fun repository(): CompanionRepository =
         try {
-            assets.open("packets.json").use { previewModel(PacketDecoder.decodeBundle(it.readBytes())) }
+            FixturePlayback(
+                FixtureCatalog.load(
+                    packets = asset("packets.json"),
+                    cases = asset("cases.json"),
+                    scenarios = asset("scenarios.json"),
+                ),
+            )
         } catch (_: IOException) {
-            null
+            UnpairedRepository()
+        } catch (_: IllegalArgumentException) {
+            UnpairedRepository()
         }
+
+    private fun asset(name: String): ByteArray = assets.open(name).use { it.readBytes() }
 }

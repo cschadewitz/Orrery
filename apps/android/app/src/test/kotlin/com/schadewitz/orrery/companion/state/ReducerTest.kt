@@ -1,0 +1,271 @@
+// The gates every delivery passes, one at a time.
+package com.schadewitz.orrery.companion.state
+
+import com.schadewitz.orrery.companion.wire.Decoded
+import com.schadewitz.orrery.companion.wire.Packet
+import com.schadewitz.orrery.companion.wire.PacketDecoder
+import com.schadewitz.orrery.companion.wire.RunStatus
+import com.schadewitz.orrery.companion.wire.RunSummary
+import com.schadewitz.orrery.companion.wire.RunsPage
+import com.schadewitz.orrery.companion.wire.WireRejection
+import java.time.Instant
+import java.time.ZoneId
+import java.util.Locale
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+class ReducerTest {
+    private val catalog = ScenarioTest.Contract.catalog
+
+    private fun packet(id: String): Decoded = catalog.decode(id) ?: error("no fixture $id")
+
+    private val start = CompanionState(trusted = FixturePlayback.trustedEnrollment(catalog), synthetic = true)
+
+    private fun CompanionState.then(vararg ids: String): CompanionState = ids.fold(this) { state, id -> state.deliver(packet(id), state.generation) }
+
+    @Test
+    fun `nothing is shown without a pairing`() {
+        val unpaired = CompanionState(trusted = null, synthetic = false)
+        val state = unpaired.then("session", "runs", "approvals")
+        assertSame(unpaired, state)
+        assertEquals(Listing.NotPaired, state.runsListing())
+        assertEquals(Listing.NotPaired, state.attentionListing())
+        assertEquals(false, state.connectionView().paired)
+        assertEquals(Listing.NotPaired, UnpairedRepository().state.value.runsListing())
+    }
+
+    @Test
+    fun `a session alone is loading, never an empty list`() {
+        val state = start.then("session")
+        assertEquals(Listing.Loading, state.runsListing())
+        assertEquals(Listing.Loading, state.attentionListing())
+    }
+
+    @Test
+    fun `runs that belong to another person are blocked and purge what was shown`() {
+        // Well formed: blocked for whose it is, not refused for its shape.
+        assertIs<Decoded.Accepted>(packet("wrong-principal"))
+        val shown = start.then("session", "runs", "approvals")
+        val state = shown.then("wrong-principal")
+        assertEquals(Access.IDENTITY_MISMATCH, state.access)
+        assertNull(state.runs)
+        assertNull(state.approvals)
+        assertEquals(shown.generation + 1, state.generation)
+        // A fresh session for the trusted enrollment reopens the screens, empty until read.
+        val reopened = state.deliver(packet("session"), state.generation)
+        assertEquals(Access.OPEN, reopened.access)
+        assertEquals(Listing.Loading, reopened.runsListing())
+    }
+
+    @Test
+    fun `a late answer from an older generation changes nothing`() {
+        val shown = start.then("session").beginRead(3)
+        assertSame(shown, shown.deliver(packet("runs"), 2))
+        assertIs<Listing.Shown<*>>(shown.deliver(packet("runs"), 3).runsListing())
+    }
+
+    @Test
+    fun `a refused packet keeps the rows and records only a category`() {
+        val shown = start.then("session", "runs")
+        val state = shown.deliver(packet("unknown-status"), shown.generation)
+        assertEquals(shown.runs, state.runs)
+        assertEquals(Failure(FailureKind.MALFORMED, retryable = true), state.failure)
+        val tooLarge = shown.deliver(PacketDecoder.decode(ByteArray(300 * 1024) { ' '.code.toByte() }), shown.generation)
+        assertEquals(Failure(FailureKind.TOO_LARGE, retryable = true), tooLarge.failure)
+        assertEquals(Decoded.Rejected(WireRejection.TOO_LARGE, ""), PacketDecoder.decode(ByteArray(300 * 1024)))
+        // The next successful read clears it.
+        assertNull(state.then("runs").failure)
+    }
+
+    @Test
+    fun `an older observation of a run never overwrites a newer one`() {
+        val newer = start.then("session", "newer-run")
+        val state = newer.then("runs")
+        val waiting = state.runs!!.items.single { it.id == "synthetic-run-waiting" }
+        assertEquals(20, waiting.observedSeq)
+    }
+
+    @Test
+    fun `a partial page is never the whole list, and a restart discards the pages`() {
+        val partial = start.then("session", "partial-page")
+        assertTrue(assertIs<Listing.Shown<*>>(partial.runsListing()).partial)
+        assertEquals(Listing.Loading, partial.then("restart-page").runsListing())
+    }
+
+    @Test
+    fun `leaving the foreground drops artifact bodies and marks everything last observed`() {
+        val shown = start.then("session", "runs", "approvals", "artifact", "connected")
+        assertEquals(1, shown.artifacts.size)
+        val away = shown.background()
+        assertTrue(away.artifacts.isEmpty())
+        assertEquals(DataAge.STALE, assertIs<Listing.Shown<*>>(away.runsListing()).age)
+        // Returning is not evidence of fresh data; only a read is.
+        val back = away.foreground(2)
+        assertEquals(DataAge.STALE, assertIs<Listing.Shown<*>>(back.runsListing()).age)
+        assertEquals(DataAge.CURRENT, assertIs<Listing.Shown<*>>(back.then("session", "runs").runsListing()).age)
+    }
+
+    @Test
+    fun `a connection that is not live and fresh never shows data as current`() {
+        val reconnecting = start.then("session", "runs", "reconnecting")
+        assertEquals(DataAge.STALE, assertIs<Listing.Shown<*>>(reconnecting.runsListing()).age)
+        val mismatch = start.then("session", "runs", "mismatch-state")
+        assertEquals(DataAge.STALE, assertIs<Listing.Shown<*>>(mismatch.runsListing()).age)
+    }
+
+    @Test
+    fun `an unavailable daemon keeps the rows, marked stale, with a retryable failure`() {
+        val state = start.then("session", "runs", "connected", "unavailable")
+        val runs = assertIs<Listing.Shown<*>>(state.runsListing())
+        assertEquals(DataAge.STALE, runs.age)
+        assertEquals(Failure(FailureKind.UNAVAILABLE, retryable = true), runs.failure)
+        assertEquals(Failure(FailureKind.MALFORMED, retryable = false), state.then("malformed-error").failure)
+    }
+
+    @Test
+    fun `a run that is not held has no detail, and its existence is not implied`() {
+        val state = start.then("session", "runs")
+        assertIs<RunDetailView.Unavailable>(state.runDetail("synthetic-run-unknown"))
+        val revoked = state.then("revoked")
+        assertEquals(RunDetailView.Unavailable(Listing.Blocked(Access.REVOKED)), revoked.runDetail("synthetic-run-waiting"))
+    }
+
+    @Test
+    fun `state and listings never print free text`() {
+        val state = start.then("session", "runs", "approvals", "artifact")
+        for (text in listOf(state.toString(), state.runsListing().toString(), state.runDetail("synthetic-run-waiting").toString())) {
+            assertTrue("Synthetic" !in text && "synthetic-" !in text, text)
+        }
+    }
+
+    /** The same fixture reply, as if the daemon had sent it under another boot or policy. */
+    private fun Decoded.under(boot: String? = null, policy: String? = null): Decoded {
+        val p = assertIs<Decoded.Accepted>(this).packet
+        val c = p.context!!
+        val context = c.copy(instanceId = boot ?: c.instanceId, policyRevision = policy ?: c.policyRevision)
+        return Decoded.Accepted(Packet(p.schema, p.kind, context, p.asOf, p.revision, p.data))
+    }
+
+    /** A runs reply whose per-run sequences are [seqOf] of each fixture row: a fresh boot counts from low again. */
+    private fun Decoded.withSeqs(seqOf: (RunSummary) -> Long): Decoded {
+        val p = assertIs<Decoded.Accepted>(this).packet
+        val page = assertIs<RunsPage>(p.data)
+        val items =
+            page.items.map {
+                RunSummary(it.id, it.workflowId, it.title, it.status, it.updatedAt, seqOf(it), it.steps, it.artifacts, it.stepsCompleteness, it.artifactsCompleteness)
+            }
+        return Decoded.Accepted(Packet(p.schema, p.kind, p.context, p.asOf, p.revision, page.copy(items = items)))
+    }
+
+    private val policy2 = "synthetic-policy-2"
+    private val boot2 = "44444444-4444-4444-8444-444444444444"
+
+    @Test
+    fun `a non-session reply under a new policy clears the old policy's data at once`() {
+        val shown = start.then("session", "runs", "approvals", "artifact")
+        assertEquals(1, shown.artifacts.size)
+        // Three reads go out together in generation 2.
+        val reading = shown.beginRead(2)
+        // The approvals answer arrives first, and the daemon now runs under policy 2.
+        val changed = reading.deliver(packet("approvals").under(policy = policy2), 2)
+        assertNull(changed.runs)
+        assertNull(changed.approvals)
+        assertTrue(changed.artifacts.isEmpty())
+        assertTrue(changed.hintedSeq.isEmpty())
+        assertTrue(changed.rediscovering)
+        assertEquals(3, changed.generation)
+        // Nothing stale from policy 1 stays on screen: the lists wait for a read, never old rows.
+        assertEquals(Listing.Loading, changed.runsListing())
+        assertEquals(Listing.Loading, changed.attentionListing())
+        assertIs<RunDetailView.Unavailable>(changed.runDetail("synthetic-run-waiting"))
+
+        // The other two answers from that generation arrive late, under policy 1: both dropped.
+        assertSame(changed, changed.deliver(packet("runs"), 2))
+        assertSame(changed, changed.deliver(packet("artifact"), 2))
+        // Even tagged with the new generation, nothing but a session applies before one verifies:
+        // not a policy-1 answer, and not a policy-2 page the session has not yet scoped.
+        assertSame(changed, changed.deliver(packet("runs"), 3))
+        assertSame(changed, changed.deliver(packet("runs").under(policy = policy2), 3))
+        assertSame(changed, changed.deliver(packet("unavailable"), 3))
+        // A late policy-1 session from the closed generation does not verify anything.
+        assertSame(changed, changed.deliver(packet("session"), 2))
+
+        // The rediscovery session verifies policy 2 without closing its own generation again.
+        val verified = changed.deliver(packet("new-policy"), 3)
+        assertFalse(verified.rediscovering)
+        assertEquals(policy2, verified.session!!.context.policyRevision)
+        assertEquals(3, verified.generation)
+        assertEquals(Listing.Loading, verified.runsListing())
+        // Its reads apply; an old answer arriving after them still restores nothing.
+        val fresh = verified.deliver(packet("runs").under(policy = policy2), 3)
+        assertEquals(DataAge.CURRENT, assertIs<Listing.Shown<*>>(fresh.runsListing()).age)
+        assertSame(fresh, fresh.deliver(packet("approvals"), 2))
+        assertSame(fresh, fresh.deliver(packet("artifact"), 2))
+    }
+
+    @Test
+    fun `a revocation still purges while a new policy is being rediscovered`() {
+        val changed = start.then("session", "runs").deliver(packet("approvals").under(policy = policy2), 1)
+        assertTrue(changed.rediscovering)
+        val revoked = changed.deliver(packet("revoked"), changed.generation)
+        assertEquals(Access.REVOKED, revoked.access)
+        assertFalse(revoked.rediscovering)
+    }
+
+    @Test
+    fun `a session that reveals a new policy closes the generation its old-scope answers were in`() {
+        val shown = start.then("session", "runs", "approvals", "artifact")
+        val changed = shown.deliver(packet("new-policy"), 1)
+        assertNull(changed.runs)
+        assertTrue(changed.artifacts.isEmpty())
+        assertFalse(changed.rediscovering)
+        assertEquals(2, changed.generation)
+        assertSame(changed, changed.deliver(packet("runs"), 1))
+    }
+
+    @Test
+    fun `a new boot's lower sequences replace rows held from the old boot`() {
+        // Boot 1: the waiting run was last observed succeeded at seq 20.
+        val old = start.then("session", "runs", "newer-run")
+        assertEquals(20, old.runs!!.items.single { it.id == "synthetic-run-waiting" }.observedSeq)
+        val reading = old.beginRead(2)
+        // The daemon restarts. Boot 2's session arrives; the boot-1 rows stay, last observed only.
+        val rebooted = reading.deliver(packet("new-boot"), 2)
+        assertEquals(boot2, rebooted.session!!.context.instanceId)
+        assertTrue(rebooted.runs!!.invalidated)
+        assertTrue(rebooted.hintedSeq.isEmpty())
+        // A boot-2 hint at seq 13 is not "covered" by the boot-1 row at seq 20.
+        val hinted = rebooted.deliver(packet("changed").under(boot = boot2), 2)
+        assertEquals(mapOf("synthetic-run-waiting" to 13L), hinted.hintedSeq)
+        // Boot 2 counts from 1: its page is behind the boot-2 hint, so the rows show, but stale.
+        val lowSeqs = packet("runs").under(boot = boot2).withSeqs { it.observedSeq - 9 }
+        val behind = hinted.deliver(lowSeqs, 2)
+        val waiting = behind.runs!!.items.single { it.id == "synthetic-run-waiting" }
+        assertEquals(2, waiting.observedSeq)
+        assertEquals(RunStatus.WAITING, waiting.status)
+        assertEquals(boot2, behind.runs!!.instanceId)
+        assertEquals(DataAge.STALE, assertIs<Listing.Shown<*>>(behind.runsListing()).age)
+        // The boot-1 answer from the old read arrives last, with its higher seq: it is late.
+        assertSame(behind, behind.deliver(packet("newer-run"), 1))
+        // Tagged with the current generation it is still from another boot: it replaces nothing.
+        val stillBoot2 = behind.deliver(packet("newer-run"), 2)
+        assertEquals(2, stillBoot2.runs!!.items.single { it.id == "synthetic-run-waiting" }.observedSeq)
+        // A boot-2 read that reaches the hinted seq is current.
+        val caughtUp = hinted.deliver(packet("runs").under(boot = boot2).withSeqs { if (it.id == "synthetic-run-waiting") 13 else 1 }, 2)
+        assertEquals(DataAge.CURRENT, assertIs<Listing.Shown<*>>(caughtUp.runsListing()).age)
+        // Within boot 2, an older observation still never overwrites a newer one.
+        val reordered = caughtUp.deliver(lowSeqs, 2)
+        assertEquals(13, reordered.runs!!.items.single { it.id == "synthetic-run-waiting" }.observedSeq)
+    }
+
+    @Test
+    fun `times are absolute and name their zone`() {
+        val label = absoluteTime(Instant.parse("2026-10-04T10:00:00Z"), ZoneId.of("UTC"), Locale.US)
+        assertTrue("2026" in label && label.endsWith("UTC"), label)
+    }
+}
