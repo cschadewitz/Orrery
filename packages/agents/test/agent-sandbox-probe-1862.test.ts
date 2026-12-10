@@ -66,6 +66,40 @@ describe("probeAgentSandbox", () => {
     });
   });
 
+  it("names Docker's AppArmor profile when it denies the mounts, as on an Ubuntu Docker host", async () => {
+    const status = await probeAgentSandbox({
+      platform: "linux",
+      bubblewrap: "/usr/bin/bwrap",
+      unshare: null,
+      readSysctl: sysctl({
+        "/proc/sys/kernel/apparmor_restrict_unprivileged_userns": "1",
+        "/proc/self/attr/current": "docker-default (enforce)\n",
+      }),
+      run: ran({ code: 1, stderr: "bwrap: Failed to make / slave: Permission denied" }),
+    });
+    expect(agentSandboxLine(status)).toMatch(
+      /^agent sandboxes: unavailable \(AppArmor profile docker-default \(enforce\) denies .*apparmor\/orrery-server/,
+    );
+  });
+
+  it("reports the seccomp refusal on an AppArmor host too", async () => {
+    const status = await probeAgentSandbox({
+      platform: "linux",
+      bubblewrap: "/usr/bin/bwrap",
+      unshare: null,
+      readSysctl: sysctl({
+        "/proc/sys/kernel/apparmor_restrict_unprivileged_userns": "1",
+        "/proc/self/attr/current": "docker-default (enforce)",
+      }),
+      run: ran({
+        code: 1,
+        stderr:
+          "bwrap: No permissions to create a new namespace, likely because the kernel does not allow non-privileged user namespaces.",
+      }),
+    });
+    expect(agentSandboxLine(status)).toMatch(/seccomp profile .*orrery\.json/);
+  });
+
   it("does not run anything when a host setting forbids user namespaces or nothing is installed", async () => {
     const run = ran({ code: 0, stderr: "" });
     expect(

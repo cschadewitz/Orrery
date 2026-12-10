@@ -3,7 +3,8 @@
  * own sandboxes need? Codex's closed executor runs through the system's bubblewrap in its own
  * user, pid and mount namespaces (codex-exec-isolation.ts), and the Claude route's native
  * sandbox uses bubblewrap on Linux too. A default Docker container usually forbids creating a
- * user namespace (its seccomp profile and capability set), and so do some hosts (Ubuntu 24.04's
+ * user namespace (its seccomp profile and capability set), Docker's AppArmor profile denies the
+ * mounts inside one, and some hosts restrict them (Ubuntu 24.04's
  * `kernel.apparmor_restrict_unprivileged_userns`), so the daemon asks once at start and says
  * which it is, rather than letting a route claim a sandbox it does not have.
  *
@@ -31,7 +32,7 @@ export interface AgentSandboxProbeOptions {
   /** The system bubblewrap and unshare; default `systemBubblewrap()` and `systemUnshare()`. */
   bubblewrap?: string | undefined | null;
   unshare?: string | undefined | null;
-  /** Reads a `/proc/sys` value; undefined when it cannot be read. */
+  /** Reads a `/proc` value (a sysctl, or this process's AppArmor label); undefined when it cannot be read. */
   readSysctl?: ((path: string) => string | undefined) | undefined;
   /** Runs a program; the default spawns it with no input and a deadline. */
   run?: ((program: string, args: readonly string[]) => Promise<ProbeRun>) | undefined;
@@ -41,6 +42,8 @@ export interface AgentSandboxProbeOptions {
 
 const SECCOMP_HINT =
   "creating a user namespace was refused; in Docker, run the container with the seccomp profile docker/server/seccomp/orrery.json";
+const APPARMOR_HINT =
+  "on a Docker host with AppArmor, load docker/server/apparmor/orrery-server and run the container with compose.apparmor.yaml";
 
 function readProc(path: string): string | undefined {
   try {
@@ -110,15 +113,30 @@ export async function probeAgentSandbox(options: AgentSandboxProbeOptions = {}):
       ])
     : await run(unshare!, ["--user", "--map-current-user", "--pid", "--fork", "--", "/bin/true"]);
   if (attempt.code === 0) return { available: true, via: bubblewrap ? "bubblewrap" : "unshare" };
+  const program = bubblewrap ?? unshare;
   const said = attempt.stderr.replace(/\s+/g, " ");
-  if (read("/proc/sys/kernel/apparmor_restrict_unprivileged_userns") === "1")
+  const detail = said ? ` (${said})` : "";
+  // This process's AppArmor confinement: Docker's `docker-default (enforce)`, or `unconfined`.
+  const label = (read("/proc/self/attr/apparmor/current") ?? read("/proc/self/attr/current"))
+    ?.replace(/\0/g, "")
+    .trim();
+  const confined = label !== undefined && label !== "" && !label.startsWith("unconfined");
+  const refused = /permission denied/i.test(said);
+  // A namespace was made, then a mount in it was refused: an AppArmor profile such as Docker's
+  // docker-default, which denies mount.
+  if (confined && refused && /mount|slave|pivot_root|remount/i.test(said))
     return {
       available: false,
-      reason: `kernel.apparmor_restrict_unprivileged_userns is 1 on this host and no AppArmor profile allows ${bubblewrap ?? unshare} user namespaces${said ? ` (${said})` : ""}`,
+      reason: `AppArmor profile ${label} denies the mounts agents' sandboxes need; ${APPARMOR_HINT}${detail}`,
     };
-  if (/operation not permitted|permission denied|no space left|creating new namespace failed/i.test(said))
-    return { available: false, reason: `${SECCOMP_HINT}${said ? ` (${said})` : ""}` };
-  return { available: false, reason: said ? `${bubblewrap ?? unshare}: ${said}` : `${bubblewrap ?? unshare} failed` };
+  if (read("/proc/sys/kernel/apparmor_restrict_unprivileged_userns") === "1" && !confined && refused)
+    return {
+      available: false,
+      reason: `kernel.apparmor_restrict_unprivileged_userns is 1 on this host and no AppArmor profile allows ${program} user namespaces${detail}`,
+    };
+  if (/operation not permitted|no permissions to create|permission denied|creating new namespace failed/i.test(said))
+    return { available: false, reason: `${SECCOMP_HINT}${detail}` };
+  return { available: false, reason: said ? `${program}: ${said}` : `${program} failed` };
 }
 
 /** The log line: `agent sandboxes: available` or `agent sandboxes: unavailable (<reason>)`. */
