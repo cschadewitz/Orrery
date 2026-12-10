@@ -1,6 +1,7 @@
 /**
  * Peer collaboration's operator reads over the daemon (#377, protocol 2.100): the three methods and
- * `peers.changed` through the real transport and guard, against the in-memory `FakePeerService`.
+ * `peers.changed` through the real transport and guard, against the in-memory `FakePeerService`;
+ * and the operator's `peers.messages.cancel` (2.101), audited, with its typed refusals.
  * Hidden equals missing for ids, counts, lists and notifications; inert with the flag off.
  * Synthetic credentials and ids only.
  */
@@ -15,14 +16,17 @@ import {
 } from "@orrery/core";
 import {
   PEERS_CHANGED,
+  PEERS_MESSAGES_CANCEL_METHOD,
   PEER_READ_METHODS,
+  PeersMessagesCancelResultSchema,
+  isPeerWireError,
   PROTOCOL_VERSION,
   PeersMessagesGetResultSchema,
   PeersMessagesListResultSchema,
   PeersParticipantsListResultSchema,
 } from "@orrery/protocol";
 import { FakePeerService } from "@orrery/testing";
-import { ReadModel, startDaemon } from "@orrery/daemon";
+import { ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
 import { CredentialStore, MemoryAuditSink, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
 import { emptyFixture } from "./fixture.js";
 
@@ -36,7 +40,7 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-async function setup(options: { peers?: boolean } = {}) {
+async function setup(options: { peers?: boolean; control?: boolean } = {}) {
   const { orchestrator: orc, stores } = emptyFixture();
   const append = (e: OrreryEventInput) => stores.events.append(e);
   const created = (runId: string, parentRunId?: string) =>
@@ -106,11 +110,13 @@ async function setup(options: { peers?: boolean } = {}) {
     });
 
   const audit = new MemoryAuditSink();
+  const reads = new ReadModel({ orchestrator: orc });
   const daemon = await startDaemon({
-    capabilities: ["runs.read"],
+    capabilities: options.control ? ["runs.read", "runs.control"] : ["runs.read"],
     orreryVersion: "test",
-    reads: new ReadModel({ orchestrator: orc }),
+    reads,
     source: orc,
+    ...(options.control ? { control: new ControlModel({ orchestrator: orc, reads }) } : {}),
     ...(options.peers === false ? {} : { peersSource: { service } }),
     auth: { mode: "token", credentials, ownership, resolver: orchestratorResolver(orc), audit },
   });
@@ -159,7 +165,7 @@ describe("peer reads (#377)", () => {
     const { call, tokens, join, send } = await setup();
     const hello = await call(tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
     expect(hello.result!.methods).toEqual(expect.arrayContaining([...PEER_READ_METHODS]));
-    expect(hello.result!.protocol).toEqual({ major: 2, minor: 100 });
+    expect(hello.result!.protocol).toEqual({ major: 2, minor: 101 });
 
     const api = await join("run-root", "run-root", "api");
     const web = await join("run-root", "run-child", "web", { deliveryMode: "checkpoint", role: "frontend" });
@@ -299,5 +305,108 @@ describe("peer reads (#377)", () => {
     const none = await setup({ peers: false });
     const unknown = await none.call(none.tokens.owner, "peers.participants.list", { runId: "run-root" });
     expect(unknown).toMatchObject({ ok: false, error: { code: answer.error!.code } });
+  });
+});
+
+describe("peers.messages.cancel (#377, 2.101)", () => {
+  async function pending() {
+    const f = await setup({ control: true });
+    const api = await f.join("run-root", "run-root", "api");
+    const web = await f.join("run-root", "run-child", "web");
+    const db = await f.join("run-root", "run-root", "db");
+    const sent = await f.send(api, [web, db], "schema v2 is ready");
+    return { ...f, api, web, db, messageId: sent.messageId };
+  }
+
+  it("is served beside control only, and never by a read-only daemon", async () => {
+    const live = await setup({ control: true });
+    const hello = await live.call(live.tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
+    expect(hello.result!.methods).toContain(PEERS_MESSAGES_CANCEL_METHOD);
+    const readOnly = await setup();
+    const plain = await readOnly.call(readOnly.tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
+    expect(plain.result!.methods).not.toContain(PEERS_MESSAGES_CANCEL_METHOD);
+    const refused = await readOnly.call(readOnly.tokens.owner, PEERS_MESSAGES_CANCEL_METHOD, {
+      runId: "run-root",
+      messageId: "msg_00000000000000000000000000",
+    });
+    expect(refused.ok).toBe(false);
+  });
+
+  it("cancels every delivery not yet received, as an operator, and audits it", async () => {
+    const { call, tokens, messageId, audit, web, service } = await pending();
+    // One recipient has it already: receipt wins, and stays.
+    const batch = await service.claim(web, { via: "tools" });
+    await service.confirm(web, batch.claimId!);
+
+    const answer = await call(tokens.owner, PEERS_MESSAGES_CANCEL_METHOD, { runId: "run-child", messageId });
+    expect(answer.ok).toBe(true);
+    const { message } = PeersMessagesCancelResultSchema.parse(answer.result);
+    expect(message.messageId).toBe(messageId);
+    expect(message.deliveries.map((d) => [d.state, d.cancelledBy])).toEqual(
+      expect.arrayContaining([
+        ["received", undefined],
+        ["cancelled", "operator"],
+      ]),
+    );
+    expect(JSON.stringify(answer.result)).not.toContain("schema v2 is ready");
+    const record = audit.records.find((r) => r.operation === PEERS_MESSAGES_CANCEL_METHOD);
+    expect(record).toMatchObject({ event: "operation", outcome: "succeeded", actor: { principal: "laptop" } });
+  });
+
+  it("refuses a message already past receipt with PEER_STATE and where each delivery is", async () => {
+    const { call, tokens, messageId } = await pending();
+    expect((await call(tokens.owner, PEERS_MESSAGES_CANCEL_METHOD, { runId: "run-root", messageId })).ok).toBe(true);
+    const again = await call(tokens.owner, PEERS_MESSAGES_CANCEL_METHOD, { runId: "run-root", messageId });
+    expect(again.error).toMatchObject({ code: "PEER_STATE", details: { states: ["cancelled", "cancelled"] } });
+    expect(isPeerWireError(again.error!)).toBe(true);
+  });
+
+  it("answers a hidden run, a guessed id and a cross-scope id as missing ones, and needs runs.control", async () => {
+    const f = await pending();
+    const other = await f.join("run-other", "run-other", "solo");
+    const pair = await f.join("run-other", "run-other", "pair");
+    const elsewhere = await f.send(other, [pair], "not yours");
+    const missing = "msg_00000000000000000000000000";
+    // eve cannot read run-root: the run is missing to her, not forbidden.
+    const hidden = await f.call(f.tokens.eve, PEERS_MESSAGES_CANCEL_METHOD, {
+      runId: "run-root",
+      messageId: f.messageId,
+    });
+    expect(hidden.error?.code).toBe("RUN_NOT_FOUND");
+    const guessed = await f.call(f.tokens.owner, PEERS_MESSAGES_CANCEL_METHOD, {
+      runId: "run-root",
+      messageId: missing,
+    });
+    const crossed = await f.call(f.tokens.owner, PEERS_MESSAGES_CANCEL_METHOD, {
+      runId: "run-root",
+      messageId: elsewhere.messageId,
+    });
+    expect(guessed.error).toEqual({ code: "PEER_NOT_FOUND", message: "no such peer or message" });
+    expect(crossed.error).toEqual(guessed.error);
+    // A reader may look but not cancel.
+    const reader = await f.call(f.tokens.reader, PEERS_MESSAGES_CANCEL_METHOD, {
+      runId: "run-root",
+      messageId: f.messageId,
+    });
+    expect(reader.error?.code).toBe("AUTH_FORBIDDEN");
+    // Nothing above changed a delivery.
+    const after = await f.call(f.tokens.owner, "peers.messages.get", { runId: "run-root", messageId: f.messageId });
+    expect((after.result!.message as { deliveries: { state: string }[] }).deliveries.map((d) => d.state)).toEqual([
+      "pending",
+      "pending",
+    ]);
+  });
+
+  it("the bot that owns the run may cancel in it", async () => {
+    const { call, tokens, messageId } = await pending();
+    const answer = await call(tokens.bot, PEERS_MESSAGES_CANCEL_METHOD, { runId: "run-root", messageId });
+    expect(answer.ok).toBe(true);
+  });
+
+  it("is not served with the flag off", async () => {
+    vi.stubEnv("ORRERY_INCUBATING", "");
+    const { call, tokens } = await setup({ control: true });
+    const hello = await call(tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
+    expect(hello.result!.methods).not.toContain(PEERS_MESSAGES_CANCEL_METHOD);
   });
 });

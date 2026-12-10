@@ -167,3 +167,23 @@ export function statesText(message: PeerMessageSummaryView): string {
   if (counts.length === 1 && message.deliveries.length === 1) return stateLabel(counts[0]!.state);
   return counts.map(({ state, count }) => `${PEER_DELIVERY_PRESENTATION[state].word} ${count}`).join(" · ");
 }
+
+/** Whether an operator's cancel would change anything: some delivery is not yet received. */
+export function cancellable(message: PeerMessageSummaryView): boolean {
+  return message.deliveries.some((delivery) => delivery.state === "pending" || delivery.state === "claimed");
+}
+
+/** What a refused cancel means to a person, by its code (protocol 2.101, `PEER_WIRE_ERROR_CODES`). */
+export function cancelFailure(error: ProtocolError): string {
+  switch (error.code) {
+    case "PEER_STATE":
+      return "Nothing to cancel: every delivery was received or had ended first.";
+    case "AUTH_FORBIDDEN":
+      return "Not allowed to cancel: this credential cannot control this run.";
+    case "RUN_NOT_FOUND":
+    case "PEER_NOT_FOUND":
+      return "That message is not there any more, or it is not yours to cancel.";
+    default:
+      return `Could not cancel: ${error.code}: ${error.message}`;
+  }
+}

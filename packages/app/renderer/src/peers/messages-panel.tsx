@@ -22,13 +22,20 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { PEER_DELIVERY_PRESENTATION, PEER_PRESENCE_PRESENTATION } from "@orrery/design";
-import type { PeerMessageSummaryView, PeerParticipantView } from "@orrery/protocol";
+import {
+  PEERS_MESSAGES_CANCEL_METHOD,
+  type PeerMessageSummaryView,
+  type PeerParticipantView,
+  type ProtocolError,
+} from "@orrery/protocol";
 import { useAnnounce } from "../a11y/announce-context.js";
-import { useConnection } from "../chrome/use-connection.js";
+import { useConnection, useMethodPresent, useWritability } from "../chrome/use-connection.js";
 import { useKeyboard } from "../keyboard-context.js";
 import { VirtualList, type VirtualListHandle } from "../list/virtual-list.js";
 import { Button, ObjectId, StateView, Text, Time, counted, textClass } from "../ui/index.js";
 import {
+  cancelFailure,
+  cancellable,
   deliveryReason,
   kindText,
   labeller,
@@ -289,7 +296,8 @@ function MessageDetail({
   live: boolean;
   onBack: () => void;
 }): JSX.Element {
-  const state = usePeerMessage(runId, messageId);
+  const [refresh, setRefresh] = useState(0);
+  const state = usePeerMessage(runId, messageId, refresh);
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => back.current?.focus(), []);
 
@@ -367,6 +375,7 @@ function MessageDetail({
               );
             })}
           </ul>
+          <CancelMessage runId={runId} message={state.message} onDone={() => setRefresh((n) => n + 1)} />
         </>
       )}
     </div>
@@ -392,4 +401,72 @@ function useNewMessageAnnouncement(loading: boolean, messages: readonly PeerMess
     const fresh = [...ids].filter((id) => !before.has(id)).length;
     if (fresh > 0) say(`${counted(fresh, "new peer message", "new peer messages")}.`);
   }, [loading, messages, say]);
+}
+
+/* ---------- an operator's cancel (2.101) ---------- */
+
+/**
+ * Cancel the deliveries of a message not yet received. Offered only while the daemon lists
+ * `peers.messages.cancel` and some delivery is still pending or claimed. A cancel cannot be
+ * taken back, so the button arms first: Keep, then ✕ Confirm cancel. A delivery received first
+ * stays received; the answer and the deliveries above say which.
+ */
+function CancelMessage({
+  runId,
+  message,
+  onDone,
+}: {
+  runId: string;
+  message: PeerMessageSummaryView;
+  onDone: () => void;
+}): JSX.Element | null {
+  const served = useMethodPresent(PEERS_MESSAGES_CANCEL_METHOD) && window.orrery.peers?.cancel !== undefined;
+  const writability = useWritability();
+  const say = useAnnounce();
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<ProtocolError | undefined>(undefined);
+  const open = cancellable(message);
+  if (!served || (!open && refusal === undefined)) return null;
+  const why = writability.can ? {} : { disabledReason: writability.reason };
+
+  const confirm = async (): Promise<void> => {
+    setBusy(true);
+    const answer = await window.orrery.peers!.cancel({ runId, messageId: message.messageId });
+    setBusy(false);
+    setArmed(false);
+    if (answer.ok) {
+      setRefusal(undefined);
+      const cancelled = answer.result.message.deliveries.filter(
+        (delivery) => delivery.state === "cancelled" && delivery.cancelledBy === "operator",
+      ).length;
+      say(`Cancelled ${counted(cancelled, "delivery", "deliveries")} of the message.`);
+    } else setRefusal(answer.error);
+    onDone();
+  };
+
+  return (
+    <div className="orrery-peers__cancel">
+      {refusal !== undefined && (
+        <Text style="caption" as="p" role="alert" className="orrery-peers__refusal">
+          {cancelFailure(refusal)}
+        </Text>
+      )}
+      {open &&
+        (armed ? (
+          <>
+            <Button size="sm" tone="ghost" onClick={() => setArmed(false)} autoFocus>
+              Keep
+            </Button>
+            <Button size="sm" tone="danger" disabled={busy} {...why} onClick={() => void confirm()}>
+              ✕ Confirm cancel
+            </Button>
+          </>
+        ) : (
+          <Button size="sm" disabled={busy} {...why} onClick={() => setArmed(true)}>
+            Cancel undelivered
+          </Button>
+        ))}
+    </div>
+  );
 }

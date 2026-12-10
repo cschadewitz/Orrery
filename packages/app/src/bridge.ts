@@ -507,6 +507,10 @@ export interface OrreryBridge {
     message: (
       params: import("@orrery/protocol").PeersMessagesGetParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").PeersMessagesGetResult>>;
+    /** `peers.messages.cancel` (2.101): an operator's cancel, offered only while `hello.methods` lists it. */
+    cancel: (
+      params: import("@orrery/protocol").PeersMessagesCancelParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").PeersMessagesCancelResult>>;
   };
   inputs: {
     revise?: (

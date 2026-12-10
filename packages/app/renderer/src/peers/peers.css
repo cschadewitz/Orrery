@@ -149,3 +149,17 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* An operator's cancel: under the deliveries it changes, armed before it acts. */
+.orrery-peers__cancel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3) 0;
+}
+.orrery-peers__refusal {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--status-failed);
+}

@@ -28,12 +28,15 @@ import {
 } from "@orrery/protocol";
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orrery/protocol";
 import {
+  PEERS_MESSAGES_CANCEL_METHOD,
   PEERS_MESSAGES_GET_METHOD,
   PEERS_MESSAGES_LIST_METHOD,
   PEERS_PARTICIPANTS_LIST_METHOD,
+  PeersMessagesCancelResultSchema,
   PeersMessagesGetResultSchema,
   PeersMessagesListResultSchema,
   PeersParticipantsListResultSchema,
+  type PeersMessagesCancelParams,
   type PeersMessagesGetParams,
   type PeersMessagesListParams,
   type PeersParticipantsListParams,
@@ -508,6 +511,10 @@ export class DaemonClient {
   }
   peersMessage(params: PeersMessagesGetParams) {
     return this.call(PEERS_MESSAGES_GET_METHOD, params, PeersMessagesGetResultSchema);
+  }
+  /** `peers.messages.cancel` (2.101): an operator's cancel of the deliveries not yet received. */
+  peersCancel(params: PeersMessagesCancelParams) {
+    return this.call(PEERS_MESSAGES_CANCEL_METHOD, params, PeersMessagesCancelResultSchema);
   }
 
   inputsRevise(params: import("@orrery/protocol").InputsReviseParams) {

@@ -140,10 +140,13 @@ import {
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
 import type { PeersModel } from "./peers-model.js";
+import { LOCAL_PRINCIPAL } from "./auth/principal.js";
 import {
+  PEERS_MESSAGES_CANCEL_METHOD,
   PEERS_MESSAGES_GET_METHOD,
   PEERS_MESSAGES_LIST_METHOD,
   PEERS_PARTICIPANTS_LIST_METHOD,
+  PeersMessagesCancelParamsSchema,
   PeersMessagesGetParamsSchema,
   PeersMessagesListParamsSchema,
   PeersParticipantsListParamsSchema,
@@ -1248,6 +1251,16 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       params: PeersMessagesGetParamsSchema,
       handle: (p: z.infer<typeof PeersMessagesGetParamsSchema>) => peers.message(p),
     };
+    // 2.101: an operator's cancel, audited as a mutation, and a write, so a `--read-only` daemon
+    // has no such method. Loopback compatibility speaks for the local principal, as every other
+    // control method does with no authenticated actor.
+    if (ctx.control) {
+      table[PEERS_MESSAGES_CANCEL_METHOD] = {
+        params: PeersMessagesCancelParamsSchema,
+        handle: (p: z.infer<typeof PeersMessagesCancelParamsSchema>, call) =>
+          peers.cancel(p, call.mutationActor?.principalId ?? LOCAL_PRINCIPAL.id),
+      };
+    }
   }
   if (ctx.hostResourceRead) {
     table["operator.hostResources"] = {

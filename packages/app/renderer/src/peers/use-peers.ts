@@ -9,7 +9,7 @@
  * subscription generation (a reconnect) reads again, because a change during the outage was
  * never heard.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PeerMessageSummaryView, PeerMessageView, PeerParticipantView, ProtocolError } from "@orrery/protocol";
 import { useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
@@ -40,12 +40,21 @@ const NO_MESSAGES: readonly PeerMessageSummaryView[] = [];
  * Read once, then again on every `peers.changed` and every reconnect. `read` answers with the
  * next state from the current one; `runId` of `undefined` or `enabled` false reads nothing.
  */
-function useFollowedRead<S>(key: string | undefined, initial: S, read: () => Promise<(current: S) => S>): S {
+function useFollowedRead<S>(
+  key: string | undefined,
+  initial: S,
+  read: () => Promise<(current: S) => S>,
+  refresh = 0,
+): S {
   const stream = useNotifications();
   const generation = useSubscriptionGeneration();
   const [state, setState] = useState<S>(initial);
+  const lastKey = useRef<string | undefined>(undefined);
 
   useEffect(() => {
+    // A new key is a different thing to show; a reconnect or a refresh keeps what is held.
+    const changed = lastKey.current !== key;
+    lastKey.current = key;
     if (key === undefined) {
       setState(initial);
       return;
@@ -53,7 +62,7 @@ function useFollowedRead<S>(key: string | undefined, initial: S, read: () => Pro
     let live = true;
     let reading = false;
     let dirty = false;
-    setState(initial);
+    if (changed) setState(initial);
     const run = (): void => {
       reading = true;
       dirty = false;
@@ -77,7 +86,7 @@ function useFollowedRead<S>(key: string | undefined, initial: S, read: () => Pro
       off();
     };
     // `read` and `initial` are rebuilt each render from what `key` is made of; `key` is the identity.
-  }, [stream, key, generation]);
+  }, [stream, key, generation, refresh]);
 
   return state;
 }
@@ -126,8 +135,11 @@ export interface PeerMessageState {
   error?: ProtocolError;
 }
 
-/** One message with its body. A message is immutable apart from its deliveries, which follow changes. */
-export function usePeerMessage(runId: string, messageId: string | undefined): PeerMessageState {
+/**
+ * One message with its body. A message is immutable apart from its deliveries, which follow
+ * changes; `refresh` reads again now, after a write of this app's own.
+ */
+export function usePeerMessage(runId: string, messageId: string | undefined, refresh = 0): PeerMessageState {
   return useFollowedRead<PeerMessageState>(
     messageId === undefined ? undefined : `${runId}\u0000${messageId}`,
     { loading: true },
@@ -138,5 +150,6 @@ export function usePeerMessage(runId: string, messageId: string | undefined): Pe
           ? { loading: false, message: answer.result.message }
           : { ...current, loading: false, error: answer.error };
     },
+    refresh,
   );
 }
