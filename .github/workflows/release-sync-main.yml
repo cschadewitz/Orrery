@@ -117,18 +117,33 @@ jobs:
           set -euo pipefail
           git show "$SHA:CHANGELOG.md" > "$RUNNER_TEMP/line-CHANGELOG.md"
           node tools/release.js sync "$VERSION" "$RUNNER_TEMP/line-CHANGELOG.md"
-          # The fragments this release consumed: deleted by the release commit itself. Each is
-          # removed from main only when main's copy is the exact blob that was released.
+          # The release commit: the commit that first added this version's CHANGELOG section. The
+          # tag can sit on a later fix-forward commit (v0.9.0-rc.1 did), whose own diff holds no
+          # consumed fragments, so walk back first parents while the parent already has the section.
+          release="$SHA"
+          heading="^## ${VERSION//./\\.} - "
+          for _ in $(seq 1 500); do
+            parent=$(git rev-parse -q --verify "$release^1^{commit}") || break
+            git show "$parent:CHANGELOG.md" 2>/dev/null | grep -q -- "$heading" || break
+            release="$parent"
+          done
+          echo "Release commit for v$VERSION: \`$release\`." >> "$GITHUB_STEP_SUMMARY"
+          # The fragments this release consumed: deleted by that release commit. Each is removed
+          # from main only when main's copy is the exact blob that was released.
           kept=()
+          deleted=0
+          consumed=0
           while IFS= read -r file; do
             [ -n "$file" ] || continue
+            consumed=$((consumed + 1))
             [ -f "$file" ] || continue
-            if [ "$(git rev-parse "$SHA^1:$file")" = "$(git hash-object -- "$file")" ]; then
+            if [ "$(git rev-parse "$release^1:$file")" = "$(git hash-object -- "$file")" ]; then
               git rm -q -- "$file"
+              deleted=$((deleted + 1))
             else
               kept+=("$file")
             fi
-          done < <(git diff --diff-filter=D --name-only "$SHA^1" "$SHA" -- changelog.d/)
+          done < <(git diff --diff-filter=D --name-only "$release^1" "$release" -- changelog.d/)
           for file in "${kept[@]}"; do
             echo "::warning::kept $file on $DEFAULT_BRANCH: it differs from the copy v$VERSION released"
           done
@@ -172,7 +187,14 @@ jobs:
             --json url,headRefOid --jq '.[0] | "\(.url // "") \(.headRefOid // "")"')
           read -r url pr_head <<<"$found" || true
           if [ -z "${url:-}" ]; then
-            body="v$VERSION was released from its release line at \`$SHA\`. This adds its CHANGELOG section to $DEFAULT_BRANCH and deletes the changelog.d/ fragments it released (only where $DEFAULT_BRANCH's copy is identical), so the next minor does not repeat them. For a new minor it also raises the package.json version to v$VERSION when $DEFAULT_BRANCH is behind. It changes nothing else."
+            if [ "$deleted" -gt 0 ]; then
+              fragments="deletes the $deleted changelog.d/ fragments it released (only where $DEFAULT_BRANCH's copy is identical), so the next minor does not repeat them"
+            elif [ "$consumed" -eq 0 ]; then
+              fragments="deletes no changelog.d/ fragments: the release consumed none (a candidate keeps its fragments for the final)"
+            else
+              fragments="deletes no changelog.d/ fragments: of the $consumed it released, $DEFAULT_BRANCH no longer holds or holds a different copy of each"
+            fi
+            body="v$VERSION was released from its release line at \`$SHA\` (release commit \`$release\`). This adds its CHANGELOG section to $DEFAULT_BRANCH and $fragments. For a new minor it also raises the package.json version to v$VERSION when $DEFAULT_BRANCH is behind. It changes nothing else."
             if [ ${#kept[@]} -gt 0 ]; then body+=$'\n\n'"Kept because they differ from the released copy: ${kept[*]}"; fi
             url=$(gh pr create --repo "$REPO" --base "$DEFAULT_BRANCH" --head "$branch" --label no-changelog \
               --title "changelog: record v$VERSION" --body "$body")
