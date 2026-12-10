@@ -162,17 +162,22 @@ async function fixture(options: { answer?: Answer; head?: string; source?: Parti
     },
   });
   const source: AddressFeedbackSource = {
-    triggerBinding: async (principalId) => (principalId === PRINCIPAL ? binding : undefined),
+    triggerBinding: async (actor) =>
+      actor.principalId === PRINCIPAL && actor.credentialId === "cred-trigger" ? binding : undefined,
     batch: async (bindingId, batchId) =>
       bindingId === binding.bindingId && batchId === batch.batchId ? { batch, items } : undefined,
     ...options.source,
   };
   bindAddressFeedback(orchestrator.executors, source);
-  const start = async (vars: Record<string, unknown> = launch, principalId: string | null = PRINCIPAL) => {
+  const start = async (
+    vars: Record<string, unknown> = launch,
+    principalId: string | null = PRINCIPAL,
+    credentialId = "cred-trigger",
+  ) => {
     const runId = await orchestrator.startRun({
       workflowId: ADDRESS_FEEDBACK_WORKFLOW,
       vars,
-      ...(principalId ? { actor: { principalId, credentialId: "cred-trigger" } } : {}),
+      ...(principalId ? { actor: { principalId, credentialId } } : {}),
     });
     return { runId, state: await orchestrator.run(runId) };
   };
@@ -223,8 +228,14 @@ describe("the address-feedback workflow's trusted nodes", () => {
 
   it("refuses a run nobody, or anybody but a trigger principal, admitted, before the agent is asked", async () => {
     const f = await fixture();
-    for (const principal of [null, "owner", "feedback-trigger:fb_2"]) {
-      const { runId, state } = await f.start(launch, principal);
+    for (const [principal, credential] of [
+      [null, undefined],
+      ["owner", undefined],
+      ["feedback-trigger:fb_2", undefined],
+      // The binding's principal id under a credential that is not its own.
+      [PRINCIPAL, "cred-other"],
+    ] as const) {
+      const { runId, state } = await f.start(launch, principal, credential);
       expect(state.run.status).toBe("failed");
       expect(await failure(f, runId, "load")).toMatchObject({ code: "NOT_SUPPORTED" });
     }
@@ -242,8 +253,8 @@ describe("the address-feedback workflow's trusted nodes", () => {
       { source: { batch: async () => ({ batch: { ...batch, bindingId: "fb_2" }, items }) } },
       {
         source: {
-          triggerBinding: async (principal) =>
-            principal === PRINCIPAL ? { ...binding, workflowId: "other" } : undefined,
+          triggerBinding: async (actor) =>
+            actor.principalId === PRINCIPAL ? { ...binding, workflowId: "other" } : undefined,
         },
       },
     ];
