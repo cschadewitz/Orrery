@@ -1,6 +1,5 @@
 // The mailbox journal's reducer (#375, pull request A1): every rule, every refusal typed, and a
 // seeded property test over random event sequences.
-import { isDeepStrictEqual } from "node:util";
 import { describe, expect, it } from "vitest";
 import {
   EMPTY_PEER_SCOPE_STATE,
@@ -11,6 +10,7 @@ import {
   claimablePeerDeliveries,
   duePeerSweep,
   foldPeerEvents,
+  heldPeerIdempotencyKey,
   isPeerErrorCode,
   keyedId,
   nextPeerSweepAt,
@@ -86,12 +86,18 @@ class Journal {
   state: PeerScopeState = EMPTY_PEER_SCOPE_STATE;
   events: PeerEvent[] = [];
   constructor(readonly limits: PeerLimits = resolvePeerLimits()) {}
-  try(draft: PeerEventDraft): PeerScopeState {
+  /** The event as its writer proposes it: the next seq, and an admission records the retention in force. */
+  event(draft: PeerEventDraft): PeerEvent {
     const event = { ...draft, seq: this.state.nextSeq };
-    return applyPeerEvent(this.state, event, { limits: this.limits });
+    return event.type === "message.admitted" && event.idempotencyRetentionMs === undefined
+      ? { ...event, idempotencyRetentionMs: this.limits.idempotencyRetentionMs }
+      : event;
+  }
+  try(draft: PeerEventDraft): PeerScopeState {
+    return applyPeerEvent(this.state, this.event(draft), { limits: this.limits });
   }
   add(draft: PeerEventDraft): this {
-    const event = { ...draft, seq: this.state.nextSeq };
+    const event = this.event(draft);
     this.state = applyPeerEvent(this.state, event, { limits: this.limits });
     this.events.push(event);
     return this;
@@ -245,7 +251,7 @@ describe("peer reducer: participants", () => {
     expect(j.delivery(1, B).claim).toBeUndefined();
     // The old generation can no longer claim, confirm or acknowledge.
     expect(j.refused(receive(B, [1], 1))).toBe("PEER_STALE");
-    expect(j.refused({ ...claim(B, [1], 2), via: "checkpoint" })).toBe("PEER_STALE");
+    expect(j.refused({ ...claim(B, [1], 2, 3_000), via: "checkpoint" })).toBe("PEER_STALE");
     j.add({ ...claim(B, [1], 2, 3_000, 2), via: "checkpoint" });
     expect(j.refused(receive(B, [1], 2, 3_500, 1))).toBe("PEER_STALE");
     j.add(receive(B, [1], 2, 3_500, 2));
@@ -265,7 +271,7 @@ describe("peer reducer: participants", () => {
       "PEER_CLOSED",
     );
     // A replayed registration cannot resurrect it.
-    expect(j.refused(register(B))).toBe("PEER_CLOSED");
+    expect(j.refused({ ...register(B), at: iso(5_001) })).toBe("PEER_CLOSED");
     expect(
       j.refused({
         type: "participant.generation",
@@ -710,7 +716,8 @@ describe("peer reducer: random event sequences", () => {
       for (let step = 1; step <= 250; step++) {
         const draft = propose(random, j.state, step);
         const before = j.state;
-        const snapshot = structuredClone(before);
+        // JSON, not structuredClone: the key maps have no prototype, and a refusal must change no byte.
+        const snapshot = JSON.stringify(before);
         let next: PeerScopeState;
         try {
           next = j.try(draft);
@@ -718,10 +725,10 @@ describe("peer reducer: random event sequences", () => {
           if (!(error instanceof OrreryError) || !isPeerErrorCode(error.code))
             throw new Error(`seed ${seed} step ${step}: untyped refusal`, { cause: error });
           refusals.set(error.code, (refusals.get(error.code) ?? 0) + 1);
-          expect(isDeepStrictEqual(before, snapshot)).toBe(true);
+          expect(JSON.stringify(before) === snapshot).toBe(true);
           continue;
         }
-        expect(isDeepStrictEqual(before, snapshot)).toBe(true);
+        expect(JSON.stringify(before) === snapshot).toBe(true);
         // Every delivery moved along an allowed edge; a closed participant stayed closed.
         for (const [id, record] of Object.entries(next.messages))
           for (const [recipient, delivery] of Object.entries(record.deliveries)) {
@@ -745,5 +752,172 @@ describe("peer reducer: random event sequences", () => {
 
   it("the defaults are the reducer's retention", () => {
     expect(PEER_LIMIT_DEFAULTS.idempotencyRetentionMs).toBe(24 * 60 * 60_000);
+  });
+});
+
+describe("peer reducer: idempotency keys are journal data", () => {
+  const DAY = 24 * 60 * 60_000;
+  const week = resolvePeerLimits({ idempotencyRetentionMs: 7 * DAY });
+
+  it("replays a non-default retention exactly as the writer held it, whole, split or after a reopen", () => {
+    const j = team(week);
+    send(j, 1, A, [B], 1_000, { idempotencyKey: "k" });
+    j.add(claim(B, [1], 1)).add(receive(B, [1], 1, 3_000));
+    // Day 2: the same sender sends under another key. The writer still holds "k" (7 days).
+    send(j, 2, A, [B], 2 * DAY, { idempotencyKey: "other" });
+    expect(heldPeerIdempotencyKey(j.state, A, "k", T0 + 2 * DAY)).toMatchObject({ messageId: msgId(1) });
+    expect(replayPeerEvents(j.events)).toEqual(j.state);
+    expect(foldPeerEvents(applyPeerEvent, j.events)).toEqual(j.state);
+    for (let cut = 1; cut < j.events.length; cut++)
+      expect(replayPeerEvents(j.events.slice(cut), replayPeerEvents(j.events.slice(0, cut)))).toEqual(j.state);
+    // Reopened under today's configuration (the default 24 hours): the key still conflicts.
+    const reopened = new Journal(resolvePeerLimits());
+    reopened.state = replayPeerEvents(j.events);
+    expect(reopened.refused(admit(3, A, [B], 2 * DAY + 1_000, { idempotencyKey: "k" }, [2]))).toBe(
+      "PEER_IDEMPOTENCY_CONFLICT",
+    );
+    // After the recorded week it is free again.
+    send(reopened, 3, A, [B], 3_000 + 7 * DAY, { idempotencyKey: "k" });
+    expect(heldPeerIdempotencyKey(reopened.state, A, "k", T0 + 7 * DAY + 3_000)).toMatchObject({
+      messageId: msgId(3),
+    });
+  });
+
+  it("refuses a writer's admission that does not record the retention in force", () => {
+    const j = team(week);
+    const event = { ...admit(1, A, [B]), seq: j.state.nextSeq };
+    expect(() => applyPeerEvent(j.state, event, { limits: week })).toThrow(/retention in force/);
+    expect(() =>
+      applyPeerEvent(j.state, { ...event, idempotencyRetentionMs: 7 * DAY } as PeerEvent, { limits: week }),
+    ).not.toThrow();
+  });
+
+  it.each(["__proto__", "constructor", "toString", "hasOwnProperty", "messageId", "contentHash"])(
+    "treats the key %j as data, on write, on replay and after a JSON round trip",
+    (key) => {
+      const j = team();
+      send(j, 1, A, [B], 1_000, { idempotencyKey: key });
+      const conflict = (journal: Journal, content: string, n = 2, seq = 1, at = 1_100) => {
+        try {
+          journal.try(admit(n, A, [B], at, { idempotencyKey: key, contentHash: content }, [seq]));
+        } catch (error) {
+          return { code: (error as OrreryError).code, ...(error as OrreryError).details };
+        }
+        return undefined;
+      };
+      const same = envelope(1, A, [B], 1_000).contentHash;
+      expect(conflict(j, same)).toMatchObject({ code: "PEER_IDEMPOTENCY_CONFLICT", sameContent: true });
+      expect(conflict(j, "f".repeat(64))).toMatchObject({ code: "PEER_IDEMPOTENCY_CONFLICT", sameContent: false });
+      // A normal key is unaffected by the odd one.
+      send(j, 2, A, [B], 1_200, { idempotencyKey: "normal" });
+      const replayed = new Journal();
+      replayed.state = replayPeerEvents(j.events);
+      expect(replayed.state).toEqual(j.state);
+      expect(conflict(replayed, "f".repeat(64), 3, 2, 1_300)).toMatchObject({ sameContent: false });
+      const roundTrip = new Journal();
+      roundTrip.state = JSON.parse(JSON.stringify(j.state)) as PeerScopeState;
+      expect(heldPeerIdempotencyKey(roundTrip.state, A, key, T0 + 1_300)).toMatchObject({ messageId: msgId(1) });
+      expect(conflict(roundTrip, "f".repeat(64), 3, 2, 1_300)).toMatchObject({ sameContent: false });
+      expect(heldPeerIdempotencyKey(j.state, A, "valueOf", T0)).toBeUndefined();
+    },
+  );
+
+  it("answers a same-content retry as the admitted message, before any limit the original fills", () => {
+    const j = team(resolvePeerLimits({ mailboxDepth: 1, sendsPerMinute: 1, maxMessagesPerScope: 1 }));
+    send(j, 1, A, [B], 1_000, { idempotencyKey: "k" });
+    try {
+      j.try(admit(2, A, [B], 1_100, { idempotencyKey: "k", contentHash: envelope(1, A, [B], 0).contentHash }, [1]));
+      expect.unreachable("the retry was admitted");
+    } catch (error) {
+      expect((error as OrreryError).code).toBe("PEER_IDEMPOTENCY_CONFLICT");
+      expect((error as OrreryError).details).toMatchObject({ messageId: msgId(1), sameContent: true });
+    }
+  });
+});
+
+describe("peer reducer: time and leases", () => {
+  it("refuses event time that goes backwards", () => {
+    const j = team();
+    send(j, 1, A, [B], 5_000);
+    expect(j.refused(admit(2, A, [B], 4_999, {}, [1]))).toBe("PEER_INVALID");
+    send(j, 2, A, [B], 5_000);
+  });
+
+  it("admits under limits only a message created by its admission and not yet expired", () => {
+    const j = team();
+    expect(j.refused(admit(1, A, [B], 1_000, { createdAt: iso(1_001), expiresAt: iso(60_000) }))).toBe("PEER_INVALID");
+    expect(j.refused(admit(1, A, [B], 1_000, { createdAt: iso(0), expiresAt: iso(1_000) }))).toBe("PEER_INVALID");
+    send(j, 1, A, [B], 1_000, { createdAt: iso(500), expiresAt: iso(30_000) });
+    expect(j.state.messages[msgId(1)]!.admittedAt).toBe(iso(1_000));
+  });
+
+  it("bounds a claim's lease by claimTtlMs under limits, and a lapse's backoff by its own time", () => {
+    const j = team(resolvePeerLimits({ claimTtlMs: 60_000 }));
+    send(j, 1, A, [B]);
+    expect(j.refused({ ...claim(B, [1], 1), deadline: iso(2_000 + 60_001) })).toBe("PEER_LIMIT");
+    j.add({ ...claim(B, [1], 1), deadline: iso(2_000 + 60_000) });
+    expect(
+      j.refused({
+        type: "message.claim-lapsed",
+        at: iso(3_000),
+        recipient: B,
+        claimId: claimId(1),
+        notBefore: iso(2_999),
+        mayHaveReached: false,
+      }),
+    ).toBe("PEER_INVALID");
+  });
+
+  it("refuses a send from a checkpoint participant, which has no tools", () => {
+    const j = team().add(register(pid("CP"), { deliveryMode: "checkpoint" }));
+    expect(j.refused(admit(1, pid("CP"), [B]))).toBe("PEER_FORBIDDEN");
+  });
+
+  it("keeps a delivery with spent attempts out of the claimable queue and owes it a message.failed", () => {
+    const j = team(resolvePeerLimits({ maxDeliveryAttempts: 1 }));
+    send(j, 1, A, [B]);
+    send(j, 2, A, [B], 1_100);
+    j.add(claim(B, [1], 1)).add({
+      type: "message.claim-lapsed",
+      at: iso(3_000),
+      recipient: B,
+      claimId: claimId(1),
+      notBefore: iso(3_000),
+      mayHaveReached: false,
+    });
+    const options = { maxDeliveryAttempts: 1 };
+    const queue = claimablePeerDeliveries(j.state, B, T0 + 4_000, options).map((q) => q.message.envelope.messageId);
+    expect(queue).toEqual([msgId(2)]);
+    expect(duePeerSweep(j.state, T0 + 4_000, options).failed).toEqual([{ messageId: msgId(1), recipient: B }]);
+    expect(duePeerSweep(j.state, T0 + 4_000).failed).toEqual([]);
+  });
+});
+
+describe("peer reducer: replay cost", () => {
+  /** A journal of `n` messages, each admitted, claimed and received, written without applying it. */
+  function journal(n: number): PeerEvent[] {
+    const drafts: PeerEventDraft[] = [opened(), register(A), register(B), register(C)];
+    for (let i = 0; i < n; i++) {
+      const at = 1_000 + i * 10;
+      drafts.push(admit(i, A, [B], at, {}, [i]), claim(B, [i], i, at + 1), receive(B, [i], i, at + 2));
+    }
+    return drafts.map((draft, seq) => ({ ...draft, seq }));
+  }
+  const best = (events: PeerEvent[]) => {
+    let fastest = Number.POSITIVE_INFINITY;
+    for (let run = 0; run < 3; run++) {
+      const start = performance.now();
+      replayPeerEvents(events);
+      fastest = Math.min(fastest, performance.now() - start);
+    }
+    return fastest;
+  };
+
+  it("grows in proportion to the journal, not its square", () => {
+    const small = journal(1_000);
+    const large = journal(4_000);
+    best(small);
+    // Four times the events: a linear replay takes about four times as long, a quadratic one sixteen.
+    expect(best(large) / Math.max(best(small), 1)).toBeLessThan(9);
   });
 });

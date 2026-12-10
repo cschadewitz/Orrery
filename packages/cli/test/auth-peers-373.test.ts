@@ -35,6 +35,11 @@ describe("auth issue --peers", () => {
     vi.stubEnv("ORRERY_INCUBATING", "");
     await expect(issue("bot", { peers: true })).rejects.toMatchObject({ code: "CONFIG_INVALID" });
     expect(stored("bot")).toBeUndefined();
+    // The generic spelling is refused the same way.
+    await expect(issue("bot", { permission: ["runs.read", "peers.use"] })).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+    });
+    expect(stored("bot")).toBeUndefined();
   });
 
   it("adds peers.use to the preset's grants, kept in peerPermissions; without it a client holds none", async () => {

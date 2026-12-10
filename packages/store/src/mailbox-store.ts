@@ -28,6 +28,7 @@ import {
   EMPTY_PEER_SCOPE_STATE,
   OrreryError,
   PeerEventSchema,
+  PeerScopeIdSchema,
   replayPeerEvents,
   systemClock,
   type Clock,
@@ -50,8 +51,10 @@ export interface MailboxAppendOptions {
   /** Apply the reducer's admission rules with these limits (the writer's, at this moment). */
   readonly limits?: PeerLimits;
   /**
-   * Called under the journal's lock with the event built and nothing written: the last point a
-   * write can be refused. The place to check that this process still holds the run's lease.
+   * The place to check that this process still holds the run's lease. Called before the journal
+   * is touched at all (so a writer that already lost its lease changes no byte, not even another
+   * writer's unterminated last line), and again under the journal's lock with the event built and
+   * nothing written: the last point a write can be refused.
    */
   readonly guard?: () => void;
 }
@@ -60,9 +63,9 @@ export interface MailboxAppendOptions {
 export type MailboxDecision = PeerEventDraft | undefined;
 
 export interface MailboxAppendResult {
-  /** The event written, or `undefined` when `decide` wrote nothing. */
+  /** The event written, or `undefined` when `decide` wrote nothing. Deeply frozen. */
   readonly event?: PeerEvent;
-  /** The journal's state after the write (or as it stood, when nothing was written). */
+  /** The journal's state after the write (or as it stood, when nothing was written). Deeply frozen. */
   readonly state: PeerScopeState;
 }
 
@@ -73,16 +76,23 @@ export interface MailboxJournal {
    * Fold the journal, call `decide` with its state at the `seq` the write will take, check the
    * event it returns with the reducer and append it durably. `decide` may run more than once when
    * another writer appends first; it must not have side effects. A refused event throws its peer
-   * code and writes nothing.
+   * code and writes nothing. `scopeId` must be a scope id (`PEER_INVALID` otherwise), and a
+   * journal's `scope.opened` must name the scope it is stored under.
    */
   append(
     scopeId: string,
     decide: (state: PeerScopeState) => MailboxDecision,
     options?: MailboxAppendOptions,
   ): Promise<MailboxAppendResult>;
-  /** Every event of the scope, in `seq` order; `[]` for a scope never written. */
+  /**
+   * Every event of the scope, in `seq` order; `[]` for a scope never written. Served only from a
+   * journal that replays: one that does not fails the read, as `state` does.
+   */
   read(scopeId: string): Promise<PeerEvent[]>;
-  /** The scope's journal folded (structural rules only). The empty state for a scope never written. */
+  /**
+   * The scope's journal folded (structural rules only). The empty state for a scope never written.
+   * Deeply frozen: a caller cannot change what a later decision sees.
+   */
   state(scopeId: string): Promise<PeerScopeState>;
   /** The scope ids with a journal in this store. */
   list(): Promise<string[]>;
@@ -95,9 +105,37 @@ export function mailboxInboxId(scopeId: string): string {
 
 const PEER_SCOPE_INBOX = /^psc_[0-9a-hjkmnp-tv-z]{26}$/;
 
+/** How many scopes' folded states one handle keeps; the least recently used go first. */
+const CACHED_SCOPES = 256;
+
 interface Cached {
   readonly count: number;
+  /** The inbox digest of item `count - 1`: the cache is used only while the log still begins with it. */
+  readonly lastDigest: string | undefined;
   readonly state: PeerScopeState;
+  readonly events: readonly PeerEvent[];
+}
+
+/** The scope id as given, if it is one; `PEER_INVALID` otherwise. Scope ids have one spelling. */
+function checkedScopeId(scopeId: string): string {
+  if (!PeerScopeIdSchema.safeParse(scopeId).success)
+    throw new OrreryError("PEER_INVALID", `mailbox: "${scopeId}" is not a peer scope id`, { scopeId });
+  return scopeId;
+}
+
+/** Objects `deepFreeze` has frozen with everything under them. */
+const deeplyFrozen = new WeakSet<object>();
+
+/**
+ * Freeze `value` and everything reachable from it. The reducer is copy-on-write, so a state shares
+ * most of its objects with the one before it; those are already in `deeplyFrozen` and are skipped,
+ * and only what the last fold made is walked.
+ */
+function deepFreeze<T>(value: T): T {
+  if (typeof value !== "object" || value === null || deeplyFrozen.has(value)) return value;
+  deeplyFrozen.add(value);
+  for (const key of Reflect.ownKeys(value)) deepFreeze((value as Record<PropertyKey, unknown>)[key]);
+  return Object.freeze(value);
 }
 
 /** The reducer over a `DurableInbox`; the backends differ only in the inbox they wrap. */
@@ -117,6 +155,7 @@ export class InboxMailboxJournal implements MailboxJournal {
     decide: (state: PeerScopeState) => MailboxDecision,
     options: MailboxAppendOptions = {},
   ): Promise<MailboxAppendResult> {
+    checkedScopeId(scopeId);
     const previous = this.queues.get(scopeId) ?? Promise.resolve();
     const run = previous.then(
       () => this.appendNow(scopeId, decide, options),
@@ -140,11 +179,25 @@ export class InboxMailboxJournal implements MailboxJournal {
   ): Promise<MailboxAppendResult> {
     const inboxId = mailboxInboxId(scopeId);
     for (let attempt = 0; attempt < APPEND_ATTEMPTS; attempt++) {
-      const [state, inboxSeq] = await this.fold(scopeId);
+      const { state, inboxSeq, events } = await this.fold(scopeId);
       const draft = decide(state);
       if (!draft) return { state };
-      const event = PeerEventSchema.parse({ ...draft, seq: state.nextSeq });
-      const next = applyPeerEvent(state, event, options.limits ? { limits: options.limits } : {});
+      const parsed = PeerEventSchema.safeParse({ ...draft, seq: state.nextSeq });
+      if (!parsed.success)
+        throw new OrreryError("PEER_INVALID", `mailbox ${scopeId}: the proposed event is malformed`, {
+          scopeId,
+          issues: parsed.error.issues.map((issue) => ({ path: issue.path.map(String), message: issue.message })),
+        });
+      const event = parsed.data;
+      if (event.type === "scope.opened" && event.scope.scopeId !== scopeId)
+        throw new OrreryError("PEER_INVALID", `mailbox ${scopeId}: the journal cannot open another scope`, {
+          scopeId,
+          opened: event.scope.scopeId,
+        });
+      const next = deepFreeze(applyPeerEvent(state, event, options.limits ? { limits: options.limits } : {}));
+      // Refuse before touching the journal: an append can settle another writer's unterminated last
+      // line, and a writer that has lost its lease must not do even that.
+      options.guard?.();
       try {
         const { item, fresh } = await this.inbox.append(
           inboxId,
@@ -152,13 +205,20 @@ export class InboxMailboxJournal implements MailboxJournal {
           { expectedSeq: inboxSeq, ...(options.guard ? { guard: options.guard } : {}) },
         );
         if (!fresh || item.streamSeq !== event.seq) continue; // another writer's event: decide again
-        this.cache.set(scopeId, { count: event.seq + 1, state: next });
+        this.remember(scopeId, {
+          count: event.seq + 1,
+          lastDigest: item.digest,
+          state: next,
+          events: [...events, event],
+        });
         return { event, state: next };
       } catch (error) {
         if (moved(error)) continue;
+        // Not a configured limit: the record bound counts the event as JSON, so escaping can make a
+        // body within `maxBodyBytes` too large for one record. Said as itself, never as a limit.
         if (error instanceof OrreryError && error.code === "INBOX_INVALID" && reasonOf(error) === "too-large")
           throw new OrreryError("PEER_LIMIT", `mailbox ${scopeId}: the event is larger than one journal record`, {
-            limit: "maxBodyBytes",
+            reason: "record-too-large",
             scopeId,
           });
         throw error;
@@ -171,11 +231,11 @@ export class InboxMailboxJournal implements MailboxJournal {
   }
 
   async read(scopeId: string): Promise<PeerEvent[]> {
-    return (await this.items(scopeId)).map((item) => item.body);
+    return [...(await this.fold(checkedScopeId(scopeId))).events];
   }
 
   async state(scopeId: string): Promise<PeerScopeState> {
-    return (await this.fold(scopeId))[0];
+    return (await this.fold(checkedScopeId(scopeId))).state;
   }
 
   async list(): Promise<string[]> {
@@ -184,29 +244,54 @@ export class InboxMailboxJournal implements MailboxJournal {
       .map((id) => `psc_${id.slice(4).toUpperCase()}`);
   }
 
-  private async items(scopeId: string): Promise<InboxItem<PeerEvent>[]> {
-    return this.inbox.items(mailboxInboxId(scopeId));
+  private remember(scopeId: string, cached: Cached): void {
+    this.cache.delete(scopeId);
+    this.cache.set(scopeId, cached);
+    if (this.cache.size > CACHED_SCOPES) this.cache.delete(this.cache.keys().next().value!);
   }
 
-  /** The folded state and the inbox's next `seq`, from one read, folding only what the cache lacks. */
-  private async fold(scopeId: string): Promise<[PeerScopeState, number]> {
+  /**
+   * The folded state, its events and the inbox's next `seq`, from one read, folding only what the
+   * cache lacks. Fails closed (`PEER_INVALID`) on a record that is not a journal item in place, and
+   * on a journal opened for another scope.
+   */
+  private async fold(
+    scopeId: string,
+  ): Promise<{ state: PeerScopeState; inboxSeq: number; events: readonly PeerEvent[] }> {
     const inboxId = mailboxInboxId(scopeId);
     const records = await this.inbox.read(inboxId);
-    const items = records.filter((record): record is InboxItem<PeerEvent> => record.type === "inbox.item");
-    for (const [i, item] of items.entries())
-      if (item.streamSeq !== i || item.body.seq !== i || item.key !== `seq:${i}`)
-        throw new OrreryError("PEER_INVALID", `mailbox ${scopeId}: item ${item.seq} is out of sequence`, {
+    const items: InboxItem<PeerEvent>[] = [];
+    for (const [i, record] of records.entries()) {
+      if (
+        record.type !== "inbox.item" ||
+        record.seq !== i ||
+        record.streamSeq !== i ||
+        record.body.seq !== i ||
+        record.key !== `seq:${i}`
+      )
+        throw new OrreryError("PEER_INVALID", `mailbox ${scopeId}: record ${i} is not the journal's event ${i}`, {
           scopeId,
-          seq: item.seq,
+          seq: i,
         });
+      items.push(record);
+    }
+    const first = items[0]?.body;
+    if (first?.type === "scope.opened" && first.scope.scopeId !== scopeId)
+      throw new OrreryError("PEER_INVALID", `mailbox ${scopeId}: the journal stored here opened another scope`, {
+        scopeId,
+        opened: first.scope.scopeId,
+      });
     const cached = this.cache.get(scopeId);
-    const base = cached && cached.count <= items.length ? cached : { count: 0, state: EMPTY_PEER_SCOPE_STATE };
-    const state = replayPeerEvents(
-      items.slice(base.count).map((item) => item.body),
-      base.state,
-    );
-    this.cache.set(scopeId, { count: items.length, state });
-    return [state, records.length];
+    const usable =
+      cached !== undefined &&
+      cached.count <= items.length &&
+      (cached.count === 0 || items[cached.count - 1]!.digest === cached.lastDigest);
+    const base = usable ? cached : { count: 0, state: EMPTY_PEER_SCOPE_STATE, events: [] as readonly PeerEvent[] };
+    const added = items.slice(base.count).map((item) => item.body);
+    const state = deepFreeze(replayPeerEvents(added, base.state));
+    const events = deepFreeze([...base.events, ...added]);
+    this.remember(scopeId, { count: items.length, lastDigest: items.at(-1)?.digest, state, events });
+    return { state, inboxSeq: records.length, events };
   }
 }
 
