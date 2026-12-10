@@ -87,10 +87,16 @@ describe("registration", () => {
     expect(NOTIFICATION_METHODS as readonly string[]).toContain(PEERS_CHANGED);
     expect(EVENT_TYPES_SINCE["agent.peer.delivered"]).toEqual({ major: 2, minor: 100 });
     expect(eventTypeReadable("agent.peer.delivered", { major: 2, minor: 99 })).toBe(false);
-    expect(parseNotification({ method: PEERS_CHANGED, params: { subscriptionId: "s", runId: "r", seq: 3 } })).toEqual({
+    expect(
+      parseNotification({ method: PEERS_CHANGED, params: { subscriptionId: "s", runId: "r", mailboxSeq: 3 } }),
+    ).toEqual({
       method: PEERS_CHANGED,
-      params: { subscriptionId: "s", runId: "r", seq: 3 },
+      params: { subscriptionId: "s", runId: "r", mailboxSeq: 3 },
     });
+    // The mailbox's sequence is never a run's `seq`, which a resuming client takes as its cursor.
+    expect(parseNotification({ method: PEERS_CHANGED, params: { subscriptionId: "s", runId: "r", seq: 3 } })).toBe(
+      undefined,
+    );
     expect([...PEER_READ_METHODS, ...PEER_CONTROL_METHODS].every((method) => method.startsWith("peers."))).toBe(true);
   });
 });
