@@ -108,6 +108,23 @@ describe("feedback git publisher", () => {
     expect(await outbox.list("github-42")).toEqual([]);
   });
 
+  it("refuses an intent whose values could read as git options, running no git", async () => {
+    const spy = spyGit();
+    const { f, outbox, publisher, target } = await setUp(spy.git);
+    for (const bad of [
+      { ...f.intent, ref: "--upload-pack=touch /tmp/x" },
+      { ...f.intent, candidate: "--exec=x" },
+      { ...f.intent, expectedHead: "HEAD" },
+      { ...f.intent, ref: "refs/tags/v1" },
+    ])
+      await expect(publisher.publish(bad, target)).rejects.toMatchObject({ code: "INBOX_INVALID" });
+    await expect(publisher.publish(f.intent, { ...target, remoteUrl: "--upload-pack=x" })).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+    });
+    expect(spy.calls).toEqual([]);
+    expect(await outbox.list("github-42")).toEqual([]);
+  });
+
   it("never overwrites a branch that moved: the lease refuses and the effect fails head-moved", async () => {
     const spy = spyGit({
       before: async (sub) => {
