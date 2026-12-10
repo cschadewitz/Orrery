@@ -12,6 +12,12 @@
  * once, unless its answer was `waiting`; an action goes proposed, decided, executed (approved only);
  * and nothing follows `thread.closed`, which withdraws the actions still waiting.
  *
+ * An action is the exact call that asked for it: its tool and its argument digest match the
+ * recorded call. Its two deadlines are checked against event time, so no expiry event has to win a
+ * race: an approval at or after `expiresAt` is refused, and so is an execution started at or after
+ * the approval's `executeBy`. The daemon may expire a proposed action only from `expiresAt`, and an
+ * approved one it never executed only from `executeBy`.
+ *
  * A purged journal (coordinator/purge.ts) replays to the closed thread with its content gone.
  */
 import { OrreryError } from "../errors.js";
@@ -140,6 +146,13 @@ function apply(state: Draft, event: CoordinatorEvent): void {
   };
   const action = (actionId: string): CoordinatorAction =>
     thread.actions[actionId] ?? refuse(`no action ${actionId}`, { actionId });
+  /** A journal time as epoch milliseconds; refuses one that does not parse. */
+  const time = (value: string, what: string): number => {
+    const ms = Date.parse(value);
+    if (Number.isNaN(ms)) refuse(`${what} is not a time: ${value}`);
+    return ms;
+  };
+  const now = (): number => time(at, "the event time");
 
   switch (event.type) {
     case "thread.renamed":
@@ -216,6 +229,9 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       const { actionId, callId, tool, effect, argsDigest, daemon, expiresAt } = event.payload;
       const call = thread.toolCalls[callId] ?? refuse(`no call ${callId}`, { callId });
       if (call.tool !== tool) refuse(`call ${callId} was to ${call.tool}, not ${tool}`, { callId });
+      if (call.argsDigest !== argsDigest)
+        refuse(`call ${callId} was made with other arguments than the action names`, { callId });
+      if (time(expiresAt, "expiresAt") <= now()) refuse("an action expires after it is proposed", { actionId });
       if (call.result && call.result.outcome !== "waiting") refuse(`call ${callId} was already answered`, { callId });
       if (thread.actions[actionId]) refuse(`action ${actionId} already exists`, { actionId });
       if (Object.values(thread.actions).some((a) => a.callId === callId))
@@ -234,16 +250,35 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       break;
     }
     case "action.decided": {
-      const { actionId, decision, mandateId, note } = event.payload;
+      const { actionId, decision, mandateId, note, executeBy } = event.payload;
       const current = action(actionId);
-      if (current.status !== "proposed") refuse(`action ${actionId} is ${current.status}`, { actionId });
       if (decision === "expired") {
         by("daemon");
-        if (mandateId !== undefined || note !== undefined) refuse("an expiry names no mandate and no note");
-      } else if (mandateId !== undefined) {
-        by("daemon");
-        if (decision !== "approved") refuse("a mandate only approves");
-      } else if (origin.kind !== "person") refuse("a person decides an action, or a mandate approves it");
+        if (mandateId !== undefined || note !== undefined || executeBy !== undefined)
+          refuse("an expiry names no mandate, no note and no deadline");
+      }
+      if (decision === "expired" && current.status === "approved") {
+        // The execution deadline: an approval nobody acted on lapses, never into a late execution.
+        if (now() < time(current.executeBy!, "executeBy"))
+          refuse(`action ${actionId} may run until ${current.executeBy}`, { actionId });
+        thread.actions[actionId] = { ...current, status: "expired", lapsedAt: at };
+        break;
+      }
+      if (current.status !== "proposed") refuse(`action ${actionId} is ${current.status}`, { actionId });
+      const deadline = time(current.expiresAt, "expiresAt");
+      if (decision === "expired") {
+        if (now() < deadline) refuse(`action ${actionId} is open until ${current.expiresAt}`, { actionId });
+      } else {
+        if (mandateId !== undefined) {
+          by("daemon");
+          if (decision !== "approved") refuse("a mandate only approves");
+        } else if (origin.kind !== "person") refuse("a person decides an action, or a mandate approves it");
+        if (decision === "approved") {
+          if (now() >= deadline) refuse(`action ${actionId} expired at ${current.expiresAt}`, { actionId });
+          const executeDeadline = executeBy ?? refuse("an approval sets an execution deadline (executeBy)");
+          if (time(executeDeadline, "executeBy") <= now()) refuse("an execution deadline falls after the approval");
+        } else if (executeBy !== undefined) refuse("only an approval sets an execution deadline");
+      }
       thread.actions[actionId] = {
         ...current,
         status: decision,
@@ -251,17 +286,24 @@ function apply(state: Draft, event: CoordinatorEvent): void {
         ...(origin.kind === "person" ? { decidedBy: origin.principal } : {}),
         ...(mandateId !== undefined ? { mandateId } : {}),
         ...(note !== undefined ? { note } : {}),
+        ...(executeBy !== undefined ? { executeBy } : {}),
       };
       break;
     }
     case "action.executed": {
       by("daemon");
-      const { actionId, outcome, receipt, code } = event.payload;
+      const { actionId, startedAt, outcome, receipt, code } = event.payload;
       const current = action(actionId);
       if (current.status !== "approved") refuse(`action ${actionId} is ${current.status}, not approved`, { actionId });
+      const began = time(startedAt, "startedAt");
+      if (began < time(current.decidedAt!, "decidedAt") || began > now())
+        refuse("a call starts after its approval and before its result", { actionId });
+      if (began >= time(current.executeBy!, "executeBy"))
+        refuse(`action ${actionId} had to start before ${current.executeBy}`, { actionId });
       thread.actions[actionId] = {
         ...current,
         status: "executed",
+        startedAt,
         executedAt: at,
         outcome,
         ...(receipt !== undefined ? { receipt } : {}),
