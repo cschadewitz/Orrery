@@ -19,22 +19,57 @@ is involved in any delivery decision.
 
 ## Turn it on for a workflow
 
-_Filled in by pull request A3 (#373)._ Illustrative until then: the configuration names the
-groups and the limits; a workflow node joins a group:
+Three things are needed, each refused (never ignored) while the `peer-collaboration` flag is off.
+
+**1. The configuration names the groups and the workspace's limits** (`orrery.config.yaml`):
 
 ```yaml
-# orrery.config.yaml
 collaboration:
-  groups: { build-team: { maxParticipants: 8 } }
-  limits: { ttlMs: 3600000, maxBodyBytes: 16384, mailboxDepth: 64 }
-# workflow
+  groups:
+    build-team: { maxParticipants: 8 } # open participants one scope may hold in this group
+    reviewers: {} # maxParticipants defaults to 8; at most 64
+  limits: { ttlMs: 3600000, maxBodyBytes: 16384, mailboxDepth: 64 } # any limit, within its ceiling
+```
+
+A workflow may use only the groups named here. Sharing a workspace, a parent run or an agent
+grants nothing. Every limit has a default and a ceiling (`packages/core/src/peers/limits.ts`).
+The section is read only with the flag on, like `memory:`.
+
+**2. An agent node joins one or more groups:**
+
+```yaml
 nodes:
   api:
     type: agent
-    collaboration: { group: build-team, can: [discover, send, receive], inboxTurns: 1, steer: false }
+    collaboration:
+      group: [build-team, reviewers] # one name, or a list of at most 8
+      can: [discover, send, receive]
+      inboxTurns: 1 # extra inbox turns per step visit; default 1, 0 turns them off
+      steer: false # accept steer messages into a running turn; default off
+      limits: { mailboxDepth: 16 } # lowers a workspace limit for this node; never raises one
 ```
 
-The run owner's credential needs the `peers.use` permission.
+The resolver checks every node at load, at draft validation, at launch preview and at launch, and
+names the field of each problem. It refuses:
+
+- any `collaboration` while the flag is off;
+- a code review or command step, which has no prompt turn;
+- a group the configuration does not name, and a group or action listed twice;
+- `inboxTurns` above the effective limit, or above 0 on a node that cannot `receive`;
+- `steer: true` without `receive`, or when the effective `steersPerStep` is 0.
+
+The effective limits are the defaults, then the workspace's, then the node's own `limits`.
+
+A launch records what it resolved in the run's provenance as `provenance.collaboration`: a digest
+of the resolution (groups, actions, inbox turns, steering, every effective limit and each group's
+participant bound) and each collaborating node's settled selection. A child run (a subworkflow)
+records its own.
+
+**3. The run owner's credential holds `peers.use`.** The owner preset includes it while the flag
+is on. For another credential, use `orrery auth issue <principal> --peers` or
+`--permission peers.use`. Every way of issuing it is refused while the flag is off. A stored grant
+counts only while the flag is on, and rotation copies it without making it live. See
+[daemon security](daemon-security.md#principals-permissions-and-scopes).
 
 ## Participants and groups
 

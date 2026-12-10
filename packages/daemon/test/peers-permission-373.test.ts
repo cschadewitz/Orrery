@@ -8,7 +8,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { CredentialStore, holds, ownerPresetPermissions, PEER_PERMISSIONS, PERMISSIONS } from "../src/auth/index.js";
+import {
+  CredentialError,
+  CredentialStore,
+  holds,
+  ownerPresetPermissions,
+  PEER_PERMISSIONS,
+  PERMISSIONS,
+} from "../src/auth/index.js";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -77,5 +84,76 @@ describe("peers.use", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  describe("the dark-launch rule holds on the resolved grant, not only on --peers", () => {
+    const holdsPeers = (credentials: CredentialStore, id: string) => {
+      const current = credentials.current(id);
+      return current.ok && holds(current.principal, "peers.use");
+    };
+
+    it("refuses a new peer grant on every issuance path while the flag is off, and issues nothing", async () => {
+      vi.stubEnv("ORRERY_INCUBATING", "");
+      const credentials = new CredentialStore();
+      await expect(
+        credentials.issue({
+          principal: "bot",
+          permissions: ["runs.read", "peers.use"],
+          scope: { workflows: "*", runs: "owned" },
+        }),
+      ).rejects.toBeInstanceOf(CredentialError);
+      await expect(
+        credentials.issue({ principal: "bot", permissions: ["peers.use"], scope: { workflows: "*", runs: "owned" } }),
+      ).rejects.toThrow(/peer-collaboration/);
+      expect(credentials.list()).toEqual([]);
+    });
+
+    it("keeps a stored grant dormant while the flag is off and live while it is on", async () => {
+      vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+      const credentials = new CredentialStore();
+      const { credential } = await credentials.issue({
+        principal: "bot",
+        permissions: ["runs.read", "peers.use"],
+        scope: { workflows: "*", runs: "owned" },
+      });
+      expect(holdsPeers(credentials, credential.id)).toBe(true);
+      vi.stubEnv("ORRERY_INCUBATING", "");
+      expect(holdsPeers(credentials, credential.id)).toBe(false);
+      vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+      expect(holdsPeers(credentials, credential.id)).toBe(true);
+    });
+
+    it("rotation copies a stored grant verbatim, dormant while the flag is off, and never adds one", async () => {
+      vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+      const credentials = new CredentialStore();
+      const granted = await credentials.issue({
+        principal: "bot",
+        permissions: ["runs.read", "peers.use"],
+        scope: { workflows: "*", runs: "owned" },
+      });
+      // An older-format record: issued with no peer grant at all.
+      const older = await credentials.issue({
+        principal: "old",
+        permissions: ["runs.read"],
+        scope: { workflows: "*", runs: "owned" },
+      });
+      vi.stubEnv("ORRERY_INCUBATING", "");
+      const rotated = await credentials.rotate(granted.credential.id);
+      expect(rotated.credential.peerPermissions).toEqual(["peers.use"]);
+      expect(rotated.credential.permissions).not.toContain("peers.use");
+      expect(holdsPeers(credentials, rotated.credential.id)).toBe(false);
+      vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+      expect(holdsPeers(credentials, rotated.credential.id)).toBe(true);
+      // Rotating the older record with the flag on gives it nothing new.
+      const rotatedOlder = await credentials.rotate(older.credential.id);
+      expect(rotatedOlder.credential.peerPermissions).toBeUndefined();
+      expect(holdsPeers(credentials, rotatedOlder.credential.id)).toBe(false);
+      // And the owner preset issued with the flag off holds none even after the flag is turned on.
+      vi.stubEnv("ORRERY_INCUBATING", "");
+      const owner = await credentials.issue({ principal: "laptop", preset: "owner" });
+      vi.stubEnv("ORRERY_INCUBATING", "peer-collaboration");
+      expect(holdsPeers(credentials, owner.credential.id)).toBe(false);
+      expect((await credentials.rotate(owner.credential.id)).credential.peerPermissions).toBeUndefined();
+    });
   });
 });

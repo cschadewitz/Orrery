@@ -22,6 +22,7 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync
 import { dirname } from "node:path";
 import { z } from "zod";
 import { withFileLock } from "@orrery/store";
+import { featureEnabled, PEER_COLLABORATION_FLAG } from "@orrery/core";
 import {
   PRESETS,
   MEMORY_PERMISSIONS,
@@ -154,7 +155,12 @@ export function parseToken(token: string): { id: string; secret: string } | unde
   return m ? { id: m[1]!, secret: m[2]! } : undefined;
 }
 
-/** Every permission a record grants: its `permissions`, and its plan grants beside a plan list. */
+/**
+ * Every permission a record grants: its `permissions`, and its plan grants beside a plan list.
+ *
+ * A stored peer grant (`peerPermissions`, #373) counts only while `peer-collaboration` is on: with
+ * the flag off it is dormant, never live, whatever the record holds.
+ */
 export function grantedPermissions(
   record: Pick<CredentialRecord, "permissions" | "planPermissions" | "memoryPermissions" | "peerPermissions" | "scope">,
 ): Permission[] {
@@ -162,7 +168,7 @@ export function grantedPermissions(
     ...record.permissions.filter((p) => !MEMORY_PERMISSIONS.includes(p) && !PEER_PERMISSIONS.includes(p)),
     ...(plansRestricted(record.scope) ? (record.planPermissions ?? []) : []),
     ...(isUnrestricted(record.scope) ? (record.memoryPermissions ?? []) : []),
-    ...(record.peerPermissions ?? []),
+    ...(featureEnabled(PEER_COLLABORATION_FLAG) ? (record.peerPermissions ?? []) : []),
   ];
 }
 
@@ -198,7 +204,14 @@ export class CredentialStore {
     return this.mutate(() => this.create(opts));
   }
 
-  private create(opts: IssueOptions): { token: string; credential: CredentialInfo } {
+  /**
+   * `carried` is rotation's: a stored peer grant copied verbatim from the credential it replaces,
+   * never re-checked against the flag and never newly issued (see `rotate`).
+   */
+  private create(
+    opts: IssueOptions,
+    carried: { peerPermissions?: readonly "peers.use"[] | undefined } = {},
+  ): { token: string; credential: CredentialInfo } {
     if (!PRINCIPAL_RE.test(opts.principal))
       throw new CredentialError("a principal is 1-64 letters, digits and . _ @ -, starting with a letter or digit");
     const preset = opts.preset ? PRESETS[opts.preset] : undefined;
@@ -229,8 +242,15 @@ export class CredentialStore {
     const planGrants = plansRestricted(parsedScope) ? permissions.filter((p) => PLAN_PERMISSIONS.includes(p)) : [];
     // Memory grants likewise, so a release from before them still reads the file (#1395).
     const memoryGrants = permissions.filter((p) => MEMORY_PERMISSIONS.includes(p));
-    // And the peer grant (#373).
-    const peerGrants = permissions.filter((p) => PEER_PERMISSIONS.includes(p));
+    // And the peer grant (#373). A new one is refused while its flag is off, whichever way it was
+    // asked for (a preset, `--peers`, `--permission peers.use`, an embedder's `issue`), so no
+    // credential acquires a dormant grant that a later enable would make live.
+    const asked = permissions.filter((p) => PEER_PERMISSIONS.includes(p));
+    if (asked.length && !featureEnabled(PEER_COLLABORATION_FLAG))
+      throw new CredentialError(
+        `${asked.join(", ")} is incubating and off in this build (flag ${PEER_COLLABORATION_FLAG}); it cannot be granted`,
+      );
+    const peerGrants = [...new Set([...asked, ...(carried.peerPermissions ?? [])])];
     const stored = permissions.filter(
       (p) => !planGrants.includes(p) && !memoryGrants.includes(p) && !peerGrants.includes(p),
     );
@@ -273,23 +293,32 @@ export class CredentialStore {
     return changed;
   }
 
-  /** A new secret for the same principal and grants; the old credential is revoked. */
+  /**
+   * A new secret for the same principal and grants; the old credential is revoked.
+   *
+   * A stored peer grant (`peerPermissions`) is copied verbatim, whatever the flag says now: it was
+   * authorized when it was issued, rotation is not a new issuance, and `grantedPermissions` keeps it
+   * dormant while the flag is off. A record without one (an older format included) gets none.
+   */
   async rotate(id: string, opts: { ttlMs?: number | undefined; expiresAt?: Date | undefined } = {}) {
     return this.mutate(() => {
       const old = this.records.find((r) => r.id === id && !r.revokedAt);
       if (!old) throw new CredentialError(`no live credential ${id}`);
-      const issued = this.create({
-        principal: old.principal,
-        label: old.label,
-        permissions: grantedPermissions(old),
-        scope: old.scope,
-        secrets: old.secrets,
-        capabilities: old.capabilities,
-        disclosures: old.disclosures,
-        expiresAt: opts.expiresAt,
-        ttlMs: opts.ttlMs,
-        bootstrap: old.bootstrap,
-      });
+      const issued = this.create(
+        {
+          principal: old.principal,
+          label: old.label,
+          permissions: grantedPermissions(old).filter((p) => !PEER_PERMISSIONS.includes(p)),
+          scope: old.scope,
+          secrets: old.secrets,
+          capabilities: old.capabilities,
+          disclosures: old.disclosures,
+          expiresAt: opts.expiresAt,
+          ttlMs: opts.ttlMs,
+          bootstrap: old.bootstrap,
+        },
+        { peerPermissions: old.peerPermissions },
+      );
       this.markRevoked(id);
       return issued;
     });
