@@ -10,10 +10,14 @@
  *   - a finding fails the run when it is in an OS package (deb, rpm, apk), has a fix available
  *     (Grype's fix state "fixed") and is at or above --fail-on (default high: Critical and High);
  *     the weekly scan of the published image passes --fail-on critical;
- *   - unless an exception names its vulnerability id and package, with a reason and an expiry
- *     date no more than MAX_EXCEPTION_DAYS ahead. An expired exception no longer applies, so the
- *     finding fails again and someone reviews it; an exception that matches nothing is reported
- *     so it can be removed;
+ *   - unless an exception allows it, with a reason and an expiry date no more than
+ *     MAX_EXCEPTION_DAYS ahead. An exception names either a vulnerability id and package, or a
+ *     pending package update: `package`, the installed `version` and the `fixedIn` version the
+ *     next base-digest bump brings. The second form allows only findings in exactly that
+ *     installed version whose fix is exactly `fixedIn`, and only up to High (`upTo`, default and
+ *     at most "high"): a Critical, or a finding that needs a later version, still fails. An expired
+ *     exception no longer applies, so the finding fails again and someone reviews it; an
+ *     exception that matches nothing is reported so it can be removed;
  *   - everything else (no fix yet, lower severities, non-OS packages such as the bundled Node) is
  *     reported, never gating.
  *
@@ -35,15 +39,22 @@ export function readExceptions(json, today) {
   if (!Array.isArray(entries)) throw new Error('the exceptions file needs an "exceptions" array');
   const latest = today.getTime() + MAX_EXCEPTION_DAYS * DAY;
   const checked = entries.map((entry, index) => {
-    const where = `exception ${index + 1}${entry?.id ? ` (${entry.id})` : ""}`;
-    for (const key of ["id", "package", "reason", "expires"])
+    const where = `exception ${index + 1}${entry?.id ? ` (${entry.id})` : entry?.package ? ` (${entry.package})` : ""}`;
+    const update = entry?.id === undefined && (entry?.version !== undefined || entry?.fixedIn !== undefined);
+    for (const key of ["package", "reason", "expires", ...(update ? ["version", "fixedIn"] : ["id"])])
       if (typeof entry?.[key] !== "string" || !entry[key].trim()) problems.push(`${where}: "${key}" is missing`);
+    if (update && !["low", "medium", "high"].includes(entry.upTo ?? "high"))
+      problems.push(`${where}: "upTo" must be low, medium or high; a Critical always needs its own review`);
     const expires = /^\d{4}-\d{2}-\d{2}$/.test(entry?.expires ?? "") ? new Date(`${entry.expires}T00:00:00Z`) : null;
     if (entry?.expires && (!expires || Number.isNaN(expires.getTime())))
       problems.push(`${where}: "expires" must be a date, YYYY-MM-DD`);
     else if (expires && expires.getTime() > latest)
       problems.push(`${where}: expires ${entry.expires}, more than ${MAX_EXCEPTION_DAYS} days ahead`);
-    return { ...entry, expired: Boolean(expires && expires.getTime() < today.getTime()) };
+    return {
+      ...entry,
+      ...(update ? { upTo: entry.upTo ?? "high" } : {}),
+      expired: Boolean(expires && expires.getTime() < today.getTime()),
+    };
   });
   if (problems.length) throw new Error(problems.join("\n"));
   return checked;
@@ -68,6 +79,21 @@ export function findings(report) {
   });
 }
 
+/** Whether EXCEPTION covers FINDING: by id (or alias) and package, or as a pending package update. */
+export function allows(exception, finding) {
+  if (exception.package !== finding.package) return false;
+  if (exception.id !== undefined) return [finding.id, ...finding.aliases].includes(exception.id);
+  return (
+    exception.version === finding.version &&
+    finding.fixVersions.length === 1 &&
+    finding.fixVersions[0] === exception.fixedIn &&
+    SEVERITIES.indexOf(finding.severity) <= SEVERITIES.indexOf(exception.upTo)
+  );
+}
+
+/** How an exception is named in the report. */
+const named = (e) => (e.id !== undefined ? `${e.id} (${e.package})` : `${e.package} ${e.version} -> ${e.fixedIn}`);
+
 /** The gate's decision for a report: {gating, excepted, reported, unused}. */
 export function evaluate(report, exceptions, { failOn = "high" } = {}) {
   const threshold = SEVERITIES.indexOf(failOn);
@@ -81,13 +107,12 @@ export function evaluate(report, exceptions, { failOn = "high" } = {}) {
       result.reported.push(finding);
       continue;
     }
-    const ids = new Set([finding.id, ...finding.aliases]);
-    const exception = exceptions.find((e) => !e.expired && ids.has(e.id) && e.package === finding.package);
+    const exception = exceptions.find((e) => !e.expired && allows(e, finding));
     if (exception) {
       used.add(exception);
       result.excepted.push({ ...finding, exception });
     } else {
-      const expired = exceptions.find((e) => e.expired && ids.has(e.id) && e.package === finding.package);
+      const expired = exceptions.find((e) => e.expired && allows(e, finding));
       result.gating.push({ ...finding, expired });
     }
   }
@@ -130,9 +155,8 @@ export function render(result, { title = "Vulnerability scan", failOn = "high" }
   table("Allowed by an exception", result.excepted);
   const fixable = result.reported.filter((f) => f.fixState === "fixed" && SEVERITIES.indexOf(f.severity) >= 3);
   table("Reported, fixable High or Critical outside OS packages or below the threshold", fixable);
-  for (const e of result.expired)
-    lines.push(`- Expired exception ${e.id} (${e.package}, ${e.expires}): no longer applies.`);
-  for (const e of result.unused) lines.push(`- Exception ${e.id} (${e.package}) matches nothing: remove it.`);
+  for (const e of result.expired) lines.push(`- Expired exception ${named(e)}, ${e.expires}: no longer applies.`);
+  for (const e of result.unused) lines.push(`- Exception ${named(e)} matches nothing: remove it.`);
   return `${lines.join("\n").trim()}\n`;
 }
 
@@ -171,10 +195,9 @@ function main() {
     process.stdout.write(
       `::error::${f.id} (${f.severity}) in ${f.package} ${f.version}, fixed in ${f.fixVersions.join(", ")}${
         f.expired ? `; its exception expired ${f.expired.expires}` : ""
-      }: update the base image digest or DEBIAN_SNAPSHOT, or add a reviewed exception with an expiry\n`,
+      }: update the base image digest and docker/server/debian-packages.lock, or add a reviewed exception with an expiry\n`,
     );
-  for (const e of result.unused)
-    process.stdout.write(`::warning::exception ${e.id} (${e.package}) matches nothing; remove it\n`);
+  for (const e of result.unused) process.stdout.write(`::warning::exception ${named(e)} matches nothing; remove it\n`);
   process.exit(result.gating.length ? 1 : 0);
 }
 
