@@ -95,6 +95,19 @@ describe("the proxy socket", () => {
     ).rejects.toThrow(/proxy socket directory .* must be private/);
   });
 
+  it.runIf(linux)("refuses to start on a directory others can read, naming the proxy socket", async () => {
+    await chmod(dir, 0o750);
+    await expect(
+      startDaemon({
+        orreryVersion: "0",
+        capabilities: [],
+        auth: tokenAuth(),
+        proxySocket: { socketPath: join(dir, "proxy.sock") },
+      }),
+    ).rejects.toThrow(/proxy socket directory .* must be private \(mode 0700\)/);
+    await expect(lstat(join(dir, "proxy.sock"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
   it.runIf(linux)("serves a sidecar's https requests with a credential, and nothing else", async () => {
     const credentials = new CredentialStore();
     const audit = new MemoryAuditSink();

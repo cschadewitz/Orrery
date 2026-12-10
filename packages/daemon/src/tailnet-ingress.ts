@@ -52,7 +52,7 @@ export async function prepareIngressSocket(socketPath: string, checks: IngressSo
   if (uid === undefined) throw new DaemonSecurityError("cannot tell which user the daemon runs as");
 
   await checkPrivateDirectory(dirname(path), uid, label);
-  await clearStaleSocket(path, uid, checks.probeDeadlineMs ?? PROBE_DEADLINE_MS);
+  await clearStaleSocket(path, uid, checks.probeDeadlineMs ?? PROBE_DEADLINE_MS, label);
   return path;
 }
 
@@ -90,10 +90,10 @@ async function checkPrivateDirectory(dir: string, uid: number, label: string): P
  * daemon's user, so only that user or root could swap the entry between the last check and
  * the unlink.
  */
-async function clearStaleSocket(path: string, uid: number, deadlineMs: number): Promise<void> {
+async function clearStaleSocket(path: string, uid: number, deadlineMs: number, label: string): Promise<void> {
   const st = await lstat(path).catch((e: NodeJS.ErrnoException) => {
     if (e.code === "ENOENT") return undefined;
-    throw new DaemonSecurityError(`cannot inspect socket '${path}': ${e.code ?? e.message}`);
+    throw new DaemonSecurityError(`cannot inspect ${label} socket '${path}': ${e.code ?? e.message}`);
   });
   if (!st) return;
   if (!st.isSocket()) throw new DaemonSecurityError(`'${path}' exists and is not a socket; refusing to replace it`);
