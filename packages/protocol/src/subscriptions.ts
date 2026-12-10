@@ -1,5 +1,5 @@
 /**
- * `subscribe` / `unsubscribe` and the eleven notifications a subscription produces: six derived from
+ * `subscribe` / `unsubscribe` and the thirteen notifications a subscription produces: six derived from
  * a run log; ephemeral `input.invalidated`, about an owner-local callback; `agent.changed`, `workflows.changed` and `config.changed`, which are pushes about
  * the process and about the workspace's files rather than about a run; and `plan.changed`,
  * which is about the plan that outlives every run in it. `memory.changed` and `peers.changed` (a

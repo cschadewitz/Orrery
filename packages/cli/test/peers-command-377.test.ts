@@ -2,6 +2,9 @@
  * `orrery peers` (#377): the operator's read of peer collaboration through the running daemon,
  * against the in-memory `FakePeerService`. Output and denial cases; synthetic credentials only.
  */
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join as joinPath } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { derivedPeerIdempotencyKey, peerRunScopeId, type PeerCaller, type PeerRegistration } from "@orrery/core";
 import {
@@ -14,6 +17,7 @@ import { FakePeerService } from "@orrery/testing";
 import { CredentialStore, OwnershipStore, orchestratorResolver } from "../../daemon/src/auth/index.js";
 import { emptyFixture } from "../../daemon/test/fixture.js";
 import { messageDetail, messageLine, participantLine, peersCommand } from "../src/commands/peers.js";
+import { main } from "../src/main.js";
 import type { CommandContext } from "../src/commands/index.js";
 
 const workspace = { hostId: "local", cwd: "/work/peers", repo: "peers", branch: "main" };
@@ -162,9 +166,7 @@ describe("orrery peers", () => {
     };
     const { participants } = PeersParticipantsListResultSchema.parse(await json({}, "list", "run-root"));
     const { messages } = PeersMessagesListResultSchema.parse(await json({}, "messages", "run-root"));
-    const message = PeersMessagesGetResultSchema.parse({
-      message: await json({ run: "run-root" }, "show", sent.messageId),
-    });
+    const message = PeersMessagesGetResultSchema.parse(await json({ run: "run-root" }, "show", sent.messageId));
     // JSON keeps the body exactly as sent: escaping is for the terminal only.
     expect(message.message.body).toBe(body);
 
@@ -213,6 +215,128 @@ describe("orrery peers", () => {
     await expect(peersCommand(context(["messages", "run-root"], { state: "read" }).ctx, url)).rejects.toThrow(
       /--state must be one of pending/,
     );
+  });
+
+  it("takes --participant, --state, --limit and --cursor from the real command line", async () => {
+    const { url, service, join } = await daemon();
+    const a = await join("a");
+    const b = await join("b");
+    const c = await join("c");
+    for (let i = 0; i < 3; i++)
+      await service.send(a, {
+        to: [b.participantId],
+        body: `m${i}`,
+        idempotencyKey: derivedPeerIdempotencyKey(a.participantId, 1, `c${i}`),
+      });
+    await service.send(a, {
+      to: [c.participantId],
+      body: "to c",
+      idempotencyKey: derivedPeerIdempotencyKey(a.participantId, 1, "c-c"),
+    });
+    vi.stubEnv("ORRERY_DAEMON_URL", url);
+    const dir = await mkdtemp(joinPath(tmpdir(), "orrery-peers-cli-"));
+    closers.push(() => rm(dir, { recursive: true, force: true }));
+    const out: string[] = [];
+    const err: string[] = [];
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => (out.push(String(chunk)), true));
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => (err.push(String(chunk)), true));
+    closers.push(() => void vi.restoreAllMocks());
+    const run = async (...argv: string[]) => {
+      out.length = 0;
+      err.length = 0;
+      const code = await main(["peers", ...argv, "--cwd", dir]);
+      return { code, out: out.join(""), err: err.join("") };
+    };
+
+    const first = await run(
+      "messages",
+      "run-root",
+      "--participant",
+      b.participantId,
+      "--state",
+      "pending",
+      "--limit",
+      "2",
+    );
+    expect(first.err).toBe("");
+    expect(first.code).toBe(0);
+    expect(first.out.match(/^msg_/gm)).toHaveLength(2);
+    const cursor = /^more: --cursor (\S+)$/m.exec(first.out)?.[1];
+    expect(cursor).toBeDefined();
+    // The hint is a command that works.
+    const rest = await run(
+      "messages",
+      "run-root",
+      "--participant",
+      b.participantId,
+      "--limit",
+      "2",
+      "--cursor",
+      cursor!,
+    );
+    expect(rest.code).toBe(0);
+    expect(rest.out.match(/^msg_/gm)).toHaveLength(1);
+    expect(rest.out).not.toContain("more:");
+    expect((await run("messages", "run-root", "--state", "acknowledged")).out).toBe("no peer messages match\n");
+
+    for (const bad of ["2x", "abc", "0", "201", "1.5"]) {
+      const refused = await run("messages", "run-root", "--limit", bad);
+      expect(refused.code, bad).toBe(1);
+      expect(refused.err, bad).toContain(
+        `error [CONFIG_INVALID]: --limit must be a whole number from 1 to 200, not '${bad}'`,
+      );
+    }
+  });
+
+  it("prints show --json as the whole result, like list and messages", async () => {
+    const { url, service, join } = await daemon();
+    const a = await join("a");
+    const b = await join("b");
+    const sent = await service.send(a, {
+      to: [b.participantId],
+      body: "hello",
+      idempotencyKey: derivedPeerIdempotencyKey(a.participantId, 1, "c1"),
+    });
+    const show = context(["show", sent.messageId], { run: "run-root", json: true });
+    expect(await peersCommand(show.ctx, url)).toBe(0);
+    const printed = JSON.parse(show.out.join("\n")) as unknown;
+    expect(PeersMessagesGetResultSchema.parse(printed)).toEqual(printed);
+    expect(printed).toMatchObject({ message: { messageId: sent.messageId, body: "hello" } });
+  });
+
+  it("prints a queue the daemon cannot see as unknown, never 0, and says how a participant closed", () => {
+    const base = {
+      participantId: "ppt_" + "A".repeat(26),
+      label: "far",
+      groups: ["build-team"],
+      runId: "run-root",
+      nodeId: "far",
+      stepRunId: "step-far",
+      generation: 2,
+      deliveryMode: "tools" as const,
+      presence: "unknown" as const,
+      state: "registered" as const,
+      steer: true,
+      queueDepth: null,
+    };
+    const unknown = participantLine(base);
+    expect(unknown).toContain("queue unknown");
+    expect(unknown).not.toMatch(/queue 0/);
+    expect(unknown).toContain("tools+steer  gen 2");
+    expect(participantLine({ ...base, queueDepth: 3, oldestPendingAt: null })).toContain("queue 3 (oldest unknown)");
+    expect(participantLine({ ...base, queueDepth: 0 })).toMatch(/queue 0 {2}/);
+    const closed = participantLine({
+      ...base,
+      presence: "terminal",
+      state: "closed" as const,
+      closeReason: "step-completed",
+      queueDepth: 0,
+      lastReceivedAt: "2026-12-10T09:05:00.000Z",
+      bridgedFrom: { workspaceId: "ws-remote" },
+    });
+    expect(closed).toContain("terminal closed (step-completed)");
+    expect(closed).toContain("last received 2026-12-10T09:05:00.000Z");
+    expect(closed).toContain("bridged from ws-remote");
   });
 
   it("answers a hidden run and a guessed message as not found, and needs its arguments", async () => {
