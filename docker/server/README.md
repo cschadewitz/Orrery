@@ -35,6 +35,31 @@ signature from anyone else, or a build argument (`ORRERY_VERSION`, `ORRERY_REVIS
 `TARGETARCH` picks the bundle (`amd64` → `linux-x64`, `arm64` → `linux-arm64`); nothing in the
 Dockerfile is architecture-specific.
 
+## CI and the vulnerability gate (#1864)
+
+`.github/workflows/docker-image.yml` builds the image for `linux/amd64` on `ubuntu-24.04` and
+`linux/arm64` on `ubuntu-24.04-arm`, natively, whenever a pull request or a push to `main`
+changes `docker/`, `tools/docker/`, the bundle tooling or the packages the daemon is built from.
+Each job assembles an unsigned bundle from the commit, builds with `--unsigned-dev`, runs
+`tools/docker/smoke.mjs` and `tools/docker/hardening-check.mjs`, writes an SPDX SBOM with Syft,
+scans with Grype and rebuilds to compare. Container logs, the SBOM and the scan report are kept
+as run artifacts. Another job runs hadolint (`docker/server/hadolint.yaml`) and
+`docker compose config` on every compose file. The arm64 job runs once
+`tools/deploy/server-bundle.py` can assemble `linux-arm64` (#1858).
+
+The gate (`tools/docker/scan-gate.mjs`) fails on a Critical or High finding in an OS package
+that has a fix. Other findings are reported in the job summary. A finding can be allowed only by
+an entry in `docker/server/vulnerability-exceptions.json` that names its id and package, gives a
+reason and expires within 90 days:
+
+```json
+{ "id": "CVE-2026-12345", "package": "libexample1", "reason": "not reachable: …", "expires": "2027-02-28" }
+```
+
+After it expires the finding fails again until someone reviews it. Usually the fix is the next
+base-digest bump (Dependabot) with its `DEBIAN_SNAPSHOT`. Every Monday the same workflow scans the
+newest published image for both architectures and fails on a new fixable Critical.
+
 ## Reproducibility
 
 The base images are pinned by digest, Debian packages come from `snapshot.debian.org` at
