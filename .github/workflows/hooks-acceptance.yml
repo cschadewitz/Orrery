@@ -1,0 +1,65 @@
+# Hooks acceptance (#1948, H17; docs/hooks.md): the hooks suites against real processes on
+# GitHub-hosted Linux and Windows. It starts with the command runner (#1935): every exit path, the
+# payload on stdin only, the allow-listed environment and the process-tree kill, which a platform
+# switch in a unit test cannot prove. Later phases add their suites here.
+name: Hooks acceptance
+
+on:
+  push:
+    branches: [feature/hooks]
+  pull_request:
+    paths:
+      - packages/agents/src/hook-runner/**
+      - packages/agents/src/process-cleanup.ts
+      - packages/agents/test/hook-runner-*.test.ts
+      - packages/agents/test/fixtures/hook-runner/**
+      - packages/core/src/hooks/**
+      - .github/workflows/hooks-acceptance.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hooks-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  runner:
+    name: command runner (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      # Fails if any case is skipped: every case runs on both platforms.
+      - name: Run the command runner suites natively
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/agents/test/hook-runner- \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/hooks.json"
+          node -e '
+            const r = require(process.argv[1]);
+            const ran = r.numPassedTests, all = r.numTotalTests;
+            if (all < 100 || ran !== all) { console.error(`expected every case to run and pass: ${ran}/${all}`); process.exit(1); }
+          ' "$RUNNER_TEMP/hooks.json"

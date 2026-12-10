@@ -34,6 +34,16 @@ Pure schemas in `packages/core/src/hooks/`, exported from `@orrery/core` and
 One golden envelope per event is in `packages/core/test/fixtures/hooks/`, and
 `packages/core/test/hooks-contract-1931.test.ts` checks each against its schema.
 
+The command runner (#1935) is in `packages/agents/src/hook-runner/`, exported from
+`@orrery/agents`. Nothing calls it yet but its tests; the dispatcher (#1937) will.
+`runHookCommand(request, options)` runs one delivery of one command hook and returns what it counts
+as at its event. It takes resolved inputs: the trust store's pinned copy and its trusted
+`sha256:` digest (#1934, checked before every run), the interpreter's absolute path, the literal
+arguments, the definition's `env`, the envelope's bytes (#1936), the timeout in seconds, and a
+daemon-wide `hookProcessSlots(maxConcurrent)`. Secret references are read only after one call to
+the caller's use check, which decides and audits them as `secret.use`. The suites run on Linux and
+Windows in `.github/workflows/hooks-acceptance.yml`.
+
 ## Principles
 
 1. **Hooks only tighten.** At a gate a hook's strongest answer is "no", "ask a person", or "not
@@ -256,6 +266,15 @@ Version 1, the one document a hook receives:
 At a timeout the whole process tree is killed: on POSIX the process group gets SIGTERM, then
 SIGKILL after 2 seconds; on Windows `taskkill /T /F`. An exit that is never observed is reported
 as unknown, never as success.
+
+A hook has finished when its program has exited and both of its output pipes have closed, so a
+descendant that keeps stdout or stderr open after the program exits holds the hook until its
+timeout. Stdout over 64 KiB stops the tree at once. On Windows, `taskkill /T` reaches only
+descendants whose parent is still running: one left behind by an exited program is out of its
+reach, and its end is reported as unknown. The Windows runtime also copies a few system variables
+(`SYSTEMDRIVE`, `WINDIR`, `USERNAME` and the like) into every child's environment when they are
+absent. Under `shell: cmd`, Orrery quotes the command line itself and refuses a program path or
+argument holding `"`, `%` or a line break.
 
 ## Configuration
 
