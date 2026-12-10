@@ -6,18 +6,97 @@
     <string name="tab_attention">Attention</string>
     <string name="tab_runs">Runs</string>
     <string name="tab_connection">Connection</string>
+    <string name="back">Back</string>
+    <string name="open_run">Open run</string>
+    <string name="read_again">Read again</string>
+
+    <!-- States every list shares (screens.md, "Shared state vocabulary"). -->
     <string name="not_paired_title">Not paired</string>
     <string name="not_paired_body">This build cannot connect to a daemon yet. There is nothing to show.</string>
+    <string name="loading_attention">Reading pending decisions…</string>
+    <string name="loading_runs">Reading runs…</string>
     <string name="empty_attention">No pending decisions.</string>
     <string name="empty_runs">No runs in this scope.</string>
+    <string name="unsupported_attention">This server does not provide pending decisions.</string>
+    <string name="unsupported_runs">This server does not provide runs.</string>
+    <string name="offline_no_data">Offline. No saved data available.</string>
+    <string name="offline_last_observed">Offline. Last observed %1$s.</string>
+    <string name="stale_last_observed">Last observed %1$s. Newer data may exist.</string>
+    <string name="current_as_of">As of %1$s.</string>
+    <string name="partial_list">Not the whole list: more exist than were read.</string>
+    <string name="nothing_saved_failed">Nothing could be read, and nothing is saved.</string>
+    <plurals name="rows_loaded">
+        <item quantity="one">%d loaded</item>
+        <item quantity="other">%d loaded</item>
+    </plurals>
+
+    <!-- A failed read, as a fixed category. Never server text. -->
+    <string name="failure_unavailable">The daemon could not be reached.</string>
+    <string name="failure_malformed">A reply could not be read.</string>
+    <string name="failure_too_large">A reply was too large to read.</string>
+    <string name="failure_capability">This server does not provide that read.</string>
+    <string name="failure_incompatible">This daemon speaks a version this app does not read. Update the app or the daemon.</string>
+    <string name="failure_kept">Showing what was last read.</string>
+
+    <!-- Protected content was removed. -->
+    <string name="blocked_revoked">This phone\'s access was revoked. Enroll it again from Orrery on your desktop.</string>
+    <string name="blocked_denied">Access unavailable. Check this phone\'s enrollment in Orrery on your desktop.</string>
+    <string name="blocked_identity">A reply named a different workspace or person, so it was not shown. Review this phone\'s enrollment on your desktop.</string>
+
+    <!-- Attention -->
     <string name="lifetime_durable">Durable gate</string>
     <string name="lifetime_live">Live ask</string>
     <string name="approval_pending">pending</string>
     <string name="approval_answered">answered</string>
     <string name="approval_expired">expired</string>
+    <string name="owner_available">Owner available</string>
+    <string name="owner_unavailable">Owner unavailable</string>
+    <string name="owner_unknown">Owner availability unknown</string>
+    <string name="evidence_complete">Evidence complete</string>
+    <string name="evidence_missing">Evidence unavailable; review on desktop.</string>
+    <string name="evidence_redacted">Evidence redacted; review on desktop.</string>
+    <string name="evidence_truncated">Evidence incomplete; review on desktop.</string>
     <string name="review_on_desktop">Review on desktop.</string>
+
+    <!-- Runs and run detail -->
+    <string name="updated_at">Updated %1$s</string>
+    <string name="run_unavailable">This run is not available.</string>
+    <string name="heading_pending">Pending decisions</string>
+    <string name="heading_steps">Steps</string>
+    <string name="heading_evidence">Evidence</string>
+    <string name="steps_none">No steps.</string>
+    <string name="steps_truncated">Not every step is listed. Use the desktop for the full run.</string>
+    <string name="steps_omitted">Steps were not included in this read. Use the desktop for the full run.</string>
+    <string name="evidence_none">No evidence.</string>
+    <string name="evidence_list_truncated">Not all evidence is listed. Use the desktop for the full run.</string>
+    <string name="evidence_list_omitted">Evidence was not included in this read. Use the desktop for the full run.</string>
+    <string name="artifact_not_read">Not read.</string>
+    <string name="artifact_redacted">Redacted. Not shown on a phone.</string>
+    <string name="artifact_missing">Missing.</string>
+    <string name="artifact_binary">Binary content. Not shown on a phone.</string>
+    <string name="artifact_too_large">Too large to show on a phone.</string>
+    <string name="artifact_truncated">Cut short. The rest is on the desktop.</string>
+
+    <!-- Connection -->
+    <string name="connection_no_report">No connection report yet.</string>
     <string name="connection_schema">Contract schema %1$d.%2$d</string>
     <string name="connection_protocol">Daemon protocol %1$d.%2$d</string>
     <string name="connection_last_read">Last successful read: %1$s</string>
     <string name="connection_no_read">No successful read yet.</string>
+    <string name="connection_person">Person: %1$s</string>
+    <string name="connection_phone">Phone: %1$s</string>
+    <string name="connection_reads">Reads this daemon offers</string>
+    <string name="connection_no_session">No verified session.</string>
+    <string name="reason_offline">No network.</string>
+    <string name="reason_recovering">Recovering.</string>
+    <string name="reason_expired_cache">Saved data expired.</string>
+    <string name="reason_protocol">The daemon\'s version does not match.</string>
+    <string name="reason_denied">Access denied.</string>
+    <string name="reason_unavailable">The daemon is unavailable.</string>
+    <string name="capability_runs">Runs</string>
+    <string name="capability_approvals">Pending decisions</string>
+    <string name="capability_artifacts">Evidence</string>
+    <string name="capability_invalidations">Change hints</string>
+    <string name="scenario_heading">Synthetic scenario</string>
+    <string name="scenario_note">Plays a shared fixture scenario. Nothing is sent anywhere.</string>
 </resources>
