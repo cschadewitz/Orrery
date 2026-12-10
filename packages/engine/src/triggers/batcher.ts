@@ -141,10 +141,13 @@ export function feedbackLaneDue(lane: FeedbackLane, now: number, timing = FEEDBA
   );
 }
 
-/** `lane` after its sealed batch was superseded (the head moved before admission). */
+/**
+ * `lane` after its batch was superseded before any run: the head moved before admission, or
+ * admission refused finally because it had (`GIT_REF_MOVED`).
+ */
 export function supersedeFeedbackBatch(lane: FeedbackLane, batch: FeedbackBatch, at: string): FeedbackLane {
-  if (lane.state !== "sealed" || lane.activeBatchId !== batch.batchId)
-    throw new Error(`only the lane's sealed batch can be superseded`);
+  if ((lane.state !== "sealed" && lane.state !== "dispatched") || lane.activeBatchId !== batch.batchId)
+    throw new Error(`only the lane's sealed or dispatched batch can be superseded`);
   const returned = batch.events.map((e) => e.eventId).filter((id) => !lane.pending.includes(id));
   const { activeBatchId: _batch, reason: _reason, ...rest } = lane;
   const sameDay = lane.quota.day === batch.sealedAt.slice(0, 10);

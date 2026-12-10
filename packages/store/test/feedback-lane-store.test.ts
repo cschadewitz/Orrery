@@ -4,13 +4,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { FeedbackBatch, FeedbackLane } from "@orrery/core";
+import type { FeedbackBatch, FeedbackDispatchIntent, FeedbackLane } from "@orrery/core";
 import { InMemoryDocumentStore, JsonFileDocumentStore } from "../src/document-store.js";
 import { sqliteCollection } from "../src/sqlite/stores.js";
 import {
   feedbackBatchId,
   FeedbackLaneStore,
   StoredFeedbackBatchSchema,
+  StoredFeedbackIntentSchema,
   StoredFeedbackLaneSchema,
 } from "../src/feedback-lane-store.js";
 
@@ -40,6 +41,21 @@ const content = {
   events: [{ eventId: "fev_1", kind: "review" as const, nativeId: 1, contentDigest: `sha256:${"b".repeat(64)}` }],
 };
 const batch: FeedbackBatch = { v: 1, batchId: feedbackBatchId(content), ...content, sealedAt: at };
+const intent: FeedbackDispatchIntent = {
+  v: 1,
+  batchId: batch.batchId,
+  lane: key,
+  idempotencyKey: "feedback-1",
+  principalId: "feedback-trigger.fb-1",
+  command: {
+    workflowId: "address-feedback",
+    expectedWorkflowRevision: "rev-1",
+    gitRef: "refs/heads/feature",
+    expectedGitRefObject: "a".repeat(40),
+    vars: { batchId: batch.batchId, repositoryId: 7001, prNumber: 42 },
+  },
+  createdAt: at,
+};
 
 let dir: string;
 beforeEach(async () => {
@@ -50,13 +66,17 @@ afterEach(async () => {
 });
 
 const backends: [string, () => FeedbackLaneStore][] = [
-  ["memory", () => new FeedbackLaneStore(new InMemoryDocumentStore(), new InMemoryDocumentStore())],
+  [
+    "memory",
+    () => new FeedbackLaneStore(new InMemoryDocumentStore(), new InMemoryDocumentStore(), new InMemoryDocumentStore()),
+  ],
   [
     "file",
     () =>
       new FeedbackLaneStore(
         new JsonFileDocumentStore(join(dir, "lanes.json"), StoredFeedbackLaneSchema),
         new JsonFileDocumentStore(join(dir, "batches.json"), StoredFeedbackBatchSchema),
+        new JsonFileDocumentStore(join(dir, "intents.json"), StoredFeedbackIntentSchema),
       ),
   ],
   [
@@ -65,6 +85,7 @@ const backends: [string, () => FeedbackLaneStore][] = [
       new FeedbackLaneStore(
         sqliteCollection(dir, "feedback-lanes", StoredFeedbackLaneSchema),
         sqliteCollection(dir, "feedback-batches", StoredFeedbackBatchSchema),
+        sqliteCollection(dir, "feedback-intents", StoredFeedbackIntentSchema),
       ),
   ],
 ];
@@ -146,6 +167,42 @@ describe.each(backends)("FeedbackLaneStore (%s)", (_name, open) => {
       code: "CONFIG_INVALID",
     });
     expect(await store.getBatch(batch.batchId)).toEqual(batch);
+  });
+  it("stores a dispatch intent once; another intent for the batch conflicts", async () => {
+    const store = open();
+    expect(await store.getIntent(batch.batchId)).toBeUndefined();
+    await store.putIntent(intent, { fence: 1 });
+    // The same intent again, even built later, is a no-op that answers the stored one.
+    expect(await store.putIntent({ ...intent, createdAt: "2026-12-10T12:05:00.000Z" }, { fence: 1 })).toEqual(intent);
+    const changed = { ...intent, command: { ...intent.command, expectedWorkflowRevision: "rev-2" } };
+    await expect(store.putIntent(changed, { fence: 1 })).rejects.toMatchObject({ code: "RETRY_CONFLICT" });
+    expect(await store.getIntent(batch.batchId)).toEqual(intent);
+    // An intent is stored before any receipt exists.
+    await expect(
+      store.putIntent(
+        { ...intent, batchId: `sha256:${"e".repeat(64)}`, receipt: { operationId: "op_1" } },
+        { fence: 1 },
+      ),
+    ).rejects.toMatchObject({ code: "CONFIG_INVALID" });
+  });
+
+  it("fills a receipt once: it gains what it lacked and never changes what it said", async () => {
+    const store = open();
+    await expect(store.recordReceipt(batch.batchId, { operationId: "op_1" }, { fence: 1 })).rejects.toMatchObject({
+      code: "CONFIG_INVALID",
+    });
+    await store.putIntent(intent, { fence: 1 });
+    await store.recordReceipt(batch.batchId, { operationId: "op_1" }, { fence: 1 });
+    const full = { operationId: "op_1", admissionId: "adm_1", runId: "run_1" };
+    expect((await store.recordReceipt(batch.batchId, full, { fence: 1 })).receipt).toEqual(full);
+    // The same receipt, or part of it, again is a no-op.
+    expect((await store.recordReceipt(batch.batchId, { operationId: "op_1" }, { fence: 1 })).receipt).toEqual(full);
+    await expect(store.recordReceipt(batch.batchId, { ...full, runId: "run_2" }, { fence: 1 })).rejects.toMatchObject({
+      code: "RETRY_CONFLICT",
+    });
+    // A receipt on the intent does not make the intent itself a different one.
+    expect(await store.putIntent(intent, { fence: 1 })).toEqual({ ...intent, receipt: full });
+    expect((await store.getIntent(batch.batchId))?.receipt).toEqual(full);
   });
 });
 
