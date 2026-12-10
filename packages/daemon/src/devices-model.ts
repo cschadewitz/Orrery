@@ -1,0 +1,507 @@
+/**
+ * Device pairing, inventory and revocation (#472, protocol 2.120; incubating flag
+ * `mobile-companion`): the daemon's side of `devices.*` (`@orrery/protocol` devices.ts has the
+ * flow as a client sees it).
+ *
+ * It joins two files and keeps them in step: the credential store, which is the authority, and
+ * the device registry, which is the record (auth/devices.ts). Every operation runs inside one
+ * registry transaction, so a claim, a confirmation and a delivery are each decided against the
+ * file as it is under the lock, and two callers can never both win. Credentials are issued and
+ * revoked inside that transaction; the registry lock is always taken first.
+ *
+ * What cannot be done in one atomic step across two files is made safe by sweeping, at the start
+ * of every transaction:
+ *
+ * - a pairing past its expiry is removed and its credential revoked;
+ * - a device whose credential was revoked some other way (`orrery auth revoke`) is marked
+ *   revoked, and its push address deleted;
+ * - a live device credential that no enrollment and no pairing names is revoked. That is what a
+ *   crash between issuing a credential and recording it leaves, and what rotating a device
+ *   credential by hand leaves. It fails closed: the phone pairs again.
+ *
+ * A caller's authority is rechecked inside the transaction, after the lock is held, the way the
+ * configuration methods recheck theirs: a credential revoked while the call waited changes
+ * nothing. The owner's methods take the verified principal from the guard, never from params.
+ */
+import { randomBytes } from "node:crypto";
+import { OrreryError } from "@orrery/core";
+import {
+  DEVICE_CREDENTIAL_TTL_DAYS,
+  PAIRING_MAX_FAILED_ATTEMPTS,
+  PAIRING_MAX_OPEN,
+  PAIRING_MAX_TTL_SECONDS,
+  pairingProofMessage,
+  type DeviceView,
+  type DevicesListResult,
+  type DevicesPairBeginParams,
+  type DevicesPairBeginResult,
+  type DevicesPairClaimParams,
+  type DevicesPairClaimResult,
+  type DevicesPairConfirmParams,
+  type DevicesPairConfirmResult,
+  type DevicesPairStatusParams,
+  type DevicesPairStatusResult,
+  type DevicesRenameParams,
+  type DevicesRenameResult,
+  type DevicesRevokeParams,
+  type DevicesRevokeResult,
+  type DevicesSetPolicyParams,
+  type DevicesSetPolicyResult,
+  type PairingView,
+} from "@orrery/protocol";
+import type { AuditSink } from "./auth/audit.js";
+import type { CredentialStore } from "./auth/credentials.js";
+import {
+  deviceKeyFingerprint,
+  pairingCode,
+  parseDeviceKey,
+  removePushAddress,
+  sameCode,
+  verifyDeviceSignature,
+  type DeviceFile,
+  type DeviceRecord,
+  type DeviceRegistry,
+  type PairingRecord,
+} from "./auth/devices.js";
+
+/** The verified caller of an owner method, and a recheck of its authority as it is now. */
+export interface DeviceAdminAuthority {
+  principalId: string;
+  credentialId?: string | undefined;
+  /** Throws unless the caller still holds `devices.manage` under the same credential. */
+  recheck(): void;
+}
+
+/** The verified pairing credential behind a phone's call. */
+export interface DevicePairingAuthority {
+  credentialId: string;
+  /** Throws unless that credential is still live and still holds `mobile.pair`. */
+  recheck(): void;
+}
+
+export interface DevicesModelOptions {
+  registry: DeviceRegistry;
+  credentials: CredentialStore;
+  /**
+   * The workspace a pairing payload names and a claim must name back. Absent for a caller that
+   * only lists and revokes (`orrery devices`): the pairing methods then refuse.
+   */
+  workspaceId?: string | undefined;
+  /** The push address file; an enrollment's entry is deleted when it is revoked. */
+  pushFile?: string | undefined;
+  audit?: AuditSink | undefined;
+  now?: (() => Date) | undefined;
+}
+
+/** A refusal decided inside a transaction: thrown only after what it changed is written. */
+interface Refusal {
+  refused: OrreryError;
+}
+
+const pairingError = (reason: string, message: string): OrreryError =>
+  new OrreryError("DEVICE_PAIRING", message, { reason });
+/** What a phone is told, whatever went wrong: the reason is the audit log's. */
+const refusedToPhone = (): OrreryError => pairingError("refused", "the pairing was refused; begin a new one");
+const deviceNotFound = (enrollmentId: string): OrreryError =>
+  new OrreryError("DEVICE_NOT_FOUND", `no device or pairing ${enrollmentId}`, { enrollmentId });
+
+/** Sixteen base64url characters starting with a letter or digit: typed as a CLI argument. */
+function newId(): string {
+  for (;;) {
+    const id = randomBytes(12).toString("base64url");
+    if (/^[A-Za-z0-9]/.test(id)) return id;
+  }
+}
+
+export class DevicesModel {
+  private readonly registry: DeviceRegistry;
+  private readonly credentials: CredentialStore;
+  private readonly workspace: string | undefined;
+  private readonly pushFile: string | undefined;
+  private readonly audit: AuditSink | undefined;
+  private readonly now: () => Date;
+
+  constructor(opts: DevicesModelOptions) {
+    this.registry = opts.registry;
+    this.credentials = opts.credentials;
+    this.workspace = opts.workspaceId;
+    this.pushFile = opts.pushFile;
+    this.audit = opts.audit;
+    this.now = opts.now ?? (() => new Date());
+  }
+
+  private get workspaceId(): string {
+    if (!this.workspace) throw new OrreryError("NOT_SUPPORTED", "pairing needs a daemon that knows its workspace");
+    return this.workspace;
+  }
+
+  // ---------------------------------------------------------------- the owner's
+
+  async pairBegin(params: DevicesPairBeginParams, actor: DeviceAdminAuthority): Promise<DevicesPairBeginResult> {
+    const workspaceId = this.workspaceId;
+    return this.registry.transaction(async (draft) => {
+      actor.recheck();
+      await this.sweep(draft);
+      if (draft.pairings.length >= PAIRING_MAX_OPEN)
+        throw pairingError("limit", `${PAIRING_MAX_OPEN} pairings are already open; finish or revoke one first`);
+      const pairingId = newId();
+      const enrollmentId = newId();
+      const createdAt = this.now();
+      const expiresAt = new Date(createdAt.getTime() + (params.ttlSeconds ?? PAIRING_MAX_TTL_SECONDS) * 1000);
+      const scope = params.scope ?? { workflows: "*" as const, runs: "all" as const };
+      const issued = await this.credentials.issue({
+        principal: actor.principalId,
+        label: `pairing: ${params.label}`,
+        scope,
+        device: { enrollmentId, audience: "mobile" },
+        mobilePermissions: ["mobile.pair"],
+        expiresAt,
+      });
+      draft.pairings.push({
+        pairingId,
+        enrollmentId,
+        principal: actor.principalId,
+        credentialId: issued.credential.id,
+        label: params.label,
+        endpoint: params.endpoint,
+        scope,
+        state: "open",
+        failedClaims: 0,
+        failedConfirms: 0,
+        createdAt: createdAt.toISOString(),
+        expiresAt: expiresAt.toISOString(),
+      });
+      return {
+        pairingId,
+        enrollmentId,
+        payload: {
+          v: 1 as const,
+          endpoint: params.endpoint,
+          workspaceId,
+          pairingId,
+          pairingToken: issued.token,
+          expiresAt: expiresAt.toISOString(),
+        },
+        expiresAt: expiresAt.toISOString(),
+      };
+    });
+  }
+
+  async pairConfirm(params: DevicesPairConfirmParams, actor: DeviceAdminAuthority): Promise<DevicesPairConfirmResult> {
+    const outcome = await this.registry.transaction(async (draft): Promise<DevicesPairConfirmResult | Refusal> => {
+      actor.recheck();
+      await this.sweep(draft);
+      const pairing = draft.pairings.find((p) => p.pairingId === params.pairingId);
+      // Only the principal that began a pairing confirms it: the device will act as that principal.
+      if (!pairing || pairing.principal !== actor.principalId)
+        throw pairingError("not-found", "no such pairing; it may have expired or been voided");
+      if (pairing.state !== "claimed" || !pairing.device)
+        throw pairingError("not-claimed", "that pairing is not waiting for a confirmation");
+      const key = parseDeviceKey(pairing.device.key);
+      if (!key || !sameCode(pairingCode(key.der, pairing.pairingId), params.code)) {
+        pairing.failedConfirms += 1;
+        if (pairing.failedConfirms >= PAIRING_MAX_FAILED_ATTEMPTS) await this.void(draft, pairing, "confirm-attempts");
+        return { refused: pairingError("code", "that is not the code for this pairing") };
+      }
+      pairing.state = "confirmed";
+      return { pairingId: pairing.pairingId, enrollmentId: pairing.enrollmentId, state: "confirmed" as const };
+    });
+    if ("refused" in outcome) throw outcome.refused;
+    return outcome;
+  }
+
+  async list(actor: DeviceAdminAuthority): Promise<DevicesListResult> {
+    return this.registry.transaction(async (draft) => {
+      actor.recheck();
+      await this.sweep(draft);
+      return {
+        devices: [...draft.devices]
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.enrollmentId.localeCompare(b.enrollmentId))
+          .map((device) => this.deviceView(device)),
+        pairings: draft.pairings.map((pairing) => pairingView(pairing)),
+        asOf: this.now().toISOString(),
+      };
+    });
+  }
+
+  async rename(params: DevicesRenameParams, actor: DeviceAdminAuthority): Promise<DevicesRenameResult> {
+    return this.registry.transaction(async (draft) => {
+      actor.recheck();
+      await this.sweep(draft);
+      const device = draft.devices.find((d) => d.enrollmentId === params.enrollmentId);
+      if (!device) throw deviceNotFound(params.enrollmentId);
+      device.label = params.label;
+      return { device: this.deviceView(device) };
+    });
+  }
+
+  async setPolicy(params: DevicesSetPolicyParams, actor: DeviceAdminAuthority): Promise<DevicesSetPolicyResult> {
+    // Refused rather than stored: a recorded `commands` would start to mean something the day
+    // the command surface ships, without the owner being asked again.
+    if (params.policy.mode !== "read-only")
+      throw new OrreryError("NOT_SUPPORTED", "this daemon serves no mobile commands; the policy stays read-only");
+    return this.registry.transaction(async (draft) => {
+      actor.recheck();
+      await this.sweep(draft);
+      const device = draft.devices.find((d) => d.enrollmentId === params.enrollmentId);
+      if (!device || device.revokedAt) throw deviceNotFound(params.enrollmentId);
+      device.policy = { mode: params.policy.mode };
+      device.policyRevision = newId();
+      return { device: this.deviceView(device) };
+    });
+  }
+
+  /**
+   * Revoke an enrollment: mark it, revoke its credential (its open sockets close on their next
+   * check, socket.ts) and delete its push address. The id of a pairing that has not finished
+   * voids that pairing instead.
+   */
+  async revoke(params: DevicesRevokeParams, actor: DeviceAdminAuthority): Promise<DevicesRevokeResult> {
+    const result = await this.registry.transaction(async (draft): Promise<DevicesRevokeResult> => {
+      actor.recheck();
+      await this.sweep(draft);
+      const pairing = draft.pairings.find((p) => p.enrollmentId === params.enrollmentId);
+      if (pairing) {
+        await this.void(draft, pairing, "revoked", actor);
+        return { enrollmentId: params.enrollmentId, kind: "pairing", revoked: true };
+      }
+      const device = draft.devices.find((d) => d.enrollmentId === params.enrollmentId);
+      if (!device) throw deviceNotFound(params.enrollmentId);
+      if (device.revokedAt) return { enrollmentId: params.enrollmentId, kind: "device", revoked: false };
+      // The credential first: if the registry write then fails, the next sweep marks the device.
+      await this.credentials.revoke(device.credentialId);
+      device.revokedAt = this.now().toISOString();
+      return { enrollmentId: params.enrollmentId, kind: "device", revoked: true };
+    });
+    // Also when it was already marked: an address must never outlive its enrollment.
+    if (result.kind === "device" && this.pushFile) await removePushAddress(this.pushFile, params.enrollmentId);
+    return result;
+  }
+
+  // ---------------------------------------------------------------- the phone's
+
+  async pairClaim(params: DevicesPairClaimParams, phone: DevicePairingAuthority): Promise<DevicesPairClaimResult> {
+    const workspaceId = this.workspaceId;
+    const outcome = await this.registry.transaction(async (draft): Promise<DevicesPairClaimResult | Refusal> => {
+      phone.recheck();
+      await this.sweep(draft);
+      // The pairing is the one the caller's credential belongs to, never one it merely names.
+      const pairing = draft.pairings.find((p) => p.credentialId === phone.credentialId);
+      if (!pairing) {
+        await this.credentials.revoke(phone.credentialId);
+        return { refused: refusedToPhone() };
+      }
+      const refuseAndVoid = async (reason: string): Promise<Refusal> => {
+        await this.void(draft, pairing, reason);
+        return { refused: refusedToPhone() };
+      };
+      if (params.pairingId !== pairing.pairingId) return refuseAndVoid("claim-other-pairing");
+      if (Date.parse(pairing.expiresAt) <= this.now().getTime()) return refuseAndVoid("claim-expired");
+      if (params.workspaceId !== workspaceId) return refuseAndVoid("claim-wrong-workspace");
+      // A second claim, whoever makes it, means two parties hold the token: neither is trusted.
+      if (pairing.state !== "open") return refuseAndVoid("claim-reused");
+      const key = parseDeviceKey(params.deviceKey);
+      const message = pairingProofMessage({
+        pairingId: pairing.pairingId,
+        workspaceId,
+        endpoint: pairing.endpoint,
+      });
+      if (!key || !verifyDeviceSignature(key, message, params.proof)) {
+        pairing.failedClaims += 1;
+        if (pairing.failedClaims >= PAIRING_MAX_FAILED_ATTEMPTS) return refuseAndVoid("claim-attempts");
+        this.record("devices.pairClaim", pairing, "failed", "claim-proof");
+        return { refused: refusedToPhone() };
+      }
+      pairing.state = "claimed";
+      pairing.device = {
+        key: params.deviceKey,
+        name: params.deviceName,
+        platform: params.platform,
+        appVersion: params.appVersion,
+      };
+      return { pairingId: pairing.pairingId, state: "claimed" as const, expiresAt: pairing.expiresAt };
+    });
+    if ("refused" in outcome) throw outcome.refused;
+    return outcome;
+  }
+
+  async pairStatus(params: DevicesPairStatusParams, phone: DevicePairingAuthority): Promise<DevicesPairStatusResult> {
+    const workspaceId = this.workspaceId;
+    const outcome = await this.registry.transaction(async (draft): Promise<DevicesPairStatusResult | Refusal> => {
+      phone.recheck();
+      await this.sweep(draft);
+      const pairing = draft.pairings.find((p) => p.credentialId === phone.credentialId);
+      if (!pairing) {
+        await this.credentials.revoke(phone.credentialId);
+        return { refused: refusedToPhone() };
+      }
+      if (params.pairingId !== pairing.pairingId) {
+        await this.void(draft, pairing, "status-other-pairing");
+        return { refused: refusedToPhone() };
+      }
+      if (pairing.state !== "confirmed" || !pairing.device)
+        return {
+          pairingId: pairing.pairingId,
+          state: pairing.state as "open" | "claimed",
+          expiresAt: pairing.expiresAt,
+        };
+
+      // Confirmed: issue the device credential now, record the enrollment, and end the pairing.
+      // All inside this transaction, so the credential is delivered by exactly one call.
+      const createdAt = this.now();
+      const expiresAt = new Date(createdAt.getTime() + DEVICE_CREDENTIAL_TTL_DAYS * 24 * 60 * 60 * 1000);
+      const issued = await this.credentials.issue({
+        principal: pairing.principal,
+        label: `device: ${pairing.label}`,
+        scope: pairing.scope,
+        device: { enrollmentId: pairing.enrollmentId, audience: "mobile" },
+        mobilePermissions: ["mobile.read"],
+        expiresAt,
+      });
+      const device: DeviceRecord = {
+        enrollmentId: pairing.enrollmentId,
+        principal: pairing.principal,
+        credentialId: issued.credential.id,
+        deviceKey: pairing.device.key,
+        label: pairing.label,
+        platform: pairing.device.platform,
+        appVersion: pairing.device.appVersion,
+        scope: pairing.scope,
+        policy: { mode: "read-only" },
+        policyRevision: newId(),
+        createdAt: createdAt.toISOString(),
+        lastSeenAt: createdAt.toISOString(),
+        expiresAt: expiresAt.toISOString(),
+      };
+      draft.devices.push(device);
+      draft.pairings = draft.pairings.filter((p) => p !== pairing);
+      await this.credentials.revoke(pairing.credentialId);
+      this.record("devices.pairStatus", pairing, "succeeded", "credential-delivered");
+      return {
+        pairingId: pairing.pairingId,
+        state: "paired" as const,
+        credential: {
+          token: issued.token,
+          credentialId: issued.credential.id,
+          enrollmentId: device.enrollmentId,
+          workspaceId,
+          principalId: device.principal,
+          policyRevision: device.policyRevision,
+          expiresAt: device.expiresAt,
+        },
+      };
+    });
+    if ("refused" in outcome) throw outcome.refused;
+    return outcome;
+  }
+
+  // -------------------------------------------------------------------- inside
+
+  /** Remove a pairing for good and revoke its credential. */
+  private async void(
+    draft: DeviceFile,
+    pairing: PairingRecord,
+    reason: string,
+    actor?: DeviceAdminAuthority,
+  ): Promise<void> {
+    draft.pairings = draft.pairings.filter((p) => p !== pairing);
+    await this.credentials.revoke(pairing.credentialId);
+    this.record("devices.pairVoid", pairing, "succeeded", reason, actor);
+  }
+
+  /** Bring the registry and the credential store back in step (see the file header). */
+  private async sweep(draft: DeviceFile): Promise<void> {
+    const now = this.now().getTime();
+    for (const pairing of draft.pairings.filter((p) => Date.parse(p.expiresAt) <= now))
+      await this.void(draft, pairing, "expired");
+    const credentials = this.credentials.list();
+    const live = new Set(credentials.filter((c) => !c.revokedAt).map((c) => c.id));
+    // A pairing whose credential is gone can never be claimed or polled.
+    for (const pairing of draft.pairings.filter((p) => !live.has(p.credentialId)))
+      await this.void(draft, pairing, "credential-revoked");
+    for (const device of draft.devices) {
+      if (device.revokedAt || live.has(device.credentialId)) continue;
+      device.revokedAt = credentials.find((c) => c.id === device.credentialId)?.revokedAt ?? this.now().toISOString();
+      if (this.pushFile) await removePushAddress(this.pushFile, device.enrollmentId);
+    }
+    const named = new Set([
+      ...draft.devices.filter((d) => !d.revokedAt).map((d) => d.credentialId),
+      ...draft.pairings.map((p) => p.credentialId),
+    ]);
+    for (const credential of credentials)
+      if (credential.device && !credential.revokedAt && !named.has(credential.id))
+        await this.credentials.revoke(credential.id);
+  }
+
+  private deviceView(device: DeviceRecord): DeviceView {
+    const state = device.revokedAt
+      ? "revoked"
+      : Date.parse(device.expiresAt) <= this.now().getTime()
+        ? "expired"
+        : "active";
+    return {
+      enrollmentId: device.enrollmentId,
+      principal: device.principal,
+      credentialId: device.credentialId,
+      label: device.label,
+      platform: device.platform,
+      appVersion: device.appVersion,
+      deviceKeyFingerprint: deviceKeyFingerprint(device.deviceKey),
+      scope: { workflows: device.scope.workflows, runs: device.scope.runs },
+      policy: device.policy,
+      policyRevision: device.policyRevision,
+      state,
+      createdAt: device.createdAt,
+      ...(device.lastSeenAt ? { lastSeenAt: device.lastSeenAt } : {}),
+      expiresAt: device.expiresAt,
+      ...(device.revokedAt ? { revokedAt: device.revokedAt } : {}),
+    };
+  }
+
+  /** What the guard does not record: a pairing's end, and the one delivery of a credential. */
+  private record(
+    operation: string,
+    pairing: PairingRecord,
+    outcome: "succeeded" | "failed",
+    reason: string,
+    actor?: DeviceAdminAuthority,
+  ): void {
+    this.audit?.record({
+      at: this.now().toISOString(),
+      event: "operation",
+      transport: "engine",
+      actor: {
+        principal: actor?.principalId ?? pairing.principal,
+        kind: "credential",
+        credential: actor?.credentialId ?? pairing.credentialId,
+      },
+      operation,
+      target: { pairingId: pairing.pairingId, enrollmentId: pairing.enrollmentId },
+      outcome,
+      reason,
+    });
+  }
+}
+
+function pairingView(pairing: PairingRecord): PairingView {
+  const key = pairing.device ? parseDeviceKey(pairing.device.key) : undefined;
+  return {
+    pairingId: pairing.pairingId,
+    enrollmentId: pairing.enrollmentId,
+    label: pairing.label,
+    state: pairing.state,
+    createdAt: pairing.createdAt,
+    expiresAt: pairing.expiresAt,
+    ...(pairing.device && key
+      ? {
+          device: {
+            name: pairing.device.name,
+            platform: pairing.device.platform,
+            appVersion: pairing.device.appVersion,
+            deviceKeyFingerprint: deviceKeyFingerprint(pairing.device.key),
+            code: pairingCode(key.der, pairing.pairingId),
+          },
+        }
+      : {}),
+  };
+}

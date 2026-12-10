@@ -1,0 +1,92 @@
+/**
+ * `orrery devices`: the mobile device inventory and revocation (#472), from the command line.
+ * Incubating: behind the `mobile-companion` flag.
+ *
+ * It works on the workspace's auth directory itself, like `orrery auth`, not through the
+ * daemon: a lost phone can be revoked while the daemon is stopped, and a running daemon notices
+ * the change on its next request and closes that device's sockets within its revalidation
+ * interval. Pairing is not here. It needs a screen to show the code on, so it is the desktop
+ * app's.
+ */
+import { resolve } from "node:path";
+import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
+import { featureEnabled, OrreryError } from "@orrery/core";
+import {
+  DEVICES_FILE,
+  DEVICE_PUSH_FILE,
+  DeviceRegistry,
+  DevicesModel,
+  LOCAL_OWNER,
+  openAuthDirectory,
+} from "@orrery/daemon";
+import { loadConfig } from "../bootstrap.js";
+import type { CommandContext } from "./index.js";
+
+export const DEVICES_HELP =
+  "devices [list | revoke <enrollmentId>]  Mobile devices paired with this workspace (incubating, flag mobile-companion): list them, or revoke one.";
+
+export const DEVICES_USAGE = `Incubating: needs ORRERY_INCUBATING=mobile-companion here and on the daemon.
+
+  devices list [--json]
+  devices revoke <enrollmentId> [--json]
+
+revoke ends a device's access: its credential is revoked, its open connections close, and its
+push address is deleted. The id of a pairing that has not finished cancels that pairing. Works
+with the daemon stopped. Pair a device from the desktop app.
+`;
+
+export async function devicesCommand(ctx: CommandContext): Promise<number> {
+  if (!featureEnabled("mobile-companion"))
+    throw new OrreryError(
+      "NOT_SUPPORTED",
+      "mobile devices are off: the feature is incubating; set ORRERY_INCUBATING=mobile-companion to try it",
+    );
+  const [sub = "list", value, ...extra] = ctx.positionals;
+  if (!["list", "revoke"].includes(sub)) throw new OrreryError("CONFIG_INVALID", "devices expects list or revoke");
+  if (extra.length || (sub === "list" && value !== undefined))
+    throw new OrreryError("CONFIG_INVALID", `unexpected arguments for devices ${sub}`);
+  const { configDir } = await loadConfig(ctx.cwd, ctx.configPath);
+  if (sub === "revoke") assertNoUnownedFirstRunMutation(resolve(configDir));
+  const auth = openAuthDirectory(resolve(configDir, "auth"));
+  const model = new DevicesModel({
+    registry: new DeviceRegistry({ file: resolve(auth.dir, DEVICES_FILE) }),
+    credentials: auth.credentials,
+    pushFile: resolve(auth.dir, DEVICE_PUSH_FILE),
+    audit: auth.audit,
+  });
+  // Whoever can write the auth directory is the owner here, as for `orrery auth`.
+  const actor = { principalId: LOCAL_OWNER, recheck: () => undefined };
+  const json = ctx.flags.json === true;
+  if (sub === "list") {
+    const { devices, pairings } = await model.list(actor);
+    if (json) ctx.out(JSON.stringify({ devices, pairings }, null, 2));
+    else if (!devices.length && !pairings.length) ctx.out("no devices paired");
+    else {
+      for (const d of devices)
+        ctx.out(
+          `${d.enrollmentId} ${d.state} ${d.platform} ${d.appVersion} principal=${d.principal} runs=${d.scope.runs} workflows=${d.scope.workflows === "*" ? "*" : d.scope.workflows.join(",")} policy=${d.policy.mode} expires=${d.expiresAt} label=${d.label}`,
+        );
+      for (const p of pairings) ctx.out(`${p.enrollmentId} pairing:${p.state} expires=${p.expiresAt} label=${p.label}`);
+    }
+    return 0;
+  }
+  if (!value || !/^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/.test(value))
+    throw new OrreryError("CONFIG_INVALID", "devices revoke needs an enrollment id from devices list");
+  const result = await model.revoke({ enrollmentId: value }, actor);
+  // No transport saw this, so the command writes the record the guard would have.
+  auth.audit.record({
+    at: new Date().toISOString(),
+    event: "operation",
+    transport: "engine",
+    actor: { principal: LOCAL_OWNER, kind: "local" },
+    operation: "devices.revoke",
+    target: { enrollmentId: value },
+    outcome: "succeeded",
+    reason: `cli:${result.kind}${result.revoked ? "" : ":already-revoked"}`,
+  });
+  await auth.audit.flush();
+  if (json) ctx.out(JSON.stringify(result));
+  else if (result.kind === "pairing") ctx.out(`cancelled pairing ${value}`);
+  else ctx.out(result.revoked ? `revoked ${value}` : `${value} was already revoked`);
+  return 0;
+}

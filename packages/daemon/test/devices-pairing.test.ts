@@ -1,0 +1,509 @@
+/**
+ * Device pairing, inventory and revocation (#472) against the model itself, with a clock the
+ * test moves: every way a claim can be refused, what voids a pairing, that a different key
+ * changes the code, and that the registry and the credential store stay in step.
+ */
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  DevicesPairStatusResultSchema,
+  DevicesListResultSchema,
+  PAIRING_MAX_OPEN,
+  PairingPayloadSchema,
+  type PairingPayload,
+} from "@orrery/protocol";
+import { DevicesModel, type DeviceAdminAuthority, type DevicePairingAuthority } from "@orrery/daemon";
+import {
+  CredentialStore,
+  DeviceRegistry,
+  MemoryAuditSink,
+  holdsMobile,
+  pairingCode,
+  parseDeviceKey,
+} from "../src/auth/index.js";
+import { testPhone } from "./device-fixture.js";
+
+const WORKSPACE = "11111111-1111-4111-8111-111111111111";
+const ENDPOINT = "https://daemon.example.test";
+
+interface Fixture {
+  model: DevicesModel;
+  credentials: CredentialStore;
+  registry: DeviceRegistry;
+  audit: MemoryAuditSink;
+  owner: DeviceAdminAuthority;
+  /** What the transport would bind for a bearer: the credential behind `token`, as it is now. */
+  phone(token: string): DevicePairingAuthority;
+  begin(label?: string): Promise<PairingPayload>;
+  advance(ms: number): void;
+  pushFile: string;
+}
+
+let dir: string;
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "orrery-devices-"));
+});
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+function fixture(): Fixture {
+  let at = Date.parse("2026-12-10T10:00:00.000Z");
+  const now = () => new Date(at);
+  const credentials = new CredentialStore({ file: join(dir, "credentials.json"), now });
+  const registry = new DeviceRegistry({ file: join(dir, "devices.json") });
+  const audit = new MemoryAuditSink();
+  const pushFile = join(dir, "device-push.json");
+  const model = new DevicesModel({ registry, credentials, workspaceId: WORKSPACE, pushFile, audit, now });
+  const owner: DeviceAdminAuthority = {
+    principalId: "local-owner",
+    credentialId: "owner-cred",
+    recheck: () => undefined,
+  };
+  const phone = (token: string): DevicePairingAuthority => {
+    const check = () => {
+      const result = credentials.authenticate(token);
+      if (!result.ok) throw Object.assign(new Error("invalid credentials"), { code: "AUTH_INVALID" });
+      if (!holdsMobile(result.principal, "mobile.pair"))
+        throw Object.assign(new Error("not permitted"), { code: "AUTH_FORBIDDEN" });
+      return result.principal.credentialId!;
+    };
+    return { credentialId: check(), recheck: () => void check() };
+  };
+  return {
+    model,
+    credentials,
+    registry,
+    audit,
+    owner,
+    phone,
+    pushFile,
+    begin: async (label = "Casey's iPhone") =>
+      PairingPayloadSchema.parse((await model.pairBegin({ label, endpoint: ENDPOINT }, owner)).payload),
+    advance: (ms) => {
+      at += ms;
+    },
+  };
+}
+
+const refused = { code: "DEVICE_PAIRING", details: { reason: "refused" } };
+
+describe("pairing a device", () => {
+  it("claims, shows the same code on both sides, confirms and delivers the credential once", async () => {
+    const f = fixture();
+    const phone = testPhone();
+    const begun = await f.model.pairBegin({ label: "Casey's iPhone", endpoint: ENDPOINT }, f.owner);
+    const payload = PairingPayloadSchema.parse(begun.payload);
+    expect(payload).toMatchObject({ v: 1, endpoint: ENDPOINT, workspaceId: WORKSPACE, pairingId: begun.pairingId });
+    expect(Date.parse(payload.expiresAt) - Date.parse("2026-12-10T10:00:00.000Z")).toBe(600_000);
+
+    // The pairing token is a device credential whose only grant is mobile.pair.
+    const pairingPrincipal = f.credentials.authenticate(payload.pairingToken);
+    if (!pairingPrincipal.ok) throw new Error("expected the pairing token to authenticate");
+    expect([...pairingPrincipal.principal.permissions]).toEqual([]);
+    expect([...pairingPrincipal.principal.mobilePermissions!]).toEqual(["mobile.pair"]);
+    expect(pairingPrincipal.principal.device).toEqual({ enrollmentId: begun.enrollmentId, audience: "mobile" });
+
+    expect(await f.model.pairStatus({ pairingId: payload.pairingId }, f.phone(payload.pairingToken))).toMatchObject({
+      state: "open",
+    });
+    expect(await f.model.pairClaim(phone.claim(payload), f.phone(payload.pairingToken))).toMatchObject({
+      state: "claimed",
+    });
+    // No device credential exists until the owner confirms.
+    expect((await f.model.list(f.owner)).devices).toEqual([]);
+    expect(f.credentials.list().filter((c) => c.mobilePermissions?.includes("mobile.read"))).toEqual([]);
+
+    const listed = DevicesListResultSchema.parse(await f.model.list(f.owner));
+    const code = listed.pairings[0]!.device!.code;
+    expect(code).toBe(pairingCode(phone.der, payload.pairingId));
+    expect(listed.pairings[0]).toMatchObject({ state: "claimed", device: { name: "Casey's iPhone", platform: "ios" } });
+    expect(await f.model.pairStatus({ pairingId: payload.pairingId }, f.phone(payload.pairingToken))).toMatchObject({
+      state: "claimed",
+    });
+
+    expect(await f.model.pairConfirm({ pairingId: payload.pairingId, code }, f.owner)).toEqual({
+      pairingId: payload.pairingId,
+      enrollmentId: begun.enrollmentId,
+      state: "confirmed",
+    });
+    const status = DevicesPairStatusResultSchema.parse(
+      await f.model.pairStatus({ pairingId: payload.pairingId }, f.phone(payload.pairingToken)),
+    );
+    if (status.state !== "paired") throw new Error("expected the credential");
+    expect(status.credential).toMatchObject({
+      enrollmentId: begun.enrollmentId,
+      workspaceId: WORKSPACE,
+      principalId: "local-owner",
+    });
+    expect(Date.parse(status.credential.expiresAt) - Date.parse("2026-12-10T10:00:00.000Z")).toBe(30 * 86_400_000);
+
+    // Delivered once: the pairing credential is revoked, so the phone cannot ask again.
+    expect(f.credentials.authenticate(payload.pairingToken)).toMatchObject({ ok: false, reason: "revoked" });
+    expect(() => f.phone(payload.pairingToken)).toThrow("invalid credentials");
+
+    const device = f.credentials.authenticate(status.credential.token);
+    if (!device.ok) throw new Error("expected the device token to authenticate");
+    expect([...device.principal.mobilePermissions!]).toEqual(["mobile.read"]);
+    expect([...device.principal.permissions]).toEqual([]);
+    expect(device.principal.id).toBe("local-owner");
+
+    const after = await f.model.list(f.owner);
+    expect(after.pairings).toEqual([]);
+    expect(after.devices).toHaveLength(1);
+    expect(after.devices[0]).toMatchObject({
+      enrollmentId: begun.enrollmentId,
+      label: "Casey's iPhone",
+      state: "active",
+      policy: { mode: "read-only" },
+      scope: { workflows: "*", runs: "all" },
+    });
+    expect(JSON.stringify(after)).not.toContain(status.credential.token);
+    expect(f.audit.records.map((r) => r.reason)).toContain("credential-delivered");
+
+    // The registry is private, and holds no token and no secret hash.
+    expect((await stat(join(dir, "devices.json"))).mode & 0o777).toBe(0o600);
+    const onDisk = await readFile(join(dir, "devices.json"), "utf8");
+    expect(onDisk).not.toContain(status.credential.token.split(".")[2]);
+    expect(onDisk).not.toContain("secretSha256");
+  });
+
+  it("gives a different code for a different key, so a substituted key is seen before confirmation", async () => {
+    const f = fixture();
+    const owners = testPhone("Casey's iPhone");
+    const attacker = testPhone("Casey's iPhone");
+    const payload = await f.begin();
+    // Someone who photographed the QR code claims first, with a key of their own.
+    await f.model.pairClaim(attacker.claim(payload), f.phone(payload.pairingToken));
+    const shownOnDesktop = (await f.model.list(f.owner)).pairings[0]!.device!.code;
+    const shownOnOwnersPhone = pairingCode(owners.der, payload.pairingId);
+    expect(shownOnDesktop).toBe(pairingCode(attacker.der, payload.pairingId));
+    expect(shownOnDesktop).not.toBe(shownOnOwnersPhone);
+    // Confirming with the code the owner's phone shows is refused, and nothing is issued.
+    await expect(
+      f.model.pairConfirm({ pairingId: payload.pairingId, code: shownOnOwnersPhone }, f.owner),
+    ).rejects.toMatchObject({ code: "DEVICE_PAIRING", details: { reason: "code" } });
+    expect(await f.model.pairStatus({ pairingId: payload.pairingId }, f.phone(payload.pairingToken))).toMatchObject({
+      state: "claimed",
+    });
+    expect((await f.model.list(f.owner)).devices).toEqual([]);
+    // The code also depends on the pairing, so it cannot be replayed into another one.
+    expect(pairingCode(owners.der, payload.pairingId)).not.toBe(pairingCode(owners.der, "another-pairing-id"));
+  });
+
+  it("voids a pairing when it is claimed a second time", async () => {
+    const f = fixture();
+    const payload = await f.begin();
+    const first = testPhone();
+    await f.model.pairClaim(first.claim(payload), f.phone(payload.pairingToken));
+    await expect(f.model.pairClaim(testPhone().claim(payload), f.phone(payload.pairingToken))).rejects.toMatchObject(
+      refused,
+    );
+    // Voided: the token is dead, the first claim is gone too, and the owner cannot confirm it.
+    expect(f.credentials.authenticate(payload.pairingToken)).toMatchObject({ ok: false, reason: "revoked" });
+    expect((await f.model.list(f.owner)).pairings).toEqual([]);
+    await expect(
+      f.model.pairConfirm({ pairingId: payload.pairingId, code: pairingCode(first.der, payload.pairingId) }, f.owner),
+    ).rejects.toMatchObject({ code: "DEVICE_PAIRING", details: { reason: "not-found" } });
+    expect(f.audit.records.map((r) => r.reason)).toContain("claim-reused");
+  });
+
+  it("lets exactly one of two concurrent claims through, then voids the pairing", async () => {
+    const f = fixture();
+    const payload = await f.begin();
+    const a = testPhone("A");
+    const b = testPhone("B");
+    const results = await Promise.allSettled([
+      f.model.pairClaim(a.claim(payload), f.phone(payload.pairingToken)),
+      f.model.pairClaim(b.claim(payload), f.phone(payload.pairingToken)),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(results.find((r) => r.status === "rejected")).toMatchObject({ reason: refused });
+    expect((await f.model.list(f.owner)).pairings).toEqual([]);
+    expect((await f.model.list(f.owner)).devices).toEqual([]);
+    expect(f.credentials.authenticate(payload.pairingToken)).toMatchObject({ ok: false });
+  });
+
+  it("refuses a claim after the pairing expired, and removes the pairing", async () => {
+    const f = fixture();
+    const payload = await f.begin();
+    const authority = f.phone(payload.pairingToken);
+    f.advance(600_000);
+    // The transport refuses the expired token; a call already past it is refused by the model.
+    expect(f.credentials.authenticate(payload.pairingToken)).toMatchObject({ ok: false, reason: "expired" });
+    await expect(
+      f.model.pairClaim(testPhone().claim(payload), { credentialId: authority.credentialId, recheck: () => undefined }),
+    ).rejects.toMatchObject(refused);
+    expect((await f.model.list(f.owner)).pairings).toEqual([]);
+    expect(f.credentials.list().find((c) => c.id === authority.credentialId)?.revokedAt).toBeDefined();
+    expect(f.audit.records.map((r) => r.reason)).toContain("expired");
+  });
+
+  it("caps the time a pairing lives at ten minutes", async () => {
+    const f = fixture();
+    const begun = await f.model.pairBegin({ label: "short", endpoint: ENDPOINT, ttlSeconds: 60 }, f.owner);
+    expect(Date.parse(begun.expiresAt) - Date.parse("2026-12-10T10:00:00.000Z")).toBe(60_000);
+    const { DevicesPairBeginParamsSchema } = await import("@orrery/protocol");
+    expect(DevicesPairBeginParamsSchema.safeParse({ label: "x", endpoint: ENDPOINT, ttlSeconds: 601 }).success).toBe(
+      false,
+    );
+    expect(DevicesPairBeginParamsSchema.safeParse({ label: "x", endpoint: "http://daemon.example.test" }).success).toBe(
+      false,
+    );
+    expect(DevicesPairBeginParamsSchema.safeParse({ label: "x", endpoint: `${ENDPOINT}/path` }).success).toBe(false);
+  });
+
+  it("voids a pairing claimed for another workspace", async () => {
+    const f = fixture();
+    const payload = await f.begin();
+    const phone = testPhone();
+    const elsewhere = "99999999-9999-4999-8999-999999999999";
+    await expect(
+      f.model.pairClaim(
+        phone.claim(payload, { workspaceId: elsewhere, proof: phone.proof({ ...payload, workspaceId: elsewhere }) }),
+        f.phone(payload.pairingToken),
+      ),
+    ).rejects.toMatchObject(refused);
+    expect(f.credentials.authenticate(payload.pairingToken)).toMatchObject({ ok: false, reason: "revoked" });
+    expect(f.audit.records.map((r) => r.reason)).toContain("claim-wrong-workspace");
+  });
+
+  it("refuses a proof for another workspace or endpoint even when the claim names this one", async () => {
+    const f = fixture();
+    const payload = await f.begin();
+    const phone = testPhone();
+    for (const proof of [
+      phone.proof({ ...payload, workspaceId: "99999999-9999-4999-8999-999999999999" }),
+      phone.proof({ ...payload, endpoint: "https://other.example.test" }),
+    ])
+      await expect(
+        f.model.pairClaim(phone.claim(payload, { proof }), f.phone(payload.pairingToken)),
+      ).rejects.toMatchObject(refused);
+    // Two failures leave it open for the real phone.
+    expect(await f.model.pairClaim(phone.claim(payload), f.phone(payload.pairingToken))).toMatchObject({
+      state: "claimed",
+    });
+  });
+
+  it("voids a pairing after three claims that fail their proof", async () => {
+    const f = fixture();
+    const payload = await f.begin();
+    const phone = testPhone();
+    const other = testPhone();
+    const bad = [
+      phone.claim(payload, { proof: other.proof(payload) }),
+      phone.claim(payload, { deviceKey: "AAAA" }),
+      phone.claim(payload, { proof: "AAAA" }),
+    ];
+    for (const claim of bad.slice(0, 2))
+      await expect(f.model.pairClaim(claim, f.phone(payload.pairingToken))).rejects.toMatchObject(refused);
+    expect((await f.model.list(f.owner)).pairings[0]).toMatchObject({ state: "open" });
+    await expect(f.model.pairClaim(bad[2]!, f.phone(payload.pairingToken))).rejects.toMatchObject(refused);
+    expect((await f.model.list(f.owner)).pairings).toEqual([]);
+    expect(f.credentials.authenticate(payload.pairingToken)).toMatchObject({ ok: false, reason: "revoked" });
+    expect(f.audit.records.map((r) => r.reason)).toContain("claim-attempts");
+  });
+
+  it("voids a pairing whose token is used to name another pairing", async () => {
+    const f = fixture();
+    const mine = await f.begin("mine");
+    const theirs = await f.begin("theirs");
+    const phone = testPhone();
+    await expect(f.model.pairClaim(phone.claim(theirs), f.phone(mine.pairingToken))).rejects.toMatchObject(refused);
+    await expect(f.model.pairStatus({ pairingId: mine.pairingId }, f.phone(theirs.pairingToken))).rejects.toMatchObject(
+      refused,
+    );
+    expect((await f.model.list(f.owner)).pairings).toEqual([]);
+  });
+
+  it("accepts only a canonical P-256 key", async () => {
+    const { generateKeyPairSync } = await import("node:crypto");
+    const spki = (type: "ec" | "rsa" | "ed25519", options: object = {}) =>
+      generateKeyPairSync(type as "ec", options as { namedCurve: string })
+        .publicKey.export({ format: "der", type: "spki" })
+        .toString("base64");
+    expect(parseDeviceKey(testPhone().deviceKey)).toBeDefined();
+    expect(parseDeviceKey(spki("ec", { namedCurve: "secp384r1" }))).toBeUndefined();
+    expect(parseDeviceKey(spki("ec", { namedCurve: "secp256k1" }))).toBeUndefined();
+    expect(parseDeviceKey(spki("ed25519"))).toBeUndefined();
+    expect(parseDeviceKey(spki("rsa", { modulusLength: 2048 }))).toBeUndefined();
+    expect(parseDeviceKey("not base64!")).toBeUndefined();
+    expect(parseDeviceKey(`${testPhone().deviceKey}AAAA`)).toBeUndefined();
+  });
+
+  it("opens at most five pairings, and frees a place when one expires or is revoked", async () => {
+    const f = fixture();
+    const begun = [];
+    for (let i = 0; i < PAIRING_MAX_OPEN; i++)
+      begun.push(
+        await f.model.pairBegin({ label: `phone ${i}`, endpoint: ENDPOINT, ttlSeconds: i === 0 ? 60 : 600 }, f.owner),
+      );
+    await expect(f.model.pairBegin({ label: "one too many", endpoint: ENDPOINT }, f.owner)).rejects.toMatchObject({
+      code: "DEVICE_PAIRING",
+      details: { reason: "limit" },
+    });
+    expect(await f.model.revoke({ enrollmentId: begun[1]!.enrollmentId }, f.owner)).toEqual({
+      enrollmentId: begun[1]!.enrollmentId,
+      kind: "pairing",
+      revoked: true,
+    });
+    expect(f.credentials.authenticate(begun[1]!.payload.pairingToken)).toMatchObject({ ok: false, reason: "revoked" });
+    await f.model.pairBegin({ label: "sixth", endpoint: ENDPOINT }, f.owner);
+    await expect(f.model.pairBegin({ label: "seventh", endpoint: ENDPOINT }, f.owner)).rejects.toMatchObject({
+      details: { reason: "limit" },
+    });
+    f.advance(60_000);
+    await f.model.pairBegin({ label: "after the first expired", endpoint: ENDPOINT }, f.owner);
+  });
+
+  it("voids a pairing after three wrong confirmation codes, and lets only its own principal confirm", async () => {
+    const f = fixture();
+    const payload = await f.begin();
+    const phone = testPhone();
+    await expect(f.model.pairConfirm({ pairingId: payload.pairingId, code: "000000" }, f.owner)).rejects.toMatchObject({
+      details: { reason: "not-claimed" },
+    });
+    await f.model.pairClaim(phone.claim(payload), f.phone(payload.pairingToken));
+    const code = pairingCode(phone.der, payload.pairingId);
+    const wrong = code === "000000" ? "000001" : "000000";
+    const stranger: DeviceAdminAuthority = { principalId: "someone-else", recheck: () => undefined };
+    await expect(f.model.pairConfirm({ pairingId: payload.pairingId, code }, stranger)).rejects.toMatchObject({
+      details: { reason: "not-found" },
+    });
+    for (let i = 0; i < 3; i++)
+      await expect(f.model.pairConfirm({ pairingId: payload.pairingId, code: wrong }, f.owner)).rejects.toMatchObject({
+        details: { reason: "code" },
+      });
+    await expect(f.model.pairConfirm({ pairingId: payload.pairingId, code }, f.owner)).rejects.toMatchObject({
+      details: { reason: "not-found" },
+    });
+    expect(f.credentials.authenticate(payload.pairingToken)).toMatchObject({ ok: false, reason: "revoked" });
+  });
+
+  it("rechecks the caller under the lock, and changes nothing when the recheck refuses", async () => {
+    const f = fixture();
+    const gone: DeviceAdminAuthority = {
+      principalId: "local-owner",
+      recheck: () => {
+        throw Object.assign(new Error("not permitted"), { code: "AUTH_FORBIDDEN" });
+      },
+    };
+    await expect(f.model.pairBegin({ label: "x", endpoint: ENDPOINT }, gone)).rejects.toMatchObject({
+      code: "AUTH_FORBIDDEN",
+    });
+    await expect(f.model.list(gone)).rejects.toMatchObject({ code: "AUTH_FORBIDDEN" });
+    expect(f.credentials.list()).toEqual([]);
+    expect(f.registry.read()).toEqual({ version: 1, devices: [], pairings: [] });
+  });
+});
+
+describe("the inventory and revocation", () => {
+  async function paired(f: Fixture, label = "Casey's iPhone") {
+    const phone = testPhone(label);
+    const payload = await f.begin(label);
+    await f.model.pairClaim(phone.claim(payload), f.phone(payload.pairingToken));
+    await f.model.pairConfirm(
+      { pairingId: payload.pairingId, code: pairingCode(phone.der, payload.pairingId) },
+      f.owner,
+    );
+    const status = await f.model.pairStatus({ pairingId: payload.pairingId }, f.phone(payload.pairingToken));
+    if (status.state !== "paired") throw new Error("expected the credential");
+    return status.credential;
+  }
+
+  it("renames a device and sets its policy, changing the policy revision", async () => {
+    const f = fixture();
+    const credential = await paired(f);
+    const renamed = await f.model.rename({ enrollmentId: credential.enrollmentId, label: "Work phone" }, f.owner);
+    expect(renamed.device).toMatchObject({ label: "Work phone", policyRevision: credential.policyRevision });
+    const set = await f.model.setPolicy(
+      { enrollmentId: credential.enrollmentId, policy: { mode: "read-only" } },
+      f.owner,
+    );
+    expect(set.device.policyRevision).not.toBe(credential.policyRevision);
+    // Commands are not served, so the policy cannot be stored ahead of them.
+    await expect(
+      f.model.setPolicy({ enrollmentId: credential.enrollmentId, policy: { mode: "commands" } }, f.owner),
+    ).rejects.toMatchObject({ code: "NOT_SUPPORTED" });
+    await expect(f.model.rename({ enrollmentId: "no-such-enrollment", label: "x" }, f.owner)).rejects.toMatchObject({
+      code: "DEVICE_NOT_FOUND",
+    });
+    // Setting a policy never widens the credential.
+    const check = f.credentials.authenticate(credential.token);
+    expect(check.ok && [...check.principal.mobilePermissions!]).toEqual(["mobile.read"]);
+  });
+
+  it("revokes the credential and deletes the push address, and only that device's", async () => {
+    const f = fixture();
+    const lost = await paired(f, "Lost phone");
+    const kept = await paired(f, "Kept phone");
+    await writeFile(
+      f.pushFile,
+      JSON.stringify({
+        version: 1,
+        addresses: { [lost.enrollmentId]: { token: "apns-lost" }, [kept.enrollmentId]: { token: "apns-kept" } },
+      }),
+    );
+    expect(await f.model.revoke({ enrollmentId: lost.enrollmentId }, f.owner)).toEqual({
+      enrollmentId: lost.enrollmentId,
+      kind: "device",
+      revoked: true,
+    });
+    expect(f.credentials.authenticate(lost.token)).toMatchObject({ ok: false, reason: "revoked" });
+    expect(f.credentials.authenticate(kept.token)).toMatchObject({ ok: true });
+    const push = JSON.parse(await readFile(f.pushFile, "utf8")) as { addresses: Record<string, unknown> };
+    expect(Object.keys(push.addresses)).toEqual([kept.enrollmentId]);
+    expect((await stat(f.pushFile)).mode & 0o777).toBe(0o600);
+    const { devices } = await f.model.list(f.owner);
+    expect(devices.find((d) => d.enrollmentId === lost.enrollmentId)).toMatchObject({ state: "revoked" });
+    expect(devices.find((d) => d.enrollmentId === kept.enrollmentId)).toMatchObject({ state: "active" });
+    // Again is not an error, and a revoked device takes no new policy.
+    expect(await f.model.revoke({ enrollmentId: lost.enrollmentId }, f.owner)).toMatchObject({ revoked: false });
+    await expect(
+      f.model.setPolicy({ enrollmentId: lost.enrollmentId, policy: { mode: "read-only" } }, f.owner),
+    ).rejects.toMatchObject({ code: "DEVICE_NOT_FOUND" });
+    await expect(f.model.revoke({ enrollmentId: "no-such-enrollment" }, f.owner)).rejects.toMatchObject({
+      code: "DEVICE_NOT_FOUND",
+    });
+  });
+
+  it("marks a device revoked when its credential was revoked another way", async () => {
+    const f = fixture();
+    const credential = await paired(f);
+    await writeFile(f.pushFile, JSON.stringify({ version: 1, addresses: { [credential.enrollmentId]: {} } }));
+    await f.credentials.revoke(credential.credentialId);
+    expect((await f.model.list(f.owner)).devices[0]).toMatchObject({ state: "revoked" });
+    expect(JSON.parse(await readFile(f.pushFile, "utf8"))).toEqual({ version: 1, addresses: {} });
+  });
+
+  it("revokes a device credential that no enrollment names", async () => {
+    const f = fixture();
+    const credential = await paired(f);
+    // What a crash between issuing and recording leaves, and what a rotation by hand leaves.
+    const orphan = await f.credentials.issue({
+      principal: "local-owner",
+      scope: { workflows: "*", runs: "all" },
+      device: { enrollmentId: "orphan-enrollment", audience: "mobile" },
+      mobilePermissions: ["mobile.read"],
+      ttlMs: 60_000,
+    });
+    const rotated = await f.credentials.rotate(credential.credentialId, { ttlMs: 60_000 });
+    await f.model.list(f.owner);
+    expect(f.credentials.authenticate(orphan.token)).toMatchObject({ ok: false, reason: "revoked" });
+    expect(f.credentials.authenticate(rotated.token)).toMatchObject({ ok: false, reason: "revoked" });
+    expect((await f.model.list(f.owner)).devices[0]).toMatchObject({ state: "revoked" });
+  });
+
+  it("shows an expired device as expired, and fails closed on a registry it cannot read", async () => {
+    const f = fixture();
+    await paired(f);
+    f.advance(30 * 86_400_000);
+    expect((await f.model.list(f.owner)).devices[0]).toMatchObject({ state: "expired" });
+    await writeFile(join(dir, "devices.json"), "{ not json");
+    await expect(f.model.list(f.owner)).rejects.toThrow(/device registry is not valid/);
+    await expect(f.model.pairBegin({ label: "x", endpoint: ENDPOINT }, f.owner)).rejects.toThrow(/not valid/);
+    expect(() => new DeviceRegistry({ file: join(dir, "devices.json") })).toThrow(/not valid/);
+  });
+});

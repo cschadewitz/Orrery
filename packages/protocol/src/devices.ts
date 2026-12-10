@@ -1,0 +1,313 @@
+/**
+ * Device pairing, inventory and revocation (#472, protocol 2.120; incubating flag
+ * `mobile-companion`).
+ *
+ * A phone is paired once, from a desktop that holds `devices.manage`, and then holds a
+ * credential bound to one enrollment. Eight methods, in two audiences:
+ *
+ * - The owner's, under the workspace permission `devices.manage` (owner preset only):
+ *   `devices.pairBegin`, `devices.pairConfirm`, `devices.list`, `devices.rename`,
+ *   `devices.revoke` and `devices.setPolicy`.
+ * - The phone's, under the mobile grant `mobile.pair`, which only the single-use pairing
+ *   credential holds: `devices.pairClaim` and `devices.pairStatus`. A credential that is not a
+ *   device credential is refused these, and a device credential is refused everything else.
+ *
+ * The flow:
+ *
+ * 1. `devices.pairBegin` issues a pairing credential that expires with the pairing (ten minutes
+ *    at most) and returns the `payload` the desktop renders as a QR code. The payload is scanned
+ *    by the app's own scanner and is never a URL.
+ * 2. The phone creates a P-256 key and calls `devices.pairClaim` with the pairing token. `proof`
+ *    is an ECDSA P-256 SHA-256 signature (DER) by that key over `pairingProofMessage(...)`, so the
+ *    key holder states which pairing, workspace and endpoint it means. A pairing is claimed once:
+ *    a second claim, a claim for another workspace or a claim after expiry voids it, and so do
+ *    three claims that fail their proof.
+ * 3. Both screens show a six-digit code the daemon and the phone each derive from the device key
+ *    and the pairing id (`PAIRING_CODE_DERIVATION`). The desktop reads it from `devices.list` and
+ *    sends it back in `devices.pairConfirm`. A different key gives a different code, so someone
+ *    who photographed the QR code and claimed first is seen on the desktop before anything is
+ *    issued.
+ * 4. The phone polls `devices.pairStatus`. Once the pairing is confirmed, one call returns the
+ *    device credential, exactly once, and the pairing credential is revoked.
+ *
+ * The methods are in `hello.methods` only while the flag is on: with it off they are not
+ * registered, so a 2.119 client and a newer daemon with the flag off see nothing new. A
+ * `--read-only` daemon still pairs and revokes: none of this writes the workspace's store.
+ */
+import { z } from "zod";
+
+export const DEVICES_PAIR_BEGIN_METHOD = "devices.pairBegin";
+export const DEVICES_PAIR_CLAIM_METHOD = "devices.pairClaim";
+export const DEVICES_PAIR_CONFIRM_METHOD = "devices.pairConfirm";
+export const DEVICES_PAIR_STATUS_METHOD = "devices.pairStatus";
+export const DEVICES_LIST_METHOD = "devices.list";
+export const DEVICES_RENAME_METHOD = "devices.rename";
+export const DEVICES_REVOKE_METHOD = "devices.revoke";
+export const DEVICES_SET_POLICY_METHOD = "devices.setPolicy";
+
+/** The methods a desktop calls, each under `devices.manage`. */
+export const DEVICE_OWNER_METHODS = [
+  DEVICES_PAIR_BEGIN_METHOD,
+  DEVICES_PAIR_CONFIRM_METHOD,
+  DEVICES_LIST_METHOD,
+  DEVICES_RENAME_METHOD,
+  DEVICES_REVOKE_METHOD,
+  DEVICES_SET_POLICY_METHOD,
+] as const;
+/** The methods a phone calls with its pairing credential (`mobile.pair`). */
+export const DEVICE_PAIRING_METHODS = [DEVICES_PAIR_CLAIM_METHOD, DEVICES_PAIR_STATUS_METHOD] as const;
+export const DEVICE_METHODS = [...DEVICE_OWNER_METHODS, ...DEVICE_PAIRING_METHODS] as const;
+
+/** A pairing lives at most this long, and so does its credential. */
+export const PAIRING_MAX_TTL_SECONDS = 600;
+export const PAIRING_MIN_TTL_SECONDS = 30;
+/** Pairings that are neither finished, voided nor expired. `devices.pairBegin` refuses a sixth. */
+export const PAIRING_MAX_OPEN = 5;
+/** Claims that fail their proof, and confirmations with the wrong code, before a pairing is voided. */
+export const PAIRING_MAX_FAILED_ATTEMPTS = 3;
+/** How long a device credential lasts from the moment it is delivered. */
+export const DEVICE_CREDENTIAL_TTL_DAYS = 30;
+
+/**
+ * How both sides derive the code they show: SHA-256 over the device key's SPKI DER bytes, then
+ * the one byte `|`, then the pairing id as UTF-8; the first four bytes of the digest as a
+ * big-endian unsigned integer, modulo 1,000,000, written as six decimal digits with leading zeros.
+ */
+export const PAIRING_CODE_DERIVATION = "sha256(spki | '|' | pairingId)[0..4] as uint32be mod 1e6";
+
+/**
+ * The exact text a device signs in `devices.pairClaim`. The lines are fixed and none of the three
+ * values can contain a newline, so one signature cannot be read as another pairing's.
+ */
+export function pairingProofMessage(pairing: { pairingId: string; workspaceId: string; endpoint: string }): string {
+  return ["orrery-pairing-v1", pairing.pairingId, pairing.workspaceId, pairing.endpoint].join("\n");
+}
+
+const Id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/);
+const Label = z.string().trim().min(1).max(100);
+const Base64 = (max: number) =>
+  z
+    .string()
+    .min(1)
+    .max(max)
+    .regex(/^[A-Za-z0-9+/]+={0,2}$/);
+
+/**
+ * Where the phone reaches the daemon: an origin and nothing more (`https://host` or
+ * `https://host:port`). The daemon does not know its own tailnet name, so the desktop states it,
+ * and the device's proof signs it. Plain `http` is accepted only for a loopback address.
+ */
+export const PairingEndpointSchema = z
+  .string()
+  .max(300)
+  .refine((value) => {
+    let url: URL;
+    try {
+      url = new URL(value);
+    } catch {
+      return false;
+    }
+    if (url.origin !== value) return false;
+    if (url.protocol === "https:") return true;
+    return url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
+  }, "an https origin, with no path");
+
+/** Which runs and workflows a device may be shown. Never a plan list: a device holds no plan grant. */
+export const DeviceScopeSchema = z
+  .object({
+    workflows: z.union([z.literal("*"), z.array(z.string().min(1).max(200)).min(1).max(100)]),
+    runs: z.enum(["all", "owned"]),
+  })
+  .strict();
+export type DeviceScope = z.infer<typeof DeviceScopeSchema>;
+
+/**
+ * What an enrollment may do beyond reading. `commands` is reserved for the command surface: a
+ * daemon that does not serve it refuses the value, so a stored policy never names something the
+ * daemon would later start honouring by itself.
+ */
+export const DevicePolicySchema = z.object({ mode: z.enum(["read-only", "commands"]) }).strict();
+export type DevicePolicy = z.infer<typeof DevicePolicySchema>;
+
+// ------------------------------------------------------------------ pairBegin
+
+export const DevicesPairBeginParamsSchema = z
+  .object({
+    /** The device's name in the inventory until the owner renames it. */
+    label: Label,
+    endpoint: PairingEndpointSchema,
+    /** Default: every workflow and every run. */
+    scope: DeviceScopeSchema.optional(),
+    /** Default and most: `PAIRING_MAX_TTL_SECONDS`. */
+    ttlSeconds: z.number().int().min(PAIRING_MIN_TTL_SECONDS).max(PAIRING_MAX_TTL_SECONDS).optional(),
+  })
+  .strict();
+export type DevicesPairBeginParams = z.infer<typeof DevicesPairBeginParamsSchema>;
+
+/** What the QR code holds. `pairingToken` is a bearer credential: show it, never log or store it. */
+export const PairingPayloadSchema = z
+  .object({
+    v: z.literal(1),
+    endpoint: PairingEndpointSchema,
+    workspaceId: z.string().min(1).max(200),
+    pairingId: Id,
+    pairingToken: z.string().min(1).max(200),
+    expiresAt: z.string(),
+  })
+  .strict();
+export type PairingPayload = z.infer<typeof PairingPayloadSchema>;
+
+export const DevicesPairBeginResultSchema = z.object({
+  pairingId: Id,
+  /** The enrollment this pairing becomes. `devices.revoke` with it cancels the pairing. */
+  enrollmentId: Id,
+  payload: PairingPayloadSchema,
+  expiresAt: z.string(),
+});
+export type DevicesPairBeginResult = z.infer<typeof DevicesPairBeginResultSchema>;
+
+// ------------------------------------------------------------------ pairClaim
+
+export const DevicesPairClaimParamsSchema = z
+  .object({
+    pairingId: Id,
+    /** The workspace the phone read from the payload. Another workspace voids the pairing. */
+    workspaceId: z.string().min(1).max(200),
+    /** The device's P-256 public key: SubjectPublicKeyInfo, DER, base64. */
+    deviceKey: Base64(200),
+    deviceName: Label,
+    platform: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+    appVersion: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$/),
+    /** ECDSA P-256 SHA-256 over `pairingProofMessage`, DER, base64. */
+    proof: Base64(200),
+  })
+  .strict();
+export type DevicesPairClaimParams = z.infer<typeof DevicesPairClaimParamsSchema>;
+
+export const DevicesPairClaimResultSchema = z.object({
+  pairingId: Id,
+  state: z.literal("claimed"),
+  expiresAt: z.string(),
+});
+export type DevicesPairClaimResult = z.infer<typeof DevicesPairClaimResultSchema>;
+
+// ---------------------------------------------------------------- pairConfirm
+
+export const PairingCodeSchema = z.string().regex(/^[0-9]{6}$/);
+
+export const DevicesPairConfirmParamsSchema = z.object({ pairingId: Id, code: PairingCodeSchema }).strict();
+export type DevicesPairConfirmParams = z.infer<typeof DevicesPairConfirmParamsSchema>;
+
+export const DevicesPairConfirmResultSchema = z.object({
+  pairingId: Id,
+  enrollmentId: Id,
+  state: z.literal("confirmed"),
+});
+export type DevicesPairConfirmResult = z.infer<typeof DevicesPairConfirmResultSchema>;
+
+// ----------------------------------------------------------------- pairStatus
+
+export const DevicesPairStatusParamsSchema = z.object({ pairingId: Id }).strict();
+export type DevicesPairStatusParams = z.infer<typeof DevicesPairStatusParamsSchema>;
+
+/** The device credential, delivered once. `token` is the bearer the phone keeps in its keychain. */
+export const DeviceCredentialSchema = z.object({
+  token: z.string().min(1).max(200),
+  credentialId: z.string().min(1).max(64),
+  enrollmentId: Id,
+  workspaceId: z.string().min(1).max(200),
+  principalId: z.string().min(1).max(64),
+  policyRevision: z.string().min(1).max(64),
+  expiresAt: z.string(),
+});
+export type DeviceCredential = z.infer<typeof DeviceCredentialSchema>;
+
+export const DevicesPairStatusResultSchema = z.discriminatedUnion("state", [
+  /** Not claimed yet: only a phone that lost its claim's answer sees this. */
+  z.object({ pairingId: Id, state: z.literal("open"), expiresAt: z.string() }),
+  /** Claimed, and waiting for the desktop to confirm the code. */
+  z.object({ pairingId: Id, state: z.literal("claimed"), expiresAt: z.string() }),
+  /** Confirmed. This answer is given once; the pairing token is refused afterwards. */
+  z.object({ pairingId: Id, state: z.literal("paired"), credential: DeviceCredentialSchema }),
+]);
+export type DevicesPairStatusResult = z.infer<typeof DevicesPairStatusResultSchema>;
+
+// ------------------------------------------------------------------ inventory
+
+/** One enrollment. The device key is shown as its SHA-256 fingerprint, never whole. */
+export const DeviceViewSchema = z.object({
+  enrollmentId: Id,
+  /** The human principal the device acts as. */
+  principal: z.string(),
+  credentialId: z.string(),
+  label: z.string(),
+  platform: z.string(),
+  appVersion: z.string(),
+  /** `sha256:` and the hex digest of the device key's SPKI DER bytes. */
+  deviceKeyFingerprint: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+  scope: DeviceScopeSchema,
+  policy: DevicePolicySchema,
+  /** Opaque; compared for equality only. Changes whenever the policy is set. */
+  policyRevision: z.string(),
+  state: z.enum(["active", "expired", "revoked"]),
+  createdAt: z.string(),
+  lastSeenAt: z.string().optional(),
+  expiresAt: z.string(),
+  revokedAt: z.string().optional(),
+});
+export type DeviceView = z.infer<typeof DeviceViewSchema>;
+
+/** A pairing in progress. `device` and its `code` appear once a phone has claimed it. */
+export const PairingViewSchema = z.object({
+  pairingId: Id,
+  enrollmentId: Id,
+  label: z.string(),
+  state: z.enum(["open", "claimed", "confirmed"]),
+  createdAt: z.string(),
+  expiresAt: z.string(),
+  device: z
+    .object({
+      name: z.string(),
+      platform: z.string(),
+      appVersion: z.string(),
+      deviceKeyFingerprint: z.string().regex(/^sha256:[0-9a-f]{64}$/),
+      /** The code the phone shows too, when its key is the one that claimed. */
+      code: PairingCodeSchema,
+    })
+    .optional(),
+});
+export type PairingView = z.infer<typeof PairingViewSchema>;
+
+export const DevicesListParamsSchema = z.object({}).strict();
+export type DevicesListParams = z.infer<typeof DevicesListParamsSchema>;
+
+export const DevicesListResultSchema = z.object({
+  /** Every enrollment, revoked ones included, newest first. */
+  devices: z.array(DeviceViewSchema),
+  /** Pairings that can still finish. */
+  pairings: z.array(PairingViewSchema),
+  asOf: z.string(),
+});
+export type DevicesListResult = z.infer<typeof DevicesListResultSchema>;
+
+export const DevicesRenameParamsSchema = z.object({ enrollmentId: Id, label: Label }).strict();
+export type DevicesRenameParams = z.infer<typeof DevicesRenameParamsSchema>;
+
+export const DeviceResultSchema = z.object({ device: DeviceViewSchema });
+export type DevicesRenameResult = z.infer<typeof DeviceResultSchema>;
+export type DevicesSetPolicyResult = z.infer<typeof DeviceResultSchema>;
+
+export const DevicesRevokeParamsSchema = z.object({ enrollmentId: Id }).strict();
+export type DevicesRevokeParams = z.infer<typeof DevicesRevokeParamsSchema>;
+
+export const DevicesRevokeResultSchema = z.object({
+  enrollmentId: Id,
+  /** What the id named: an enrolled device, or a pairing that had not finished. */
+  kind: z.enum(["device", "pairing"]),
+  /** False when it was already revoked. */
+  revoked: z.boolean(),
+});
+export type DevicesRevokeResult = z.infer<typeof DevicesRevokeResultSchema>;
+
+export const DevicesSetPolicyParamsSchema = z.object({ enrollmentId: Id, policy: DevicePolicySchema }).strict();
+export type DevicesSetPolicyParams = z.infer<typeof DevicesSetPolicyParamsSchema>;

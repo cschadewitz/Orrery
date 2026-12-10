@@ -22,7 +22,14 @@ import {
 } from "@orrery/core";
 import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
 import { memoryStores, type Stores } from "@orrery/store";
-import { ConfigModel, ControlModel, ReadModel, startDaemon, type DaemonHandle } from "@orrery/daemon";
+import {
+  ConfigModel,
+  ControlModel,
+  ReadModel,
+  startDaemon,
+  type DaemonHandle,
+  type DaemonOptions,
+} from "@orrery/daemon";
 import {
   CredentialStore,
   MemoryAuditSink,
@@ -77,7 +84,12 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-export async function harness(extra: Partial<TokenAuthOptions> = {}, backingStores?: Stores): Promise<Harness> {
+export async function harness(
+  extra: Partial<TokenAuthOptions> = {},
+  backingStores?: Stores,
+  /** More `startDaemon` options: a workspace identity, a devices source, an ingress listener. */
+  daemonExtra: Partial<DaemonOptions> = {},
+): Promise<Harness> {
   const clock = new FakeClock();
   const stores = backingStores ?? memoryStores(clock);
   const orchestrator = new Orchestrator({
@@ -140,6 +152,7 @@ export async function harness(extra: Partial<TokenAuthOptions> = {}, backingStor
       audit,
       ...extra,
     },
+    ...daemonExtra,
   });
 
   const rpc: Harness["rpc"] = async (token, method, params = {}, headers = {}) => {

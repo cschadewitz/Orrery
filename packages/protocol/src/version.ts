@@ -483,7 +483,24 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * nothing new is admitted. A different command under the key is still `RETRY_CONFLICT`. Only a
  * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 77 };
+/**
+ * Numbering on the held mobile companion branch (`feature/mobile-companion`, #472 to #478): its
+ * additions take 2.120 to 2.129, a block reserved so they never collide with main's or another
+ * held branch's, and they are renumbered above main's when the branch merges. Until then only
+ * that branch's builds carry 2.120 and up, and nothing between 2.78 and 2.119 is implied by them.
+ */
+/**
+ * 2.120 (#472, held feature/mobile-companion, protocol block 2.120-2.129) adds device pairing,
+ * inventory and revocation: `devices.pairBegin`, `devices.pairConfirm`, `devices.list`,
+ * `devices.rename`, `devices.revoke` and `devices.setPolicy` under the new workspace permission
+ * `devices.manage`, and `devices.pairClaim` and `devices.pairStatus` for a phone's single-use
+ * pairing credential. It also adds the error codes `DEVICE_PAIRING` and `DEVICE_NOT_FOUND`. All
+ * behind the incubating flag `mobile-companion`: with it off a daemon registers none of the
+ * methods, so a 2.77 client sees nothing new, and a client offers pairing only to a daemon whose
+ * `hello.methods` lists them. A device credential is refused every other method, `hello`
+ * included, with `AUTH_FORBIDDEN`.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 120 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
