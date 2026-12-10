@@ -111,4 +111,15 @@ describe("docker-image.yml", () => {
     expect(text).toContain('build-image.sh --signed "$RUNNER_TEMP/signed"');
     expect(text).not.toMatch(/--push|type=registry|push=true/);
   });
+
+  it("requires the Caddy route where docker-hardening.yml's end-to-end job does, and skips it when stacked", () => {
+    const hardened = workflow.jobs.image.steps.find((s) => s.name === "The hardened compose file");
+    expect(hardened.run).toContain('--caddy "$CADDY"');
+    const hardening = parse(
+      readFileSync(new URL("../../.github/workflows/docker-hardening.yml", import.meta.url), "utf8"),
+    );
+    expect(hardened.env.CADDY).toBe(
+      `\${{ (${hardening.jobs["end-to-end"].if.slice(4, -3)}) && 'required' || 'skip' }}`,
+    );
+  });
 });

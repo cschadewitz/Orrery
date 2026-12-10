@@ -307,11 +307,17 @@ jobs:
 
       # GitHub's Ubuntu runners have AppArmor: the daemon runs under the shipped profile, as the
       # docs say to on such a host.
+      # The Caddy sidecar's route needs #1863's daemon change, which a pull request stacked on
+      # another branch may not have yet: required as docker-hardening.yml's end-to-end job
+      # requires it (a pull request into feature/docker-images or main, every other event and the
+      # release), skipped and said otherwise.
       - name: The hardened compose file
+        env:
+          CADDY: ${{ (github.event_name != 'pull_request' || github.base_ref == 'feature/docker-images' || github.base_ref == 'main') && 'required' || 'skip' }}
         run: |
           set -euo pipefail
           sudo apparmor_parser -r -W docker/server/apparmor/orrery-server
-          node tools/docker/hardening-check.mjs --image "$TAG" --apparmor --sandbox available --keep
+          node tools/docker/hardening-check.mjs --image "$TAG" --apparmor --sandbox available --caddy "$CADDY" --keep
 
       - name: SBOM (SPDX)
         run: |
