@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="664" viewBox="0 0 960 664" role="img" aria-labelledby="how-orrery-runs-a-request-title how-orrery-runs-a-request-desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="688" viewBox="0 0 960 688" role="img" aria-labelledby="how-orrery-runs-a-request-title how-orrery-runs-a-request-desc">
 <title id="how-orrery-runs-a-request-title">How Orrery runs a request</title>
-<desc id="how-orrery-runs-a-request-desc">A request (an issue, a Kepler task or an ACP prompt) enters Orrery's program workflow: decompose, register, assess-risks, decide (once per open decision), schedule, plan-gate (auto-approved unless the plan is large, has a critical risk or cannot run), dispatch and summarize. dispatch starts one ai-sdlc run per work item: plan (intent.md), design (spec.md), spec-gate, await-deps, build (plan.md, implementation.md), test (test-report.md), review (review.md) and deploy (deploy-report.md). Failed tests and requested changes both loop back to build. Agent steps run on a local agent over ACP on stdio, a remote agent over ACP on ssh -T, or, as groundwork that does not work yet, a t3code server through T3 Code threads.</desc>
+<desc id="how-orrery-runs-a-request-desc">A request (an issue, a Kepler task or an ACP prompt) enters Orrery's program workflow: decompose, register, assess-risks, decide (once per open decision), schedule, plan-gate (auto-approved unless the plan is large, has a critical risk or cannot run), dispatch and summarize. dispatch starts one ai-sdlc run per work item: plan (intent.md), design (spec.md), spec-gate, await-deps, build (plan.md, implementation.md), test (test-report.md), review (review.md) and deploy (deploy-report.md). spec-gate waits for a person only when the spec is high risk and approves itself otherwise. Failed tests and requested changes loop back to build only while the build and review budgets last; after that the run ends at exhausted. Agent steps run on a local agent over ACP on stdio, a remote agent over ACP on ssh -T, or, as groundwork that does not work yet, a t3code server through T3 Code threads.</desc>
 <style>.s{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}.m{font-family:'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace}text{font-family:'IBM Plex Sans', -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif}</style>
-<rect x="0.5" y="0.5" width="959" height="663" rx="10" fill="#131210" stroke="#272420"/>
+<rect x="0.5" y="0.5" width="959" height="687" rx="10" fill="#131210" stroke="#272420"/>
 <rect x="28" y="20" width="280" height="56" rx="6" fill="#221f1b" stroke="#9c9588" stroke-width="1"/>
 <text x="168" y="44.6" class="s" font-size="15" font-weight="600" fill="#f2efe9" text-anchor="middle">Request</text>
 <text x="168" y="61.92" class="s" font-size="13" fill="#a9a296" text-anchor="middle">an issue, a Kepler task or an ACP prompt</text>
-<rect x="16" y="104" width="928" height="404" rx="6" fill="#1a1815" stroke="#7d7669" stroke-width="1"/>
+<rect x="16" y="104" width="928" height="428" rx="6" fill="#1a1815" stroke="#7d7669" stroke-width="1"/>
 <text x="30" y="126" class="s" font-size="13" font-weight="600" fill="#f2efe9">Orrery</text>
 <rect x="28" y="132" width="904" height="152" rx="6" fill="#131210" stroke="#7d7669" stroke-width="1"/>
 <text x="104" y="156" font-size="13" fill="#a9a296"><tspan class="m" font-weight="500">program</tspan><tspan class="s"> workflow · once per request</tspan></text>
@@ -48,7 +48,7 @@
 <text x="647.86" y="242" class="s" font-size="13" fill="#a9a296" text-anchor="middle">human gate; auto-approved</text>
 <text x="647.86" y="260" class="s" font-size="13" fill="#a9a296" text-anchor="middle">unless large, critical risk</text>
 <text x="647.86" y="278" class="s" font-size="13" fill="#a9a296" text-anchor="middle">or something cannot run</text>
-<rect x="28" y="312" width="904" height="180" rx="6" fill="#131210" stroke="#7d7669" stroke-width="1"/>
+<rect x="28" y="312" width="904" height="204" rx="6" fill="#131210" stroke="#7d7669" stroke-width="1"/>
 <text x="97" y="336" font-size="13" fill="#a9a296"><tspan class="m" font-weight="500">ai-sdlc</tspan><tspan class="s"> workflow · one run per work item, in schedule order</tspan></text>
 <path d="M106 416 L136.17 416" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
 <path d="M142.57 416 L134.57 419.6 L134.57 412.4 Z" fill="#797265"/>
@@ -98,25 +98,27 @@
 <text x="643.86" y="456" class="m" font-size="13" fill="#a9a296" text-anchor="middle">test-report.md</text>
 <text x="742.43" y="456" class="m" font-size="13" fill="#a9a296" text-anchor="middle">review.md</text>
 <text x="849" y="474" class="m" font-size="13" fill="#a9a296" text-anchor="middle">deploy-report.md</text>
-<text x="296.14" y="456" class="s" font-size="13" fill="#a9a296" text-anchor="middle">human gate</text>
+<text x="296.14" y="456" class="s" font-size="13" fill="#a9a296" text-anchor="middle">human review</text>
+<text x="296.14" y="474" class="s" font-size="13" fill="#a9a296" text-anchor="middle">only if high risk</text>
 <text x="430.71" y="456" class="s" font-size="13" fill="#a9a296" text-anchor="middle">build-phase deps</text>
-<path d="M200 508 L200 577.6" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
-<path d="M200 584 L196.4 576 L203.6 576 Z" fill="#797265"/>
-<rect x="206" y="538" width="111.74" height="19" rx="2" fill="#131210"/>
-<text x="210" y="550" class="s" font-size="13" fill="#a9a296">ACP over stdio</text>
-<rect x="88" y="584" width="224" height="48" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
-<text x="200" y="612.76" class="s" font-size="14" font-weight="500" fill="#f2efe9" text-anchor="middle">local agent</text>
-<path d="M488 508 L488 577.6" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
-<path d="M488 584 L484.4 576 L491.6 576 Z" fill="#797265"/>
-<rect x="494" y="538" width="122.27" height="19" rx="2" fill="#131210"/>
-<text x="498" y="550" font-size="13" fill="#a9a296"><tspan class="s">ACP over </tspan><tspan class="m">ssh -T</tspan></text>
-<rect x="376" y="584" width="224" height="48" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
-<text x="488" y="612.76" class="s" font-size="14" font-weight="500" fill="#f2efe9" text-anchor="middle">remote agent</text>
-<path d="M776 508 L776 577.6" fill="none" stroke="#797265" stroke-width="1.5" stroke-dasharray="3 3" stroke-linejoin="round"/>
-<path d="M776 584 L772.4 576 L779.6 576 Z" fill="#797265"/>
-<rect x="782" y="538" width="119.15" height="19" rx="2" fill="#131210"/>
-<text x="786" y="550" class="s" font-size="13" fill="#a9a296">T3 Code threads</text>
-<rect x="664" y="584" width="224" height="60" rx="6" fill="#131210" stroke="#7d7669" stroke-width="1" stroke-dasharray="3 3"/>
-<text x="776" y="610.26" class="s" font-size="14" font-weight="500" fill="#f2efe9" text-anchor="middle">t3code server</text>
-<text x="776" y="627.42" class="s" font-size="13" fill="#a9a296" text-anchor="middle">groundwork; does not work yet</text>
+<text x="52" y="500" font-size="13" fill="#a9a296"><tspan class="s">Both loops back to build are bounded: once the build or review budget is spent, the run ends at </tspan><tspan class="m">exhausted</tspan><tspan class="s">.</tspan></text>
+<path d="M200 532 L200 601.6" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M200 608 L196.4 600 L203.6 600 Z" fill="#797265"/>
+<rect x="206" y="562" width="111.74" height="19" rx="2" fill="#131210"/>
+<text x="210" y="574" class="s" font-size="13" fill="#a9a296">ACP over stdio</text>
+<rect x="88" y="608" width="224" height="48" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
+<text x="200" y="636.76" class="s" font-size="14" font-weight="500" fill="#f2efe9" text-anchor="middle">local agent</text>
+<path d="M488 532 L488 601.6" fill="none" stroke="#797265" stroke-width="1.5" stroke-linejoin="round"/>
+<path d="M488 608 L484.4 600 L491.6 600 Z" fill="#797265"/>
+<rect x="494" y="562" width="122.27" height="19" rx="2" fill="#131210"/>
+<text x="498" y="574" font-size="13" fill="#a9a296"><tspan class="s">ACP over </tspan><tspan class="m">ssh -T</tspan></text>
+<rect x="376" y="608" width="224" height="48" rx="6" fill="#221f1b" stroke="#7d7669" stroke-width="1"/>
+<text x="488" y="636.76" class="s" font-size="14" font-weight="500" fill="#f2efe9" text-anchor="middle">remote agent</text>
+<path d="M776 532 L776 601.6" fill="none" stroke="#797265" stroke-width="1.5" stroke-dasharray="3 3" stroke-linejoin="round"/>
+<path d="M776 608 L772.4 600 L779.6 600 Z" fill="#797265"/>
+<rect x="782" y="562" width="119.15" height="19" rx="2" fill="#131210"/>
+<text x="786" y="574" class="s" font-size="13" fill="#a9a296">T3 Code threads</text>
+<rect x="664" y="608" width="224" height="60" rx="6" fill="#131210" stroke="#7d7669" stroke-width="1" stroke-dasharray="3 3"/>
+<text x="776" y="634.26" class="s" font-size="14" font-weight="500" fill="#f2efe9" text-anchor="middle">t3code server</text>
+<text x="776" y="651.42" class="s" font-size="13" fill="#a9a296" text-anchor="middle">groundwork; does not work yet</text>
 </svg>

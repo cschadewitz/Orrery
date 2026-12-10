@@ -30,7 +30,7 @@ can drive it. T3 Code is not an ACP client, so the T3 Code integration does not 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/overview-dark.svg">
-  <img alt="How Orrery runs a request: the program workflow breaks it into work items, plans and schedules them, and runs each through the ai-sdlc workflow (plan, design, spec gate, build, test, review, deploy, with failed tests and requested changes looping back to build) on local, remote or T3 Code agents." src="docs/assets/diagrams/overview-light.svg">
+  <img alt="How Orrery runs a request: the program workflow breaks it into work items, plans and schedules them, and runs each through the ai-sdlc workflow (plan, design, a spec gate that waits for a person only on high-risk specs, build, test, review, deploy, with failed tests and requested changes looping back to build only while the build and review budgets last, otherwise ending as exhausted) on local, remote or T3 Code agents." src="docs/assets/diagrams/overview-light.svg">
 </picture>
 
 ## Quick start

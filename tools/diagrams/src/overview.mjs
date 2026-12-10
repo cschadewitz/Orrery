@@ -8,14 +8,15 @@ const mono = (s) => ({ key: s, width: Math.ceil(textWidth(s, 13, "mono")) + 22 }
 export default {
   name: "overview",
   width: 960,
-  height: 664,
+  height: 688,
   title: "How Orrery runs a request",
   desc:
     "A request (an issue, a Kepler task or an ACP prompt) enters Orrery's program workflow: decompose, register, assess-risks, " +
     "decide (once per open decision), schedule, plan-gate (auto-approved unless the plan is large, has a critical risk or cannot run), " +
     "dispatch and summarize. dispatch starts one ai-sdlc run per work item: plan (intent.md), design (spec.md), spec-gate, await-deps, " +
-    "build (plan.md, implementation.md), test (test-report.md), review (review.md) and deploy (deploy-report.md). Failed tests and " +
-    "requested changes both loop back to build. Agent steps run on a local agent over ACP on stdio, a remote agent over ACP on ssh -T, " +
+    "build (plan.md, implementation.md), test (test-report.md), review (review.md) and deploy (deploy-report.md). spec-gate waits " +
+    "for a person only when the spec is high risk and approves itself otherwise. Failed tests and requested changes loop back to " +
+    "build only while the build and review budgets last; after that the run ends at exhausted. Agent steps run on a local agent over ACP on stdio, a remote agent over ACP on ssh -T, " +
     "or, as groundwork that does not work yet, a t3code server through T3 Code threads.",
   draw(k) {
     const out = [];
@@ -48,7 +49,7 @@ export default {
 
     // Orrery
     out.push(
-      k.group({ x: 16, y: 104, w: 928, h: 404, label: "Orrery", labelColor: "ink-primary", fill: "surface-base" }),
+      k.group({ x: 16, y: 104, w: 928, h: 428, label: "Orrery", labelColor: "ink-primary", fill: "surface-base" }),
     );
 
     // Program workflow
@@ -107,7 +108,7 @@ export default {
       884,
     );
     const A0 = A.plan.cx;
-    out.push(k.group({ x: 28, y: aTop, w: 904, h: 180, fill: "surface-canvas" }));
+    out.push(k.group({ x: 28, y: aTop, w: 904, h: 204, fill: "surface-canvas" }));
     out.push(
       k.runs(
         A0 + 18,
@@ -184,11 +185,25 @@ export default {
     art("test", 0, "test-report.md");
     art("review", 0, "review.md");
     art("deploy", 1, "deploy-report.md");
-    out.push(caption(A["spec-gate"].cx, aY + 60, "human gate"));
+    out.push(caption(A["spec-gate"].cx, aY + 60, "human review"));
+    out.push(caption(A["spec-gate"].cx, aY + 78, "only if high risk"));
     out.push(caption(A["await-deps"].cx, aY + 60, "build-phase deps"));
+    // the loops are bounded: past the budget the run ends at `exhausted`, not another build
+    out.push(
+      k.runs(
+        A.plan.x,
+        aY + 104,
+        [
+          { text: "Both loops back to build are bounded: once the build or review budget is spent, the run ends at " },
+          { text: "exhausted", font: "mono" },
+          { text: "." },
+        ],
+        { size: 13, color: "ink-secondary" },
+      ),
+    );
 
     // agents
-    const agentsY = 584;
+    const agentsY = 608;
     const agents = [
       { x: 88, label: "local agent", via: "ACP over stdio", viaFont: "sans" },
       { x: 376, label: "remote agent", via: [{ text: "ACP over " }, { text: "ssh -T", font: "mono" }] },
@@ -199,14 +214,14 @@ export default {
       out.push(
         k.edge(
           [
-            [cx, 508],
+            [cx, 532],
             [cx, agentsY],
           ],
           { kind: a.quiet ? "untaken" : "solid" },
         ),
       );
       out.push(
-        k.edgeLabel(cx + 10, 552, Array.isArray(a.via) ? [a.via] : a.via, {
+        k.edgeLabel(cx + 10, 576, Array.isArray(a.via) ? [a.via] : a.via, {
           anchor: "start",
           ground: "surface-canvas",
         }),
