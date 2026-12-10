@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Smoke test of a built Orrery server image (docker/server/Dockerfile, #1859, #1860), for CI (#1864) and
+ * Smoke test of a built Orrery server image (docker/server/Dockerfile, #1859, #1860, #1861), for CI (#1864) and
  * contributors. It needs only the docker CLI and Node:
  *
  *   node tools/docker/smoke.mjs --image orrery-server:X.Y.Z-dev [--skip name,name] [--keep]
@@ -336,6 +336,61 @@ const CHECKS = {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  },
+  async agents() {
+    // #1861: agents come from the image's pinned lock onto orrery-home, never from the image.
+    const installed = docker(
+      "run",
+      "--rm",
+      "--entrypoint",
+      "sh",
+      image,
+      "-c",
+      "ls -A ~/.local/share 2>/dev/null || true",
+    );
+    assert(installed === "", `the image ships agent files: ${installed}`);
+    if (inspect.Architecture !== "amd64") {
+      const run = attempt("run", "--rm", image, "orrery-agents", "install", "codex");
+      assert(
+        run.status === 3 && /unavailable for linux-arm64/.test(run.out),
+        `install on ${inspect.Architecture}: ${run.out}`,
+      );
+      const status = docker("run", "--rm", image, "orrery-agents", "status");
+      assert(/"unavailable": "Codex is unavailable/.test(status), `status on ${inspect.Architecture}: ${status}`);
+      return `every agent reported unavailable on ${inspect.Architecture}`;
+    }
+    // First start with ORRERY_DOCKER_AGENTS installs Codex (from the npm registry) and configures it.
+    const volumes = stateVolumes("agents");
+    const id = container("agents", ...volumes, "-e", "ORRERY_DOCKER_AGENTS=codex");
+    await waitHealthy(id, 300);
+    const config = docker("exec", id, "cat", "/var/lib/orrery/orrery.config.yaml");
+    assert(/^ {2}- id: codex$/m.test(config) && /CODEX_HOME: \/home\/orrery\//.test(config), `config:\n${config}`);
+    const status = () => {
+      const line = docker("exec", id, "orrery-agents", "status")
+        .split("\n")
+        .find((l) => l.includes('"status"'));
+      return JSON.parse(line.slice(line.indexOf("{"))).status.find((a) => a.agent === "codex");
+    };
+    const first = status();
+    assert(first.versions.length === 1 && first.signedIn === "no", `codex status: ${JSON.stringify(first)}`);
+    const profile = docker("exec", id, "sh", "-c", "stat -c %a ~/.local/share/orrery-server/agents/codex/home");
+    assert(profile === "700", `the Codex profile is mode ${profile}`);
+    // The installed agent runs under the daemon: its ACP handshake reaches Codex, which says it is
+    // not signed in rather than failing to start.
+    const ping = attempt("exec", id, "orrery", "ping", "codex");
+    assert(/Authentication required|codex-acp/i.test(ping.out), `orrery ping codex: ${ping.out}`);
+    // A new container on the same volumes (compose down and up, or a new image) keeps the install.
+    docker("rm", "-f", id);
+    const again = container("agents-again", ...volumes);
+    await waitHealthy(again, 30);
+    const kept = JSON.parse(
+      docker("exec", again, "orrery-agents", "status")
+        .split("\n")
+        .find((l) => l.includes('"status"'))
+        .replace(/^orrery-agents: /, ""),
+    ).status.find((a) => a.agent === "codex");
+    assert(kept.versions[0] === first.versions[0], `after a new container: ${JSON.stringify(kept)}`);
+    return `codex ${first.versions[0]} installed at first start, configured, kept across containers`;
   },
 };
 

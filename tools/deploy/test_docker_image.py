@@ -193,5 +193,120 @@ class StageBundle(unittest.TestCase):
                          [f"orrery-server-{VERSION}-linux-x64.manifest.json", f"orrery-server-{VERSION}-linux-x64.tar.xz"])
 
 
+
+def load_agents(lib):
+    """docker/server/orrery-agents, reading the host program and its lock from LIB."""
+    import importlib.machinery
+    path = str(REPO / "docker" / "server" / "orrery-agents")
+    loader = importlib.machinery.SourceFileLoader("orrery_agents", path)
+    spec = importlib.util.spec_from_loader("orrery_agents", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    module.LIB = lib
+    return module
+
+
+def tgz(files):
+    """An npm tarball: everything under `package/`."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+        for name, data in files.items():
+            member = tarfile.TarInfo(f"package/{name}")
+            member.size, member.mode = len(data), 0o755
+            tar.addfile(member, io.BytesIO(data))
+    return buffer.getvalue()
+
+
+class OrreryAgents(unittest.TestCase):
+    """The image's `orrery-agents`: the lock's tarballs at the lock's integrity, installed by the
+    managed host's own program; a stub download, no network."""
+
+    def setUp(self):
+        import base64
+        self.tmp = Path(tempfile.mkdtemp(prefix="orrery-agents-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.lib = self.tmp / "lib"
+        self.lib.mkdir()
+        shutil.copy(REPO / "tools" / "deploy" / "orrery-host-agents.py", self.lib)
+        self.home = self.tmp / "home"
+        self.home.mkdir(mode=0o700)
+        self.tarballs = {
+            "https://registry.npmjs.org/@openai/codex/-/codex-linux-x64.tgz":
+                tgz({"vendor/x86_64-unknown-linux-musl/bin/codex": b"#!/bin/sh\nexit 1\n"}),
+            "https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/codex-acp.tgz":
+                tgz({"dist/index.js": b"// acp\n"}),
+        }
+        packages = [
+            {"path": "node_modules/@agentclientprotocol/codex-acp", "version": "2.9.0",
+             "tarball": "https://registry.npmjs.org/@agentclientprotocol/codex-acp/-/codex-acp.tgz"},
+            {"path": "node_modules/@openai/codex-linux-x64", "version": "0.171.0-linux-x64",
+             "tarball": "https://registry.npmjs.org/@openai/codex/-/codex-linux-x64.tgz"},
+        ]
+        for package in packages:
+            package["integrity"] = "sha512-" + base64.b64encode(
+                hashlib.sha512(self.tarballs[package["tarball"]]).digest()).decode()
+        (self.lib / "host-agents.lock.json").write_text(json.dumps({
+            "schema": "orrery-host-agents-lock/1", "platform": "linux-x64",
+            "agents": {"codex": {"version": "0.171.0", "packages": packages}}}))
+        self.agents = load_agents(self.lib)
+        self.host = self.agents.load_host()
+        environment = patch.dict(os.environ, {"HOME": str(self.home)})
+        environment.start()
+        self.addCleanup(environment.stop)
+        machine = patch("platform.machine", return_value="x86_64")
+        self.machine = machine.start()
+        self.addCleanup(machine.stop)
+
+    def download(self, url, _limit):
+        return self.tarballs[url]
+
+    def root(self):
+        return self.home / ".local" / "share" / "orrery-server"
+
+    def test_installs_the_locked_packages_with_the_hosts_own_program(self):
+        self.assertTrue(self.agents.install(self.host, "codex", download=self.download))
+        target = self.root() / "agents" / "codex" / "0.171.0"
+        self.assertTrue((target / "files/node_modules/@agentclientprotocol/codex-acp/dist/index.js").is_file())
+        self.assertEqual(os.stat(self.root() / "agents" / "codex" / "home").st_mode & 0o777, 0o700)
+        self.assertEqual(list((self.home / ".cache" / "orrery-courier").iterdir()), [])
+        root, versions = self.agents.installed_versions(self.host, ["codex"])
+        yaml = self.agents.config_yaml(["codex"], root, versions)
+        self.assertIn("command: /opt/orrery/runtime/bin/node", yaml)
+        self.assertIn(f"CODEX_HOME: {self.root()}/agents/codex/home", yaml)
+
+    def test_a_tampered_tarball_is_refused_and_nothing_is_installed(self):
+        url = next(iter(self.tarballs))
+        self.tarballs[url] = self.tarballs[url] + b"\0"
+        with self.assertRaisesRegex(self.agents.Refused, "does not match its pinned integrity"):
+            self.agents.install(self.host, "codex", download=self.download)
+        self.assertFalse((self.root() / "agents" / "codex" / "0.171.0").exists())
+        self.assertEqual(list((self.home / ".cache" / "orrery-courier").iterdir()), [])
+
+    def test_codex_signs_in_and_checks_with_the_file_credential_store(self):
+        self.assertEqual(self.host.AGENTS["codex"]["login"][:2], ["-c", 'cli_auth_credentials_store="file"'])
+        self.assertEqual(self.host.AGENTS["codex"]["status"][:2], ["-c", 'cli_auth_credentials_store="file"'])
+
+    def test_a_pinned_version_not_installed_is_named_and_the_old_one_kept(self):
+        old = self.root() / "agents" / "codex" / "0.170.0"
+        old.mkdir(parents=True)
+        for path in (self.home / ".local", self.home / ".local" / "share", self.root(), self.root() / "agents",
+                     self.root() / "agents" / "codex", old):
+            os.chmod(path, 0o755)
+        with self.assertRaisesRegex(self.agents.Refused, r"pinned version 0\.171\.0 not installed \(installed: 0\.170\.0\)"):
+            self.agents.installed_versions(self.host, ["codex"])
+        self.assertTrue(old.is_dir())
+
+    def test_on_arm64_install_and_status_say_unavailable(self):
+        self.machine.return_value = "aarch64"
+        with patch("builtins.print") as printed:
+            self.assertFalse(self.agents.install(self.host, "codex", download=self.download))
+            self.agents.status(self.host)
+        lines = [json.loads(call.args[0].split(": ", 1)[1]) for call in printed.call_args_list]
+        self.assertEqual(lines[0]["result"], "unavailable")
+        self.assertIn("unavailable for linux-arm64", lines[0]["detail"])
+        self.assertTrue(all("unavailable for linux-arm64" in item["unavailable"] for item in lines[1]["status"]))
+        self.assertFalse((self.root() / "agents").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

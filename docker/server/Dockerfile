@@ -43,7 +43,8 @@ ARG SOURCE_DATE_EPOCH=""
 # image's own mirrors (not reproducible; only for when the snapshot service is down).
 ARG DEBIAN_SNAPSHOT=20261123T000000Z
 # git and openssh-client for agents' repositories; tini as PID 1; root-owned, non-set-user-ID
-# bwrap (bubblewrap) and unshare (util-linux) in /usr/bin for agents' own sandboxes (#1862).
+# bwrap (bubblewrap) and unshare (util-linux) in /usr/bin for agents' own sandboxes (#1862);
+# python3 for orrery-agents, which installs agents with the managed host's own program (#1861).
 RUN set -eu; \
     cp /etc/apt/sources.list.d/debian.sources /tmp/debian.sources; \
     if [ -n "$DEBIAN_SNAPSHOT" ]; then \
@@ -52,7 +53,7 @@ RUN set -eu; \
     fi; \
     apt-get -o Acquire::Check-Valid-Until=false -o Acquire::Retries=5 update; \
     DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
-      bubblewrap ca-certificates git openssh-client tini util-linux; \
+      bubblewrap ca-certificates git openssh-client python3 tini util-linux; \
     mv /tmp/debian.sources /etc/apt/sources.list.d/debian.sources; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/cache/debconf/*-old /var/lib/dpkg/*-old \
@@ -70,6 +71,10 @@ COPY --from=verify /out/usr/local/share/orrery-image /usr/local/share/orrery-ima
 COPY --chmod=0755 docker/server/orrery /usr/local/bin/orrery
 COPY --chmod=0755 docker/server/entrypoint /usr/local/bin/orrery-entrypoint
 COPY docker/server/healthcheck.mjs /usr/local/lib/orrery-image/healthcheck.mjs
+# Agents (#1861): installed on demand onto the orrery-home volume from this pinned lock, by the
+# managed host's own installer; none is in the image.
+COPY tools/deploy/orrery-host-agents.py tools/deploy/host-agents.lock.json /usr/local/lib/orrery-image/
+COPY --chmod=0755 docker/server/orrery-agents /usr/local/bin/orrery-agents
 
 # Three volumes, each created owned by orrery from these directories (#1860):
 #   orrery-state       /var/lib/orrery  the config directory: orrery.config.yaml, auth/, the store,

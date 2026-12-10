@@ -11,6 +11,7 @@ The headless Orrery daemon as a container image (#1857), built from the signed s
 | `orrery` | `/usr/local/bin/orrery`: the bundle's CLI under the bundle's own Node. |
 | `entrypoint` | `/usr/local/bin/orrery-entrypoint`, under tini: `serve` by default, `orrery …` for flags and commands, or any program on `PATH`. |
 | `healthcheck.mjs` | The `HEALTHCHECK`: `GET /health` with the bundled Node. |
+| `orrery-agents` | `/usr/local/bin/orrery-agents`: install, status and sign-in of the pinned agents (#1861), through the managed host's own `tools/deploy/orrery-host-agents.py` and its lock, both copied into `/usr/local/lib/orrery-image/`. |
 
 ## Build
 
@@ -105,6 +106,40 @@ A new named volume takes the image directory's owner (10001) and mode (0700).
   ```
   Grant it with `orrery auth issue … --secret github-token@local`. The `env` provider and env
   files also work, but they are weaker: their values are visible in `docker inspect`.
+
+### Agents (#1861)
+
+The image ships no agent. `orrery-agents` installs Codex, GitHub Copilot CLI and Claude Code on
+demand, from the lock this image carries (`tools/deploy/host-agents.lock.json`), onto the
+`orrery-home` volume. The layout is a managed host's: `~/.local/share/orrery-server/agents/
+<agent>/<version>`, with the agent's own profile in `…/<agent>/home` (0700).
+
+```sh
+docker exec orrery orrery-agents install codex copilot   # or ORRERY_DOCKER_AGENTS=codex,copilot at first start
+docker exec orrery orrery-agents status                  # the same report as a managed host
+docker exec -it orrery orrery-agents login codex         # device code: open the link, enter the code
+docker exec orrery orrery-agents config codex            # the `agents:` entry for orrery.config.yaml
+```
+
+- Install downloads each tarball the lock names from the npm registry. It checks each one
+  against the lock's sha512 before anything is unpacked, then hands them to the managed host's
+  installer, which checks them again and unpacks member by member. No install script runs, and
+  npm never runs. A tampered tarball is refused and nothing is installed.
+- Codex and Copilot sign in with their own device code (`docker exec -it`), with no browser in
+  the container. Codex uses the file credential store (`cli_auth_credentials_store="file"`).
+  Each credential is written in the agent's profile on `orrery-home`.
+- Claude Code is never signed in by Orrery. Run its own sign-in yourself: `orrery-agents login
+  claude` prints the command (`docker exec -it orrery env CLAUDE_CONFIG_DIR=… claude auth
+  login`). Or give it an API key as a Docker secret file, with
+  `ORRERY_DOCKER_CLAUDE_API_KEY_FILE=/run/secrets/anthropic-api-key` at first start. That
+  configures the key through the `file` provider. Never pass the key with `-e`.
+- Installs and sign-ins live on `orrery-home`, so they survive `docker compose down` and new
+  images. Agent versions move only with the lock in a new image. Until `install` runs, `status`
+  and `config` report the pinned version as not installed, and the configured older version keeps
+  working until `orrery-agents remove AGENT VERSION`.
+- The lock pins `linux-x64` packages only. On arm64, `install` and `status` report every agent as
+  unavailable for the platform, and first start leaves them out of the config. arm64 pins are a
+  follow-up (#1802).
 
 ### Backup and restore
 
