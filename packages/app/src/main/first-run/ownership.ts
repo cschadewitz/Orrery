@@ -34,11 +34,10 @@ import { ConnectionRefusal } from "../connection-target.js";
 
 export const OWNERSHIP_DIRECTORY = ".orrery-first-run-ownership";
 export const OWNERSHIP_ANCHOR = ".orrery-first-run-ownership.json";
+export const FIRST_RUN_OWNERSHIP_REFUSAL =
+  "Local startup ownership requires reconciliation. Preserve the selected workspace and its .orrery-first-run-ownership evidence. Review same-boot recovery, then reconcile the retained reservation while its writer is quiescent. Retrying or checking a PID cannot clear it. Missing or altered evidence requires operator review; preserve all files.";
 export class FirstRunOwnershipRefusal extends ConnectionRefusal {
-  constructor(
-    cause?: unknown,
-    message = "Local startup ownership requires reconciliation. Preserve the selected workspace and its .orrery-first-run-ownership evidence. Review same-boot recovery, then reconcile the retained reservation while its writer is quiescent. Retrying or checking a PID cannot clear it. Missing or altered evidence requires operator review; preserve all files.",
-  ) {
+  constructor(cause?: unknown, message = FIRST_RUN_OWNERSHIP_REFUSAL) {
     super(message, { cause });
   }
 }
