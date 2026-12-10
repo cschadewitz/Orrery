@@ -69,7 +69,11 @@ async function open(
 ): Promise<AgentSession> {
   const session = await openAcpSession({
     host: new LocalHost({ id: "local", type: "local" }),
-    agent: scriptedAgentSpec({ playbookJson: playbook, promptLog: join(root, "prompts.jsonl") }),
+    // Every value here is synthetic, so the trace keeps the calls' arguments and answers.
+    agent: scriptedAgentSpec({
+      playbookJson: { mcpTrace: "full", ...playbook },
+      promptLog: join(root, "prompts.jsonl"),
+    }),
     cwd: root,
     ...(server ? { localMcpServers: [server] } : {}),
     relayLocalOnly: { servers: ["orrery-peers"], agent: () => true },
