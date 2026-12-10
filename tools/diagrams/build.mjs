@@ -53,7 +53,7 @@ for (const file of sources) {
 }
 if (check) {
   if (stale) process.exit(1);
-  console.log("Every diagram is current.");
+  process.stdout.write("Every diagram is current.\n");
 } else {
-  console.log(`Wrote ${written} files to docs/assets/diagrams/.`);
+  process.stdout.write(`Wrote ${written} files to docs/assets/diagrams/.\n`);
 }
