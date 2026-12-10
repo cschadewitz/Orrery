@@ -9,8 +9,7 @@
   journal, and a turn cut off by a restart is marked interrupted. `coordinator.stop` ends only the
   caller's own sessions and turns. A read that completes after its turn ended, its session
   closed or its owner's credential was revoked or rotated is withheld from the agent and journaled
-  without a result. A new `coordinator:` config
-  section (`agent`, `maxLiveSessions`, `idleCloseMinutes`, `approvals`) applies on restart. An
-  agent is accepted only on a route that takes its own tools away; none of the routes Orrery
-  ships does yet, so each refuses with the reason, and the coordinator runs today only with an
-  embedder's in-process agent such as the scripted one in `@orrery/testing`.
+  without a result. A new `coordinator:` config section (`agent`, `maxLiveSessions`,
+  `idleCloseMinutes`, `approvals`) applies on restart. An agent is accepted only on a route that
+  takes its own tools away; of the routes Orrery ships only the Claude Agent SDK route does
+  (#1904), and every other refuses with the reason.

@@ -887,6 +887,30 @@ session does. Claude's use of them is not asked about, and they answer only in a
 Because Orrery serves its tools under the name `orrery`, an agent's own MCP server may not be named
 `orrery` on this route; such a config is refused before the session starts.
 
+### The coordinator's session: no tools of its own
+
+With the `coordinator` incubating flag on as well as this route's experimental setting, this route
+can host the coordinator's session (#1881, #1904): an agent named in `coordinator.agent` with
+`driver: claude-agent-sdk`, on Orrery's own machine. It is the only route that can. Such a session
+has no tools of its own, which Orrery enforces in three places:
+
+- **At launch.** Claude Code starts with no built-in tools (`--tools=`), every built-in tool name
+  denied as well, no settings files (whatever `claudeCode.settingSources` says), no plugins or
+  subagents, and only the coordinator's tools as MCP (`--strict-mcp-config`). Its tools are an
+  in-process server, `orrery-coordinator`, answered in the daemon: no token or credential is in
+  Claude Code's environment or arguments. Orrery's step tools and read, the agent's MCP servers,
+  prewarmed spares, file checkpoints and Claude Code's own memory are left out. A session asked for
+  a typed result, role subagents or a fork is refused before Claude Code starts.
+- **Each turn.** Claude Code's `system/init` lists the tools, MCP servers and plugins the turn
+  runs with. If it lists anything but the coordinator's tools and server, the turn fails and
+  Claude Code is stopped.
+- **Each call.** Any other tool (`Bash`, `Edit`, `Read`, `TodoWrite`, a question) is denied before
+  your permission rules are read, in the hook and at Claude's ask.
+
+A person's message that starts with `/` is sent after a short lead-in, so Claude Code never runs it
+as a slash command. With either setting off, or on an SSH host, the coordinator refuses the agent
+before anything starts.
+
 ### Orrery's read (`claudeCode.read: orrery`)
 
 By default Claude reads files with Claude Code's own `Read`, decided by the rules above but

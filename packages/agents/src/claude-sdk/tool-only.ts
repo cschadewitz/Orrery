@@ -1,0 +1,181 @@
+/**
+ * Tool-only sessions on the Claude Agent SDK route (#1904, C5.1; first used by the coordinator's
+ * host session, #1881). This is the first route whose agent can be left with no tools of its own:
+ * Claude Code takes the set of built-in tools it starts with as an option. A session opened with
+ * `toolOnly` reports `ownTools: "none"` only because each of the following holds:
+ *
+ * 1. **Launch.** Claude Code starts with `tools: []` (no built-in tools at all), every built-in
+ *    tool name in `disallowedTools` as well (a deny rule that also covers calls made inside
+ *    Claude Code without a name lookup), no settings files (`settingSources: []`, whatever the
+ *    agent's `claudeCode.settingSources` says, so no user or project hooks, commands, skills,
+ *    plugins or MCP servers are read), no `plugins`, no subagents (`agents`), and only the
+ *    session's own servers as MCP (`mcpServers` with `strictMcpConfig`). Everything that would
+ *    add a tool is refused before anything starts (`claudeSdkToolOnlyProblem`): Orrery's read and
+ *    step tools (#1142), the agent's MCP servers (#1125), role subagents (#1141), a typed result
+ *    (#1137, which adds Claude Code's answer tool), file checkpoints, a fork, another machine
+ *    (#1130) and a prewarmed spare (#1143, started before the session's tools exist).
+ * 2. **Each turn.** Claude Code's `system/init` message lists the tools, MCP servers and plugins
+ *    the turn runs with. Any tool other than the session's own, any MCP server but its own, or
+ *    any plugin fails the turn and stops Claude Code (`claudeSdkToolOnlyBreach`).
+ * 3. **Each call.** The permission bridge denies every tool but the session's own before
+ *    anything else decides it (`toolOnly` in `permission-bridge.ts`), in the `PreToolUse` hook
+ *    and in `canUseTool`, so a native tool request (`Bash`, `Edit`, `Read`) is refused even if
+ *    one reached the model.
+ *
+ * The session's own tools are `LocalMcpServer`s (#1398) Orrery answers in this process, served to
+ * Claude as in-process SDK MCP servers (`claudeSdkLocalServer`): nothing about them, a credential
+ * least of all, is in Claude Code's environment or on its command line. A call is answered only in
+ * a live turn, and its signal ends with the request.
+ *
+ * A prompt that starts with `/` is sent after a short lead-in, so Claude Code never reads a
+ * person's message as one of its slash commands.
+ */
+import { BUILTIN_TOOL_NAMES, type McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { OrreryError } from "@orrery/core";
+import type { LocalMcpServer } from "../mcp-relay.js";
+import { checkClaudeSdkMcpServers } from "./mcp-servers.js";
+
+/** What a tool-only session is given: its own tools, and nothing else. */
+export interface ClaudeSdkToolOnly {
+  /** The only tools the session has, answered in Orrery's process. */
+  servers: readonly LocalMcpServer[];
+}
+
+/** Every built-in tool Claude Code names, denied by rule in a tool-only session. */
+export const CLAUDE_SDK_BUILTIN_TOOLS: readonly string[] = [...BUILTIN_TOOL_NAMES];
+
+/** Claude's name for tool `tool` of in-process server `server`. */
+export function claudeSdkMcpToolName(server: string, tool: string): string {
+  return `mcp__${server}__${tool}`;
+}
+
+/** Claude's names for every tool of `servers`: the only tools a tool-only session may use. */
+export function claudeSdkToolOnlyNames(servers: readonly LocalMcpServer[]): Set<string> {
+  return new Set(servers.flatMap((s) => s.tools.map((t) => claudeSdkMcpToolName(s.name, t.name))));
+}
+
+/** What a tool-only session was asked for that would give Claude a tool of its own, if anything. */
+export interface ClaudeSdkToolOnlyAsked {
+  orreryRead: boolean;
+  /** The agent's relayed MCP servers. */
+  mcpServers: number;
+  subagents: number;
+  outputSchema: boolean;
+  fileCheckpoints: boolean;
+  fork: boolean;
+  remote: boolean;
+}
+
+/** Why a tool-only session cannot be opened as asked, or undefined. Checked before anything starts. */
+export function claudeSdkToolOnlyProblem(
+  agentId: string,
+  toolOnly: ClaudeSdkToolOnly,
+  asked: ClaudeSdkToolOnlyAsked,
+): OrreryError | undefined {
+  const refuse = (what: string) =>
+    new OrreryError(
+      "NOT_SUPPORTED",
+      `agent ${agentId} cannot open a session with no tools of its own on the Claude Agent SDK route: ${what}`,
+      { agentId, reason: "tool-only-unavailable" },
+    );
+  if (asked.remote) return refuse("its Claude Code runs on another machine");
+  if (asked.orreryRead) return refuse("claudeCode.read: orrery gives Claude Orrery's read tool");
+  if (asked.mcpServers > 0) return refuse("the agent's own MCP servers would be Claude's tools");
+  if (asked.subagents > 0) return refuse("role subagents run tools of their own");
+  if (asked.outputSchema) return refuse("a typed result adds Claude Code's answer tool");
+  if (asked.fileCheckpoints) return refuse("file checkpoints are for Claude Code's edit tools");
+  if (asked.fork) return refuse("a fork continues a session that had tools of its own");
+  try {
+    checkClaudeSdkMcpServers(agentId, toolOnly.servers);
+  } catch (error) {
+    return error instanceof OrreryError ? error : refuse("a server name cannot be served");
+  }
+  for (const server of toolOnly.servers)
+    for (const tool of server.tools)
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(tool.name))
+        return refuse(`server ${server.name} has a tool named "${tool.name}"`);
+  return undefined;
+}
+
+/**
+ * The Claude Code options that leave it with only `servers` as tools. Spread last over everything
+ * else the session sets, so nothing it sets earlier can add a tool back.
+ */
+export function claudeSdkToolOnlyOptions(servers: Record<string, McpSdkServerConfigWithInstance>) {
+  return {
+    tools: [] as string[],
+    disallowedTools: [...CLAUDE_SDK_BUILTIN_TOOLS],
+    settingSources: [] as [],
+    plugins: [] as [],
+    mcpServers: servers,
+    strictMcpConfig: true,
+  };
+}
+
+/** The parts of Claude Code's `system/init` message the check reads. */
+export interface ClaudeSdkInitView {
+  tools?: unknown;
+  mcp_servers?: unknown;
+  plugins?: unknown;
+}
+
+/**
+ * What in a turn's `system/init` shows Claude with more than `allowed` tools: each tool not among
+ * them, each MCP server not among `servers`, each plugin. Empty when the turn is tool-only.
+ */
+export function claudeSdkToolOnlyBreach(
+  init: ClaudeSdkInitView,
+  allowed: ReadonlySet<string>,
+  servers: readonly string[],
+): string[] {
+  const found: string[] = [];
+  if (!Array.isArray(init.tools)) found.push("its tools were not reported");
+  else for (const t of init.tools) if (typeof t !== "string" || !allowed.has(t)) found.push(`tool ${String(t)}`);
+  if (Array.isArray(init.mcp_servers))
+    for (const s of init.mcp_servers) {
+      const name = s && typeof s === "object" ? (s as { name?: unknown }).name : undefined;
+      if (typeof name !== "string" || !servers.includes(name)) found.push(`MCP server ${String(name)}`);
+    }
+  if (Array.isArray(init.plugins))
+    for (const p of init.plugins) {
+      const name = p && typeof p === "object" ? (p as { name?: unknown }).name : undefined;
+      found.push(`plugin ${String(name)}`);
+    }
+  return found.slice(0, 8);
+}
+
+/** A prompt's text as a tool-only session sends it: never read as one of Claude Code's slash commands. */
+export function claudeSdkToolOnlyText(text: string): string {
+  return text.trimStart().startsWith("/") ? `The person's message:\n${text}` : text;
+}
+
+/** Claude's view of one `LocalMcpServer`: an in-process SDK server answered in Orrery's process. */
+export function claudeSdkLocalServer(
+  server: LocalMcpServer,
+  liveTurn: () => { id: string } | undefined,
+): McpSdkServerConfigWithInstance {
+  const instance = new McpServer(
+    { name: server.serverInfo.name, version: server.serverInfo.version },
+    { capabilities: { tools: {} }, ...(server.instructions ? { instructions: server.instructions } : {}) },
+  );
+  const names = new Set(server.tools.map((t) => t.name));
+  const failure = (message: string): CallToolResult => ({ isError: true, content: [{ type: "text", text: message }] });
+  instance.server.setRequestHandler(ListToolsRequestSchema, () => ({
+    tools: server.tools.map((t) => ({
+      name: t.name,
+      description: t.description,
+      inputSchema: t.inputSchema as { type: "object" },
+    })),
+  }));
+  instance.server.setRequestHandler(CallToolRequestSchema, async (request, extra): Promise<CallToolResult> => {
+    const name = request.params.name;
+    if (!names.has(name)) return failure(`no tool ${JSON.stringify(name).slice(0, 140)}`);
+    const turn = liveTurn();
+    if (!turn) return failure("Orrery answers these tools only during a live turn; this call was refused.");
+    const answer = await server.call(name, request.params.arguments ?? {}, extra.signal, { turnId: turn.id });
+    return { content: answer.content, ...(answer.isError ? { isError: true } : {}) };
+  });
+  return { type: "sdk", name: server.name, instance };
+}
