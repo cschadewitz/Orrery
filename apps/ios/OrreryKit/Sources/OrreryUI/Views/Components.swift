@@ -1,0 +1,230 @@
+// The small pieces every screen shares: a status as glyph and word, the view-only notice, the
+// freshness notice, the blocked state and a key-value row. Colours, type and spacing come from
+// OrreryDesign's generated tokens only.
+
+#if canImport(SwiftUI)
+import OrreryDesign
+import OrrerySession
+import OrreryWire
+import SwiftUI
+
+/// A run status: its glyph and its word, coloured by its token. Never colour alone (rule 4).
+/// The glyph is hidden from VoiceOver; the word is read.
+public struct StatusLabel: View {
+    let status: OrreryRunStatus
+
+    public init(_ status: MobileDisplayStatus) {
+        self.status = status.design
+    }
+
+    public var body: some View {
+        HStack(spacing: OrrerySpacing.space1) {
+            Text(orreryGlyph(status.glyph)).accessibilityHidden(true)
+            Text(status.word)
+                .strikethrough(status == .cancelled)
+        }
+        .orreryText(.labelStrong)
+        .foregroundStyle(Color.orrery(status.foreground))
+        .padding(.horizontal, OrrerySpacing.space1_5)
+        .padding(.vertical, OrrerySpacing.space0_5)
+        .background(Color.orrery(status.background), in: RoundedRectangle(cornerRadius: OrreryRadius.radiusXs))
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Status \(status.word)")
+    }
+}
+
+/// A connection state: glyph and word.
+public struct ConnectionLabel: View {
+    let state: OrreryConnectionState
+
+    public init(_ state: ConnectionState) {
+        self.state = state.design
+    }
+
+    public var body: some View {
+        HStack(spacing: OrrerySpacing.space1) {
+            Text(orreryGlyph(state.glyph)).accessibilityHidden(true)
+            Text(state.word)
+        }
+        .orreryText(.bodyStrong)
+        .foregroundStyle(Color.orrery(state.foreground))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Connection \(state.word)")
+    }
+}
+
+/// The permanent explanation that the phone acts on nothing. Shown under every screen.
+public struct ViewOnlyNotice: View {
+    let synthetic: Bool
+    @State private var expanded = false
+
+    public init(synthetic: Bool) {
+        self.synthetic = synthetic
+    }
+
+    public var body: some View {
+        Button {
+            expanded.toggle()
+        } label: {
+            VStack(alignment: .leading, spacing: OrrerySpacing.space1) {
+                Text(Words.viewOnly)
+                    .orreryText(.labelStrong)
+                    .foregroundStyle(Color.orrery(.inkPrimary))
+                if synthetic {
+                    Text(Words.syntheticPreview + ". Nothing here came from a daemon.")
+                        .orreryText(.caption)
+                        .foregroundStyle(Color.orrery(.inkSecondary))
+                }
+                if expanded {
+                    Text(Words.viewOnlyDetail)
+                        .orreryText(.caption)
+                        .foregroundStyle(Color.orrery(.inkSecondary))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, OrrerySpacing.space4)
+            .padding(.vertical, OrrerySpacing.space2)
+            .background(Color.orrery(.surfaceSunken))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("view-only-notice")
+        .accessibilityHint(expanded ? "Hides the explanation" : "Explains what view only means")
+    }
+}
+
+/// The line above content that may not be current, with Retry when a read could help.
+struct FreshnessNoticeView: View {
+    let notice: FreshnessNotice
+    let onRetry: @MainActor () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: OrrerySpacing.space2) {
+            Text(notice.text)
+                .orreryText(.label)
+                .foregroundStyle(Color.orrery(.inkPrimary))
+            if notice.offersRetry {
+                Button("Retry") { onRetry() }
+                    .orreryText(.labelStrong)
+                    .tint(Color.orrery(.accent))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("freshness-notice")
+    }
+}
+
+/// What is shown instead of content that may not be shown.
+struct BlockedStateView: View {
+    let notice: BlockedNotice
+    let onRetry: @MainActor () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: OrrerySpacing.space3) {
+                HStack(spacing: OrrerySpacing.space2) {
+                    if let glyph = notice.stateView.glyph {
+                        Text(orreryGlyph(glyph)).accessibilityHidden(true)
+                    }
+                    Text(notice.title)
+                }
+                .orreryText(.heading)
+                .foregroundStyle(Color.orrery(notice.stateView.foreground))
+                .accessibilityAddTraits(.isHeader)
+                Text(notice.detail)
+                    .orreryText(.body)
+                    .foregroundStyle(Color.orrery(.inkPrimary))
+                if notice.offersRetry {
+                    Button("Retry") { onRetry() }
+                        .tint(Color.orrery(.accent))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(OrrerySpacing.space4)
+        }
+        .accessibilityIdentifier("blocked-state")
+    }
+}
+
+/// The named loading state. Never "no runs" before a read has answered.
+struct LoadingStateView: View {
+    var body: some View {
+        ProgressView("Loading")
+            .orreryText(.body)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// An empty or no-results state: glyph, word and one sentence.
+struct EmptyStateRow: View {
+    let kind: OrreryStateView
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: OrrerySpacing.space2) {
+            if let glyph = kind.glyph {
+                Text(orreryGlyph(glyph)).accessibilityHidden(true)
+            }
+            Text(text)
+        }
+        .orreryText(.body)
+        .foregroundStyle(Color.orrery(kind.foreground))
+    }
+}
+
+/// One key and value. Lays out side by side at ordinary sizes and stacked at accessibility
+/// sizes: the declared compact and large variants, never a clipped row.
+struct FactRowView: View {
+    let fact: FactRow
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
+
+    var body: some View {
+        let layout =
+            dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: OrrerySpacing.space1))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: OrrerySpacing.space3))
+        layout {
+            Text(fact.label)
+                .orreryText(.label)
+                .foregroundStyle(Color.orrery(.inkSecondary))
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: OrrerySpacing.space2) }
+            Text(verbatim: fact.value)
+                .orreryText(fact.machine ? .monoId : .body)
+                .foregroundStyle(Color.orrery(.inkPrimary))
+                .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A row that puts its status beside its text at ordinary sizes and under it at accessibility
+/// sizes, so the largest Dynamic Type never clips a word.
+struct AdaptiveStatusRow<Leading: View>: View {
+    let status: MobileDisplayStatus?
+    @ViewBuilder let leading: () -> Leading
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
+
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: OrrerySpacing.space1) {
+                leading()
+                if let status { StatusLabel(status) }
+            }
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: OrrerySpacing.space2) {
+                leading()
+                Spacer(minLength: OrrerySpacing.space2)
+                if let status { StatusLabel(status) }
+            }
+        }
+    }
+}
+
+extension View {
+    /// The ground every screen stands on.
+    func orreryScreenBackground() -> some View {
+        scrollContentBackground(.hidden)
+            .background(Color.orrery(.surfaceBase))
+    }
+}
+#endif

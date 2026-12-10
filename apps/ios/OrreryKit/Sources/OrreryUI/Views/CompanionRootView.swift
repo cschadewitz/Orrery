@@ -1,0 +1,78 @@
+// The app's root: three tabs, each a navigation stack, with the view-only notice under every
+// screen. It draws whatever snapshot it is given; where the snapshot comes from (fixtures today,
+// the transport later) is the app shell's business.
+
+#if canImport(SwiftUI)
+import OrreryDesign
+import OrrerySession
+import OrreryWire
+import SwiftUI
+
+public struct CompanionRootView: View {
+    private let load: @MainActor () -> CompanionSnapshot
+    @State private var snapshot: CompanionSnapshot
+    @State private var tab: CompanionTab
+    @State private var attentionPath: [CompanionRoute]
+    @State private var runsPath: [CompanionRoute]
+
+    /// - Parameters:
+    ///   - initial: the destination to open, from `LaunchOptions.destination(in:)`.
+    ///   - load: makes a fresh snapshot. Retry calls it; it is only ever a read.
+    public init(
+        snapshot: CompanionSnapshot,
+        initial: (tab: CompanionTab, path: [CompanionRoute]) = (.attention, []),
+        load: @escaping @MainActor () -> CompanionSnapshot
+    ) {
+        self.load = load
+        _snapshot = State(initialValue: snapshot)
+        _tab = State(initialValue: initial.tab)
+        _attentionPath = State(initialValue: initial.tab == .attention ? initial.path : [])
+        _runsPath = State(initialValue: initial.tab == .runs ? initial.path : [])
+    }
+
+    public var body: some View {
+        TabView(selection: $tab) {
+            NavigationStack(path: $attentionPath) {
+                AttentionScreen(snapshot: snapshot, onRetry: { retry() })
+                    .navigationDestination(for: CompanionRoute.self) { destination($0) }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { ViewOnlyNotice(synthetic: snapshot.isSynthetic) }
+            .tabItem { Label(CompanionTab.attention.title, systemImage: "diamond") }
+            .badge(AttentionModel.waiting(snapshot) ?? 0)
+            .tag(CompanionTab.attention)
+
+            NavigationStack(path: $runsPath) {
+                RunsScreen(snapshot: snapshot, onRetry: { retry() })
+                    .navigationDestination(for: CompanionRoute.self) { destination($0) }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { ViewOnlyNotice(synthetic: snapshot.isSynthetic) }
+            .tabItem { Label(CompanionTab.runs.title, systemImage: "list.bullet") }
+            .tag(CompanionTab.runs)
+
+            NavigationStack {
+                ConnectionScreen(snapshot: snapshot, onRetry: { retry() })
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) { ViewOnlyNotice(synthetic: snapshot.isSynthetic) }
+            .tabItem { Label(CompanionTab.connection.title, systemImage: "antenna.radiowaves.left.and.right") }
+            .tag(CompanionTab.connection)
+        }
+        .tint(Color.orrery(.accent))
+    }
+
+    private func retry() {
+        snapshot = load()
+    }
+
+    @ViewBuilder
+    private func destination(_ route: CompanionRoute) -> some View {
+        switch route {
+        case .approval(let index):
+            ApprovalSummaryScreen(snapshot: snapshot, index: index)
+        case .run(let runId):
+            RunDetailScreen(snapshot: snapshot, runId: runId)
+        case .artifact(let runId, let artifactId):
+            ArtifactScreen(snapshot: snapshot, runId: runId, artifactId: artifactId)
+        }
+    }
+}
+#endif
