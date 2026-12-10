@@ -47,7 +47,7 @@ jobs:
           # The Tailscale example reads its auth key from this secret file.
           touch tailscale/authkey
           docker compose version
-          for overlays in "" compose.caddy.yaml compose.tailscale.yaml compose.egress.yaml compose.host-ssh.yaml \
+          for overlays in "" compose.caddy.yaml compose.tailscale.yaml compose.egress.yaml compose.host-ssh.yaml compose.apparmor.yaml \
             "compose.caddy.yaml compose.egress.yaml" "compose.tailscale.yaml compose.egress.yaml"; do
             args=(-f compose.yaml)
             for overlay in $overlays; do args+=(-f "$overlay"); done
@@ -100,20 +100,34 @@ jobs:
       - name: Refused under Docker's default profile, made under the hardened one
         run: |
           set -uo pipefail
+          set +e
           probe=(bwrap --unshare-user --unshare-pid --ro-bind / / --proc /proc --dev /dev /bin/true)
           hardened=(--user 10001:10001 --read-only --cap-drop ALL --security-opt no-new-privileges:true)
-          docker run --rm "${hardened[@]}" orrery-userns-probe:ci "${probe[@]}" > default.txt 2>&1
+          profile=(--security-opt seccomp=docker/server/seccomp/orrery.json --security-opt systempaths=unconfined)
+          attempt() { # label, docker run options...
+            local label=$1; shift
+            docker run --rm "${hardened[@]}" "$@" orrery-userns-probe:ci "${probe[@]}" > out.txt 2>&1
+            local status=$?
+            echo "- $label: exit $status $(tr '\n' ' ' < out.txt)" | tee -a "$GITHUB_STEP_SUMMARY" >&2
+            return $status
+          }
+          attempt "Docker's default profile"
           default=$?
-          docker run --rm "${hardened[@]}" --security-opt seccomp=docker/server/seccomp/orrery.json \
-            --security-opt systempaths=unconfined orrery-userns-probe:ci "${probe[@]}" > orrery.txt 2>&1
-          profile=$?
-          {
-            echo "Docker's default profile: exit $default $(cat default.txt)"
-            echo
-            echo "docker/server/seccomp/orrery.json: exit $profile $(cat orrery.txt)"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          attempt "seccomp/orrery.json" "${profile[@]}"
+          seccomp=$?
+          apparmor=absent
+          if [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" = Y ]; then
+            sudo apparmor_parser -r -W docker/server/apparmor/orrery-server || exit 1
+            attempt "seccomp/orrery.json with apparmor/orrery-server" "${profile[@]}" --security-opt apparmor=orrery-server
+            apparmor=$?
+          fi
           [ "$default" -ne 0 ] || { echo "::error::a user namespace was made under Docker's default profile"; exit 1; }
-          [ "$profile" -eq 0 ] || { echo "::error::the user-namespace probe failed under docker/server/seccomp/orrery.json"; exit 1; }
+          # On an AppArmor host, the profile the docs name for it must make it work; elsewhere, seccomp alone.
+          if [ "$apparmor" = absent ]; then
+            [ "$seccomp" -eq 0 ] || { echo "::error::the probe failed under docker/server/seccomp/orrery.json"; exit 1; }
+          else
+            [ "$apparmor" -eq 0 ] || { echo "::error::the probe failed under orrery.json with apparmor/orrery-server"; exit 1; }
+          fi
 
   image:
     name: hardened image and Caddy sidecar (linux/amd64)
@@ -136,5 +150,9 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: 1
         run: tools/docker/build-image.sh --unsigned-dev --from-checkout --tag orrery-server:ci -- --builder orrery
+      # GitHub's Ubuntu runners have AppArmor: the daemon runs under the shipped profile, as the
+      # docs say to on such a host.
+      - name: Load the AppArmor profile
+        run: sudo apparmor_parser -r -W docker/server/apparmor/orrery-server
       - name: Hardening and sidecar checks
-        run: node tools/docker/hardening-check.mjs --image orrery-server:ci --sandbox available
+        run: node tools/docker/hardening-check.mjs --image orrery-server:ci --apparmor --sandbox available

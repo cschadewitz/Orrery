@@ -15,7 +15,13 @@ const read = (name) => readFileSync(join(dir, name), "utf8");
 const compose = (name) => parse(read(name));
 
 const SOCKET = "/run/orrery-proxy/orrery.sock";
-const OVERLAYS = ["compose.caddy.yaml", "compose.tailscale.yaml", "compose.egress.yaml", "compose.host-ssh.yaml"];
+const OVERLAYS = [
+  "compose.caddy.yaml",
+  "compose.tailscale.yaml",
+  "compose.egress.yaml",
+  "compose.host-ssh.yaml",
+  "compose.apparmor.yaml",
+];
 const SIDECAR_OVERLAYS = { "compose.caddy.yaml": "caddy", "compose.tailscale.yaml": "tailscale" };
 
 describe("docker/server/compose.yaml", () => {
@@ -62,8 +68,10 @@ describe("the overlays", () => {
       const orrery = file.services.orrery ?? {};
       expect(orrery.ports).toBeUndefined();
       expect(orrery.expose).toBeUndefined();
-      for (const key of ["privileged", "cap_add", "cap_drop", "security_opt", "user", "read_only"])
+      for (const key of ["privileged", "cap_add", "cap_drop", "user", "read_only"])
         expect(orrery[key], `${name} sets orrery.${key}`).toBeUndefined();
+      // Only the AppArmor overlay adds a security option, and only its own profile.
+      expect(orrery.security_opt).toEqual(name === "compose.apparmor.yaml" ? ["apparmor=orrery-server"] : undefined);
     });
     it(`${name} runs no service privileged or with CAP_SYS_ADMIN`, () => {
       for (const [service, spec] of Object.entries(file.services)) {
@@ -131,6 +139,25 @@ describe("the overlays", () => {
     const conf = read("egress/squid.conf");
     expect(conf).toMatch(/^http_access deny all$/m);
     expect(conf).toMatch(/^http_access deny !CONNECT$/m);
+  });
+});
+
+describe("docker/server/apparmor/orrery-server", () => {
+  const profile = read("apparmor/orrery-server");
+  it("is docker-default with the mount denial replaced by mount rules, and nothing else loosened", () => {
+    expect(profile).toMatch(/^profile orrery-server flags=\(attach_disconnected,mediate_deleted\) \{$/m);
+    expect(profile).not.toMatch(/^\s*deny mount,/m);
+    expect(profile).toMatch(/^\s*mount,$/m);
+    expect(profile).toMatch(/^\s*pivot_root,$/m);
+    for (const kept of [
+      "deny @{PROC}/sysrq-trigger rwklx,",
+      "deny @{PROC}/kcore rwklx,",
+      "deny /sys/firmware/** rwklx,",
+      "deny /sys/kernel/security/** rwklx,",
+      "deny network vsock,",
+    ])
+      expect(profile).toContain(kept);
+    expect(profile).not.toMatch(/unconfined\)|flags=\(.*complain/);
   });
 });
 

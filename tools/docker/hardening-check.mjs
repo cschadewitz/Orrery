@@ -6,7 +6,10 @@
  * compose, openssl, curl and Node:
  *
  *   node tools/docker/hardening-check.mjs --image orrery-server:X.Y.Z-dev
- *     [--sandbox available|unavailable|any] [--keep]
+ *     [--apparmor] [--sandbox available|unavailable|any] [--keep]
+ *
+ * `--apparmor` adds compose.apparmor.yaml (the apparmor/orrery-server profile, which must
+ * already be loaded on the host), as on a Docker host with AppArmor.
  *
  * Every container, volume and network it makes is named `orrery-hardening-<random>-…` (an
  * override file renames the compose file's fixed names) and removed at the end unless `--keep`.
@@ -36,12 +39,13 @@ const { values } = parseArgs({
   options: {
     image: { type: "string" },
     sandbox: { type: "string", default: "available" },
+    apparmor: { type: "boolean", default: false },
     keep: { type: "boolean", default: false },
   },
 });
 if (!values.image || !["available", "unavailable", "any"].includes(values.sandbox)) {
   console.error(
-    "usage: node tools/docker/hardening-check.mjs --image IMAGE [--sandbox available|unavailable|any] [--keep]",
+    "usage: node tools/docker/hardening-check.mjs --image IMAGE [--apparmor] [--sandbox available|unavailable|any] [--keep]",
   );
   process.exit(2);
 }
@@ -108,6 +112,8 @@ const composeArgs = (...files) => [
 ];
 const compose = (files, ...args) => must("docker", [...composeArgs(...files), ...args], { cwd: project, env });
 const container = `${prefix}-orrery`;
+/** The compose files of the hardened daemon on this host. */
+const base = values.apparmor ? ["compose.yaml", "compose.apparmor.yaml"] : ["compose.yaml"];
 
 function waitHealthy(name) {
   for (let i = 0; i < 90; i++) {
@@ -138,7 +144,7 @@ function expect(condition, message) {
 }
 
 try {
-  compose(["compose.yaml"], "up", "-d");
+  compose(base, "up", "-d");
   waitHealthy(container);
 
   await check("settings", () => {
@@ -292,7 +298,7 @@ try {
         join(project, "compose.check-port.yaml"),
         'services:\n  caddy:\n    ports: !override\n      - "127.0.0.1:18443:443"\n',
       );
-      compose(["compose.yaml", "compose.caddy.yaml", "compose.check-port.yaml"], "up", "-d", "--wait");
+      compose([...base, "compose.caddy.yaml", "compose.check-port.yaml"], "up", "-d", "--wait");
       expect(must("docker", ["port", container]) === "", "the daemon container publishes a port");
       const token = must("docker", [
         "exec",
@@ -348,7 +354,7 @@ try {
   if (values.keep) {
     say(`kept: compose project ${prefix} in ${project}`);
   } else {
-    run("docker", [...composeArgs("compose.yaml", "compose.caddy.yaml"), "down", "-v", "--remove-orphans"], {
+    run("docker", [...composeArgs(...base, "compose.caddy.yaml"), "down", "-v", "--remove-orphans"], {
       cwd: project,
       env,
     });

@@ -173,6 +173,7 @@ explains each setting.
 | `compose.tailscale.yaml` | Tailscale in front of the proxy socket: `https://<TS_HOSTNAME>.<tailnet>.ts.net`, with the auth key from the Docker secret file `tailscale/authkey` and `tailscale/serve.json`. |
 | `compose.egress.yaml` | An example egress policy: the daemon on an internal network, and a Squid proxy (`egress/`) that allows only HTTPS to `egress/allowed-domains.txt`. |
 | `compose.host-ssh.yaml` | Linux only: host networking, for an SSH profile to the Docker host instead of a sidecar. |
+| `compose.apparmor.yaml`, `apparmor/orrery-server` | On a host with AppArmor: Docker's `docker-default` AppArmor profile with the mount rules agents' sandboxes need. Load it once as root (`sudo apparmor_parser -r -W apparmor/orrery-server`). |
 | `seccomp/orrery.json` | Docker's default profile (`seccomp/docker-default.json`) plus user namespaces for agents' own sandboxes; written by `tools/docker/seccomp-profile.mjs`. |
 
 ```sh

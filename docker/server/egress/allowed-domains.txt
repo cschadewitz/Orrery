@@ -9,6 +9,5 @@
 # The npm registry (agents installed on demand, #1861)
 registry.npmjs.org
 # GitHub: repositories, releases and the Copilot sign-in
-github.com
 .github.com
 .githubusercontent.com

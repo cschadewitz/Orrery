@@ -59,6 +59,7 @@ in CI (`.github/workflows/docker-hardening.yml`).
 | `security_opt: no-new-privileges:true` | No set-user-ID program or file capability can raise privileges (`NoNewPrivs` 1). |
 | `security_opt: seccomp=./seccomp/orrery.json` | Docker's default system call filter, plus user namespaces for agents' sandboxes. |
 | `security_opt: systempaths=unconfined` | Lets bubblewrap mount a new `/proc` (see below). |
+| `compose.apparmor.yaml` (AppArmor hosts) | `apparmor=orrery-server`: Docker's AppArmor profile, with the mounts agents' sandboxes need. |
 | `init: true` | Docker's init reaps orphaned agent processes, in addition to the image's `tini -s`. |
 | `pids_limit`, `mem_limit`, `cpus` | A runaway agent cannot take the host's processes, memory or CPU. Adjust them to your host. |
 | No `ports` | The daemon listens on `127.0.0.1` inside the container. Only a sidecar reaches it, through the proxy socket. |
@@ -98,14 +99,19 @@ namespace, so inside a default container those sandboxes are unavailable.
   `systempaths=unconfined` lines to keep Docker's default profile. The log then says
   `unavailable`, and routes that need a sandbox refuse.
 - **AppArmor hosts.** On hosts with AppArmor (Ubuntu, and Debian with AppArmor enabled), Docker
-  confines containers with its `docker-default` AppArmor profile, which denies `mount`. Ubuntu
-  24.04 also sets `kernel.apparmor_restrict_unprivileged_userns=1`, which limits user namespaces
-  to programs whose AppArmor profile allows them. On such a host the self-check reports the
-  reason. `.github/workflows/docker-hardening.yml` records what GitHub-hosted Ubuntu 24.04
-  amd64 and arm64 runners allow. Do not turn the restriction off host-wide for Orrery. Prefer an
-  AppArmor profile for the container that adds `userns,` and mount rules to `docker-default`,
-  loaded once by root on the host and named with `security_opt: apparmor=<profile>`, or keep the
-  container as the only boundary.
+  confines containers with its `docker-default` AppArmor profile, which denies `mount`. bubblewrap
+  then fails ("Failed to make / slave: Permission denied"), and the self-check says AppArmor is
+  the reason. `docker/server/apparmor/orrery-server` is `docker-default` with that one denial
+  replaced by `mount` and `pivot_root` rules. The kernel limits those to the mount namespace of
+  the process's own user namespace, as above, and every other rule is kept. Load it once, as root,
+  on the host (`sudo apparmor_parser -r -W apparmor/orrery-server`), and add
+  `compose.apparmor.yaml`. That is the one host step this route needs. Never use
+  `apparmor=unconfined` instead: it drops every rule, not only the mount denial. Ubuntu 24.04's
+  `kernel.apparmor_restrict_unprivileged_userns=1` does not stop the probe under either profile,
+  because both are written for AppArmor ABI 3.0, which does not mediate user namespaces. Do not
+  turn the restriction off host-wide for Orrery. `.github/workflows/docker-hardening.yml` checks
+  all of this on GitHub-hosted Ubuntu 24.04 amd64 and arm64: refused under Docker's default
+  profiles, and made under `orrery.json` with `apparmor/orrery-server`.
 
 ## Network egress
 
