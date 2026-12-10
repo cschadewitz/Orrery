@@ -54,6 +54,25 @@ async function setup(options: { peers?: boolean } = {}) {
   await created("run-root");
   await created("run-child", "run-root");
   await created("run-other");
+  /** An artifact the store places in `runId`, for references that leave their run out. */
+  const place = (id: string, runId: string) =>
+    stores.artifacts.put(
+      {
+        id,
+        kind: "notes",
+        name: "notes",
+        path: `/work/peers/.orrery/artifacts/${id}.md`,
+        mediaType: "text/markdown",
+        contentHash: `sha256:${id}`,
+        size: 4,
+        version: 1,
+        producedBy: { runId, stepRunId: `step-${id}`, agentId: "claude" },
+        parents: [],
+        data: {},
+        createdAt: "2026-12-10T09:00:00.000Z",
+      },
+      "note",
+    );
 
   const ownership = new OwnershipStore();
   ownership.record("run-root", "bot");
@@ -149,7 +168,7 @@ async function setup(options: { peers?: boolean } = {}) {
     });
     return frames;
   };
-  return { call, tokens, service, join, send, listen, audit, advance: (ms: number) => (now += ms) };
+  return { call, tokens, service, join, send, listen, place, audit, advance: (ms: number) => (now += ms) };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
@@ -265,6 +284,43 @@ describe("peer reads (#377)", () => {
     const sent = await send(a, [b], "see this", { artifactRefs: [{ artifactId: "art-1", runId: "run-root" }] });
     const got = await call(tokens.reader, "peers.messages.get", { runId: "run-root", messageId: sent.messageId });
     expect(got.result!.message).toMatchObject({ body: "see this", artifactRefs: [], artifactRefCount: 0 });
+  });
+
+  it("judge each reference by the run that holds the artifact, not the run it claims", async () => {
+    const { call, tokens, join, send, place } = await setup();
+    await place("art-mine", "run-child");
+    await place("art-eve", "run-other");
+    const a = await join("run-root", "run-root", "a");
+    const b = await join("run-root", "run-child", "b");
+    const refs = [
+      { artifactId: "art-mine" },
+      // No run named, but the artifact is in a run bot cannot read.
+      { artifactId: "art-eve" },
+      // A run bot can read is claimed; the artifact is not in it.
+      { artifactId: "art-eve", runId: "run-root" },
+      // The store places no such artifact.
+      { artifactId: "art-ghost" },
+    ];
+    const sent = await send(a, [b], "see these", { artifactRefs: refs });
+    const bot = await call(tokens.bot, "peers.messages.get", { runId: "run-root", messageId: sent.messageId });
+    expect(bot.result!.message).toMatchObject({ artifactRefs: [{ artifactId: "art-mine" }], artifactRefCount: 1 });
+    // The owner's credential is not restricted: every reference, as sent.
+    const owner = await call(tokens.owner, "peers.messages.get", { runId: "run-root", messageId: sent.messageId });
+    expect(owner.result!.message).toMatchObject({ artifactRefs: refs, artifactRefCount: 4 });
+  });
+
+  it("push peers.changed to a run stream on a child run, naming that run", async () => {
+    const { tokens, join, send, listen } = await setup();
+    const childStream = await listen(tokens.bot, { runId: "run-child" });
+    const rootStream = await listen(tokens.bot, { runId: "run-root" });
+    const a = await join("run-root", "run-root", "a");
+    const b = await join("run-root", "run-child", "b");
+    await send(a, [b], "hello");
+    await settle();
+    expect(childStream.length).toBeGreaterThan(0);
+    expect(childStream.length).toBe(rootStream.length);
+    expect(childStream.every((f) => f.runId === "run-child")).toBe(true);
+    expect(rootStream.every((f) => f.runId === "run-root")).toBe(true);
   });
 
   it("push peers.changed only to subscribers that can read the run, and to a run stream of that root", async () => {

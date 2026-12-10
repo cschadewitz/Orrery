@@ -572,7 +572,8 @@ export class Authorizer {
           : original(params));
         // A peer message's artifact references (#377): none without `artifacts.read`, and never
         // one naming a run the caller cannot read. The count follows what is shown.
-        if (name === "peers.messages.get") return this.peerMessageRefs(principal, result as PeersMessagesGetResult);
+        if (name === "peers.messages.get")
+          return this.peerMessageRefs(principal, restricted, result as PeersMessagesGetResult);
         if (!holds(principal, "artifacts.read")) {
           if (name === "runs.get") return runWithoutArtifacts(result as RunsGetResult);
           if (name === "runs.events") {
@@ -916,14 +917,30 @@ export class Authorizer {
     };
   }
 
-  private async peerMessageRefs(principal: Principal, result: PeersMessagesGetResult): Promise<PeersMessagesGetResult> {
+  /**
+   * A peer message's artifact references are the sender's claims, not facts: `runId` may be left
+   * out or may name the wrong run. For a restricted caller each one is judged by the run that
+   * really holds the artifact, and by the run it claims when it claims one; an artifact the store
+   * does not place is withheld (#377 review).
+   */
+  private async peerMessageRefs(
+    principal: Principal,
+    restricted: boolean,
+    result: PeersMessagesGetResult,
+  ): Promise<PeersMessagesGetResult> {
     const { message } = result;
     const refs = [];
     if (holds(principal, "artifacts.read"))
       for (const ref of message.artifactRefs)
-        if (ref.runId === undefined || (await this.runs.allows(principal, ref.runId, "read"))) refs.push(ref);
+        if (!restricted || (await this.peerRefVisible(principal, ref))) refs.push(ref);
     if (refs.length === message.artifactRefs.length) return result;
     return { message: { ...message, artifactRefs: refs, artifactRefCount: refs.length } };
+  }
+
+  private async peerRefVisible(principal: Principal, ref: { artifactId: string; runId?: string | undefined }) {
+    const owner = await this.resolver.artifactRun(ref.artifactId);
+    if (owner === undefined || !(await this.runs.allows(principal, owner, "read"))) return false;
+    return ref.runId === undefined || ref.runId === owner || (await this.runs.allows(principal, ref.runId, "read"));
   }
 
   private async visible<T>(principal: Principal, rows: readonly T[], runOf: (row: T) => string): Promise<T[]> {
