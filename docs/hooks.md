@@ -28,11 +28,18 @@ Pure schemas in `packages/core/src/hooks/`, exported from `@orrery/core` and
 | `payloads.ts` | Each event's payload (`HOOK_PAYLOAD_SCHEMAS`). |
 | `definition.ts` | One hook as an owner writes it (`HookDefinitionSchema`) and its `command` and `http` handlers. |
 | `lifecycle-event.ts` | `LifecycleEventSchema`, version 1. |
-| `envelope.ts` | `HookEnvelopeSchema`, version 1, and one schema per event (`HOOK_ENVELOPE_SCHEMAS`). |
+| `envelope.ts` | `HookEnvelopeSchema`, version 1, and one schema per event (`HOOK_ENVELOPE_SCHEMAS`), each a `summary` and a `full` member told apart by `payloadMode`. |
+| `delivery.ts` | The delivery-ready boundary: `HookDeliveryEnvelopeSchema` (one per event in `HOOK_DELIVERY_ENVELOPE_SCHEMAS`), `checkDeliverableHookEnvelope` and `assertDeliverableHookEnvelope`, `serializeHookEnvelope` and `hookEnvelopeByteLimit`. |
+| `canonical.ts` | `canonicalHookJson`: sorted keys, no whitespace; an envelope's bytes are its canonical JSON in UTF-8. |
 | `limits.ts` | The contract's fixed bounds (`HOOK_LIMITS`, `HOOK_TIMEOUT_SECONDS`). |
 
 One golden envelope per event is in `packages/core/test/fixtures/hooks/`, and
 `packages/core/test/hooks-contract-1931.test.ts` checks each against its schema.
+`packages/core/test/fixtures/hooks-delivery/` holds envelopes the delivery boundary accepts
+(`valid.*`) and refuses (`invalid.*`: unredacted, content text or an absolute path in a summary,
+no `payloadMode`), and one envelope's canonical bytes (`.bytes`);
+`packages/core/test/hooks-delivery-1931.test.ts` checks them, and the byte bounds at and one byte
+over each limit.
 
 ## Principles
 
@@ -215,6 +222,7 @@ Version 1, the one document a hook receives:
 {
   "version": 1,
   "event": "tool.pre",
+  "payloadMode": "summary",
   "hookId": "no-prod-psql",
   "deliveryId": "hd_01JF8ZC003D3E4F5G6H7J8K9MN",
   "redelivery": false,
@@ -229,6 +237,10 @@ Version 1, the one document a hook receives:
 
 - `run` and `step` are present, optional or absent per event (`HOOK_EVENT_CONTEXT`): absent for
   daemon-level events, optional for `memory.admitting` and `remote.changed`.
+- `payloadMode` is the hook's `payload` setting, `summary` or `full` (`HookPayloadModeSchema`),
+  and decides what `payload` may hold. A `summary` envelope's schema has no `text` in its content
+  (`HookSummaryContentSchema`) and takes no absolute path (`HookSummaryPathSchema`), so a summary
+  envelope carrying either is refused, not trimmed. Only a `full` envelope may carry them.
 - Every string from a run passes `RunContext.redactSecrets` before it leaves Orrery. Text fields
   are cut to the run log's bound (2,000 characters) and keep their original length; the cut
   fields are listed in `limits.truncated`. The whole envelope is at most 64 KiB, or 1 MiB with
@@ -240,6 +252,25 @@ Version 1, the one document a hook receives:
 - No credential, credential id, token, sidecar digest, configuration text or launch input value
   is ever in an envelope. Every object in the schema is strict, so a field it does not list is
   refused rather than passed on.
+
+### Delivery-ready
+
+`HookEnvelopeSchema` says what an envelope may hold. Whether one may leave Orrery is a second,
+stricter check that every sender runs last, and sends only the bytes it returns:
+`checkDeliverableHookEnvelope(bytesOrEnvelope)` (or `assertDeliverableHookEnvelope`, which throws
+`HookEnvelopeUndeliverableError`). It accepts an envelope only if:
+
+- it parses as `HookDeliveryEnvelopeSchema`: the envelope schema with `limits.redacted` the
+  literal `true`, so an envelope whose strings have not all been redacted is never deliverable;
+- a `summary` envelope carries no content text and no absolute path (as above);
+- its canonical JSON (`canonicalHookJson`: sorted keys, no whitespace) is at most
+  `hookEnvelopeByteLimit(payloadMode)` UTF-8 bytes: 64 KiB (`HOOK_LIMITS.envelopeBytes`) for
+  `summary`, 1 MiB (`HOOK_LIMITS.envelopeFullBytes`) for `full`;
+- given bytes, they are one UTF-8 JSON document and already the canonical JSON of what they
+  hold (no byte-order mark, whitespace or reordered keys), so the bytes measured are the bytes
+  sent. Given an envelope, the bytes it returns are `serializeHookEnvelope(envelope)`.
+
+A refusal lists each problem by field path, never by value.
 
 ## The `command` handler's contract
 
