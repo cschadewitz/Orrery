@@ -49,7 +49,7 @@ client is never an Orrery principal.
 
 `docker/server/compose.yaml` ships these settings. `tools/test/docker-compose-hardening.test.js`
 fails if one is removed, and `tools/docker/hardening-check.mjs` checks them in a running container
-in CI (`.github/workflows/docker-hardening.yml`).
+in CI ([what CI verifies](#what-ci-verifies-and-what-it-does-not)).
 
 | Setting | What it does |
 | --- | --- |
@@ -58,7 +58,7 @@ in CI (`.github/workflows/docker-hardening.yml`).
 | `cap_drop: [ALL]` | The daemon has an empty effective, permitted and bounding capability set (`CapEff` 0). |
 | `security_opt: no-new-privileges:true` | No set-user-ID program or file capability can raise privileges (`NoNewPrivs` 1). |
 | `security_opt: seccomp=./seccomp/orrery.json` | Docker's default system call filter, plus user namespaces for agents' sandboxes. |
-| `security_opt: systempaths=unconfined` | Lets bubblewrap mount a new `/proc` (see below). |
+| `security_opt: systempaths=unconfined` | Lets bubblewrap mount a new `/proc`, by unmasking `/proc` paths for the whole container: a relaxation of Docker's outer boundary, not only of bubblewrap's inner one (see below). |
 | `compose.apparmor.yaml` (AppArmor hosts) | `apparmor=orrery-server`: Docker's AppArmor profile, with the mounts agents' sandboxes need. |
 | `init: true` | Docker's init reaps orphaned agent processes, in addition to the image's `tini -s`. |
 | `pids_limit`, `mem_limit`, `cpus` | A runaway agent cannot take the host's processes, memory or CPU. Adjust them to your host. |
@@ -85,22 +85,32 @@ namespace, so inside a default container those sandboxes are unavailable.
   creation and what a process may do inside its own namespaces. It adds nothing over the
   container's own mounts, other namespaces or the host. `tools/docker/seccomp-profile.mjs`
   writes the file, and a test fails if it differs from the default plus that rule.
-- **`systempaths=unconfined` is the price of a new `/proc`.** bubblewrap mounts a fresh `/proc`
-  for its pid namespace. The kernel allows that only where the existing `/proc` is not partly
-  hidden, and Docker hides `/proc/kcore`, `/proc/keys`, `/proc/timer_list` and others by
-  default. This setting stops hiding them. The container can then read kernel information
-  such as timer lists and scheduler statistics. Without capabilities it still cannot write
-  `/proc/sys` or `/proc/sysrq-trigger`, or read `/proc/kcore`.
-- **The daemon says which it is.** At start, `orrery serve` logs `agent sandboxes: available` or
-  `agent sandboxes: unavailable (<reason>)`. The reason names the seccomp profile, AppArmor or a
+- **`systempaths=unconfined` is the price of a new `/proc`, and it weakens the outer boundary.**
+  bubblewrap mounts a fresh `/proc` for its pid namespace. The kernel allows that only where the
+  existing `/proc` is not partly hidden, and Docker hides `/proc/kcore`, `/proc/keys`,
+  `/proc/timer_list` and others by default, and mounts `/proc/sys`, `/proc/sysrq-trigger` and
+  others read-only. This setting turns off that masking and those read-only mounts for the whole
+  container, not just inside bubblewrap: it relaxes Docker's outer boundary, which every process
+  in the container sees, including the daemon and any agent tool running outside a sandbox.
+  The container can then read kernel information such as key names, timer lists and scheduler
+  statistics, which helps an attacker aim a kernel exploit. What still holds is the container's
+  other settings: without capabilities a process cannot write `/proc/sys` or
+  `/proc/sysrq-trigger`, or read `/proc/kcore`. If you choose the container as the only boundary
+  (below), drop this setting too.
+- **The daemon runs an advisory namespace preflight.** At start, `orrery serve` logs
+  `agent namespace preflight: passed via bubblewrap (advisory: …)` or, as a warning,
+  `agent namespace preflight: failed (<reason>) (advisory: …)`. A pass shows only that a user,
+  pid and mount namespace can be made in the container, not that either agent's complete sandbox
+  works. The reason names a namespace refusal (the seccomp profile, a host setting or AppArmor's
+  userns restriction), a refused `/proc` mount, an AppArmor profile that denies the mounts, or a
   missing bubblewrap. Each route still checks its own sandbox when a session starts and refuses
   without it, so no route runs unsandboxed while claiming a sandbox.
 - **Choosing the container as the only boundary.** Remove the `seccomp=` and
-  `systempaths=unconfined` lines to keep Docker's default profile. The log then says
-  `unavailable`, and routes that need a sandbox refuse.
+  `systempaths=unconfined` lines to keep Docker's default profile and `/proc` masking. The
+  preflight then fails, and routes that need a sandbox refuse.
 - **AppArmor hosts.** On hosts with AppArmor (Ubuntu, and Debian with AppArmor enabled), Docker
   confines containers with its `docker-default` AppArmor profile, which denies `mount`. bubblewrap
-  then fails ("Failed to make / slave: Permission denied"), and the self-check says AppArmor is
+  then fails ("Failed to make / slave: Permission denied"), and the preflight says AppArmor is
   the reason. `docker/server/apparmor/orrery-server` is `docker-default` with that one denial
   replaced by `mount` and `pivot_root` rules. The kernel limits those to the mount namespace of
   the process's own user namespace, as above, and every other rule is kept. Load it once, as root,
@@ -158,6 +168,33 @@ These remain with every setting above:
   sees the daemon's traffic in the clear on the shared socket. It runs as the daemon's account
   with no capabilities, so a compromised sidecar can connect to the socket. It still needs a
   credential for anything but a refusal.
+- **Who can reach the sidecar.** The daemon cannot tell a private route from a public one: the
+  sidecar's private ingress, its forwarded scheme and the forwarded client address are its
+  [deployment requirements](daemon-security.md#what-the-socket-cannot-prove-the-sidecars-deployment-requirements).
+  `compose.caddy.yaml` publishes 443 on every interface of the Docker host, so the Caddy route
+  is internet-facing wherever the host is: bind it to a private address or firewall it. A
+  credential is still required for every request.
+
+## What CI verifies, and what it does not
+
+`.github/workflows/docker-hardening.yml`:
+
+- **Every compose combination parses** (`docker compose config`), including the Tailscale
+  overlay. Parsing is all it does for that overlay.
+- **The user-namespace probe** is refused under Docker's default profiles and made under
+  `orrery.json` (with `apparmor/orrery-server` where AppArmor is on), on Ubuntu 24.04 amd64 and
+  arm64.
+- **End-to-end, on the combined tree** (pushes to `feature/docker-images`, pull requests into it
+  or `main`): an image built from the commit runs hardened (`hardening-check.mjs`), and the Caddy
+  route with a test CA answers 401 without a credential, `hello` and `runs.list` with one, and 403
+  to a Funnel-marked request, with no daemon port published. An image without
+  `--proxy-socket` fails it.
+- **Pre-integration smoke, on a stacked pull request** whose tree may not have the proxy socket
+  yet: the hardened container only. It does not exercise the Caddy route and is not evidence for
+  the sidecar contract.
+- **The Tailscale overlay is unverified at run time.** No job starts it, so its startup, the
+  auth key's secret mount, and Funnel refusal through Tailscale itself have no runtime receipt
+  yet. Treat `compose.tailscale.yaml` as an unverified example until one exists.
 
 ## Rootless Docker and Podman
 

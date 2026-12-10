@@ -1,6 +1,10 @@
 # Tailscale in front of the daemon's proxy socket (#1863): the daemon at
 # https://<TS_HOSTNAME>.<tailnet>.ts.net, reachable from your tailnet only.
 #
+# UNVERIFIED at run time: CI only parses this overlay (docker compose config). Its startup, the
+# auth key's secret mount and Funnel refusal through Tailscale itself have no runtime receipt
+# yet (docs/docker-security.md, "What CI verifies").
+#
 #   printf %s 'tskey-auth-…' > tailscale/authkey     # a Docker secret, never an environment value
 #   ORRERY_IMAGE=… docker compose -f compose.yaml -f compose.tailscale.yaml up -d
 #

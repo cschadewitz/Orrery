@@ -1,12 +1,17 @@
 #!/usr/bin/env node
 /**
- * Check a built Orrery server image under the hardened compose file (#1862) and, where the image
- * has the proxy socket, through the Caddy sidecar (#1863). For CI
- * (.github/workflows/docker-hardening.yml) and contributors; it needs the docker CLI with
- * compose, openssl, curl and Node:
+ * Check a built Orrery server image under the hardened compose file (#1862) and through the
+ * Caddy sidecar (#1863). For CI (.github/workflows/docker-hardening.yml) and contributors; it
+ * needs the docker CLI with compose, openssl, curl and Node:
  *
  *   node tools/docker/hardening-check.mjs --image orrery-server:X.Y.Z-dev
- *     [--apparmor] [--sandbox available|unavailable|any] [--keep]
+ *     [--apparmor] [--sandbox available|unavailable|any] [--caddy required|skip] [--keep]
+ *
+ * `--caddy required` (the default) is the end-to-end check of a combined tree: an image whose
+ * `orrery serve` has no `--proxy-socket` (#1863's daemon change) fails it. `--caddy skip` is the
+ * pre-integration smoke of a tree that does not have #1863's daemon change yet: the Caddy route is
+ * not exercised at all, and the report says so. Nothing here starts the Tailscale overlay: its
+ * startup, its secret mount and Funnel refusal through Tailscale are not verified by this check.
  *
  * `--apparmor` adds compose.apparmor.yaml (the apparmor/orrery-server profile, which must
  * already be loaded on the host), as on a Docker host with AppArmor.
@@ -20,11 +25,12 @@
  *   process      the daemon process: uid 10001, CapEff and CapBnd 0, NoNewPrivs 1, seccomp filter
  *   readOnly     the image's files cannot be written; /tmp can
  *   sandbox      bubblewrap makes a user and pid namespace with a new /proc in the hardened
- *                container (as `--sandbox` expects), and the daemon's self-check line, if any
+ *                container (as `--sandbox` expects), and the daemon's advisory namespace
+ *                preflight line agrees, if the image logs one
  *   defaultDeny  with Docker's default seccomp profile the same probe is refused
  *   caddy        with compose.caddy.yaml and a test CA: no credential is 401, a credential's
  *                hello and runs.list succeed, a Funnel request is 403, and the daemon container
- *                still publishes no port (skipped, and said, when the image has no --proxy-socket)
+ *                still publishes no port (with `--caddy skip`, not run, and said)
  * Exit status 0 only when every check that ran passed.
  */
 import { spawnSync } from "node:child_process";
@@ -40,12 +46,17 @@ const { values } = parseArgs({
     image: { type: "string" },
     sandbox: { type: "string", default: "available" },
     apparmor: { type: "boolean", default: false },
+    caddy: { type: "string", default: "required" },
     keep: { type: "boolean", default: false },
   },
 });
-if (!values.image || !["available", "unavailable", "any"].includes(values.sandbox)) {
+if (
+  !values.image ||
+  !["available", "unavailable", "any"].includes(values.sandbox) ||
+  !["required", "skip"].includes(values.caddy)
+) {
   console.error(
-    "usage: node tools/docker/hardening-check.mjs --image IMAGE [--apparmor] [--sandbox available|unavailable|any] [--keep]",
+    "usage: node tools/docker/hardening-check.mjs --image IMAGE [--apparmor] [--sandbox available|unavailable|any] [--caddy required|skip] [--keep]",
   );
   process.exit(2);
 }
@@ -199,16 +210,13 @@ try {
 
   await check("sandbox", () => {
     const probe = run("docker", ["exec", container, ...BWRAP]);
-    const logged = run("docker", ["logs", container]).out.match(/^agent sandboxes: .*$/m)?.[0];
+    // The daemon's advisory preflight: on stdout when it passed, as a stderr warning when not.
+    const logged = run("docker", ["logs", container]).out.match(/agent namespace preflight: (passed|failed)\b.*$/m);
     const made = probe.status === 0;
-    const note = `bwrap ${made ? "made the namespaces" : `refused (${probe.out})`}; daemon: ${logged ?? "no self-check line (image without #1862's self-check)"}`;
+    const note = `bwrap ${made ? "made the namespaces" : `refused (${probe.out})`}; daemon: ${logged?.[0] ?? "no namespace preflight line (image without #1862's preflight)"}`;
     if (values.sandbox === "available") expect(made, note);
     if (values.sandbox === "unavailable") expect(!made, note);
-    if (logged)
-      expect(
-        logged.startsWith(made ? "agent sandboxes: available" : "agent sandboxes: unavailable"),
-        `the self-check disagrees: ${note}`,
-      );
+    if (logged) expect(logged[1] === (made ? "passed" : "failed"), `the preflight disagrees: ${note}`);
     return note;
   });
 
@@ -236,10 +244,14 @@ try {
   });
 
   const help = run("docker", ["run", "--rm", "--entrypoint", "/usr/local/bin/orrery", image, "serve", "--help"]).out;
-  if (!help.includes("--proxy-socket")) {
-    skip("caddy", "this image's orrery serve has no --proxy-socket (#1863's daemon change is not in it)");
+  if (values.caddy === "skip") {
+    skip("caddy", "pre-integration smoke: the Caddy sidecar route is not exercised (--caddy skip)");
   } else {
     await check("caddy", () => {
+      expect(
+        help.includes("--proxy-socket"),
+        "this image's orrery serve has no --proxy-socket: #1863's daemon change is not in this tree",
+      );
       const certs = join(project, "caddy", "certs");
       mkdirSync(certs, { recursive: true });
       const ssl = (...args) => must("openssl", args, { cwd: work });

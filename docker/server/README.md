@@ -192,7 +192,7 @@ explains each setting.
 | --- | --- |
 | `compose.yaml` | The daemon, hardened: uid 10001, read-only root, `/tmp` on tmpfs, `cap_drop: [ALL]`, `no-new-privileges`, the seccomp profile below, `init`, process, memory and CPU limits, and no published port. |
 | `compose.caddy.yaml` | Caddy in front of the daemon's proxy socket, with your own certificate in `caddy/certs/` (`cert.pem`, `key.pem`) and `ORRERY_HOSTNAME`. Caddy publishes 443; the daemon publishes nothing. |
-| `compose.tailscale.yaml` | Tailscale in front of the proxy socket: `https://<TS_HOSTNAME>.<tailnet>.ts.net`, with the auth key from the Docker secret file `tailscale/authkey` and `tailscale/serve.json`. |
+| `compose.tailscale.yaml` | **Unverified at run time** (CI only parses it): Tailscale in front of the proxy socket: `https://<TS_HOSTNAME>.<tailnet>.ts.net`, with the auth key from the Docker secret file `tailscale/authkey` and `tailscale/serve.json`. |
 | `compose.egress.yaml` | An example egress policy: the daemon on an internal network, and a Squid proxy (`egress/`) that allows only HTTPS to `egress/allowed-domains.txt`. |
 | `compose.host-ssh.yaml` | Linux only: host networking, for an SSH profile to the Docker host instead of a sidecar. |
 | `compose.apparmor.yaml`, `apparmor/orrery-server` | On a host with AppArmor: Docker's `docker-default` AppArmor profile with the mount rules agents' sandboxes need. Load it once as root (`sudo apparmor_parser -r -W apparmor/orrery-server`). |
@@ -214,5 +214,8 @@ app.
 `tools/test/docker-compose-hardening.test.js` fails if a hardening setting is removed.
 `tools/docker/hardening-check.mjs --image IMAGE` checks a running container: settings, the daemon
 process's capabilities, the read-only root, the user-namespace probe under both profiles, and the
-Caddy route with a test CA. `.github/workflows/docker-hardening.yml` runs both, and runs the probe
-on amd64 and arm64.
+Caddy route with a test CA (`--caddy required`, the default, fails an image without
+`--proxy-socket`; `--caddy skip` is a pre-integration smoke that does not exercise the route).
+`.github/workflows/docker-hardening.yml` runs the end-to-end check on the combined tree and the
+smoke on stacked pull requests, and runs the probe on amd64 and arm64. Nothing starts the
+Tailscale overlay ([what CI verifies](../../docs/docker-security.md#what-ci-verifies-and-what-it-does-not)).
