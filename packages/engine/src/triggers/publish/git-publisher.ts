@@ -1,0 +1,370 @@
+/**
+ * The git publisher of feedback-triggered workflows (#1852, incubating flag `feedback-triggers`;
+ * design section 9.4): pushes a tested candidate commit to a pull request's own branch, once,
+ * through the effect outbox.
+ *
+ * - **Intent before effect.** The push intent is synced to the outbox before git runs. A replayed
+ *   intent that is already settled returns its outcome and runs nothing.
+ * - **Exact lease, never forced.** `git push <candidate>:<ref>` with
+ *   `--force-with-lease=<ref>:<expectedHead>`: the remote moves the ref only while it still names
+ *   `expectedHead`, a compare-and-swap at the write boundary. The lease is git's only way to name
+ *   an exact expected value, and it would also allow a non-fast-forward, so the push runs only
+ *   when `expectedHead` is an ancestor of `candidate`; anything else is `held`
+ *   (`candidate-mismatch`) and nothing is sent. No `+` refspec, no `--force`, one branch ref.
+ * - **Credentials only in the child's environment.** The token is read from the caller's resolver
+ *   at the moment of use and reaches git as an `http.extraHeader` in `GIT_CONFIG_*` variables of
+ *   that one process, never in argv or a URL. The process gets a fixed, small environment: no
+ *   system or global config, no credential helper, no hooks, no fsmonitor, no prompts, no
+ *   redirects.
+ * - **Own scratch repository.** Git runs in a new bare repository that borrows the source's
+ *   objects through `objects/info/alternates`, so no command runs under the source repository's
+ *   config (its hooks, helpers or `insteadOf` rewrites), and two publishes share no state.
+ * - **Reconciled by object identity.** After a failed or unacknowledged push, and for an intent
+ *   found pending or uncertain, the remote ref is read: the candidate means `success`; a commit
+ *   that has the candidate as an ancestor means `success` (someone pushed on top); the expected
+ *   head means not applied, so the intent is pushed again (and stays `uncertain` if that fails);
+ *   anything else, a deleted branch included, is `failed` with `head-moved`, never overwritten or
+ *   rebased. A read that fails leaves the effect `uncertain`.
+ *
+ * Whether the push may happen at all (verify results, protected paths, the binding) is decided
+ * before this runs, by the publisher gates.
+ */
+import { spawn } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { devNull } from "node:os";
+import { join } from "node:path";
+import {
+  OrreryError,
+  systemClock,
+  type Clock,
+  type FeedbackEffectIntent,
+  type FeedbackEffectOutcome,
+  type FeedbackReasonCode,
+} from "@orrery/core";
+import type { EffectState, FeedbackEffectOutbox, InboxWriteOptions } from "@orrery/store";
+
+export type FeedbackPushIntent = Extract<FeedbackEffectIntent, { kind: "push" }>;
+type PushOutcome = Extract<FeedbackEffectOutcome, { kind: "push" }>;
+
+export interface GitInvocation {
+  args: readonly string[];
+  cwd: string;
+  env: Readonly<Record<string, string>>;
+  timeoutMs: number;
+}
+export interface GitResult {
+  /** `null` when the process was killed or could not start. */
+  code: number | null;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+}
+/** Runs one git process. Injected by tests; the default spawns `git` with no shell. */
+export type GitRunner = (call: GitInvocation) => Promise<GitResult>;
+
+/** Where a push goes and what it may use. Chosen by trusted composition from the binding. */
+export interface GitPushTarget {
+  /** `https://…` (or `file:` for a local remote). Never carries credentials. */
+  remoteUrl: string;
+  /** The object directory that holds the candidate (the run's repository's `objects`). */
+  objectsDir: string;
+  /**
+   * Reads the publisher token at the moment of use; `undefined` for a remote that needs none.
+   * A resolver that throws stops the publish before anything is recorded.
+   */
+  credential?: () => Promise<string | undefined>;
+}
+
+export interface GitPublisherOptions {
+  outbox: FeedbackEffectOutbox;
+  outboxId: string;
+  /** A directory the daemon owns; each publish makes and removes its own scratch repository in it. */
+  scratchRoot: string;
+  /** The fence and guard of every outbox write: the publisher lease. */
+  writeOptions?: () => InboxWriteOptions;
+  clock?: Clock;
+  git?: GitRunner;
+  /** Per git process; past it the process is killed and its outcome is unknown. Default 120 s. */
+  timeoutMs?: number;
+}
+
+export interface PublishResult {
+  state: EffectState;
+  /** The settled outcome, or the `uncertain` record. Absent only while `pending`. */
+  outcome?: FeedbackEffectOutcome;
+}
+
+const OUTPUT_LIMIT = 64 * 1024;
+const DEFAULT_TIMEOUT_MS = 120_000;
+const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/** Config every publisher git process runs with, on top of an empty system and global config. */
+const CONTAINED_CONFIG: readonly (readonly [string, string])[] = [
+  ["credential.helper", ""],
+  ["core.hooksPath", devNull],
+  ["core.fsmonitor", "false"],
+  ["core.askPass", ""],
+  ["http.followRedirects", "false"],
+  ["push.recurseSubmodules", "no"],
+  ["submodule.recurse", "false"],
+  ["fetch.recurseSubmodules", "false"],
+  ["transfer.credentialsInUrl", "die"],
+  ["protocol.ext.allow", "never"],
+  ["maintenance.auto", "false"],
+  ["gc.auto", "0"],
+];
+
+export const spawnGit: GitRunner = (call) =>
+  new Promise((resolve) => {
+    const child = spawn("git", call.args, { cwd: call.cwd, env: call.env, stdio: ["ignore", "pipe", "pipe"] });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    let size = 0;
+    const take = (into: Buffer[]) => (chunk: Buffer) => {
+      if ((size += chunk.length) <= OUTPUT_LIMIT) into.push(chunk);
+    };
+    child.stdout.on("data", take(out));
+    child.stderr.on("data", take(err));
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGKILL");
+    }, call.timeoutMs);
+    const done = (code: number | null) => {
+      clearTimeout(timer);
+      resolve({
+        code: timedOut ? null : code,
+        stdout: Buffer.concat(out).toString("utf8"),
+        stderr: Buffer.concat(err).toString("utf8"),
+        timedOut,
+      });
+    };
+    child.on("error", () => done(null));
+    child.on("close", done);
+  });
+
+/** The environment of one publisher git process; `token`, when given, only as a header. */
+export function publisherGitEnv(token?: string): Record<string, string> {
+  const config: (readonly [string, string])[] = [...CONTAINED_CONFIG];
+  if (token !== undefined) {
+    if (token === "" || /[\r\n]/.test(token))
+      throw new OrreryError("CONFIG_INVALID", "the publisher token is empty or spans lines", {
+        reason: "publisher-secret-unavailable",
+      });
+    const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+    config.push(["http.extraHeader", `Authorization: Basic ${basic}`]);
+  }
+  const env: Record<string, string> = {
+    PATH: process.env.PATH ?? "",
+    HOME: devNull,
+    LANG: "C",
+    LC_ALL: "C",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: devNull,
+    GIT_TERMINAL_PROMPT: "0",
+    GCM_INTERACTIVE: "never",
+    GIT_SSH_COMMAND: "false",
+    GIT_CONFIG_COUNT: String(config.length),
+  };
+  config.forEach(([key, value], i) => {
+    env[`GIT_CONFIG_KEY_${i}`] = key;
+    env[`GIT_CONFIG_VALUE_${i}`] = value;
+  });
+  return env;
+}
+
+/** Refuses a remote that could carry credentials or reach git by another transport. */
+function checkRemoteUrl(url: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new OrreryError("CONFIG_INVALID", "the publish remote is not a URL", { reason: "remote-url" });
+  }
+  if ((parsed.protocol !== "https:" && parsed.protocol !== "file:") || parsed.username || parsed.password)
+    throw new OrreryError("CONFIG_INVALID", "the publish remote must be an https or file URL with no credentials", {
+      reason: "remote-url",
+    });
+  return url;
+}
+
+export class GitPublisher {
+  private readonly clock: Clock;
+  private readonly git: GitRunner;
+  private readonly timeoutMs: number;
+
+  constructor(private readonly o: GitPublisherOptions) {
+    this.clock = o.clock ?? systemClock;
+    this.git = o.git ?? spawnGit;
+    this.timeoutMs = o.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  }
+
+  /**
+   * Publish `intent` once. A new intent is checked and pushed; one already in the outbox is
+   * returned when settled and reconciled when not (`reconcile`).
+   */
+  async publish(intent: FeedbackPushIntent, target: GitPushTarget): Promise<PublishResult> {
+    const remoteUrl = checkRemoteUrl(target.remoteUrl);
+    const existing = await this.o.outbox.get(this.o.outboxId, intent.effectId);
+    if (existing) return this.reconcile(intent, target);
+    const token = await target.credential?.();
+    return this.inScratch(target, async (repo) => {
+      const env = publisherGitEnv(token);
+      const fits = await this.fastForward(repo, env, intent);
+      const { fresh } = await this.o.outbox.recordIntent(this.o.outboxId, intent, this.write());
+      if (!fresh) return this.reconcileIn(repo, env, intent, remoteUrl);
+      if (!fits) return this.settle(intent, "held", "candidate-mismatch");
+      return this.push(repo, env, intent, remoteUrl);
+    });
+  }
+
+  /**
+   * Decide an intent the outbox holds as pending or uncertain, by reading the remote ref; push it
+   * again only when the remote still names the expected head. A settled intent is returned as is.
+   */
+  async reconcile(intent: FeedbackPushIntent, target: GitPushTarget): Promise<PublishResult> {
+    const remoteUrl = checkRemoteUrl(target.remoteUrl);
+    const view = await this.o.outbox.get(this.o.outboxId, intent.effectId);
+    if (!view)
+      throw new OrreryError("INBOX_INVALID", `no intent for effect ${intent.effectId}`, { reason: "effect-unknown" });
+    if (view.outcome) return { state: view.state, outcome: view.outcome };
+    const stored = view.intent;
+    if (stored.kind !== "push")
+      throw new OrreryError("INBOX_INVALID", `effect ${intent.effectId} is not a push`, { reason: "effect-kind" });
+    const token = await target.credential?.();
+    return this.inScratch(target, (repo) => this.reconcileIn(repo, publisherGitEnv(token), stored, remoteUrl));
+  }
+
+  private async reconcileIn(
+    repo: string,
+    env: Record<string, string>,
+    intent: FeedbackPushIntent,
+    remoteUrl: string,
+  ): Promise<PublishResult> {
+    const view = await this.o.outbox.get(this.o.outboxId, intent.effectId);
+    if (view?.outcome) return { state: view.state, outcome: view.outcome };
+    const decided = await this.decide(repo, env, intent, remoteUrl);
+    if (decided !== "not-applied") return decided;
+    if (!(await this.fastForward(repo, env, intent))) return this.settle(intent, "held", "candidate-mismatch");
+    return this.push(repo, env, intent, remoteUrl);
+  }
+
+  private async push(
+    repo: string,
+    env: Record<string, string>,
+    intent: FeedbackPushIntent,
+    remoteUrl: string,
+  ): Promise<PublishResult> {
+    const result = await this.run(repo, env, [
+      "push",
+      "--porcelain",
+      "--no-verify",
+      "--no-follow-tags",
+      "--no-signed",
+      `--force-with-lease=${intent.ref}:${intent.expectedHead}`,
+      "--",
+      remoteUrl,
+      `${intent.candidate}:${intent.ref}`,
+    ]);
+    if (result.code === 0) return this.settle(intent, "success", undefined, intent.candidate);
+    // Refused, failed or unacknowledged: what happened is read from the remote, never guessed.
+    const decided = await this.decide(repo, env, intent, remoteUrl);
+    return decided === "not-applied" ? this.settle(intent, "uncertain", "effect-uncertain") : decided;
+  }
+
+  /** The remote ref, by object identity. `not-applied` while it still names the expected head. */
+  private async decide(
+    repo: string,
+    env: Record<string, string>,
+    intent: FeedbackPushIntent,
+    remoteUrl: string,
+  ): Promise<PublishResult | "not-applied"> {
+    const listed = await this.run(repo, env, ["ls-remote", "--refs", "--", remoteUrl, intent.ref]);
+    if (listed.code !== 0) return this.settle(intent, "uncertain", "effect-uncertain");
+    const lines = listed.stdout.split("\n").filter(Boolean);
+    const match = lines.map((line) => line.split("\t")).filter(([, name]) => name === intent.ref);
+    if (match.length > 1 || (match[0] && !OBJECT_ID.test(match[0][0] ?? "")))
+      return this.settle(intent, "uncertain", "effect-uncertain");
+    const remote = match[0]?.[0];
+    if (remote === intent.candidate) return this.settle(intent, "success", undefined, remote);
+    if (remote === intent.expectedHead) return "not-applied";
+    if (remote === undefined) return this.settle(intent, "failed", "head-moved");
+    // Something else: the candidate may be under it (pushed, then built on). Fetch it to see.
+    const fetched = await this.run(repo, env, [
+      "fetch",
+      "--no-tags",
+      "--no-write-fetch-head",
+      "--no-recurse-submodules",
+      "--",
+      remoteUrl,
+      `${intent.ref}:refs/publisher/remote`,
+    ]);
+    if (fetched.code !== 0) return this.settle(intent, "uncertain", "effect-uncertain");
+    const named = await this.run(repo, env, ["rev-parse", "--verify", "--quiet", "refs/publisher/remote^{commit}"]);
+    // The ref may have moved again since the read: decide on the commit fetched, whatever it is.
+    const head = named.stdout.trim();
+    if (named.code !== 0 || !OBJECT_ID.test(head)) return this.settle(intent, "uncertain", "effect-uncertain");
+    if (head === intent.candidate) return this.settle(intent, "success", undefined, head);
+    if (head === intent.expectedHead) return "not-applied";
+    const under = await this.run(repo, env, ["merge-base", "--is-ancestor", intent.candidate, head]);
+    if (under.code === 0) return this.settle(intent, "success", undefined, head);
+    if (under.code === 1) return this.settle(intent, "failed", "head-moved");
+    return this.settle(intent, "uncertain", "effect-uncertain");
+  }
+
+  /** Whether pushing `candidate` over `expectedHead` is a fast-forward of a commit we hold. */
+  private async fastForward(repo: string, env: Record<string, string>, intent: FeedbackPushIntent): Promise<boolean> {
+    const present = await this.run(repo, env, ["cat-file", "-e", `${intent.candidate}^{commit}`]);
+    if (present.code !== 0) return false;
+    const under = await this.run(repo, env, ["merge-base", "--is-ancestor", intent.expectedHead, intent.candidate]);
+    return under.code === 0 && intent.expectedHead !== intent.candidate;
+  }
+
+  private async settle(
+    intent: FeedbackPushIntent,
+    outcome: PushOutcome["outcome"],
+    reason?: FeedbackReasonCode,
+    remoteHead?: string,
+  ): Promise<PublishResult> {
+    const record: PushOutcome = {
+      v: 1,
+      kind: "push",
+      effectId: intent.effectId,
+      outcome,
+      ...(reason === undefined ? {} : { reason }),
+      ...(remoteHead === undefined ? {} : { remoteHead }),
+      at: this.clock.isoNow(),
+    };
+    const stored = await this.o.outbox.recordOutcome(this.o.outboxId, record, this.write());
+    if (stored.outcome.outcome === "uncertain") return { state: "uncertain", outcome: stored.outcome };
+    return { state: stored.outcome.outcome, outcome: stored.outcome };
+  }
+
+  private write(): InboxWriteOptions {
+    return this.o.writeOptions?.() ?? {};
+  }
+
+  private run(cwd: string, env: Record<string, string>, args: string[]): Promise<GitResult> {
+    return this.git({ args, cwd, env, timeoutMs: this.timeoutMs });
+  }
+
+  /** A new bare repository that borrows `target.objectsDir`, removed afterwards. */
+  private async inScratch<T>(target: GitPushTarget, work: (repo: string) => Promise<T>): Promise<T> {
+    await mkdir(this.o.scratchRoot, { recursive: true, mode: 0o700 });
+    const repo = await mkdtemp(join(this.o.scratchRoot, "push-"));
+    try {
+      const init = await this.run(repo, publisherGitEnv(), ["init", "--bare", "--quiet", "--template=", repo]);
+      if (init.code !== 0)
+        throw new OrreryError("INTERNAL", "could not prepare the publisher's scratch repository", {
+          reason: "scratch",
+        });
+      await mkdir(join(repo, "objects", "info"), { recursive: true });
+      if (/[\r\n]/.test(target.objectsDir))
+        throw new OrreryError("CONFIG_INVALID", "the source object directory spans lines", { reason: "objects-dir" });
+      await writeFile(join(repo, "objects", "info", "alternates"), `${target.objectsDir}\n`);
+      return await work(repo);
+    } finally {
+      await rm(repo, { recursive: true, force: true, maxRetries: 3 });
+    }
+  }
+}
