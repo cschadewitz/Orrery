@@ -10,6 +10,7 @@
  * Node-free: re-exported by `@orrery/core/schemas`.
  */
 import { z } from "zod";
+import { PeerTimeSchema } from "./time.js";
 import { PeerClaimIdSchema, PeerParticipantIdSchema } from "./ids.js";
 
 export const PeerDeliveryStateSchema = z.enum([
@@ -72,7 +73,7 @@ export const PeerClaimSchema = z.object({
   generation: z.number().int().min(1),
   via: PeerDeliveredViaSchema,
   /** ISO 8601. */
-  deadline: z.string().min(1),
+  deadline: PeerTimeSchema,
 });
 export type PeerClaim = z.infer<typeof PeerClaimSchema>;
 
@@ -86,13 +87,13 @@ export const PeerDeliverySchema = z.object({
   attempts: z.number().int().min(0),
   claim: PeerClaimSchema.optional(),
   /** ISO 8601: a lapsed claim's backoff; not claimable before it. */
-  notBefore: z.string().min(1).optional(),
+  notBefore: PeerTimeSchema.optional(),
   receivedVia: PeerDeliveredViaSchema.optional(),
   /** Handed over again after a claim that may have reached the agent: a possible duplicate. */
   redelivery: z.boolean().optional(),
   undeliverableReason: PeerUndeliverableReasonSchema.optional(),
   cancelledBy: PeerCancelledBySchema.optional(),
   /** ISO 8601. */
-  updatedAt: z.string().min(1),
+  updatedAt: PeerTimeSchema,
 });
 export type PeerDelivery = z.infer<typeof PeerDeliverySchema>;
