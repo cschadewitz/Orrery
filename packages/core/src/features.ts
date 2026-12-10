@@ -57,6 +57,13 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Run Codex through its app-server: agents with driver: codex-app-server open sessions instead of being refused.",
   },
   {
+    name: "feedback-triggers",
+    stage: "incubating",
+    issue: 1852,
+    summary:
+      "Address review feedback on enrolled GitHub pull requests unattended: poll, batch per pull request, run address-feedback, and publish the tested commit and one summary comment.",
+  },
+  {
     name: "project-memory",
     stage: "incubating",
     issue: 1387,
