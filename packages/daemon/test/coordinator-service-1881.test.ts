@@ -325,9 +325,14 @@ describe("coordinator service", () => {
       ok: false,
       error: { details: { reason: "turn-running" } },
     });
-    expect(await s.call(s.tokens.owner, "coordinator.cancelTurn", { threadId })).toMatchObject({
+    // Another turn id touches nothing.
+    expect(await s.call(s.tokens.owner, "coordinator.cancelTurn", { threadId, turnId: "turn_other" })).toMatchObject({
       ok: true,
-      result: { cancelled: true, turnId },
+      result: { cancelled: false, reason: "unknown" },
+    });
+    expect(await s.call(s.tokens.owner, "coordinator.cancelTurn", { threadId, turnId })).toMatchObject({
+      ok: true,
+      result: { cancelled: true, turnId, turnStatus: "cancelled" },
     });
     expect((await s.thread(threadId)).turns[0]).toMatchObject({ id: turnId, status: "cancelled" });
   });

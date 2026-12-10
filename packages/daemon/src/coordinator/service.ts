@@ -214,12 +214,19 @@ export class CoordinatorService implements CoordinatorModel {
     const who = required(actor);
     await this.owned(params.threadId, who);
     const live = this.live.get(params.threadId);
-    const asked = (params as { turnId?: string }).turnId;
-    const turn = live?.turn;
-    if (!live || !turn || (asked !== undefined && asked !== turn.id))
-      return { threadId: params.threadId, cancelled: false, asOf: this.clock.isoNow() };
+    // Only the named turn, and only while it runs here; anything else answers as the journal does.
+    if (!live?.turn || live.turn.id !== params.turnId) return this.threads.cancelTurn(params, actor);
     await this.endTurn(live, "cancelled");
-    return { threadId: params.threadId, cancelled: true, turnId: turn.id, asOf: this.clock.isoNow() };
+    const status = (await this.owned(params.threadId, who)).turns[params.turnId]?.status;
+    return {
+      threadId: params.threadId,
+      turnId: params.turnId,
+      // The turn may have ended on its own first: then it was not cancelled.
+      cancelled: status === "cancelled",
+      ...(status !== "cancelled" ? { reason: "ended" as const } : {}),
+      ...(status !== undefined ? { turnStatus: status } : {}),
+      asOf: this.clock.isoNow(),
+    };
   }
 
   async stop(actor: MutationActor | undefined) {
