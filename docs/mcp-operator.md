@@ -105,10 +105,23 @@ A client that cannot present this credential mode needs a separately reviewed id
 
 ## Tools, schemas and shared services
 
-`MCP_OPERATIONS` in `contracts.ts` contains executable strict input schemas and allowlisted
-output schemas. MCP `tools/list` publishes those JSON schemas, descriptions and read/write
-annotations. Tools appear only when the current verified backend advertises their exact
-operation, and page tools additionally require their collection to be implemented. The
+Tool definitions live in `@orrery/protocol`, in
+[`operator-tools.ts`](../packages/protocol/src/operator-tools.ts), so the daemon can publish the
+same tools without depending on `@orrery/integrations`. `OPERATOR_OPERATIONS` there holds each
+operation's daemon method, executable strict input schema and allowlisted output schema
+(`MCP_OPERATIONS` in `contracts.ts` is the same table). `OPERATOR_TOOLS` holds each tool's
+name, description, operation and three more fields: `effect` (`read`, `message`, `mutate` or
+`run`), `approval` (`never`, `ask` or `always-ask`; recorded intent for a coordinator, not
+enforced) and `audience` (`all`, `coordinator` or `agent-peer`). The adapter publishes only
+`all` tools. Dispatch, authority checks and result bounds stay in
+[`server.ts`](../packages/integrations/src/mcp/server.ts).
+
+MCP `tools/list` publishes those JSON schemas, descriptions and read/write annotations. The
+annotations derive from `effect`: only a `read` tool is read-only, idempotent and
+non-destructive. `mcp-operator-tools-list.test.ts` pins the published list for the owner,
+operator, viewer and client presets. Tools appear only when the current verified backend
+advertises their exact operation, and page tools additionally require their collection to be
+implemented. The
 low-level SDK call handler checks authority before argument validation. Discovery is repeated
 at invocation and after results, so cached tool availability never substitutes for authority.
 
