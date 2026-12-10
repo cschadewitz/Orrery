@@ -37,10 +37,11 @@ import type { WorkspaceSnapshot, WorkspaceSource } from "../bridge.js";
 import type { DaemonClient } from "../client/daemon-client.js";
 import type { DaemonSubscription } from "../client/subscription.js";
 import type { StreamTransport } from "../client/stream-transport.js";
-import type { BundledDaemon, DaemonExit } from "./daemon-process.js";
+import { daemonStartReason, type BundledDaemon, type DaemonExit } from "./daemon-process.js";
 import type { MacOwnedStopResult } from "./mac-update-restart.js";
 import {
   assertNoFirstRunOwnership,
+  FIRST_RUN_OWNERSHIP_REFUSAL,
   FirstRunOwnershipRefusal,
   reserveFirstRunOwnership,
   type FirstRunOwnership,
@@ -243,6 +244,12 @@ export class Workspace {
   /** Process-local restart fence. No replacement/admission may reopen after a stop attempt. */
   private macUpdateStopping = false;
   private firstRunHold: symbol | undefined;
+  /**
+   * A first-run start whose child never answered keeps `firstRunHold` (its exit is not ownership
+   * evidence), so a retry in this app session cannot start another writer. Remembered with that
+   * hold so the retry says why and what to do, rather than a bare busy refusal (#1840).
+   */
+  private firstRunStartFailure: { hold: symbol; path: string; reason: string | undefined } | undefined;
   private durableFirstRunOwners = new WeakMap<BundledDaemon, FirstRunOwnership>();
   private firstRunOwners = new WeakMap<
     BundledDaemon,
@@ -746,6 +753,9 @@ export class Workspace {
       throw new FirstRunRefusal(
         "ORRERY_DAEMON_URL is set, so this launch uses that daemon and setup cannot start its own. Unset ORRERY_DAEMON_URL, restart Orrery, then connect again.",
       );
+    const failed = this.firstRunStartFailure;
+    if (failed && this.firstRunHold === failed.hold && failed.path === path)
+      throw new FirstRunOwnershipRefusal(undefined, startFailureMessage(failed.reason, true));
     if (
       this.closed ||
       (this.updating && !recovery) ||
@@ -917,7 +927,11 @@ export class Workspace {
           release();
         }
       }
-      if (startupAttempted && !daemon) throw new FirstRunOwnershipRefusal(error);
+      if (startupAttempted && !daemon) {
+        const reason = daemonStartReason(error);
+        if (this.firstRunHold === hold) this.firstRunStartFailure = { hold, path, reason };
+        throw new FirstRunOwnershipRefusal(error, startFailureMessage(reason, false));
+      }
       throw error;
     }
   }
@@ -1766,4 +1780,24 @@ function sameRuntimeTarget(
   b: { workspaceId: string; instanceId: string; processId: number },
 ): boolean {
   return a.workspaceId === b.workspaceId && a.instanceId === b.instanceId && a.processId === b.processId;
+}
+
+/**
+ * What setup shows when the app's own daemon for the workspace stopped before it answered (#1840):
+ * the daemon's own reason when it gave one, then how to get going again. The retained start keeps
+ * this app session from starting another writer, so the way out is a restart of the app, then the
+ * same-boot recovery setup offers on start.
+ */
+function startFailureMessage(reason: string | undefined, retry: boolean): string {
+  const first = retry
+    ? "The last start of this workspace's local daemon did not finish, so this app session cannot start another."
+    : "This workspace's local daemon stopped before it answered.";
+  return [
+    first,
+    reason,
+    "Quit and reopen Orrery, then in Settings, under Project setup, choose Review same-boot recovery and reconcile before connecting again.",
+    FIRST_RUN_OWNERSHIP_REFUSAL,
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

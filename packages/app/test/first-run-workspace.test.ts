@@ -827,3 +827,115 @@ describe("automatic installs need the runtime idle proof (#566)", () => {
     await f.workspace.close();
   });
 });
+
+it.skipIf(typeof process.getuid !== "function")(
+  "names the workflow a first-run daemon refused, and says how to retry (#1840)",
+  async () => {
+    const root = await mkdtemp(join(process.cwd(), ".orrery-first-run-owned-test-"));
+    const ownerState: { workspace?: Workspace } = {};
+    cleanup = async () => {
+      await ownerState.workspace?.close();
+      await rm(root, { recursive: true, force: true });
+    };
+    const home = join(root, "home"),
+      project = join(root, "project"),
+      selected = join(root, "selected");
+    for (const path of [home, project, selected]) await mkdir(path);
+    execFileSync("git", ["init", "-b", "prepared", project], { stdio: "pipe" });
+    execFileSync(
+      "git",
+      [
+        "-C",
+        project,
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "commit",
+        "--allow-empty",
+        "--no-gpg-sign",
+        "-m",
+        "synthetic",
+      ],
+      { stdio: "pipe" },
+    );
+    const entry = join(root, "daemon.mjs");
+    await writeFile(entry, compile().source);
+    const start = vi.fn<WorkspaceDeps["start"]>((options) =>
+      startBundledDaemon({
+        ...options,
+        execPath: process.execPath,
+        env: { PATH: process.env.PATH ?? "" },
+        startTimeoutMs: 10_000,
+        attempts: 1,
+        stopTimeoutMs: 1000,
+      }),
+    );
+    const workspaceDeps: WorkspaceDeps = {
+      findEntry: () => entry,
+      start,
+      client: (url, options) =>
+        new DaemonClient(url, fetch, {
+          requireAuthentication: true,
+          auth: new LocalDaemonToken({ url, ...(options.tokenFile ? { tokenFile: options.tokenFile } : {}), env: {} }),
+        }),
+      subscribe: () => ({ close: () => {} }) as unknown as DaemonSubscription,
+      onSwitch: () => {},
+      onSnapshot: () => {},
+      onDaemonGone: () => {},
+      defaultPath: () => undefined,
+      defaultUrl: "http://127.0.0.1:6722",
+    };
+    const workspace = new Workspace(workspaceDeps);
+    ownerState.workspace = workspace;
+    const owner = workspace;
+    const deps = {
+      home,
+      receiptPath: join(root, "profile", "selection.json"),
+      choose: async (kind: "project" | "workspace") => (kind === "project" ? project : selected),
+      prepareConnection: (path: string) => owner.prepareFirstRunConnection(path),
+      current: (path: string) => owner.currentFirstRun(path),
+    };
+    const setup = new FirstRunSetup(deps);
+    const review = await setup.choose(() => owner.assertEpoch(0));
+    if (review.state !== "review") throw new Error("Expected review");
+    await setup.prepare(review.review.id, () => owner.assertEpoch(0));
+    await mkdir(join(selected, "workflows"), { recursive: true });
+    await writeFile(
+      join(selected, "workflows", "bad.yaml"),
+      [
+        "id: fs1034",
+        "name: New file check",
+        'version: "1"',
+        "start: start",
+        "nodes:",
+        "  start: { type: start }",
+        '  write: { type: agent, name: Write, agent: { role: builder }, prompt: "Create x." }',
+        "  done: { type: end, outcome: success }",
+        "edges: [{ from: start, to: write }, { from: write, to: done }]",
+        "",
+      ].join("\n"),
+    );
+    const first = await startFirstRunWorkspace(setup, {
+      explicitTarget: false,
+      connectExplicit: () => owner.connect(),
+      assertCurrent: () => owner.assertEpoch(0),
+    }).catch((error: unknown) => error);
+    const firstMessage = refusalMessage(first);
+    // The daemon's own reason, with the workflow, node and selector to fix, then the way out.
+    expect(firstMessage).toContain("This workspace's local daemon stopped before it answered.");
+    expect(firstMessage).toContain(
+      'A workflow is invalid: fs1034: workflow(fs1034).nodes.write.agent: agent selector {"role":"builder"} cannot be resolved.',
+    );
+    expect(firstMessage).toContain("Quit and reopen Orrery");
+    expect(firstMessage).toContain("requires reconciliation");
+    expect(firstMessage).not.toContain(selected);
+    // A retry in the same app session says why it cannot start, not "check your folders".
+    const retry = refusalMessage(await setup.connect(() => owner.assertEpoch(0)).catch((error: unknown) => error));
+    expect(retry).toContain("The last start of this workspace's local daemon did not finish");
+    expect(retry).toContain("A workflow is invalid: fs1034");
+    expect(retry).not.toContain("Check ownership, access and Git");
+    expect(start).toHaveBeenCalledOnce();
+  },
+  30_000,
+);
