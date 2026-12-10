@@ -178,7 +178,9 @@ export interface ClaudeSdkSessionOptions {
    * In-turn steering (#1854; incubating `peer-collaboration`): `steer` hands text to the running
    * turn at its next main-thread tool boundary, through Orrery's own `PostToolUse` hook
    * (`additionalContext`), never as a second prompt. A turn that ends with no further tool call
-   * takes none of it. Off unless given.
+   * takes none of it. Claude Code does not say whether a hook's added context reached the model,
+   * and nothing it sends afterwards is tied to that output, so text the hook handed over is
+   * `unknown`, never `steered`: a peer batch comes back as a possible repeat. Off unless given.
    */
   liveSteer?: boolean | undefined;
   /**
@@ -837,8 +839,6 @@ async function openClaudeSdkProcess(
   let activeTurn: ActiveTurn | undefined;
   /** Text waiting for the running turn's next main-thread tool boundary (#1854), by turn. */
   let waitingSteers: { turnId: string; text: string; hold: boolean; resolve: (r: SteerResult) => void }[] = [];
-  /** Text the hook handed to Claude Code, waiting for the model's next answer in the turn. */
-  let handedSteers: typeof waitingSteers = [];
   /** Text held for the next prompt: a person's guidance no turn could take. */
   let heldGuidance: string[] = [];
   /**
@@ -852,9 +852,11 @@ async function openClaudeSdkProcess(
     const mine = waitingSteers.filter((w) => w.turnId === turn.id);
     if (mine.length === 0) return {};
     waitingSteers = waitingSteers.filter((w) => w.turnId !== turn.id);
-    // Handed to Claude Code, not yet known to be in the turn: `steered` once the model answers
-    // after it (the next main-thread assistant message), `unknown` if the turn ends first.
-    handedSteers.push(...mine);
+    // Handed to Claude Code, which never confirms that a hook's added context reached the model:
+    // no later message is tied to this output (the next assistant message is not proof), so the
+    // outcome stays `unknown`, and a peer batch goes back as a possible repeat.
+    for (const w of mine)
+      w.resolve({ outcome: "unknown", reason: "Claude Code does not confirm that a hook's context reached the model" });
     return {
       hookSpecificOutput: {
         hookEventName: input.hook_event_name === "PostToolUseFailure" ? "PostToolUseFailure" : "PostToolUse",
@@ -862,19 +864,8 @@ async function openClaudeSdkProcess(
       },
     };
   };
-  /** The model answered in the live turn after the hook: what was handed off reached it. */
-  const confirmSteers = (turnId: string) => {
-    const mine = handedSteers.filter((w) => w.turnId === turnId);
-    if (mine.length === 0) return;
-    handedSteers = handedSteers.filter((w) => w.turnId !== turnId);
-    for (const w of mine) w.resolve({ outcome: "steered" });
-  };
   /** A turn ended: what still waits for it was not taken, and is held or handed back. */
   const endSteers = (turnId: string) => {
-    const handed = handedSteers.filter((w) => w.turnId === turnId);
-    handedSteers = handedSteers.filter((w) => w.turnId !== turnId);
-    for (const w of handed)
-      w.resolve({ outcome: "unknown", reason: "the turn ended before the model answered after the hook" });
     const mine = waitingSteers.filter((w) => w.turnId === turnId);
     waitingSteers = waitingSteers.filter((w) => w.turnId !== turnId);
     for (const w of mine) {
@@ -1619,8 +1610,6 @@ async function openClaudeSdkProcess(
       }
     }
     for (const update of sessionUpdates(m, tools)) emit(update);
-    // The model answered after Orrery's steer hook handed it text (#1854).
-    if (m.type === "assistant" && m.parent_tool_use_id === null && activeTurn) confirmSteers(activeTurn.id);
     // Usage and limits as Claude Code reports them (#1127).
     if (m.type === "assistant" && m.parent_tool_use_id === null) {
       if (activeTurn && m.message.usage && typeof m.message.model === "string")
