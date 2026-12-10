@@ -73,6 +73,19 @@ export function frameLines(body: string): string[] {
   return body.split(LINE_BREAKS).map((line) => line.replace(CONTROLS, "\uFFFD"));
 }
 
+/** At most this many characters of one metadata field (a label, a role, an id) in the frame. */
+const META_MAX = 120;
+
+/**
+ * A metadata field (sender label and role, ids, artifact ids) as one control-safe line: a
+ * verified identity does not make its display string safe to print inside the frame, so line
+ * breaks and control characters become U+FFFD and it is cut to a bounded length.
+ */
+export function frameMeta(value: string): string {
+  const one = frameLines(value).join("\uFFFD");
+  return one.length > META_MAX ? `${one.slice(0, META_MAX - 1)}\u2026` : one;
+}
+
 /**
  * The framed block: the fixed notice, then each message with its verified sender, id and age.
  * The body is set apart so it cannot pass for Orrery's own text; a body that tries to close the
@@ -81,16 +94,18 @@ export function frameLines(body: string): string[] {
 export function peerCheckpointBlock(messages: readonly PeerHandedMessage[], now: number = Date.now()): string {
   const lines = ["--- Messages from other agents (Orrery peer collaboration) ---", PEER_MESSAGE_NOTICE, ""];
   for (const m of messages) {
-    const from = `${m.sender.label}${m.sender.role ? ` (${m.sender.role})` : ""}, id ${m.sender.participantId}`;
+    const from =
+      `${frameMeta(m.sender.label)}${m.sender.role ? ` (${frameMeta(m.sender.role)})` : ""}, ` +
+      `id ${frameMeta(m.sender.participantId)}`;
     lines.push(
-      `Message ${m.messageId} from ${from}, ${m.kind}, sent ${age(m.createdAt, now)}` +
-        (m.inReplyTo ? `, in reply to ${m.inReplyTo}` : "") +
+      `Message ${frameMeta(m.messageId)} from ${from}, ${frameMeta(m.kind)}, sent ${age(m.createdAt, now)}` +
+        (m.inReplyTo ? `, in reply to ${frameMeta(m.inReplyTo)}` : "") +
         (m.redelivery ? " (possibly a repeat of a message you already saw)" : "") +
         ":",
     );
     for (const line of frameLines(m.body)) lines.push(`| ${line}`);
     if (m.artifactRefs.length)
-      lines.push(`Artifacts referenced: ${m.artifactRefs.map((r) => r.artifactId).join(", ")}`);
+      lines.push(`Artifacts referenced: ${m.artifactRefs.map((r) => frameMeta(r.artifactId)).join(", ")}`);
     if (m.droppedRefs > 0) lines.push(`(${m.droppedRefs} artifact reference(s) withheld: not visible to this step)`);
     lines.push("");
   }
