@@ -512,6 +512,32 @@ requires authenticating from scratch, and a resumed subscription (`since`) is au
 against the principal's grants at the time of reconnection. Holding an old connection, a
 subscription id or a run id grants nothing.
 
+### Dashboard `/dashboard/` (incubating)
+
+Behind the incubating `daemon-dashboard` flag, and only on a listener the `dashboard` option
+lists (#2003), a browser signs in once: `POST /dashboard/api/session` with `{ "credential":
+"<token>" }` in a JSON body. The daemon checks it with the credential store and answers with a
+session cookie, never the token: `__Host-orrery-dash` (`Secure; HttpOnly; SameSite=Strict;
+Path=/`) on the tailnet ingress, `orrery-dash` (the same without `Secure`) on the plain-HTTP
+loopback listener. The session is 256 random bits kept only as a SHA-256 in memory, bound to
+the credential id and the listener; it ends after 12 hours idle, 7 days in all, or at the
+credential's expiry, and a restart ends every session. Every request re-reads the credential,
+so a revocation or expiry answers `AUTH_INVALID` on the next request and a narrowed grant
+applies at once.
+
+- `POST /dashboard/api/rpc` dispatches one request envelope through the same guarded table as
+  `/rpc`, but only for the read methods in `DASHBOARD_METHODS`. Every other operation is
+  `AUTH_FORBIDDEN` before its params are read, whatever the credential holds.
+- `/rpc` and `/socket` never read the cookie.
+- Each listener keeps its transport rules (loopback `Host`, no undeclared proxy, no Funnel, no
+  credential in a URL). On the tailnet ingress, where `tailscale serve` sends `Host: localhost`,
+  `X-Forwarded-Host` must be the configured tailnet HTTPS name (`ingressOrigin`).
+- Every API request needs `X-Orrery-Dashboard: 1`, `Sec-Fetch-Site: same-origin` when sent, and
+  an `Origin` equal to the listener's own (required on every non-GET); every non-GET needs a
+  JSON content type. No dashboard response carries a CORS header.
+- Sign-in allows 5 failures a minute per client address and 30 per daemon, then answers 429
+  with `Retry-After`. Every invalid credential gets the same answer.
+
 ## Deployment
 
 ### Loopback (the default)
@@ -633,6 +659,12 @@ line has this shape:
 | `authz.denied`      | An operation or resource refusal, with an internal `reason`.              |
 | `authn.denied`      | A transport refusal: missing, malformed, unknown, mismatch, expired, revoked, origin, host, proxy. |
 | `connection.closed` | A socket closed because its credential lapsed.                            |
+| `session.opened`    | A dashboard browser session made from a credential (incubating, #2006).   |
+| `session.closed`    | A dashboard session ended: signed out, replaced, evicted, idle, expired, or its credential lapsed. |
+
+Dashboard records (incubating `daemon-dashboard` flag) use `"transport": "dashboard"` and name
+the listener in `target.listener`. They hold the credential id, never the credential or the
+session cookie.
 
 Targets are identifiers only: run, workflow, request, work item, artifact, plan, document,
 subscription, and which `always` decision was chosen. The `origin` a `runs.admit` states
