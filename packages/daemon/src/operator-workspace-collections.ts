@@ -14,7 +14,8 @@ import type { PlanService } from "@orrery/engine";
 import type { OperatorRow } from "@orrery/protocol";
 import type { AgentModel } from "./agent-model.js";
 import type { PlanModel } from "./plan-model.js";
-import { holds, type Principal } from "./auth/principal.js";
+import { holds, planAllowed, plansRestricted, type Principal } from "./auth/principal.js";
+import { planNotFound } from "./auth/errors.js";
 import type { OperatorReadOptions, OperatorSnapshot } from "./operator-read-model.js";
 
 const MAX_WORK_ITEM_IDS = 100;
@@ -104,27 +105,37 @@ export function operatorAgentCollections(agents: Pick<AgentModel, "agentsList">)
 export interface OperatorPlanSource {
   plans: Pick<
     PlanModel,
-    "plansList" | "planGet" | "itemsList" | "dependenciesList" | "decisionsList" | "risksList" | "scheduleGet"
+    "plansList" | "itemsList" | "dependenciesList" | "decisionsList" | "risksList" | "scheduleGet"
   > & {
     scheduleExplain: PlanModel["scheduleExplain"];
-    readonly service: Pick<PlanService, "requireItem">;
+    readonly service: Pick<PlanService, "requireItem" | "requirePlan">;
   };
   allowsRun(principal: Principal, runId: string): Promise<boolean>;
 }
 
 /**
- * `plans`, `planItems` and `schedule`. They need `plan.read`, which only an unrestricted scope
- * holds, so every plan is visible; a run id still travels only to a caller that may read it.
+ * `plans`, `planItems` and `schedule`. They need `plan.read`: over every plan for an unrestricted
+ * scope, or, for a scope that names its plans (#366), over those plans only. The plan methods'
+ * boundary applies before anything is read: `plans` lists only plans in scope, and a plan out of
+ * scope is the same not-found a plan that does not exist gets, by id or by key. A run id still
+ * travels only to a caller that may read that run.
  */
 export function operatorPlanCollections(source: OperatorPlanSource): OperatorReadOptions["collections"] {
   const { plans } = source;
   const runVisible = (principal: Principal) => async (runId: string) =>
     holds(principal, "runs.read") && (await source.allowsRun(principal, runId));
+  /** The plan's id if the principal may see it; otherwise the not-found a missing plan gets. */
+  const visiblePlan = async (principal: Principal, idOrKey: string): Promise<string> => {
+    const plan = await plans.service.requirePlan(idOrKey);
+    if (plansRestricted(principal.scope) && !planAllowed(principal.scope, plan)) throw planNotFound(idOrKey);
+    return plan.id;
+  };
   return {
-    plans: (params) =>
+    plans: (params, principal) =>
       captured(async () => {
         const { plans: all } = await plans.plansList();
         return all
+          .filter((plan) => planAllowed(principal.scope, { id: plan.id, key: plan.key }))
           .filter((plan) => !params.planId || plan.id === params.planId || plan.key === params.planId)
           .map((plan): OperatorRow => ({
             id: plan.id,
@@ -140,7 +151,7 @@ export function operatorPlanCollections(source: OperatorPlanSource): OperatorRea
       }),
     planItems: (params, principal) =>
       captured(async () => {
-        const planId = (await plans.planGet({ planId: params.planId! })).plan.id;
+        const planId = await visiblePlan(principal, params.planId!);
         const visible = runVisible(principal);
         const upstream = new Map<string, string[]>();
         for (const dependency of (await plans.dependenciesList({ planId })).dependencies)
@@ -196,7 +207,7 @@ export function operatorPlanCollections(source: OperatorPlanSource): OperatorRea
       }),
     schedule: (params, principal) =>
       captured(async () => {
-        const { schedule } = await plans.scheduleGet({ planId: params.planId! });
+        const { schedule } = await plans.scheduleGet({ planId: await visiblePlan(principal, params.planId!) });
         const entry = (e: { workItemId: string; slug: string }, classification: string): OperatorRow => ({
           id: e.workItemId,
           kind: "scheduled-item",

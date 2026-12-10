@@ -168,8 +168,10 @@ run the caller can see: a client credential, its own runs) only while the flag i
 daemon; otherwise it refuses them as a 2.83 daemon does and discovery lists none of the
 collections. A tool still appears only when discovery advertises its method and every collection
 it reads to the credential: the agents collection needs `agents.read`, the plan collections
-`plan.read`, `get_workflow_draft` `config.read`. `list_daemons` reports this daemon alone, id
-`here`, for now; linked daemons join it with #1898.
+`plan.read`, `get_workflow_draft` `config.read`. A credential whose scope names its plans (#366)
+reads the plan collections for those plans only, as the plan methods do: `plans` lists only
+them, and any other plan, by id or key, is the not-found a missing plan gets. `list_daemons`
+reports this daemon alone, id `here`, for now; linked daemons join it with #1898.
 
 Current `orrery serve` registers the five read/preflight operations when their sources are
 available and conditionally registers all ten mutation/receipt aliases when their production

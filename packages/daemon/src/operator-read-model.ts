@@ -53,7 +53,7 @@ import {
   type OperatorRow,
   type OperatorTarget,
 } from "@orrery/protocol";
-import { holds, workflowAllowed, type Permission, type Principal } from "./auth/principal.js";
+import { holds, holdsPlan, workflowAllowed, type Permission, type Principal } from "./auth/principal.js";
 
 export interface OperatorSnapshot {
   /** An opaque revision, covering inserts, removals, sensitivity overlays and backup rewind. */
@@ -117,6 +117,15 @@ const permissions: Record<OperatorCollection, Permission> = {
   schedule: "plan.read",
 };
 const scoped = new Set<OperatorCollection>(["steps", "children", "events", "inputs", "artifacts", "provenance"]);
+/**
+ * The 2.84 plan collections, which a scope that names its plans (#366) also reads, for its own
+ * plans: each checks the plan scope itself, as the plan methods do.
+ */
+const PLAN_COLLECTIONS = new Set<OperatorCollection>(["plans", "planItems", "schedule"]);
+/** Whether the principal holds what a collection needs (`holdsPlan` for the plan collections). */
+const mayRead = (p: Principal, collection: OperatorCollection): boolean =>
+  (PLAN_COLLECTIONS.has(collection) ? holdsPlan : holds)(p, permissions[collection]) &&
+  (collection !== "artifacts" || holds(p, "runs.read"));
 /** The 2.84 collections (#1882), paged only with `coordinatorReads`. */
 const COORDINATOR_COLLECTIONS = new Set<OperatorCollection>(["agents", "plans", "planItems", "schedule"]);
 /** Run and workflow filters, which the workspace collections of 2.84 do not take. */
@@ -136,14 +145,15 @@ export class OperatorReadModel {
   private stamp(): string {
     return (this.options.now?.() ?? new Date()).toISOString();
   }
-  private async principal(permission?: Permission): Promise<Principal> {
+  private async principal(permission?: Permission | ((p: Principal) => boolean)): Promise<Principal> {
     const principal = await this.options.current();
     if (principal.kind !== "credential" || !principal.credentialId)
       throw new ProtocolFault("AUTH_REQUIRED", "A verified credential is required");
-    if (permission && !holds(principal, permission)) throw forbidden();
+    if (permission && !(typeof permission === "function" ? permission(principal) : holds(principal, permission)))
+      throw forbidden();
     return principal;
   }
-  private async unchanged(principal: Principal, permission: Permission): Promise<void> {
+  private async unchanged(principal: Principal, permission: Permission | ((p: Principal) => boolean)): Promise<void> {
     const latest = await this.principal(permission);
     if (
       latest.id !== principal.id ||
@@ -173,8 +183,7 @@ export class OperatorReadModel {
       asOf: this.stamp(),
       collections: Object.keys(this.options.collections).filter(
         (c) =>
-          holds(p, permissions[c as OperatorCollection]) &&
-          (c !== "artifacts" || holds(p, "runs.read")) &&
+          mayRead(p, c as OperatorCollection) &&
           (this.options.coordinatorReads || !COORDINATOR_COLLECTIONS.has(c as OperatorCollection)),
       ),
     });
@@ -182,9 +191,11 @@ export class OperatorReadModel {
   async page(raw: OperatorPageParams): Promise<OperatorBoundaryPageResult> {
     // Operation authorization precedes schema diagnostics; collection is a closed routing discriminant.
     const p = await this.principal();
-    const permission = permissions[raw?.collection];
-    if (!permission || !holds(p, permission) || (raw.collection === "artifacts" && !holds(p, "runs.read")))
-      throw forbidden();
+    const collection = raw?.collection;
+    if (!permissions[collection] || !mayRead(p, collection)) throw forbidden();
+    const permission = (latest: Principal) => mayRead(latest, collection);
+    // A plan collection's rows are its plan's, which the principal may read (`mayRead` above).
+    const seesPlan = PLAN_COLLECTIONS.has(collection) || holds(p, "plan.read");
     const params = OperatorPageParamsSchema.parse(raw);
     this.target(params.target);
     this.filters(params);
@@ -232,7 +243,7 @@ export class OperatorReadModel {
     const projected: { before: OperatorRow; after: string }[] = [];
     let visible = -1;
     for await (const original of snapshot.rows) {
-      const before = await this.project(p, original);
+      const before = await this.project(p, original, seesPlan);
       if (!before) continue;
       const afterRow = enrich ? await this.boundary(params, before, p) : OperatorBoundaryRowSchema.parse(before);
       const row = this.boundRow(afterRow);
@@ -254,7 +265,7 @@ export class OperatorReadModel {
     // Recheck original public rows and the independently pinned projection after awaited work.
     let changed = false;
     for (const { before, after: previous } of projected) {
-      const current = await this.project(p, before);
+      const current = await this.project(p, before, seesPlan);
       if (JSON.stringify(current) !== JSON.stringify(before)) throw forbidden();
       if (enrich && this.sign(JSON.stringify(await this.boundary(params, before, p))) !== previous) changed = true;
     }
@@ -310,7 +321,11 @@ export class OperatorReadModel {
     if (Buffer.byteLength(JSON.stringify(row)) <= OPERATOR_ROW_BYTES) return row;
     return { id: row.id, kind: row.kind, ...(row.runId ? { runId: row.runId } : {}), omitted: ["oversized-item"] };
   }
-  private async project(p: Principal, input: OperatorRow): Promise<OperatorRow | undefined> {
+  private async project(
+    p: Principal,
+    input: OperatorRow,
+    seesPlan = holds(p, "plan.read"),
+  ): Promise<OperatorRow | undefined> {
     // Strip future/raw fields first. This is an allowlist, never ad-hoc config redaction.
     const row = OperatorRowSchema.parse(input);
     delete row.expectedBoundary;
@@ -327,7 +342,7 @@ export class OperatorReadModel {
       return undefined;
     for (const key of ["parentRunId", "childRunId"] as const)
       if (row[key] && !(await this.options.allowsRun(p, row[key]))) delete row[key];
-    if (!holds(p, "plan.read")) {
+    if (!seesPlan) {
       if (!["decision", "permission", "question", "human.requested", "human.answered"].includes(row.kind))
         delete row.requestId;
       delete row.workItemId;
