@@ -576,7 +576,7 @@ export class Authorizer {
           ? rethrowAs(original(params), "RUN_NOT_FOUND", () => runNotFound(runId))
           : original(params));
         // A peer message's artifact references (#377): none without `artifacts.read`, and never
-        // one naming a run the caller cannot read. The count follows what is shown.
+        // one naming a run the caller cannot read. The count stays the message's own.
         if (name === "peers.messages.get")
           return this.peerMessageRefs(principal, restricted, result as PeersMessagesGetResult);
         if (!holds(principal, "artifacts.read")) {
@@ -939,7 +939,9 @@ export class Authorizer {
       for (const ref of message.artifactRefs)
         if (!restricted || (await this.peerRefVisible(principal, ref))) refs.push(ref);
     if (refs.length === message.artifactRefs.length) return result;
-    return { message: { ...message, artifactRefs: refs, artifactRefCount: refs.length } };
+    // The count stays the message's own, as `peers.messages.list` shows it to the same caller: a
+    // reader learns that references were withheld, never which.
+    return { message: { ...message, artifactRefs: refs } };
   }
 
   private async controlsRoot(principal: Principal, runId: string): Promise<boolean> {
