@@ -162,7 +162,8 @@ export interface PeerShimLauncherOptions {
 /**
  * The engine's `shim` for a peer participant (#1855): `orrery mcp --toolset peers`, with a session
  * token for the participant at the generation its session will hold, in the stdio server's
- * environment only. Issued at the open; revoked when the participant advances or closes.
+ * environment only. Issued at the open, renewed while it lives, revoked when the participant
+ * advances or closes.
  */
 export function peerShimLauncher(options: PeerShimLauncherOptions) {
   return async (input: {
@@ -171,7 +172,19 @@ export function peerShimLauncher(options: PeerShimLauncherOptions) {
     const endpoint = options.endpoint();
     if (!endpoint) return undefined;
     const { can, ...binding } = input.seat;
-    const { secret } = options.tokens.issue({ toolset: "peers", subject: peerParticipantSubject(binding, can) });
+    const { claims, secret } = options.tokens.issue({
+      toolset: "peers",
+      subject: peerParticipantSubject(binding, can),
+    });
+    // Renewed while the participant holds this generation: an advance or close revokes the token,
+    // the next renewal finds it gone, and the timer stops. A session idle past one TTL keeps it.
+    const timer = setInterval(
+      () => {
+        if (!options.tokens.renew(claims.tokenId)) clearInterval(timer);
+      },
+      Math.max(1, Math.floor(options.tokens.ttlMs / 2)),
+    );
+    timer.unref?.();
     return {
       command: options.command,
       args: [...options.args, "mcp", "--toolset", "peers"],

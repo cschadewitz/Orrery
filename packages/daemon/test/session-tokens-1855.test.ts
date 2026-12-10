@@ -4,7 +4,7 @@
  * toolset's methods, and is refused everywhere else exactly as an unknown one. Synthetic tokens
  * and participants only.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PeerToolBinding, PeerToolCallContext, PeerToolHandlers } from "@orrery/agents";
 import { peerRunScopeId } from "@orrery/core";
 import { JournalPeerService, LocalWorkspaceProvider, Orchestrator } from "@orrery/engine";
@@ -259,6 +259,23 @@ describe("peerShimLauncher", () => {
     const shim = peerShimLauncher({ tokens, endpoint: () => undefined, command: "node", args: ["cli.js"] });
     expect(await shim({ seat: { ...binding, can: ["receive"] } })).toBeUndefined();
     expect(tokens.size).toBe(0);
+  });
+
+  it("keeps the token alive while the participant holds its generation, and lets it go once revoked", async () => {
+    vi.useFakeTimers();
+    try {
+      const tokens = new SessionTokenStore({ ttlMs: 1_000 });
+      const shim = peerShimLauncher({ tokens, endpoint: () => "http://127.0.0.1:1", command: "node", args: [] });
+      const secret = (await shim({ seat: { ...binding, can: ["receive"] } }))!.env[SESSION_TOKEN_ENV]!;
+      vi.advanceTimersByTime(5_000);
+      const claims = tokens.verify(secret, "peers");
+      tokens.revokeSubject({ kind: claims.subject.kind, id: claims.subject.id, reason: "subject-ended" });
+      vi.advanceTimersByTime(5_000);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(() => tokens.verify(secret, "peers")).toThrow(expect.objectContaining({ code: "AUTH_INVALID" }));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("gives the stdio server a token for the seat in its environment only, which the daemon takes", async () => {

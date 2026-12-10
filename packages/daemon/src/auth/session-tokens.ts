@@ -75,7 +75,8 @@ export const sessionTokenInvalid = (): ProtocolFault => new ProtocolFault("AUTH_
 export class SessionTokenStore {
   private readonly tokens = new Map<string, Held>();
   private readonly now: () => number;
-  private readonly ttlMs: number;
+  /** How long a token lives from its issue or last renewal. */
+  readonly ttlMs: number;
   private readonly onRevoke: ((claims: SessionTokenClaims, reason: SessionTokenRevocation) => void) | undefined;
 
   constructor(
