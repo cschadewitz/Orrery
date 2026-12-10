@@ -67,7 +67,8 @@ The base images are pinned by digest, Debian packages come from `snapshot.debian
 commit time, and `build-image.sh` exports with `rewrite-timestamp=true` at `SOURCE_DATE_EPOCH`.
 Two builds from the same inputs give the same image digest. When Dependabot moves the Debian
 digest, move `DEBIAN_SNAPSHOT` to the snapshot named in the new base image's
-`/etc/apt/sources.list.d/debian.sources`.
+`/etc/apt/sources.list.d/debian.sources`. Between digest bumps, `DEBIAN_SNAPSHOT` may move ahead
+on its own to take a security fix the vulnerability gate asks for.
 
 ## Run
 
