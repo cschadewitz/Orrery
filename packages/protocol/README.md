@@ -1126,7 +1126,17 @@ Added in **2.83** (#1880), behind the incubating `coordinator` flag: only a daem
 flag on sends them, only on store-wide subscriptions, only to a subscriber holding
 `coordinator.use`, and only about that subscriber's own threads; another principal's thread is
 not heard of at all. `coordinator.changed` says a thread's journal reached `seq`; a client
-re-reads `coordinator.threads.get` with `afterSeq`. `coordinator.update` streams a running
+re-reads `coordinator.threads.get` from the `nextCursor` of its last complete page.
+
+`coordinator.threads.get` (and the thread `coordinator.threads.open` and `.close` answer with)
+is one bounded page: the messages, turns, tool calls and actions changed after its `cursor` (or
+`afterSeq`; neither means from the beginning), ordered by `changedSeq` (a message's `seq`), at
+most `limit` items (default 200, at most 500) and at most `COORDINATOR_THREAD_PAGE_BYTES`
+(512 KiB) of them, always at least one when any is left. `nextCursor` continues it; `complete`
+says the page reached `thread.lastSeq`. A client upserts turns, calls and actions by id, reads
+on until `complete`, and counts itself current through `lastSeq` only then.
+`coordinator.cancelTurn` names the `turnId` it cancels and ends only that turn while it runs;
+otherwise it answers `cancelled: false` with `reason` `ended` or `unknown`. `coordinator.update` streams a running
 turn's output, coalesced like `agent.update`, and is never replayed: once said, it is in the
 journal. Agent text is data: render it inert. An older client drops both as methods it does not
 know.

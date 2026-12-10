@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import {
   COORDINATOR_CHANGED,
+  COORDINATOR_THREAD_PAGE_BYTES,
   COORDINATOR_METHODS,
   COORDINATOR_READ_METHODS,
   COORDINATOR_WRITE_METHODS,
@@ -14,6 +15,12 @@ import {
   CoordinatorThreadsListResultSchema,
   PROTOCOL_VERSION,
 } from "@orrery/protocol";
+import {
+  CoordinatorEventSchema,
+  reduceCoordinatorThread,
+  type CoordinatorEvent,
+  type CoordinatorEventInput,
+} from "@orrery/core";
 import { InMemoryCoordinatorJournal } from "@orrery/store";
 import { ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
 import { CredentialStore, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
@@ -31,6 +38,22 @@ afterEach(async () => {
   for (const close of closers.splice(0).reverse()) await close();
   vi.unstubAllEnvs();
 });
+
+/** An in-memory journal a test can seed with a whole history at once (appending 2,000 events one by one is quadratic). */
+class SeededJournal extends InMemoryCoordinatorJournal {
+  async seed(threadId: string, events: CoordinatorEvent[]): Promise<void> {
+    reduceCoordinatorThread(events); // only a journal that replays
+    await this.rewrite(threadId, () => events);
+  }
+}
+
+/** Events from inputs, `seq` from 0 and one second apart, each parsed by its schema. */
+function history(inputs: readonly CoordinatorEventInput[]): CoordinatorEvent[] {
+  const start = Date.UTC(2026, 11, 10);
+  return inputs.map((input, seq) =>
+    CoordinatorEventSchema.parse({ ...input, id: `cev_${seq}`, seq, at: new Date(start + seq * 1000).toISOString() }),
+  );
+}
 
 async function setup(options: { readOnly?: boolean; coordinator?: boolean } = {}) {
   const { orchestrator: orc } = emptyFixture();
@@ -54,7 +77,7 @@ async function setup(options: { readOnly?: boolean; coordinator?: boolean } = {}
       })
     ).token,
   };
-  const journal = new InMemoryCoordinatorJournal();
+  const journal = new SeededJournal();
   const daemon = await startDaemon({
     capabilities: ["runs.read", ...(options.readOnly ? [] : ["runs.control" as const])],
     orreryVersion: "test",
@@ -208,7 +231,7 @@ describe("coordinator methods", () => {
         ["coordinator.threads.get", { threadId: id }],
         ["coordinator.send", { threadId: id, text: "hi" }],
         ["coordinator.threads.close", { threadId: id }],
-        ["coordinator.cancelTurn", { threadId: id }],
+        ["coordinator.cancelTurn", { threadId: id, turnId: "turn_1" }],
         ["coordinator.tools.list", { threadId: id }],
       ] as const) {
         const answer = await call(tokens.other, method, params);
@@ -227,9 +250,11 @@ describe("coordinator methods", () => {
     const threadId = CoordinatorThreadResultSchema.parse(
       (await call(tokens.owner, "coordinator.threads.open", {})).result,
     ).thread.id;
-    expect((await call(tokens.owner, "coordinator.cancelTurn", { threadId })).result).toMatchObject({
+    expect((await call(tokens.owner, "coordinator.cancelTurn", { threadId, turnId: "turn_1" })).result).toMatchObject({
       threadId,
+      turnId: "turn_1",
       cancelled: false,
+      reason: "unknown",
     });
     expect((await call(tokens.owner, "coordinator.stop", {})).result).toMatchObject({
       sessionsClosed: 0,
@@ -245,6 +270,51 @@ describe("coordinator methods", () => {
       arguments: {},
     });
     expect(toolCall.error).toMatchObject({ code: "COORDINATOR_INVALID", details: { reason: "turn-not-running" } });
+  });
+
+  it("cancels only the turn it names, and says why when that turn is no longer running", async () => {
+    const { call, tokens, journal } = await setup();
+    const threadId = "thr_01JF0000000000000000000001";
+    const person = { kind: "person" as const, principal: "laptop" };
+    const daemon = { kind: "daemon" as const };
+    await journal.seed(
+      threadId,
+      history([
+        { type: "thread.opened", origin: person, payload: { threadId, owner: "laptop" } },
+        { type: "message.user", origin: person, payload: { text: "first" } },
+        { type: "turn.started", origin: daemon, payload: { turnId: "turn_1", cause: "message" } },
+        { type: "turn.finished", origin: daemon, payload: { turnId: "turn_1", outcome: "completed" } },
+        // Another client's message started a new turn before this client's Ctrl-C arrived.
+        { type: "message.user", origin: person, payload: { text: "second, from another client" } },
+        { type: "turn.started", origin: daemon, payload: { turnId: "turn_2", cause: "message" } },
+      ]),
+    );
+    const cancel = (turnId: string) => call(tokens.owner, "coordinator.cancelTurn", { threadId, turnId });
+    // The stale cancel names turn_1: it ended, and turn_2 is left running.
+    expect((await cancel("turn_1")).result).toMatchObject({
+      turnId: "turn_1",
+      cancelled: false,
+      reason: "ended",
+      turnStatus: "completed",
+    });
+    const read = async () =>
+      CoordinatorThreadResultSchema.parse((await call(tokens.owner, "coordinator.threads.get", { threadId })).result)
+        .thread;
+    expect((await read()).runningTurn).toBe("turn_2");
+    expect((await cancel("turn_9")).result).toMatchObject({ cancelled: false, reason: "unknown" });
+    expect((await call(tokens.owner, "coordinator.cancelTurn", { threadId })).error?.code).toBeDefined();
+    // Another principal cannot cancel it, and learns nothing of it.
+    expect((await call(tokens.other, "coordinator.cancelTurn", { threadId, turnId: "turn_2" })).error).toMatchObject({
+      code: "COORDINATOR_INVALID",
+      details: { reason: "not-found" },
+    });
+    expect((await read()).runningTurn).toBe("turn_2");
+    // Naming the running turn ends it, once.
+    expect((await cancel("turn_2")).result).toMatchObject({ cancelled: true, turnStatus: "cancelled" });
+    const after = await read();
+    expect(after.runningTurn).toBeUndefined();
+    expect(after.turns.find((t) => t.id === "turn_2")?.status).toBe("cancelled");
+    expect((await cancel("turn_2")).result).toMatchObject({ cancelled: false, reason: "ended" });
   });
 
   it("a read-only daemon lists the reads only", async () => {
@@ -272,5 +342,193 @@ describe("the coordinator grant", () => {
     await expect(
       store.issue({ principal: "x", permissions: ["coordinator.use"], scope: { workflows: "*", runs: "owned" } }),
     ).rejects.toThrow(/whole workspace/);
+  });
+});
+
+describe("paging coordinator.threads.get", () => {
+  const threadId = "thr_01JF0000000000000000000002";
+  const person = { kind: "person" as const, principal: "laptop" };
+  const agent = { kind: "agent" as const };
+  const daemon = { kind: "daemon" as const };
+  const digest = (n: number) => `sha256:${n.toString(16).padStart(64, "0")}`;
+  const FAR = "2027-01-01T00:00:00.000Z";
+  const LARGE = 30;
+  const TURNS = 300;
+  const ACTIONS = 40;
+
+  /** Thirty 60 KB messages (two-byte characters), 300 turns with a call each, 40 actions half decided. */
+  function largeJournal(): CoordinatorEventInput[] {
+    const inputs: CoordinatorEventInput[] = [
+      { type: "thread.opened", origin: person, payload: { threadId, owner: "laptop", title: "big" } },
+    ];
+    for (let i = 0; i < LARGE; i++)
+      inputs.push({ type: "message.user", origin: person, payload: { text: `${i}:${"é".repeat(30_000)}` } });
+    for (let t = 0; t < TURNS + ACTIONS; t++) {
+      const turnId = `turn_${t}`;
+      const callId = `call_${t}`;
+      inputs.push({ type: "message.user", origin: person, payload: { text: `ask ${t}` } });
+      inputs.push({ type: "turn.started", origin: daemon, payload: { turnId, cause: "message" } });
+      inputs.push({
+        type: "tool.called",
+        origin: agent,
+        payload: { turnId, callId, tool: t < TURNS ? "runs_list" : "runs_start", argsDigest: digest(t), refs: [] },
+      });
+      if (t < TURNS) {
+        inputs.push({ type: "tool.result", origin: daemon, payload: { callId, outcome: "ok", refs: [`run_${t}`] } });
+        inputs.push({ type: "message.agent", origin: agent, payload: { turnId, text: `answer ${t}` } });
+        inputs.push({ type: "turn.finished", origin: daemon, payload: { turnId, outcome: "completed" } });
+      } else {
+        const actionId = `act_${t}`;
+        inputs.push({
+          type: "action.proposed",
+          origin: daemon,
+          payload: { actionId, callId, tool: "runs_start", effect: "run", argsDigest: digest(t), expiresAt: FAR },
+        });
+        inputs.push({ type: "tool.result", origin: daemon, payload: { callId, outcome: "waiting", refs: [] } });
+        inputs.push({ type: "turn.finished", origin: daemon, payload: { turnId, outcome: "waiting" } });
+      }
+    }
+    // Half the actions decided later, so their calls' and actions' positions move past their turns.
+    for (let t = TURNS; t < TURNS + ACTIONS; t += 2)
+      inputs.push({
+        type: "action.decided",
+        origin: person,
+        payload: { actionId: `act_${t}`, decision: "denied" },
+      });
+    return inputs;
+  }
+
+  type Page = ReturnType<typeof CoordinatorThreadResultSchema.parse>;
+  /** Read every page from `start`, checking each against its bounds. */
+  async function walk(
+    get: (params: Record<string, unknown>) => Promise<{ page: Page; bytes: number }>,
+    start: Record<string, unknown>,
+    limit?: number,
+  ) {
+    const pages: Page[] = [];
+    let params: Record<string, unknown> = { ...start, ...(limit !== undefined ? { limit } : {}) };
+    for (let guard = 0; guard < 2_000; guard++) {
+      const { page, bytes } = await get(params);
+      const t = page.thread;
+      const count = t.messages.length + t.turns.length + t.toolCalls.length + t.actions.length;
+      expect(count).toBeLessThanOrEqual(limit ?? 200);
+      expect(count).toBeGreaterThan(page.complete ? -1 : 0);
+      // The items are bounded, and the whole answer with them.
+      expect(bytes).toBeLessThan(COORDINATOR_THREAD_PAGE_BYTES + 4_096);
+      pages.push(page);
+      if (page.complete) return pages;
+      params = { cursor: page.nextCursor, ...(limit !== undefined ? { limit } : {}) };
+    }
+    throw new Error("never completed");
+  }
+
+  /** Upsert every page's items by kind and id, as a follower does. */
+  function fold(pages: Page[]) {
+    const state = {
+      messages: new Map<number, string>(),
+      turns: new Map<string, string>(),
+      toolCalls: new Map<string, string | undefined>(),
+      actions: new Map<string, string>(),
+    };
+    for (const { thread } of pages) {
+      for (const m of thread.messages) {
+        expect(state.messages.has(m.seq), `message ${m.seq} twice`).toBe(false);
+        state.messages.set(m.seq, m.text);
+      }
+      for (const t of thread.turns) state.turns.set(t.id, t.status);
+      for (const c of thread.toolCalls) state.toolCalls.set(c.id, c.result?.outcome);
+      for (const a of thread.actions) state.actions.set(a.id, a.status);
+    }
+    return state;
+  }
+
+  it("bounds every page over all four collections and reads a large journal whole by cursor", async () => {
+    const { call, tokens, journal } = await setup();
+    const events = history(largeJournal());
+    await journal.seed(threadId, events);
+    const truth = reduceCoordinatorThread(events).thread!;
+    const get = async (params: Record<string, unknown>) => {
+      const answer = await call(tokens.owner, "coordinator.threads.get", { threadId, ...params });
+      expect(answer.ok, JSON.stringify(answer.error)).toBe(true);
+      return {
+        page: CoordinatorThreadResultSchema.parse(answer.result),
+        bytes: Buffer.byteLength(JSON.stringify(answer)),
+      };
+    };
+    const expected = {
+      messages: truth.messages.length,
+      turns: Object.keys(truth.turns).length,
+      toolCalls: Object.keys(truth.toolCalls).length,
+      actions: Object.keys(truth.actions).length,
+    };
+    expect(Buffer.byteLength(JSON.stringify(truth))).toBeGreaterThan(3 * COORDINATOR_THREAD_PAGE_BYTES);
+
+    // The default limit: the large messages hit the byte bound first.
+    const byBytes = await walk(get, {});
+    expect(byBytes.length).toBeGreaterThan(3);
+    // A small limit: the count bound, with cursors inside one event's group.
+    const byCount = await walk(get, {}, 7);
+    for (const pages of [byBytes, byCount]) {
+      const state = fold(pages);
+      expect({
+        messages: state.messages.size,
+        turns: state.turns.size,
+        toolCalls: state.toolCalls.size,
+        actions: state.actions.size,
+      }).toEqual(expected);
+      expect([...state.messages.keys()]).toEqual(truth.messages.map((m) => m.seq));
+      expect(state.actions.get(`act_${TURNS}`)).toBe("denied");
+      expect(state.actions.get(`act_${TURNS + 1}`)).toBe("proposed");
+      const last = pages.at(-1)!;
+      expect(last.nextCursor).toBe(String(events.length - 1));
+      expect(pages.slice(0, -1).every((p) => !p.complete)).toBe(true);
+    }
+
+    // Recovery: what changes after a complete page is read from its cursor, and only that.
+    const cursor = byCount.at(-1)!.nextCursor;
+    await call(tokens.owner, "coordinator.send", { threadId, text: "one more" });
+    const more = await walk(get, { cursor });
+    expect(more.flatMap((p) => p.thread.messages.map((m) => m.text))).toEqual(["one more"]);
+    expect(more.flatMap((p) => [...p.thread.turns, ...p.thread.toolCalls, ...p.thread.actions])).toEqual([]);
+
+    // Closing withdraws twenty actions in one event: they come again, changed, even split three to a page.
+    const closedCursor = more.at(-1)!.nextCursor;
+    expect((await call(tokens.owner, "coordinator.threads.close", { threadId })).ok).toBe(true);
+    const withdrawn = await walk(get, { cursor: closedCursor }, 3);
+    expect(withdrawn.length).toBeGreaterThan(6);
+    const actions = withdrawn.flatMap((p) => p.thread.actions);
+    expect(actions).toHaveLength(ACTIONS / 2);
+    expect(new Set(actions.map((a) => a.id)).size).toBe(ACTIONS / 2);
+    expect(actions.every((a) => a.status === "withdrawn" && a.changedSeq === events.length + 1)).toBe(true);
+
+    // afterSeq starts from a journal position; both at once is refused.
+    const since = await get({ afterSeq: events.length - 1 });
+    expect(since.page.thread.messages.map((m) => m.text)).toEqual(["one more"]);
+    const both = await call(tokens.owner, "coordinator.threads.get", { threadId, afterSeq: 1, cursor: "1" });
+    expect(both.error).toMatchObject({ code: "COORDINATOR_INVALID", details: { reason: "cursor" } });
+    expect((await call(tokens.owner, "coordinator.threads.get", { threadId, cursor: "x y" })).ok).toBe(false);
+    expect((await call(tokens.owner, "coordinator.threads.get", { threadId, limit: 501 })).ok).toBe(false);
+  });
+
+  it("gives another principal nothing for a cursor into a thread that is not theirs", async () => {
+    const { call, tokens, journal } = await setup();
+    await journal.seed(threadId, history(largeJournal().slice(0, 40)));
+    const first = CoordinatorThreadResultSchema.parse(
+      (await call(tokens.owner, "coordinator.threads.get", { threadId, limit: 5 })).result,
+    );
+    expect(first.complete).toBe(false);
+    const unknown = await call(tokens.other, "coordinator.threads.get", {
+      threadId: "thr_00000000000000000000000000",
+      cursor: first.nextCursor,
+    });
+    for (const params of [{ cursor: first.nextCursor }, { afterSeq: -1 }, {}]) {
+      const answer = await call(tokens.other, "coordinator.threads.get", { threadId, ...params });
+      expect(answer.ok).toBe(false);
+      expect(answer.result).toBeUndefined();
+      // Exactly as a thread that does not exist answers.
+      expect(answer.error).toMatchObject({ code: unknown.error!.code, details: { reason: "not-found", threadId } });
+      expect(unknown.error).toMatchObject({ code: "COORDINATOR_INVALID", details: { reason: "not-found" } });
+      expect(JSON.stringify(answer)).not.toContain("é");
+    }
   });
 });

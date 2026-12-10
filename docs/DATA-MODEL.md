@@ -86,6 +86,11 @@ of truth: `thread.opened/renamed/closed`, `message.user/agent`, `turn.started/fi
 `tool.called/result` (arguments and results as `sha256:` digests and the ids they named, never
 bodies) and the reserved `action.proposed/decided/executed`. `reduceCoordinatorThread`
 (`coordinator/reduce.ts`) folds it into the thread and refuses an event that does not follow.
+An action names the exact call it gates: the same tool and `argsDigest` as the recorded
+`tool.called`. Both deadlines are checked against event time: an approval at or after the
+proposal's `expiresAt` is refused, the approval sets an execution deadline `executeBy`, and an
+`action.executed` whose `startedAt` is at or after it is refused; the daemon may expire a proposed
+action from `expiresAt` and lapse an unexecuted approval from `executeBy`, never earlier.
 Stored as `coordinator/<threadId>.jsonl` through `JsonlLogDir`
 (`packages/store/src/coordinator-store.ts`). A purge rewrites a closed thread's events to
 `thread.redacted` at the same `seq`, keeping only its id and owner.

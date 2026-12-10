@@ -20,16 +20,22 @@ const agent: CoordinatorOrigin = { kind: "agent", agentId: "claude" };
 const daemon: CoordinatorOrigin = { kind: "daemon" };
 const DIGEST = `sha256:${"a".repeat(64)}`;
 
-/** A journal from inputs: seq from `from`, ids and times in order, each event parsed by its schema. */
-function journal(inputs: readonly CoordinatorEventInput[], from = 0): CoordinatorEvent[] {
-  return inputs.map((input, i) =>
-    CoordinatorEventSchema.parse({
-      ...input,
-      id: `cev_${from + i}`,
-      seq: from + i,
-      at: new Date(Date.UTC(2026, 11, 10, 0, 0, from + i)).toISOString(),
-    }),
-  );
+/** A test input may pin its event time (`at`); otherwise times are one second apart from 2026-12-10. */
+type TimedInput = CoordinatorEventInput & { at?: string };
+
+/**
+ * A journal from inputs: seq from `from`, ids and times in order, each event parsed by its schema.
+ * An `action.executed` with no `startedAt` started at its own event time.
+ */
+function journal(inputs: readonly TimedInput[], from = 0): CoordinatorEvent[] {
+  return inputs.map((input, i) => {
+    const at = input.at ?? new Date(Date.UTC(2026, 11, 10, 0, 0, from + i)).toISOString();
+    const payload =
+      input.type === "action.executed" && (input.payload as { startedAt?: string }).startedAt === undefined
+        ? { ...input.payload, startedAt: at }
+        : input.payload;
+    return CoordinatorEventSchema.parse({ ...input, payload, id: `cev_${from + i}`, seq: from + i, at });
+  });
 }
 
 const opened = (origin: CoordinatorOrigin = casey, owner = "casey"): CoordinatorEventInput => ({
@@ -70,21 +76,37 @@ const result = (callId: string, outcome: "ok" | "waiting" | "denied" = "ok"): Co
   origin: daemon,
   payload: { callId, outcome, resultDigest: DIGEST, refs: ["run_1", "run_2"] },
 });
-const proposed = (actionId: string, callId: string, tool = "start_run"): CoordinatorEventInput => ({
+const EXPIRES_AT = "2026-12-11T00:00:00.000Z";
+const EXECUTE_BY = "2026-12-12T00:00:00.000Z";
+const proposed = (
+  actionId: string,
+  callId: string,
+  tool = "start_run",
+  argsDigest = DIGEST,
+): CoordinatorEventInput => ({
   type: "action.proposed",
   origin: daemon,
-  payload: { actionId, callId, tool, effect: "run", argsDigest: DIGEST, expiresAt: "2026-12-11T00:00:00.000Z" },
+  payload: { actionId, callId, tool, effect: "run", argsDigest, expiresAt: EXPIRES_AT },
 });
+/** An approval sets `executeBy` (EXECUTE_BY unless given). */
 const decided = (
   actionId: string,
   decision: "approved" | "denied" | "expired",
   origin: CoordinatorOrigin = casey,
-): CoordinatorEventInput => ({ type: "action.decided", origin, payload: { actionId, decision } });
-const executed = (actionId: string): CoordinatorEventInput => ({
-  type: "action.executed",
-  origin: daemon,
-  payload: { actionId, outcome: "ok", receipt: "idem_1" },
+  executeBy: string | undefined = decision === "approved" ? EXECUTE_BY : undefined,
+): CoordinatorEventInput => ({
+  type: "action.decided",
+  origin,
+  payload: { actionId, decision, ...(executeBy !== undefined ? { executeBy } : {}) },
 });
+const executed = (actionId: string, startedAt?: string): CoordinatorEventInput =>
+  ({
+    type: "action.executed",
+    origin: daemon,
+    payload: { actionId, outcome: "ok", receipt: "idem_1", ...(startedAt !== undefined ? { startedAt } : {}) },
+  }) as CoordinatorEventInput;
+/** `input` at a pinned event time. */
+const at = (time: string, input: CoordinatorEventInput): TimedInput => ({ ...input, at: time });
 const closed = (origin: CoordinatorOrigin = casey): CoordinatorEventInput => ({
   type: "thread.closed",
   origin,
@@ -124,7 +146,7 @@ function refusal(fn: () => unknown): string {
 }
 
 /** Fold `inputs` after `before`: what appending them to that journal would do. */
-const after = (before: readonly CoordinatorEventInput[], ...inputs: CoordinatorEventInput[]) => {
+const after = (before: readonly TimedInput[], ...inputs: TimedInput[]) => {
   const events = journal([...before, ...inputs]);
   return () => reduceCoordinatorThread(events);
 };
@@ -246,18 +268,113 @@ describe("the coordinator thread reducer", () => {
     expect(refusal(after([...waiting, decided("act_1", "denied")], executed("act_1")))).toMatch(/is denied/);
     expect(refusal(after([...waiting, decided("act_1", "denied")], decided("act_1", "approved")))).toMatch(/is denied/);
     // An expiry is never a yes.
-    expect(after(waiting, decided("act_1", "expired", daemon))().thread?.actions.act_1?.status).toBe("expired");
+    expect(after(waiting, at(EXPIRES_AT, decided("act_1", "expired", daemon)))().thread?.actions.act_1?.status).toBe(
+      "expired",
+    );
     // A mandate only approves, and is applied by the daemon.
     const byMandate = (decision: "approved" | "denied"): CoordinatorEventInput => ({
       type: "action.decided",
       origin: daemon,
-      payload: { actionId: "act_1", decision, mandateId: "mdt_1" },
+      payload: {
+        actionId: "act_1",
+        decision,
+        mandateId: "mdt_1",
+        ...(decision === "approved" ? { executeBy: EXECUTE_BY } : {}),
+      },
     });
     expect(after(waiting, byMandate("approved"))().thread?.actions.act_1).toMatchObject({
       status: "approved",
       mandateId: "mdt_1",
     });
     expect(refusal(after(waiting, byMandate("denied")))).toMatch(/a mandate only approves/);
+  });
+
+  it("refuses an action whose argument digest differs from the call it names", () => {
+    const call = [opened(), said("go"), started("turn_1"), called("turn_1", "call_1", "start_run")];
+    const other = `sha256:${"b".repeat(64)}`;
+    expect(refusal(after(call, proposed("act_1", "call_1", "start_run", other)))).toMatch(/other arguments/);
+    expect(after(call, proposed("act_1", "call_1"))().thread?.actions.act_1?.argsDigest).toBe(DIGEST);
+  });
+
+  it("decides by event time at the expiry boundary, without an expiry event", () => {
+    const waiting = [
+      opened(),
+      said("go"),
+      started("turn_1"),
+      called("turn_1", "call_1", "start_run"),
+      proposed("act_1", "call_1"),
+    ];
+    const JUST_BEFORE = "2026-12-10T23:59:59.999Z";
+    // Approved strictly before expiresAt: allowed. At it or after: refused, though no expiry was written.
+    expect(after(waiting, at(JUST_BEFORE, decided("act_1", "approved")))().thread?.actions.act_1?.status).toBe(
+      "approved",
+    );
+    expect(refusal(after(waiting, at(EXPIRES_AT, decided("act_1", "approved"))))).toMatch(/expired at/);
+    expect(refusal(after(waiting, at("2026-12-11T00:00:01.000Z", decided("act_1", "approved"))))).toMatch(/expired at/);
+    // The daemon cannot expire it early, and an expiry at the boundary is final.
+    expect(refusal(after(waiting, at(JUST_BEFORE, decided("act_1", "expired", daemon))))).toMatch(/open until/);
+    const expired = [...waiting, at(EXPIRES_AT, decided("act_1", "expired", daemon))];
+    expect(refusal(after(expired, at(EXPIRES_AT, decided("act_1", "approved"))))).toMatch(/is expired/);
+    // A proposal must leave time to decide, and an approval must set a later execution deadline.
+    expect(refusal(after(waiting.slice(0, 4), at(EXPIRES_AT, proposed("act_1", "call_1"))))).toMatch(
+      /expires after it is proposed/,
+    );
+    expect(refusal(after(waiting, decided("act_1", "approved", casey, "")))).toMatch(/not a time/);
+    expect(
+      refusal(
+        after(waiting, {
+          type: "action.decided",
+          origin: casey,
+          payload: { actionId: "act_1", decision: "approved" },
+        }),
+      ),
+    ).toMatch(/sets an execution deadline/);
+    expect(refusal(after(waiting, decided("act_1", "approved", casey, "2026-12-10T00:00:05.000Z")))).toMatch(
+      /falls after the approval/,
+    );
+    expect(refusal(after(waiting, decided("act_1", "denied", casey, EXECUTE_BY)))).toMatch(/only an approval/);
+  });
+
+  it("enforces the execution deadline separately from the decision deadline", () => {
+    const approved = [
+      opened(),
+      said("go"),
+      started("turn_1"),
+      called("turn_1", "call_1", "start_run"),
+      proposed("act_1", "call_1"),
+      at("2026-12-10T23:00:00.000Z", decided("act_1", "approved", casey, "2026-12-11T01:00:00.000Z")),
+    ];
+    const BY = "2026-12-11T01:00:00.000Z";
+    // Executing after the approval's expiresAt is fine while the execution deadline holds.
+    const ran = after(approved, at("2026-12-11T00:30:00.000Z", executed("act_1")))().thread?.actions.act_1;
+    expect(ran).toMatchObject({ status: "executed", executeBy: BY, startedAt: "2026-12-11T00:30:00.000Z" });
+    // A call started at or after executeBy is refused, even when its result is the next event.
+    expect(refusal(after(approved, at(BY, executed("act_1"))))).toMatch(/had to start before/);
+    // A long call started in time may report after the deadline.
+    expect(
+      after(approved, at("2026-12-11T02:00:00.000Z", executed("act_1", "2026-12-11T00:59:59.999Z")))().thread?.actions
+        .act_1?.status,
+    ).toBe("executed");
+    // A start before the approval, or after its own result, is refused.
+    expect(
+      refusal(after(approved, at("2026-12-11T00:30:00.000Z", executed("act_1", "2026-12-10T22:00:00.000Z")))),
+    ).toMatch(/starts after its approval/);
+    expect(
+      refusal(after(approved, at("2026-12-11T00:30:00.000Z", executed("act_1", "2026-12-11T00:40:00.000Z")))),
+    ).toMatch(/starts after its approval/);
+    // An approval nobody acted on lapses at executeBy, not before, and is never executed after.
+    expect(refusal(after(approved, at("2026-12-11T00:59:59.999Z", decided("act_1", "expired", daemon))))).toMatch(
+      /may run until/,
+    );
+    const lapsed = [...approved, at(BY, decided("act_1", "expired", daemon))];
+    expect(after(lapsed)().thread?.actions.act_1).toMatchObject({
+      status: "expired",
+      decidedBy: "casey",
+      lapsedAt: BY,
+    });
+    expect(refusal(after(lapsed, at(BY, executed("act_1", "2026-12-11T00:30:00.000Z"))))).toMatch(
+      /is expired, not approved/,
+    );
   });
 
   it("closes once nothing is running, withdraws what was waiting, and takes nothing after", () => {

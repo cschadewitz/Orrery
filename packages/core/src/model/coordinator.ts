@@ -135,10 +135,19 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
       argsDigest: CoordinatorDigestSchema,
       /** The daemon it would run on, when not this one (a linked daemon's id). */
       daemon: RefId.optional(),
+      /**
+       * The decision deadline: an approval must be decided (by event time) strictly before it, and
+       * the daemon expires the action at or after it. Must be after the proposal.
+       */
       expiresAt: z.string(),
     }),
   ),
-  /** Reserved: a person's decision, a mandate's, or expiry (never into a yes). */
+  /**
+   * Reserved: a person's decision, a mandate's, or expiry (never into a yes). An approval carries
+   * `executeBy`, the execution deadline. `expired` is written by the daemon at or after the
+   * deadline that applies: `expiresAt` for a proposed action, `executeBy` for an approved one that
+   * was never executed (it lapses, keeping who approved it).
+   */
   base(
     "action.decided",
     z.object({
@@ -147,13 +156,17 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
       /** The mandate that decided it, for a call one covered. */
       mandateId: RefId.optional(),
       note: Note.optional(),
+      /** Approvals only, and required there: the call must be started strictly before this time. */
+      executeBy: z.string().optional(),
     }),
   ),
-  /** Reserved: the approved call, made as its approver. */
+  /** Reserved: the approved call, made as its approver, started before its `executeBy`. */
   base(
     "action.executed",
     z.object({
       actionId: RefId,
+      /** When the daemon made the call: at or after the approval, strictly before `executeBy`, not after this event. */
+      startedAt: z.string(),
       outcome: CoordinatorActionOutcomeSchema,
       /** The receipt or idempotency key the call was made under, to reconcile an `unknown`. */
       receipt: RefId.optional(),
@@ -259,10 +272,17 @@ export interface CoordinatorAction {
   readonly effect: z.infer<typeof CoordinatorActionEffectSchema>;
   readonly argsDigest: string;
   readonly daemon?: string;
+  /** The decision deadline. */
   readonly expiresAt: string;
   readonly status: CoordinatorActionStatus;
   readonly proposedAt: string;
   readonly decidedAt?: string;
+  /** The execution deadline an approval set. */
+  readonly executeBy?: string;
+  /** When an approved action that was never executed expired at its `executeBy`. */
+  readonly lapsedAt?: string;
+  /** When the approved call was made. */
+  readonly startedAt?: string;
   /** The principal who decided it; absent for an expiry or a withdrawal. */
   readonly decidedBy?: string;
   readonly mandateId?: string;
