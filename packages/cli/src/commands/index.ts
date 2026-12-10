@@ -18,6 +18,7 @@ import {
   AdmissionRetryModel,
   ContinuationAdmissionModel,
   DAEMON_OWNER_PERSON,
+  OperatorCommandModel,
   memoryPeople,
   neverAttached,
 } from "@orrery/daemon";
@@ -1335,6 +1336,18 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           executionRuntime: liveRuntime,
         })
       : undefined;
+  // Keyed answers and cancels (#474) share the retry journal; their effects are the guarded
+  // legacy methods, so a read-only daemon, which has neither, gets none.
+  const operatorCommands =
+    !readOnly && app.retryClaims
+      ? new OperatorCommandModel({
+          claims: app.retryClaims,
+          runs: {
+            getState: (runId) => app.orchestrator.getState(runId),
+            events: (runId) => app.orchestrator.stores.events.read(runId),
+          },
+        })
+      : undefined;
   const revisionServices =
     revisionRuntime && app.retryClaims && liveRuntime
       ? createRevisionInputServices({
@@ -1428,6 +1441,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
 
     admissionRetries,
     continuationAdmissions,
+    operatorCommands,
     requestSubmissions,
     submissionWorkspaceId: workspaceId,
     identity,

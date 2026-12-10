@@ -53,7 +53,7 @@ async function connect(call: (operation: string, input: unknown) => Promise<unkn
   });
   return client;
 }
-it("uses the exact shared schemas for all ten aliases and enriched page results", () => {
+it("uses the exact shared schemas for all eleven aliases and enriched page results", () => {
   let count = 0;
   for (const operation of Object.values(MCP_OPERATIONS)) {
     if (!(operation.method in OperatorMutationContracts)) continue;
@@ -63,7 +63,7 @@ it("uses the exact shared schemas for all ten aliases and enriched page results"
     expect(operation.input.safeParse(operatorMutationParams[name]).success).toBe(true);
     count++;
   }
-  expect(count).toBe(10);
+  expect(count).toBe(11);
   expect(MCP_OPERATIONS.page.output).toBe(OperatorBoundaryPageResultSchema);
   expect(
     MCP_OPERATIONS.admitRun.input.safeParse({

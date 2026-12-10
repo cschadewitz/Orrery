@@ -610,6 +610,16 @@ export interface StepFork {
 /** A memory tool's opt-in was turned off while its write waited: nothing was written. */
 class MemoryToolOff extends Error {}
 
+/**
+ * What a caller of `Orchestrator.answer` adds under the run's lease (#474): a check that runs
+ * after the engine's own and before `human.answered` is appended, and the retry journal
+ * operation recorded on that event so a retried command can find its own answer.
+ */
+export interface AnswerGuard {
+  commandId?: string | undefined;
+  beforeAnswer?: ((request: HumanInputRequest, state: RunState) => Promise<void>) | undefined;
+}
+
 export class Orchestrator {
   runtimeActivity?: ExecutionActivity;
   get attachedExecutionCount(): number {
@@ -1432,6 +1442,7 @@ export class Orchestrator {
     note?: string,
     afterAnswer?: (request: HumanInputRequest, state: RunState) => Promise<void>,
     actor?: MutationActor,
+    guard?: AnswerGuard,
   ): Promise<HumanInputRequest> {
     const candidate = (runId ? pendingHumanInputs(await this.getState(runId)) : await this.pendingInputs()).find(
       (h) => h.id === requestId,
@@ -1443,7 +1454,7 @@ export class Orchestrator {
     if (!ownsLease(lease, holder)) throw new OrreryError("RUN_LEASED", `run ${candidate.runId} is being modified`);
     try {
       return await this.stores.leases.withOwnership(lease, () =>
-        this.answerOwned(requestId, answer, candidate.runId, note, afterAnswer, actor),
+        this.answerOwned(requestId, answer, candidate.runId, note, afterAnswer, actor, guard),
       );
     } finally {
       await this.stores.leases.release(lease);
@@ -1457,6 +1468,7 @@ export class Orchestrator {
     note?: string,
     afterAnswer?: (request: HumanInputRequest, state: RunState) => Promise<void>,
     actor?: MutationActor,
+    guard?: AnswerGuard,
   ): Promise<HumanInputRequest> {
     // Read the durable log under ownership; a cached paused context may precede another answer.
     const events = await executionEvents(await this.stores.events.read(runId), this.stores.execution);
@@ -1503,6 +1515,9 @@ export class Orchestrator {
         },
       );
     }
+    // Under the run's lease, after every check of its own and before the append: the caller's
+    // last word on the exact request it showed and its current authority (#474).
+    await guard?.beforeAnswer?.(request, state);
     await this.stores.events.append({
       type: "human.answered",
       runId: request.runId,
@@ -1514,6 +1529,7 @@ export class Orchestrator {
         answer,
         ...(note ? { note } : {}),
         ...(actor ? { actor } : {}),
+        ...(guard?.commandId ? { commandId: guard.commandId } : {}),
       },
     });
     const accepted = { ...request, answer };

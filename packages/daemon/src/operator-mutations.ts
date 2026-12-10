@@ -1,9 +1,19 @@
 /** MCP aliases compose existing authenticated services; they own no durable lifecycle. */
 import { OrreryError } from "@orrery/core";
-import { OperatorMutationContracts, type OperatorMutationName, type OperatorMutationParams } from "@orrery/protocol";
+import {
+  OperatorMutationContracts,
+  type OperatorCommandOutcome,
+  type OperatorMutationName,
+  type OperatorMutationParams,
+} from "@orrery/protocol";
 import type { MethodContext, MethodTable } from "./methods.js";
 import { newAdmissionFence } from "./admission-retry.js";
 import { revisionAuthority } from "./revision-input.js";
+import { assertPresentation } from "./operator-commands.js";
+import type { AnswerGuard } from "@orrery/engine";
+import type { RetryResult } from "../../core/src/model/admission-retry.js";
+
+const unavailableCommand = () => new OrreryError("RUN_STATE", "Operator command is unavailable");
 
 export interface OperatorMutationComposition {
   /** Refreshes the invocation's original credential. Never accepts caller authority. */
@@ -89,38 +99,126 @@ export function createOperatorMutationMethods(ctx: MethodContext): MethodTable {
       return response;
     });
   }
+  const commands = ctx.operatorCommands;
+  const commandAuthority = ctx.operatorCommandAuthority;
+  /** A keyed command's envelope as the receipt; contention is the admissions' typed refusal. */
+  const settled = (response: RetryResult<OperatorCommandOutcome>) => {
+    if (response.state !== "resolved")
+      throw new OrreryError("RUN_STATE", "The command is in progress", { ...response });
+    return {
+      ...response.result,
+      operationId: response.operationId,
+      replayed: response.replayed,
+      asOf: new Date().toISOString(),
+    };
+  };
+  const keyed = (retry: { idempotencyKey: string } | undefined) => {
+    if (!retry) return undefined;
+    if (!commands || !commandAuthority)
+      throw new OrreryError("NOT_SUPPORTED", "Retry keys for answers and cancels need the retry journal");
+    return retry;
+  };
   if (ctx.control) {
+    const cancel = (runId: string, reason: string | undefined, call: MethodContext) =>
+      composition.invokeLegacy("runs.cancel", { runId, ...(reason !== undefined ? { reason } : {}) }, call);
     add("operator.cancel", async (p, call) => {
-      await composition.invokeLegacy(
-        "runs.cancel",
-        { runId: p.runId, ...(p.reason !== undefined ? { reason: p.reason } : {}) },
-        call,
+      const retry = keyed(p.retry);
+      if (!retry) {
+        await cancel(p.runId, p.reason, call);
+        return { runId: p.runId, asOf: new Date().toISOString() };
+      }
+      return settled(
+        await commands!.cancel(
+          { runId: p.runId, ...(p.reason !== undefined ? { reason: p.reason } : {}) },
+          retry,
+          await commandAuthority!(call, "runs.control"),
+          {
+            answer: () => Promise.reject(unavailableCommand()),
+            cancel: async (command) => {
+              await cancel(command.runId, command.reason, call);
+            },
+          },
+        ),
       );
-      return { runId: p.runId, asOf: new Date().toISOString() };
     });
     if (ctx.reads)
       add("operator.answer", async (p, call) => {
         const decision = p.decision;
         const target = decision.lifetime === "live" ? decision.live : decision;
-        await composition.invokeLegacy(
-          "inputs.answer",
-          {
-            runId: target.runId,
-            requestId: target.requestId,
-            optionId: decision.optionId,
-            ...(decision.note !== undefined ? { note: decision.note } : {}),
-            ...(decision.lifetime === "live" ? { live: decision.live, resume: true } : { resume: false }),
-          },
-          call,
-          {
-            runId: target.runId,
-            requestId: target.requestId,
-            stepRunId: target.stepRunId,
-            // A live answer goes into an agent's turn: a permission ask or its question (#1133).
-            kind: decision.lifetime === "live" ? "live" : "decision",
-          },
+        const legacy = (guard?: AnswerGuard) =>
+          composition.invokeLegacy(
+            "inputs.answer",
+            {
+              runId: target.runId,
+              requestId: target.requestId,
+              optionId: decision.optionId,
+              ...(decision.note !== undefined ? { note: decision.note } : {}),
+              ...(decision.lifetime === "live" ? { live: decision.live, resume: true } : { resume: false }),
+            },
+            call,
+            {
+              runId: target.runId,
+              requestId: target.requestId,
+              stepRunId: target.stepRunId,
+              // A live answer goes into an agent's turn: a permission ask or its question (#1133).
+              kind: decision.lifetime === "live" ? "live" : "decision",
+              ...(guard ? { guard } : {}),
+            },
+          );
+        if (decision.lifetime === "live") {
+          // A live answer is delivered into a turn that does not outlive its process: there is
+          // nothing a retry could recover, so a key is refused rather than journaled (#474).
+          if (p.retry) throw new OrreryError("NOT_SUPPORTED", "Retry keys apply to durable decisions, not live asks");
+          await legacy();
+          return { runId: target.runId, requestId: target.requestId, asOf: new Date().toISOString() };
+        }
+        const retry = keyed(p.retry);
+        if (!retry) {
+          await legacy(
+            decision.presentationRevision === undefined
+              ? undefined
+              : {
+                  // Under the run's writer lease: the credential as it is now, then the request
+                  // as it is now against the revision the caller was shown (#474).
+                  beforeAnswer: async (request) => {
+                    await composition.current(call, "operator.answer");
+                    assertPresentation(decision, request);
+                  },
+                },
+          );
+          return { runId: target.runId, requestId: target.requestId, asOf: new Date().toISOString() };
+        }
+        return settled(
+          await commands!.answer(
+            {
+              runId: decision.runId,
+              stepRunId: decision.stepRunId,
+              requestId: decision.requestId,
+              optionId: decision.optionId,
+              ...(decision.note !== undefined ? { note: decision.note } : {}),
+              ...(decision.presentationRevision !== undefined
+                ? { presentationRevision: decision.presentationRevision }
+                : {}),
+            },
+            retry,
+            await commandAuthority!(call, "inputs.answer"),
+            {
+              answer: async (_command, guard) => {
+                await legacy(guard);
+              },
+              cancel: () => Promise.reject(unavailableCommand()),
+            },
+          ),
         );
-        return { runId: target.runId, requestId: target.requestId, asOf: new Date().toISOString() };
+      });
+    if (commands && commandAuthority)
+      add("operator.commandStatus", async (p, call) => {
+        const response = await commands.status(
+          p.command,
+          p.idempotencyKey,
+          await commandAuthority(call, p.command === "answer" ? "inputs.answer" : "runs.control"),
+        );
+        return { ...response, asOf: new Date().toISOString() };
       });
   }
   if (ctx.continuationAdmissions && ctx.continuationAccess) {

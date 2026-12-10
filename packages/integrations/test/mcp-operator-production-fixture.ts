@@ -40,6 +40,7 @@ export const aliases = {
   "operator.reconcileAdmission": "reconcile_admission",
   "operator.cancel": "cancel_run",
   "operator.answer": "respond_to_approval",
+  "operator.commandStatus": "get_command_status",
   "operator.continueRun": "continue_run",
   "operator.continuation": "get_continuation",
   "operator.reconcileContinuation": "reconcile_continuation",
