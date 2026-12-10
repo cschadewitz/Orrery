@@ -109,16 +109,27 @@ function bytes(text: string): number {
   return Buffer.byteLength(text, "utf8");
 }
 
+/** A share of the steering bounds, held from the check until it is spent or given back. */
+interface BudgetShare {
+  readonly at: number;
+}
+
 /** A live delivery for one step visit. */
 export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOptions): LiveDelivery {
   const now = options.now ?? Date.now;
-  let live: { session: LiveSession; turnId: string; onSteered?: (entry: LiveAuditEntry) => void } | undefined;
-  let taken = 0;
-  /** When each steer that may have reached a turn was sent, for the per-minute bound. */
-  let recent: number[] = [];
+  type Live = { session: LiveSession; turnId: string; onSteered?: (entry: LiveAuditEntry) => void };
+  let live: Live | undefined;
+  /**
+   * Every share of the bounds taken this visit and not given back, by identity, peer and operator
+   * alike: reserved before anything asynchronous, so two attempts can never pass on one check.
+   */
+  const shares = new Set<BudgetShare>();
   const queued: string[] = [];
-  /** The peer steer in flight, so there is never more than one, and `end` can wait for it. */
-  let inFlight: Promise<unknown> | undefined;
+  /**
+   * The peer steer under way, reserved synchronously before its first await, so there is never
+   * more than one and `end` waits for it. Only its owner clears it.
+   */
+  let inFlight: { readonly done: Promise<void> } | undefined;
   let again = false;
   /** Messages a turn could not take: not tried again in the same turn (the checkpoint has them). */
   const tried = new Set<string>();
@@ -132,21 +143,27 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
     }
   };
 
-  /** Why no further steer may go now, or undefined. */
-  const overBound = (): string | undefined => {
-    if (options.limits.steersPerStep <= 0 || options.limits.steersPerMinute <= 0) return "steering is turned off";
-    if (taken >= options.limits.steersPerStep)
-      return `this step visit took its ${options.limits.steersPerStep} steer(s) (steersPerStep)`;
+  /**
+   * Takes one share of the bounds now, synchronously, or says why none may go. A share is spent
+   * when words may have reached a turn, and given back (`release`) when they surely did not.
+   */
+  const reserve = (): { share: BudgetShare } | { bound: string } => {
+    if (options.limits.steersPerStep <= 0 || options.limits.steersPerMinute <= 0)
+      return { bound: "steering is turned off" };
+    if (shares.size >= options.limits.steersPerStep)
+      return { bound: `this step visit took its ${options.limits.steersPerStep} steer(s) (steersPerStep)` };
     const since = now() - MINUTE;
-    recent = recent.filter((t) => t > since);
-    if (recent.length >= options.limits.steersPerMinute)
-      return `this step took ${options.limits.steersPerMinute} steer(s) in the last minute (steersPerMinute)`;
-    return undefined;
+    let lastMinute = 0;
+    for (const s of shares) if (s.at > since) lastMinute++;
+    if (lastMinute >= options.limits.steersPerMinute)
+      return {
+        bound: `this step took ${options.limits.steersPerMinute} steer(s) in the last minute (steersPerMinute)`,
+      };
+    const share = { at: now() };
+    shares.add(share);
+    return { share };
   };
-  const count = () => {
-    taken++;
-    recent.push(now());
-  };
+  const giveBack = (share: BudgetShare) => void shares.delete(share);
 
   /** Is a steer request from another participant waiting for `caller`, not tried this turn? */
   const steerWaiting = async (caller: PeerCaller): Promise<boolean> => {
@@ -178,65 +195,85 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
     messageIds,
   });
 
-  const deliverPeer = async (signal?: AbortSignal): Promise<LiveOutcome> => {
+  const deliverPeer = (signal?: AbortSignal): Promise<LiveOutcome> => {
+    // Everything up to the reservation is synchronous: no await between the checks and taking
+    // the slot and the share, so overlapping calls cannot pass on the same checks.
     const peers = target.peers;
     if (!peers)
-      return { outcome: "refused", code: "PEER_UNSUPPORTED", reason: "the step is not in a collaboration group" };
+      return Promise.resolve({
+        outcome: "refused",
+        code: "PEER_UNSUPPORTED",
+        reason: "the step is not in a collaboration group",
+      });
     const caller = peers.caller();
-    if (!caller) return { outcome: "refused", code: "RUN_STATE", reason: "the step let go of its participant" };
-    const base = { stepRunId: target.stepRunId, nodeId: target.nodeId, source: "peer" as const };
-    if (!target.steer) return queuedPeer("the node did not opt in to steering (collaboration.steer)");
+    if (!caller)
+      return Promise.resolve({ outcome: "refused", code: "RUN_STATE", reason: "the step let go of its participant" });
+    if (!target.steer) return Promise.resolve(queuedPeer("the node did not opt in to steering (collaboration.steer)"));
     const turn = live;
-    if (!turn) return queuedPeer("no turn is running");
-    if (!turn.session.steer) return queuedPeer("the agent's route has no native steer");
+    if (!turn) return Promise.resolve(queuedPeer("no turn is running"));
+    if (!turn.session.steer) return Promise.resolve(queuedPeer("the agent's route has no native steer"));
     if (inFlight) {
       again = true;
-      return queuedPeer("a steer is already in flight; tried again when it settles");
+      return Promise.resolve(queuedPeer("a steer is already in flight; tried again when it settles"));
     }
-    const bound = overBound();
-    if (bound) {
-      // Nothing claimed: the messages stay pending for the checkpoint, as inbox messages.
-      if (await steerWaiting(caller)) {
-        audit({
-          ...base,
-          participantId: caller.participantId,
-          turnId: turn.turnId,
-          outcome: "queued-for-checkpoint",
-          reason: bound,
-          messageIds: [],
-          bytes: 0,
-        });
-      }
-      return queuedPeer(bound);
-    }
-    if (!(await steerWaiting(caller))) return queuedPeer("no steer request is waiting");
-
+    const reserved = reserve();
     let settle!: () => void;
-    inFlight = new Promise<void>((resolve) => (settle = resolve));
-    try {
+    const mine = { done: new Promise<void>((resolve) => (settle = resolve)) };
+    inFlight = mine;
+    const run = async (): Promise<LiveOutcome> => {
+      const base = {
+        stepRunId: target.stepRunId,
+        nodeId: target.nodeId,
+        source: "peer" as const,
+        participantId: caller.participantId,
+        turnId: turn.turnId,
+      };
+      if ("bound" in reserved) {
+        // Nothing claimed: the messages stay pending for the checkpoint, as inbox messages.
+        if (await steerWaiting(caller))
+          audit({ ...base, outcome: "queued-for-checkpoint", reason: reserved.bound, messageIds: [], bytes: 0 });
+        return queuedPeer(reserved.bound);
+      }
+      const share = reserved.share;
+      if (!(await steerWaiting(caller))) {
+        giveBack(share);
+        return queuedPeer("no steer request is waiting");
+      }
+      if (live !== turn) {
+        giveBack(share);
+        return queuedPeer("the turn ended");
+      }
       const batch = await peers.service.claim(caller, {
         via: "steer",
         maxMessages: peers.limits.maxBatchMessages,
         maxBytes: peers.limits.maxBatchBytes,
       });
-      if (!batch.claimId || batch.messages.length === 0) return queuedPeer("no steer request is waiting");
+      if (!batch.claimId || batch.messages.length === 0) {
+        giveBack(share);
+        return queuedPeer("no steer request is waiting");
+      }
       const claimId = batch.claimId;
       const ids = batch.messages.map((m: PeerHandedMessage) => m.messageId);
-      const block = peerCheckpointBlock(batch.messages, (peers.now ?? Date.now)());
-      const entry = (outcome: LiveOutcome["outcome"], reason?: string, sent = 0): LiveAuditEntry => ({
+      const entry = (outcome: LiveOutcome["outcome"], reason: string | undefined, sent: number): LiveAuditEntry => ({
         ...base,
-        participantId: caller.participantId,
-        turnId: turn.turnId,
         outcome,
         ...(reason ? { reason } : {}),
         messageIds: ids,
         redeliveries: batch.messages.filter((m) => m.redelivery).length,
         bytes: sent,
       });
+      const back = async (reason: string, mayHaveReached: boolean, sent: number): Promise<LiveOutcome> => {
+        for (const id of ids) tried.add(id);
+        if (!mayHaveReached) giveBack(share);
+        await peers.service.release(caller, claimId, { mayHaveReached });
+        audit(entry("queued-for-checkpoint", reason, sent));
+        return queuedPeer(reason, ids);
+      };
+      // The turn is checked again last thing before the words go: one that ended takes nothing.
+      if (live !== turn || !turn.session.steer) return back("the turn ended", false, 0);
+      const block = peerCheckpointBlock(batch.messages, (peers.now ?? Date.now)());
       let result: SteerResult;
       try {
-        // The bound counts what may reach a turn, so it is spent before the words go.
-        count();
         result = await turn.session.steer(block, {
           from: "peer",
           holdForNext: false,
@@ -244,12 +281,7 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
         });
       } catch (error) {
         const may = promptMayHaveReached(error);
-        if (!may) uncount();
-        for (const id of ids) tried.add(id);
-        await peers.service.release(caller, claimId, { mayHaveReached: may });
-        const reason = error instanceof Error ? error.message : "the steer failed";
-        audit(entry("queued-for-checkpoint", reason, may ? bytes(block) : 0));
-        return queuedPeer(reason, ids);
+        return back(error instanceof Error ? error.message : "the steer failed", may, may ? bytes(block) : 0);
       }
       switch (result.outcome) {
         case "steered": {
@@ -259,39 +291,21 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
           turn.onSteered?.(done);
           return { outcome: "steered", messageIds: ids };
         }
-        case "not-steered": {
-          uncount();
-          for (const id of ids) tried.add(id);
-          await peers.service.release(caller, claimId, { mayHaveReached: false });
-          const reason = result.reason ?? "the turn could not take it";
-          audit(entry("queued-for-checkpoint", reason));
-          return queuedPeer(reason, ids);
-        }
-        default: {
+        case "not-steered":
+          return back(result.reason ?? "the turn could not take it", false, 0);
+        default:
           // `unknown` (it may have reached the turn), or a session that held it for its next
           // prompt despite `holdForNext: false`: back as a possible repeat.
-          for (const id of ids) tried.add(id);
-          await peers.service.release(caller, claimId, { mayHaveReached: true });
-          const reason = result.reason ?? "whether the turn took it is unknown";
-          audit(entry("queued-for-checkpoint", reason, bytes(block)));
-          return queuedPeer(reason, ids);
-        }
+          return back(result.reason ?? "whether the turn took it is unknown", true, bytes(block));
       }
-    } finally {
-      inFlight = undefined;
+    };
+    return run().finally(() => {
+      if (inFlight === mine) inFlight = undefined;
       settle();
-      if (again && live === turn) {
-        again = false;
-        void deliverPeer().catch(() => undefined);
-      }
+      const retry = again && live === turn;
       again = false;
-    }
-  };
-
-  /** The last count was for words that never went out. */
-  const uncount = () => {
-    taken = Math.max(0, taken - 1);
-    recent.pop();
+      if (retry) void deliverPeer().catch(() => undefined);
+    });
   };
 
   const deliverOperator = async (
@@ -314,21 +328,22 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
     const words = source.text.trim();
     if (!words) return refuse("NOT_SUPPORTED", "there is nothing to send: the guidance is empty");
     if (!target.steer) return refuse("NOT_SUPPORTED", "the node did not opt in to steering");
-    const bound = overBound();
-    if (bound) return refuse("PEER_LIMIT", bound);
+    const reserved = reserve();
+    if ("bound" in reserved) return refuse("PEER_LIMIT", reserved.bound);
+    const share = reserved.share;
     const hold = (reason: string): LiveOutcome => {
+      giveBack(share);
       queued.push(personGuidance(words));
       audit({ ...base, outcome: "queued-for-checkpoint", reason, bytes: 0 });
       return { outcome: "queued-for-checkpoint", reason, messageIds: [] };
     };
     if (!turn) return hold("no turn is running");
     if (!turn.session.steer) return hold("the agent's route has no native steer");
-    count();
     let result: SteerResult;
     try {
       result = await turn.session.steer(words, { from: "person", ...(signal ? { signal } : {}) });
     } catch (error) {
-      if (!promptMayHaveReached(error)) uncount();
+      if (!promptMayHaveReached(error)) giveBack(share);
       if (error instanceof OrreryError && error.code === "RUN_STATE") return refuse("RUN_STATE", error.message);
       throw error;
     }
@@ -343,20 +358,19 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
       }
       case "next-prompt": {
         // The session holds it for its next prompt itself.
-        uncount();
+        giveBack(share);
         const reason = result.reason ?? "the turn could not take it";
         audit({ ...base, outcome: "queued-for-checkpoint", reason, bytes: 0 });
         return { outcome: "queued-for-checkpoint", reason, messageIds: [] };
       }
       case "not-steered":
-        uncount();
         return hold(result.reason ?? "the turn could not take it");
     }
   };
 
   return {
     turn(session, turnId, onSteered) {
-      const mine = { session, turnId, ...(onSteered ? { onSteered } : {}) };
+      const mine: Live = { session, turnId, ...(onSteered ? { onSteered } : {}) };
       live = mine;
       tried.clear();
       const peers = target.peers;
@@ -378,11 +392,11 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
           unsubscribe = undefined;
         }
         again = false;
-        while (inFlight) await inFlight;
+        while (inFlight) await inFlight.done;
       };
     },
     deliver: (source, signal) => (source.kind === "peer" ? deliverPeer(signal) : deliverOperator(source, signal)),
     takeQueued: () => queued.splice(0),
-    steers: () => taken,
+    steers: () => shares.size,
   };
 }

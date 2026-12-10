@@ -22,7 +22,7 @@ import {
   type LocalMcpServer,
   type PeerToolBinding,
   type PeerToolCallRecord,
-  type PeerToolHandlers,
+  type PeerToolHandlersWithReceipts,
 } from "@orrery/agents";
 import type { PeerAction, PeerDeliveryMode, PeerLimits, PeerService } from "@orrery/core";
 
@@ -48,7 +48,7 @@ export interface PeerSessionToolsOptions {
 }
 
 /** The handlers a session's routes adapt, bound to the step's participant. */
-export function peerSessionHandlers(options: PeerSessionToolsOptions): PeerToolHandlers {
+export function peerSessionHandlers(options: PeerSessionToolsOptions): PeerToolHandlersWithReceipts {
   return peerToolHandlers(options.service, {
     limits: options.limits,
     ...(options.steerAvailable ? { steerAvailable: options.steerAvailable } : {}),
@@ -56,19 +56,48 @@ export function peerSessionHandlers(options: PeerSessionToolsOptions): PeerToolH
   });
 }
 
-/** `orrery-peers` for one step session. */
-export function peerSessionTools(options: PeerSessionToolsOptions): LocalMcpServer {
-  return peerToolsMcpServer({
-    handlers: peerSessionHandlers(options),
-    binding: () => {
-      const seat = options.seat();
-      if (!seat) return undefined;
-      const { can: _can, steer: _steer, ...binding } = seat;
-      return binding;
+/** `orrery-peers` for one step session, and its turn-end receipt boundary. */
+export interface PeerSessionTools extends LocalMcpServer {
+  /**
+   * The session's turn ended: its open `inbox_read` batches go back as possibly delivered
+   * (`PeerToolHandlersWithReceipts.settleReceipts`). The executor calls it after every turn.
+   */
+  settleReceipts(): Promise<void>;
+}
+
+/**
+ * `orrery-peers` for one step session. The session is bound to the participant generation it
+ * was enrolled with (the seat when this is called): a call from it after the participant moved to
+ * a newer generation still names the old one, and the service refuses it as stale, never served
+ * as the replacement. A seat that is gone, or is another participant's, has no binding.
+ */
+export function peerSessionTools(options: PeerSessionToolsOptions): PeerSessionTools {
+  const handlers = peerSessionHandlers(options);
+  const enrolled = options.seat();
+  const binding = (): PeerToolBinding | undefined => {
+    const seat = options.seat();
+    if (!seat || !enrolled || seat.participantId !== enrolled.participantId) return undefined;
+    const { can: _can, steer: _steer, ...current } = seat;
+    return { ...current, generation: enrolled.generation };
+  };
+  return Object.assign(
+    peerToolsMcpServer({
+      handlers,
+      binding,
+      can: options.can,
+      inboxWaitMaxMs: options.limits.inboxWaitMaxMs,
+    }),
+    {
+      settleReceipts: () =>
+        enrolled
+          ? handlers.settleReceipts({
+              scopeId: enrolled.scopeId,
+              participantId: enrolled.participantId,
+              generation: enrolled.generation,
+            })
+          : Promise.resolve(),
     },
-    can: options.can,
-    inboxWaitMaxMs: options.limits.inboxWaitMaxMs,
-  });
+  );
 }
 
 /**

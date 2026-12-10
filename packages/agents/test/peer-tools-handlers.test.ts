@@ -88,7 +88,7 @@ describe("peerToolHandlers", () => {
     expect(second).toMatchObject({ refused: true, code: "PEER_LIMIT", text: peerLimitRefusal("sendsPerMinute") });
   });
 
-  it("hands messages back framed and marks them received; a call that ended first hands nothing", async () => {
+  it("hands messages back framed; a call that ended first hands nothing", async () => {
     const { service, a, b, ctx, handlers } = await setup();
     await service.send(b, {
       to: [a.participantId],
@@ -104,8 +104,40 @@ describe("peerToolHandlers", () => {
       expect(read.value.messages.map((m) => [m.from.id, m.body, m.redelivery])).toEqual([
         [b.participantId, "q", undefined],
       ]);
-    const page = await service.messages(scope.scopeId, { state: "received" });
-    expect(page.items).toHaveLength(1);
+  });
+
+  it("counts a message received only at the agent's inbox_ack, never when the answer is handed out", async () => {
+    const { service, a, b, ctx, handlers } = await setup();
+    const sent = await service.send(b, {
+      to: [a.participantId],
+      body: "q",
+      idempotencyKey: derivedPeerIdempotencyKey(b.participantId, 1, "x"),
+    });
+    const state = async () =>
+      (await service.message(scope.scopeId, sent.messageId))?.deliveries[a.participantId]?.state;
+    await handlers.inbox_read({}, ctx(a));
+    // Handed out, but the answer may yet be lost on its way: still claimed.
+    expect(await state()).toBe("claimed");
+    await expect(handlers.inbox_ack({ message_ids: [sent.messageId] }, ctx(a))).resolves.toMatchObject({
+      refused: false,
+      value: { acknowledged: [sent.messageId] },
+    });
+    expect(await state()).toBe("acknowledged");
+  });
+
+  it("releases what the agent never acknowledged at the turn's end, as a possible repeat", async () => {
+    const { service, a, b, ctx, handlers } = await setup();
+    await service.send(b, {
+      to: [a.participantId],
+      body: "lost on the way",
+      idempotencyKey: derivedPeerIdempotencyKey(b.participantId, 1, "x"),
+    });
+    // The answer is handed to the relay, and lost: the agent never sees it.
+    await handlers.inbox_read({}, ctx(a));
+    await handlers.settleReceipts(a);
+    const again = await handlers.inbox_read({}, ctx(a));
+    if (again.refused) throw new Error("refused");
+    expect(again.value.messages.map((m) => [m.body, m.redelivery])).toEqual([["lost on the way", true]]);
   });
 
   it("says a steer request is not available unless the route can try it", async () => {

@@ -52,13 +52,13 @@ async function open(liveSteer: boolean): Promise<AgentSession> {
 }
 
 /** Starts a `steerable` turn and waits until it is under way; `go()` lets it reach its tool call. */
-async function underWay(session: AgentSession, notool = false) {
+async function underWay(session: AgentSession, how: "" | "notool" | "lasttool" = "") {
   const flag = join(dir, `go-${Math.random().toString(36).slice(2)}`);
   let working = false;
   const off = session.onUpdate((e) => {
     if (JSON.stringify(e.raw).includes("working")) working = true;
   });
-  const done = session.prompt(`steerable ${flag}${notool ? " notool" : ""}`);
+  const done = session.prompt(`steerable ${flag}${how ? ` ${how}` : ""}`);
   await vi.waitFor(() => expect(working).toBe(true), { timeout: 10_000 });
   off();
   return { done, go: () => writeFile(flag, "") };
@@ -117,9 +117,20 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK in-turn steering 
     );
   });
 
+  it("reports unknown when the hook took the text but the turn ended before the model answered after it", async () => {
+    const session = await open(true);
+    const turn = await underWay(session, "lasttool");
+    const steered = session.steer!("peer block", { from: "peer", holdForNext: false });
+    await turn.go();
+    await expect(steered).resolves.toMatchObject({ outcome: "unknown" });
+    await turn.done;
+    // The hook did hand it over: whether the model saw it is what is unknown.
+    expect(JSON.stringify(await postToolAnswers())).toContain("peer block");
+  });
+
   it("gives a peer batch back when the turn ends with no further tool call", async () => {
     const session = await open(true);
-    const turn = await underWay(session, true);
+    const turn = await underWay(session, "notool");
     const steered = session.steer!("peer block", { from: "peer", holdForNext: false });
     await turn.go();
     await expect(steered).resolves.toMatchObject({ outcome: "not-steered" });
@@ -132,7 +143,7 @@ describe.runIf(process.platform !== "win32")("Claude Agent SDK in-turn steering 
 
   it("holds a person's guidance for the next prompt when the turn ends first, or none runs", async () => {
     const session = await open(true);
-    const turn = await underWay(session, true);
+    const turn = await underWay(session, "notool");
     const steered = session.steer!("smaller diff please");
     await turn.go();
     await expect(steered).resolves.toMatchObject({ outcome: "next-prompt" });

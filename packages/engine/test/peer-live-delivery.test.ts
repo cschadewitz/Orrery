@@ -12,6 +12,7 @@ import {
   resolvePeerLimits,
   type PeerCaller,
   type PeerScope,
+  type PeerService,
 } from "@orrery/core";
 import type { SteerOptions, SteerResult } from "@orrery/agents";
 import { FakePeerService } from "@orrery/testing";
@@ -21,7 +22,14 @@ import { createLiveDelivery, type LiveAuditEntry, type LiveSession } from "../sr
 const rootRunId = "run_ROOT";
 const scope: PeerScope = { kind: "run", scopeId: peerRunScopeId(rootRunId), rootRunId };
 
-async function setup(opts: { steer?: boolean; steersPerStep?: number; steersPerMinute?: number } = {}) {
+async function setup(
+  opts: {
+    steer?: boolean;
+    steersPerStep?: number;
+    steersPerMinute?: number;
+    wrap?: (s: PeerService) => PeerService;
+  } = {},
+) {
   const service = new FakePeerService();
   const join = async (name: string): Promise<PeerCaller> => {
     const p = await service.register({
@@ -48,7 +56,12 @@ async function setup(opts: { steer?: boolean; steersPerStep?: number; steersPerM
       intent,
       idempotencyKey: derivedPeerIdempotencyKey(tx.participantId, 1, `c${++n}`),
     });
-  const peers: StepPeerDelivery = { service, caller: () => rx, inboxTurns: 1, limits: resolvePeerLimits() };
+  const peers: StepPeerDelivery = {
+    service: opts.wrap ? opts.wrap(service) : service,
+    caller: () => rx,
+    inboxTurns: 1,
+    limits: resolvePeerLimits(),
+  };
   const audits: LiveAuditEntry[] = [];
   let clock = 1_000_000;
   const live = createLiveDelivery(
@@ -65,6 +78,9 @@ async function setup(opts: { steer?: boolean; steersPerStep?: number; steersPerM
     );
   return { service, rx, tx, send, peers, live, audits, deliveries, tick: (ms: number) => (clock += ms) };
 }
+
+/** Lets the watcher's own attempt (on a send, or at the turn's start) settle. */
+const settled = () => new Promise((r) => setTimeout(r, 20));
 
 /** A session with a native steer that answers `answer`, and a prompt nothing may call. */
 function steering(answer: (text: string, options?: SteerOptions) => Promise<SteerResult> | SteerResult) {
@@ -101,6 +117,7 @@ describe("live delivery: peer steer requests (#1854)", () => {
     const { session, steer } = steering(() => ({ outcome: "steered" }));
     const end = t.live.turn(session, "turn-1");
     await t.send("just fyi", "inbox");
+    await settled();
     await expect(t.live.deliver({ kind: "peer" })).resolves.toMatchObject({
       outcome: "queued-for-checkpoint",
       reason: "no steer request is waiting",
@@ -166,7 +183,7 @@ describe("live delivery: peer steer requests (#1854)", () => {
   it("releases untouched when the session refused before anything went out", async () => {
     const t = await setup();
     const { session, steer } = steering(() => {
-      throw new OrreryError("RUN_STATE", "the session is closed");
+      throw new OrreryError("RUN_STATE", "the session is closed", { promptSent: false });
     });
     const end = t.live.turn(session, "turn-1");
     await t.send("urgent");
@@ -207,6 +224,7 @@ describe("live delivery: peer steer requests (#1854)", () => {
     await vi.waitFor(() => expect(steer).toHaveBeenCalledTimes(1));
     await vi.waitFor(async () => expect((await t.deliveries())[0]!.state).toBe("received"));
     await t.send("two");
+    await settled();
     await expect(t.live.deliver({ kind: "peer" })).resolves.toMatchObject({
       outcome: "queued-for-checkpoint",
       reason: expect.stringContaining("steersPerMinute"),
@@ -216,6 +234,88 @@ describe("live delivery: peer steer requests (#1854)", () => {
     await expect(t.live.deliver({ kind: "peer" })).resolves.toMatchObject({ outcome: "steered" });
     await end();
     expect(t.live.steers()).toBe(2);
+  });
+
+  it("reserves the slot and the bound before any await: overlapping attempts steer once", async () => {
+    const t = await setup({ steersPerStep: 1 });
+    const { session, steer } = steering(() => ({ outcome: "steered" }));
+    await t.send("urgent");
+    // The turn's start makes an attempt; two more overlap it, with no await between them.
+    const end = t.live.turn(session, "turn-1");
+    const [a, b] = await Promise.all([t.live.deliver({ kind: "peer" }), t.live.deliver({ kind: "peer" })]);
+    expect([a.outcome, b.outcome]).toEqual(["queued-for-checkpoint", "queued-for-checkpoint"]);
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledTimes(1));
+    await end();
+    expect(steer).toHaveBeenCalledTimes(1);
+    expect(t.live.steers()).toBe(1);
+    expect((await t.deliveries())[0]).toMatchObject({ state: "received", receivedVia: "steer" });
+  });
+
+  it("checks the turn again before handing text off: a turn that ended takes nothing", async () => {
+    let letPeek!: () => void;
+    const peekHeld = new Promise<void>((r) => (letPeek = r));
+    const t = await setup({
+      wrap: (service) =>
+        Object.assign(Object.create(service) as PeerService, {
+          messages: async (...args: Parameters<PeerService["messages"]>) => {
+            await peekHeld;
+            return service.messages(...args);
+          },
+        }),
+    });
+    const { session, steer } = steering(() => ({ outcome: "steered" }));
+    const end = t.live.turn(session, "turn-1");
+    await t.send("urgent");
+    let ended = false;
+    const ending = end().then(() => (ended = true));
+    await new Promise((r) => setTimeout(r, 10));
+    // The turn's end waits for the attempt under way.
+    expect(ended).toBe(false);
+    letPeek();
+    await ending;
+    expect(steer).not.toHaveBeenCalled();
+    expect((await t.deliveries())[0]).toMatchObject({ state: "pending", attempts: 0 });
+    expect(t.live.steers()).toBe(0);
+  });
+
+  it("releases as a possible repeat when the transport fails after the words may have gone", async () => {
+    const t = await setup();
+    const { session, steer } = steering(() => {
+      throw new Error("connection reset");
+    });
+    const end = t.live.turn(session, "turn-1");
+    await t.send("urgent");
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledTimes(1));
+    await end();
+    // Counted: it may have reached the turn.
+    expect(t.live.steers()).toBe(1);
+    expect(t.audits.at(-1)).toMatchObject({ outcome: "queued-for-checkpoint", reason: "connection reset" });
+    const claim = await claimCheckpoint(t.peers);
+    expect(claim?.messages[0]?.redelivery).toBe(true);
+  });
+
+  it("shares the bounds with an operator by identity: a peer steer given back frees its own share", async () => {
+    const t = await setup({ steersPerStep: 5, steersPerMinute: 2 });
+    let answerPeer!: (r: SteerResult) => void;
+    const { session, steer } = steering((_text, options) =>
+      options?.from === "peer" ? new Promise<SteerResult>((r) => (answerPeer = r)) : { outcome: "steered" },
+    );
+    const end = t.live.turn(session, "turn-1");
+    await t.send("urgent"); // the peer's share, taken at t0
+    await vi.waitFor(() => expect(steer).toHaveBeenCalledTimes(1));
+    t.tick(50_000);
+    const operator = { kind: "operator" as const, principalId: "user_1", text: "go on" };
+    await expect(t.live.deliver(operator)).resolves.toMatchObject({ outcome: "steered" }); // t0 + 50 s
+    answerPeer({ outcome: "not-steered", reason: "the turn ended" });
+    await vi.waitFor(() => expect(t.live.steers()).toBe(1));
+    t.tick(20_000);
+    // The operator's share (t0 + 50 s) is still within the minute; the peer's was given back.
+    await expect(t.live.deliver(operator)).resolves.toMatchObject({ outcome: "steered" });
+    await expect(t.live.deliver(operator)).resolves.toMatchObject({
+      outcome: "refused",
+      reason: expect.stringContaining("steersPerMinute"),
+    });
+    await end();
   });
 
   it("refuses a peer source on a step that is not in a collaboration group", async () => {
