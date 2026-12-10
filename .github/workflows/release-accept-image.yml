@@ -31,7 +31,8 @@
 # `<!-- orrery-image-dropped -->` (the final publishes without an image while the image is
 # optional) and removes nothing.
 #
-# On pull requests that change it, `self-test` builds an image from the checkout (unsigned, never
+# On pull requests that change it, and on the combined tree (pushes to feature/docker-images and
+# claude/docker-integration-*), `self-test` builds an image from the checkout (unsigned, never
 # pushed) and runs accept-image.sh against it, as an upgrade from itself.
 name: Release (accept image)
 
@@ -53,6 +54,15 @@ on:
     paths:
       - tools/docker/accept-image.sh
       - .github/workflows/release-accept-image.yml
+  # The combined tree, where #1863's proxy socket is in the image (as docker-hardening.yml's
+  # end-to-end job): the self-test must run the whole guide there, never skip.
+  push:
+    branches:
+      - feature/docker-images
+      - claude/docker-integration-*
+    paths:
+      - tools/docker/accept-image.sh
+      - .github/workflows/release-accept-image.yml
 
 permissions:
   contents: read
@@ -67,7 +77,7 @@ env:
 jobs:
   select:
     name: find a draft waiting for image acceptance
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.drop_image
+    if: (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.ref == 'refs/heads/main' && !inputs.drop_image
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # Reading drafts needs write access; this job only reads.
@@ -303,7 +313,7 @@ jobs:
 
   self-test:
     name: accept-image.sh against an image of this commit (linux/amd64)
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -323,12 +333,15 @@ jobs:
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: 1
         run: tools/docker/build-image.sh --unsigned-dev --from-checkout --tag orrery-server:ci -- --builder orrery
-      # The sidecar route needs the daemon's proxy socket (#1863); an image without it cannot
-      # take the guide's HTTPS steps, so the check says so instead of failing.
+      # The sidecar route needs the daemon's proxy socket (#1863). On a pull request stacked on a
+      # branch without it, the check says so instead of failing; on the combined tree it fails.
       - name: The guide's commands, as an upgrade from the same image
+        env:
+          COMBINED: ${{ github.event_name == 'push' || github.base_ref == 'feature/docker-images' || github.base_ref == 'main' }}
         run: |
           set -euo pipefail
           if ! docker run --rm --entrypoint /usr/local/bin/orrery orrery-server:ci serve --help | grep -q -- --proxy-socket; then
+            [ "$COMBINED" != true ] || { echo "::error::the combined tree's image has no --proxy-socket"; exit 1; }
             echo "::notice::this image's orrery serve has no --proxy-socket (#1863 is not in it); accept-image.sh not run" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
