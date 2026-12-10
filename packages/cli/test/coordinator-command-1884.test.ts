@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { newId } from "@orrery/core";
+import { newId, OrreryError } from "@orrery/core";
 import { InMemoryCoordinatorJournal } from "@orrery/store";
 import { ControlModel, ReadModel, startDaemon, stubCoordinatorModel, type CoordinatorModel } from "@orrery/daemon";
 import { CredentialStore, OwnershipStore, orchestratorResolver } from "../../daemon/src/auth/index.js";
@@ -74,14 +74,70 @@ function scripted(journal: InMemoryCoordinatorJournal): CoordinatorModel {
   };
 }
 
-async function daemon(options: { coordinator?: "stub" | "scripted" | "none" } = {}) {
+/** Another client of the same person, writing into the thread between this CLI's reads. */
+const elsewhere = { kind: "person" as const, principal: "laptop" };
+
+/**
+ * The stub with a turn that never ends by itself, and a cancel the test shapes: `race` ends this
+ * CLI's turn and lets another client start a new one before the cancel lands; `refuse` and
+ * `unknown` stand for a daemon that cannot cancel.
+ */
+function hanging(
+  journal: InMemoryCoordinatorJournal,
+  cancel: "race" | "refuse" | "unknown",
+  seen: string[],
+): CoordinatorModel {
+  const stub = stubCoordinatorModel({ journal });
+  return {
+    ...stub,
+    async send(params, actor) {
+      const sent = await stub.send(params, actor);
+      const turnId = newId("turn");
+      await journal.append(params.threadId, {
+        type: "turn.started",
+        origin: { kind: "daemon" },
+        payload: { turnId, cause: "message" },
+      });
+      return { ...sent, turnId };
+    },
+    async cancelTurn(params, actor) {
+      seen.push(params.turnId);
+      if (cancel === "refuse") throw new OrreryError("COORDINATOR_INVALID", "cancelling is not allowed here");
+      if (cancel === "unknown") return stub.cancelTurn({ ...params, turnId: "turn_gone" }, actor);
+      const daemonOrigin = { kind: "daemon" as const };
+      await journal.append(params.threadId, {
+        type: "turn.finished",
+        origin: daemonOrigin,
+        payload: { turnId: params.turnId, outcome: "completed" },
+      });
+      await journal.append(params.threadId, {
+        type: "message.user",
+        origin: elsewhere,
+        payload: { text: "from the desk" },
+      });
+      await journal.append(params.threadId, {
+        type: "turn.started",
+        origin: daemonOrigin,
+        payload: { turnId: "turn_desk", cause: "message" },
+      });
+      return stub.cancelTurn(params, actor);
+    },
+  };
+}
+
+async function daemon(
+  options: {
+    coordinator?: "stub" | "scripted" | "none" | "gap";
+    model?: (j: InMemoryCoordinatorJournal) => CoordinatorModel;
+  } = {},
+) {
   const { orchestrator: orc } = emptyFixture();
   const reads = new ReadModel({ orchestrator: orc });
   const credentials = new CredentialStore();
   const owner = await credentials.issue({ principal: "laptop", preset: "owner" });
   const viewer = await credentials.issue({ principal: "viewer", preset: "viewer" });
   const journal = new InMemoryCoordinatorJournal();
-  const kind = options.coordinator ?? "stub";
+  const kind = options.model ? "model" : (options.coordinator ?? "stub");
   const handle = await startDaemon({
     capabilities: ["runs.read", "runs.control"],
     orreryVersion: "test",
@@ -90,6 +146,7 @@ async function daemon(options: { coordinator?: "stub" | "scripted" | "none" } = 
     control: new ControlModel({ orchestrator: orc, reads }),
     ...(kind === "stub" ? { coordinatorSource: { journal } } : {}),
     ...(kind === "scripted" ? { coordinatorSource: { model: scripted(journal) } } : {}),
+    ...(options.model ? { coordinatorSource: { model: options.model(journal) } } : {}),
     auth: { mode: "token", credentials, ownership: new OwnershipStore(), resolver: orchestratorResolver(orc) },
   });
   closers.push(() => handle.close());
@@ -183,6 +240,100 @@ describe("orrery coordinator", () => {
       expect(line).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f‪-‮]/);
     // The person's own message is not printed back: it is already on screen as typed.
     expect(chat.out.filter((line) => line.startsWith("[orrery] you"))).toEqual([]);
+  });
+
+  it("Ctrl-C cancels only its own turn: a stale cancel leaves another client's new turn running", async () => {
+    const asked: string[] = [];
+    let journal!: InMemoryCoordinatorJournal;
+    const { url } = await daemon({ model: (j) => ((journal = j), hanging(j, "race", asked)) });
+    const chat = context(["chat"], { message: "Start the nightly" });
+    let interrupt: (() => void) | undefined;
+    const run = coordinatorCommand(chat.ctx, url, {
+      pollMs: 5,
+      onInterrupt: (handler) => {
+        interrupt = handler;
+        setTimeout(handler, 30);
+        return () => (interrupt = undefined);
+      },
+    });
+    expect(await run).toBe(0);
+    expect(interrupt).toBeUndefined();
+    const threadId = threadIdIn(chat.out[0]!);
+    const state = await journal.state(threadId);
+    // The cancel named this CLI's turn, not the thread: the desk's turn is still running.
+    expect(asked).toHaveLength(1);
+    expect(state.thread!.turns[asked[0]!]?.status).toBe("completed");
+    expect(state.thread!.runningTurn).toBe("turn_desk");
+    expect(chat.err).toContain("[orrery] the turn had already ended; nothing was cancelled");
+    // What the other client wrote was read through and printed; this CLI's own message was not.
+    expect(chat.out).toContain("  from the desk");
+    expect(chat.out).not.toContain("  Start the nightly");
+  });
+
+  it("says when a cancel is refused or names no turn, and stops following instead of polling forever", async () => {
+    for (const cancel of ["refuse", "unknown"] as const) {
+      const { url } = await daemon({ model: (j) => hanging(j, cancel, []) });
+      const chat = context(["chat"], { message: "Start the nightly" });
+      const code = await coordinatorCommand(chat.ctx, url, {
+        pollMs: 5,
+        onInterrupt: (handler) => {
+          const timer = setTimeout(handler, 20);
+          return () => clearTimeout(timer);
+        },
+      });
+      expect(code).toBe(1);
+      expect(chat.err.at(-1)).toMatch(
+        cancel === "refuse"
+          ? /^\[orrery\] could not cancel turn \S+: .*cancelling is not allowed here/
+          : /^\[orrery\] the daemon has no turn \S+; nothing was cancelled$/,
+      );
+    }
+    // A second Ctrl-C stops following even while the cancel is still out.
+    const { url } = await daemon({
+      model: (j) => {
+        const model = hanging(j, "race", []);
+        // A cancel that is slow to answer: still out when the second Ctrl-C comes.
+        const slow: CoordinatorModel["cancelTurn"] = (params, actor) =>
+          new Promise((resolve) => setTimeout(() => resolve(model.cancelTurn(params, actor)), 300));
+        return { ...model, cancelTurn: slow };
+      },
+    });
+    const chat = context(["chat"], { message: "Start the nightly" });
+    const code = await coordinatorCommand(chat.ctx, url, {
+      pollMs: 5,
+      onInterrupt: (handler) => {
+        const timers = [setTimeout(handler, 10), setTimeout(handler, 30)];
+        return () => timers.forEach(clearTimeout);
+      },
+    });
+    expect(code).toBe(1);
+    expect(chat.err.at(-1)).toMatch(/stopped following turn \S+; it may still be running/);
+  });
+
+  it("reads through what another client wrote before its send, and pages a long thread whole", async () => {
+    const { url, journal } = await daemon();
+    const open = context(["chat"], { message: "first" });
+    expect(await coordinatorCommand(open.ctx, url)).toBe(0);
+    const threadId = threadIdIn(open.out[0]!);
+    // 250 more messages from another client: more than one page holds.
+    for (let i = 0; i < 250; i++)
+      await journal.append(threadId, { type: "message.user", origin: elsewhere, payload: { text: `desk ${i}` } });
+    const resume = context(["chat", threadId], { message: "mine" });
+    expect(await coordinatorCommand(resume.ctx, url)).toBe(0);
+    const printed = resume.out.filter((line) => line.startsWith("  "));
+    expect(printed).toEqual(["  first", ...Array.from({ length: 250 }, (_, i) => `  desk ${i}`)]);
+
+    // A gap: another client writes after this chat's last read and before its send.
+    const lines = (async function* () {
+      await journal.append(threadId, { type: "message.user", origin: elsewhere, payload: { text: "in the gap" } });
+      yield "after the gap\n";
+      yield "/quit\n";
+    })();
+    const chat = context(["chat", threadId]);
+    expect(await coordinatorCommand(chat.ctx, url, { input: Readable.from(lines) })).toBe(0);
+    const tail = chat.out.filter((line) => line.startsWith("  ")).slice(-2);
+    expect(tail).toEqual(["  mine", "  in the gap"]);
+    expect(chat.out).not.toContain("  after the gap");
   });
 
   it("refuses an unknown subcommand", async () => {

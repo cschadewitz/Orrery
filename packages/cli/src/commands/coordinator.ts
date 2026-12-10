@@ -11,6 +11,12 @@
  * `ORRERY_DAEMON_TOKEN_FILE` names, which is how a remote daemon is reached
  * (`ORRERY_DAEMON_URL=https://...`). Nothing here reads or writes the store itself.
  *
+ * A chat reads the thread in the daemon's bounded pages, moving its cursor only past what a page
+ * returned and printing every message it has not printed, from any client, except the exact
+ * messages this CLI sent (already on screen as typed). Ctrl-C cancels only the turn this CLI's
+ * message started, by its id; a cancel the daemon refuses or cannot do is said, and the chat stops
+ * following that turn rather than waiting on it.
+ *
  * What the coordinator says is printed inert, the way the CLI prints an agent's question: under
  * Orrery's own label, each line indented, every control character shown as `?`, so agent text can
  * only be read and never act on the terminal.
@@ -33,8 +39,9 @@ import {
   HELLO_METHOD,
   helloOffer,
   type CoordinatorMessageView,
+  type CoordinatorThreadResult,
   type CoordinatorThreadSummaryView,
-  type CoordinatorThreadView,
+  type CoordinatorTurnView,
 } from "@orrery/protocol";
 import { daemonCall } from "../daemon-client.js";
 import { inline, quoted } from "../human-input-cli.js";
@@ -53,7 +60,8 @@ threads lists your coordinator threads on the daemon, most recently updated firs
 chat opens a new thread, or resumes the one named, prints what it holds and reads your messages
 line by line. With --message it sends that one message, prints the answer and exits. In a chat,
 /close closes the thread and /quit (or end of input) leaves it open. Ctrl-C while the coordinator
-answers cancels its turn.
+answers cancels the turn your message started (never another client's); a second Ctrl-C stops
+following it.
 stop closes every live coordinator session on the daemon and ends every mandate. Threads stay
 readable.
 What the coordinator says is printed inert: control characters show as ?.
@@ -63,11 +71,20 @@ ORRERY_DAEMON_TOKEN_FILE naming a file that holds it.`;
 
 type Call = (method: string, params: unknown) => Promise<unknown>;
 
-/** Test seams: how often a running turn is read again, and where chat lines come from. */
+/** Test seams: how often a running turn is read again, where chat lines come from, and Ctrl-C. */
 export interface CoordinatorCommandOptions {
   pollMs?: number;
   input?: NodeJS.ReadableStream;
+  /** Listen for an interrupt while a turn is followed; returns the unlisten. Default: SIGINT. */
+  onInterrupt?: (handler: () => void) => () => void;
 }
+
+const onSigint = (handler: () => void) => {
+  process.on("SIGINT", handler);
+  return () => {
+    process.off("SIGINT", handler);
+  };
+};
 
 /** The daemon at `url`, checked once to offer the coordinator. */
 async function connect(ctx: CommandContext, url: string): Promise<Call> {
@@ -184,75 +201,107 @@ async function chat(
   options: CoordinatorCommandOptions,
 ): Promise<number> {
   const pollMs = options.pollMs ?? 500;
+  const onInterrupt = options.onInterrupt ?? onSigint;
   const title = str(ctx, "title");
-  const opened = CoordinatorThreadResultSchema.parse(
+  const first = CoordinatorThreadResultSchema.parse(
     threadId
       ? await call(COORDINATOR_THREADS_GET_METHOD, { threadId })
       : await call(COORDINATOR_THREADS_OPEN_METHOD, title ? { title } : {}),
-  ).thread;
+  );
+  const opened = first.thread;
   ctx.out(
     `${threadId ? "thread" : "opened"} ${opened.id}${opened.title ? `  ${inline(opened.title)}` : ""}${opened.status === "closed" ? "  (closed)" : ""}`,
   );
-  let seen = -1;
-  const show = (thread: CoordinatorThreadView) => {
-    for (const message of thread.messages) {
-      if (message.seq <= seen) continue;
+
+  // The read position: moved only past a page this CLI consumed, never to a `lastSeq` it was told.
+  let cursor = first.nextCursor;
+  /** The seqs of the messages this CLI sent: the only ones not printed, as they are on screen. */
+  const echo = new Set<number>();
+  const turns = new Map<string, CoordinatorTurnView>();
+  let summary: CoordinatorThreadSummaryView = opened;
+  const consume = (page: CoordinatorThreadResult) => {
+    for (const message of page.thread.messages) {
+      if (echo.delete(message.seq)) continue;
       for (const line of messageLines(message)) ctx.out(line);
     }
-    seen = Math.max(seen, thread.lastSeq);
+    for (const turn of page.thread.turns) turns.set(turn.id, turn);
+    summary = page.thread;
+    cursor = page.nextCursor;
   };
-  show(opened);
+  /** Read every page after the cursor, through to the journal's end as the daemon has it now. */
+  const readOn = async () => {
+    for (;;) {
+      const page = CoordinatorThreadResultSchema.parse(
+        await call(COORDINATOR_THREADS_GET_METHOD, { threadId: opened.id, cursor }),
+      );
+      consume(page);
+      if (page.complete) return;
+    }
+  };
+  consume(first);
+  if (!first.complete) await readOn();
   if (opened.status === "closed") return 0;
 
-  const read = async () =>
-    CoordinatorThreadResultSchema.parse(
-      await call(COORDINATOR_THREADS_GET_METHOD, { threadId: opened.id, afterSeq: seen }),
-    ).thread;
-
-  /** Send one message; follow the turn it started until it ends, printing what is said. */
-  const send = async (text: string) => {
+  /** Send one message; follow the turn it started until it ends, printing what is said. False: it went wrong. */
+  const send = async (text: string): Promise<boolean> => {
     const sent = CoordinatorSendResultSchema.parse(await call(COORDINATOR_SEND_METHOD, { threadId: opened.id, text }));
-    // Our own message is already on screen as typed.
-    seen = Math.max(seen, sent.seq);
-    if (!sent.turnId) {
+    // Our own message is already on screen as typed; anything another client wrote before it is not.
+    echo.add(sent.seq);
+    const turnId = sent.turnId;
+    if (!turnId) {
+      await readOn();
       ctx.out("[orrery] recorded. No coordinator agent answers on this daemon yet.");
-      return;
+      return true;
     }
-    let cancelled = false;
+    let interrupts = 0;
+    /** Set when following must stop: what to say, and whether that is a failure. */
+    let stop: { say: string; failed: boolean } | undefined;
     const cancel = () => {
-      if (cancelled) return;
-      cancelled = true;
+      interrupts++;
+      if (interrupts > 1) {
+        stop ??= { say: `[orrery] stopped following turn ${turnId}; it may still be running`, failed: true };
+        return;
+      }
       ctx.err("[orrery] cancelling the coordinator's turn...");
-      void call(COORDINATOR_CANCEL_TURN_METHOD, { threadId: opened.id })
-        .then((r) => CoordinatorCancelTurnResultSchema.parse(r))
-        .catch(() => undefined);
+      // Bound to this turn at the daemon: a turn another client started since is never touched.
+      void call(COORDINATOR_CANCEL_TURN_METHOD, { threadId: opened.id, turnId })
+        .then((r) => {
+          const answer = CoordinatorCancelTurnResultSchema.parse(r);
+          if (answer.cancelled) return;
+          if (answer.reason === "ended") ctx.err("[orrery] the turn had already ended; nothing was cancelled");
+          else stop ??= { say: `[orrery] the daemon has no turn ${turnId}; nothing was cancelled`, failed: true };
+        })
+        .catch((error: unknown) => {
+          const why = error instanceof Error ? error.message : String(error);
+          stop ??= { say: `[orrery] could not cancel turn ${turnId}: ${inline(why)}`, failed: true };
+        });
     };
-    process.on("SIGINT", cancel);
+    const unlisten = onInterrupt(cancel);
     try {
       for (;;) {
-        const thread = await read();
-        show(thread);
-        const turn = thread.turns.find((t) => t.id === sent.turnId);
-        if (thread.runningTurn !== sent.turnId && turn && turn.status !== "running") {
+        await readOn();
+        const turn = turns.get(turnId);
+        if (turn && turn.status !== "running") {
           if (turn.status !== "completed")
             ctx.out(
               `[orrery] the coordinator's turn ended: ${turn.status}${turn.code ? ` (${inline(turn.code)})` : ""}`,
             );
-          return;
+          return true;
         }
-        if (thread.status === "closed") return;
+        if (stop) {
+          ctx.err(stop.say);
+          return !stop.failed;
+        }
+        if (summary.status === "closed") return true;
         await sleep(pollMs);
       }
     } finally {
-      process.off("SIGINT", cancel);
+      unlisten();
     }
   };
 
   const message = str(ctx, "message");
-  if (message !== undefined) {
-    await send(message);
-    return 0;
-  }
+  if (message !== undefined) return (await send(message)) ? 0 : 1;
 
   const input = options.input ?? process.stdin;
   const interactive = (input as { isTTY?: boolean }).isTTY === true;
