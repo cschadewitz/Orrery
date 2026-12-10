@@ -64,10 +64,10 @@ public struct CachedSummaries: Sendable, Hashable, Codable {
 }
 
 extension SessionState {
-    /// What may be cached now, bounded by `policy`, or nil when nothing may be (blocked, or no
-    /// policy revision is known yet).
+    /// What may be cached now, bounded by `policy`, or nil when nothing may be (blocked, no
+    /// policy revision is known yet, or a new revision awaits rediscovery).
     public func cacheSnapshot() -> CachedSummaries? {
-        guard block == nil, let policyRevision else { return nil }
+        guard block == nil, pendingPolicyRevision == nil, let policyRevision else { return nil }
         let key = CacheKey(
             workspaceId: enrollment.workspaceId, principalId: enrollment.principalId,
             enrollmentId: enrollment.enrollmentId, policyRevision: policyRevision)
@@ -97,7 +97,7 @@ extension SessionState {
     /// policy, when the age is unknown (clock rollback, reboot) or past the TTL, or when blocked.
     /// Restored data is never fresh: both collections stay marked for a reread.
     public mutating func restore(_ cached: CachedSummaries, ageSeconds: Double?) -> Bool {
-        guard block == nil, let ageSeconds, ageSeconds >= 0, ageSeconds <= policy.ttlSeconds,
+        guard block == nil, pendingPolicyRevision == nil, let ageSeconds, ageSeconds >= 0, ageSeconds <= policy.ttlSeconds,
             cached.key.workspaceId == enrollment.workspaceId, cached.key.principalId == enrollment.principalId,
             cached.key.enrollmentId == enrollment.enrollmentId,
             policyRevision == nil || policyRevision == cached.key.policyRevision

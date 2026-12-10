@@ -82,18 +82,31 @@ public struct Case: Sendable {
         accepts = text("decode") == "accept"
         reason = text("reason").flatMap(MobileRejectReason.init(rawValue:))
         guard case .array(let raw)? = value[member: "changes"] else { fatalError("\(id): changes") }
-        changes = raw.map { change in
-            guard case .string(let pointer)? = change[member: "path"] else { fatalError("pointer") }
-            let parts = pointer.dropFirst().split(separator: "/", omittingEmptySubsequences: false).map {
-                $0.replacingOccurrences(of: "~1", with: "/").replacingOccurrences(of: "~0", with: "~")
-            }
-            return Change(path: parts, value: change[member: "value"], remove: change[member: "remove"] == .bool(true))
-        }
+        changes = raw.map(Change.init)
     }
 
     /// The base fixture with `changes` applied in order (fixtures/mobile-v1/README.md).
     public func materialize() -> JSONValue {
-        var result = Fixtures.fixture(base)!
+        Fixtures.fixture(base)!.applying(changes)
+    }
+}
+
+extension Case.Change {
+    /// One `{ "path", "value" | "remove" }` entry, the path a JSON Pointer.
+    init(_ change: JSONValue) {
+        guard case .string(let pointer)? = change[member: "path"] else { fatalError("pointer") }
+        path = pointer.dropFirst().split(separator: "/", omittingEmptySubsequences: false).map {
+            $0.replacingOccurrences(of: "~1", with: "/").replacingOccurrences(of: "~0", with: "~")
+        }
+        value = change[member: "value"]
+        remove = change[member: "remove"] == .bool(true)
+    }
+}
+
+extension JSONValue {
+    /// This value with `changes` applied in order.
+    public func applying(_ changes: [Case.Change]) -> JSONValue {
+        var result = self
         for change in changes {
             result = result.setting(change.path[...], to: change.remove ? nil : change.value)
         }
@@ -111,6 +124,11 @@ public struct Scenario: Sendable {
         public let seconds: Double?
         public let count: Int?
         public let route: String?
+        /// What a `begin-read` reads: `session`, `runs`, `attention`. Absent, the resource of the
+        /// scenario's first reply on that ticket.
+        public let resource: String?
+        /// Changes applied to a delivered fixture, in the shape cases.json uses.
+        public let changes: [Case.Change]
     }
 
     public let id: String
@@ -134,7 +152,11 @@ public struct Scenario: Sendable {
                 event: text(step[member: "event"])!, fixture: text(step[member: "fixture"]),
                 ticket: text(step[member: "ticket"]), generation: number(step[member: "generation"]).map { Int($0) },
                 seconds: number(step[member: "seconds"]), count: number(step[member: "count"]).map { Int($0) },
-                route: text(step[member: "route"]))
+                route: text(step[member: "route"]), resource: text(step[member: "resource"]),
+                changes: {
+                    guard case .array(let raw)? = step[member: "changes"] else { return [] }
+                    return raw.map(Case.Change.init)
+                }())
         }
         expected = rawExpected.compactMap(text)
     }

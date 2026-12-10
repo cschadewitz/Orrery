@@ -71,16 +71,40 @@ extension SessionState {
     private mutating func deliver(ticket id: String, generation issuedIn: Int, _ delivery: Delivery) -> DeliveryOutcome {
         if block != nil { return .dropped(.blocked) }
         guard issuedIn == generation else { return .dropped(.staleGeneration) }
-        if let ticket = outstanding[id], ticket.generation != generation { return .dropped(.staleGeneration) }
-        let ticket = outstanding.removeValue(forKey: id)
+        // Every reply answers one outstanding read: never issued, cancelled and already answered
+        // tickets are all unmatched, and an unmatched reply changes nothing.
+        guard let ticket = outstanding[id] else { return .dropped(.unmatchedTicket) }
+        guard ticket.generation == generation else { return .dropped(.staleGeneration) }
+        if case .packet(let packet) = delivery, let mismatch = mismatch(packet, ticket.resource) {
+            // Not what this ticket asked for. The read stays open for its own reply.
+            return .dropped(mismatch)
+        }
+        outstanding.removeValue(forKey: id)
         switch delivery {
-        case .packet(let packet): return accept(packet, ticket: ticket)
+        case .packet(let packet): return accept(packet, resource: ticket.resource)
         case .refused(let refusal): return refuse(refusal)
         case .failure(let failure): return fail(failure)
         }
     }
 
-    private mutating func accept(_ packet: AnyMobilePacket, ticket: Ticket?) -> DeliveryOutcome {
+    /// Why `packet` cannot answer a read of `resource`, or nil when it can. A failure or refusal
+    /// carries no resource, so only packets are checked.
+    private func mismatch(_ packet: AnyMobilePacket, _ resource: ReadResource) -> DropReason? {
+        switch (packet, resource) {
+        case (.session, .session), (.approvals, .attention), (.runs, .runs), (.runs, .runsNextPage):
+            return nil
+        case (.runs(let packet), .run(let runId)):
+            // `mobile.run` answers with one item, and only for the run it was asked about.
+            let items = packet.data.items
+            return items.count <= 1 && items.allSatisfy({ $0.runId == runId }) ? nil : .resourceMismatch
+        case (.artifact(let packet), .artifact(let runId, let artifactId)):
+            return packet.data.runId == runId && packet.data.artifactId == artifactId ? nil : .artifactMismatch
+        default:
+            return .resourceMismatch
+        }
+    }
+
+    private mutating func accept(_ packet: AnyMobilePacket, resource: ReadResource) -> DeliveryOutcome {
         let context = packet.context
         guard context.workspaceId == enrollment.workspaceId, context.principalId == enrollment.principalId,
             context.enrollmentId == enrollment.enrollmentId
@@ -107,24 +131,32 @@ extension SessionState {
             needsRead.formUnion([.runs, .attention])
         }
         instanceId = context.instanceId
-        if let known = policyRevision, known != context.policyRevision {
+        let revision = context.policyRevision
+        if let known = policyRevision, known != revision, pendingPolicyRevision != revision {
+            // A verified reply shows a new policy: what the old one allowed may no longer be
+            // visible. Purge now, before the session is read again, and cancel reads issued under
+            // the old policy. This happens once per revision seen, not again on rediscovery.
+            purge(includingSession: false)
+            advanceGeneration()
+            pendingPolicyRevision = revision
+            needsRead.formUnion([.session, .runs, .attention])
+        }
+        if pendingPolicyRevision != nil {
+            // Until a session confirms the policy, nothing protected is held, under either revision.
             guard packet.kind == .session else {
                 needsRead.insert(.session)
                 return .dropped(.policyMismatch)
             }
-            // A new policy: what the old one allowed may no longer be visible.
-            purge(includingSession: false)
-            advanceGeneration()
-            needsRead.formUnion([.runs, .attention])
+            pendingPolicyRevision = nil
         }
-        policyRevision = context.policyRevision
+        policyRevision = revision
 
         switch packet {
         case .session(let packet):
             session = Held(value: packet.data, asOf: packet.asOf, receivedAt: now)
             needsRead.remove(.session)
         case .runs(let packet):
-            if let outcome = acceptRuns(packet, nextPage: ticket?.resource == .runsNextPage) { return outcome }
+            if let outcome = acceptRuns(packet, resource: resource) { return outcome }
         case .approvals(let packet):
             attention = Held(value: packet.data, asOf: packet.asOf, receivedAt: now)
             needsRead.remove(.attention)
@@ -140,7 +172,7 @@ extension SessionState {
         return .applied
     }
 
-    private mutating func acceptRuns(_ packet: MobilePacket<MobileRunsData>, nextPage: Bool) -> DeliveryOutcome? {
+    private mutating func acceptRuns(_ packet: MobilePacket<MobileRunsData>, resource: ReadResource) -> DeliveryOutcome? {
         var data = packet.data
         if data.restartRequired {
             // Never append across revisions: drop every held page and read page one again.
@@ -161,13 +193,30 @@ extension SessionState {
                 needsRead.remove(.run(run.runId))
             }
         }
-        if nextPage, var current = runs {
+        switch resource {
+        case .runsNextPage where runs != nil:
+            var current = runs!
             current.value.items += data.items.filter { run in !current.value.items.contains { $0.runId == run.runId } }
             current.value.nextCursor = data.nextCursor
             current.value.truncated = data.truncated
             runs = current
             needsRead.remove(.runsNextPage)
-        } else {
+        case .run(let runId):
+            // One run updates its row in the held list; it is never a list of its own.
+            needsRead.remove(.run(runId))
+            guard var current = runs else {
+                needsRead.insert(.runs)
+                return nil
+            }
+            for run in data.items {
+                if let index = current.value.items.firstIndex(where: { $0.runId == run.runId }) {
+                    current.value.items[index] = run
+                } else {
+                    current.value.items.append(run)
+                }
+            }
+            runs = current
+        default:
             runs = Held(value: data, asOf: packet.asOf, receivedAt: now)
             needsRead.remove(.runs)
         }
@@ -240,10 +289,7 @@ extension SessionState {
         }
         needsRead.formUnion(wanted)
         // A newer hint overtakes a read already in flight, even if its reply arrives last.
-        if outstanding.values.contains(where: { ticket in
-            guard let resource = ticket.resource else { return true }
-            return wanted.contains { resource.overlaps($0) }
-        }) {
+        if outstanding.values.contains(where: { ticket in wanted.contains { ticket.resource.overlaps($0) } }) {
             advanceGeneration()
         }
         return .reread(wanted)

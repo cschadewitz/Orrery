@@ -12,11 +12,24 @@ final class CachePolicyTests: XCTestCase {
         try MobileWire.parsePacket(Fixtures.packet(id)).get()
     }
 
+    /// Issues a read of the fixture's own resource, then delivers the fixture as its reply.
+    private func read(_ id: String, into state: inout SessionState) throws {
+        let resource: ReadResource =
+            switch id {
+            case "runs": .runs
+            case "approvals": .attention
+            case "artifact": .artifact(runId: ScenarioTests.waiting, artifactId: "synthetic-artifact-review")
+            default: .session
+            }
+        state.apply(.beginRead(ticket: id, resource: resource))
+        state.apply(.deliver(ticket: id, generation: state.generation, .packet(try packet(id))))
+    }
+
     private func loaded() throws -> SessionState {
         var state = SessionState(enrollment: ScenarioTests.enrollment)
         state.apply(.openArtifact(runId: ScenarioTests.waiting, artifactId: "synthetic-artifact-review"))
         for id in ["session", "runs", "approvals", "artifact"] {
-            state.apply(.deliver(ticket: id, generation: 1, .packet(try packet(id))))
+            try read(id, into: &state)
         }
         return state
     }
@@ -38,7 +51,7 @@ final class CachePolicyTests: XCTestCase {
             hintBufferLimit: 100, retryBackoffSeconds: [1, 2, 5])
         var small = SessionState(enrollment: ScenarioTests.enrollment, policy: policy)
         for id in ["session", "runs", "approvals"] {
-            small.apply(.deliver(ticket: id, generation: 1, .packet(try packet(id))))
+            try read(id, into: &small)
         }
         let snapshot = try XCTUnwrap(small.cacheSnapshot())
         XCTAssertLessThanOrEqual(try JSONEncoder().encode(snapshot).count, 2048)
