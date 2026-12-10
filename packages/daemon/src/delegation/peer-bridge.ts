@@ -7,8 +7,10 @@
  * - **Mirrors.** Every participant of the bridged group on one side gets a mirror on the other: a
  *   participant registered with `bridged: { workspaceId, remoteParticipantId }`, whose id is
  *   derived from that origin (so registering it again returns the same one, and a reconnect or a
- *   restarted parent finds it). A mirror carries the real participant's label, role and grant;
- *   when the real one closes, so does its mirror.
+ *   restarted parent finds it). A mirror carries the real participant's label, role and grant.
+ *   Each pass reads both ends' recorded mirrors (matched by the other end's workspace and the
+ *   origin participant), never a map kept in memory, so a restarted parent reconciles them too:
+ *   a mirror whose participant closed, went away or no longer has the same grant is closed.
  * - **Forwarding is delivery to a mirror.** A message sent to a mirror waits in the mirror's
  *   mailbox like any other. The bridge claims it there, sends it on the other side as the
  *   sender's mirror to the real recipient, and confirms the claim. Each end admits it under its
@@ -19,8 +21,9 @@
  *   parent) sends it again and is answered `replayed`: one message, never two. A claim that is
  *   never confirmed lapses and comes back by the service's own rules.
  * - **Refusals come back.** When the far end refuses a forward (the recipient closed, a limit,
- *   a grant), the sender gets a `status` message from the recipient's mirror saying so, and the
- *   original is settled; nothing is retried. A failure that is not a refusal releases the claim
+ *   a grant), the sender gets a `status` message from the recipient's mirror saying so. That
+ *   message is the refusal's durable record: the original is settled only once it is written,
+ *   and a write that fails leaves the claim to be tried again (a repeat write is a replay). A failure that is not a refusal releases the claim
  *   as possibly delivered and ends the pass, to be tried again at the next.
  * - **What does not cross.** Artifact references do not cross daemons in this release: they are
  *   dropped and the body says how many. `inReplyTo` and `threadId` are translated to the other
@@ -167,8 +170,6 @@ function dropNote(dropped: number): string {
 }
 
 export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
-  /** Mirrors, by side: the real participant's id on the other side → the mirror here. */
-  const mirrors = { home: new Map<string, PeerCaller>(), remote: new Map<string, PeerCaller>() };
   /** Message ids across the bridge, both ways: a copy's id → its original's, and back. */
   const counterpart = new Map<string, string>();
   let running: Promise<PeerBridgePass> | undefined;
@@ -176,26 +177,51 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
   const ends = { home: options.home, remote: options.remote } as const;
   type Side = keyof typeof ends;
   const other = (side: Side): Side => (side === "home" ? "remote" : "home");
+  /** Mirrors, by side, read from that side's own records each pass: real id on the other side → mirror. */
+  type MirrorMap = Map<string, PeerParticipant>;
+  const callerOf = (p: PeerParticipant): PeerCaller => ({
+    scopeId: p.scopeId,
+    participantId: p.participantId,
+    generation: p.generation,
+  });
+  /** The mirrors `side` holds of the other side's participants: by the verified workspace and origin. */
+  const recordedMirrors = (side: Side, all: readonly PeerParticipant[]): MirrorMap =>
+    new Map(
+      all
+        .filter((p) => p.bridged?.workspaceId === ends[other(side)].workspaceId)
+        .map((p) => [p.bridged!.remoteParticipantId, p]),
+    );
+  const sameGrant = (a: PeerParticipant, b: PeerParticipant) =>
+    a.can.length === b.can.length && a.can.every((c) => b.can.includes(c));
 
-  /** Mirror `from`'s real participants on `to`; close mirrors of ones that closed. */
-  const sync = async (from: Side, real: readonly PeerParticipant[]): Promise<{ mirrored: number; closed: number }> => {
+  /**
+   * Mirror `from`'s real participants on `to`, reconciling with the mirrors `to` already records
+   * (a restarted parent starts from them, not from memory): a mirror whose participant closed, or
+   * whose grant changed, is closed; a missing one is registered.
+   */
+  const sync = async (
+    from: Side,
+    real: readonly PeerParticipant[],
+    recorded: MirrorMap,
+  ): Promise<{ mirrored: number; closed: number }> => {
     const to = other(from);
     let mirrored = 0;
     let closed = 0;
-    for (const p of real) {
-      if (p.bridged) continue; // a mirror is never mirrored back
-      const known = mirrors[to].get(p.participantId);
-      if (p.state === "closed") {
-        if (known) {
-          await ends[to].closeMirror(known);
-          mirrors[to].delete(p.participantId);
-          closed++;
-        }
-        continue;
+    const live = new Map(real.filter((p) => !p.bridged).map((p) => [p.participantId, p]));
+    for (const [originId, mirror] of recorded) {
+      if (mirror.state === "closed") continue;
+      const origin = live.get(originId);
+      // Gone, closed or no longer granted the same: the mirror closes (it never reopens).
+      if (!origin || origin.state === "closed" || !sameGrant(origin, mirror)) {
+        await ends[to].closeMirror(callerOf(mirror));
+        recorded.set(originId, { ...mirror, state: "closed" });
+        closed++;
       }
-      if (known) continue;
+    }
+    for (const p of live.values()) {
+      if (p.state === "closed" || recorded.has(p.participantId)) continue;
       try {
-        mirrors[to].set(p.participantId, await ends[to].mirror(p, ends[from].workspaceId));
+        await ends[to].mirror(p, ends[from].workspaceId);
         mirrored++;
       } catch (error) {
         // A mirror closed earlier stays closed; anything else is retried at the next pass.
@@ -206,10 +232,18 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
   };
 
   /** Forward what waits in `side`'s mirrors to the other side's real participants. */
-  const forward = async (side: Side, real: Map<string, PeerParticipant>, tally: Tally): Promise<void> => {
+  const forward = async (
+    side: Side,
+    real: Map<string, PeerParticipant>,
+    held: MirrorMap,
+    farHeld: MirrorMap,
+    tally: Tally,
+  ): Promise<void> => {
     const far = other(side);
-    // `mirrors[side]`: real participant on `far` → its mirror on `side`.
-    for (const [recipientId, mirror] of mirrors[side]) {
+    // `held`: real participant on `far` → its mirror on `side`.
+    for (const [recipientId, record] of held) {
+      if (record.state === "closed") continue;
+      const mirror = callerOf(record);
       for (;;) {
         const batch = await ends[side].claim(mirror, {
           maxMessages: options.limits.maxBatchMessages,
@@ -220,7 +254,13 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
         try {
           for (const m of batch.messages) {
             // The sender's mirror on the far side: the far end checks its grant there.
-            const as = mirrors[far].get(m.sender.participantId);
+            const senderMirror = farHeld.get(m.sender.participantId);
+            if (senderMirror?.state === "closed") {
+              // Its sender closed (on this side) before this went: there is nobody to tell.
+              tally.refused++;
+              continue;
+            }
+            const as = senderMirror ? callerOf(senderMirror) : undefined;
             if (!as) {
               // Its sender is itself a mirror (never mirrored back) or not mirrored yet.
               if (!real.has(m.sender.participantId)) continue;
@@ -246,22 +286,25 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
               else tally.forwarded++;
             } catch (error) {
               if (!(error instanceof OrreryError && isPeerErrorCode(error.code))) throw error;
-              // Refused at the far end: the sender hears it from the recipient's mirror.
+              // Refused at the far end: the sender hears it from the recipient's mirror. That
+              // status message is the refusal's durable record, so the original is settled only
+              // once it is written; a write that fails leaves the claim to be tried again (its
+              // key makes a second write a replay).
+              await ends[side].send(mirror, {
+                to: [m.sender.participantId],
+                kind: "status",
+                body: `Message ${m.messageId} was not delivered across the delegation bridge: ${error.code}.`,
+                inReplyTo: m.messageId,
+                idempotencyKey: bridgedIdempotencyKey(`refused:${m.messageId}`),
+              });
               tally.refused++;
-              await ends[side]
-                .send(mirror, {
-                  to: [m.sender.participantId],
-                  kind: "status",
-                  body: `Message ${m.messageId} was not delivered across the delegation bridge: ${error.code}.`,
-                  inReplyTo: m.messageId,
-                  idempotencyKey: bridgedIdempotencyKey(`refused:${m.messageId}`),
-                })
-                .catch(() => undefined);
             }
           }
           await ends[side].confirm(mirror, claimId);
         } catch (error) {
           // Some of the batch may have gone: back as possibly delivered; the keys make it a replay.
+          // Never confirmed here: the journal says received only after every forward or refusal
+          // in the batch was written.
           await ends[side].release(mirror, claimId, true).catch(() => undefined);
           throw error;
         }
@@ -270,21 +313,25 @@ export function createPeerBridge(options: PeerBridgeOptions): PeerBridge {
   };
 
   const pass = async (): Promise<PeerBridgePass> => {
-    const [homeAll, remoteAll] = await Promise.all([options.home.participants(), options.remote.participants()]);
     const tally: Tally = { mirrored: 0, closed: 0, forwarded: 0, replayed: 0, refused: 0 };
     try {
+      const [homeAll, remoteAll] = await Promise.all([options.home.participants(), options.remote.participants()]);
+      const held = { home: recordedMirrors("home", homeAll), remote: recordedMirrors("remote", remoteAll) };
+      const realOf = (all: readonly PeerParticipant[]) =>
+        new Map(all.filter((p) => !p.bridged).map((p) => [p.participantId, p]));
       for (const [from, all] of [
         ["remote", remoteAll],
         ["home", homeAll],
       ] as const) {
-        const s = await sync(from, all);
+        const s = await sync(from, all, held[other(from)]);
         tally.mirrored += s.mirrored;
         tally.closed += s.closed;
       }
-      const realOf = (all: readonly PeerParticipant[]) =>
-        new Map(all.filter((p) => !p.bridged).map((p) => [p.participantId, p]));
-      await forward("home", realOf(homeAll), tally);
-      await forward("remote", realOf(remoteAll), tally);
+      // Read again: the mirrors registered just now are the ones forwarding goes through.
+      const [homeNow, remoteNow] = await Promise.all([options.home.participants(), options.remote.participants()]);
+      const now = { home: recordedMirrors("home", homeNow), remote: recordedMirrors("remote", remoteNow) };
+      await forward("home", realOf(homeNow), now.home, now.remote, tally);
+      await forward("remote", realOf(remoteNow), now.remote, now.home, tally);
       return tally;
     } catch (error) {
       return { ...tally, interrupted: error instanceof Error ? error.message : String(error) };

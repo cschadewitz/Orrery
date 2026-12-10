@@ -198,6 +198,59 @@ describe("the delegation bridge (#376)", () => {
     await expect(t.home.send(t.lead, workerHere.participantId, "late")).rejects.toBeInstanceOf(OrreryError);
   });
 
+  it("reconciles from recorded mirrors after a restart: a closed participant's mirror closes", async () => {
+    const t = await twoDaemons();
+    await t.bridge.pump();
+    await t.remote.service.close({
+      scopeId: t.worker.scopeId,
+      participantId: t.worker.participantId,
+      reason: "step-completed",
+    });
+    // A restarted parent: nothing in memory, only what each end recorded.
+    const restarted = createPeerBridge({ home: t.home.end(), remote: t.remote.end(), limits });
+    await expect(restarted.pump()).resolves.toMatchObject({ mirrored: 0, closed: 1 });
+    expect((await t.home.mirrorOf(t.worker.participantId))?.state).toBe("closed");
+    // Mirrors are matched by the other end's workspace: one from elsewhere is not this bridge's.
+    const stranger = createPeerBridge({
+      home: t.home.end(),
+      remote: { ...t.remote.end(), workspaceId: "ws-elsewhere" },
+      limits,
+    });
+    await expect(stranger.pump()).resolves.toMatchObject({ closed: 0 });
+  });
+
+  it("settles a refused forward only once the sender's status message is written", async () => {
+    const t = await twoDaemons();
+    await t.bridge.pump();
+    const workerHere = (await t.home.mirrorOf(t.worker.participantId))!;
+    const refusing: PeerBridgeEnd = {
+      ...t.remote.end(),
+      send: () => Promise.reject(new OrreryError("PEER_LIMIT", "too many", { limit: "sendsPerMinute" })),
+    };
+    const homeEnd = t.home.end();
+    let lose = true;
+    const lossy: PeerBridgeEnd = {
+      ...homeEnd,
+      send: (as, input) => {
+        if (lose) {
+          lose = false;
+          return Promise.reject(new Error("connection lost"));
+        }
+        return homeEnd.send(as, input);
+      },
+    };
+    const sent = await t.home.send(t.lead, workerHere.participantId, "hello");
+    const bridge = createPeerBridge({ home: lossy, remote: refusing, limits });
+    await expect(bridge.pump()).resolves.toMatchObject({ refused: 0, interrupted: "connection lost" });
+    const original = async () =>
+      (await t.home.service.message(t.home.scope.scopeId, sent.messageId))?.deliveries[workerHere.participantId];
+    expect((await original())?.state).toBe("pending");
+    await expect(bridge.pump()).resolves.toMatchObject({ refused: 1 });
+    expect((await original())?.state).toBe("received");
+    const notes = await t.home.inbox(t.lead);
+    expect(notes.map((n) => n.kind)).toEqual(["status"]);
+  });
+
   it("runs one pass at a time", async () => {
     const t = await twoDaemons();
     const a = t.bridge.pump();
