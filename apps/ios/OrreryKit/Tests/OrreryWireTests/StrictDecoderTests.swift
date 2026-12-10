@@ -124,7 +124,7 @@ final class StrictDecoderTests: XCTestCase {
         let expected = JSONValue.object([
             JSONMember(
                 "a",
-                .array([.number(1), .number(-2500), .string("é\n\""), .bool(true), .bool(false), .null, .object([])])),
+                .array([.number(1), .decimal("-2.5e3"), .string("é\n\""), .bool(true), .bool(false), .null, .object([])])),
             JSONMember("__proto__", .object([JSONMember("b", .array([]))])),
             JSONMember("", .number(0)),
             JSONMember("s", .string("😀/")),
@@ -178,11 +178,11 @@ final class StrictDecoderTests: XCTestCase {
     }
 
     func testBoundsAnAttentionPageAndItsEvidenceReferences() {
-        let item = Fixtures.packet("approvals")[member: "data"]![member: "items"]!
+        let item = Fixtures.packet("attention")[member: "data"]![member: "items"]!
         guard case .array(let items) = item else { return XCTFail("items") }
-        let page = Fixtures.packet("approvals").setting("data", "items", to: rows(MobileContract.maxPageSize + 1) { _ in items[0] })
+        let page = Fixtures.packet("attention").setting("data", "items", to: rows(MobileContract.maxPageSize + 1) { _ in items[0] })
         XCTAssertEqual(refusal(MobileWire.parsePacket(page))?.reason, .invalid)
-        let evidence = Fixtures.packet("approvals").setting(
+        let evidence = Fixtures.packet("attention").setting(
             "data", "items", "0", "evidence", "artifactIds",
             to: rows(MobileContract.maxPageSize + 1) { .string("synthetic-\($0)") })
         XCTAssertEqual(refusal(MobileWire.parsePacket(evidence))?.reason, .invalid)
@@ -206,13 +206,15 @@ final class StrictDecoderTests: XCTestCase {
             ("runs", ["data", "items", "0", "title"], long(501)),
             ("runs", ["data", "nextCursor"], long(2049)),
             ("runs", ["revision"], long(513)),
-            ("approvals", ["data", "items", "0", "summary"], long(501)),
+            ("attention", ["data", "items", "0", "summary"], long(501)),
             ("session", ["data", "capabilities"], rows(33) { .string("capability-\($0)") }),
             ("session", ["data", "capabilities"], .array([long(81)])),
             ("runs", ["context", "workspaceId"], .string("not-a-uuid")),
             ("runs", ["asOf"], .string("2026-10-04T10:00:00+01:00")),
             ("runs", ["asOf"], .string("2026-02-29T10:00:00Z")),
             ("runs", ["asOf"], .string("2026-10-04T10:00Z")),
+            ("runs", ["asOf"], .string("2026-10-04T10:00:00.1Z")),
+            ("runs", ["asOf"], .string("2026-10-04T10:00:00.123456Z")),
         ]
         for (name, path, replacement) in edits {
             let value = Fixtures.packet(name).setting(path[...], to: replacement)
@@ -221,10 +223,16 @@ final class StrictDecoderTests: XCTestCase {
         let fits = Fixtures.packet("runs")
             .setting("data", "items", "0", "runId", to: long(512))
             .setting("data", "items", "0", "title", to: long(500))
-            .setting("asOf", to: .string("2028-02-29T23:59:59.123456Z"))
+            .setting("asOf", to: .string("2028-02-29T23:59:59.123Z"))
         XCTAssertNil(refusal(MobileWire.parsePacket(fits)))
-        // Lengths count UTF-16 units, as JavaScript does: 256 astral characters are 512 units.
-        let astral = Fixtures.packet("runs").setting("data", "items", "0", "runId", to: .string(String(repeating: "😀", count: 257)))
-        XCTAssertEqual(refusal(MobileWire.parsePacket(astral))?.reason, .invalid)
+        // Lengths count Unicode code points: 512 astral characters fit an id, 513 do not, and a
+        // grapheme of several code points counts each one.
+        let astral = { (count: Int) in
+            Fixtures.packet("runs").setting("data", "items", "0", "runId", to: .string(String(repeating: "😀", count: count)))
+        }
+        XCTAssertNil(refusal(MobileWire.parsePacket(astral(512))))
+        XCTAssertEqual(refusal(MobileWire.parsePacket(astral(513)))?.reason, .invalid)
+        let graphemes = Fixtures.packet("runs").setting("data", "items", "0", "title", to: .string(String(repeating: "e\u{301}", count: 251)))
+        XCTAssertEqual(refusal(MobileWire.parsePacket(graphemes))?.reason, .invalid)
     }
 }

@@ -16,7 +16,7 @@ public enum MobileCompleteness: String, Sendable, Codable, CaseIterable {
 
 /// The packet kinds this build reads.
 public enum MobilePacketKind: String, Sendable, Codable, CaseIterable {
-    case session, runs, approvals, artifact
+    case session, runs, attention, artifact
 }
 
 public struct MobileVersion: Sendable, Hashable, Codable {
@@ -36,9 +36,9 @@ public struct MobileContext: Sendable, Hashable, Codable {
 
 // MARK: - session
 
+/// The only mode of schema major 1. The command phase brings its own value and capability.
 public enum MobileSessionMode: String, Sendable, Codable, CaseIterable {
     case readOnly = "read-only"
-    case commands
 }
 
 public enum MobileRunVisibility: String, Sendable, Codable, CaseIterable {
@@ -82,7 +82,7 @@ public struct MobileSessionLimits: Sendable, Hashable, Codable {
 
 public struct MobileSessionData: Sendable, Hashable, Codable {
     public var `protocol`: MobileVersion
-    /// `commands` is declared for the later command surface; a view-only build stays view only.
+    /// Always `read-only` in schema major 1.
     public var mode: MobileSessionMode
     public var visibility: MobileVisibility
     /// Open names. One this build does not know enables nothing.
@@ -152,7 +152,7 @@ public struct MobileRunsData: Sendable, Hashable, Codable {
     }
 }
 
-// MARK: - approvals
+// MARK: - attention
 
 /// The attention sources this build renders in full. Any other value renders generically.
 public enum MobileAttentionSource: String, Sendable, Codable, CaseIterable {
@@ -191,15 +191,22 @@ public struct MobileAttentionItem: Sendable, Hashable, Codable {
 }
 
 /// What is kept of an item whose `source` this build does not know: enough to place a row that
-/// says something is waiting on the desktop, and nothing whose meaning that source defines.
+/// says whether something is waiting on the desktop (or was answered, or expired), and nothing
+/// whose meaning that source defines. `lifetime` and `state` are common to every source.
 public struct MobileGenericAttentionItem: Sendable, Hashable, Codable {
     public var source: String
     public var runId: String
+    public var lifetime: MobileAttentionLifetime
+    public var state: MobileAttentionState
     public var openedAt: String
 
-    public init(source: String, runId: String, openedAt: String) {
+    public init(
+        source: String, runId: String, lifetime: MobileAttentionLifetime, state: MobileAttentionState, openedAt: String
+    ) {
         self.source = source
         self.runId = runId
+        self.lifetime = lifetime
+        self.state = state
         self.openedAt = openedAt
     }
 }
@@ -220,6 +227,20 @@ public enum MobileAttentionRow: Sendable, Hashable, Codable {
         switch self {
         case .known(let item): item.openedAt
         case .generic(let item): item.openedAt
+        }
+    }
+
+    public var lifetime: MobileAttentionLifetime {
+        switch self {
+        case .known(let item): item.lifetime
+        case .generic(let item): item.lifetime
+        }
+    }
+
+    public var state: MobileAttentionState {
+        switch self {
+        case .known(let item): item.state
+        case .generic(let item): item.state
         }
     }
 
@@ -305,14 +326,14 @@ public struct MobilePacket<Payload: Sendable & Hashable & Codable>: Sendable, Ha
 public enum AnyMobilePacket: Sendable, Hashable, Codable {
     case session(MobilePacket<MobileSessionData>)
     case runs(MobilePacket<MobileRunsData>)
-    case approvals(MobilePacket<MobileAttentionData>)
+    case attention(MobilePacket<MobileAttentionData>)
     case artifact(MobilePacket<MobileArtifactData>)
 
     public var kind: MobilePacketKind {
         switch self {
         case .session: .session
         case .runs: .runs
-        case .approvals: .approvals
+        case .attention: .attention
         case .artifact: .artifact
         }
     }
@@ -321,7 +342,7 @@ public enum AnyMobilePacket: Sendable, Hashable, Codable {
         switch self {
         case .session(let packet): packet.context
         case .runs(let packet): packet.context
-        case .approvals(let packet): packet.context
+        case .attention(let packet): packet.context
         case .artifact(let packet): packet.context
         }
     }
@@ -330,7 +351,7 @@ public enum AnyMobilePacket: Sendable, Hashable, Codable {
         switch self {
         case .session(let packet): packet.asOf
         case .runs(let packet): packet.asOf
-        case .approvals(let packet): packet.asOf
+        case .attention(let packet): packet.asOf
         case .artifact(let packet): packet.asOf
         }
     }
@@ -339,7 +360,7 @@ public enum AnyMobilePacket: Sendable, Hashable, Codable {
         switch self {
         case .session(let packet): packet.revision
         case .runs(let packet): packet.revision
-        case .approvals(let packet): packet.revision
+        case .attention(let packet): packet.revision
         case .artifact(let packet): packet.revision
         }
     }
@@ -349,7 +370,7 @@ public enum AnyMobilePacket: Sendable, Hashable, Codable {
         switch kind {
         case .session: self = .session(try MobilePacket(from: decoder))
         case .runs: self = .runs(try MobilePacket(from: decoder))
-        case .approvals: self = .approvals(try MobilePacket(from: decoder))
+        case .attention: self = .attention(try MobilePacket(from: decoder))
         case .artifact: self = .artifact(try MobilePacket(from: decoder))
         }
     }
@@ -358,7 +379,7 @@ public enum AnyMobilePacket: Sendable, Hashable, Codable {
         switch self {
         case .session(let packet): try packet.encode(to: encoder)
         case .runs(let packet): try packet.encode(to: encoder)
-        case .approvals(let packet): try packet.encode(to: encoder)
+        case .attention(let packet): try packet.encode(to: encoder)
         case .artifact(let packet): try packet.encode(to: encoder)
         }
     }
@@ -373,7 +394,8 @@ public enum MobileInvalidatedCollection: String, Sendable, Codable, CaseIterable
 }
 
 /// `mobile.invalidated`: reread `collection`, or one run of it. `seq` is that run's source event
-/// position, not a projection revision and not a cursor across runs.
+/// position, not a projection revision and not a cursor across runs, so it comes only with a
+/// `runId`. A `runId` narrows `runs` or `attention` only; `session` is reread whole.
 public struct MobileInvalidatedParams: Sendable, Hashable, Codable {
     public var collection: MobileInvalidatedCollection
     public var runId: String?

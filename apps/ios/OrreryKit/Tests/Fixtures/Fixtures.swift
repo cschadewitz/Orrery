@@ -3,7 +3,7 @@
 // JSONValue back to bytes so a test can feed a variant through the decoder.
 
 import Foundation
-import OrreryWire
+@testable import OrreryWire
 
 public enum Fixtures {
     /// packages/protocol/fixtures/mobile-v1/, found from this file's own location.
@@ -16,7 +16,9 @@ public enum Fixtures {
 
     public static func load(_ name: String) throws -> JSONValue {
         let data = try Data(contentsOf: directory.appendingPathComponent("\(name).json"))
-        switch MobileWire.decodeJSON(data) {
+        // The fixture files are read strictly, but deeper than a packet: cases.json holds the depth
+        // cases as values a few levels down.
+        switch StrictJSONReader.read([UInt8](data), maxDepth: 64) {
         case .success(let value): return value
         case .failure(let refusal): throw FixtureError.unreadable(name, refusal.reason.rawValue)
         }
@@ -64,6 +66,9 @@ public struct Case: Sendable {
         public let path: [String]
         public let value: JSONValue?
         public let remove: Bool
+        /// JSON source spliced verbatim into the serialized body at `path`, for number forms and
+        /// escapes a parsed value would lose.
+        public let raw: String?
     }
 
     public let id: String
@@ -71,6 +76,8 @@ public struct Case: Sendable {
     public let changes: [Change]
     public let accepts: Bool
     public let reason: MobileRejectReason?
+    /// Bytes put in front of the serialized body.
+    public let bytePrefix: [UInt8]
 
     init(_ value: JSONValue) {
         func text(_ key: String) -> String? {
@@ -83,11 +90,28 @@ public struct Case: Sendable {
         reason = text("reason").flatMap(MobileRejectReason.init(rawValue:))
         guard case .array(let raw)? = value[member: "changes"] else { fatalError("\(id): changes") }
         changes = raw.map(Change.init)
+        let hex = Array((text("bytePrefix") ?? "").utf8)
+        bytePrefix = stride(from: 0, to: hex.count, by: 2).map {
+            UInt8(String(decoding: hex[$0..<($0 + 2)], as: UTF8.self), radix: 16)!
+        }
     }
 
-    /// The base fixture with `changes` applied in order (fixtures/mobile-v1/README.md).
+    /// The base fixture with `changes` applied in order (fixtures/mobile-v1/README.md). A `raw`
+    /// change leaves a placeholder string that only ``bytes`` replaces.
     public func materialize() -> JSONValue {
         Fixtures.fixture(base)!.applying(changes)
+    }
+
+    /// The case as the bytes a consumer decodes: `raw` text spliced in verbatim, `bytePrefix` in front.
+    public var bytes: [UInt8] {
+        var text = materialize().jsonText
+        for (index, change) in changes.enumerated() {
+            guard let raw = change.raw else { continue }
+            let marker = JSONValue.quoted(Case.Change.rawMarker(index))
+            guard let range = text.range(of: marker) else { fatalError("\(id): raw marker") }
+            text.replaceSubrange(range, with: raw)
+        }
+        return bytePrefix + Array(text.utf8)
     }
 }
 
@@ -100,15 +124,20 @@ extension Case.Change {
         }
         value = change[member: "value"]
         remove = change[member: "remove"] == .bool(true)
+        if case .string(let text)? = change[member: "raw"] { raw = text } else { raw = nil }
     }
+
+    /// A string no fixture holds, standing in for a `raw` change until the case is serialized.
+    static func rawMarker(_ index: Int) -> String { "@@mobile-v1-raw-\(index)@@" }
 }
 
 extension JSONValue {
     /// This value with `changes` applied in order.
     public func applying(_ changes: [Case.Change]) -> JSONValue {
         var result = self
-        for change in changes {
-            result = result.setting(change.path[...], to: change.remove ? nil : change.value)
+        for (index, change) in changes.enumerated() {
+            let value = change.raw != nil ? .string(Case.Change.rawMarker(index)) : change.value
+            result = result.setting(change.path[...], to: change.remove ? nil : value)
         }
         return result
     }
@@ -204,6 +233,7 @@ extension JSONValue {
         case .number(let number):
             if number.rounded(.towardZero) == number, abs(number) < 1e18 { return String(Int64(number)) }
             return "\(number)"
+        case .decimal(let text): return text
         case .string(let text): return Self.quoted(text)
         case .array(let items): return "[" + items.map(\.jsonText).joined(separator: ",") + "]"
         case .object(let members):
@@ -213,7 +243,7 @@ extension JSONValue {
 
     public var bytes: [UInt8] { Array(jsonText.utf8) }
 
-    static func quoted(_ text: String) -> String {
+    public static func quoted(_ text: String) -> String {
         var out = "\""
         for scalar in text.unicodeScalars {
             switch scalar {

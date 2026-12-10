@@ -17,7 +17,7 @@ final class CachePolicyTests: XCTestCase {
         let resource: ReadResource =
             switch id {
             case "runs": .runs
-            case "approvals": .attention
+            case "attention": .attention
             case "artifact": .artifact(runId: ScenarioTests.waiting, artifactId: "synthetic-artifact-review")
             default: .session
             }
@@ -28,7 +28,7 @@ final class CachePolicyTests: XCTestCase {
     private func loaded() throws -> SessionState {
         var state = SessionState(enrollment: ScenarioTests.enrollment)
         state.apply(.openArtifact(runId: ScenarioTests.waiting, artifactId: "synthetic-artifact-review"))
-        for id in ["session", "runs", "approvals", "artifact"] {
+        for id in ["session", "runs", "attention", "artifact"] {
             try read(id, into: &state)
         }
         return state
@@ -50,7 +50,7 @@ final class CachePolicyTests: XCTestCase {
             maxRuns: 100, maxAttentionRows: 100, maxBytes: 2048, ttlSeconds: 900, staleAfterSeconds: 60,
             hintBufferLimit: 100, retryBackoffSeconds: [1, 2, 5])
         var small = SessionState(enrollment: ScenarioTests.enrollment, policy: policy)
-        for id in ["session", "runs", "approvals"] {
+        for id in ["session", "runs", "attention"] {
             try read(id, into: &small)
         }
         let snapshot = try XCTUnwrap(small.cacheSnapshot())

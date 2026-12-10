@@ -29,7 +29,9 @@ struct SchemaChecker {
             fail(path, aborts: true)
             return nil
         }
-        let length = text.utf16.count
+        // Unicode code points, as the contract counts every string limit: not UTF-16 units and
+        // not grapheme clusters (`String.count`).
+        let length = text.unicodeScalars.count
         var ok = true
         if length < min { fail(path, aborts: false); ok = false }
         if length > max { fail(path, aborts: false); ok = false }
@@ -68,7 +70,8 @@ struct SchemaChecker {
         formatted(value, path, Formats.isUTCDateTime)
     }
 
-    /// A nonnegative integer no larger than 2^53 - 1.
+    /// A nonnegative integer no larger than 2^53 - 1, written in the integer lexical form: a
+    /// ``JSONValue/decimal(_:)`` is refused here whatever its value.
     mutating func count(_ value: JSONValue?, _ path: [String]) -> Int? {
         guard case .number(let number)? = value, number.isFinite else {
             fail(path, aborts: true)
@@ -182,7 +185,8 @@ struct SchemaChecker {
     }
 }
 
-/// The string formats zod applies: `z.uuid()` and `z.iso.datetime()` (UTC, seconds required).
+/// The string formats zod applies: `z.uuid()`, and `z.iso.datetime()` narrowed to UTC with whole
+/// seconds or exactly three fraction digits (what `toISOString` writes).
 enum Formats {
     static func isUUID(_ text: String) -> Bool {
         let bytes = Array(text.utf8)
@@ -235,7 +239,7 @@ enum Formats {
             index += 1
             let digitsStart = index
             while index < b.count && isDigit(b[index]) { index += 1 }
-            if index == digitsStart { return false }
+            if index - digitsStart != 3 { return false }
         }
         return at(index, "Z") && index + 1 == b.count
     }

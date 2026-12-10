@@ -101,7 +101,7 @@ final class ScenarioTests: XCTestCase {
     static func resource(answeredBy value: JSONValue, in state: SessionState) -> ReadResource {
         switch value[member: "kind"] {
         case .string("runs")?: return .runs
-        case .string("approvals")?: return .attention
+        case .string("attention")?: return .attention
         case .string("artifact")?:
             if let open = state.openArtifact { return open }
             if case .string(let runId)? = value[member: "data"]?[member: "runId"],
