@@ -51,6 +51,7 @@ import {
 } from "./types.js";
 import { artifactFieldGet } from "./artifact-field.js";
 import { holdForUsage } from "./usage-hold.js";
+import { claimCheckpoint, inboxTurnPrompt, sendWithCheckpoint, type CheckpointClaim } from "../peers/checkpoint.js";
 
 export interface AgentTurnSpec {
   agent: AgentSelector;
@@ -423,6 +424,8 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         },
       };
     let prompt = basePrompt;
+    /** Inbox turns this visit has taken (#376), across its follow-ups. */
+    let inboxTurnsTaken = 0;
     for (let followUp = 0; followUp <= spec.completion.maxFollowUps; followUp++) {
       if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
       // Claude Code's file checkpoint for this turn (#1139): its message's id, recorded before
@@ -494,18 +497,22 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             required: d.required,
           })),
         };
-        const turn = await session
-          .prompt(prompt, {
+        // Peer messages waiting for this participant go with the prompt (#376), claimed first and
+        // confirmed once the agent took the turn. Never into a running turn.
+        const peerClaim = ctx.peers ? await claimCheckpoint(ctx.peers) : undefined;
+        const turn = await sendWithCheckpoint(peerClaim, session, () =>
+          session.prompt(peerClaim ? `${prompt}\n\n${peerClaim.block}` : prompt, {
             signal: ctx.signal,
             timeoutMs,
             turn: turnContext,
             ...(fileCheckpoint ? { fileCheckpoint: fileCheckpoint.id } : {}),
             ...(spec.output ? { outputSchema: spec.output.schema } : {}),
-          })
-          .catch(async (error: unknown) => {
-            if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.uncertain(revisionHandoff);
-            throw error;
-          });
+          }),
+        ).catch(async (error: unknown) => {
+          if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.uncertain(revisionHandoff);
+          throw error;
+        });
+        if (peerClaim) await recordPeerDelivery(ctx, session.id, peerClaim, "prompt");
         if (followUp === 0 && revisionHandoff) await ctx.revisionInput!.confirm(revisionHandoff);
         stopReason = turn.stopReason;
         finalAnswer = turn.finalAnswer;
@@ -540,6 +547,42 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         };
       }
       if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
+
+      // Messages that arrived while the turn ran get one more turn each, up to the node's bound
+      // (#376), before the deliverables are collected. Not for a typed result, whose session's
+      // every turn must answer in its shape, and not after a stop other than the turn's own end.
+      while (ctx.peers && !spec.output && stopReason === "end_turn" && inboxTurnsTaken < ctx.peers.inboxTurns) {
+        const claim = await claimCheckpoint(ctx.peers);
+        if (!claim) break;
+        inboxTurnsTaken++;
+        const inboxPrompt = inboxTurnPrompt(claim);
+        await ctx.emit({
+          type: "agent.turn.started",
+          payload: {
+            stepRunId: ctx.step.id,
+            sessionId: session.id,
+            promptHash: sha256(inboxPrompt),
+            promptPreview: "[peer messages]",
+            followUp,
+          },
+        });
+        const inboxTurn = await sendWithCheckpoint(claim, session, () =>
+          session.prompt(inboxPrompt, { signal: ctx.signal, timeoutMs }),
+        );
+        await recordPeerDelivery(ctx, session.id, claim, "inbox-turn");
+        await recorder.flush();
+        await ctx.emit({
+          type: "agent.turn.completed",
+          payload: {
+            stepRunId: ctx.step.id,
+            sessionId: session.id,
+            stopReason: inboxTurn.stopReason,
+            durationMs: inboxTurn.durationMs,
+          },
+        });
+        stopReason = inboxTurn.stopReason;
+        if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
+      }
 
       // Only a turn that ended normally hands in a typed result (#1137). Any other stop fails the
       // step before anything is collected or asked again, whatever answer came with it; a
@@ -966,4 +1009,24 @@ export function firstAttemptOf(
     want--;
   }
   return first;
+}
+
+/** `agent.peer.delivered` (#376): what was handed to the step's agent, by id and count only. */
+async function recordPeerDelivery(
+  ctx: StepContext,
+  sessionId: string,
+  claim: CheckpointClaim,
+  mode: "prompt" | "inbox-turn",
+): Promise<void> {
+  await ctx.emit({
+    type: "agent.peer.delivered",
+    payload: {
+      stepRunId: ctx.step.id,
+      sessionId,
+      participantId: claim.caller.participantId,
+      mode,
+      messageIds: claim.messages.map((m) => m.messageId).slice(0, 64),
+      redeliveries: claim.messages.filter((m) => m.redelivery).length,
+    },
+  });
 }

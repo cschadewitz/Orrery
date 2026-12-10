@@ -1,0 +1,172 @@
+/**
+ * Checkpoint delivery of peer messages (#376, ADR 0013 "Checkpoint delivery"; incubating flag
+ * `peer-collaboration`): how a participant receives at prompt boundaries, on every route, and the
+ * only way in `checkpoint` mode.
+ *
+ * - **Before a prompt.** `claimCheckpoint` claims the participant's waiting messages (bounded by
+ *   count and bytes) and frames them as one block under the fixed notice, each with its verified
+ *   sender, id and age. The caller appends the block to the prompt it is about to send.
+ * - **Confirmation order** (as revision delivery's): the claim is recorded first, then the prompt
+ *   is sent, then the claim is confirmed (`received`) once the agent accepted the turn: its first
+ *   update for the turn, or the turn's end. A prompt refused before it went out releases the claim
+ *   untouched; one whose outcome is unknown releases it as possibly delivered, so the message comes
+ *   back marked as a possible duplicate. A claim that is never settled lapses at its deadline.
+ * - **Never mid-turn.** Nothing here prompts a session; the caller sends only between turns, so a
+ *   message that arrives during a turn waits (`pending`, the participant `busy`).
+ * - **Inbox turns.** `inboxTurnPrompt` is the prompt of one extra turn that carries messages that
+ *   arrived during the step's last turn, up to the node's `inboxTurns`.
+ *
+ * Nothing here needs a workflow step: a session that is not one (a daemon-level coordinator's) can
+ * claim, frame and confirm the same way and keep its one active prompt.
+ */
+import { OrreryError, type PeerCaller, type PeerHandedMessage, type PeerLimits, type PeerService } from "@orrery/core";
+import { PEER_MESSAGE_NOTICE } from "@orrery/agents";
+
+/** A step's participant for checkpoint delivery, as the engine binds it (workstream A's seam fills it). */
+export interface StepPeerDelivery {
+  readonly service: PeerService;
+  /** The participant's current generation; undefined once the step let go of it. Read at every claim. */
+  readonly caller: () => PeerCaller | undefined;
+  /** Extra inbox turns the node allows per visit (`collaboration.inboxTurns`; 0 is off). */
+  readonly inboxTurns: number;
+  readonly limits: Pick<PeerLimits, "maxBatchMessages" | "maxBatchBytes">;
+  /** Milliseconds since the epoch, for a message's age. Default `Date.now`. */
+  readonly now?: () => number;
+}
+
+/** How a batch reached the session, for `agent.peer.delivered`. */
+export type CheckpointMode = "prompt" | "inbox-turn";
+
+/** One claimed batch, framed, with its settlement. */
+export interface CheckpointClaim {
+  readonly claimId: string;
+  readonly caller: PeerCaller;
+  readonly messages: readonly PeerHandedMessage[];
+  /** The framed block to append to the prompt. */
+  readonly block: string;
+  /** Pending deliveries left after this batch. */
+  readonly remaining: number;
+  /** `received`: the agent accepted the turn that carried it. Once; later calls are no-ops. */
+  confirm(): Promise<void>;
+  /** Back to `pending`, marked a possible duplicate when `mayHaveReached`. A no-op once settled. */
+  release(mayHaveReached: boolean): Promise<void>;
+  readonly settled: () => "confirmed" | "released" | undefined;
+}
+
+const MINUTE = 60_000;
+
+function age(createdAt: string, now: number): string {
+  const ms = Math.max(0, now - Date.parse(createdAt));
+  if (!Number.isFinite(ms) || ms < MINUTE) return "less than a minute ago";
+  const minutes = Math.floor(ms / MINUTE);
+  if (minutes < 60) return `${minutes} min ago`;
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min ago`;
+}
+
+/**
+ * The framed block: the fixed notice, then each message with its verified sender, id and age.
+ * The body is set apart so it cannot pass for Orrery's own text; a body that tries to close the
+ * frame only adds text inside it.
+ */
+export function peerCheckpointBlock(messages: readonly PeerHandedMessage[], now: number = Date.now()): string {
+  const lines = ["--- Messages from other agents (Orrery peer collaboration) ---", PEER_MESSAGE_NOTICE, ""];
+  for (const m of messages) {
+    const from = `${m.sender.label}${m.sender.role ? ` (${m.sender.role})` : ""}, id ${m.sender.participantId}`;
+    lines.push(
+      `Message ${m.messageId} from ${from}, ${m.kind}, sent ${age(m.createdAt, now)}` +
+        (m.inReplyTo ? `, in reply to ${m.inReplyTo}` : "") +
+        (m.redelivery ? " (possibly a repeat of a message you already saw)" : "") +
+        ":",
+    );
+    for (const line of m.body.split(/\r?\n/)) lines.push(`| ${line}`);
+    if (m.artifactRefs.length)
+      lines.push(`Artifacts referenced: ${m.artifactRefs.map((r) => r.artifactId).join(", ")}`);
+    if (m.droppedRefs > 0) lines.push(`(${m.droppedRefs} artifact reference(s) withheld: not visible to this step)`);
+    lines.push("");
+  }
+  lines.push("--- End of messages from other agents ---");
+  return lines.join("\n");
+}
+
+/** Claims the participant's waiting messages for a prompt; undefined when nothing waits or it has none. */
+export async function claimCheckpoint(delivery: StepPeerDelivery): Promise<CheckpointClaim | undefined> {
+  const caller = delivery.caller();
+  if (!caller) return undefined;
+  const batch = await delivery.service.claim(caller, {
+    via: "checkpoint",
+    maxMessages: delivery.limits.maxBatchMessages,
+    maxBytes: delivery.limits.maxBatchBytes,
+  });
+  if (!batch.claimId || batch.messages.length === 0) return undefined;
+  const claimId = batch.claimId;
+  let state: "confirmed" | "released" | undefined;
+  let settling: Promise<void> | undefined;
+  const settle = (next: "confirmed" | "released", run: () => Promise<void>): Promise<void> => {
+    if (settling) return settling;
+    settling = run().then(() => {
+      state = next;
+    });
+    return settling;
+  };
+  return {
+    claimId,
+    caller,
+    messages: batch.messages,
+    block: peerCheckpointBlock(batch.messages, (delivery.now ?? Date.now)()),
+    remaining: batch.remaining,
+    confirm: () => settle("confirmed", () => delivery.service.confirm(caller, claimId)),
+    release: (mayHaveReached) =>
+      settle("released", () => delivery.service.release(caller, claimId, { mayHaveReached })),
+    settled: () => state,
+  };
+}
+
+/**
+ * Whether a failed prompt may have reached the agent. Only a refusal Orrery made before sending
+ * (`promptSent: false`, a second prompt on a busy session, a cancel before the send) did not.
+ */
+export function promptMayHaveReached(error: unknown): boolean {
+  if (!(error instanceof OrreryError)) return true;
+  const details = error.details as { promptSent?: unknown } | undefined;
+  if (details?.promptSent === false) return false;
+  return error.code !== "RUN_STATE" && error.code !== "NOT_SUPPORTED";
+}
+
+/**
+ * Sends one prompt that carries `claim` (or none), in the confirmation order: confirmed at the
+ * session's first update for the turn or the turn's end; released on a failure, as possibly
+ * delivered unless Orrery refused the prompt before it went out.
+ */
+export async function sendWithCheckpoint<T>(
+  claim: CheckpointClaim | undefined,
+  session: { onUpdate(listener: () => void): () => void },
+  send: () => Promise<T>,
+): Promise<T> {
+  if (!claim) return send();
+  const confirmed = new Set<Promise<void>>();
+  const off = session.onUpdate(() => {
+    if (confirmed.size === 0) confirmed.add(claim.confirm().catch(() => undefined));
+  });
+  try {
+    const result = await send();
+    off();
+    await claim.confirm();
+    return result;
+  } catch (error) {
+    off();
+    await Promise.all(confirmed);
+    if (claim.settled() === undefined) await claim.release(promptMayHaveReached(error)).catch(() => undefined);
+    throw error;
+  }
+}
+
+/** The prompt of an inbox turn: the messages, and what the agent is asked to do with them. */
+export function inboxTurnPrompt(claim: CheckpointClaim): string {
+  return [
+    "While your last turn ran, other agents working on this request sent you the messages below.",
+    "Read them. If one bears on your task, act on it or answer it; if none does, say so briefly and stop.",
+    "Your deliverables from the last turn still stand unless you change them.",
+    "",
+    claim.block,
+  ].join("\n");
+}
