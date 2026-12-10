@@ -26,6 +26,12 @@
 #               its whole life: a second container on the same state volume is refused.
 #   first start with no /var/lib/orrery/orrery.config.yaml, one is written once from the
 #               ORRERY_DOCKER_* variables below. An existing (or mounted) one is never rewritten.
+#   store format  `orrery store format` (#1866), read-only, with the lock held. A store from an
+#               older image (CARRYOVER_REQUIRED) is carried forward once with `orrery store
+#               carry-forward`, which backs it up into <store>/format-backups/ first and refuses,
+#               changing nothing, when anything else is using it; ORRERY_DOCKER_CARRY_FORWARD=0
+#               refuses instead and leaves that step to you. A store written by a newer image is
+#               refused before anything is written, with the backup and the steps to restore it.
 #
 # First-start variables, read only when the config is created:
 #
@@ -39,6 +45,8 @@
 #                             install refuses the start, and the next start tries again.
 #   ORRERY_DOCKER_CLAUDE_API_KEY_FILE   with claude: a secret file (/run/secrets/NAME) the Claude
 #                             entry reads its ANTHROPIC_API_KEY from, through the `file` provider.
+#
+#   ORRERY_DOCKER_CARRY_FORWARD  `1` (default) or `0`; read on every start (#1866).
 #
 # The daemon is exec'd, so tini forwards `docker stop`'s SIGTERM to it directly and reaps every
 # agent child it leaves behind.
@@ -145,6 +153,57 @@ EOF
   echo "orrery-entrypoint: first start: wrote $CONFIG (workflows: $workflows; agents:${ready:- none})" >&2
 }
 
+# A store in a format this image cannot open as it is (#1866). `orrery store format` only reads;
+# anything it reports other than these two is left to the daemon, which says what is wrong.
+store_format() {
+  status=0
+  report=$(/usr/local/bin/orrery store format --config "$CONFIG" 2>&1) || status=$?
+  [ "$status" -ne 0 ] || return 0
+  store=$(printf '%s\n' "$report" | sed -n 's/^store  *//p' | head -n 1)
+  case "$report" in
+    *"does not convert it during ordinary startup"*)
+      if [ "${ORRERY_DOCKER_CARRY_FORWARD:-1}" = 0 ]; then
+        refuse "the store in $store was written by an older Orrery, and ORRERY_DOCKER_CARRY_FORWARD=0 leaves carrying it forward to you. With this container stopped, run once: docker compose run --rm --no-deps orrery orrery store carry-forward (it backs the store up into $store/format-backups/ first), then start it again. Or go back to the image that wrote it"
+      fi
+      echo "orrery-entrypoint: the store in $store was written by an older Orrery; carrying it forward once (a backup first; ORRERY_DOCKER_CARRY_FORWARD=0 opts out)" >&2
+      status=0
+      carried=$(/usr/local/bin/orrery store carry-forward --config "$CONFIG" 2>&1) || status=$?
+      if [ "$status" -ne 0 ]; then
+        # The CLI's error, without the usage text it prints after it.
+        refuse "carrying the store in $store forward failed, and it was left in its earlier format, unchanged: $(printf '%s\n' "$carried" | sed '/^orrery - orchestration/,$d')"
+      fi
+      echo "orrery-entrypoint: $carried" >&2
+      ;;
+    *"newer than this Orrery can open"*)
+      refuse_newer_store "$store" "$report"
+      ;;
+  esac
+}
+
+# A newer image wrote the store: nothing is written, and the way back is the backup that newer
+# image took before it converted the store (format-backups/, docs: docker/server/README.md). The
+# copy is the store as it was, plus the backup's own manifest, which is not part of a store: left
+# in place, a later carryover of the restored store would collide with it.
+refuse_newer_store() {
+  store=$1
+  why=$(printf '%s\n' "$2" | sed -n 's/^on startup *refused: //p' | head -n 1)
+  backup=$(printf '%s\n' "$why" | sed -n 's/.*restore the backup in \(.*\) to use this version.*/\1/p')
+  case "$backup" in
+    "$store"/format-backups/?*) ;;
+    *)
+      refuse "$why
+No backup of the store from before it was converted is recorded. Run the image tag of that version or later (docker/server/README.md, Updating and going back)"
+      ;;
+  esac
+  aside="$store.newer-$(date -u +%Y%m%dT%H%M%SZ)"
+  refuse "$why
+To use this image, restore that backup; work done since it was taken is not in it, and the newer store is kept beside it:
+  1. docker compose stop orrery
+  2. docker compose run --rm --no-deps --entrypoint sh orrery -c 'mv $store $aside && cp -a $aside/${backup#"$store"/} $store && rm $store/format-backup.json'
+  3. docker compose up -d
+Or keep the newer store and go back to the newer image (docker/server/README.md, Updating and going back)"
+}
+
 serve() {
   check_account
   check_state
@@ -160,6 +219,7 @@ serve() {
   if [ ! -e "$CONFIG" ]; then
     first_start_config
   fi
+  store_format
   exec /usr/local/bin/orrery serve --port "${ORRERY_DOCKER_PORT:-6722}" "$@"
 }
 

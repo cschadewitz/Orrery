@@ -1,0 +1,86 @@
+# Move the server image's floating tags with the update feed's server rings (#1866).
+#
+# Desktop feed (promote) dispatches this from main after it takes the server channel's `stable`
+# or `preview` ring to 100% for a version: `stable` moves `latest` and `X.Y` (the newest final on
+# that line), `preview` moves `preview`, each to the version's recorded image index (#1865), so
+# image users get the same controlled rollout as managed servers. A rollout below 100% or a halt
+# moves nothing; the `internal` ring has no floating tag. A tag never moves to an older version
+# (tools/docker/floating-tags.mjs refuses, and the run fails visibly). The immutable X.Y.Z and
+# X.Y.Z-rc.N tags are Release (server image)'s and never move.
+name: Release (image tags)
+run-name: Release (image tags) ${{ inputs.ring }} v${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      ring:
+        description: The server ring that reached 100%
+        required: true
+        type: choice
+        options: [stable, preview]
+      version:
+        description: The version that ring now offers (X.Y.Z, or X.Y.Z-rc.N for preview)
+        required: true
+        type: string
+      dry_run:
+        description: Say what would move, and move nothing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-image-tags
+  cancel-in-progress: false
+
+jobs:
+  move:
+    name: move the floating image tags (${{ inputs.ring }} v${{ inputs.version }})
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      # Only a published release's recorded and proven image: its receipt, not the notes alone.
+      - name: The version's recorded image
+        id: recorded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          release=$(gh api --paginate "repos/$REPO/releases" \
+            --jq ".[] | select(.name == \"v$VERSION\" and (.draft | not)) | [.id, .target_commitish] | @tsv")
+          [ "$(grep -c . <<<"$release" || true)" -eq 1 ] || { echo "::error::no single published release v$VERSION"; exit 1; }
+          read -r id sha <<<"$release"
+          index=$(bash tools/deploy/release-image.sh check "$id" "$VERSION" "$sha" | sed -n 's/^index=//p')
+          [ -n "$index" ] || { echo "::error::v$VERSION has no recorded server image; no tag moves"; exit 1; }
+          echo "index=$index" >> "$GITHUB_OUTPUT"
+
+      - name: Move the tags
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          RING: ${{ inputs.ring }}
+          VERSION: ${{ inputs.version }}
+          INDEX: ${{ steps.recorded.outputs.index }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=(move --image ghcr.io/cschadewitz/orrery-server --ring "$RING" --version "$VERSION" --digest "$INDEX")
+          [ "$DRY_RUN" != true ] || args+=(--dry-run)
+          node tools/docker/floating-tags.mjs "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

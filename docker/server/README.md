@@ -205,7 +205,71 @@ Restore into a new, empty volume (`… -v orrery-state-restored:/var/lib/orrery 
 identity. Never serve it while the original is still running (`docs/daemon-connection.md`,
 "Backup, independent clone and repair"). While the daemon runs,
 `docker exec orrery orrery store sqlite backup FILE` takes a consistent copy of the SQLite
-metadata alone. Carrying a store across image versions is #1866.
+metadata alone. Carrying a store across image versions: [below](#updating-and-going-back-1866).
+
+## Updating and going back (#1866)
+
+**Tags** (ghcr.io/cschadewitz/orrery-server, #1865):
+
+| Tag | Moves? | Points at |
+| --- | --- | --- |
+| `X.Y.Z`, `X.Y.Z-rc.N` | Never | That release's signed, recorded image index. |
+| `X.Y` | Forward only | The newest final on that line that the server `stable` ring offers to everyone. |
+| `latest` | Forward only | The same, across lines. |
+| `preview` | Forward only | The newest version (final or rc) the server `preview` ring offers to everyone. |
+
+The floating tags follow the update feed's server rings, the rollout managed servers get. When
+Desktop feed (promote) (`feed-promote.yml`) takes the server channel's `stable` or `preview` ring
+to 100%, it dispatches Release (image tags) (`release-image-tags.yml`), which moves the ring's
+tags to the version's recorded index (`tools/docker/floating-tags.mjs`). A rollout below 100%, a
+halt, or the `internal` ring moves nothing; pin `X.Y.Z` to follow `internal`. A move to an older
+version, or to other bytes for the same version, is refused and the run fails. Tooling that
+follows a tag should follow `X.Y.Z` (exact) or `X.Y` (patches only).
+
+**No self-update.** The container never updates itself; the managed-server updater (systemd timer,
+SSH) does not apply. To update, pull and recreate:
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+The labels `io.github.cschadewitz.orrery.protocol` (`major.minor`) and
+`io.github.cschadewitz.orrery.store-epoch` come from the bundle's signed manifest
+(`release-compatibility.json`), so tooling can read them from the registry before pulling. The same
+store epoch opens the same state volume in place.
+
+**Carryover.** On each start, before the daemon, the entrypoint runs `orrery store format`
+(read-only). If the store was written in the previous format (`CARRYOVER_REQUIRED`), it runs
+`orrery store carry-forward` once and logs where the backup went
+(`/var/lib/orrery/.orrery/format-backups/<time>-from-<format>/`). The command refuses, changing
+nothing, if anything else is using the store; the container is its only writer. With
+`ORRERY_DOCKER_CARRY_FORWARD=0` the start is refused instead and prints the command to run.
+
+**Going back.** An older image cannot open a store a newer one converted. It refuses before
+writing anything, names the backup, and prints the restore commands:
+
+```sh
+docker compose stop orrery
+docker compose run --rm --no-deps --entrypoint sh orrery -c \
+  'mv /var/lib/orrery/.orrery /var/lib/orrery/.orrery.newer-TIME &&
+   cp -a /var/lib/orrery/.orrery.newer-TIME/format-backups/BACKUP /var/lib/orrery/.orrery &&
+   rm /var/lib/orrery/.orrery/format-backup.json'
+docker compose up -d
+```
+
+Work done after the backup is not in it. The newer store stays beside it, so moving forward again
+means putting that one back and running the newer image. The backup covers the store only;
+`auth/`, the config and `orrery-home` stay as they are. Images from before #1866 print only the
+daemon's own refusal, which names the backup.
+
+CI (`docker-image.yml`) runs the previous minor's published image, then the new one, on the same
+volumes (`smoke.mjs --upgrade-from`). It checks that the credential, runs and an agent sign-in are
+kept, that the carryover runs once, and that the older image then refuses the store unchanged.
+Until an earlier minor has a published image, the step says so and passes. The `storeFormat` smoke
+check runs the carryover, the opt-out, the refusal and the printed restore inside one image.
+
+**Not yet:** `hello` reporting `deployment: { kind: "container", image, digest }`, so the app shows
+"update by pulling a newer image" instead of the SSH updater. That needs a protocol minor.
 
 ## Compose: hardened defaults and sidecars (#1862, #1863)
 
