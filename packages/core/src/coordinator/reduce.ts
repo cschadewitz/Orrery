@@ -1,5 +1,5 @@
 /**
- * Folding a coordinator thread's journal into the thread (incubating flag `coordinator`; ADR 0013).
+ * Folding a coordinator thread's journal into the thread (incubating flag `coordinator`; ADR 0014).
  *
  * Pure: `applyCoordinatorEvent` never changes the state it is given, so a reader may keep a state,
  * fold further events onto it later, and get exactly what a replay of the whole journal gives. An
@@ -8,15 +8,20 @@
  *
  * The rules a journal keeps: it starts with `thread.opened` by the person who owns it; only the
  * owner writes the person's messages; the agent writes its messages and tool calls inside the one
- * running turn; the daemon starts, ends and interrupts turns and answers calls; a call is answered
- * once, unless its answer was `waiting`; an action goes proposed, decided, executed (approved only);
- * and nothing follows `thread.closed`, which withdraws the actions still waiting.
+ * running turn, as the session that turn was started for; the daemon starts, ends and interrupts
+ * turns and answers calls; a call is answered once, unless its answer was `waiting`, and a call
+ * with an action is answered for good only once the action is settled (`denied` after a denial,
+ * expiry or withdrawal; `ok` or `error` after its execution); an action goes proposed, decided,
+ * executed (approved only); and nothing follows `thread.closed`, which withdraws the actions still
+ * waiting and is refused while an approved action has neither run nor lapsed, so its outcome can
+ * always be journaled.
  *
  * An action is the exact call that asked for it: its tool and its argument digest match the
  * recorded call. Its two deadlines are checked against event time, so no expiry event has to win a
  * race: an approval at or after `expiresAt` is refused, and so is an execution started at or after
  * the approval's `executeBy`. The daemon may expire a proposed action only from `expiresAt`, and an
- * approved one it never executed only from `executeBy`.
+ * approved one it never executed only from `executeBy`. Every time in the journal is an ISO 8601
+ * instant with an offset (the schema refuses anything else), so these comparisons are exact.
  *
  * A purged journal (coordinator/purge.ts) replays to the closed thread with its content gone.
  */
@@ -134,6 +139,13 @@ function apply(state: Draft, event: CoordinatorEvent): void {
   const inRunningTurn = (turnId: string) => {
     if (thread.runningTurn !== turnId) refuse(`turn ${turnId} is not the running turn`, { turnId });
   };
+  /** The agent writing into `turnId` is the session that turn was started for. */
+  const asTurnSession = (turnId: string) => {
+    inRunningTurn(turnId);
+    const sessionId = thread.turns[turnId]!.sessionId;
+    if (origin.kind !== "agent" || origin.sessionId !== sessionId)
+      refuse(`turn ${turnId} belongs to session ${sessionId}`, { turnId });
+  };
   const endTurn = (turnId: string, status: CoordinatorTurn["status"], code: string | undefined) => {
     inRunningTurn(turnId);
     thread.turns[turnId] = {
@@ -159,21 +171,28 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       ownerOrDaemon();
       thread.title = event.payload.title;
       break;
-    case "thread.closed":
+    case "thread.closed": {
       ownerOrDaemon();
       if (thread.runningTurn !== undefined) refuse(`turn ${thread.runningTurn} is still running; end it first`);
+      // An approved call may be running now: its outcome must still be recordable after this.
+      const pending = Object.values(thread.actions).find((a) => a.status === "approved");
+      if (pending)
+        refuse(`action ${pending.id} is approved and has neither run nor lapsed; record that first`, {
+          actionId: pending.id,
+        });
       thread.status = "closed";
       thread.closedAt = at;
       for (const [id, waiting] of Object.entries(thread.actions))
         if (waiting.status === "proposed") thread.actions[id] = { ...waiting, status: "withdrawn", decidedAt: at };
       break;
+    }
     case "message.user":
       owner();
       thread.messages.push({ seq: event.seq, at, role: "user", text: event.payload.text });
       break;
     case "message.agent":
       by("agent");
-      inRunningTurn(event.payload.turnId);
+      asTurnSession(event.payload.turnId);
       thread.messages.push({
         seq: event.seq,
         at,
@@ -184,10 +203,10 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       break;
     case "turn.started": {
       by("daemon");
-      const { turnId, cause } = event.payload;
+      const { turnId, cause, sessionId } = event.payload;
       if (thread.runningTurn !== undefined) refuse(`turn ${thread.runningTurn} is still running`);
       if (thread.turns[turnId]) refuse(`turn ${turnId} already ran`, { turnId });
-      thread.turns[turnId] = { id: turnId, cause, status: "running", startedAt: at };
+      thread.turns[turnId] = { id: turnId, cause, sessionId, status: "running", startedAt: at };
       thread.runningTurn = turnId;
       break;
     }
@@ -202,7 +221,7 @@ function apply(state: Draft, event: CoordinatorEvent): void {
     case "tool.called": {
       by("agent");
       const { turnId, callId, tool, argsDigest, refs } = event.payload;
-      inRunningTurn(turnId);
+      asTurnSession(turnId);
       if (thread.toolCalls[callId]) refuse(`call ${callId} was already made`, { callId });
       thread.toolCalls[callId] = { id: callId, turnId, tool, argsDigest, refs, calledAt: at };
       break;
@@ -212,6 +231,23 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       const { callId, outcome, resultDigest, refs, code } = event.payload;
       const call = thread.toolCalls[callId] ?? refuse(`no call ${callId}`, { callId });
       if (call.result && call.result.outcome !== "waiting") refuse(`call ${callId} was already answered`, { callId });
+      const gated = Object.values(thread.actions).find((a) => a.callId === callId);
+      if (gated) {
+        // A gated call's answer follows its action: waiting while it is open, then what it came to.
+        const allowed: Record<CoordinatorAction["status"], readonly string[]> = {
+          proposed: ["waiting"],
+          approved: ["waiting"],
+          denied: ["denied"],
+          expired: ["denied"],
+          withdrawn: ["denied"],
+          executed: ["ok", "error"],
+        };
+        if (!allowed[gated.status].includes(outcome))
+          refuse(`call ${callId}'s action is ${gated.status}; its answer cannot be ${outcome}`, {
+            callId,
+            actionId: gated.id,
+          });
+      }
       thread.toolCalls[callId] = {
         ...call,
         result: {

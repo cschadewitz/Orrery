@@ -1,9 +1,11 @@
 /**
- * Purging a closed coordinator thread (incubating flag `coordinator`; ADR 0013): every event of
+ * Purging a closed coordinator thread (incubating flag `coordinator`; ADR 0014): every event of
  * its journal becomes a content-free `thread.redacted` event at the same `seq`, `id` and `at`, so
  * the journal stays gap-free and still replays, to the closed thread with nothing in it
  * (`purgedCoordinatorThread`). Only the opening keeps the thread's id and owner, so a purged id is
- * never opened again. The store rewrites the journal with this (packages/store/src/coordinator-store.ts).
+ * never opened again. Every other event keeps its id, sequence number, time and the type it was, and
+ * its writer becomes the daemon that purged it: no person's principal or agent session is left. The
+ * shape and timing of the conversation (how many events of each type, and when) do remain. The store rewrites the journal with this (packages/store/src/coordinator-store.ts).
  */
 import { OrreryError } from "../errors.js";
 import type { CoordinatorEvent } from "../model/coordinator.js";
@@ -36,12 +38,12 @@ export function purgeCoordinatorEvents(
         payload: { was: "thread.opened", threadId: event.payload.threadId, owner: event.payload.owner, purgedAt },
       };
     if (event.type === "thread.redacted") return event;
-    // An agent's own id is not content, but nothing replays it: keep only the kind of writer.
+    // Who wrote it is not needed to replay it, and may name someone other than the owner.
     return {
       id,
       seq,
       at,
-      origin: origin.kind === "agent" ? { kind: "agent" } : origin,
+      origin: { kind: "daemon" },
       type: "thread.redacted",
       payload: { was: event.type, purgedAt },
     };

@@ -1,5 +1,5 @@
-// The coordinator thread journal on disk (incubating flag `coordinator`, ADR 0013).
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+// The coordinator thread journal on disk (incubating flag `coordinator`, ADR 0014).
+import { appendFile, copyFile, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -37,7 +37,7 @@ const said = (text: string): CoordinatorEventInput => ({
 const started = (turnId: string): CoordinatorEventInput => ({
   type: "turn.started",
   origin: { kind: "daemon" },
-  payload: { turnId, cause: "message" },
+  payload: { turnId, cause: "message", sessionId: "ses_1" },
 });
 const finished = (turnId: string): CoordinatorEventInput => ({
   type: "turn.finished",
@@ -56,7 +56,7 @@ async function converse(journal: CoordinatorJournal, threadId = THREAD): Promise
   await journal.append(threadId, started("turn_1"));
   await journal.append(threadId, {
     type: "tool.called",
-    origin: { kind: "agent" },
+    origin: { kind: "agent", sessionId: "ses_1" },
     payload: { turnId: "turn_1", callId: "call_1", tool: "list_runs", argsDigest: DIGEST },
   });
   await journal.append(threadId, {
@@ -66,7 +66,7 @@ async function converse(journal: CoordinatorJournal, threadId = THREAD): Promise
   });
   await journal.append(threadId, {
     type: "message.agent",
-    origin: { kind: "agent" },
+    origin: { kind: "agent", sessionId: "ses_1" },
     payload: { turnId: "turn_1", text: "run_7 failed at the build step." },
   });
   await journal.append(threadId, finished("turn_1"));
@@ -211,6 +211,50 @@ describe("the coordinator journal's files", () => {
     const events = await a.read(THREAD);
     expect(events.map((e) => e.seq)).toEqual(Array.from({ length: 11 }, (_, i) => i));
     expect((await b.state(THREAD)).thread?.messages).toHaveLength(10);
+  });
+});
+
+describe("reading the coordinator journal's files", () => {
+  const file = (threadId = THREAD) => join(dir, COORDINATOR_JOURNAL_DIR, `${threadId}.jsonl`);
+
+  it("never creates the directory on a read, a list or a refused purge", async () => {
+    const journal = new JsonlCoordinatorJournal(dir, { features: ON });
+    expect(await journal.read(THREAD)).toEqual([]);
+    expect((await journal.state(THREAD)).thread).toBeUndefined();
+    expect(await journal.list()).toEqual([]);
+    expect(await code(journal.purge(THREAD))).toBe("COORDINATOR_INVALID");
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it("does not show an uncommitted final line, which the next append replaces", async () => {
+    const journal = new JsonlCoordinatorJournal(dir, { features: ON });
+    await journal.append(THREAD, opened());
+    // A complete event whose append never returned: no newline after it.
+    const torn = { ...(await journal.read(THREAD))[0]!, seq: 1, type: "thread.closed", payload: {} };
+    await appendFile(file(), JSON.stringify(torn));
+    const state = await journal.state(THREAD);
+    expect(state.nextSeq).toBe(1);
+    expect(state.thread?.status).toBe("open");
+    const event = await journal.append(THREAD, said("still open"));
+    expect(event.seq).toBe(1);
+    expect((await journal.read(THREAD)).map((e) => e.type)).toEqual(["thread.opened", "message.user"]);
+  });
+
+  it("refuses a journal that opens another thread, so a copied file lends no owner", async () => {
+    const journal = new JsonlCoordinatorJournal(dir, { features: ON });
+    await journal.append(THREAD, opened());
+    await journal.append(THREAD, closed);
+    await copyFile(file(THREAD), file(OTHER));
+    expect(await code(journal.state(OTHER))).toBe("COORDINATOR_INVALID");
+    expect(await code(journal.append(OTHER, said("hi")))).toBe("COORDINATOR_INVALID");
+    expect(await code(journal.purge(OTHER))).toBe("COORDINATOR_INVALID");
+  });
+
+  it("refuses a line that is not an event as COORDINATOR_INVALID", async () => {
+    const journal = new JsonlCoordinatorJournal(dir, { features: ON });
+    await journal.append(THREAD, opened());
+    await writeFile(file(), `${JSON.stringify({ seq: 1, bogus: true })}\n`, { flag: "a" });
+    expect(await code(journal.state(THREAD))).toBe("COORDINATOR_INVALID");
   });
 });
 
