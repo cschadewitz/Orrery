@@ -13,6 +13,7 @@ export { CHILD_BUNDLE_DIR_ENV, childBundle, type ChildBundleOptions } from "./ch
 
 export { ScriptedAgent, type ScriptedAgentOptions } from "./scripted-agent/agent.js";
 export { FakePeerService, type FakePeerServiceOptions } from "./peers/fake-peer-service.js";
+export { PEER_INJECTION_FIXTURES, type PeerInjectionFixture } from "./peers/injection-fixtures.js";
 export {
   parsePlaybook,
   PlaybookSchema,

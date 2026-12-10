@@ -63,6 +63,16 @@ function age(createdAt: string, now: number): string {
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min ago`;
 }
 
+/** Every line break a reader may take as one, and control characters other than tab. */
+const LINE_BREAKS = /\r\n|\r|\n|\u2028|\u2029|\u0085/;
+// eslint-disable-next-line no-control-regex -- the point is to find them
+const CONTROLS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+
+/** A body as framed lines: split at every line break, control characters made visible. */
+export function frameLines(body: string): string[] {
+  return body.split(LINE_BREAKS).map((line) => line.replace(CONTROLS, "\uFFFD"));
+}
+
 /**
  * The framed block: the fixed notice, then each message with its verified sender, id and age.
  * The body is set apart so it cannot pass for Orrery's own text; a body that tries to close the
@@ -78,7 +88,7 @@ export function peerCheckpointBlock(messages: readonly PeerHandedMessage[], now:
         (m.redelivery ? " (possibly a repeat of a message you already saw)" : "") +
         ":",
     );
-    for (const line of m.body.split(/\r?\n/)) lines.push(`| ${line}`);
+    for (const line of frameLines(m.body)) lines.push(`| ${line}`);
     if (m.artifactRefs.length)
       lines.push(`Artifacts referenced: ${m.artifactRefs.map((r) => r.artifactId).join(", ")}`);
     if (m.droppedRefs > 0) lines.push(`(${m.droppedRefs} artifact reference(s) withheld: not visible to this step)`);
