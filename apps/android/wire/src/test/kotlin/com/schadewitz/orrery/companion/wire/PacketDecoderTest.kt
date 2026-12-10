@@ -77,6 +77,19 @@ class PacketDecoderTest {
     }
 
     @Test
+    fun `an exponent past BigDecimal's scale range is a typed refusal, not a crash`() {
+        // Valid JSON grammar, finite as a double and short enough for the length cap, but
+        // BigDecimal throws on the scale.
+        for (token in listOf("1e-9999999999", "9e-2147483649", "0e9999999999")) {
+            assertEquals(WireRejection.OUT_OF_RANGE, reason("runs", "/data/items/0/observedSeq", JsonValue.Num(token)), token)
+        }
+        // The same overflow upward is not finite as a double, and is refused before BigDecimal.
+        for (token in listOf("1e9999999999", "1E+2147483648")) {
+            assertEquals(WireRejection.NONFINITE_NUMBER, reason("runs", "/data/items/0/observedSeq", JsonValue.Num(token)), token)
+        }
+    }
+
+    @Test
     fun `a huge-precision integer is refused in bounded time`() {
         // 1.000…0 with 200,000 zeros: small in value, huge in precision. Normalizing it digit by
         // digit took about 30 s on a desktop JVM; the decoder must answer without building it.

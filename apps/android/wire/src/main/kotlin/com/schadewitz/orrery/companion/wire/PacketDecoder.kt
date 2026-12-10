@@ -248,7 +248,13 @@ public object PacketDecoder {
         val token = (value as? JsonValue.Num ?: reject(WireRejection.WRONG_TYPE, path)).token
         // No integer this contract carries needs more characters than this to be written.
         if (token.length > MAX_INTEGER_TOKEN) reject(WireRejection.OUT_OF_RANGE, path)
-        val number = BigDecimal(token)
+        // Grammar-valid tokens such as 1e9999999999 overflow BigDecimal's int scale and throw.
+        val number =
+            try {
+                BigDecimal(token)
+            } catch (_: NumberFormatException) {
+                reject(WireRejection.OUT_OF_RANGE, path)
+            }
         if (number.signum() < 0 || number > MAX_SAFE) reject(WireRejection.OUT_OF_RANGE, path)
         if (number.signum() == 0) return 0L
         // Between 0 and 1 exclusive: a fraction. Checked by magnitude, without rescaling.
