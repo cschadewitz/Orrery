@@ -9,5 +9,6 @@
   serves them from the thread journal with no agent behind it: threads open, read back and close,
   and a message is recorded, but no turn starts yet.
   `coordinator.threads.get` answers a bounded page (item and byte limits across messages, turns,
-  tool calls and actions) with a continuation cursor, and `coordinator.cancelTurn` cancels only
-  the turn it names.
+  tool calls and actions) with a continuation cursor, `coordinator.threads.list` pages by cursor,
+  `coordinator.cancelTurn` cancels only the turn it names, and `coordinator.stop` stops only the
+  caller's own sessions, turns and mandates.

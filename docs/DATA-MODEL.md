@@ -79,7 +79,7 @@ Incubating behind the `project-memory` flag (#1387); see [PROJECT-MEMORY.md](PRO
 
 ## Coordinator thread and journal (`model/coordinator.ts`)
 
-Incubating behind the `coordinator` flag; the design is [ADR 0013](adr/0013-coordinator-agent.md).
+Incubating behind the `coordinator` flag; the design is [ADR 0014](adr/0014-coordinator-agent.md).
 A thread (`thr_…`) is one conversation between a person and the daemon's coordinator agent,
 owned by the principal who opened it. Its journal (`cev_…`, gap-free `seq` from 0) is the source
 of truth: `thread.opened/renamed/closed`, `message.user/agent`, `turn.started/finished/interrupted`,
@@ -90,10 +90,17 @@ An action names the exact call it gates: the same tool and `argsDigest` as the r
 `tool.called`. Both deadlines are checked against event time: an approval at or after the
 proposal's `expiresAt` is refused, the approval sets an execution deadline `executeBy`, and an
 `action.executed` whose `startedAt` is at or after it is refused; the daemon may expire a proposed
-action from `expiresAt` and lapse an unexecuted approval from `executeBy`, never earlier.
-Stored as `coordinator/<threadId>.jsonl` through `JsonlLogDir`
-(`packages/store/src/coordinator-store.ts`). A purge rewrites a closed thread's events to
-`thread.redacted` at the same `seq`, keeping only its id and owner.
+action from `expiresAt` and lapse an unexecuted approval from `executeBy`, never earlier. Every
+time is an ISO 8601 instant with an offset. A gated call's final `tool.result` follows its action
+(`denied` after a denial, expiry or withdrawal; `ok` or `error` after its execution), and a thread
+does not close while an approved action has neither run nor lapsed. `turn.started` names the agent
+session it was started for, and only that session writes the turn's messages and calls. Stored as
+`coordinator/<threadId>.jsonl` through `JsonlLogDir` (`packages/store/src/coordinator-store.ts`);
+reads see only newline-terminated events, refuse a journal that opens another thread, and never
+create the directory. A purge rewrites a closed thread's events to `thread.redacted` at the same
+`seq`: the opening keeps the thread's id and owner, and every other event keeps only its id, `seq`,
+time and former type, written by the daemon. No content, principal or session is left; the number,
+types and times of the events are.
 
 The coordinator's host session (#1881) keeps one empty working directory per thread under
 `private-execution/coordinator-scratch/<threadId>`; nothing is written there by Orrery and no

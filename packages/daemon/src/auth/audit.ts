@@ -72,6 +72,10 @@ const TARGET_KEYS = [
   "agentId",
   "subscriptionId",
   "action",
+  // Coordinator thread, turn and tool-call ids: opaque ids, never text (#1880).
+  "threadId",
+  "turnId",
+  "callId",
 ] as const;
 
 export function targetOf(

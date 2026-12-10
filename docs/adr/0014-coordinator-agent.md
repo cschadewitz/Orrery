@@ -1,6 +1,6 @@
-# ADR 0013 — Coordinator agent: a daemon service that hosts a tool-only session behind an approval gate
+# ADR 0014 — Coordinator agent: a daemon service that hosts a tool-only session behind an approval gate
 
-**Status:** accepted (incubating behind the `coordinator` flag)
+**Status:** accepted (incubating behind the `coordinator` flag, #1875)
 
 ## Context
 Orrery has no orchestrator agent. `Orchestrator` (`packages/engine/src/orchestrator.ts`) is the
@@ -39,7 +39,9 @@ remote daemons, and a store journal added without a format change (the memory jo
   A configured permission, a prompt, or an empty scratch working directory under the store does not
   prove isolation and is never treated as the boundary; the scratch directory only keeps stray
   output out of the workspace. No judge, no secrets beyond the agent's own login. One reserved
-  session slot outside `limits.maxAgentSessions`.
+  session slot outside `limits.maxAgentSessions`. Which first-phase route qualifies is not yet
+  known: the hosting spike (#1876) must name one. If none does, the transport order below changes
+  by amending this ADR, and until then the coordinator starts no session.
 - **Transport: a stable ACP agent with a stdio tool server first.** The session's MCP servers name
   `orrery mcp --toolset coordinator`, holding a per-session capability token that may call only
   `coordinator.tools.list` and `coordinator.tools.call` for its own thread, lives in memory only
@@ -66,26 +68,46 @@ remote daemons, and a store journal added without a format change (the memory jo
 - **It never answers a permission ask, enforced where the answer lands.** The coordinator lists
   inputs and can carry a person's own click on a decision or question card; it never offers
   "always", so shell is never auto-allowed by construction. The refusal is not left to the
-  coordinator: the daemon that receives an answer (its own, a linked daemon, or the app relay)
-  refuses an answer to an input of kind `permission` from a coordinator session token or a
-  coordinator (linked-daemon) credential, whatever the caller claims. An answer to any other input
-  kind passes only with the person's exact, current approval of that answer: recorded for that
-  input and that value, given after the input was raised, not expired, and never covered by a
-  mandate. A turn nobody asked for (a watch firing) may only read and notify unless a mandate covers
-  the call.
+  coordinator or to the caller's claim. In every case the input's kind is read from the receiving
+  daemon's own input record when the answer is executed, never from the tool arguments. Because
+  `inputs.answer` is one permission for every input kind, and a preset is expanded into the
+  credential at issue, no preset alone can express the refusal. It sits at three points:
+  - **Own daemon: the action gate.** A coordinator answer reaches `inputs.answer` as an approved
+    action, executed as the approving person (whose credential holds `inputs.answer`), with `via`
+    naming the thread and action. So the gate keys on the route, not the caller's credential: it
+    refuses to create, and again to execute, an `answer` action whose target input is of kind
+    `permission`.
+  - **Linked daemon: a credential purpose.** A credential issued with the `coordinator` preset
+    records the purpose `coordinator`, bound to its credential id at issue, and `inputs.answer`
+    refuses a `permission`-kind input for any credential with that purpose. The preset, the purpose
+    and this check arrive in the same protocol minor (2.89), so no daemon can issue a coordinator
+    credential without enforcing the refusal; a daemon one release behind cannot issue one at all.
+  - **App relay.** The relay's fixed allowlist excludes answers to `permission`-kind inputs,
+    checked against the bundled daemon's own input record, and the bundled daemon also refuses a
+    relayed call (one carrying a coordinator `via`) that answers a `permission` input. The bundled
+    daemon sees the app's local credential, so the purpose check above never fires there.
+
+  An answer to any other input kind passes only with the person's exact, current approval of that
+  answer: recorded for that input and that value, given after the input was raised, not expired,
+  and never covered by a mandate. A turn nobody asked for (a watch firing) may only read and
+  notify unless a mandate covers the call.
 - **Linked daemons.** A coordinator reaches other daemons only by dialling out over a link it was
   enrolled on, through the existing `remotes:` enrollment (`orrery remote enroll <id>
   --coordinator`): host key pinned first, then a credential issued by the remote over the pinned
   connection with a new `coordinator` preset (runs, artifacts, workflows, plans and agents;
   start, control, and answer non-permission inputs; never a permission answer, which the linked
-  daemon refuses for this credential as above; no configuration, standing rules, secrets, memory
-  or maintenance). It is a separate credential generation from the delegation one, so either is
-  revoked alone. Approval is given and recorded on the coordinator's daemon; the linked daemon
-  checks the coordinator principal like any credential. A read through a link is bounded by the
-  thread owner's delegated scope as well as the link credential: the coordinator narrows each
-  linked call to what the owner may see on that daemon, and a broader link credential never widens
-  what a thread can read. A linked daemon one release behind offers fewer
-  tools: the coordinator leaves out any tool whose method its `hello.methods` lacks.
+  daemon refuses for this credential's purpose as above; no configuration, standing rules,
+  secrets, memory or maintenance). It is a separate credential generation from the delegation one,
+  so either is revoked alone. Approval is given and recorded on the coordinator's daemon; the
+  linked daemon checks the coordinator principal like any credential. A link belongs to the
+  principal who enrolled it: the remote issues its credential no broader than that person's own
+  scope there, and only threads that person owns may use the link. A thread whose owner did not
+  enroll a link gets no reads or actions through it (fail closed), so a link credential never
+  widens what a thread can read, and the linked daemon enforces that bound itself because the
+  credential carries it. A linked daemon one release behind offers fewer tools: the coordinator
+  leaves out any tool whose method its `hello.methods` lacks. There is no workflow authoring on a
+  linked daemon in this plan: a workflow reaches one through the existing copy step, so the preset
+  reads and starts workflows but never edits or publishes them there.
 - **App relay for the bundled daemon.** No daemon can dial the app's bundled daemon, so a remote
   coordinator reaches it only through the open app: per remote daemon, off by default, the
   app's main process forwards the methods behind coordinator tools, and an action passes only
@@ -112,13 +134,15 @@ The slices that build the runtime are accepted only with tests for these boundar
 1. Hosting refuses to start a coordinator session on a route that cannot enforce the tool-only
    profile, and starts none when the restriction cannot be established; no test treats a
    permission setting or the scratch directory as proof of isolation.
-2. The receiving daemon refuses a `permission`-kind answer from a coordinator session token and
-   from a coordinator linked-daemon credential; the `coordinator` preset grants no permission
-   answer.
+2. A `permission`-kind answer is refused, with the kind read from the receiving daemon's own
+   input record: by the action gate for an approved coordinator action, at creation and at
+   execution; by `inputs.answer` for a credential whose purpose is `coordinator`; and by the app
+   relay's allowlist and by the bundled daemon for a relayed call.
 3. An answer to any other input kind passes only with the person's recorded, current approval of
    that exact answer.
-4. A linked-daemon read returns nothing the thread owner could not read there, even when the link
-   credential could.
+4. A linked-daemon read returns nothing the thread owner could not read there: a link is usable
+   only by threads whose owner enrolled it, and its credential is no broader than that owner's
+   scope on the linked daemon.
 
 ## Consequences
 + The coordinator is composition: one new service, one journal, one permission (`coordinator.use`),

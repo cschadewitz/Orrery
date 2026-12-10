@@ -1,5 +1,5 @@
 /**
- * The coordinator thread journal (incubating flag `coordinator`; ADR 0013): one append-only log
+ * The coordinator thread journal (incubating flag `coordinator`; ADR 0014): one append-only log
  * per thread, the source of truth for the conversation, its turns, tool calls and actions.
  *
  * Every append is checked against the thread it follows (`applyCoordinatorEvent`) before it is
@@ -13,12 +13,19 @@
  * SQLite schema changes. With the flag off every call is refused before any I/O, so nothing is
  * created on disk.
  *
+ * Reads see only committed events: a final line with no newline is an append that never returned,
+ * which the next append truncates, so no reader acts on it. A line that is not a coordinator event,
+ * or a journal whose opening names another thread, is refused as `COORDINATOR_INVALID`. A read
+ * never creates the directory. Appends are plain (not fsynced) and carry no idempotency key: the
+ * action gate (#1885) needs a durable, keyed append for `action.*` before it relies on them.
+ *
  * Purge is the one change that is not an append: a closed thread's events are rewritten to
  * content-free `thread.redacted` events at the same `seq` (coordinator/purge.ts in core), crash-safe
  * by rename, and the rewritten journal must replay to the closed thread with its content gone.
  */
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { ZodError } from "zod";
 import {
   applyCoordinatorEvent,
   CoordinatorEventSchema,
@@ -111,11 +118,27 @@ export abstract class BaseCoordinatorJournal implements CoordinatorJournal {
 
   async read(threadId: string): Promise<CoordinatorEvent[]> {
     this.check(threadId);
-    return this.readEvents(threadId);
+    try {
+      return await this.readEvents(threadId);
+    } catch (error) {
+      if (!(error instanceof ZodError)) throw error;
+      throw new OrreryError(
+        "COORDINATOR_INVALID",
+        `coordinator thread ${threadId} holds a line that is not an event`,
+        { threadId },
+        { cause: error },
+      );
+    }
   }
 
   async state(threadId: string): Promise<CoordinatorThreadState> {
-    return reduceCoordinatorThread(await this.read(threadId));
+    const state = reduceCoordinatorThread(await this.read(threadId));
+    // A journal answers only for the thread it is named after, so no copied file lends its owner.
+    if (state.thread && state.thread.id !== threadId)
+      throw new OrreryError("COORDINATOR_INVALID", `coordinator journal ${threadId} opens thread ${state.thread.id}`, {
+        threadId,
+      });
+    return state;
   }
 
   async list(): Promise<string[]> {
@@ -169,6 +192,10 @@ export abstract class BaseCoordinatorJournal implements CoordinatorJournal {
     let count = 0;
     await this.rewrite(threadId, (events) => {
       const before = reduceCoordinatorThread(events).thread;
+      if (before && before.id !== threadId)
+        throw new OrreryError("COORDINATOR_INVALID", `coordinator journal ${threadId} opens thread ${before.id}`, {
+          threadId,
+        });
       const purgedAt = this.clock.isoNow();
       const purged = purgeCoordinatorEvents(events, purgedAt); // refuses an open thread
       if (!purged || !before) return undefined;
@@ -224,14 +251,14 @@ export class JsonlCoordinatorJournal extends BaseCoordinatorJournal {
   private readonly logs: JsonlLogDir;
   constructor(dir: string, options: CoordinatorJournalOptions = {}) {
     super(options);
-    // Constructing touches nothing on disk; the directory is made on the first call the flag allows.
+    // Constructing touches nothing on disk; the directory is made by the first append the flag allows.
     this.logs = new JsonlLogDir(join(dir, COORDINATOR_JOURNAL_DIR), options.logger ? { logger: options.logger } : {});
   }
   protected write(threadId: string, build: (seq: number) => CoordinatorEvent): Promise<CoordinatorEvent> {
     return this.logs.append(threadId, build);
   }
   protected readEvents(threadId: string): Promise<CoordinatorEvent[]> {
-    return this.logs.read(threadId, CoordinatorEventSchema);
+    return this.logs.readCommitted(threadId, CoordinatorEventSchema);
   }
   protected async rewrite(
     threadId: string,
