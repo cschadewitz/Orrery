@@ -74,7 +74,7 @@ const peerCalls = (): string[] => fake.calls.map((c) => c.method).filter((m) => 
 const changed = (seq: number): NotificationMessage => ({
   kind: "notification",
   method: "peers.changed",
-  params: { subscriptionId: "sub-1", runId: "run-parent", seq },
+  params: { subscriptionId: "sub-1", runId: "run-parent", mailboxSeq: seq },
 });
 const toggleDock = (): void => {
   fireEvent.keyDown(window, { key: "\\", code: "Backslash", metaKey: true });
