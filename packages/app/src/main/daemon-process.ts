@@ -163,6 +163,36 @@ export class DaemonStartError extends Error {
 }
 
 /**
+ * Why a bundled daemon that never answered stopped, in words fit for the setup screen (#1840),
+ * or undefined. Only the daemon's own coded error line is read (`error [CODE]: …`, as the CLI
+ * writes it), never the rest of its output: a workflow validation failure is quoted with its
+ * workflow, node and selector, which is what the person must fix; any other code is named
+ * without its text, which can hold paths or tool output.
+ */
+export function daemonStartReason(error: unknown): string | undefined {
+  let failure: unknown = error;
+  for (let depth = 0; depth < 4 && failure && !(failure instanceof DaemonStartError); depth++)
+    failure = (failure as { cause?: unknown }).cause;
+  if (!(failure instanceof DaemonStartError)) return undefined;
+  const lines = failure.output.split("\n");
+  const at = lines.findIndex((line) => /^error \[[A-Z_]+\]: /.test(line));
+  if (at < 0) return undefined;
+  const [, code = ""] = /^error \[([A-Z_]+)\]: /.exec(lines[at]!) ?? [];
+  if (code !== "WORKFLOW_INVALID") return `It reported ${code}.`;
+  const clip = (text: string) => (text.length > 240 ? `${text.slice(0, 239)}…` : text);
+  const problems: string[] = [];
+  for (const line of lines.slice(at + 1)) {
+    const problem = /^ {2}- (\S.*)$/.exec(line)?.[1];
+    if (!problem) break;
+    problems.push(clip(problem));
+  }
+  if (!problems.length) return "A workflow is invalid; `orrery validate` lists the problems.";
+  const shown = problems.slice(0, 5);
+  const more = problems.length > shown.length ? ` (and ${problems.length - shown.length} more)` : "";
+  return `A workflow is invalid: ${shown.join("; ")}${more}. Fix or remove that workflow file in the app workspace's workflows folder; \`orrery validate\` lists every problem.`;
+}
+
+/**
  * The daemon bundle under the first of `roots` that has one, or undefined.
  *
  * Two roots matter. In a packaged app it is `process.resourcesPath` — electron-builder's
