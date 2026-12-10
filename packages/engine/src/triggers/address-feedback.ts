@@ -78,11 +78,15 @@ export type AddressFeedbackItem = z.infer<typeof AddressFeedbackItemSchema>;
 
 /**
  * What the nodes read, bound by composition. `triggerBinding` is the one place that says whether
- * a principal is a feedback trigger principal, and of which binding: by principal id as the
- * daemon issued it, never by a name pattern. A revoked principal resolves to nothing.
+ * the run's actor is a feedback trigger principal, and of which binding: by the principal id and
+ * credential id the daemon issued (the binding's recorded principal, re-checked with
+ * `resolveTriggerPrincipal`, #449), never by a name pattern. A revoked principal resolves to nothing.
  */
 export interface AddressFeedbackSource {
-  triggerBinding(principalId: string): Promise<FeedbackBinding | undefined>;
+  triggerBinding(actor: {
+    principalId: string;
+    credentialId?: string | undefined;
+  }): Promise<FeedbackBinding | undefined>;
   /** The sealed batch and its items, in batch order; undefined when it is not (or no longer) there. */
   batch(
     bindingId: string,
@@ -132,7 +136,11 @@ const refuse = (code: OrreryErrorCode, message: string) => new OrreryError(code,
  */
 export async function admittedFeedbackRun(ctx: StepContext, source: AddressFeedbackSource | undefined) {
   if (!source) throw refuse("NOT_SUPPORTED", "feedback triggers are off on this daemon");
-  const [created] = await ctx.stores.events.readTypes(ctx.run.id, ["run.created"]);
+  // The creation event as admitted, from the private record: the public log keeps no credential.
+  const [first] = await ctx.stores.events.readRange(ctx.run.id, { limit: 1 });
+  if (!first || first.type !== "run.created" || !ctx.stores.events.synchronizeEvent)
+    throw refuse("NOT_SUPPORTED", "only a feedback trigger starts address-feedback");
+  const created = await ctx.stores.events.synchronizeEvent(first);
   if (
     !created ||
     created.type !== "run.created" ||
@@ -141,7 +149,8 @@ export async function admittedFeedbackRun(ctx: StepContext, source: AddressFeedb
     created.payload.actor === undefined
   )
     throw refuse("NOT_SUPPORTED", "only a feedback trigger starts address-feedback");
-  const binding = await source.triggerBinding(created.payload.actor.principalId);
+  const { principalId, credentialId } = created.payload.actor;
+  const binding = await source.triggerBinding({ principalId, ...(credentialId !== undefined ? { credentialId } : {}) });
   if (!binding || binding.workflowId !== ctx.definition.id)
     throw refuse("NOT_SUPPORTED", "only a feedback trigger starts address-feedback");
   // As admitted: the private launch record, never the working vars a step may change.

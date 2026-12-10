@@ -196,7 +196,8 @@ async function fixture(options: { agent?: Agent; denied?: boolean } = {}) {
     },
   });
   const source = {
-    triggerBinding: async (principalId: string) => (principalId === PRINCIPAL ? binding : undefined),
+    triggerBinding: async (actor: { principalId: string; credentialId?: string | undefined }) =>
+      actor.principalId === PRINCIPAL && actor.credentialId === "cred-trigger" ? binding : undefined,
     batch: async (bindingId: string, batchId: string) =>
       bindingId === binding.bindingId && batchId === batch.batchId ? { batch, items } : undefined,
   };
