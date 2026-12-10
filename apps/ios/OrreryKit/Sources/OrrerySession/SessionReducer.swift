@@ -91,7 +91,7 @@ extension SessionState {
     /// carries no resource, so only packets are checked.
     private func mismatch(_ packet: AnyMobilePacket, _ resource: ReadResource) -> DropReason? {
         switch (packet, resource) {
-        case (.session, .session), (.approvals, .attention), (.runs, .runs), (.runs, .runsNextPage):
+        case (.session, .session), (.attention, .attention), (.runs, .runs), (.runs, .runsNextPage):
             return nil
         case (.runs(let packet), .run(let runId)):
             // `mobile.run` answers with one item, and only for the run it was asked about.
@@ -157,7 +157,7 @@ extension SessionState {
             needsRead.remove(.session)
         case .runs(let packet):
             if let outcome = acceptRuns(packet, resource: resource) { return outcome }
-        case .approvals(let packet):
+        case .attention(let packet):
             attention = Held(value: packet.data, asOf: packet.asOf, receivedAt: now)
             needsRead.remove(.attention)
         case .artifact(let packet):

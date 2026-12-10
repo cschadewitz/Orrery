@@ -1,7 +1,9 @@
 // The strict pre-decoder: bytes to a JSONValue under the same rules as `decodeMobileJson` in
-// packages/protocol/src/mobile.ts. It refuses an oversized body, invalid UTF-8, duplicate member
-// names, numbers no double holds and nesting past the limit before any model is built, and it
-// reports the same reason the TypeScript reader reports for the same bytes.
+// packages/protocol/src/mobile.ts. It refuses an oversized body, invalid UTF-8, a byte order mark,
+// duplicate member names, a lone surrogate escape, numbers no double holds and nesting past the
+// limit before any model is built, and it reports the same reason the TypeScript reader reports
+// for the same bytes. A number written with a fraction or an exponent comes back as
+// `JSONValue.decimal`, which no integer field accepts.
 
 /// Reads one JSON value from bytes, refusing what Foundation's JSON parsers let through.
 struct StrictJSONReader {
@@ -10,16 +12,20 @@ struct StrictJSONReader {
     }
 
     private let bytes: [UInt8]
+    private let maxDepth: Int
     private var at = 0
 
-    private init(_ bytes: [UInt8]) {
+    private init(_ bytes: [UInt8], maxDepth: Int) {
         self.bytes = bytes
+        self.maxDepth = maxDepth
     }
 
-    static func read(_ bytes: [UInt8]) -> Result<JSONValue, MobileRefusal> {
+    /// `maxDepth` is the contract's own outside tests: the shared fixture files hold the depth
+    /// cases one level inside a list, so the test support reads them with a deeper limit.
+    static func read(_ bytes: [UInt8], maxDepth: Int = MobileContract.maxDepth) -> Result<JSONValue, MobileRefusal> {
         if bytes.count > MobileContract.packetBytes { return .failure(MobileRefusal(.tooLarge)) }
         if !isWellFormedUTF8(bytes) { return .failure(MobileRefusal(.invalidUTF8)) }
-        var reader = StrictJSONReader(bytes)
+        var reader = StrictJSONReader(bytes, maxDepth: maxDepth)
         do {
             let value = try reader.value(depth: 0)
             reader.skip()
@@ -87,7 +93,7 @@ struct StrictJSONReader {
     }
 
     private mutating func value(depth: Int) throws -> JSONValue {
-        if depth > MobileContract.maxDepth { throw Refused(reason: .tooDeep) }
+        if depth > maxDepth { throw Refused(reason: .tooDeep) }
         skip()
         switch current {
         case UInt8(ascii: "{"): return try object(depth: depth)
@@ -213,8 +219,8 @@ struct StrictJSONReader {
                 var code = try hex4(index + 2)
                 index += 6
                 if (0xD800...0xDBFF).contains(code) {
-                    // A high surrogate needs its low half. JavaScript would keep a lone one; a
-                    // Swift String cannot hold it, so it is refused rather than altered.
+                    // A high surrogate needs its low half. A lone one is not Unicode text, and
+                    // every consumer refuses it as invalid JSON, in a value or a member name.
                     guard index + 1 < end, bytes[index] == backslash, bytes[index + 1] == UInt8(ascii: "u")
                     else { throw Refused(reason: .invalidJSON) }
                     let low = try hex4(index + 2)
@@ -235,7 +241,8 @@ struct StrictJSONReader {
         return String(decoding: out, as: UTF8.self)
     }
 
-    /// `-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?`, read as a double like `Number()` does.
+    /// `-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?`: an integer read as a double like `Number()`
+    /// does, anything with a fraction or an exponent kept as its text.
     private mutating func number() throws -> JSONValue {
         func isDigit(_ index: Int) -> Bool {
             index < bytes.count && bytes[index] >= UInt8(ascii: "0") && bytes[index] <= UInt8(ascii: "9")
@@ -268,6 +275,12 @@ struct StrictJSONReader {
         let text = String(decoding: bytes[start..<index], as: UTF8.self)
         // `1e400` is valid JSON and reads as infinity. Refused wherever it sits, known field or not.
         guard let number = Double(text), number.isFinite else { throw Refused(reason: .nonfiniteNumber) }
-        return .number(number)
+        // A fraction or an exponent keeps its text: an integer field refuses it whatever the double
+        // rounds to (`1.0`, `1e-400`), while a field this build does not know may still carry one.
+        if text.utf8.contains(where: { $0 == UInt8(ascii: ".") || $0 == UInt8(ascii: "e") || $0 == UInt8(ascii: "E") }) {
+            return .decimal(text)
+        }
+        // `-0` is an integer written as one; it reads as 0.
+        return .number(number == 0 ? 0 : number)
     }
 }

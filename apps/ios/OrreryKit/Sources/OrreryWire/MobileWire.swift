@@ -59,7 +59,7 @@ public enum MobileWire {
         switch kind {
         case .session: packet = Schemas.packet(&checker, value, kind, Schemas.session).map(AnyMobilePacket.session)
         case .runs: packet = Schemas.packet(&checker, value, kind, Schemas.runs).map(AnyMobilePacket.runs)
-        case .approvals: packet = Schemas.packet(&checker, value, kind, Schemas.attention).map(AnyMobilePacket.approvals)
+        case .attention: packet = Schemas.packet(&checker, value, kind, Schemas.attention).map(AnyMobilePacket.attention)
         case .artifact: packet = Schemas.packet(&checker, value, kind, Schemas.artifact).map(AnyMobilePacket.artifact)
         }
         return finish(packet, checker)
@@ -264,7 +264,7 @@ private enum Schemas {
         return MobileDetailCompleteness(steps: steps, artifacts: artifacts)
     }
 
-    // MARK: approvals
+    // MARK: attention
 
     static func attention(_ c: inout SchemaChecker, _ value: JSONValue?, _ path: [String]) -> MobileAttentionData? {
         guard let value = c.object(value, path) else { return nil }
@@ -333,9 +333,11 @@ private enum Schemas {
             c.fail(sourcePath, aborts: true)
         }
         let runId = c.id(value[member: "runId"], path + ["runId"])
+        let lifetime = c.word(value[member: "lifetime"], path + ["lifetime"], MobileAttentionLifetime.self)
+        let state = c.word(value[member: "state"], path + ["state"], MobileAttentionState.self)
         let openedAt = c.instant(value[member: "openedAt"], path + ["openedAt"])
-        guard let source, let runId, let openedAt else { return nil }
-        return MobileGenericAttentionItem(source: source, runId: runId, openedAt: openedAt)
+        guard let source, let runId, let lifetime, let state, let openedAt else { return nil }
+        return MobileGenericAttentionItem(source: source, runId: runId, lifetime: lifetime, state: state, openedAt: openedAt)
     }
 
     // MARK: artifact
@@ -366,11 +368,15 @@ private enum Schemas {
 
     static func invalidated(_ c: inout SchemaChecker, _ value: JSONValue?, _ path: [String]) -> MobileInvalidatedParams? {
         guard let value = c.object(value, path) else { return nil }
+        let start = c.issues.count
         let collection = c.word(value[member: "collection"], path + ["collection"], MobileInvalidatedCollection.self)
         let runId = c.optional(value[member: "runId"]) { c, v in c.id(v, path + ["runId"]) }
         let seq = c.optional(value[member: "seq"]) { c, v in c.count(v, path + ["seq"]) }
         let reason = c.name(value[member: "reason"], path + ["reason"])
-        guard let collection, let runId, let seq, let reason else { return nil }
+        // `seq` is a run's position and needs that run; only runs and attention narrow to one run.
+        c.refine(since: start, path + ["seq"]) { value[member: "seq"] == nil || value[member: "runId"] != nil }
+        c.refine(since: start, path + ["runId"]) { value[member: "runId"] == nil || collection != .session }
+        guard let collection, let runId, let seq, let reason, c.issues.count == start else { return nil }
         return MobileInvalidatedParams(collection: collection, runId: runId, seq: seq, reason: reason)
     }
 }

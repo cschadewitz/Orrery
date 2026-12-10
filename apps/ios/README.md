@@ -54,11 +54,6 @@ cd apps/ios/OrreryKit && swift test
 
 or open `apps/ios/OrreryKit/Package.swift` in Xcode and run the tests there.
 
-## Known differences from the TypeScript decoder
-
-- A `\u` escape that encodes a lone UTF-16 surrogate is refused as `invalid-json`. JavaScript
-  keeps it; a Swift `String` cannot hold it, and altering an id is worse than refusing it.
-
 ## What comes next
 
 1. The app shell: `project.yml` for XcodeGen (the `.xcodeproj` is generated in CI and never

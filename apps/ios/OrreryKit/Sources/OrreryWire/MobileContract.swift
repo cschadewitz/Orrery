@@ -19,22 +19,48 @@ public enum MobileContract {
     public static let packetBytes = 256 * 1024
     /// Nesting of one body: the outermost value is depth 0, and nothing may sit deeper.
     public static let maxDepth = 16
-    /// UTF-16 code units in an id or an opaque revision.
+    /// Unicode code points (not UTF-16 units, not graphemes) in an id or an opaque revision.
     public static let idLength = 512
-    /// UTF-16 code units in a run title or an attention summary.
+    /// Unicode code points in a run title or an attention summary.
     public static let summaryLength = 500
-    /// UTF-16 code units in an opaque page cursor.
+    /// Unicode code points in an opaque page cursor.
     public static let cursorLength = 2048
-    /// UTF-16 code units in a capability, an attention source or an invalidation reason.
+    /// Unicode code points in a capability, an attention source or an invalidation reason.
     public static let nameLength = 80
     /// Capabilities one session may list.
     public static let maxCapabilities = 32
-    /// UTF-16 code units in a media type.
+    /// Unicode code points in a media type.
     public static let mediaTypeLength = 255
     /// The largest integer every consumer language holds exactly (JavaScript's MAX_SAFE_INTEGER).
     public static let maxSafeInteger = 9_007_199_254_740_991
     /// The notification a watching phone receives.
     public static let invalidatedMethod = "mobile.invalidated"
+    /// `MOBILE_CAPABILITIES`: each capability this build knows, and the methods (or, for `watch`,
+    /// the notification) it enables. A session that does not list a capability gets none of its
+    /// methods called; `mobile.session` needs none; a capability not named here enables nothing.
+    public static let capabilities: [String: [String]] = Dictionary(
+        uniqueKeysWithValues: MobileCapability.allCases.map { ($0.rawValue, $0.methods) })
+}
+
+/// A capability this build knows. Any other name a session lists enables nothing.
+public enum MobileCapability: String, Sendable, Codable, CaseIterable {
+    case runs, attention, artifact, watch
+
+    /// The reserved methods, or for `watch` the notification, this capability enables.
+    public var methods: [String] {
+        switch self {
+        case .runs: ["mobile.runs", "mobile.run"]
+        case .attention: ["mobile.attention"]
+        case .artifact: ["mobile.artifact"]
+        case .watch: [MobileContract.invalidatedMethod]
+        }
+    }
+
+    /// The capability a method needs, or nil for `mobile.session` (which needs none) and for any
+    /// method this build does not know.
+    public static func required(for method: String) -> MobileCapability? {
+        allCases.first { $0.methods.contains(method) }
+    }
 }
 
 /// Why a body, a packet or a notification was refused. The same fixed words as

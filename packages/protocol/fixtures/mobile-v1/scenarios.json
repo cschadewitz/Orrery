@@ -542,7 +542,7 @@
       },
       {
         "event": "deliver",
-        "fixture": "approvals",
+        "fixture": "attention",
         "ticket": "attention-1",
         "generation": 1
       }
@@ -569,7 +569,7 @@
       },
       {
         "event": "deliver",
-        "fixture": "approvals",
+        "fixture": "attention",
         "ticket": "read-1",
         "generation": 1
       },
