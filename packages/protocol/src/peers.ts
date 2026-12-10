@@ -216,8 +216,12 @@ export const PeersChangedParamsSchema = z.object({
    * which may be a child of the root: the frame is about that run's tree.
    */
   runId: z.string(),
-  /** The mailbox journal's sequence number behind this frame. Not a run cursor. */
-  seq: z.number().int().nonnegative(),
+  /**
+   * The mailbox journal's sequence number behind this frame. Not a run cursor, so it is not named
+   * `seq`: a resuming client treats `runId` with `seq` as its run cursor, and this frame carries
+   * the subscribed run's `runId` (#377 review).
+   */
+  mailboxSeq: z.number().int().nonnegative(),
 });
 
 export type PeersParticipantsListParams = z.infer<typeof PeersParticipantsListParamsSchema>;

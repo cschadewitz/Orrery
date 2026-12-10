@@ -37,6 +37,9 @@ import {
 import { daemonCall } from "../daemon-client.js";
 import { ORRERY_VERSION, type CommandContext } from "./index.js";
 
+/** The most messages one page may hold (`peers.messages.list`'s own bound). */
+const MAX_LIMIT = 200;
+
 export const PEERS_HELP =
   "peers <list|messages|show|cancel> ...  Peer collaboration (incubating, flag peer-collaboration): who collaborates in a run, and where each message went. Through the running daemon.";
 
@@ -50,6 +53,7 @@ export const PEERS_USAGE = `Incubating: needs ORRERY_INCUBATING=peer-collaborati
 cancel stops every delivery of the message not yet received, as an operator (runs.control on the
 run; audited). A delivery already received stays received: cancel never takes a message back.
 <runId> may be any run of the tree: the daemon answers for its root run.
+--limit is 1 to ${MAX_LIMIT} messages a page (default 50); --cursor continues where "more:" says.
 States: ${PeerDeliveryStateSchema.options.join(", ")}.
 received means the message reached the agent; acknowledged means the agent called inbox_ack.
 Neither means it agreed. A queue the daemon cannot see (a run driven elsewhere) shows "unknown".
@@ -90,6 +94,14 @@ const str = (ctx: CommandContext, flag: string): string | undefined =>
 function need(value: string | undefined, what: string): string {
   if (!value) throw new OrreryError("CONFIG_INVALID", `peers needs ${what}`);
   return value;
+}
+
+/** `--limit`: a whole number from 1 to 200, checked here rather than refused by the daemon. */
+function pageLimit(value: string): number {
+  const limit = /^\d+$/.test(value) ? Number(value) : Number.NaN;
+  if (!(limit >= 1 && limit <= MAX_LIMIT))
+    throw new OrreryError("CONFIG_INVALID", `--limit must be a whole number from 1 to ${MAX_LIMIT}, not '${value}'`);
+  return limit;
 }
 
 function deliveryState(value: string) {
@@ -239,7 +251,7 @@ export async function peersCommand(ctx: CommandContext, url: string): Promise<nu
         runId,
         ...(participantId ? { participantId } : {}),
         ...(state ? { state: deliveryState(state) } : {}),
-        ...(limit ? { limit: Number.parseInt(limit, 10) } : {}),
+        ...(limit !== undefined ? { limit: pageLimit(limit) } : {}),
         ...(cursor ? { cursor } : {}),
       };
       const call = await connect(ctx, url);
@@ -260,11 +272,10 @@ export async function peersCommand(ctx: CommandContext, url: string): Promise<nu
       const messageId = need(args[0], "a message id");
       const runId = need(str(ctx, "run"), "--run <runId>");
       const call = await connect(ctx, url);
-      const { message } = PeersMessagesGetResultSchema.parse(
-        await call(PEERS_MESSAGES_GET_METHOD, { runId, messageId }),
-      );
-      if (json) ctx.out(JSON.stringify(message, null, 2));
-      else for (const line of messageDetail(message, await names(call, runId))) ctx.out(line);
+      const result = PeersMessagesGetResultSchema.parse(await call(PEERS_MESSAGES_GET_METHOD, { runId, messageId }));
+      // The whole result, as `list` and `messages` print theirs: nothing beside `message` is lost.
+      if (json) ctx.out(JSON.stringify(result, null, 2));
+      else for (const line of messageDetail(result.message, await names(call, runId))) ctx.out(line);
       return 0;
     }
     case "cancel": {

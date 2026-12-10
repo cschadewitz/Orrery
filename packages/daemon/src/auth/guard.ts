@@ -576,7 +576,7 @@ export class Authorizer {
           ? rethrowAs(original(params), "RUN_NOT_FOUND", () => runNotFound(runId))
           : original(params));
         // A peer message's artifact references (#377): none without `artifacts.read`, and never
-        // one naming a run the caller cannot read. The count follows what is shown.
+        // one naming a run the caller cannot read. The count stays the message's own.
         if (name === "peers.messages.get")
           return this.peerMessageRefs(principal, restricted, result as PeersMessagesGetResult);
         if (!holds(principal, "artifacts.read")) {
