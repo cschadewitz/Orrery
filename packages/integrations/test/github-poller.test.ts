@@ -1,0 +1,267 @@
+/**
+ * The intake poller (#451; feedback triggers #1852) against the fake GitHub: baseline then enable,
+ * one poller per store through the lease and the journal fence, round-robin within a cycle budget,
+ * backoff on the provider's guidance, a token refused before any request, saturation, and fail
+ * closed on a renamed repository or a lost baseline.
+ */
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { startFakeGitHub, type FakeGitHub, type FakeRepository, type FakeUser } from "@orrery/testing/fake-github";
+import {
+  InMemoryIntakePayloadStore,
+  InMemoryLeaseStore,
+  inMemoryIntakeJournal,
+  type IntakeJournal,
+  type IntakePayloadStore,
+} from "@orrery/store";
+import type { FeedbackReasonCode } from "@orrery/core";
+import {
+  FEEDBACK_INTAKE_LEASE,
+  FeedbackIntakePoller,
+  GitHubReadClient,
+  type FeedbackIntakePollerOptions,
+  type IntakeSource,
+  type IntakeSources,
+} from "@orrery/integrations/github";
+
+const SHA_A = "a".repeat(40);
+const MINUTE = 60_000;
+
+class Sources implements IntakeSources {
+  readonly bindings = new Map<string, IntakeSource>();
+  readonly suspended: [string, FeedbackReasonCode][] = [];
+  add(bindingId: string, repo: FakeRepository, reviewerIds: number[], state: IntakeSource["state"] = "enabled") {
+    this.bindings.set(bindingId, {
+      bindingId,
+      revision: 1,
+      repositoryId: repo.id,
+      repositoryName: `${repo.owner}/${repo.name}`,
+      state,
+      reviewerIds,
+    });
+  }
+  async list() {
+    return [...this.bindings.values()].map((b) => ({ ...b }));
+  }
+  async enable(source: IntakeSource) {
+    const b = this.bindings.get(source.bindingId)!;
+    if (b.revision !== source.revision || b.state !== "enrolling") throw new Error("stale");
+    this.bindings.set(b.bindingId, { ...b, state: "enabled", revision: b.revision + 1 });
+  }
+  async suspend(source: IntakeSource, reason: FeedbackReasonCode) {
+    const b = this.bindings.get(source.bindingId)!;
+    this.bindings.set(b.bindingId, { ...b, state: "suspended", revision: b.revision + 1 });
+    this.suspended.push([b.bindingId, reason]);
+  }
+}
+
+let gh: FakeGitHub;
+let reviewer: FakeUser;
+let repos: FakeRepository[];
+let journal: IntakeJournal;
+let payloads: IntakePayloadStore;
+let leases: InMemoryLeaseStore;
+let sources: Sources;
+const pollers: FeedbackIntakePoller[] = [];
+
+beforeEach(async () => {
+  gh = await startFakeGitHub();
+  const owner = gh.addUser("octo");
+  reviewer = gh.addUser("cal");
+  repos = ["one", "two", "three"].map((name) => gh.addRepository("octo", name));
+  gh.addToken("t-source", owner.id, { write: false });
+  journal = inMemoryIntakeJournal();
+  payloads = new InMemoryIntakePayloadStore();
+  leases = new InMemoryLeaseStore({ now: () => gh.now(), isoNow: () => new Date(gh.now()).toISOString() });
+  sources = new Sources();
+});
+afterEach(async () => {
+  for (const p of pollers.splice(0)) await p.close();
+  await gh.close();
+});
+
+const poller = (holder = "daemon-a", extra: Partial<FeedbackIntakePollerOptions> = {}) => {
+  const p = new FeedbackIntakePoller({
+    sources,
+    journal,
+    payloads,
+    leases,
+    holder,
+    token: async () => "t-source",
+    reader: (_source, token, etags) => new GitHubReadClient({ baseUrl: gh.url, token, etags, now: () => gh.now() }),
+    now: () => gh.now(),
+    random: () => 0.5,
+    ...extra,
+  });
+  pollers.push(p);
+  return p;
+};
+const review = (repo: FakeRepository, number: number, body: string) =>
+  gh.submitReview(repo.id, number, { userId: reviewer.id, state: "COMMENTED", body });
+const states = async (repo: FakeRepository) => (await journal.events(repo.id)).map((e) => e.event.state);
+const healthOf = (p: FeedbackIntakePoller, bindingId: string) => p.health().find((h) => h.bindingId === bindingId);
+
+describe("FeedbackIntakePoller", () => {
+  it("takes the baseline of an enrolling binding, enables it, then journals what comes after", async () => {
+    const [repo] = repos as [FakeRepository];
+    const pr = gh.openPullRequest(repo.id, { head: { ref: "feature", sha: SHA_A } });
+    review(repo, pr.number, "before");
+    sources.add("b1", repo, [reviewer.id], "enrolling");
+    const p = poller();
+    expect(await p.tick()).toEqual({ status: "ran", scanned: ["b1"] });
+    expect(sources.bindings.get("b1")).toMatchObject({ state: "enabled", revision: 2 });
+    expect(await states(repo)).toEqual(["baseline"]);
+    expect(healthOf(p, "b1")).toMatchObject({ state: "ok", failures: 0, counts: { baselined: 1 } });
+
+    review(repo, pr.number, "after");
+    expect(await p.tick()).toEqual({ status: "ran", scanned: [] }); // not due yet
+    gh.advanceClock(MINUTE);
+    expect(await p.tick()).toEqual({ status: "ran", scanned: ["b1"] });
+    expect(await states(repo)).toEqual(["baseline", "accepted"]);
+    expect(healthOf(p, "b1")).toMatchObject({
+      state: "ok",
+      lastCompleteAt: new Date(gh.now()).toISOString(),
+      nextScanAt: new Date(gh.now() + MINUTE).toISOString(),
+    });
+  });
+
+  it("lets one poller per store run; one that lost the lease is refused at the journal and stands by", async () => {
+    const [repo] = repos as [FakeRepository];
+    const pr = gh.openPullRequest(repo.id, { head: { ref: "feature", sha: SHA_A } });
+    sources.add("b1", repo, [reviewer.id], "enrolling");
+    const a = poller("daemon-a");
+    const b = poller("daemon-b");
+    expect((await a.tick()).status).toBe("ran");
+    expect(await b.tick()).toEqual({ status: "standby" });
+
+    // The lease is taken from a (an operator broke it, or it lapsed) and b takes it and the fence.
+    await leases.forceRelease(FEEDBACK_INTAKE_LEASE);
+    gh.advanceClock(MINUTE);
+    expect(await b.tick()).toEqual({ status: "ran", scanned: ["b1"] });
+    review(repo, pr.number, "new");
+    gh.advanceClock(MINUTE);
+    // a still believes it holds the lease until its next heartbeat; the journal refuses its write.
+    expect(await a.tick()).toEqual({ status: "standby" });
+    expect(await states(repo)).toEqual([]);
+    expect(await b.tick()).toEqual({ status: "ran", scanned: ["b1"] });
+    expect(await states(repo)).toEqual(["accepted"]);
+    expect((await leases.get(FEEDBACK_INTAKE_LEASE))?.holder).toBe("daemon-b");
+  });
+
+  it("scans at most its budget of due sources per cycle, round-robin", async () => {
+    repos.forEach((repo, i) => sources.add(`b${i + 1}`, repo, [reviewer.id]));
+    for (const repo of repos)
+      await journal.writeBaseline({
+        repositoryId: repo.id,
+        bindingId: `b${repos.indexOf(repo) + 1}`,
+        maxPrNumber: 0,
+        prNumbers: [],
+        completedAt: new Date(gh.now()).toISOString(),
+      });
+    const p = poller("daemon-a", { timings: { sourcesPerCycle: 2 } });
+    expect(await p.tick()).toEqual({ status: "ran", scanned: ["b1", "b2"] });
+    expect(await p.tick()).toEqual({ status: "ran", scanned: ["b3"] });
+    gh.advanceClock(MINUTE);
+    expect(await p.tick()).toEqual({ status: "ran", scanned: ["b1", "b2"] });
+    expect(await p.tick()).toEqual({ status: "ran", scanned: ["b3"] });
+  });
+
+  it("waits for the provider's retryAt after a rate limit, and backs off exponentially otherwise", async () => {
+    const [one, two] = repos as [FakeRepository, FakeRepository];
+    sources.add("b1", one, [reviewer.id], "enrolling");
+    sources.add("b2", two, [reviewer.id], "enrolling");
+    gh.fail({ path: new RegExp(`^/repositories/${one.id}$`), status: 429, retryAfter: 600 });
+    gh.fail({ path: new RegExp(`^/repositories/${two.id}$`), status: 503, times: 2 });
+    const p = poller();
+    await p.tick();
+    const start = gh.now();
+    expect(healthOf(p, "b1")).toMatchObject({
+      state: "backoff",
+      errorKind: "rate-limited",
+      failures: 1,
+      nextScanAt: new Date(start + 600_000).toISOString(),
+    });
+    expect(healthOf(p, "b2")).toMatchObject({
+      state: "backoff",
+      errorKind: "unavailable",
+      nextScanAt: new Date(start + MINUTE).toISOString(),
+    });
+    gh.advanceClock(MINUTE);
+    expect(await p.tick()).toEqual({ status: "ran", scanned: ["b2"] });
+    expect(healthOf(p, "b2")).toMatchObject({ failures: 2, nextScanAt: new Date(gh.now() + 2 * MINUTE).toISOString() });
+    gh.advanceClock(2 * MINUTE);
+    expect(await p.tick()).toEqual({ status: "ran", scanned: ["b2"] });
+    expect(healthOf(p, "b2")).toMatchObject({ state: "ok", failures: 0 });
+    expect(sources.bindings.get("b1")?.state).toBe("enrolling");
+    gh.advanceClock(10 * MINUTE);
+    expect(await p.tick()).toEqual({ status: "ran", scanned: ["b1", "b2"] });
+    expect(sources.bindings.get("b1")?.state).toBe("enabled");
+  });
+
+  it("blocks a source whose token is refused without sending a request", async () => {
+    const [repo] = repos as [FakeRepository];
+    sources.add("b1", repo, [reviewer.id], "enrolling");
+    const p = poller("daemon-a", {
+      token: () => Promise.reject(new Error("no grant")),
+    });
+    expect(await p.tick()).toEqual({ status: "ran", scanned: ["b1"] });
+    expect(gh.requests).toEqual([]);
+    expect(healthOf(p, "b1")).toMatchObject({ state: "blocked", reason: "source-secret-unavailable", failures: 1 });
+    expect(sources.bindings.get("b1")?.state).toBe("enrolling");
+  });
+
+  it("shows a scan over its bound as saturated, and a baseline over it as incomplete", async () => {
+    const [one, two] = repos as [FakeRepository, FakeRepository];
+    for (const repo of [one, two])
+      for (const ref of ["x", "y"]) gh.openPullRequest(repo.id, { head: { ref, sha: SHA_A } });
+    sources.add("b1", one, [reviewer.id], "enrolling");
+    await journal.writeBaseline({
+      repositoryId: two.id,
+      bindingId: "b2",
+      maxPrNumber: 0,
+      prNumbers: [],
+      completedAt: new Date(gh.now()).toISOString(),
+    });
+    sources.add("b2", two, [reviewer.id]);
+    const p = poller("daemon-a", { limits: { maxPullRequests: 1 } });
+    await p.tick();
+    expect(healthOf(p, "b1")).toMatchObject({
+      state: "enrolling",
+      reason: "baseline-incomplete",
+      saturated: { pullRequests: true },
+      failures: 0,
+    });
+    expect(healthOf(p, "b2")).toMatchObject({ state: "saturated", reason: "scan-saturated" });
+    expect(sources.bindings.get("b1")?.state).toBe("enrolling");
+  });
+
+  it("suspends a binding whose repository was renamed, or whose journal lost its baseline", async () => {
+    const [one, two] = repos as [FakeRepository, FakeRepository];
+    sources.add("b1", one, [reviewer.id], "enrolling");
+    sources.add("b2", two, [reviewer.id]); // enabled, but the journal has no baseline for it
+    gh.renameRepository(one.id, "octo", "renamed");
+    const p = poller();
+    await p.tick();
+    expect(sources.suspended).toEqual([
+      ["b1", "repository-mismatch"],
+      ["b2", "baseline-incomplete"],
+    ]);
+    expect(healthOf(p, "b1")).toMatchObject({ state: "blocked", reason: "repository-mismatch" });
+    gh.advanceClock(60 * MINUTE);
+    // Suspended bindings are not read again, and their health is dropped.
+    gh.clearRequests();
+    expect(await p.tick()).toEqual({ status: "ran", scanned: [] });
+    expect(gh.requests).toEqual([]);
+    expect(p.health()).toEqual([]);
+  });
+
+  it("runs cycles on its own from start() until close(), and then releases the lease", async () => {
+    const [repo] = repos as [FakeRepository];
+    sources.add("b1", repo, [reviewer.id], "enrolling");
+    const p = poller("daemon-a", { timings: { intervalMs: 5 } });
+    p.start();
+    await expect.poll(() => sources.bindings.get("b1")?.state).toBe("enabled");
+    await p.close();
+    expect(await leases.get(FEEDBACK_INTAKE_LEASE)).toBeUndefined();
+    expect(await p.tick()).toEqual({ status: "closed" });
+  });
+});
