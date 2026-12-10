@@ -40,13 +40,20 @@ export interface BareRemote {
    * only if it still names what it did when read; returns the new commit.
    */
   commit(branch: string, files: FileChanges, options?: { from?: string; message?: string }): Promise<string>;
-  /** Run git with `env`, in `cwd` (default the bare repository), and return its trimmed stdout. */
-  git(args: readonly string[], cwd?: string): Promise<string>;
   /** Clone into a new temporary directory, removed by `close`. */
   clone(): Promise<string>;
   /** Remove the repository and every clone. Safe to call twice. */
   close(): Promise<void>;
 }
+
+/** Branch names and commit IDs reach git as arguments, so anything that could read as an option is refused. */
+const BRANCH = /^(?![-./])(?!.*(?:\.\.|\/\/|@\{|\.lock$|[./]$))[\w./-]+$/;
+const FILE = /^(?!.*(?:\.\.|\/\/))[\w@+-][\w ./@+-]*(?<!\/)$/;
+const COMMIT = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
+const checked = (pattern: RegExp, value: string, what: string) => {
+  if (!pattern.test(value)) throw new Error(`not a ${what}: ${JSON.stringify(value)}`);
+  return value;
+};
 
 const IDENTITY = { name: "Orrery Fixture", email: "fixture@example.invalid" };
 const EPOCH = Date.UTC(2026, 0, 1) / 1000;
@@ -58,7 +65,7 @@ export async function createBareRemote(
   const dir = join(root, "remote.git");
   const emptyConfig = join(root, "empty.gitconfig");
   await writeFile(emptyConfig, "");
-  const defaultBranch = options.defaultBranch ?? "main";
+  const defaultBranch = checked(BRANCH, options.defaultBranch ?? "main", "branch name");
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? "",
     ...(process.env.SYSTEMROOT ? { SYSTEMROOT: process.env.SYSTEMROOT } : {}),
@@ -103,7 +110,8 @@ export async function createBareRemote(
     });
 
   const head = async (branch: string) => {
-    const out = await git(["for-each-ref", "--format=%(objectname)", `refs/heads/${branch}`]);
+    const ref = `refs/heads/${checked(BRANCH, branch, "branch name")}`;
+    const out = await git(["for-each-ref", "--format=%(objectname)", ref]);
     return out === "" ? undefined : out;
   };
 
@@ -112,6 +120,8 @@ export async function createBareRemote(
     const index = { GIT_INDEX_FILE: join(root, `index-${++ticks}`) };
     await git(parent ? ["read-tree", parent] : ["read-tree", "--empty"], dir, index);
     for (const [path, content] of Object.entries(files)) {
+      // The path goes into `--cacheinfo` and a line of `--index-info`.
+      if (!FILE.test(path)) throw new Error(`bad path ${JSON.stringify(path)}`);
       if (content === null) {
         // `--force-remove` wants a work tree; a mode-0 entry removes the path without one.
         await git(["update-index", "--index-info"], dir, index, `0 ${"0".repeat(40)}\t${path}\n`);
@@ -144,14 +154,13 @@ export async function createBareRemote(
       head,
       async commit(branch, files, opts = {}) {
         const current = await head(branch);
-        const parent = current ?? opts.from;
+        const parent = current ?? (opts.from === undefined ? undefined : checked(COMMIT, opts.from, "commit id"));
         if (!parent) throw new Error(`no branch ${branch}, and no commit to start it from`);
         const created = await build(parent, files, opts.message ?? `change ${branch}`);
         // The expected old value makes this a compare-and-swap, like a real concurrent push.
         await git(["update-ref", `refs/heads/${branch}`, created, current ?? ""]);
         return created;
       },
-      git: (args, cwd) => git(args, cwd),
       async clone() {
         const target = join(root, `clone-${++clones}`);
         await git(["clone", "-q", pathToFileURL(dir).href, target], root);

@@ -21,12 +21,14 @@ afterEach(async () => {
   await remote.close();
 });
 
+const inRemote = async (...args: string[]) =>
+  (await run("git", args, { cwd: remote.dir, env: { ...remote.env } })).stdout.trim();
 const inClone = async (cwd: string, ...args: string[]) =>
   (await run("git", args, { cwd, env: { ...remote.env } })).stdout.trim();
 
 describe("bare remote", () => {
   it("is a bare repository with a seeded default branch and the same commit IDs on every run", async () => {
-    expect(await remote.git(["rev-parse", "--is-bare-repository"])).toBe("true");
+    expect(await inRemote("rev-parse", "--is-bare-repository")).toBe("true");
     expect(await remote.head("main")).toBe(remote.seed);
     expect(await remote.head("missing")).toBeUndefined();
     const again = await createBareRemote();
@@ -44,9 +46,13 @@ describe("bare remote", () => {
     const first = await remote.commit("pr-1", { "src/a.ts": "a\n" }, { from: remote.seed });
     const second = await remote.commit("pr-1", { "src/a.ts": null, "b.md": "b\n" });
     expect(await remote.head("pr-1")).toBe(second);
-    expect(await remote.git(["rev-parse", `${second}^`])).toBe(first);
-    expect(await remote.git(["ls-tree", "-r", "--name-only", second])).toBe("README.md\nb.md");
+    expect(await inRemote("rev-parse", `${second}^`)).toBe(first);
+    expect(await inRemote("ls-tree", "-r", "--name-only", second)).toBe("README.md\nb.md");
     await expect(remote.commit("nowhere", { x: "x" })).rejects.toThrow(/no commit to start it from/);
+    // Nothing a caller passes can reach git as an option.
+    await expect(remote.head("--upload-pack=touch pwned")).rejects.toThrow(/not a branch name/);
+    await expect(remote.commit("pr-2", { x: "x" }, { from: "--upload-pack=x" })).rejects.toThrow(/not a commit id/);
+    await expect(remote.commit("pr-1", { "a\nb": "x" })).rejects.toThrow(/bad path/);
   });
 
   it("takes a push with an exact lease and refuses one whose branch moved underneath", async () => {
