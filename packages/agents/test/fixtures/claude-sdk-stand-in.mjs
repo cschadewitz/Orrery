@@ -609,13 +609,14 @@ async function turn(text) {
       return result();
     }
     case "steerable": {
-      // `steerable <path> [notool]` (#1854): a turn that works until `<path>` exists, then runs one
-      // tool (its PostToolUse hooks are where in-turn guidance lands) unless `notool`, and ends.
+      // `steerable <path> [notool|lasttool]` (#1854): a turn that works until `<path>` exists, then
+      // runs one tool (its PostToolUse hooks are where in-turn guidance lands) unless `notool`, and ends.
       const [, path, how] = text.split(/\s+/);
       assistant([{ type: "text", text: "working" }]);
       while (!existsSync(path)) await new Promise((r) => setTimeout(r, 10));
       if (how !== "notool") await tool(`st${nextRequest++}`, "Bash", { command: "true" });
-      assistant([{ type: "text", text: "done" }]);
+      // `lasttool`: the turn ends right after the tool, with no answer from the model after it.
+      if (how !== "lasttool") assistant([{ type: "text", text: "done" }]);
       return result();
     }
     case "env":
