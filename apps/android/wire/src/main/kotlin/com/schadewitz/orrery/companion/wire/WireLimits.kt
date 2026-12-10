@@ -10,7 +10,7 @@ public object WireLimits {
     /** Largest response or frame, in bytes, before decoding. */
     public const val MAX_PACKET_BYTES: Int = 256 * 1024
 
-    /** Deepest nesting of arrays and objects. */
+    /** Deepest value: the outermost value is depth 0, and each member or item one deeper. */
     public const val MAX_DEPTH: Int = 16
 
     /** Artifact text, in UTF-8 bytes. */

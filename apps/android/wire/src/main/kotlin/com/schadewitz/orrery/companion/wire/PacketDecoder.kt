@@ -2,9 +2,8 @@
 package com.schadewitz.orrery.companion.wire
 
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
-import java.time.OffsetDateTime
-import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 
 public sealed interface Decoded {
@@ -240,20 +239,57 @@ public object PacketDecoder {
         return text
     }
 
+    /**
+     * A non-negative integer no larger than [WireLimits.MAX_SAFE_INTEGER], however it is written
+     * (`10`, `1.0e1`, `10.000`). Every step here costs time bounded by [MAX_INTEGER_TOKEN] alone:
+     * the token is bounded before a BigDecimal is built, a value below one is refused before it
+     * is rescaled (rescaling `1e-999999999` would compute ten to that power), and no step
+     * normalizes digit by digit (`stripTrailingZeros` divides once per trailing zero).
+     */
     private fun integerOf(value: JsonValue, path: String): Long {
-        val number = (value as? JsonValue.Num ?: reject(WireRejection.WRONG_TYPE, path)).value
+        val token = (value as? JsonValue.Num ?: reject(WireRejection.WRONG_TYPE, path)).token
+        // No integer this contract carries needs more characters than this to be written.
+        if (token.length > MAX_INTEGER_TOKEN) reject(WireRejection.OUT_OF_RANGE, path)
+        val number = BigDecimal(token)
         if (number.signum() < 0 || number > MAX_SAFE) reject(WireRejection.OUT_OF_RANGE, path)
-        // Range first: past this point the value is small, so normalizing it cannot be costly.
-        if (number.signum() != 0 && number.stripTrailingZeros().scale() > 0) reject(WireRejection.WRONG_TYPE, path)
-        return number.longValueExact()
+        if (number.signum() == 0) return 0L
+        // Between 0 and 1 exclusive: a fraction. Checked by magnitude, without rescaling.
+        if (number.precision() - number.scale() <= 0) reject(WireRejection.WRONG_TYPE, path)
+        // Now 1 <= value <= 2^53 - 1, so the scale lies within the token's length either way.
+        val integral =
+            try {
+                number.setScale(0, RoundingMode.UNNECESSARY)
+            } catch (_: ArithmeticException) {
+                reject(WireRejection.WRONG_TYPE, path)
+            }
+        return integral.longValueExact()
     }
 
-    private fun instantOf(value: JsonValue, path: String): Instant =
-        try {
-            OffsetDateTime.parse(textOf(value, path, min = 1, max = 64), DateTimeFormatter.ISO_OFFSET_DATE_TIME).toInstant()
+    /**
+     * RFC 3339 in UTC only: `Z`, seconds required, a fraction optional. The contract's times are
+     * UTC, and @orrery/protocol's `z.iso.datetime()` accepts no other offset, no hour 24 and no
+     * leap second. Digits past the nanosecond are accepted and dropped.
+     */
+    private fun instantOf(value: JsonValue, path: String): Instant {
+        val text = textOf(value, path, min = 1, max = 64)
+        val match = RFC3339_UTC.matchEntire(text) ?: reject(WireRejection.WRONG_TYPE, path)
+        val fraction = match.groupValues[2].take(9)
+        return try {
+            Instant.parse(match.groupValues[1] + (if (fraction.isEmpty()) "" else ".$fraction") + "Z")
         } catch (_: DateTimeParseException) {
+            // Well formed, and not a date: 2026-02-30, month 13.
             reject(WireRejection.WRONG_TYPE, path)
         }
+    }
+
+    private const val MAX_INTEGER_TOKEN = 64
+
+    /**
+     * The time fields are checked here, not by Instant.parse, which also takes hour 24 and second
+     * 60; the date is left to Instant.parse, which refuses a day the month does not have.
+     */
+    private val RFC3339_UTC =
+        Regex("([0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9])(?:\\.([0-9]+))?Z")
 
     private val MAX_SAFE = BigDecimal.valueOf(WireLimits.MAX_SAFE_INTEGER)
     private val UUID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")

@@ -43,3 +43,8 @@ packages/app/test/windows/*.ps1 text eol=crlf
 # The Windows OpenSSH bootstrap (#1238) runs only when its download matches the SHA-256 of the
 # copy an Orrery install ships: the same bytes on every checkout.
 tools/deploy/orrery-windows-ssh.ps1 text eol=lf
+
+# The Android companion's Gradle wrapper scripts: sh cannot run a script with CR endings, and
+# cmd.exe reads a batch file with LF endings unreliably, whatever the checkout's OS.
+apps/android/gradlew text eol=lf
+apps/android/gradlew.bat text eol=crlf

@@ -98,7 +98,7 @@ public class FixtureCatalog private constructor(
         private fun str(value: JsonValue?): String = (value as? JsonValue.Str)?.value ?: throw IllegalArgumentException("expected a string")
 
         private fun long(value: JsonValue?): Long =
-            (value as? JsonValue.Num)?.value?.longValueExact() ?: throw IllegalArgumentException("expected an integer")
+            (value as? JsonValue.Num)?.token?.toLongOrNull() ?: throw IllegalArgumentException("expected an integer")
     }
 }
 

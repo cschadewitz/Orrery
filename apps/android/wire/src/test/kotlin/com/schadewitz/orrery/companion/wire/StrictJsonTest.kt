@@ -4,6 +4,8 @@ package com.schadewitz.orrery.companion.wire
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlin.time.measureTimedValue
 
 class StrictJsonTest {
     private fun reason(bytes: ByteArray): WireRejection = assertIs<Decoded.Rejected>(PacketDecoder.decode(bytes)).reason
@@ -35,11 +37,32 @@ class StrictJsonTest {
     }
 
     @Test
-    fun `nesting is bounded at sixteen`() {
-        fun nested(depth: Int) = withMember("\"future\":" + "[".repeat(depth) + "]".repeat(depth))
-        // The packet's own object is level one, so fifteen more arrays reach the bound.
-        assertIs<Decoded.Accepted>(PacketDecoder.decode(nested(15).toByteArray()))
-        assertEquals(WireRejection.TOO_DEEP, reason(nested(16)))
+    fun `a huge literal in an unknown field is checked in bounded time`() {
+        // 200,000 digits. Building an exact decimal of one took over a second; only its
+        // finiteness matters here, and that is read in linear time.
+        val zeros = "0".repeat(200_000)
+        for ((literal, expected) in listOf(
+            "1.$zeros" to null,
+            "0.${"7".repeat(200_000)}e-3" to null,
+            "1$zeros" to WireRejection.NONFINITE_NUMBER,
+        )) {
+            val (decoded, took) = measureTimedValue { PacketDecoder.decode(withMember("\"future\":$literal").toByteArray()) }
+            if (expected == null) assertIs<Decoded.Accepted>(decoded) else assertEquals(expected, assertIs<Decoded.Rejected>(decoded).reason)
+            assertTrue(took.inWholeMilliseconds < 2_000L, "took $took")
+        }
+    }
+
+    @Test
+    fun `nesting is bounded at sixteen below the root`() {
+        // The packet's own object is depth 0 and "future" is depth 1, as in validate.py and
+        // @orrery/protocol: a value at depth 16 is accepted and one at depth 17 is refused.
+        fun nested(depth: Int, inner: String = "") = withMember("\"future\":" + "[".repeat(depth) + inner + "]".repeat(depth))
+        assertIs<Decoded.Accepted>(PacketDecoder.decode(nested(16).toByteArray()))
+        assertEquals(WireRejection.TOO_DEEP, reason(nested(17)))
+        // A scalar counts as a value too.
+        assertIs<Decoded.Accepted>(PacketDecoder.decode(nested(15, "1").toByteArray()))
+        assertEquals(WireRejection.TOO_DEEP, reason(nested(16, "1")))
+        assertEquals(WireRejection.TOO_DEEP, reason(nested(16, "{}")))
     }
 
     @Test

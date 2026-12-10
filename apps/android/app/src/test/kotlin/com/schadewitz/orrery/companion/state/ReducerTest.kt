@@ -48,6 +48,8 @@ class ReducerTest {
 
     @Test
     fun `runs that belong to another person are blocked and purge what was shown`() {
+        // Well formed: blocked for whose it is, not refused for its shape.
+        assertIs<Decoded.Accepted>(packet("wrong-principal"))
         val shown = start.then("session", "runs", "approvals")
         val state = shown.then("wrong-principal")
         assertEquals(Access.IDENTITY_MISMATCH, state.access)

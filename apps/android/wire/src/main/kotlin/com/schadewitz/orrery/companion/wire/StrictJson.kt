@@ -1,18 +1,23 @@
 // A strict JSON reader for untrusted bytes: the first gate of the mobile read contract.
 package com.schadewitz.orrery.companion.wire
 
-import java.math.BigDecimal
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 
-/** A parsed JSON value. Numbers keep their exact decimal value; nothing is rounded to a double. */
+/** A parsed JSON value. */
 internal sealed interface JsonValue {
     data object Null : JsonValue
 
     data class Bool(val value: Boolean) : JsonValue
 
-    data class Num(val value: BigDecimal) : JsonValue
+    /**
+     * A number, kept as its raw token: grammar-checked and finite as a double, and nothing more.
+     * No exact decimal is built here, because building one costs time quadratic in the token's
+     * length and most numbers are never read. A declared integer field builds its own, from a
+     * token of bounded length (PacketDecoder.integerOf).
+     */
+    data class Num(val token: String) : JsonValue
 
     data class Str(val value: String) : JsonValue
 
@@ -23,8 +28,8 @@ internal sealed interface JsonValue {
 
 /**
  * Parses JSON the way the contract requires and general-purpose parsers do not: oversized input,
- * invalid UTF-8, duplicate keys, nesting deeper than [WireLimits.MAX_DEPTH] and numbers that do
- * not fit a finite double are all refused, anywhere in the document, before a model is built.
+ * invalid UTF-8, duplicate keys, a value nested deeper than [WireLimits.MAX_DEPTH] (the root
+ * is depth 0) and numbers that do not fit a finite double are all refused, anywhere in the document, before a model is built.
  * It has no dependencies, so the same code runs in the app and in a plain JVM test.
  *
  * A refusal from here carries no path: a key in untrusted input is itself untrusted text, and
@@ -68,11 +73,17 @@ internal object StrictJson {
             }
         }
 
+        /**
+         * Depth counts the way validate.py's `bounds` and @orrery/protocol's reader do: the
+         * outermost value is depth 0, a member or item is one deeper than its container, and any
+         * value, container or scalar, deeper than [WireLimits.MAX_DEPTH] is refused.
+         */
         fun value(depth: Int, path: String): JsonValue {
+            if (depth > WireLimits.MAX_DEPTH) throw WireRejected(WireRejection.TOO_DEEP, path)
             if (atEnd()) malformed(path)
             return when (val c = text[at]) {
-                '{' -> obj(depth + 1, path)
-                '[' -> arr(depth + 1, path)
+                '{' -> obj(depth, path)
+                '[' -> arr(depth, path)
                 '"' -> JsonValue.Str(string(path))
                 't' -> literal("true", JsonValue.Bool(true), path)
                 'f' -> literal("false", JsonValue.Bool(false), path)
@@ -88,7 +99,6 @@ internal object StrictJson {
         }
 
         private fun obj(depth: Int, path: String): JsonValue {
-            if (depth > WireLimits.MAX_DEPTH) throw WireRejected(WireRejection.TOO_DEEP, path)
             at++ // {
             val members = LinkedHashMap<String, JsonValue>()
             skipWhitespace()
@@ -105,7 +115,7 @@ internal object StrictJson {
                 if (atEnd() || text[at] != ':') malformed(path)
                 at++
                 skipWhitespace()
-                members[key] = value(depth, path)
+                members[key] = value(depth + 1, path)
                 skipWhitespace()
                 if (atEnd()) malformed(path)
                 when (text[at++]) {
@@ -117,7 +127,6 @@ internal object StrictJson {
         }
 
         private fun arr(depth: Int, path: String): JsonValue {
-            if (depth > WireLimits.MAX_DEPTH) throw WireRejected(WireRejection.TOO_DEEP, path)
             at++ // [
             val items = ArrayList<JsonValue>()
             skipWhitespace()
@@ -127,7 +136,7 @@ internal object StrictJson {
             }
             while (true) {
                 skipWhitespace()
-                items.add(value(depth, path))
+                items.add(value(depth + 1, path))
                 skipWhitespace()
                 if (atEnd()) malformed(path)
                 when (text[at++]) {
@@ -221,16 +230,12 @@ internal object StrictJson {
                 if (!atEnd() && (text[at] == '+' || text[at] == '-')) at++
                 if (digits() == 0) malformed(path)
             }
-            val value =
-                try {
-                    BigDecimal(text.substring(start, at))
-                } catch (_: NumberFormatException) {
-                    // An exponent too large even for BigDecimal: not a finite number anywhere.
-                    throw WireRejected(WireRejection.NONFINITE_NUMBER, path)
-                }
-            // 1e400 is JSON grammar, and infinity in every consumer that reads doubles.
-            if (value.toDouble().isInfinite()) throw WireRejected(WireRejection.NONFINITE_NUMBER, path)
-            return JsonValue.Num(value)
+            val token = text.substring(start, at)
+            // 1e400 is JSON grammar, and infinity in every consumer that reads doubles. The token
+            // has passed the grammar above, so parseDouble reads it exactly as JSON does, in
+            // time linear in its length, with the JS and Python consumers' rounding.
+            if (token.toDouble().isInfinite()) throw WireRejected(WireRejection.NONFINITE_NUMBER, path)
+            return JsonValue.Num(token)
         }
 
         private fun digits(): Int {
