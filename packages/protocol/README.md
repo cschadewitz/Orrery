@@ -1124,8 +1124,9 @@ invalidation like `plan.changed`: something about the peers of the run tree root
 changed (a participant registered, advanced or closed, a message was admitted, delivered,
 acknowledged, cancelled or expired). It names no participant or message. `seq` is the scope's
 mailbox journal sequence, not a run cursor. Gated like a run notification: `runs.read` and the
-run visible. A store-wide subscription hears every scope; a run-scoped one only its own root's.
-A client re-reads `peers.participants.list` and `peers.messages.list`. A 2.99 client drops it as
+run visible. A store-wide subscription hears every scope, each named by its root run. A
+run-scoped subscription hears the scope of the tree its run is in, even when it subscribed to a
+child run, and the frame names the run it subscribed to, never the root. A client re-reads `peers.participants.list` and `peers.messages.list`. A 2.99 client drops it as
 a method it does not know.
 
 ### Peer refusals — `PEER_WIRE_ERROR_CODES`

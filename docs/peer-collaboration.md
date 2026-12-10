@@ -109,7 +109,9 @@ code, never on the message. A run the credential cannot read stays `RUN_NOT_FOUN
 In the app, a run whose daemon serves these reads has a **Messages** tab in the docked panel on
 Runs, beside the artifact. It lists the run's participants (presence, how each takes messages,
 its queue) and its messages in the daemon's order, up to 200, each marked with its least settled
-delivery.
+delivery. The tab shows only that first page: with more, its count reads "First 200 messages"
+and there is no next-page control yet. Until there is, read the rest with
+`orrery peers messages <runId> --cursor <cursor>`, or narrow the tab to one participant.
 Press a participant to see only its messages. `J`/`K` move through the list and `Enter` (or
 **Open message**) opens one in place, with its body framed as another agent's words and every
 recipient's state and reason. With cancel served and a delivery still pending, **Cancel

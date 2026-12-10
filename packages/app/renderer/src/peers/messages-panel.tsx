@@ -76,7 +76,7 @@ export function MessagesPanel({ runId, participantId, onFilter }: MessagesPanelP
     const { title, body } = readFailure((participants.error ?? messages.error)!);
     return <StateView kind="error" title={title} body={body} />;
   }
-  if (participants.loading || messages.loading) return <StateView kind="loading" title="Loading peer messages" />;
+  if (participants.loading) return <StateView kind="loading" title="Loading peer messages" />;
 
   if (openId !== undefined) {
     return (
@@ -93,14 +93,19 @@ export function MessagesPanel({ runId, participantId, onFilter }: MessagesPanelP
         </Text>
       )}
       <Participants list={participants.participants} selected={participantId} onFilter={onFilter} />
-      <MessageList
-        messages={messages.messages}
-        more={messages.more}
-        filtered={participantId !== undefined}
-        name={name}
-        live={live}
-        onOpen={setOpenId}
-      />
+      {/* A new filter reads its own page: the chips stay, so the one just pressed keeps focus. */}
+      {messages.loading ? (
+        <StateView kind="loading" title="Loading peer messages" />
+      ) : (
+        <MessageList
+          messages={messages.messages}
+          more={messages.more}
+          filtered={participantId !== undefined}
+          name={name}
+          live={live}
+          onOpen={setOpenId}
+        />
+      )}
     </div>
   );
 }
@@ -220,7 +225,9 @@ function MessageList({
     <div className="orrery-peers__messages">
       <div className="orrery-peers__bar">
         <Text style="caption" className="orrery-peers__count">
-          {more ? `First ${counted(messages.length, "message")}` : counted(messages.length, "message")}
+          {more
+            ? `First ${counted(messages.length, "message")}; the rest are not shown here yet`
+            : counted(messages.length, "message")}
         </Text>
         <span className="orrery-spacer" />
         <Button

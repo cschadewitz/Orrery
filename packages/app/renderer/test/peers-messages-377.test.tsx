@@ -199,7 +199,23 @@ describe("the Messages tab", () => {
       expect(within(screen.getByRole("listbox", { name: "Peer messages" })).getAllByRole("option")).toHaveLength(3),
     );
     expect(said).toContain("1\u00a0new peer message.");
-    expect(screen.getByText("First 3 messages")).toBeTruthy();
+    expect(screen.getByText("First 3 messages; the rest are not shown here yet")).toBeTruthy();
+  });
+
+  it("says a read that never completed failed, and recovers on the next change", async () => {
+    bridge();
+    fake.script({ "peers.messages.list": () => Promise.reject(new Error("the bridge went away")) });
+    chrome();
+    await screen.findByRole("log", { name: /^Output of build/ });
+    toggleDock();
+    fireEvent.click(await waitFor(() => tabButton("Messages")));
+    await screen.findByText("Could not read peer messages");
+    expect(screen.queryByText("Loading peer messages")).toBeNull();
+
+    fake.script({ "peers.messages.list": () => ({ ok: true, result: { messages: MESSAGES } }) });
+    await act(async () => fake.notify(changed(6)));
+    const list = await screen.findByRole("listbox", { name: "Peer messages" });
+    expect(within(list).getAllByRole("option")).toHaveLength(2);
   });
 
   it("says hidden and missing as one, without telling them apart", async () => {
