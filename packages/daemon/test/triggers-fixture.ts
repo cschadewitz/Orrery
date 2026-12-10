@@ -22,7 +22,7 @@ import {
   type FeedbackLane,
 } from "@orrery/core";
 import type { TriggerEventCountsView } from "@orrery/protocol";
-import type { TriggerChange, TriggerSourceHealth, TriggersReadSource } from "../src/triggers-model.js";
+import type { RunTriggerView, TriggerChange, TriggerSourceHealth, TriggersReadSource } from "../src/triggers-model.js";
 import type { IntakePayload, IntakeReadSource } from "../src/intake-model.js";
 
 export const sha = (c: string) => c.repeat(40);
@@ -200,6 +200,22 @@ export function fakeTriggersSource(input: FakeTriggerRecords) {
     async eventCounts(bindingId) {
       calls.push("eventCounts");
       return records.counts?.[bindingId] ?? NO_EVENTS;
+    },
+    async runTriggers(runIds) {
+      calls.push("runTriggers");
+      const out = new Map<string, RunTriggerView>();
+      for (const intent of records.dispatches ?? []) {
+        const runId = intent.receipt?.runId;
+        const sealed = (records.batches ?? []).find((b) => b.batchId === intent.batchId);
+        if (runId && sealed && runIds.includes(runId))
+          out.set(runId, {
+            bindingId: sealed.bindingId,
+            repositoryId: intent.lane.repositoryId,
+            prNumber: intent.lane.prNumber,
+            batchId: intent.batchId,
+          });
+      }
+      return out;
     },
     onChange(listener) {
       listeners.add(listener);

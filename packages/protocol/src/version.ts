@@ -503,7 +503,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * observation; its feedback text only with `payload: true` and `artifacts.read` as well), both under
  * `triggers.read`. Listed in `hello.methods` only with the flag on and the journal wired.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 80 };
+/**
+ * 2.81 (#1852) adds `triggers.setEnabled` under `triggers.manage`, behind `feedback-triggers`: pause a
+ * binding (optionally cancelling the runs its lanes hold) or resume it; absent on `--read-only`.
+ * And the optional `trigger` on `RunSummaryView` (binding, repository, pull request and batch ids)
+ * for a run a trigger admitted, sent only with the flag on: a 2.80 client strips it.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 81 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

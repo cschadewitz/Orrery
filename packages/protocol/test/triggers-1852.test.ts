@@ -7,6 +7,7 @@ import {
   TriggerSummaryViewSchema,
   TriggerEffectViewSchema,
   TriggersGetParamsSchema,
+  TriggersSetEnabledParamsSchema,
   parseNotification,
   triggerAttention,
 } from "../src/index.js";
@@ -79,5 +80,17 @@ describe("triggers.changed", () => {
     const params = { subscriptionId: "s1", bindingId: "fb_1", kind: "lane", prNumber: 42, at: "2026-12-10T12:00:00Z" };
     expect(parseNotification({ method: TRIGGERS_CHANGED, params })).toEqual({ method: TRIGGERS_CHANGED, params });
     expect(parseNotification({ method: TRIGGERS_CHANGED, params: { ...params, kind: "other" } })).toBeUndefined();
+  });
+});
+
+describe("triggers.setEnabled", () => {
+  it("cancels only with a pause", () => {
+    expect(TriggersSetEnabledParamsSchema.safeParse({ bindingId: "fb_1", enabled: false, cancel: true }).success).toBe(
+      true,
+    );
+    expect(TriggersSetEnabledParamsSchema.safeParse({ bindingId: "fb_1", enabled: true, cancel: true }).success).toBe(
+      false,
+    );
+    expect(TriggersSetEnabledParamsSchema.safeParse({ bindingId: "fb_1" }).success).toBe(false);
   });
 });

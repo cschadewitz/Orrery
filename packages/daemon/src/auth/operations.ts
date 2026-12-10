@@ -353,6 +353,8 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // `artifacts.read`, checked against the caller's current credential before any text is read.
   "intake.list": { permission: "triggers.read", resource: "none" },
   "intake.get": { permission: "triggers.read", resource: "none" },
+  // Pause or resume a binding (#1852, 2.81); `cancel` stops its lanes' runs as its trigger principal.
+  "triggers.setEnabled": { permission: "triggers.manage", resource: "none", audit: "mutation" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.

@@ -8,6 +8,9 @@
  *   it sealed most recently with their dispatch receipt and their effects.
  * - `triggers.changed` (subscriptions.ts): a binding, its source, a lane or an effect changed; a
  *   client re-reads `triggers.get`.
+ * - 2.81: `triggers.setEnabled` (`triggers.manage`): pause a binding (intake and new admissions
+ *   stop; with `cancel`, its lanes' running runs are cancelled too) or resume it. Absent on a
+ *   `--read-only` daemon. Runs a trigger admitted carry `trigger` on their summary (runs.ts).
  *
  * Both reads are answered from the stores alone and never write: not a projection, not a
  * cursor, not a health record. Neither carries reviewer prose, token material, a secret's id or
@@ -37,6 +40,8 @@ import {
 export const TRIGGERS_LIST_METHOD = "triggers.list";
 export const TRIGGERS_GET_METHOD = "triggers.get";
 export const TRIGGERS_READ_METHODS = [TRIGGERS_LIST_METHOD, TRIGGERS_GET_METHOD] as const;
+/** 2.81: pause or resume a binding (`triggers.manage`). */
+export const TRIGGERS_SET_ENABLED_METHOD = "triggers.setEnabled";
 
 /** How many batches `triggers.get` shows per lane, newest first. */
 export const TRIGGER_LANE_BATCHES_MAX = 5;
@@ -221,3 +226,26 @@ export interface TriggerAttention {
 export function triggerAttention(view: Pick<TriggerSummaryView, "state" | "lanes">): TriggerAttention {
   return { suspended: view.state === "suspended", held: view.lanes.held ?? 0, uncertain: view.lanes.uncertain ?? 0 };
 }
+
+export const TriggersSetEnabledParamsSchema = z
+  .object({
+    bindingId: Id,
+    enabled: z.boolean(),
+    /** With `enabled: false` only: also cancel the runs the binding's lanes hold now. */
+    cancel: z.boolean().optional(),
+  })
+  .strict()
+  .refine((p) => !(p.enabled && p.cancel), { message: "cancel goes with enabled: false", path: ["cancel"] });
+export type TriggersSetEnabledParams = z.infer<typeof TriggersSetEnabledParamsSchema>;
+
+export const TriggersSetEnabledResultSchema = z.object({
+  bindingId: Id,
+  revision: z.number().int().positive(),
+  state: FeedbackBindingStateSchema,
+  reason: Reason.optional(),
+  /** The runs a cancel asked to stop, by id; empty without `cancel`. */
+  cancelled: z.array(Id),
+  /** Runs a cancel could not stop, with why (they are still running). */
+  notCancelled: z.array(z.object({ runId: Id, reason: z.string().min(1) }).strict()),
+});
+export type TriggersSetEnabledResult = z.infer<typeof TriggersSetEnabledResultSchema>;

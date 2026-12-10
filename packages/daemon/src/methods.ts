@@ -140,6 +140,7 @@ import {
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
 import type { TriggersModel } from "./triggers-model.js";
+import type { TriggersControl } from "./triggers-control.js";
 import type { IntakeModel } from "./intake-model.js";
 import {
   INTAKE_GET_METHOD,
@@ -148,6 +149,8 @@ import {
   IntakeListParamsSchema,
   TRIGGERS_GET_METHOD,
   TRIGGERS_LIST_METHOD,
+  TRIGGERS_SET_ENABLED_METHOD,
+  TriggersSetEnabledParamsSchema,
   TriggersGetParamsSchema,
   TriggersListParamsSchema,
 } from "@orrery/protocol";
@@ -379,6 +382,8 @@ export interface MethodContext {
   triggers?: TriggersModel | undefined;
   /** The intake journal's reads (#1852), present only with `feedback-triggers` on and the journal wired. */
   intake?: IntakeModel | undefined;
+  /** `triggers.setEnabled` (#1852, 2.81): flag on, a control source given, and never `--read-only`. */
+  triggersControl?: TriggersControl | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
@@ -614,7 +619,11 @@ export const ADMIT_FIELDS = ["origin", "gitRef", "sensitiveVars", "protectedValu
 /** `runs.list`: the run list, newest first. */
 export const runsList: Method<Parameters<ReadModel["runsList"]>[0], RunsListResult> = {
   params: RunsListParamsSchema,
-  handle: (params, ctx) => reads(ctx).runsList(params, ctx.listScope),
+  handle: async (params, ctx) => {
+    const page = await reads(ctx).runsList(params, ctx.listScope);
+    // 2.81 (#1852): which runs a feedback trigger admitted, with the flag on.
+    return ctx.triggers ? { ...page, runs: await ctx.triggers.withTriggers(page.runs) } : page;
+  },
 };
 
 /** `runs.get`: one run's tree - steps, attempts, children, artifacts. */
@@ -622,6 +631,7 @@ export const runsGet: Method<Parameters<ReadModel["runsGet"]>[0], RunsGetResult>
   params: RunsGetParamsSchema,
   handle: async (params, ctx) => {
     const result = await reads(ctx).runsGet(params);
+    if (ctx.triggers) result.run = (await ctx.triggers.withTriggers([result.run]))[0]!;
     const admissionExecution = await ctx.admissionExecution?.(ctx, params.runId);
     if (admissionExecution) result.admissionExecution = admissionExecution;
     if (!ctx.continuationAdmissions || !ctx.continuationAccess) return result;
@@ -1241,6 +1251,13 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     table[TRIGGERS_GET_METHOD] = {
       params: TriggersGetParamsSchema,
       handle: (p: z.infer<typeof TriggersGetParamsSchema>) => triggers.get(p),
+    };
+  }
+  if (ctx.triggersControl && ctx.control) {
+    const control = ctx.triggersControl;
+    table[TRIGGERS_SET_ENABLED_METHOD] = {
+      params: TriggersSetEnabledParamsSchema,
+      handle: (p: z.infer<typeof TriggersSetEnabledParamsSchema>) => control.setEnabled(p),
     };
   }
   if (ctx.intake) {

@@ -33,6 +33,7 @@ import {
   type TriggerLaneView,
   type TriggerSourceHealthView,
   type TriggerSummaryView,
+  type RunSummaryView,
   type TriggersChangedParams,
   type TriggersGetParams,
   type TriggersGetResult,
@@ -48,6 +49,9 @@ export interface TriggerSourceHealth {
   dropped: number;
   saturatedPrs: number;
 }
+
+/** A run's trigger provenance (2.81): ids only. */
+export type RunTriggerView = NonNullable<RunSummaryView["trigger"]>;
 
 /** One effect: its intent and, once decided, its single outcome. */
 export interface TriggerEffectRecord {
@@ -78,6 +82,11 @@ export interface TriggersReadSource {
   health(bindingId: string): Promise<TriggerSourceHealth | undefined>;
   /** The intake journal's latest observation of each event, counted by state. */
   eventCounts(bindingId: string): Promise<TriggerEventCountsView>;
+  /**
+   * The trigger provenance of each of these runs that a dispatch intent recorded as its admitted
+   * run (2.81). A run no intent names is absent, whatever its vars or principal look like.
+   */
+  runTriggers(runIds: readonly string[]): Promise<ReadonlyMap<string, RunTriggerView>>;
   /** This process's trigger writes, for `triggers.changed`. */
   onChange?(listener: (change: TriggerChange) => void): () => void;
 }
@@ -90,6 +99,8 @@ export interface TriggersModelOptions {
 export interface TriggersModel {
   list(): Promise<TriggersListResult>;
   get(params: TriggersGetParams): Promise<TriggersGetResult>;
+  /** Add `trigger` to each run summary a dispatch intent admitted (2.81); others are returned as they are. */
+  withTriggers<T extends Pick<RunSummaryView, "id" | "trigger">>(runs: readonly T[]): Promise<T[]>;
   /** The source's change seam, when it has one. */
   readonly changes: TriggerChangeSource | undefined;
 }
@@ -214,6 +225,15 @@ export function triggersModel(options: TriggersModelOptions): TriggersModel {
 
   return {
     changes: source.onChange ? { onChange: (listener) => source.onChange!(listener) } : undefined,
+
+    async withTriggers(runs) {
+      if (!runs.length) return [...runs];
+      const known = await source.runTriggers(runs.map((run) => run.id));
+      return runs.map((run) => {
+        const trigger = known.get(run.id);
+        return trigger ? { ...run, trigger: { ...trigger } } : run;
+      });
+    },
 
     async list() {
       const asOf = now().toISOString();

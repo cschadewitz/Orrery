@@ -71,6 +71,7 @@ import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js"
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { triggersModel, type TriggersReadSource } from "./triggers-model.js";
 import { intakeModel, type IntakeReadSource } from "./intake-model.js";
+import { triggersControl, type TriggersControlSource } from "./triggers-control.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
   HostResourceReadModel,
@@ -125,6 +126,8 @@ export interface DaemonOptions extends MethodContext {
   triggersSource?: TriggersReadSource;
   /** The intake journal's reads (#1852, 2.80): with the flag on, beside `triggersSource`. Read-only by its type. */
   intakeSource?: IntakeReadSource;
+  /** `triggers.setEnabled` (#1852, 2.81): with the flag on; answered only beside `control`. */
+  triggersControlSource?: TriggersControlSource;
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -796,6 +799,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
   if (opts.triggersSource && featureEnabled("feedback-triggers"))
     ctx.triggers = triggersModel({ source: opts.triggersSource });
+  if (opts.triggersControlSource && featureEnabled("feedback-triggers"))
+    ctx.triggersControl = triggersControl(opts.triggersControlSource);
   if (opts.intakeSource && featureEnabled("feedback-triggers"))
     ctx.intake = intakeModel({
       source: opts.intakeSource,

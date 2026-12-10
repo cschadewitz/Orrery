@@ -69,6 +69,7 @@ const TARGET_KEYS = [
   "agentId",
   "subscriptionId",
   "action",
+  "bindingId",
 ] as const;
 
 export function targetOf(

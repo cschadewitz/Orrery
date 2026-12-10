@@ -90,7 +90,7 @@ envelope, batch, lane, binding, dispatch intent, effect intent and outcome, and 
 
 ## Operator visibility
 
-Reads over the daemon (protocol 2.79 and 2.80, incubating):
+Over the daemon (protocol 2.79 to 2.81, incubating):
 
 | Method | Permission | What it answers |
 | --- | --- | --- |
@@ -99,15 +99,19 @@ Reads over the daemon (protocol 2.79 and 2.80, incubating):
 | `triggers.changed` | `triggers.read` | A notification that a binding, its source, a lane or an effect changed. It carries ids only. |
 | `intake.list` | `triggers.read` | One binding's intake observations in journal order, paged by `observationSeq`. Envelopes only: ids, actor, observed head, content digest, state and reason. |
 | `intake.get` | `triggers.read` | One observation. With `payload: true` it also returns the feedback text, which needs `artifacts.read` as well. The text is untrusted data. |
+| `triggers.setEnabled` | `triggers.manage` | Pause a binding (intake and new admissions stop; with `cancel`, the runs its lanes hold are cancelled after the pause is durable) or resume it, on the same rules as `orrery triggers disable` and `enable`. Not on a `--read-only` daemon. |
+
+A run that a trigger admitted carries `trigger` on its run summary (protocol 2.81): the binding,
+repository, pull request and batch ids. It comes from the dispatch intent that recorded the run,
+never from the run's variables or its principal's name.
 
 The reads are answered from the stores and never write. They carry ids, logins for display,
 object ids, digests, counts and reason codes. They never carry tokens, secret ids or command
 lines, and only `intake.get` with `payload` carries reviewer text. A read moves no consumer
-cursor. `triggers.read` and `triggers.manage` are workspace-wide grants. The
-owner preset gets them only while the flag is on. They are stored apart from the other
-permissions (`triggerPermissions`), so a release from before them grants neither. Nothing
-answers under `triggers.manage` yet. The stores that back these reads are still being built,
-so no daemon serves them yet.
+cursor. `triggers.read` and `triggers.manage` are workspace-wide grants. The owner preset gets
+them only while the flag is on. They are stored apart from the other permissions
+(`triggerPermissions`), so a release from before them grants neither. The stores behind these
+methods are still being built, so `orrery serve` does not offer them yet.
 
 ## Promotion
 
