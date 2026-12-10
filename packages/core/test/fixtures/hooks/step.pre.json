@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "event": "step.pre",
+  "hookId": "fixture-hook",
+  "deliveryId": "hd_01JF8ZC001D3E4F5G6H7J8K9MN",
+  "redelivery": false,
+  "at": "2026-12-10T21:00:00.000Z",
+  "daemon": {
+    "instanceId": "orc_01JF8Z5Q0R1S2T3V4W5X6Y7Z8A",
+    "workspaceId": "5b0f3c9e-2a41-4d7e-9c1b-7f2e8a6d4c30",
+    "orreryVersion": "0.10.0",
+    "protocol": "2.131"
+  },
+  "run": {
+    "id": "run_01JF8Z6W3K2M4N5P6Q7R8S9T0V",
+    "rootRunId": "run_01JF8Z6W3K2M4N5P6Q7R8S9T0V",
+    "workflowId": "ai-sdlc",
+    "workflowVersion": "3"
+  },
+  "step": {
+    "id": "step_01JF8Z7A1B2C3D4E5F6G7H8J9K",
+    "nodeId": "build",
+    "nodeType": "agent",
+    "attempt": 1,
+    "agentId": "claude",
+    "hostId": "local"
+  },
+  "payload": {
+    "inputArtifactIds": ["art_01JF8Z79V0W1X2Y3Z4A5B6C7D8"]
+  },
+  "limits": {
+    "truncated": [],
+    "redacted": true
+  }
+}

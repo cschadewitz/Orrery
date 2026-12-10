@@ -1,0 +1,6 @@
+- **core:** Hooks have a contract (#1931, tracking #1950): the incubating `hooks` flag, the design
+  in `docs/hooks.md`, and schemas for the event catalogue (with names reserved for peer,
+  coordinator, intake and effect events), matchers (exact strings, lists and `*` globs; no
+  regular expressions), hook definitions, per-event decisions (none of which is `allow`), version 1
+  of the lifecycle event and of the envelope a hook receives, and `strictest()`, which combines
+  decisions at a gate. Nothing reads them yet, and turning the flag on changes nothing.

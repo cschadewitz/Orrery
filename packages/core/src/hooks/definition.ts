@@ -1,0 +1,189 @@
+/**
+ * Hooks (#1950, incubating flag `hooks`; docs/hooks.md): one hook as an owner writes it, in any
+ * scope (the daemon's configuration, a workflow, a node). This checks a definition on its own;
+ * where definitions live, uniqueness of ids within a scope, program locations, trust and the
+ * configuration version are checked where definitions are loaded (#1933). Defaults (timeout,
+ * `payload: summary`, `enabled: true`, `onFailure: block`) are left unapplied, so the definition
+ * stays as written.
+ *
+ * This version defines the `command` and `http` handlers. `mcp` and `orrery` are added with their
+ * handlers (#1943); until then a definition naming either is refused as an unknown field.
+ */
+import { z } from "zod";
+import { EnvValueSchema, SecretRefSchema } from "../model/secrets.js";
+import {
+  HookEventsSchema,
+  hookTimeoutSeconds,
+  isHookFixedEvent,
+  isHookGateEvent,
+  type HookEventName,
+} from "./events.js";
+import { HookOnFailureSchema } from "./decision.js";
+import { HOOK_LIMITS } from "./limits.js";
+import { hookMatchSchema } from "./match.js";
+
+/** The only `${…}` references a command's words may hold, resolved when the hook is trusted. */
+export const HOOK_COMMAND_VARIABLES = ["ORRERY_HOOKS_DIR", "ORRERY_CONFIG_DIR"] as const;
+
+const REFERENCE = /\$\{([^}]*)\}/g;
+const word = z
+  .string()
+  .min(1)
+  .max(4096)
+  .superRefine((value, ctx) => {
+    for (const [, name] of value.matchAll(REFERENCE))
+      if (!(HOOK_COMMAND_VARIABLES as readonly string[]).includes(name!))
+        ctx.addIssue({
+          code: "custom",
+          message: `only \${${HOOK_COMMAND_VARIABLES.join("} and ${")}} may be referenced; payload values are never interpolated`,
+        });
+    if (value.replace(REFERENCE, "").includes("${"))
+      ctx.addIssue({ code: "custom", message: "an unterminated ${ reference" });
+  });
+
+const ABSOLUTE = /^(\/|[A-Za-z]:[\\/]|\$\{(ORRERY_HOOKS_DIR|ORRERY_CONFIG_DIR)\})/;
+
+/** The shells a command may name. Without one, the program is executed directly with its arguments. */
+export const HookShellSchema = z.enum(["sh", "bash", "pwsh", "powershell", "cmd"]);
+export type HookShell = z.infer<typeof HookShellSchema>;
+
+/** Windows scripts that are not executables: each runs only through one of these shells. */
+const SCRIPT_SHELLS: Readonly<Record<string, readonly HookShell[]>> = {
+  cmd: ["cmd"],
+  bat: ["cmd"],
+  ps1: ["pwsh", "powershell"],
+};
+
+/**
+ * A program on the daemon's host. The payload goes to it on stdin only.
+ *
+ * - `program`: an absolute path, or one under `${ORRERY_HOOKS_DIR}` or `${ORRERY_CONFIG_DIR}`.
+ * - `interpreter`: runs `program` as its script; an absolute path, or a bare name looked up on
+ *   `PATH` when the hook is trusted.
+ * - `shell`: the shell that runs `program` as its script, instead of an interpreter. A `.cmd` or
+ *   `.bat` program needs `shell: cmd`, and a `.ps1` program `pwsh` or `powershell`.
+ * - `args`: literal arguments after the program.
+ */
+export const HookCommandHandlerSchema = z
+  .strictObject({
+    program: word.refine((value) => ABSOLUTE.test(value), {
+      error: "program is an absolute path, or one under ${ORRERY_HOOKS_DIR} or ${ORRERY_CONFIG_DIR}",
+    }),
+    interpreter: word
+      .refine((value) => ABSOLUTE.test(value) || !/[\\/]/.test(value), {
+        error: "interpreter is an absolute path or a bare name",
+      })
+      .optional(),
+    shell: HookShellSchema.optional(),
+    args: z.array(word).max(64).optional(),
+  })
+  .refine((value) => value.interpreter === undefined || value.shell === undefined, {
+    error: "name an interpreter or a shell, not both",
+  })
+  .superRefine((value, ctx) => {
+    const extension = /\.([A-Za-z0-9]+)$/.exec(value.program)?.[1]?.toLowerCase();
+    const shells = extension ? SCRIPT_SHELLS[extension] : undefined;
+    if (shells && (value.shell === undefined || !shells.includes(value.shell)))
+      ctx.addIssue({
+        code: "custom",
+        path: ["shell"],
+        message: `a .${extension} program runs only through shell: ${shells.join(" or ")}`,
+      });
+  });
+export type HookCommandHandler = z.infer<typeof HookCommandHandlerSchema>;
+
+const HEADER = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/;
+
+/** An HTTP endpoint the envelope is posted to; its response body is the decision. */
+export const HookHttpHandlerSchema = z.strictObject({
+  url: z.url({ protocol: /^https?$/ }),
+  /** Signs the body (HMAC-SHA256); the key is a secret reference, never a literal. */
+  signingKey: SecretRefSchema.optional(),
+  /** Extra request headers. `Orrery-*` names are Orrery's own and are refused. */
+  headers: z
+    .record(
+      z
+        .string()
+        .regex(HEADER, "a header name")
+        .refine((name) => !name.toLowerCase().startsWith("orrery-"), { error: "Orrery-* headers are set by Orrery" }),
+      EnvValueSchema,
+    )
+    .optional(),
+});
+export type HookHttpHandler = z.infer<typeof HookHttpHandlerSchema>;
+
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** A hook id: kebab-case. */
+export const HookIdSchema = z
+  .string()
+  .max(HOOK_LIMITS.idChars)
+  .regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/, "a hook id is kebab-case");
+
+export const HookDefinitionSchema = z
+  .strictObject({
+    id: HookIdSchema,
+    /** One event, or several. A matcher must be valid for every one. */
+    event: HookEventsSchema,
+    /** Validated against each named event's matcher (`hookMatchSchema`). */
+    match: z.record(z.string(), z.unknown()).optional(),
+    command: HookCommandHandlerSchema.optional(),
+    http: HookHttpHandlerSchema.optional(),
+    /** Whole seconds, within every named event's bound (`hookTimeoutSeconds`). */
+    timeout: z.number().int().positive().optional(),
+    /** Gates other than `tool.pre` and `permission.request` only. */
+    onFailure: HookOnFailureSchema.optional(),
+    /** `full` adds prompt, tool output and note text and absolute paths outside the workspace. */
+    payload: z.enum(["summary", "full"]).optional(),
+    /** Variables added to the hook's environment: literal, or `{ secret: <id> }`. */
+    env: z
+      .record(
+        z
+          .string()
+          .regex(ENV_NAME, "an environment variable name")
+          .refine((name) => !name.toUpperCase().startsWith("ORRERY_"), {
+            error: "ORRERY_* variables are set by Orrery",
+          }),
+        EnvValueSchema,
+      )
+      .optional(),
+    enabled: z.boolean().optional(),
+    /** `tool.pre` only: refuse a session whose route cannot show this hook every tool call. */
+    coverage: z.literal("required").optional(),
+  })
+  .superRefine((hook, ctx) => {
+    const events: readonly HookEventName[] = Array.isArray(hook.event) ? hook.event : [hook.event];
+    if (new Set(events).size !== events.length)
+      ctx.addIssue({ code: "custom", path: ["event"], message: "an event is named twice" });
+    const handlers = (["command", "http"] as const).filter((key) => hook[key] !== undefined);
+    if (handlers.length !== 1)
+      ctx.addIssue({
+        code: "custom",
+        path: [],
+        message: handlers.length ? "name exactly one handler" : "a hook needs a handler: command or http",
+      });
+    for (const event of events) {
+      const match = hookMatchSchema(event).safeParse(hook.match ?? {});
+      if (!match.success)
+        for (const issue of match.error.issues)
+          ctx.addIssue({ code: "custom", path: ["match", ...issue.path], message: `${event}: ${issue.message}` });
+      const { max } = hookTimeoutSeconds(event);
+      if (hook.timeout !== undefined && hook.timeout > max)
+        ctx.addIssue({ code: "custom", path: ["timeout"], message: `${event} allows at most ${max} seconds` });
+      if (hook.onFailure !== undefined && (!isHookGateEvent(event) || isHookFixedEvent(event)))
+        ctx.addIssue({
+          code: "custom",
+          path: ["onFailure"],
+          message: isHookGateEvent(event)
+            ? `${event} has a fixed failure outcome`
+            : `${event} is an observe event; its hooks never block`,
+        });
+      if (hook.coverage !== undefined && event !== "tool.pre")
+        ctx.addIssue({
+          code: "custom",
+          path: ["coverage"],
+          message: `coverage applies to tool.pre only, not ${event}`,
+        });
+    }
+  });
+export type HookDefinition = z.infer<typeof HookDefinitionSchema>;
