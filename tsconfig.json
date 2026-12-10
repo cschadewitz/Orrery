@@ -12,6 +12,8 @@
       "@orrery/agents": ["./packages/agents/src/index.ts"],
       "@orrery/engine": ["./packages/engine/src/index.ts"],
       "@orrery/testing/child-bundle": ["./packages/testing/src/child-bundle.ts"],
+      "@orrery/testing/bare-remote": ["./packages/testing/src/bare-remote.ts"],
+      "@orrery/testing/fake-github": ["./packages/testing/src/fake-github.ts"],
       "@orrery/testing/two-daemons": ["./packages/testing/src/two-daemons.ts"],
       "@orrery/testing/two-machines": ["./packages/testing/src/two-machines.ts"],
       "@orrery/testing": ["./packages/testing/src/index.ts"],

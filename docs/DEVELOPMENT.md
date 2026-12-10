@@ -731,3 +731,24 @@ deterministic and LLM-free. Try it with
   are recovered by owner token and PID; live, unknown, malformed or empty owners are never
   removed for age. There is no cross-host or PID-namespace recovery. Tests:
   `packages/testing/test/scripted-agent-state.test.ts`.
+
+## The fake GitHub and the bare remote
+
+Two fixtures in `packages/testing` stand in for GitHub in the feedback-trigger tests (part of
+#1852). Neither touches the network.
+
+- **`@orrery/testing/fake-github`.** `startFakeGitHub()` serves the REST subset the feature reads
+  and writes on `127.0.0.1` at an ephemeral port: the authenticated user, a repository by ID or
+  name, pull requests, reviews, review comments and issue comments, and creating an issue
+  comment. Responses carry `Link` paging, weak `ETag` with `304` on `If-None-Match` and
+  `x-ratelimit-*` headers. The test scripts the state (edits, dismissals, deletions, a moved
+  head, a closed pull request, a renamed repository) and queues faults with `fail` (401, 403,
+  429 with `retry-after`, 5xx, a reset connection, or a lost answer to a write that took
+  effect). `requests` logs every request. IDs and timestamps are deterministic. It implements
+  only that subset; it is not a model of GitHub's behaviour beyond it.
+- **`@orrery/testing/bare-remote`.** `createBareRemote()` makes a bare repository with real
+  `git`, a seeded default branch and no ambient git configuration. `commit` creates or moves a
+  branch as another pusher would; a test pushes to `url` and reads the result with `head`.
+  `openPullRequestOnRemote` and `syncHead` keep a fake pull request's head on its branch.
+
+Tests: `packages/testing/test/fake-github.test.ts`, `packages/testing/test/bare-remote.test.ts`.
