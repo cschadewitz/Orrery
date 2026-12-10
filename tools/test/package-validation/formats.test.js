@@ -652,6 +652,24 @@ describe("update metadata and blockmap", () => {
       expect(() => readUpdateMetadata(metadata + suffix)).toThrow(/update_metadata_invalid/);
     },
   );
+  describe("the signing run's installed-app identity (docs/UPDATING.md)", () => {
+    const identity = `orreryInstalledSha512: ${createHash("sha512").update("installed").digest("base64")}\n`;
+    const metadata = () => updateMetadata("1.2.3", "x64", Buffer.from("x"));
+    it("accepts both keys together", () => {
+      expect(readUpdateMetadata(`${metadata()}${identity}orreryInstalledFiles: 120\n`)).toMatchObject({
+        version: "1.2.3",
+      });
+    });
+    it.each([
+      ["only the digest", identity],
+      ["only the file count", "orreryInstalledFiles: 120\n"],
+      ["a malformed digest", "orreryInstalledSha512: abc\norreryInstalledFiles: 120\n"],
+      ["a zero file count", `${identity}orreryInstalledFiles: 0\n`],
+      ["a duplicate key", `${identity}${identity}orreryInstalledFiles: 120\n`],
+    ])("refuses %s", (_, suffix) => {
+      expect(() => readUpdateMetadata(metadata() + suffix)).toThrow(/update_metadata_invalid/);
+    });
+  });
   it("parses the flat electron-builder 26 shape", () => {
     const installer = Buffer.from("installer bytes");
     expect(readUpdateMetadata(updateMetadata("1.2.3", "x64", installer))).toMatchObject({

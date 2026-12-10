@@ -505,7 +505,9 @@ export function readUpdateMetadata(text) {
     if (/^\S/.test(line)) {
       // This is a flat, deliberately limited YAML subset. Refuse quoted/flow/merge
       // keys or unknown structure rather than disagree with the updater's parser.
-      const key = /^(version|path|sha512|files|releaseDate):(?: |$)/.exec(line)?.[1];
+      const key = /^(version|path|sha512|files|releaseDate|orreryInstalledSha512|orreryInstalledFiles):(?: |$)/.exec(
+        line,
+      )?.[1];
       if (!key) fail("update_metadata_invalid", "unsupported top-level mapping");
       if (keys.has(key)) fail("update_metadata_invalid", `${key} must appear once (duplicate ${key})`);
       keys.add(key);
@@ -540,6 +542,21 @@ export function readUpdateMetadata(text) {
     } else if (line.trim()) fail("update_metadata_invalid", "unexpected files[] line");
   }
   if (!keys.has("files")) fail("update_metadata_invalid", "files must appear once");
+  // The Windows signing run appends the installed-app identity as two flat keys (docs/UPDATING.md,
+  // tools/packaged-windows/installed-identity.js). Both or neither, with the same shapes the
+  // feed's own parsers accept (tools/deploy/feed-watchdog.js, tools/deploy/release-assets.py).
+  const identity = keys.has("orreryInstalledSha512") || keys.has("orreryInstalledFiles");
+  if (identity) {
+    if (!keys.has("orreryInstalledSha512") || !keys.has("orreryInstalledFiles"))
+      fail("update_metadata_invalid", "orreryInstalledSha512 and orreryInstalledFiles must appear together");
+    if (!/^[A-Za-z0-9+/]{86}==$/.test(top("orreryInstalledSha512")))
+      fail("update_metadata_invalid", "orreryInstalledSha512 must be a base64 SHA-512");
+    if (
+      !/^[1-9][0-9]*$/.test(top("orreryInstalledFiles")) ||
+      !Number.isSafeInteger(Number(top("orreryInstalledFiles")))
+    )
+      fail("update_metadata_invalid", "orreryInstalledFiles must be a positive integer");
+  }
   for (const file of files) {
     if (!/^(?:0|[1-9][0-9]*)$/.test(file.size ?? "")) fail("update_metadata_invalid", "files[] entry");
     file.size = Number(file.size);
