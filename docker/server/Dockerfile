@@ -39,11 +39,9 @@ RUN --network=none --mount=type=bind,from=bundle,target=/bundle \
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS server
 ARG SOURCE_DATE_EPOCH=""
 # Debian packages come from snapshot.debian.org at this time, so a rebuild installs the same
-# versions. It is the snapshot the base image digest above was built from, or a later one when
-# the vulnerability gate (#1864, tools/docker/scan-gate.mjs) needs a security fix before the next
-# base digest: 20261210 carries openssl 3.5.10-1~deb13u1. Empty: the base image's own mirrors
-# (not reproducible; only for when the snapshot service is down).
-ARG DEBIAN_SNAPSHOT=20261210T000000Z
+# versions. The base image digest above was built from the same snapshot. Empty: the base
+# image's own mirrors (not reproducible; only for when the snapshot service is down).
+ARG DEBIAN_SNAPSHOT=20261123T000000Z
 # git and openssh-client for agents' repositories; tini as PID 1; root-owned, non-set-user-ID
 # bwrap (bubblewrap) and unshare (util-linux) in /usr/bin for agents' own sandboxes (#1862);
 # python3 for orrery-agents, which installs agents with the managed host's own program (#1861).
