@@ -59,8 +59,7 @@ export const FEATURES: readonly FeatureFlag[] = [
   {
     name: "coordinator",
     stage: "incubating",
-    // Stands in for the workstream's tracking issue until it is filed (ADR 0013).
-    issue: 1873,
+    issue: 1875,
     summary:
       "A chat coordinator in the daemon that reads runs freely and acts only on a person's approval or a bounded mandate.",
   },
