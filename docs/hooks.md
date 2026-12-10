@@ -34,6 +34,16 @@ Pure schemas in `packages/core/src/hooks/`, exported from `@orrery/core` and
 One golden envelope per event is in `packages/core/test/fixtures/hooks/`, and
 `packages/core/test/hooks-contract-1931.test.ts` checks each against its schema.
 
+The envelope builder is `buildHookEnvelope(event, context)` in `packages/engine/src/hooks/`
+(#1936), exported from `@orrery/engine`. Nothing calls it yet. It takes one `LifecycleEvent` and
+what the event does not carry: the hook's id and `payload` setting, the delivery's id and
+whether it is a redelivery, the daemon's identity, the workspace root, and, for an event in a
+run, the run's and step's context with the run's `RunContext` for its redaction. It returns the
+envelope and its bytes: canonical JSON (sorted keys, no whitespace) in UTF-8, checked against the
+event's envelope schema. If the envelope cannot fit its bound, it returns `too-large` and no
+bytes. `packages/engine/test/hooks-envelope-1936.test.ts` builds every golden envelope from its
+lifecycle event.
+
 ## Principles
 
 1. **Hooks only tighten.** At a gate a hook's strongest answer is "no", "ask a person", or "not
@@ -233,8 +243,18 @@ Version 1, the one document a hook receives:
   are cut to the run log's bound (2,000 characters) and keep their original length; the cut
   fields are listed in `limits.truncated`. The whole envelope is at most 64 KiB, or 1 MiB with
   `payload: full`.
+- An envelope over its bound is never cut mid-value. Values are left out whole, in a fixed
+  order, until it fits, and each is named in `limits.truncated`. First goes content text under
+  `payload: full` (`payload.output.text`; its length and digest stay). Next go the trailing items
+  of lists, keeping the longest prefix that fits (`payload.paths[3:57]`: items 3 to 56 of 57 left
+  out). Last goes the text of text fields (the text is empty, its `length` stays). Ids and the
+  run, step and daemon context are never left out. An envelope still over its bound is not sent.
 - Paths inside the workspace are workspace-relative; paths outside it are `<outside>` unless the
-  hook sets `payload: full`.
+  hook sets `payload: full`. The rule is the one the permission policy matches paths with, and
+  paths use `/` on every platform.
+- Fixed values (`decision`, `basis`, `status` and the other enumerations), numbers and booleans
+  are Orrery's own and are not redacted, so redaction can never make an envelope invalid.
+  Content's length and digest are those of its redacted text.
 - Prompt text, tool output and memory note text travel only as length and `sha256:` digest,
   unless `payload: full`.
 - No credential, credential id, token, sidecar digest, configuration text or launch input value
