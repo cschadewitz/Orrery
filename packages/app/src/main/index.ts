@@ -766,6 +766,9 @@ handle("orrery:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) =
 handle("orrery:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
   client().memoryDeclinePin(params),
 );
+// Agent-designed views (#1970): a stored revision's bindings, answered by the focused daemon
+// for this client's principal. A read; offered only while `hello.methods` lists it.
+handle("orrery:ui.data.query", (params: Parameters<DaemonClient["uiDataQuery"]>[0]) => client().uiDataQuery(params));
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
 handle("orrery:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RUN_STATUSES, SCHEDULE_CLASSES, STATE_VIEW_KINDS, THEMES } from "@orrery/design";
+import { UI_COMPONENT_KINDS, type UiComponentKind } from "@orrery/protocol";
 import { Preview } from "../src/preview/preview.js";
+import { VALID_FIXTURES, ViewFixtures } from "../src/preview/view-fixtures.js";
+import { ViewPrimitives } from "../src/preview/view-primitives.js";
 
 /* The preview is the review surface for the rest of the milestone (#147), so it has to
    keep rendering even though nobody imports it from a screen. These assertions are about
@@ -45,25 +48,74 @@ describe("the primitive preview", () => {
   });
 
   it("shows the view primitives in each theme at both densities: empty, one row, full and cut", () => {
-    /* One frame per density per theme, and only the compact one rebinds the row height. */
-    expect(markup.match(/class="orrery-viewframe"/g)).toHaveLength(THEMES.length * 2);
-    expect(markup.match(/class="orrery-surface preview__density" data-density="compact"/g)).toHaveLength(THEMES.length);
-    const frames = THEMES.length * 2;
+    /* The section itself, so the spec renderer's section below it is not counted here. */
+    const views = renderToStaticMarkup(<ViewPrimitives />);
+    expect(markup.match(/>Views</g)).toHaveLength(THEMES.length);
+    expect(markup.match(/Draft from the coordinator, not kept\./g)).toHaveLength(THEMES.length * 2);
+    /* One frame per density, and only the compact one rebinds the row height. */
+    const frames = 2;
+    expect(views.match(/class="orrery-viewframe"/g)).toHaveLength(frames);
+    expect(views.match(/class="orrery-surface preview__density" data-density="compact"/g)).toHaveLength(1);
     /* Stat: a count, a count out of a total, and a number the daemon did not give. */
-    expect(markup.match(/class="orrery-stat"/g)).toHaveLength(frames * 2);
-    expect(markup.match(/class="orrery-stat orrery-stat--unknown"/g)).toHaveLength(frames);
+    expect(views.match(/class="orrery-stat"/g)).toHaveLength(frames * 2);
+    expect(views.match(/class="orrery-stat orrery-stat--unknown"/g)).toHaveLength(frames);
     /* StatusCounts: every status, one status, none. */
     for (const status of RUN_STATUSES) {
-      expect(markup.match(new RegExp(`orrery-chip--${status}`, "g"))!.length, status).toBeGreaterThanOrEqual(frames);
+      expect(views.match(new RegExp(`orrery-chip--${status}`, "g"))!.length, status).toBeGreaterThanOrEqual(frames);
     }
-    expect(markup.match(/orrery-statuscounts__bar--empty/g)).toHaveLength(frames);
+    expect(views.match(/orrery-statuscounts__bar--empty/g)).toHaveLength(frames);
     /* BarList and DataTable: full (a hundred rows, one label past its measure), one row, none. */
-    expect(markup.match(/class="orrery-barlist"/g)).toHaveLength(frames * 2);
-    expect(markup.match(/No workflow has an active run\./g)).toHaveLength(frames);
-    expect(markup.match(/class="orrery-datatable__row"/g)).toHaveLength(frames * 101);
-    expect(markup.match(/Nothing is running\./g)).toHaveLength(frames);
-    expect(markup).toContain('title="nightly-dependency-refresh-and-security-audit-of-every-package"');
-    expect(markup.match(/role="note"/g)).toHaveLength(frames);
+    expect(views.match(/class="orrery-barlist"/g)).toHaveLength(frames * 2);
+    expect(views.match(/No workflow has an active run\./g)).toHaveLength(frames);
+    expect(views.match(/class="orrery-datatable__row"/g)).toHaveLength(frames * 101);
+    expect(views.match(/Nothing is running\./g)).toHaveLength(frames);
+    expect(views).toContain('title="nightly-dependency-refresh-and-security-audit-of-every-package"');
+    expect(views.match(/role="note"/g)).toHaveLength(frames);
+  });
+
+  it("draws the protocol's view fixtures in each theme: every kind, every state, and what is refused", () => {
+    const specs = renderToStaticMarkup(<ViewFixtures />);
+    expect(markup.match(/>View specs</g)).toHaveLength(THEMES.length);
+    expect(markup.match(/>valid\/active-work\.json</g)).toHaveLength(THEMES.length);
+    /* Every valid fixture is a case, and between them every kind of the catalog is drawn. */
+    expect(VALID_FIXTURES.length).toBeGreaterThanOrEqual(6);
+    for (const name of VALID_FIXTURES) expect(specs.includes(`>${name}<`), name).toBe(true);
+    const drawn: Readonly<Record<UiComponentKind, string>> = {
+      stack: 'class="orrery-viewstack"',
+      grid: 'class="orrery-viewgrid',
+      section: 'class="orrery-viewsection"',
+      note: 'role="note"',
+      stat: 'class="orrery-stat"',
+      "status-counts": 'class="orrery-statuscounts"',
+      "bar-list": 'class="orrery-barlist"',
+      table: 'class="orrery-datatable"',
+      list: 'class="orrery-agentui__list orrery-tree"',
+      "key-value": 'class="orrery-kv orrery-agentui__pairs"',
+    };
+    expect(Object.keys(drawn).sort()).toEqual([...UI_COMPONENT_KINDS].sort());
+    for (const [kind, mark] of Object.entries(drawn)) expect(specs.includes(mark), kind).toBe(true);
+    /* Each binding state, the last known rows, a newer kind's placeholder, and three refusals. */
+    for (const kind of ["loading", "empty", "error"]) {
+      expect(specs.includes(`orrery-state--${kind}`), kind).toBe(true);
+    }
+    for (const said of [
+      "Nothing is running.",
+      "No access to this data",
+      "Nothing found",
+      "Not available from this daemon",
+      "Could not load this data",
+      "Last known, read",
+      "This version of Orrery cannot draw this kind of block.",
+      "This view cannot be shown",
+      "This view is too large to show",
+      "This view needs a different version of Orrery",
+    ]) {
+      expect(specs.includes(said), said).toBe(true);
+    }
+    expect(specs.includes('data-placeholder="unknown-kind"')).toBe(true);
+    /* A URL in a note is characters: the gallery's only links are the page's own. */
+    expect(specs.includes("https://example.com/runbook")).toBe(true);
+    expect(/<a\b|href=|<img\b|src=/.test(specs)).toBe(false);
   });
 
   it("shows text that does not fit: a one-line save bar whose sentence gives way, and counts as units", () => {

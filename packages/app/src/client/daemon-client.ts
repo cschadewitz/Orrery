@@ -27,6 +27,7 @@ import {
   type RemotesListResult,
 } from "@orrery/protocol";
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orrery/protocol";
+import { UI_DATA_QUERY_METHOD, UiDataQueryResultSchema, type UiDataQueryParams } from "@orrery/protocol";
 import {
   MEMORY_ACCEPT_METHOD,
   MEMORY_DIGEST_METHOD,
@@ -486,6 +487,15 @@ export class DaemonClient {
   }
   memoryDeclinePin(params: MemoryDeclinePinParams) {
     return this.call(MEMORY_DECLINE_PIN_METHOD, params, MemoryDeclinePinResultSchema);
+  }
+
+  /**
+   * A view's bindings, answered for this client's principal (#1970): only while
+   * `hello.methods` lists it. The params name a stored revision; a client cannot send a
+   * source or a filter of its own.
+   */
+  uiDataQuery(params: UiDataQueryParams) {
+    return this.call(UI_DATA_QUERY_METHOD, params, UiDataQueryResultSchema);
   }
 
   inputsRevise(params: import("@orrery/protocol").InputsReviseParams) {

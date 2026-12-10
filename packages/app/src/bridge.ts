@@ -493,6 +493,19 @@ export interface OrreryBridge {
       params: import("@orrery/protocol").MemoryDeclinePinParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>;
   };
+  /**
+   * Agent-designed views (#1970, incubating flag `agent-ui`): present in an app that knows the
+   * methods, and offered only while `hello.methods` lists each. A view's data is answered by
+   * the focused daemon for the person looking; the app sends a stored revision's id and never a
+   * query of its own.
+   */
+  ui?: {
+    data: {
+      query: (
+        params: import("@orrery/protocol").UiDataQueryParams,
+      ) => Promise<BridgeResult<import("@orrery/protocol").UiDataQueryResult>>;
+    };
+  };
   inputs: {
     revise?: (
       params: import("@orrery/protocol").InputsReviseParams,
