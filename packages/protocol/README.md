@@ -41,8 +41,11 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
 | 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
+| 2.78–2.82 | reserved for the feedback-triggers workstream, which may land after 2.83 |
+| 2.83 | the coordinator, behind the `coordinator` flag: the `coordinator.threads.*`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.*` methods under `coordinator.use`, and the `coordinator.changed` and `coordinator.update` notifications (#1880) |
 
-**A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
+**A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
+workstream, so a daemon at 2.83 does not by that alone have what those minors add. The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
 landing and has none of that block; a client that gates a block feature on the version asks
 for 2.75.
@@ -303,7 +306,7 @@ The conditions use these words:
   needs.
 - **operator**: token, identity and the operator projection sources, which `orrery serve`
   supplies.
-- **flag**: an incubating or experimental feature flag (`project-memory`, `tailnet-hosts`)
+- **flag**: an incubating or experimental feature flag (`project-memory`, `coordinator`, `tailnet-hosts`)
   is on. With it off the method is not installed.
 
 | Methods | Operation grant | Installed when |
@@ -348,6 +351,8 @@ The conditions use these words:
 | `remotes.enroll` | `config.write` and `config.read` | a remotes source, which `orrery serve` supplies only when writable |
 | `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
+| `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.tools.list` | `coordinator.use` | a coordinator source, which `orrery serve` builds only with flag `coordinator` |
+| `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.call` | `coordinator.use` | writable, a coordinator source (flag `coordinator`) |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
@@ -945,8 +950,9 @@ five are not about a run and carry no `runId`: `agent.changed`,
 `workflows.changed` and `config.changed` are about the process and about the workspace's
 files and have no cursor at all, `plan.changed` is about a plan and carries the *plan
 journal's* sequence number, which is not something `subscribe({ since })` takes, and
-`memory.changed` is about project memory and is sent only with that feature on. Each has its
-own section below.
+`memory.changed` is about project memory and is sent only with that feature on, and
+`coordinator.changed` and `coordinator.update` are about the caller's own coordinator threads
+and are sent only with the coordinator on. Each has its own section below.
 
 - **`run.changed`** — `status`, the `run.*` `event`, and `outcome?` / `reason?` / `error?`.
 - **`step.changed`** — `stepRunId`, `status`, `event`, plus `nodeId`/`nodeType`/`attempt` on
@@ -1108,6 +1114,22 @@ the flag on sends it, only on store-wide subscriptions, and only to a subscriber
 only for a change that can alter what that subscriber sees: one touching a shared entry or
 their own person's. Like `plan.changed` it hears this process's writes. A client re-reads
 `memory.list`. A 2.14 client drops it as a method it does not know.
+
+### `coordinator.changed` and `coordinator.update` — a coordinator thread moved
+
+```ts
+"coordinator.changed": { subscriptionId; threadId; seq; status: "open" | "closed"; at }
+"coordinator.update": { subscriptionId; threadId; turnId; updates: ({ kind: "text"; text } | { kind: "tool"; callId; tool })[]; at }
+```
+
+Added in **2.83** (#1880), behind the incubating `coordinator` flag: only a daemon with the
+flag on sends them, only on store-wide subscriptions, only to a subscriber holding
+`coordinator.use`, and only about that subscriber's own threads; another principal's thread is
+not heard of at all. `coordinator.changed` says a thread's journal reached `seq`; a client
+re-reads `coordinator.threads.get` with `afterSeq`. `coordinator.update` streams a running
+turn's output, coalesced like `agent.update`, and is never replayed: once said, it is in the
+journal. Agent text is data: render it inert. An older client drops both as methods it does not
+know.
 
 ## The control methods
 

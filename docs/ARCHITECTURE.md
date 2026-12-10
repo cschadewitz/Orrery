@@ -77,7 +77,7 @@ The [notification contract](../packages/protocol/src/subscriptions.ts) has twelv
 | --- | --- | --- |
 | Run, from the log | `run.changed`, `step.changed`, `agent.update`, `input.opened`, `input.answered`, `event.appended` | `runId` and `seq` |
 | Run, ephemeral | `input.invalidated` | `runId`, no `seq`. Not replayed; never moves a cursor. |
-| Store-wide | `agent.changed`, `workflows.changed`, `config.changed`, `plan.changed`, `memory.changed` (only with project memory on) | No `runId` |
+| Store-wide | `agent.changed`, `workflows.changed`, `config.changed`, `plan.changed`, `memory.changed` (only with project memory on), `coordinator.changed` and `coordinator.update` (only with the coordinator on, to a thread's owner) | No `runId` |
 
 `config.changed` is sent by both config writers, so a screen showing a policy sees a grant a
 run just recorded. `plan.changed` says only which kinds of thing moved.
