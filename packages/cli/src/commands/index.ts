@@ -28,6 +28,7 @@ import { revisionsCommand } from "./revisions.js";
 import { FileContinuationLocatorStore, workspaceIdentity } from "@orrery/store";
 import { daemonMemoryHome } from "../memory-home.js";
 import { daemonHookTrust } from "../hook-trust-serve.js";
+import { publishDaemonLifecycle } from "../hook-daemon-records.js";
 import {
   localSubmissionAuthority,
   localDirectAdmissionAuthority,
@@ -1598,6 +1599,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
       }),
     );
   }
+  // Hooks (#1937, incubating flag `hooks`): the daemon's own records on the lifecycle bus, which
+  // exists only with the flag on.
+  const daemonRecords = publishDaemonLifecycle(app);
   ctx.out(
     `orrery daemon ${ORRERY_VERSION} listening on ${daemon.url} (protocol ${formatProtocolVersion(PROTOCOL_VERSION)})`,
   );
@@ -1637,6 +1641,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
   });
+  daemonRecords?.stopping();
   if (continuationTimer) clearInterval(continuationTimer);
   consolidator?.close();
   await recoveringContinuations;

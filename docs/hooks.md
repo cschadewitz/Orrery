@@ -8,7 +8,8 @@ observe. At a few points, the **gates**, a hook may make Orrery's decision stric
 looser.
 
 **Status.** Incubating behind the flag `hooks` (tracking issue #1950), off by default. **Nothing
-runs a hook yet.** What exists is the contract the rest of the work builds on, the lifecycle
+runs a hook in a daemon yet**: the dispatcher exists, but `orrery serve` does not construct it.
+What exists is the contract the rest of the work builds on, the lifecycle
 bus and hook configuration (see [What exists today](#what-exists-today)). Turning the flag on
 with `ORRERY_INCUBATING=hooks` starts the bus, gives plugins `api.lifecycle`, and makes Orrery
 accept and validate hook declarations; it changes no run unless a plugin registers a gate.
@@ -54,8 +55,12 @@ one concern per file:
 
 With the flag on, bootstrap starts the bus (`OrreryApp.lifecycle`), gives plugins `api.lifecycle`
 and asks plugins' `step.pre` gates before a step starts: a `block` fails the step `HOOK_BLOCKED`,
-not retried, naming the gate. `orrery serve` attaches project memory when that flag is on too. The
-daemon's own records have a seam (`publishDaemon`) but nothing publishes them yet (#1937).
+not retried, naming the gate. `orrery serve` attaches project memory when that flag is on too. With the
+flag on, `orrery serve` publishes the daemon's own records (#1937,
+`packages/cli/src/hook-daemon-records.ts`): `daemon.started` once it serves, `config.applied` for
+each generation it activates after that (the generation's id and the file's revision), and
+`daemon.stopping` when it is asked to stop. `remote.changed` has its record type but no publisher
+yet: the delegation route does not report a remote's reachability as a record.
 
 What a gate leaves in the run's record:
 
@@ -118,7 +123,7 @@ them.
 node-free `@orrery/core/schemas`.
 
 The command runner (#1935) is in `packages/agents/src/hook-runner/`, exported from
-`@orrery/agents`. Nothing calls it yet but its tests; the dispatcher (#1937) will.
+`@orrery/agents`. The dispatcher (#1937) calls it; nothing in a daemon constructs the dispatcher yet.
 `runHookCommand(request, options)` runs one delivery of one command hook and returns what it counts
 as at its event. It takes resolved inputs: the trust store's pinned copy and its trusted
 `sha256:` digest (#1934, checked before every run), the interpreter's absolute path, the literal
@@ -179,6 +184,54 @@ the journal's lock and awaits its caller's guard before it decides, and changes 
 both pass, so a refused write changes no byte, a last line without its newline included; that
 line was never acknowledged and the next write that goes ahead cuts it off. Store contract
 section 9 ([store contracts](contracts/store-contracts-v1.md)) has the rest.
+
+**The dispatcher (#1937)** is `HookDispatcher` in `packages/engine/src/hooks/dispatcher.ts`,
+exported from `@orrery/engine`, with matching (`match.ts`), delivery ids (`delivery-id.ts`) and the
+launch checks (`launch.ts`). It refuses to be constructed with the flag off, and nothing constructs
+it yet but its tests: wiring it into `orrery serve` needs each run's admitted hooks, its envelope
+context and redaction by run id, and the live sessions' writable directories, which no daemon
+service yet hands out. What it does:
+
+- **Reads the bus** as one consumer (`hooks`) of every observe event. For each event it asks the
+  caller for the hooks that apply (a run's, from its admitted generation and pinned workflow; the
+  daemon's otherwise), keeps those whose events, scope and matcher take it, and opens one delivery
+  each in the hook journal, flushed, before anything runs. The bus never waits on it, so no hook
+  delays a run.
+- **Delivery ids** are a function of the hook's reference and the event's cursor, so the same event
+  reaching the same hook has the same id however often it is seen, and opening is idempotent.
+- **Lanes.** One hook's deliveries for one run (or plan, memory journal or the daemon) run one at a
+  time, in log order, a delivery waiting out its backoff included; everything else in parallel,
+  bounded by the runner's process slots. Five attempts at most, with backoff (1, 4, 16, 60 s).
+  With `queuePerHook` deliveries of a hook not final, each new one is opened `skipped: backlog`
+  and an attention item is raised once until the hook drains; none is dropped.
+- **Each attempt** asks again for the hook (a removed one is `skipped: hook-removed`, a disabled one
+  `skipped: disabled`), asks the trust store afresh (only `trusted` goes on, and only its pinned
+  copy and digest run), and checks the program's and interpreter's real paths against every
+  directory agents can write at that moment, as the caller resolves them for the event's run
+  (configuration roots and every live session's, directories a session added included); inside one
+  is `skipped: program-in-writable-root`. Then it builds the envelope (`buildHookEnvelope`, the only
+  bytes a hook gets), starts the attempt in the journal, and only then launches the hook. `http`
+  hooks are `skipped: handler-unavailable` until #1942.
+- **What counts.** A command hook's answer is read only through `requireVerifiedCompletion`
+  (`judgeHookCommandResult`). Only the pid-namespace route shows a `verified` end (#2073), so on
+  any other host a delivery whose program started ends `failed: completion-unverified`, never
+  `succeeded`, and is not attempted again; one
+  that never started ends with the runner's own reason and is retried when that may pass (`spawn`,
+  a slot wait's `timeout`, `cancelled`).
+- **After a crash**, `recover()` records each delivery still `running` as `interrupted` and
+  delivers it again with the same id and `redelivery: true` (every attempt after the first carries
+  it), delivers each `pending` one as it was, and matches what each log the journal follows holds
+  past its last delivery (and the logs the caller names), so an event made durable before the crash
+  but not yet matched is not lost. Live deliveries wait until recovery is done. A daemon record is
+  kept whole in the journal, since it has no log to read back from.
+- **Recorded** are fixed reason codes, attempt numbers, completion, exit code and duration, never an
+  envelope, stdout, stderr, a hook's reason or an error's message; problems are reported by fixed
+  code and ids only.
+
+`packages/engine/test/hooks-dispatcher-1937.test.ts` covers this with deterministic injection points
+(a held runner, a manual scheduler, a journal whose writes are cut as a power cut would): crashes
+before, during and after a hook run, a run that finishes while its hook still runs, backlog, skips,
+redaction with a canary, and, on Linux, the real runner on a pinned copy.
 
 ## Principles
 
