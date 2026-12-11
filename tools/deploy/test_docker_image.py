@@ -492,15 +492,20 @@ class OrreryAgents(unittest.TestCase):
         self.assertFalse((self.root() / "agents").exists())
 
 
-# Synthetic values only: a refusal must print none of them, nor the URL that carries them.
-SECRET_URL = "https://user:SYNTHETIC-TOKEN@registry.npmjs.org/pkg/-/pkg-1.0.0.tgz?token=SYNTHETIC-QUERY#frag"
-QUERY_URL = "https://registry.npmjs.org/pkg/-/pkg-1.0.0.tgz?token=SYNTHETIC-QUERY#frag"
-UNPRINTABLE = ("SYNTHETIC-TOKEN", "SYNTHETIC-QUERY", "user:", "#frag", SECRET_URL, QUERY_URL)
+# Synthetic values only: a refusal must print none of them, nor any part of the URL that carries
+# them, its path included.
+SECRET_URL = ("https://user:SYNTHETIC-TOKEN@registry.npmjs.org/SYNTHETIC-PATH-SECRET/pkg/-/pkg-1.0.0.tgz"
+              "?token=SYNTHETIC-QUERY#frag")
+QUERY_URL = "https://registry.npmjs.org/SYNTHETIC-PATH-SECRET/pkg/-/pkg-1.0.0.tgz?token=SYNTHETIC-QUERY#frag"
+OFF_REGISTRY_URL = "https://user:SYNTHETIC-TOKEN@evil.example/SYNTHETIC-PATH-SECRET/x.tgz?token=SYNTHETIC-QUERY#frag"
+UNPRINTABLE = ("SYNTHETIC-TOKEN", "SYNTHETIC-QUERY", "SYNTHETIC-PATH-SECRET", "pkg-1.0.0.tgz", "user:", "#frag",
+               "https://", "evil.example", SECRET_URL, QUERY_URL, OFF_REGISTRY_URL)
+PACKAGE = "node_modules/@agentclientprotocol/codex-acp 2.9.0"
 
 
 class OrreryAgentsDiagnostics(unittest.TestCase):
-    """What `orrery-agents` prints when it refuses a download (#2144 review): the package, or the
-    URL's scheme, host and path, never its credentials, query or fragment. And what `install` and
+    """What `orrery-agents` prints when it refuses a download (#2144, #2145 reviews): a fixed reason
+    with the pinned package and the HTTP status where there is one, never any part of the URL. And what `install` and
     `config` print for a Claude API key file: its path, never its contents."""
 
     setUp = OrreryAgents.setUp
@@ -536,33 +541,34 @@ class OrreryAgentsDiagnostics(unittest.TestCase):
     def test_a_lock_tarball_with_credentials_is_refused_without_printing_them(self):
         self.set_tarball(SECRET_URL)
         self.assert_refused_quietly(self.run_main(["install", "codex"]),
-                                    "outside the npm registry for node_modules/@agentclientprotocol/codex-acp 2.9.0: "
-                                    "https://registry.npmjs.org/pkg/-/pkg-1.0.0.tgz")
+                                    f"outside the npm registry for {PACKAGE}; nothing was downloaded.")
 
     def test_a_redirect_to_a_url_with_credentials_is_refused_without_printing_it(self):
         start = self.set_tarball(QUERY_URL)[0]["tarball"]
         routes = {start: (302, {"Location": SECRET_URL}, b"")}
         self.assert_refused_quietly(self.run_main(["install", "codex"], routes),
-                                    "redirected elsewhere (https://registry.npmjs.org/pkg/-/pkg-1.0.0.tgz)")
+                                    f"{PACKAGE}: A download from the npm registry was redirected elsewhere; "
+                                    "nothing was installed.")
 
     def test_a_download_that_ends_elsewhere_is_refused_without_printing_it(self):
         start = self.set_tarball(QUERY_URL)[0]["tarball"]
         routes = {start: (200, {}, b"tarball", SECRET_URL)}
         self.assert_refused_quietly(self.run_main(["install", "codex"], routes),
-                                    "ended elsewhere (https://registry.npmjs.org/pkg/-/pkg-1.0.0.tgz)")
+                                    f"{PACKAGE}: A download from the npm registry ended elsewhere; "
+                                    "nothing was installed.")
 
     def test_an_http_error_is_refused_without_printing_the_url(self):
         start = self.set_tarball(QUERY_URL)[0]["tarball"]
         routes = {start: (404, {}, b"SYNTHETIC-QUERY not found")}
         self.assert_refused_quietly(self.run_main(["install", "codex"], routes),
-                                    "Downloading https://registry.npmjs.org/pkg/-/pkg-1.0.0.tgz failed: HTTP 404")
+                                    f"{PACKAGE}: The download failed: HTTP 404. Nothing was installed.")
 
     def test_a_tarball_over_the_limit_is_refused_without_printing_the_url(self):
         start = self.set_tarball(QUERY_URL)[0]["tarball"]
         self.host.TARBALL_LIMIT = 4
         routes = {start: (200, {}, b"too large")}
         self.assert_refused_quietly(self.run_main(["install", "codex"], routes),
-                                    "https://registry.npmjs.org/pkg/-/pkg-1.0.0.tgz is larger than 4 bytes")
+                                    f"{PACKAGE}: The tarball is larger than 4 bytes. Nothing was installed.")
 
     def test_a_tarball_off_its_integrity_is_refused_by_package_not_url(self):
         start = self.set_tarball(QUERY_URL)[0]["tarball"]
@@ -571,13 +577,17 @@ class OrreryAgentsDiagnostics(unittest.TestCase):
                                     "node_modules/@agentclientprotocol/codex-acp 2.9.0 does not match its pinned integrity")
 
     def test_a_download_url_off_the_registry_is_refused_without_printing_it(self):
-        for url in (SECRET_URL, "https://user:SYNTHETIC-TOKEN@evil.example/x.tgz?token=SYNTHETIC-QUERY#frag"):
+        for url in (SECRET_URL, OFF_REGISTRY_URL):
             with self.subTest(url=url):
-                with self.assertRaises(self.agents.Refused) as refused:
-                    self.agents.fetch(url, 100, handlers=[Transport({})])
-                self.assertIn("is not on the npm registry", str(refused.exception))
+                import contextlib
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    with self.assertRaises(self.agents.Refused) as refused:
+                        self.agents.fetch(url, 100, handlers=[Transport({})])
+                self.assertEqual(str(refused.exception),
+                                 "The tarball is not on the npm registry; nothing was downloaded.")
                 for value in (*UNPRINTABLE, url):
-                    self.assertNotIn(value, str(refused.exception))
+                    self.assertNotIn(value, str(refused.exception) + stdout.getvalue() + stderr.getvalue())
 
     def test_install_and_config_print_the_api_key_files_path_never_its_contents(self):
         # The CodeQL "clear-text logging" alert on config_yaml: what it prints is the secret's fixed
