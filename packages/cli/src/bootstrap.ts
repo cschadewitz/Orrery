@@ -63,6 +63,7 @@ import {
   nativeToolHookSession,
   sweepHookTelemetrySpools,
   openAcpSession,
+  toolOnlyRefusal,
   claudeSdkRequested,
   claudeSdkNotEnabled,
   CLAUDE_SDK_FLAG,
@@ -452,6 +453,9 @@ export function makeSessionFactory(
       () => undefined,
     ));
   return async (options: Parameters<SessionFactory>[0]) => {
+    // No route this factory opens can take an agent's own tools away yet (#1881, `tool-only.ts`):
+    // a caller that needs a tool-only session is refused here, before any route starts anything.
+    if (options.ownTools === "none") throw toolOnlyRefusal(options.agent);
     // The Codex app-server route is experimental and off by default (#1168): refused before
     // anything about the agent is looked up or started unless the owner turned it on.
     if (
