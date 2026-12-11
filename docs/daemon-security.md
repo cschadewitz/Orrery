@@ -518,6 +518,10 @@ still holds none:
   the call returns. Otherwise the caller gets the same `401 AUTH_INVALID` and nothing of the
   outcome (audit reason `revoked-in-flight`). A peer call's answer also goes only to the turn
   that was live when it arrived: if the step's turn changed meanwhile, the answer is refused.
+- It holds at the durable write too. Every mailbox event a peer call writes is checked under the
+  journal's lock, beside the run's lease, against the call's token (still live for the same
+  claims: not revoked by id, subject or generation, and not expired) and its captured turn
+  (still the live one). A write already under way when either ends appends nothing.
 
 ### WebSocket `/socket`
 
