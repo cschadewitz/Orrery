@@ -106,6 +106,13 @@ const OPTIONS = {
   abandon: { type: "boolean" },
   "no-resume": { type: "boolean" },
   "read-only": { type: "boolean" },
+  reviewer: { type: "string", multiple: true },
+  "source-secret": { type: "string" },
+  "publish-secret": { type: "string" },
+  verify: { type: "string", multiple: true },
+  prepare: { type: "string" },
+  "protected-branch": { type: "string", multiple: true },
+  "opt-out-label": { type: "string" },
   help: { type: "boolean" },
   version: { type: "boolean" },
 } as const;
