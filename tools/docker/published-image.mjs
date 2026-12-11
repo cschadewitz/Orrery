@@ -10,16 +10,20 @@
  *           release records an image (#1865's `<!-- orrery-image-run: RUN sha256:INDEX -->`);
  *           prints none= with the reason;
  *   could not check   anything else: an unexpected status (401/403 on a manifest, 429, 5xx), a
- *           network error, a malformed answer, or a release that records an image the registry
- *           does not serve anonymously. Exit status 1, so the scheduled run fails instead of
- *           passing without a scan.
+ *           network error, a malformed answer, a release list page that cannot be read, or a
+ *           release that records an image the registry does not serve anonymously. Exit status 1,
+ *           so the scheduled run fails instead of passing without a scan.
  *
- *   gh api 'repos/OWNER/REPO/releases?per_page=30' > releases.json   # on its own: a failed lookup fails
- *   node tools/docker/published-image.mjs --image ghcr.io/OWNER/NAME --releases releases.json
+ * The release list is read here, page by page (per_page=100), until a release with an image is
+ * found or the list is exhausted, so both "none" and the absence-or-indeterminate decision on a
+ * registry denial cover every release, not the first page only. A page that cannot be read (an
+ * error status after the retries, a network error, an answer that is not a JSON array) is "could
+ * not check": a partial list never reads as absence.
  *
- * Exit status: 0 found or none, 1 could not check, 2 usage or an unreadable release list.
+ *   GH_TOKEN=... node tools/docker/published-image.mjs --image ghcr.io/OWNER/NAME --repo OWNER/REPO
+ *
+ * Exit status: 0 found or none, 1 could not check, 2 usage.
  */
-import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
@@ -32,6 +36,7 @@ const ACCEPT = [
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const RECORD = /<!-- orrery-image-run: [0-9]+ (sha256:[0-9a-f]{64}) -->/g;
 const ATTEMPTS = 3;
+const PER_PAGE = 100;
 
 /** An answer that is neither "found" nor verified absence. */
 export class Indeterminate extends Error {}
@@ -44,15 +49,22 @@ export function recordedDigest(release) {
 }
 
 /**
- * The newest published image of IMAGE (ghcr.io/OWNER/NAME) among RELEASES (the REST API's list,
- * newest first): {found: {image, tag, digest}} or {none: reason}; throws Indeterminate.
+ * The newest published image of IMAGE (ghcr.io/OWNER/NAME) among REPO's releases (OWNER/REPO,
+ * read from the REST API's release list, newest first, every page until an image is found or the
+ * list is exhausted): {found: {image, tag, digest}} or {none: reason}; throws Indeterminate.
  */
-export async function newestPublished({ image, releases, fetch = globalThis.fetch, wait = sleep }) {
+export async function newestPublished({
+  image,
+  repo,
+  githubToken,
+  apiUrl = "https://api.github.com",
+  fetch = globalThis.fetch,
+  wait = sleep,
+}) {
   const match = /^ghcr\.io\/([a-z0-9._/-]+)$/.exec(image ?? "");
   if (!match) throw new Error(`not a ghcr.io image name: ${image}`);
-  if (!Array.isArray(releases)) throw new Error("the release list is not a JSON array");
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo ?? "")) throw new Error(`not an OWNER/REPO name: ${repo}`);
   const name = match[1];
-  const published = releases.filter((r) => r && r.draft === false && typeof r.tag_name === "string");
 
   // The retry covers transient trouble only; whatever is still not a clear answer is indeterminate.
   const call = async (url, init) => {
@@ -70,16 +82,45 @@ export async function newestPublished({ image, releases, fetch = globalThis.fetc
     throw new Indeterminate(`${init?.method ?? "GET"} ${url}: ${last}`);
   };
 
+  /**
+   * The published releases, page by page (drafts dropped). A page shorter than PER_PAGE ends the
+   * list; any page that cannot be read throws Indeterminate, so a partial list is never absence.
+   * A release published while paging shifts older ones onto the next page, so a tag can be seen
+   * twice; it is checked once.
+   */
+  async function* publishedReleases() {
+    const seen = new Set();
+    for (let page = 1; ; page += 1) {
+      const url = `${apiUrl}/repos/${repo}/releases?per_page=${PER_PAGE}&page=${page}`;
+      const headers = { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" };
+      if (githubToken) headers.authorization = `Bearer ${githubToken}`;
+      const response = await call(url, { method: "GET", headers });
+      if (response.status !== 200) throw new Indeterminate(`release list page ${page}: HTTP ${response.status}`);
+      const list = await response.json().catch(() => undefined);
+      if (!Array.isArray(list)) throw new Indeterminate(`release list page ${page}: not a JSON array`);
+      for (const release of list) {
+        if (!release || release.draft !== false || typeof release.tag_name !== "string") continue;
+        if (seen.has(release.tag_name)) continue;
+        seen.add(release.tag_name);
+        yield release;
+      }
+      if (list.length < PER_PAGE) return;
+    }
+  }
+
   const tokenUrl = `https://ghcr.io/token?scope=${encodeURIComponent(`repository:${name}:pull`)}&service=ghcr.io`;
   const tokenResponse = await call(tokenUrl, { method: "GET" });
   if (tokenResponse.status === 401 || tokenResponse.status === 403) {
     // ghcr.io answers DENIED both for a repository that does not exist and for one that is not
     // public. The release records tell the two apart: an image is published only with a record.
-    const recorded = published.find((r) => recordedDigest(r));
-    if (recorded)
-      throw new Indeterminate(
-        `${recorded.tag_name} records image ${recordedDigest(recorded)}, but ghcr.io denies an anonymous pull of ${image} (HTTP ${tokenResponse.status}); is the package public?`,
-      );
+    // Every page is read before deciding absence.
+    for await (const release of publishedReleases()) {
+      const recorded = recordedDigest(release);
+      if (recorded)
+        throw new Indeterminate(
+          `${release.tag_name} records image ${recorded}, but ghcr.io denies an anonymous pull of ${image} (HTTP ${tokenResponse.status}); is the package public?`,
+        );
+    }
     return {
       none: `ghcr.io has no public ${image} (HTTP ${tokenResponse.status}) and no published release records an image`,
     };
@@ -104,7 +145,9 @@ export async function newestPublished({ image, releases, fetch = globalThis.fetc
     return digest;
   };
 
-  for (const release of published) {
+  let checked = 0;
+  for await (const release of publishedReleases()) {
+    checked += 1;
     const tag = release.tag_name.replace(/^v/, "");
     const recorded = recordedDigest(release);
     const digest = await head(tag);
@@ -120,8 +163,8 @@ export async function newestPublished({ image, releases, fetch = globalThis.fetc
     }
   }
   return {
-    none: published.length
-      ? `no image for any of the ${published.length} published releases listed (each tag: 404)`
+    none: checked
+      ? `no image for any of the ${checked} published releases (every page read; each tag: 404)`
       : "no published release",
   };
 }
@@ -129,20 +172,18 @@ export async function newestPublished({ image, releases, fetch = globalThis.fetc
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function main() {
-  const { values } = parseArgs({ options: { image: { type: "string" }, releases: { type: "string" } } });
-  if (!values.image || !values.releases) {
-    process.stderr.write("usage: published-image.mjs --image ghcr.io/OWNER/NAME --releases releases.json\n");
-    process.exit(2);
-  }
-  let releases;
-  try {
-    releases = JSON.parse(readFileSync(values.releases, "utf8"));
-  } catch (error) {
-    process.stderr.write(`published-image: cannot read the release list: ${error.message}\n`);
+  const { values } = parseArgs({ options: { image: { type: "string" }, repo: { type: "string" } } });
+  if (!values.image || !values.repo) {
+    process.stderr.write("usage: GH_TOKEN=... published-image.mjs --image ghcr.io/OWNER/NAME --repo OWNER/REPO\n");
     process.exit(2);
   }
   try {
-    const result = await newestPublished({ image: values.image, releases });
+    const result = await newestPublished({
+      image: values.image,
+      repo: values.repo,
+      githubToken: process.env.GH_TOKEN || process.env.GITHUB_TOKEN,
+      apiUrl: process.env.GITHUB_API_URL || undefined,
+    });
     if (result.found) {
       const { image, tag, digest } = result.found;
       process.stdout.write(`image=${image}\ntag=${tag}\ndigest=${digest}\n`);
