@@ -96,6 +96,13 @@ export type OrreryErrorCode =
    */
   | "MEMORY_INVALID"
   /**
+   * A durable inbox (store `durable-inbox.ts`) refused a write or could not replay its log: an id,
+   * key or body it does not accept, a record over its size bound, a cursor moved past the end, or
+   * a stored log that is not valid, or a log at its size bound. `details.reason` says which; the
+   * refused write appended nothing.
+   */
+  | "INBOX_INVALID"
+  /**
    * A coordinator thread journal event that does not apply to the thread it follows (ADR 0014): a
    * journal not opened by its owner, a message or call outside the running turn, a call answered
    * twice, an action decided or executed from the wrong state, anything after the close.
