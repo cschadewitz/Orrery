@@ -123,6 +123,15 @@ backend makes no durability promise (`durable: false`).
   nothing, so a stored journal always replays.
 - **Ordering, durability, retention:** as the plan journal. The log is JSONL files on the file
   and the SQLite backend alike (`memory/`), so it adds no table, migration or format epoch.
+- **Holds (#1941, incubating flag `hooks`):** a `memory.held` record holds a proposal for a
+  person: the gate's id, whether it failed and its fixed code, never a reason. From it on the
+  journal refuses any `memory.activated` of that note whose origin is not a person
+  (`MEMORY_INVALID`), whoever writes it; it holds only a proposal, once, and ends when the note is
+  admitted or forgotten. It carries no content, so a purge leaves it as it is. **Fence:** the record
+  is a new event type in the same log, not a new field or a file beside it. A reader from before it
+  fails to parse that line and refuses the whole journal, writing nothing (a complete line that
+  does not parse is never skipped), so an older daemon can neither admit a held note nor drop the
+  hold. A journal without one is exactly as before; no format epoch or marker changes.
 - **Purge:** `purge(journalId, entryId)` removes a forgotten entry's content from the stored
   log, the one change that is not an append. Its add, and the reasons of its stale marks and
   level moves, become `memory.redacted` events with the same `id`, `seq`, `at` and `origin`;

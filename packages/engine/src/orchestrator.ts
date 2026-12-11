@@ -174,6 +174,7 @@ import {
 import type * as acp from "@agentclientprotocol/sdk";
 import { SessionSlots, type ConfiguredSessionLimits, type SessionSlot, type SessionSlotCaps } from "./session-slots.js";
 import { LiveSessions } from "./live-sessions.js";
+import { stepCompletingGate } from "./lifecycle/completion-gates.js";
 import { poolDrainingMembers } from "./pool-draining.js";
 import { gateEvent } from "./lifecycle/event.js";
 import { appendPromptHookContext, gateRefusal } from "./lifecycle/gate-outcomes.js";
@@ -2782,6 +2783,25 @@ export class Orchestrator {
                 });
                 return undefined;
               }),
+          }
+        : {}),
+      // The `step.completing` gate (#1941), only when a gate is registered there.
+      ...(this.lifecycleGates?.has("step.completing")
+        ? {
+            completionGate: stepCompletingGate(this.lifecycleGates, {
+              runId: rc.id,
+              stepRunId: step.id,
+              now: () => this.clock.isoNow(),
+              redact: (text) => rc.redactSecrets(text),
+              signal: rc.abort.signal,
+              retried: ({ gates, followUp }) =>
+                rc.logger.info("step.completing asked for another try", {
+                  runId: rc.id,
+                  stepRunId: step.id,
+                  gates: [...gates],
+                  followUp,
+                }),
+            }),
           }
         : {}),
 

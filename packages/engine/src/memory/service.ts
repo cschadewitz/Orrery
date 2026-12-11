@@ -78,6 +78,7 @@ import {
   type MemorySearchOptions,
   type MemorySearchResult,
   type MemorySessionPlace,
+  type MemoryHold,
   type MemoryState,
   type MemoryVisibility,
   type MutationActor,
@@ -170,7 +171,31 @@ export interface MemoryAdmissionResult {
   uncertain?: string[];
   /** Why it stopped before the end, when it did. */
   stopped?: string;
+  /**
+   * Notes the method would have admitted that a `memory.admitting` gate held (#1941, incubating
+   * flag `hooks`): each is also in `waiting`. By gate id and fixed codes only.
+   */
+  held?: MemoryAdmissionHeld[];
 }
+
+/** A note a `memory.admitting` gate held, by gate id and fixed codes only (#1941). */
+export interface MemoryAdmissionHeld {
+  entryId: string;
+  gate: string;
+  failed: boolean;
+  failure?: string;
+}
+
+/** What a `memory.admitting` gate said of one note (#1941): `hold` keeps it waiting for a person. */
+export type MemoryAdmittingVerdict =
+  | { readonly hold: false }
+  | { readonly hold: true; readonly gate: string; readonly failed: boolean; readonly failure?: string };
+
+/**
+ * The `memory.admitting` gate (#1941, `lifecycle/completion-gates.ts`), asked for each note the
+ * admission method would admit, just before it is made active. It can only hold a note.
+ */
+export type MemoryAdmittingGate = (entry: MemoryEntry) => Promise<MemoryAdmittingVerdict>;
 
 /** What the promotion pass did (#1404): the moves the journal holds, the pins left to a person, and whether it stopped. */
 export interface MemoryPromotionResult {
@@ -280,6 +305,11 @@ export interface MemoryDigest {
   readonly admitted: readonly { entryId: string; at: string; entry?: MemoryEntry; undoable: boolean }[];
   /** Proposals still waiting for a person. */
   readonly waiting: readonly MemoryEntry[];
+  /**
+   * Which of `waiting` a `memory.admitting` gate held (#1941, incubating flag `hooks`), by the
+   * gate's id and fixed codes only. Absent when none was.
+   */
+  readonly held?: readonly ({ entryId: string } & MemoryHold)[];
 }
 
 export interface MemoryChange {
@@ -293,6 +323,29 @@ export function createMemoryService(
 ): MemoryService | undefined {
   if (!featureEnabled("project-memory") || !options.journal) return undefined;
   return new MemoryService({ ...options, journal: options.journal });
+}
+
+/** A note's waiting reason for a `memory.admitting` hold (#1941): the gate's id and fixed code only. */
+function heldReason(hold: Pick<MemoryHold, "gate" | "failure">): string {
+  return hold.failure !== undefined
+    ? `memory.admitting gate ${hold.gate} failed (${hold.failure}), which counts as a hold; a person decides`
+    : `held by memory.admitting gate ${hold.gate}; a person decides`;
+}
+
+function heldBy(entryId: string, hold: Pick<MemoryHold, "gate" | "failed" | "failure">): MemoryAdmissionHeld {
+  return {
+    entryId,
+    gate: hold.gate,
+    failed: hold.failed,
+    ...(hold.failure === undefined ? {} : { failure: hold.failure }),
+  };
+}
+
+/** A `memory.admitting` hold the journal did not take (#1941): admission stops there. */
+class HoldNotRecorded extends Error {
+  constructor(entryId: string, gate: string) {
+    super(`the hold of ${entryId} by memory.admitting gate ${gate} could not be recorded; admission stopped`);
+  }
 }
 
 export class MemoryService {
@@ -942,11 +995,26 @@ export class MemoryService {
    * way that leaves its outcome unknown is re-read from the journal, and only when that read fails
    * too is the note reported in `uncertain`. A proposal that is no longer one (a person acted
    * first) is left alone.
+   *
+   * A proposal the journal holds as held (#1941, a `memory.held` record) waits for a person whatever
+   * the method says and whether or not a gate is given: the hold is a fact of the note, and the
+   * journal itself refuses any activation of it but a person's.
+   *
+   * With `options.gate` (the `memory.admitting` gate, incubating flag `hooks`), each note the method
+   * would admit, and that is not held already, is asked about just before its activation. A hold
+   * is appended to the journal as `memory.held`, by the gate's id and fixed codes only, before
+   * anything else is admitted; a hold that cannot be written stops admission, so no later note is
+   * admitted past it. The gate is never asked about a note the method does not admit: it can only
+   * say no.
    */
   async admit(
     proposed: readonly string[],
     context: MemoryAdmissionContext,
-    options: MemoryAppendOptions & { consolidationRunId: string; method: MemoryAdmissionMethodName },
+    options: MemoryAppendOptions & {
+      consolidationRunId: string;
+      method: MemoryAdmissionMethodName;
+      gate?: MemoryAdmittingGate | undefined;
+    },
   ): Promise<MemoryAdmissionResult> {
     this.open();
     const workspace = this.options.workspace;
@@ -954,16 +1022,35 @@ export class MemoryService {
     const admitted: string[] = [];
     const waiting: { entryId: string; reason: string }[] = [];
     const uncertain: string[] = [];
+    const held: MemoryAdmissionHeld[] = [];
+    const withHeld = <T extends object>(result: T): T & { held?: MemoryAdmissionHeld[] } =>
+      held.length ? { ...result, held } : result;
     const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
     for (const [index, entryId] of proposed.entries()) {
       let refusedByGuard = false;
       try {
-        const entry = (await this.journal.state(workspace)).entries[entryId];
+        const state = await this.journal.state(workspace);
+        const entry = state.entries[entryId];
         if (!entry) continue;
+        // Held before (#1941): a person's, whatever the method says or is wired now. Not asked again.
+        const prior = state.held[entryId];
+        if (prior) {
+          waiting.push({ entryId, reason: heldReason(prior) });
+          held.push(heldBy(entryId, prior));
+          continue;
+        }
         const decision = await Promise.resolve(method.decide(entry, context));
         if (!decision.admit || !("policy" in method)) {
           waiting.push({ entryId, reason: decision.admit ? "the method names no policy" : decision.reason });
           continue;
+        }
+        if (options.gate) {
+          const hold = await this.admittingHold(entry, options.gate, options.consolidationRunId);
+          if (hold) {
+            waiting.push({ entryId, reason: heldReason(hold) });
+            held.push(heldBy(entryId, hold));
+            continue;
+          }
         }
         const guard = options.guard;
         await this.append(
@@ -1008,10 +1095,45 @@ export class MemoryService {
           }
         for (const rest of proposed.slice(index + 1))
           waiting.push({ entryId: rest, reason: `admission stopped: ${stopped}` });
-        return { admitted, waiting, ...(uncertain.length ? { uncertain } : {}), stopped };
+        return withHeld({ admitted, waiting, ...(uncertain.length ? { uncertain } : {}), stopped });
       }
     }
-    return { admitted, waiting };
+    return withHeld({ admitted, waiting });
+  }
+
+  /**
+   * Whether the `memory.admitting` gate holds `entry` (#1941), and the hold, appended to the journal
+   * as `memory.held`. A gate that throws holds. A hold that cannot be written throws
+   * `HoldNotRecorded`, which stops admission.
+   */
+  private async admittingHold(
+    entry: MemoryEntry,
+    gate: MemoryAdmittingGate,
+    runId: string,
+  ): Promise<Omit<MemoryHold, "at"> | undefined> {
+    let verdict: MemoryAdmittingVerdict;
+    try {
+      verdict = await gate(entry);
+    } catch {
+      verdict = { hold: true, gate: "hooks", failed: true, failure: "HOOK_GATE_THREW" };
+    }
+    if (!verdict.hold) return undefined;
+    const hold = {
+      gate: verdict.gate.slice(0, 64) || "(unknown)",
+      failed: verdict.failed,
+      ...(verdict.failure === undefined || verdict.failure === "" ? {} : { failure: verdict.failure.slice(0, 64) }),
+    };
+    try {
+      await this.append(
+        this.options.workspace,
+        { type: "memory.held", origin: { kind: "system", runId }, payload: { entryId: entry.id, ...hold } },
+        {},
+        [entry.owner],
+      );
+    } catch {
+      throw new HoldNotRecorded(entry.id, hold.gate);
+    }
+    return hold;
   }
 
   /**
@@ -1141,7 +1263,13 @@ export class MemoryService {
     const waiting = memoryEntries(state).filter(
       (entry) => entry.status === "proposed" && mine(entry.owner) && entry.createdAt <= until,
     );
-    return { since, until, admitted, waiting };
+    // Which of them a `memory.admitting` gate held (#1941), from the journal: only what this
+    // reader is shown waiting.
+    const held = waiting.flatMap((entry) => {
+      const hold = state.held[entry.id];
+      return hold ? [{ entryId: entry.id, ...hold }] : [];
+    });
+    return { since, until, admitted, waiting, ...(held.length ? { held } : {}) };
   }
 
   /** Move an entry to L3, the pinned core. Only a person. `reason` is redacted like an entry's text. */

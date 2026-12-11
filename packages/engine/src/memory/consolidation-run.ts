@@ -53,6 +53,8 @@ import {
 } from "../executors/types.js";
 import { requestEvidence, type RequestEvidence } from "./consolidation.js";
 import { briefScope, type MemoryAdmissionResult, type MemoryPromotionResult, type MemoryService } from "./service.js";
+import { memoryAdmittingGate } from "../lifecycle/completion-gates.js";
+import type { LifecycleGateRunner } from "../lifecycle/gates.js";
 
 /** The launch var naming the request a consolidation run consolidates. */
 export const MEMORY_CONSOLIDATION_VAR = "consolidation";
@@ -109,6 +111,11 @@ export interface MemoryConsolidationSource {
   readonly memory: MemoryService;
   readonly place: (admitted?: AdmittedMemory) => MemorySessionPlace;
   readonly settings: (admitted?: AdmittedMemory) => MemoryConsolidationSettings | undefined;
+  /**
+   * The gates `memory.admitting` asks (#1941, incubating flag `hooks`): read at each admission, and
+   * asked only when one is registered there. Absent or `undefined`, admission is as before.
+   */
+  readonly admissionGates?: (() => LifecycleGateRunner | undefined) | undefined;
 }
 
 /**
@@ -465,6 +472,11 @@ export function memoryConsolidateExecutor(
           if (source!.settings(admitted)?.admission !== method)
             throw new OrreryError("NOT_SUPPORTED", "memory admission changed before the write");
         };
+        // The `memory.admitting` gate (#1941): it can only hold a note the method would admit.
+        const gates = source!.admissionGates?.();
+        const gate = gates?.has("memory.admitting")
+          ? memoryAdmittingGate(gates, { runId: ctx.run.id, now: () => ctx.clock.isoNow(), signal: ctx.signal })
+          : undefined;
         const admission: MemoryAdmissionResult = written.proposed.length
           ? await source!.memory.admit(
               written.proposed,
@@ -473,7 +485,7 @@ export function memoryConsolidateExecutor(
                 evidence: evidence.evidence.items,
                 owner: { person: reader.person, principal: reader.principal },
               },
-              { consolidationRunId: ctx.run.id, guard: admitGuard, method },
+              { consolidationRunId: ctx.run.id, guard: admitGuard, method, ...(gate ? { gate } : {}) },
             )
           : { admitted: [], waiting: [] };
         // Promotion (#1404): the ladder's rules after every consolidation, so the core is within
