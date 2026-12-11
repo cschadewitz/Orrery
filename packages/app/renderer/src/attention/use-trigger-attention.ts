@@ -16,7 +16,7 @@
  * of them again.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { triggerAttention, type TriggerDetailView, type TriggerSummaryView } from "@orrery/protocol";
+import { TRIGGER_LANES_MAX, triggerAttention, type TriggerDetailView, type TriggerSummaryView } from "@orrery/protocol";
 import type { OrreryBridge } from "../../../src/bridge.js";
 import { useAuthority, useConnection, useSubscriptionGeneration } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
@@ -25,8 +25,11 @@ import { readList, unreachable } from "../runs/triggers/use-triggers.js";
 
 export interface TriggerAttentionItem {
   summary: TriggerSummaryView;
-  /** For a binding with held or uncertain lanes: its detail, or why it could not be read. */
-  detail?: { ok: true; view: TriggerDetailView } | { ok: false; message: string };
+  /**
+   * For a binding with held, uncertain or publishing lanes: its detail, or why it could not be
+   * read. `partial`: not every page of its lanes was read.
+   */
+  detail?: { ok: true; view: TriggerDetailView; partial?: boolean } | { ok: false; message: string };
 }
 
 export type TriggerAttentionState =
@@ -38,18 +41,40 @@ export type TriggerAttentionState =
 const OFF: TriggerAttentionState = { phase: "off" };
 const LOADING: TriggerAttentionState = { phase: "loading" };
 
-/** One binding's held and uncertain lanes, or why they could not be read. Never rejects. */
+/** Lane pages read for one binding's attention, at most: past it the detail says it is partial. */
+export const ATTENTION_LANE_PAGES_MAX = 5;
+
+/**
+ * One binding's held, uncertain and publishing lanes, or why they could not be read. Never
+ * rejects. Every page is read (up to `ATTENTION_LANE_PAGES_MAX`), because which publishing lanes
+ * ask for a person is known only from their detail: one on a later page is never dropped for a
+ * first page of ordinary ones. A page that fails fails the detail; pages left unread say so
+ * (`partial`).
+ */
 async function attentionDetail(
   bridge: NonNullable<OrreryBridge["triggers"]>,
   bindingId: string,
   binding: string,
 ): Promise<NonNullable<TriggerAttentionItem["detail"]>> {
   try {
-    // With the list's binding: the main process refuses a detail from another daemon or grant.
-    const got = await bridge.get({ bindingId, laneStates: ["held", "uncertain", "publishing"], binding });
-    return got.ok
-      ? { ok: true, view: got.result.trigger }
-      : { ok: false, message: `${got.error.code}: ${got.error.message}` };
+    let view: TriggerDetailView | undefined;
+    let cursor: number | undefined;
+    for (let page = 0; page < ATTENTION_LANE_PAGES_MAX; page++) {
+      // With the list's binding: the main process refuses a detail from another daemon or grant.
+      const got = await bridge.get({
+        bindingId,
+        laneStates: ["held", "uncertain", "publishing"],
+        laneLimit: TRIGGER_LANES_MAX,
+        ...(cursor !== undefined ? { laneCursor: cursor } : {}),
+        binding,
+      });
+      if (!got.ok) return { ok: false, message: `${got.error.code}: ${got.error.message}` };
+      const read = got.result.trigger;
+      view = view ? { ...read, laneViews: [...view.laneViews, ...read.laneViews] } : read;
+      cursor = read.nextLaneCursor;
+      if (cursor === undefined) return { ok: true, view };
+    }
+    return { ok: true, view: view!, partial: true };
   } catch (error) {
     return { ok: false, message: unreachable(error) };
   }
@@ -66,7 +91,10 @@ const mayAskForPerson = (summary: TriggerSummaryView): boolean =>
 
 /** Whether an item still asks for a person once its detail is read. */
 const asksForPerson = (item: TriggerAttentionItem): boolean =>
-  item.summary.state === "suspended" || !item.detail?.ok || attentionLanes(item.detail.view).length > 0;
+  item.summary.state === "suspended" ||
+  !item.detail?.ok ||
+  item.detail.partial === true ||
+  attentionLanes(item.detail.view).length > 0;
 
 export function useTriggerAttention(): { state: TriggerAttentionState; reload: () => void } {
   const connection = useConnection();

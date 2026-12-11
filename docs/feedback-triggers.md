@@ -258,7 +258,8 @@ bindings and says when there are more than it read.
 **Attention** has a **Feedback triggers** section when the daemon lists the reads. It lists each
 suspended binding with what clears it, and each held or uncertain pull request, or one still
 publishing with an effect left open, with its reason and, when the dispatch receipt names one, its
-run. It is not counted in the waiting badge,
+run. Which publishing lanes ask for a person is known only from their detail, so it follows a
+binding's lane pages (up to five) and says when it read fewer than all of them. It is not counted in the waiting badge,
 because a trigger blocks no run.
 
 ## Promotion

@@ -13,7 +13,10 @@ import { AttentionSurface } from "../src/attention/attention-surface.js";
 import { useAttention } from "../src/attention/use-attention.js";
 import { harness, installBridge, stubMatchMedia } from "./harness.js";
 import type { FakeBridge } from "./fake-bridge.js";
-import { AT, LIST, READS, detail, summary, tools, triggersConnection } from "./fixtures-triggers.js";
+import { AT, LIST, READS, detail as onePage, summary, tools, triggersConnection } from "./fixtures-triggers.js";
+
+/** The fixture's lanes as the only page: Attention follows `nextLaneCursor` to the end. */
+const detail = { ...onePage, nextLaneCursor: undefined };
 
 let fake: FakeBridge;
 let opened: string[] = [];
@@ -84,7 +87,7 @@ describe("feedback triggers in Attention", () => {
     ).toBeTruthy();
     // Only the binding whose counts name a held or uncertain lane is read in detail.
     expect(reads("triggers.get")).toEqual([
-      { bindingId: "fbd_widgets", laneStates: ["held", "uncertain", "publishing"] },
+      { bindingId: "fbd_widgets", laneStates: ["held", "uncertain", "publishing"], laneLimit: 200 },
     ]);
     fireEvent.click(within(triggers).getByRole("button", { name: /Open run/ }));
     expect(opened).toEqual(["run-gate"]);
@@ -139,6 +142,70 @@ describe("feedback triggers in Attention", () => {
     expect(within(triggers).queryByText(/not shown/)).toBeNull();
     // A binding whose publishing lanes have no open effect asks for nobody.
     expect(within(triggers).queryByText("acme/tools")).toBeNull();
+  });
+
+  it("follows the lane pages: a stuck lane after a page of ordinary publishing ones is still named (#2152)", async () => {
+    mount();
+    const lane = detail.laneViews[0]!;
+    const ordinary = Array.from({ length: 3 }, (_, i) => ({
+      ...lane,
+      prNumber: 90 - i,
+      state: "publishing" as const,
+      reason: undefined,
+    }));
+    fake.script({
+      "triggers.list": () => ({
+        ok: true,
+        result: { triggers: [{ ...summary, lanes: { publishing: 4 } }], asOf: AT },
+      }),
+      "triggers.get": ({ laneCursor }: { laneCursor?: number | undefined }) => ({
+        ok: true,
+        result: {
+          trigger:
+            laneCursor === undefined
+              ? { ...detail, laneViews: ordinary, lanesTotal: 4, nextLaneCursor: 88 }
+              : {
+                  ...detail,
+                  laneViews: [{ ...lane, prNumber: 12, state: "publishing", reason: "verify-provisional" }],
+                  lanesTotal: 4,
+                  nextLaneCursor: undefined,
+                },
+          asOf: AT,
+        },
+      }),
+    });
+    const triggers = await section();
+    expect(await within(triggers).findByText(/Pull request #12: Publishing: /)).toBeTruthy();
+    expect(reads("triggers.get")).toEqual([
+      { bindingId: "fbd_widgets", laneStates: ["held", "uncertain", "publishing"], laneLimit: 200 },
+      { bindingId: "fbd_widgets", laneStates: ["held", "uncertain", "publishing"], laneLimit: 200, laneCursor: 88 },
+    ]);
+  });
+
+  it("keeps a binding whose lane pages it could not all read, and says so", async () => {
+    mount();
+    const lane = { ...detail.laneViews[0]!, state: "publishing" as const, reason: undefined };
+    fake.script({
+      "triggers.list": () => ({
+        ok: true,
+        result: { triggers: [{ ...summary, lanes: { publishing: 900 } }], asOf: AT },
+      }),
+      // Every page has more after it.
+      "triggers.get": ({ laneCursor }: { laneCursor?: number | undefined }) => ({
+        ok: true,
+        result: {
+          trigger: {
+            ...detail,
+            laneViews: [{ ...lane, prNumber: (laneCursor ?? 1000) - 1 }],
+            nextLaneCursor: (laneCursor ?? 1000) - 1,
+          },
+          asOf: AT,
+        },
+      }),
+    });
+    const triggers = await section();
+    expect(await within(triggers).findByText("Not every pull request was read.")).toBeTruthy();
+    expect(reads("triggers.get")).toHaveLength(5);
   });
 
   it("says how many it could not name when the detail read fails", async () => {

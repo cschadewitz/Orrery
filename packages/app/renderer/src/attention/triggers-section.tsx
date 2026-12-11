@@ -83,6 +83,7 @@ function BindingCard({
         {detail?.ok && listed < expected && (
           <Text style="caption">{counted(expected - listed, "more pull request")} not shown.</Text>
         )}
+        {detail?.ok && detail.partial && <Text style="caption">Not every pull request was read.</Text>}
       </div>
     </Card>
   );
