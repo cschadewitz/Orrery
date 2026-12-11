@@ -556,6 +556,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `hello.methods`, never by the minor.
  */
 /**
+ * 2.86 (#1887, the coordinator workstream #1875) adds the operator's live session methods, behind
+ * the incubating `coordinator` flag and absent on `--read-only`: `operator.liveSession` (a read,
+ * with `absent` saying why a step has no session here) and `operator.controlSession` (a message as
+ * a `steer`, or a `model`, `effort` or `stop-task` setting; never `permission-mode` or the MCP
+ * kinds), over `runs.liveSession` and `runs.controlSession`; an optional `delivery` on the
+ * `runs.controlSession` result for a steer (`steered`, `next-prompt`, `not-deliverable` or
+ * `unknown`); and an optional `route` on `agent.session.controlled`. Additions by this file's rule:
+ * an older client never calls the methods, strips `delivery` and `route`, and finds the methods in
+ * `hello.methods`, never by the minor. 2.85 is the action gate (#1885).
+ */
+/**
  * 2.87 (#1893, the coordinator workstream #1875) adds the coordinator's run tools and the
  * coordinator admit field, behind the incubating `coordinator` flag. `start_workflow`,
  * `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the new coordinator-only
@@ -569,8 +580,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * only to a daemon that lists it, never by the minor; with the flag off a daemon refuses it. It is a
  * record, never authority: under `via` it must match the thread and action executed for, no other
  * caller may name this daemon's workspace in it, and any other caller's statement is recorded
- * `caller-reported`. A caller never sends the `attribution`. An older client strips the view field. 2.86 (coordinator messaging,
- * #2132) lands in its own pull request, so a daemon at 2.87 does not by that alone have it.
+ * `caller-reported`. A caller never sends the `attribution`. An older client strips the view
+ * field. 2.86 is the operator's live session methods (#1887).
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 87 };
 

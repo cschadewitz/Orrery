@@ -49,7 +49,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.83 | the coordinator, behind the `coordinator` flag: the `coordinator.threads.*`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.*` methods under `coordinator.use`, and the `coordinator.changed` and `coordinator.update` notifications (#1880) |
 | 2.84 | the coordinator's operator reads, behind the `coordinator` flag: a `status` filter on the `operator.page` runs collection, inputs across every visible run, the `agents`, `plans`, `planItems` and `schedule` collections with their `planId` and `itemId` filters and `OperatorRow` fields, and the `list_daemons`, `get_workflow_draft` and `get_dry_run_report` tools over existing methods (#1882) |
 | 2.85 | the coordinator's action gate, behind the `coordinator` flag: `coordinator.actions.list` and `coordinator.actions.decide` under `coordinator.use` (deciding also needs the action's own method permission), a coordinator tool that changes anything answering `waiting` with an `actionId`, and the optional `via: { coordinator, action }` on a verified actor and on `RunSummaryView.startedBy` and `cancelledBy` (#1885) |
-| 2.86 | reserved for coordinator messaging (#2132), which lands in its own pull request |
+| 2.86 | the coordinator's messaging, behind the `coordinator` flag: `operator.liveSession` and `operator.controlSession` over the live session methods, `delivery` on the `runs.controlSession` result, `route` on `agent.session.controlled`, and the `get_agent_session`, `message_agent` and `set_session_control` tools (#1887) |
 | 2.87 | the coordinator's run tools and admit field, behind the `coordinator` flag: `start_workflow`, `submit_request`, `cancel_run`, `continue_run`, the reconcile tools and the coordinator-only `resume_run` (over `runs.resume`) as approved actions; an optional `coordinator: { workspaceId, threadId, actionId }` on `runs.admit`, listed as `coordinator` in `hello.admitFields`; recorded on `run.created` and `RunSummaryView.coordinator` with the daemon's `attribution` (`verified` for its own coordinator's approved action, from `via`, or `caller-reported` for a `runs.admit` caller's statement). The public `operator.admitRun` and `operator.submitRequest` commands (and the MCP tools over them) do not take it (#1893) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
@@ -378,6 +378,8 @@ The conditions use these words:
 | `operator.continuation` | `runs.read` | operator, the continuation service |
 | `operator.continueRun`, `operator.reconcileContinuation` | `runs.control` | operator, writable, the continuation service |
 | `operator.revise` | `inputs.answer` and `runs.control` | operator, writable, the revision services |
+| `operator.liveSession` | `runs.read` | operator, writable, the `coordinator` flag |
+| `operator.controlSession` | `runs.control` and `runs.read` | operator, writable, the `coordinator` flag |
 | `scopedPermissions.review` | `permissions.grant` and `inputs.answer` | never by `methodsFor`; see below |
 | `scopedPermissions.choose`, `scopedPermissions.cancel` | `inputs.answer` | never by `methodsFor`; see below |
 | `scopedPermissions.inspect` | `permissions.grant` | never by `methodsFor`; see below |
@@ -464,7 +466,7 @@ compatibility window is open. `PREVIOUS_PROTOCOL` is `undefined` for 2.x, so tod
 current major is served; 3.0 is the first major meant to ship with a window
 ([Updating](../../docs/UPDATING.md#protocol-compatibility-window)). Otherwise the daemon
 refuses with `NOT_SUPPORTED`, a message such as `client speaks protocol 1.10, daemon speaks
-2.85`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
+2.87`, and `details: { client, fallback?, daemon, previous? }`, each `{ major, minor }`. It
 never answers `PROTOCOL_VERSION`, which is a client-side code (see [Transport](#transport)).
 
 **`methods` is the check that matters, not `capabilities`.** `orrery serve --read-only` leaves
@@ -1707,6 +1709,8 @@ name.
 | `operator.continuation` | `continuations.get` | `runs.read` |
 | `operator.reconcileContinuation` | `continuations.reconcile` | `runs.control` |
 | `operator.revise` | `inputs.revise` | `inputs.answer` and `runs.control` |
+| `operator.liveSession` | `runs.liveSession` | `runs.read` |
+| `operator.controlSession` | `runs.liveSession`, then `runs.controlSession` | `runs.control` and `runs.read` |
 
 Where they differ from the methods they adapt:
 

@@ -8,10 +8,13 @@ import { revisionAuthority } from "./revision-input.js";
 
 export interface OperatorMutationComposition {
   /** Refreshes the invocation's original credential. Never accepts caller authority. */
-  current(invocation: MethodContext, method: OperatorMutationName): Promise<MethodContext>;
+  current(
+    invocation: MethodContext,
+    method: OperatorMutationName | "operator.liveSession" | "operator.controlSession",
+  ): Promise<MethodContext>;
   /** Uses the installed guarded legacy method with current authentication and resource checks. */
   invokeLegacy(
-    name: "inputs.answer" | "runs.cancel",
+    name: "inputs.answer" | "runs.cancel" | "runs.liveSession" | "runs.controlSession",
     params: unknown,
     invocation: MethodContext,
     expected?: MethodContext["operatorDecisionTarget"],
