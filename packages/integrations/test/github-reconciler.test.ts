@@ -140,7 +140,7 @@ describe("reconcileRepository", () => {
 
   it("records an edit as a new observation and a dismissal as a suppressed one", async () => {
     const pr = gh.openPullRequest(repo.id, { head: { ref: "feature", sha: SHA_A } });
-    const review = gh.submitReview(repo.id, pr.number, { userId: reviewer.id, state: "COMMENTED", body: "v1" });
+    const review = gh.submitReview(repo.id, pr.number, { userId: reviewer.id, state: "CHANGES_REQUESTED", body: "v1" });
     await scan();
     gh.editReview(review.id, "v2");
     await scan();
