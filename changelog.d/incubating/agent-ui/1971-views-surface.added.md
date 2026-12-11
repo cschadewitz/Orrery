@@ -7,7 +7,8 @@
   `?rev=<n>` open a view, and the palette lists pinned views. What the surface shows belongs
   to the daemon and the grant of access it was read under: on a switch of daemon or a new
   grant it is cleared and read again, and a choice made on a screen from before is refused
-  with nothing changed. New in the design system: the
-  `view` object kind, the `StateView` kinds `no-access`, `not-found` and `unavailable`, and the
-  token `views-list-width`. With the flag off the app has its seven surfaces and nothing else
-  changes.
+  with nothing changed. Each read names the connection its screen is drawn for, and is
+  refused before any daemon is asked when the app has already moved to another. New in the
+  design system: the `view` object kind, the `StateView` kinds `no-access`, `not-found` and
+  `unavailable`, and the token `views-list-width`. With the flag off the app has its seven
+  surfaces and nothing else changes.

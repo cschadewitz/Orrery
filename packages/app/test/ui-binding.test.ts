@@ -6,6 +6,10 @@
  * client is touched once the connection has moved, whether to another daemon or to a new grant
  * on the same one. A synthetic switch: two fake daemons, the connection moved between the read
  * and the act, and neither daemon written to.
+ *
+ * And a read names the connection its view is drawn for (`expected`): when the main process
+ * has moved and the window has not heard yet, a read that still names the old connection is
+ * refused before a client is selected, so neither daemon is asked.
  */
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -21,6 +25,7 @@ import type {
 import type { OrreryBridge } from "../src/bridge.js";
 import { DaemonClientError } from "../src/client/daemon-client.js";
 import { UI_BINDING_STALE, uiBindingHandlers } from "../src/main/ui-binding.js";
+import { uiConnectionBinding } from "../src/ui-connection-binding.js";
 
 const asOf = "2026-12-10T14:02:00.000Z";
 const A = { workspaceId: "ws-a", instanceId: "in-a" };
@@ -70,6 +75,8 @@ function fakeDaemon(name: string) {
   };
 }
 
+/** Every read: each names the connection its screen is drawn for. */
+const READS = ["uiDataQuery", "uiViewsList", "uiViewsGet"] as const;
 const WRITES = ["uiViewsActivate", "uiViewsPin", "uiViewsUnpin", "uiViewsRename", "uiViewsDelete"] as const;
 /** How many writes a fake daemon has taken, of any kind. */
 const written = (daemon: ReturnType<typeof fakeDaemon>): number =>
@@ -84,15 +91,19 @@ function fixture() {
     identity: A,
     client: a,
   };
+  /** `client()`: counted, so a refusal can be shown to come before it is read. */
+  const selected = vi.fn(() => now.client);
   const handlers = uiBindingHandlers({
     connection: () => ({
       epoch: now.epoch,
       authority: now.authority,
       ...(now.identity ? { identity: now.identity } : {}),
     }),
-    client: () => now.client,
+    client: selected,
   });
-  return { a, b, now, handlers };
+  /** The binding of a view that is up to date: what the renderer names when nothing has moved. */
+  const view = (): string => handlers.current()!;
+  return { a, b, now, handlers, selected, view };
 }
 
 async function refusedAsStale(call: Promise<unknown>): Promise<void> {
@@ -106,13 +117,14 @@ async function refusedAsStale(call: Promise<unknown>): Promise<void> {
 
 describe("ui.data.query bound to the connection it ran under", () => {
   it("answers from the daemon in front, with the binding the read ran under", async () => {
-    const { a, b, now, handlers } = fixture();
-    const first = await handlers.dataQuery({ viewId: VIEW, revision: 2 });
+    const { a, b, now, handlers, view } = fixture();
+    const first = await handlers.dataQuery({ viewId: VIEW, revision: 2, expected: view() });
     expect(first.bindings).toEqual(answer("a").bindings);
     expect(first.binding).toBe(handlers.current());
+    /* The daemon's params are strict: it is never sent the binding the view expected. */
     expect(a.uiDataQuery).toHaveBeenCalledWith({ viewId: VIEW, revision: 2 });
     Object.assign(now, { epoch: 2, authority: 2, identity: B, client: b });
-    const second = await handlers.dataQuery({ viewId: VIEW, revision: 2, bindings: ["week"] });
+    const second = await handlers.dataQuery({ viewId: VIEW, revision: 2, bindings: ["week"], expected: view() });
     expect(second.bindings).toEqual(answer("b").bindings);
     /* Another daemon is another binding: nothing compares equal across the switch. */
     expect(second.binding).not.toBe(first.binding);
@@ -130,10 +142,10 @@ describe("ui.data.query bound to the connection it ran under", () => {
     ["the daemon refused the app", (now: ReturnType<typeof fixture>["now"]) => (now.authority = undefined)],
     ["the same address is now another daemon", (now: ReturnType<typeof fixture>["now"]) => (now.identity = B)],
   ] as const)("refuses an answer read while %s", async (_name, move) => {
-    const { a, b, now, handlers } = fixture();
+    const { a, b, now, handlers, view } = fixture();
     let release!: (value: UiDataQueryResult) => void;
     a.uiDataQuery.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
-    const read = handlers.dataQuery({ viewId: VIEW, revision: 2 });
+    const read = handlers.dataQuery({ viewId: VIEW, revision: 2, expected: view() });
     move(now, b);
     release(answer("a"));
     await refusedAsStale(read);
@@ -141,17 +153,22 @@ describe("ui.data.query bound to the connection it ran under", () => {
   });
 
   it("reads nothing without a grant, and tells one grant's binding from the next", async () => {
-    const { a, now, handlers } = fixture();
-    const granted = handlers.current();
+    const { a, now, handlers, selected } = fixture();
+    const granted = handlers.current()!;
     now.authority = undefined;
     expect(handlers.current()).toBeUndefined();
-    await refusedAsStale(handlers.dataQuery({ viewId: VIEW, revision: 2 }));
+    await refusedAsStale(handlers.dataQuery({ viewId: VIEW, revision: 2, expected: granted }));
+    expect(selected).not.toHaveBeenCalled();
     expect(a.uiDataQuery).not.toHaveBeenCalled();
     now.authority = 2;
     expect(handlers.current()).not.toBe(granted);
     /* A daemon that has not said who it is still has a binding: its epoch and the grant. */
     now.identity = undefined;
     expect(handlers.current()).toBe(JSON.stringify([1, 2, null, null]));
+    /* One function makes it on both sides of the bridge: what a window names is what is compared. */
+    expect(handlers.current()).toBe(uiConnectionBinding(1, 2));
+    expect(uiConnectionBinding(1, undefined, A)).toBeUndefined();
+    expect(uiConnectionBinding(1, 2, A)).toBe(JSON.stringify([1, 2, "ws-a", "in-a"]));
   });
 
   it("is how the main process answers the channel: no read reaches the client around it", () => {
@@ -184,10 +201,10 @@ describe("a choice about a view bound to the connection it was shown under", () 
   }
 
   it("answers both reads with the binding they ran under, the same one while nothing moves", async () => {
-    const { a, handlers } = fixture();
-    const list = await handlers.viewsList();
-    const pinned = await handlers.viewsList({ pinned: true });
-    const got = await handlers.viewsGet({ viewId: VIEW, revision: 1 });
+    const { a, handlers, view } = fixture();
+    const list = await handlers.viewsList({ expected: view() });
+    const pinned = await handlers.viewsList({ pinned: true, expected: view() });
+    const got = await handlers.viewsGet({ viewId: VIEW, revision: 1, expected: view() });
     expect(list.views.map((view) => view.title)).toEqual(["a"]);
     expect(got.revision.spec).toEqual({ title: "a" });
     expect(new Set([list.binding, pinned.binding, got.binding, handlers.current()]).size).toBe(1);
@@ -196,9 +213,9 @@ describe("a choice about a view bound to the connection it was shown under", () 
   });
 
   it("refuses every choice shown under daemon A once the app is on daemon B; neither is written to", async () => {
-    const { a, b, now, handlers } = fixture();
-    const shown = await handlers.viewsList();
-    const open = await handlers.viewsGet({ viewId: VIEW });
+    const { a, b, now, handlers, view } = fixture();
+    const shown = await handlers.viewsList({ expected: view() });
+    const open = await handlers.viewsGet({ viewId: VIEW, expected: view() });
     Object.assign(now, { epoch: 2, authority: 2, identity: B, client: b });
     await allRefused(handlers, shown.binding);
     await allRefused(handlers, open.binding);
@@ -207,8 +224,8 @@ describe("a choice about a view bound to the connection it was shown under", () 
   });
 
   it("refuses them after a new grant on the same daemon, and with no grant at all", async () => {
-    const { a, b, now, handlers } = fixture();
-    const shown = await handlers.viewsList();
+    const { a, b, now, handlers, view } = fixture();
+    const shown = await handlers.viewsList({ expected: view() });
     now.authority = 2;
     await allRefused(handlers, shown.binding);
     now.authority = undefined;
@@ -218,9 +235,9 @@ describe("a choice about a view bound to the connection it was shown under", () 
   });
 
   it("refuses them when the grant was refreshed on the daemon the app switched to", async () => {
-    const { a, b, now, handlers } = fixture();
+    const { a, b, now, handlers, view } = fixture();
     Object.assign(now, { epoch: 2, authority: 2, identity: B, client: b });
-    const shown = await handlers.viewsList();
+    const shown = await handlers.viewsList({ expected: view() });
     expect(b.uiViewsList).toHaveBeenCalledTimes(1);
     now.authority = 3;
     await allRefused(handlers, shown.binding);
@@ -231,8 +248,8 @@ describe("a choice about a view bound to the connection it was shown under", () 
   });
 
   it("refuses a choice with no binding, a forged one, or no params at all", async () => {
-    const { a, b, handlers } = fixture();
-    await handlers.viewsList();
+    const { a, b, handlers, view } = fixture();
+    await handlers.viewsList({ expected: view() });
     await allRefused(handlers, "");
     await allRefused(handlers, undefined as unknown as string);
     await allRefused(handlers, JSON.stringify([1, 1, B.workspaceId, B.instanceId]));
@@ -247,13 +264,13 @@ describe("a choice about a view bound to the connection it was shown under", () 
         Object.assign(now, { epoch: 2, identity: B, client: b }),
       (now: ReturnType<typeof fixture>["now"]) => (now.authority = 2),
     ]) {
-      const { a, b, now, handlers } = fixture();
+      const { a, b, now, handlers, view } = fixture();
       let listed!: (value: UiViewsListResult) => void;
       let got!: (value: UiViewsGetResult) => void;
       a.uiViewsList.mockImplementationOnce(() => new Promise((resolve) => (listed = resolve)));
       a.uiViewsGet.mockImplementationOnce(() => new Promise((resolve) => (got = resolve)));
-      const list = handlers.viewsList();
-      const get = handlers.viewsGet({ viewId: VIEW });
+      const list = handlers.viewsList({ expected: view() });
+      const get = handlers.viewsGet({ viewId: VIEW, expected: view() });
       move(now, b);
       listed({ views: [], quotas: { views: 100, drafts: 20, revisions: 50, draftDays: 14 }, asOf });
       got(await fakeDaemon("a").uiViewsGet());
@@ -263,9 +280,9 @@ describe("a choice about a view bound to the connection it was shown under", () 
   });
 
   it("lets a choice shown under the current connection through, to that daemon only, without the binding", async () => {
-    const { a, b, now, handlers } = fixture();
+    const { a, b, now, handlers, view } = fixture();
     Object.assign(now, { epoch: 2, authority: 2, identity: B, client: b });
-    const { binding } = await handlers.viewsList();
+    const { binding } = await handlers.viewsList({ expected: view() });
     expect((await handlers.viewsActivate({ viewId: VIEW, revision: 2, binding })).view.title).toBe("b");
     await handlers.viewsPin({ viewId: VIEW, binding });
     await handlers.viewsUnpin({ viewId: VIEW, binding });
@@ -333,8 +350,17 @@ describe("the preload", () => {
       await run();
       return invoke.mock.calls.at(-1)!;
     };
-    expect(await sent(() => views.list())).toEqual(["orrery:ui.views.list", {}, 7]);
-    expect(await sent(() => views.get({ viewId: VIEW }))).toEqual(["orrery:ui.views.get", { viewId: VIEW }, 7]);
+    /* A read leaves with the connection it names, as an act leaves with its binding. */
+    expect(await sent(() => views.list({ expected: "opaque" }))).toEqual([
+      "orrery:ui.views.list",
+      { expected: "opaque" },
+      7,
+    ]);
+    expect(await sent(() => views.get({ viewId: VIEW, expected: "opaque" }))).toEqual([
+      "orrery:ui.views.get",
+      { viewId: VIEW, expected: "opaque" },
+      7,
+    ]);
     expect(await sent(() => views.activate({ viewId: VIEW, revision: 2, binding: "opaque" }))).toEqual([
       "orrery:ui.views.activate",
       { viewId: VIEW, revision: 2, binding: "opaque" },
@@ -360,10 +386,96 @@ describe("the preload", () => {
       { viewId: VIEW, binding: "opaque" },
       7,
     ]);
-    expect(await sent(() => bridge.ui!.data.query({ viewId: VIEW, revision: 2 }))).toEqual([
+    expect(await sent(() => bridge.ui!.data.query({ viewId: VIEW, revision: 2, expected: "opaque" }))).toEqual([
       "orrery:ui.data.query",
-      { viewId: VIEW, revision: 2 },
+      { viewId: VIEW, revision: 2, expected: "opaque" },
       7,
     ]);
+  });
+});
+
+/**
+ * The window hears of a switch, or of a new grant, by a pushed update. For a moment the main
+ * process is on the new connection while the view is still drawn for the old one, and a read
+ * started then names the old one.
+ */
+describe("a read names its view's connection, and is refused before a client is selected on any other", () => {
+  it.each([
+    [
+      "another daemon",
+      (now: ReturnType<typeof fixture>["now"], b: ReturnType<typeof fakeDaemon>) =>
+        Object.assign(now, { epoch: 2, authority: 2, identity: B, client: b }),
+    ],
+    ["a new grant on the same daemon", (now: ReturnType<typeof fixture>["now"]) => (now.authority = 2)],
+    ["the same address as another daemon", (now: ReturnType<typeof fixture>["now"]) => (now.identity = B)],
+    [
+      "the same workspace as another instance",
+      (now: ReturnType<typeof fixture>["now"]) => (now.identity = { workspaceId: "ws-a", instanceId: "in-a2" }),
+    ],
+  ] as const)("main is on %s and the view has not heard: the read reaches no daemon", async (_name, move) => {
+    const { a, b, now, handlers, selected, view } = fixture();
+    /* The view is drawn for A, under the first grant. */
+    const onA = await handlers.dataQuery({ viewId: VIEW, revision: 2, expected: view() });
+    selected.mockClear();
+    for (const read of READS) a[read].mockClear();
+    /* Main moves; the window's update is still on its way, so a read started now names A. */
+    move(now, b);
+    await refusedAsStale(handlers.dataQuery({ viewId: VIEW, revision: 2, expected: onA.binding }));
+    await refusedAsStale(handlers.viewsList({ expected: onA.binding }));
+    await refusedAsStale(handlers.viewsGet({ viewId: VIEW, expected: onA.binding }));
+    expect(selected).not.toHaveBeenCalled();
+    for (const read of READS) {
+      expect(a[read]).not.toHaveBeenCalled();
+      expect(b[read]).not.toHaveBeenCalled();
+    }
+    /* Once the view is told, a read naming where main is now is answered under it. */
+    const next = await handlers.dataQuery({ viewId: VIEW, revision: 2, expected: view() });
+    expect(next.binding).toBe(handlers.current());
+    expect(next.binding).not.toBe(onA.binding);
+    expect((await handlers.viewsList({ expected: view() })).binding).toBe(next.binding);
+    expect((await handlers.viewsGet({ viewId: VIEW, expected: view() })).binding).toBe(next.binding);
+  });
+
+  it("refuses a view that has heard of no identity when main has one, and the other way round", async () => {
+    const { a, now, handlers, selected } = fixture();
+    await refusedAsStale(handlers.dataQuery({ viewId: VIEW, revision: 2, expected: uiConnectionBinding(1, 1)! }));
+    now.identity = undefined;
+    await refusedAsStale(handlers.dataQuery({ viewId: VIEW, revision: 2, expected: uiConnectionBinding(1, 1, A)! }));
+    expect(selected).not.toHaveBeenCalled();
+    expect(a.uiDataQuery).not.toHaveBeenCalled();
+  });
+
+  it("refuses a missing or malformed expected binding, and never sends one to the daemon", async () => {
+    const { a, handlers, selected, view } = fixture();
+    const bad: unknown[] = [
+      undefined,
+      null,
+      "",
+      "1:1",
+      1,
+      [1, 1, "ws-a", "in-a"],
+      { epoch: 1, authority: 1 },
+      /* The renderer's key for a connection with no grant: no binding equals it. */
+      JSON.stringify([1, "refused", "ws-a", "in-a"]),
+    ];
+    for (const expected of bad) {
+      await refusedAsStale(handlers.dataQuery({ viewId: VIEW, revision: 2, expected } as never));
+      await refusedAsStale(handlers.viewsList({ expected } as never));
+      await refusedAsStale(handlers.viewsGet({ viewId: VIEW, expected } as never));
+    }
+    await refusedAsStale(handlers.dataQuery({ viewId: VIEW, revision: 2 } as never));
+    await refusedAsStale(handlers.dataQuery(undefined as never));
+    await refusedAsStale(handlers.viewsList({} as never));
+    await refusedAsStale(handlers.viewsList(undefined as never));
+    await refusedAsStale(handlers.viewsGet({ viewId: VIEW } as never));
+    expect(selected).not.toHaveBeenCalled();
+    for (const read of READS) expect(a[read]).not.toHaveBeenCalled();
+    /* What the daemon is sent never holds it: its params are strict. */
+    await handlers.viewsList({ pinned: true, expected: view() });
+    await handlers.viewsGet({ viewId: VIEW, revision: 1, expected: view() });
+    expect(a.uiViewsList).toHaveBeenCalledExactlyOnceWith({ pinned: true });
+    expect(a.uiViewsGet).toHaveBeenCalledExactlyOnceWith({ viewId: VIEW, revision: 1 });
+    await handlers.dataQuery({ viewId: VIEW, revision: 2, bindings: ["week"], expected: view() });
+    expect(a.uiDataQuery).toHaveBeenCalledExactlyOnceWith({ viewId: VIEW, revision: 2, bindings: ["week"] });
   });
 });
