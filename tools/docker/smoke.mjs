@@ -41,10 +41,19 @@ function docker(...args) {
   return result.stdout.trim();
 }
 
-/** docker with ARGS, expected perhaps to fail: its exit status and all it printed. A run that is
- *  still going after two minutes (say, blocked opening a FIFO) is stopped and has status null. */
+/** docker with ARGS, expected perhaps to fail: its exit status and all it printed. */
 function attempt(...args) {
-  const result = spawnSync("docker", args, { encoding: "utf8", maxBuffer: 64 << 20, timeout: 120_000 });
+  return attemptWithin(0, ...args);
+}
+
+/** attempt(), given up after SECONDS (0: never), with status null: for a start that should be
+ *  refused at once but could block instead (say, opening a FIFO). */
+function attemptWithin(seconds, ...args) {
+  const result = spawnSync("docker", args, {
+    encoding: "utf8",
+    maxBuffer: 64 << 20,
+    timeout: seconds ? seconds * 1000 : undefined,
+  });
   return { status: result.status, out: `${result.stdout}${result.stderr}`.trim() };
 }
 
@@ -491,7 +500,7 @@ const CHECKS = {
       const before = asRoot(state, look);
       const id = `${prefix}-lock-${name}`;
       made.containers.push(id);
-      const run = attempt("run", "--rm", "--name", id, "-v", `${state}:/var/lib/orrery`, image);
+      const run = attemptWithin(120, "run", "--rm", "--name", id, "-v", `${state}:/var/lib/orrery`, image);
       assert(
         run.status === 78 && run.out.includes(".orrery-image.lock") && run.out.includes("--entrypoint rm"),
         `${name}: ${run.status === null ? "still blocked after two minutes" : run.out}`,
