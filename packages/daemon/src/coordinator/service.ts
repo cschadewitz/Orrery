@@ -549,7 +549,8 @@ export class CoordinatorService implements CoordinatorModel {
     });
     this.queue(live, turn, { kind: "tool", callId, tool });
     turn.outstanding.set(callId, {});
-    const answer: GatewayAnswer = await this.options.gateway.call(turn.actor, tool, args);
+    // The thread is this session's own, from the binding: the gateway carries it as verified.
+    const answer: GatewayAnswer = await this.options.gateway.call(turn.actor, tool, args, { threadId: live.threadId });
     const late = (why: "turn-ended" | "session-ended" | "AUTH_INVALID"): CoordinatorToolsCallResult =>
       why === "AUTH_INVALID"
         ? {

@@ -8,8 +8,11 @@
  * writer, so the three methods are its own (`UiViewService.feedbackList`, `feedbackAdd`,
  * `feedbackResolve`) and hold what every view method holds: the view is the caller's own, decided
  * from the actor the guard bound to the call, and anyone else's answers as one that does not
- * exist. A comment is recorded as the person's whatever client sent it: there is no tool surface
- * for writing or resolving one, and the journal refuses a comment from any other author.
+ * exist. Reading the comments is `ui.read`, so a proposer reads what the person asked for.
+ * Writing and resolving one are the person's own acts: the guard requires `ui.manage`, and the
+ * service refuses again any caller without owner authority (`uiCaller`), so a comment is recorded
+ * as the person's because the verified call was theirs. The journal refuses a comment from any
+ * other author.
  *
  * This module is the method table, the wire shape of a comment, and the one thing the daemon
  * reads from a spec for a comment: which node ids it holds.
@@ -26,6 +29,7 @@ import {
   type UiViewFeedbackItem,
 } from "@orrery/protocol";
 import type { MethodTable } from "../methods.js";
+import { uiCaller } from "./caller.js";
 import type { UiViewService } from "./view-service.js";
 
 export function uiFeedbackMethods(views: UiViewService): MethodTable {
@@ -40,11 +44,11 @@ export function uiFeedbackMethods(views: UiViewService): MethodTable {
     ...table,
     [UI_FEEDBACK_ADD_METHOD]: {
       params: UiFeedbackAddParamsSchema,
-      handle: (p: z.infer<typeof UiFeedbackAddParamsSchema>, call) => views.feedbackAdd(p, call.mutationActor),
+      handle: (p: z.infer<typeof UiFeedbackAddParamsSchema>, call) => views.feedbackAdd(p, uiCaller(call)),
     },
     [UI_FEEDBACK_RESOLVE_METHOD]: {
       params: UiFeedbackResolveParamsSchema,
-      handle: (p: z.infer<typeof UiFeedbackResolveParamsSchema>, call) => views.feedbackResolve(p, call.mutationActor),
+      handle: (p: z.infer<typeof UiFeedbackResolveParamsSchema>, call) => views.feedbackResolve(p, uiCaller(call)),
     },
   };
 }

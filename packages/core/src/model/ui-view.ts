@@ -59,9 +59,9 @@ const RefId = z
   .regex(/^[^\s\p{Cc}]+$/u, "an id has no whitespace or control characters");
 
 /**
- * The tool surface an agent's event arrived by (`mcp`, `coordinator`): one lower-case word the
- * surface's own adapter states. Open here, so a journal written by a build that knows another
- * surface still replays; the daemon accepts only the routes it knows when it writes one.
+ * The route an agent's event arrived by (`credential`, `coordinator`): one lower-case word the
+ * daemon writes from the call it verified, never one a request states. Open here, so a journal
+ * written by a build that knows another route still replays.
  */
 export const UiViewRouteSchema = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/, "not a route");
 
@@ -88,22 +88,29 @@ export const UiViewFeedbackTextSchema = z.string().min(1).max(UI_VIEW_LIMITS.fee
 export const UiSpecTextSchema = z.string().min(2).max(UI_VIEW_LIMITS.specBytes);
 
 /**
- * Who wrote an event, recorded by the daemon from the authenticated call and never taken from a
+ * Who wrote an event, recorded by the daemon from the call it verified and never taken from a
  * request's params:
- * - `person`: a person's own client, as `principal`.
- * - `agent`: a tool surface (the coordinator, an MCP client), running as `principal`. `via` names
- *   the route it arrived by and, when there is one, the conversation and the approved action it
- *   came through. A surface states its own `via`; it describes the record and grants nothing.
+ * - `person`: the owner's own call: a credential that holds the owner's view authority, on the
+ *   person's own client, as `principal`.
+ * - `agent`: a call that may only propose (a proposal-only credential, or the coordinator's
+ *   gateway), running as `principal`. `via` is the daemon's record of the route it verified
+ *   and, when its own gateway bound one, the conversation and the approved action the call came
+ *   through. No request states it; it describes the record and grants nothing.
  * - `system`: the daemon itself (a draft nobody kept, removed when it expired).
+ *
+ * `credentialId` is the public id of the credential the call was authenticated with (the id the
+ * audit log and `orrery auth list` name it by), when the transport had one. It says which
+ * credential an event came through; it is never a secret and grants nothing.
  *
  * A view's journal is written by its owner: a `person` or `agent` event whose `principal` is not
  * the view's owner is refused. An agent's event can add a draft or a revision and nothing else.
  */
 export const UiViewAuthorSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("person"), principal: RefId }),
+  z.object({ kind: z.literal("person"), principal: RefId, credentialId: RefId.optional() }),
   z.object({
     kind: z.literal("agent"),
     principal: RefId,
+    credentialId: RefId.optional(),
     via: z
       .object({ route: UiViewRouteSchema.optional(), threadId: RefId.optional(), actionId: RefId.optional() })
       .optional(),

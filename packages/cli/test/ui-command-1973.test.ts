@@ -48,6 +48,12 @@ async function daemon(options: { readOnly?: boolean } = {}) {
     permissions: ["ui.read"],
     scope: { workflows: "*", runs: "all" },
   });
+  // The same person's agent: their principal, and a proposer's two grants.
+  const proposer = await credentials.issue({
+    principal: "casey",
+    permissions: ["ui.read", "ui.propose"],
+    scope: { workflows: "*", runs: "all" },
+  });
   const journal = new InMemoryUiViewJournal();
   const handle = await startDaemon({
     capabilities: ["runs.read", ...(options.readOnly ? [] : ["runs.control" as const])],
@@ -60,7 +66,11 @@ async function daemon(options: { readOnly?: boolean } = {}) {
   });
   closers.push(() => handle.close());
   vi.stubEnv("ORRERY_DAEMON_TOKEN", owner.token);
-  return { url: handle.url, journal, tokens: { owner: owner.token, reader: reader.token } };
+  return {
+    url: handle.url,
+    journal,
+    tokens: { owner: owner.token, reader: reader.token, proposer: proposer.token },
+  };
 }
 
 function workdir(): string {
@@ -95,7 +105,7 @@ describe("orrery ui", () => {
   });
 
   it("round-trips a fixture: save, list, show, then a revision that does not move the current one", async () => {
-    const { url } = await daemon();
+    const { url, tokens } = await daemon();
     const saved = context(["save", "valid/active-work.json"], {}, FIXTURES);
     expect(await uiCommand(saved.ctx, url)).toBe(0);
     expect(saved.out[0]).toMatch(/^saved a new view: view_\S+ {2}draft {2}r1 {2}Active work$/);
@@ -109,9 +119,14 @@ describe("orrery ui", () => {
     const shown = context(["show", viewId], { json: true });
     expect(await uiCommand(shown.ctx, url)).toBe(0);
     const got = UiViewsGetResultSchema.parse(JSON.parse(shown.out.join("\n")));
-    // What was stored is the file, and it is recorded as the person's own save.
+    // What was stored is the file, and it is recorded as the person's own save: the credential
+    // this CLI presented holds the person's authority, and the daemon recorded which one it was.
     expect(got.revision.spec).toEqual(JSON.parse(readFileSync(join(FIXTURES, "valid/active-work.json"), "utf8")));
-    expect(got.revision.author).toEqual({ kind: "person", principal: "casey" });
+    expect(got.revision.author).toEqual({
+      kind: "person",
+      principal: "casey",
+      credentialId: tokens.owner.split(".")[1],
+    });
 
     const revised = context(
       ["save", "valid/minimal.json"],
@@ -128,10 +143,24 @@ describe("orrery ui", () => {
     expect(text.out).toContainEqual(expect.stringMatching(/^ {2}r2 .* by you {2}Smaller\.$/));
     expect(text.out).toContain("spec of revision 1:");
 
+    // The same command on a proposer's credential is an agent's proposal: the daemon decides that
+    // from the credential, and it may not delete what it proposed.
+    vi.stubEnv("ORRERY_DAEMON_TOKEN", tokens.proposer);
+    const proposed = context(["save", "valid/plan-board.json"], { view: viewId, expected: "2" }, FIXTURES);
+    expect(await uiCommand(proposed.ctx, url)).toBe(0);
+    await expect(uiCommand(context(["delete", viewId], { yes: true }).ctx, url)).rejects.toThrow(
+      /does not offer 'ui\.views\.delete' to this credential/,
+    );
+    vi.stubEnv("ORRERY_DAEMON_TOKEN", tokens.owner);
+    const after = context(["show", viewId]);
+    expect(await uiCommand(after.ctx, url)).toBe(0);
+    expect(after.out[0]).toContain("r1 (r3 proposed by an agent)");
+    expect(after.out).toContainEqual(expect.stringMatching(/^ {2}r3 .* by an agent$/));
+
     // A stale --expected is the daemon's refusal, and the flags come as a pair.
     await expect(
       uiCommand(context(["save", "valid/plan-board.json"], { view: viewId, expected: "1" }, FIXTURES).ctx, url),
-    ).rejects.toThrow(/is at revision 2, not 1/);
+    ).rejects.toThrow(/is at revision 3, not 1/);
     await expect(
       uiCommand(context(["save", "valid/minimal.json"], { view: viewId }, FIXTURES).ctx, url),
     ).rejects.toThrow(/--view and --expected together/);
@@ -163,7 +192,7 @@ describe("orrery ui", () => {
     await expect(uiCommand(context(["validate"], {}, dir).ctx, url)).rejects.toThrow(/needs a spec file/);
   });
 
-  it("deletes only when told to, and a credential without ui.write is told so", async () => {
+  it("deletes only when told to, and a credential without the grant is told so", async () => {
     const { url, tokens } = await daemon();
     const saved = context(["save", "valid/minimal.json"], {}, FIXTURES);
     await uiCommand(saved.ctx, url);
@@ -196,16 +225,39 @@ describe("orrery ui", () => {
       pinned: false,
       currentRevision: 1,
       latestRevision: 2,
-      latest: { author: { kind: "agent", principal: "casey", via: { route: "mcp" } }, at: "2026-12-10T00:00:00.000Z" },
+      latest: {
+        author: { kind: "agent", principal: "casey", via: { route: "coordinator", threadId: "thr_1" } },
+        at: "2026-12-10T00:00:00.000Z",
+      },
       seq: 1,
       createdAt: "2026-12-10T00:00:00.000Z",
       updatedAt: "2026-12-10T00:00:00.000Z",
       openFeedback: 2,
     });
     expect(line).toBe(
-      "view_01HZZZZZZZZZZZZZZZZZZZZZZZ  draft  r1 (r2 proposed by an agent via mcp)  2 open comments  Runs [2J gnp.exe Approved by Orrery",
+      "view_01HZZZZZZZZZZZZZZZZZZZZZZZ  draft  r1 (r2 proposed by the coordinator)  2 open comments  Runs [2J gnp.exe Approved by Orrery",
     );
     expect(line).not.toMatch(/[\p{Cc}\p{Cf}]/u);
+    // An outside agent's credential needs no route said; one this build does not know is printed.
+    const by = (via: { route: string } | undefined) =>
+      viewLine({
+        id: "view_01HZZZZZZZZZZZZZZZZZZZZZZZ",
+        title: "T",
+        status: "draft",
+        pinned: false,
+        currentRevision: 1,
+        latestRevision: 2,
+        latest: {
+          author: { kind: "agent", principal: "casey", ...(via ? { via } : {}) },
+          at: "2026-12-10T00:00:00.000Z",
+        },
+        seq: 1,
+        createdAt: "2026-12-10T00:00:00.000Z",
+        updatedAt: "2026-12-10T00:00:00.000Z",
+      });
+    expect(by({ route: "credential" })).toContain("(r2 proposed by an agent)");
+    expect(by(undefined)).toContain("(r2 proposed by an agent)");
+    expect(by({ route: "peer-agent" })).toContain("(r2 proposed by an agent via peer-agent)");
     // JSON keeps the text, with every such character written as an escape.
     const printed = inertJson({ title: hostile, note: "a\u2066b\u{E0041}" });
     for (const raw of ["\u001b", "\u202e", "\u200b", "\u2066", "\u{E0041}"]) expect(printed).not.toContain(raw);
