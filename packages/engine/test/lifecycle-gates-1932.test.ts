@@ -1,10 +1,14 @@
 // Lifecycle gates (#1932, incubating flag `hooks`; docs/hooks.md): a gate may only make a decision
 // stricter. A weaker, invalid, thrown or late answer is refused, recorded as a gate failure and
-// counts as the event's failure decision. Also `api.lifecycle`'s registration rules.
+// counts as the event's failure decision. A failure is recorded by a fixed code and message, never
+// by what the gate threw or wrote, and a gate's reason is kept only when it opted in. Also
+// `api.lifecycle`'s registration rules.
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import {
+  GATE_FAILURE_CODES,
   gateEvent,
   LifecycleRegistry,
+  retainedGateReason,
   runGates,
   type Gate,
   type GateFailure,
@@ -12,7 +16,7 @@ import {
   type ObserverFailure,
   type Stricter,
 } from "@orrery/engine";
-import type { HookGateEvent } from "@orrery/core";
+import { HOOK_LIMITS, type HookGateEvent } from "@orrery/core";
 import { at, RUN, STEP } from "./lifecycle-fixtures.js";
 
 const ids = { runId: RUN, stepRunId: STEP };
@@ -33,7 +37,20 @@ const permissionRequest = gateEvent("permission.request", at(0), ids, {
   options: [{ id: "allow-once", label: "Allow once" }],
 });
 
-const gate = <E extends HookGateEvent>(id: string, answer: Gate<E>["gate"]): Gate<E> => ({ id, gate: answer });
+const gate = <E extends HookGateEvent>(id: string, answer: Gate<E>["gate"], retainReason = false): Gate<E> => ({
+  id,
+  gate: answer,
+  retainReason,
+});
+
+// A harmless synthetic canary standing in for a secret a gate might throw or write. Its tail has
+// i/l/o/u, which no ULID or hex id holds, so finding any six characters of it is a disclosure.
+const CANARY = "SYNTHETIC-CANARY-GATE-q4uL8iO2lX7uK3oW";
+const leaks = (value: unknown): boolean => {
+  const text = JSON.stringify(value).toLowerCase();
+  const tail = CANARY.slice(CANARY.lastIndexOf("-") + 1).toLowerCase();
+  return Array.from({ length: tail.length - 5 }, (_, i) => tail.slice(i, i + 6)).some((w) => text.includes(w));
+};
 const options = (failures: GateFailure[] = []) => ({
   timeoutMs: 1000,
   failed: (f: GateFailure) => void failures.push(f),
@@ -72,11 +89,12 @@ describe("runGates", () => {
         runId: RUN,
         stepRunId: STEP,
         reason: "weaker",
+        code: "HOOK_GATE_WEAKER",
         message: "answered continue, weaker than ask",
         counted: "deny",
       },
     ]);
-    expect(verdict.decidedBy).toEqual({ gateId: "loosen", reason: "answered continue, weaker than ask", failed: true });
+    expect(verdict.decidedBy).toEqual({ gateId: "loosen", failed: true, failure: "HOOK_GATE_WEAKER" });
     expect(verdict.answers).toEqual([]);
   });
 
@@ -88,7 +106,7 @@ describe("runGates", () => {
       [
         gate("ask", () => ({ decision: "ask" })),
         gate("same", (_event, current) => ({ decision: current })),
-        gate("deny", () => ({ decision: "deny", reason: "production database" })),
+        gate("deny", () => ({ decision: "deny", reason: "production database" }), true),
         gate("late", last),
       ],
       options(),
@@ -125,7 +143,15 @@ describe("runGates", () => {
       const failures: GateFailure[] = [];
       const verdict = await runGates(stepPre, "continue", [gate("bad", () => answer as never)], options(failures));
       expect(verdict.decision).toBe("block");
-      expect(failures).toEqual([expect.objectContaining({ gateId: "bad", reason: "invalid", counted: "block" })]);
+      expect(failures).toEqual([
+        expect.objectContaining({
+          gateId: "bad",
+          reason: "invalid",
+          code: "HOOK_GATE_INVALID",
+          message: "not a step.pre decision",
+          counted: "block",
+        }),
+      ]);
     }
   });
 
@@ -135,7 +161,14 @@ describe("runGates", () => {
       throw new Error("no database");
     });
     expect((await runGates(stepPre, "continue", [boom], options(failures))).decision).toBe("block");
-    expect(failures).toEqual([expect.objectContaining({ reason: "threw", message: "no database", counted: "block" })]);
+    expect(failures).toEqual([
+      expect.objectContaining({
+        reason: "threw",
+        code: "HOOK_GATE_THREW",
+        message: "the gate threw",
+        counted: "block",
+      }),
+    ]);
     // At permission.request a failure leaves the ask to reach the person unchanged.
     const ask = await runGates(permissionRequest, "continue", [boom as never], options());
     expect(ask.decision).toBe("continue");
@@ -155,8 +188,69 @@ describe("runGates", () => {
     await vi.advanceTimersByTimeAsync(30_000);
     const verdict = await pending;
     expect(verdict.decision).toBe("block");
-    expect(failures).toEqual([expect.objectContaining({ reason: "timeout", message: "no answer within 30000 ms" })]);
+    expect(failures).toEqual([
+      expect.objectContaining({ reason: "timeout", code: "HOOK_GATE_TIMEOUT", message: "no answer within 30000 ms" }),
+    ]);
     expect(signal?.aborted).toBe(true);
+  });
+
+  it("never records what a gate threw or wrote in a failure: a fixed code and message only", async () => {
+    const thrown: unknown[] = [new Error(`token ${CANARY}`), CANARY, { message: CANARY }];
+    for (const value of thrown) {
+      const failures: GateFailure[] = [];
+      const verdict = await runGates(
+        stepPre,
+        "continue",
+        [
+          gate<"step.pre">("boom", () => {
+            throw value;
+          }),
+        ],
+        options(failures),
+      );
+      expect(verdict.decidedBy).toEqual({ gateId: "boom", failed: true, failure: GATE_FAILURE_CODES.threw });
+      expect(failures).toEqual([expect.objectContaining({ code: "HOOK_GATE_THREW", message: "the gate threw" })]);
+      expect(leaks({ verdict, failures })).toBe(false);
+    }
+    // An invalid answer: the schema's issues would quote the gate's own key, so they are not kept.
+    const failures: GateFailure[] = [];
+    const invalid = await runGates(
+      stepPre,
+      "continue",
+      [gate("bad", () => ({ decision: "block", [CANARY]: true }) as never, true)],
+      options(failures),
+    );
+    expect(invalid.decidedBy).toEqual({ gateId: "bad", failed: true, failure: "HOOK_GATE_INVALID" });
+    expect(leaks({ invalid, failures })).toBe(false);
+  });
+
+  it("keeps a gate's reason only when it opted in, cut to the contract's bound", async () => {
+    const blocking = (retain: boolean) =>
+      gate<"step.pre">("freeze", () => ({ decision: "block", reason: `frozen: ${CANARY}` }), retain);
+    const dropped = await runGates(stepPre, "continue", [blocking(false)], options());
+    expect(dropped.decidedBy).toEqual({ gateId: "freeze", failed: false });
+    expect(leaks(dropped.decidedBy)).toBe(false);
+    const kept = await runGates(stepPre, "continue", [blocking(true)], options());
+    expect(kept.decidedBy).toEqual({ gateId: "freeze", failed: false, reason: `frozen: ${CANARY}` });
+    // The schema refuses a reason over the bound, so an over-long one fails the gate: no reason is kept.
+    const long = await runGates(
+      stepPre,
+      "continue",
+      [gate("long", () => ({ decision: "block", reason: "r".repeat(HOOK_LIMITS.reasonChars + 1) }), true)],
+      options(),
+    );
+    expect(long.decidedBy).toEqual({ gateId: "long", failed: true, failure: "HOOK_GATE_INVALID" });
+  });
+
+  it("records a retained reason redacted first, then bounded, so a cut never leaves part of a secret", () => {
+    const redact = (text: string) => text.replaceAll(CANARY, "[REDACTED]");
+    expect(retainedGateReason(`frozen: ${CANARY}`, redact)).toBe("frozen: [REDACTED]");
+    // The canary straddles the bound: cutting first would keep its head, unredacted.
+    const straddling = `${"r".repeat(HOOK_LIMITS.reasonChars - 10)}${CANARY}`;
+    const recorded = retainedGateReason(straddling, redact);
+    expect(recorded).toHaveLength(HOOK_LIMITS.reasonChars);
+    expect(recorded).toBe(`${"r".repeat(HOOK_LIMITS.reasonChars - 10)}[REDACTED]`);
+    expect(leaks(recorded)).toBe(false);
   });
 
   it("rejects with the reason when the decision point is abandoned", async () => {
@@ -194,6 +288,9 @@ describe("api.lifecycle", () => {
     const registry = new LifecycleRegistry();
     for (let i = 0; i < 8; i++) registry.api.gate("step.pre", () => undefined);
     expect(() => registry.api.gate("step.pre", () => undefined)).toThrow(/at most 8 plugin gates/);
+    expect(() => registry.api.gate("tool.pre", () => undefined, { id: "g".repeat(HOOK_LIMITS.idChars + 1) })).toThrow(
+      /at most 64 characters/,
+    );
     registry.seal();
     expect(() => registry.api.on("run.finished", () => {})).toThrow(/only while the plugin is registering/);
   });
@@ -207,13 +304,26 @@ describe("api.lifecycle", () => {
     expect(failures).toEqual([expect.objectContaining({ gateId: "loosen", reason: "weaker" })]);
   });
 
+  it("keeps a plugin gate's reason only when it registered with retainReason", async () => {
+    const registry = new LifecycleRegistry();
+    registry.api.gate("step.pre", () => ({ decision: "block", reason: "quiet" }), { id: "quiet" });
+    expect((await registry.decide(stepPre, "continue")).decidedBy).toEqual({ gateId: "quiet", failed: false });
+    const keeping = new LifecycleRegistry();
+    keeping.api.gate("step.pre", () => ({ decision: "block", reason: "kept" }), { id: "kept", retainReason: true });
+    expect((await keeping.decide(stepPre, "continue")).decidedBy).toEqual({
+      gateId: "kept",
+      failed: false,
+      reason: "kept",
+    });
+  });
+
   it("hands observers their event and reports one that throws or runs out, without stopping the rest", async () => {
     vi.useFakeTimers();
     const failures: ObserverFailure[] = [];
     const registry = new LifecycleRegistry({ observerFailed: (f) => void failures.push(f), timeoutMs: () => 1000 });
     const seen: string[] = [];
     registry.api.on("run.finished", () => {
-      throw new Error("observer broke");
+      throw new Error(`observer broke: ${CANARY}`);
     });
     registry.api.on("run.finished", () => new Promise<never>(() => {}));
     registry.api.on("run.finished", (event) => void seen.push(event.payload.outcome));
@@ -232,8 +342,9 @@ describe("api.lifecycle", () => {
     await delivered;
     expect(seen).toEqual(["success"]);
     expect(failures).toEqual([
-      { event: "run.finished", cursor: delivery.cursor, reason: "threw", message: "observer broke" },
+      { event: "run.finished", cursor: delivery.cursor, reason: "threw", message: "the observer threw" },
       { event: "run.finished", cursor: delivery.cursor, reason: "timeout", message: "no return within 1000 ms" },
     ]);
+    expect(leaks(failures)).toBe(false);
   });
 });

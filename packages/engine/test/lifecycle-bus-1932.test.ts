@@ -1,14 +1,23 @@
 // The lifecycle bus (#1932, incubating flag `hooks`; docs/hooks.md): replay is deterministic, the
 // live stream equals the replay of the same log, queues are bounded without losing a durable
-// event, and plan, memory and daemon records reach consumers.
-import { describe, expect, it } from "vitest";
-import type { OrreryEvent, OrreryEventInput } from "@orrery/core";
+// event, and plan, memory and daemon records reach consumers. What the bus carries is raw and in
+// process only: never an envelope, and refused at the delivery boundary.
+import { describe, expect, expectTypeOf, it } from "vitest";
+import {
+  checkDeliverableHookEnvelope,
+  type HookDeliveryEnvelope,
+  type HookEnvelope,
+  type LifecycleEvent,
+  type OrreryEvent,
+  type OrreryEventInput,
+} from "@orrery/core";
 import {
   LifecycleBus,
   replayLifecycle,
   type LifecycleConsumer,
   type LifecycleDelivery,
   type LifecycleProblem,
+  type RawLifecycleEvent,
 } from "@orrery/engine";
 import { InMemoryEventStore, InMemoryMemoryJournal, InMemoryPlanJournal } from "@orrery/store";
 import { created, fullRunLog, memoryEntry, RUN, runLog, STEP } from "./lifecycle-fixtures.js";
@@ -322,5 +331,27 @@ describe("journals", () => {
       got.filter((d) => d.cursor.key === "ws"),
     );
     await expect(bus.attachMemory({ journal, onChange: () => () => {} })).rejects.toThrow(/already/);
+  });
+});
+
+describe("the raw bus event and the envelope", () => {
+  it("are distinct types: a bus event is never an envelope, and a candidate is not a bus event", () => {
+    expectTypeOf<LifecycleDelivery["event"]>().toEqualTypeOf<RawLifecycleEvent>();
+    expectTypeOf<RawLifecycleEvent>().not.toExtend<HookEnvelope>();
+    expectTypeOf<RawLifecycleEvent>().not.toExtend<HookDeliveryEnvelope>();
+    // Only `checkLifecycleEvent` (and `gateEvent`) make one: a plain object is not raw by accident.
+    expectTypeOf<LifecycleEvent>().not.toExtend<RawLifecycleEvent>();
+  });
+
+  it("refuses every delivery the bus makes at the delivery boundary: only an envelope leaves Orrery", async () => {
+    const store = new InMemoryEventStore();
+    await appendAll(store, fullRunLog());
+    const deliveries = await replayLifecycle({ events: store }, { source: "run", key: RUN });
+    expect(deliveries.length).toBeGreaterThan(0);
+    for (const delivery of deliveries) {
+      expect(checkDeliverableHookEnvelope(delivery.event).ok).toBe(false);
+      expect(checkDeliverableHookEnvelope(delivery).ok).toBe(false);
+      expect(Object.isFrozen(delivery.event)).toBe(true);
+    }
   });
 });

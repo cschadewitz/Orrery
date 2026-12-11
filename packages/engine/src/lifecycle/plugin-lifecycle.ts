@@ -10,13 +10,16 @@
  * with the contract's message. There are no matchers here: a plugin filters in its own code.
  *
  * Observers and gates run with their event's default timeout (`hookTimeoutSeconds`); a signal
- * tells them when it ran out. An observer that throws or runs out is reported and blocks nothing.
+ * tells them when it ran out. An observer that throws or runs out is reported, by a fixed message
+ * that never carries what it threw, and blocks nothing. A gate's `reason` is kept only when it is
+ * registered with `retainReason: true` (`gates.ts`). A gate's `id` is at most `HOOK_LIMITS.idChars`.
  * Registration closes when bootstrap has loaded every plugin (`seal`).
  *
  * `api.lifecycle` exists only with the flag on; without it a plugin sees no `lifecycle` at all.
  */
 import {
   HOOK_GATE_EVENTS,
+  HOOK_LIMITS,
   HOOK_OBSERVE_EVENTS,
   hookEventNameProblem,
   hookTimeoutSeconds,
@@ -36,11 +39,21 @@ export type LifecycleObserver<E extends HookObserveEvent> = (
   signal: AbortSignal,
 ) => void | Promise<void>;
 
+export interface PluginGateOptions {
+  /** Names the gate in failure records and step errors; at most `HOOK_LIMITS.idChars` characters. */
+  readonly id?: string;
+  /**
+   * Keep the gate's `reason` with what it decided (a blocked step's error details), redacted by
+   * the run's redaction and cut to `HOOK_LIMITS.reasonChars`. Off by default: the reason is dropped.
+   */
+  readonly retainReason?: boolean;
+}
+
 export interface PluginLifecycleApi {
   /** Observe `name`. Returns how to stop. */
   on<E extends HookObserveEvent>(name: E, observer: LifecycleObserver<E>): () => void;
-  /** Be asked at `name`'s decision points. `id` names the gate in failure records. Returns how to stop. */
-  gate<E extends HookGateEvent>(name: E, gate: Gate<E>["gate"], options?: { readonly id?: string }): () => void;
+  /** Be asked at `name`'s decision points. Returns how to stop. */
+  gate<E extends HookGateEvent>(name: E, gate: Gate<E>["gate"], options?: PluginGateOptions): () => void;
 }
 
 /** An observer that threw or ran out of time. Its event was delivered to the others all the same. */
@@ -48,6 +61,7 @@ export interface ObserverFailure {
   readonly event: HookObserveEvent;
   readonly cursor: LifecycleCursor;
   readonly reason: "threw" | "timeout";
+  /** Fixed text, never what the observer threw. */
   readonly message: string;
 }
 
@@ -76,7 +90,7 @@ export class LifecycleRegistry implements LifecycleGateRunner {
   constructor(private readonly options: LifecycleRegistryOptions = {}) {
     this.api = Object.freeze({
       on: <E extends HookObserveEvent>(name: E, observer: LifecycleObserver<E>) => this.on(name, observer),
-      gate: <E extends HookGateEvent>(name: E, gate: Gate<E>["gate"], options?: { readonly id?: string }) =>
+      gate: <E extends HookGateEvent>(name: E, gate: Gate<E>["gate"], options?: PluginGateOptions) =>
         this.gate(name, gate, options),
     });
   }
@@ -142,7 +156,7 @@ export class LifecycleRegistry implements LifecycleGateRunner {
     return () => void remove(list, entry);
   }
 
-  private gate<E extends HookGateEvent>(name: E, fn: Gate<E>["gate"], options?: { readonly id?: string }): () => void {
+  private gate<E extends HookGateEvent>(name: E, fn: Gate<E>["gate"], options?: PluginGateOptions): () => void {
     this.open();
     if (!GATES.has(name))
       throw new Error(
@@ -152,11 +166,12 @@ export class LifecycleRegistry implements LifecycleGateRunner {
       );
     if (typeof fn !== "function") throw new Error(`a gate at ${name} is a function`);
     const id = options?.id ?? `plugin-gate-${++this.gateCount}`;
-    if (typeof id !== "string" || id.length === 0) throw new Error("a gate's id is a non-empty string");
+    if (typeof id !== "string" || id.length === 0 || id.length > HOOK_LIMITS.idChars)
+      throw new Error(`a gate's id is a non-empty string of at most ${HOOK_LIMITS.idChars} characters`);
     const list = this.gates.get(name) ?? [];
     if (list.length >= LIFECYCLE_LIMITS.gatesPerEvent)
       throw new Error(`at most ${LIFECYCLE_LIMITS.gatesPerEvent} plugin gates at ${name}`);
-    const entry: Gate = { id, gate: fn as Gate["gate"] };
+    const entry: Gate = { id, gate: fn as unknown as Gate["gate"], retainReason: options?.retainReason === true };
     list.push(entry);
     this.gates.set(name, list);
     return () => void remove(list, entry);
@@ -193,11 +208,8 @@ export class LifecycleRegistry implements LifecycleGateRunner {
           event: name,
           cursor: delivery.cursor,
           reason: timeout ? "timeout" : "threw",
-          message: timeout
-            ? `no return within ${this.timeoutMs(name)} ms`
-            : error instanceof Error
-              ? error.message
-              : String(error),
+          // Never what it threw: that may hold anything, a secret included.
+          message: timeout ? `no return within ${this.timeoutMs(name)} ms` : "the observer threw",
         });
       } finally {
         clearTimeout(timer);

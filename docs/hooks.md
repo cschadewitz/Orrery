@@ -42,12 +42,12 @@ one concern per file:
 | --- | --- |
 | `run-events.ts` | `mapRunEvent`: a pure fold (`RunLifecycleFold`) from a run's log to its events, with the record-to-event table. `node.transition` comes from `step.scheduled` and the edge it came along (first attempts only), `tool.post` from `agent.update` tool-call summaries. |
 | `plan-records.ts`, `memory-records.ts`, `daemon-records.ts` | The same for plan journal records, memory journal records (a fold, for owner and place kinds) and the daemon's own records (`DaemonLifecycleRecord`: `daemon.started`, `daemon.stopping`, `config.applied`, `remote.changed`). |
-| `event.ts` | Building one `LifecycleEvent` (text cut to the run log's bound) and checking it against its schema; an event that fails is reported, never delivered. |
-| `cursor.ts`, `deliveries.ts` | `LifecycleCursor` (`source`, `key`, record `seq`, `index` within the record) and `LifecycleDelivery` (`cursor` and `event`). |
+| `event.ts` | Building one `LifecycleEvent` (text cut to the run log's bound) and checking it against its schema; an event that fails is reported, never delivered. A checked event is a `RawLifecycleEvent`: unredacted and in process only (see below). |
+| `cursor.ts`, `deliveries.ts` | `LifecycleCursor` (`source`, `key`, record `seq`, `index` within the record) and `LifecycleDelivery` (`cursor` and a `RawLifecycleEvent`). |
 | `replay.ts` | `replayLifecycle(sources, log, after?)`: every delivery of one durable log after a cursor; the same every time. |
 | `bus.ts` | `LifecycleBus`: listens through `EventStore.subscribe` and `PlanJournal.subscribe` (after durability), reads memory journals by cursor when project memory says one changed (`attachMemory`), takes the daemon's records (`publishDaemon`), and fans out to subscriptions. |
 | `subscription.ts` | `LifecycleConsumer` and its subscription: a bounded queue (`LIFECYCLE_LIMITS.queue`); past it, a durable log's events are read back from the log once the consumer catches up, and a daemon record is reported lost. |
-| `gates.ts` | `Gate`, `Stricter<E, C>`, `runGates` and `LifecycleGateRunner`: decision points ask gates, and an answer weaker than the current decision is refused and recorded as a gate failure. |
+| `gates.ts` | `Gate`, `Stricter<E, C>`, `runGates` and `LifecycleGateRunner`: decision points ask gates, and an answer weaker than the current decision is refused and recorded as a gate failure, by a fixed code (`GATE_FAILURE_CODES`) and message. `retainedGateReason` redacts and bounds a reason a gate opted in to keep. |
 | `plugin-lifecycle.ts` | `api.lifecycle.on` and `api.lifecycle.gate` for plugins, and the registry behind them. |
 | `limits.ts` | The bus's bounds, all counts. |
 
@@ -55,6 +55,32 @@ With the flag on, bootstrap starts the bus (`OrreryApp.lifecycle`), gives plugin
 and asks plugins' `step.pre` gates before a step starts: a `block` fails the step `HOOK_BLOCKED`,
 not retried, naming the gate. `orrery serve` attaches project memory when that flag is on too. The
 daemon's own records have a seam (`publishDaemon`) but nothing publishes them yet (#1937).
+
+What a gate leaves in the run's record:
+
+- **A failure is a fixed code and message.** A gate that throws, runs out of time, answers
+  something its event does not take or answers a weaker decision is recorded as
+  `HOOK_GATE_THREW`, `HOOK_GATE_TIMEOUT`, `HOOK_GATE_INVALID` or `HOOK_GATE_WEAKER`, with fixed
+  text made only of Orrery's own values. What it threw, and a schema's complaint about its
+  answer, are dropped: they could hold anything. A blocked step's error then reads
+  `step.pre gate <id> failed (HOOK_GATE_THREW), which counts as a block`, with
+  `details: { gate, failed: true, failure }`; the daemon's log says the same. An observer that
+  throws is likewise logged as `the observer threw`.
+- **A reason is kept only when the gate opts in.** `api.lifecycle.gate(event, gate, { id,
+  retainReason: true })`. Otherwise the reason is dropped and the error reads
+  `step.pre gate <id> blocked the step`. A kept reason goes only in `details.reason`, never in the
+  message, and is first redacted by the run's redaction (`RunContext.redactSecrets`, so a
+  sensitive input or a secret a session read becomes `[REDACTED]`), then cut to 2,000 characters
+  (`HOOK_LIMITS.reasonChars`), in that order so a cut never leaves part of a secret. Both the
+  public run log and the private execution record hold only the redacted text.
+- A gate's `id` is at most 64 characters (`HOOK_LIMITS.idChars`).
+
+**The bus's events are raw; an envelope is what leaves Orrery.** A `LifecycleEvent` on the bus is
+bounded but not redacted, so the engine types it `RawLifecycleEvent`: in process only, for
+plugins' observers and gates and Orrery's own consumers. It is not assignable to `HookEnvelope` or
+`HookDeliveryEnvelope`, and the delivery boundary (`checkDeliverableHookEnvelope`) refuses it. The
+one way from a bus event to anything sent outside Orrery is the envelope builder (#1936), which
+redacts and bounds it into an envelope that the delivery boundary then checks.
 
 One golden envelope per event is in `packages/core/test/fixtures/hooks/`, and
 `packages/core/test/hooks-contract-1931.test.ts` checks each against its schema.

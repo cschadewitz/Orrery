@@ -13,7 +13,7 @@
  * `daemon` records are not durable (their source is the daemon's own process), so a `daemon`
  * cursor orders them within one process only and cannot be replayed.
  */
-import type { LifecycleEvent } from "@orrery/core";
+import type { RawLifecycleEvent } from "./event.js";
 
 /** The logs the bus reads. Another workstream adds its own kind with its source. */
 export type LifecycleSourceKind = "run" | "plan" | "memory" | "daemon";
@@ -28,10 +28,13 @@ export interface LifecycleCursor {
   readonly index: number;
 }
 
-/** One lifecycle event, and where it came from. */
+/**
+ * One lifecycle event, and where it came from. The event is raw (`RawLifecycleEvent`): in process
+ * only, never sent anywhere as it is.
+ */
 export interface LifecycleDelivery {
   readonly cursor: LifecycleCursor;
-  readonly event: LifecycleEvent;
+  readonly event: RawLifecycleEvent;
 }
 
 /** The one log of a durable source a cursor walks. */

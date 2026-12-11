@@ -46,7 +46,7 @@ export default definePlugin({
 | Expression functions | `evaluateExpression(src, ctx, { functions })` — library API only; the engine does not yet let a plugin extend the built‑ins used by `when:` and templates | `core/expr/evaluate.ts` |
 | Planning signals from custom artifacts | `SignalExtractor` → `api.plan.addSignalExtractor()` | `core/plan/signals.ts` |
 | Scheduling behaviour | `policy.weights` / `strategy`, or rank from `computeSchedule().priorities` | `core/plan/schedule.ts` |
-| Lifecycle events and gates (incubating flag `hooks`, [Hooks](hooks.md)) | `api.lifecycle.on(event, observer)`, `api.lifecycle.gate(event, gate)`; `api.lifecycle` is absent with the flag off | `engine/lifecycle/plugin-lifecycle.ts` |
+| Lifecycle events and gates (incubating flag `hooks`, [Hooks](hooks.md)) | `api.lifecycle.on(event, observer)`, `api.lifecycle.gate(event, gate, { id, retainReason })`; `api.lifecycle` is absent with the flag off | `engine/lifecycle/plugin-lifecycle.ts` |
 | Plan persistence | `PlanStores` (four `DocumentStore`s + `PlanJournal`) | `store/plan-store.ts` |
 | Plan mutations from nodes / UIs | `PlanService` via `ctx.plan` or `api.plan` | `engine/plan/service.ts` |
 | Observability | `orchestrator.subscribe()` on the event stream | `store/event-store.ts` |

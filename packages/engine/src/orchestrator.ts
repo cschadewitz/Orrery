@@ -171,7 +171,7 @@ import { SessionSlots, type ConfiguredSessionLimits, type SessionSlot, type Sess
 import { LiveSessions } from "./live-sessions.js";
 import { poolDrainingMembers } from "./pool-draining.js";
 import { gateEvent } from "./lifecycle/event.js";
-import type { LifecycleGateRunner } from "./lifecycle/gates.js";
+import { retainedGateReason, type LifecycleGateRunner } from "./lifecycle/gates.js";
 
 /** Opens an agent session; defaults to ACP over stdio (local or ssh). Integrations can substitute other transports. */
 /**
@@ -2567,7 +2567,10 @@ export class Orchestrator {
   /**
    * The `step.pre` gate (#1932): asked before the step starts, only when a gate is registered
    * there. A `block` fails the step `HOOK_BLOCKED`, naming the gate, before it did anything, so it
-   * is not retried and states no effect outside Orrery.
+   * is not retried and states no effect outside Orrery. The error's message is fixed text; its
+   * details name the gate, the failure's code when the gate failed (never what it threw), and the
+   * gate's reason only when the gate opted in to keep it, redacted by the run's redaction and
+   * bounded (`retainedGateReason`).
    */
   private async stepPreGate(rc: RunContext, step: StepRun): Promise<StepOutcome | undefined> {
     const gates = this.lifecycleGates;
@@ -2581,17 +2584,21 @@ export class Orchestrator {
     const verdict = await gates.decide(event, "continue", rc.abort.signal);
     if (verdict.decision !== "block") return undefined;
     const by = verdict.decidedBy;
+    const gate = rc.redactSecrets(by?.gateId ?? "(unknown)");
+    const reason =
+      by?.reason === undefined ? undefined : retainedGateReason(by.reason, (text) => rc.redactSecrets(text));
     return {
       kind: "failed",
       error: {
         code: "HOOK_BLOCKED",
-        message: `step.pre gate ${by?.gateId ?? "(unknown)"} blocked the step${
-          by?.failed ? " (the gate failed, which counts as a block)" : ""
-        }${by?.reason ? `: ${by.reason}` : ""}`,
+        message: by?.failure
+          ? `step.pre gate ${gate} failed (${by.failure}), which counts as a block`
+          : `step.pre gate ${gate} blocked the step`,
         details: {
-          gate: by?.gateId,
+          gate,
           failed: by?.failed ?? false,
-          ...(by?.reason === undefined ? {} : { reason: by.reason }),
+          ...(by?.failure === undefined ? {} : { failure: by.failure }),
+          ...(reason === undefined ? {} : { reason }),
         },
       },
       retryable: false,

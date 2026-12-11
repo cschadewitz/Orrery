@@ -6,6 +6,11 @@
  * the event carries (`HOOK_EVENT_CONTEXT`), and the event's payload. A text field is cut to the
  * run log's bound (`HOOK_LIMITS.textChars`) the way the log cuts a tool body, keeping the length it
  * had. Nothing here redacts: building the envelope does that (#1936).
+ *
+ * What the bus carries is raw: in process only, never an envelope. `RawLifecycleEvent` brands it
+ * so in the types; nothing leaves Orrery from it except through the envelope builder (#1936), which
+ * redacts it into a `HookEnvelope` that the delivery boundary (`checkDeliverableHookEnvelope`)
+ * checks last. A raw event is not assignable to an envelope and fails that boundary.
  */
 import {
   HOOK_LIMITS,
@@ -19,8 +24,20 @@ import {
 } from "@orrery/core";
 import type { z } from "zod";
 
-/** The lifecycle event of `E`, as its schema types it. */
-export type LifecycleEventOf<E extends HookEventName> = z.infer<(typeof LIFECYCLE_EVENT_SCHEMAS)[E]>;
+declare const RAW_LIFECYCLE_EVENT: unique symbol;
+
+/**
+ * A lifecycle event as the bus and the gates hand it on: checked against its schema, text bounded,
+ * nothing redacted. In process only: for plugins' observers and gates and for Orrery's own
+ * consumers, never for a hook or anything else outside Orrery, which get an envelope (#1936). The
+ * brand exists only in the types; only `checkLifecycleEvent` and `gateEvent` make one.
+ */
+export type RawLifecycleEvent<T extends object = LifecycleEvent> = T & {
+  readonly [RAW_LIFECYCLE_EVENT]: "in process only; an envelope (#1936) is what leaves Orrery";
+};
+
+/** The lifecycle event of `E`, as its schema types it, as the bus and the gates carry it. */
+export type LifecycleEventOf<E extends HookEventName> = RawLifecycleEvent<z.infer<(typeof LIFECYCLE_EVENT_SCHEMAS)[E]>>;
 
 /** The run and step a lifecycle event belongs to, by id; present as `HOOK_EVENT_CONTEXT` says. */
 export interface LifecycleEventIds {
@@ -28,7 +45,10 @@ export interface LifecycleEventIds {
   readonly stepRunId?: string | undefined;
 }
 
-/** One lifecycle event of `name`. Its shape is checked where it is published (`checkLifecycleEvent`). */
+/**
+ * One candidate lifecycle event of `name`, as a mapper makes it. Its shape is checked, and it
+ * becomes a `RawLifecycleEvent`, where it is published (`checkLifecycleEvent`).
+ */
 export function lifecycleEvent<E extends HookEventName>(
   name: E,
   at: string,
@@ -68,10 +88,10 @@ export function hookText(text: string): HookText {
  * one another; `undefined` when it is not a valid version 1 event of its name. A mapper bug or a
  * record the contract cannot carry is then refused here rather than handed on half right.
  */
-export function checkLifecycleEvent(event: LifecycleEvent): LifecycleEvent | undefined {
+export function checkLifecycleEvent(event: LifecycleEvent): RawLifecycleEvent | undefined {
   const schema = (LIFECYCLE_EVENT_SCHEMAS as Record<string, z.ZodType<LifecycleEvent> | undefined>)[event.name];
   const parsed = schema?.safeParse(event);
-  return parsed?.success ? deepFreeze(parsed.data) : undefined;
+  return parsed?.success ? (deepFreeze(parsed.data) as RawLifecycleEvent) : undefined;
 }
 
 function deepFreeze<T>(value: T): T {

@@ -16,11 +16,20 @@
  * gate. Once the decision is the event's strongest, no further gate is asked: nothing it says can
  * change the outcome.
  *
+ * What a failure or an answer may leave behind. A failure is recorded by a fixed code
+ * (`GATE_FAILURE_CODES`) and a fixed message (`gateFailureMessage`): never a thrown error's
+ * message, a schema issue's text or anything else the gate wrote, which could hold a secret. A
+ * gate's `reason` is free text, so it is kept in the verdict (`decidedBy.reason`) only for a gate
+ * that opted in (`Gate.retainReason`), cut to `HOOK_LIMITS.reasonChars`; a decision point that
+ * records it passes it through `retainedGateReason` with the run's redaction first. `answers` are
+ * the decision point's raw input, in process only, and never recorded.
+ *
  * Plugins' gates (`plugin-lifecycle.ts`) and the hook dispatcher (#1937, #1939-#1941) are gates
  * of this kind; the dispatcher folds its hooks' answers with `strictest()` and answers with that.
  */
 import {
   atLeastAsStrict,
+  HOOK_LIMITS,
   hookDecisionSchema,
   hookFailureDecision,
   strictest,
@@ -50,6 +59,11 @@ export interface Gate<E extends HookGateEvent = HookGateEvent> {
   /** Names the gate in failure records and in what a decision point says decided it. */
   readonly id: string;
   /**
+   * Keep this gate's `reason` in the verdict, so a decision point may record it (bounded and
+   * redacted, `retainedGateReason`). Off by default: the reason is then dropped.
+   */
+  readonly retainReason?: boolean | undefined;
+  /**
    * Answer for `event`, given the decision that stands so far. `signal` is aborted at the gate's
    * timeout or when the decision point is abandoned (the run was cancelled).
    */
@@ -62,19 +76,66 @@ export interface Gate<E extends HookGateEvent = HookGateEvent> {
 
 export type GateFailureReason = "threw" | "timeout" | "invalid" | "weaker";
 
-/** A gate that failed, and what its failure counted as. */
+/** The fixed code a gate failure is recorded by, one per reason. */
+export const GATE_FAILURE_CODES = {
+  threw: "HOOK_GATE_THREW",
+  timeout: "HOOK_GATE_TIMEOUT",
+  invalid: "HOOK_GATE_INVALID",
+  weaker: "HOOK_GATE_WEAKER",
+} as const satisfies Record<GateFailureReason, string>;
+
+export type GateFailureCode = (typeof GATE_FAILURE_CODES)[GateFailureReason];
+
+/**
+ * The fixed message of a gate failure. It is made only of Orrery's own values (the event's name,
+ * its decision values, the timeout), never of what the gate threw or wrote.
+ */
+export function gateFailureMessage(
+  reason: GateFailureReason,
+  detail: {
+    readonly event: HookGateEvent;
+    readonly timeoutMs?: number;
+    readonly wanted?: string;
+    readonly current?: string;
+  },
+): string {
+  switch (reason) {
+    case "threw":
+      return "the gate threw";
+    case "timeout":
+      return `no answer within ${detail.timeoutMs ?? 0} ms`;
+    case "invalid":
+      return `not a ${detail.event} decision`;
+    case "weaker":
+      return `answered ${detail.wanted ?? "(unknown)"}, weaker than ${detail.current ?? "(unknown)"}`;
+  }
+}
+
+/**
+ * A retained gate reason as a decision point records it: redacted by the run's redaction first
+ * (`RunContext.redactSecrets`), then cut to `HOOK_LIMITS.reasonChars`. Redaction comes first so
+ * the cut can never leave part of a secret behind.
+ */
+export function retainedGateReason(reason: string, redact: (text: string) => string): string {
+  const redacted = redact(reason);
+  return redacted.length > HOOK_LIMITS.reasonChars ? redacted.slice(0, HOOK_LIMITS.reasonChars) : redacted;
+}
+
+/** A gate that failed, and what its failure counted as. Holds nothing the gate wrote. */
 export interface GateFailure {
   readonly gateId: string;
   readonly event: HookGateEvent;
   readonly runId?: string | undefined;
   readonly stepRunId?: string | undefined;
   readonly reason: GateFailureReason;
+  readonly code: GateFailureCode;
+  /** `gateFailureMessage`: fixed text, never a thrown error's message. */
   readonly message: string;
   /** The decision the failure counted as (`hookFailureDecision`). */
   readonly counted: string;
 }
 
-/** One gate's accepted answer. */
+/** One gate's accepted answer: the decision point's raw input, in process only and never recorded. */
 export interface GateAnswerRecord<E extends HookGateEvent> {
   readonly gateId: string;
   readonly answer: HookDecision<E>;
@@ -82,8 +143,17 @@ export interface GateAnswerRecord<E extends HookGateEvent> {
 
 export interface GateVerdict<E extends HookGateEvent, C extends HookEventDecision<E>> {
   readonly decision: Stricter<E, C>;
-  /** The gate whose answer or failure last raised the decision, when one changed it. */
-  readonly decidedBy?: { readonly gateId: string; readonly reason?: string | undefined; readonly failed: boolean };
+  /**
+   * The gate whose answer or failure last raised the decision, when one changed it. `failure` is
+   * the failure's code when it failed; `reason` is the gate's own reason, present only when the
+   * gate opted in (`retainReason`), cut to `HOOK_LIMITS.reasonChars` and not yet redacted.
+   */
+  readonly decidedBy?: {
+    readonly gateId: string;
+    readonly failed: boolean;
+    readonly failure?: GateFailureCode | undefined;
+    readonly reason?: string | undefined;
+  };
   /** The answers gates gave that were accepted, in the order the gates were asked. */
   readonly answers: readonly GateAnswerRecord<E>[];
   readonly failures: readonly GateFailure[];
@@ -129,22 +199,29 @@ export async function runGates<E extends HookGateEvent, C extends HookEventDecis
 
   const fail = (gateId: string, reason: GateFailureReason, message: string) => {
     const counted = hookFailureDecision(name);
+    const code = GATE_FAILURE_CODES[reason];
     const failure: GateFailure = {
       gateId,
       event: name,
       ...(ids.runId === undefined ? {} : { runId: ids.runId }),
       ...(ids.stepRunId === undefined ? {} : { stepRunId: ids.stepRunId }),
       reason,
+      code,
       message,
       counted,
     };
     failures.push(failure);
     options.failed?.(failure);
-    raise(gateId, counted, message, true);
+    const next = strictest(name, decision, counted);
+    if (next !== decision) decidedBy = { gateId, failed: true, failure: code };
+    decision = next;
   };
-  const raise = (gateId: string, to: HookEventDecision<E>, reason: string | undefined, failed: boolean) => {
+  const accept = (gate: Gate<E>, to: HookEventDecision<E>, reason: string | undefined) => {
     const next = strictest(name, decision, to);
-    if (next !== decision) decidedBy = { gateId, ...(reason === undefined ? {} : { reason }), failed };
+    const kept =
+      gate.retainReason === true && reason !== undefined ? reason.slice(0, HOOK_LIMITS.reasonChars) : undefined;
+    if (next !== decision)
+      decidedBy = { gateId: gate.id, failed: false, ...(kept === undefined ? {} : { reason: kept }) };
     decision = next;
   };
 
@@ -156,27 +233,25 @@ export async function runGates<E extends HookGateEvent, C extends HookEventDecis
       raw = await ask(gate, event, decision, options);
     } catch (error) {
       options.signal?.throwIfAborted();
-      if (error instanceof GateTimeout) fail(gate.id, "timeout", `no answer within ${options.timeoutMs} ms`);
-      else fail(gate.id, "threw", error instanceof Error ? error.message : String(error));
+      // What the gate threw is dropped here: its message may hold anything, a secret included.
+      const reason: GateFailureReason = error instanceof GateTimeout ? "timeout" : "threw";
+      fail(gate.id, reason, gateFailureMessage(reason, { event: name, timeoutMs: options.timeoutMs }));
       continue;
     }
     const parsed = schema.safeParse(raw ?? {});
     if (!parsed.success) {
-      fail(
-        gate.id,
-        "invalid",
-        `not a ${name} decision: ${parsed.error.issues.map((issue) => issue.message).join("; ")}`,
-      );
+      // Not the schema's issues either: they can quote the gate's own keys.
+      fail(gate.id, "invalid", gateFailureMessage("invalid", { event: name }));
       continue;
     }
     const answer = parsed.data;
     const wanted = answer.decision ?? decision;
     if (!atLeastAsStrict(name, wanted, decision)) {
-      fail(gate.id, "weaker", `answered ${String(wanted)}, weaker than ${String(decision)}`);
+      fail(gate.id, "weaker", gateFailureMessage("weaker", { event: name, wanted, current: decision }));
       continue;
     }
     answers.push({ gateId: gate.id, answer });
-    raise(gate.id, wanted, answer.reason, false);
+    accept(gate, wanted, answer.reason);
   }
   return {
     decision: decision as unknown as Stricter<E, C>,
