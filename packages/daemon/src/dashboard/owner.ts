@@ -40,6 +40,8 @@ export interface DashboardOwnerSource {
   readonly sessions: () => { sessions: DashboardSessions; streams?: DashboardEventStreams | undefined } | undefined;
   /** The main listener's URL (`http://127.0.0.1:6722`) once it listens. */
   readonly mainUrl: () => string | undefined;
+  /** The local network listener's URL and certificate fingerprint once it listens (#2015). */
+  readonly lan?: (() => { url: string; fingerprint: string } | undefined) | undefined;
   /** A hub's members as it last read them; absent on a standalone daemon. */
   readonly members?: (() => readonly DashboardFleetMember[]) | undefined;
   readonly credentials: CredentialStore;
@@ -60,6 +62,11 @@ function listenersOf(source: DashboardOwnerSource): DashboardStatusListener[] {
   const out: DashboardStatusListener[] = [];
   for (const name of DASHBOARD_LISTENERS) {
     if (!mount.listeners.has(name)) continue;
+    if (name === "lan") {
+      const lan = source.lan?.();
+      if (lan) out.push({ name, url: lan.url, fingerprint: lan.fingerprint });
+      continue;
+    }
     const origin = name === "main" ? source.mainUrl() : mount.ingressOrigin;
     if (origin) out.push({ name, url: `${origin.replace(/\/$/, "")}/dashboard/` });
   }

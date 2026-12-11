@@ -78,7 +78,13 @@ export async function dashboardStatus(
       ...base,
       // What the daemon says it serves now; the file's list where it served none it could name.
       ...(status.data.listeners.length
-        ? { listeners: status.data.listeners.map(({ name, url }) => ({ listener: name, url }) as DashboardAddress) }
+        ? {
+            listeners: status.data.listeners.map(({ name, url }) => {
+              // The local network listener's fingerprint is in the file `serve` wrote (#2015).
+              const fingerprint = base.listeners.find((l) => l.listener === name)?.fingerprint;
+              return { listener: name, url, ...(fingerprint ? { fingerprint } : {}) };
+            }),
+          }
         : {}),
       role: status.data.role,
       sessions: status.data.sessions,

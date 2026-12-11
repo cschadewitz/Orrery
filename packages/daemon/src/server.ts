@@ -1186,6 +1186,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       mount: dashboard,
       sessions: () => dashboardRuntime,
       mainUrl: () => listening.url,
+      lan: () => (lan && lanServer?.listening ? { url: lanUrl(lan), fingerprint: lan.fingerprint } : undefined),
       ...(hub ? { members: () => hub.fleet() } : {}),
       credentials: auth.credentials,
       authorizer,
