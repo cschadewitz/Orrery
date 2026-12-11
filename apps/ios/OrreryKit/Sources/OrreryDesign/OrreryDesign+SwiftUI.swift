@@ -19,17 +19,25 @@ extension OrreryRGBA {
 }
 
 extension OrreryColorToken {
-    /// The token as a colour that resolves per appearance: light, or dark when the system is dark.
-    public var color: Color {
+    #if canImport(UIKit)
+    /// The token as a UIKit colour that resolves per appearance, for the system bars.
+    public var uiColor: UIColor {
         let light = self.light.components
         let dark = self.dark.components
+        return UIColor { traits in
+            let c = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: c.red, green: c.green, blue: c.blue, alpha: c.alpha)
+        }
+    }
+    #endif
+
+    /// The token as a colour that resolves per appearance: light, or dark when the system is dark.
+    public var color: Color {
         #if canImport(UIKit)
-        return Color(
-            uiColor: UIColor { traits in
-                let c = traits.userInterfaceStyle == .dark ? dark : light
-                return UIColor(red: c.red, green: c.green, blue: c.blue, alpha: c.alpha)
-            })
+        return Color(uiColor: uiColor)
         #elseif canImport(AppKit)
+        let light = self.light.components
+        let dark = self.dark.components
         return Color(
             nsColor: NSColor(name: nil) { appearance in
                 let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -37,6 +45,7 @@ extension OrreryColorToken {
                 return NSColor(srgbRed: c.red, green: c.green, blue: c.blue, alpha: c.alpha)
             })
         #else
+        let light = self.light.components
         return Color(red: light.red, green: light.green, blue: light.blue, opacity: light.alpha)
         #endif
     }

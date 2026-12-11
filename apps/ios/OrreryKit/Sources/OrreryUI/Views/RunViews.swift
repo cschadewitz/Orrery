@@ -40,7 +40,7 @@ struct RunsScreen: View {
                 } else if result.rows.isEmpty {
                     EmptyStateRow(kind: .noResults, text: "No loaded run matches.")
                     Button("Clear filter") { filter = "" }
-                        .tint(Color.orrery(.accent))
+                        .orreryButton()
                 }
                 ForEach(result.rows) { row in
                     LinkRow(route: .run(runId: row.runId)) {

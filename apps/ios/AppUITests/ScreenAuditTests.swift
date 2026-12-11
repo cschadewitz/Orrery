@@ -74,18 +74,26 @@ final class ScreenAuditTests: XCTestCase {
         app.terminate()
     }
 
-    /// Runs Xcode's accessibility audit, then keeps the screenshot as `audit-<name>`. The audit
-    /// throws on any issue, so the attachment exists only for an audit that ran and passed;
+    /// Runs Xcode's accessibility audit, then keeps the screenshot as `audit-<name>` when it found
+    /// no issue, so the attachment exists only for an audit that ran and passed;
     /// ios-app.yml counts these attachments as the evidence that each audit ran.
     private func audit(_ app: XCUIApplication, named name: String) throws {
+        // Every issue is recorded, not only the first: a recorded failure would otherwise stop
+        // the test at once. The test still fails on any of them.
+        continueAfterFailure = true
+        defer { continueAfterFailure = false }
+        var issues = 0
         try XCTContext.runActivity(named: "Accessibility audit: \(name)") { _ in
             try app.performAccessibilityAudit { issue in
+                issues += 1
                 // Name every issue in the log before it fails the test, so one run shows all of
-                // a screen's findings rather than the first. Nothing is ignored: false keeps it.
+                // a screen's findings. Nothing is ignored: false keeps it.
                 XCTContext.runActivity(named: "Audit issue: \(Self.describe(issue))") { _ in }
                 return false
             }
         }
+        // Kept only for an audit that found nothing: ios-app.yml counts these as passing audits.
+        guard issues == 0 else { return }
         // No dots in the name: Xcode reads what follows one as a file extension.
         keepScreenshot(of: app, named: "audit-\(name)")
     }

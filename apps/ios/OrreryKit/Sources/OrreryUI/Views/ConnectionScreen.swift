@@ -26,7 +26,7 @@ struct ConnectionScreen: View {
                 }
                 ForEach(ConnectionModel.connectionFacts(snapshot)) { FactRowView(fact: $0) }
                 Button("Retry") { onRetry() }
-                    .tint(Color.orrery(.accent))
+                    .orreryButton()
             }
             switch snapshot.availability {
             case .blocked(let notice):

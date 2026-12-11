@@ -22,13 +22,14 @@ public struct StatusLabel: View {
             OrreryGlyph(status.glyph, style: .labelStrong, color: status.foreground)
             Text(status.word)
                 .strikethrough(status == .cancelled)
+                .lineLimit(1)
         }
         .orreryText(.labelStrong)
         .foregroundStyle(Color.orrery(status.foreground))
         .padding(.horizontal, OrrerySpacing.space1_5)
         .padding(.vertical, OrrerySpacing.space0_5)
         .background(Color.orrery(status.background), in: RoundedRectangle(cornerRadius: OrreryRadius.radiusXs))
-        .fixedSize()
+        .layoutPriority(1)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Status \(status.word)")
     }
@@ -94,7 +95,11 @@ public struct ViewOnlyNotice: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, OrrerySpacing.space4)
             .padding(.vertical, OrrerySpacing.space2)
-            .background(Color.orrery(.surfaceSunken))
+            // The screen's own ground under a hairline, so the notice reads as part of the page.
+            .background(Color.orrery(.surfaceBase))
+            .overlay(alignment: .top) {
+                Rectangle().fill(Color.orrery(.borderHairline)).frame(height: 1)
+            }
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("view-only-notice")
@@ -115,8 +120,7 @@ struct FreshnessNoticeView: View {
                 .wrapsFully()
             if notice.offersRetry {
                 Button("Retry") { onRetry() }
-                    .orreryText(.labelStrong)
-                    .tint(Color.orrery(.accent))
+                    .orreryButton()
             }
         }
         .accessibilityElement(children: .contain)
@@ -147,7 +151,7 @@ struct BlockedStateView: View {
                     .wrapsFully()
                 if notice.offersRetry {
                     Button("Retry") { onRetry() }
-                        .tint(Color.orrery(.accent))
+                        .orreryButton()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -342,10 +346,19 @@ struct LinkRow<Label: View>: View {
 }
 
 extension View {
-    /// Text that wraps onto as many lines as it needs and is never cut or squeezed: the answer
-    /// at the largest Dynamic Type sizes.
+    /// Text that wraps onto as many lines as it needs, never cut at a line limit: the answer at
+    /// the largest Dynamic Type sizes. Not pinned to its ideal height with `fixedSize`: the
+    /// accessibility audit read text pinned that way as not following a Dynamic Type change.
     func wrapsFully() -> some View {
-        lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+        lineLimit(nil)
+    }
+
+    /// A button in the accent, large enough to hit at every text size.
+    func orreryButton() -> some View {
+        buttonStyle(.bordered)
+            .controlSize(.large)
+            .orreryText(.labelStrong)
+            .tint(Color.orrery(.accent))
     }
 }
 #endif
