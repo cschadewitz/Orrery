@@ -28,6 +28,11 @@ runners) or 0 if the job would wait there longer than `HUB_RESERVE_MAX_WAIT_SECO
 have been no slower). The reservation is released when the `check` job reaches the queue. A request without a valid
 token still gets the idle count, from any address, as before. See the hub's `docs/SCHEDULING.md`.
 
+The token goes only to an `https://` health URL, and curl is held to https even across a redirect: any other URL is not
+asked and the job runs GitHub-hosted. A `200` answer is taken as it is, a reservation refused (`0`) included. Only a `405` or
+`501`, which an endpoint that predates reservations gives to a POST, makes the job read the idle count with a plain GET
+and no credentials; any other failure counts as zero, as before.
+
 Every failure to ask counts as zero: no `CI_RUNNER_HEALTH_URL`, DNS, a curl timeout, a non-200 response,
 non-JSON, or a non-numeric count. The step runs under `bash` with `pipefail`
 and checks curl's own exit status, so a response that was partly written before

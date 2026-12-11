@@ -72,21 +72,39 @@ jobs:
             echo "pull request from fork ${HEAD_REPO}: using GitHub-hosted runners"
             FORCE_HOSTED=true
           fi
+          # The bearer token below goes only to an https URL, and curl is held to https even across a redirect. A URL
+          # that is not https is not asked at all: the job goes to GitHub-hosted runners.
+          if [[ "$FORCE_HOSTED" != "true" && -n "$HEALTH_URL" && "${HEALTH_URL,,}" != https://* ]]; then
+            echo "the runner health URL is not https: using GitHub-hosted runners"
+            FORCE_HOSTED=true
+          fi
           # Check curl's own status: a timeout after partial output must not count
           # No health URL configured counts as zero idle runners, like any other failure
           if [[ "$FORCE_HOSTED" != "true" && -n "$HEALTH_URL" ]]; then
+            secure=(--proto '=https' --proto-redir '=https' --max-time 5)
             # Ask for a slot to be held for this run: with a token that proves it is this repository's run, the hub
             # reserves one (or answers 0 when the job would wait longer than GitHub-hosted would take). Without a
-            # token, or from an older hub, the answer is the plain idle count.
+            # token the hub still answers, with the plain idle count.
             token=""
             if [[ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]]; then
-              token=$(curl -fsS --max-time 5 -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              token=$(curl -fsS "${secure[@]}" -H "Authorization: Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
                 "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=runner-hub" | jq -r '.value // empty') || token=""
               [[ -z "$token" ]] || echo "::add-mask::${token}"
             fi
             payload=$(jq -nc --arg repo "$THIS_REPO" --arg key "${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" '{repo: $repo, reserve: $key}')
-            body=$(curl -fsS --max-time 5 -X POST -H "Content-Type: application/json" \
-              ${token:+-H "Authorization: Bearer ${token}"} -d "$payload" "$HEALTH_URL") || body=""
+            status=$(curl -sS "${secure[@]}" -o "${RUNNER_TEMP}/pick.json" -w '%{http_code}' -X POST \
+              -H "Content-Type: application/json" ${token:+-H "Authorization: Bearer ${token}"} \
+              -d "$payload" "$HEALTH_URL") || status=000
+            body=""
+            case "$status" in
+              200) body=$(<"${RUNNER_TEMP}/pick.json") ;;
+              405|501)
+                # An endpoint that predates reservations answers only GET: read its idle count, with no credentials.
+                # Any other answer, a 200 saying 0 included, is taken as it is.
+                echo "the runner health endpoint takes no reservations (${status}): reading its idle count"
+                body=$(curl -fsS "${secure[@]}" "$HEALTH_URL") || body=""
+                ;;
+            esac
             if [[ -n "$body" ]]; then
               # The health endpoint keys idle runners by repository name: either side of the rename.
               idle=$(jq -r '.Orrery // .Project_Orca // 0' <<<"$body" 2>/dev/null) || idle=0 # rename-keep: both names
