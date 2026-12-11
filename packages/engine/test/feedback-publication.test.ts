@@ -101,13 +101,13 @@ async function setUp(
         items: [{ kind: "review", nativeId: 5000001, status: "addressed", note: "done" }],
       };
   // The binding as stored now: a test may disable, replace or remove it mid-publication.
-  const current: { binding: FeedbackBinding | undefined } = { binding: enrolled };
+  const current: { binding: FeedbackBinding | undefined; login: string } = { binding: enrolled, login: "cal" };
   const source: FeedbackPublicationSource = {
     binding: async () => current.binding,
     profileDigest: async () => digest("d"),
     evidence: async () => evidence,
     pullRequest: async () => pr,
-    reviewers: async () => [{ id: 5001, login: "cal" }],
+    reviewers: async () => [{ id: 5001, login: current.login }],
     secretValues: async () => ["a-secret-value-nobody-wrote"],
     publisherToken: async () => undefined,
     publisherAccountId: async () => PUBLISHER,
@@ -115,6 +115,7 @@ async function setUp(
   };
   const comments: { id: number; body: string; authorId: number }[] = [];
   let loseNextComment = false;
+  let lists = 0;
   const port: FeedbackCommentPort = {
     async create(_target, body) {
       comments.push({ id: comments.length + 1, body, authorId: PUBLISHER });
@@ -125,6 +126,7 @@ async function setUp(
       return { status: "created", commentId: comments.length };
     },
     async list() {
+      lists++;
       return { status: "listed", comments: structuredClone(comments), complete: true };
     },
   };
@@ -139,7 +141,16 @@ async function setUp(
     ...(options.git ? { git: options.git } : {}),
   });
   const end = { batch, runId: "run-1", status: "completed" as const };
-  return { f, outbox, publication, comments, end, current, loseComment: () => (loseNextComment = true) };
+  return {
+    f,
+    outbox,
+    publication,
+    comments,
+    end,
+    current,
+    lists: () => lists,
+    loseComment: () => (loseNextComment = true),
+  };
 }
 
 describe("feedback publication", () => {
@@ -248,6 +259,47 @@ describe("feedback publication", () => {
     loseComment();
     expect(await publication.publish(end)).toMatchObject({ complete: false, comment: { state: "uncertain" } });
     expect(await publication.publish(end)).toMatchObject({ complete: true, comment: { state: "success" } });
+    expect(comments).toHaveLength(1);
+  });
+
+  it("settles a lost comment by its stored intent once the render has changed, posting nothing again", async () => {
+    const { outbox, publication, comments, end, current, lists, loseComment } = await setUp();
+    loseComment();
+    expect(await publication.publish(end)).toMatchObject({ complete: false, comment: { state: "uncertain" } });
+    expect(comments).toHaveLength(1);
+    // The reviewer's login changed: today's render is not the stored intent's body.
+    current.login = "cal-renamed";
+    expect(await publication.publish(end)).toMatchObject({
+      complete: true,
+      comment: { state: "success", outcome: { commentId: 1 } },
+    });
+    expect(comments).toHaveLength(1);
+    expect(comments[0]!.body.startsWith("@cal ")).toBe(true);
+    // Settled once: a later call returns the outcome and neither lists nor posts.
+    const read = lists();
+    expect(await publication.publish(end)).toMatchObject({ complete: true, comment: { state: "success" } });
+    expect(lists()).toBe(read);
+    expect(comments).toHaveLength(1);
+    expect((await outbox.get("github-42", feedbackEffectIds(end.batch.batchId).comment))?.state).toBe("success");
+  });
+
+  it("leaves a lost comment uncertain after a changed render when the original is not listed", async () => {
+    const { publication, comments, end, current, loseComment } = await setUp();
+    loseComment();
+    expect(await publication.publish(end)).toMatchObject({ comment: { state: "uncertain" } });
+    comments.splice(0);
+    current.login = "cal-renamed";
+    expect(await publication.publish(end)).toMatchObject({ complete: false, comment: { state: "uncertain" } });
+    expect(comments).toEqual([]);
+  });
+
+  it("does not settle a changed-render comment by a copy under another account", async () => {
+    const { publication, comments, end, current, loseComment } = await setUp();
+    loseComment();
+    expect(await publication.publish(end)).toMatchObject({ comment: { state: "uncertain" } });
+    comments[0]!.authorId = 9999;
+    current.login = "cal-renamed";
+    expect(await publication.publish(end)).toMatchObject({ complete: false, comment: { state: "uncertain" } });
     expect(comments).toHaveLength(1);
   });
 
