@@ -97,7 +97,7 @@ import {
 } from "@orrery/protocol/server-agents";
 import { readOrreryVersion } from "../version.js";
 import type { CommandContext } from "./index.js";
-import { remoteEnrollCommand } from "./remote-enroll.js";
+import { remoteEnrollCommand, remoteUnenrollCommand } from "./remote-enroll.js";
 import { ConfigModel } from "@orrery/daemon";
 import { copyWorkflowFiles, serverRoot, workflowCatalog, WorkflowCopyRefused } from "@orrery/protocol/server-workflows";
 import { loadConfig } from "../bootstrap.js";
@@ -181,6 +181,8 @@ export async function remoteCommand(
 ): Promise<number> {
   // `orrery remote enroll <id>` (#883): delegation's one-time trust step for a configured remote.
   if (ctx.positionals[0] === "enroll") return remoteEnrollCommand(ctx);
+  // `orrery remote unenroll <id> --coordinator` (#1897): take back the coordinator's credential.
+  if (ctx.positionals[0] === "unenroll") return remoteUnenrollCommand(ctx);
   // The experimental `tailnet-hosts` feature (#1225) is on where this workspace's configuration
   // turns it on (`experimental: { tailnet-hosts: true }`), or `ORRERY_EXPERIMENTAL` names it.
   if (!deps.tailnet?.features) setProcessOptIns(await workspaceOptIns(ctx.cwd, ctx.configPath));
@@ -192,7 +194,7 @@ export async function remoteCommand(
   if (sub !== "add" || !destination || extra.length)
     throw new OrreryError(
       "CONFIG_INVALID",
-      "usage: orrery remote add [user@]host [--tailnet] [--ssh-port N] [--identity FILE] [--port N] [--push-bundle] [--confirm CODE] [--join] [--pool ID] [--remote-id ID] [--repo DIR] [--agent ID]... [--workflow ID]... [--restart], orrery remote push-repo [user@]host [--tailnet] [--repo DIR] [--name NAME] [--ref REF]..., orrery remote copy-workflows [user@]host [--tailnet] --workflow ID..., orrery remote agent install|status|login [user@]host [--tailnet] [--agent ID], orrery remote windows-ssh, or orrery remote enroll <id> [--host-key SHA256:... | --tailnet]",
+      "usage: orrery remote add [user@]host [--tailnet] [--ssh-port N] [--identity FILE] [--port N] [--push-bundle] [--confirm CODE] [--join] [--pool ID] [--remote-id ID] [--repo DIR] [--agent ID]... [--workflow ID]... [--restart], orrery remote push-repo [user@]host [--tailnet] [--repo DIR] [--name NAME] [--ref REF]..., orrery remote copy-workflows [user@]host [--tailnet] --workflow ID..., orrery remote agent install|status|login [user@]host [--tailnet] [--agent ID], orrery remote windows-ssh, orrery remote enroll <id> [--coordinator] [--host-key SHA256:... | --tailnet], or orrery remote unenroll <id> --coordinator",
     );
   const scripts = deps.scripts ?? setupScripts();
   if (!scripts)

@@ -170,6 +170,14 @@ Enrollment pins exactly that host key and has the worker issue the parent a cred
 ssh. The credential is scoped to the workflows this config delegates and to the runs the
 parent itself starts. After that, delegation needs nobody.
 
+With the incubating `coordinator` feature, the same remote can also be enrolled for this
+workspace's coordinator, which reaches it as a linked daemon (#1897):
+`orrery remote enroll build-box --coordinator`. The worker issues a second, separate credential
+with the `coordinator` preset (read runs, artifacts, workflows, plans and agents; start, control and
+answer; nothing else), kept in `auth/remotes/<id>.coordinator.json` and its own token file. Either
+credential can be rotated or revoked without touching the other: `orrery remote unenroll build-box
+--coordinator` here, or `orrery auth revoke <id>` on the worker.
+
 What to expect:
 
 - **Capacity.** The parent never holds more delegated sessions open to a worker than the

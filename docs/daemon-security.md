@@ -232,6 +232,21 @@ Presets are expanded into the record at issue time:
 | `operator` | Existing operator grants except `config.*`, `permissions.grant` and `daemon.maintenance`; excludes `host.telemetry.read`. | Unrestricted.            |
 | `viewer`   | `runs.read`, `artifacts.read`, `workflows.read`, `plan.read`, `agents.read`. | Unrestricted.            |
 | `client`   | `runs.read`, `artifacts.read`, `workflows.read`, `runs.start`, `runs.control`, `inputs.answer`, `host.telemetry.read` (#490). | `{ workflows: "*", runs: "owned" }`; narrow `workflows` at issue time. |
+| `coordinator` | `runs.read`, `artifacts.read`, `workflows.read`, `plan.read`, `agents.read`, `runs.start`, `runs.control`, `inputs.answer` (#1897; offered only with the incubating `coordinator` flag). No configuration, standing-rule, secret, memory, maintenance, telemetry, plan-write, claim or agent-ping grant. | Unrestricted. |
+
+The `coordinator` preset (#1897) is what another workspace's coordinator holds on this daemon when it
+reaches it as a linked daemon. `orrery remote enroll <id> --coordinator` on that workspace has this
+daemon's CLI issue it over the pinned ssh, for the principal `coordinator-<its workspace id>`, and
+refuses a credential this daemon reads as anything but exactly the preset. `--permission` may only
+narrow it; `--secret`, `--mcp-server`, `--skill`, `--judge-disclosure` and `--plan-scope` are refused
+with it. Every permission it holds is one a release from before it knows by the same name, so a
+rollback reads it as the same grant. `inputs.answer` covers a one-time answer to a gate or a
+permission ask alike; the linked-daemon client (#1898) must keep the coordinator's rule of never
+answering a permission ask on its side. The peer-collaboration workstream (#1853) reserves
+`peers.participate` for this preset; it will be stored apart from `permissions`, like
+`coordinatorPermissions`, so an older release reads the record as without it. Revoke it here with
+`orrery auth revoke <id>`, or there with `orrery remote unenroll <id> --coordinator`; neither touches
+a delegation credential for the same workspace.
 
 The `client` preset fits an adapter or a bot, including the MCP adapter (#327): it can
 launch work, steer it and answer its gates, and it sees nothing else of the workspace. It
