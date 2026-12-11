@@ -30,8 +30,11 @@
  * with `details.reason: "missing"`.
  *
  * A view's data (2.142, #1968):
- * - `ui.data.query` (`ui.read`): the bindings of one stored revision of the caller's own view,
- *   each read as the caller. Declared in agent-ui-data.ts beside the shapes it answers.
+ * - `ui.data.query` (`ui.data.read`): the bindings of one stored revision of the caller's own
+ *   view, each read as the caller. Declared in agent-ui-data.ts beside the shapes it answers.
+ *   The grant is the viewer's and not the designer's: a caller that holds `ui.read` (the
+ *   catalog, the validator, specs) without it is refused the method itself, so a proposer's
+ *   credential never has a view resolved for it.
  *
  * The methods are in `hello.methods` only while the flag is on: with it off they answer as an
  * unknown method does, so an older client and a newer daemon with the flag off see nothing new.
@@ -118,22 +121,27 @@ export const UI_METHODS = [...UI_READ_METHODS, ...UI_WRITE_METHODS] as const;
  * The grant each `ui.*` method needs, which the daemon's guard checks on every call (ADR 0016,
  * "Authority"). The line between proposing and keeping is this table, not a tool list:
  * - `ui.read`: the registries, the validator and the caller's own views as specs and history.
+ *   Never a row of data.
  * - `ui.propose`: add a draft or a revision.
  * - `ui.manage`: which revision the person sees, what is kept, renamed and deleted.
+ * - `ui.data.read` (2.142): have a stored revision's bindings resolved. The viewer's grant; each
+ *   binding is then checked again under its own source's grant and scope.
  *
  * The daemon's operation inventory is held equal to this by a test.
  */
 export const UI_METHOD_GRANTS = {
-  "ui.read": UI_READ_METHODS,
+  "ui.read": [...UI_CATALOG_METHODS, ...UI_VIEW_READ_METHODS],
   "ui.propose": UI_PROPOSE_METHODS,
   "ui.manage": UI_MANAGE_METHODS,
+  "ui.data.read": UI_DATA_METHODS,
 } as const satisfies Record<string, readonly string[]>;
 export type UiGrant = keyof typeof UI_METHOD_GRANTS;
 /** Every grant of agent-designed UI. The owner preset holds them all while the flag is on. */
 export const UI_GRANTS = Object.keys(UI_METHOD_GRANTS) as UiGrant[];
 /**
  * What a proposer holds, and all it holds of these grants: an outside agent's credential, or
- * the coordinator's gateway. It reaches no `ui.manage` method through any route.
+ * the coordinator's gateway. It reaches no `ui.manage` method and no `ui.data.read` method
+ * through any route: it can read a view's spec and never what the view shows.
  */
 export const UI_PROPOSER_GRANTS = ["ui.read", "ui.propose"] as const satisfies readonly UiGrant[];
 

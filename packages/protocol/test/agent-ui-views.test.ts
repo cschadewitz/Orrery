@@ -62,7 +62,7 @@ describe("the view methods", () => {
     // Each method needs exactly one grant, and proposing is not keeping (ADR 0016, "Authority").
     expect(UI_PROPOSE_METHODS).toEqual(["ui.views.save"]);
     expect(UI_MANAGE_METHODS).toEqual(UI_WRITE_METHODS.filter((method) => method !== "ui.views.save"));
-    expect(UI_GRANTS).toEqual(["ui.read", "ui.propose", "ui.manage"]);
+    expect(UI_GRANTS).toEqual(["ui.read", "ui.propose", "ui.manage", "ui.data.read"]);
     expect(Object.values(UI_METHOD_GRANTS).flat().sort()).toEqual([...UI_METHODS].sort());
     expect(UI_PROPOSER_GRANTS).toEqual(["ui.read", "ui.propose"]);
     const proposer = UI_PROPOSER_GRANTS.flatMap((grant) => [...UI_METHOD_GRANTS[grant]]);

@@ -536,9 +536,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * else. A 2.140 client calls none of the methods and drops the notification as a method it does
  * not know.
  *
- * 2.142 (#1968) adds `ui.data.query` under `ui.read`: the bindings of one stored revision of the
- * caller's own view, each read by the daemon as the caller through that source's own method, so
- * a view shows what its viewer may read and nothing a spec says can widen that. The answer's
+ * 2.142 (#1968) adds `ui.data.query` under the new permission `ui.data.read`, the viewer's own
+ * and separate from `ui.read`: the bindings of one stored revision of the caller's own view,
+ * each read by the daemon as the caller through that source's own method, so a view shows what
+ * its viewer may read and nothing a spec says can widen that. A credential that may read specs
+ * and propose (`ui.read`, `ui.propose`) is refused the method. The answer's
  * shapes were declared in 2.140 (agent-ui-data.ts). New error code `UI_RATE_LIMITED`, a
  * retryable refusal past 60 calls a minute a principal. A 2.141 client never calls the method.
  */

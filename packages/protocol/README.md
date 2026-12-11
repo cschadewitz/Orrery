@@ -45,7 +45,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.79–2.82 | reserved for the feedback-triggers workstream, which may land after 2.83 |
 | 2.83 | the coordinator, behind the `coordinator` flag: the `coordinator.threads.*`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.*` methods under `coordinator.use`, and the `coordinator.changed` and `coordinator.update` notifications (#1880) |
 | 2.84 | the coordinator's operator reads, behind the `coordinator` flag: a `status` filter on the `operator.page` runs collection, inputs across every visible run, the `agents`, `plans`, `planItems` and `schedule` collections with their `planId` and `itemId` filters and `OperatorRow` fields, and the `list_daemons`, `get_workflow_draft` and `get_dry_run_report` tools over existing methods (#1882) |
-| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permissions `ui.propose` and `ui.manage` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, and the error code `UI_RATE_LIMITED` (2.142, #1968) |
+| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permissions `ui.propose` and `ui.manage` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, the permission `ui.data.read` and the error code `UI_RATE_LIMITED` (2.142, #1968) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
@@ -358,7 +358,7 @@ The conditions use these words:
 | `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.call` | `coordinator.use` | writable, a coordinator source (flag `coordinator`) |
 | `ui.catalog`, `ui.views.validate` | `ui.read` | store, flag `agent-ui` |
 | `ui.views.list`, `ui.views.get` | `ui.read` | store, token, flag `agent-ui` |
-| `ui.data.query` | `ui.read` | store, token, flag `agent-ui` |
+| `ui.data.query` | `ui.data.read` | store, token, flag `agent-ui` |
 | `ui.views.save` | `ui.propose` | writable, store, token, flag `agent-ui` |
 | `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete` | `ui.manage` | writable, store, token, flag `agent-ui` |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
@@ -2023,17 +2023,22 @@ UiBindingResult:
   | { state: "unavailable" }
 ```
 
-Added in **2.142** (#1968), under `ui.read`, on a daemon that keeps views (`--read-only`
+Added in **2.142** (#1968), under `ui.data.read`, on a daemon that keeps views (`--read-only`
 included). It is the only way a binding becomes values.
 
+- **Two boundaries.** The outer one is the method's own grant, `ui.data.read`: the viewer's
+  authority, separate from `ui.read`. A credential that may read the catalog and specs and
+  propose (`ui.read`, `ui.propose`: an agent's) is answered `AUTH_FORBIDDEN` here, before a
+  view is looked up or anything is read, and so is any call through the coordinator's gateway.
+  The inner one is each binding's own source, below.
 - **The params name a view, a revision and binding ids, never a source or params.** Only a
   query that sits in a stored, validated revision of the caller's own view can run. Another
   principal's view answers `missing`, as on every view method.
 - **Each binding is read as the caller.** The daemon calls the source's method
   (`sources[].method` in `ui.catalog`) through its own guarded method table with the caller's
   credential as it stands at that moment, so the permission, the run and plan scope and the
-  list filters are those of the caller's own direct call. Holding `ui.read` reads nothing by
-  itself, and nothing in a spec can widen what its viewer may read.
+  list filters are those of the caller's own direct call. Holding `ui.data.read` reads nothing
+  by itself, and nothing in a spec can widen what its viewer may read.
 - **A binding answers on its own.** `forbidden` when the caller lacks the source's permission
   (`permission` names it), `not-found` for a run, plan or workflow the binding names that the
   caller cannot see (the same answer as one that does not exist), `unavailable` for a source

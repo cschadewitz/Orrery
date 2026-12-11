@@ -456,8 +456,9 @@ describe("an owner's views", () => {
     const { call, save, get, good, methodsOf, tokens, audit } = await setup();
     // What a proposer is told it may call: the reads and the save, and not one decision.
     const methods = await methodsOf(tokens.proposer);
-    expect(methods).toEqual(expect.arrayContaining([...UI_READ_METHODS, ...UI_PROPOSE_METHODS]));
-    for (const method of UI_MANAGE_METHODS) expect(methods).not.toContain(method);
+    expect(methods).toEqual(expect.arrayContaining([...UI_METHOD_GRANTS["ui.read"], ...UI_PROPOSE_METHODS]));
+    for (const method of [...UI_MANAGE_METHODS, ...UI_METHOD_GRANTS["ui.data.read"]])
+      expect(methods).not.toContain(method);
 
     const viewId = (await save(tokens.owner, { spec: EXAMPLE })).view.id;
     await good(tokens.owner, "ui.views.activate", { viewId, revision: 1 });
@@ -496,7 +497,7 @@ describe("an owner's views", () => {
 
     // The grants are the table the guard reads, and a proposer's are the two the protocol names.
     expect(UI_PROPOSER_PERMISSIONS).toEqual([...UI_PROPOSER_GRANTS]);
-    expect(UI_OWNER_PERMISSIONS).toEqual(["ui.manage"]);
+    expect(UI_OWNER_PERMISSIONS).toEqual(["ui.manage", "ui.data.read"]);
     for (const [grant, granted] of Object.entries(UI_METHOD_GRANTS))
       for (const method of granted) expect(OPERATIONS[method]!.permission, method).toBe(grant);
   });
@@ -640,8 +641,9 @@ describe("ownership", () => {
     const { call, save, list, methodsOf, tokens, audit } = await setup();
     const viewId = (await save(tokens.owner, { spec: EXAMPLE })).view.id;
     const methods = await methodsOf(tokens.reader);
-    expect(methods).toEqual(expect.arrayContaining([...UI_READ_METHODS]));
-    for (const method of UI_WRITE_METHODS) expect(methods).not.toContain(method);
+    expect(methods).toEqual(expect.arrayContaining([...UI_METHOD_GRANTS["ui.read"]]));
+    for (const method of [...UI_WRITE_METHODS, ...UI_METHOD_GRANTS["ui.data.read"]])
+      expect(methods).not.toContain(method);
     expect(await list(tokens.reader)).toEqual([]);
 
     for (const method of UI_WRITE_METHODS) {
