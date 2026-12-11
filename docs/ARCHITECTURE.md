@@ -383,3 +383,4 @@ Recorded in [docs/adr/](adr/):
 | 0010 | Versioned tool execution guard ports |
 | 0011 | SQLite for durable metadata; graph and key-value stores deferred |
 | 0012 | Project memory: scoped entries on a journal, read through one owner and place filter (incubating, `project-memory`) |
+| 0013 | Peer mailboxes: participants, a per-scope journal and one service (incubating, `peer-collaboration`) |

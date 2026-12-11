@@ -19,8 +19,8 @@ is involved in any delivery decision.
 
 ## Turn it on for a workflow
 
-_Filled in by pull request A3 (#373)._ The configuration names the groups and the limits; a
-workflow node joins a group:
+_Filled in by pull request A3 (#373)._ Illustrative until then: the configuration names the
+groups and the limits; a workflow node joins a group:
 
 ```yaml
 # orrery.config.yaml
