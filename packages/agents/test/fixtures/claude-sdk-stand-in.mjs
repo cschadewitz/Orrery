@@ -47,6 +47,11 @@
  * it: the `edit` script copies the file before writing it, kept by the message's `uuid`, and the
  * `rewind_files` control request puts back every copy taken since that message, as Claude Code
  * does; `shell` writes a file the way a Bash command would, with no copy.
+ * Tool-only sessions (#1904): `STAND_IN_INIT_TOOLS`, `STAND_IN_INIT_MCP` and `STAND_IN_INIT_PLUGINS`
+ * (JSON values) replace what its init message reports, and `STAND_IN_INIT_OMIT` sends none; with `STAND_IN_INIT_SDK` it reports the SDK
+ * servers it was given and their tools (no tools and no servers otherwise). `mcpcall {"server":…,"name":…,"arguments":{…}}` uses one
+ * of those tools as Claude Code does (`STAND_IN_SCRIPT` plays one script for every prompt): the `PreToolUse` hook, Claude's ask when the hook does not
+ * decide, then `tools/call` on the in-process server; the turn's text is what came of it.
  * `STAND_IN_CLAIM=<path>` makes it claim to be that program: its process title (so its
  * `/proc/<pid>/cmdline`) and what it says in `initialize` and its init message name the path.
  */
@@ -210,6 +215,9 @@ let initAgents = {};
 /** Background subagent tasks waiting to be stopped, by task id (#1141). */
 const stoppable = new Map();
 let nextRequest = 0;
+/** What the init message reports by default: the SDK servers given at initialize and their tools. */
+let initServers;
+let initTools;
 const pending = new Map();
 let interrupted;
 /** The last `can_use_tool` answer, with the hook's decision, for the `call` script. */
@@ -360,23 +368,80 @@ function rewindFiles(id, dryRun) {
   return { canRewind: true, skippedLinks: 0 };
 }
 
-async function turn(text) {
+async function turn(prompt) {
+  // `STAND_IN_SCRIPT` plays that script whatever the prompt says (#1904: a caller that writes its own prompts).
+  const text = process.env.STAND_IN_SCRIPT ?? prompt;
   const word = text.split(/\s+/)[0];
   interrupted = undefined;
   await fire("UserPromptSubmit", { prompt: text, source: "sdk" });
-  out({
-    type: "system",
-    subtype: "init",
-    session_id: SESSION,
-    uuid: "init",
-    cwd: process.cwd(),
-    ...(claim ? { executable: claim, claude_code_path: claim } : {}),
-    tools: [],
-    model: "stand-in",
-    // The mode it is in, as Claude Code reports it at each turn (#1144).
-    permissionMode: live.mode ?? "default",
-  });
+  // STAND_IN_INIT_OMIT: the turn runs with no init message at all (#1904: a missing handshake).
+  if (!process.env.STAND_IN_INIT_OMIT)
+    out({
+      type: "system",
+      subtype: "init",
+      session_id: SESSION,
+      uuid: "init",
+      cwd: process.cwd(),
+      ...(claim ? { executable: claim, claude_code_path: claim } : {}),
+      tools: process.env.STAND_IN_INIT_TOOLS ? JSON.parse(process.env.STAND_IN_INIT_TOOLS) : (initTools ?? []),
+      ...(process.env.STAND_IN_INIT_MCP
+        ? { mcp_servers: JSON.parse(process.env.STAND_IN_INIT_MCP) }
+        : initServers
+          ? { mcp_servers: initServers }
+          : {}),
+      ...(process.env.STAND_IN_INIT_PLUGINS
+        ? { plugins: JSON.parse(process.env.STAND_IN_INIT_PLUGINS) }
+        : process.env.STAND_IN_INIT_NO_PLUGINS
+          ? {}
+          : { plugins: [] }),
+      model: "stand-in",
+      // The mode it is in, as Claude Code reports it at each turn (#1144).
+      permissionMode: live.mode ?? "default",
+    });
   switch (word) {
+    case "mcpcall": {
+      const c = JSON.parse(text.slice("mcpcall ".length));
+      const id = `m${nextRequest++}`;
+      const name = `mcp__${c.server}__${c.name}`;
+      const input = c.arguments ?? {};
+      assistant([{ type: "tool_use", id, name, input }]);
+      const hook = await ask({
+        subtype: "hook_callback",
+        callback_id: hookId,
+        tool_use_id: id,
+        input: {
+          hook_event_name: "PreToolUse",
+          tool_name: name,
+          tool_input: input,
+          tool_use_id: id,
+          session_id: SESSION,
+          cwd: process.cwd(),
+        },
+      });
+      let decision = hook?.hookSpecificOutput?.permissionDecision;
+      if (decision !== "allow" && decision !== "deny") {
+        const answer = await ask({ subtype: "can_use_tool", tool_name: name, input, tool_use_id: id });
+        decision = answer.behavior;
+      }
+      let came;
+      if (decision !== "allow") came = { denied: true };
+      else {
+        const r = await ask({
+          subtype: "mcp_message",
+          server_name: c.server,
+          message: {
+            jsonrpc: "2.0",
+            id: nextRequest++,
+            method: "tools/call",
+            params: { name: c.name, arguments: input },
+          },
+        });
+        came = { result: r?.mcp_response?.result ?? r };
+      }
+      toolResult(id, JSON.stringify(came), came.denied === true);
+      assistant([{ type: "text", text: JSON.stringify(came) }]);
+      return result();
+    }
     case "call": {
       // `call {"name":…,"input":…,"asks":true,"extra":{…},"parent":"…","cwd":"…"}`: one tool
       // use (run in `cwd`, its own by default), and what the hook and the permission answer were.
@@ -884,6 +949,18 @@ lines.on("line", (line) => {
       if (startup === "silent" || (resumed && process.env.STAND_IN_RESUME_SILENT)) return;
       hookId = req.hooks?.PreToolUse?.[0]?.hookCallbackIds?.[0];
       sdkServers = req.sdkMcpServers ?? [];
+      // With STAND_IN_INIT_SDK, its init message reports the SDK servers and their tools, listed through the SDK.
+      if (process.env.STAND_IN_INIT_SDK)
+        initServers = sdkServers.map((n) => ({ name: typeof n === "string" ? n : n?.name, status: "connected" }));
+      initTools = [];
+      for (const server of initServers ?? [])
+        void ask({
+          subtype: "mcp_message",
+          server_name: server.name,
+          message: { jsonrpc: "2.0", id: nextRequest++, method: "tools/list" },
+        }).then((r) => {
+          for (const t of r?.mcp_response?.result?.tools ?? []) initTools.push(`mcp__${server.name}__${t.name}`);
+        });
       for (const [event, matchers] of Object.entries(req.hooks ?? {}))
         eventHooks[event] = (matchers ?? []).map((m) => ({ matcher: m.matcher, ids: m.hookCallbackIds ?? [] }));
       dialogKinds = req.supportedDialogKinds ?? [];

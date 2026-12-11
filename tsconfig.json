@@ -18,6 +18,7 @@
       "@orrery/testing/two-machines": ["./packages/testing/src/two-machines.ts"],
       "@orrery/testing": ["./packages/testing/src/index.ts"],
       "@orrery/integrations/mcp": ["./packages/integrations/src/mcp/index.ts"],
+      "@orrery/integrations/github": ["./packages/integrations/src/github/index.ts"],
       "@orrery/integrations": ["./packages/integrations/src/index.ts"],
       "@orrery/cli": ["./packages/cli/src/index.ts"],
       "@orrery/protocol/update-window": ["./packages/protocol/src/update-window.ts"],
