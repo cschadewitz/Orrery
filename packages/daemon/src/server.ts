@@ -82,6 +82,7 @@ import {
   CoordinatorDispatchLapsed,
   CoordinatorGateway,
   CoordinatorHost,
+  CoordinatorMemory,
   CoordinatorService,
   COORDINATOR_READ_PERMISSIONS,
   inProcessToolTransport,
@@ -91,6 +92,8 @@ import {
   type CoordinatorAuthorityCheck,
   type CoordinatorExecute,
   type CoordinatorInvoke,
+  type CoordinatorMemoryAuthority,
+  type CoordinatorMemoryOptions,
   type CoordinatorServiceConfig,
   type CoordinatorToolTransport,
 } from "./coordinator/index.js";
@@ -226,6 +229,11 @@ export interface CoordinatorServiceSource {
   retention?: boolean;
   retentionSweepMs?: number;
   summaryTimeoutMs?: number;
+  /**
+   * This daemon's project memory for the coordinator (#1905): set only when the `project-memory`
+   * flag constructed the memory service. The daemon adds the credential check.
+   */
+  memory?: Omit<CoordinatorMemoryOptions, "holds"> | undefined;
 }
 
 export interface DaemonHandle {
@@ -854,6 +862,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     throw new OrreryError("NOT_SUPPORTED", "the daemon is not ready");
   };
   let coordinatorCurrent: CoordinatorAuthorityCheck = () => false;
+  let coordinatorMemoryHolds: CoordinatorMemoryAuthority = () => false;
   // The action gate (#1885): whether a person may act through the coordinator now, and the call an
   // approved action makes as its approver. Bound below with the table, like the reads.
   let coordinatorMayAct: CoordinatorActAuthority = () => false;
@@ -866,6 +875,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     if ("service" in source) {
       const svc = source.service;
       const hostOptions = svc.host;
+      // Project memory (#1905): this daemon's own service only, under the owner's current credential.
+      const memory =
+        svc.memory && featureEnabled("project-memory")
+          ? new CoordinatorMemory({
+              ...svc.memory,
+              holds: (actor, permission) => coordinatorMemoryHolds(actor, permission),
+            })
+          : undefined;
       coordinatorService = new CoordinatorService({
         journal: svc.journal,
         config: svc.config,
@@ -873,9 +890,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           invoke: (actor, method, params) => coordinatorInvoke(actor, method, params),
           current: (actor, method) => coordinatorCurrent(actor, method),
           approvals: () => svc.config()?.approvals,
+          memory,
           mayAct: (actor, method) => coordinatorMayAct(actor, method),
           execute: (approver, method, params, via, due) => coordinatorExecute(approver, method, params, via, due),
         }),
+        memory,
         ...(hostOptions
           ? {
               host: new CoordinatorHost({
@@ -1228,6 +1247,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       const latest = auth.credentials.current(actor.credentialId);
       if (!latest.ok || latest.principal.id !== actor.principalId) return false;
       return authorizer.permittedMethods(coordinatorNarrowed(latest.principal), [method]).length === 1;
+    };
+    // Memory is not among the narrowed reads: its tools ask the owner's current credential for
+    // `memory.read` or `memory.write` itself (#1905). Token authentication only, like the reads.
+    coordinatorMemoryHolds = (actor, permission) => {
+      if (auth.mode !== "token" || !actor.credentialId) return false;
+      const latest = auth.credentials.current(actor.credentialId);
+      return latest.ok && latest.principal.id === actor.principalId && holds(latest.principal, permission);
     };
     coordinatorInvoke = async (actor, name, params) => {
       // Only a person's credential: a loopback daemon has no operator reads to offer anyway.
