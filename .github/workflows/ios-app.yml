@@ -1,7 +1,9 @@
 # Builds the iPhone app (#473) from apps/ios/project.yml and runs its tests on a simulator: the
 # app's unit tests, then XCUITest opening every screen with the shared fixtures at the default
 # and the largest accessibility text size, with Xcode's accessibility audit on each. Every
-# screenshot is kept as an XCTest attachment.
+# screenshot is kept as an XCTest attachment. Then the attention alerts (#475): `xcrun simctl push`
+# sends apps/ios/Push/attention-waiting.apns, then attention-failed.apns, while XCUITest checks each
+# one's words and that a tap opens Attention.
 #
 # Every run checks the result bundle with scripts/xcresult-evidence.py (both text sizes and every
 # audit ran) and uploads that evidence. Run it by hand with `record` to export the screenshots as
@@ -92,8 +94,59 @@ jobs:
             -project OrreryCompanion.xcodeproj \
             -scheme "Orrery Companion" \
             -destination "platform=iOS Simulator,name=${SIMULATOR_NAME},OS=${SIMULATOR_OS}" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             -resultBundlePath "$RUNNER_TEMP/OrreryCompanion.xcresult" \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Attention alerts on the simulator (simctl push)
+        env:
+          BUNDLE_ID: com.schadewitz.orrery.companion
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available --json | python3 -c '
+          import json, os, sys
+          runtime = "iOS-" + os.environ["SIMULATOR_OS"].replace(".", "-")
+          for key, devices in json.load(sys.stdin)["devices"].items():
+              if key.endswith(runtime):
+                  for device in devices:
+                      if device["name"] == os.environ["SIMULATOR_NAME"]:
+                          print(device["udid"]); sys.exit(0)
+          sys.exit(1)')
+          xcrun simctl boot "$UDID" 2>/dev/null || true
+          PUSHER=
+          trap 'if [ -n "$PUSHER" ]; then kill "$PUSHER" 2>/dev/null || true; fi' EXIT
+          # One payload at a time, each with the one test that waits for it (the other skips).
+          for PAYLOAD in attention-waiting attention-failed; do
+            case "$PAYLOAD" in
+              attention-waiting) TEST=testAttentionAlertIsLocalizedAndOpensAttention ;;
+              attention-failed) TEST=testFailureAlertIsLocalizedAndOpensAttention ;;
+            esac
+            # Keep sending: an alert sent before the test allowed notifications is dropped.
+            ( for _ in $(seq 1 120); do
+                xcrun simctl push "$UDID" "$BUNDLE_ID" "Push/$PAYLOAD.apns" >/dev/null 2>&1 || true
+                sleep 2
+              done ) &
+            PUSHER=$!
+            TEST_RUNNER_ORRERY_SIMCTL_PUSH="$PAYLOAD" xcodebuild test-without-building \
+              -project OrreryCompanion.xcodeproj \
+              -scheme "Orrery Companion" \
+              -destination "id=${UDID}" \
+              -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+              -only-testing:"OrreryCompanionUITests/PushNotificationTests/$TEST" \
+              -resultBundlePath "$RUNNER_TEMP/OrreryCompanionPush-$PAYLOAD.xcresult" \
+              CODE_SIGNING_ALLOWED=NO
+            # A skipped test also exits 0: require that the one test ran and passed.
+            xcrun xcresulttool get test-results summary \
+              --path "$RUNNER_TEMP/OrreryCompanionPush-$PAYLOAD.xcresult" | python3 -c '
+          import json, sys
+          s = json.load(sys.stdin)
+          counts = {k: s.get(k) for k in ("passedTests", "failedTests", "skippedTests")}
+          print(counts)
+          sys.exit(0 if counts == {"passedTests": 1, "failedTests": 0, "skippedTests": 0} else 1)'
+            kill "$PUSHER" 2>/dev/null || true
+            wait "$PUSHER" 2>/dev/null || true
+            PUSHER=
+          done
 
       # Proof of what ran, from the result bundle: every test case with its result and counts,
       # each screen at both text sizes, and each screen's accessibility audit (the `audit-*`
@@ -143,5 +196,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-app-xcresult
-          path: ${{ runner.temp }}/OrreryCompanion.xcresult
+          path: |
+            ${{ runner.temp }}/OrreryCompanion.xcresult
+            ${{ runner.temp }}/OrreryCompanionPush-*.xcresult
           if-no-files-found: ignore
