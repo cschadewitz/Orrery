@@ -7,11 +7,13 @@
  *
  * In order:
  *
- * 1. `verify-failed`: every verify vector of the binding ran in this run and exited 0, read from
- *    the results the run recorded (its report), never from the agent's words.
+ * 1. `verify-failed`: for each verify vector of the binding, in order, one receipt the run's own
+ *    command step recorded (never the agent's words, never the report's summary): the exact argv
+ *    of that vector, exit code 0. A missing, extra, reordered or changed check is held.
  * 2. `no-candidate`, `candidate-mismatch`: the run recorded a candidate; the intent pushes exactly
- *    it over exactly the batch's head; and in git the candidate is a commit with exactly one
- *    parent, that head. Nothing else can ride along.
+ *    it over exactly the batch's head; in git the candidate is a commit with exactly one parent,
+ *    that head; and every verify receipt names the candidate's own tree, so what was verified is
+ *    exactly what is pushed. Nothing else can ride along.
  * 3. `protected-ref`: the intent's ref is the pull request's own head branch, which is neither
  *    the default branch nor a protected pattern.
  * 4. `protected-path`: no changed path (either side of a rename, which git reports as a delete
@@ -22,9 +24,11 @@
  * 6. `secret-in-diff`: no value of a secret the daemon can read appears, byte for byte, in the new
  *    content of a changed file, in a changed path, or in the commit object (message, author).
  *    Only exact values: a secret Orrery does not know, or one encoded otherwise, is not caught.
- * 7. `binding-not-current` and the router's pull request reasons: the binding is the batch's and
- *    is enabled, its profile digest is the batch's and today's, and the pull request (as just
- *    read from the provider) is still open and eligible.
+ * 7. `binding-not-current` and the router's pull request reasons: the binding is the batch's, at
+ *    the batch's revision, and enabled; its profile digest is the batch's and today's; and the
+ *    pull request (as just read from the provider) is the batch's, still open and eligible
+ *    (`feedbackPublicationRefusal`, which the publishers' authority reads again at the effect
+ *    boundary).
  *
  * Any git answer that cannot be read whole (a failure, a timeout, output past its bound) fails
  * the gate it was for: there is no "probably fine".
@@ -63,17 +67,26 @@ export const FEEDBACK_PROTECTED_PATHS: readonly string[] = [
 
 export const FEEDBACK_GATE_DEFAULTS = { maxFiles: 300, maxBytes: 4 * 1024 * 1024 } as const;
 
+/** One verify command's result, as the run's command step recorded it. */
+export interface FeedbackVerifyReceipt {
+  /** The exact argv that ran. */
+  argv: readonly string[];
+  /** The tree object of the checkout the command ran against. */
+  tree: string;
+  exitCode: number;
+}
+
 /** What the run recorded, read from its artifacts by the caller. */
 export interface FeedbackPublicationEvidence {
-  /** One entry per verify step that ran in the run, from its recorded result. */
-  verify: readonly { exitCode: number }[];
+  /** One receipt per verify command that ran in the run, in the order they ran. */
+  verify: readonly FeedbackVerifyReceipt[];
   /** The commit the `candidate` node made, and the parent it made it on. Absent when none. */
   candidate?: { commit: string; parent: string };
 }
 
 export interface FeedbackGateInput {
   intent: FeedbackPushIntent;
-  batch: Pick<FeedbackBatch, "batchId" | "headSha" | "bindingId" | "profileDigest" | "lane">;
+  batch: Pick<FeedbackBatch, "batchId" | "headSha" | "bindingId" | "bindingRevision" | "profileDigest" | "lane">;
   /** The binding as stored now. */
   binding: FeedbackBinding;
   /** The execution profile's digest, recomputed now from the current generation. */
@@ -152,8 +165,13 @@ export async function checkFeedbackPublicationGates(
   const maxFiles = options.maxFiles ?? FEEDBACK_GATE_DEFAULTS.maxFiles;
   const maxBytes = options.maxBytes ?? FEEDBACK_GATE_DEFAULTS.maxBytes;
 
-  // 1. Verify, from what the run recorded.
-  if (evidence.verify.length !== binding.verify.length || evidence.verify.some((v) => v.exitCode !== 0))
+  // 1. Verify: one passing receipt per approved check, by its exact argv, in order.
+  const sameArgv = (a: readonly string[], b: readonly string[]) =>
+    a.length === b.length && a.every((arg, i) => arg === b[i]);
+  if (
+    evidence.verify.length !== binding.verify.length ||
+    evidence.verify.some((v, i) => v.exitCode !== 0 || !sameArgv(v.argv, binding.verify[i]!))
+  )
     return held("verify-failed");
 
   // 2. The candidate, as recorded and as intended.
@@ -219,6 +237,10 @@ export async function checkFeedbackPublicationGates(
         .filter((line) => line.startsWith("parent "))
         .map((line) => line.slice("parent ".length));
       if (parents.length !== 1 || parents[0] !== batch.headSha) return held("candidate-mismatch");
+      // 2: what was verified is what is pushed: every receipt names the candidate's tree.
+      const tree = /^tree ([0-9a-f]+)$/m.exec(header)?.[1];
+      if (!tree || !OBJECT_ID.test(tree) || evidence.verify.some((v) => v.tree !== tree))
+        return held("candidate-mismatch");
 
       // 4 and 5: what changed.
       const diff = await run(
@@ -269,16 +291,34 @@ export async function checkFeedbackPublicationGates(
   if (!content.ok) return content;
 
   // 7. The binding and the pull request, as they are now.
+  const refusal = feedbackPublicationRefusal({ batch, binding, profileDigest: input.profileDigest, pr });
+  return refusal ? held(refusal) : { ok: true };
+}
+
+/**
+ * Why the binding and the pull request, as they are now, no longer allow publishing `batch`, or
+ * `undefined` when they do: the binding is the batch's, at its revision, enabled, with the batch's
+ * profile digest also recomputed today; the pull request is the batch's and still eligible. Gate
+ * 7, and what the publishers' authority checks again immediately before each write.
+ */
+export function feedbackPublicationRefusal(input: {
+  batch: Pick<FeedbackBatch, "bindingId" | "bindingRevision" | "profileDigest" | "lane">;
+  binding: FeedbackBinding | undefined;
+  /** The execution profile's digest, recomputed now. */
+  profileDigest: string;
+  pr: FeedbackPullRequestFacts;
+}): FeedbackReasonCode | undefined {
+  const { batch, binding, pr } = input;
   if (
+    !binding ||
     binding.bindingId !== batch.bindingId ||
+    binding.revision !== batch.bindingRevision ||
     binding.repositoryId !== batch.lane.repositoryId ||
     binding.state !== "enabled" ||
     binding.profileDigest !== batch.profileDigest ||
     input.profileDigest !== batch.profileDigest
   )
-    return held("binding-not-current");
-  if (pr.repositoryId !== batch.lane.repositoryId || pr.prNumber !== batch.lane.prNumber)
-    return held("binding-not-current");
-  const ineligible = feedbackPullRequestIneligibility(binding, pr);
-  return ineligible ? held(ineligible) : { ok: true };
+    return "binding-not-current";
+  if (pr.repositoryId !== batch.lane.repositoryId || pr.prNumber !== batch.lane.prNumber) return "binding-not-current";
+  return feedbackPullRequestIneligibility(binding, pr);
 }
