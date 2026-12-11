@@ -19,11 +19,12 @@ import {
   verifiedEffect,
   type FeedbackCommentPort,
   type FeedbackPublicationSource,
+  type FeedbackPushIntent,
   type FeedbackRunEvidence,
   type GitRunner,
 } from "../src/triggers/publish/index.js";
 import type { FeedbackPullRequestFacts } from "../src/triggers/router.js";
-import { commitIn, publishFixture, spyGit, type PublishFixture } from "./feedback-git-publisher-fixture.js";
+import { commitIn, publishFixture, pushIntent, spyGit, type PublishFixture } from "./feedback-git-publisher-fixture.js";
 
 const KEY = Buffer.alloc(32, 5);
 const PUBLISHER = 6002;
@@ -394,6 +395,106 @@ describe("feedback publication", () => {
       current.binding = enrolled;
       expect(await publication.publish(end)).toMatchObject({ push: { state: "uncertain" } });
       expect(pushes).toBe(2);
+    });
+
+    describe("an open push whose evidence is provisional now", () => {
+      /** B10's evidence for exactly the candidate: passing, but provisional (every real run's today). */
+      const provisional = async (f: PublishFixture): Promise<FeedbackRunEvidence> => ({
+        verify: await passed(f, f.candidate, 0, "provisional"),
+        verifyLabels: ["test"],
+        candidate: { commit: f.candidate, parent: f.head },
+        items: [{ kind: "review", nativeId: 5000001, status: "addressed", note: "done" }],
+        inputsBound: false,
+      });
+      /** A push intent for this batch left in the outbox (a crash after `recordIntent`), synthetic. */
+      const openPush = async (
+        s: Awaited<ReturnType<typeof setUp>>,
+        uncertain: boolean,
+      ): Promise<FeedbackPushIntent> => {
+        const intent: FeedbackPushIntent = {
+          ...pushIntent(s.f.head, s.f.candidate, feedbackEffectIds(s.end.batch.batchId).push),
+          batchId: s.end.batch.batchId,
+        };
+        await s.outbox.recordIntent("github-42", intent);
+        if (uncertain)
+          await s.outbox.recordOutcome("github-42", {
+            v: 1,
+            kind: "push",
+            effectId: intent.effectId,
+            outcome: "uncertain",
+            reason: "effect-uncertain",
+            at: "2026-12-10T00:00:01Z",
+          });
+        return intent;
+      };
+
+      for (const uncertain of [false, true])
+        it(`reconciles ${uncertain ? "an uncertain" : "a pending"} push read-only and never sends it: blocked verify-provisional`, async () => {
+          const spy = spyGit();
+          const s = await setUp({ git: spy.git, evidence: provisional });
+          await openPush(s, uncertain);
+          // The remote still names the head (nothing was applied): a resend would be a new write.
+          for (const _sweep of [1, 2])
+            expect(await s.publication.publish(s.end)).toMatchObject({
+              complete: false,
+              push: { state: uncertain ? "uncertain" : "pending", blocked: "verify-provisional" },
+            });
+          expect(spy.count("ls-remote")).toBe(2);
+          expect(spy.count("push")).toBe(0);
+          expect(await s.f.remote.head("feature")).toBe(s.f.head);
+          expect(s.comments).toEqual([]);
+          expect(await s.publication.openBatches()).toEqual([{ batchId: s.end.batch.batchId, runId: "run-1" }]);
+        });
+
+      it("still reports an earlier push that did land, by reading the remote", async () => {
+        const spy = spyGit();
+        const s = await setUp({ git: spy.git, evidence: provisional });
+        await openPush(s, true);
+        // Pushed before the crash; only the answer was lost.
+        await exec("git", ["push", "-q", s.f.remote.url, `${s.f.candidate}:refs/heads/feature`], {
+          cwd: s.f.clone,
+          env: s.f.remote.env,
+        });
+        expect(await s.publication.publish(s.end)).toMatchObject({
+          complete: true,
+          push: { state: "success", outcome: { remoteHead: s.f.candidate } },
+        });
+        expect(spy.count("push")).toBe(0);
+        expect(s.comments).toHaveLength(1);
+      });
+
+      it("refuses a resend when the evidence names another candidate, even if it passes", async () => {
+        const spy = spyGit();
+        const s = await setUp({
+          git: spy.git,
+          evidence: async (f) => {
+            const other = await commitIn(f.remote, f.clone, f.head, "other.txt");
+            return {
+              verify: await passed(f, other),
+              verifyLabels: ["test"],
+              candidate: { commit: other, parent: f.head },
+              items: [],
+              inputsBound: true,
+            };
+          },
+        });
+        await openPush(s, true);
+        expect(await s.publication.publish(s.end)).toMatchObject({
+          complete: false,
+          push: { state: "uncertain", blocked: "candidate-mismatch" },
+        });
+        expect(spy.count("push")).toBe(0);
+        expect(await s.f.remote.head("feature")).toBe(s.f.head);
+      });
+
+      it("resends once the current evidence for exactly that candidate is input-bound", async () => {
+        const spy = spyGit();
+        const s = await setUp({ git: spy.git });
+        await openPush(s, true);
+        expect(await s.publication.publish(s.end)).toMatchObject({ complete: true, push: { state: "success" } });
+        expect(spy.count("push")).toBe(1);
+        expect(await s.f.remote.head("feature")).toBe(s.f.candidate);
+      });
     });
 
     it("never pushes or reads for an open push once the binding is gone", async () => {

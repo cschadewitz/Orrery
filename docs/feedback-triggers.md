@@ -65,7 +65,9 @@ Publication reads such a candidate, and an unmarked earlier one (`v: 1`) the sam
 the push with `verify-provisional`: the effect is `held`, the lane holds with an Attention item,
 nothing is pushed, and the summary comment says why and makes no claim about verification. No
 batch is published until verify inputs are independently bound (read-only snapshot inputs and
-isolated scratch outputs). That is follow-up work under #453 (the isolated address-feedback
+isolated scratch outputs). A push already open in the outbox (pending or uncertain after a crash)
+is never sent again on provisional evidence either: the sweep reads the remote and records a push
+that did land, but one that never did stays open, blocked with `verify-provisional`. That is follow-up work under #453 (the isolated address-feedback
 workspace), not part of v1.
 
 ## What it is not

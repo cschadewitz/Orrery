@@ -380,8 +380,17 @@ export class GitPublisher {
    * again only when the remote still names the expected head and the current authority still
    * allows exactly this push. The stored intent is decided, never the caller's copy. A settled
    * intent is returned as is; one whose authority failed is returned open, with `blocked`.
+   *
+   * `resendRefusal`: the caller's reason this exact candidate may not be sent again (its evidence
+   * no longer passes the verify gate, say). Reconciliation still reads the remote and records what
+   * it finds, so an earlier push is reported as it happened; but where nothing was applied, the
+   * effect is left open with that reason as `blocked`, and nothing is pushed.
    */
-  async reconcile(intent: FeedbackPushIntent, target: GitPushTarget): Promise<PublishResult> {
+  async reconcile(
+    intent: FeedbackPushIntent,
+    target: GitPushTarget,
+    options: { resendRefusal?: FeedbackReasonCode | undefined } = {},
+  ): Promise<PublishResult> {
     const view = await this.o.outbox.get(this.o.outboxId, intent.effectId);
     if (!view)
       throw new OrreryError("INBOX_INVALID", `no intent for effect ${intent.effectId}`, { reason: "effect-unknown" });
@@ -393,7 +402,7 @@ export class GitPublisher {
     if (access.level === "none") return this.open(stored, access.reason);
     const token = await target.credential?.();
     return this.inScratch(target, (repo) =>
-      this.reconcileIn(repo, publisherGitEnv(token, access.remoteUrl), stored, target, access),
+      this.reconcileIn(repo, publisherGitEnv(token, access.remoteUrl), stored, target, access, options.resendRefusal),
     );
   }
 
@@ -403,12 +412,15 @@ export class GitPublisher {
     intent: FeedbackPushIntent,
     target: GitPushTarget,
     access: Exclude<Access, { level: "none" }>,
+    resendRefusal?: FeedbackReasonCode,
   ): Promise<PublishResult> {
     const view = await this.o.outbox.get(this.o.outboxId, intent.effectId);
     if (view?.outcome) return { state: view.state, outcome: view.outcome };
     await this.pin(repo, env, intent);
     const decided = await this.decide(repo, env, intent);
     if (decided !== "not-applied") return decided;
+    // Not applied, and the caller refuses a resend: read only, left open with why.
+    if (resendRefusal) return this.open(intent, resendRefusal);
     // Not applied: a retry is a new write, and needs the authority a first push would.
     if (access.level !== "write") return this.open(intent, access.reason);
     if (!(await this.fastForward(repo, env, intent))) return this.settle(intent, "held", "candidate-mismatch");

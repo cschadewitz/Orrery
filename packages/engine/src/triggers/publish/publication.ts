@@ -24,6 +24,10 @@
  * included (no candidate, a held push): nothing is posted for a binding that is gone, disabled or
  * changed. An effect already in flight is never gated again and never retried without that
  * authority: it is reconciled by reading only, and left open (`blocked`) when the authority fails.
+ * An open push is also never sent again unless the run's current evidence names exactly its
+ * candidate and passes the verify gate (`feedbackVerifyRefusal`: input-bound, so not today);
+ * otherwise it is read, an earlier push is recorded as it happened, and a push never applied is
+ * left open, `blocked` with the gate's reason (`verify-provisional`, say).
  *
  * The batch is `complete` only when every effect it needs has a settled outcome. A pending or
  * uncertain effect keeps the lane occupied (`complete: false`); no timeout frees it, and
@@ -54,6 +58,7 @@ import {
 } from "./comment-publisher.js";
 import {
   checkFeedbackPublicationGates,
+  feedbackVerifyRefusal,
   feedbackPublicationRefusal,
   type FeedbackGateOptions,
   type FeedbackPublicationEvidence,
@@ -185,13 +190,16 @@ export class FeedbackPublication {
     else {
       const existing = await this.o.outbox.get(this.o.outboxId, ids.push);
       if (existing?.intent.kind === "push") {
-        // Decided before (or in flight): never gated again. A settled one is returned; an open one
-        // is read, and pushed again only if the current authority still allows exactly it.
+        // Decided before (or in flight): a settled one is returned; an open one is read, and pushed
+        // again only if the current authority still allows exactly it and the run's current
+        // evidence for exactly that candidate still passes the verify gate (input-bound).
         const target = existing.outcome ? undefined : await this.pushTarget(batch, runId);
         push = existing.outcome
           ? { state: existing.state, outcome: existing.outcome }
           : target
-            ? await this.pushes.reconcile(existing.intent, target)
+            ? await this.pushes.reconcile(existing.intent, target, {
+                resendRefusal: await this.resendRefusal(batch, existing.intent, evidence),
+              })
             : {
                 state: existing.state,
                 ...(existing.uncertain ? { outcome: existing.uncertain } : {}),
@@ -242,6 +250,22 @@ export class FeedbackPublication {
       comment,
       ...(reason ? { reason } : {}),
     };
+  }
+
+  /**
+   * Why the open push `intent` may not be sent again now, or `undefined` when it may: the run's
+   * current evidence must name exactly the intent's candidate and pass gate 1 against the binding
+   * as stored now (`feedbackVerifyRefusal`). Reading and reporting an earlier push need neither.
+   */
+  private async resendRefusal(
+    batch: FeedbackBatch,
+    intent: FeedbackPushIntent,
+    evidence: FeedbackRunEvidence,
+  ): Promise<FeedbackReasonCode | undefined> {
+    if (evidence.candidate?.commit !== intent.candidate) return "candidate-mismatch";
+    const binding = await this.o.source.binding(batch.bindingId);
+    if (!binding) return "binding-not-current";
+    return feedbackVerifyRefusal(evidence, binding.verify);
   }
 
   /** The batches with an effect not yet settled, by id with their run: the sweep's work. */
