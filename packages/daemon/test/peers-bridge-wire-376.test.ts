@@ -2,7 +2,7 @@
  * The delegation bridge over the wire (#376, protocol 2.102): a parent's bridge pumping a real
  * daemon's `peers.bridge.*` methods for the delegated run. Listed only with the flag on, a peer
  * source and control; `runs.control` on the delegated run; the caller acts only as one of the
- * bridge's mirrors; a peer refusal comes back as a refusal; a restarted parent still threads a
+ * mirrors it registered itself, even beside another principal that holds control too; a peer refusal comes back as a refusal; a restarted parent still threads a
  * reply to the message it answers. Synthetic credentials and ids only.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -52,6 +52,15 @@ async function remoteDaemon(options: { control?: boolean } = {}) {
   const credentials = new CredentialStore();
   const tokens = {
     parent: (await credentials.issue({ principal: "parent", preset: "client" })).token,
+    // A second bridge's principal: it holds runs.control on the delegated run too, as the parent
+    // does, but it did not register the parent's mirrors.
+    other: (
+      await credentials.issue({
+        principal: "other-bridge",
+        permissions: ["runs.read", "runs.control"],
+        scope: { workflows: "*", runs: "all" },
+      })
+    ).token,
     reader: (
       await credentials.issue({
         principal: "reader",
@@ -84,11 +93,12 @@ async function remoteDaemon(options: { control?: boolean } = {}) {
     return (await response.json()) as Answer;
   };
   /** What a parent's delegation connection does: the result, or the remote's error with its code. */
-  const call = async (method: string, params: unknown) => {
-    const answer = await raw(tokens.parent, method, params);
+  const callAs = (token: string) => async (method: string, params: unknown) => {
+    const answer = await raw(token, method, params);
     if (!answer.ok) throw Object.assign(new Error(answer.error!.message), { code: answer.error!.code });
     return answer.result;
   };
+  const call = callAs(tokens.parent);
   const scope = { kind: "run" as const, scopeId: peerRunScopeId(DELEGATED), rootRunId: DELEGATED };
   const worker = await service.register({
     scope,
@@ -107,15 +117,16 @@ async function remoteDaemon(options: { control?: boolean } = {}) {
     participantId: worker.participantId,
     generation: worker.generation,
   };
-  return { raw, call, tokens, service, scope, worker: workerCaller, audit };
+  return { raw, call, callAs, tokens, service, scope, worker: workerCaller, audit };
 }
 
-async function homeSide() {
+async function homeSide(options: { root?: string; workspaceId?: string } = {}) {
+  const root = options.root ?? HOME_ROOT;
   const service = peerService();
-  const scope = { kind: "run" as const, scopeId: peerRunScopeId(HOME_ROOT), rootRunId: HOME_ROOT };
+  const scope = { kind: "run" as const, scopeId: peerRunScopeId(root), rootRunId: root };
   const lead = await service.register({
     scope,
-    binding: { kind: "step", runId: HOME_ROOT, delegationId: "step_lead", nodeId: "lead" },
+    binding: { kind: "step", runId: root, delegationId: "step_lead", nodeId: "lead" },
     groups: [GROUP],
     label: "lead",
     ownerPrincipalId: "operator",
@@ -130,9 +141,9 @@ async function homeSide() {
     localPeerBridgeEnd({
       service,
       scope,
-      workspaceId: "ws-home",
+      workspaceId: options.workspaceId ?? "ws-home",
       group: GROUP,
-      binding: { kind: "step", runId: HOME_ROOT, delegationId: "step_delegate", nodeId: "delegate" },
+      binding: { kind: "step", runId: root, delegationId: "step_delegate", nodeId: "delegate" },
       attempt: { stepRunId: "step_delegate" },
       ownerPrincipalId: "operator",
     });
@@ -231,6 +242,91 @@ describe("peers.bridge.* (2.102)", () => {
     const refused = await end.claim(asWorker, { maxMessages: 4, maxBytes: 4096 }).catch((e: unknown) => e);
     expect(refused).toBeInstanceOf(OrreryError);
     expect((refused as OrreryError).code).toBe("PEER_NOT_FOUND");
+  });
+
+  it("binds each mirror to the bridge that registered it, when two principals both hold control", async () => {
+    const remote = await remoteDaemon();
+    const target = { runId: DELEGATED, group: GROUP };
+    // Bridge X is the parent's (the run's owner); bridge Y is another principal's with
+    // runs.control on the same run, bridging a home of its own into the same group.
+    const homeX = await homeSide();
+    const homeY = await homeSide({ root: "run-home-y", workspaceId: "ws-home-y" });
+    const endX = remotePeerBridgeEnd({ call: remote.call, runId: DELEGATED, group: GROUP, workspaceId: "ws-remote" });
+    const endY = remotePeerBridgeEnd({
+      call: remote.callAs(remote.tokens.other),
+      runId: DELEGATED,
+      group: GROUP,
+      workspaceId: "ws-remote",
+    });
+    const bridgeX = createPeerBridge({ home: homeX.end(), remote: endX, limits });
+    const bridgeY = createPeerBridge({ home: homeY.end(), remote: endY, limits });
+    await expect(bridgeX.pump()).resolves.toMatchObject({ mirrored: 2 });
+    await expect(bridgeY.pump()).resolves.toMatchObject({ mirrored: 2 });
+
+    const leadXThere = await mirrorOf(remote.service, remote.scope.scopeId, homeX.lead.participantId);
+    const leadYThere = await mirrorOf(remote.service, remote.scope.scopeId, homeY.lead.participantId);
+    expect(leadXThere.ownerPrincipalId).toBe("parent");
+    expect(leadYThere.ownerPrincipalId).toBe("other-bridge");
+
+    // Each bridge's own operations still work: a question from each home reaches the worker.
+    const workerAtX = await mirrorOf(homeX.service, homeX.scope.scopeId, remote.worker.participantId);
+    const workerAtY = await mirrorOf(homeY.service, homeY.scope.scopeId, remote.worker.participantId);
+    await send(homeX.service, homeX.lead, workerAtX.participantId, "from x");
+    await send(homeY.service, homeY.lead, workerAtY.participantId, "from y");
+    await expect(bridgeX.pump()).resolves.toMatchObject({ forwarded: 1 });
+    await expect(bridgeY.pump()).resolves.toMatchObject({ forwarded: 1 });
+    expect((await inbox(remote.service, remote.worker)).map((m) => m.body).sort()).toEqual(["from x", "from y"]);
+
+    // An answer waits in X's mirror. Y holds runs.control on the run but is not X's bridge: as X's
+    // mirror, every operation is refused exactly as for a participant that does not exist.
+    await send(remote.service, remote.worker, leadXThere.participantId, "for x only");
+    const asX = { scopeId: remote.scope.scopeId, participantId: leadXThere.participantId, generation: 1 };
+    const asNobody = { ...asX, participantId: "ppt_0000000000000000000000000Z" };
+    const attempts = (as: typeof asX): [string, object][] => [
+      ["peers.bridge.claim", { as, maxMessages: 4, maxBytes: 4096 }],
+      ["peers.bridge.confirm", { as, claimId: "pcl_0000000000000000000000000Z" }],
+      ["peers.bridge.release", { as, claimId: "pcl_0000000000000000000000000Z", mayHaveReached: false }],
+      [
+        "peers.bridge.send",
+        { as, input: { to: [remote.worker.participantId], body: "spoof", idempotencyKey: "bridge:pmsg_spoof" } },
+      ],
+      ["peers.bridge.closeMirror", { mirror: as }],
+    ];
+    const unknownAttempts = attempts(asNobody);
+    for (const [i, [method, params]] of attempts(asX).entries()) {
+      const refused = await remote.raw(remote.tokens.other, method, { ...target, ...params });
+      const unknown = await remote.raw(remote.tokens.other, method, { ...target, ...unknownAttempts[i]![1] });
+      expect(refused.error, method).toEqual(unknown.error);
+      expect(refused.error?.code, method).toBe("PEER_NOT_FOUND");
+    }
+    // Nor can Y take over X's mirror by registering the same origin under its own principal.
+    const squat = await remote.raw(remote.tokens.other, "peers.bridge.mirror", {
+      ...target,
+      of: { participantId: homeX.lead.participantId, label: "lead", can: ["discover", "send", "receive"] },
+      fromWorkspaceId: "ws-home",
+    });
+    expect(squat.error?.code).toBe("PEER_NOT_FOUND");
+    expect(JSON.stringify(squat.error)).not.toContain(leadXThere.participantId);
+    // Y's reads show no mirror or forwarded copy of X's.
+    const seen = await remote.raw(remote.tokens.other, "peers.bridge.participants", target);
+    const ids = (seen.result!.participants as { participantId: string }[]).map((p) => p.participantId);
+    expect(ids).toContain(leadYThere.participantId);
+    expect(ids).not.toContain(leadXThere.participantId);
+    const xPairs = (await endX.counterparts!()).map(([copy]) => copy);
+    const yPairs = (await endY.counterparts!()).map(([copy]) => copy);
+    expect(xPairs).toHaveLength(1);
+    expect(yPairs).toHaveLength(1);
+    expect(yPairs).not.toContain(xPairs[0]);
+
+    // X's mirror is untouched: still open, still X's, and X's bridge delivers the answer to X only.
+    expect(await mirrorOf(remote.service, remote.scope.scopeId, homeX.lead.participantId)).toMatchObject({
+      state: "registered",
+      ownerPrincipalId: "parent",
+    });
+    await expect(bridgeY.pump()).resolves.toMatchObject({ forwarded: 0 });
+    await expect(bridgeX.pump()).resolves.toMatchObject({ forwarded: 1 });
+    expect((await inbox(homeX.service, homeX.lead)).map((m) => m.body)).toEqual(["for x only"]);
+    expect(await inbox(homeY.service, homeY.lead)).toEqual([]);
   });
 
   it("needs runs.control on the delegated run, and hides one the caller cannot see", async () => {

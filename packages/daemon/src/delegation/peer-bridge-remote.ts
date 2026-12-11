@@ -5,16 +5,23 @@
  * - **Server** (`peerBridgeModel`, on the daemon running the delegated run): the `peers.bridge.*`
  *   methods over this daemon's own `PeerService`, in the delegated run's tree scope. The guard has
  *   already checked `runs.control` on the run, which the parent's enrolled principal holds because
- *   it admitted it. Beyond that, the caller acts only as a mirror: `claim`, `confirm`, `release`,
+ *   it admitted it. `runs.control` is not enough to act as a mirror, because another principal may
+ *   hold it too: a mirror is bound to the bridge that created it, which is its owner (the
+ *   authenticated principal recorded as its `ownerPrincipalId` when `peers.bridge.mirror` registered
+ *   it) and the delegated run it was mirrored for (its binding). `claim`, `confirm`, `release`,
  *   `send` and `closeMirror` refuse any participant that is not a registered mirror (`bridged`) of
- *   the bridged group in that scope, exactly as an unknown one (`PEER_NOT_FOUND`). Mirrors run under
- *   the caller's own `peers.use`, so the remote's grants decide what crosses, as at home.
+ *   the bridged group in that scope, bound to the caller and that run, exactly as an unknown one
+ *   (`PEER_NOT_FOUND`). `participants` lists no other bridge's mirrors, `counterparts` no other
+ *   bridge's copies, and `mirror` refuses an origin another bridge already holds the same way. There
+ *   is no separate bridge grant: the owner is the binding. Mirrors run under the caller's own
+ *   `peers.use`, so the remote's grants decide what crosses, as at home.
  * - **Client** (`remotePeerBridgeEnd`, on the parent): a `PeerBridgeEnd` whose every operation is
  *   one of those calls, so `createPeerBridge` pumps it like a local end. Peer refusals come back as
  *   `OrreryError`s with their peer code, so the pump tells a refusal from a transport failure.
  */
 import {
   OrreryError,
+  bridgedPeerParticipantId,
   isPeerErrorCode,
   peerRunScopeId,
   type PeerAction,
@@ -63,7 +70,7 @@ export interface PeerBridgeModelOptions {
 
 /** The server side of the `peers.bridge.*` methods; `principalId` is the authenticated caller. */
 export interface PeerBridgeModel {
-  participants(params: PeerBridgeTarget): Promise<{ participants: PeerBridgeParticipant[] }>;
+  participants(params: PeerBridgeTarget, principalId: string): Promise<{ participants: PeerBridgeParticipant[] }>;
   mirror(params: PeersBridgeMirrorParams, principalId: string): Promise<{ caller: PeerBridgeCaller }>;
   closeMirror(params: PeerBridgeTarget & { mirror: PeerBridgeCaller }, principalId: string): Promise<object>;
   claim(params: PeersBridgeClaimParams, principalId: string): Promise<PeersBridgeClaimResult>;
@@ -73,7 +80,7 @@ export interface PeerBridgeModel {
     principalId: string,
   ): Promise<object>;
   send(params: PeersBridgeSendParams, principalId: string): Promise<PeersBridgeSendResult>;
-  counterparts(params: PeerBridgeTarget): Promise<{ pairs: [string, string][] }>;
+  counterparts(params: PeerBridgeTarget, principalId: string): Promise<{ pairs: [string, string][] }>;
 }
 
 const notFound = () => new OrreryError("PEER_NOT_FOUND", "no such mirror in this collaboration");
@@ -94,44 +101,73 @@ function wireParticipant(p: PeerParticipant): PeerBridgeParticipant {
 
 export function peerBridgeModel(options: PeerBridgeModelOptions): PeerBridgeModel {
   const { service } = options;
+  /** The binding every mirror this bridge registers for `runId` carries. */
+  const bindingFor = (runId: string) => ({
+    kind: "step" as const,
+    runId,
+    delegationId: `bridge:${runId}`,
+    nodeId: "delegation-bridge",
+  });
+  /**
+   * The mirror is this bridge's: registered by `principalId` for this delegated run. Another
+   * bridge's mirror, even one in the same group and scope, is no mirror of this caller's.
+   */
+  const ownedBy = (p: PeerParticipant, runId: string, principalId: string): boolean =>
+    p.bridged !== undefined &&
+    p.ownerPrincipalId === principalId &&
+    p.binding.kind === "step" &&
+    p.binding.runId === runId &&
+    p.binding.delegationId === bindingFor(runId).delegationId;
   /** The run tree's scope and an end over it, for one call. */
   const endFor = async (target: PeerBridgeTarget, principalId: string) => {
     const rootRunId = await options.rootOf(target.runId);
     if (!rootRunId) throw new OrreryError("RUN_NOT_FOUND", `run ${target.runId} not found`, { runId: target.runId });
     const scope = { kind: "run" as const, scopeId: peerRunScopeId(rootRunId), rootRunId };
+    /** The group's participants this caller may see: every real one, and its own mirrors only. */
+    const visible = async () =>
+      (await service.participants(scope.scopeId))
+        .map((s) => s.participant)
+        .filter((p) => p.groups.includes(target.group) && (!p.bridged || ownedBy(p, target.runId, principalId)));
     const end = localPeerBridgeEnd({
       service,
       scope,
       workspaceId: options.workspaceId,
       group: target.group,
-      binding: {
-        kind: "step",
-        runId: target.runId,
-        delegationId: `bridge:${target.runId}`,
-        nodeId: "delegation-bridge",
-      },
+      binding: bindingFor(target.runId),
       attempt: { stepRunId: `bridge:${target.runId}` },
       ownerPrincipalId: principalId,
+      // The copies this bridge forwarded were sent as its own mirrors.
+      copiesFrom: async () =>
+        new Set(
+          (await service.participants(scope.scopeId))
+            .map((s) => s.participant)
+            .filter((p) => ownedBy(p, target.runId, principalId))
+            .map((p) => p.participantId),
+        ),
     });
-    return { scope, end };
+    return { scope, end, visible };
   };
-  /** `as` must be a registered mirror of the group in the run's scope, at its generation. */
+  /** `as` must be a registered mirror of the group in the run's scope, bound to this caller and run. */
   const asMirror = async (target: PeerBridgeTarget, as: PeerBridgeCaller, principalId: string) => {
-    const { scope, end } = await endFor(target, principalId);
+    const { scope, end, visible } = await endFor(target, principalId);
     if (as.scopeId !== scope.scopeId) throw notFound();
-    const found = (await end.participants()).find((p) => p.participantId === as.participantId);
-    if (!found?.bridged) throw notFound();
+    const found = (await visible()).find((p) => p.participantId === as.participantId);
+    if (!found || !ownedBy(found, target.runId, principalId)) throw notFound();
     const caller: PeerCaller = { scopeId: as.scopeId, participantId: as.participantId, generation: as.generation };
     return { end, caller };
   };
   return {
-    participants: async (target) => {
-      // A read of the group's participants: the caller's own principal does not matter here.
-      const { end } = await endFor(target, "");
-      return { participants: (await end.participants()).map(wireParticipant) };
+    participants: async (target, principalId) => {
+      const { visible } = await endFor(target, principalId);
+      return { participants: (await visible()).map(wireParticipant) };
     },
     mirror: async (params, principalId) => {
-      const { end } = await endFor(params, principalId);
+      const { scope, end } = await endFor(params, principalId);
+      // The same origin mirrored by another bridge (another principal, or this one for another
+      // run) is that bridge's: refused as an unknown one, never re-registered or named.
+      const id = bridgedPeerParticipantId(scope.scopeId, params.fromWorkspaceId, params.of.participantId);
+      const held = (await service.participants(scope.scopeId)).find((s) => s.participant.participantId === id);
+      if (held && !ownedBy(held.participant, params.runId, principalId)) throw notFound();
       const of = {
         participantId: params.of.participantId,
         label: params.of.label,
@@ -186,8 +222,8 @@ export function peerBridgeModel(options: PeerBridgeModelOptions): PeerBridgeMode
       };
       return { ...(await end.send(caller, input)) };
     },
-    counterparts: async (target) => {
-      const { end } = await endFor(target, "");
+    counterparts: async (target, principalId) => {
+      const { end } = await endFor(target, principalId);
       return { pairs: ((await end.counterparts?.()) ?? []).slice(-10_000).map(([a, b]) => [a, b] as [string, string]) };
     },
   };

@@ -1301,14 +1301,14 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       }
       // 2.102: the delegation bridge's remote end (#376). A parent daemon's bridge mirrors this
       // run's participants on its side and its own here; every call is a control of the delegated
-      // run, and the model lets the caller act only as one of its registered mirrors.
+      // run, and the model lets the caller act only as one of the mirrors it registered itself.
       if (ctx.peerBridge) {
         const bridge = ctx.peerBridge;
         const who = (call: { mutationActor?: { principalId: string } | undefined }) =>
           call.mutationActor?.principalId ?? LOCAL_PRINCIPAL.id;
         table[PEERS_BRIDGE_PARTICIPANTS_METHOD] = {
           params: PeersBridgeParticipantsParamsSchema,
-          handle: (p: z.infer<typeof PeersBridgeParticipantsParamsSchema>) => bridge.participants(p),
+          handle: (p: z.infer<typeof PeersBridgeParticipantsParamsSchema>, call) => bridge.participants(p, who(call)),
         };
         table[PEERS_BRIDGE_MIRROR_METHOD] = {
           params: PeersBridgeMirrorParamsSchema,
@@ -1336,7 +1336,7 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         };
         table[PEERS_BRIDGE_COUNTERPARTS_METHOD] = {
           params: PeersBridgeCounterpartsParamsSchema,
-          handle: (p: z.infer<typeof PeersBridgeCounterpartsParamsSchema>) => bridge.counterparts(p),
+          handle: (p: z.infer<typeof PeersBridgeCounterpartsParamsSchema>, call) => bridge.counterparts(p, who(call)),
         };
       }
     }

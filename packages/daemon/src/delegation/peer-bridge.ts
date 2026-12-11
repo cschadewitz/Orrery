@@ -114,6 +114,11 @@ export interface LocalPeerBridgeEndOptions {
   readonly attempt: PeerAttempt;
   /** Whose `peers.use` the mirrors run under on this side. */
   readonly ownerPrincipalId: string;
+  /**
+   * Only the copies sent by these participants count as `counterparts`: on a remote end served to
+   * one bridge among several, that bridge's own mirrors. Absent: every copy in the scope.
+   */
+  readonly copiesFrom?: () => Promise<ReadonlySet<string>>;
 }
 
 /** A bridge end over this daemon's own `PeerService`. */
@@ -152,10 +157,12 @@ export function localPeerBridgeEnd(options: LocalPeerBridgeEndOptions): PeerBrid
     send: (as, input) => service.send(as, input),
     counterparts: async () => {
       const pairs: (readonly [string, string])[] = [];
+      const from = await options.copiesFrom?.();
       let cursor: string | undefined;
       for (let page = 0; page < 50; page++) {
         const found = await service.messages(scope.scopeId, { limit: 200, ...(cursor ? { cursor } : {}) });
         for (const m of found.items) {
+          if (from && !from.has(m.envelope.sender.participantId)) continue;
           const original = bridgedOriginal(m.envelope.idempotencyKey);
           if (original) pairs.push([m.envelope.messageId, original]);
         }
