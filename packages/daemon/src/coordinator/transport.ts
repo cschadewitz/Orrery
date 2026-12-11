@@ -9,8 +9,10 @@
  *
  * Shipped here: `inProcessToolTransport`, a `LocalMcpServer` (#1398) answered in the daemon's own
  * process, which a session opened with it reaches as `localMcpServers`. The scripted test agent
- * (`@orrery/testing`) uses it; the route-specific in-process transports (the Claude ACP relay, the
- * SDK server, Codex dynamic tools) are #1904.
+ * (`@orrery/testing`) uses it, and so does the Claude Agent SDK route (#1904), which serves each
+ * `localMcpServers` entry to Claude Code as an in-process SDK MCP server and opens Claude Code with no
+ * built-in tools (`claude-sdk/tool-only.ts` in `@orrery/agents`). The Claude ACP relay and Codex
+ * dynamic tools are the rest of #1904.
  *
  * TODO(#1855): the stdio transport. The shared stdio MCP host `orrery mcp --toolset <name>` and the
  * generic per-session capability token are being built by the peer-collaboration workstream and are
