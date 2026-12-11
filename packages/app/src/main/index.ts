@@ -108,7 +108,8 @@ import {
   type ProfileResult,
   type TailnetMachinesView,
 } from "../daemon-connection.js";
-import { setProcessOptIns, tailnetEnabled } from "@orrery/protocol/tailnet";
+import { httpsConnectionsEnabled, setProcessOptIns, tailnetEnabled } from "@orrery/protocol/tailnet";
+import { connectionOffers, whileHttpsConnectionsOffered } from "./https-gate.js";
 import { updateGoBackEnabled } from "@orrery/protocol/update-go-back";
 import { windowsSshBootstrap } from "@orrery/protocol/server-setup";
 import { isLoopbackDaemon, LocalDaemonToken } from "../client/auth.js";
@@ -308,7 +309,8 @@ const remoteProfiles = new RemoteProfiles({
 
 /**
  * Saved HTTPS connections (#1646): a daemon's https URL and the credential issued for this app,
- * sealed like a profile's. Only with the `tailnet-hosts` flag, like the ingress they reach.
+ * sealed like a profile's. Only with the `tailnet-hosts` flag, like the ingress they reach, or
+ * the incubating `docker-images` flag, for a containerized daemon's proxy socket (#1863).
  */
 const httpsConnections = new HttpsConnections({
   dir: join(app.getPath("userData"), "https-daemons"),
@@ -1247,10 +1249,10 @@ const workspace = new Workspace({
     return id && remoteProfiles.get(id) ? id : undefined;
   })(),
   openProfile: (id) => remoteProfiles.open(id),
-  urlCredential: async (url) => (tailnetEnabled() ? httpsConnections.credentialFor(url) : undefined),
+  urlCredential: async (url) => (httpsConnectionsEnabled() ? httpsConnections.credentialFor(url) : undefined),
   savedUrlHasCredential: (() => {
     const url = preferences.read().daemonUrl;
-    const saved = url && tailnetEnabled() ? httpsConnections.byUrl(url) : undefined;
+    const saved = url && httpsConnectionsEnabled() ? httpsConnections.byUrl(url) : undefined;
     return saved ? httpsConnections.list().some((view) => view.id === saved.id && view.hasCredential) : false;
   })(),
   onParked: () => refreshFleet(),
@@ -1703,15 +1705,13 @@ ipcMain.handle("orrery:profiles.useAutomaticSignIn", (_event, id: unknown) =>
     });
   }),
 );
-/* Saved HTTPS connections (#1646): only with the `tailnet-hosts` flag. Connecting to one is
-   `daemon.connect` with its URL; the credential is found by that URL in main. */
+/* Saved HTTPS connections (#1646): only with the `tailnet-hosts` flag, or the incubating
+   `docker-images` flag (#1863). Connecting to one is `daemon.connect` with its URL; the
+   credential is found by that URL in main. */
 function httpsResult<T>(run: () => T | Promise<T>): Promise<ProfileResult<T>> {
-  return profileResult(() => {
-    if (!tailnetEnabled()) throw new ConnectionRefusal("Saved HTTPS connections need the tailnet-hosts flag.");
-    return run();
-  });
+  return profileResult(() => whileHttpsConnectionsOffered(run));
 }
-ipcMain.handle("orrery:https.list", () => (tailnetEnabled() ? httpsConnections.list() : []));
+ipcMain.handle("orrery:https.list", () => (httpsConnectionsEnabled() ? httpsConnections.list() : []));
 ipcMain.handle("orrery:https.save", (_event, input: unknown) =>
   httpsResult(() => appWriters.run(() => httpsConnections.save(input))),
 );
@@ -1830,6 +1830,17 @@ ipcMain.handle("orrery:profiles.tailnetMachines", () =>
 );
 ipcMain.on("orrery:profiles.tailnetHosts", (event) => {
   event.returnValue = tailnetEnabled();
+});
+/** Whether saved HTTPS connections are offered (#1646, #1863), as the preload reads it once. */
+ipcMain.on("orrery:https.enabled", (event) => {
+  event.returnValue = connectionOffers().https;
+});
+/**
+ * Whether Add a machine offers the Docker path (#1863): the incubating `docker-images` flag
+ * alone, never `tailnet-hosts`, which Settings can turn on.
+ */
+ipcMain.on("orrery:docker.enabled", (event) => {
+  event.returnValue = connectionOffers().docker;
 });
 /** Windows whose end is already followed: each one's listeners are added once. */
 const presenceFollowed = new Set<number>();

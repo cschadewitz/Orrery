@@ -34,6 +34,7 @@ export * from "./claude-code-options.js";
 export * from "./codex-exec-gate.js";
 export * from "./codex-exec-gate-policy.js";
 export * from "./codex-exec-isolation.js";
+export * from "./agent-sandbox-probe.js";
 export * from "./codex-exec-gate-session.js";
 export * from "./codex-app-server-exec-gate.js";
 export * from "./codex-app-server.js";

@@ -8,6 +8,7 @@ import type {
 import { useTransientLayer } from "../layers-context.js";
 import { Button, ConfigField, Text, textClass } from "../ui/index.js";
 import { ConnectionProfiles } from "./profiles.js";
+import { DockerMachineSteps } from "./docker-machine.js";
 import { HttpsConnections } from "./https-connections.js";
 import type { ConnectionIntent } from "./intent.js";
 import { ConnectedServer } from "./server-update.js";
@@ -32,6 +33,8 @@ export function ConnectionDialog({
   /** Where the last failure belongs: under the URL field, or under the profiles. */
   const [errorAt, setErrorAt] = useState<"url" | "profile" | "https">("url");
   const [busy, setBusy] = useState(false);
+  /** Add a machine's Docker path (#1863): its steps and the HTTPS connection form, never SSH setup. */
+  const [docker, setDocker] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const live = useRef(true);
   const dismiss = () => {
@@ -90,6 +93,15 @@ export function ConnectionDialog({
             connect={(id) => void connect({ profile: id })}
             close={close}
             epoch={target.epoch}
+            {...(bridge.https && bridge.dockerMachines ? { addDockerMachine: () => setDocker(true) } : {})}
+          />
+        )}
+        {bridge.https && bridge.dockerMachines && docker && !reason && (
+          <DockerMachineSteps
+            done={() => {
+              setDocker(false);
+              input.current?.focus();
+            }}
           />
         )}
         {target.profile && window.orrery?.serverUpdate && <ConnectedServer bridge={window.orrery.serverUpdate} />}
@@ -98,6 +110,7 @@ export function ConnectionDialog({
             https={bridge.https}
             current={target.source === "saved" && !target.profile ? target.url : undefined}
             busy={busy}
+            startAdding={docker}
             connect={(value) => void connect(value, "https")}
           />
         )}
