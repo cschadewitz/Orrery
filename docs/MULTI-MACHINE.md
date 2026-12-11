@@ -662,6 +662,26 @@ Things to know:
 - Funnel (public internet) requests are refused by the daemon. Do not turn Funnel on for it.
 - Windows hosts cannot use this: `tailscale serve` does not proxy to Unix sockets on Windows.
 
+#### The dashboard over the ingress (incubating)
+
+The daemon dashboard (#2010, flag `daemon-dashboard`) rides the same ingress: nothing new
+listens. Start the daemon with `--dashboard` beside `--tailnet-ingress`, then open the printed
+`https://<machine>.<tailnet>.ts.net/dashboard/` from a device the grants above admit, and sign in
+with a credential:
+
+```sh
+export ORRERY_INCUBATING=daemon-dashboard
+orrery serve --tailnet-ingress ~/.orrery-ingress/daemon.sock --dashboard
+# prints the loopback and tailnet dashboard addresses, and the serve command as above
+orrery auth issue phone --preset dashboard --expires-at 2027-06-01T00:00:00Z
+orrery dashboard status   # the addresses and the daemon's role; never a credential
+```
+
+The daemon takes the tailnet HTTPS name from `tailscale status --json` and refuses requests whose
+forwarded name or `Origin` is anything else, requests not forwarded as https, and Funnel
+requests. It warns at start if serve shows Funnel on for that name. The rules are in
+[daemon security](daemon-security.md#dashboard-incubating).
+
 ### Windows hosts
 
 Tailscale SSH has no Windows server, so a Windows x64 host uses the OpenSSH Server that Windows

@@ -1,8 +1,9 @@
 /** Local credential administration: only explicit issue/rotate output contains a bearer token. */
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { resolve } from "node:path";
-import { OrreryError, secretSource, type OrreryConfig } from "@orrery/core";
+import { featureEnabled, OrreryError, secretSource, type OrreryConfig } from "@orrery/core";
 import {
+  DASHBOARD_FLAG,
   openAuthDirectory,
   PRESETS,
   PRESET_NAMES,
@@ -255,6 +256,12 @@ export async function authCommand(ctx: CommandContext): Promise<number> {
       const preset = (ctx.flags.preset as PresetName | undefined) ?? "client";
       if (!PRESET_NAMES.includes(preset))
         throw new OrreryError("CONFIG_INVALID", `--preset must be one of ${PRESET_NAMES.join(", ")}`);
+      // The dashboard preset (#2010) is for the incubating dashboard and is issued only with it on.
+      if (preset === "dashboard" && !featureEnabled(DASHBOARD_FLAG))
+        throw new OrreryError(
+          "CONFIG_INVALID",
+          `--preset dashboard needs the incubating '${DASHBOARD_FLAG}' flag: set ORRERY_INCUBATING=${DASHBOARD_FLAG}`,
+        );
       const runs = (ctx.flags["runs-scope"] as ResourceScope["runs"] | undefined) ?? PRESETS[preset].scope.runs;
       if (runs !== "all" && runs !== "owned")
         throw new OrreryError("CONFIG_INVALID", "--runs-scope must be all or owned");

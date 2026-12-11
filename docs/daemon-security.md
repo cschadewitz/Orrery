@@ -545,6 +545,9 @@ applies at once.
 - Each listener keeps its transport rules (loopback `Host`, no undeclared proxy, no Funnel, no
   credential in a URL). On the tailnet ingress, where `tailscale serve` sends `Host: localhost`,
   `X-Forwarded-Host` must be the configured tailnet HTTPS name (`ingressOrigin`).
+- The page's static files (#2008) need no session, but follow the same listener rules: on the
+  tailnet ingress the forwarded name must be the configured one, and any `Origin` must be the
+  configured `https://` origin, never one derived from the backend `Host` (#2010).
 - Every API request needs `X-Orrery-Dashboard: 1`, `Sec-Fetch-Site: same-origin` when sent, and
   an `Origin` equal to the listener's own (required on every non-GET); every non-GET needs a
   JSON content type. No dashboard response carries a CORS header.
@@ -649,6 +652,54 @@ The daemon itself does not check the Tailscale release; `orrery serve` does. Ser
 fixes in 2026 (TS-2026-005, TS-2026-016, TS-2026-017), so the minimum is Tailscale 1.104.4, and
 the CLI leaves the ingress disabled outside the vetted range (#1645). Windows hosts cannot use
 this route: serve does not proxy to Unix sockets there.
+
+## Dashboard (incubating)
+
+The daemon dashboard is a read-only web page served by the daemon itself, behind the incubating
+`daemon-dashboard` flag (docs/adr/0015-daemon-dashboard.md). Nothing serves it unless the owner
+asks: `orrery serve --dashboard` (#2010).
+
+**Turning it on.** `ORRERY_INCUBATING=daemon-dashboard orrery serve --dashboard`. It is refused,
+and the daemon does not start, when:
+
+- the incubating flag is off (the message names it);
+- the daemon runs with `--unauthenticated-loopback`, because a browser signs in with a credential;
+- the main listener is not loopback-only: bound off loopback or behind a `--trusted-proxy`. The
+  daemon applies the same rule again where it resolves the mount. A local network listener is a
+  separate, later opt-in (#2015); there is none today.
+- `--tailnet-ingress` is open but the tailnet lists no HTTPS certificate domain in
+  `tailscale status --json` (`CertDomains`), so no browser origin could be checked.
+
+**What becomes reachable.** With `--dashboard`, under `/dashboard/` only:
+
+- on the loopback listener (`http://127.0.0.1:<port>/dashboard/`), to processes on this machine;
+- with `--tailnet-ingress`, at `https://<CertDomains[0]>/dashboard/`, to the tailnet devices your
+  tailnet policy lets reach port 443 on this machine (and that carry the app capability, when the
+  daemon was started with `--tailnet-app-capability`).
+
+That is the page's static files, sign-in and sign-out (`/dashboard/api/session`) and the two
+reads `dashboard.session` and `dashboard.overview` (`/dashboard/api/rpc`). Nothing in it writes.
+`orrery serve` prints each address at start. Every rule in
+[the transport section](#dashboard-dashboard-incubating) applies; the expected origin on the
+ingress is `https://` and the first `CertDomains` name, which `X-Forwarded-Host` and `Origin` must
+match. Funnel requests are refused whatever serve's configuration says; when
+`tailscale serve status --json` shows Funnel on for that name's port 443, `orrery serve` also
+warns at start.
+
+**A credential for it.** `orrery auth issue <name> --preset dashboard` (also behind the flag)
+issues the viewer's grants plus `host.telemetry.read`, over every workflow and run, so the
+dashboard can show the machine's load. A `viewer` credential signs in too and sees "no access"
+for host resources. The record names only permissions earlier releases know, so they read it;
+`orrery auth list`, `rotate` and `revoke` treat it as any other credential.
+
+**Where it is.** `orrery dashboard status` says whether a daemon in this workspace serves the
+dashboard, each listener and its address, and the daemon's role (asked of the daemon with
+`dashboard.session` under the local client credential). It prints no credential. `serve`
+records this in `auth/dashboard.json` (no secret in it) and removes it when it stops.
+
+**Not yet verified.** The tailnet route is tested with a harness that speaks as `tailscale serve`
+over the Unix socket, not against a live tailnet; the security suite (#2016) covers the deployed
+path. Orrery never runs `tailscale serve` or edits tailnet policy.
 
 ## Audit
 
