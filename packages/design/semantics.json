@@ -89,6 +89,36 @@
     "not-installed": { "word": "not installed", "glyph": "⊘" },
     "not-usable": { "word": "not usable", "glyph": "✕" }
   },
+  "peerDelivery": {
+    "pending": { "word": "pending", "glyph": "◌", "note": "Admitted and queued for its recipient." },
+    "claimed": { "word": "claimed", "glyph": "◐", "note": "Being handed to the recipient's current attempt." },
+    "received": { "word": "received", "glyph": "●", "note": "Reached the agent. Receipt, never understanding." },
+    "acknowledged": {
+      "word": "acknowledged",
+      "glyph": "✓",
+      "note": "The agent called inbox_ack. Still not agreement."
+    },
+    "expired": { "word": "expired", "glyph": "◷", "note": "Its time to live passed before receipt. The stale shape." },
+    "cancelled": {
+      "word": "cancelled",
+      "glyph": "⊘",
+      "note": "The sender or an operator cancelled it before receipt."
+    },
+    "undeliverable": {
+      "word": "undeliverable",
+      "glyph": "▣",
+      "note": "The recipient closed or authority was revoked; the row says which."
+    },
+    "failed": { "word": "failed", "glyph": "✕", "note": "Delivery attempts ran out." }
+  },
+  "peerPresence": {
+    "listening": { "word": "listening", "glyph": "◉", "note": "Inside a blocking inbox_wait." },
+    "busy": { "word": "busy", "glyph": "◐", "note": "A turn is running; messages wait for the next prompt." },
+    "idle": { "word": "idle", "glyph": "●", "note": "The session is held and no turn runs." },
+    "disconnected": { "word": "disconnected", "glyph": "◷", "note": "No live process holds the run's lease." },
+    "terminal": { "word": "closed", "glyph": "⊘", "note": "The participant closed; it never reopens." },
+    "unknown": { "word": "unknown", "glyph": "◌", "note": "Another process drives the run; this daemon cannot tell." }
+  },
   "stateView": {
     "empty": {
       "word": "empty",
@@ -193,6 +223,18 @@
       "word": "event",
       "glyph": "✦",
       "note": "Only in an event's copy menu: a timeline row names its event by sequence number (#148), which is the better handle."
+    },
+    "peer": {
+      "prefix": "ppt",
+      "word": "peer",
+      "glyph": "◎",
+      "note": "A bullseye: a participant is an address another agent sends to (peer collaboration, #377)."
+    },
+    "message": {
+      "prefix": "msg",
+      "word": "message",
+      "glyph": "✉",
+      "note": "An envelope: one peer message, the same id for every recipient (#377)."
     }
   },
   "chrome": {

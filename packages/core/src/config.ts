@@ -19,6 +19,7 @@ import {
 } from "./model/agent.js";
 import { RiskMatrixInputSchema, SchedulingPolicySchema } from "./model/plan.js";
 import { FEATURES } from "./features.js";
+import { PeerCollaborationConfigSchema } from "./peers/collaboration.js";
 
 /**
  * `experimental:` - the owner's opt-ins to `experimental` feature flags (packages/core/src/features.ts),
@@ -264,6 +265,12 @@ export const OrreryConfigSchema = z
      * the next session.
      */
     experimental: ExperimentalOptInsSchema.optional(),
+    /**
+     * Peer collaboration (#373, incubating flag `peer-collaboration`; ADR 0013): the groups a
+     * workflow's agent nodes may join and the workspace's mailbox limits. Read only with the flag
+     * on; absent, no node may collaborate.
+     */
+    collaboration: PeerCollaborationConfigSchema.optional(),
     /** Project memory (#1395, #1396; incubating flag `project-memory`): read only with the flag on. */
     memory: z
       .object({

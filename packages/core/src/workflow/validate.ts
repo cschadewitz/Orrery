@@ -10,6 +10,9 @@ import type { NodeDef, WorkflowDefinition, WorkflowGraph } from "../model/workfl
 import { checkTemplate } from "../template/render.js";
 import { outgoing, reachable } from "./graph.js";
 import { varExpression } from "./vars.js";
+import { featureEnabled } from "../features.js";
+import { PEER_COLLABORATION_FLAG } from "../peers/scope.js";
+import type { NodeCollaboration } from "../peers/collaboration.js";
 
 export interface ValidationIssue {
   path: string;
@@ -57,6 +60,19 @@ export interface ValidationContext {
    * config at hand, as in a bare `orrery validate` of one file) skips the check.
    */
   checkCapabilities?: (input: CapabilityCheck) => { errors: ValidationIssue[]; warnings: ValidationIssue[] };
+  /**
+   * Resolve one agent step's peer collaboration (#373) against the configuration's
+   * `collaboration` with the resolver a launch and a session open use. `nodePath` prefixes the
+   * issues it returns. Absent (no config at hand) skips the cross-check; the flag is still checked.
+   */
+  checkCollaboration?: (input: CollaborationCheck) => { errors: ValidationIssue[]; warnings: ValidationIssue[] };
+}
+
+export interface CollaborationCheck {
+  nodeId: string;
+  collaboration: NodeCollaboration;
+  /** The path of the node's `collaboration` field. */
+  path: string;
 }
 
 export interface CapabilityCheck {
@@ -248,6 +264,22 @@ function validateNode(
         const m = checkTemplate(s.path);
         if (m) err(m, `.produces[${i}].path`);
       });
+      if (n.collaboration) {
+        // Peer collaboration (#373) is refused, never ignored, while its flag is off.
+        if (!featureEnabled(PEER_COLLABORATION_FLAG))
+          err("peer collaboration is incubating and off in this build (flag peer-collaboration)", ".collaboration");
+        else if (n.review || n.command)
+          err("a code review or command step has no prompt turn, so it cannot collaborate", ".collaboration");
+        else if (ctx.checkCollaboration) {
+          const checked = ctx.checkCollaboration({
+            nodeId: id,
+            collaboration: n.collaboration,
+            path: `${p}.collaboration`,
+          });
+          errors.push(...checked.errors);
+          warnings.push(...checked.warnings);
+        }
+      }
       // A fork (#1140) branches the session of an agent step of the same graph.
       if (n.fork) {
         const source = graph.nodes[n.fork.from];
