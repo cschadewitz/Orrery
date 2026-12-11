@@ -24,18 +24,20 @@
  * `Sec-Fetch-Site` marks as coming from another site; a top-level navigation from another site
  * may still open the shell. Only `GET` and `HEAD` are answered; any other method gets 405.
  *
- * Loopback only, for now. The listener's own origin is taken from `Host`, which is the browser's
- * authority only on the `main` listener, and `dashboardMount` lets `main` carry the dashboard
- * only while it is loopback-only (the gate holds `Host` to a loopback name there). Behind
- * `tailscale serve` the backend `Host` can be `localhost` while the page's `Origin` is the
- * HTTPS tailnet name, so neither a legitimate asset request nor a forged one can be told apart
- * by `Host`. Until this route adopts the configured ingress-origin rule of the session routes
- * (#2053, the `ingressOrigin` option), the guard answers 404 to every request on the
- * `tailnet-ingress` listener, whatever its `Origin`, and asks the bundle for nothing. The
- * tailnet mount follows once #2053's origin rule lands.
+ * The listener's own origin is the one the session routes use (#2006, `listenerOrigin` in
+ * `gate.ts`), never the backend `Host` alone:
+ * - On `main`, which `dashboardMount` lets carry the dashboard only while it is loopback-only
+ *   (the transport gate holds `Host` to a loopback name there), it is `http://` and that `Host`.
+ * - On the `tailnet-ingress` listener, `tailscale serve` sends the Unix socket backend
+ *   `Host: localhost`, so `Host` says nothing about the browser. The origin there is the
+ *   configured `ingressOrigin`, the tailnet HTTPS name the CLI read from Tailscale's
+ *   `CertDomains`, and first the name serve forwards as `X-Forwarded-Host` must be that same name
+ *   (`listenerHost`), or the request gets 403 before the bundle is asked for anything. The
+ *   transport gate has already refused Funnel requests and anything not forwarded as https.
  */
 import type { DashboardRequest, DashboardRoute } from "./routes.js";
 import { setDashboardHeaders } from "./headers.js";
+import { listenerHost } from "./gate.js";
 
 const PREFIX = "/dashboard/";
 const API = "/dashboard/api";
@@ -76,10 +78,12 @@ export function staticTarget(path: string): StaticTarget {
 }
 
 /**
- * This listener's own origin, as a browser on the page would send it. Only for `main`, which is
- * loopback-only whenever it carries the dashboard, so its `Host` is the browser's authority.
+ * This listener's own origin, as a browser on the page would send it: on `main` (loopback-only
+ * whenever it carries the dashboard) `http://` and its `Host`; on the tailnet ingress the
+ * configured `ingressOrigin`, never the backend `Host`.
  */
 function ownOrigin(request: DashboardRequest): string | undefined {
+  if (request.listener === "tailnet-ingress") return request.mount.ingressOrigin;
   const host = request.req.headers.host;
   if (!host) return undefined;
   return `http://${host}`;
@@ -108,10 +112,10 @@ function plain(request: DashboardRequest, status: number, text: string, extra: R
  * through; otherwise it has answered it.
  */
 export function guardStatic(request: DashboardRequest): boolean {
-  if (request.listener !== "main") {
-    // Fail closed off loopback: see the file comment. The tailnet mount follows once #2053's
-    // configured ingress-origin rule lands and this guard checks `Origin` against it.
-    plain(request, 404, "Not found.");
+  // On the tailnet ingress, the name the browser asked for must be the configured tailnet HTTPS
+  // name before anything else is looked at (`listenerHost`; nothing to check on `main`).
+  if (listenerHost(request.req, request.listener, request.mount.ingressOrigin)) {
+    plain(request, 403, "Forbidden.");
     return false;
   }
   const method = request.req.method;
@@ -120,7 +124,8 @@ export function guardStatic(request: DashboardRequest): boolean {
     return false;
   }
   const origin = header(request, "origin");
-  if (origin !== undefined && origin !== ownOrigin(request)) {
+  const own = ownOrigin(request);
+  if (origin !== undefined && (own === undefined || origin !== own)) {
     plain(request, 403, "Forbidden.");
     return false;
   }

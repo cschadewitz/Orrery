@@ -331,14 +331,10 @@ describe("a daemon carrying the dashboard", () => {
     h.audit.records.length = 0;
   });
 
-  // The static route (#2008, dashboard-static-2008.test.ts) serves `main` only for now; on the
-  // tailnet ingress it answers 404 until it adopts this PR's ingress-origin rule.
+  // The static route (#2008, dashboard-static-2008.test.ts) holds the tailnet ingress to the same
+  // configured ingress origin as these routes (#2010).
   it("serves the page shell and its files with the strict headers, and no session is needed", async () => {
     for (const target of targets) {
-      if (target.listener === "tailnet-ingress") {
-        expect((await send(target, "/dashboard/", { headers: pageHeaders(target) })).status).toBe(404);
-        continue;
-      }
       const shell = await send(target, "/dashboard/", { headers: pageHeaders(target) });
       expect(shell.status).toBe(200);
       expect(shell.headers["content-type"]).toBe("text/html; charset=utf-8");
@@ -548,8 +544,7 @@ describe("a daemon carrying the dashboard", () => {
       for (const headers of hosts)
         for (const path of ["/dashboard/", "/dashboard/api/session"])
           expect((await send(target, path, { headers })).status, `${target.listener} ${JSON.stringify(headers)}`).toBe(
-            // The static route refuses the whole tailnet ingress with 404 for now (#2008).
-            target.listener === "tailnet-ingress" && path === "/dashboard/" ? 404 : 403,
+            403,
           );
       for (const path of ["/dashboard/", "/dashboard/api/session", "/dashboard/api/rpc"])
         for (const method of ["GET", "POST"])

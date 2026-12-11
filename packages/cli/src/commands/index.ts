@@ -2,8 +2,14 @@
  * CLI command implementations. Each command receives parsed positionals and
  * flags and an output sink; `main.ts` handles argument parsing and errors.
  */
-import { tailnetIngressRequest } from "./tailnet-ingress.js";
-import { serveDashboardOption } from "../dashboard.js";
+import { funnelWarning, tailnetIngressRequest } from "./tailnet-ingress.js";
+import {
+  DASHBOARD_SIGN_IN_HINTS,
+  dashboardAddresses,
+  serveDashboardOption,
+  writeDashboardStatus,
+} from "../dashboard.js";
+import { dashboardCommand } from "./dashboard.js";
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { firstRunRequiresExplicitContinuationRecovery } from "../first-run-recovery-fence.js";
 import { continuationRecoveryLog } from "../continuation-recovery-log.js";
@@ -304,7 +310,7 @@ export const commands: Record<string, Command> = {
   auth: {
     help: "auth [issue <principal>|list|rotate <credentialId>|revoke <credentialId>]  Manage this workspace's daemon credentials.",
     usage:
-      "issue defaults to --preset client (owner, operator, viewer also supported).\n--workflow-scope id may be repeated; --runs-scope all|owned selects run scope.\n--plan-scope id-or-key (repeatable) limits the plan methods to those plans and adds plan.read and plan.write; it fits the client preset, since a plan-scoped credential holds no other workspace-wide grant.\n--secret id@host (repeatable) or --secret '*' grants use of secret references and adds secrets.use; the owner preset grants '*'.\n--mcp-server id@host and --skill id (repeatable) let the credential's runs be given those catalog MCP servers (on that host) and skills, and add capabilities.use; '*' alone grants every one; the owner preset grants '*'.\n--judge-disclosure lets the credential's runs send action evidence to the plain-rule judge configured now under review.plainRules.judge (that destination and provider only; never in a preset).\n--judge-disclosure-kind edits|mcp-calls|commands (repeatable, with --judge-disclosure) also lets the judge see that experimental kind, each its own grant.\n--label text names a credential; --expires-at ISO sets an expiry for issue or rotate.\n--json prints structured results. Only issue and rotate print a token, once. Restart serve to rotate its local bootstrap credential.\nLocal clients use ORRERY_DAEMON_TOKEN, ORRERY_DAEMON_TOKEN_FILE, or auth/local-client.token beside the workspace config.\n",
+      "issue defaults to --preset client (owner, operator, viewer also supported; dashboard, the viewer plus host telemetry, with the incubating daemon-dashboard flag).\n--workflow-scope id may be repeated; --runs-scope all|owned selects run scope.\n--plan-scope id-or-key (repeatable) limits the plan methods to those plans and adds plan.read and plan.write; it fits the client preset, since a plan-scoped credential holds no other workspace-wide grant.\n--secret id@host (repeatable) or --secret '*' grants use of secret references and adds secrets.use; the owner preset grants '*'.\n--mcp-server id@host and --skill id (repeatable) let the credential's runs be given those catalog MCP servers (on that host) and skills, and add capabilities.use; '*' alone grants every one; the owner preset grants '*'.\n--judge-disclosure lets the credential's runs send action evidence to the plain-rule judge configured now under review.plainRules.judge (that destination and provider only; never in a preset).\n--judge-disclosure-kind edits|mcp-calls|commands (repeatable, with --judge-disclosure) also lets the judge see that experimental kind, each its own grant.\n--label text names a credential; --expires-at ISO sets an expiry for issue or rotate.\n--json prints structured results. Only issue and rotate print a token, once. Restart serve to rotate its local bootstrap credential.\nLocal clients use ORRERY_DAEMON_TOKEN, ORRERY_DAEMON_TOKEN_FILE, or auth/local-client.token beside the workspace config.\n",
     run: authCommand,
   },
   remote: {
@@ -805,8 +811,14 @@ export const commands: Record<string, Command> = {
   serve: {
     help: "serve [--host addr] [--port n] [--read-only] [--unauthenticated-loopback]  Run the authenticated Orrery daemon until interrupted. Default 127.0.0.1:6722; --read-only omits run controls.",
     usage:
-      "Token authentication is on by default; the local credential is stored in auth/local-client.token beside the workspace config.\n--unauthenticated-loopback explicitly permits unauthenticated local access.\nRemote binds require --trusted-proxy IP (repeatable) behind a TLS-terminating proxy.\n--tailnet-ingress <socket> [--tailnet-app-capability <domain/name>] opens a second listener for 'tailscale serve' (Linux, 'tailnet-hosts' flag, vetted Tailscale release only); the socket's directory must already exist with mode 0700.\n--allow-origin origin permits a browser origin (repeatable; none by default).\n",
+      "Token authentication is on by default; the local credential is stored in auth/local-client.token beside the workspace config.\n--unauthenticated-loopback explicitly permits unauthenticated local access.\nRemote binds require --trusted-proxy IP (repeatable) behind a TLS-terminating proxy.\n--tailnet-ingress <socket> [--tailnet-app-capability <domain/name>] opens a second listener for 'tailscale serve' (Linux, 'tailnet-hosts' flag, vetted Tailscale release only); the socket's directory must already exist with mode 0700.\n--allow-origin origin permits a browser origin (repeatable; none by default).\n--dashboard serves the daemon dashboard (incubating flag 'daemon-dashboard'; token authentication only) on the loopback listener and, with --tailnet-ingress, at the tailnet's HTTPS name. It prints the addresses; sign in with a viewer credential ('orrery auth issue <name> --preset viewer'), or '--preset dashboard' for the host panel (viewer plus host telemetry; a bearer token on every daemon API).\n",
     run: (ctx) => serveDaemon(ctx),
+  },
+
+  dashboard: {
+    help: "dashboard status [--json]  Say whether a daemon in this workspace serves the dashboard, where, and in what role. Prints no credential.",
+    usage: "Turn the dashboard on with 'orrery serve --dashboard' (incubating flag 'daemon-dashboard').\n",
+    run: (ctx) => dashboardCommand(ctx),
   },
 
   kepler: {
@@ -1152,9 +1164,10 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   validateDeployment(auth, (ctx.flags.host as string | undefined) ?? "127.0.0.1");
   // The tailnet ingress (#1645): refused here, before anything starts, unless it may be enabled.
   const tailnetIngress = await tailnetIngressRequest(ctx.flags);
-  // The daemon dashboard (#2008): with the incubating flag on, the embedded web bundle and the
-  // listeners ORRERY_DASHBOARD_LISTENERS names (none by default). Read before anything starts.
-  const dashboard = await serveDashboardOption();
+  // The daemon dashboard (#2010): only with --dashboard, which is refused without the incubating
+  // flag or token authentication. On loopback and, when it is open, the tailnet ingress, whose
+  // browser origin is the tailnet HTTPS name serve answers on. Resolved before anything starts.
+  const dashboard = await serveDashboardOption(ctx.flags, tailnetIngress);
   // Secret references are delivered only under the run owner's current grant (#336).
   app.orchestrator.secretUse = authDir
     ? credentialSecretUse({
@@ -1447,7 +1460,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     ...(tailnetIngress
       ? { tailnetIngress: { socketPath: tailnetIngress.socketPath, appCapability: tailnetIngress.appCapability } }
       : {}),
-    ...(dashboard ? { dashboard } : {}),
+    ...(dashboard ? { dashboard: dashboard.option } : {}),
     port,
     orreryVersion: ORRERY_VERSION,
     storeDir,
@@ -1568,6 +1581,22 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     ctx.out(`point tailscale serve at it once, as root: ${tailnetIngress.serveCommand}`);
     if (tailnetIngress.httpsWarning) ctx.err(`warning: ${tailnetIngress.httpsWarning}`);
   }
+  let clearDashboardStatus: (() => void) | undefined;
+  if (dashboard && authDir) {
+    const addresses = dashboardAddresses(daemon.url, dashboard);
+    for (const { listener, url } of addresses) ctx.out(`dashboard (${listener}): ${url}`);
+    for (const line of DASHBOARD_SIGN_IN_HINTS) ctx.out(line);
+    if (dashboard.certDomain) {
+      const funnel = await funnelWarning(dashboard.certDomain);
+      if (funnel) ctx.err(`warning: ${funnel}`);
+    }
+    clearDashboardStatus = writeDashboardStatus(authDir.dir, {
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+      daemonUrl: daemon.url,
+      listeners: addresses,
+    });
+  }
   ctx.out(`serving ${storeDir}: ${READ_METHODS.join(", ")}, ${AGENT_METHODS.join(", ")}`);
   if (reads.plans) ctx.out(`serving the plan: ${PLAN_READ_METHODS.join(", ")}`);
   if (control) {
@@ -1599,6 +1628,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
   });
+  clearDashboardStatus?.();
   if (continuationTimer) clearInterval(continuationTimer);
   consolidator?.close();
   await recoveringContinuations;
