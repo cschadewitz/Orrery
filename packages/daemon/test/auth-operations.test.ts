@@ -15,6 +15,7 @@ import {
   AGENT_METHODS,
   SECRET_METHODS,
   CONTROL_METHODS,
+  DASHBOARD_METHODS,
   HELLO_METHOD,
   MAINTENANCE_RUNTIME_METHOD,
   NOTIFICATION_METHODS,
@@ -73,6 +74,7 @@ function everyAnsweredMethod(): string[] {
     },
     remotes: present,
     memory: present,
+    dashboardReads: present,
   };
   // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`).
   const saved = process.env.ORRERY_EXPERIMENTAL;
@@ -92,6 +94,7 @@ describe("the operation inventory", () => {
       HELLO_METHOD,
       MAINTENANCE_RUNTIME_METHOD,
       ...OPERATOR_METHODS,
+      ...DASHBOARD_METHODS,
       ...Object.keys(OperatorMutationContracts),
       "runs.admit",
       "runs.recover",
