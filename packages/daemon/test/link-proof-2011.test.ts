@@ -12,7 +12,8 @@
  */
 import { request, type IncomingMessage } from "node:http";
 import { chmod, mkdtemp, rm } from "node:fs/promises";
-import { networkInterfaces, tmpdir } from "node:os";
+import { Server, type Socket } from "node:net";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -305,31 +306,47 @@ const tokenAuth = (trustedProxies: string[] = []): DaemonAuthOptions => ({
   audit,
   trustedProxies,
 });
-/** This machine's first address that is not loopback, if it has one. */
-const outward = Object.values(networkInterfaces())
-  .flat()
-  .find((a) => a && a.family === "IPv4" && !a.internal)?.address;
+/** A peer address that is not loopback: TEST-NET-1, reserved for documentation (RFC 5737). */
+const OUTWARD = "192.0.2.10";
 
 describe("who may ask for a proof: a loopback peer, within the bound", () => {
   const forbidden = { status: 403, body: { kind: "response", id: 0, ok: false, error: { code: "AUTH_FORBIDDEN" } } };
 
-  it.runIf(outward !== undefined)(
-    "refuses a peer that is not loopback, on a listener bound beyond it, before the store is read",
-    async () => {
-      // A daemon bound to every interface (token mode needs a trusted proxy named for that),
-      // asked directly from this machine's outward address.
-      const { port } = await start({ host: "0.0.0.0", auth: tokenAuth(["203.0.113.7"]) });
-      const { id } = await issued();
-      const store = vi.spyOn(credentials, "linkProof");
-      const reply = await send({ url: `http://${outward}:${port}` }, LINK_PROOF_PATH, { headers: asking(id).headers });
-      expect(reply).toMatchObject(forbidden);
-      expect(reply.headers.connection).toBe("close");
-      expect(store).not.toHaveBeenCalled();
-      expect(audit.records.map((r) => [r.event, r.reason, r.remote])).toEqual([
-        ["authn.denied", "link-proof-peer-not-loopback", outward],
-      ]);
-    },
-  );
+  it("refuses a peer that is not loopback, on a listener bound beyond it, before the store is read", async () => {
+    // A daemon bound to every interface (token mode needs a trusted proxy named for that). The
+    // request travels over loopback, but every accepted socket reports a peer on another machine: the
+    // gate reads the socket's own address, so this is what a remote caller looks like to it,
+    // without depending on how the runner's network treats a real outward connection.
+    const { port } = await start({ host: "0.0.0.0", auth: tokenAuth(["203.0.113.7"]) });
+    const { id } = await issued();
+    const store = vi.spyOn(credentials, "linkProof");
+    // Each connection the daemon accepts reports a peer on another machine.
+    const emit = Reflect.get(Server.prototype, "emit") as (
+      this: Server,
+      event: string | symbol,
+      ...args: unknown[]
+    ) => boolean;
+    const peer = vi.spyOn(Server.prototype, "emit").mockImplementation(function (
+      this: Server,
+      event: string | symbol,
+      ...args: unknown[]
+    ) {
+      if (event === "connection") Object.defineProperty(args[0] as Socket, "remoteAddress", { get: () => OUTWARD });
+      return emit.call(this, event, ...args);
+    });
+    let reply: Reply;
+    try {
+      reply = await send({ url: `http://127.0.0.1:${port}` }, LINK_PROOF_PATH, { headers: asking(id).headers });
+    } finally {
+      peer.mockRestore();
+    }
+    expect(reply).toMatchObject(forbidden);
+    expect(reply.headers.connection).toBe("close");
+    expect(store).not.toHaveBeenCalled();
+    expect(audit.records.map((r) => [r.event, r.reason, r.remote])).toEqual([
+      ["authn.denied", "link-proof-peer-not-loopback", OUTWARD],
+    ]);
+  });
 
   it("refuses a loopback peer that is a trusted proxy: it relays requests from elsewhere", async () => {
     const { port } = await start({ host: "0.0.0.0", auth: tokenAuth(["127.0.0.1"]) });
