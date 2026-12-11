@@ -92,7 +92,10 @@ apps/ios/
   first a durable marker (a small file beside the cache and, on the phone, a Keychain item), then
   the purge. While a marker exists, or a purge is unconfirmed, nothing is restored or saved; a
   later launch purges again and lifts the marker only after a live `mobile.session` read verifies
-  the enrollment and policy. A marker that cannot be read counts as present.
+  the enrollment and policy. A marker that cannot be read counts as present. Even with no marker,
+  a launch never shows the cache before a live `mobile.session` read verifies the enrollment and
+  policy: if the marker and the purge both failed, the summaries on disk look like any other
+  cache, so offline the phone shows nothing it cached.
 - **OrreryPairing** parses the scanned or pasted payload (v1, https, unexpired, strict members),
   claims with a signature over `orrery-pairing-v1`, shows the code, polls `devices.pairStatus`,
   answers the confirmed challenge with a signature over `orrery-pairing-delivery-v1` and stores
