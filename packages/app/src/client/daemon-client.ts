@@ -28,6 +28,27 @@ import {
 } from "@orrery/protocol";
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orrery/protocol";
 import {
+  DEVICES_LIST_METHOD,
+  DEVICES_PAIR_BEGIN_METHOD,
+  DEVICES_PAIR_CONFIRM_METHOD,
+  DEVICES_RENAME_METHOD,
+  DEVICES_REVOKE_METHOD,
+  DeviceResultSchema,
+  DevicesListResultSchema,
+  DevicesPairBeginResultSchema,
+  DevicesPairConfirmResultSchema,
+  DevicesRevokeResultSchema,
+  type DevicesListResult,
+  type DevicesPairBeginParams,
+  type DevicesPairBeginResult,
+  type DevicesPairConfirmParams,
+  type DevicesPairConfirmResult,
+  type DevicesRenameParams,
+  type DevicesRenameResult,
+  type DevicesRevokeParams,
+  type DevicesRevokeResult,
+} from "@orrery/protocol";
+import {
   MEMORY_ACCEPT_METHOD,
   MEMORY_DIGEST_METHOD,
   MEMORY_REJECT_METHOD,
@@ -771,6 +792,34 @@ export class DaemonClient {
   /** Where the plain-language rule judge's setup stands (protocol 2.12, #701): read-only. */
   judgeStatus(): Promise<JudgeStatusResult> {
     return this.call(JUDGE_STATUS_METHOD, {}, JudgeStatusResultSchema);
+  }
+
+  /**
+   * Paired phones and the pairings still open (protocol 2.120, #472; incubating flag
+   * `mobile-companion`). Every devices method needs `devices.manage`, which only the owner
+   * preset holds; a daemon with the flag off does not list them in `hello.methods`.
+   */
+  devicesList(): Promise<DevicesListResult> {
+    return this.call(DEVICES_LIST_METHOD, {}, DevicesListResultSchema);
+  }
+
+  /** Open a pairing. The result's payload holds a bearer token: it is shown as a QR code and never logged. */
+  devicesPairBegin(params: DevicesPairBeginParams): Promise<DevicesPairBeginResult> {
+    return this.call(DEVICES_PAIR_BEGIN_METHOD, params, DevicesPairBeginResultSchema);
+  }
+
+  /** Confirm a claimed pairing with the six-digit code the owner compared on both screens. */
+  devicesPairConfirm(params: DevicesPairConfirmParams): Promise<DevicesPairConfirmResult> {
+    return this.call(DEVICES_PAIR_CONFIRM_METHOD, params, DevicesPairConfirmResultSchema);
+  }
+
+  devicesRename(params: DevicesRenameParams): Promise<DevicesRenameResult> {
+    return this.call(DEVICES_RENAME_METHOD, params, DeviceResultSchema);
+  }
+
+  /** Revoke an enrolled device, or cancel a pairing that has not finished, by its enrollment id. */
+  devicesRevoke(params: DevicesRevokeParams): Promise<DevicesRevokeResult> {
+    return this.call(DEVICES_REVOKE_METHOD, params, DevicesRevokeResultSchema);
   }
 
   /** The workspace's delegation remotes and what each enrollment record says (protocol 2.13, #1206). */

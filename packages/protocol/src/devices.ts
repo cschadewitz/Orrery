@@ -40,6 +40,7 @@
  * `--read-only` daemon still pairs and revokes: none of this writes the workspace's store.
  */
 import { z } from "zod";
+import { DevicePushHealthSchema } from "./mobile-push.js";
 
 export const DEVICES_PAIR_BEGIN_METHOD = "devices.pairBegin";
 export const DEVICES_PAIR_CLAIM_METHOD = "devices.pairClaim";
@@ -152,12 +153,28 @@ export const DeviceScopeSchema = z
   .strict();
 export type DeviceScope = z.infer<typeof DeviceScopeSchema>;
 
+/** What artifact body text an enrollment may be sent. See {@link DevicePolicySchema}. */
+export const DEVICE_ARTIFACT_BODIES = ["none", "allowlisted"] as const;
+export type DeviceArtifactBodies = (typeof DEVICE_ARTIFACT_BODIES)[number];
+
 /**
  * What an enrollment may do beyond reading. `commands` is reserved for the command surface: a
  * daemon that does not serve it refuses the value, so a stored policy never names something the
  * daemon would later start honouring by itself.
  */
-export const DevicePolicySchema = z.object({ mode: z.enum(["read-only", "commands"]) }).strict();
+export const DevicePolicySchema = z
+  .object({
+    mode: z.enum(["read-only", "commands"]),
+    /**
+     * Whether a phone may be sent artifact body text (#472). A media type on the mobile allowlist
+     * is a format, not a disclosure decision: a note or a log can hold user data no secret catalog
+     * knows. `none` (the default, and what an absent value means) keeps every body on the desktop
+     * and the phone sees artifact metadata only. `allowlisted` is the owner's explicit grant to
+     * send the text of allowlisted prose types (plain text, Markdown) to this one enrollment.
+     */
+    artifactBodies: z.enum(DEVICE_ARTIFACT_BODIES).optional(),
+  })
+  .strict();
 export type DevicePolicy = z.infer<typeof DevicePolicySchema>;
 
 // ------------------------------------------------------------------ pairBegin
@@ -318,6 +335,8 @@ export const DeviceViewSchema = z.object({
   lastSeenAt: z.string().optional(),
   expiresAt: z.string(),
   revokedAt: z.string().optional(),
+  /** Whether alerts reach this device (#475, protocol 2.123). Absent from a daemon before it. */
+  push: DevicePushHealthSchema.optional(),
 });
 export type DeviceView = z.infer<typeof DeviceViewSchema>;
 

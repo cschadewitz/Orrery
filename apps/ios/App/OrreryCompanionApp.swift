@@ -7,8 +7,14 @@
 // is how the simulator tests open each screen:
 //
 //     -orrery-screen run-detail -orrery-connection offline
+//
+// Attention alerts (#475): the app delegate installs the ORRERY_ATTENTION category and the tap
+// router before launch finishes, and hands the device token to the live model. With fixtures, a
+// tapped alert opens Attention (no read is made), and `-orrery-request-notifications` asks for
+// alerts at launch so the simulator push test (AppUITests/PushNotificationTests.swift) can run.
 
 import OrreryPairing
+import OrreryPush
 import OrreryTransport
 import OrreryUI
 import OrreryVault
@@ -17,6 +23,8 @@ import UIKit
 
 @main
 struct OrreryCompanionApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @State private var fixtureAttentionRequests = 0
     private let arguments = ProcessInfo.processInfo.arguments
     private let options = LaunchOptions(arguments: ProcessInfo.processInfo.arguments)
 
@@ -36,6 +44,7 @@ struct OrreryCompanionApp: App {
             fixtureRoot
         } else {
             LiveCompanionView(model: LiveApp.model)
+                .task { AttentionNotificationRouter.shared.setHandler { LiveApp.model.notificationTapped($0) } }
         }
     }
 
@@ -47,7 +56,16 @@ struct OrreryCompanionApp: App {
             CompanionRootView(
                 snapshot: snapshot,
                 initial: options.destination(in: source.snapshot()),
-                load: { source.snapshot(options.connection) })
+                load: { source.snapshot(options.connection) },
+                attentionRequests: fixtureAttentionRequests)
+            .task {
+                AttentionNotificationRouter.shared.setHandler { tap in
+                    if tap == .attention { fixtureAttentionRequests += 1 }
+                }
+                if arguments.contains("-orrery-request-notifications") {
+                    _ = await SystemAlertPlatform().requestAuthorization()
+                }
+            }
         } else {
             Text("The bundled fixtures could not be read.")
                 .padding()
@@ -70,9 +88,46 @@ enum LiveApp {
             cache: cache,
             http: URLSessionHTTP(),
             sockets: URLSessionSockets(),
-            device: DeviceDescription(name: UIDevice.current.name, appVersion: version))
+            device: DeviceDescription(name: UIDevice.current.name, appVersion: version),
+            push: PushDependencies(
+                platform: SystemAlertPlatform(), store: DefaultsPushStateStore(), environment: pushEnvironment,
+                topic: Bundle.main.bundleIdentifier ?? ""))
         return LiveCompanionModel(dependencies: dependencies)
     }()
+
+    /// The APNs environment of this build's `aps-environment`, read from its embedded profile.
+    static var pushEnvironment: PushEnvironment? {
+        let profile = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
+            .flatMap { try? Data(contentsOf: $0) }
+            .map { [UInt8]($0) }
+        #if targetEnvironment(simulator)
+        return PushEnvironment.resolve(profile: profile, simulator: true)
+        #else
+        return PushEnvironment.resolve(profile: profile, simulator: false)
+        #endif
+    }
+}
+
+/// The remote notification callbacks SwiftUI has no modifier for.
+@MainActor
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication, willFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        AttentionNotifications.install()
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        let fixtureFlags: Set<String> = ["-orrery-screen", "-orrery-connection", "-orrery-fixtures"]
+        guard fixtureFlags.isDisjoint(with: ProcessInfo.processInfo.arguments) else { return }
+        LiveApp.model.pushTokenArrived([UInt8](deviceToken))
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
+        // No token (the simulator without signing, or no network): nothing is registered, and the
+        // next launch asks again. The error is not shown or kept.
+    }
 }
 
 enum FixtureBundle {

@@ -123,6 +123,15 @@ import {
   DevicesRenameParamsSchema,
   DevicesRevokeParamsSchema,
   DevicesSetPolicyParamsSchema,
+  MOBILE_ARTIFACT_METHOD,
+  MOBILE_RENEW_METHOD,
+  MOBILE_WATCH_METHOD,
+  MOBILE_ATTENTION_METHOD,
+  MOBILE_RUN_METHOD,
+  MOBILE_RUNS_METHOD,
+  MOBILE_SESSION_METHOD,
+  MOBILE_PUSH_REGISTER_METHOD,
+  MOBILE_PUSH_UNREGISTER_METHOD,
   MEMORY_ACCEPT_METHOD,
   MEMORY_ADD_METHOD,
   MEMORY_DIGEST_METHOD,
@@ -156,6 +165,9 @@ import {
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
 import type { DeviceAdminAuthority, DevicePairingAuthority, DevicesModel } from "./devices-model.js";
+import { mobileError, type MobileFacade, type MobileReadAuthority } from "./mobile-facade.js";
+import type { Principal } from "./auth/principal.js";
+import type { MobilePushRegistration } from "./push/registration.js";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -393,6 +405,29 @@ export interface MethodContext {
         model: DevicesModel;
         admin(invocation: MethodContext): DeviceAdminAuthority;
         pairing(invocation: MethodContext): DevicePairingAuthority;
+      }
+    | undefined;
+  /**
+   * The mobile read facade (#472), present only while the `mobile-companion` flag is on and the
+   * daemon has the sources it reads. `authority` resolves the device the transport verified, as
+   * it is each time it is asked.
+   */
+  mobile?:
+    | {
+        facade: MobileFacade;
+        authority(invocation: MethodContext): MobileReadAuthority;
+        /**
+         * The `mobile.invalidated` feed (protocol 2.122), for the socket: the authority of the
+         * device a connection verified, and the Authorizer's check on each notification.
+         */
+        feed?:
+          | {
+              authority(principal: Principal): MobileReadAuthority;
+              allows(principal: Principal, method: string, params: Record<string, unknown>): Promise<boolean>;
+            }
+          | undefined;
+        /** Push address registration (#475, protocol 2.123). */
+        push?: MobilePushRegistration | undefined;
       }
     | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
@@ -1302,6 +1337,34 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       params: DevicesSetPolicyParamsSchema,
       handle: (p: z.infer<typeof DevicesSetPolicyParamsSchema>, call) => model.setPolicy(p, admin(call)),
     };
+  }
+  if (ctx.mobile) {
+    const mobile = ctx.mobile;
+    const facade = mobile.facade;
+    const authority = (call: MethodContext) => mobile.authority(call);
+    // Parameters are read by the facade, after it has established who is asking, and a refusal
+    // of them is its fixed error: nothing of a caller's input is echoed back.
+    const params = z.unknown();
+    table[MOBILE_SESSION_METHOD] = { params, handle: (p, call) => facade.session(p, authority(call)) };
+    table[MOBILE_RUNS_METHOD] = { params, handle: (p, call) => facade.runs(p, authority(call)) };
+    table[MOBILE_RUN_METHOD] = { params, handle: (p, call) => facade.oneRun(p, authority(call)) };
+    table[MOBILE_ATTENTION_METHOD] = { params, handle: (p, call) => facade.attention(p, authority(call)) };
+    table[MOBILE_ARTIFACT_METHOD] = { params, handle: (p, call) => facade.artifact(p, authority(call)) };
+    table[MOBILE_RENEW_METHOD] = { params, handle: (p, call) => facade.renew(p, authority(call)) };
+    // The feed's lifetime is a connection's, so the socket answers `mobile.watch` (socket.ts).
+    // Anywhere else there is nowhere to push to, and the call is refused with a fixed error.
+    table[MOBILE_WATCH_METHOD] = {
+      params,
+      handle: (_p, call) => {
+        authority(call).current();
+        throw mobileError("PROTOCOL_MESSAGE");
+      },
+    };
+    const push = mobile.push;
+    if (push) {
+      table[MOBILE_PUSH_REGISTER_METHOD] = { params, handle: (p, call) => push.register(p, authority(call)) };
+      table[MOBILE_PUSH_UNREGISTER_METHOD] = { params, handle: (p, call) => push.unregister(p, authority(call)) };
+    }
   }
   if (ctx.hostResourceRead) {
     table["operator.hostResources"] = {

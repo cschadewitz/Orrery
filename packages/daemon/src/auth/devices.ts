@@ -31,7 +31,11 @@ export const DEVICE_PUSH_FILE = "device-push.json";
 
 const Id = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/);
 
-export const DevicePolicyRecordSchema = z.object({ mode: z.enum(["read-only", "commands"]) });
+export const DevicePolicyRecordSchema = z.object({
+  mode: z.enum(["read-only", "commands"]),
+  /** Absent is `none`: artifact bodies stay on the desktop unless the owner granted more. */
+  artifactBodies: z.enum(["none", "allowlisted"]).optional(),
+});
 
 export const DeviceRecordSchema = z.object({
   enrollmentId: Id,
@@ -53,6 +57,12 @@ export const DeviceRecordSchema = z.object({
   lastSeenAt: z.string().optional(),
   expiresAt: z.string(),
   revokedAt: z.string().optional(),
+  /**
+   * The renewal challenge that can be answered now (`mobile.renew`, protocol 2.122). One at a
+   * time, removed by the first proof that names it, whether or not that proof holds: the same
+   * rule as a pairing's delivery challenge. A daemon from before renewal drops the key.
+   */
+  renewal: z.object({ nonce: z.string().min(1), expiresAt: z.string() }).optional(),
 });
 export type DeviceRecord = z.infer<typeof DeviceRecordSchema>;
 

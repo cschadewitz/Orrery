@@ -503,6 +503,50 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * included, with `AUTH_FORBIDDEN`.
  */
 /**
+ * 2.121 (#472, held feature/mobile-companion, protocol block 2.120-2.129) adds the mobile read
+ * facade: `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention` and
+ * `mobile.artifact`, each answering one packet of the v1 mobile read contract (`mobile.ts`).
+ * Only a device credential holding the mobile grant `mobile.read` may call them, within that
+ * device's resource scope; every other credential is refused them with `AUTH_FORBIDDEN`, and a
+ * device is still refused every method outside the mobile table. It also adds the error code
+ * `MOBILE_UNAVAILABLE`, whose `details` is `{ retryable: true }`. All behind the incubating flag
+ * `mobile-companion`: with it off a daemon registers none of the methods, so a 2.120 client
+ * sees nothing new. `mobile.invalidated` is not sent until 2.122. It also adds the optional
+ * `artifactBodies` (`none` | `allowlisted`) to `DevicePolicy`: artifact body text leaves for a
+ * phone only for an enrollment its owner set to `allowlisted` with `devices.setPolicy`. Absent is
+ * `none`, so every other device gets artifact metadata and no `artifact` capability.
+ */
+/**
+ * 2.122 (#472, held feature/mobile-companion, protocol block 2.120-2.129) adds the device's feed,
+ * credential renewal and rate limits. `mobile.watch {}`, over `/socket` only, starts the one
+ * `mobile.invalidated` feed a connection has and answers `{ instanceId }`; the notification is
+ * now sent, at most once per collection and run per second, and `mobile.session` lists the
+ * `watch` capability. More changes at once than a feed holds for checking are dropped without
+ * any frame, because none of them has passed the device's check yet; the only coarse signal is
+ * one whole-collection invalidation past 256 admitted runs, never a run the check has not passed. `mobile.renew { proof? }` answers a challenge and then, against the
+ * enrolled device key's signature over it, a new credential good for 30 more days; the old one
+ * is revoked by the same step. Both need a device credential holding `mobile.read`. It also adds
+ * the error code `MOBILE_RATE_LIMITED`, whose `details` is `{ retryable: true }`: one enrollment
+ * gets 120 reads a minute, 20 of them artifact reads, and 6 renewals. An enrollment holds one
+ * socket: a newer one closes the older with `4409`, and a feed whose device may no longer read
+ * closes with `4403`. All behind the incubating flag `mobile-companion`: with it off a daemon
+ * registers none of the methods, so a 2.121 client sees nothing new. A 2.121 phone that never
+ * calls `mobile.watch` is sent no notification; it can now be answered `MOBILE_RATE_LIMITED`,
+ * which its contract reads as a retryable failure only once it knows the code.
+ */
+/**
+ * 2.123 (#475, held feature/mobile-companion, protocol block 2.120-2.129) adds mobile attention
+ * alerts:
+ * `mobile.pushRegister { token, environment, topic }` and `mobile.pushUnregister {}`, which a
+ * device credential holding `mobile.read` calls to store or remove its push address and which
+ * write nothing but that address; and `push` on each `devices.list` device: whether an address
+ * is registered, when the push provider last accepted an alert, and the class of its last error.
+ * Every alert is one of the two fixed `MobilePushPayloadSchema` templates (`mobile-push.ts`):
+ * `ATTENTION_WAITING` with a count of one or more, or the count-free `ATTENTION_FAILED`. All
+ * behind the incubating flag `mobile-companion`: with it off a daemon registers none of the
+ * methods, so a 2.122 client sees nothing new, and a 2.122 desktop ignores `push`.
+ */
+/**
  * 2.125 (#474, from the 2.120-2.129 block) hardens the shared answer and cancel commands. It is
  * not mobile-specific: the desktop and any coordinator use it. `operator.answer` and
  * `operator.cancel` take an optional `retry` (the admission retry key): a resubmit with the same

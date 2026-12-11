@@ -41,6 +41,10 @@ export * from "./admission-retry.js";
 export * from "./memory-people.js";
 export * from "./memory-model.js";
 export * from "./devices-model.js";
+export * from "./mobile-facade.js";
+export * from "./mobile-watch.js";
+export * from "./mobile-outbox.js";
+export * from "./push/index.js";
 
 export * from "./revision-input.js";
 

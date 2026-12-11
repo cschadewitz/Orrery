@@ -588,3 +588,60 @@ describe("mobile read contract v1: scenarios.json", () => {
     }
   });
 });
+
+describe("mobile read contract v1: the feed, renewal and limits (protocol 2.122)", () => {
+  it("names the two methods beside the reads, and the limits one enrollment is held to", async () => {
+    const mobile = await import("../src/mobile.js");
+    expect(mobile.MOBILE_METHODS).toEqual([...mobile.MOBILE_READ_METHODS, "mobile.watch", "mobile.renew"]);
+    expect(mobile.MOBILE_CAPABILITIES.watch).toEqual(["mobile.invalidated"]);
+    expect([
+      mobile.MOBILE_READS_PER_MINUTE,
+      mobile.MOBILE_ARTIFACT_READS_PER_MINUTE,
+      mobile.MOBILE_INVALIDATION_INTERVAL_MS,
+    ]).toEqual([120, 20, 1000]);
+    expect(mobile.MOBILE_CLOSE_CODES).toEqual({ authInvalid: 4401, forbidden: 4403, superseded: 4409 });
+    expect(mobile.MobileWatchParamsSchema.safeParse({}).success).toBe(true);
+    expect(mobile.MobileWatchParamsSchema.safeParse({ runId: "r" }).success).toBe(false);
+    expect(mobile.MobileRenewParamsSchema.safeParse({ proof: "not base64!" }).success).toBe(false);
+    expect(mobile.MobileRenewParamsSchema.safeParse({ proof: "AAAA", nonce: "n" }).success).toBe(false);
+  });
+
+  it("gives a renewal its own signed text, one no pairing signature can stand in for", async () => {
+    const { mobileRenewProofMessage } = await import("../src/mobile.js");
+    const { pairingDeliveryProofMessage, pairingProofMessage } = await import("../src/devices.js");
+    const renewal = { enrollmentId: "enrollment-1", workspaceId: "workspace-1", credentialId: "cred-1", nonce: "n" };
+    const message = mobileRenewProofMessage(renewal);
+    expect(message).toBe("orrery-mobile-renew-v1\nenrollment-1\nworkspace-1\ncred-1\nn");
+    expect(mobileRenewProofMessage({ ...renewal, credentialId: "cred-2" })).not.toBe(message);
+    expect(mobileRenewProofMessage({ ...renewal, nonce: "m" })).not.toBe(message);
+    const first = (text: string) => text.split("\n")[0];
+    expect(first(message)).not.toBe(
+      first(pairingProofMessage({ pairingId: "p", workspaceId: "workspace-1", endpoint: "e" })),
+    );
+    expect(first(message)).not.toBe(
+      first(
+        pairingDeliveryProofMessage({ pairingId: "p", enrollmentId: "enrollment-1", workspaceId: "w", nonce: "n" }),
+      ),
+    );
+  });
+});
+
+describe("mobile read contract v1: methods and errors (protocol 2.121)", () => {
+  it("names the five read methods, and gives every error code one message and a retry answer", async () => {
+    const mobile = await import("../src/mobile.js");
+    expect(mobile.MOBILE_READ_METHODS).toEqual([
+      "mobile.session",
+      "mobile.runs",
+      "mobile.run",
+      "mobile.attention",
+      "mobile.artifact",
+    ]);
+    expect(Object.keys(mobile.MOBILE_ERROR_MESSAGES).sort()).toEqual(Object.keys(mobile.MOBILE_ERROR_RETRYABLE).sort());
+    // Only "try again later" is retryable: a refusal of who is asking or what was asked is not.
+    expect(Object.entries(mobile.MOBILE_ERROR_RETRYABLE).filter(([, retry]) => retry)).toEqual([
+      ["MOBILE_UNAVAILABLE", true],
+      ["MOBILE_RATE_LIMITED", true],
+    ]);
+    for (const message of Object.values(mobile.MOBILE_ERROR_MESSAGES)) expect(message).toMatch(/^[a-z ;]+$/);
+  });
+});

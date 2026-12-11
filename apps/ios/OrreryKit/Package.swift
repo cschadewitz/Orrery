@@ -15,6 +15,7 @@ let package = Package(
         .library(name: "OrreryVault", targets: ["OrreryVault"]),
         .library(name: "OrreryTransport", targets: ["OrreryTransport"]),
         .library(name: "OrreryPairing", targets: ["OrreryPairing"]),
+        .library(name: "OrreryPush", targets: ["OrreryPush"]),
         .library(name: "OrreryUI", targets: ["OrreryUI"]),
     ],
     targets: [
@@ -30,9 +31,13 @@ let package = Package(
         .target(name: "OrreryTransport", dependencies: ["OrreryWire", "OrrerySession", "OrreryVault"]),
         // The scanned payload, claim, code, delivery proof and renewal.
         .target(name: "OrreryPairing", dependencies: ["OrreryWire", "OrreryTransport", "OrreryVault"]),
+        // Attention alerts (#475): the fixed payload, the push address and its registration, the tap.
+        // The UserNotifications bridge is behind `#if canImport(UserNotifications)`; the rest is
+        // tested on Linux.
+        .target(name: "OrreryPush", dependencies: ["OrreryWire", "OrreryTransport", "OrreryVault"]),
         .target(
             name: "OrreryUI",
-            dependencies: ["OrreryWire", "OrrerySession", "OrreryDesign", "OrreryTransport", "OrreryPairing", "OrreryVault"]),
+            dependencies: ["OrreryWire", "OrrerySession", "OrreryDesign", "OrreryTransport", "OrreryPairing", "OrreryVault", "OrreryPush"]),
         // Test support only: reads packages/protocol/fixtures/mobile-v1/ by relative path.
         .target(name: "OrreryFixtures", dependencies: ["OrreryWire"], path: "Tests/Fixtures"),
         .testTarget(name: "OrreryWireTests", dependencies: ["OrreryWire", "OrreryFixtures"]),
@@ -45,10 +50,12 @@ let package = Package(
         .testTarget(
             name: "OrreryPairingTests", dependencies: ["OrreryPairing", "OrreryTransport", "OrreryVault", "OrreryWire", "OrreryFixtures"]),
         .testTarget(
+            name: "OrreryPushTests", dependencies: ["OrreryPush", "OrreryTransport", "OrreryVault", "OrreryWire"]),
+        .testTarget(
             name: "OrreryUIModelTests",
             dependencies: [
                 "OrreryUI", "OrreryDesign", "OrrerySession", "OrreryWire", "OrreryFixtures", "OrreryTransport", "OrreryPairing",
-                "OrreryVault",
+                "OrreryVault", "OrreryPush",
             ]),
     ]
 )

@@ -1,0 +1,22 @@
+# The push relay Worker (#475). push-relay-deploy.yml deploys it from this file. To deploy by
+# hand, copy it to wrangler.toml (not committed), add a route if you want one, and run
+# `npx wrangler deploy` from this directory; then set the secrets (README.md).
+name = "orrery-push-relay"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+APNS_TOPIC = "com.schadewitz.orrery.companion"
+
+# Sends per device token per minute; worker.js RATE_LIMIT is the same number.
+[[ratelimits]]
+name = "DEVICE_LIMIT"
+namespace_id = "4750"
+
+  [ratelimits.simple]
+  limit = 20
+  period = 60
+
+[observability]
+enabled = false
