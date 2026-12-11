@@ -483,7 +483,20 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * nothing new is admitted. A different command under the key is still `RETRY_CONFLICT`. Only a
  * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 77 };
+/**
+ * 2.100 (#377, held branch `feature/peer-collaboration`, which numbers its changes from the
+ * reserved block 2.100-2.105 so they never collide with main's; they move above main's when the
+ * branch lands; incubating flag `peer-collaboration`) adds peer collaboration's operator reads:
+ * `peers.participants.list`, `peers.messages.list` and `peers.messages.get`, answered under
+ * `runs.read` on the scope's root run and listed in `hello.methods` only while the flag is on;
+ * the `peers.changed` notification, a scoped invalidation like `plan.changed` sent only to a
+ * subscriber that can read the run; and the `agent.peer.delivered` step event, withheld from a
+ * client reading events in 2.99 or earlier (`EVENT_TYPES_SINCE`), keeping cursors. New method
+ * names, one notification a 2.77 client drops as unknown, one withheld event: additions.
+ * The rest of the block: 2.101 cancel and the peer error codes, 2.102 the delegation bridge and
+ * `peers.tool.call`, 2.103 peer steering, 2.104 and 2.105 spare.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 100 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

@@ -139,6 +139,15 @@ import {
 } from "@orrery/protocol";
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
+import type { PeersModel } from "./peers-model.js";
+import {
+  PEERS_MESSAGES_GET_METHOD,
+  PEERS_MESSAGES_LIST_METHOD,
+  PEERS_PARTICIPANTS_LIST_METHOD,
+  PeersMessagesGetParamsSchema,
+  PeersMessagesListParamsSchema,
+  PeersParticipantsListParamsSchema,
+} from "@orrery/protocol";
 import {
   SECRETS_CHECK_METHOD,
   JUDGE_STATUS_METHOD,
@@ -363,6 +372,12 @@ export interface MethodContext {
    * the guard bound to it, never one from the params.
    */
   memory?: MemoryModel | undefined;
+  /**
+   * Peer collaboration's operator reads (#377, protocol 2.100), present only while the
+   * `peer-collaboration` flag is on and the daemon has a peer service. The guard checks `runs.read`
+   * on the named run before a call reaches the model.
+   */
+  peers?: PeersModel | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
@@ -1218,6 +1233,21 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         handle: (p: z.infer<typeof MemoryDeclinePinParamsSchema>, call) => memory.declinePin(p, call.mutationActor),
       };
     }
+  }
+  if (ctx.peers) {
+    const peers = ctx.peers;
+    table[PEERS_PARTICIPANTS_LIST_METHOD] = {
+      params: PeersParticipantsListParamsSchema,
+      handle: (p: z.infer<typeof PeersParticipantsListParamsSchema>) => peers.participants(p),
+    };
+    table[PEERS_MESSAGES_LIST_METHOD] = {
+      params: PeersMessagesListParamsSchema,
+      handle: (p: z.infer<typeof PeersMessagesListParamsSchema>) => peers.messages(p),
+    };
+    table[PEERS_MESSAGES_GET_METHOD] = {
+      params: PeersMessagesGetParamsSchema,
+      handle: (p: z.infer<typeof PeersMessagesGetParamsSchema>) => peers.message(p),
+    };
   }
   if (ctx.hostResourceRead) {
     table["operator.hostResources"] = {
