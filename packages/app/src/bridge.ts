@@ -493,6 +493,26 @@ export interface OrreryBridge {
       params: import("@orrery/protocol").MemoryDeclinePinParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>;
   };
+  /**
+   * Hooks (#1946, incubating flag `hooks`, protocol 2.130-2.134): present in an app that knows
+   * the methods, and each offered only while `hello.methods` lists it. A daemon with the flag
+   * off lists none, and the app then shows nothing of hooks.
+   */
+  hooks?: {
+    list: (
+      params?: import("@orrery/protocol").HooksListParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").HooksListResult>>;
+    /** Without `reviewed`, trusts nothing and answers the review; with it, trusts exactly that. */
+    trust: (
+      params: import("@orrery/protocol").HooksTrustParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").HooksTrustResult>>;
+    revoke: (
+      params: import("@orrery/protocol").HooksRevokeParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").HooksRevokeResult>>;
+    retryDelivery: (
+      params: import("@orrery/protocol").HooksDeliveriesRetryParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").HooksDeliveriesRetryResult>>;
+  };
   inputs: {
     revise?: (
       params: import("@orrery/protocol").InputsReviseParams,

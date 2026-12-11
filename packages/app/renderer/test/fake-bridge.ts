@@ -189,7 +189,11 @@ export type MethodName =
   | "memory.reject"
   | "memory.undo"
   | "memory.pin"
-  | "memory.declinePin";
+  | "memory.declinePin"
+  | "hooks.list"
+  | "hooks.trust"
+  | "hooks.revoke"
+  | "hooks.deliveries.retry";
 
 type Answer<T> = BridgeResult<T> | Promise<BridgeResult<T>>;
 
@@ -258,6 +262,18 @@ export interface Handlers {
   "memory.undo": (params: { id: string }) => Answer<MemoryForgetResult>;
   "memory.pin": (params: import("@orrery/protocol").MemoryPinParams) => Answer<MemoryEntryResult>;
   "memory.declinePin": (params: { id: string }) => Answer<import("@orrery/protocol").MemoryDeclinePinResult>;
+  "hooks.list": (
+    params: import("@orrery/protocol").HooksListParams,
+  ) => Answer<import("@orrery/protocol").HooksListResult>;
+  "hooks.trust": (
+    params: import("@orrery/protocol").HooksTrustParams,
+  ) => Answer<import("@orrery/protocol").HooksTrustResult>;
+  "hooks.revoke": (
+    params: import("@orrery/protocol").HooksRevokeParams,
+  ) => Answer<import("@orrery/protocol").HooksRevokeResult>;
+  "hooks.deliveries.retry": (
+    params: import("@orrery/protocol").HooksDeliveriesRetryParams,
+  ) => Answer<import("@orrery/protocol").HooksDeliveriesRetryResult>;
 }
 
 export interface BridgeCall {
@@ -842,6 +858,12 @@ const defaults: Handlers = {
   "memory.undo": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.pin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.declinePin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+  // Hooks (#1946, incubating): none declared. Not in `HELLO.methods`, so Settings shows no
+  // hooks section unless a test lists the methods.
+  "hooks.list": () => ok({ hooks: [], asOf: AS_OF }),
+  "hooks.trust": () => err("PROTOCOL_METHOD", "hooks.trust is not offered"),
+  "hooks.revoke": () => err("PROTOCOL_METHOD", "hooks.revoke is not offered"),
+  "hooks.deliveries.retry": () => err("PROTOCOL_METHOD", "hooks.deliveries.retry is not offered"),
 };
 
 /** A fake `window.orrery`. Nothing is installed until `install()` is called. */
@@ -944,6 +966,18 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     inputs: {
       list: (params = {}) => call("inputs.list", params) as Promise<BridgeResult<InputsListResult>>,
       answer: (params) => call("inputs.answer", params) as Promise<BridgeResult<InputsAnswerResult>>,
+    },
+    hooks: {
+      list: (params = {}) =>
+        call("hooks.list", params) as Promise<BridgeResult<import("@orrery/protocol").HooksListResult>>,
+      trust: (params) =>
+        call("hooks.trust", params) as Promise<BridgeResult<import("@orrery/protocol").HooksTrustResult>>,
+      revoke: (params) =>
+        call("hooks.revoke", params) as Promise<BridgeResult<import("@orrery/protocol").HooksRevokeResult>>,
+      retryDelivery: (params) =>
+        call("hooks.deliveries.retry", params) as Promise<
+          BridgeResult<import("@orrery/protocol").HooksDeliveriesRetryResult>
+        >,
     },
     memory: {
       digest: (params = {}) => call("memory.digest", params) as Promise<BridgeResult<MemoryDigestResult>>,

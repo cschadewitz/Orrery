@@ -766,6 +766,14 @@ handle("orrery:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) =
 handle("orrery:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
   client().memoryDeclinePin(params),
 );
+// Hooks (#1946, incubating flag `hooks`): the list and the owner's acts, each offered by the
+// renderer only while `hello.methods` lists it; the daemon decides who holds `hooks.trust`.
+handle("orrery:hooks.list", (params: Parameters<DaemonClient["hooksList"]>[0]) => client().hooksList(params));
+handle("orrery:hooks.trust", (params: Parameters<DaemonClient["hooksTrust"]>[0]) => client().hooksTrust(params));
+handle("orrery:hooks.revoke", (params: Parameters<DaemonClient["hooksRevoke"]>[0]) => client().hooksRevoke(params));
+handle("orrery:hooks.deliveries.retry", (params: Parameters<DaemonClient["hooksRetryDelivery"]>[0]) =>
+  client().hooksRetryDelivery(params),
+);
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
 handle("orrery:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));

@@ -28,6 +28,20 @@ import {
 } from "@orrery/protocol";
 import { RevisionResultSchema, PendingRevisionViewSchema } from "@orrery/protocol";
 import {
+  HOOKS_DELIVERIES_RETRY_METHOD,
+  HOOKS_LIST_METHOD,
+  HOOKS_REVOKE_METHOD,
+  HOOKS_TRUST_METHOD,
+  HooksDeliveriesRetryResultSchema,
+  HooksListResultSchema,
+  HooksRevokeResultSchema,
+  HooksTrustResultSchema,
+  type HooksDeliveriesRetryParams,
+  type HooksListParams,
+  type HooksRevokeParams,
+  type HooksTrustParams,
+} from "@orrery/protocol";
+import {
   MEMORY_ACCEPT_METHOD,
   MEMORY_DIGEST_METHOD,
   MEMORY_REJECT_METHOD,
@@ -486,6 +500,24 @@ export class DaemonClient {
   }
   memoryDeclinePin(params: MemoryDeclinePinParams) {
     return this.call(MEMORY_DECLINE_PIN_METHOD, params, MemoryDeclinePinResultSchema);
+  }
+
+  /**
+   * Hooks (#1946, incubating flag `hooks`, protocol 2.130-2.134): the list, and the owner's acts.
+   * Only while `hello.methods` lists them; a view carries ids, codes and digests, never a
+   * program, its arguments, environment, an address or anything a hook wrote.
+   */
+  hooksList(params: HooksListParams = {}) {
+    return this.call(HOOKS_LIST_METHOD, params, HooksListResultSchema);
+  }
+  hooksTrust(params: HooksTrustParams) {
+    return this.call(HOOKS_TRUST_METHOD, params, HooksTrustResultSchema);
+  }
+  hooksRevoke(params: HooksRevokeParams) {
+    return this.call(HOOKS_REVOKE_METHOD, params, HooksRevokeResultSchema);
+  }
+  hooksRetryDelivery(params: HooksDeliveriesRetryParams) {
+    return this.call(HOOKS_DELIVERIES_RETRY_METHOD, params, HooksDeliveriesRetryResultSchema);
   }
 
   inputsRevise(params: import("@orrery/protocol").InputsReviseParams) {

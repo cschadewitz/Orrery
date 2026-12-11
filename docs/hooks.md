@@ -415,6 +415,44 @@ answer `tool.pre` or `permission.request` (#1939).
 bounded and redacted context, a refused run that leaves no run, a blocked step not retried, and no
 gate with the flag off; `admission-retry-direct.test.ts` covers the admission's final refusal.
 
+### The app (#1946)
+
+The desktop app shows hooks only from a daemon that offers them: everything is gated on
+`hello.methods` and on the protocol minor each method arrived in (`hookSupport` in
+`packages/app/renderer/src/hooks/hooks-model.ts`). With the flag off the daemon lists no hook
+method, so nothing of hooks appears. The app runs no hook and holds no definition.
+
+- **Settings › Hooks** (`renderer/src/hooks/hooks-section.tsx`, read by `use-hooks.ts`, re-read on
+  `hooks.changed`): every hook `hooks.list` returns, grouped by event (a hook naming two events is
+  in both groups), with its reference and id, scope, handler kind, matcher, a trust chip and its
+  last delivery (a `StatusChip`, attempts, fixed reason code, run and step as `ObjectId`s). Never a
+  command, arguments, environment, address or output: a view has none.
+- **Trust** is the protocol's two steps. **Review trust** sends `hooks.trust` without `reviewed`
+  and shows the review (definition digest, program path and digest, interpreter); **Cancel** is
+  first and focused; **Trust exactly this** sends those values back. `REVISION_STALE` drops the
+  review and says what changed (`details.stale`) and to review again. Refusals are worded from
+  the code and fixed details only, never the daemon's message.
+- **Revoke** confirms on the row (Keep first and focused, then ✕ Confirm revoke, with the
+  consequence). If a re-read drops the row, focus moves to the neighbouring row's action.
+- **Retry delivery** (2.134) is offered for a failed last delivery with an attempt left.
+- An act is drawn only when `hello.methods` lists it, which the daemon does only for a caller
+  holding `hooks.trust` and never on `--read-only`; otherwise a sentence says who can. `hooks.test`
+  is never run from the app; the page says whether the daemon offers it (`orrery serve` does not
+  yet) and points to `orrery hooks test`.
+- **Attention** raises one item while an enabled hook in a counted source is not trusted
+  (`hooks-attention.tsx`), with a way to Settings.
+- **Run timeline** (`runs/timeline/timeline-entries.ts`): a `hook.ran` row names the hook's id
+  and reference, outcome, event, decision, fixed reason code and attempt; an `agent.permission`
+  row names the hooks in `rule.hooks`; a permission ask names the hooks in `context.hook`; a turn
+  names the gates that added prompt context (`hookContext`, by id and size); a step or run failed
+  `HOOK_BLOCKED`, `HOOK_REFUSED` or `HOOK_UNTRUSTED` is named by code, gate and failure code, never
+  its message or a reason a gate kept. A permission card names the hooks that turned an allow
+  into its ask (`attention/hook-note.tsx`).
+
+Not yet: delivery history beyond the last outcome (`hooks.deliveries.list` is not read), the
+configuration review step listing new and changed hooks at Save, and a smoke test against a demo
+daemon (the demo seed does not turn the incubating flag on or declare hooks).
+
 ## Principles
 
 1. **Hooks only tighten.** At a gate a hook's strongest answer is "no", "ask a person", or "not
@@ -1083,7 +1121,8 @@ payload.
 - **CLI:** `orrery hooks list`, `show`, `trust`, `revoke`, `test` (runs a hook against a fixture
   or a recorded event and prints its decision; nothing is applied), `logs`, `validate`.
 - **App:** Settings > Hooks, grouped by event, with a trust chip, the last outcome, Trust and
-  Revoke; `hook.ran` rows on the run timeline; a permission card a hook made stricter names it.
+  Revoke; `hook.ran` rows on the run timeline; a permission card a hook made stricter names it
+  (#1946, [The app](#the-app-1946)).
 
 ## Permissions and protocol
 
