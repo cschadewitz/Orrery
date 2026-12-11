@@ -2,7 +2,8 @@
  * The `address-feedback` run alone, end to end (#1852, #453): an owned root worktree of a pull
  * request's branch, allowed for this run only and pinned to the batch's head; the binding's
  * prepare and verify vectors as command steps; a stand-in agent that edits; and the trusted
- * candidate commit. Real git, a real bare upstream, nothing pushed. No trigger, lane or publisher.
+ * candidate commit. Real git, a real bare upstream, nothing pushed. No trigger or lane; the last
+ * part hands the run's own artifacts to publication (C6b), which holds the provisional candidate.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -23,7 +24,7 @@ import {
   type FeedbackBatch,
   type FeedbackBinding,
 } from "@orrery/core";
-import { memoryStores } from "@orrery/store";
+import { EffectOutbox, FeedbackEffectRecordSchema, InMemoryDurableInbox, memoryStores } from "@orrery/store";
 import {
   ADDRESS_FEEDBACK_WORKFLOW,
   bindAddressFeedback,
@@ -42,6 +43,16 @@ import {
   type FeedbackReport,
 } from "../src/index.js";
 import { completed } from "../src/executors/types.js";
+import {
+  checkFeedbackPublicationGates,
+  FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE,
+  feedbackEffectIds,
+  FeedbackPublication,
+  feedbackRunEvidence,
+  type FeedbackCommentPort,
+  type FeedbackPushIntent,
+} from "../src/triggers/publish/index.js";
+import type { FeedbackPullRequestFacts } from "../src/triggers/router.js";
 
 const ROOT = resolve(__dirname, "../../..");
 const digest = (c: string) => `sha256:${c.repeat(64)}`;
@@ -327,7 +338,7 @@ async function fixture(
       candidate: artifact(FEEDBACK_CANDIDATE_KIND) as unknown as FeedbackCandidate | undefined,
     };
   };
-  return { orchestrator, upstream, head, commands, cwds, admit, run };
+  return { orchestrator, upstream, head, commands, cwds, admit, run, batch, binding: () => binding };
 }
 
 describe("an address-feedback run alone, in an owned root worktree", () => {
@@ -570,5 +581,126 @@ describe("an address-feedback run alone, in an owned root worktree", () => {
     expect(prepare?.error).toMatchObject({ code: "COMMAND_DENIED" });
     expect(candidate).toBeUndefined();
     expect(git(cwd, "rev-parse", "HEAD")).toBe(f.head);
+  });
+});
+
+describe("publication of the run's own provisional candidate (C6b)", () => {
+  type Fixture = Awaited<ReturnType<typeof fixture>>;
+  type Ran = Awaited<ReturnType<Fixture["run"]>>;
+  const PUBLISHER = 5002;
+
+  /** Publication over the run's artifacts as recorded (or as `rewrite` makes them), against the real upstream. */
+  async function publish(
+    f: Fixture,
+    ran: Ran,
+    rewrite: (data: Record<string, unknown>, kind: string) => unknown = (d) => d,
+  ) {
+    const scratchRoot = await mkdtemp(join(tmpdir(), "orrery-feedback-publish-"));
+    dirs.push(scratchRoot);
+    const artifacts = Object.values(ran.state.artifacts).map((a) => ({ ...a, data: rewrite(a.data, a.kind) }));
+    const evidence = feedbackRunEvidence(f.batch, ran.runId, artifacts as (typeof ran.state.artifacts)[string][]);
+    const objectsDir = join(git(ran.cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"), "objects");
+    const pr: FeedbackPullRequestFacts = {
+      repositoryId: 7001,
+      prNumber: 42,
+      prNodeId: "PR_42",
+      state: "open",
+      draft: false,
+      headRepositoryId: 7001,
+      headBranch: "feature/login",
+      defaultBranch: "main",
+      labelIds: [],
+    };
+    const comments: string[] = [];
+    const port: FeedbackCommentPort = {
+      async create(_target, body) {
+        comments.push(body);
+        return { status: "created", commentId: comments.length };
+      },
+      async list() {
+        return {
+          status: "listed",
+          comments: comments.map((body, i) => ({ id: i + 1, body, authorId: PUBLISHER })),
+          complete: true,
+        };
+      },
+    };
+    const outbox = new EffectOutbox(new InMemoryDurableInbox(FeedbackEffectRecordSchema));
+    const publication = new FeedbackPublication({
+      outbox,
+      outboxId: "github-7001",
+      source: {
+        binding: async () => f.binding(),
+        profileDigest: async () => digest("d"),
+        evidence: async () => evidence,
+        pullRequest: async () => pr,
+        reviewers: async () => [{ id: 5001, login: "reviewer" }],
+        secretValues: async () => [],
+        publisherToken: async () => undefined,
+        publisherAccountId: async () => PUBLISHER,
+        pushTarget: async () => ({ remoteUrl: f.upstream, objectsDir }),
+      },
+      comments: port,
+      effectKey: Buffer.alloc(32, 7),
+      scratchRoot,
+    });
+    const result = await publication.publish({ batch: f.batch, runId: ran.runId, status: "completed" });
+    const push = await outbox.get("github-7001", feedbackEffectIds(f.batch.batchId).push);
+    return { evidence, result, push, comments, pr, objectsDir, scratchRoot };
+  }
+
+  it("holds B10's candidate as verify-provisional: a held push (Attention), nothing pushed, no verification claimed", async () => {
+    const f = await fixture();
+    const ran = await f.run();
+    expect(ran.state.run.status).toBe("completed");
+    expect(ran.candidate).toMatchObject({ v: 2, assurance: "provisional", candidate: expect.any(String) });
+    const { evidence, result, push, comments, pr, objectsDir, scratchRoot } = await publish(f, ran);
+    // The candidate is read, and said not to be publication authority.
+    expect(evidence).toMatchObject({ candidate: { commit: ran.candidate!.candidate }, inputsBound: false });
+    expect(result).toMatchObject({
+      complete: true,
+      push: { state: "held", outcome: { reason: "verify-provisional" } },
+      reason: "verify-provisional",
+    });
+    expect(push).toMatchObject({ state: "held", outcome: { reason: "verify-provisional" } });
+    expect(git(f.upstream, "rev-parse", PR_REF)).toBe(f.head);
+    expect(comments).toHaveLength(1);
+    expect(comments[0]).toContain("No commit was pushed (`verify-provisional`).");
+    expect(comments[0]).not.toMatch(/Verification|passed/);
+    // Provisional is the only refusal: once the inputs are bound (and the receipts carry the
+    // input-bound assurance that binding would give them), every other gate passes this real candidate.
+    expect(
+      await checkFeedbackPublicationGates(
+        {
+          intent: push!.intent as FeedbackPushIntent,
+          batch: f.batch,
+          binding: f.binding(),
+          profileDigest: digest("d"),
+          pr,
+          evidence: {
+            ...evidence!,
+            inputsBound: true,
+            verify: evidence!.verify.map((v) => ({ ...v, assurance: FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE })),
+          },
+          secrets: [],
+          objectsDir,
+        },
+        { scratchRoot },
+      ),
+    ).toEqual({ ok: true });
+  });
+
+  it("holds an unmarked candidate (v1) from unmarked receipts the same way", async () => {
+    const f = await fixture();
+    const ran = await f.run();
+    const { evidence, result, comments } = await publish(f, ran, (data, kind) => {
+      if (kind !== "feedback-candidate" && kind !== "feedback-verify") return data;
+      const { assurance: _assurance, ...rest } = data;
+      return kind === "feedback-candidate" ? { ...rest, v: 1 } : rest;
+    });
+    expect(evidence).toMatchObject({ candidate: { commit: ran.candidate!.candidate }, inputsBound: false });
+    expect(result).toMatchObject({ push: { state: "held", outcome: { reason: "verify-provisional" } } });
+    expect(git(f.upstream, "rev-parse", PR_REF)).toBe(f.head);
+    expect(comments[0]).not.toMatch(/Verification|passed/);
   });
 });

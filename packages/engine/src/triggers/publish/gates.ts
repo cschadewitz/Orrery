@@ -9,12 +9,17 @@
  *
  * 1. `verify-failed`: for each verify vector of the binding, in order, one receipt the run's own
  *    command step recorded (never the agent's words, never the report's summary): the exact argv
- *    of that vector, exit code 0, and the explicit assurance `input-bound`
- *    (`FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE`). A missing, extra, reordered or changed check is
- *    held, and so is a receipt whose assurance is missing, unknown or `provisional`, whatever an
- *    upstream reader made of it. No producer records `input-bound` yet (the verify step's receipts
- *    are `provisional`: a separate checkout and an unchanged tree do not prove which bytes the
- *    command read), so today this gate holds every candidate and nothing is published.
+ *    of that vector, exit code 0. A missing, extra, reordered or changed check is held.
+ *    `verify-provisional`: and the run's receipts and candidate are publication authority
+ *    (`inputsBound`). Nothing records that yet: B10 marks every receipt and candidate
+ *    `provisional` (its verify inputs are a writable checkout, not independently bound), so every
+ *    candidate is held here until verify inputs are bound (#453).
+ *    `verify-failed` again: every receipt also states the explicit assurance `input-bound`
+ *    (`FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE`). A receipt whose assurance is missing, unknown or
+ *    `provisional` is held, whatever an upstream reader made of it (including `inputsBound`). No
+ *    producer records `input-bound` yet (a separate checkout and an unchanged tree do not prove
+ *    which bytes the command read), so today this gate holds every candidate and nothing is
+ *    published.
  * 2. `no-candidate`, `candidate-mismatch`: the run recorded a candidate; the intent pushes exactly
  *    it over exactly the batch's head; in git the candidate is a commit with exactly one parent,
  *    that head; and every verify receipt names the candidate's own tree, so what was verified is
@@ -98,6 +103,13 @@ export interface FeedbackPublicationEvidence {
   verify: readonly FeedbackVerifyReceipt[];
   /** The commit the `candidate` node made, and the parent it made it on. Absent when none. */
   candidate?: { commit: string; parent: string };
+  /**
+   * The verify receipts and the candidate were made from independently bound inputs (read-only
+   * snapshot inputs, isolated scratch outputs), so they are publication authority. False holds the
+   * push (`verify-provisional`). `feedbackRunEvidence` always says false today: every receipt and
+   * candidate B10 records is `provisional`, and an unmarked (earlier) one is no better.
+   */
+  inputsBound: boolean;
 }
 
 export interface FeedbackGateInput {
@@ -173,6 +185,31 @@ function parseRawDiff(raw: Buffer): DiffEntry[] | undefined {
   return entries;
 }
 
+/**
+ * Gate 1 alone: why `evidence` is not verify authority for a binding whose verify vectors are
+ * `vectors`, or `undefined` when it is. One passing receipt per vector, by its exact argv, in
+ * order (`verify-failed`); the run's inputs bound (`verify-provisional`); and every receipt
+ * stating `FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE` (`verify-failed`). The gates use it for a new
+ * intent, and publication uses it again before an open push is ever sent a second time.
+ */
+export function feedbackVerifyRefusal(
+  evidence: FeedbackPublicationEvidence,
+  vectors: readonly (readonly string[])[],
+): FeedbackReasonCode | undefined {
+  const sameArgv = (a: readonly string[], b: readonly string[]) =>
+    a.length === b.length && a.every((arg, i) => arg === b[i]);
+  if (
+    evidence.verify.length !== vectors.length ||
+    evidence.verify.some((v, i) => v.exitCode !== 0 || !sameArgv(v.argv, vectors[i]!))
+  )
+    return "verify-failed";
+  // A passing receipt that is provisional is not proof of what the check read.
+  if (evidence.inputsBound !== true) return "verify-provisional";
+  // And each receipt must itself say it is input-bound, independently of the reader's `inputsBound`.
+  if (evidence.verify.some((v) => v.assurance !== FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE)) return "verify-failed";
+  return undefined;
+}
+
 export async function checkFeedbackPublicationGates(
   input: FeedbackGateInput,
   options: FeedbackGateOptions,
@@ -182,18 +219,8 @@ export async function checkFeedbackPublicationGates(
   const maxBytes = options.maxBytes ?? FEEDBACK_GATE_DEFAULTS.maxBytes;
 
   // 1. Verify: one passing, input-bound receipt per approved check, by its exact argv, in order.
-  const sameArgv = (a: readonly string[], b: readonly string[]) =>
-    a.length === b.length && a.every((arg, i) => arg === b[i]);
-  if (
-    evidence.verify.length !== binding.verify.length ||
-    evidence.verify.some(
-      (v, i) =>
-        v.exitCode !== 0 ||
-        v.assurance !== FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE ||
-        !sameArgv(v.argv, binding.verify[i]!),
-    )
-  )
-    return held("verify-failed");
+  const verifyRefusal = feedbackVerifyRefusal(evidence, binding.verify);
+  if (verifyRefusal) return held(verifyRefusal);
 
   // 2. The candidate, as recorded and as intended.
   if (!evidence.candidate) return held("no-candidate");

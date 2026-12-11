@@ -7,10 +7,17 @@
  * intent replays, and a settled effect is returned as it is, so calling it again for the same
  * batch (after a crash, or from the reconcile sweep) never publishes twice.
  *
+ * - A push already in the outbox for the batch is decided first, whatever the run's evidence says
+ *   now (none, no candidate, another one, or a run that did not complete): it is reconciled by
+ *   reading, sent again only as below, and until it settles the lane stays occupied and no
+ *   comment is posted. Once settled, the comment (if any) reports it as it happened.
  * - A run that did not complete publishes nothing and posts nothing; the lane ends it.
  * - A completed run with a candidate: the gates decide. Passing, the push is published (C2);
  *   refused, the push is held with the gate's reason and nothing is sent.
  * - Without a candidate, or with failed verification, there is no push.
+ * - A provisional candidate (`evidence.inputsBound` false: every one today, see `feedbackRunEvidence`)
+ *   is held by the gates with `verify-provisional`, and the comment makes no verification claim:
+ *   it lists no check as passed or failed.
  * - Then one summary comment, whatever happened to the push, but only once the push is settled:
  *   the comment says what was published, so it waits while the push is pending or uncertain.
  *
@@ -21,6 +28,10 @@
  * included (no candidate, a held push): nothing is posted for a binding that is gone, disabled or
  * changed. An effect already in flight is never gated again and never retried without that
  * authority: it is reconciled by reading only, and left open (`blocked`) when the authority fails.
+ * An open push is also never sent again unless the run's current evidence names exactly its
+ * candidate and passes the verify gate (`feedbackVerifyRefusal`: input-bound, so not today);
+ * otherwise it is read, an earlier push is recorded as it happened, and a push never applied is
+ * left open, `blocked` with the gate's reason (`verify-provisional`, say).
  *
  * The batch is `complete` only when every effect it needs has a settled outcome. A pending or
  * uncertain effect keeps the lane occupied (`complete: false`); no timeout frees it, and
@@ -51,6 +62,7 @@ import {
 } from "./comment-publisher.js";
 import {
   checkFeedbackPublicationGates,
+  feedbackVerifyRefusal,
   feedbackPublicationRefusal,
   type FeedbackGateOptions,
   type FeedbackPublicationEvidence,
@@ -74,6 +86,8 @@ export interface FeedbackRunEvidence extends FeedbackPublicationEvidence {
   }[];
   /** Display labels of the verify steps, in the order of `verify`. */
   verifyLabels: readonly string[];
+  /** Why there is no candidate, as the run recorded it. */
+  candidateReason?: Extract<FeedbackReasonCode, "no-candidate" | "verify-failed" | "candidate-mismatch">;
 }
 
 export interface FeedbackPublicationSource {
@@ -81,8 +95,11 @@ export interface FeedbackPublicationSource {
   binding(bindingId: string): Promise<FeedbackBinding | undefined>;
   /** The execution profile's digest, recomputed now. */
   profileDigest(binding: FeedbackBinding): Promise<string>;
-  /** What the run recorded; undefined when its report is missing (nothing is then published). */
-  evidence(runId: string): Promise<FeedbackRunEvidence | undefined>;
+  /**
+   * What the run recorded for the batch (`feedbackRunEvidence` over the run's artifacts);
+   * undefined when its report is missing (nothing is then published).
+   */
+  evidence(runId: string, batch: FeedbackBatch): Promise<FeedbackRunEvidence | undefined>;
   /** The pull request as the provider reports it now. */
   pullRequest(repositoryId: number, prNumber: number): Promise<FeedbackPullRequestFacts>;
   /** The reviewers whose events are in the batch, by id, with the login observed for that id. */
@@ -163,64 +180,65 @@ export class FeedbackPublication {
 
   async publish(end: FeedbackRunEnd): Promise<FeedbackPublicationResult> {
     const { batch, runId } = end;
-    if (end.status !== "completed") return { complete: true, reason: "run-interrupted" };
-    const evidence = await this.o.source.evidence(runId);
-    if (!evidence) return { complete: true, reason: "no-candidate" };
     const ids = feedbackEffectIds(batch.batchId);
     const base = { batchId: batch.batchId, runId, lane: batch.lane };
+    const evidence = end.status === "completed" ? await this.o.source.evidence(runId, batch) : undefined;
+
+    // A push already recorded for this batch comes first, whatever the run's evidence says now
+    // (missing, without a candidate, or another one): a settled one is returned; an open one is
+    // read, and pushed again only if the current authority still allows exactly it and the run's
+    // current evidence for exactly that candidate still passes the verify gate (input-bound).
+    // Until it settles nothing else happens: the lane stays occupied and no summary is posted.
+    const existing = await this.o.outbox.get(this.o.outboxId, ids.push);
+    let push: PublishResult | undefined =
+      existing?.intent.kind === "push"
+        ? await this.recordedPush(batch, runId, existing, existing.intent, evidence)
+        : undefined;
+    if (push && !settled(push)) return { complete: false, push };
+    const pushReason = (p: PublishResult) =>
+      p.state === "success" ? undefined : (p.outcome?.reason ?? "provider-refused");
+    const settledReason = push ? pushReason(push) : undefined;
+    const decided = push ? { push, ...(settledReason ? { reason: settledReason } : {}) } : undefined;
+
+    if (end.status !== "completed") return { complete: true, ...(decided ?? { reason: "run-interrupted" }) };
+    if (!evidence) return { complete: true, ...(decided ?? { reason: "no-candidate" }) };
 
     // The push, when there is something to push.
-    let push: PublishResult | undefined;
     let reason: FeedbackReasonCode | undefined;
     const verified = evidence.verify.every((v) => v.exitCode === 0);
-    if (!evidence.candidate) reason = verified ? "no-candidate" : "verify-failed";
+    if (push) reason = settledReason;
+    else if (!evidence.candidate) reason = verified ? (evidence.candidateReason ?? "no-candidate") : "verify-failed";
     else {
-      const existing = await this.o.outbox.get(this.o.outboxId, ids.push);
-      if (existing?.intent.kind === "push") {
-        // Decided before (or in flight): never gated again. A settled one is returned; an open one
-        // is read, and pushed again only if the current authority still allows exactly it.
-        const target = existing.outcome ? undefined : await this.pushTarget(batch, runId);
-        push = existing.outcome
-          ? { state: existing.state, outcome: existing.outcome }
-          : target
-            ? await this.pushes.reconcile(existing.intent, target)
-            : {
-                state: existing.state,
-                ...(existing.uncertain ? { outcome: existing.uncertain } : {}),
-                blocked: "binding-not-current",
-              };
-      } else {
-        const binding = await this.o.source.binding(batch.bindingId);
-        const pr = await this.o.source.pullRequest(batch.lane.repositoryId, batch.lane.prNumber);
-        const intent: FeedbackPushIntent = {
-          v: 1,
-          ...base,
-          effectId: ids.push,
-          kind: "push",
-          ref: `refs/heads/${pr.headBranch}`,
-          expectedHead: batch.headSha,
-          candidate: evidence.candidate.commit,
-          createdAt: (this.o.clock ?? systemClock).isoNow(),
-        };
-        const target = binding ? await this.pushTarget(batch, runId, binding) : undefined;
-        if (!binding || !target) push = await this.pushes.hold(intent, "binding-not-current");
-        else {
-          const gate = await checkFeedbackPublicationGates(
-            {
-              intent,
-              batch,
-              binding,
-              profileDigest: await this.o.source.profileDigest(binding),
-              pr,
-              evidence,
-              secrets: await this.o.source.secretValues(),
-              objectsDir: target.objectsDir,
-            },
-            { scratchRoot: this.o.scratchRoot, ...(this.o.git ? { git: this.o.git } : {}), ...this.o.gates },
-          );
-          // Passing, the publisher still reads the authority again at the push itself.
-          push = gate.ok ? await this.pushes.publish(intent, target) : await this.pushes.hold(intent, gate.reason);
-        }
+      const binding = await this.o.source.binding(batch.bindingId);
+      const pr = await this.o.source.pullRequest(batch.lane.repositoryId, batch.lane.prNumber);
+      const intent: FeedbackPushIntent = {
+        v: 1,
+        ...base,
+        effectId: ids.push,
+        kind: "push",
+        ref: `refs/heads/${pr.headBranch}`,
+        expectedHead: batch.headSha,
+        candidate: evidence.candidate.commit,
+        createdAt: (this.o.clock ?? systemClock).isoNow(),
+      };
+      const target = binding ? await this.pushTarget(batch, runId, binding) : undefined;
+      if (!binding || !target) push = await this.pushes.hold(intent, "binding-not-current");
+      else {
+        const gate = await checkFeedbackPublicationGates(
+          {
+            intent,
+            batch,
+            binding,
+            profileDigest: await this.o.source.profileDigest(binding),
+            pr,
+            evidence,
+            secrets: await this.o.source.secretValues(),
+            objectsDir: target.objectsDir,
+          },
+          { scratchRoot: this.o.scratchRoot, ...(this.o.git ? { git: this.o.git } : {}), ...this.o.gates },
+        );
+        // Passing, the publisher still reads the authority again at the push itself.
+        push = gate.ok ? await this.pushes.publish(intent, target) : await this.pushes.hold(intent, gate.reason);
       }
       if (!settled(push)) return { complete: false, push };
       if (push.state !== "success") reason = push.outcome?.reason ?? "provider-refused";
@@ -234,6 +252,49 @@ export class FeedbackPublication {
       comment,
       ...(reason ? { reason } : {}),
     };
+  }
+
+  /**
+   * The batch's push as the outbox holds it: settled, returned as it is; open, reconciled
+   * (`GitPublisher.reconcile`) with `resendRefusal` deciding whether a push never applied may be
+   * sent again; open with no binding to reach the remote by, returned open and `blocked`.
+   */
+  private async recordedPush(
+    batch: FeedbackBatch,
+    runId: string,
+    existing: NonNullable<Awaited<ReturnType<FeedbackEffectOutbox["get"]>>>,
+    intent: FeedbackPushIntent,
+    evidence: FeedbackRunEvidence | undefined,
+  ): Promise<PublishResult> {
+    if (existing.outcome) return { state: existing.state, outcome: existing.outcome };
+    const target = await this.pushTarget(batch, runId);
+    if (!target)
+      return {
+        state: existing.state,
+        ...(existing.uncertain ? { outcome: existing.uncertain } : {}),
+        blocked: "binding-not-current",
+      };
+    return this.pushes.reconcile(intent, target, {
+      resendRefusal: await this.resendRefusal(batch, intent, evidence),
+    });
+  }
+
+  /**
+   * Why the open push `intent` may not be sent again now, or `undefined` when it may: the run's
+   * current evidence must name exactly the intent's candidate and pass gate 1 against the binding
+   * as stored now (`feedbackVerifyRefusal`). Reading and reporting an earlier push need neither.
+   */
+  private async resendRefusal(
+    batch: FeedbackBatch,
+    intent: FeedbackPushIntent,
+    evidence: FeedbackRunEvidence | undefined,
+  ): Promise<FeedbackReasonCode | undefined> {
+    // No report, or no candidate in it: nothing proves this push, so it is only ever read.
+    if (!evidence?.candidate) return "no-candidate";
+    if (evidence.candidate.commit !== intent.candidate) return "candidate-mismatch";
+    const binding = await this.o.source.binding(batch.bindingId);
+    if (!binding) return "binding-not-current";
+    return feedbackVerifyRefusal(evidence, binding.verify);
   }
 
   /** The batches with an effect not yet settled, by id with their run: the sweep's work. */
@@ -335,10 +396,14 @@ export class FeedbackPublication {
               branch: pushIntent.intent.ref.slice("refs/heads/".length),
             }
           : { pushed: false, reason: reason ?? "no-candidate" },
-      verify: evidence.verify.map((v, i) => ({
-        label: evidence.verifyLabels[i] ?? `verify ${i + 1}`,
-        passed: v.exitCode === 0,
-      })),
+      // Provisional receipts are not proof of what a check read: say nothing about them.
+      verify:
+        evidence.inputsBound === true
+          ? evidence.verify.map((v, i) => ({
+              label: evidence.verifyLabels[i] ?? `verify ${i + 1}`,
+              passed: v.exitCode === 0,
+            }))
+          : [],
       items: evidence.items,
       batchId: batch.batchId,
       runId,
