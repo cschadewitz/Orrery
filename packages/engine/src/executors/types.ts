@@ -176,6 +176,18 @@ export interface StepContext {
   resolveSubagents?(
     defs: NonNullable<import("@orrery/core").AgentNode["subagents"]>,
   ): import("@orrery/agents").OpenSessionSubagent[];
+  /**
+   * The `step.completing` gate (#1941, incubating flag `hooks`; docs/hooks.md): asked by an agent
+   * turn's completion loop once the deliverables are collected and pass Orrery's own checks, before
+   * the step completes. Set only when a gate is registered there; unset, steps complete as before.
+   * `retry` sends `prompt` as the next follow-up (one of `completion.maxFollowUps`, never more);
+   * `failed` fails the step with its error, not retried.
+   */
+  readonly completionGate?:
+    | ((
+        input: import("../lifecycle/completion-gates.js").StepCompletingInput,
+      ) => Promise<import("../lifecycle/completion-gates.js").StepCompletingOutcome>)
+    | undefined;
 }
 
 export interface NodeExecutor<N extends NodeDef = NodeDef> {

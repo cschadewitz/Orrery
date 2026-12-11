@@ -8,7 +8,9 @@
  * in the journal would grow it with every step and rewrite nothing it needs. They are kept beside
  * it instead, one small file per journal: `<store>/memory/usage/<journalId>.json`, holding for each
  * entry only its id, its read count and when it was last read, and for each pin suggestion a person
- * declined (#1404 part 2) when, and the entry's confirmations then. Never text. A write replaces the
+ * declined (#1404 part 2) when, and the entry's confirmations then, and for each proposal a
+ * `memory.admitting` gate held (#1941, incubating flag `hooks`) when, by which gate, and whether it
+ * failed, by fixed code. Never text. A write replaces the
  * whole file (write, flush, rename, under a lock) and keeps only the entries the caller names as
  * still live, so the file holds at most one line per entry memory holds, and a forgotten entry's
  * count goes with it.
@@ -37,6 +39,22 @@ export interface MemoryPinDecline {
 
 export type MemoryPinDeclines = Readonly<Record<string, MemoryPinDecline>>;
 
+/**
+ * A proposal a `memory.admitting` gate held (#1941, incubating flag `hooks`): it waits for a person
+ * whatever the admission method says. Ids and fixed codes only, never a gate's reason.
+ */
+export interface MemoryAdmissionHold {
+  readonly at: string;
+  /** The gate that held it: a hook's id, a plugin gate's id, or `hooks` when they could not be asked. */
+  readonly gate: string;
+  /** Whether the gate failed, its failure counting as a hold. */
+  readonly failed: boolean;
+  /** The failure's fixed code, when it failed. */
+  readonly failure?: string | undefined;
+}
+
+export type MemoryAdmissionHolds = Readonly<Record<string, MemoryAdmissionHold>>;
+
 /** One entry's read counter. */
 export interface MemoryUsage {
   readonly reads: number;
@@ -63,22 +81,42 @@ export interface MemoryUsageLog {
    * keeping only the entries in `live`. A later decline replaces an earlier one.
    */
   decline(journalId: string, entryId: string, decline: MemoryPinDecline, live: ReadonlySet<string>): Promise<void>;
+  /** The proposals a `memory.admitting` gate held in `journalId`, by entry (#1941). */
+  holds(journalId: string): Promise<MemoryAdmissionHolds>;
+  /**
+   * Record that a gate held `entryId`, keeping only the entries in `live`. A later hold replaces an
+   * earlier one.
+   */
+  hold(journalId: string, entryId: string, hold: MemoryAdmissionHold, live: ReadonlySet<string>): Promise<void>;
 }
 
 // `declined` was added in part 2 of #1404 within version 1: a reader from before it drops the
 // key, so a decline written by a newer daemon is forgotten by an older one's next write, and the
-// suggestion comes back. Nothing else is lost.
+// suggestion comes back. Nothing else is lost. `held` (#1941) likewise: an older daemon's next
+// write forgets a hold, and the note still waits for a person, since nothing re-admits a proposal.
 const UsageFileSchema = z.object({
   version: z.literal(1),
   entries: z.record(z.string(), z.object({ reads: z.number().int().nonnegative(), lastRead: z.string() })),
   declined: z
     .record(z.string(), z.object({ at: z.string(), confirmations: z.number().int().nonnegative() }))
     .optional(),
+  held: z
+    .record(
+      z.string(),
+      z.object({
+        at: z.string(),
+        gate: z.string().min(1).max(64),
+        failed: z.boolean(),
+        failure: z.string().min(1).max(64).optional(),
+      }),
+    )
+    .optional(),
 });
 
 interface UsageFile {
   entries: Record<string, MemoryUsage>;
   declined: Record<string, MemoryPinDecline>;
+  held: Record<string, MemoryAdmissionHold>;
 }
 
 /** The same spelling rule as a journal id (`memory-store.ts`): never a path. */
@@ -89,13 +127,14 @@ function checkJournalId(journalId: string): string {
   return journalId;
 }
 
-const EMPTY = (): UsageFile => ({ entries: {}, declined: {} });
+const EMPTY = (): UsageFile => ({ entries: {}, declined: {}, held: {} });
 
 /** `file` kept to the entries in `live`. */
 function kept(file: UsageFile, live: ReadonlySet<string>): UsageFile {
   const next = EMPTY();
   for (const [id, usage] of Object.entries(file.entries)) if (live.has(id)) next.entries[id] = usage;
   for (const [id, decline] of Object.entries(file.declined)) if (live.has(id)) next.declined[id] = decline;
+  for (const [id, hold] of Object.entries(file.held)) if (live.has(id)) next.held[id] = hold;
   return next;
 }
 
@@ -115,12 +154,25 @@ function declined(current: UsageFile, id: string, decline: MemoryPinDecline, liv
   return next;
 }
 
+function held(current: UsageFile, id: string, hold: MemoryAdmissionHold, live: ReadonlySet<string>): UsageFile {
+  const next = kept(current, live);
+  if (live.has(id))
+    next.held[id] = {
+      at: hold.at,
+      gate: hold.gate,
+      failed: hold.failed,
+      ...(hold.failure === undefined ? {} : { failure: hold.failure }),
+    };
+  return next;
+}
+
 /** The file without `id`, or `undefined` when it holds nothing of `id`'s. */
 function without(current: UsageFile, id: string): UsageFile | undefined {
-  if (!(id in current.entries) && !(id in current.declined)) return undefined;
+  if (!(id in current.entries) && !(id in current.declined) && !(id in current.held)) return undefined;
   const { [id]: _read, ...entries } = current.entries;
   const { [id]: _declined, ...rest } = current.declined;
-  return { entries, declined: rest };
+  const { [id]: _held, ...holds } = current.held;
+  return { entries, declined: rest, held: holds };
 }
 
 export class InMemoryMemoryUsage implements MemoryUsageLog {
@@ -143,6 +195,12 @@ export class InMemoryMemoryUsage implements MemoryUsageLog {
   }
   async decline(journalId: string, entryId: string, decline: MemoryPinDecline, live: ReadonlySet<string>) {
     this.journals.set(journalId, declined(this.file(journalId), entryId, decline, live));
+  }
+  async holds(journalId: string): Promise<MemoryAdmissionHolds> {
+    return structuredClone(this.file(journalId).held);
+  }
+  async hold(journalId: string, entryId: string, hold: MemoryAdmissionHold, live: ReadonlySet<string>) {
+    this.journals.set(journalId, held(this.file(journalId), entryId, hold, live));
   }
 }
 
@@ -170,6 +228,14 @@ export class FileMemoryUsage implements MemoryUsageLog {
     await this.update(journalId, (current) => declined(current, entryId, decline, live));
   }
 
+  async holds(journalId: string): Promise<MemoryAdmissionHolds> {
+    return (await this.load(this.file(journalId))).held;
+  }
+
+  async hold(journalId: string, entryId: string, hold: MemoryAdmissionHold, live: ReadonlySet<string>) {
+    await this.update(journalId, (current) => held(current, entryId, hold, live));
+  }
+
   private file(journalId: string): string {
     return join(this.dir, `${checkJournalId(journalId)}.json`);
   }
@@ -193,7 +259,7 @@ export class FileMemoryUsage implements MemoryUsageLog {
         reason: "usage-unreadable",
         file,
       });
-    return { entries: parsed.data.entries, declined: parsed.data.declined ?? {} };
+    return { entries: parsed.data.entries, declined: parsed.data.declined ?? {}, held: parsed.data.held ?? {} };
   }
 
   private async update(journalId: string, change: (current: UsageFile) => UsageFile | undefined): Promise<void> {
@@ -210,6 +276,7 @@ export class FileMemoryUsage implements MemoryUsageLog {
           version: 1,
           entries: next.entries,
           ...(Object.keys(next.declined).length ? { declined: next.declined } : {}),
+          ...(Object.keys(next.held).length ? { held: next.held } : {}),
         };
         await handle.writeFile(JSON.stringify(body), "utf8");
         await handle.sync();

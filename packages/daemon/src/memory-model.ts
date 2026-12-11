@@ -161,10 +161,13 @@ export function memoryModel(options: MemoryModelOptions): MemoryModel {
       });
       const settings = options.promotion?.();
       const offered = settings ? await service.pinSuggestions(who, settings) : undefined;
+      const { held, ...read } = digest;
       return {
-        ...digest,
+        ...read,
         admitted: [...digest.admitted],
         waiting: [...digest.waiting],
+        // Hooks (#1941): the proposals a gate held, by gate id and fixed codes only; absent when none.
+        ...(held ? { held: held.map((hold) => ({ ...hold })) } : {}),
         ...(offered
           ? {
               suggestions: offered.suggestions.map(({ entry, reason, counts }) => ({

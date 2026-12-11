@@ -423,6 +423,9 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         },
       };
     let prompt = basePrompt;
+    // Whether `prompt` is a `step.completing` gate's retry (#1941): its text is the gate's, so it is
+    // never previewed in the turn's record.
+    let hookRetry = false;
     for (let followUp = 0; followUp <= spec.completion.maxFollowUps; followUp++) {
       if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
       // Claude Code's file checkpoint for this turn (#1139): its message's id, recorded before
@@ -440,6 +443,9 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           // template transformed, stays out of every public projection.
           promptPreview: revisionHandoff || brief ? "[REDACTED]" : prompt.slice(0, 400),
           followUp,
+          // A gate's retry prompt (#1941) is withheld whole, like a brief: hook text never reaches
+          // the journal or a public projection. Only its hash is recorded.
+          ...(hookRetry ? { promptPreview: "[REDACTED]" } : {}),
           ...(forkable ? { forkPoint: session.forkPoint ?? null } : {}),
           ...(fileCheckpoint ? { fileCheckpoint } : {}),
           // What this turn was actually sent: a receipt only when these bytes hold the brief
@@ -556,8 +562,39 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         };
 
       const { artifacts, problems } = await collect(ctx, deliverables, inputs, session);
+      // The `step.completing` gate (#1941): asked once Orrery's own checks pass, before the step
+      // completes. A retry is the next follow-up within `maxFollowUps` (the gate fails the step when
+      // none is left); a fail fails the step, not retried. `undefined`: go round again.
+      const completing = async (done: Artifact[]): Promise<AgentTurnOutcome | undefined> => {
+        if (!ctx.completionGate) return { kind: "completed", artifacts: done, stopReason };
+        const gated = await ctx.completionGate({
+          followUp,
+          maxFollowUps: spec.completion.maxFollowUps,
+          artifacts: done,
+        });
+        if (gated.kind === "continue") return { kind: "completed", artifacts: done, stopReason };
+        if (gated.kind === "failed") return { kind: "failed", error: gated.error, retryable: false };
+        // Never past the step's own bound, whatever the gate said: no follow-up left fails the step.
+        if (followUp >= spec.completion.maxFollowUps)
+          return {
+            kind: "failed",
+            error: {
+              code: "HOOK_BLOCKED",
+              message: `step.completing asked for another try, but the step has no follow-ups left (completion.maxFollowUps: ${spec.completion.maxFollowUps})`,
+              details: { gates: [...gated.gates], followUp, maxFollowUps: spec.completion.maxFollowUps },
+            },
+            retryable: false,
+          };
+        prompt = deliverables.length ? `${gated.prompt}\n\n${renderDeliverablesBlock(deliverables)}` : gated.prompt;
+        hookRetry = true;
+        return undefined;
+      };
       if (problems.length === 0) {
-        if (!spec.output) return { kind: "completed", artifacts, stopReason };
+        if (!spec.output) {
+          const settled = await completing(artifacts);
+          if (settled) return settled;
+          continue;
+        }
         // The typed result (#1172). The driver asked for the shape; this checks what came back,
         // and an answer of another shape fails the step rather than being asked for again.
         const checked = checkStepOutput(spec.output.schema, finalAnswer);
@@ -605,7 +642,9 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
             error: { code: "ARTIFACT_INVALID", message: error.message, details: { nodeId: ctx.nodeId, stopReason } },
           };
         }
-        return { kind: "completed", artifacts: [...artifacts, recorded], stopReason };
+        const settled = await completing([...artifacts, recorded]);
+        if (settled) return settled;
+        continue;
       }
       if (followUp === spec.completion.maxFollowUps) {
         return {
@@ -617,6 +656,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           },
         };
       }
+      hookRetry = false;
       prompt = `Your previous turn ended (${stopReason}) but the following deliverables are missing or invalid:\n\n${problems.map((p) => `- ${p}`).join("\n")}\n\nPlease fix them now. Do not start unrelated work.\n\n${renderDeliverablesBlock(deliverables)}`;
     }
     throw new OrreryError("INTERNAL", "unreachable");
