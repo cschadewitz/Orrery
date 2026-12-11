@@ -169,19 +169,30 @@ yet. Types and backends are in `packages/store/src/durable-inbox.ts`;
   one lock and one gap-free `seq` order all of them. A stored log always replays (a read of one
   that does not is `INBOX_INVALID`, never skipped). A refused write can leave an empty log file,
   which reads as an empty inbox and is not listed.
-- **How a write is decided,** under the lock, against the whole log:
-  1. *Authorize:* the fence check (below), then the caller's `guard`, awaited. A write refused
-     here changes no byte of the log, whatever path it was on: a new record, a replay, or a tail
-     left by another writer.
-  2. *Settle* a complete record another writer left without its newline (it wrote the bytes and
-     lost its acknowledgement). It is folded like a committed record, so authorizing and deciding
-     already see it; an authorized writer finishes its newline and syncs it, even when step 3
-     then refuses its own write. Every writer adopts such a record the same way, so none is
-     wedged behind it (a positional key, `seq:<n>`, moves on to the next position). A record
-     there that could not follow the log is `INBOX_INVALID` and nothing changes. A torn
-     (incomplete) tail is not a record: the next append cuts it off.
-  3. *Decide:* the record the write replays, the record to append, or a refusal that appends
-     nothing of its own.
+- **Committed** means newline-terminated, for readers and writers alike.
+- **How a write is decided,** under the lock, against the committed log:
+  1. *Authorize:* the fence check (below), then the caller's `guard`, awaited.
+  2. *Decide:* the record the write replays, the record to append, or a refusal.
+  3. *Append* only when the log ends at a committed record. A complete record another writer
+     left without its newline (it wrote the bytes and lost its acknowledgement) is not committed,
+     and no write publishes it: a write that would append is `REVISION_STALE`
+     (`reason: "tail-unsettled"`, `seq` the record's position). A replay of a committed record
+     is still answered. A torn (incomplete) tail is not a record: the next append cuts it off.
+
+  A refused write changes no byte of the log and nothing a reader sees, whatever path it was on.
+- **Settling a tail (`settleTail`):** the only operation that makes such a record committed. It
+  is authorized under the lock before any byte changes: a presented fence must be the current
+  committed one, and the `guard` is awaited. On a fenced inbox a caller presenting no fence must
+  present a `guard`, and only its success authorizes the settle (a takeover, as for
+  `acquireFence`), so a caller taking the inbox over is not wedged; the record was authorized
+  against this same committed log by the writer that wrote it, and settling adds nothing of the
+  settler's. Neither a fence nor a guard on a fenced inbox is `REVISION_STALE`
+  (`reason: "fence-required"`), changing nothing; an unfenced inbox needs neither. A record there that could not follow the log is
+  `INBOX_INVALID`. Its outcome is `{ settled }`: the record it made committed (newline written and
+  synced), or `undefined` when there was none and nothing changed. A refused settle changes
+  nothing. A writer refused with `tail-unsettled` settles and retries: a replay of its own lost
+  write then returns the stored item, and a positional key (`seq:<n>`) moves on to the next
+  position, so no writer is wedged behind another's tail.
 - **Append-unique:** the same key with the same content digest and the same `stream` returns the
   stored item with `fresh: false`, synced again, and appends nothing. The digest is by default
   SHA-256 of the canonical JSON of the body as given; the caller may supply its own. The same key
@@ -208,8 +219,8 @@ yet. Types and backends are in `packages/store/src/durable-inbox.ts`;
   `moved`; not applied to a replay).
 - **Durability:** a write resolves after the file is synced, and its directories too except on
   Windows, where only the file is (as `JsonlLogDir` does everywhere). A complete record whose
-  acknowledgement was lost is returned on replay, not written twice. Reads take no lock and
-  never write: they see newline-terminated records only.
+  acknowledgement was lost is returned on replay once settled, not written twice. Reads take no
+  lock and never write: they see newline-terminated records only.
 - **Storage:** `<dir>/<inboxId>.jsonl`, the directory chosen by the seam, on the file and the
   SQLite backend alike: no table, migration or format epoch. The memory backend keeps the same
   lines in the process and makes no durability promise.
@@ -220,6 +231,39 @@ yet. Types and backends are in `packages/store/src/durable-inbox.ts`;
   new inbox (per run, per day) well before the log bound.
 - **Retention:** nothing is removed. A seam that needs compaction or purge adds it with its own
   contract.
+
+## Built on the inbox: effect outbox (`EffectOutbox`, incubating flag `feedback-triggers`)
+
+The outbox of external writes for feedback-triggered workflows (#1852), shaped so the tracker
+outbox (#350) can reuse it instead of a second ledger. It is a wrapper over a `DurableInbox`, in
+`packages/store/src/effect-outbox.ts`; `packages/store/test/conformance/effect-outbox-conformance.test.ts`
+runs on memory, file and SQLite. Nothing is wired to it yet, and it is not yet in
+`STORE_CONTRACT_VERSIONS`: it gets an entry when the publisher starts writing to it.
+
+- **Identity:** `(outboxId, effectId)`. A feedback outbox id is `github-<repositoryId>`, the
+  repository's provider id, never its name.
+- **Intent before effect:** `recordIntent` resolves only once the intent is synced. The caller makes
+  the external write after that, never before. An intent is immutable: the same intent again
+  (whatever its `createdAt`) returns the stored one with `fresh: false`; another intent under the
+  id is `RETRY_CONFLICT`.
+- **One settled outcome:** `success`, `failed` or `held`, at most once per effect, and only for a
+  stored intent of the same kind (`INBOX_INVALID`: `effect-unknown`, `effect-kind`). The same
+  outcome again (whatever its `at`) replays; another is `RETRY_CONFLICT`.
+- **Uncertain:** the first `uncertain` record is kept; later ones replay it. It does not settle the
+  effect, and it is refused once the effect is settled (`REVISION_STALE`, `effect-settled`). An
+  intent with no outcome reads as `pending`: after a crash nobody knows whether the write
+  happened, so the caller reconciles a pending effect exactly as an uncertain one, by reading the
+  provider, before any retry. A caller's `expectedSeq` is honoured on an uncertain record as on
+  any write, never replaced by a later revision; a replay of the stored marker checks the
+  caller's fence, and its `expectedSeq` unless the marker was written at that revision.
+- **Fencing, durability, storage, bounds:** the inbox's. Writes take its fence and guard;
+  `<dir>/<outboxId>.jsonl` under `effects/` on every durable backend. Reads never write.
+- **Another writer's unsettled tail:** a write the inbox refuses with `tail-unsettled` settles
+  that record through `settleTail`, under the same fence and guard (a refused settle changes
+  nothing), and is decided once more against the log that now includes it: the same record
+  replays, another conflicts, and a caller's `expectedSeq` that the settled record moved past is
+  `moved`.
+- **Retention:** nothing is removed.
 
 ## Capability matrix
 

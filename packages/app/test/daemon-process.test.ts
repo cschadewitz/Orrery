@@ -437,7 +437,7 @@ describe("daemonStartReason (#1840)", () => {
       }),
     );
     expect(reason).toBe(
-      'A workflow is invalid: fs1034: workflow(fs1034).nodes.write.agent: agent selector {"role":"builder"} cannot be resolved. Fix or remove that workflow file in the app workspace\'s workflows folder; `orrery validate` lists every problem.',
+      'A workflow is invalid: fs1034: workflow(fs1034).nodes.write.agent: agent selector {"role":"builder"} cannot be resolved. Fix or remove that workflow file in the app workspace\'s workflows folder; `orrery validate`, run from the app workspace, lists every problem.',
     );
     expect(reason).not.toContain("/home/person");
   });

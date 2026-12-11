@@ -65,6 +65,11 @@ export const PERMISSIONS = [
   "memory.read",
   /** Project memory writes (#1395): add, supersede, pin, unpin, forget; never in the bounded client preset. */
   "memory.write",
+  /**
+   * The coordinator (#1880, incubating flag `coordinator`): open, read, talk in and close one's own
+   * threads, cancel a turn, stop the coordinator; never in the bounded client preset.
+   */
+  "coordinator.use",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const PermissionSchema = z.enum(PERMISSIONS);
@@ -77,9 +82,26 @@ export const PermissionSchema = z.enum(PERMISSIONS);
  */
 export const MEMORY_PERMISSIONS: readonly Permission[] = ["memory.read", "memory.write"];
 
-/** The owner preset's permissions as issued now: the memory grants only with `project-memory` on. */
+/**
+ * The coordinator's grant (#1880), held back from the owner preset like the memory grants: only
+ * while the `coordinator` flag is on, because a release from before it refuses a credentials file
+ * naming it. Promoting the flag needs that downgrade answered first.
+ */
+export const COORDINATOR_PERMISSIONS: readonly Permission[] = ["coordinator.use"];
+
+/** Grants the owner preset holds only while their flag is on. */
+const FLAGGED_PERMISSIONS: readonly Permission[] = [...MEMORY_PERMISSIONS, ...COORDINATOR_PERMISSIONS];
+
+/**
+ * The owner preset's permissions as issued now: the memory grants only with `project-memory` on,
+ * the coordinator's only with `coordinator` on.
+ */
 export function ownerPresetPermissions(): Permission[] {
-  return [...PRESETS.owner.permissions, ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : [])];
+  return [
+    ...PRESETS.owner.permissions,
+    ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : []),
+    ...(featureEnabled("coordinator") ? COORDINATOR_PERMISSIONS : []),
+  ];
 }
 
 /**
@@ -102,6 +124,7 @@ export const WORKSPACE_PERMISSIONS: readonly Permission[] = [
   "secrets.read",
   "memory.read",
   "memory.write",
+  "coordinator.use",
 ];
 
 /**
@@ -169,6 +192,44 @@ export const SecretGrantSchema = z.union([
   ),
 ]);
 export type SecretGrant = z.infer<typeof SecretGrantSchema>;
+
+/**
+ * The feedback-trigger tokens (#1852, incubating) a principal may have Orrery read for it: each
+ * entry one secret, pinned to one destination for one purpose (`feedback-source` to read the
+ * provider, `feedback-publisher` to publish), on one host with its endpoint binding, read from one
+ * source (`secretSourceBinding`). There is no wildcard, and `secrets: "*"` does not cover these
+ * uses. Kept apart from `secrets` so a release from before it drops the field and reads the record
+ * as granting none, instead of refusing the whole credentials file over a purpose it does not know.
+ */
+export const FeedbackSecretGrantSchema = z.array(
+  z
+    .object({
+      secret: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/),
+      provider: z.literal("env"),
+      host: z.string().min(1),
+      binding: z.string().regex(/^h1:[0-9a-f]{32}$/),
+      purpose: z.enum(["feedback-source", "feedback-publisher"]),
+      destination: z.string().min(1),
+      source: z.string().regex(/^s1:[0-9a-f]{32}$/),
+    })
+    .strict(),
+);
+export type FeedbackSecretGrant = z.infer<typeof FeedbackSecretGrantSchema>;
+export type FeedbackSecretGrantEntry = FeedbackSecretGrant[number];
+
+/** Whether `grant` names exactly this use: every field equal. */
+export function feedbackGrantCovers(grant: FeedbackSecretGrant | undefined, use: FeedbackSecretGrantEntry): boolean {
+  return (grant ?? []).some(
+    (g) =>
+      g.secret === use.secret &&
+      g.provider === use.provider &&
+      g.host === use.host &&
+      g.binding === use.binding &&
+      g.purpose === use.purpose &&
+      g.destination === use.destination &&
+      g.source === use.source,
+  );
+}
 
 /**
  * Whether `grant` covers one use: that secret, read by that provider, on that host, for that
@@ -387,6 +448,8 @@ export interface Principal {
   readonly capabilities?: CapabilityGrant | undefined;
   /** What this principal's runs may disclose to a plain-rule review judge; none when absent (#701). */
   readonly disclosures?: DisclosureGrant | undefined;
+  /** The feedback-trigger tokens Orrery may read for this principal; none when absent (#1852). */
+  readonly feedbackSecrets?: FeedbackSecretGrant | undefined;
   /** When the credential behind this principal expires, if it does (ISO). */
   readonly expiresAt?: string | undefined;
 }
@@ -431,7 +494,7 @@ export const PRESETS = {
    * daemon machine's load is what it needs before launching more. Local bootstrap credential.
    */
   owner: {
-    permissions: PERMISSIONS.filter((p) => !MEMORY_PERMISSIONS.includes(p)),
+    permissions: PERMISSIONS.filter((p) => !FLAGGED_PERMISSIONS.includes(p)),
     scope: UNRESTRICTED,
     secrets: "*",
     capabilities: EVERY_CAPABILITY,

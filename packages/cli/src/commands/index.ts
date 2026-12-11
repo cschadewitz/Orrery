@@ -26,7 +26,7 @@ import { admissionRetryOptions } from "./admission-retry.js";
 
 import { admissionsCommand } from "./admissions.js";
 import { revisionsCommand } from "./revisions.js";
-import { FileContinuationLocatorStore, workspaceIdentity } from "@orrery/store";
+import { FileContinuationLocatorStore, JsonlCoordinatorJournal, workspaceIdentity } from "@orrery/store";
 import { daemonMemoryHome } from "../memory-home.js";
 import {
   localSubmissionAuthority,
@@ -93,6 +93,7 @@ import {
   OrreryError,
   repoIdentity,
   MEMORY_BRIEF_BUDGET_TOKENS,
+  featureEnabled,
   type OrreryConfig,
   type RunState,
   consoleLogger,
@@ -138,6 +139,7 @@ import { storeCommand } from "./store.js";
 import { judgeCommand } from "./judge.js";
 import { planCommand } from "./plan.js";
 import { MEMORY_HELP, MEMORY_USAGE, memoryCommand } from "./memory.js";
+import { COORDINATOR_HELP, COORDINATOR_USAGE, coordinatorCommand } from "./coordinator.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
 
 import { readOrreryVersion } from "../version.js";
@@ -633,6 +635,13 @@ export const commands: Record<string, Command> = {
     help: MEMORY_HELP,
     usage: MEMORY_USAGE,
     run: (ctx) => memoryCommand(ctx, daemonAddress(ctx)),
+  },
+
+  coordinator: {
+    help: COORDINATOR_HELP,
+    usage: COORDINATOR_USAGE,
+    run: (ctx) =>
+      coordinatorCommand(ctx, typeof ctx.flags.endpoint === "string" ? ctx.flags.endpoint : daemonAddress(ctx)),
   },
 
   plan: {
@@ -1394,6 +1403,25 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           },
         }
       : {}),
+    // The coordinator (#1880, #1881), only with the `coordinator` flag on: the thread journal under
+    // the store, and the host session opened through the engine's session factory in a slot reserved
+    // for it. `coordinator:` is restart-required, so the active generation's section holds.
+    ...(featureEnabled("coordinator")
+      ? {
+          coordinatorSource: {
+            service: {
+              journal: new JsonlCoordinatorJournal(storeDir),
+              config: () => app.generations.effectiveConfig().coordinator,
+              host: {
+                sessionFactory: app.orchestrator.sessionFactory,
+                agents: () => app.generations.current.agents,
+                slots: app.orchestrator.sessionSlots,
+                scratchRoot: join(storeDir, "private-execution", "coordinator-scratch"),
+              },
+            },
+          },
+        }
+      : {}),
     admissionExecutionSource: async (runId) => {
       const status = await readAdmissionExecutionStatus(app.orchestrator.stores, runId);
       switch (status.state) {
@@ -1428,6 +1456,10 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         items: app.orchestrator.stores.workItems,
       },
       definitionFor: (id, version, stored) => app.orchestrator.definitionFor(id, version, stored),
+      // The workspace reads a coordinator needs (#1882); the daemon pages them only with the
+      // incubating `coordinator` flag on.
+      agents,
+      ...(reads.plans ? { plans: reads.plans } : {}),
       configStatus: () => config.operatorStatus(),
       artifactRun: async (id) => (await app.orchestrator.stores.artifacts.get(id))?.producedBy.runId,
       artifact: (_runId, artifactId, maxBytes) => reads.artifactsGet({ artifactId, maxBytes }),
