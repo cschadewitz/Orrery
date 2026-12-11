@@ -795,6 +795,21 @@ handle("orrery:permissions.saveJudgedRule", (params: Parameters<DaemonClient["pe
 );
 // Protocol 2.12 (#701): where the judge's setup stands, read-only.
 handle("orrery:judge.status", () => client().judgeStatus());
+// Protocol 2.120 (#472, flag `mobile-companion`): pair, list, rename and revoke phones. The
+// daemon checks `devices.manage` on each call; a pairing payload passes through and is not kept.
+handle("orrery:devices.list", () => client().devicesList());
+handle("orrery:devices.pairBegin", (params: Parameters<DaemonClient["devicesPairBegin"]>[0]) =>
+  client().devicesPairBegin(params),
+);
+handle("orrery:devices.pairConfirm", (params: Parameters<DaemonClient["devicesPairConfirm"]>[0]) =>
+  client().devicesPairConfirm(params),
+);
+handle("orrery:devices.rename", (params: Parameters<DaemonClient["devicesRename"]>[0]) =>
+  client().devicesRename(params),
+);
+handle("orrery:devices.revoke", (params: Parameters<DaemonClient["devicesRevoke"]>[0]) =>
+  client().devicesRevoke(params),
+);
 // Protocol 2.13 (#1206): delegation remotes, and enrollment by the daemon that owns the workspace.
 handle("orrery:remotes.list", () => client().remotesList());
 // The binding as the daemon reviews it: with the tailnet node where it answers that (#1229).

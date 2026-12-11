@@ -112,6 +112,8 @@
   --risk-moderate: #f6efd8;
   --risk-high: #f8e4d4;
   --risk-severe: #f8dad6;
+  --scan-ground: #ffffff;
+  --scan-module: #1e1b16;
   --shadow-none: none;
   --shadow-popover: 0 1px 2px #1e1b1614, 0 6px 16px #1e1b161f;
   --shadow-modal: 0 2px 4px #1e1b1614, 0 16px 48px #1e1b1633;
@@ -290,6 +292,7 @@
   --node-h: 96px;
   --layer-gap: 64px;
   --rank-gap: 32px;
+  --scan-code: 240px;
   --minimap-w: 160px;
   --minimap-h: 112px;
   --risk-cell-width: 92px;
