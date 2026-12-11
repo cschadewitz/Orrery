@@ -21,7 +21,7 @@ import { coordinatorUrl } from "../src/route-table.js";
 import { actionAlertItems, argRows, mirroredInput } from "../src/coordinator/actions-model.js";
 import { HELLO, INPUTS } from "./fixtures.js";
 import { harness, installBridge, renderChrome, stubMatchMedia } from "./harness.js";
-import type { FakeBridge } from "./fake-bridge.js";
+import { authoritativeDaemonTarget, type FakeBridge } from "./fake-bridge.js";
 
 const AT = "2026-12-10T09:00:00.000Z";
 const LATER = "2026-12-10T09:00:05.000Z";
@@ -394,5 +394,53 @@ describe("the coordinator in Attention", () => {
       release();
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
+  });
+});
+
+describe("a decision bound to the connection its card was read on", () => {
+  it.each(["Approve", "Deny"])(
+    "refuses %s before any daemon is reached when the target moves while the decision is on its way",
+    async (button) => {
+      // The card is read on the first target (epoch 0 here, no identity, grant 0).
+      mount([ACT_1]);
+      const s = await section();
+      const card = await within(s).findByRole("alert");
+      const coordinator = window.orrery.coordinator!;
+      const dispatch = coordinator.actionsDecide.bind(coordinator);
+      // Between the click and the main process's dispatch, the app moves to another daemon that
+      // holds an action with the same id and digest (`authoritativeDaemonTarget`, epoch 2).
+      const sent = vi.spyOn(coordinator, "actionsDecide").mockImplementation((params) => {
+        const other = authoritativeDaemonTarget();
+        fake.bridge.daemonConnection = { ...other, read: () => ({ ...other.read(), epoch: 2 }) };
+        return dispatch(params);
+      });
+      fireEvent.click(within(card).getByRole("button", { name: button }));
+      await waitFor(() => expect(sent).toHaveBeenCalledTimes(1));
+      // The decision carried the binding its list was read under, and was refused by it.
+      expect(sent.mock.calls[0]![0].binding).toEqual({ epoch: 0, grant: 0 });
+      expect(await sent.mock.results[0]!.value).toMatchObject({
+        ok: false,
+        error: { code: "COORDINATOR_INVALID", details: { reason: "binding-changed" } },
+      });
+      // Neither daemon was sent the decision.
+      expect(decides()).toHaveLength(0);
+    },
+  );
+
+  it("says why, and reads the list again, when a binding refusal lands in the same scope", async () => {
+    mount([ACT_1]);
+    const s = await section();
+    const card = await within(s).findByRole("alert");
+    const reads = () => fake.calls.filter((c) => c.method === "coordinator.actions.list").length;
+    const before = reads();
+    // The main process refuses as it does for a moved binding; the renderer's scope is unchanged.
+    fake.fail("coordinator.actions.decide", {
+      code: "COORDINATOR_INVALID",
+      message: "moved",
+      details: { reason: "binding-changed" },
+    });
+    fireEvent.click(within(card).getByRole("button", { name: "Deny" }));
+    expect(await within(s).findByText(/read from another daemon or under another grant/)).toBeTruthy();
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
   });
 });

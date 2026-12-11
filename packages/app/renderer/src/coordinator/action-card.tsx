@@ -21,14 +21,14 @@
  *   false, so one action is never said twice at once.
  */
 import { useCallback, useId, useLayoutEffect, useRef, useState, type JSX } from "react";
-import type { CoordinatorActionDetailView } from "@orrery/protocol";
 import { Button, Card, ObjectId, Text, Time, textClass } from "../ui/index.js";
 import { MachineText } from "../ui/object-id.js";
-import { ARG_ROWS_MAX, actionQuestion, argRows, mirroredInput } from "./actions-model.js";
+import { ARG_ROWS_MAX, actionQuestion, argRows, mirroredInput, type BoundCoordinatorAction } from "./actions-model.js";
 import type { CardFocus } from "./use-card-focus.js";
 
 export interface ActionCardProps {
-  action: CoordinatorActionDetailView;
+  /** The detail the card draws, with the connection it was read on: a decision sends both. */
+  action: BoundCoordinatorAction;
   /** Announce assertively on arrival. */
   announce: boolean;
   /** What the agent said in the turn that proposed it, when known. Drawn beside, labelled. */
@@ -41,7 +41,7 @@ export interface ActionCardProps {
   pending: boolean;
   /** What the last decision on it came to, when it failed and the card is still here. */
   outcome?: string | undefined;
-  onDecide: (action: CoordinatorActionDetailView, decision: "approve" | "deny", note?: string) => void;
+  onDecide: (action: BoundCoordinatorAction, decision: "approve" | "deny", note?: string) => void;
   /** Open the input this action answers (Attention links to that card rather than repeating it). */
   onOpenInput?: ((inputId: string) => void) | undefined;
   /** Open the thread the action was proposed in. */

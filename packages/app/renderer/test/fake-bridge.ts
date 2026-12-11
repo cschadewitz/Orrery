@@ -117,6 +117,13 @@ import type {
   WorkspaceSnapshot,
 } from "../../src/bridge.js";
 import { DEFAULT_PREFERENCES, mergePreferences, type Preferences } from "../../src/preferences/schema.js";
+import {
+  BindingRefusal,
+  decideBound,
+  listBound,
+  type ActionsClient,
+  type BindingSource,
+} from "../../src/main/coordinator-actions-binding.js";
 import { AS_OF, CLAIMS, EVENTS, HELLO, INPUTS, RUNS, RUN_DETAILS } from "./fixtures.js";
 import { AGENTS, AGENTS_LIST } from "./fixtures-agents.js";
 import { WORKFLOWS, WORKFLOW_VIEWS } from "./fixtures-workflows.js";
@@ -366,6 +373,15 @@ export interface FakeBridge {
   link: (url: string) => void;
   /** What `workspace.read()` would answer right now. */
   readonly workspace: WorkspaceSnapshot;
+}
+
+/** A daemon's refusal, thrown through the binding module the way `DaemonClientError` is. */
+class DaemonRefusal extends Error {
+  readonly error: ProtocolError;
+  constructor(error: ProtocolError) {
+    super(error.message);
+    this.error = error;
+  }
 }
 
 const ok = <T>(result: T): BridgeResult<T> => ({ ok: true, result });
@@ -927,6 +943,38 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     return (handlers[method] as (p: unknown) => Answer<unknown>)(params);
   }
 
+  /**
+   * The connection of the moment, as the main process reads it for the action gate (#1886): the
+   * target's epoch and identity, and the grant. The fixtures' snapshots mostly predate grants; an
+   * absent `authority` stands for grant 0 here, as the scope's own "refused" stands for it there.
+   */
+  const actionsBinding: BindingSource = {
+    epoch: () => bridge.daemonConnection?.read().epoch ?? 0,
+    grant: () => connection.authority ?? 0,
+    identity: () => bridge.daemonConnection?.read().identity ?? undefined,
+  };
+  /** The daemon behind the binding: the handlers, a refusal thrown the way `DaemonClient` throws one. */
+  const daemonActions = (): ActionsClient => {
+    const through = async <T>(answer: Promise<unknown>): Promise<T> => {
+      const result = (await answer) as BridgeResult<T>;
+      if (!result.ok) throw new DaemonRefusal(result.error);
+      return result.result;
+    };
+    return {
+      coordinatorActionsList: (params) => through(call("coordinator.actions.list", params)),
+      coordinatorActionsDecide: (params) => through(call("coordinator.actions.decide", params)),
+    };
+  };
+  /** `handle`'s answer: a refusal, the daemon's or the binding's, is an answer, never a rejection. */
+  const bound = async <T>(run: () => Promise<T>): Promise<BridgeResult<T>> => {
+    try {
+      return ok(await run());
+    } catch (e) {
+      if (e instanceof DaemonRefusal || e instanceof BindingRefusal) return { ok: false, error: e.error };
+      throw e;
+    }
+  };
+
   const bridge: FakeOrreryBridge = {
     platform: options.platform ?? "darwin",
     updates: {
@@ -1028,14 +1076,10 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         call("coordinator.cancelTurn", params) as Promise<
           BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>
         >,
-      actionsList: (params = {}) =>
-        call("coordinator.actions.list", params) as Promise<
-          BridgeResult<import("@orrery/protocol").CoordinatorActionsListResult>
-        >,
-      actionsDecide: (params) =>
-        call("coordinator.actions.decide", params) as Promise<
-          BridgeResult<import("@orrery/protocol").CoordinatorActionsDecideResult>
-        >,
+      // The main process's half (#1886): the real binding module, so a list carries the binding it
+      // was read under and a decision on a moved target or grant never reaches a handler.
+      actionsList: (params = {}) => bound(() => listBound(actionsBinding, daemonActions, params)),
+      actionsDecide: (params) => bound(() => decideBound(actionsBinding, daemonActions, params)),
     },
     claims: {
       list: (params = {}) => call("claims.list", params) as Promise<BridgeResult<ClaimsListResult>>,

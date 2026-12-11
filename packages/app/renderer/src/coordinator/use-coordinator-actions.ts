@@ -8,6 +8,13 @@
  * read that returns an action's exact `args`; the thread page omits them. A card is drawn from
  * these, and a decision names the `argsDigest` of the very detail the card drew.
  *
+ * **Bound to the connection it was read on.** The list's answer carries the binding the main
+ * process read it under (target epoch, grant, daemon identity). Every action keeps it, and Approve
+ * and Deny send it back; the main process refuses a decision whose binding is not the connection
+ * of the moment before it selects a client (`main/coordinator-actions-binding.ts`), so a digest
+ * and an action id that also exist on another daemon never decide that one. Such a refusal
+ * (`binding-changed`) reads the list again.
+ *
  * **The panel's fences, kept for action data** (`use-coordinator.ts`):
  *
  * - *Per connection.* What is held belongs to one daemon (target epoch), one grant and one
@@ -27,7 +34,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { COORDINATOR_ACTIONS_LIST_MAX, type CoordinatorActionDetailView, type ProtocolError } from "@orrery/protocol";
 import { useAuthority, useConnection, useSubscriptionGeneration, useWritability } from "../chrome/use-connection.js";
 import { useNotifications } from "../notifications-context.js";
-import { coordinatorActionsSupport } from "./actions-model.js";
+import { coordinatorActionsSupport, type BoundCoordinatorAction } from "./actions-model.js";
 import { accessLost, liveScope, scopeOf, useTarget } from "./use-coordinator.js";
 
 export type CoordinatorActionsState =
@@ -36,8 +43,11 @@ export type CoordinatorActionsState =
   | { phase: "error"; message: string }
   | {
       phase: "ready";
-      /** Pending actions, most recently proposed first, as the daemon orders them. */
-      actions: readonly CoordinatorActionDetailView[];
+      /**
+       * Pending actions, most recently proposed first, as the daemon orders them, each with the
+       * connection binding the list was read under.
+       */
+      actions: readonly BoundCoordinatorAction[];
       /** How many are pending, past the page too. */
       total: number;
     };
@@ -51,7 +61,7 @@ export interface ActionReport {
 export interface CoordinatorActions {
   state: CoordinatorActionsState;
   /** Pending actions, or none while nothing is read: what the badge and the alerts count. */
-  pending: readonly CoordinatorActionDetailView[];
+  pending: readonly BoundCoordinatorAction[];
   /** Why no decision can be made here; undefined when one can. */
   cannotDecide: string | undefined;
   /** Actions with a decision in flight: their controls wait. */
@@ -63,14 +73,17 @@ export interface CoordinatorActions {
    * panel draws where the card was.
    */
   decided: ReadonlyMap<string, CoordinatorActionDetailView>;
-  /** Decide exactly the action the card drew: an approval names its `argsDigest`. */
-  decide: (action: CoordinatorActionDetailView, decision: "approve" | "deny", note?: string) => void;
+  /**
+   * Decide exactly the action the card drew, on the connection it was read on: Approve and Deny
+   * both send its binding, and an approval names its `argsDigest`.
+   */
+  decide: (action: BoundCoordinatorAction, decision: "approve" | "deny", note?: string) => void;
   reload: () => void;
 }
 
 const OFF: CoordinatorActionsState = { phase: "off" };
 const LOADING: CoordinatorActionsState = { phase: "loading" };
-const NONE: readonly CoordinatorActionDetailView[] = [];
+const NONE: readonly BoundCoordinatorAction[] = [];
 const NO_IDS: ReadonlySet<string> = new Set();
 const NO_DECIDED: ReadonlyMap<string, CoordinatorActionDetailView> = new Map();
 
@@ -144,7 +157,10 @@ export function useCoordinatorActions(): CoordinatorActions {
         state: answer.ok
           ? {
               phase: "ready",
-              actions: answer.result.actions.filter((a) => a.status === "proposed"),
+              // Every card keeps the binding its list was read under; a decision sends it back.
+              actions: answer.result.actions
+                .filter((a) => a.status === "proposed")
+                .map((a) => ({ ...a, binding: answer.result.binding })),
               total: answer.result.total,
             }
           : { phase: "error", message: say(answer.error) },
@@ -164,7 +180,7 @@ export function useCoordinatorActions(): CoordinatorActions {
   }, [access, stream, reload]);
 
   const decide = useCallback(
-    (action: CoordinatorActionDetailView, decision: "approve" | "deny", note?: string) => {
+    (action: BoundCoordinatorAction, decision: "approve" | "deny", note?: string) => {
       const started = current.current;
       if (started === undefined || !bridge?.actionsDecide || !support.decide) return;
       if (flying.current.scope !== started) flying.current = { scope: started, ids: new Set() };
@@ -174,11 +190,21 @@ export function useCoordinatorActions(): CoordinatorActions {
       setFlightOf({ scope: started, ids: new Set(ids) });
       const at: Ticket = { scope: started, reads: reads.current };
       const words = note?.trim() ? { note: note.trim() } : {};
+      // The connection the card was read on: the main process refuses the decision, Approve or
+      // Deny, before it picks a daemon, when the target or the grant has moved since.
+      const binding = action.binding;
       const params =
         decision === "approve"
           ? // The digest of the detail the card drew: the daemon refuses any other.
-            { threadId: action.threadId, actionId: action.id, decision, argsDigest: action.argsDigest, ...words }
-          : { threadId: action.threadId, actionId: action.id, decision, ...words };
+            {
+              threadId: action.threadId,
+              actionId: action.id,
+              decision,
+              argsDigest: action.argsDigest,
+              ...words,
+              binding,
+            }
+          : { threadId: action.threadId, actionId: action.id, decision, ...words, binding };
       void bridge.actionsDecide(params).then((answer) => {
         ids.delete(action.id);
         if (!admits(at)) return;
@@ -204,13 +230,15 @@ export function useCoordinatorActions(): CoordinatorActions {
               actionId: action.id,
               failed: true,
               message:
-                reason === "args-changed"
-                  ? "Not approved: the action changed since this card was drawn. Read it again."
-                  : reason === "expired"
-                    ? "Not decided: it expired first. Expired actions never run."
-                    : reason === "not-pending"
-                      ? "Already decided."
-                      : `Not decided: ${answer.error.message}.`,
+                reason === "binding-changed"
+                  ? "Not decided: this card was read from another daemon or under another grant. Read it again."
+                  : reason === "args-changed"
+                    ? "Not approved: the action changed since this card was drawn. Read it again."
+                    : reason === "expired"
+                      ? "Not decided: it expired first. Expired actions never run."
+                      : reason === "not-pending"
+                        ? "Already decided."
+                        : `Not decided: ${answer.error.message}.`,
             },
           });
           // Decided elsewhere, expired, changed, or its thread hidden now: what is listed moves.

@@ -266,6 +266,28 @@ export interface WorkspaceSnapshot {
  * table, even though it never enters the count — `waiting` is the count, sent separately
  * for exactly that reason.
  */
+/**
+ * The connection a coordinator action was read on (#1886): the target epoch, the app's grant on
+ * that daemon (#882) and the daemon's verified identity when it has one. Every card keeps it, and
+ * a decision sends it back; see `main/coordinator-actions-binding.ts`.
+ */
+export interface CoordinatorActionsBinding {
+  epoch: number;
+  grant: number;
+  workspaceId?: string;
+  instanceId?: string;
+}
+
+/** `coordinator.actions.list`'s answer over the bridge: the daemon's, and the binding it was read under. */
+export type CoordinatorActionsListAnswer = import("@orrery/protocol").CoordinatorActionsListResult & {
+  binding: CoordinatorActionsBinding;
+};
+
+/** A decision over the bridge: the daemon's params, and the binding of the card it was made on. */
+export type BoundCoordinatorActionsDecideParams = import("@orrery/protocol").CoordinatorActionsDecideParams & {
+  binding: CoordinatorActionsBinding;
+};
+
 export interface AlertItem {
   /** The input's id, or the run's for a failure: what a repeat of the same alert is keyed by. */
   id: string;
@@ -522,15 +544,18 @@ export interface OrreryBridge {
       params: import("@orrery/protocol").CoordinatorCancelTurnParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>>;
     /**
-     * The caller's actions with their exact arguments (#1886, protocol 2.85). Arguments are the
-     * agent's data: the renderer draws them inert, as text.
+     * The caller's actions with their exact arguments (#1886, protocol 2.85), and the connection
+     * they were read on. Arguments are the agent's data: the renderer draws them inert, as text.
      */
     actionsList: (
       params?: Partial<import("@orrery/protocol").CoordinatorActionsListParams>,
-    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorActionsListResult>>;
-    /** Approve (naming the digest the card showed) or deny one action. */
+    ) => Promise<BridgeResult<CoordinatorActionsListAnswer>>;
+    /**
+     * Approve (naming the digest the card showed) or deny one action, on the connection the card
+     * was read on: the main process refuses it, before choosing a daemon, if that moved.
+     */
     actionsDecide: (
-      params: import("@orrery/protocol").CoordinatorActionsDecideParams,
+      params: BoundCoordinatorActionsDecideParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorActionsDecideResult>>;
   };
   inputs: {

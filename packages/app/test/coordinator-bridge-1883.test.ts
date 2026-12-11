@@ -149,6 +149,7 @@ it("sends the action gate's two methods on their own channels, and main handles 
     actionId: "act_1",
     decision: "approve" as const,
     argsDigest: `sha256:${"a".repeat(64)}`,
+    binding: { epoch: 1, grant: 1 },
   };
   await coordinator.actionsDecide(decide);
   expect(last()).toEqual(["orrery:coordinator.actions.decide", decide]);

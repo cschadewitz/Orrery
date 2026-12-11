@@ -20,7 +20,14 @@ import {
   type CoordinatorActionView,
   type CoordinatorThreadView,
 } from "@orrery/protocol";
-import type { AlertItem } from "../../../src/bridge.js";
+import type { AlertItem, CoordinatorActionsBinding } from "../../../src/bridge.js";
+
+/**
+ * A pending action as a card holds it: the daemon's detail and the connection it was read on
+ * (target epoch, grant, daemon identity), which Approve and Deny send back. The main process
+ * refuses a decision whose binding is not the connection of the moment, before it picks a daemon.
+ */
+export type BoundCoordinatorAction = CoordinatorActionDetailView & { binding: CoordinatorActionsBinding };
 
 /** What the focused daemon answers of the action gate, from `hello.methods`. */
 export interface CoordinatorActionsSupport {

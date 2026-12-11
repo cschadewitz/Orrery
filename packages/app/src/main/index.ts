@@ -94,7 +94,15 @@ import {
 } from "electron";
 import { rawTokens, type ThemeId } from "@orrery/design";
 import type { NotificationMessage } from "@orrery/protocol";
-import type { AlertItem, AlertsUpdate, BridgeResult, ConnectionSnapshot, WorkspaceSnapshot } from "../bridge.js";
+import type {
+  AlertItem,
+  AlertsUpdate,
+  BoundCoordinatorActionsDecideParams,
+  BridgeResult,
+  ConnectionSnapshot,
+  WorkspaceSnapshot,
+} from "../bridge.js";
+import { BindingRefusal, decideBound, listBound, type BindingSource } from "./coordinator-actions-binding.js";
 import { DEFAULT_DAEMON_URL, DaemonClient, DaemonClientError } from "../client/daemon-client.js";
 import { callTemplate } from "../client/template-client.js";
 import type { TemplateMethod } from "../template-bridge.js";
@@ -504,6 +512,7 @@ function handle<P, R>(channel: string, run: (params: P) => Promise<R>): void {
       return { ok: true, result: await appWriters.run(() => run(params)) };
     } catch (e) {
       if (e instanceof DaemonClientError) return { ok: false, error: e.error };
+      if (e instanceof BindingRefusal) return { ok: false, error: e.error };
       const storage = protectedStorageBridgeError(e);
       if (storage) return { ok: false, error: storage };
       return { ok: false, error: { code: "AGENT_TRANSPORT", message: e instanceof Error ? e.message : String(e) } };
@@ -788,11 +797,18 @@ handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordi
   client().coordinatorCancelTurn(params),
 );
 // The action gate's cards (#1886): read with their exact arguments, decided by the person.
+// Each read returns the connection it was read on (target epoch, grant, daemon identity); a
+// decision carries the card's back and is refused, before `client()` is read, if that moved.
+const actionsBinding: BindingSource = {
+  epoch: () => workspace.connectionTarget.epoch,
+  grant: () => connection.authority,
+  identity: () => workspace.connectionTarget.identity ?? undefined,
+};
 handle("orrery:coordinator.actions.list", (params: Parameters<DaemonClient["coordinatorActionsList"]>[0]) =>
-  client().coordinatorActionsList(params),
+  listBound(actionsBinding, client, params ?? {}),
 );
-handle("orrery:coordinator.actions.decide", (params: Parameters<DaemonClient["coordinatorActionsDecide"]>[0]) =>
-  client().coordinatorActionsDecide(params),
+handle("orrery:coordinator.actions.decide", (params: BoundCoordinatorActionsDecideParams) =>
+  decideBound(actionsBinding, client, params),
 );
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
