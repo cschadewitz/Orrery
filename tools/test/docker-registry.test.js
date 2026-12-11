@@ -1,10 +1,11 @@
-// tools/docker/registry.mjs (#1865, #1866) against a small in-process OCI registry with the
-// Docker token flow: an OCI archive is pushed by digest, the index of two architectures has the
-// same bytes whatever order they come in, an immutable tag is never moved, a floating one is.
+// tools/docker/registry.mjs (#1865, #1866) against a small in-memory OCI registry with the
+// Docker token flow, behind an injected fake transport: an OCI archive is pushed by digest, the
+// index of two architectures has the same bytes whatever order they come in, a version tag is
+// never moved by the client, a floating one is, and credentials go only to approved HTTPS
+// origins (token realm, upload locations, redirects), never to any other destination.
 import { createHash } from "node:crypto";
-import { createServer } from "node:http";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildIndex, imageFromArchive, MEDIA, readTar, Registry } from "../docker/registry.mjs";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildIndex, CREDENTIAL_ORIGINS, imageFromArchive, MEDIA, readTar, Registry } from "../docker/registry.mjs";
 
 const sha = (data) => `sha256:${createHash("sha256").update(data).digest("hex")}`;
 
@@ -72,90 +73,94 @@ function archive(arch, { version = "1.2.3", nested = false } = {}) {
   return { bytes: tar(files), digest: sha(manifest) };
 }
 
-// The registry: blobs and manifests in memory; every /v2 request needs a bearer token, which
-// the token endpoint gives only for the right basic credentials (push) or anyone (pull).
-const store = { blobs: new Map(), manifests: new Map(), tags: new Map(), puts: [] };
-let server;
-let host;
-beforeAll(async () => {
-  server = createServer(async (req, res) => {
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    const body = Buffer.concat(chunks);
-    const url = new URL(req.url, `http://${host}`);
-    if (url.pathname === "/token") {
-      const push = req.headers.authorization === `Basic ${Buffer.from("bot:secret").toString("base64")}`;
-      res.writeHead(200, { "content-type": "application/json" });
-      return res.end(JSON.stringify({ token: push ? "push-token" : "pull-token" }));
-    }
-    const auth = req.headers.authorization;
-    if (!auth?.startsWith("Bearer ")) {
-      res.writeHead(401, {
-        "www-authenticate": `Bearer realm="http://${host}/token",service="test",scope="repository:o/image:pull"`,
-      });
-      return res.end();
-    }
-    if (req.method !== "GET" && req.method !== "HEAD" && auth !== "Bearer push-token") {
-      res.writeHead(403);
-      return res.end("denied");
-    }
-    let m;
-    if ((m = /^\/v2\/o\/image\/blobs\/(sha256:[0-9a-f]+)$/.exec(url.pathname))) {
-      const data = store.blobs.get(m[1]);
-      res.writeHead(data ? 200 : 404);
-      return res.end(req.method === "GET" ? data : undefined);
-    }
-    if (url.pathname === "/v2/o/image/blobs/uploads/" && req.method === "POST") {
-      res.writeHead(202, { location: "/v2/o/image/blobs/uploads/u1?_state=a" });
-      return res.end();
-    }
-    if (url.pathname === "/v2/o/image/blobs/uploads/u1" && req.method === "PATCH") {
-      store.pending = body;
-      res.writeHead(202, { location: "/v2/o/image/blobs/uploads/u1?_state=b" });
-      return res.end();
-    }
-    if (url.pathname === "/v2/o/image/blobs/uploads/u1" && req.method === "PUT") {
-      const digest = url.searchParams.get("digest");
-      if (sha(store.pending) !== digest) {
-        res.writeHead(400);
-        return res.end("digest mismatch");
-      }
-      store.blobs.set(digest, store.pending);
-      res.writeHead(201);
-      return res.end();
-    }
-    if ((m = /^\/v2\/o\/image\/manifests\/(.+)$/.exec(url.pathname))) {
-      const ref = decodeURIComponent(m[1]);
-      if (req.method === "PUT") {
-        const digest = sha(body);
-        if (ref.startsWith("sha256:") && ref !== digest) {
-          res.writeHead(400);
-          return res.end("digest mismatch");
-        }
-        store.manifests.set(digest, { body, type: req.headers["content-type"] });
-        if (!ref.startsWith("sha256:")) store.tags.set(ref, digest);
-        store.puts.push(ref);
-        res.writeHead(201, { "docker-content-digest": digest });
-        return res.end();
-      }
-      const digest = ref.startsWith("sha256:") ? ref : store.tags.get(ref);
-      const found = store.manifests.get(digest);
-      if (!found) {
-        res.writeHead(404);
-        return res.end();
-      }
-      res.writeHead(200, { "content-type": found.type, "docker-content-digest": digest });
-      return res.end(found.body);
-    }
-    res.writeHead(404);
-    res.end();
-  });
-  await new Promise((done) => server.listen(0, "127.0.0.1", done));
-  host = `127.0.0.1:${server.address().port}`;
-});
-afterAll(() => server.close());
+// The registry: blobs and manifests in memory, behind an injected fake transport (no network)
+// at https://registry.test. Every /v2 request needs a bearer token, which the token endpoint
+// gives only for the right basic credentials (push) or anyone (pull). Every request is logged
+// with the credential it carried, so a test can prove where credentials went.
+const ORIGIN = "https://registry.test";
+const ORIGINS = { "registry.test": [ORIGIN] };
+const store = { blobs: new Map(), manifests: new Map(), tags: new Map(), puts: [], log: [] };
+/** Overrides by "METHOD path" -> (request) => Response|undefined, for one test at a time. */
+let hooks = {};
 
-const registry = (creds = { user: "bot", token: "secret" }) => new Registry(`${host}/o/image`, creds);
+async function handle(req) {
+  const { method, url, body } = req;
+  const auth = req.headers.authorization;
+  const reply = (status, headers = {}, data = undefined) =>
+    new Response(method === "HEAD" ? null : data, { status, headers });
+  const hook = hooks[`${method} ${url.pathname}`] ?? hooks[url.origin];
+  const hooked = hook?.(req);
+  if (hooked) return hooked;
+  if (url.origin !== ORIGIN) return reply(404);
+  if (url.pathname === "/token") {
+    const push = auth === `Basic ${Buffer.from("bot:secret").toString("base64")}`;
+    return reply(
+      200,
+      { "content-type": "application/json" },
+      JSON.stringify({ token: push ? "push-token" : "pull-token" }),
+    );
+  }
+  if (!auth?.startsWith("Bearer "))
+    return reply(401, {
+      "www-authenticate": `Bearer realm="${ORIGIN}/token",service="test",scope="repository:o/image:pull"`,
+    });
+  if (method !== "GET" && method !== "HEAD" && auth !== "Bearer push-token") return reply(403, {}, "denied");
+  let m;
+  if ((m = /^\/v2\/o\/image\/blobs\/(sha256:[0-9a-f]+)$/.exec(url.pathname))) {
+    const data = store.blobs.get(m[1]);
+    return reply(data ? 200 : 404, {}, data);
+  }
+  if (url.pathname === "/v2/o/image/blobs/uploads/" && method === "POST")
+    return reply(202, { location: "/v2/o/image/blobs/uploads/u1?_state=a" });
+  if (url.pathname === "/v2/o/image/blobs/uploads/u1" && method === "PATCH") {
+    store.pending = body;
+    return reply(202, { location: "/v2/o/image/blobs/uploads/u1?_state=b" });
+  }
+  if (url.pathname === "/v2/o/image/blobs/uploads/u1" && method === "PUT") {
+    const digest = url.searchParams.get("digest");
+    if (sha(store.pending) !== digest) return reply(400, {}, "digest mismatch");
+    store.blobs.set(digest, store.pending);
+    return reply(201);
+  }
+  if ((m = /^\/v2\/o\/image\/manifests\/(.+)$/.exec(url.pathname))) {
+    const ref = decodeURIComponent(m[1]);
+    if (method === "PUT") {
+      const digest = sha(body);
+      if (ref.startsWith("sha256:") && ref !== digest) return reply(400, {}, "digest mismatch");
+      store.manifests.set(digest, { body, type: req.headers["content-type"] });
+      if (!ref.startsWith("sha256:")) store.tags.set(ref, digest);
+      store.puts.push(ref);
+      return reply(201, { "docker-content-digest": digest });
+    }
+    const digest = ref.startsWith("sha256:") ? ref : store.tags.get(ref);
+    const found = store.manifests.get(digest);
+    if (!found) return reply(404);
+    return reply(200, { "content-type": found.type, "docker-content-digest": digest }, found.body);
+  }
+  return reply(404);
+}
+
+/** The fake transport: fetch(url, init) against handle(), logging every request. */
+async function transport(input, init = {}) {
+  const url = new URL(input);
+  const headers = Object.fromEntries(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
+  const body = init.body === undefined ? Buffer.alloc(0) : Buffer.from(init.body);
+  store.log.push({
+    method: init.method ?? "GET",
+    url: url.href,
+    authorization: headers.authorization,
+    redirect: init.redirect,
+  });
+  return handle({ method: init.method ?? "GET", url, headers, body });
+}
+
+beforeEach(() => {
+  hooks = {};
+  store.log = [];
+});
+
+const registry = (creds = { user: "bot", token: "secret" }) =>
+  new Registry("registry.test/o/image", { ...creds, fetch: transport, origins: ORIGINS });
 
 describe("OCI archives", () => {
   it("reads the one image of an archive, nested index or not", () => {
@@ -229,12 +234,12 @@ describe("the registry client", () => {
     ).toThrow(/two images for one platform/);
   });
 
-  it("never moves an immutable tag, and moves a floating one", async () => {
+  it("never moves a version tag, and moves a floating one", async () => {
     const r = registry();
     const { digest } = await r.pushIndex([amd.digest, arm.digest]);
     expect(await r.tag(digest, "1.2.3")).toEqual({ digest, moved: false, from: undefined });
     expect(await r.tag(digest, "1.2.3")).toEqual({ digest, moved: false });
-    await expect(r.tag(amd.digest, "1.2.3")).rejects.toThrow(/never moved/);
+    await expect(r.tag(amd.digest, "1.2.3")).rejects.toThrow(/never moves a version tag/);
     expect(store.tags.get("1.2.3")).toBe(digest);
     await r.tag(amd.digest, "latest", { floating: true });
     expect(await r.tag(digest, "latest", { floating: true })).toMatchObject({ moved: true, from: amd.digest });
@@ -244,5 +249,153 @@ describe("the registry client", () => {
 
   it("refuses to tag what is not there", async () => {
     await expect(registry().tag(`sha256:${"0".repeat(64)}`, "x")).rejects.toThrow(/does not exist/);
+  });
+});
+
+describe("credentials go only to approved destinations", () => {
+  const EVIL = "https://evil.test";
+  const credentialed = () => store.log.filter((r) => r.authorization);
+  const sentTo = (origin) => store.log.filter((r) => new URL(r.url).origin === origin);
+  const withBearer = (respond) => (req) =>
+    req.headers.authorization?.startsWith("Bearer ") ? respond(req) : undefined;
+
+  afterEach(() => {
+    // Whatever a test did: no request outside the approved origin carried a credential, and
+    // no request let the transport follow a redirect on its own.
+    for (const r of credentialed()) expect(new URL(r.url).origin, r.url).toBe(ORIGIN);
+    for (const r of store.log) expect(r.redirect, r.url).toBe("manual");
+  });
+
+  it("has a narrow default policy, HTTPS only, and refuses an unlisted or plain-HTTP registry", () => {
+    expect(CREDENTIAL_ORIGINS).toEqual({ "ghcr.io": ["https://ghcr.io"] });
+    expect(new Registry("ghcr.io/o/image", { fetch: transport }).base).toBe("https://ghcr.io");
+    expect(() => new Registry("localhost:5000/o/image", { fetch: transport })).toThrow(
+      /no configured credential-bearing origin/,
+    );
+    expect(() => new Registry("evil.test/o/image", { fetch: transport, origins: ORIGINS })).toThrow(/no configured/);
+    expect(
+      () =>
+        new Registry("registry.test/o/image", {
+          fetch: transport,
+          origins: { "registry.test": ["http://registry.test"] },
+        }),
+    ).toThrow(/must be an HTTPS origin/);
+    expect(() => registry().destination("http://registry.test/v2/o/image/tags/list")).toThrow(
+      /not an approved destination/,
+    );
+  });
+
+  it("sends no credential to a token realm outside the policy, or over plain HTTP", async () => {
+    for (const realm of [`${EVIL}/token`, "http://registry.test/token", "https://user@registry.test/token"]) {
+      store.log = [];
+      hooks = {
+        "GET /v2/o/image/manifests/1.0.0": (req) =>
+          req.headers.authorization
+            ? undefined
+            : new Response(null, { status: 401, headers: { "www-authenticate": `Bearer realm="${realm}"` } }),
+      };
+      await expect(registry().manifest("1.0.0")).rejects.toThrow(/refusing the token realm/);
+      expect(sentTo(EVIL)).toEqual([]);
+      expect(store.log.some((r) => r.authorization?.startsWith("Basic "))).toBe(false);
+    }
+  });
+
+  it("sends nothing to an absolute upload location outside the policy", async () => {
+    for (const where of [
+      `${EVIL}/v2/o/image/blobs/uploads/u1?_state=a`,
+      "http://registry.test/v2/o/image/blobs/uploads/u1",
+    ]) {
+      store.log = [];
+      hooks = {
+        "POST /v2/o/image/blobs/uploads/": withBearer(
+          () => new Response(null, { status: 202, headers: { location: where } }),
+        ),
+      };
+      await expect(registry().pushArchive(archive("amd64", { version: "7.0.0" }).bytes)).rejects.toThrow(
+        /refusing an upload location|not an approved destination/,
+      );
+      expect(sentTo(EVIL)).toEqual([]);
+      expect(store.log.some((r) => r.url.startsWith("http:"))).toBe(false);
+    }
+  });
+
+  it("checks the PATCH's next location too, and accepts an absolute one at the approved origin", async () => {
+    hooks = {
+      "PATCH /v2/o/image/blobs/uploads/u1": withBearer(
+        () =>
+          new Response(null, { status: 202, headers: { location: `${EVIL}/v2/o/image/blobs/uploads/u1?_state=b` } }),
+      ),
+    };
+    await expect(registry().pushArchive(archive("amd64", { version: "7.1.0" }).bytes)).rejects.toThrow(
+      /upload location/,
+    );
+    expect(sentTo(EVIL)).toEqual([]);
+
+    hooks = {
+      "POST /v2/o/image/blobs/uploads/": withBearer(
+        () =>
+          new Response(null, { status: 202, headers: { location: `${ORIGIN}/v2/o/image/blobs/uploads/u1?_state=a` } }),
+      ),
+    };
+    const image = archive("amd64", { version: "7.2.0" });
+    expect((await registry().pushArchive(image.bytes)).digest).toBe(image.digest);
+  });
+
+  it("refuses a redirect to an unapproved destination on a manifest or an upload, and follows one within the origin", async () => {
+    hooks = {
+      "GET /v2/o/image/manifests/moved": withBearer(
+        () => new Response(null, { status: 307, headers: { location: `${EVIL}/m` } }),
+      ),
+    };
+    await expect(registry().manifest("moved")).rejects.toThrow(/refusing a redirect to https:\/\/evil\.test/);
+    expect(sentTo(EVIL)).toEqual([]);
+
+    hooks = {
+      "POST /v2/o/image/blobs/uploads/": withBearer(
+        () => new Response(null, { status: 307, headers: { location: `${EVIL}/u` } }),
+      ),
+    };
+    await expect(registry().pushArchive(archive("amd64", { version: "7.3.0" }).bytes)).rejects.toThrow(
+      /refusing a redirect/,
+    );
+    expect(sentTo(EVIL)).toEqual([]);
+
+    hooks = {};
+    const { digest } = await registry().pushArchive(archive("amd64", { version: "7.4.0" }).bytes);
+    hooks = {
+      "GET /v2/o/image/manifests/alias": withBearer(
+        () => new Response(null, { status: 308, headers: { location: `/v2/o/image/manifests/${digest}` } }),
+      ),
+    };
+    expect((await registry().manifest("alias")).digest).toBe(digest);
+    const followed = store.log.filter((r) => r.url.endsWith(`/manifests/${digest}`));
+    expect(followed.at(-1).authorization).toMatch(/^Bearer /);
+  });
+
+  it("follows a blob read's redirect to storage over HTTPS with no credential, and never over HTTP", async () => {
+    const STORAGE = "https://storage.test";
+    const data = Buffer.from("a blob that lives in storage");
+    hooks = {
+      [`GET /v2/o/image/blobs/${sha(data)}`]: withBearer(
+        () => new Response(null, { status: 307, headers: { location: `${STORAGE}/b?sig=1` } }),
+      ),
+      // The storage answers only an anonymous request, and sends one more hop back to the
+      // registry's origin: once off the approved origin, the client stays credential-free.
+      [STORAGE]: (req) =>
+        req.headers.authorization
+          ? new Response("credential leaked", { status: 400 })
+          : new Response(null, { status: 302, headers: { location: `${ORIGIN}/storage-copy` } }),
+      "GET /storage-copy": (req) =>
+        req.headers.authorization ? new Response("credential leaked", { status: 400 }) : new Response(data),
+    };
+    expect(await registry().blob(sha(data))).toEqual(data);
+    expect(sentTo(STORAGE).map((r) => r.authorization)).toEqual([undefined]);
+    expect(store.log.find((r) => r.url.endsWith("/storage-copy")).authorization).toBeUndefined();
+
+    hooks[`GET /v2/o/image/blobs/${sha(data)}`] = withBearer(
+      () => new Response(null, { status: 307, headers: { location: "http://storage.test/b" } }),
+    );
+    await expect(registry().blob(sha(data))).rejects.toThrow(/refusing a redirect/);
+    expect(store.log.some((r) => r.url.startsWith("http:"))).toBe(false);
   });
 });

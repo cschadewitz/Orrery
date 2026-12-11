@@ -13,7 +13,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -45,7 +45,17 @@ function docker(...args) {
 
 /** docker with ARGS, expected perhaps to fail: its exit status and all it printed. */
 function attempt(...args) {
-  const result = spawnSync("docker", args, { encoding: "utf8", maxBuffer: 64 << 20 });
+  return attemptWithin(0, ...args);
+}
+
+/** attempt(), given up after SECONDS (0: never), with status null: for a start that should be
+ *  refused at once but could block instead (say, opening a FIFO). */
+function attemptWithin(seconds, ...args) {
+  const result = spawnSync("docker", args, {
+    encoding: "utf8",
+    maxBuffer: 64 << 20,
+    timeout: seconds ? seconds * 1000 : undefined,
+  });
   return { status: result.status, out: `${result.stdout}${result.stderr}`.trim() };
 }
 
@@ -66,9 +76,10 @@ function stateVolumes(name) {
   ].flat();
 }
 
-/** A one-off container as root on VOLUME at /var/lib/orrery, to set up a bad state directory. */
+/** A one-off container as root on VOLUME at /var/lib/orrery, to set up a bad state directory;
+ *  what it printed. */
 function asRoot(volumeName, script) {
-  docker(
+  return docker(
     "run",
     "--rm",
     "--user",
@@ -439,6 +450,96 @@ const CHECKS = {
     ).status.find((a) => a.agent === "codex");
     assert(kept.versions[0] === first.versions[0], `after a new container: ${JSON.stringify(kept)}`);
     return `codex ${first.versions[0]} installed at first start, configured, kept across containers`;
+  },
+
+  async configRace() {
+    // A config that appears between the entrypoint's missing-file check and its publication is
+    // never replaced: a fixture `ln`, first on PATH, makes the entry the way an operator restoring
+    // a config would, then runs the real ln. A regular file is kept byte for byte and served; a
+    // directory is kept and the start refused. No temporary file is left either way.
+    const dir = mkdtempSync(join(tmpdir(), "orrery-smoke-race-"));
+    try {
+      chmodSync(dir, 0o755);
+      const text =
+        "# restored by the smoke test\nversion: 1\nstoreDir: .orrery\nworkspace:\n  provider: local\n  root: /workspaces\nworkflows: []\n";
+      writeFileSync(join(dir, "config.yaml"), text, { mode: 0o644 });
+      const fixture = (make) =>
+        writeFileSync(join(dir, "ln"), `#!/bin/sh\n${make}\nexec /usr/bin/ln "$@"\n`, { mode: 0o755 });
+      const run = [
+        "-v",
+        `${dir}:/fixture:ro`,
+        "-e",
+        "PATH=/fixture:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      ];
+      const temporary = (state) =>
+        asRoot(state, "ls -A /var/lib/orrery | grep -c '^\\.orrery\\.config\\.yaml\\.' || true");
+
+      fixture("cat /fixture/config.yaml > /var/lib/orrery/orrery.config.yaml");
+      const volumes = stateVolumes("race");
+      const id = container("race", ...volumes, ...run);
+      await waitHealthy(id, 30);
+      assert(
+        docker("exec", id, "cat", "/var/lib/orrery/orrery.config.yaml") === text.trim(),
+        "the config that appeared was not kept as it was",
+      );
+      assert(
+        /appeared while one was being written; kept it/.test(logs(id)),
+        `no word of the kept config:\n${logs(id)}`,
+      );
+      docker("rm", "-f", id);
+      assert(temporary(volumes[1].split(":")[0]) === "0", "a temporary config file was left");
+
+      fixture("mkdir /var/lib/orrery/orrery.config.yaml");
+      const state = volume("race-dir-state");
+      const refused = attempt("run", "--rm", "-v", `${state}:/var/lib/orrery`, ...run, image);
+      assert(
+        refused.status === 78 && /is not a regular file/.test(refused.out),
+        `a directory that appeared: ${refused.out}`,
+      );
+      assert(
+        asRoot(
+          state,
+          "find /var/lib/orrery/orrery.config.yaml -mindepth 1 | wc -l; test -d /var/lib/orrery/orrery.config.yaml && echo kept",
+        ) === "0\nkept",
+        "the directory that appeared was not kept as it was",
+      );
+      assert(temporary(state) === "0", "a temporary config file was left");
+      return "a regular file that appeared is kept and served; a directory is kept and refused";
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+
+  async lockEntry() {
+    // A restored state volume whose lock entry is not the image's own regular file refuses to
+    // start before the entry is opened, names the fix, and leaves the entry and the file it would
+    // reach as they were. (Without the check, a FIFO blocks the start and a symlink locks `keep`.)
+    const look = "cd /var/lib/orrery && ls -A && stat -c '%n %F %h %u %a %s %Y' keep .orrery-image.lock && cat keep";
+    const results = [];
+    for (const [name, script] of [
+      ["symlink", "ln -s keep .orrery-image.lock && chown -h 10001:10001 .orrery-image.lock"],
+      ["fifo", "mkfifo -m 0600 .orrery-image.lock && chown 10001:10001 .orrery-image.lock"],
+      ["directory", "mkdir -m 0700 .orrery-image.lock && chown 10001:10001 .orrery-image.lock"],
+      ["owner", "umask 077 && : > .orrery-image.lock"],
+      ["hardlink", "ln keep .orrery-image.lock"],
+    ]) {
+      const state = volume(`lock-${name}`);
+      asRoot(
+        state,
+        `cd /var/lib/orrery && printf 'keep\\n' > keep && chmod 0600 keep && chown 10001:10001 keep && ${script}`,
+      );
+      const before = asRoot(state, look);
+      const id = `${prefix}-lock-${name}`;
+      made.containers.push(id);
+      const run = attemptWithin(120, "run", "--rm", "--name", id, "-v", `${state}:/var/lib/orrery`, image);
+      assert(
+        run.status === 78 && run.out.includes(".orrery-image.lock") && run.out.includes("--entrypoint rm"),
+        `${name}: ${run.status === null ? "still blocked after two minutes" : run.out}`,
+      );
+      assert(asRoot(state, look) === before, `${name}: the refused start changed the state volume`);
+      results.push(name);
+    }
+    return `refused ${results.join(", ")}; nothing changed`;
   },
 };
 

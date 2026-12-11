@@ -397,7 +397,7 @@ Its jobs:
 | `attest` | `id-token`, `attestations`, `packages: write` | `actions/attest-build-provenance` and `actions/attest-sbom` (one SPDX SBOM per architecture), all on the index digest, pushed to the registry. |
 | `verify on a clean runner (linux/ARCH)` | `contents: read`, `attestations: read` | On an amd64 and an arm64 runner with no registry credentials: pulls by digest anonymously and checks the signature against the pinned identity. It also checks that the identities of a pull request, `docker-image.yml` and `release-server-bundle.yml` are refused. It verifies both attestations, checks with `tools/docker/check-image-bundle.py` that `/opt/orrery` is exactly the release's signed bundle, and runs the release commit's smoke test. |
 | record | `contents: write` | In the `release-draft-writes` queue. Writes `<!-- orrery-image-run: RUN sha256:INDEX -->` into the notes. Never replaces another record. |
-| `tag the image VERSION` | `packages: write` | Points the immutable tag `VERSION` at the recorded index, but only for a published release. An existing tag at other bytes is refused, never moved. |
+| `tag the image VERSION` | `packages: write` | Points the tag `VERSION` at the recorded index, but only for a published release. An existing tag at other bytes is refused, never moved by this workflow (see **Tags** for the limit). |
 
 The record job's name is the image's **receipt**:
 `server image receipt: release ID vX.Y.Z SHA sha256:R`, where `R` is the SHA-256 of
@@ -407,9 +407,15 @@ and `M64` and `MARM` are the recorded linux-x64 and linux-arm64 manifests' diges
 successful Release (server image) dispatch from `main` for exactly that version and commit, and
 its signing job, both clean-runner jobs and that receipt job must have passed.
 
-**Tags.** A release candidate gets the immutable `X.Y.Z-rc.N` as soon as it is recorded. A final
-is pushed by digest only while it is a draft. When Release (publish final) publishes it, the tag
-job adds the immutable `X.Y.Z` to the recorded digest. Floating tags are #1866's.
+**Tags.** A release candidate gets `X.Y.Z-rc.N` as soon as it is recorded. A final is pushed by
+digest only while it is a draft. When Release (publish final) publishes it, the tag job adds
+`X.Y.Z` to the recorded digest. Floating tags are #1866's. Version tags are never moved by this
+workflow: `registry.mjs tag` refuses a tag that already names other bytes and reads the tag back
+after writing it, and Release (server image) runs for one version one at a time. That is a
+check-then-PUT, not an atomic guarantee of the registry: GHCR has no tag lock this workflow
+sets, so another writer with write access to the package could still move a tag between the
+check and the PUT, or later. Treat a version tag as a convenience: the index digest in the
+release record is what the signature and attestations name, and what to pin and verify.
 
 **Optional while it incubates.** A release has the complete recorded image or none, like the
 Windows and linux-arm64 bundles. Release (publish final) publishes a final without an image
@@ -478,16 +484,25 @@ rather than falling back to fresh). Then, on fresh GitHub-hosted `ubuntu-24.04` 
 
 Only then does the `record` job keep the evidence, `image-acceptance-evidence` (release id,
 version, commit, image and index digest, each architecture's manifest digest and what it
-checked, and the baseline's version and digest; 90 days, the longest GitHub keeps an artifact
-of this repository), and write `<!-- orrery-image-accepted: RUN sha256:INDEX -->` into the
-draft's notes through the `release-draft-writes` queue. Its job name is the **receipt**:
-`image acceptance receipt: release ID vX.Y.Z SHA sha256:INDEX`.
+checked, and the baseline's version, commit and digest; 90 days, the longest GitHub keeps an
+artifact of this repository), and write `<!-- orrery-image-accepted: RUN sha256:INDEX from
+BASELINE -->` into the draft's notes through the `release-draft-writes` queue. BASELINE is the
+upgrade baseline the run exercised, `vX.Y.Z SHA sha256:DIGEST`, or `fresh` when no earlier final
+had an image; the job first checks it is still the current baseline and writes nothing if not.
+Its job name is the **receipt**: `image acceptance receipt: release ID vX.Y.Z SHA sha256:R`,
+R the SHA-256 of `orrery-image-acceptance/1 release=ID version=X.Y.Z sha=SHA
+index=sha256:INDEX baseline=BASELINE`.
 
 **Release (publish final)** (`release-attach.sh publish`) then requires, for a final with an
 image record, either that receipt (`release-image-accept.sh check`: one acceptance record for
 exactly the recorded index, pointing at a successful Release (accept image) run on `main` of
-this repository whose receipt job names this release, version, commit and digest), or the
-drop decision. A failed acceptance holds the final as a draft. To go on, fix the cause, let a
+this repository whose receipt job names this release, version, commit, digest and baseline), or
+the drop decision. The baseline must also still be the current one: if a prior final became
+eligible after the acceptance ran (its image was recorded and accepted later), the acceptance is
+stale and the gate refuses it. That is retryable, never a silent pass: `select` picks the draft
+again, so the next scheduled Release (accept image) run (or a dispatch with the `release_id`)
+accepts it as an upgrade from the new baseline and replaces the stale record; then publish
+again. A failed acceptance holds the final as a draft. To go on, fix the cause, let a
 new image be recorded (or the same one accepted on a rerun: dispatch Release (accept image) with
 the `release_id`), or dispatch it with `drop_image` and the `release_id`. That writes
 `<!-- orrery-image-dropped -->` into the draft's notes and removes nothing else: the final
@@ -501,9 +516,10 @@ the checklist in [Publishing a final](#publishing-a-final).
 
 On pull requests that change it, and on pushes to the combined tree (`feature/docker-images`,
 `claude/docker-integration-*`), the workflow's `self-test` job builds an image from the checkout
-(unsigned, never pushed) and runs `accept-image.sh` against it as an upgrade from itself. On a
-pull request stacked on a branch without the proxy socket (#1863) it says so and skips; on the
-combined tree it fails without it.
+(unsigned, never pushed) and runs `accept-image.sh` against it as an upgrade from itself, natively
+on linux/amd64 and linux/arm64. On a pull request stacked on a branch without the proxy socket
+(#1863) it says so and skips; on the combined tree it fails without it, so a green run there is
+the integrated evidence that the guide's Compose and HTTPS path works on both architectures.
 
 ## The artifacts
 

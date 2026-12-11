@@ -23,9 +23,14 @@
 #               orrery-workspaces, the workspace root) and /home/orrery (volume orrery-home, agent
 #               profiles) are writable by it. Nothing is ever chown'd here.
 #   one writer  an exclusive lock on /var/lib/orrery/.orrery-image.lock, held by the daemon for
-#               its whole life: a second container on the same state volume is refused.
+#               its whole life: a second container on the same state volume is refused. The lock
+#               entry must be a regular file owned by this uid with one link; anything else (a
+#               symlink, FIFO, directory, another owner's file) is refused before it is opened.
 #   first start with no /var/lib/orrery/orrery.config.yaml, one is written once from the
-#               ORRERY_DOCKER_* variables below. An existing (or mounted) one is never rewritten.
+#               ORRERY_DOCKER_* variables below, into a new temporary file of its own, and
+#               published with link(2), which never replaces an entry. An existing (or mounted)
+#               one is never rewritten; one that appears while the new one is written is kept,
+#               and checked like any existing config (or refused).
 #
 # First-start variables, read only when the config is created:
 #
@@ -82,6 +87,11 @@ check_state() {
   if [ -n "$(find "$STATE" -maxdepth 0 -perm /022)" ]; then
     refuse "$STATE is writable by group or others (mode $(stat -c %a "$STATE")): $(ownership_fix "$STATE")"
   fi
+  check_config
+}
+
+# An existing config, generated or mounted, is used as it is, but only if it is a regular file.
+check_config() {
   if [ -L "$CONFIG" ] || { [ -e "$CONFIG" ] && [ ! -f "$CONFIG" ]; }; then
     refuse "$CONFIG is not a regular file"
   fi
@@ -121,7 +131,8 @@ first_start_config() {
     # shellcheck disable=SC2086
     if [ -n "$ready" ]; then agents_yaml=$(orrery-agents config $ready); fi
   fi
-  partial="$STATE/.orrery.config.yaml.$$"
+  # A new file of this start's own: mktemp creates it exclusively (O_EXCL), mode 0600.
+  partial=$(mktemp "$STATE/.orrery.config.yaml.XXXXXX") || refuse "could not create a temporary file in $STATE"
   (
     umask 077
     cat > "$partial" <<EOF
@@ -140,9 +151,63 @@ $workflows_line
 templates: ['\${ORRERY_RELEASE}/templates/**/*.md']
 EOF
     if [ -n "$agents_yaml" ]; then printf '%s\n' "$agents_yaml" >> "$partial"; fi
-  )
-  mv "$partial" "$CONFIG"
-  echo "orrery-entrypoint: first start: wrote $CONFIG (workflows: $workflows; agents:${ready:- none})" >&2
+  ) || { rm -f -- "$partial"; refuse "could not write the first-start config in $STATE"; }
+  if publish_config "$partial"; then
+    echo "orrery-entrypoint: first start: wrote $CONFIG (workflows: $workflows; agents:${ready:- none})" >&2
+  fi
+}
+
+# Publish the finished first-start config PARTIAL as orrery.config.yaml without ever replacing
+# anything: link(2) fails if any entry of that name exists by now, whatever it is (an operator
+# may restore or mount a config at any moment; the one-writer lock only orders entrypoints), and
+# -T keeps ln from putting the link inside a directory of that name. Our temporary name is then
+# removed. If an entry appeared meanwhile, it is kept as it is: a regular file is used like any
+# existing config; anything else is refused. Returns 1 when the entry was kept.
+publish_config() {
+  if ln -T -- "$1" "$CONFIG" 2>/dev/null; then
+    rm -f -- "$1"
+    return 0
+  fi
+  rm -f -- "$1"
+  if [ ! -e "$CONFIG" ] && [ ! -L "$CONFIG" ]; then
+    refuse "could not publish the first-start config as $CONFIG: the state volume's filesystem must support hard links"
+  fi
+  check_config
+  echo "orrery-entrypoint: first start: $CONFIG appeared while one was being written; kept it as it is and wrote nothing" >&2
+  return 1
+}
+
+# The one-writer lock entry, created exclusively if missing (noclobber: O_CREAT|O_EXCL, which
+# does not follow a symlink), and opened only once it is a regular file owned by this uid with a
+# single link. Opening a FIFO would block, a symlink would lock (and create) a file elsewhere,
+# and a hard link would share another file's inode; each is refused before it is opened, and
+# the descriptor is checked to be that same file afterwards.
+lock_fix() {
+  echo "remove it while no container is using the volume: docker run --rm --user $uid:$gid --entrypoint rm -v VOLUME:$STATE IMAGE -rf $LOCK"
+}
+
+check_lock() {
+  if [ ! -e "$LOCK" ] && [ ! -L "$LOCK" ]; then
+    (set -C && umask 077 && : > "$LOCK") 2>/dev/null || :
+  fi
+  if [ -L "$LOCK" ] || [ ! -f "$LOCK" ]; then
+    refuse "$LOCK is not a regular file: $(lock_fix)"
+  fi
+  lock_owner=$(stat -c %u -- "$LOCK")
+  if [ "$lock_owner" != "$uid" ]; then
+    refuse "$LOCK is owned by uid $lock_owner, not $uid: $(lock_fix)"
+  fi
+  if [ "$(stat -c %h -- "$LOCK")" != 1 ]; then
+    refuse "$LOCK has more than one link: $(lock_fix)"
+  fi
+}
+
+open_lock() {
+  check_lock
+  exec 9>> "$LOCK"
+  if [ "$(stat -L -c %d:%i /dev/fd/9)" != "$(stat -c %d:%i -- "$LOCK")" ] || [ -L "$LOCK" ]; then
+    refuse "$LOCK changed while it was opened: $(lock_fix)"
+  fi
 }
 
 serve() {
@@ -152,17 +217,17 @@ serve() {
   check_writable "$HOME" "agent profiles"
   # One writer per state volume. The descriptor stays open across exec, so the daemon holds the
   # lock until it exits; a second container on the same volume finds it held.
-  (umask 077 && : >> "$LOCK")
-  exec 9>> "$LOCK"
+  open_lock
   if ! flock -n 9; then
     refuse "another container or process is already serving $STATE. A state volume has exactly one writer: stop the other one, or give this container its own volume"
   fi
-  if [ ! -e "$CONFIG" ]; then
+  if [ ! -e "$CONFIG" ] && [ ! -L "$CONFIG" ]; then
     first_start_config
   fi
   exec /usr/local/bin/orrery serve --port "${ORRERY_DOCKER_PORT:-6722}" "$@"
 }
 
+# main (tools/deploy/test_docker_image.py loads the functions above without running this)
 [ "$#" -gt 0 ] || set -- serve
 
 case "$1" in
