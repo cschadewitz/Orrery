@@ -1,5 +1,5 @@
 /**
- * The two reads agent-designed UI starts with (#1965, ADR 0014): what a view may be made of,
+ * The two reads agent-designed UI starts with (#1965, ADR 0016): what a view may be made of,
  * and whether a spec is one.
  *
  * Neither reads the store or runs anything. `ui.catalog` answers the registries as data, so an

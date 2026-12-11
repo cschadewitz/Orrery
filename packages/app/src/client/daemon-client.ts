@@ -67,6 +67,24 @@ import {
 } from "@orrery/protocol";
 import { MaintenanceResultSchema, type MaintenanceParams, type MaintenanceResult } from "@orrery/protocol";
 import {
+  COORDINATOR_CANCEL_TURN_METHOD,
+  COORDINATOR_SEND_METHOD,
+  COORDINATOR_THREADS_CLOSE_METHOD,
+  COORDINATOR_THREADS_GET_METHOD,
+  COORDINATOR_THREADS_LIST_METHOD,
+  COORDINATOR_THREADS_OPEN_METHOD,
+  CoordinatorCancelTurnResultSchema,
+  CoordinatorSendResultSchema,
+  CoordinatorThreadResultSchema,
+  CoordinatorThreadsListResultSchema,
+  type CoordinatorCancelTurnParams,
+  type CoordinatorSendParams,
+  type CoordinatorThreadsCloseParams,
+  type CoordinatorThreadsGetParams,
+  type CoordinatorThreadsListParams,
+  type CoordinatorThreadsOpenParams,
+} from "@orrery/protocol";
+import {
   OPERATOR_HOST_RESOURCES_METHOD,
   OperatorHostResourcesResultSchema,
   type HostResourceSnapshot,
@@ -487,6 +505,28 @@ export class DaemonClient {
     return this.call(RUNS_EVENTS_METHOD, { protocol: PROTOCOL_VERSION, ...params }, RunsEventsResultSchema);
   }
 
+  /**
+   * The coordinator's threads (#1883, protocol 2.83; incubating flag `coordinator`): only while
+   * `hello.methods` lists them. The daemon decides whose threads these are from the credential.
+   */
+  coordinatorThreadsList(params: Partial<CoordinatorThreadsListParams> = {}) {
+    return this.call(COORDINATOR_THREADS_LIST_METHOD, params, CoordinatorThreadsListResultSchema);
+  }
+  coordinatorThreadsGet(params: Omit<CoordinatorThreadsGetParams, "limit"> & { limit?: number }) {
+    return this.call(COORDINATOR_THREADS_GET_METHOD, params, CoordinatorThreadResultSchema);
+  }
+  coordinatorThreadsOpen(params: CoordinatorThreadsOpenParams = {}) {
+    return this.call(COORDINATOR_THREADS_OPEN_METHOD, params, CoordinatorThreadResultSchema);
+  }
+  coordinatorThreadsClose(params: CoordinatorThreadsCloseParams) {
+    return this.call(COORDINATOR_THREADS_CLOSE_METHOD, params, CoordinatorThreadResultSchema);
+  }
+  coordinatorSend(params: CoordinatorSendParams) {
+    return this.call(COORDINATOR_SEND_METHOD, params, CoordinatorSendResultSchema);
+  }
+  coordinatorCancelTurn(params: CoordinatorCancelTurnParams) {
+    return this.call(COORDINATOR_CANCEL_TURN_METHOD, params, CoordinatorCancelTurnResultSchema);
+  }
   /** Project memory's digest and answers (#1403): only while `hello.methods` lists them. */
   memoryDigest(params: MemoryDigestParams = {}) {
     return this.call(MEMORY_DIGEST_METHOD, params, MemoryDigestResultSchema);

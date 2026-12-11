@@ -54,7 +54,7 @@ boundary and none of them has to draw its own.
 | **Agents** | ◉ | Who is doing the work and are they healthy | 1 read, 2 write — both shipped |
 | **Settings** | ❋ | How the system is wired | 2 — shipped in v0.5.0 as Config (#175, #266); the configuration studio, templates and first-run setup in 0.7.0; named Settings in 0.9.0 (#1366) |
 | **Machines** | ❐ | What every daemon I run is doing, side by side | Added in 0.8.0 (#882): watched machines, read-only, one focused for writes |
-| **Views** | ◰ | What I asked an agent to lay out for me, and kept | Incubating (#1971, ADR 0014): in the rail only when the daemon lists `ui.views.list` |
+| **Views** | ◰ | What I asked an agent to lay out for me, and kept | Incubating (#1971, ADR 0016): in the rail only when the daemon lists `ui.views.list` |
 
 **Workflows is the sixth surface, added with the editor.** The design had five, with the
 workflow viewer living under Config, reached only by link, from the palette, or from a run's
@@ -76,7 +76,7 @@ Notifications from a machine say which one ("Build is waiting on build-box"), an
 from an unfocused machine opens Machines rather than a route on the focused daemon. It is last
 in the rail, `⌘7`, so no existing shortcut moved.
 
-**Views is the eighth, and only where the daemon offers it (#1971, ADR 0014).** A view is a
+**Views is the eighth, and only where the daemon offers it (#1971, ADR 0016).** A view is a
 layout an agent designed for one person out of a fixed catalog of components and read-only
 data sources; the daemon keeps it for that person and fills it in as that person. The surface
 is the list of their views (Pinned, Drafts, then the rest) beside the one that is open. A
@@ -216,6 +216,7 @@ orrery://prompts/sdlc/review             the Prompts tab, that prompt template s
 orrery://prompts?new                     the Prompts tab with the New prompt template sheet open (#1379)
 orrery://agent/claude-local              agents, that agent's card scrolled to, focused and selected
 orrery://agent/claude-local/permissions  agents, that agent's permissions open (#1365)
+orrery://coordinator/thr_01M4MA2C…       the docked panel beside any surface, that coordinator thread (#1883; incubating)
 orrery://view/view_01M4M9…               Views, that view, on the revision its owner sees (#1971)
 orrery://view/view_01M4M9…?rev=3         Views, that view, looking at revision 3 without using it
 ```

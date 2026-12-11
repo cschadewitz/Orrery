@@ -1,0 +1,103 @@
+# Feedback-triggered workflows (incubating)
+
+This page is for contributors building the feature and for reviewers. It describes how Orrery
+will pick up a pull request review on an enrolled GitHub repository and address it without a
+person starting, approving or publishing the run.
+
+**Status: incubating, not built.** Everything is behind the incubating flag `feedback-triggers`
+(tracking issue #1852) and is off unless the process runs with
+`ORRERY_INCUBATING=feedback-triggers`. Today only the record schemas exist
+(`packages/core/src/model/feedback-triggers.ts`). Nothing polls, dispatches or publishes. The
+design may change before the flag is promoted.
+
+This page replaces the architecture note on the `codex/triggered-workflows-proposal` branch
+(`docs/preparation/triggered-workflows/architecture.md`). That note stays on its branch as history.
+
+## What it does
+
+The owner enrolls a GitHub repository once and gives Orrery two tokens: one to read and one to
+publish (two different secrets; a binding naming one for both is refused). After that, Orrery acts on a review from an enrolled reviewer when the pull request is
+open, is not a draft, and has its head branch in the same repository. The review must be
+`CHANGES_REQUESTED` or `COMMENTED`. Orrery then:
+
+1. polls the review, records it in an intake journal, and batches it per pull request;
+2. admits one `address-feedback` run through the existing retry-safe admission
+   ([admission-retry.md](admission-retry.md)), in an owned root worktree
+   ([root-worktree-isolation.md](root-worktree-isolation.md)), at the exact head it checked;
+3. lets the agent edit files only, then runs the fixed verify commands as `command` steps;
+4. commits as trusted daemon code if verification passed, pushes to the pull request's own
+   branch with an exact expected-head lease, and posts one summary comment that mentions the
+   reviewer.
+
+A person is needed only to enroll a repository, to rotate a token, and when Orrery holds a
+batch by rule.
+
+## Limits
+
+These are the defaults agreed on #1852. When a limit is reached, the lane says so and keeps its
+events. Nothing is dropped silently.
+
+| Limit | Default |
+| --- | --- |
+| Active runs per pull request | 1. This is a fixed rule: a lane has at most one active batch. |
+| Active feedback runs per repository | 2 |
+| Batches per pull request per day | 6 |
+| Rounds without an approval or a human-authored commit | 3, then the lane holds with `round-limit` |
+
+Other bounds, also visible when reached. These are proposed, not among the #1852 decisions, and
+may change with the slice that implements each:
+
+- Polling runs every 60 seconds, with jitter.
+- At most 50 open pull requests are tracked per repository.
+- A scan reads at most 100 reviews and 1,000 comments per pull request.
+- A batch holds at most 64 KiB of feedback.
+- A batch seals 60 seconds after its last event, and at most 5 minutes after its first.
+
+V1 dispatches only on reviews and their inline comments. Approvals, pending reviews,
+conversation comments, pushes and check results do not trigger a run.
+
+## What it is not
+
+- **It is not a certified execution guard.** V1 accepts one execution profile: a local Linux
+  daemon with `git-worktree` and `isolateRoots: true`, and an agent on the experimental
+  `codex-app-server` driver with no shell, no network, no MCP servers and no secrets.
+  [agent-support.md](agent-support.md) certifies no agent at tier C. The hard boundary for what
+  lands on a branch is the publisher's rules below, not the agent's sandbox.
+- **Verify commands run code the agent just edited.** `pnpm test` and the like execute the
+  workspace's scripts and tests after the agent changed them, on the host, before any publisher
+  gate. Fixed argv does not make what they run trusted. Isolating them from the daemon's
+  environment and credentials is owned by #449 and #453 and is not provided yet; until it is,
+  treat the verify step as running untrusted code with the daemon's rights.
+- **It never merges** and never approves, dismisses, resolves, closes or edits a pull request.
+  It never force-pushes, deletes a ref or pushes a tag. It pushes only to the enrolled pull
+  request's own head branch, and never to the default branch or a protected branch pattern
+  (default `main`, `release/*`).
+- **It will push to your pull request branches.** An edit that is wrong but passes verification
+  can land on a pull request branch. It reaches `main` only through your normal merge.
+
+## How it is built
+
+| Part | Rule |
+| --- | --- |
+| Identity | Decisions use provider numeric ids: the repository, the reviewers, the token's own account, and each review and comment. They also use git object ids. Logins and names are for display, never used to grant or select anything. The one comparison only fails closed: if the repository's name stops matching the workspace's fetch remote, the binding suspends. A fork's pull request is excluded because its head repository id differs. |
+| Enrollment | One binding per repository per workspace. Enrollment resolves ids, checks both tokens, verifies the execution profile, records its digest, and issues a restricted trigger principal. It takes a baseline before it enables the binding. |
+| Baseline | Reviews that exist at enrollment are recorded as `baseline` and never dispatched. There is no backfill. A binding with a partial baseline stays `enrolling`; if enrollment stops (a token revoked, the baseline cannot complete), it is `suspended` with the reason and no baseline, and a person can disable it before its baseline completes. Only an `enabled` binding needs a complete baseline. |
+| Profile digest | The digest covers the workflow, agent, driver, sandbox, permission rules, workspace settings and the prepare and verify vectors. It is checked again at sealing and before admission. If it changed, the binding suspends with `profile-changed` until `orrery triggers enroll --update` accepts the new digest. |
+| GitHub client | `@orrery/integrations/github`: a transport and a read-only client that only sends `GET`. It reads repositories, pull requests, reviews and comments by numeric id (`/repositories/{id}/…`); names are resolved to ids once, at enrollment. It reads the token at each request and never sends it off the configured endpoint, including through a paging link or a redirect. It does not retry. A failure has a kind and, for a rate limit, the provider's `retryAt`. Lists stop at a bound and report `complete: false` past it. An answer that does not match the API fails the call. |
+| Intake journal | A new store seam. The payload is synced first, then the record, then the checkpoint. A record is unique on `(repositoryId, kind, nativeId, contentDigest)`. Reviewer text lives only in protected storage. Reader paths never write. |
+| Router | A pure function with a rule version. It returns accept, suppress or drop, each with a reason code. |
+| Lane and batch | One lane per `(workspaceId, repositoryId, prNumber)`. A lane is written only by compare-and-swap under the dispatcher lease's fence. A sealed batch cannot change, and its id is the digest of its content. Feedback that arrives during a run goes to the next batch. If the head moves before admission, the batch is superseded. |
+| Dispatch | The intent (the exact admission command and an idempotency key from the batch id) is persisted before the call. A replay gets the original admission back. The launch vars must name the intent's own batch, repository and pull request. An unknown outcome keeps the lane occupied with its batch (`uncertain`), and no timeout frees it. |
+| Publisher gates | Before a push, all of these must hold: every verify step exited 0; the candidate's parent is the batch head; no protected path is touched (`.github/**`, Orrery config and permission files, and any paths the binding adds); the diff is within its bound and holds no configured secret value; the binding is current. If any fails, the batch is `held` with an Attention item. |
+| Effect outbox | Each push or comment intent is synced before the call. Each gets one outcome: `success`, `failed`, `uncertain` or `held`. A push is decided by object identity after a lost reply. A comment carries a hidden HMAC tag, and the tag is checked before any retry. Orrery recognises its own effects by that tag and by recorded ids, never by account. |
+
+Record shapes are in `packages/core/src/model/feedback-triggers.ts`. Those include the event
+envelope, batch, lane, binding, dispatch intent, effect intent and outcome, and the stable
+`FEEDBACK_REASON_CODES`.
+
+## Promotion
+
+When v1 is complete, one pull request moves the flag to `experimental` with a warning: the
+profile is not a certified guard, and Orrery will push to your branches. It does not go to
+`stable` until a route is certified (#1026). At that point, `WORKFLOWS.md` ("Orrery never
+pushes"), `daemon-security.md` and `ROADMAP.md` are amended.

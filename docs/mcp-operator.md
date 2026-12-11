@@ -105,12 +105,29 @@ A client that cannot present this credential mode needs a separately reviewed id
 
 ## Tools, schemas and shared services
 
-`MCP_OPERATIONS` in `contracts.ts` contains executable strict input schemas and allowlisted
-output schemas. MCP `tools/list` publishes those JSON schemas, descriptions and read/write
-annotations. Tools appear only when the current verified backend advertises their exact
-operation, and page tools additionally require their collection to be implemented. The
-low-level SDK call handler checks authority before argument validation. Discovery is repeated
-at invocation and after results, so cached tool availability never substitutes for authority.
+Tool definitions live in `@orrery/protocol`, in
+[`operator-tools.ts`](../packages/protocol/src/operator-tools.ts), so the daemon can publish the
+same tools without depending on `@orrery/integrations`. `OPERATOR_OPERATIONS` there holds each
+operation's daemon method, executable strict input schema and allowlisted output schema
+(`MCP_OPERATIONS` in `contracts.ts` is the same table). `OPERATOR_TOOLS` holds each tool's
+name, description, operation and three more fields: `effect` (`read`, `message`, `mutate` or
+`run`), `approval` and `audience`. `approval` records whether a person is asked before a
+coordinator calls the tool: `auto` (never asked; every read), `ask` (asked unless a mandate
+covers it) or `ask-always` (asked on every call; no mandate covers it). Answering an input
+(`respond_to_approval`, and `continue_run`, which can carry an answer) and revising one
+(`revise_input`) are `ask-always`; the other writes are `ask`. Nothing enforces `approval` yet.
+`audience` is `all`, `coordinator` or `agent-peer`; the last two are reserved, and the adapter
+lists and calls only `all` tools. Dispatch, authority checks and result bounds stay in
+[`server.ts`](../packages/integrations/src/mcp/server.ts).
+
+MCP `tools/list` publishes those JSON schemas, descriptions and read/write annotations. The
+annotations derive from `effect`: only a `read` tool is read-only, idempotent and
+non-destructive. `mcp-operator-tools-list.test.ts` pins the published list for the owner,
+operator, viewer and client presets. Tools appear only when the current verified backend
+advertises their exact operation, and page tools additionally require their collection to be
+implemented. The low-level SDK call handler checks authority before argument validation.
+Discovery is repeated at invocation and after results, so cached tool availability never
+substitutes for authority.
 
 All calls except discovery require `target: {workspaceId, instanceId}` copied from discovery.
 There are no generic RPC, config-edit, shell, file-read, credential, grant or lease-break tools.
@@ -124,6 +141,12 @@ There are no generic RPC, config-edit, shell, file-read, credential, grant or le
 | `list_workflows`, `get_workflow_graph` | `operator.page`, workflows/graph | workflowId/version, or runId for the pinned graph |
 | `list_requests`, `list_work_items` | `operator.page`, requests/items | optional runId/requestId, cursor, limit |
 | `get_run_provenance`, `list_launch_choices` | `operator.page`, provenance/choices | runId for provenance; cursor, limit |
+| `list_daemons` ¹ | `operator.discover`, projected by the adapter (`linkedDaemonsOf`) | none (also no target) |
+| `list_agents` ¹ | `operator.page`, agents | cursor, limit |
+| `get_plan` ¹ | `operator.page`, plans, or planItems with planId | optional planId (id or key), cursor, limit |
+| `get_schedule` ¹ | `operator.page`, schedule | planId, optional itemId (id or slug), cursor, limit |
+| `get_workflow_draft` ¹ | `workflowDrafts.get` (target checked, then left out) | workflowId |
+| `get_dry_run_report` ¹ | `runs.dryRunReport` (target checked, then left out) | runId |
 | `get_configuration_status` | `operator.config` | none |
 | `preflight_launch` | `operator.preflight`, #330 validator + #332 capture | purpose (`request`/`workflow`), optional workflowId/version, vars |
 | `get_artifact` | `operator.artifact`, existing protected artifact read | exact runId + artifactId, maxBytes |
@@ -135,6 +158,20 @@ There are no generic RPC, config-edit, shell, file-read, credential, grant or le
 | `continue_run` | `operator.continueRun` → parent ContinuationService.admit | production ContinuationCommand, retry |
 | `get_continuation`, `reconcile_continuation` | `operator.continuation/reconcileContinuation` | continuationId |
 | `revise_input` | `operator.revise` → #356 RevisionInputService.submit | production RevisionCommand, retry |
+
+¹ Protocol 2.84 (#1882), behind the incubating `coordinator` flag. The adapter publishes these
+tools, and `list_runs`'s optional `status` filter (display statuses), only while the flag is on
+in its own process (`operatorToolsWith`); with it off, `tools/list` takes the same arguments as
+before. The daemon pages the `agents`, `plans`, `planItems` and `schedule` collections, takes the
+`status`, `planId` and `itemId` filters, and reads `list_approvals` without a `runId` (across every
+run the caller can see: a client credential, its own runs) only while the flag is on in the
+daemon; otherwise it refuses them as a 2.83 daemon does and discovery lists none of the
+collections. A tool still appears only when discovery advertises its method and every collection
+it reads to the credential: the agents collection needs `agents.read`, the plan collections
+`plan.read`, `get_workflow_draft` `config.read`. A credential whose scope names its plans (#366)
+reads the plan collections for those plans only, as the plan methods do: `plans` lists only
+them, and any other plan, by id or key, is the not-found a missing plan gets. `list_daemons`
+reports this daemon alone, id `here`, for now; linked daemons join it with #1898.
 
 Current `orrery serve` registers the five read/preflight operations when their sources are
 available and conditionally registers all ten mutation/receipt aliases when their production

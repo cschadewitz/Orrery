@@ -335,8 +335,8 @@ export const SURFACE_PRESENTATION: Record<SurfaceId, { word: string; glyph: stri
   views: { word: 'Views', glyph: '◰' },
 };
 
-export type ObjectKind = 'run' | 'workItem' | 'request' | 'step' | 'gate' | 'event' | 'view';
-export const OBJECT_KINDS: readonly ObjectKind[] = ['run', 'workItem', 'request', 'step', 'gate', 'event', 'view'] as const;
+export type ObjectKind = 'run' | 'workItem' | 'request' | 'step' | 'gate' | 'event' | 'thread' | 'view';
+export const OBJECT_KINDS: readonly ObjectKind[] = ['run', 'workItem', 'request', 'step', 'gate', 'event', 'thread', 'view'] as const;
 /**
  * The kinds of object whose ids Orrery shows a person, and how an id of each is drawn: the
  * id's own `prefix` (`run_`, `wi_` …, without the underscore), the `word` that names the
@@ -351,6 +351,7 @@ export const OBJECT_KIND_PRESENTATION: Record<ObjectKind, { prefix: string; word
   step: { prefix: 'step', word: 'step', glyph: '◫' },
   gate: { prefix: 'hi', word: 'gate', glyph: '⊓' },
   event: { prefix: 'evt', word: 'event', glyph: '✦' },
+  thread: { prefix: 'thr', word: 'thread', glyph: '⇄' },
   view: { prefix: 'view', word: 'view', glyph: '◰' },
 };
 
