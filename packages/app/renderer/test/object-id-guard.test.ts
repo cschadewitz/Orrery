@@ -137,6 +137,10 @@ const NEVER_DISPLAYED: Readonly<Record<string, string>> = {
   pev: "A plan journal entry is shown by its sequence number and what it recorded.",
   mem: "No screen shows a memory entry yet; the Memory view (#1407) decides how it names one.",
   mev: "A memory journal entry is shown by its sequence number and what it recorded.",
+  thr: "No screen shows a coordinator thread yet; the coordinator panel (#1883) gives it a kind.",
+  cev: "A coordinator journal entry is shown as what it recorded: a message, a tool row.",
+  turn: "A coordinator turn is shown as the messages and tool rows it wrote, never by its id.",
+  act: "No screen shows a coordinator action yet; the approval cards (#1886) decide how one is named.",
 };
 
 /** The members of `IdPrefix`, read out of core's source: `| "req" // Request`. */
