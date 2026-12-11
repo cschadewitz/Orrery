@@ -96,6 +96,9 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   "coordinator.stop",
   "coordinator.tools.list",
   "coordinator.tools.call",
+  // The action gate (2.85, #1885; incubating flag `coordinator`).
+  "coordinator.actions.list",
+  "coordinator.actions.decide",
 ];
 /** The legacy `operations` field: the permitted methods an earlier client knows. */
 export function legacyOperations(all: readonly string[]): string[] {

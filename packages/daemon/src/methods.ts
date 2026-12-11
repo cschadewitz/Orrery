@@ -152,7 +152,11 @@ import {
   COORDINATOR_THREADS_LIST_METHOD,
   COORDINATOR_THREADS_OPEN_METHOD,
   COORDINATOR_TOOLS_CALL_METHOD,
+  COORDINATOR_ACTIONS_DECIDE_METHOD,
+  COORDINATOR_ACTIONS_LIST_METHOD,
   COORDINATOR_TOOLS_LIST_METHOD,
+  CoordinatorActionsDecideParamsSchema,
+  CoordinatorActionsListParamsSchema,
   CoordinatorCancelTurnParamsSchema,
   CoordinatorSendParamsSchema,
   CoordinatorStopParamsSchema,
@@ -1285,6 +1289,11 @@ export function methodsFor(ctx: MethodContext): MethodTable {
       handle: (p: z.infer<typeof CoordinatorToolsListParamsSchema>, call) =>
         coordinator.toolsList(p, call.mutationActor),
     };
+    table[COORDINATOR_ACTIONS_LIST_METHOD] = {
+      params: CoordinatorActionsListParamsSchema,
+      handle: (p: z.infer<typeof CoordinatorActionsListParamsSchema>, call) =>
+        coordinator.actionsList(p, call.mutationActor),
+    };
     if (ctx.control) {
       table[COORDINATOR_THREADS_OPEN_METHOD] = {
         params: CoordinatorThreadsOpenParamsSchema,
@@ -1313,6 +1322,11 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         params: CoordinatorToolsCallParamsSchema,
         handle: (p: z.infer<typeof CoordinatorToolsCallParamsSchema>, call) =>
           coordinator.toolsCall(p, call.mutationActor),
+      };
+      table[COORDINATOR_ACTIONS_DECIDE_METHOD] = {
+        params: CoordinatorActionsDecideParamsSchema,
+        handle: (p: z.infer<typeof CoordinatorActionsDecideParamsSchema>, call) =>
+          coordinator.actionsDecide(p, call.mutationActor),
       };
     }
   }
