@@ -14,12 +14,12 @@
  * - `probe <file>`: read stdin to its end, then write `{ argv, stdin, env, cwd, cwdMode }` as JSON
  *   to `<file>` and exit 0.
  * - `grandchild <file>`: start a child of its own (`hang`) holding the same stdout and stderr,
- *   write `{ pid }` of that child to `<file>`, then hang.
+ *   write `{ pid, ns, cgroup }` of that child to `<file>` (see `where`), then hang.
  * - `orphan <file>`: the same, but then write an empty decision and exit 0, leaving the child
  *   holding the pipes.
  * - `sleep <ms>`: exit 0 after `<ms>` milliseconds (at most 30 s). Harmless and bounded.
  * - `detach <file> <ms> [setsid] [scrub] [away]`: start a child of its own (`sleep <ms>`) with no stdin,
- *   stdout or stderr of the hook's, write `{ pid }` of that child to `<file>`, then write an empty
+ *   stdout or stderr of the hook's, write `{ pid, ns, cgroup }` of that child to `<file>`, then write an empty
  *   decision and exit 0, leaving the child running with every pipe closed. `setsid`: the child
  *   leads a new session (out of the hook's session and process group). `scrub`: it also starts
  *   with an empty environment, so only its working directory, the scratch, ties it to the hook.
@@ -27,11 +27,25 @@
  *   hook (the gap docs/hooks.md names).
  */
 import { spawn } from "node:child_process";
-import { statSync, writeFileSync } from "node:fs";
+import { readFileSync, readlinkSync, statSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const [mode, ...rest] = process.argv.slice(2);
 const hang = () => setInterval(() => undefined, 1 << 30);
+/**
+ * `{ pid, ns, cgroup }` of a child: a pid means a process only in its pid namespace (`ns`), and the
+ * child was born in this process's cgroup v2 (`cgroup`). Where there is no `/proc`, only `pid`.
+ */
+const where = (pid) => {
+  try {
+    const cgroup = readFileSync("/proc/self/cgroup", "utf8")
+      .split("\n")
+      .find((line) => line.startsWith("0::"));
+    return { pid, ns: readlinkSync("/proc/self/ns/pid"), cgroup: cgroup?.slice(3) };
+  } catch {
+    return { pid };
+  }
+};
 
 switch (mode) {
   case "empty":
@@ -86,7 +100,7 @@ switch (mode) {
       ...(rest.includes("away") ? { cwd: "/" } : {}),
       ...(rest.includes("scrub") ? { env: {} } : {}),
     });
-    writeFileSync(rest[0], JSON.stringify({ pid: child.pid }));
+    writeFileSync(rest[0], JSON.stringify(where(child.pid)));
     child.unref();
     process.stdout.write("{}");
     break;
@@ -96,7 +110,7 @@ switch (mode) {
     const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "hang"], {
       stdio: ["ignore", "inherit", "inherit"],
     });
-    writeFileSync(rest[0], JSON.stringify({ pid: child.pid }));
+    writeFileSync(rest[0], JSON.stringify(where(child.pid)));
     if (mode === "orphan") {
       // Exit without waiting for the child, which keeps the pipes.
       child.unref();
