@@ -453,7 +453,7 @@ export class GitPublisher {
     if (now.remoteUrl !== granted.remoteUrl) return "repository-mismatch";
     const options = this.write();
     await this.o.outbox.recordIntent(this.o.outboxId, intent, options);
-    options.guard?.();
+    await options.guard?.();
     return undefined;
   }
 

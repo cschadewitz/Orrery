@@ -328,7 +328,7 @@ export class CommentPublisher {
   private async leaseHeld(intent: FeedbackCommentIntent): Promise<void> {
     const options = this.write();
     await this.o.outbox.recordIntent(this.o.outboxId, intent, options);
-    options.guard?.();
+    await options.guard?.();
   }
 
   private async create(intent: FeedbackCommentIntent, body: string): Promise<PublishResult> {
