@@ -21,8 +21,9 @@
  *    mismatch is a caller joining the wrong records: it is dropped, since nothing in it can be
  *    trusted to belong to this binding's journal;
  * 2. the observation is not one of Orrery's own effects (an own comment is named for what it is
- *    whoever posted it, since people and Orrery may share one account). Only ids Orrery recorded
- *    from its own effects match, so this cannot be filled by a stranger;
+ *    whoever posted it, since people and Orrery may share one account). Only conversation
+ *    comments can be effects, and only ids Orrery recorded from its own effects match, by event
+ *    kind as well as id, so this cannot be filled by a stranger;
  * 3. the author is an enrolled reviewer, by numeric id;
  * 4. the binding is enabled;
  * 5. the pull request is eligible by rule: open, not a draft, its head in the same repository,
@@ -72,7 +73,12 @@ export interface FeedbackPullRequestFacts {
 
 /** What Orrery itself wrote to the provider, as recorded from successful effects. */
 export interface FeedbackOwnEffects {
-  /** Comment ids from Orrery's own successful comment effects. */
+  /**
+   * The ids of the conversation comments (`issue_comment`) Orrery's own comment effects posted.
+   * Orrery posts no other kind, and the provider numbers each kind on its own, so the router
+   * checks only `issue_comment` events against this set: an inline review comment or a review
+   * whose numeric id happens to be equal is not an effect.
+   */
   readonly commentIds: ReadonlySet<GitHubNumericId>;
 }
 
@@ -176,8 +182,9 @@ export function routeFeedbackEvent(input: FeedbackRouteInput): FeedbackRoute {
   )
     return drop("repository-mismatch");
 
-  // 2. Orrery's own output. Only comments can be effects; a review is never one.
-  if (event.kind !== "review" && input.ownEffects.commentIds.has(event.nativeId)) return suppress("own-effect");
+  // 2. Orrery's own output. Only conversation comments can be effects; the ids are numbered per
+  //    kind, so a review or an inline comment with an equal id is never one.
+  if (event.kind === "issue_comment" && input.ownEffects.commentIds.has(event.nativeId)) return suppress("own-effect");
 
   // 3. The author, by numeric id only. A login is never compared. Before every check that keeps
   //    the observation, so an account that is not enrolled is only ever counted.
