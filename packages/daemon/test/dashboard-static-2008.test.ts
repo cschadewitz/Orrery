@@ -355,57 +355,137 @@ describe("where the files are not served", () => {
     expect(assets.asked).toEqual([]);
   });
 
-  // Loopback only for now: the tailnet mount follows once #2053's configured ingress-origin
-  // rule lands. Until then the route refuses the ingress listener outright.
-  describe.runIf(linux)("on the tailnet ingress, until #2053's origin rule lands", () => {
-    /** What `tailscale serve` relays: backend `Host: localhost`, the page's HTTPS origin. */
-    const PAGE_ORIGIN = INGRESS_ORIGIN;
-    const proxied = { "x-forwarded-proto": "https", host: "localhost" };
+  it("serves nothing on a tailnet ingress the option does not list", async () => {
+    if (!linux) return;
+    const assets = bundle();
+    const handle = await start(assets, { listeners: ["main"], ingress: true });
+    const reply = await send({ socketPath: handle.ingressSocket! }, "/dashboard/", "GET", {
+      "x-forwarded-proto": "https",
+      "x-forwarded-host": new URL(INGRESS_ORIGIN).host,
+    });
+    expect([reply.status, reply.headers["content-security-policy"]]).toEqual([404, undefined]);
+    expect(assets.asked).toEqual([]);
+  });
+});
 
-    it("refuses the proxy-shaped request carrying the legitimate external Origin", async () => {
-      const assets = bundle();
-      const handle = await start(assets, { listeners: ["tailnet-ingress"], ingress: true });
-      const socket = { socketPath: handle.ingressSocket! };
-      const requests: [string, Record<string, string>][] = [
-        [
-          "/dashboard/",
-          { ...proxied, "sec-fetch-site": "none", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" },
-        ],
-        ["/dashboard/assets/index-AbCdEf12.js", { ...proxied, origin: PAGE_ORIGIN, "sec-fetch-site": "same-origin" }],
-        ["/dashboard/robots.txt", { ...proxied, origin: PAGE_ORIGIN }],
-        ["/dashboard/assets/index-AbCdEf12.js", { ...proxied, origin: "https://localhost" }],
-        ["/dashboard/assets/index-AbCdEf12.js", { ...proxied, origin: "https://elsewhere.example" }],
-      ];
-      for (const [path, headers] of requests) {
-        const reply = await send(socket, path, "GET", headers);
-        expect(reply.status, `${path} ${headers.origin}`).toBe(404);
-        expect(reply.body).toBe("Not found.\n");
-        expectPolicy(reply, path);
+// #2010: the static route on the tailnet ingress, under #2006's configured ingress-origin rule.
+// What `tailscale serve` relays to the Unix socket backend: `Host: localhost`, https in
+// `X-Forwarded-Proto`, and the name the browser used in `X-Forwarded-Host`. The page's origin is
+// the configured tailnet HTTPS name, never the backend `Host`.
+describe.runIf(linux)("on the tailnet ingress, with the configured ingress origin", () => {
+  const PAGE_ORIGIN = INGRESS_ORIGIN;
+  const proxied = {
+    host: "localhost",
+    "x-forwarded-proto": "https",
+    "x-forwarded-host": new URL(INGRESS_ORIGIN).host,
+    "x-forwarded-for": "100.64.0.7",
+  };
+  const navigate = { "sec-fetch-site": "none", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
+
+  it("serves the shell and its files to the page on the configured origin", async () => {
+    const assets = bundle();
+    const handle = await start(assets, { listeners: ["tailnet-ingress"], ingress: true });
+    const socket = { socketPath: handle.ingressSocket! };
+    const shell = await send(socket, "/dashboard/", "GET", { ...proxied, ...navigate });
+    expect([shell.status, shell.body]).toEqual([200, SHELL]);
+    expectPolicy(shell, "shell");
+    const script = await send(socket, "/dashboard/assets/index-AbCdEf12.js", "GET", {
+      ...proxied,
+      origin: PAGE_ORIGIN,
+      "sec-fetch-site": "same-origin",
+    });
+    expect([script.status, script.body, script.headers["cache-control"]]).toEqual([
+      200,
+      SCRIPT,
+      "public, max-age=31536000, immutable",
+    ]);
+    const robots = await send(socket, "/dashboard/robots.txt", "GET", { ...proxied, origin: PAGE_ORIGIN });
+    expect(robots.status).toBe(200);
+    // The forwarded name is compared without regard to case, as `Host` is.
+    const upper = { ...proxied, "x-forwarded-host": new URL(INGRESS_ORIGIN).host.toUpperCase() };
+    expect((await send(socket, "/dashboard/", "GET", upper)).status).toBe(200);
+  });
+
+  it("refuses an Origin that is not the configured one, the backend's `localhost` included", async () => {
+    const assets = bundle();
+    const handle = await start(assets, { listeners: ["tailnet-ingress"], ingress: true });
+    const socket = { socketPath: handle.ingressSocket! };
+    for (const origin of [
+      "https://localhost",
+      "http://localhost",
+      "http://orrery.tailnet-example.ts.net",
+      "https://orrery.tailnet-example.ts.net:8443",
+      "https://other.tailnet-example.ts.net",
+      "https://elsewhere.example",
+      "null",
+    ])
+      for (const path of ["/dashboard/", "/dashboard/assets/index-AbCdEf12.js"]) {
+        const reply = await send(socket, path, "GET", { ...proxied, origin });
+        expect(reply.status, `${origin} ${path}`).toBe(403);
+        expectPolicy(reply, origin);
       }
-      expect(assets.asked).toEqual([]);
-    });
+    expect(assets.asked).toEqual([]);
+  });
 
-    it("still answers the gate's refusals first, and leaves `main` unmounted when it is not listed", async () => {
-      const assets = bundle();
-      const handle = await start(assets, { listeners: ["tailnet-ingress"], ingress: true });
-      const socket = { socketPath: handle.ingressSocket! };
-      const funnel = await send(socket, "/dashboard/", "GET", { ...proxied, "tailscale-funnel-request": "?1" });
-      expect(funnel.status).toBe(403);
-      expectPolicy(funnel, "funnel");
-      expect((await send(socket, "/dashboard/", "GET", { host: "localhost" })).status).toBe(403);
-      expect(await look(handle.url)).toEqual({ ...ordinary, csp: undefined });
-      expect(assets.asked).toEqual([]);
-    });
+  it("refuses a forwarded name that is not the configured one, whatever the Origin", async () => {
+    const assets = bundle();
+    const handle = await start(assets, { listeners: ["tailnet-ingress"], ingress: true });
+    const socket = { socketPath: handle.ingressSocket! };
+    const { "x-forwarded-host": _drop, ...unnamed } = proxied;
+    const cases: Record<string, string>[] = [
+      unnamed,
+      { ...proxied, "x-forwarded-host": "localhost" },
+      { ...proxied, "x-forwarded-host": "other.tailnet-example.ts.net" },
+      { ...proxied, "x-forwarded-host": `${new URL(INGRESS_ORIGIN).host}.evil.example` },
+    ];
+    for (const headers of cases)
+      for (const origin of [undefined, PAGE_ORIGIN]) {
+        const reply = await send(socket, "/dashboard/assets/index-AbCdEf12.js", "GET", {
+          ...headers,
+          ...(origin ? { origin } : {}),
+        });
+        expect(reply.status, `${headers["x-forwarded-host"]} ${origin}`).toBe(403);
+        expectPolicy(reply, String(headers["x-forwarded-host"]));
+      }
+    expect(assets.asked).toEqual([]);
+  });
 
-    it("refuses the ingress while `main`, listed beside it, still serves", async () => {
-      const assets = bundle();
-      const handle = await start(assets, { listeners: ["main", "tailnet-ingress"], ingress: true });
-      const socket = { socketPath: handle.ingressSocket! };
-      expect((await send(socket, "/dashboard/", "GET", proxied)).status).toBe(404);
-      expect(assets.asked).toEqual([]);
-      const own = new URL(handle.url).origin;
-      const asset = await send({ url: handle.url }, "/dashboard/assets/index-AbCdEf12.js", "GET", { origin: own });
-      expect([asset.status, asset.body]).toEqual([200, SCRIPT]);
+  it("answers the gate's refusals first: Funnel and a request not forwarded as https", async () => {
+    const assets = bundle();
+    const handle = await start(assets, { listeners: ["tailnet-ingress"], ingress: true });
+    const socket = { socketPath: handle.ingressSocket! };
+    const funnel = await send(socket, "/dashboard/", "GET", {
+      ...proxied,
+      ...navigate,
+      "tailscale-funnel-request": "?1",
     });
+    expect(funnel.status).toBe(403);
+    expectPolicy(funnel, "funnel");
+    const { "x-forwarded-proto": _proto, ...plainHttp } = proxied;
+    expect((await send(socket, "/dashboard/", "GET", { ...plainHttp, ...navigate })).status).toBe(403);
+    expect((await send(socket, "/dashboard/", "GET", { ...proxied, "x-forwarded-proto": "http" })).status).toBe(403);
+    expect(assets.asked).toEqual([]);
+  });
+
+  it("leaves `main` unmounted when only the ingress is listed, and keeps loopback's own rule beside it", async () => {
+    const only = await start(bundle(), { listeners: ["tailnet-ingress"], ingress: true });
+    expect((await send({ url: only.url }, "/dashboard/")).status).toBe(404);
+    await daemon?.close();
+    daemon = undefined;
+    const assets = bundle();
+    const both = await start(assets, { listeners: ["main", "tailnet-ingress"], ingress: true });
+    const socket = { socketPath: both.ingressSocket! };
+    expect((await send(socket, "/dashboard/", "GET", proxied)).status).toBe(200);
+    const own = new URL(both.url).origin;
+    const asset = await send({ url: both.url }, "/dashboard/assets/index-AbCdEf12.js", "GET", { origin: own });
+    expect([asset.status, asset.body]).toEqual([200, SCRIPT]);
+    // Each listener's origin is its own: the tailnet page's origin is refused on loopback, and
+    // loopback's on the ingress.
+    expect(
+      (await send({ url: both.url }, "/dashboard/assets/index-AbCdEf12.js", "GET", { origin: PAGE_ORIGIN })).status,
+    ).toBe(403);
+    expect((await send(socket, "/dashboard/assets/index-AbCdEf12.js", "GET", { ...proxied, origin: own })).status).toBe(
+      403,
+    );
   });
 });

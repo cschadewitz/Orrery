@@ -56,9 +56,9 @@ function childEnvironment(workspace) {
     TMPDIR: workspace,
     TMP: workspace,
     TEMP: workspace,
-    // Set here, never inherited: the dashboard on the loopback listener only (#2008).
+    // Set here, never inherited: the dashboard's incubating flag; `--dashboard` mounts it on the
+    // loopback listener (#2010).
     ORRERY_INCUBATING: "daemon-dashboard",
-    ORRERY_DASHBOARD_LISTENERS: "main",
   };
 }
 
@@ -243,7 +243,7 @@ export async function probeBundledDaemon({
     timer = setTimeout(() => fail("TIMEOUT"), timeoutMs);
     child = spawn(
       process.execPath,
-      [entry, "serve", "--cwd", workspace, "--config", config, "--host", "127.0.0.1", "--port", "0"],
+      [entry, "serve", "--cwd", workspace, "--config", config, "--host", "127.0.0.1", "--port", "0", "--dashboard"],
       {
         cwd: workspace,
         env: childEnvironment(workspace),

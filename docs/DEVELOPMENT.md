@@ -238,8 +238,7 @@ renderer, but it is served by the daemon, not loaded by Electron.
   `http://127.0.0.1:5274/dashboard/` with hot reload and proxies `/dashboard/api/` to a daemon
   (`ORRERY_DASHBOARD_DAEMON`, default `http://127.0.0.1:6722`). `dev:fixtures` plays back
   `packages/protocol/fixtures/dashboard-v1/` instead. To have `orrery serve` serve the built
-  page, set `ORRERY_INCUBATING=daemon-dashboard` and `ORRERY_DASHBOARD_LISTENERS=main` (until
-  `orrery serve --dashboard`, #2010).
+  page, set `ORRERY_INCUBATING=daemon-dashboard` and run `orrery serve --dashboard`.
 
 ### Demo workspaces
 

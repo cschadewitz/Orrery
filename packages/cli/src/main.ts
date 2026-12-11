@@ -103,6 +103,7 @@ const OPTIONS = {
   abandon: { type: "boolean" },
   "no-resume": { type: "boolean" },
   "read-only": { type: "boolean" },
+  dashboard: { type: "boolean" },
   help: { type: "boolean" },
   version: { type: "boolean" },
 } as const;
