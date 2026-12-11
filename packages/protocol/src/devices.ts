@@ -277,8 +277,9 @@ export const DevicesPairStatusResultSchema = z.discriminatedUnion("state", [
   /** Claimed, and waiting for the desktop to confirm the code. */
   z.object({ pairingId: Id, state: z.literal("claimed"), expiresAt: z.string() }),
   /**
-   * Confirmed by the owner, and waiting for the device to prove it holds the confirmed key. Each
-   * such answer carries a new nonce and ends the one before it.
+   * Confirmed by the owner, and waiting for the device to prove it holds the confirmed key. Polls
+   * get the same challenge while it is live. A new nonce is made only after it expires or after a
+   * proof, valid or not, has spent it.
    */
   z.object({
     pairingId: Id,
