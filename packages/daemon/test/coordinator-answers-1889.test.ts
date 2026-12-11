@@ -404,10 +404,14 @@ describe("answers at the gateway (#1889)", () => {
 
     // Other options under the same id: changed.
     state.inputs = [input({ options: [{ id: "approve", label: "Approve and delete prod" }] })];
-    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA, due)).toMatchObject({ code: "INPUT_CHANGED" });
+    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA, due)).toMatchObject({
+      code: "INPUT_CHANGED",
+    });
     // Asked again by another step attempt.
     state.inputs = [input({ stepRunId: "s2" })];
-    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA, due)).toMatchObject({ code: "INPUT_CHANGED" });
+    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA, due)).toMatchObject({
+      code: "INPUT_CHANGED",
+    });
     // A snapshot edited after the proposal is not the input that was checked.
     state.inputs = [input()];
     const edited = {
@@ -420,7 +424,9 @@ describe("answers at the gateway (#1889)", () => {
     expect(await g.execute(OWNER, "respond_to_approval", bare, VIA, due)).toMatchObject({ code: "NOT_EXECUTABLE" });
     // An input list that does not answer fails closed.
     state.inputs = [{ id: "req_1" } as unknown as OpenInputView];
-    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA, due)).toMatchObject({ code: "INPUT_UNREADABLE" });
+    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA, due)).toMatchObject({
+      code: "INPUT_UNREADABLE",
+    });
     expect(made).toEqual([]);
   });
 });
