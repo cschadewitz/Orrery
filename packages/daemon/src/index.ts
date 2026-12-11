@@ -40,6 +40,7 @@ export * from "./execution-runtime.js";
 export * from "./admission-retry.js";
 export * from "./memory-people.js";
 export * from "./memory-model.js";
+export * from "./peers-model.js";
 
 export * from "./revision-input.js";
 
