@@ -14,7 +14,11 @@ import {
   renderFeedbackComment,
   type FeedbackCommentPort,
 } from "../src/triggers/publish/index.js";
-import { routeFeedbackEvent, type FeedbackPullRequestFacts } from "../src/triggers/router.js";
+import {
+  routeFeedbackEvent,
+  type FeedbackParentReview,
+  type FeedbackPullRequestFacts,
+} from "../src/triggers/router.js";
 
 const KEY = Buffer.alloc(32, 9);
 const SHARED = { id: 5001, login: "casey" };
@@ -70,6 +74,15 @@ const event = (kind: FeedbackEvent["kind"], nativeId: number): FeedbackEvent =>
     payloadRef: `feedback/${nativeId}`,
     state: "accepted",
   });
+
+/** The review the inline comments belong to, as the scan observed it. */
+const parentReview: FeedbackParentReview = {
+  repositoryId: 7001,
+  prNumber: 42,
+  prNodeId: "PR_1",
+  reviewId: 900001,
+  state: "CHANGES_REQUESTED",
+};
 
 /** The provider: one PR's conversation comments, all posted under the shared account. */
 function provider() {
@@ -129,12 +142,13 @@ async function setUp() {
       publisherAccountId: SHARED.id,
       issueComments: gh.comments,
     });
-  const route = async (kind: FeedbackEvent["kind"], nativeId: number, reviewState?: "CHANGES_REQUESTED") =>
+  /** Route one observation; an inline comment's parent review is the observed review 900001. */
+  const route = async (kind: FeedbackEvent["kind"], nativeId: number) =>
     routeFeedbackEvent({
       event: event(kind, nativeId),
       binding,
       pr,
-      ...(reviewState ? { reviewState } : {}),
+      ...(kind === "review_comment" ? { parentReview } : {}),
       ownEffects: await own(),
     });
   return { outbox, gh, publisher, post, route, own };
@@ -180,7 +194,17 @@ describe("self-trigger suppression under a shared account", () => {
     await post("comment-1");
     expect(await route("review", 900001)).toEqual({ decision: "accept", ruleVersion: 1 });
     // Inline comments are not scanned for tags: the publisher never posts one.
-    expect(await route("review_comment", 60_000_001, "CHANGES_REQUESTED")).toMatchObject({ decision: "accept" });
+    expect(await route("review_comment", 60_000_001)).toMatchObject({ decision: "accept" });
+  });
+
+  it("suppresses Orrery's conversation comment at the router, but routes an inline comment with its id", async () => {
+    const { post, route } = await setUp();
+    const mine = await post("comment-1");
+    // Provider ids are per kind: an inline review comment may carry the same number as
+    // Orrery's conversation comment. Only the conversation comment is Orrery's.
+    expect(await route("issue_comment", mine.id)).toMatchObject({ decision: "suppress", reason: "own-effect" });
+    expect(await route("review_comment", mine.id)).toEqual({ decision: "accept", ruleVersion: 1 });
+    expect(await route("review", mine.id)).toEqual({ decision: "accept", ruleVersion: 1 });
   });
 
   it("does not take a tag made under another key, and records pushed commits for correlation", async () => {
