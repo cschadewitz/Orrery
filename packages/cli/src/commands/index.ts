@@ -20,6 +20,7 @@ import {
   DAEMON_OWNER_PERSON,
   memoryPeople,
   neverAttached,
+  type PushProvider,
 } from "@orrery/daemon";
 import { admissionRetryOptions } from "./admission-retry.js";
 
@@ -55,6 +56,7 @@ import {
   DeviceRegistry,
   DEVICES_FILE,
   DEVICE_PUSH_FILE,
+  configuredPushProvider,
   orchestratorResolver,
   credentialCapabilityUse,
   credentialSecretUse,
@@ -1357,6 +1359,18 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
         })
       : undefined;
   if (revisionServices && app.retryClaims) revisionServices.register(app.retryClaims);
+  // The push provider attention alerts go through (#475), from `mobile.push`. One that cannot
+  // be built is reported and left out: phones still register, and nothing is sent.
+  let pushProvider: PushProvider | undefined;
+  if (authDir && featureEnabled("mobile-companion")) {
+    try {
+      pushProvider = configuredPushProvider(app.generations.effectiveConfig().mobile?.push, app.configDir);
+    } catch (err) {
+      app.logger.warn("mobile alerts are off: the push provider could not be set up", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
   const daemon = await startDaemon({
     runtimeIdle: liveRuntime,
     // Secret reference metadata from the current configuration generation (#336).
@@ -1388,6 +1402,7 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           devicesSource: {
             registry: new DeviceRegistry({ file: resolvePath(authDir.dir, DEVICES_FILE) }),
             pushFile: resolvePath(authDir.dir, DEVICE_PUSH_FILE),
+            ...(pushProvider ? { push: { provider: pushProvider } } : {}),
           },
         }
       : {}),

@@ -303,6 +303,8 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "pools[].remotes": hidden("Pool members", "remotes"),
   "pools[].draining": hidden("Draining members", "remotes"),
   // Project memory (#1387): incubating `project-memory`, not on the form yet.
+  // The mobile companion (#475): incubating `mobile-companion`, not on the form yet.
+  mobile: hidden("Mobile companion"),
   memory: hidden("Project memory"),
   "memory.privateEntries": hidden("Private entries"),
   "memory.repo": hidden("Repository memory"),

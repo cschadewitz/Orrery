@@ -434,9 +434,9 @@ holding `mobile.read` walked over every operation on `/rpc`, `/socket` and the i
 ## Mobile attention alerts
 
 Incubating, behind the `mobile-companion` flag (#475, protocol 2.123). An enrolled phone can be
-told that something waits, with an alert that says how many things wait and nothing else. This
-release has the outbox, the provider interface and a `fake` provider used by tests. No provider
-that reaches a phone ships yet, so a daemon sends nothing; phones can already register.
+told that something waits, with an alert that says how many things wait and nothing else. A
+daemon sends alerts only once its config names a push provider (below); with none, phones can
+register and nothing is sent.
 
 **Registering.** `mobile.pushRegister { token, environment, topic }` stores the calling
 device's push address, replacing any earlier one, and `mobile.pushUnregister {}` removes it.
@@ -491,6 +491,41 @@ alert queued and holds that device back, from five seconds doubling to ten minut
 than the provider's `Retry-After`. `unregistered` ends the alert and deletes the address, but
 only if it is still the address that was sent to.
 
+**Providers.** `mobile.push` in the config picks one when `orrery serve` starts (restart it
+after a change). Secrets are named by file, never written in the config; a relative path is
+resolved from the config file's directory, and the files belong outside the workspace.
+
+```yaml
+mobile:
+  push:
+    provider: relay            # or apns, or none (the default)
+    url: https://<relay address>
+    credentialFile: /etc/orrery/push-relay.token
+```
+
+- `relay` (the default path) posts to the push-only relay Worker
+  ([`tools/deploy/push-relay`](../tools/deploy/push-relay/README.md)), which holds the APNs key.
+  The daemon holds only its relay credential, a bearer token; the Worker keeps only its SHA-256.
+  The request names the fixed template and carries its numbers (`token`, `environment`,
+  `template`, `count`, `badge`, `collapseKey`, `expiresAt`, `hint`) and never text, and the
+  Worker refuses any other shape, so even a stolen relay credential cannot put words on a phone.
+  The URL must be `https:`; redirects are refused. The credential file must hold one relay token
+  and nothing else, so a config that points it at another file cannot send that file anywhere.
+  The Worker limits each device token to twenty alerts a minute.
+- `apns` (`keyFile`, `keyId`, `teamId`, `topic`) signs and calls APNs from the daemon, for a host
+  that holds its own `.p8` key. The key is read once at start, never sent, and used only to sign
+  an ES256 provider token, which is reused for fifty minutes and signed again at once if APNs
+  refuses it. The alert goes to the sandbox or production host the device registered with, with
+  `apns-push-type: alert`, the alert's expiry as `apns-expiration` and the one collapse key as
+  `apns-collapse-id`.
+
+A provider that cannot be built (a missing file, a credential that is not a relay token, a key
+that is not a P-256 key) is reported in the daemon's log at start and left out: nothing is sent.
+Both map their upstream's answers the same way: accepted, `unregistered` for APNs 410 or 400
+`BadDeviceToken`, `DeviceTokenNotForTopic` or `Unregistered`, `rate-limited` for 429, `network`
+when the upstream cannot be reached, and `server` for anything else (a 5xx, a refused provider
+token, a bad topic), which is retried until the alert expires.
+
 **Health.** `devices.list` gives each device `push`: whether an address is registered, its
 environment, `lastAcceptedAt` (the provider accepted an alert, which is not delivery to the
 phone), and `lastErrorClass` (`rate-limited`, `server`, `network` or `unregistered`) with
@@ -499,6 +534,10 @@ phone), and `lastErrorClass` (`rate-limited`, `server`, `network` or `unregister
 `mobile-outbox.test.ts` holds the outbox: a restart at each boundary of a pass, duplicates,
 saturation, expiry, retry, 429 and 5xx, unregistered, and planted secrets that must not appear
 in any payload. `mobile-push.test.ts` holds the methods over a real daemon.
+`push-adapters.test.ts` holds both providers, `apns` against a local HTTP/2 server with a
+certificate made in the test and `relay` against a local relay, and the `mobile.push` config;
+`tools/test/push-relay.test.js` holds the Worker: template refusal, auth, rate limit and the
+provider token's shape and signature.
 
 ## Permission matrix
 
