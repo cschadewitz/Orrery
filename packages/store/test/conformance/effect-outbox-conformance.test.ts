@@ -3,6 +3,8 @@
  * at most one settled outcome, `uncertain` kept but never settling, run on memory, file and
  * SQLite. Two `inbox()` handles on one durable root stand in for two processes.
  */
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FeedbackEffectIntent, FeedbackEffectOutcome } from "@orrery/core";
 import {
@@ -291,5 +293,81 @@ for (const backend of [memoryBackend, fileBackend, sqliteBackend]) {
       expect(() => feedbackOutboxId(0)).toThrow();
       expect(() => feedbackOutboxId(1.5)).toThrow();
     });
+
+    // Another writer wrote its whole record and lost the newline (and its acknowledgement). The
+    // inbox refuses to append behind it (`tail-unsettled`); the outbox settles it under the
+    // caller's own fence and guard and decides the write again against it.
+    if (backend === fileBackend) {
+      const fileOf = (b: BackendInstance) => join(b.dir!, "effects", `${id}.jsonl`);
+      /** Write `records` through the outbox, then take the newline off the last one. */
+      const unsettledTail = async (b: BackendInstance) => {
+        const text = await readFile(fileOf(b), "utf8");
+        await writeFile(fileOf(b), text.slice(0, -1));
+      };
+
+      it("settles another writer's unterminated outcome, then replays the same outcome", async () => {
+        const b = await create();
+        await outboxOf(b).recordIntent(id, push());
+        await outboxOf(b).recordOutcome(id, pushed());
+        await unsettledTail(b);
+        // Not committed: readers do not see it yet.
+        expect((await outboxOf(b).get(id, "push-1"))?.state).toBe("pending");
+        expect(await outboxOf(b).recordOutcome(id, pushed())).toEqual({ outcome: pushed(), fresh: false });
+        expect((await readFile(fileOf(b), "utf8")).endsWith("\n")).toBe(true);
+        expect(await outboxOf(b).get(id, "push-1")).toMatchObject({ state: "success", outcome: pushed() });
+      });
+
+      it("refuses a conflicting outcome once the unterminated one is settled, and an uncertain behind it", async () => {
+        const b = await create();
+        await outboxOf(b).recordIntent(id, push());
+        await outboxOf(b).recordOutcome(id, pushed());
+        await unsettledTail(b);
+        await expect(
+          outboxOf(b).recordOutcome(id, {
+            v: 1,
+            kind: "push",
+            effectId: "push-1",
+            outcome: "failed",
+            reason: "head-moved",
+            at,
+          }),
+        ).rejects.toMatchObject({ code: "RETRY_CONFLICT" });
+        expect((await outboxOf(b).get(id, "push-1"))?.state).toBe("success");
+
+        const c = await create();
+        await outboxOf(c).recordIntent(id, push());
+        await outboxOf(c).recordOutcome(id, pushed());
+        await unsettledTail(c);
+        await expect(outboxOf(c).recordOutcome(id, uncertain())).rejects.toMatchObject({
+          code: "REVISION_STALE",
+          details: { reason: "effect-settled" },
+        });
+      });
+
+      it("settles only under the current fence and guard: a refused settle changes no byte", async () => {
+        const b = await create();
+        const inbox = b.inbox<FeedbackEffectRecord>("effects", FeedbackEffectRecordSchema);
+        const stale = await inbox.acquireFence(id, "old");
+        const current = await inbox.acquireFence(id, "new");
+        await outboxOf(b).recordIntent(id, push(), { fence: current });
+        await outboxOf(b).recordOutcome(id, pushed(), { fence: current });
+        await unsettledTail(b);
+        const before = await readFile(fileOf(b), "utf8");
+        await expect(outboxOf(b).recordIntent(id, comment(), { fence: stale })).rejects.toMatchObject({
+          code: "REVISION_STALE",
+        });
+        const refuse = () => Promise.reject(new Error("lease lost"));
+        await expect(outboxOf(b).recordIntent(id, comment(), { fence: current, guard: refuse })).rejects.toThrow(
+          "lease lost",
+        );
+        expect(await readFile(fileOf(b), "utf8")).toBe(before);
+        // The holder settles it and appends behind it.
+        expect(await outboxOf(b).recordIntent(id, comment(), { fence: current })).toMatchObject({ fresh: true });
+        expect((await outboxOf(b).list(id)).map((v) => [v.intent.effectId, v.state])).toEqual([
+          ["push-1", "success"],
+          ["comment-1", "pending"],
+        ]);
+      });
+    }
   });
 }
