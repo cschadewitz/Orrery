@@ -114,6 +114,22 @@ function bytes(text: string): number {
   return Buffer.byteLength(text, "utf8");
 }
 
+/**
+ * What the audit says of a failure: Orrery's error code when there is one, else a fixed phrase.
+ * Never an error's own message, which can carry anything (a path, a provider's or a store's text),
+ * and never a reason a session wrote: the audit is durable, so it holds only this module's words.
+ */
+function failureCode(error: unknown): string {
+  return error instanceof OrreryError ? error.code : "an unexpected error";
+}
+
+/** The audit's fixed words for what a session answered, whatever reason it gave with it. */
+const SESSION_SAID = {
+  "not-steered": "the session could not take it",
+  "next-prompt": "the session held it for its next prompt",
+  unknown: "whether the turn took it is unknown",
+} as const;
+
 /** A share of the steering bounds, held from the check until it is spent or given back. */
 interface BudgetShare {
   readonly at: number;
@@ -263,7 +279,7 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
         // taken and the share goes back. The messages stay where they were (a claim that may have
         // been written lapses back to pending), so the checkpoint delivers them.
         giveBack(share);
-        const reason = `the mailbox could not be read (${error instanceof Error ? error.message : "an error"}); the checkpoint delivers it`;
+        const reason = `the mailbox could not be read (${failureCode(error)}); the checkpoint delivers it`;
         audit({ ...base, outcome: "queued-for-checkpoint", reason, messageIds: [], bytes: 0 });
         return queuedPeer(reason);
       }
@@ -281,13 +297,19 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
         redeliveries: batch.messages.filter((m) => m.redelivery).length,
         bytes: sent,
       });
-      const back = async (reason: string, mayHaveReached: boolean, sent: number): Promise<LiveOutcome> => {
+      /** `reason` is this module's own words, for the audit; `told` is what the caller hears. */
+      const back = async (
+        reason: string,
+        mayHaveReached: boolean,
+        sent: number,
+        told = reason,
+      ): Promise<LiveOutcome> => {
         for (const id of ids) tried.add(id);
         if (!mayHaveReached) giveBack(share);
         // A release that fails leaves the claim to lapse at its deadline, marked as a possible repeat.
         await peers.service.release(caller, claimId, { mayHaveReached }).catch(() => undefined);
         audit(entry("queued-for-checkpoint", reason, sent));
-        return queuedPeer(reason, ids);
+        return queuedPeer(told, ids);
       };
       // Only steer requests go into a running turn, and none this turn could not take already:
       // anything else in the batch sends the whole batch back untouched, to the checkpoint.
@@ -307,7 +329,7 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
         });
       } catch (error) {
         const may = promptMayHaveReached(error);
-        return back(error instanceof Error ? error.message : "the steer failed", may, may ? bytes(block) : 0);
+        return back(`the steer failed (${failureCode(error)})`, may, may ? bytes(block) : 0);
       }
       switch (result.outcome) {
         case "steered": {
@@ -324,11 +346,11 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
           return { outcome: "steered", messageIds: ids, ...(uncertain ? { uncertain } : {}) };
         }
         case "not-steered":
-          return back(result.reason ?? "the turn could not take it", false, 0);
+          return back(SESSION_SAID["not-steered"], false, 0, result.reason ?? SESSION_SAID["not-steered"]);
         default:
           // `unknown` (it may have reached the turn), or a session that held it for its next
           // prompt despite `holdForNext: false`: back as a possible repeat.
-          return back(result.reason ?? "whether the turn took it is unknown", true, bytes(block));
+          return back(SESSION_SAID[result.outcome], true, bytes(block), result.reason ?? SESSION_SAID[result.outcome]);
       }
     };
     return run().finally(() => {
@@ -363,11 +385,11 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
     const reserved = reserve();
     if ("bound" in reserved) return refuse("PEER_LIMIT", reserved.bound);
     const share = reserved.share;
-    const hold = (reason: string): LiveOutcome => {
+    const hold = (reason: string, told = reason): LiveOutcome => {
       giveBack(share);
       queued.push(personGuidance(words));
       audit({ ...base, outcome: "queued-for-checkpoint", reason, bytes: 0 });
-      return { outcome: "queued-for-checkpoint", reason, messageIds: [] };
+      return { outcome: "queued-for-checkpoint", reason: told, messageIds: [] };
     };
     if (!turn) return hold("no turn is running");
     if (!turn.session.steer) return hold("the agent's route has no native steer");
@@ -376,7 +398,8 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
       result = await turn.session.steer(words, { from: "person", ...(signal ? { signal } : {}) });
     } catch (error) {
       if (!promptMayHaveReached(error)) giveBack(share);
-      if (error instanceof OrreryError && error.code === "RUN_STATE") return refuse("RUN_STATE", error.message);
+      if (error instanceof OrreryError && error.code === "RUN_STATE")
+        return refuse("RUN_STATE", "the session could not take it (RUN_STATE)");
       throw error;
     }
     switch (result.outcome) {
@@ -384,19 +407,22 @@ export function createLiveDelivery(target: LiveTarget, options: LiveDeliveryOpti
         audit({ ...base, outcome: "steered", bytes: bytes(words) });
         return { outcome: "steered", messageIds: [] };
       case "unknown": {
-        const uncertain = result.reason ?? "whether the turn took it is unknown";
-        audit({ ...base, outcome: "steered", reason: uncertain, bytes: bytes(words) });
+        const uncertain = result.reason ?? SESSION_SAID.unknown;
+        audit({ ...base, outcome: "steered", reason: SESSION_SAID.unknown, bytes: bytes(words) });
         return { outcome: "steered", messageIds: [], uncertain };
       }
       case "next-prompt": {
         // The session holds it for its next prompt itself.
         giveBack(share);
-        const reason = result.reason ?? "the turn could not take it";
-        audit({ ...base, outcome: "queued-for-checkpoint", reason, bytes: 0 });
-        return { outcome: "queued-for-checkpoint", reason, messageIds: [] };
+        audit({ ...base, outcome: "queued-for-checkpoint", reason: SESSION_SAID["next-prompt"], bytes: 0 });
+        return {
+          outcome: "queued-for-checkpoint",
+          reason: result.reason ?? SESSION_SAID["next-prompt"],
+          messageIds: [],
+        };
       }
       case "not-steered":
-        return hold(result.reason ?? "the turn could not take it");
+        return hold(SESSION_SAID["not-steered"], result.reason ?? SESSION_SAID["not-steered"]);
     }
   };
 
