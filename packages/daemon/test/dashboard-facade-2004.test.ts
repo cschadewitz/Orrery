@@ -88,6 +88,7 @@ function facade(start: Principal = owner()) {
       runs: [{ id: "run-1", name: CANARY, vars: { token: CANARY } }],
       asOf: "2026-10-04T12:00:00.000Z",
     }),
+    "runs.get": () => ({}),
     "inputs.list": () => ({
       waiting: state.waiting,
       inputs: [{ id: "input-1", question: CANARY, options: [{ id: CANARY, label: CANARY }] }],

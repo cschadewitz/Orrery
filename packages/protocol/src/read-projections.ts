@@ -86,6 +86,26 @@ export const PROJECTION_LIMITS: ProjectionLimits = {
 const omittedIsEmpty = (completeness: ProjectionCompleteness, rows: readonly unknown[]): boolean =>
   completeness !== "omitted" || rows.length === 0;
 
+/**
+ * Why a run, a step or an agent's handshake failed: the recorded code when it is a machine word,
+ * never the error's text. A code that is not one is sent as `UNKNOWN`.
+ *
+ * It carries no `retryable`: the log records what failed, not whether the executor would have
+ * tried again, and a reader is not told something the daemon does not know. A later attempt at
+ * the same node is a step row of its own.
+ */
+export const ProjectionFailureSchema = z.object({ code: z.string().regex(/^[A-Z][A-Z0-9_]{0,79}$/) });
+export type ProjectionFailure = z.infer<typeof ProjectionFailureSchema>;
+
+/** One step attempt of a run, as a run's detail lists it. A family adds fields beside these. */
+export const ProjectionRunStepSchema = z.object({
+  stepRunId: ProjectionIdSchema,
+  nodeId: ProjectionIdSchema,
+  status: DisplayStatusSchema,
+  updatedAt: ProjectionInstantSchema,
+});
+export type ProjectionRunStep = z.infer<typeof ProjectionRunStepSchema>;
+
 /** One run as a list or a detail shows it. A family adds fields beside these; it redefines none. */
 export const ProjectionRunSchema = z
   .object({
@@ -97,16 +117,7 @@ export const ProjectionRunSchema = z
     updatedAt: ProjectionInstantSchema,
     /** This run's own event position. Never compared with another run's. */
     observedSeq: ProjectionCountSchema,
-    steps: z
-      .array(
-        z.object({
-          stepRunId: ProjectionIdSchema,
-          nodeId: ProjectionIdSchema,
-          status: DisplayStatusSchema,
-          updatedAt: ProjectionInstantSchema,
-        }),
-      )
-      .max(PROJECTION_MAX_PAGE_SIZE),
+    steps: z.array(ProjectionRunStepSchema).max(PROJECTION_MAX_PAGE_SIZE),
     artifacts: z
       .array(
         z.object({
@@ -154,10 +165,13 @@ export const ProjectionAttentionItemSchema = z
     stepRunId: ProjectionIdSchema.optional(),
     /** A human-input id, not a Request id. */
     requestId: ProjectionIdSchema.optional(),
+    /** `durable`: recorded in the run's log. `live`: held open with an agent's turn, and gone with it. */
     lifetime: z.enum(["durable", "live"]),
     state: z.enum(["pending", "answered", "expired"]),
+    /** Public text that places the item. Never an option, an answer value or a tool call's arguments. */
     summary: z.string().max(PROJECTION_SUMMARY_LENGTH),
     openedAt: ProjectionInstantSchema,
+    /** Whether what would take an answer is there: a `live` item's agent turn can be gone. */
     owner: z.enum(["available", "unavailable", "unknown"]),
     evidence: z.object({
       completeness: ProjectionCompletenessSchema,
