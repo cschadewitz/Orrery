@@ -18,7 +18,7 @@ import {
   loadMatrix,
   releaseProblems,
 } from "../guard-qualification/check-support-matrix.js";
-import { endToEnd, verifierTestReceipt } from "../guard-qualification/e2e-check.js";
+import { checkAt, endToEnd, verifierTestReceipt } from "../guard-qualification/e2e-check.js";
 import { recordReceipts } from "../guard-qualification/record-receipts.js";
 
 const matrix = loadMatrix();
@@ -119,5 +119,39 @@ describe("the proposal after it, on the committed matrix", () => {
     const asked = [];
     releaseProblems(matrix, REPO_ROOT, (_root, b) => (asked.push(b), []));
     expect(asked).toEqual([nextBuild.build]);
+  });
+});
+
+describe("the end-to-end check on the Claude Agent SDK row (#1128)", () => {
+  it("checks only the receipt's own row, so another row's receipts need not be laid out", () => {
+    const dir = mkdtempSync(join(tmpdir(), "guard-e2e-sdk-"));
+    try {
+      // A bare SDK receipt: refused for its content, but the check must still read nothing but it.
+      writeFileSync(
+        join(dir, "q.json"),
+        JSON.stringify({
+          kind: "installed",
+          driver: "claude-agent-sdk",
+          agent: "claude-sdk",
+          route: "claude-sdk-hook",
+          agentVersion: "2.1.337",
+          sdkVersion: "0.3.337",
+          host: "linux-x64",
+          build: "0123456789abcdef0123456789abcdef01234567",
+          inputs: {
+            sdk: { integrity: "sha512-AAAA" },
+            runtime: { sha256: "1".repeat(64) },
+            bridge: { sha256: "2".repeat(64) },
+          },
+          cases: [],
+        }),
+      );
+      const findings = checkAt(dir, "q.json", "B", () => []);
+      expect(findings.length).toBeGreaterThan(0);
+      expect(findings.every((f) => f.startsWith("agent claude-sdk:"))).toBe(true);
+      expect(findings.some((f) => f.includes(RECEIPT))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
