@@ -87,6 +87,14 @@ export const MOBILE_OPERATIONS: Readonly<Record<string, MobilePermission>> = {
   "mobile.artifact": "mobile.read",
   "mobile.watch": "mobile.read",
   "mobile.renew": "mobile.read",
+  // The command surface (#476, protocol 2.124). The fence admits a reading device; the facade
+  // then requires the enrollment's `commands` policy, which only the owner sets, and each submit
+  // a signature by the enrolled confirmation key. `mobile.command` stays unissued: the policy in
+  // the registry is the one switch, so a credential copied before it changed gains nothing.
+  "mobile.catalog": "mobile.read",
+  "mobile.commandPrepare": "mobile.read",
+  "mobile.commandSubmit": "mobile.read",
+  "mobile.commandGet": "mobile.read",
 };
 
 /** The method string reserved by #330 for preflight validation of launch inputs. */
@@ -397,6 +405,12 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // against a signature by the enrolled device key, so it is audited as a mutation.
   "mobile.watch": { permission: null, resource: "none", mobile: "mobile.read" },
   "mobile.renew": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
+  // Mobile commands (#476, protocol 2.124). Catalog, preparation and lookup change no run; a
+  // submission is audited as a mutation here and again by the facade with its attribution.
+  "mobile.catalog": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.commandPrepare": { permission: null, resource: "none", mobile: "mobile.read" },
+  "mobile.commandSubmit": { permission: null, resource: "none", audit: "mutation", mobile: "mobile.read" },
+  "mobile.commandGet": { permission: null, resource: "none", mobile: "mobile.read" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.

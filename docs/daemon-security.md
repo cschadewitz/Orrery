@@ -429,8 +429,11 @@ not a protocol message, and `RUN_STATE` while the daemon shuts down.
 **Last seen.** A successful read moves the enrollment's `lastSeenAt`, at most once a minute. A
 revoked enrollment is never written. Reads are not audited one by one; every denial is.
 
-**Not served yet.** Commands. A session reports `mode: "read-only"` and lists `runs`,
-`attention`, `artifact` and `watch`.
+**Mode.** A session always reports `mode: "read-only"`, the only value schema major 1 has, so
+a reader built before commands stays correct. From schema minor 1 (protocol 2.124) it also
+carries `policy: { mode }` as the owner set it, and lists the `commands` capability beside
+`runs`, `attention`, `artifact` and `watch` only when that mode is `commands` and the daemon
+serves commands. See [Mobile commands](#mobile-commands).
 
 `mobile-facade.test.ts` holds this: packets against the shared fixtures, planted secrets that
 must not appear in any reply, artifact substitution, revocation during a read, and a device
@@ -548,6 +551,87 @@ denial and is not audited.
 `mobile-watch.test.ts` holds this section: the watch-then-snapshot order, coalescing, a device
 revoked while a change is being authorized, runs outside the scope, the close codes, the three
 buckets, and renewal with the key, without it and with a replayed nonce.
+
+## Mobile commands
+
+Incubating, behind the `mobile-companion` flag (#476, protocol 2.124). A paired phone may answer
+durable workflow gates, cancel runs and start workflows the owner listed, and nothing else. The
+four methods are `mobile.catalog`, `mobile.commandPrepare`, `mobile.commandSubmit` and
+`mobile.commandGet` (`packages/protocol/src/mobile.ts`; the daemon side is
+`packages/daemon/src/mobile-commands.ts`). They are registered only when the read facade is,
+and only on a daemon with the control model and the shared keyed services (#474's operator
+command model for answer and cancel, the admission retry model for launch). With the flag off,
+or without those services, the methods do not exist.
+
+**Enabling commands.** A device starts read-only. Only the owner, with `devices.manage`, sets
+`devices.setPolicy { policy: { mode: "commands", launch? } }`; a device credential can never
+call that method, so a device can never upgrade itself. Each change makes a new
+`policyRevision`, so presentations and cursors made before it stop matching. A daemon that does
+not serve commands refuses the `commands` mode rather than store it. The mode is also refused
+for a device that registered no confirmation key.
+
+**The confirmation key.** At pairing the phone may register a second P-256 key, `confirmKey`,
+made with user-presence access control, in `devices.pairClaim`. The claim's proof then covers
+it (a fifth line of `pairingProofMessage`), so the device key vouches for it and nobody can
+add, drop or swap it in transit; the owner's code comparison still binds the claim to the
+phone. It must differ from the device key. A device paired without one pairs again to enable
+commands. This is the simplest path that needs no second enrollment protocol: there is no
+method that adds or replaces a confirmation key later. `devices.list` shows its fingerprint.
+
+**Default catalog policy** (design input 9). `answer` covers durable gates with declared
+options only: a live ask, free text, a gate whose answer would compose a protected Request
+revision, and anything whose evidence is truncated stay on the desktop. `cancel` covers runs in
+the device's scope. `launch` covers only the workflows `policy.launch` lists, each pinned to a
+`workflowRevision` (and optionally a version) and started with no launch inputs. The daemon
+cannot tell whether a workflow edits code: listing one is the owner's statement that it does
+not. `coordinator.ask` is reserved and refused (`kind-reserved`); any other kind is
+`kind-unknown`.
+
+**A submission, in order.**
+
+1. The device is who it says and within its allowance (the read facade's gate), its policy is
+   `commands`, and it enrolled a confirmation key. A read-only enrollment is `AUTH_FORBIDDEN`.
+2. The kind is served, and the target and payload are exactly that kind's.
+3. The nonce from a live `mobile.commandPrepare` of the same `presentationRevision` is taken,
+   and spent whatever follows. It lives two minutes, in memory, so a restart prepares again.
+4. The confirmation key's ECDSA P-256 SHA-256 signature must verify over
+   `mobileCommandSigningMessage`: a fixed first line, the workspace, the enrollment, the
+   `commandId`, the kind, the presentation revision, the nonce, and one line per target and
+   payload member. No pairing or renewal signature is ever a command's.
+5. The presentation is made again and must have the same revision: a gate asked again, a run
+   that ended, a policy change or new evidence refuses it as `stale`.
+6. The `commandId` is recorded with the enrollment (`devices.json`, last 200), with a digest of
+   what was signed and the nonce. Then the shared service runs with the retry key
+   `mobile:<enrollmentId>:<commandId>`. An answer passes its #474 presentation revision, so the
+   writer fence checks it again under the run's lease.
+
+**Retries.** A resubmission of the same `commandId` must carry the same command and a valid
+signature over the nonce the first submission spent; it gets the original receipt from the
+retry journal, which recovers an interrupted command exactly as #474 describes and never
+applies it twice. A different command under the same id is `conflict`. A submission refused
+before any effect lets its id go, and a new confirmation is needed. `mobile.commandGet` reads a
+receipt by id for this enrollment only, and never claims, applies or recovers anything.
+`in-progress` means the outcome is unknown: the phone asks again and never resends the intent
+under a new id.
+
+**As whom.** The command acts as the device's human principal, inside the device's resource
+scope, holding only the permission its kind needs (`inputs.answer`, `runs.control` or
+`runs.start`), and only while that principal holds that permission on a live credential of its
+own. Demoting or revoking the person on the desktop ends it for the phone too. Authority is
+rechecked after each await and again under the run's lease. The run's log records the
+principal and the device's credential, as any verified actor. Every receipt and every
+`mobile.commandSubmit` audit entry records `{ principalId, enrollmentId, via: "mobile" }`, the
+`commandId`, the kind and the outcome or the refusal reason.
+
+**Errors.** A refusal is `MOBILE_COMMAND_REFUSED` with `{ retryable: false, reason }`, one of
+`MOBILE_COMMAND_REFUSALS`, and one fixed message. A shared service's own refusal is mapped
+(`INPUT_STALE` to `stale`, `RETRY_CONFLICT` to `conflict`, an answered gate or an ended run to
+`not-available`); anything else is `MOBILE_UNAVAILABLE`. No text a run or a service wrote leaves.
+
+**Rate limits.** Beside the read buckets: thirty preparations and ten submissions a minute per
+enrollment. `mobile.catalog` and `mobile.commandGet` are reads.
+
+`mobile-commands.test.ts` holds this section.
 
 ## Permission matrix
 
@@ -691,6 +775,10 @@ that the two match. A method that is missing from the table is refused with
 | `mobile.artifact` | `mobile.read` | an enrolled device only; the artifact must belong to the run named and the run must be in scope, else `ARTIFACT_MISSING`; text only for allowlisted types (#472) | — |
 | `mobile.watch` | `mobile.read` | an enrolled device only, over `/socket` only; starts the connection's one `mobile.invalidated` feed; each invalidation is checked against the device's scope as it is sent; counted as a read (#472) | — |
 | `mobile.renew` | `mobile.read` | an enrolled device only; without `proof` a single-use, sixty-second nonce and never a credential; with `proof` the challenge is spent, and only the enrolled device key's signature over it rotates the credential; six a minute (#472) | mutation |
+| `mobile.catalog` | `mobile.read` | an enrolled device whose policy is `commands` only (else `AUTH_FORBIDDEN`); the kinds served and the owner's pinned launch list; counted as a read (#476) | no |
+| `mobile.commandPrepare` | `mobile.read` | a `commands` device only; read-only presentation of one command within the device's scope, with a single-use nonce when it can be confirmed; thirty a minute (#476) | no |
+| `mobile.commandSubmit` | `mobile.read` | a `commands` device only; the confirmation key's signature over the command and the nonce, the presentation unchanged, the catalog, then #474's keyed answer or cancel or direct admission as the human principal holding that one permission; ten a minute (#476) | mutation |
+| `mobile.commandGet` | `mobile.read` | an enrolled device only, its own commands only; never claims, applies or recovers; counted as a read (#476) | no |
 | `subscribe` | any authenticated principal | a run-scoped stream needs `runs.read` and the run; each notification is checked separately | — |
 | `unsubscribe` | any authenticated principal | only the caller's own connection's subscriptions | — |
 | `maintenance` | `daemon.maintenance` | workspace-wide | mutation |

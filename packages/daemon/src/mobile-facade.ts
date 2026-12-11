@@ -45,6 +45,9 @@ import {
   DisplayStatusSchema,
   MOBILE_ATTENTION_SOURCES,
   MOBILE_CAPABILITIES,
+  MOBILE_COMMAND_PREPARES_PER_MINUTE,
+  MOBILE_COMMANDS_CAPABILITY,
+  MOBILE_COMMANDS_PER_MINUTE,
   MOBILE_ERROR_MESSAGES,
   MOBILE_ARTIFACT_READS_PER_MINUTE,
   MOBILE_ERROR_RETRYABLE,
@@ -55,6 +58,7 @@ import {
   MOBILE_READS_PER_MINUTE,
   MOBILE_RENEWALS_PER_MINUTE,
   MOBILE_SCHEMA_MAJOR,
+  MOBILE_SCHEMA_MINOR,
   MOBILE_SUMMARY_LENGTH,
   MOBILE_TEXT_BYTES,
   MobileArtifactParamsSchema,
@@ -99,7 +103,7 @@ import {
 import type { z } from "zod";
 import { mobileArtifactBody } from "./auth/artifact-projection.js";
 import type { CredentialStore } from "./auth/credentials.js";
-import type { DeviceRegistry } from "./auth/devices.js";
+import type { DevicePolicyRecord, DeviceRegistry } from "./auth/devices.js";
 import { holdsMobile, type Principal } from "./auth/principal.js";
 import { operatorEventCollections, runDetailIndex, runHead, type RunDetailIndex } from "./operator-read-model.js";
 import type { RunListScope } from "./read-model.js";
@@ -135,13 +139,15 @@ export function sanitizeMobileError(error: unknown): Error {
 // ------------------------------------------------------------------ how often
 
 /** What an enrollment's calls are counted against. */
-export type MobileBucket = "reads" | "artifacts" | "renewals";
+export type MobileBucket = "reads" | "artifacts" | "renewals" | "prepares" | "commands";
 
 /** The size of each bucket: that many calls at once, refilled evenly over a minute. */
 export const MOBILE_RATE_LIMITS: Readonly<Record<MobileBucket, number>> = {
   reads: MOBILE_READS_PER_MINUTE,
   artifacts: MOBILE_ARTIFACT_READS_PER_MINUTE,
   renewals: MOBILE_RENEWALS_PER_MINUTE,
+  prepares: MOBILE_COMMAND_PREPARES_PER_MINUTE,
+  commands: MOBILE_COMMANDS_PER_MINUTE,
 };
 
 /** Above this many tracked enrollments, the ones whose buckets have refilled are forgotten. */
@@ -203,6 +209,10 @@ export interface MobileViewer {
   credentialExpiresAt: string;
   /** When the registry last recorded this device as seen. */
   lastSeenAt?: string | undefined;
+  /** The enrollment's policy as the owner set it. Absent: read-only. */
+  policy?: DevicePolicyRecord | undefined;
+  /** The enrolled confirmation key (protocol 2.124), when the device registered one. */
+  confirmKey?: string | undefined;
 }
 
 export interface MobileReadAuthority {
@@ -281,6 +291,8 @@ export function mobileDeviceAuthority(opts: MobileDeviceAuthorityOptions): {
           policyRevision: record.policyRevision,
           credentialExpiresAt: expiresAt,
           lastSeenAt: record.lastSeenAt,
+          policy: record.policy,
+          confirmKey: record.confirmKey,
         };
       },
       seen,
@@ -494,6 +506,8 @@ export interface MobileFacadeOptions {
         device: { credentialId: string; enrollmentId: string; recheck(): void },
       ) => Promise<MobileRenewResult>)
     | undefined;
+  /** Whether this daemon serves the command methods (protocol 2.124, mobile-commands.ts). */
+  commands?: boolean | undefined;
 }
 
 /** Room left in a packet for the JSON-RPC envelope around it. */
@@ -542,13 +556,18 @@ export class MobileFacade {
         if (this.opts.protocol.major !== MOBILE_PROTOCOL_MAJOR) throw mobileError("MOBILE_UNAVAILABLE");
         return {
           protocol: { major: MOBILE_PROTOCOL_MAJOR, minor: this.opts.protocol.minor },
-          // No command is served yet, whatever an enrollment's policy says.
+          // The v1 floor, whatever the policy: a schema minor 0 reader stays a correct reader.
           mode: "read-only",
+          policy: { mode: viewer.policy?.mode ?? "read-only" },
           visibility: {
             runs: scope.runs,
             workflows: scope.workflows === "*" ? "*" : scope.workflows.slice(0, MOBILE_MAX_PAGE_SIZE),
           },
-          capabilities: this.capabilities,
+          capabilities: [
+            ...this.capabilities,
+            // Listed only when the owner enabled commands and this daemon serves them.
+            ...(this.opts.commands === true && viewer.policy?.mode === "commands" ? [MOBILE_COMMANDS_CAPABILITY] : []),
+          ],
           credentialExpiresAt: viewer.credentialExpiresAt,
           limits: {
             pageSize: MOBILE_PAGE_SIZE,
@@ -758,6 +777,14 @@ export class MobileFacade {
 
   // ---------------------------------------------------------------- inside
 
+  /**
+   * Who is asking, as it is now, and one token from each of `buckets` for that enrollment: the
+   * same gate and the same allowance for the command surface (mobile-commands.ts).
+   */
+  admitDevice(authority: MobileReadAuthority, buckets: readonly MobileBucket[]): MobileViewer {
+    return this.admit(authority, buckets);
+  }
+
   /** Who is asking, as it is now, and one token from each of `buckets` for that enrollment. */
   private admit(authority: MobileReadAuthority, buckets: readonly MobileBucket[]): MobileViewer {
     const viewer = authority.current();
@@ -803,7 +830,7 @@ export class MobileFacade {
         policyRevision: viewer.policyRevision,
       };
       const packet = {
-        schema: { major: MOBILE_SCHEMA_MAJOR, minor: 0 },
+        schema: { major: MOBILE_SCHEMA_MAJOR, minor: MOBILE_SCHEMA_MINOR },
         kind,
         context,
         asOf: this.now().toISOString(),

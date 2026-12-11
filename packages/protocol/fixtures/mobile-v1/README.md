@@ -16,6 +16,7 @@ never be fetched or opened.
 | [local.json](local.json) | What a client holds and the wire never carries: connection states and sanitized read failures. No decoder in `src/mobile.ts` reads these; the scenarios deliver them. |
 | [cases.json](cases.json) | Named variants of the three files above. |
 | [scenarios.json](scenarios.json) | Ordered deliveries and local lifecycle events for a client's recovery reducer. |
+| [commands.json](commands.json) | The command surface (schema minor 1, protocol 2.124): a catalog, an actionable and a blocked presentation, submit parameters, receipts, a refusal, and one command's exact signing bytes. |
 
 | Packet id | Method |
 | --- | --- |
@@ -51,7 +52,7 @@ Two extensions carry rules that a JSON value cannot:
   to the same values, so an answered or expired item never reads as waiting. The rest of the
   packet is unchanged.
 - `mode` is `read-only`, the only value of schema major 1. Anything else, `commands` included,
-  is refused: the command phase brings its own value and capability.
+  is refused [`commands-mode`]. Commands do not change it: see rule 13.
 
 ## Rules every consumer matches
 
@@ -101,6 +102,24 @@ Normative. Each rule has a case in `cases.json` (named in brackets) unless it sa
     `textBytes` 16384 and `packetBytes` 262144; any other value is `invalid` [`wrong-limits`].
     They are the most the daemon will send, not a promise to send that much: a client still
     enforces its own local maxima (memory, screen, cache) and may ask for less.
+
+13. **Commands are a capability and a minor, never a new `mode`.** Schema minor 1 (protocol
+    2.124) adds the session's optional `policy: { mode }` (an open name; `read-only` or
+    `commands`, and one a build does not know enables nothing) and the `commands` capability,
+    which enables `mobile.catalog`, `mobile.commandPrepare`, `mobile.commandSubmit` and
+    `mobile.commandGet` (`MOBILE_COMMAND_METHODS`). `mode` stays `read-only` whatever the policy,
+    so a minor 0 reader of a commands session drops `policy`, ignores `commands` as an unknown
+    capability, and remains a correct read-only client [`commands-session`,
+    `future-policy-mode`, `session-without-policy`]. A client offers commands only when the
+    session lists `commands`; the daemon refuses them to a read-only enrollment regardless.
+14. **Command bytes.** The confirmation key signs `mobileCommandSigningMessage` exactly: UTF-8,
+    lines joined by `\n` with no trailing newline, the target and payload members one per line
+    ordered by their ASCII names. `commands.json` `signing` holds one command and the exact text
+    a consumer must produce for it. Command values never contain a control character, so no line
+    splits. A command result is not a packet: it is the method's `result`, validated with the
+    schemas in `src/mobile.ts` (`MobileCatalogResultSchema`, `MobileCommandPresentationSchema`,
+    `MobileCommandReceiptSchema`). A refusal is `MOBILE_COMMAND_REFUSED` with
+    `{ retryable: false, reason }`, `reason` one of `MOBILE_COMMAND_REFUSALS`.
 
 ## Scenarios
 

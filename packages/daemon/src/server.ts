@@ -71,6 +71,7 @@ import { remotesModel, type RemotesSource } from "./delegation/remotes-model.js"
 import { memoryModel, type MemoryModelOptions } from "./memory-model.js";
 import { DevicesModel } from "./devices-model.js";
 import { MobileFacade, mobileDeviceAuthority, operatorMobileSource } from "./mobile-facade.js";
+import { MobileCommands, operatorMobileCommandHandlers } from "./mobile-commands.js";
 import type { DeviceRegistry } from "./auth/devices.js";
 import type { JudgeKeyState } from "@orrery/protocol";
 import {
@@ -826,6 +827,16 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   }
   if (opts.remotesSource) ctx.remotes = remotesModel(opts.remotesSource);
   if (opts.memorySource) ctx.memory = memoryModel(opts.memorySource);
+  // The mobile command surface (#476, protocol 2.124) is served only beside the read facade, with
+  // the control model and at least one of the shared keyed services it routes through.
+  const mobileServed = Boolean(
+    opts.devicesSource && opts.operatorSources?.leases && ctx.reads && identity && auth.mode === "token",
+  );
+  const mobileCommandsServed =
+    mobileServed &&
+    ctx.control !== undefined &&
+    ctx.submissionWorkspaceId !== undefined &&
+    (ctx.operatorCommands !== undefined || ctx.admissionRetries !== undefined);
   if (opts.devicesSource && identity && auth.mode === "token") {
     const credentials = auth.credentials;
     // The caller as it is now, re-read at each check: a credential revoked or narrowed while a
@@ -846,6 +857,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         workspaceId: identity.workspaceId,
         pushFile: opts.devicesSource.pushFile,
         audit: auth.audit,
+        commands: mobileCommandsServed,
       }),
       admin: (invocation) => {
         const recheck = (): Principal => {
@@ -880,23 +892,96 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     const devices = ctx.devices?.model;
     // The feed needs somewhere to push to: the socket, which exists only with an event feed.
     const watch = ctx.source !== undefined;
-    ctx.mobile = {
-      facade: new MobileFacade({
-        identity,
-        protocol: PROTOCOL_VERSION,
+    const facade = new MobileFacade({
+      identity,
+      protocol: PROTOCOL_VERSION,
+      allowsRun,
+      watch,
+      commands: mobileCommandsServed,
+      ...(devices ? { renew: (params, device) => devices.renew(params, device) } : {}),
+      source: operatorMobileSource({
+        target: identity,
+        events: sources.events,
+        leases: mobileLeases,
         allowsRun,
-        watch,
-        ...(devices ? { renew: (params, device) => devices.renew(params, device) } : {}),
-        source: operatorMobileSource({
-          target: identity,
-          events: sources.events,
-          leases: mobileLeases,
-          allowsRun,
-          inputs: (scope) => mobileReads.inputsList({}, scope),
-          artifactRun: sources.artifactRun,
-          artifact: sources.artifact,
-        }),
+        inputs: (scope) => mobileReads.inputsList({}, scope),
+        artifactRun: sources.artifactRun,
+        artifact: sources.artifact,
       }),
+    });
+    const credentials = auth.credentials;
+    const workspaceId = ctx.submissionWorkspaceId;
+    const control = ctx.control;
+    const commands =
+      mobileCommandsServed && workspaceId && control
+        ? new MobileCommands({
+            facade,
+            registry: opts.devicesSource.registry,
+            workspaceId,
+            audit: auth.audit,
+            // The device's human principal with the one permission a kind needs, inside the
+            // device's scope, and only while that principal holds the permission on a live
+            // credential of its own: a phone never holds more than its person does now.
+            acting: (viewer, permission) => {
+              if (!credentials.currentForPrincipal(viewer.principal.id).some((p) => holds(p, permission)))
+                throw authForbidden();
+              return {
+                id: viewer.principal.id,
+                kind: "credential",
+                credentialId: viewer.principal.credentialId,
+                permissions: new Set([permission]),
+                scope: viewer.principal.scope,
+              };
+            },
+            handlers: operatorMobileCommandHandlers({
+              workspaceId,
+              // To act, not to read: a run that borrows its readers grants a restricted device nothing.
+              allowsRun: (principal, runId) => authorizer.runs.allows(principal, runId),
+              inputs: (principal, runId) => {
+                const visible = (id: string) => authorizer.runs.allows(principal, id, "read");
+                return mobileReads.inputsList({ runId }, { visible, artifactsVisible: visible });
+              },
+              getState: (runId) => control.executionOrchestrator.getState(runId),
+              control,
+              commands: ctx.operatorCommands,
+              admissions: ctx.admissionRetries
+                ? {
+                    model: ctx.admissionRetries,
+                    direct: (actor) => {
+                      // A run executes under a credential that holds launch authority for as long
+                      // as it runs (execution-runtime.ts), which a device credential never does.
+                      // So a phone's launch executes under the person's own launching credential
+                      // (the first by id that holds `runs.start`): it runs while the person could
+                      // still start it from the desktop. The device is the receipt's and the
+                      // audit log's attribution.
+                      const launcher = () => {
+                        const held = credentials
+                          .currentForPrincipal(actor.attribution.principalId)
+                          .filter((p) => p.credentialId !== undefined && holds(p, "runs.start"))
+                          .sort((a, b) => a.credentialId!.localeCompare(b.credentialId!));
+                        if (!held[0]) throw authForbidden();
+                        return held[0].credentialId!;
+                      };
+                      const credentialId = launcher();
+                      return directAdmissionAuthority({
+                        workspaceId,
+                        actor: { principalId: actor.attribution.principalId, credentialId },
+                        authorizer,
+                        principal: async () => {
+                          const acting = actor.acting("runs.start");
+                          if (launcher() !== credentialId) throw authForbidden();
+                          return acting;
+                        },
+                      });
+                    },
+                  }
+                : undefined,
+            }),
+          })
+        : undefined;
+    ctx.mobile = {
+      facade,
+      ...(commands ? { commands } : {}),
       authority: (invocation) => authority.for(principalOf(invocation)?.principal),
       ...(watch
         ? {

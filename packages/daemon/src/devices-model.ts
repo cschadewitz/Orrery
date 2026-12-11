@@ -118,6 +118,11 @@ export interface DevicesModelOptions {
   pushFile?: string | undefined;
   audit?: AuditSink | undefined;
   now?: (() => Date) | undefined;
+  /**
+   * Whether this daemon serves the mobile command surface (protocol 2.124). Without it the
+   * `commands` policy is refused, so it is never stored by a daemon that would not honour it.
+   */
+  commands?: boolean | undefined;
 }
 
 /** A refusal decided inside a transaction: thrown only after what it changed is written. */
@@ -147,8 +152,10 @@ export class DevicesModel {
   private readonly pushFile: string | undefined;
   private readonly audit: AuditSink | undefined;
   private readonly now: () => Date;
+  private readonly commands: boolean;
 
   constructor(opts: DevicesModelOptions) {
+    this.commands = opts.commands === true;
     this.registry = opts.registry;
     this.credentials = opts.credentials;
     this.workspace = opts.workspaceId;
@@ -264,16 +271,36 @@ export class DevicesModel {
   }
 
   async setPolicy(params: DevicesSetPolicyParams, actor: DeviceAdminAuthority): Promise<DevicesSetPolicyResult> {
-    // Refused rather than stored: a recorded `commands` would start to mean something the day
-    // the command surface ships, without the owner being asked again.
-    if (params.policy.mode !== "read-only")
+    // Refused rather than stored by a daemon that does not serve commands: a recorded
+    // `commands` would start to mean something the day it does, without the owner being asked.
+    if (params.policy.mode !== "read-only" && !this.commands)
       throw new OrreryError("NOT_SUPPORTED", "this daemon serves no mobile commands; the policy stays read-only");
     return this.registry.transaction(async (draft) => {
       actor.recheck();
       await this.sweep(draft);
       const device = draft.devices.find((d) => d.enrollmentId === params.enrollmentId);
       if (!device || device.revokedAt) throw deviceNotFound(params.enrollmentId);
-      device.policy = { mode: params.policy.mode };
+      // Commands are confirmed with the user-presence key, so a device without one keeps reading.
+      if (params.policy.mode === "commands" && !device.confirmKey)
+        throw new OrreryError(
+          "NOT_SUPPORTED",
+          "this device registered no confirmation key; pair it again to enable commands",
+          { reason: "no-confirm-key", enrollmentId: device.enrollmentId },
+        );
+      device.policy = {
+        mode: params.policy.mode,
+        ...(params.policy.launch
+          ? {
+              launch: params.policy.launch.map((entry) => ({
+                workflowId: entry.workflowId,
+                workflowRevision: entry.workflowRevision,
+                ...(entry.workflowVersion !== undefined ? { workflowVersion: entry.workflowVersion } : {}),
+              })),
+            }
+          : {}),
+      };
+      // Every change is a new revision: presentations, cursors and packets made under the old
+      // policy no longer match, so nothing prepared before it can be submitted after it.
       device.policyRevision = newId();
       return { device: this.deviceView(device) };
     });
@@ -329,12 +356,20 @@ export class DevicesModel {
       // A second claim, whoever makes it, means two parties hold the token: neither is trusted.
       if (pairing.state !== "open") return refuseAndVoid("claim-reused");
       const key = parseDeviceKey(params.deviceKey);
+      // A confirmation key must be a P-256 key of its own: one key cannot be both the bearer's
+      // proof of possession and the person's confirmation.
+      const confirm = params.confirmKey === undefined ? undefined : parseDeviceKey(params.confirmKey);
       const message = pairingProofMessage({
         pairingId: pairing.pairingId,
         workspaceId,
         endpoint: pairing.endpoint,
+        ...(params.confirmKey !== undefined ? { confirmKey: params.confirmKey } : {}),
       });
-      if (!key || !verifyDeviceSignature(key, message, params.proof)) {
+      if (
+        !key ||
+        (params.confirmKey !== undefined && (!confirm || params.confirmKey === params.deviceKey)) ||
+        !verifyDeviceSignature(key, message, params.proof)
+      ) {
         pairing.failedClaims += 1;
         if (pairing.failedClaims >= PAIRING_MAX_FAILED_ATTEMPTS) return refuseAndVoid("claim-attempts");
         this.record("devices.pairClaim", pairing, "failed", "claim-proof");
@@ -346,6 +381,7 @@ export class DevicesModel {
         name: params.deviceName,
         platform: params.platform,
         appVersion: params.appVersion,
+        ...(params.confirmKey !== undefined ? { confirmKey: params.confirmKey } : {}),
       };
       return { pairingId: pairing.pairingId, state: "claimed" as const, expiresAt: pairing.expiresAt };
     });
@@ -442,6 +478,7 @@ export class DevicesModel {
         principal: pairing.principal,
         credentialId: issued.credential.id,
         deviceKey: pairing.device.key,
+        ...(pairing.device.confirmKey ? { confirmKey: pairing.device.confirmKey } : {}),
         label: pairing.label,
         platform: pairing.device.platform,
         appVersion: pairing.device.appVersion,
@@ -606,8 +643,12 @@ export class DevicesModel {
       platform: device.platform,
       appVersion: device.appVersion,
       deviceKeyFingerprint: deviceKeyFingerprint(device.deviceKey),
+      ...(device.confirmKey ? { confirmKeyFingerprint: deviceKeyFingerprint(device.confirmKey) } : {}),
       scope: { workflows: device.scope.workflows, runs: device.scope.runs },
-      policy: device.policy,
+      policy: {
+        mode: device.policy.mode,
+        ...(device.policy.launch ? { launch: device.policy.launch.map((entry) => ({ ...entry })) } : {}),
+      },
       policyRevision: device.policyRevision,
       state,
       createdAt: device.createdAt,
