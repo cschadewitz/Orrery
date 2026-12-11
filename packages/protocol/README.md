@@ -45,7 +45,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.79–2.82 | reserved for the feedback-triggers workstream, which may land after 2.83 |
 | 2.83 | the coordinator, behind the `coordinator` flag: the `coordinator.threads.*`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.*` methods under `coordinator.use`, and the `coordinator.changed` and `coordinator.update` notifications (#1880) |
 | 2.84 | the coordinator's operator reads, behind the `coordinator` flag: a `status` filter on the `operator.page` runs collection, inputs across every visible run, the `agents`, `plans`, `planItems` and `schedule` collections with their `planId` and `itemId` filters and `OperatorRow` fields, and the `list_daemons`, `get_workflow_draft` and `get_dry_run_report` tools over existing methods (#1882) |
-| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permission `ui.write` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, and the error code `UI_RATE_LIMITED` (2.142, #1968); a person's comments on a view, `ui.feedback.list`, `add` and `resolve`, `addresses` on a save and `openFeedback` on a view summary (2.143, #1972); an agent's tools over the same methods in the shared operator registry, with `via` on a tool surface's save, `threadId` on a view summary and as a `ui.views.list` filter (2.144, #1973) |
+| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permissions `ui.propose` and `ui.manage` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, the permission `ui.data.read` and the error code `UI_RATE_LIMITED` (2.142, #1968); a person's comments on a view, `ui.feedback.list`, `add` and `resolve`, `addresses` on a save and `openFeedback` on a view summary (2.143, #1972); an agent's tools over the same methods in the shared operator registry, with the verified route in a revision's `author.via`, `threadId` on a view summary and as a `ui.views.list` filter (2.144, #1973) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
@@ -358,9 +358,10 @@ The conditions use these words:
 | `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.call` | `coordinator.use` | writable, a coordinator source (flag `coordinator`) |
 | `ui.catalog`, `ui.views.validate` | `ui.read` | store, flag `agent-ui` |
 | `ui.views.list`, `ui.views.get` | `ui.read` | store, token, flag `agent-ui` |
-| `ui.data.query` | `ui.read` | store, token, flag `agent-ui` |
+| `ui.data.query` | `ui.data.read` | store, token, flag `agent-ui` |
 | `ui.feedback.list` | `ui.read` | store, token, flag `agent-ui` |
-| `ui.views.save`, `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete`, `ui.feedback.add`, `ui.feedback.resolve` | `ui.write` | writable, store, token, flag `agent-ui` |
+| `ui.views.save` | `ui.propose` | writable, store, token, flag `agent-ui` |
+| `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete`, `ui.feedback.add`, `ui.feedback.resolve` | `ui.manage` | writable, store, token, flag `agent-ui` |
 | `operator.discover` | any authenticated principal | operator, or a host-resource source alone |
 | `operator.page` | any authenticated principal; each collection checks its own grant | operator |
 | `operator.config` | `config.read` | operator, a configuration status source |
@@ -1956,9 +1957,10 @@ method. Present only on a token daemon, where a caller is a principal.
 // ui.read
 "ui.views.list"     params: { status?; pinned?; threadId? } result: { views: UiViewSummary[]; quotas; asOf }
 "ui.views.get"      params: { viewId; revision? }          result: { view; revision: { number; digest; author; at; note?; addresses?; spec; issues? }; history; asOf }
-// ui.write; absent on --read-only
-"ui.views.save"     params: { viewId?; expectedRevision?; spec; note?; addresses?; surface?; via? }
+// ui.propose; absent on --read-only
+"ui.views.save"     params: { viewId?; expectedRevision?; spec; note?; addresses? }
                     result: { view; revision; created; warnings; asOf }
+// ui.manage; absent on --read-only
 "ui.views.activate" params: { viewId; revision }           result: { view; asOf }
 "ui.views.pin"      params: { viewId }                     result: { view; asOf }
 "ui.views.unpin"    params: { viewId }                     result: { view; asOf }
@@ -1976,9 +1978,17 @@ UiViewSummary: { id; title; status: "draft" | "kept"; pinned; currentRevision; l
   `expectedRevision` (the view's latest, as the writer read it) it appends a revision, which
   waits as `latestRevision` until the person calls `activate`. The spec is validated by
   `validateUiSpec` first.
-- **The author is recorded by the daemon**: the principal, and `agent` in place of `person`
-  when the call says it came through a tool surface (`surface: "tool"`, set by the tool
-  surface's own adapter). Either way the revision does not become current by itself.
+- **Proposing and keeping are different grants** (`UI_METHOD_GRANTS`; ADR 0016, "Authority").
+  `ui.propose` reaches `save` and nothing else that writes. The five decisions need
+  `ui.manage`. A credential issued with `ui.read` and `ui.propose` (an outside agent's, for the
+  person's own principal) can add drafts and revisions to that person's views, and the guard
+  answers `AUTH_FORBIDDEN` for every decision it tries, on any view id.
+- **The author is recorded by the daemon from the call it verified**:
+  `{ kind: "person", principal, credentialId }` when the credential holds `ui.manage` and the
+  call came over HTTP or a socket, and `{ kind: "agent", principal, credentialId }` for every
+  other save. `credentialId` is the public id of the credential the call was authenticated
+  with. No params name an author, a surface or a route, and the strict params refuse a key
+  that tries. Either way the revision does not become current by itself.
 - **`get` answers the current revision's spec**, or the one `revision` names, with every
   revision the view still holds in `history` (no specs). The spec is validated again on the
   way out: `issues` is present when this daemon's validator no longer accepts it.
@@ -1986,20 +1996,27 @@ UiViewSummary: { id; title; status: "draft" | "kept"; pinned; currentRevision; l
   where copies may remain (`backups`, `exported-copies`).
 - **A revision may say which comments it addresses** (2.143): `addresses` on a save that adds a
   revision, feedback ids of open comments on that view. See `ui.feedback.*` below.
-- **A tool surface's save may say how it arrived** (2.144, #1973): `via`, a `route` from
-  `UI_VIEW_ROUTES` (`mcp`, `coordinator`) with an optional `threadId` and `actionId`, recorded
-  with the revision's agent author. It is refused without `surface: "tool"`, and it is the tool
-  surface's own account of the call, not authority: it names no owner and widens nothing. A
-  view whose newest agent-authored revision came from a thread carries that `threadId` on its
-  summary, and `ui.views.list` takes `threadId` to answer only those, still only the caller's
-  own.
+- **The daemon records how an agent's revision arrived** (2.144, #1973): `author.via`, with a
+  `route` from `UI_VIEW_ROUTES`. `credential` is a call over HTTP or a socket on a credential
+  that may propose and not manage. `coordinator` is the daemon's own coordinator gateway, and
+  only that route carries a `threadId`: the thread whose hosted session made the call, taken
+  from the gateway's session binding. All of it is output. `ui.views.save` takes no `via`,
+  `surface`, `threadId` or `actionId`, from anyone, and refuses the call that sends one.
+- **A view belongs to a thread only by that record.** A view whose newest gateway-saved
+  revision came from a thread carries that `threadId` on its summary, and `ui.views.list`
+  takes `threadId` to answer only those, still only the caller's own. A caller cannot put a
+  view in a thread. The field says where a proposal came from; it is not a record of an
+  approval, and nothing treats it as one.
 - **An agent proposes through the operator tool registry** (2.144):
   [`operator-tools.ts`](src/operator-tools.ts) holds `get_ui_catalog`, `validate_ui_view`,
   `list_ui_views`, `get_ui_view` and `propose_ui_view` over the methods here. The last is
-  `ui.views.save` with `surface: "tool"` fixed by the registry (`UI_PROPOSAL_FIXED`), and its
-  input, `UiProposeViewParamsSchema`, has neither `surface` nor `via`. No tool calls the other
-  `ui.*` methods (`UI_METHODS_WITHOUT_A_TOOL`): keeping, activating, pinning, renaming and
-  deleting a view, commenting, and reading what a view shows stay a person's. See
+  `ui.views.save` as any caller sends it: its input, `UiProposeViewParamsSchema`, is the
+  save's own fields, and no host adds a marker to the call. A host offers it only to a
+  proposer's credential (`uiProposalOffered`: discovery lists `ui.views.save` and none of
+  `UI_OWNER_ONLY_METHODS`), so a tool never proposes with the person's own authority. No tool
+  calls the other `ui.*` methods (`UI_METHODS_WITHOUT_A_TOOL`): keeping, activating, pinning,
+  renaming and deleting a view, commenting, and reading what a view shows stay a person's,
+  and the daemon's guard refuses each to a proposer whether or not a tool exists. See
   [docs/mcp-operator.md](../../docs/mcp-operator.md#agent-designed-ui-tools-1973).
 - **Bounds** (`UI_VIEW_QUOTAS`): 100 views and 20 drafts an owner, 50 revisions a view (past
   it the oldest that is neither current nor latest is dropped).
@@ -2021,7 +2038,7 @@ A refusal is the error `UI_VIEW_INVALID` with `details.reason` (`UI_VIEW_REFUSAL
 ```ts
 // ui.read
 "ui.feedback.list"    params: { viewId; open? }                     result: { view; feedback: UiViewFeedbackItem[]; asOf }
-// ui.write; absent on --read-only
+// ui.manage; absent on --read-only
 "ui.feedback.add"     params: { viewId; revision; nodeId?; text }   result: { feedback; view; asOf }
 "ui.feedback.resolve" params: { viewId; feedbackId }                result: { feedback; view; asOf }
 
@@ -2044,8 +2061,14 @@ about one of their own views, kept in that view's journal. Another principal's v
   invisible character (a variation selector included), so what an agent later reads is what
   the person saw. A client normalizes and trims before it sends; text that breaks a rule is
   refused as `PROTOCOL_MESSAGE` and nothing is written.
-- **The author is the person.** The daemon records it from the authenticated call; no params
-  say who wrote a comment and there is no tool surface for writing or resolving one.
+- **The author is the person, because only the person's own call writes one.** `add` and
+  `resolve` need `ui.manage`, the grant a proposer never holds: a credential with `ui.read` and
+  `ui.propose` lists a view's comments and is answered `AUTH_FORBIDDEN` for both writes, at the
+  guard and again in the service, before the view is looked for. The daemon records
+  `{ kind: "person", principal, credentialId }` from the call it verified; no params say who
+  wrote a comment.
+- **A proposer reads comments and nominates.** It may name open comments in a save's
+  `addresses`. That is a claim the person checks, never a resolution.
 - **`id`** is minted by the daemon (`vev_…`, the id of the journal event that recorded the
   comment). It is what `resolve` and a save's `addresses` name.
 - **Open, addressed, resolved.** A comment is open until its owner calls `resolve`
@@ -2090,17 +2113,22 @@ UiBindingResult:
   | { state: "unavailable" }
 ```
 
-Added in **2.142** (#1968), under `ui.read`, on a daemon that keeps views (`--read-only`
+Added in **2.142** (#1968), under `ui.data.read`, on a daemon that keeps views (`--read-only`
 included). It is the only way a binding becomes values.
 
+- **Two boundaries.** The outer one is the method's own grant, `ui.data.read`: the viewer's
+  authority, separate from `ui.read`. A credential that may read the catalog and specs and
+  propose (`ui.read`, `ui.propose`: an agent's) is answered `AUTH_FORBIDDEN` here, before a
+  view is looked up or anything is read, and so is any call through the coordinator's gateway.
+  The inner one is each binding's own source, below.
 - **The params name a view, a revision and binding ids, never a source or params.** Only a
   query that sits in a stored, validated revision of the caller's own view can run. Another
   principal's view answers `missing`, as on every view method.
 - **Each binding is read as the caller.** The daemon calls the source's method
   (`sources[].method` in `ui.catalog`) through its own guarded method table with the caller's
   credential as it stands at that moment, so the permission, the run and plan scope and the
-  list filters are those of the caller's own direct call. Holding `ui.read` reads nothing by
-  itself, and nothing in a spec can widen what its viewer may read.
+  list filters are those of the caller's own direct call. Holding `ui.data.read` reads nothing
+  by itself, and nothing in a spec can widen what its viewer may read.
 - **A binding answers on its own.** `forbidden` when the caller lacks the source's permission
   (`permission` names it), `not-found` for a run, plan or workflow the binding names that the
   caller cannot see (the same answer as one that does not exist), `unavailable` for a source

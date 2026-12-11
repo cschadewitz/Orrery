@@ -15,11 +15,14 @@ import {
   toolCollections,
   untargetedOperation,
   type OperatorOperation,
+  UI_MANAGE_METHODS,
+  UI_METHOD_GRANTS,
   UI_METHODS,
   UI_METHODS_WITHOUT_A_TOOL,
-  UI_PROPOSAL_FIXED,
+  UI_OWNER_ONLY_METHODS,
   UI_VIEWS_SAVE_METHOD,
   UiViewsSaveParamsSchema,
+  uiProposalOffered,
   type OperatorToolDefinition,
 } from "@orrery/protocol";
 
@@ -180,7 +183,7 @@ describe("operator tool registry", () => {
   });
 
   it("treats exactly the audited mutation aliases and their writes as non-reads", () => {
-    // And the one ui write (#1973), which the daemon audits as a mutation under `ui.write`.
+    // And the one ui write (#1973), which the daemon audits as a mutation under `ui.propose`.
     const audited = new Set([...Object.keys(OperatorMutationContracts), UI_VIEWS_SAVE_METHOD]);
     for (const tool of OPERATOR_TOOLS) {
       if (tool.effect !== "read") expect(audited.has(tool.method)).toBe(true);
@@ -204,14 +207,9 @@ describe("operator tool registry", () => {
     );
   });
 
-  it("fixes params only where a tool says so, on keys its arguments cannot name", () => {
-    const fixed = OPERATOR_TOOLS.filter((tool) => tool.fixed !== undefined);
-    expect(fixed.map((tool) => tool.name)).toEqual(["propose_ui_view"]);
-    for (const tool of fixed) {
-      expect(Object.isFrozen(tool.fixed)).toBe(true);
-      const keys = Object.keys((tool.input as unknown as { shape: object }).shape);
-      for (const key of Object.keys(tool.fixed!)) expect(keys).not.toContain(key);
-    }
+  it("has no tool whose host adds params to the call: what a call is comes from its credential", () => {
+    // A marker a host adds is a claim the daemon cannot check. No tool has one (ADR 0016).
+    for (const tool of OPERATOR_TOOLS) expect(tool, tool.name).not.toHaveProperty("fixed");
   });
 });
 
@@ -247,10 +245,26 @@ describe("the agent-designed UI tools (#1973)", () => {
     ).toEqual([]);
   });
 
-  it("makes every proposal a tool surface's: the marker is fixed, and no argument can set or unset it", () => {
+  it("offers a proposal only to a proposer: a caller that may save and may manage nothing", () => {
+    const reads = ["ui.catalog", "ui.views.validate", "ui.views.list", "ui.views.get", "ui.feedback.list"];
+    // A proposer's credential: `ui.read` and `ui.propose`.
+    expect(uiProposalOffered([...reads, "ui.views.save"])).toBe(true);
+    // The person's own credential: its save would be recorded as the person's, so no tool makes one.
+    expect(uiProposalOffered([...UI_METHODS])).toBe(false);
+    for (const method of UI_MANAGE_METHODS) {
+      expect(UI_OWNER_ONLY_METHODS).toContain(method);
+      expect(uiProposalOffered([...reads, "ui.views.save", method]), method).toBe(false);
+    }
+    expect([...UI_OWNER_ONLY_METHODS].sort()).toEqual([...UI_METHOD_GRANTS["ui.manage"]].sort());
+    // A reader, and a read-only daemon, cannot save at all.
+    expect(uiProposalOffered(reads)).toBe(false);
+    expect(uiProposalOffered([])).toBe(false);
+    // Holding the viewer's data grant alone is not the person's authority over views.
+    expect(uiProposalOffered([...reads, "ui.views.save", "ui.data.query"])).toBe(true);
+  });
+
+  it("takes a proposal's arguments as a save's own: nothing names a surface, a route, a thread or an author", () => {
     const propose = named("propose_ui_view");
-    expect(propose.fixed).toEqual({ surface: "tool" });
-    expect(propose.fixed).toEqual(UI_PROPOSAL_FIXED);
     const spec = {
       spec: { major: 1, minor: 0 },
       title: "A note",
@@ -275,8 +289,10 @@ describe("the agent-designed UI tools (#1973)", () => {
     // The pairs `ui.views.save` itself insists on.
     expect(propose.input.safeParse({ spec, viewId: "view_01HZZZZZZZZZZZZZZZZZZZZZZZ" }).success).toBe(false);
     expect(propose.input.safeParse({ spec, addresses: ["vev_01HZZZZZZZZZZZZZZZZZZZZZZZ"] }).success).toBe(false);
-    // What the host sends, arguments then the fixed params, is a save the daemon takes.
-    expect(UiViewsSaveParamsSchema.safeParse({ spec, ...propose.fixed, via: { route: "mcp" } }).success).toBe(true);
+    // What the host sends is the arguments and nothing more, and it is a save the daemon takes.
+    expect(UiViewsSaveParamsSchema.safeParse({ spec }).success).toBe(true);
+    for (const added of [{ surface: "tool" }, { via: { route: "mcp" } }, { via: { route: "coordinator" } }])
+      expect(UiViewsSaveParamsSchema.safeParse({ spec, ...added }).success, JSON.stringify(added)).toBe(false);
   });
 
   it("tells a model that what it reads back is data, and that a person decides on a proposal", () => {
