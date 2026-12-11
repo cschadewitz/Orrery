@@ -1,7 +1,7 @@
 /** Local credential administration: only explicit issue/rotate output contains a bearer token. */
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { resolve } from "node:path";
-import { OrreryError, secretSource, type OrreryConfig } from "@orrery/core";
+import { OrreryError, secretPurpose, secretSource, type OrreryConfig } from "@orrery/core";
 import {
   openAuthDirectory,
   PRESETS,
@@ -59,6 +59,12 @@ function secretGrant(ctx: CommandContext, config: OrreryConfig): SecretGrant | u
     const spec = config.hosts.find((h) => h.id === host);
     if (!spec)
       throw new OrreryError("CONFIG_INVALID", `--secret '${secret}' names host '${host}', which is not configured`);
+    // A feedback trigger's token (#1852) is granted to that trigger's own principal, never here.
+    if (bound.destination !== undefined && secretPurpose(bound) !== "review-judge")
+      throw new OrreryError(
+        "CONFIG_INVALID",
+        `--secret '${secret}' is pinned for ${secretPurpose(bound)}: only a feedback trigger's own principal is granted it`,
+      );
     // A secret pinned to a destination (#701) is only ever a review judge's key: its grant is
     // for that purpose, that destination and that source, so a later re-pin or a change of
     // variable is not covered, while rotating the value at the same variable is.

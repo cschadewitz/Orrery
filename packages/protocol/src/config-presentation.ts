@@ -362,6 +362,13 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "secrets.*.host": advanced("credentials", "Host"),
   "secrets.*.description": advanced("credentials", "Description"),
   "secrets.*.destination": advanced("credentials", "Sent to"),
+  "secrets.*.purpose": advanced("credentials", "Used for", undefined, {
+    choices: {
+      "review-judge": "Review judge",
+      "feedback-source": "Feedback trigger: read",
+      "feedback-publisher": "Feedback trigger: publish",
+    },
+  }),
   "secrets.*.name": advanced("credentials", "Variable name"),
   "secrets.*.path": advanced("credentials", "File"),
 

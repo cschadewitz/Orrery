@@ -78,7 +78,7 @@ import { codexExecGateRefused } from "./codex-exec-gate-session.js";
 import { codexAppServerRefused } from "./codex-app-server.js";
 import { normalizeConfigOption, normalizeSessionConfig } from "./config-options.js";
 import { isHostFileMissing, type AgentHost, type AgentProcessHandle, type RemoteOwnedFs } from "./host.js";
-import { toolOnlyRefusal } from "./tool-only.js";
+import { toolOnlyRefused } from "./tool-only.js";
 import {
   decidePermission,
   explainPermission,
@@ -498,7 +498,7 @@ function withinRoots(path: string, roots: string[]): boolean {
 
 export async function openAcpSession(opts: OpenSessionOptions): Promise<AgentSession> {
   // An ACP agent keeps its own tools (#1881): a caller that needs none is refused before any spawn.
-  if (opts.ownTools === "none") throw toolOnlyRefusal(opts.agent);
+  if (opts.ownTools === "none") throw toolOnlyRefused(opts.agent);
   // Orrery's Codex gate route (#1026) admits nothing yet, so no launch takes it, with session
   // metadata or without: metadata is not an admission.
   const gateRefused = codexExecGateRefused(opts.agent, "launch");

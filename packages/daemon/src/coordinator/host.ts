@@ -10,6 +10,8 @@
  *   `@orrery/agents`), and the session that opens must say it took them away
  *   (`AgentSession.ownTools`); one that does not is closed and refused. The deny-all profile below
  *   is a floor under that, never the proof of it: a policy decides only the calls a route shows it.
+ *   The one route that qualifies is the Claude Agent SDK's (#1904), with the `coordinator` flag and
+ *   that route's experimental setting on.
  * - **Deny-all profile.** The agent is opened with a policy that denies every call it asks about,
  *   without its own MCP servers or catalog capabilities, no secrets beyond its own login, no judge,
  *   and nobody to ask.
