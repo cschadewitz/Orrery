@@ -63,6 +63,7 @@ import { readSpec } from "../agent-ui/spec.js";
 import { useViewData } from "../agent-ui/use-view-data.js";
 import { oldestRead } from "../agent-ui/view-data.js";
 import { PaneSplitter } from "../chrome/pane-splitter.js";
+import { readConnectionScope, useConnectionScope } from "../chrome/use-connection-scope.js";
 import { writability, type Connection } from "../connection.js";
 import { useTransientLayer } from "../layers-context.js";
 import {
@@ -369,7 +370,17 @@ function OpenView({ view, result, connection, onOpen }: OpenViewProps): JSX.Elem
     return reading.ok ? Object.keys(reading.spec.data ?? {}) : [];
   }, [revision]);
   const query = connection.methods.includes(UI_DATA_QUERY_METHOD) ? window.orrery.ui?.data.query : undefined;
-  const data = useViewData({ viewId: view.id, revision: revision.number, bindings, query, live });
+  /* The data belongs to the daemon and grant the view is shown under, and to this revision. */
+  const scope = useConnectionScope();
+  const data = useViewData({
+    viewId: view.id,
+    revision: revision.number,
+    bindings,
+    query,
+    live,
+    scope,
+    readScope: readConnectionScope,
+  });
   const notice = viewNotice(view, revision, (at) => formatAbsolute(at));
 
   return (

@@ -937,6 +937,9 @@ function noView(viewId: string): BridgeResult<never> {
   };
 }
 
+/** The connection binding the fake's agent-ui reads answer with, as the main process would. */
+export const FAKE_UI_BINDING = "fake-connection";
+
 /** A fake `window.orrery`. Nothing is installed until `install()` is called. */
 export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
   const handlers: Handlers = { ...defaults };
@@ -1073,8 +1076,12 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
     },
     ui: {
       data: {
+        // Answered with the connection binding the main process adds (`main/ui-binding.ts`).
         query: (params) =>
-          call("ui.data.query", params) as Promise<BridgeResult<import("@orrery/protocol").UiDataQueryResult>>,
+          (call("ui.data.query", params) as Promise<BridgeResult<import("@orrery/protocol").UiDataQueryResult>>).then(
+            (result) =>
+              result.ok ? { ok: true as const, result: { ...result.result, binding: FAKE_UI_BINDING } } : result,
+          ),
       },
       views: {
         list: (params = {}) =>
