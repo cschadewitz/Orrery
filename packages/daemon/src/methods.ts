@@ -1,5 +1,6 @@
 /** Typed daemon dispatch, including opt-in authenticated operator projections. */
 import { createOperatorMutationMethods, type OperatorMutationComposition } from "./operator-mutations.js";
+import { createOperatorSessionMethods } from "./operator-sessions.js";
 import { z } from "zod";
 import type { OperatorReadModel } from "./operator-read-model.js";
 import type { ContinuationAdmissionModel, ContinuationAccess } from "./continuation-admission.js";
@@ -413,6 +414,11 @@ export interface MethodContext {
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
     { runId: string; requestId: string; stepRunId: string; kind: "decision" | "live" } | undefined;
+  /**
+   * Internal (#1887): the route a live control came by, set only by `operator.controlSession`
+   * before it calls the guarded `runs.controlSession`; never parsed from RPC params.
+   */
+  liveControlRoute?: "operator" | "coordinator" | undefined;
   admissionExecution?:
     ((invocation: MethodContext, runId: string) => Promise<RunsGetResult["admissionExecution"]>) | undefined;
   continuationAdmissions?: ContinuationAdmissionModel | undefined;
@@ -891,7 +897,7 @@ export const runsLiveSession: Method<RunsLiveSessionParams, RunsLiveSessionResul
 /** `runs.controlSession` (#1144): one live control on a running step's session. */
 export const runsControlSession: Method<RunsControlSessionParams, RunsControlSessionResult> = {
   params: RunsControlSessionParamsSchema,
-  handle: (params, ctx) => control(ctx).controlSession(params, ctx.mutationActor),
+  handle: (params, ctx) => control(ctx).controlSession(params, ctx.mutationActor, ctx.liveControlRoute),
 };
 
 /** `runs.recovery` (#357): how this run could be recovered. Read-only. */
@@ -1531,5 +1537,6 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     }
   }
   Object.assign(table, createOperatorMutationMethods(ctx));
+  Object.assign(table, createOperatorSessionMethods(ctx));
   return ctx.maintenance ? ctx.maintenance.wrap(table) : table;
 }

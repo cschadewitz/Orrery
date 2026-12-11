@@ -266,6 +266,8 @@ that the two match. A method that is missing from the table is refused with
 | `operator.continuation` | `runs.read` | Current target and the sealed receipt's run; locator IDs grant no authority. | — |
 | `operator.reconcileContinuation` | `runs.control` | Current target, original principal and run; original decision also needs `inputs.answer`, with separate execution-authority checks. | mutation |
 | `operator.revise` | `inputs.answer` | Also requires `runs.control` before validation; current target, exact durable run/input and declared destination. | decision |
+| `operator.liveSession` | `runs.read` | Only with the `coordinator` flag on; absent on `--read-only`. Current target, then the existing guarded `runs.liveSession` checks the exact run; `absent` (why no session, what does work instead) is read only after it allowed the run (2.86, #1887). | — |
+| `operator.controlSession` | `runs.control` | Also requires `runs.read` before validation; only with the `coordinator` flag on; absent on `--read-only`. Current target, then the guarded `runs.liveSession` and `runs.controlSession` check the exact run. A message (`steer`), `model`, `effort` or `stop-task` only: `permission-mode` and the MCP kinds are refused by the schema. The run log's `agent.session.controlled` names the caller as actor and the `route` (`operator`, or `coordinator` for the coordinator's gateway), never the text (2.86, #1887). | mutation |
 | `hello` | any authenticated principal | `methods` and `capabilities` are filtered to what the principal may use; `storeDir` needs `config.read` | — |
 | `runs.list` | `runs.read` | filtered to visible runs; `total` and paging recomputed | — |
 | `runs.get` | `runs.read` | the run | — |
@@ -541,8 +543,11 @@ person's current credential, checked again on every call, with its permissions i
 the coordinator's reads (`runs.read`, `artifacts.read`, `workflows.read`, `plan.read`,
 `agents.read`). It offers only `read` tools of the operator registry whose method and collection
 need nothing outside that set; a tool that changes anything waits on the action gate (#1885) and
-is not offered yet. Each such call is checked and audited like any other, with `transport:
-"coordinator"`.
+is not offered yet. That includes `message_agent` and `set_session_control` (#1887, approval
+`ask`): until the gate decides them they are not offered, a call naming them is refused
+(`NOT_SUPPORTED`), and the coordinator's narrowed permissions hold no `runs.control` to make one
+anyway. `get_agent_session` is a read and is offered. Each such call is checked and audited like
+any other, with `transport: "coordinator"`.
 
 A read is checked again when it completes, before its result is used. If the person's credential
 was revoked, rotated or expired meanwhile, or no longer allows the method, the result is withheld

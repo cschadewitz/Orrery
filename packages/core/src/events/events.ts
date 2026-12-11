@@ -399,6 +399,12 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
       control: z.enum(["model", "permission-mode", "stop-task", "mcp-reconnect", "mcp-enabled", "effort", "steer"]),
       record: z.string().max(400),
       actor: RunActorSchema.optional(),
+      /**
+       * The route the control came by, when not a client's own `runs.controlSession` (#1887):
+       * `operator` (`operator.controlSession`) or `coordinator` (that method, called for the
+       * coordinator on its approver's authority). `actor` is then the approver. Never the words.
+       */
+      route: z.enum(["operator", "coordinator"]).optional(),
     }),
   ),
   /**

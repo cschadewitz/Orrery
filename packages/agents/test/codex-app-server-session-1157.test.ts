@@ -4842,6 +4842,7 @@ describe("a person's guidance into a running turn (#1174)", () => {
     // No turn yet: the words wait for the next prompt.
     await expect(live.apply({ kind: "steer", text: "use the small fixture" })).resolves.toEqual({
       record: "guidance held for the next prompt",
+      delivery: "next-prompt",
     });
     const turn = session.prompt("go");
     await vi.waitFor(() => expect(s.peer.received.some((m) => m.method === "turn/start")).toBe(true));
@@ -4849,11 +4850,45 @@ describe("a person's guidance into a running turn (#1174)", () => {
     await settle();
     await expect(live.apply({ kind: "steer", text: "secret plan B" })).resolves.toEqual({
       record: "guidance sent into the running turn",
+      delivery: "steered",
     });
     expect(texts(s.peer, "turn/steer")).toEqual([[GUIDE("secret plan B")]]);
     t.finish();
     await expect(turn).resolves.toMatchObject({ stopReason: "end_turn" });
     await session.close();
+  });
+
+  it("reports where a live control's words went only as Codex answered: refused is next-prompt, an unnamed turn unknown (#1887)", async () => {
+    // Codex refuses the steer (a review or compaction turn): the words wait for the next prompt.
+    const refused = longTurn({ steer: "refuse" });
+    const r = scriptedHost(refused.table);
+    const one = await open(r.host);
+    const first = one.prompt("go");
+    await vi.waitFor(() => expect(r.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    await settle();
+    await expect(one.liveControls!.apply({ kind: "steer", text: "not now" })).resolves.toEqual({
+      record: "guidance held for the next prompt",
+      delivery: "next-prompt",
+    });
+    refused.finish();
+    await expect(first).resolves.toMatchObject({ stopReason: "end_turn" });
+    await one.close();
+
+    // Codex answers without naming the turn the steer was bound to: never claimed as steered.
+    const unnamed = longTurn();
+    unnamed.table["turn/steer"] = () => ({ turnId: "turn_other" });
+    const u = scriptedHost(unnamed.table);
+    const two = await open(u.host);
+    const second = two.prompt("go");
+    await vi.waitFor(() => expect(u.peer.received.some((m) => m.method === "turn/start")).toBe(true));
+    await settle();
+    await expect(two.liveControls!.apply({ kind: "steer", text: "maybe" })).resolves.toEqual({
+      record: "guidance sent, but Codex did not confirm the running turn took it",
+      delivery: "unknown",
+    });
+    unnamed.finish();
+    await expect(second).resolves.toMatchObject({ stopReason: "end_turn" });
+    await two.close();
   });
 
   it("drops a step's unsent guidance when it lets go of a pooled session: the next step's first prompt does not carry it", async () => {
@@ -4866,6 +4901,7 @@ describe("a person's guidance into a running turn (#1174)", () => {
     const a = live.checkpoint!();
     await expect(live.apply({ kind: "steer", text: "only for step A" }, { held: () => aHeld })).resolves.toEqual({
       record: "guidance held for the next prompt",
+      delivery: "next-prompt",
     });
     // A decline note queued outside any step's controls is not the step's and stays.
     await session.steer!("a decline note");

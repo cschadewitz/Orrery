@@ -1,0 +1,519 @@
+/**
+ * The operator's live session methods (#1887, protocol 2.86): `operator.liveSession` and
+ * `operator.controlSession` over the real authenticated daemon, guard and interpreter, and the
+ * coordinator's `get_agent_session` / `message_agent` through its gateway with the scripted
+ * coordinator. The step's session is a stand-in for the Codex app-server route: it takes `model`,
+ * `effort` and `steer`, and answers a steer `steered` while its turn runs and `next-prompt` when
+ * the route says no turn could take it, as `codex-app-server-session.ts` does (the real route's
+ * answers are pinned in `packages/agents/test/codex-app-server-session-1157.test.ts`).
+ */
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  AgentRegistry,
+  LocalHost,
+  type AgentSession,
+  type LiveSessionControl,
+  type LiveSessionControlOutcome,
+  type LiveSessionDiagnostics,
+} from "@orrery/agents";
+import {
+  AgentSpecSchema,
+  FakeClock,
+  TemplateRegistry,
+  WorkflowRegistry,
+  parseWorkflow,
+  silentLogger,
+} from "@orrery/core";
+import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput, SessionSlots } from "@orrery/engine";
+import {
+  CoordinatorThreadResultSchema,
+  OperatorControlSessionResultSchema,
+  OperatorLiveSessionResultSchema,
+  PROTOCOL_VERSION,
+} from "@orrery/protocol";
+import { InMemoryCoordinatorJournal, memoryStores } from "@orrery/store";
+import {
+  scriptedCoordinatorFactory,
+  type ScriptedCoordinatorRecord,
+  type ScriptedCoordinatorStep,
+} from "@orrery/testing";
+import { ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
+import { CredentialStore, MemoryAuditSink, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
+import { CoordinatorGateway } from "../src/coordinator/index.js";
+
+const WORKFLOWS = [
+  `
+id: work
+name: work
+start: s
+nodes:
+  s: { type: start }
+  work: { type: agent, agent: worker, prompt: "do it" }
+  e: { type: end }
+edges: [{ from: s, to: work }, { from: work, to: e }]
+`,
+  `
+id: gated
+name: gated
+start: s
+nodes:
+  s: { type: start }
+  gate: { type: gate, question: "Ship it?", options: [yes, no] }
+  e: { type: end }
+edges: [{ from: s, to: gate }, { from: gate, to: e }]
+`,
+];
+
+const DIAGNOSTICS: LiveSessionDiagnostics = {
+  model: "gpt-5",
+  effort: "medium",
+  permissionModes: [],
+  turnRunning: true,
+  models: [{ value: "gpt-5", name: "GPT-5" }],
+  commands: [],
+  mcpServers: [],
+  tasks: [],
+  settingsApply: "next-turn",
+  unavailable: [],
+};
+
+type Answer = { ok: boolean; result?: Record<string, unknown>; error?: { code: string; message?: string } };
+
+const closers: (() => Promise<void> | void)[] = [];
+beforeEach(() => vi.stubEnv("ORRERY_INCUBATING", "coordinator"));
+afterEach(async () => {
+  for (const close of closers.splice(0).reverse()) await close();
+  vi.unstubAllEnvs();
+});
+
+async function setup(opts: { kinds?: LiveSessionControl["kind"][] } = {}) {
+  const clock = new FakeClock();
+  const stores = memoryStores(clock);
+  const applied: LiveSessionControl[] = [];
+  /** What the stand-in route answers the next steer: as Codex's app-server route does. */
+  let steerAnswer: LiveSessionControlOutcome = { record: "guidance sent into the running turn", delivery: "steered" };
+  let endTurn: () => void = () => undefined;
+  let started: () => void = () => undefined;
+  let turnStarted = new Promise<void>((r) => (started = r));
+  const factory = async (o: { agent: { id: string }; host: { id: string }; cwd: string }): Promise<AgentSession> => ({
+    id: "sess_codex",
+    agentId: o.agent.id,
+    hostId: o.host.id,
+    cwd: o.cwd,
+    acpSessionId: "thr_1",
+    configOptions: [],
+    setConfigOption: async () => [],
+    closed: new Promise(() => {}),
+    prompt: () =>
+      new Promise((resolve) => {
+        endTurn = () => resolve({ stopReason: "end_turn", durationMs: 1 });
+        started();
+      }),
+    onUpdate: () => () => undefined,
+    cancel: async () => {},
+    close: async () => {},
+    liveControls: {
+      kinds: opts.kinds ?? ["model", "effort", "steer"],
+      diagnostics: async () => DIAGNOSTICS,
+      apply: async (control: LiveSessionControl) => {
+        applied.push(control);
+        if (control.kind === "steer") return steerAnswer;
+        return { record: `${control.kind} switched from the next turn` };
+      },
+    },
+  });
+  const workflows = new WorkflowRegistry();
+  for (const w of WORKFLOWS) workflows.register(parseWorkflow(w));
+  const orchestrator = new Orchestrator({
+    stores,
+    agents: new AgentRegistry(clock)
+      .addHost(new LocalHost({ id: "local", type: "local" }))
+      .addAgent(AgentSpecSchema.parse({ id: "worker", command: "x", hostId: "local" })),
+    workflows,
+    templates: new TemplateRegistry(),
+    workspaceProvider: new LocalWorkspaceProvider(tmpdir()),
+    humanInput: new PausingHumanInput(),
+    sessionFactory: factory,
+    logger: silentLogger,
+    clock,
+    lease: { ttlMs: 120_000 },
+  });
+  const reads = new ReadModel({ orchestrator });
+  const credentials = new CredentialStore();
+  const owner = await credentials.issue({ principal: "casey", preset: "owner" });
+  const viewer = await credentials.issue({ principal: "watcher", preset: "viewer" });
+  const client = await credentials.issue({ principal: "bot", preset: "client" });
+  const audit = new MemoryAuditSink();
+  const workspaceId = randomUUID();
+  const identity = { workspaceId, instanceId: randomUUID() };
+  const scratchRoot = await mkdtemp(join(tmpdir(), "orrery-coordinator-1887-"));
+  closers.push(() => rm(scratchRoot, { recursive: true, force: true }));
+  const turns: ScriptedCoordinatorStep[][] = [[{ say: "Looking." }]];
+  const records: ScriptedCoordinatorRecord[] = [];
+  const coordinatorAgent = AgentSpecSchema.parse({ id: "coord", command: "scripted-coordinator" });
+  const journal = new InMemoryCoordinatorJournal();
+  const daemon = await startDaemon({
+    orreryVersion: "test",
+    capabilities: ["runs.read", "runs.control"],
+    workspaceId,
+    identity,
+    reads,
+    source: orchestrator,
+    control: new ControlModel({ orchestrator, reads }),
+    operatorSources: { events: stores.events, leases: stores.leases },
+    coordinatorSource: {
+      service: {
+        journal,
+        config: () => ({ agent: coordinatorAgent.id, maxLiveSessions: 1, idleCloseMinutes: 10 }),
+        host: {
+          sessionFactory: scriptedCoordinatorFactory({ turns, onOpen: (r) => records.push(r) }),
+          agents: () =>
+            new AgentRegistry().addHost(new LocalHost({ id: "local", type: "local" })).addAgent(coordinatorAgent),
+          slots: new SessionSlots(),
+          scratchRoot,
+        },
+        updateIntervalMs: 5,
+        cancelGraceMs: 200,
+      },
+    },
+    auth: {
+      mode: "token",
+      credentials,
+      ownership: new OwnershipStore(),
+      resolver: orchestratorResolver(orchestrator),
+      audit,
+    },
+  });
+  closers.push(() => daemon.close());
+  const call = async (method: string, params: unknown = {}, token = owner.token): Promise<Answer> => {
+    const response = await fetch(`${daemon.url}/rpc`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ kind: "request", id: 1, method, params }),
+    });
+    return (await response.json()) as Answer;
+  };
+  const target = (await call("operator.discover")).result!.target as typeof identity;
+  /** A run of `work` whose agent step is in its turn, with that step's id. */
+  const running = async () => {
+    turnStarted = new Promise<void>((r) => (started = r));
+    const runId = await orchestrator.startRun({ workflowId: "work" });
+    const driven = orchestrator.run(runId);
+    closers.push(async () => {
+      endTurn();
+      await driven.catch(() => undefined);
+    });
+    await turnStarted;
+    const state = await orchestrator.getState(runId);
+    const step = Object.values(state.steps).find((s) => s.nodeId === "work")!;
+    return { runId, stepRunId: step.id, driven };
+  };
+  const controlled = async (runId: string) =>
+    (await orchestrator.events(runId)).filter((e) => e.type === "agent.session.controlled");
+  return {
+    orchestrator,
+    stores,
+    call,
+    target,
+    tokens: { owner: owner.token, viewer: viewer.token, client: client.token },
+    applied,
+    audit,
+    journal,
+    turns,
+    records,
+    running,
+    controlled,
+    endTurn: () => endTurn(),
+    steer: (answer: LiveSessionControlOutcome) => (steerAnswer = answer),
+  };
+}
+
+const ok = (a: Answer) => {
+  expect(a.ok, JSON.stringify(a.error)).toBe(true);
+  return a.result!;
+};
+
+describe("operator.liveSession and operator.controlSession (#1887)", () => {
+  it("are listed only with the coordinator flag on", async () => {
+    const on = await setup();
+    expect(ok(await on.call("hello", { client: "t", protocol: PROTOCOL_VERSION })).methods).toEqual(
+      expect.arrayContaining(["operator.liveSession", "operator.controlSession"]),
+    );
+    vi.stubEnv("ORRERY_INCUBATING", "");
+    const off = await setup();
+    const hello = ok(await off.call("hello", { client: "t", protocol: PROTOCOL_VERSION }));
+    expect(hello.methods).not.toContain("operator.liveSession");
+    expect(hello.methods).not.toContain("operator.controlSession");
+    expect((await off.call("operator.liveSession", { target: off.target, runId: "r", stepRunId: "s" })).ok).toBe(false);
+  });
+
+  it("reports steered and next-prompt as the route answered, and records the approver and route without the words", async () => {
+    const s = await setup();
+    const { runId, stepRunId } = await s.running();
+    const read = OperatorLiveSessionResultSchema.parse(
+      ok(await s.call("operator.liveSession", { target: s.target, runId, stepRunId })),
+    );
+    expect(read.session).toMatchObject({ sessionId: "sess_codex", kinds: ["model", "effort", "steer"] });
+    expect(read.absent).toBeUndefined();
+
+    const words = "use the staging database, not production";
+    const steered = OperatorControlSessionResultSchema.parse(
+      ok(await s.call("operator.controlSession", { target: s.target, runId, stepRunId, text: words })),
+    );
+    expect(steered).toMatchObject({
+      control: "steer",
+      applied: true,
+      sessionId: "sess_codex",
+      delivery: { outcome: "steered" },
+      record: "guidance sent into the running turn",
+    });
+
+    s.steer({ record: "guidance held for the next prompt", delivery: "next-prompt" });
+    const held = OperatorControlSessionResultSchema.parse(
+      ok(await s.call("operator.controlSession", { target: s.target, runId, stepRunId, text: "second thought" })),
+    );
+    expect(held).toMatchObject({ applied: true, delivery: { outcome: "next-prompt" } });
+
+    // A route that does not say where the words went is never reported as steered.
+    s.steer({ record: "guidance sent" });
+    const silent = OperatorControlSessionResultSchema.parse(
+      ok(await s.call("operator.controlSession", { target: s.target, runId, stepRunId, text: "third" })),
+    );
+    expect(silent.delivery).toEqual({ outcome: "unknown" });
+
+    expect(s.applied.map((c) => c.kind)).toEqual(["steer", "steer", "steer"]);
+    const events = await s.controlled(runId);
+    expect(events.map((e) => e.payload)).toEqual([
+      expect.objectContaining({ control: "steer", actor: { principalId: "casey" }, route: "operator" }),
+      expect.objectContaining({ control: "steer", actor: { principalId: "casey" }, route: "operator" }),
+      expect.objectContaining({ control: "steer", actor: { principalId: "casey" }, route: "operator" }),
+    ]);
+    // The run's log and the audit log keep that it happened and who caused it, never the words.
+    const log = JSON.stringify(await s.orchestrator.events(runId));
+    for (const text of [words, "second thought"]) {
+      expect(log).not.toContain(text);
+      expect(JSON.stringify(s.audit.records)).not.toContain(text);
+    }
+    expect(s.audit.records).toEqual(
+      expect.arrayContaining([expect.objectContaining({ operation: "operator.controlSession", outcome: "succeeded" })]),
+    );
+  });
+
+  it("applies model and effort, and refuses permission-mode and the MCP kinds before reaching the session", async () => {
+    const s = await setup({ kinds: ["model", "effort", "steer", "permission-mode", "mcp-reconnect", "mcp-enabled"] });
+    const { runId, stepRunId } = await s.running();
+    const model = OperatorControlSessionResultSchema.parse(
+      ok(
+        await s.call("operator.controlSession", {
+          target: s.target,
+          runId,
+          stepRunId,
+          control: { kind: "model", model: "gpt-5" },
+        }),
+      ),
+    );
+    expect(model).toMatchObject({ control: "model", applied: true, record: "model switched from the next turn" });
+    expect(model.delivery).toBeUndefined();
+    for (const control of [
+      { kind: "permission-mode", mode: "default" },
+      { kind: "mcp-reconnect", server: "x" },
+      { kind: "mcp-enabled", server: "x", enabled: false },
+      { kind: "steer", text: "smuggled" },
+    ]) {
+      const refused = await s.call("operator.controlSession", { target: s.target, runId, stepRunId, control });
+      expect(refused).toMatchObject({ ok: false, error: { code: "PROTOCOL_MESSAGE" } });
+    }
+    // Over 16 KiB, or both a message and a setting: refused too.
+    const tooLong = await s.call("operator.controlSession", {
+      target: s.target,
+      runId,
+      stepRunId,
+      text: "x".repeat(16_385),
+    });
+    expect(tooLong.ok).toBe(false);
+    expect(s.applied).toEqual([{ kind: "model", model: "gpt-5" }]);
+  });
+
+  it("answers not-deliverable, naming what does work, when nothing can take the message", async () => {
+    const s = await setup({ kinds: ["model", "effort"] });
+    const { runId, stepRunId } = await s.running();
+    // The session takes no live message.
+    const unsupported = OperatorControlSessionResultSchema.parse(
+      ok(await s.call("operator.controlSession", { target: s.target, runId, stepRunId, text: "hello" })),
+    );
+    expect(unsupported).toMatchObject({
+      applied: false,
+      delivery: { outcome: "not-deliverable", reason: "not-supported" },
+    });
+    // The caller named another session than the one the step holds.
+    const changed = OperatorControlSessionResultSchema.parse(
+      ok(
+        await s.call("operator.controlSession", {
+          target: s.target,
+          runId,
+          stepRunId,
+          sessionId: "sess_old",
+          control: { kind: "effort", effort: "high" },
+        }),
+      ),
+    );
+    expect(changed).toMatchObject({ applied: false, delivery: { reason: "session-changed" } });
+
+    // A run parked at a gate: answer, revise or continue it instead.
+    const parkedRun = await s.orchestrator.startRun({ workflowId: "gated" });
+    await s.orchestrator.run(parkedRun);
+    const gateStep = Object.values((await s.orchestrator.getState(parkedRun)).steps).find((x) => x.nodeId === "gate")!;
+    const parked = OperatorControlSessionResultSchema.parse(
+      ok(
+        await s.call("operator.controlSession", {
+          target: s.target,
+          runId: parkedRun,
+          stepRunId: gateStep.id,
+          text: "hurry up",
+        }),
+      ),
+    );
+    expect(parked).toMatchObject({
+      applied: false,
+      delivery: {
+        outcome: "not-deliverable",
+        reason: "parked",
+        use: ["respond_to_approval", "revise_input", "continue_run"],
+      },
+    });
+    const parkedRead = OperatorLiveSessionResultSchema.parse(
+      ok(await s.call("operator.liveSession", { target: s.target, runId: parkedRun, stepRunId: gateStep.id })),
+    );
+    expect(parkedRead).toMatchObject({ session: null, absent: { reason: "parked" } });
+
+    // A run another process drives: owner unavailable.
+    const elsewhere = await s.orchestrator.startRun({ workflowId: "work" });
+    await s.stores.leases.acquire({ resource: `run:${elsewhere}`, holder: "orc_other_process", ttlMs: 3_600_000 });
+    const away = OperatorControlSessionResultSchema.parse(
+      ok(await s.call("operator.controlSession", { target: s.target, runId: elsewhere, stepRunId: "any", text: "hi" })),
+    );
+    expect(away.delivery).toMatchObject({ outcome: "not-deliverable", reason: "owner-unavailable" });
+    expect(away.delivery && "message" in away.delivery ? away.delivery.message : "").toContain("owner unavailable");
+
+    // Nothing was applied, and nothing was recorded for any of them.
+    expect(s.applied).toEqual([]);
+    expect(await s.controlled(runId)).toEqual([]);
+    expect(await s.controlled(parkedRun)).toEqual([]);
+  });
+
+  it("checks the caller's grant and its sight of the exact run, and the target", async () => {
+    const s = await setup();
+    const { runId, stepRunId } = await s.running();
+    // A viewer reads but cannot message.
+    ok(await s.call("operator.liveSession", { target: s.target, runId, stepRunId }, s.tokens.viewer));
+    expect(
+      await s.call("operator.controlSession", { target: s.target, runId, stepRunId, text: "hi" }, s.tokens.viewer),
+    ).toMatchObject({ ok: false, error: { code: "AUTH_FORBIDDEN" } });
+    // A client sees only the runs it started: someone else's run is not there to read or message.
+    const read = await s.call("operator.liveSession", { target: s.target, runId, stepRunId }, s.tokens.client);
+    expect(read.ok).toBe(false);
+    const sent = await s.call(
+      "operator.controlSession",
+      { target: s.target, runId, stepRunId, text: "hi" },
+      s.tokens.client,
+    );
+    expect(sent.ok).toBe(false);
+    expect(JSON.stringify(sent)).not.toContain("sess_codex");
+    // Another deployment's target is refused before anything is read.
+    const other = { workspaceId: randomUUID(), instanceId: randomUUID() };
+    expect(await s.call("operator.controlSession", { target: other, runId, stepRunId, text: "hi" })).toMatchObject({
+      ok: false,
+      error: { code: "RUN_STATE" },
+    });
+    expect(s.applied).toEqual([]);
+  });
+});
+
+describe("the coordinator's live session tools (#1887)", () => {
+  it("reads a step's session through the gateway as the person, narrowed, and offers no message tool without the action gate", async () => {
+    const s = await setup();
+    const { runId, stepRunId } = await s.running();
+    s.turns.splice(0, s.turns.length, [
+      { call: "get_agent_session", arguments: { runId, stepRunId } },
+      { call: "message_agent", arguments: { runId, stepRunId, text: "use the staging database" } },
+      { call: "set_session_control", arguments: { runId, stepRunId, control: { kind: "model", model: "gpt-5" } } },
+      { say: "Done." },
+    ]);
+    const threadId = (ok(await s.call("coordinator.threads.open")).thread as { id: string }).id;
+    const offered = ok(await s.call("coordinator.tools.list", { threadId })).tools as { name: string }[];
+    expect(offered.map((t) => t.name)).toContain("get_agent_session");
+    expect(offered.map((t) => t.name)).not.toEqual(expect.arrayContaining(["message_agent"]));
+    expect(offered.map((t) => t.name)).not.toEqual(expect.arrayContaining(["set_session_control"]));
+
+    ok(await s.call("coordinator.send", { threadId, text: "Tell the build step to use staging." }));
+    await vi.waitFor(
+      async () =>
+        expect(
+          CoordinatorThreadResultSchema.parse(ok(await s.call("coordinator.threads.get", { threadId }))).thread
+            .runningTurn,
+        ).toBeUndefined(),
+      { timeout: 5000 },
+    );
+    const calls = s.records[0]!.calls;
+    expect(calls.map((c) => c.tool)).toEqual(["get_agent_session", "message_agent", "set_session_control"]);
+    // The read ran as the person (narrowed) and answered the live session.
+    expect(calls[0]!.result.isError).toBeUndefined();
+    expect(JSON.parse(calls[0]!.result.content[0]!.text)).toMatchObject({
+      session: { sessionId: "sess_codex" },
+    });
+    // The two writes fail closed: the session is never served them, so nothing reached the step's
+    // session or the run's log, and the journal holds only the read.
+    for (const c of calls.slice(1)) expect(c.result.isError).toBe(true);
+    expect(s.applied).toEqual([]);
+    expect(await s.controlled(runId)).toEqual([]);
+    const thread = CoordinatorThreadResultSchema.parse(
+      ok(await s.call("coordinator.threads.get", { threadId })),
+    ).thread;
+    expect(thread.toolCalls.map((c) => [c.tool, c.result?.outcome])).toEqual([["get_agent_session", "ok"]]);
+  });
+});
+
+describe("the coordinator's gateway without the action gate (#1887)", () => {
+  it("never offers or calls an ask tool, even when discovery lists its method for the person", async () => {
+    const invoked: string[] = [];
+    const target = { workspaceId: randomUUID(), instanceId: randomUUID() };
+    const gateway = new CoordinatorGateway({
+      invoke: async (_actor, method) => {
+        invoked.push(method);
+        if (method !== "operator.discover")
+          return { session: null, runId: "r", stepRunId: "s", asOf: new Date().toISOString() };
+        return {
+          target,
+          protocol: PROTOCOL_VERSION,
+          orreryVersion: "test",
+          principalId: "casey",
+          authentication: "credential",
+          scope: { runs: "all", workflows: "*", permissions: ["runs.read", "runs.control"] },
+          operations: [],
+          allOperations: ["operator.discover", "operator.liveSession", "operator.controlSession"],
+          collections: [],
+          asOf: new Date().toISOString(),
+        };
+      },
+    });
+    const me = { principalId: "casey", credentialId: "cred_1" };
+    const listed = (await gateway.list(me)).map((t) => t.name);
+    expect(listed).toContain("get_agent_session");
+    expect(listed).not.toContain("message_agent");
+    expect(listed).not.toContain("set_session_control");
+    for (const [name, args] of [
+      ["message_agent", { runId: "r", stepRunId: "s", text: "hi" }],
+      ["set_session_control", { runId: "r", stepRunId: "s", control: { kind: "model", model: "m" } }],
+    ] as const)
+      expect(await gateway.call(me, name, args)).toMatchObject({ outcome: "denied", code: "NOT_SUPPORTED" });
+    expect(invoked).not.toContain("operator.controlSession");
+    expect(await gateway.call(me, "get_agent_session", { runId: "r", stepRunId: "s" })).toMatchObject({
+      outcome: "ok",
+    });
+    expect(invoked).toContain("operator.liveSession");
+  });
+});

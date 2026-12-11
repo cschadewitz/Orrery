@@ -147,6 +147,9 @@ There are no generic RPC, config-edit, shell, file-read, credential, grant or le
 | `get_schedule` ¹ | `operator.page`, schedule | planId, optional itemId (id or slug), cursor, limit |
 | `get_workflow_draft` ¹ | `workflowDrafts.get` (target checked, then left out) | workflowId |
 | `get_dry_run_report` ¹ | `runs.dryRunReport` (target checked, then left out) | runId |
+| `get_agent_session` ² | `operator.liveSession` → guarded `runs.liveSession` | runId, stepRunId |
+| `message_agent` ² | `operator.controlSession` → guarded `runs.controlSession`, as a `steer` | runId, stepRunId, text (16 KiB at most), optional sessionId |
+| `set_session_control` ² | `operator.controlSession` → guarded `runs.controlSession` | runId, stepRunId, control (`model`, `effort` or `stop-task`), optional sessionId |
 | `get_configuration_status` | `operator.config` | none |
 | `preflight_launch` | `operator.preflight`, #330 validator + #332 capture | purpose (`request`/`workflow`), optional workflowId/version, vars |
 | `get_artifact` | `operator.artifact`, existing protected artifact read | exact runId + artifactId, maxBytes |
@@ -172,6 +175,22 @@ it reads to the credential: the agents collection needs `agents.read`, the plan 
 reads the plan collections for those plans only, as the plan methods do: `plans` lists only
 them, and any other plan, by id or key, is the not-found a missing plan gets. `list_daemons`
 reports this daemon alone, id `here`, for now; linked daemons join it with #1898.
+
+² Protocol 2.86 (#1887), behind the incubating `coordinator` flag and absent on `--read-only`,
+like the run methods under them. `get_agent_session` is a read (`runs.read`): a running step's live
+session, or `session: null` with `absent` naming why (the run `finished`, is `parked` at a gate or
+wait, is driven by another process: `owner-unavailable`, or the step holds `no-live-session`) and,
+for a parked run, what does work instead (`respond_to_approval`, `revise_input`, `continue_run`).
+`message_agent` and `set_session_control` are `message` effects with approval `ask` (`runs.control`
+and `runs.read`). `message_agent`'s `delivery` is only what the route answered: `steered` when the
+agent confirmed its running turn took the words, `next-prompt` when they go first in the next
+prompt, `unknown` when it did not say, or `not-deliverable` with the reason (also `not-supported`
+and `session-changed`) when nothing was sent. `set_session_control` never takes `permission-mode`
+or the MCP kinds: those stay with a person in the app. The run's log records each applied control
+as `agent.session.controlled` with the caller as actor and `route: "operator"`, never the text;
+`message_agent` marks `text` as `verbatim`, what an approval card shows exactly and the
+coordinator's thread journal keeps. The coordinator's gateway does not offer the two writes until
+the action gate (#1885) decides them.
 
 Current `orrery serve` registers the five read/preflight operations when their sources are
 available and conditionally registers all ten mutation/receipt aliases when their production

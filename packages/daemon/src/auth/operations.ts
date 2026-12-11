@@ -107,6 +107,14 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
     resource: "none",
     audit: "decision",
   },
+  // 2.86 (#1887; flag `coordinator`): target first, then the guarded run methods check the exact run.
+  "operator.liveSession": { permission: "runs.read", resource: "none" },
+  "operator.controlSession": {
+    permission: "runs.control",
+    additionalPermissions: ["runs.read"],
+    resource: "none",
+    audit: "mutation",
+  },
 
   "runs.list": { permission: "runs.read", resource: "run-list" },
   "runs.get": { permission: "runs.read", resource: "run" },

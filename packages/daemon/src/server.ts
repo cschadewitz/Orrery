@@ -945,6 +945,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       ...(sources.configStatus ? ["operator.config"] : []),
       ...(sources.artifact && sources.artifactRun ? ["operator.artifact"] : []),
     ];
+    /**
+     * The credential's current principal, never wider than the invocation was bound with: the
+     * coordinator's gateway binds a narrowed principal (#1881), which an operator method it calls
+     * (`operator.liveSession`, #1887) keeps. For every other caller the two hold the same grants.
+     */
+    const withinBinding = (latest: Principal, bound: Principal): Principal => ({
+      ...latest,
+      permissions: new Set([...latest.permissions].filter((p) => bound.permissions.has(p))),
+    });
     ctx.operatorMutations = {
       async current(invocation, method) {
         const binding = principalOf(invocation);
@@ -952,16 +961,19 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         if (!credentialId) throw authRequired();
         const latest = auth.credentials.current(credentialId);
         if (!latest.ok) throw authInvalid();
+        const principal = withinBinding(latest.principal, binding.principal);
         if (
           latest.principal.id !== binding.principal.id ||
           latest.principal.credentialId !== credentialId ||
           JSON.stringify(latest.principal.scope) !== JSON.stringify(binding.principal.scope) ||
-          JSON.stringify([...latest.principal.permissions].sort()) !==
-            JSON.stringify([...binding.principal.permissions].sort())
+          JSON.stringify([...principal.permissions].sort()) !==
+            JSON.stringify([...binding.principal.permissions].sort()) ||
+          // Only the gateway's binding may be narrower than the credential; any other must match it.
+          (binding.meta.transport !== "coordinator" && principal.permissions.size !== latest.principal.permissions.size)
         )
           throw authForbidden();
-        authorizer.checkOperation(latest.principal, method, true, binding.meta);
-        return bindPrincipal({ ...invocation }, latest.principal, binding.meta);
+        authorizer.checkOperation(principal, method, true, binding.meta);
+        return bindPrincipal({ ...invocation }, principal, binding.meta);
       },
       async invokeLegacy(name, params, invocation, expected) {
         const binding = principalOf(invocation);
@@ -970,14 +982,15 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         const latest = auth.credentials.current(credentialId);
         if (!latest.ok) throw authInvalid();
         if (latest.principal.id !== binding.principal.id) throw authForbidden();
-        authorizer.checkOperation(latest.principal, name, Boolean(methods[name]), binding.meta);
+        const principal = withinBinding(latest.principal, binding.principal);
+        authorizer.checkOperation(principal, name, Boolean(methods[name]), binding.meta);
         const method = methods[name];
         if (!method) throw new OrreryError("NOT_SUPPORTED", "Operator action is unavailable");
         return method.handle(
           method.params.parse(params),
           bindPrincipal(
             { ...invocation, ...(expected ? { operatorDecisionTarget: expected } : {}) },
-            latest.principal,
+            principal,
             binding.meta,
           ),
         );

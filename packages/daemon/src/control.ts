@@ -22,7 +22,7 @@
  * restart, and it is why `inputs.answer` is a write to a log and a re-drive rather than the
  * resolution of a promise.
  */
-import type { LiveAnswerAuthority, ExecutionResumeAuthority } from "@orrery/engine";
+import type { LiveAnswerAuthority, ExecutionResumeAuthority, LiveControlRoute } from "@orrery/engine";
 import {
   OrreryError,
   elicitationOf,
@@ -59,6 +59,7 @@ import {
   type RunsStartParams,
   type RunsStartResult,
   type RunSummaryView,
+  type SessionNotDeliverable,
   type WorkflowDraftDryRunParams,
   type WorkflowDraftDryRunResult,
 } from "@orrery/protocol";
@@ -482,15 +483,57 @@ export class ControlModel {
    * `runs.controlSession` (#1144): apply a live control to the step's session in this process.
    * The engine records it in the run's log with the verified actor.
    */
-  async controlSession(params: RunsControlSessionParams, actor?: MutationActor): Promise<RunsControlSessionResult> {
-    const { record } = await this.orc.liveSessions.control(
+  async controlSession(
+    params: RunsControlSessionParams,
+    actor?: MutationActor,
+    route?: LiveControlRoute,
+  ): Promise<RunsControlSessionResult> {
+    const { record, delivery } = await this.orc.liveSessions.control(
       params.runId,
       params.stepRunId,
       params.sessionId,
       params.control,
       actor,
+      route,
     );
-    return { record, asOf: this.clock.isoNow() };
+    // 2.86 (#1887): a steer says where the words went, as the route answered it.
+    return { record, asOf: this.clock.isoNow(), ...(delivery ? { delivery: { outcome: delivery } } : {}) };
+  }
+
+  /**
+   * Why this daemon holds no live session for the step (#1887), in the order a person can act on:
+   * the run ended; another process drives it; it is parked at a gate or a wait (answer, revise or
+   * continue it instead); or the step holds no session that takes live controls here. Called by
+   * the operator only after `runs.liveSession` answered `null` for the same caller.
+   */
+  async sessionAbsence(runId: string, stepRunId: string): Promise<SessionNotDeliverable> {
+    const absent = (
+      reason: SessionNotDeliverable["reason"],
+      message: string,
+      use?: SessionNotDeliverable["use"],
+    ): SessionNotDeliverable => ({ outcome: "not-deliverable", reason, message, ...(use ? { use } : {}) });
+    const state = await this.orc.getState(runId);
+    if (isFinished(state)) return absent("finished", `run ${runId} has finished; nothing is running to take it`);
+    const held = (await this.orc.listLeases()).find((l) => l.runId === runId);
+    if (held && !held.lapsed && held.holder !== this.orc.leaseHolder)
+      return absent(
+        "owner-unavailable",
+        "owner unavailable: another process drives this run, and its sessions are not in this daemon",
+      );
+    const status = state.run.status;
+    const step = state.steps[stepRunId];
+    if (status === "waiting" || status === "paused")
+      return absent(
+        "parked",
+        "the run is parked at a gate or a wait and no session is open: answer its gate (respond_to_approval), revise a revision-enabled gate (revise_input), or continue the run (continue_run)",
+        ["respond_to_approval", "revise_input", "continue_run"],
+      );
+    return absent(
+      "no-live-session",
+      step?.status === "running"
+        ? `step ${stepRunId} runs on an agent session that takes no live controls`
+        : `step ${stepRunId} is not running`,
+    );
   }
 
   /**
