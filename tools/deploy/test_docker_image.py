@@ -476,10 +476,13 @@ class Entrypoint(unittest.TestCase):
         self.env = {**os.environ, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
         self.env.pop("ORRERY_DOCKER_WORKFLOWS", None)
 
-    def run_sh(self, commands):
-        script = self.tmp / "run.sh"
+    def script(self, commands):
+        script = Path(tempfile.mkstemp(dir=self.tmp, suffix=".sh")[1])
         script.write_text(f'{self.library}\nuid=$(id -u); gid=$(id -g); name=$(id -un)\n{commands}\n')
-        return subprocess.run(["sh", str(script)], env=self.env, capture_output=True, text=True, timeout=20)
+        return str(script)
+
+    def run_sh(self, commands):
+        return subprocess.run(["sh", self.script(commands)], env=self.env, capture_output=True, text=True, timeout=20)
 
     def race(self, make_entry):
         """An `ln` that first makes ENTRY (shell) at the config's name, as an operator restoring or
@@ -531,50 +534,55 @@ class Entrypoint(unittest.TestCase):
                 self.assertEqual(self.outside.read_text(), "someone else's file\n")
                 self.assertEqual(self.leftovers(), [])
 
-    def test_the_lock_is_created_as_a_private_regular_file_and_held(self):
-        result = self.run_sh("open_lock; flock -n 9 && echo held")
+    def test_the_state_directory_itself_is_locked_and_a_second_writer_is_refused(self):
+        first = subprocess.Popen(["sh", self.script("check_state; lock_state; echo held; exec sleep 30")],
+                                 env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(first.communicate)
+        self.addCleanup(first.kill)
+        self.assertEqual(first.stdout.readline(), "held\n")
+        second = self.run_sh("check_state; lock_state; echo held")
+        self.assertEqual(second.returncode, 78, second.stderr)
+        self.assertIn("already serving", second.stderr)
+        self.assertEqual(sorted(p.name for p in self.state.iterdir()), [], "the lock created an entry")
+
+    def test_no_entry_in_the_state_volume_is_opened_for_the_lock(self):
+        # A restored volume can hold anything under any name; the lock is the directory's own.
+        os.mkfifo(self.lock, 0o600)
+        (self.state / "link").symlink_to(self.outside)
+        (self.state / "dir").mkdir()
+        before = {p.name: os.lstat(p) for p in self.state.iterdir()}
+        outside = (self.outside.read_text(), self.outside.stat().st_mtime_ns)
+        result = self.run_sh("check_state; lock_state; echo held")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("held", result.stdout)
-        self.assertTrue(self.lock.is_file() and not self.lock.is_symlink())
-        self.assertEqual(self.lock.stat().st_mode & 0o777, 0o600)
-        # An existing lock of the right kind is reused as it is.
-        result = self.run_sh("open_lock; flock -n 9 && echo held")
-        self.assertEqual(result.returncode, 0, result.stderr)
+        after = {p.name: os.lstat(p) for p in self.state.iterdir()}
+        self.assertEqual({n: (st.st_ino, st.st_mode, st.st_mtime_ns) for n, st in after.items()},
+                         {n: (st.st_ino, st.st_mode, st.st_mtime_ns) for n, st in before.items()})
+        self.assertEqual((self.outside.read_text(), self.outside.stat().st_mtime_ns), outside)
 
-    def test_an_unexpected_lock_entry_is_refused_before_it_is_opened(self):
-        before = (self.outside.read_text(), self.outside.stat().st_mtime_ns)
-        cases = {
-            "symlink": lambda: self.lock.symlink_to(self.outside),
-            "dangling symlink": lambda: self.lock.symlink_to(self.tmp / "would-be-created"),
-            "fifo": lambda: os.mkfifo(self.lock, 0o600),
-            "directory": lambda: self.lock.mkdir(mode=0o700),
-            "hard link": lambda: os.link(self.state / "other", self.lock),
-        }
-        (self.state / "other").write_text("other\n")
-        for kind, make in cases.items():
+    def test_a_state_path_changed_between_the_checks_and_the_open_is_refused(self):
+        # The fixture changes the path in exactly that interval: after check_state recorded the
+        # directory, before lock_state opens it. A FIFO must not block, and nothing is created.
+        old = self.tmp / "state.old"
+        other = self.tmp / "other"
+        other.mkdir(mode=0o700)
+        ln = shutil.which("ln")
+        for kind, make in (("another directory", f"mkdir -m 0700 '{self.state}'"),
+                           ("symlink to another directory", f"'{ln}' -s '{other}' '{self.state}'"),
+                           ("fifo", f"mkfifo -m 0600 '{self.state}'"),
+                           ("regular file", f": > '{self.state}'")):
             with self.subTest(kind=kind):
-                make()
-                result = self.run_sh("open_lock; echo opened")
+                result = self.run_sh(f"check_state; mv '{self.state}' '{old}'; {make}; lock_state; echo held")
                 self.assertEqual(result.returncode, 78, result.stderr)
-                self.assertIn(str(self.lock), result.stderr)
-                self.assertIn("docker run --rm", result.stderr)
-                self.assertNotIn("opened", result.stdout)
-                self.assertEqual((self.outside.read_text(), self.outside.stat().st_mtime_ns), before)
-                self.assertFalse((self.tmp / "would-be-created").exists())
-                self.assertEqual((self.state / "other").read_text(), "other\n")
-                if self.lock.is_dir() and not self.lock.is_symlink():
-                    self.lock.rmdir()
+                self.assertIn("refused:", result.stderr)
+                self.assertNotIn("held", result.stdout)
+                self.assertEqual(list(other.iterdir()), [])
+                self.assertEqual(list(old.iterdir()), [])
+                if self.state.is_dir() and not self.state.is_symlink():
+                    self.state.rmdir()
                 else:
-                    self.lock.unlink()
-
-    @unittest.skipUnless(os.geteuid() == 0, "making a file owned by another uid needs root")
-    def test_a_lock_owned_by_another_uid_is_refused(self):
-        self.lock.write_text("")
-        os.chown(self.lock, 4242, 4242)
-        result = self.run_sh("uid=10001; open_lock; echo opened")
-        self.assertEqual(result.returncode, 78, result.stderr)
-        self.assertIn("is owned by uid 4242, not 10001", result.stderr)
-        self.assertNotIn("opened", result.stdout)
+                    self.state.unlink()
+                old.rename(self.state)
 
 
 if __name__ == "__main__":
