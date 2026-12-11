@@ -63,6 +63,23 @@ export interface DurableUniqueAppend<T> {
   build(seq: number): T | Promise<T>;
 }
 
+/**
+ * A log held under its lock by `withLockedLog`: the bytes as read under the lock, and the only
+ * ways to change them. Nothing is interpreted or repaired on the caller's behalf.
+ */
+export interface LockedJsonlLog {
+  /** The whole file as it was when the lock was taken; empty for a log never written. */
+  readonly bytes: Buffer;
+  /** Throws `STORE_LOCK_LOST` unless this holder still owns the lock: call it before changing a byte. */
+  stillHeld(): Promise<void>;
+  /** Cut the file back to `size` bytes. */
+  truncate(size: number): Promise<void>;
+  /** Append `text` at the end of the file. */
+  append(text: string): Promise<void>;
+  /** Sync the file and, except on Windows, its directories. */
+  sync(): Promise<void>;
+}
+
 interface Tail {
   ino: number;
   size: number;
@@ -203,6 +220,48 @@ export class JsonlLogDir {
             return { record, fresh: existing === undefined };
           } finally {
             // A failed write/sync must not leave an ordinary append trusting an old tail.
+            this.tails.delete(key);
+            await handle.close();
+          }
+        },
+        this.lock,
+      );
+    });
+    this.chains.set(
+      key,
+      next.catch(() => undefined),
+    );
+    return next;
+  }
+
+  /**
+   * Hold `key`'s lock (and this process's queue for it) over its log, opened for appending, while
+   * `fn` decides a write from the whole file itself, its tail included. For a caller with its own
+   * rules for what an unterminated tail means and who may settle it (the durable inbox); nothing
+   * here reads records or repairs anything. The tail cache is dropped afterwards.
+   */
+  withLockedLog<R>(key: string, fn: (log: LockedJsonlLog) => Promise<R>): Promise<R> {
+    const prev = this.chains.get(key) ?? Promise.resolve();
+    const next = prev.then(async () => {
+      await this.init();
+      const file = this.file(key);
+      return withFileLock(
+        `${file}.lock`,
+        async (stillHeld) => {
+          const handle = await open(file, "a+");
+          try {
+            const bytes = await handle.readFile();
+            return await fn({
+              bytes,
+              stillHeld,
+              truncate: (size) => handle.truncate(size),
+              append: (text) => handle.writeFile(text),
+              sync: async () => {
+                await handle.sync();
+                await this.syncDirectories();
+              },
+            });
+          } finally {
             this.tails.delete(key);
             await handle.close();
           }
