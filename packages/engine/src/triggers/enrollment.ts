@@ -10,7 +10,7 @@
  * user the provider redirects to) is refused, so the owner enrolls what they meant.
  *
  * Enrollment also issues the binding's restricted trigger principal and records it in the
- * binding. The new binding is `enrolling`. It is enabled only once the daemon has taken its
+ * binding (stored first naming none, so an enrollment that stops part way admits nothing). The new binding is `enrolling`. It is enabled only once the daemon has taken its
  * baseline, so nothing that exists at enrollment is ever dispatched.
  *
  * The provider is reached through `FeedbackProviderDirectory`, so this module needs no client of
@@ -66,14 +66,18 @@ export interface FeedbackEnrollmentRequest {
 
 /**
  * Issues and revokes a binding's restricted trigger principal (the daemon's credential store;
- * see `issueTriggerPrincipal` in @orrery/daemon).
+ * see `issueTriggerPrincipal` and `revokeTriggerPrincipalsFor` in @orrery/daemon).
  */
 export interface FeedbackTriggerPrincipals {
   issue(binding: Pick<FeedbackBinding, "bindingId" | "workflowId" | "repositoryName">): Promise<{
     id: string;
     credentialId: string;
   }>;
-  revoke(principal: { credentialId: string }): Promise<unknown>;
+  /**
+   * Revoke every credential issued for the binding's principal, the one it names and any other,
+   * whether or not an earlier issue was acknowledged. Throws when that cannot be done.
+   */
+  revokeForBinding(binding: Pick<FeedbackBinding, "bindingId" | "principal">): Promise<unknown>;
 }
 
 export interface FeedbackEnrollmentDeps {
@@ -161,30 +165,50 @@ export async function enrollFeedbackRepository(
     ...(request.protectedPaths?.length ? { protectedPaths: request.protectedPaths } : {}),
     ...(optOutLabelId !== undefined ? { optOutLabelId } : {}),
   };
-  // Refuse a malformed binding before a credential exists for it.
-  FeedbackBindingSchema.parse(draft);
-  // The principal exists before the binding names it; a binding that could not be stored takes
-  // its principal with it, so no credential outlives a failed enrollment.
-  const principal = await deps.principals.issue({
-    bindingId,
-    workflowId: request.workflowId,
-    repositoryName: repository.fullName,
-  });
+  // The binding and its credential are in two files, so the writes are ordered to keep every
+  // partial state closed. The binding is stored first, naming no principal: a durable pending
+  // state in which nothing is admitted. Then the credential is issued, then recorded in the
+  // binding. If any step fails, or its answer is lost, every credential for the binding is
+  // revoked and the binding, if it was stored, removed; an exit before that leaves a pending binding, which
+  // admits nothing and which unenrolling clears (`reconcileTriggerPrincipals` in @orrery/daemon).
+  const stored = FeedbackBindingSchema.parse(draft);
   try {
-    return await deps.store.create(FeedbackBindingSchema.parse({ ...draft, principal }));
+    const pending = await deps.store.create(stored);
+    const principal = await deps.principals.issue({
+      bindingId,
+      workflowId: request.workflowId,
+      repositoryName: repository.fullName,
+    });
+    return await deps.store.update(bindingId, pending.revision, (binding) => ({ ...binding, principal }));
   } catch (error) {
-    await deps.principals.revoke(principal);
+    await abandonEnrollment(deps, bindingId).catch(() => {
+      // The binding stays pending or names a revoked credential; either admits nothing, and
+      // `orrery triggers unenroll` finishes the cleanup. The first error is the one to report.
+    });
     throw error;
   }
+}
+
+/** Undo an enrollment that stopped part way: revoke first, then remove what is stored now. */
+async function abandonEnrollment(deps: FeedbackEnrollmentDeps, bindingId: string): Promise<void> {
+  const stored = await deps.store.get(bindingId);
+  await deps.principals.revokeForBinding({ bindingId, ...(stored?.principal ? { principal: stored.principal } : {}) });
+  if (stored) await deps.store.remove(bindingId, stored.revision);
 }
 
 /** Suspension reasons only a re-verified profile clears (`orrery triggers enroll --update`). */
 const PROFILE_REASONS: ReadonlySet<FeedbackReasonCode> = new Set(["profile-changed", "profile-unsupported"]);
 
 /**
- * Turn a binding off or back on, as a person. Disabling stops intake and new admissions and
- * leaves running work alone. Enabling needs a complete baseline, and a binding suspended over
+ * Turn a binding off or back on, as a person. Disabling stops intake and new admissions; a run
+ * already admitted is not stopped, but its trusted commands are refused from then on, since the
+ * binding is no longer at the revision it was admitted under (`feedbackTrustedCommand`). Enabling needs a complete baseline, and a binding suspended over
  * its profile needs the profile re-verified instead.
+ *
+ * A suspension is Orrery's, not the operator's preference, and its reason is the remediation, so
+ * no transition here erases it unresolved: a suspended binding is not disabled (it is already
+ * stopped; unenroll it to remove it), and one suspended over its profile is not enabled. Only a
+ * suspension whose cause a person fixes outside Orrery (a secret, a principal) clears on enable.
  */
 export async function setFeedbackBindingEnabled(
   store: FeedbackBindingStore,
@@ -199,10 +223,16 @@ export async function setFeedbackBindingEnabled(
     throw refuse(
       `${bindingId} is still enrolling (its baseline is not complete); ${enabled ? "it is enabled once the baseline is taken" : "unenroll it instead"}`,
     );
-  if (enabled && current.state === "suspended" && current.reason && PROFILE_REASONS.has(current.reason))
+  if (current.state === "suspended" && !enabled)
+    throw refuse(
+      `${bindingId} is suspended (${current.reason}) and already stopped; disabling it would drop the reason. Resolve the suspension, or unenroll it`,
+    );
+  if (enabled && current.state === "suspended" && (!current.reason || PROFILE_REASONS.has(current.reason)))
     throw refuse(
       `${bindingId} is suspended (${current.reason}); re-verify it with orrery triggers enroll --update ${bindingId}`,
     );
+  // The write names the revision read above, so a suspension written in between refuses it
+  // (REVISION_STALE) rather than being overwritten.
   return store.update(bindingId, current.revision, (binding) => {
     const { reason: _reason, ...rest } = binding;
     return { ...rest, state: target };
@@ -210,21 +240,23 @@ export async function setFeedbackBindingEnabled(
 }
 
 /**
- * Remove a binding, then revoke its trigger principal. An enabled binding must be disabled
- * first, so nothing is removed mid-dispatch. The binding goes first: once it is gone nothing
- * admits as its principal, whether or not the revocation that follows succeeds.
+ * Revoke a binding's trigger principal, then remove the binding. An enabled binding must be
+ * disabled first, so nothing is removed mid-dispatch. The credentials go first: an exit before
+ * the removal leaves a binding whose credentials are revoked, which admits nothing, and
+ * unenrolling again finishes. It also revokes a credential left by an enrollment that stopped
+ * before recording it.
  */
 export async function unenrollFeedbackBinding(
   store: FeedbackBindingStore,
-  principals: Pick<FeedbackTriggerPrincipals, "revoke">,
+  principals: Pick<FeedbackTriggerPrincipals, "revokeForBinding">,
   bindingId: string,
 ): Promise<FeedbackBinding> {
   const current = await store.get(bindingId);
   if (!current) throw refuse(`no feedback binding ${bindingId}`);
   if (current.state === "enabled")
     throw refuse(`${bindingId} is enabled; disable it first (orrery triggers disable ${bindingId})`);
+  await principals.revokeForBinding(current);
   await store.remove(bindingId, current.revision);
-  if (current.principal) await principals.revoke(current.principal);
   return current;
 }
 

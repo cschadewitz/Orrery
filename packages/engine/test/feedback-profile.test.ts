@@ -9,27 +9,21 @@ import {
   type AgentSpec,
   type PermissionPolicy,
 } from "@orrery/core";
-import { codexCommandLine } from "@orrery/agents";
-import {
-  checkFeedbackProfile,
-  feedbackCommandAllowRule,
-  feedbackProfileCurrent,
-  type FeedbackProfileInput,
-} from "../src/triggers/profile.js";
+import { checkFeedbackProfile, feedbackProfileCurrent, type FeedbackProfileInput } from "../src/triggers/profile.js";
 
 const verify = [
   ["pnpm", "test"],
   ["pnpm", "run", "lint", "--", "--max-warnings=0"],
 ];
 const prepare = ["pnpm", "install", "--offline", "--frozen-lockfile"];
-const own = [prepare, ...verify].map(feedbackCommandAllowRule);
 
 const agent: AgentSpec = AgentSpecSchema.parse({
   id: "codex",
   command: "/opt/codex/bin/codex",
   driver: "codex-app-server",
 });
-const policy: PermissionPolicy = { default: "ask", rules: [...own, ...DEFAULT_PERMISSION_POLICY.rules] };
+// Synthetic: the built-in defaults and nothing that allows a command.
+const policy: PermissionPolicy = { default: "ask", rules: [...DEFAULT_PERMISSION_POLICY.rules] };
 const input: FeedbackProfileInput = {
   platform: "linux",
   workspace: WorkspaceProviderConfigSchema.parse({ provider: "git-worktree", repo: "/srv/repo", isolateRoots: true }),
@@ -81,27 +75,27 @@ describe("checkFeedbackProfile", () => {
     expect(withAgent({ codexExecGate: "experimental" })).toContain("agent codex is on the exec gate route");
   });
 
-  it("refuses every way a command other than the binding's own could be allowed", () => {
+  it("refuses every rule that would allow a command, the binding's own vectors included", () => {
     expect(withRules({ match: { kind: "execute" }, decision: "allow" })).toEqual(["a permission rule allows execute"]);
     expect(withRules({ match: { titlePattern: "^pnpm" }, decision: "allow" })).toEqual([
       "a permission rule allows any kind of call titled ^pnpm",
     ]);
     expect(withRules({ match: { kind: "fetch" }, decision: "allow" })).toEqual(["a permission rule allows fetch"]);
     expect(withRules({ match: { kind: "other" }, decision: "allow" })).toEqual(["a permission rule allows other"]);
-    expect(withRules({ match: { kind: "execute", command: "git push" }, decision: "deny" })).toEqual([
-      "the agent has command-word rules, under which no allow rule lets a command step run",
+    expect(withRules({ match: { kind: "read", command: "pnpm" }, decision: "allow" })).toEqual([
+      "a permission rule allows the command pnpm",
+    ]);
+    // The exact-title rule enrollment used to write for a vector is a standing grant: refused.
+    expect(withRules({ match: { kind: "execute", titlePattern: "^pnpm test$" }, decision: "allow" })).toEqual([
+      "a permission rule allows execute titled ^pnpm test$",
     ]);
     expect(problems({ policy: { ...policy, default: "allow" } })).toEqual(["the permission policy allows by default"]);
     expect(problems({ policy: { ...policy, commandsRestricted: true } })).toEqual([
       "a permission file could not be read",
     ]);
-    // Denials and asks are always fine.
+    // Denials and asks are always fine, command-word denials included.
     expect(withRules({ match: { kind: "execute" }, decision: "deny" })).toEqual([]);
-  });
-
-  it("refuses when a vector has no allow rule of its own", () => {
-    const rules = policy.rules.filter((r) => r !== own[1]);
-    expect(problems({ policy: { ...policy, rules } })).toEqual(["no config rule allows the command pnpm test"]);
+    expect(withRules({ match: { kind: "execute", command: "git push" }, decision: "deny" })).toEqual([]);
   });
 
   it("moves the digest with what decides a run, and not with a literal environment value", () => {
@@ -115,7 +109,12 @@ describe("checkFeedbackProfile", () => {
       digest({ agent: AgentSpecSchema.parse({ ...agent, command: "/other/codex" }) }),
       digest({ workspace: { ...input.workspace, repo: "/srv/other" } as typeof input.workspace }),
       digest({ policy: { ...policy, rules: [...policy.rules, { match: { kind: "read" }, decision: "allow" }] } }),
-      digest({ verify: verify.slice(0, 1), policy: { ...policy, rules: policy.rules.filter((r) => r !== own[2]) } }),
+      digest({ verify: verify.slice(0, 1) }),
+      (() => {
+        const { prepare: _prepare, ...noPrepare } = input;
+        const result = checkFeedbackProfile(noPrepare);
+        return result.ok ? result.profileDigest : "refused";
+      })(),
     ];
     for (const other of moved) expect(other).not.toBe(base.ok && base.profileDigest);
     expect(digest({ agent: AgentSpecSchema.parse({ ...agent, env: {} }) })).toBe(
@@ -123,19 +122,6 @@ describe("checkFeedbackProfile", () => {
     );
     const a = digest({ agent: AgentSpecSchema.parse({ ...agent, env: { MODE: "x" } }) });
     expect(digest({ agent: AgentSpecSchema.parse({ ...agent, env: { MODE: "y" } }) })).toBe(a);
-  });
-});
-
-describe("feedbackCommandAllowRule", () => {
-  it("matches exactly the title a command step gets, and nothing longer or shorter", () => {
-    for (const argv of [...verify, prepare, ["sh", "-c", "echo 'a b' && exit 1"], ["a.b", "x*y", "(z)"]]) {
-      const pattern = new RegExp(feedbackCommandAllowRule(argv).match.titlePattern!);
-      const line = codexCommandLine(argv);
-      expect(pattern.test(line)).toBe(true);
-      expect(pattern.test(`${line} --extra`)).toBe(false);
-      expect(pattern.test(`x${line}`)).toBe(false);
-    }
-    expect(new RegExp(feedbackCommandAllowRule(["a.b"]).match.titlePattern!).test("aXb")).toBe(false);
   });
 });
 
