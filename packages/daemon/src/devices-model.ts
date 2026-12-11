@@ -27,7 +27,8 @@
  * records them. The pairing token and pairing id alone yield nothing.
  *
  * A device credential is renewed the same way (`mobile.renew`, protocol 2.122): a challenge
- * stored with the enrollment, good for one answer and a minute, and a new credential only for
+ * stored with the enrollment, good for one answer and a minute and returned again to every
+ * challenge-only call while it is live, and a new credential only for
  * the enrolled key's signature over it. The old credential is rotated away inside the
  * transaction, so the bearer token alone, copied off the phone, can never renew itself.
  *
@@ -501,8 +502,12 @@ export class DevicesModel {
         return { refused: authForbidden() };
       };
       if (params.proof === undefined) {
-        // The bearer token earns a challenge and nothing else. A new one replaces the one before.
-        const challenge = {
+        // The bearer token earns a challenge and nothing else. As with a pairing's delivery
+        // challenge, while one is live every challenge-only call gets that same one, with its first
+        // expiry, so an overlapping call does not end a nonce the device is signing. A new one is
+        // made only when none is live: none yet, the last one expired, or a proof spent it.
+        const live = device.renewal && Date.parse(device.renewal.expiresAt) > at.getTime() ? device.renewal : undefined;
+        const challenge = live ?? {
           nonce: randomBytes(32).toString("base64url"),
           expiresAt: new Date(
             Math.min(at.getTime() + MOBILE_RENEW_NONCE_TTL_SECONDS * 1000, Date.parse(device.expiresAt)),
