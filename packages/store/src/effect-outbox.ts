@@ -21,6 +21,11 @@
  *
  * Writes take the inbox's write options, so a publisher that holds the outbox's fence is the only
  * writer, and a holder that lost its lease is refused under the lock. Reads never write.
+ *
+ * A write the inbox refuses because another writer left a complete record without its newline
+ * (`tail-unsettled`: it wrote the record and lost its acknowledgement) settles that record with
+ * the same fence and guard (`settleTail`) and is decided again against the log that now includes
+ * it: the same record replays, a conflicting one is refused, an `uncertain` record re-checks.
  */
 import { z, type ZodType } from "zod";
 import {
@@ -30,7 +35,7 @@ import {
   type FeedbackEffectIntent,
   type FeedbackEffectOutcome,
 } from "@orrery/core";
-import { inboxDigest, type DurableInbox, type InboxWriteOptions } from "./durable-inbox.js";
+import { inboxDigest, type DurableInbox, type InboxAppend, type InboxWriteOptions } from "./durable-inbox.js";
 
 /** The directory under a store root that holds effect outboxes, one log per outbox id. */
 export const EFFECT_OUTBOX_DIR = "effects";
@@ -107,7 +112,7 @@ export class EffectOutbox<I extends EffectIntentShape, O extends EffectOutcomeSh
     options: InboxWriteOptions = {},
   ): Promise<{ intent: I; fresh: boolean }> {
     const { createdAt: _at, ...same } = intent;
-    const { item, fresh } = await this.inbox.append(
+    const { item, fresh } = await this.append(
       outboxId,
       { key: intentKey(intent.effectId), body: { type: "intent", intent }, digest: inboxDigest(same) },
       options,
@@ -152,11 +157,7 @@ export class EffectOutbox<I extends EffectIntentShape, O extends EffectOutcomeSh
     const body: EffectRecord<I, O> = { type: "outcome", outcome };
     const digest = inboxDigest(same);
     if (outcome.outcome !== "uncertain") {
-      const { item, fresh } = await this.inbox.append(
-        outboxId,
-        { key: outcomeKey(outcome.effectId), body, digest },
-        options,
-      );
+      const { item, fresh } = await this.append(outboxId, { key: outcomeKey(outcome.effectId), body, digest }, options);
       return { outcome: (item.body as { outcome: O }).outcome, fresh };
     }
     // Checked and written at one `seq`, so a settled outcome cannot land in between. A caller's
@@ -173,7 +174,7 @@ export class EffectOutbox<I extends EffectIntentShape, O extends EffectOutcomeSh
         if (callerSeq !== undefined && first.seq !== callerSeq && records.length !== callerSeq)
           throw movedSince(outboxId, callerSeq, records.length);
         // Replayed through the inbox, so a stale or missing fence is refused as a write would be.
-        const { item } = await this.inbox.append(
+        const { item } = await this.append(
           outboxId,
           { key: first.key, body: first.body, digest: first.digest },
           { ...(options.fence ? { fence: options.fence } : {}) },
@@ -187,7 +188,7 @@ export class EffectOutbox<I extends EffectIntentShape, O extends EffectOutcomeSh
           effectId: outcome.effectId,
         });
       try {
-        const { item, fresh } = await this.inbox.append(
+        const { item, fresh } = await this.append(
           outboxId,
           { key: uncertainKey(outcome.effectId), body, digest },
           { ...options, expectedSeq: callerSeq ?? records.length },
@@ -244,6 +245,29 @@ export class EffectOutbox<I extends EffectIntentShape, O extends EffectOutcomeSh
   /** The outbox ids written so far. */
   outboxes(): Promise<string[]> {
     return this.inbox.list();
+  }
+
+  /**
+   * One inbox append. Refused for another writer's unsettled tail, it settles that tail under the
+   * same fence and guard and is decided once more, so it replays, conflicts or (with an
+   * `expectedSeq`, which the settled record moved past) is refused as `moved`.
+   */
+  private async append(outboxId: string, input: InboxAppend<EffectRecord<I, O>>, options: InboxWriteOptions) {
+    try {
+      return await this.inbox.append(outboxId, input, options);
+    } catch (error) {
+      if (!(
+        error instanceof OrreryError &&
+        error.code === "REVISION_STALE" &&
+        error.details?.reason === "tail-unsettled"
+      ))
+        throw error;
+      await this.inbox.settleTail(outboxId, {
+        ...(options.fence ? { fence: options.fence } : {}),
+        ...(options.guard ? { guard: options.guard } : {}),
+      });
+      return this.inbox.append(outboxId, input, options);
+    }
   }
 }
 
