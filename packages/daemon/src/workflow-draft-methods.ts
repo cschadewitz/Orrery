@@ -110,25 +110,14 @@ export function workflowDraftMethods(writable: boolean): MethodTable {
         handle: async (params, ctx) => {
           if (!ctx.control) throw new OrreryError("NOT_SUPPORTED", "this daemon is read-only: it does not drive runs");
           const s = service(ctx);
-          const { definition, revision, instance } = await s.model.dryRunSource(params, s.caller);
-          const covered = s.caller.instance;
-          const authorize = ctx.dryRunAuthority
-            ? () => ctx.dryRunAuthority!(params.workflowId)
-            : covered
-              ? async () => {}
-              : undefined;
+          const { definition, revision, admit } = await s.model.dryRunSource(params, s.caller);
+          const authorize = ctx.dryRunAuthority ? () => ctx.dryRunAuthority!(params.workflowId) : undefined;
           return ctx.control.dryRun(definition, revision, params, ctx.mutationActor, {
-            // A covered dry run is asked again just before its run is made, after every other await.
-            ...(authorize
-              ? {
-                  authorize: covered
-                    ? async () => {
-                        await authorize();
-                        covered(instance);
-                      }
-                    : authorize,
-                }
-              : {}),
+            ...(authorize ? { authorize } : {}),
+            // A covered dry run (#1891) is admitted under the draft's lock, against the live draft:
+            // the person's authority, then the approval's check with the draft as it is then, then
+            // the run is made, before any editor can replace or change the draft.
+            ...(s.caller.instance ? { admit } : {}),
             ...(ctx.attributeStartedRun ? { attributeStartedRun: ctx.attributeStartedRun } : {}),
           });
         },

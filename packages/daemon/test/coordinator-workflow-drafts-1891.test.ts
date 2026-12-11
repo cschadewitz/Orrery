@@ -120,6 +120,25 @@ async function setup(turns: ScriptedCoordinatorStep[][]) {
     return { waiting, release };
   };
   const holdEdit = () => hold("apply");
+  /**
+   * Holds the next dry run just after its locked source read, until released: the window between the
+   * draft read the run is made from and the run's admission.
+   */
+  const holdDryRunAfterRead = () => {
+    const real = drafts.dryRunSource.bind(drafts);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let reached!: () => void;
+    const waiting = new Promise<void>((resolve) => (reached = resolve));
+    const spy = vi.spyOn(drafts, "dryRunSource").mockImplementationOnce(async (...a) => {
+      const source = await real(...a);
+      reached();
+      await held;
+      return source;
+    });
+    closers.push(() => spy.mockRestore());
+    return { waiting, release };
+  };
   // Changed mid-call by a test: the approvals in force are read again at the effect boundary.
   const approvals: { read: "allow"; message: "ask"; mutate: "ask" | "deny"; run: "ask" } = {
     read: "allow",
@@ -243,7 +262,9 @@ async function setup(turns: ScriptedCoordinatorStep[][]) {
     settled,
     hold,
     holdEdit,
+    holdDryRunAfterRead,
     approvals,
+    orchestrator,
     turn,
     actions,
     approve,
@@ -484,6 +505,82 @@ describe("a covered draft call is bound at its effect (#1891)", () => {
     // Not covered: the approval made nothing happen to the new draft.
     expect(await editResult(s)).toMatchObject({ outcome: "denied", code: "AUTH_FORBIDDEN" });
     expect((await editResult(s))?.coveredBy).toBeUndefined();
+  });
+
+  describe("a covered dry run is admitted against the live draft, under its lock", () => {
+    const DRY: ScriptedCoordinatorStep = {
+      call: "dry_run_workflow_draft",
+      arguments: { workflowId: "gated", expectedRevision: 0, fixtures: { choices: { gate: "hold" } } },
+    };
+    async function dryResult(s: Awaited<ReturnType<typeof setup>>) {
+      const thread = (await s.journal.state(s.threadId)).thread!;
+      return Object.values(thread.toolCalls).find((c) => c.tool === "dry_run_workflow_draft")?.result;
+    }
+
+    it("a draft replaced through the editor after the source read makes no run", async () => {
+      const s = await twoTurns([DRY]);
+      const approved = await opened(s);
+      const hold = s.holdDryRunAfterRead();
+      await s.send("dry run it");
+      await hold.waiting;
+      // The dry run has read the approved draft at revision 0. Now the person replaces it in the
+      // editor, at the same revision and with the same text: this thread's draft actions are untouched.
+      expect(
+        (await s.call(s.tokens.owner, "workflowDrafts.discard", { workflowId: "gated", expectedRevision: 0 })).ok,
+      ).toBe(true);
+      await new Promise((r) => setTimeout(r, 5));
+      expect((await s.call(s.tokens.owner, "workflowDrafts.open", { workflowId: "gated" })).ok).toBe(true);
+      const now = await s.draftOf(s.tokens.owner);
+      expect(now).toMatchObject({ revision: 0, text: GATED });
+      expect(now?.createdAt).not.toBe(approved.createdAt);
+      hold.release();
+      await s.settled();
+      expect(s.answer(1)).toMatchObject({ error: { code: "AUTH_FORBIDDEN" } });
+      expect(await dryResult(s)).toMatchObject({ outcome: "denied", code: "AUTH_FORBIDDEN" });
+      // No run of any kind was made, dry or not.
+      expect(await s.orchestrator.listRuns()).toEqual([]);
+      // Nothing is published.
+      expect(await readFile(join(s.dir, "workflows", "gated.yaml"), "utf8")).toBe(GATED);
+      expect(s.publish).not.toHaveBeenCalled();
+    });
+
+    it("a draft edited through the editor after the source read makes no run of the old text", async () => {
+      const s = await twoTurns([DRY]);
+      await opened(s);
+      const hold = s.holdDryRunAfterRead();
+      await s.send("dry run it");
+      await hold.waiting;
+      // The same draft, still the approved one, but no longer the revision the dry run read.
+      const edited = await s.call(s.tokens.owner, "workflowDrafts.apply", {
+        workflowId: "gated",
+        expectedRevision: 0,
+        ops: [RENAME],
+      });
+      expect(edited.ok, JSON.stringify(edited.error)).toBe(true);
+      hold.release();
+      await s.settled();
+      expect(s.answer(1)).toMatchObject({ error: { code: "CONFIG_STALE" } });
+      expect(await s.orchestrator.listRuns()).toEqual([]);
+      expect((await s.draftOf(s.tokens.owner))?.revision).toBe(1);
+      expect(s.publish).not.toHaveBeenCalled();
+    });
+
+    it("an unchanged draft is dry-run as before, and its lock is free again once the run is made", async () => {
+      const s = await twoTurns([DRY]);
+      await opened(s);
+      await s.turn("dry run it");
+      const dry = s.answer(1) as { runId: string; run: { dryRun?: unknown } };
+      expect(dry.run.dryRun).toMatchObject({ draftRevision: 0 });
+      expect(await s.orchestrator.listRuns()).toEqual([dry.runId]);
+      // The editor is not blocked after the admission.
+      const edited = await s.call(s.tokens.owner, "workflowDrafts.apply", {
+        workflowId: "gated",
+        expectedRevision: 0,
+        ops: [RENAME],
+      });
+      expect(edited.ok, JSON.stringify(edited.error)).toBe(true);
+      expect(s.publish).not.toHaveBeenCalled();
+    });
   });
 
   it("an approval the approvals in force no longer offer, mid-call, writes nothing", async () => {

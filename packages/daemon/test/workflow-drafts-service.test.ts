@@ -691,4 +691,76 @@ describe("a covered coordinator call's draft check (#1891)", () => {
     expect(seen).toEqual([again.createdAt]);
     expect((await service.get("tiny", casey)).draft).toMatchObject({ revision: 0, text: TINY });
   });
+  it("admits a dry run against the live draft under its lock, and holds the lock until the run is made", async () => {
+    const { service } = await fixture();
+    const opened = await service.open("tiny", casey);
+    const seen: (string | undefined)[] = [];
+    const covered: DraftCaller = {
+      ...casey,
+      instance: (draft) => {
+        seen.push(draft?.createdAt);
+        if (draft?.createdAt !== opened.createdAt) throw new Error("replaced");
+      },
+    };
+    const at = { workflowId: "tiny", expectedRevision: 0 };
+
+    // Unchanged: create runs inside the lock, and its bind asks the check with the live draft. An
+    // editor's write waits for the admission to finish.
+    const first = await service.dryRunSource(at, covered);
+    let made!: () => void;
+    const making = new Promise<void>((resolve) => (made = resolve));
+    let entered!: () => void;
+    const inside = new Promise<void>((resolve) => (entered = resolve));
+    const admitted = first.admit(async (bind) => {
+      bind();
+      entered();
+      await making;
+      return "run";
+    });
+    await inside;
+    let edited = false;
+    const edit = service.apply({ ...at, ops: [RENAME] }, casey).then(() => (edited = true));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(edited).toBe(false);
+    made();
+    await expect(admitted).resolves.toBe("run");
+    await edit;
+    expect(edited).toBe(true);
+    expect(seen).toEqual(Array(3).fill(opened.createdAt));
+
+    // Edited since the read: stale, and create is never called.
+    const second = await service.dryRunSource({ ...at, expectedRevision: 1 }, covered);
+    await service.apply({ ...at, expectedRevision: 1, ops: [{ op: "setWorkflow", name: "Again" }] }, casey);
+    let created = 0;
+    await expect(second.admit(async () => void created++)).rejects.toThrow("changed in another window");
+
+    expect(created).toBe(0);
+  });
+
+  it("refuses to admit a dry run of a draft replaced since its read, at the same revision and bytes", async () => {
+    const { service } = await fixture();
+    const opened = await service.open("tiny", casey);
+    const covered: DraftCaller = {
+      ...casey,
+      instance: (draft) => {
+        if (draft?.createdAt !== opened.createdAt) throw new Error("replaced");
+      },
+    };
+    const at = { workflowId: "tiny", expectedRevision: 0 };
+    const source = await service.dryRunSource(at, covered);
+    await service.discard(at, casey);
+    await new Promise((r) => setTimeout(r, 5));
+    const again = await service.open("tiny", casey);
+    expect(again).toMatchObject({ revision: 0, text: TINY });
+    expect(again.createdAt).not.toBe(opened.createdAt);
+    let created = 0;
+    await expect(source.admit(async () => void created++)).rejects.toThrow("replaced");
+    // An uncovered caller is refused too: the draft it read is not the one there now.
+    const plain = await service.dryRunSource(at, casey);
+    await service.discard(at, casey);
+    await new Promise((r) => setTimeout(r, 5));
+    await service.open("tiny", casey);
+    await expect(plain.admit(async () => void created++)).rejects.toThrow("changed after the dry run read it");
+    expect(created).toBe(0);
+  });
 });

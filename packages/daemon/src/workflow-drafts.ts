@@ -338,11 +338,23 @@ export class WorkflowDraftService {
   /**
    * The exact definition this revision of the caller's own draft describes, for a dry run (#183).
    * Refused while validation finds an error, as publish is; nothing is written.
+   *
+   * `admit` makes the run from it under the draft's lock (#1891 review): it reads the caller's draft
+   * again there and refuses, before `create` is called, unless it is still at this revision with
+   * these exact bytes. Then `create` is handed `bind`, which asks a covered call's check with the
+   * draft as it is now; `create` asks it after its last await before the run is made. Every draft
+   * writer takes the same lock, so nothing can replace or edit the draft until the run exists.
+   * Nothing `create` does may take a draft lock.
    */
   async dryRunSource(
     params: { workflowId: string; expectedRevision: number },
     caller: DraftCaller,
-  ): Promise<{ definition: WorkflowDefinition; revision: number; instance: DraftInstance }> {
+  ): Promise<{
+    definition: WorkflowDefinition;
+    revision: number;
+    instance: DraftInstance;
+    admit: <T>(create: (bind: () => void) => Promise<T>) => Promise<T>;
+  }> {
     await caller.write();
     const source = await this.editable(params.workflowId);
     const record = await this.locked(source, params.workflowId, async () => {
@@ -356,7 +368,17 @@ export class WorkflowDraftService {
     if (errors) invalid(`${plural(errors, "validation error")} to fix before a dry run.`);
     const definition = parseWorkflow(record.text, `${params.workflowId} (draft revision ${record.revision})`);
     if (definition.id !== params.workflowId) invalid("The draft's id is not the workflow's.");
-    return { definition, revision: record.revision, instance: instanceOf(record) };
+    const admit = <T>(create: (bind: () => void) => Promise<T>): Promise<T> =>
+      this.locked(source, params.workflowId, async () => {
+        const live = await this.ownDraft(source, params, caller);
+        const bind = () => caller.instance?.(instanceOf(live));
+        // A covered call hears first whether this is still the approved draft at all.
+        bind();
+        if (live.createdAt !== record.createdAt || live.text !== record.text)
+          refuse("The draft changed after the dry run read it. Reload it and run it again.");
+        return create(bind);
+      });
+    return { definition, revision: record.revision, instance: instanceOf(record), admit };
   }
 
   /** The exact bytes publish would write, and the token that binds a publish to them. */
