@@ -101,14 +101,21 @@ A new named volume takes the image directory's owner (10001) and mode (0700).
 - **Ownership.** `/var/lib/orrery` must be owned by the running uid and not writable by group or
   others. `/workspaces` and `/home/orrery` must be writable by it. The entrypoint never chowns
   anything. A bind-mounted host directory needs `chown 10001:10001 DIR && chmod 0700 DIR`.
-- **One writer.** The daemon holds an exclusive lock on `/var/lib/orrery/.orrery-image.lock` for
-  as long as it runs, so a second container on the same state volume is refused. Never share
-  `orrery-state` between containers, or with an Orrery on the host.
+- **One writer.** The daemon holds an exclusive lock (`flock`) on the state directory
+  `/var/lib/orrery` itself for as long as it runs, so a second container on the same state volume
+  is refused. Never share `orrery-state` between containers, or with an Orrery on the host. The
+  lock opens only that directory, and checks the open descriptor (a directory, owned by the
+  running uid, the one the start checks passed) before locking it. No entry inside the volume is
+  opened or created for the lock, so nothing a restored volume holds can redirect or block it.
 - **First start.** With no `orrery.config.yaml`, one is written once: `workspace.root:
   /workspaces`, the shipped templates from `${ORRERY_RELEASE}`, and the workflows
   `ORRERY_DOCKER_WORKFLOWS` names: `none` (the default) or `release`. The shipped workflows need
   agents for their roles. A config that already exists is never rewritten, whether it was
-  generated or mounted (`-v ./orrery.config.yaml:/var/lib/orrery/orrery.config.yaml:ro`).
+  generated or mounted (`-v ./orrery.config.yaml:/var/lib/orrery/orrery.config.yaml:ro`). The
+  new config is written to a temporary file of its own and published with a hard link, which
+  never replaces anything: a config restored or created there meanwhile is kept as it is, and
+  used if it is a regular file (anything else is refused). The state volume's filesystem must
+  support hard links.
   `ORRERY_DOCKER_*` variables are read only when the config is created.
 
 ### Credentials and secrets
@@ -147,6 +154,10 @@ docker exec orrery orrery-agents config codex            # the `agents:` entry f
   against the lock's sha512 before anything is unpacked, then hands them to the managed host's
   installer, which checks them again and unpacks member by member. No install script runs, and
   npm never runs. A tampered tarball is refused and nothing is installed.
+- Every request stays on `https://registry.npmjs.org`: a lock entry elsewhere is refused, and so
+  is a redirect to any other origin (another host, port or scheme), before it is followed.
+- The installer and its lock are the image's own, at `/usr/local/lib/orrery-image`. No
+  environment variable selects another program or lock.
 - Codex and Copilot sign in with their own device code (`docker exec -it`), with no browser in
   the container. Codex uses the file credential store (`cli_auth_credentials_store="file"`).
   Each credential is written in the agent's profile on `orrery-home`.

@@ -12,7 +12,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -43,7 +43,17 @@ function docker(...args) {
 
 /** docker with ARGS, expected perhaps to fail: its exit status and all it printed. */
 function attempt(...args) {
-  const result = spawnSync("docker", args, { encoding: "utf8", maxBuffer: 64 << 20 });
+  return attemptWithin(0, ...args);
+}
+
+/** attempt(), given up after SECONDS (0: never), with status null: for a start that should be
+ *  refused at once but could block instead (say, opening a FIFO). */
+function attemptWithin(seconds, ...args) {
+  const result = spawnSync("docker", args, {
+    encoding: "utf8",
+    maxBuffer: 64 << 20,
+    timeout: seconds ? seconds * 1000 : undefined,
+  });
   return { status: result.status, out: `${result.stdout}${result.stderr}`.trim() };
 }
 
@@ -64,9 +74,10 @@ function stateVolumes(name) {
   ].flat();
 }
 
-/** A one-off container as root on VOLUME at /var/lib/orrery, to set up a bad state directory. */
+/** A one-off container as root on VOLUME at /var/lib/orrery, to set up a bad state directory;
+ *  what it printed. */
 function asRoot(volumeName, script) {
-  docker(
+  return docker(
     "run",
     "--rm",
     "--user",
@@ -408,6 +419,95 @@ const CHECKS = {
     ).status.find((a) => a.agent === "codex");
     assert(kept.versions[0] === first.versions[0], `after a new container: ${JSON.stringify(kept)}`);
     return `codex ${first.versions[0]} installed at first start, configured, kept across containers`;
+  },
+
+  async configRace() {
+    // A config that appears between the entrypoint's missing-file check and its publication is
+    // never replaced: a fixture `ln`, first on PATH, makes the entry the way an operator restoring
+    // a config would, then runs the real ln. A regular file is kept byte for byte and served; a
+    // directory is kept and the start refused. No temporary file is left either way.
+    const dir = mkdtempSync(join(tmpdir(), "orrery-smoke-race-"));
+    try {
+      chmodSync(dir, 0o755);
+      const text =
+        "# restored by the smoke test\nversion: 1\nstoreDir: .orrery\nworkspace:\n  provider: local\n  root: /workspaces\nworkflows: []\n";
+      writeFileSync(join(dir, "config.yaml"), text, { mode: 0o644 });
+      const fixture = (make) =>
+        writeFileSync(join(dir, "ln"), `#!/bin/sh\n${make}\nexec /usr/bin/ln "$@"\n`, { mode: 0o755 });
+      const run = [
+        "-v",
+        `${dir}:/fixture:ro`,
+        "-e",
+        "PATH=/fixture:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+      ];
+      const temporary = (state) =>
+        asRoot(state, "ls -A /var/lib/orrery | grep -c '^\\.orrery\\.config\\.yaml\\.' || true");
+
+      fixture("cat /fixture/config.yaml > /var/lib/orrery/orrery.config.yaml");
+      const volumes = stateVolumes("race");
+      const id = container("race", ...volumes, ...run);
+      await waitHealthy(id, 30);
+      assert(
+        docker("exec", id, "cat", "/var/lib/orrery/orrery.config.yaml") === text.trim(),
+        "the config that appeared was not kept as it was",
+      );
+      assert(
+        /appeared while one was being written; kept it/.test(logs(id)),
+        `no word of the kept config:\n${logs(id)}`,
+      );
+      docker("rm", "-f", id);
+      assert(temporary(volumes[1].split(":")[0]) === "0", "a temporary config file was left");
+
+      fixture("mkdir /var/lib/orrery/orrery.config.yaml");
+      const state = volume("race-dir-state");
+      const refused = attempt("run", "--rm", "-v", `${state}:/var/lib/orrery`, ...run, image);
+      assert(
+        refused.status === 78 && /is not a regular file/.test(refused.out),
+        `a directory that appeared: ${refused.out}`,
+      );
+      assert(
+        asRoot(
+          state,
+          "find /var/lib/orrery/orrery.config.yaml -mindepth 1 | wc -l; test -d /var/lib/orrery/orrery.config.yaml && echo kept",
+        ) === "0\nkept",
+        "the directory that appeared was not kept as it was",
+      );
+      assert(temporary(state) === "0", "a temporary config file was left");
+      return "a regular file that appeared is kept and served; a directory is kept and refused";
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+
+  async lockEntry() {
+    // The one-writer lock is the state directory's own: a restored volume holding odd entries
+    // (here under the name an earlier draft locked: a symlink to a file, a FIFO, a directory)
+    // starts normally, and none of them is opened, followed or changed.
+    const look = "cd /var/lib/orrery && stat -c '%n %F %h %u %a %s %Y' keep .orrery-image.lock && cat keep";
+    const results = [];
+    for (const [name, script] of [
+      ["symlink", "ln -s keep .orrery-image.lock && chown -h 10001:10001 .orrery-image.lock"],
+      ["fifo", "mkfifo -m 0600 .orrery-image.lock && chown 10001:10001 .orrery-image.lock"],
+      ["directory", "mkdir -m 0700 .orrery-image.lock && chown 10001:10001 .orrery-image.lock"],
+    ]) {
+      const state = volume(`lock-${name}`);
+      asRoot(
+        state,
+        `cd /var/lib/orrery && printf 'keep\\n' > keep && chmod 0600 keep && chown 10001:10001 keep && ${script}`,
+      );
+      const before = asRoot(state, look);
+      const id = container(`lock-${name}`, "-v", `${state}:/var/lib/orrery`);
+      await waitHealthy(id, 60);
+      const second = attemptWithin(120, "run", "--rm", "-v", `${state}:/var/lib/orrery`, image);
+      assert(
+        second.status === 78 && /exactly one writer/.test(second.out),
+        `${name}: a second container on the volume: ${second.out}`,
+      );
+      docker("rm", "-f", id);
+      assert(asRoot(state, look) === before, `${name}: the start changed ${before}\nto\n${asRoot(state, look)}`);
+      results.push(name);
+    }
+    return `started beside a ${results.join(", a ")} entry, none touched; the directory lock refused a second writer`;
   },
 };
 

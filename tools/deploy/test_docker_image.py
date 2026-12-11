@@ -2,6 +2,7 @@
 (tools/docker/stage-bundle.py), #1859. No network and no Docker: cosign is a stub, and the
 bundles are small archives in the server bundle's own format. The real build and smoke test
 run in the image workflow (tools/docker/build-image.sh, tools/docker/smoke.mjs)."""
+import email.message
 import hashlib
 import importlib.util
 import io
@@ -11,10 +12,14 @@ from pathlib import Path
 import platform as host
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import types
 import unittest
+import urllib.parse
+import urllib.request
+import urllib.response
 from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[2]
@@ -280,16 +285,40 @@ class StageBundle(unittest.TestCase):
 
 
 
-def load_agents(lib):
-    """docker/server/orrery-agents, reading the host program and its lock from LIB."""
+AGENTS_SCRIPT = REPO / "docker" / "server" / "orrery-agents"
+
+
+def load_agents():
+    """docker/server/orrery-agents as a module. Its functions take the host program (load_host(LIB))
+    explicitly, so a test hands it a copy in a temporary directory."""
     import importlib.machinery
-    path = str(REPO / "docker" / "server" / "orrery-agents")
-    loader = importlib.machinery.SourceFileLoader("orrery_agents", path)
+    loader = importlib.machinery.SourceFileLoader("orrery_agents", str(AGENTS_SCRIPT))
     spec = importlib.util.spec_from_loader("orrery_agents", loader)
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
-    module.LIB = lib
     return module
+
+
+class Transport(urllib.request.BaseHandler):
+    """Stands in for the network: ROUTES maps a URL to (status, headers, body); every request is
+    recorded. Runs before urllib's own handlers."""
+    handler_order = 100
+
+    def __init__(self, routes):
+        self.routes, self.requested = routes, []
+
+    def open(self, request):
+        url = request.full_url
+        self.requested.append(url)
+        status, headers, body = self.routes[url]
+        message = email.message.Message()
+        for name, value in headers.items():
+            message[name] = value
+        response = urllib.response.addinfourl(io.BytesIO(body), message, url, status)
+        response.msg = "synthetic"
+        return response
+
+    https_open = http_open = open
 
 
 def tgz(files):
@@ -334,8 +363,8 @@ class OrreryAgents(unittest.TestCase):
         (self.lib / "host-agents.lock.json").write_text(json.dumps({
             "schema": "orrery-host-agents-lock/1", "platform": "linux-x64",
             "agents": {"codex": {"version": "0.171.0", "packages": packages}}}))
-        self.agents = load_agents(self.lib)
-        self.host = self.agents.load_host()
+        self.agents = load_agents()
+        self.host = self.agents.load_host(self.lib)
         environment = patch.dict(os.environ, {"HOME": str(self.home)})
         environment.start()
         self.addCleanup(environment.stop)
@@ -381,6 +410,58 @@ class OrreryAgents(unittest.TestCase):
         with self.assertRaisesRegex(self.agents.Refused, r"pinned version 0\.171\.0 not installed \(installed: 0\.170\.0\)"):
             self.agents.installed_versions(self.host, ["codex"])
         self.assertTrue(old.is_dir())
+
+    def test_the_production_entry_point_ignores_any_library_named_in_the_environment(self):
+        # A helper that would mark its import, and a lock beside it, named by the variable that
+        # used to choose both.
+        hostile = self.tmp / "hostile"
+        hostile.mkdir()
+        marker = self.tmp / "hostile-helper-ran"
+        (hostile / "orrery-host-agents.py").write_text(f"open({str(marker)!r}, 'w').close()\n")
+        shutil.copy(self.lib / "host-agents.lock.json", hostile)
+        environment = {**os.environ, "HOME": str(self.home), "ORRERY_AGENTS_LIB": str(hostile)}
+        with patch.dict(os.environ, {"ORRERY_AGENTS_LIB": str(hostile)}):
+            self.assertEqual(load_agents().LIB, Path("/usr/local/lib/orrery-image"))
+        for command in (["status"], ["install", "codex"], ["config", "codex"]):
+            with self.subTest(command=command):
+                result = subprocess.run([sys.executable, "-I", str(AGENTS_SCRIPT), *command], env=environment,
+                                        capture_output=True, text=True, timeout=60)
+                self.assertFalse(marker.exists(), "the helper named by ORRERY_AGENTS_LIB was loaded")
+                if not Path("/usr/local/lib/orrery-image/orrery-host-agents.py").exists():
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("no agent installer at /usr/local/lib/orrery-image", result.stdout)
+                    self.assertNotIn(str(hostile), result.stdout + result.stderr)
+
+    def test_downloads_and_their_redirects_stay_on_the_npm_registry(self):
+        start = "https://registry.npmjs.org/@openai/codex/-/codex-linux-x64.tgz"
+        moved = "https://registry.npmjs.org/@openai/codex/-/moved.tgz"
+        transport = Transport({start: (302, {"Location": moved}, b""), moved: (200, {}, b"tarball")})
+        self.assertEqual(self.agents.fetch(start, 100, handlers=[transport]), b"tarball")
+        self.assertEqual(transport.requested, [start, moved])
+        for elsewhere in ("https://evil.example/codex.tgz", "http://registry.npmjs.org/@openai/codex/-/x.tgz",
+                          "https://registry.npmjs.org.evil.example/x.tgz", "https://registry.npmjs.org:8443/x.tgz",
+                          "https://user@registry.npmjs.org/x.tgz", "/relative/elsewhere.tgz"):
+            with self.subTest(redirect=elsewhere):
+                target = urllib.parse.urljoin(start, elsewhere)
+                transport = Transport({start: (302, {"Location": elsewhere}, b""), target: (200, {}, b"evil")})
+                if target.startswith("https://registry.npmjs.org/"):
+                    self.assertEqual(self.agents.fetch(start, 100, handlers=[transport]), b"evil")
+                    continue
+                with self.assertRaisesRegex(self.agents.Refused, "redirected elsewhere"):
+                    self.agents.fetch(start, 100, handlers=[transport])
+                self.assertEqual(transport.requested, [start])
+        transport = Transport({})
+        with self.assertRaisesRegex(self.agents.Refused, "not on the npm registry"):
+            self.agents.fetch("https://evil.example/codex.tgz", 100, handlers=[transport])
+        self.assertEqual(transport.requested, [])
+
+    def test_a_lock_naming_a_tarball_off_the_registry_is_refused(self):
+        lock = json.loads((self.lib / "host-agents.lock.json").read_text())
+        lock["agents"]["codex"]["packages"][0]["tarball"] = "https://registry.npmjs.org.evil.example/x.tgz"
+        (self.lib / "host-agents.lock.json").write_text(json.dumps(lock))
+        with self.assertRaisesRegex(self.agents.Refused, "outside the npm registry"):
+            self.agents.install(self.host, "codex", download=self.download)
+        self.assertFalse((self.root() / "agents" / "codex" / "0.171.0").exists())
 
     def test_on_arm64_install_and_status_say_unavailable(self):
         self.machine.return_value = "aarch64"
@@ -561,6 +642,144 @@ class BuildImage(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("uncommitted changes", result.stderr)
         self.assertEqual(self.calls(), [])
+
+
+ENTRYPOINT = REPO / "docker" / "server" / "entrypoint"
+OPERATOR_CONFIG = "# restored by an operator\nversion: 1\nstoreDir: .orrery\nworkflows: []\n"
+
+
+@unittest.skipUnless(shutil.which("sh") and shutil.which("flock") and shutil.which("ln"), "needs sh, flock and ln")
+class Entrypoint(unittest.TestCase):
+    """The entrypoint's first-start config and one-writer lock (docker/server/entrypoint, #1860),
+    on a temporary state directory: its functions, loaded without the dispatch at the end, run
+    against fixtures that make the races and the restored entries happen on purpose."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="orrery-entrypoint-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.state = self.tmp / "state"
+        self.state.mkdir(mode=0o700)
+        self.config = self.state / "orrery.config.yaml"
+        self.lock = self.state / ".orrery-image.lock"
+        self.outside = self.tmp / "outside"
+        self.outside.write_text("someone else's file\n")
+        text = ENTRYPOINT.read_text()
+        functions = text[: text.index("\n# main ")]
+        self.assertIn("\nSTATE=/var/lib/orrery\n", functions)
+        self.library = functions.replace("\nSTATE=/var/lib/orrery\n", f"\nSTATE='{self.state}'\n", 1)
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        self.env = {**os.environ, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
+        for name in ("ORRERY_DOCKER_WORKFLOWS", "ORRERY_DOCKER_AGENTS"):
+            self.env.pop(name, None)
+
+    def script(self, commands):
+        script = Path(tempfile.mkstemp(dir=self.tmp, suffix=".sh")[1])
+        script.write_text(f'{self.library}\nuid=$(id -u); gid=$(id -g); name=$(id -un)\n{commands}\n')
+        return str(script)
+
+    def run_sh(self, commands):
+        return subprocess.run(["sh", self.script(commands)], env=self.env, capture_output=True, text=True, timeout=20)
+
+    def race(self, make_entry):
+        """An `ln` that first makes ENTRY (shell) at the config's name, as an operator restoring or
+        mounting a config would between the entrypoint's missing-file check and its publication."""
+        real = shutil.which("ln", path=os.environ["PATH"])
+        shim = self.bin / "ln"
+        shim.write_text(f"#!/bin/sh\n{make_entry}\nexec '{real}' \"$@\"\n")
+        shim.chmod(0o755)
+
+    def leftovers(self):
+        return sorted(p.name for p in self.state.iterdir() if p.name.startswith(".orrery.config.yaml."))
+
+    def test_first_start_publishes_a_new_config_without_a_temporary_file_left(self):
+        result = self.run_sh("first_start_config")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("first start: wrote", result.stderr)
+        self.assertIn("  root: /workspaces\n", self.config.read_text())
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.config.stat().st_nlink, 1)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_a_config_that_appears_while_one_is_written_is_kept_and_used(self):
+        quoted = OPERATOR_CONFIG.replace("'", "'\\''")
+        self.race(f"printf '%s' '{quoted}' > '{self.config}'")
+        result = self.run_sh("first_start_config; echo continued")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.config.read_text(), OPERATOR_CONFIG)
+        self.assertIn("appeared while one was being written; kept it", result.stderr)
+        self.assertNotIn("first start: wrote", result.stderr)
+        self.assertIn("continued", result.stdout)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_an_entry_that_appears_and_is_not_a_regular_file_is_kept_and_refused(self):
+        for kind, make in (("directory", f"mkdir '{self.config}'"),
+                           ("symlink", f"'{shutil.which('ln')}' -s '{self.outside}' '{self.config}'")):
+            with self.subTest(kind=kind):
+                self.race(make)
+                result = self.run_sh("first_start_config; echo continued")
+                self.assertEqual(result.returncode, 78, result.stderr)
+                self.assertIn("is not a regular file", result.stderr)
+                self.assertNotIn("continued", result.stdout)
+                if kind == "directory":
+                    self.assertTrue(self.config.is_dir())
+                    self.assertEqual(list(self.config.iterdir()), [])
+                    self.config.rmdir()
+                else:
+                    self.assertEqual(os.readlink(self.config), str(self.outside))
+                    self.config.unlink()
+                self.assertEqual(self.outside.read_text(), "someone else's file\n")
+                self.assertEqual(self.leftovers(), [])
+
+    def test_the_state_directory_itself_is_locked_and_a_second_writer_is_refused(self):
+        first = subprocess.Popen(["sh", self.script("check_state; lock_state; echo held; exec sleep 30")],
+                                 env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(first.communicate)
+        self.addCleanup(first.kill)
+        self.assertEqual(first.stdout.readline(), "held\n")
+        second = self.run_sh("check_state; lock_state; echo held")
+        self.assertEqual(second.returncode, 78, second.stderr)
+        self.assertIn("already serving", second.stderr)
+        self.assertEqual(sorted(p.name for p in self.state.iterdir()), [], "the lock created an entry")
+
+    def test_no_entry_in_the_state_volume_is_opened_for_the_lock(self):
+        # A restored volume can hold anything under any name; the lock is the directory's own.
+        os.mkfifo(self.lock, 0o600)
+        (self.state / "link").symlink_to(self.outside)
+        (self.state / "dir").mkdir()
+        before = {p.name: os.lstat(p) for p in self.state.iterdir()}
+        outside = (self.outside.read_text(), self.outside.stat().st_mtime_ns)
+        result = self.run_sh("check_state; lock_state; echo held")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("held", result.stdout)
+        after = {p.name: os.lstat(p) for p in self.state.iterdir()}
+        self.assertEqual({n: (st.st_ino, st.st_mode, st.st_mtime_ns) for n, st in after.items()},
+                         {n: (st.st_ino, st.st_mode, st.st_mtime_ns) for n, st in before.items()})
+        self.assertEqual((self.outside.read_text(), self.outside.stat().st_mtime_ns), outside)
+
+    def test_a_state_path_changed_between_the_checks_and_the_open_is_refused(self):
+        # The fixture changes the path in exactly that interval: after check_state recorded the
+        # directory, before lock_state opens it. A FIFO must not block, and nothing is created.
+        old = self.tmp / "state.old"
+        other = self.tmp / "other"
+        other.mkdir(mode=0o700)
+        ln = shutil.which("ln")
+        for kind, make in (("another directory", f"mkdir -m 0700 '{self.state}'"),
+                           ("symlink to another directory", f"'{ln}' -s '{other}' '{self.state}'"),
+                           ("fifo", f"mkfifo -m 0600 '{self.state}'"),
+                           ("regular file", f": > '{self.state}'")):
+            with self.subTest(kind=kind):
+                result = self.run_sh(f"check_state; mv '{self.state}' '{old}'; {make}; lock_state; echo held")
+                self.assertEqual(result.returncode, 78, result.stderr)
+                self.assertIn("refused:", result.stderr)
+                self.assertNotIn("held", result.stdout)
+                self.assertEqual(list(other.iterdir()), [])
+                self.assertEqual(list(old.iterdir()), [])
+                if self.state.is_dir() and not self.state.is_symlink():
+                    self.state.rmdir()
+                else:
+                    self.state.unlink()
+                old.rename(self.state)
 
 
 if __name__ == "__main__":
