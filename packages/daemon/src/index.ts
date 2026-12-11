@@ -61,3 +61,4 @@ export * from "./plain-rule-judge.js";
 export * from "./judge-status.js";
 export * from "./triggers/trigger-principal.js";
 export * from "./triggers/trigger-admission.js";
+export * from "./triggers/trigger-recovery.js";

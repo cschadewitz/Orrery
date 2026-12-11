@@ -91,6 +91,8 @@ const RECHECKED_HOLDS: ReadonlySet<FeedbackReasonCode> = new Set([
   "pr-default-branch",
   "pr-protected-branch",
   "pr-opt-out-label",
+  // The batch's run was interrupted and ended: the next batch starts from the current head.
+  "run-interrupted",
 ]);
 
 /** The narrow part of the intake journal the batcher reads (the journal satisfies it). */
@@ -163,13 +165,16 @@ export function feedbackLaneDue(lane: FeedbackLane, now: number, timing = FEEDBA
   );
 }
 
+/** Lane states whose batch may still be superseded, when it is known that no run exists for it. */
+const SUPERSEDABLE: ReadonlySet<FeedbackLaneState> = new Set(["sealed", "dispatched", "uncertain"]);
+
 /**
- * `lane` after its batch was superseded before any run: the head moved before admission, or
- * admission refused finally because it had (`GIT_REF_MOVED`).
+ * `lane` after its batch was superseded before any run: the head moved before admission,
+ * admission refused finally because it had (`GIT_REF_MOVED`), or its key was fenced.
  */
 export function supersedeFeedbackBatch(lane: FeedbackLane, batch: FeedbackBatch, at: string): FeedbackLane {
-  if ((lane.state !== "sealed" && lane.state !== "dispatched") || lane.activeBatchId !== batch.batchId)
-    throw new Error(`only the lane's sealed or dispatched batch can be superseded`);
+  if (!SUPERSEDABLE.has(lane.state) || lane.activeBatchId !== batch.batchId)
+    throw new Error(`only the lane's batch that never ran can be superseded`);
   const returned = batch.events.map((e) => e.eventId).filter((id) => !lane.pending.includes(id));
   const { activeBatchId: _batch, reason: _reason, ...rest } = lane;
   const sameDay = lane.quota.day === batch.sealedAt.slice(0, 10);

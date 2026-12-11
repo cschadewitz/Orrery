@@ -132,6 +132,19 @@ export class FeedbackLaneStore {
   }
 
   /**
+   * At most `limit` lanes, in lane-id order after the cursor `after` (a `next` this returned
+   * earlier), and the cursor for the page after; `next` is absent once the last page is read.
+   * Reads at most `limit` documents, whatever their state.
+   */
+  async page(options: { limit: number; after?: string }): Promise<{ lanes: FeedbackLane[]; next?: string }> {
+    const page = await this.lanes.query({
+      limit: options.limit,
+      ...(options.after !== undefined ? { after: options.after } : {}),
+    });
+    return { lanes: page.items.map(({ lane }) => lane), ...(page.next !== undefined ? { next: page.next } : {}) };
+  }
+
+  /**
    * Write `lane`, which must be at generation `expected + 1` (`0` when `expected` is `null`), only
    * while the stored lane is still at `expected` and was not written under a higher fence.
    */

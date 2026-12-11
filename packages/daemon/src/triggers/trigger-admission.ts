@@ -19,6 +19,9 @@
  *   allowance, and its replay and recovery need the same one. The wire `runs.admit` path is
  *   unchanged.
  * - `triggerLookup` only reads: the admission under the key, or `absent`.
+ * - `triggerAuthority` is the same authority for recovery (find, reconcile, fence): `current`
+ *   requires the binding enabled at the given revision on every check, `read` only that the
+ *   stored binding still names the exact grant.
  *
  * Answers, mapped for the dispatcher: an accepted admission; a final refusal (`GIT_REF_MOVED` is
  * `head-moved`, a different command under the key is `retry-conflict`, a fenced key or a known
@@ -31,6 +34,7 @@ import { OrreryError, type FeedbackBinding, type FeedbackDispatchIntent } from "
 import { feedbackBoundaryRefusal, type FeedbackAdmissionAnswer, type FeedbackDispatchBoundary } from "@orrery/engine";
 import type { FeedbackBindingStore } from "@orrery/store";
 import type {
+  DirectAdmissionAuthority,
   DirectAdmissionCommand,
   DirectAdmissionResult,
   RetryResult,
@@ -69,7 +73,7 @@ const codeOf = (error: unknown): string | undefined =>
     : undefined;
 
 /** The answer a resolved admission gives the dispatcher. */
-function answerOf(response: RetryResult<unknown>): FeedbackAdmissionAnswer {
+export function triggerAdmissionAnswer(response: RetryResult<unknown>): FeedbackAdmissionAnswer {
   if (response.state !== "resolved") return { kind: "pending", operationId: response.operationId };
   const { operationId } = response;
   const result = response.result as DirectAdmissionResult;
@@ -97,7 +101,11 @@ function answerOf(response: RetryResult<unknown>): FeedbackAdmissionAnswer {
 const bindingIdOf = (principalId: string) => principalId.slice(triggerPrincipalName("").length);
 
 /** The scope checks no credential can widen: this daemon's workspace, the binding's repository and workflow. */
-function outOfScope(options: TriggerAdmissionOptions, binding: FeedbackBinding, intent: FeedbackDispatchIntent) {
+function outOfScope(
+  options: Pick<TriggerAdmissionOptions, "workspaceId">,
+  binding: FeedbackBinding,
+  intent: FeedbackDispatchIntent,
+) {
   return (
     binding.workspaceId !== options.workspaceId ||
     intent.lane.workspaceId !== options.workspaceId ||
@@ -112,7 +120,7 @@ function outOfScope(options: TriggerAdmissionOptions, binding: FeedbackBinding, 
  * every call.
  */
 function triggerAuthorities(
-  options: TriggerAdmissionOptions,
+  options: Pick<TriggerAdmissionOptions, "credentials" | "bindings">,
   intent: FeedbackDispatchIntent,
   expected: { bindingId: string; revision: number } | "read",
   boundary?: FeedbackDispatchBoundary,
@@ -139,6 +147,54 @@ function triggerAuthorities(
     return now.principal;
   };
   return principal;
+}
+
+/** A trigger's authority for one intent, or why there is none. */
+export type TriggerAuthority =
+  | { ok: true; direct: DirectAdmissionAuthority; authorities: AdmissionAuthorities }
+  | { ok: false; reason: "admission-refused" | "principal-revoked" };
+
+/**
+ * The authority to find, reconcile or fence `intent` with: the binding's trigger principal in the
+ * daemon's workspace, re-read from the bindings store at every check, with the intent's ref and
+ * head allowed for it alone. `current` requires the binding still enabled at `binding.revision`
+ * (anything that can finish a run); `read` only that the stored binding still names the grant
+ * (a fence, which can only stop one).
+ */
+export function triggerAuthority(
+  options: Pick<TriggerAdmissionOptions, "workspaceId" | "credentials" | "bindings" | "authorizer">,
+  binding: FeedbackBinding,
+  intent: FeedbackDispatchIntent,
+  mode: "current" | "read",
+): TriggerAuthority {
+  if (outOfScope(options, binding, intent)) return { ok: false, reason: "admission-refused" };
+  const checked = resolveTriggerPrincipal(options.credentials, binding);
+  if (
+    !checked.ok ||
+    checked.principal.id !== intent.principalId ||
+    intent.principalId !== triggerPrincipalName(binding.bindingId)
+  )
+    return { ok: false, reason: "principal-revoked" };
+  const actor = { principalId: intent.principalId, credentialId: binding.principal!.credentialId };
+  const principal = triggerAuthorities(
+    options,
+    intent,
+    mode === "read" ? "read" : { bindingId: binding.bindingId, revision: binding.revision },
+  );
+  const direct: DirectAdmissionAuthority = {
+    ...directAdmissionAuthority({ workspaceId: options.workspaceId, actor, authorizer: options.authorizer, principal }),
+    gitRefAllowance: { ref: intent.command.gitRef, object: intent.command.expectedGitRefObject },
+  };
+  const authorities: AdmissionAuthorities = {
+    principalId: actor.principalId,
+    workspaceId: options.workspaceId,
+    check: async () => {
+      if (!holds(await principal(), "runs.start")) throw authForbidden();
+    },
+    request: () => Promise.reject(new OrreryError("NOT_SUPPORTED", "a trigger submits no requests")),
+    direct: async () => direct,
+  };
+  return { ok: true, direct, authorities };
 }
 
 /** The admission already under `intent`'s key, or `absent`. Reads only; never admits. */
@@ -173,7 +229,7 @@ export function triggerLookup(
       request: () => Promise.reject(new OrreryError("NOT_SUPPORTED", "a trigger submits no requests")),
       direct: async () => direct,
     });
-    return found.state === "absent" ? { kind: "absent" } : answerOf(found);
+    return found.state === "absent" ? { kind: "absent" } : triggerAdmissionAnswer(found);
   };
 }
 
@@ -214,7 +270,9 @@ export function triggerAdmission(
       vars: { ...intent.command.vars },
     };
     try {
-      return answerOf(await options.admissions.admitRetry(command, { idempotencyKey: intent.idempotencyKey }, direct));
+      return triggerAdmissionAnswer(
+        await options.admissions.admitRetry(command, { idempotencyKey: intent.idempotencyKey }, direct),
+      );
     } catch (error) {
       const code = codeOf(error);
       if (code === "RETRY_CONFLICT") return { kind: "refused", reason: "retry-conflict" };
@@ -234,7 +292,7 @@ export function triggerAdmission(
       } catch {
         return { kind: "pending" };
       }
-      if (found.state !== "absent") return answerOf(found);
+      if (found.state !== "absent") return triggerAdmissionAnswer(found);
       if (code === "GIT_REF_MOVED") return { kind: "refused", reason: "head-moved" };
       if (code === "AUTH_INVALID" || code === "AUTH_FORBIDDEN" || code === "AUTH_REQUIRED")
         return { kind: "refused", reason: "principal-revoked" };
