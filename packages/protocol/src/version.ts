@@ -483,7 +483,19 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * nothing new is admitted. A different command under the key is still `RETRY_CONFLICT`. Only a
  * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 77 };
+/**
+ * 2.83 (#1880, the coordinator agent's first minor; tracking #1875) adds the coordinator's thread
+ * methods: `coordinator.threads.list`, `coordinator.threads.get` and `coordinator.tools.list`
+ * (reads), and `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`,
+ * `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.call`, all under the new
+ * `coordinator.use` grant; and the `coordinator.changed` and `coordinator.update` notifications.
+ * All behind the incubating flag `coordinator`: with it off a daemon lists none of them and answers
+ * them as unknown methods, so an older client sees nothing new, and a client offers the coordinator
+ * only to a daemon whose `hello.methods` lists them. An older client drops the two notifications as
+ * methods it does not know. 2.78-2.82 are reserved for another workstream (feedback triggers)
+ * still in flight, so a daemon at 2.83 does not by that alone have them.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 83 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
