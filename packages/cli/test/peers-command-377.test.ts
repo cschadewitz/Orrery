@@ -40,9 +40,9 @@ function context(positionals: string[], flags: CommandContext["flags"] = {}) {
   return { ctx, out };
 }
 
-async function daemon(options: { peers?: boolean } = {}) {
+async function daemon(options: { peers?: boolean; runIds?: string[] } = {}) {
   const { orchestrator: orc, stores } = emptyFixture();
-  for (const runId of ["run-root", "run-other"])
+  for (const runId of ["run-root", "run-other", ...(options.runIds ?? [])])
     await stores.events.append({
       type: "run.created",
       runId,
@@ -194,6 +194,19 @@ describe("orrery peers", () => {
     const raw = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/;
     for (const line of lines) expect(line).not.toMatch(raw);
     expect(lines[0]).toContain("laba\\u001b[2Jb");
+  });
+
+  it("says a run tree has no participants, with the run id escaped like any other text", async () => {
+    // Synthetic hostile run id: an ANSI clear-screen and a right-to-left override.
+    const hostile = "run-\u001b[2Jx\u202ey";
+    const { url } = await daemon({ runIds: [hostile] });
+    const empty = context(["list", "run-other"]);
+    expect(await peersCommand(empty.ctx, url)).toBe(0);
+    expect(empty.out).toEqual(["no peer participants in run-other's run tree"]);
+
+    const escaped = context(["list", hostile]);
+    expect(await peersCommand(escaped.ctx, url)).toBe(0);
+    expect(escaped.out).toEqual(["no peer participants in run-\\u001b[2Jx\\u202ey's run tree"]);
   });
 
   it("filters by state, pages with a cursor, and refuses an unknown state", async () => {
