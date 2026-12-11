@@ -67,7 +67,8 @@ describe("docker-image.yml", () => {
     expect(job.name).toBe("Docker workflow helper tests");
     // Not in the release's call, the weekly scan or a manual published-image scan.
     expect(job.if).toBe(workflow.jobs.lint.if);
-    expect(job.steps[0].with?.ref).toBeUndefined();
+    // The pull request's head commit itself, not its merge with the base.
+    expect(job.steps[0].with.ref).toBe("${{ github.event.pull_request.head.sha || github.sha }}");
     const install = job.steps.find((s) => s.run?.startsWith("pnpm install"));
     expect(install.run).toBe("pnpm install --frozen-lockfile");
     expect(job.steps.find((s) => s.uses?.startsWith("actions/setup-node@")).with["node-version"]).toBe(24);
