@@ -23,7 +23,12 @@ import {
 import { InMemoryCoordinatorJournal } from "@orrery/store";
 import { scriptedCoordinatorFactory, type ScriptedCoordinatorRecord } from "@orrery/testing";
 import { ControlModel, ReadModel, startDaemon } from "@orrery/daemon";
-import { CoordinatorGateway, COORDINATOR_PENDING_KEY, type PendingInputSnapshot } from "../src/coordinator/index.js";
+import {
+  CoordinatorDispatchLapsed,
+  CoordinatorGateway,
+  COORDINATOR_PENDING_KEY,
+  type PendingInputSnapshot,
+} from "../src/coordinator/index.js";
 import { OperatorReadModel } from "../src/operator-read-model.js";
 import type { Principal } from "../src/auth/principal.js";
 import { CredentialStore, MemoryAuditSink, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
@@ -35,6 +40,8 @@ afterEach(() => vi.unstubAllEnvs());
 const THREAD = "thr_01M4MA2C7QZ8Y5D3N0K6WXR4TB";
 const OWNER: MutationActor = { principalId: "laptop", credentialId: "cred_owner" };
 const VIA: CoordinatorVia = { coordinator: THREAD, action: "act_9" };
+/** The approval's deadline as `CoordinatorGateway.execute` asks it (#1885): not passed. */
+const due = () => true;
 
 describe("answers at the gateway (#1889)", () => {
   const target = {
@@ -95,16 +102,24 @@ describe("answers at the gateway (#1889)", () => {
       },
       approvals: () => ({ read: "allow", message: "ask", mutate: "ask", run: "ask" }),
       mayAct: () => true,
-      execute: async (_approver, method, params, via) => {
+      execute: async (_approver, method, params, via, due) => {
+        // As the guarded table does (#1885): the deadline is asked last, before the handler.
+        if (!due()) throw new CoordinatorDispatchLapsed();
         made.push({ method, params, via });
+        // Answers that fit each tool's contract: one that does not is `unknown`, never ok (#1885).
         return method === "operator.revise"
           ? {
-              revisionId: "rev_1",
-              target: (params as { command: { target: unknown } }).command.target,
-              state: "pending",
-              attemptId: "att_1",
-              currentRevisionId: "rev_1",
-              expectedRevision: "cas_2",
+              state: "resolved",
+              operationId: "op_1",
+              replayed: false,
+              result: {
+                revisionId: "rev_1",
+                target: (params as { command: { target: unknown } }).command.target,
+                state: "pending",
+                attemptId: "att_1",
+                currentRevisionId: "rev_1",
+                expectedRevision: "cas_2",
+              },
             }
           : { runId: "run-gate", requestId: "req_1", asOf: new Date().toISOString() };
       },
@@ -184,10 +199,30 @@ describe("answers at the gateway (#1889)", () => {
       code: "PROTOCOL_MESSAGE",
     });
 
-    const done = await g.execute(OWNER, "respond_to_approval", args, VIA);
+    const done = await g.execute(OWNER, "respond_to_approval", args, VIA, due);
     expect(done).toMatchObject({ outcome: "ok", made: true });
     // The call is the agent's exact call, with the daemon's target: never the snapshot.
     expect(made).toEqual([{ method: "operator.answer", params: { ...durable, target }, via: VIA }]);
+  });
+
+  it("never answers an input once the approval has lapsed, before or inside the dispatch (#1885)", async () => {
+    const { g, state, made, propose } = gateway();
+    state.inputs = [input()];
+    const gated = (await propose("respond_to_approval", durable)) as { args: Record<string, unknown> };
+    // Lapsed by the time the input was read again: refused before the dispatch.
+    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA, () => false)).toMatchObject({
+      outcome: "failed",
+      made: false,
+      code: "lapsed",
+    });
+    // Lapsed between the gateway's last check and the handler: refused inside the dispatch.
+    let asked = 0;
+    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA, () => ++asked < 2)).toMatchObject({
+      outcome: "failed",
+      made: false,
+      code: "lapsed",
+    });
+    expect(made).toEqual([]);
   });
 
   it("refuses a permission ask with a link to its card, at the proposal and again at the call", async () => {
@@ -203,7 +238,7 @@ describe("answers at the gateway (#1889)", () => {
     state.inputs = [input()];
     const gated = (await propose("respond_to_approval", durable)) as { args: Record<string, unknown> };
     state.inputs = [input({ kind: "permission" })];
-    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA)).toMatchObject({
+    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA, due)).toMatchObject({
       outcome: "failed",
       made: false,
       code: "AUTH_FORBIDDEN",
@@ -239,7 +274,7 @@ describe("answers at the gateway (#1889)", () => {
     const gated = (await propose("respond_to_approval", durable)) as { args: Record<string, unknown> };
     const decision = gated.args.decision as Record<string, unknown>;
     expect(
-      await g.execute(OWNER, "respond_to_approval", { ...gated.args, decision: { ...decision, always: {} } }, VIA),
+      await g.execute(OWNER, "respond_to_approval", { ...gated.args, decision: { ...decision, always: {} } }, VIA, due),
     ).toMatchObject({ outcome: "failed", made: false, code: "ALWAYS_REFUSED" });
     expect(made).toEqual([]);
   });
@@ -259,13 +294,13 @@ describe("answers at the gateway (#1889)", () => {
 
     // The turn ended: the callback expired, then the input left the list.
     state.inputs = [question({ live: { target: liveTarget, state: "expired" } })];
-    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA)).toMatchObject({
+    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA, due)).toMatchObject({
       outcome: "failed",
       made: false,
       code: "INPUT_CLOSED",
     });
     state.inputs = [];
-    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA)).toMatchObject({
+    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA, due)).toMatchObject({
       outcome: "failed",
       made: false,
       code: "INPUT_CLOSED",
@@ -274,7 +309,7 @@ describe("answers at the gateway (#1889)", () => {
     state.inputs = [
       question({ live: { target: { ...liveTarget, turnId: "turn_2", invocationId: "inv_2" }, state: "pending" } }),
     ];
-    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA)).toMatchObject({
+    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA, due)).toMatchObject({
       outcome: "failed",
       made: false,
       code: "INPUT_CHANGED",
@@ -301,7 +336,7 @@ describe("answers at the gateway (#1889)", () => {
     state.inputs = [question()];
     const gated = (await propose("respond_to_approval", liveAnswer)) as { args: Record<string, unknown> };
     state.inputs = [question({ live: { target: liveTarget, state: "owner-unavailable" } })];
-    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA)).toMatchObject({
+    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA, due)).toMatchObject({
       outcome: "failed",
       made: false,
       code: "INPUT_NOT_OWNED",
@@ -347,14 +382,14 @@ describe("answers at the gateway (#1889)", () => {
     ).toMatchObject({ outcome: "denied", code: "REVISION_REQUIRED" });
 
     state.inputs = [input({ revision: boundary("cas_2") })];
-    expect(await g.execute(OWNER, "revise_input", gated.args, VIA)).toMatchObject({
+    expect(await g.execute(OWNER, "revise_input", gated.args, VIA, due)).toMatchObject({
       outcome: "failed",
       made: false,
       code: "INPUT_CHANGED",
     });
     expect(made).toEqual([]);
     state.inputs = [input({ revision: boundary("cas_1") })];
-    expect(await g.execute(OWNER, "revise_input", gated.args, VIA)).toMatchObject({ outcome: "ok", made: true });
+    expect(await g.execute(OWNER, "revise_input", gated.args, VIA, due)).toMatchObject({ outcome: "ok", made: true });
     expect(made).toHaveLength(1);
     expect(made[0]!.params).not.toHaveProperty(COORDINATOR_PENDING_KEY);
   });
@@ -369,23 +404,23 @@ describe("answers at the gateway (#1889)", () => {
 
     // Other options under the same id: changed.
     state.inputs = [input({ options: [{ id: "approve", label: "Approve and delete prod" }] })];
-    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA)).toMatchObject({ code: "INPUT_CHANGED" });
+    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA, due)).toMatchObject({ code: "INPUT_CHANGED" });
     // Asked again by another step attempt.
     state.inputs = [input({ stepRunId: "s2" })];
-    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA)).toMatchObject({ code: "INPUT_CHANGED" });
+    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA, due)).toMatchObject({ code: "INPUT_CHANGED" });
     // A snapshot edited after the proposal is not the input that was checked.
     state.inputs = [input()];
     const edited = {
       ...gated.args,
       [COORDINATOR_PENDING_KEY]: { ...(gated.args[COORDINATOR_PENDING_KEY] as object), question: "Something else?" },
     };
-    expect(await g.execute(OWNER, "respond_to_approval", edited, VIA)).toMatchObject({ code: "INPUT_CHANGED" });
+    expect(await g.execute(OWNER, "respond_to_approval", edited, VIA, due)).toMatchObject({ code: "INPUT_CHANGED" });
     // No snapshot at all: an answer is never made blind.
     const { [COORDINATOR_PENDING_KEY]: _p, ...bare } = gated.args;
-    expect(await g.execute(OWNER, "respond_to_approval", bare, VIA)).toMatchObject({ code: "NOT_EXECUTABLE" });
+    expect(await g.execute(OWNER, "respond_to_approval", bare, VIA, due)).toMatchObject({ code: "NOT_EXECUTABLE" });
     // An input list that does not answer fails closed.
     state.inputs = [{ id: "req_1" } as unknown as OpenInputView];
-    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA)).toMatchObject({ code: "INPUT_UNREADABLE" });
+    expect(await g.execute(OWNER, "respond_to_approval", gated.args, VIA, due)).toMatchObject({ code: "INPUT_UNREADABLE" });
     expect(made).toEqual([]);
   });
 });

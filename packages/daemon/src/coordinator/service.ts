@@ -1168,7 +1168,8 @@ export class CoordinatorService implements CoordinatorModel {
       await this.answerCall(threadId, thread.owner, action.callId, {
         outcome: outcome === "ok" ? "ok" : "error",
         ...(outcome === "ok" && answer.resultDigest ? { resultDigest: answer.resultDigest } : {}),
-        refs: outcome === "ok" ? answer.refs : [],
+        // A refused answer keeps its link to the card in Attention (#1889); an unconfirmed one has none.
+        refs: outcome === "unknown" ? [] : answer.refs,
         ...(outcome === "unknown" ? { code: "outcome-unknown" } : answer.code ? { code: answer.code } : {}),
       });
     } catch (error) {
