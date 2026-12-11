@@ -8,13 +8,14 @@
  *
  * Each event's envelope is itself a union on `payloadMode`, the hook's `payload` setting: a
  * `summary` envelope's payload is `HOOK_SUMMARY_PAYLOAD_SCHEMAS`, which has nowhere to put content
- * text or an absolute path, and only a `full` envelope may carry either. This schema says what an
- * envelope may hold; whether one may leave Orrery (redacted, within its byte bound) is
- * `delivery.ts`'s.
+ * text or an absolute path, and only a `full` envelope (`HOOK_FULL_PAYLOAD_SCHEMAS`) may carry
+ * either. In neither mode is `artifact.recorded`'s store digest required, as it is on a lifecycle
+ * event. This schema says what an envelope may hold; whether one may leave Orrery (redacted,
+ * within its byte bound) is `delivery.ts`'s.
  */
 import { z } from "zod";
 import { HOOK_EVENT_CONTEXT, HOOK_EVENTS, type HookContextPresence, type HookEventName } from "./events.js";
-import { HOOK_PAYLOAD_SCHEMAS, HOOK_SUMMARY_PAYLOAD_SCHEMAS, type HookPayloadMode } from "./payloads.js";
+import { HOOK_FULL_PAYLOAD_SCHEMAS, HOOK_SUMMARY_PAYLOAD_SCHEMAS, type HookPayloadMode } from "./payloads.js";
 
 export const HOOK_ENVELOPE_VERSION = 1;
 
@@ -72,8 +73,8 @@ export const hookEnvelopeMember = <
   const runField = context(run, HookEnvelopeRunSchema);
   const stepField = context(step, HookEnvelopeStepSchema);
   const payload = (
-    mode === "summary" ? HOOK_SUMMARY_PAYLOAD_SCHEMAS[event] : HOOK_PAYLOAD_SCHEMAS[event]
-  ) as M extends "summary" ? (typeof HOOK_SUMMARY_PAYLOAD_SCHEMAS)[E] : (typeof HOOK_PAYLOAD_SCHEMAS)[E];
+    mode === "summary" ? HOOK_SUMMARY_PAYLOAD_SCHEMAS[event] : HOOK_FULL_PAYLOAD_SCHEMAS[event]
+  ) as M extends "summary" ? (typeof HOOK_SUMMARY_PAYLOAD_SCHEMAS)[E] : (typeof HOOK_FULL_PAYLOAD_SCHEMAS)[E];
   return z.strictObject({
     version: z.literal(HOOK_ENVELOPE_VERSION),
     event: z.literal(event),
