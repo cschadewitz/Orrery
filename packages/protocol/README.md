@@ -131,8 +131,10 @@ proof (#2011). The request names a credential's public id (`orrery-link-credenti
 credential's secret half, over `orrery-link-proof-v1`, the id, the nonce and the daemon's
 workspace id, joined by newlines. A daemon that holds a credential on another daemon checks it
 against the workspace it enrolled before it sends the credential. The answer names no workspace
-and is the same shape for an id the daemon does not hold. With the flag off, and on a daemon
-before 2.153, the path is not found.
+and is the same response shape for an id the daemon does not hold. It is answered only to a
+loopback peer (anything else is 403) and at most 60 times a minute across every asker (past
+that, 429 `RATE_LIMITED` with `Retry-After`). With the flag off, and on a daemon before 2.153,
+the path is not found.
 
 Missing credentials produce `AUTH_REQUIRED` (401). Invalid, malformed, expired and revoked
 credentials produce the same `AUTH_INVALID` (401), without reason-specific details. An

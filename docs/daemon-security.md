@@ -521,10 +521,13 @@ credentials get one identical response; the reason appears only in the audit log
 `GET /health` is unauthenticated and always answers exactly `{ "ok": true }`.
 
 With the incubating `daemon-dashboard` flag on, a token-mode daemon answers one more request
-without a credential, on its TCP listener only: the workspace proof, `POST /link/proof`
-([a hub's credential on a member](#dashboard-incubating)). Its answer is a keyed value that only
-the holder of one of the daemon's credentials can check. It names no workspace and does not say
-whether a credential exists. With the flag off the path is not found.
+without a credential, on its TCP listener only and to a loopback peer only: the workspace
+proof, `POST /link/proof` ([a hub's credential on a member](#dashboard-incubating)). Its answer
+is a keyed value that only the holder of one of the daemon's credentials can check. It names no
+workspace, and its response shape does not say whether a credential exists. A peer that is not
+loopback, or that is a trusted proxy, is refused with 403, and past 60 proofs a minute across
+every asker the answer is 429; neither reads the credentials file. With the flag off the path is
+not found.
 
 ### WebSocket `/socket`
 
@@ -813,11 +816,17 @@ ssh starts otherwise. Everything else is per purpose, so:
   check before it sends the credential on file again.
 
   What the proof gives an uncredentialed caller is nothing it can read. The answer never names
-  the workspace; an id the member does not hold is answered in the same shape under a key drawn
-  at start-up, so it does not say whether a credential exists; and the value is no credential,
-  because `/rpc` still takes only the token. The request passes the listener's rules (loopback
-  `Host`, no undeclared proxy, no credential in the URL), is refused when it carries an `Origin`,
-  and is answered only on the TCP listener, in token mode, with the flag on. A revoked or
+  the workspace; an id the member does not hold is answered in the same response shape under a
+  key drawn at start-up, so the shape does not say whether a credential exists (the shape
+  matches; no claim is made about timing); and the value is no credential, because `/rpc` still
+  takes only the token. The request must come from a loopback peer: the socket's own address,
+  whatever the listener is bound to, and not a trusted proxy. The hub's ssh forward to the
+  member's loopback port is such a peer. Proofs are bounded to 60 a minute across every asker,
+  reserved before the credentials file is read; past that the answer is 429 with `Retry-After`,
+  and the hub refuses the member for that connection as it does any unanswered proof. A request
+  refused by either rule reads no credential store. It then passes the listener's rules
+  (loopback `Host`, no undeclared proxy, no credential in the URL), is refused when it carries an
+  `Origin`, and is answered only on the TCP listener, in token mode, with the flag on. A revoked or
   expired credential is still proven, because the member holding its record is the workspace
   that issued it; the credential is then refused as any revoked one is.
 

@@ -44,8 +44,9 @@ import type { EventStore, LeaseStore } from "@orrery/store";
  *
  * With the incubating `daemon-dashboard` flag on, a token-mode daemon also answers the workspace
  * proof without a credential (`POST /link/proof`, #2011, auth/link-proof.ts), on its TCP
- * listener only: a keyed value that says nothing to a caller who does not already hold one of
- * its credentials. No body is read for it either.
+ * listener only, to a loopback peer only, and at most `LINK_PROOF_ANSWERS_PER_MINUTE` a minute:
+ * a keyed value that says nothing to a caller who does not already hold one of its credentials.
+ * No body is read for it either.
  */
 import { featureEnabled, isOrreryError, OrreryError, type OrreryConfig } from "@orrery/core";
 import type { createRevisionInputServices, createRevisionRuntime } from "@orrery/engine";
@@ -85,7 +86,8 @@ import { authForbidden } from "./auth/errors.js";
 import { submissionAuthority } from "./request-submission.js";
 import { revisionAccess } from "./revision-input.js";
 import { authError, authInvalid, authRequired } from "./auth/errors.js";
-import { answerLinkProof } from "./auth/link-proof.js";
+import { answerLinkProof, LINK_PROOF_ANSWERS_PER_MINUTE } from "./auth/link-proof.js";
+import { ReadLimiter } from "./dashboard/rate-limit.js";
 import { OwnershipStore } from "./auth/ownership.js";
 import type { ResourceResolver } from "./auth/resources.js";
 import {
@@ -1134,6 +1136,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     featureEnabled(DASHBOARD_FLAG) && identity && auth.mode === "token"
       ? { prover: auth.credentials, workspaceId: identity.workspaceId }
       : undefined;
+  // One bucket for every asker: they are all on this machine, and the bound is on this
+  // daemon's credential-store reads, not on any one caller.
+  const linkProofLimit = linkProver
+    ? new ReadLimiter(() => performance.now(), LINK_PROOF_ANSWERS_PER_MINUTE, 60_000)
+    : undefined;
   const gate = new TransportGate(auth, host, authorizer);
   // The guard is outermost: a caller is authorized before maintenance admission is consulted,
   // so an unauthorized caller cannot even learn that an update is in progress.
@@ -1201,11 +1208,32 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     void (async () => {
       const path = (req.url ?? "").split("?")[0] ?? "";
       if (req.method === "GET" && path === "/health") return sendJson(res, 200, { ok: true });
-      // The workspace proof: no credential, so the listener's rules and then the route's own.
-      // Only the TCP listener carries it (a hub reaches a member through ssh to its loopback
-      // port), it reads headers and never a body, and its answer names nothing.
-      if (linkProver && name === "main" && req.method === "POST" && path === LINK_PROOF_PATH) {
+      // The workspace proof: no credential, so its own peer rule and bound, then the listener's
+      // rules, then the route's own. Only the TCP listener carries it, and only to a loopback
+      // peer (a hub reaches a member through ssh to its loopback port); it reads headers and
+      // never a body, and its answer names nothing. The peer and the bound are checked before
+      // anything else, so a request refused by either reads no credential store.
+      if (linkProver && linkProofLimit && name === "main" && req.method === "POST" && path === LINK_PROOF_PATH) {
         req.resume();
+        const peer = gate.admitLoopbackPeer(req, "http");
+        if (!peer.ok) {
+          const refusal = refusalOf(peer);
+          return sendJson(res, refusal.status, refusal.body, { connection: "close" });
+        }
+        const waitMs = linkProofLimit.take("link-proof");
+        if (waitMs !== undefined) {
+          authorizer.denyAuthentication(peer.meta, "AUTH_FORBIDDEN", "link-proof-rate-limited");
+          const error = protocolError("RATE_LIMITED", "too many workspace proofs; try again shortly", {
+            retryable: true,
+            retryAfterMs: waitMs,
+          });
+          return sendJson(
+            res,
+            429,
+            { kind: "response", id: 0, ok: false, error },
+            { connection: "close", "retry-after": String(Math.ceil(waitMs / 1000)) },
+          );
+        }
         const ingress = gate.admitTransport(req, "http");
         if (!ingress.ok) {
           const refusal = refusalOf(ingress);

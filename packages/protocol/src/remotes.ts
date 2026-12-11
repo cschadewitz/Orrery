@@ -138,7 +138,9 @@ export type RemotePurposeEnrollmentView = z.infer<typeof RemotePurposeEnrollment
  * and not whether the credential exists (an id the daemon does not hold is answered with a
  * value under a key drawn at start-up, which looks the same). A daemon answers it only with the
  * incubating `daemon-dashboard` flag on, in token mode, on its TCP listener; anywhere else the
- * path is not found, as on every daemon before 2.153. It is not a method and is in no
+ * path is not found, as on every daemon before 2.153. Where it is answered, a peer that is not
+ * loopback is refused with 403, and past a per-minute bound across every asker the answer is 429
+ * (`RATE_LIMITED`, with `Retry-After`); neither reads the daemon's credentials. It is not a method and is in no
  * `hello.methods`: the asker has no credentialed answer to read yet.
  */
 export const LINK_PROOF_PATH = "/link/proof";

@@ -16,15 +16,21 @@
  *
  * - The answer never names the workspace. It is a pseudo-random value under a key the caller
  *   does not have; guessing the key is guessing 256 random bits.
- * - It does not say whether a credential exists. An id this daemon does not hold, and a
- *   credentials file it cannot read, are answered under a key drawn when the store was made, in
- *   the same shape and at the same cost.
+ * - Its response does not say whether a credential exists. An id this daemon does not hold, and
+ *   a credentials file it cannot read, are answered under a key drawn when the store was made,
+ *   in the same response shape. That is a matching shape, not matching timing: no claim is made
+ *   that the two take the same time.
  * - It changes nothing and grants nothing. The key is not the credential: `/rpc` still takes
  *   only the token, whose secret half the daemon never had.
  *
  * A revoked or expired credential is still proven. The daemon holding its record is the
  * workspace that issued it, which is all this says; the credential itself is then refused as
  * any revoked one is.
+ *
+ * Who may ask, and how often (server.ts): only a peer whose socket address is loopback, and not a
+ * trusted proxy, on the TCP listener, whatever that listener is bound to; and at most
+ * `LINK_PROOF_ANSWERS_PER_MINUTE` a minute across every asker, reserved before the credential
+ * store is read. Past either, the request is refused and the store is not read.
  *
  * What it does not prove: that nothing sits between the two daemons on the member's own
  * machine. A process there that took the daemon's port and forwards to the daemon passes the
@@ -42,6 +48,14 @@ import {
   LinkProofResultSchema,
   LinkProofValueSchema,
 } from "@orrery/protocol";
+
+/**
+ * The proofs this daemon answers in a minute, across every asker: a hub asks one for each
+ * connection it opens to a member, so a few a minute is the expected load. Past it the request
+ * is refused with 429 before the credential store is read. The answer itself is synchronous once
+ * the headers are in, so no two are ever in progress at once.
+ */
+export const LINK_PROOF_ANSWERS_PER_MINUTE = 60;
 
 /** What a proof is computed over, beside the key. */
 export interface LinkProofInput {

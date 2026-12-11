@@ -227,6 +227,12 @@ async function confirmLinkedWorkspace(ask: ConnectionAsk, link: EnrolledLink, to
   const refuse = linkRefusal(link);
   const outcome = await askLinkProof(ask, { token, workspaceId: link.enrollment.workspaceId });
   if (outcome.proven) return;
+  if (outcome.why === "unanswered" && outcome.status === 429)
+    throw refuse(
+      "workspace-unconfirmed",
+      `The daemon on ${id} is answering no more workspace proofs for now (HTTP 429), so this daemon cannot yet tell it is the workspace enrolled for ${spec.noun}. The credential was not sent and nothing was read. Try again shortly.`,
+      { status: outcome.status },
+    );
   if (outcome.why === "unanswered")
     throw refuse(
       "workspace-unconfirmed",

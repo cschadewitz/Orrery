@@ -10,7 +10,8 @@
   unchanged, so an earlier release still reads them. The mechanism is one table of purposes; the
   hub's reader (#2012) and the coordinator's linked daemons (#1897, #1898) use it. The hub sends
   that credential only to the workspace it enrolled: with the flag on, a daemon answers a
-  workspace proof without a credential (`POST /link/proof`, a keyed value that names nothing),
+  workspace proof without a credential (`POST /link/proof`, a keyed value that names nothing, answered only
+  to a loopback peer and at most 60 times a minute),
   and a member that serves another workspace, lacks the credential's record or cannot answer is
   not sent the credential. What the member grants the credential is checked again on every
   connection, before any read.

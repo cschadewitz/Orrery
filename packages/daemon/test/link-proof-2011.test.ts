@@ -4,14 +4,15 @@
  * this is the workspace that issued it.
  *
  * These tests hold the member's side against a real `startDaemon`: where the route is mounted
- * (only with the incubating flag on, in token mode, on the TCP listener), that it passes the
- * listener's gate and its own guard, and that its answer says nothing to a caller who does not
+ * (only with the incubating flag on, in token mode, on the TCP listener), that it is answered
+ * only to a loopback peer and within its bound, without reading the store otherwise, that it
+ * passes the listener's gate and its own guard, and that its answer says nothing to a caller who does not
  * hold the credential. The hub's side, against a scripted member that changes workspace, lacks
  * the record or cannot answer, is enrollment-purposes-2011.test.ts.
  */
-import { request } from "node:http";
+import { request, type IncomingMessage } from "node:http";
 import { chmod, mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -23,12 +24,15 @@ import {
 import { startDaemon, type DaemonHandle } from "@orrery/daemon";
 import {
   askLinkProof,
+  Authorizer,
   CredentialStore,
+  LINK_PROOF_ANSWERS_PER_MINUTE,
   linkProof,
   linkProofKey,
   linkProofNonce,
   MemoryAuditSink,
   OwnershipStore,
+  TransportGate,
   type DaemonAuthOptions,
   type LinkProofAsk,
   type ResourceResolver,
@@ -47,6 +51,7 @@ const resolver: ResourceResolver = {
 
 interface Reply {
   status: number;
+  headers: import("node:http").IncomingHttpHeaders;
   text: string;
   body: unknown;
 }
@@ -62,7 +67,7 @@ function send(
       res.on("data", (chunk: Buffer) => chunks.push(chunk));
       res.on("end", () => {
         const text = Buffer.concat(chunks).toString("utf8");
-        resolve({ status: res.statusCode ?? 0, text, body: JSON.parse(text) as unknown });
+        resolve({ status: res.statusCode ?? 0, headers: res.headers, text, body: JSON.parse(text) as unknown });
       });
     };
     const method = options.method ?? "POST";
@@ -105,14 +110,16 @@ interface Started {
   /** `null`: a daemon started without a workspace identity. */
   workspaceId?: string | null;
   ingress?: boolean;
+  host?: string;
 }
-async function start({ flag = "on", auth, workspaceId = WORKSPACE, ingress = false }: Started = {}) {
+async function start({ flag = "on", auth, workspaceId = WORKSPACE, ingress = false, host }: Started = {}) {
   vi.stubEnv("ORRERY_INCUBATING", flag === "on" ? "daemon-dashboard" : "");
   daemon = await startDaemon({
     orreryVersion: "0",
     capabilities: [],
     auth: auth ?? { mode: "token", credentials, ownership: new OwnershipStore(), resolver, audit },
     ...(workspaceId ? { workspaceId } : {}),
+    ...(host ? { host } : {}),
     ...(ingress ? { tailnetIngress: { socketPath: join(dir, "ingress.sock") } } : {}),
   });
   return daemon;
@@ -286,6 +293,123 @@ describe("POST /link/proof on a daemon with the flag on, in token mode", () => {
     expect(await send({ url }, "/health", { method: "GET" })).toMatchObject({ status: 200, body: { ok: true } });
     for (const path of ["/link", "/link/", "/link/proof/", "/link/proof/x", "/link/prove"])
       expect(await send({ url }, path), path).toMatchObject(NOT_FOUND);
+  });
+});
+
+/** A token-mode policy on this test's store, trusting `trustedProxies`. */
+const tokenAuth = (trustedProxies: string[] = []): DaemonAuthOptions => ({
+  mode: "token",
+  credentials,
+  ownership: new OwnershipStore(),
+  resolver,
+  audit,
+  trustedProxies,
+});
+/** This machine's first address that is not loopback, if it has one. */
+const outward = Object.values(networkInterfaces())
+  .flat()
+  .find((a) => a && a.family === "IPv4" && !a.internal)?.address;
+
+describe("who may ask for a proof: a loopback peer, within the bound", () => {
+  const forbidden = { status: 403, body: { kind: "response", id: 0, ok: false, error: { code: "AUTH_FORBIDDEN" } } };
+
+  it.runIf(outward !== undefined)(
+    "refuses a peer that is not loopback, on a listener bound beyond it, before the store is read",
+    async () => {
+      // A daemon bound to every interface (token mode needs a trusted proxy named for that),
+      // asked directly from this machine's outward address.
+      const { port } = await start({ host: "0.0.0.0", auth: tokenAuth(["203.0.113.7"]) });
+      const { id } = await issued();
+      const store = vi.spyOn(credentials, "linkProof");
+      const reply = await send({ url: `http://${outward}:${port}` }, LINK_PROOF_PATH, { headers: asking(id).headers });
+      expect(reply).toMatchObject(forbidden);
+      expect(reply.headers.connection).toBe("close");
+      expect(store).not.toHaveBeenCalled();
+      expect(audit.records.map((r) => [r.event, r.reason, r.remote])).toEqual([
+        ["authn.denied", "link-proof-peer-not-loopback", outward],
+      ]);
+    },
+  );
+
+  it("refuses a loopback peer that is a trusted proxy: it relays requests from elsewhere", async () => {
+    const { port } = await start({ host: "0.0.0.0", auth: tokenAuth(["127.0.0.1"]) });
+    const { id } = await issued();
+    const store = vi.spyOn(credentials, "linkProof");
+    const headers = { ...asking(id).headers, "x-forwarded-proto": "https", "x-forwarded-for": "198.51.100.4" };
+    expect(await send({ url: `http://127.0.0.1:${port}` }, LINK_PROOF_PATH, { headers })).toMatchObject(forbidden);
+    expect(store).not.toHaveBeenCalled();
+    expect(audit.records.map((r) => r.reason)).toEqual(["link-proof-peer-is-proxy"]);
+  });
+
+  it("refuses past the bound with 429, and reads no store for a refused request", async () => {
+    // The limiter's clock stands still for this test, so the bucket does not refill however
+    // slowly the requests go.
+    const now = performance.now();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(now);
+    try {
+      const { url } = await start();
+      const { id } = await issued();
+      const store = vi.spyOn(credentials, "linkProof");
+      let answered = 0;
+      let refused: Reply | undefined;
+      for (let i = 0; i <= LINK_PROOF_ANSWERS_PER_MINUTE && !refused; i++) {
+        const reply = await send({ url }, LINK_PROOF_PATH, { headers: asking(id).headers });
+        if (reply.status === 200) answered++;
+        else refused = reply;
+      }
+      expect(answered).toBe(LINK_PROOF_ANSWERS_PER_MINUTE);
+      expect(refused).toMatchObject({
+        status: 429,
+        body: {
+          kind: "response",
+          id: 0,
+          ok: false,
+          error: { code: "RATE_LIMITED", details: { retryable: true } },
+        },
+      });
+      expect(Number(refused!.headers["retry-after"])).toBeGreaterThanOrEqual(1);
+      expect(refused!.headers.connection).toBe("close");
+      // Every answered request read the store once; the refused one did not.
+      expect(store).toHaveBeenCalledTimes(answered);
+      // Malformed requests count against the bound too, and are refused before their headers are parsed.
+      const malformed = await send({ url }, LINK_PROOF_PATH);
+      expect(malformed.status).toBe(429);
+      expect(store).toHaveBeenCalledTimes(answered);
+      expect(audit.records.map((r) => r.reason)).toEqual(["link-proof-rate-limited", "link-proof-rate-limited"]);
+      // A hub that is refused this way does not send the credential: it reads it as unanswered.
+      await expect(
+        askLinkProof(askOf({ url }), { token: `orca1.${id}.${"s".repeat(43)}`, workspaceId: WORKSPACE }),
+      ).resolves.toEqual({ proven: false, why: "unanswered", status: 429 });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("decides the peer from the socket's own address, IPv4-mapped and IPv6 loopback included", () => {
+    const gate = new TransportGate(
+      tokenAuth(["127.0.0.9"]),
+      "127.0.0.1",
+      new Authorizer({
+        ownership: new OwnershipStore(),
+        resolver,
+        audit,
+      }),
+    );
+    const from = (remoteAddress: string | undefined, headers: Record<string, string> = {}) =>
+      ({ socket: { remoteAddress }, headers }) as unknown as IncomingMessage;
+    for (const peer of ["127.0.0.1", "127.8.9.10", "::1", "::ffff:127.0.0.1"])
+      expect(gate.admitLoopbackPeer(from(peer), "http").ok, peer).toBe(true);
+    // Headers say nothing about the peer: a forwarded loopback address does not make one.
+    for (const peer of ["192.0.2.9", "::ffff:10.0.0.1", "2001:db8::1", "0.0.0.0", "::", undefined])
+      expect(
+        gate.admitLoopbackPeer(from(peer, { "x-forwarded-for": "127.0.0.1", host: "127.0.0.1" }), "http").ok,
+        String(peer),
+      ).toBe(false);
+    expect(gate.admitLoopbackPeer(from("127.0.0.9"), "http").ok).toBe(false);
+    expect(audit.records.map((r) => r.reason)).toEqual([
+      ...Array<string>(6).fill("link-proof-peer-not-loopback"),
+      "link-proof-peer-is-proxy",
+    ]);
   });
 });
 

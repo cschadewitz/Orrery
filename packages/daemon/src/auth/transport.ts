@@ -34,8 +34,8 @@
  *   dashboard's routes (#2003) take a session cookie, not a bearer credential, so they cannot
  *   use `admit`. `admitTransport` holds them to everything above that is not the credential, and
  *   refuses a request that an undeclared proxy forwarded. The workspace proof (#2011,
- *   link-proof.ts) passes it too: that request carries no credential by design, and its answer
- *   decides no caller.
+ *   link-proof.ts) passes it too, after `admitLoopbackPeer`: that request carries no credential
+ *   by design, and its answer decides no caller.
  */
 import type { IncomingMessage } from "node:http";
 import { isIP } from "node:net";
@@ -253,6 +253,22 @@ export class TransportGate {
     if (!this.ingress && !listener.viaProxy && forwarded(req))
       return refuse(403, "AUTH_FORBIDDEN", "forwarded-by-undeclared-proxy");
     return this.refuseUrlCredential(req, refuse) ?? { ok: true, meta };
+  }
+
+  /**
+   * The workspace proof's own peer rule (#2011, link-proof.ts), checked before anything else
+   * about that request: the socket's peer must itself be a loopback address, whatever address
+   * the listener is bound to, and must not be a trusted proxy, which relays requests that did not
+   * start on this machine. A hub reaches a member's proof through ssh to its loopback port, so
+   * nothing it needs is refused. Refused here, a request has read no credential store.
+   */
+  admitLoopbackPeer(req: IncomingMessage, transport: RequestMeta["transport"]): TransportAdmission {
+    const peer = normalizePeer(req.socket.remoteAddress);
+    const meta: RequestMeta = { transport, remote: peer };
+    const refuse = this.refuser(meta);
+    if (this.ingress || !isLoopbackAddress(peer)) return refuse(403, "AUTH_FORBIDDEN", "link-proof-peer-not-loopback");
+    if (this.trusted.has(peer!)) return refuse(403, "AUTH_FORBIDDEN", "link-proof-peer-is-proxy");
+    return { ok: true, meta };
   }
 
   /** A refusal is audited where it is made, against the `meta` the rules fill in as they go. */
