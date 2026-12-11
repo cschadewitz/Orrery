@@ -1,6 +1,12 @@
 /**
  * Agent-designed UI: the two closed catalogs of view spec v1 (#1965, protocol 2.140; incubating
- * flag `agent-ui`, ADR 0014).
+ * flag `agent-ui`, ADR 0014). Spec minor 1.1 (#1976) added four sources and three kinds, each
+ * marked `since: 1`: a spec uses one only when it says `spec.minor` 1 or later.
+ *
+ * TODO(#1976): spec 1.1 is protocol 2.145. `PROTOCOL_VERSION`, its history note in version.ts,
+ * release-compatibility.json and the tests that pin the minor are deliberately not changed on
+ * this branch: 2.143 (#1972) and 2.144 (#1973) join the spine first, and the bump to 2.145 is
+ * made in the merge that puts this branch on top of them.
  *
  * A view is a tree of components bound by name to data. Both come from here and from nowhere
  * else:
@@ -25,11 +31,13 @@
  */
 import { z } from "zod";
 // The node-free subpath, not the package root: the renderer bundles this package. See runs.ts.
-import { RunOutcomeSchema, WorkItemStatusSchema } from "@orrery/core/schemas";
+import { DependencyStatusSchema, RunOutcomeSchema, WorkItemStatusSchema } from "@orrery/core/schemas";
 import { AGENTS_LIST_METHOD, AgentViewSchema, SessionSlotsViewSchema } from "./agents.js";
 import { CLAIMS_LIST_METHOD, ClaimViewSchema } from "./claims.js";
 import { INPUTS_LIST_METHOD, InputKindSchema, OpenInputViewSchema } from "./inputs.js";
 import {
+  DEPENDENCIES_LIST_METHOD,
+  DependencyViewSchema,
   ITEMS_LIST_METHOD,
   ITEM_CLASSIFICATIONS,
   ItemClassificationSchema,
@@ -40,7 +48,7 @@ import {
   ScheduleViewSchema,
 } from "./plan.js";
 import { RUNS_GET_METHOD, RUNS_LIST_METHOD, RunSummaryViewSchema, StepViewSchema } from "./runs.js";
-import { DISPLAY_STATUSES, DisplayStatusSchema } from "./status.js";
+import { DISPLAY_STATUSES, DisplayStatusSchema, type DisplayStatus } from "./status.js";
 import {
   AGENT_CHANGED,
   INPUT_ANSWERED,
@@ -51,12 +59,32 @@ import {
   STEP_CHANGED,
   WORKFLOWS_CHANGED,
 } from "./subscriptions.js";
-import { WORKFLOWS_LIST_METHOD, WorkflowSummaryViewSchema } from "./workflows.js";
-import { UI_LIMITS, UiFieldNameSchema, UiIdSchema, UiRefIdSchema, UiWindowSchema, uiText } from "./agent-ui-limits.js";
+import {
+  WORKFLOWS_GET_METHOD,
+  WORKFLOWS_LIST_METHOD,
+  WorkflowEdgeViewSchema,
+  WorkflowSummaryViewSchema,
+  type WorkflowNodeView,
+} from "./workflows.js";
+import {
+  UI_LIMITS,
+  UiFieldNameSchema,
+  UiIdSchema,
+  UiRefIdSchema,
+  UiTimeFieldSchema,
+  UiTimeWindowSchema,
+  UiWindowSchema,
+  uiText,
+} from "./agent-ui-limits.js";
 
 /** What each spec minor added, oldest first. A reader knows the entries up to its own minor. */
 export const UI_SPEC_MINORS: readonly { minor: number; added: string }[] = [
   { minor: 0, added: "The ten component kinds and twelve data sources of v1." },
+  {
+    minor: 1,
+    added:
+      "Sources runs.countByTime, plan.dependencies, workflow.nodes and workflow.edges; kinds timeline, workflow-graph and dependency-graph.",
+  },
 ];
 
 // ---------------------------------------------------------------- field types
@@ -221,6 +249,41 @@ const RUN_FILTERS = {
 };
 
 const RUN_REFRESH = [RUN_CHANGED] as const;
+
+const bucketCount = z.number().int().nonnegative();
+/**
+ * One bucket of `runs.countByTime` (spec 1.1), as its resolver counts it: the read model its
+ * rows project. A bucket is `[start, end)`; every count is of the caller's own rows.
+ */
+export const UiTimeBucketSchema = z.object({
+  start: z.string(),
+  end: z.string(),
+  total: bucketCount,
+  running: bucketCount,
+  waiting: bucketCount,
+  succeeded: bucketCount,
+  failed: bucketCount,
+  cancelled: bucketCount,
+  blocked: bucketCount,
+  held: bucketCount,
+  stale: bucketCount,
+} satisfies Record<"start" | "end" | "total" | DisplayStatus, z.ZodType>);
+export type UiTimeBucket = z.infer<typeof UiTimeBucketSchema>;
+
+/**
+ * The part of a `WorkflowNodeView` a view may read (spec 1.1): which node, what type, and the
+ * author's name for it. Never `fields` (prompts, questions, vars, commands), a description or a
+ * nested graph.
+ */
+export const UiWorkflowNodeHeadSchema = z.object({
+  id: z.string(),
+  type: z.string(),
+  name: z.string().optional(),
+  // Held to the node view at build time: a key here that is not a key there does not compile.
+} satisfies Partial<Record<keyof WorkflowNodeView, z.ZodType>>);
+
+const statusCount = (status: DisplayStatus): UiFieldDefinition =>
+  field("count", `Runs in the bucket that are ${status} now.`, status);
 
 /**
  * The data-source catalog. A binding names one of these ids; nothing else can be queried.
@@ -502,6 +565,124 @@ export const UI_DATA_SOURCES = {
     },
     refreshOn: [WORKFLOWS_CHANGED],
   },
+  // ---- spec 1.1 (#1976)
+  "runs.countByTime": {
+    since: 1,
+    summary: "Runs per hour over a day, or per day over a week or thirty days, counted by the status each run has now.",
+    method: RUNS_LIST_METHOD,
+    permission: "runs.read",
+    params: z.strictObject({
+      /** The window counted, ending at the end of the daemon's current clock hour: P1D by the hour, P7D and P30D by the day. */
+      window: UiTimeWindowSchema,
+      /** Which instant puts a run in a bucket: when it was created (the default) or when it finished. */
+      by: UiTimeFieldSchema.optional(),
+      outcome: RUN_FILTERS.outcome,
+      workflowId: RUN_FILTERS.workflowId,
+      roots: RUN_FILTERS.roots,
+      parentRunId: RUN_FILTERS.parentRunId,
+      requestId: RUN_FILTERS.requestId,
+      workItemId: RUN_FILTERS.workItemId,
+    }),
+    shapes: {
+      rows: {
+        model: UiTimeBucketSchema,
+        // Every bucket of the window is one row: a binding takes no smaller `limit` to mean "the first few".
+        default: UI_LIMITS.timeBuckets,
+        max: UI_LIMITS.timeBuckets,
+        fields: {
+          start: field("time", "When the bucket starts.", "start"),
+          end: field("time", "When the bucket ends; later than the answer's asOf for the bucket in progress.", "end"),
+          total: field("count", "Runs in the bucket.", "total"),
+          running: statusCount("running"),
+          waiting: statusCount("waiting"),
+          succeeded: statusCount("succeeded"),
+          failed: statusCount("failed"),
+          cancelled: statusCount("cancelled"),
+          blocked: statusCount("blocked"),
+          held: statusCount("held"),
+          stale: statusCount("stale"),
+        },
+      },
+    },
+    refreshOn: RUN_REFRESH,
+  },
+  "plan.dependencies": {
+    since: 1,
+    summary: "The dependencies of one plan: the edges its dependency graph draws, oldest first.",
+    method: DEPENDENCIES_LIST_METHOD,
+    permission: "plan.read",
+    params: z.strictObject({ planId: UiRefIdSchema, status: oneOrMore(DependencyStatusSchema).optional() }),
+    shapes: {
+      rows: {
+        model: DependencyViewSchema,
+        default: UI_LIMITS.rows,
+        max: UI_LIMITS.rows,
+        fields: {
+          from: idField("workItem", "The dependent work item.", "from", "fromSlug"),
+          to: idField(
+            "workItem",
+            "The work item it depends on, when the target is one.",
+            "target.workItemId",
+            "target.slug",
+          ),
+          targetKind: field("machine", "What it depends on: work-item, decision or external.", "target.kind"),
+          type: field("machine", "blocks, soft or informs.", "type"),
+          requiredBy: field(
+            "machine",
+            "The dependent's phase by which it must hold; start means before dispatch.",
+            "requiredBy",
+          ),
+          status: field("machine", "The stored status: open, satisfied, failed or waived.", "status"),
+          state: field(
+            "machine",
+            "The scheduler's live evaluation: satisfied, waiting, failed or waived.",
+            "evaluation.state",
+          ),
+          updatedAt: field("time", "When the dependency last changed.", "updatedAt"),
+        },
+      },
+    },
+    refreshOn: [PLAN_CHANGED],
+  },
+  "workflow.nodes": {
+    since: 1,
+    summary: "The nodes of one workflow's top-level graph, as written on disk.",
+    method: WORKFLOWS_GET_METHOD,
+    permission: "workflows.read",
+    params: z.strictObject({ workflowId: UiRefIdSchema }),
+    shapes: {
+      rows: {
+        model: UiWorkflowNodeHeadSchema,
+        default: UI_LIMITS.rows,
+        max: UI_LIMITS.rows,
+        fields: {
+          node: field("machine", "The node's id within its workflow.", "id"),
+          type: field("machine", "The node's type: start, end, agent, decision, gate and so on.", "type"),
+          name: field("text", "The author's name for the node, when it has one.", "name"),
+        },
+      },
+    },
+    refreshOn: [WORKFLOWS_CHANGED],
+  },
+  "workflow.edges": {
+    since: 1,
+    summary: "The edges of one workflow's top-level graph, by node id.",
+    method: WORKFLOWS_GET_METHOD,
+    permission: "workflows.read",
+    params: z.strictObject({ workflowId: UiRefIdSchema }),
+    shapes: {
+      rows: {
+        model: WorkflowEdgeViewSchema,
+        default: UI_LIMITS.rows,
+        max: UI_LIMITS.rows,
+        fields: {
+          from: field("machine", "The node the edge leaves.", "from"),
+          to: field("machine", "The node the edge enters.", "to"),
+        },
+      },
+    },
+    refreshOn: [WORKFLOWS_CHANGED],
+  },
 } as const satisfies Record<string, UiDataSourceDefinition>;
 
 export type UiDataSourceId = keyof typeof UI_DATA_SOURCES;
@@ -642,6 +823,47 @@ export const UI_COMPONENTS = {
       pairs: z.array(UiLabelledFieldSchema).min(1).max(UI_LIMITS.pairs),
     }),
   },
+  // ---- spec 1.1 (#1976)
+  timeline: {
+    since: 1,
+    summary:
+      "Runs over time: one bar per bucket with a segment per status, every count printed. Draws runs.countByTime.",
+    children: false,
+    data: ["rows"],
+    props: z.strictObject({
+      data: UiIdSchema,
+      label: label.optional(),
+      noun: noun.optional(),
+      empty: empty.optional(),
+    }),
+  },
+  "workflow-graph": {
+    since: 1,
+    summary:
+      "One workflow's graph, read-only: workflow.nodes and workflow.edges of the same workflow, optionally with one run's steps (run.steps) overlaid.",
+    children: false,
+    data: ["rows"],
+    props: z.strictObject({
+      nodes: UiIdSchema,
+      edges: UiIdSchema,
+      /** A `run.steps` binding: each node is drawn with the status of its latest step. */
+      steps: UiIdSchema.optional(),
+      label: label.optional(),
+      empty: empty.optional(),
+    }),
+  },
+  "dependency-graph": {
+    since: 1,
+    summary: "One plan's dependency graph, read-only: plan.items and plan.dependencies of the same plan.",
+    children: false,
+    data: ["rows"],
+    props: z.strictObject({
+      items: UiIdSchema,
+      edges: UiIdSchema,
+      label: label.optional(),
+      empty: empty.optional(),
+    }),
+  },
 } as const satisfies Record<string, UiComponentDefinition>;
 
 export type UiComponentKind = keyof typeof UI_COMPONENTS;
@@ -659,3 +881,36 @@ export const UI_SOURCE_PATTERN = /^[a-z][A-Za-z0-9]{0,39}(?:\.[a-z][A-Za-z0-9]{0
 
 /** The field types a `list`'s `status` slot may show. */
 export const UI_LIST_STATUS_TYPES: readonly UiFieldType[] = ["status", "health", "schedule"];
+
+/** A field a component needs its binding to have: the type, and for an id what it names. */
+export interface UiNeededField {
+  readonly type: UiFieldType;
+  readonly idKind?: UiIdKind;
+}
+
+/**
+ * Spec 1.1: the fields each slot of a 1.1 kind needs on the rows it is bound to. A slot is bound
+ * by what a source answers, never by a source's name, so a later source with the same fields
+ * fits without a change here.
+ */
+export const UI_NEEDED_FIELDS = {
+  timeline: { data: { start: { type: "time" }, end: { type: "time" }, total: { type: "count" } } },
+  "workflow-graph": {
+    nodes: { node: { type: "machine" }, type: { type: "machine" } },
+    edges: { from: { type: "machine" }, to: { type: "machine" } },
+    steps: { nodeId: { type: "machine" }, status: { type: "status" } },
+  },
+  "dependency-graph": {
+    items: { item: { type: "id", idKind: "workItem" } },
+    edges: { from: { type: "id", idKind: "workItem" }, to: { type: "id", idKind: "workItem" } },
+  },
+} as const satisfies Record<string, Record<string, Record<string, UiNeededField>>>;
+
+/**
+ * Spec 1.1: the two bindings of a graph draw one object, so they must name the same one. For
+ * each graph kind: its two slots and the binding param that says which object.
+ */
+export const UI_GRAPH_SUBJECT = {
+  "workflow-graph": { slots: ["nodes", "edges"], param: "workflowId" },
+  "dependency-graph": { slots: ["items", "edges"], param: "planId" },
+} as const;

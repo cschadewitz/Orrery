@@ -21,13 +21,20 @@
  * that asks for `newerMinor: "placeholder"` (the app) keeps each unknown node as a
  * `$placeholder` node, which it draws as a placeholder, and each unknown source as an opaque
  * binding, which the daemon answers `unavailable`. Nothing is guessed.
+ *
+ * Spec 1.1 (#1976) added `timeline`, `workflow-graph` and `dependency-graph` and four sources.
+ * A spec uses one only when its own `spec.minor` is at least the minor it arrived in
+ * (`spec-version` otherwise): the minor a spec states is then true, which is what lets a reader
+ * one minor behind draw placeholders for those nodes instead of refusing the whole spec.
  */
 import { z } from "zod";
 import {
   UI_COMPONENTS,
   UI_COMPONENT_KINDS,
+  UI_GRAPH_SUBJECT,
   UI_KIND_PATTERN,
   UI_LIST_STATUS_TYPES,
+  UI_NEEDED_FIELDS,
   UI_PRESENTATIONS_FOR,
   UI_SOURCE_PATTERN,
   uiComponent,
@@ -36,6 +43,7 @@ import {
   type UiDataSourceDefinition,
   type UiFieldDefinition,
   type UiFieldType,
+  type UiNeededField,
   type UiPresentation,
   type UiShapeDefinition,
 } from "./agent-ui-catalog.js";
@@ -75,6 +83,21 @@ const KeyValueNodeSchema = z.strictObject({
   kind: z.literal("key-value"),
   ...UI_COMPONENTS["key-value"].props.shape,
 });
+const TimelineNodeSchema = z.strictObject({
+  ...base,
+  kind: z.literal("timeline"),
+  ...UI_COMPONENTS.timeline.props.shape,
+});
+const WorkflowGraphNodeSchema = z.strictObject({
+  ...base,
+  kind: z.literal("workflow-graph"),
+  ...UI_COMPONENTS["workflow-graph"].props.shape,
+});
+const DependencyGraphNodeSchema = z.strictObject({
+  ...base,
+  kind: z.literal("dependency-graph"),
+  ...UI_COMPONENTS["dependency-graph"].props.shape,
+});
 
 /** The kind a reader gives a node whose own kind it does not know. Never written in a spec. */
 export const UI_PLACEHOLDER_KIND = "$placeholder";
@@ -95,6 +118,9 @@ export type UiBarListNode = z.infer<typeof BarListNodeSchema>;
 export type UiTableNode = z.infer<typeof TableNodeSchema>;
 export type UiListNode = z.infer<typeof ListNodeSchema>;
 export type UiKeyValueNode = z.infer<typeof KeyValueNodeSchema>;
+export type UiTimelineNode = z.infer<typeof TimelineNodeSchema>;
+export type UiWorkflowGraphNode = z.infer<typeof WorkflowGraphNodeSchema>;
+export type UiDependencyGraphNode = z.infer<typeof DependencyGraphNodeSchema>;
 /**
  * A node of a kind from a newer spec minor, as a reader keeps it: its id and the kind it named,
  * none of its props or children. Only `validateUiSpec` makes one, and only when asked to.
@@ -111,6 +137,9 @@ export type UiNode =
   | UiTableNode
   | UiListNode
   | UiKeyValueNode
+  | UiTimelineNode
+  | UiWorkflowGraphNode
+  | UiDependencyGraphNode
   | UiPlaceholderNode;
 
 /** The node union, recursive. `extra` is how the reader's union differs from the writer's. */
@@ -128,6 +157,9 @@ function nodeUnion(extra: readonly [] | readonly [typeof PlaceholderNodeSchema])
       TableNodeSchema,
       ListNodeSchema,
       KeyValueNodeSchema,
+      TimelineNodeSchema,
+      WorkflowGraphNodeSchema,
+      DependencyGraphNodeSchema,
       ...extra,
     ]);
   });
@@ -441,20 +473,30 @@ interface Bound {
   /** `undefined`: the binding's source is from a newer minor, so nothing about it can be checked. */
   readonly source: UiDataSourceDefinition | undefined;
   readonly sourceId: string;
+  /** The binding's params as the spec wrote them. */
+  readonly params: Readonly<Record<string, unknown>>;
   used: boolean;
 }
+
+const versionOf = (minor: number): string => `${UI_SPEC_VERSION.major}.${minor}`;
 
 function checkBindings(spec: UiViewSpec, lenient: boolean, issues: Issues): Map<string, Bound> {
   const bound = new Map<string, Bound>();
   for (const [id, binding] of Object.entries(spec.data)) {
     const path = `data.${id}`;
     const source = uiDataSource(binding.source);
-    bound.set(id, { source, sourceId: binding.source, used: false });
+    bound.set(id, { source, sourceId: binding.source, params: binding.params ?? {}, used: false });
     if (!source) {
       if (!lenient)
         issues.add(`${path}.source`, "unknown-source", `${show(binding.source)} is not a data source in the catalog`);
       continue;
     }
+    if (source.since > spec.spec.minor)
+      issues.add(
+        `${path}.source`,
+        "spec-version",
+        `${binding.source} arrived in spec ${versionOf(source.since)}; a spec that uses it says spec.minor ${source.since}`,
+      );
     const params = source.params.safeParse(binding.params ?? {});
     if (!params.success) addZodIssues(params.error.issues, `${path}.params`, issues, true);
     if (binding.limit !== undefined) {
@@ -526,6 +568,35 @@ class DataChecks {
     return definition;
   }
 
+  /**
+   * The rows of binding `id`, which the slot at `path` of a `kind` needs to hold `needed`: each
+   * field present, of its type, and for an id naming that kind of object.
+   */
+  rowsWith(id: string, needed: Readonly<Record<string, UiNeededField>>, path: string, kind: string): void {
+    const rows = this.shape(id, "rows", path, kind);
+    if (!rows) return;
+    const missing = Object.entries(needed).filter(([name, want]) => {
+      const has = Object.hasOwn(rows.fields, name) ? rows.fields[name] : undefined;
+      return !has || has.type !== want.type || (want.idKind !== undefined && has.idKind !== want.idKind);
+    });
+    if (missing.length === 0) return;
+    const say = ([name, want]: [string, UiNeededField]) => `${name} (${want.idKind ?? want.type})`;
+    this.issues.add(
+      path,
+      "wrong-data-shape",
+      `this slot of a ${kind} needs rows with ${list(Object.entries(needed).map(say))}; ${this.bound.get(id)!.sourceId} has no ${list(missing.map(say))}`,
+    );
+  }
+
+  /** Two bindings that draw one object name the same one: the `param` of both is equal. */
+  sameSubject(a: string, b: string, param: string, path: string, kind: string): void {
+    const [first, second] = [this.bound.get(a), this.bound.get(b)];
+    if (!first?.source || !second?.source) return;
+    const [one, other] = [first.params[param], second.params[param]];
+    if (typeof one === "string" && typeof other === "string" && one !== other)
+      this.issues.add(path, "invalid", `the two bindings of a ${kind} name the same ${param}; these name two`);
+  }
+
   /** A stat's `value` or `of`: a count field of a record, or `$count` of rows. */
   count(ref: { data: string; field: string }, path: string): void {
     if (ref.field === UI_COUNT_FIELD) {
@@ -591,6 +662,24 @@ function checkNode(node: KnownNode, path: string, checks: DataChecks): void {
       );
       break;
     }
+    case "timeline":
+      checks.rowsWith(node.data, UI_NEEDED_FIELDS.timeline.data, `${path}.data`, node.kind);
+      break;
+    case "workflow-graph": {
+      const needed = UI_NEEDED_FIELDS[node.kind];
+      checks.rowsWith(node.nodes, needed.nodes, `${path}.nodes`, node.kind);
+      checks.rowsWith(node.edges, needed.edges, `${path}.edges`, node.kind);
+      if (node.steps !== undefined) checks.rowsWith(node.steps, needed.steps, `${path}.steps`, node.kind);
+      checks.sameSubject(node.nodes, node.edges, UI_GRAPH_SUBJECT[node.kind].param, `${path}.edges`, node.kind);
+      break;
+    }
+    case "dependency-graph": {
+      const needed = UI_NEEDED_FIELDS[node.kind];
+      checks.rowsWith(node.items, needed.items, `${path}.items`, node.kind);
+      checks.rowsWith(node.edges, needed.edges, `${path}.edges`, node.kind);
+      checks.sameSubject(node.items, node.edges, UI_GRAPH_SUBJECT[node.kind].param, `${path}.edges`, node.kind);
+      break;
+    }
     default:
       break;
   }
@@ -616,6 +705,7 @@ function checkTree(spec: UiViewSpec, bound: Map<string, Bound>, issues: Issues):
   const checks = new DataChecks(bound, issues);
   const seen = new Set<string>();
   let notes = 0;
+  let graphs = 0;
   let placeholders = 0;
   const walk = (node: UiNode, path: string, grids: number): void => {
     if (seen.has(node.id))
@@ -630,6 +720,18 @@ function checkTree(spec: UiViewSpec, bound: Map<string, Bound>, issues: Issues):
       if (notes === UI_LIMITS.notes + 1)
         issues.add(path, "too-many-notes", `a view has at most ${UI_LIMITS.notes} notes`);
     }
+    if (node.kind === "workflow-graph" || node.kind === "dependency-graph") {
+      graphs += 1;
+      if (graphs === UI_LIMITS.graphs + 1)
+        issues.add(path, "too-many-items", `a view has at most ${UI_LIMITS.graphs} graphs`);
+    }
+    const since = UI_COMPONENTS[node.kind].since;
+    if (since > spec.spec.minor)
+      issues.add(
+        `${path}.kind`,
+        "spec-version",
+        `${node.kind} arrived in spec ${versionOf(since)}; a spec that uses it says spec.minor ${since}`,
+      );
     const inGrids = node.kind === "grid" ? grids + 1 : grids;
     if (node.kind === "grid" && inGrids > UI_LIMITS.gridNesting)
       issues.add(path, "grid-nesting", `a grid may hold a grid, and no deeper than ${UI_LIMITS.gridNesting}`);
@@ -691,6 +793,16 @@ function warningsOf(spec: UiViewSpec): UiSpecIssue[] {
         break;
       case "key-value":
         node.pairs.forEach((pair, index) => text(pair.label, `${path}.pairs[${index}].label`, true));
+        break;
+      case "timeline":
+        text(node.label, `${path}.label`, true);
+        text(node.noun, `${path}.noun`, false);
+        text(node.empty, `${path}.empty`, false);
+        break;
+      case "workflow-graph":
+      case "dependency-graph":
+        text(node.label, `${path}.label`, true);
+        text(node.empty, `${path}.empty`, false);
         break;
       default:
         break;

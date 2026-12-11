@@ -1,0 +1,860 @@
+{
+  "viewId": "view_01JF2Q8ZK4M7N9P3R5T7V9XVW2",
+  "revision": 1,
+  "bindings": {
+    "week": {
+      "state": "ok",
+      "rows": {
+        "fields": {
+          "start": {
+            "type": "time"
+          },
+          "end": {
+            "type": "time"
+          },
+          "total": {
+            "type": "count"
+          },
+          "running": {
+            "type": "count"
+          },
+          "waiting": {
+            "type": "count"
+          },
+          "succeeded": {
+            "type": "count"
+          },
+          "failed": {
+            "type": "count"
+          },
+          "cancelled": {
+            "type": "count"
+          },
+          "blocked": {
+            "type": "count"
+          },
+          "held": {
+            "type": "count"
+          },
+          "stale": {
+            "type": "count"
+          }
+        },
+        "items": [
+          {
+            "start": "2026-12-03T15:00:00.000Z",
+            "end": "2026-12-04T15:00:00.000Z",
+            "total": 1,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 1,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-04T15:00:00.000Z",
+            "end": "2026-12-05T15:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-05T15:00:00.000Z",
+            "end": "2026-12-06T15:00:00.000Z",
+            "total": 2,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 1,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 1
+          },
+          {
+            "start": "2026-12-06T15:00:00.000Z",
+            "end": "2026-12-07T15:00:00.000Z",
+            "total": 1,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 1,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-07T15:00:00.000Z",
+            "end": "2026-12-08T15:00:00.000Z",
+            "total": 2,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 2,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-08T15:00:00.000Z",
+            "end": "2026-12-09T15:00:00.000Z",
+            "total": 2,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 1,
+            "failed": 1,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-09T15:00:00.000Z",
+            "end": "2026-12-10T15:00:00.000Z",
+            "total": 9,
+            "running": 1,
+            "waiting": 1,
+            "succeeded": 4,
+            "failed": 1,
+            "cancelled": 1,
+            "blocked": 1,
+            "held": 0,
+            "stale": 0
+          }
+        ],
+        "total": 7,
+        "truncated": false
+      },
+      "asOf": "2026-12-10T14:02:00.000Z",
+      "refreshOn": ["run.changed"]
+    },
+    "finishedToday": {
+      "state": "ok",
+      "rows": {
+        "fields": {
+          "start": {
+            "type": "time"
+          },
+          "end": {
+            "type": "time"
+          },
+          "total": {
+            "type": "count"
+          },
+          "running": {
+            "type": "count"
+          },
+          "waiting": {
+            "type": "count"
+          },
+          "succeeded": {
+            "type": "count"
+          },
+          "failed": {
+            "type": "count"
+          },
+          "cancelled": {
+            "type": "count"
+          },
+          "blocked": {
+            "type": "count"
+          },
+          "held": {
+            "type": "count"
+          },
+          "stale": {
+            "type": "count"
+          }
+        },
+        "items": [
+          {
+            "start": "2026-12-09T15:00:00.000Z",
+            "end": "2026-12-09T16:00:00.000Z",
+            "total": 1,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 1,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-09T16:00:00.000Z",
+            "end": "2026-12-09T17:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-09T17:00:00.000Z",
+            "end": "2026-12-09T18:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-09T18:00:00.000Z",
+            "end": "2026-12-09T19:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-09T19:00:00.000Z",
+            "end": "2026-12-09T20:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-09T20:00:00.000Z",
+            "end": "2026-12-09T21:00:00.000Z",
+            "total": 1,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 1,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-09T21:00:00.000Z",
+            "end": "2026-12-09T22:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-09T22:00:00.000Z",
+            "end": "2026-12-09T23:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-09T23:00:00.000Z",
+            "end": "2026-12-10T00:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-10T00:00:00.000Z",
+            "end": "2026-12-10T01:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-10T01:00:00.000Z",
+            "end": "2026-12-10T02:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-10T02:00:00.000Z",
+            "end": "2026-12-10T03:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-10T03:00:00.000Z",
+            "end": "2026-12-10T04:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-10T04:00:00.000Z",
+            "end": "2026-12-10T05:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-10T05:00:00.000Z",
+            "end": "2026-12-10T06:00:00.000Z",
+            "total": 1,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 1,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-10T06:00:00.000Z",
+            "end": "2026-12-10T07:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-10T07:00:00.000Z",
+            "end": "2026-12-10T08:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-10T08:00:00.000Z",
+            "end": "2026-12-10T09:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-10T09:00:00.000Z",
+            "end": "2026-12-10T10:00:00.000Z",
+            "total": 1,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 1,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-10T10:00:00.000Z",
+            "end": "2026-12-10T11:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-10T11:00:00.000Z",
+            "end": "2026-12-10T12:00:00.000Z",
+            "total": 1,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 1,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-10T12:00:00.000Z",
+            "end": "2026-12-10T13:00:00.000Z",
+            "total": 1,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 1,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-10T13:00:00.000Z",
+            "end": "2026-12-10T14:00:00.000Z",
+            "total": 1,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 1,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          },
+          {
+            "start": "2026-12-10T14:00:00.000Z",
+            "end": "2026-12-10T15:00:00.000Z",
+            "total": 0,
+            "running": 0,
+            "waiting": 0,
+            "succeeded": 0,
+            "failed": 0,
+            "cancelled": 0,
+            "blocked": 0,
+            "held": 0,
+            "stale": 0
+          }
+        ],
+        "total": 24,
+        "truncated": false
+      },
+      "asOf": "2026-12-10T14:02:00.000Z",
+      "refreshOn": ["run.changed"]
+    },
+    "nodes": {
+      "state": "ok",
+      "rows": {
+        "fields": {
+          "node": {
+            "type": "machine"
+          },
+          "type": {
+            "type": "machine"
+          },
+          "name": {
+            "type": "text"
+          }
+        },
+        "items": [
+          {
+            "node": "start",
+            "type": "start"
+          },
+          {
+            "node": "plan",
+            "type": "agent",
+            "name": "Plan the change"
+          },
+          {
+            "node": "build",
+            "type": "agent",
+            "name": "Build it"
+          },
+          {
+            "node": "review",
+            "type": "gate",
+            "name": "Review the change"
+          },
+          {
+            "node": "done",
+            "type": "end"
+          },
+          {
+            "node": "abandoned",
+            "type": "end"
+          }
+        ],
+        "total": 6,
+        "truncated": false
+      },
+      "asOf": "2026-12-10T14:02:00.000Z",
+      "refreshOn": ["workflows.changed"]
+    },
+    "edges": {
+      "state": "ok",
+      "rows": {
+        "fields": {
+          "from": {
+            "type": "machine"
+          },
+          "to": {
+            "type": "machine"
+          }
+        },
+        "items": [
+          {
+            "from": "start",
+            "to": "plan"
+          },
+          {
+            "from": "plan",
+            "to": "build"
+          },
+          {
+            "from": "build",
+            "to": "review"
+          },
+          {
+            "from": "review",
+            "to": "done"
+          },
+          {
+            "from": "review",
+            "to": "build"
+          },
+          {
+            "from": "review",
+            "to": "abandoned"
+          }
+        ],
+        "total": 6,
+        "truncated": false
+      },
+      "asOf": "2026-12-10T14:02:00.000Z",
+      "refreshOn": ["workflows.changed"]
+    },
+    "steps": {
+      "state": "ok",
+      "rows": {
+        "fields": {
+          "step": {
+            "type": "id",
+            "idKind": "step"
+          },
+          "nodeId": {
+            "type": "machine"
+          },
+          "status": {
+            "type": "status"
+          },
+          "attempt": {
+            "type": "count"
+          },
+          "startedAt": {
+            "type": "time"
+          },
+          "durationMs": {
+            "type": "duration"
+          },
+          "agentId": {
+            "type": "machine"
+          }
+        },
+        "items": [
+          {
+            "step": {
+              "id": "step_01JF2Q8ZK4M7N9P3R5T7V9X400",
+              "name": "start"
+            },
+            "nodeId": "start",
+            "status": "succeeded",
+            "attempt": 1,
+            "startedAt": "2026-12-10T13:22:00.000Z",
+            "durationMs": 420000
+          },
+          {
+            "step": {
+              "id": "step_01JF2Q8ZK4M7N9P3R5T7V9X401",
+              "name": "plan"
+            },
+            "nodeId": "plan",
+            "status": "succeeded",
+            "attempt": 1,
+            "startedAt": "2026-12-10T13:32:00.000Z",
+            "durationMs": 421000,
+            "agentId": "builder"
+          },
+          {
+            "step": {
+              "id": "step_01JF2Q8ZK4M7N9P3R5T7V9X402",
+              "name": "build"
+            },
+            "nodeId": "build",
+            "status": "failed",
+            "attempt": 1,
+            "startedAt": "2026-12-10T13:42:00.000Z",
+            "durationMs": 422000,
+            "agentId": "builder"
+          },
+          {
+            "step": {
+              "id": "step_01JF2Q8ZK4M7N9P3R5T7V9X403",
+              "name": "build"
+            },
+            "nodeId": "build",
+            "status": "running",
+            "attempt": 2,
+            "startedAt": "2026-12-10T13:52:00.000Z",
+            "agentId": "builder"
+          }
+        ],
+        "total": 4,
+        "truncated": false
+      },
+      "asOf": "2026-12-10T14:02:00.000Z",
+      "refreshOn": ["step.changed"]
+    },
+    "items": {
+      "state": "ok",
+      "rows": {
+        "fields": {
+          "item": {
+            "type": "id",
+            "idKind": "workItem"
+          },
+          "slug": {
+            "type": "machine"
+          },
+          "status": {
+            "type": "machine"
+          },
+          "classification": {
+            "type": "schedule"
+          },
+          "priorityBand": {
+            "type": "machine"
+          },
+          "riskLevel": {
+            "type": "machine"
+          },
+          "claimRun": {
+            "type": "id",
+            "idKind": "run"
+          },
+          "updatedAt": {
+            "type": "time"
+          }
+        },
+        "items": [
+          {
+            "item": {
+              "id": "wi_01JF2Q8ZK4M7N9P3R5T7V9X201",
+              "name": "Add the SSO callback"
+            },
+            "slug": "auth-api",
+            "status": "in-progress",
+            "classification": "running",
+            "priorityBand": "normal",
+            "claimRun": {
+              "id": "run_01JF2Q8ZK4M7N9P3R5T7V9X001"
+            },
+            "updatedAt": "2026-12-10T13:02:00.000Z"
+          },
+          {
+            "item": {
+              "id": "wi_01JF2Q8ZK4M7N9P3R5T7V9X202",
+              "name": "Wire the login button"
+            },
+            "slug": "auth-ui",
+            "status": "pending",
+            "classification": "waiting",
+            "priorityBand": "normal",
+            "updatedAt": "2026-12-10T12:02:00.000Z"
+          },
+          {
+            "item": {
+              "id": "wi_01JF2Q8ZK4M7N9P3R5T7V9X203",
+              "name": "Choose the session store"
+            },
+            "slug": "auth-store",
+            "status": "pending",
+            "classification": "waiting",
+            "priorityBand": "normal",
+            "updatedAt": "2026-12-10T11:02:00.000Z"
+          },
+          {
+            "item": {
+              "id": "wi_01JF2Q8ZK4M7N9P3R5T7V9X204",
+              "name": "Document the SSO setup"
+            },
+            "slug": "auth-docs",
+            "status": "pending",
+            "classification": "ready",
+            "priorityBand": "normal",
+            "updatedAt": "2026-12-10T10:02:00.000Z"
+          }
+        ],
+        "total": 4,
+        "truncated": false
+      },
+      "asOf": "2026-12-10T14:02:00.000Z",
+      "refreshOn": ["plan.changed"]
+    },
+    "deps": {
+      "state": "ok",
+      "rows": {
+        "fields": {
+          "from": {
+            "type": "id",
+            "idKind": "workItem"
+          },
+          "to": {
+            "type": "id",
+            "idKind": "workItem"
+          },
+          "targetKind": {
+            "type": "machine"
+          },
+          "type": {
+            "type": "machine"
+          },
+          "requiredBy": {
+            "type": "machine"
+          },
+          "status": {
+            "type": "machine"
+          },
+          "state": {
+            "type": "machine"
+          },
+          "updatedAt": {
+            "type": "time"
+          }
+        },
+        "items": [
+          {
+            "from": {
+              "id": "wi_01JF2Q8ZK4M7N9P3R5T7V9X202",
+              "name": "auth-ui"
+            },
+            "to": {
+              "id": "wi_01JF2Q8ZK4M7N9P3R5T7V9X201",
+              "name": "auth-api"
+            },
+            "targetKind": "work-item",
+            "type": "blocks",
+            "requiredBy": "start",
+            "status": "open",
+            "state": "waiting",
+            "updatedAt": "2026-12-10T13:02:00.000Z"
+          },
+          {
+            "from": {
+              "id": "wi_01JF2Q8ZK4M7N9P3R5T7V9X203",
+              "name": "auth-store"
+            },
+            "targetKind": "decision",
+            "type": "blocks",
+            "requiredBy": "start",
+            "status": "open",
+            "state": "waiting",
+            "updatedAt": "2026-12-10T12:02:00.000Z"
+          },
+          {
+            "from": {
+              "id": "wi_01JF2Q8ZK4M7N9P3R5T7V9X204",
+              "name": "auth-docs"
+            },
+            "to": {
+              "id": "wi_01JF2Q8ZK4M7N9P3R5T7V9X202",
+              "name": "auth-ui"
+            },
+            "targetKind": "work-item",
+            "type": "blocks",
+            "requiredBy": "start",
+            "status": "open",
+            "state": "waiting",
+            "updatedAt": "2026-12-10T11:02:00.000Z"
+          },
+          {
+            "from": {
+              "id": "wi_01JF2Q8ZK4M7N9P3R5T7V9X204",
+              "name": "auth-docs"
+            },
+            "to": {
+              "id": "wi_01JF2Q8ZK4M7N9P3R5T7V9X203",
+              "name": "auth-store"
+            },
+            "targetKind": "work-item",
+            "type": "blocks",
+            "requiredBy": "start",
+            "status": "failed",
+            "state": "failed",
+            "updatedAt": "2026-12-10T10:02:00.000Z"
+          }
+        ],
+        "total": 4,
+        "truncated": false
+      },
+      "asOf": "2026-12-10T14:02:00.000Z",
+      "refreshOn": ["plan.changed"]
+    }
+  },
+  "asOf": "2026-12-10T14:02:00.000Z"
+}

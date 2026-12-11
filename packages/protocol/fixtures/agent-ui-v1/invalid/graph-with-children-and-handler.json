@@ -1,0 +1,37 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 1
+  },
+  "title": "Release train",
+  "summary": "Runs over the last week, the release workflow and the plan's dependencies.",
+  "data": {
+    "items": {
+      "source": "plan.items",
+      "params": {
+        "planId": "sso"
+      }
+    },
+    "deps": {
+      "source": "plan.dependencies",
+      "params": {
+        "planId": "sso"
+      }
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": "dependency-graph",
+    "items": "items",
+    "edges": "deps",
+    "children": [
+      {
+        "id": "n",
+        "kind": "note",
+        "text": "Inside a graph."
+      }
+    ],
+    "href": "https://example.com",
+    "onNodeClick": "open"
+  }
+}

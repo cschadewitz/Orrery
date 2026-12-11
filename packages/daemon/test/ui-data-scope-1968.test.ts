@@ -4,6 +4,9 @@
  * direct call to the source's method, through the same guard: never a row or a count the direct
  * call would not give. A source whose method the caller may not call is `forbidden` for that
  * binding only, and an object outside the caller's scope is `not-found`, exactly as a missing one.
+ *
+ * The matrix covers the sources of spec 1.1 too (#1976): the count over time, a plan's
+ * dependencies and a workflow's nodes and edges.
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { isOrreryError } from "@orrery/core";
@@ -208,6 +211,84 @@ const CASES: Case[] = [
     binding: () => ({}),
     direct: () => ({ method: "workflows.list" }),
     same: rows("workflows", "workflow", "id"),
+  },
+  // ---- spec 1.1 (#1976)
+  {
+    source: "runs.countByTime",
+    binding: () => ({ params: { window: "P1D" } }),
+    // A day by the hour, ending at the end of the clock hour the fixture's clock stands in.
+    direct: (f) => ({
+      method: "runs.list",
+      params: {
+        createdFrom: new Date((Math.floor(f.clock.now() / 3_600_000) + 1) * 3_600_000 - 86_400_000).toISOString(),
+        limit: 500,
+      },
+    }),
+    same: (answer, direct) => {
+      const runs = list(direct, "runs");
+      const buckets = answer.rows!.items;
+      expect(buckets).toHaveLength(24);
+      expect(answer.rows!.truncated).toBe(false);
+      // Every bucket is the caller's own rows in that hour, in total and status by status.
+      for (const bucket of buckets) {
+        const [start, end] = [bucket["start"] as string, bucket["end"] as string];
+        const inside = runs.filter(
+          (run) => (run["createdAt"] as string) >= start && (run["createdAt"] as string) < end,
+        );
+        expect(bucket["total"]).toBe(inside.length);
+        for (const status of DISPLAY_STATUSES)
+          expect(bucket[status], status).toBe(inside.filter((run) => run["status"] === status).length);
+      }
+      expect(buckets.reduce((sum, bucket) => sum + (bucket["total"] as number), 0)).toBe(at(direct, "total"));
+    },
+  },
+  {
+    source: "runs.countByTime",
+    binding: () => ({ params: { window: "P7D", by: "finished", workflowId: "other" } }),
+    direct: () => ({ method: "runs.list", params: { workflowId: "other", limit: 500 } }),
+    same: (answer, direct) => {
+      const finished = list(direct, "runs").filter((run) => run["finishedAt"] !== undefined);
+      expect(answer.rows!.items).toHaveLength(7);
+      expect(answer.rows!.items.reduce((sum, bucket) => sum + (bucket["total"] as number), 0)).toBe(finished.length);
+      expect(answer.rows!.items.at(-1)!["succeeded"]).toBe(finished.filter((r) => r["status"] === "succeeded").length);
+    },
+  },
+  {
+    source: "plan.dependencies",
+    binding: (f) => ({ params: { planId: f.plans.sso } }),
+    direct: (f) => ({ method: "dependencies.list", params: { planId: f.plans.sso } }),
+    same: (answer, direct) => {
+      rows("dependencies", "from", "from")(answer, direct, undefined as never);
+      const models = list(direct, "dependencies");
+      expect(answer.rows!.items.map((row) => idOf(row, "to"))).toEqual(models.map((m) => at(m, "target.workItemId")));
+      expect(answer.rows!.items.map((row) => row["state"])).toEqual(models.map((m) => at(m, "evaluation.state")));
+    },
+  },
+  {
+    source: "plan.dependencies",
+    binding: () => ({ params: { planId: "billing", status: ["open"] } }),
+    direct: () => ({ method: "dependencies.list", params: { planId: "billing", status: ["open"] } }),
+    same: rows("dependencies", "from", "from"),
+  },
+  {
+    source: "workflow.nodes",
+    binding: () => ({ params: { workflowId: "gated" } }),
+    direct: () => ({ method: "workflows.get", params: { id: "gated" } }),
+    same: (answer, direct) => {
+      const nodes = list(direct, "workflow.nodes");
+      expect(answer.rows!.items.map((row) => row["node"])).toEqual(nodes.map((node) => node["id"]));
+      expect(answer.rows!.items.map((row) => row["type"])).toEqual(nodes.map((node) => node["type"]));
+      expect(answer.rows!.total).toBe(nodes.length);
+    },
+  },
+  {
+    source: "workflow.edges",
+    binding: () => ({ params: { workflowId: "other" } }),
+    direct: () => ({ method: "workflows.get", params: { id: "other" } }),
+    same: (answer, direct) =>
+      expect(answer.rows!.items).toEqual(
+        list(direct, "workflow.edges").map((edge) => ({ from: edge["from"], to: edge["to"] })),
+      ),
   },
 ];
 

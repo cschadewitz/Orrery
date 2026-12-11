@@ -34,6 +34,12 @@ const everySource = (f: UiDataFixture): Record<string, UiBinding> => ({
   items: { source: "plan.items", params: { planId: f.plans.sso } },
   schedule: { source: "plan.schedule", params: { planId: f.plans.sso } },
   workflows: { source: "workflows.list" },
+  // Spec 1.1 (#1976).
+  perHour: { source: "runs.countByTime", params: { window: "P1D" } },
+  finishedPerDay: { source: "runs.countByTime", params: { window: "P30D", by: "finished" } },
+  dependencies: { source: "plan.dependencies", params: { planId: f.plans.sso } },
+  nodes: { source: "workflow.nodes", params: { workflowId: "gated" } },
+  edges: { source: "workflow.edges", params: { workflowId: "gated" } },
 });
 
 describe("nothing a source does not declare leaves the daemon through a view (#1968)", () => {
@@ -102,6 +108,8 @@ describe("nothing a source does not declare leaves the daemon through a view (#1
       f.call(f.principals.owner, "artifacts.get", { artifactId: "art-canary" }),
       f.call(f.principals.owner, "risks.list", { planId: f.plans.sso }),
       f.call(f.principals.owner, "decisions.list", { planId: f.plans.sso }),
+      f.call(f.principals.owner, "workflows.get", { id: "gated" }),
+      f.call(f.principals.owner, "dependencies.list", { planId: f.plans.sso }),
     ]);
     directText = JSON.stringify(direct);
   });
@@ -115,6 +123,10 @@ describe("nothing a source does not declare leaves the daemon through a view (#1
       "waitingDetail",
       "decisionQuestion",
       "riskMitigation",
+      "nodeDescription",
+      "edgeLabel",
+      "workflowVar",
+      "dependencyRationale",
     ] as const)
       expect(directText, name).toContain(CANARIES[name]);
   });

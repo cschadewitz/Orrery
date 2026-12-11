@@ -11,10 +11,16 @@
  * - An aggregate counts what the viewer's own calls answer: the `total` of the viewer's
  *   `runs.list`, or the viewer's own rows. Never a store-wide number.
  * - A count is whole or says so: a group count that stopped at the scan bound is `truncated`.
+ *
+ * Spec 1.1 (#1976) added four: `runs.countByTime`, `plan.dependencies`, `workflow.nodes` and
+ * `workflow.edges`. They hold the same rules. A count over time answers only buckets it counted
+ * in full: where the scan bound stopped it, the buckets it could not finish are left out and the
+ * answer says `truncated`.
  */
 import {
   AGENTS_LIST_METHOD,
   CLAIMS_LIST_METHOD,
+  DEPENDENCIES_LIST_METHOD,
   DISPLAY_STATUSES,
   INPUTS_LIST_METHOD,
   ITEMS_LIST_METHOD,
@@ -23,8 +29,13 @@ import {
   RUNS_LIST_METHOD,
   SCHEDULE_GET_METHOD,
   UI_DATA_SOURCES,
+  UI_TIME_BUCKETS,
   UI_WINDOW_MS,
+  WORKFLOWS_GET_METHOD,
   WORKFLOWS_LIST_METHOD,
+  type DisplayStatus,
+  type UiTimeBucket,
+  type UiTimeWindow,
   type UiDataSourceId,
   type UiGroupsData,
   type UiRow,
@@ -229,6 +240,88 @@ const planSchedule: UiDataResolver = {
   },
 };
 
+const HOUR_MS = 3_600_000;
+/** The run filters a count over time passes on: `runs.list`'s own, without a status or a window. */
+const TIME_FILTER_KEYS = RUN_FILTER_KEYS.filter((key) => key !== "status");
+
+/** An instant a run summary carries, in milliseconds; `undefined` when it has none that parses. */
+const instantAt = (run: unknown, key: string): number | undefined => {
+  const value = valueAt(run, key);
+  if (typeof value !== "string" || value.length > 64) return undefined;
+  const at = Date.parse(value);
+  return Number.isNaN(at) ? undefined : at;
+};
+
+/**
+ * `runs.countByTime` (spec 1.1): the viewer's runs per bucket of a fixed window, by the status
+ * each has now.
+ *
+ * The window ends at the end of the daemon's current clock hour and is cut into the buckets
+ * `UI_TIME_BUCKETS` fixes for it, so the buckets stand still between two refreshes in one hour;
+ * the last one is in progress (its `end` is later than `asOf`). Buckets are oldest first.
+ *
+ * Every count is of rows the viewer's own `runs.list` answered. The scan reads newest first and
+ * stops at the scan bound; what it could not finish is not answered:
+ * - by creation, the rows are in the order the buckets are, so every bucket newer than the one
+ *   the scan stopped in is whole and is answered, and the rest are left out;
+ * - by finish, a run of any age may have finished in any bucket, so a scan that stopped early
+ *   answers no bucket at all.
+ * Either way the answer says `truncated`, and a bucket that is answered is never a partial count.
+ */
+const runsCountByTime: UiDataResolver = {
+  methods: [RUNS_LIST_METHOD],
+  async resolve({ params, limit }, env): Promise<UiDataAnswer> {
+    const window = params["window"] as UiTimeWindow;
+    if (!Object.hasOwn(UI_TIME_BUCKETS, window))
+      throw new Error("runs.countByTime: a window the catalog does not have");
+    const { bucketMs, buckets } = UI_TIME_BUCKETS[window];
+    const byFinish = params["by"] === "finished";
+    const end = (Math.floor(env.now().getTime() / HOUR_MS) + 1) * HOUR_MS;
+    const start = end - buckets * bucketMs;
+    const filters = pick(params, TIME_FILTER_KEYS);
+    // A run created before the window may have finished inside it, so only a count by creation
+    // may narrow the read to the window.
+    if (!byFinish) filters["createdFrom"] = new Date(start).toISOString();
+    const { first, runs, whole } = await scanRuns(filters, env);
+
+    const counted: UiTimeBucket[] = Array.from({ length: buckets }, (_, index) => ({
+      start: new Date(start + index * bucketMs).toISOString(),
+      end: new Date(start + (index + 1) * bucketMs).toISOString(),
+      total: 0,
+      ...(Object.fromEntries(DISPLAY_STATUSES.map((status) => [status, 0])) as Record<DisplayStatus, number>),
+    }));
+    const indexOf = (at: number): number => Math.floor((at - start) / bucketMs);
+    let oldestRead = buckets;
+    for (const run of runs) {
+      const created = instantAt(run, "createdAt");
+      if (created !== undefined) oldestRead = Math.min(oldestRead, indexOf(created));
+      const at = byFinish ? instantAt(run, "finishedAt") : created;
+      if (at === undefined) continue;
+      const bucket = counted[indexOf(at)];
+      if (!bucket) continue;
+      bucket.total += 1;
+      const status = valueAt(run, "status");
+      if (typeof status === "string" && (DISPLAY_STATUSES as readonly string[]).includes(status))
+        bucket[status as DisplayStatus] += 1;
+    }
+    // Which buckets were counted in full: all of them, or see the comment above.
+    const from = whole ? 0 : byFinish ? buckets : Math.min(buckets, Math.max(0, oldestRead + 1));
+    const answered = counted.slice(from);
+    const shape = shapeOf("runs.countByTime", "rows");
+    // A smaller `limit` keeps the newest buckets: the end of the window, still oldest first.
+    const items = answered.slice(Math.max(0, answered.length - limit)).map((bucket) => projectRow(shape, bucket));
+    return {
+      rows: {
+        fields: resultFields(shape),
+        items,
+        total: answered.length,
+        truncated: !whole || items.length < answered.length,
+      },
+      asOf: asOfOf(first, env),
+    };
+  },
+};
+
 /**
  * The registry: exactly one resolver for each catalog source. The type holds the key sets equal
  * at build time, and `ui-data-registry` tests hold each resolver's methods to `OPERATIONS`.
@@ -265,6 +358,22 @@ export const UI_DATA_RESOLVERS: Readonly<Record<UiDataSourceId, UiDataResolver>>
   "workflows.list": listResolver("workflows.list", WORKFLOWS_LIST_METHOD, {
     params: () => ({}),
     rows: "workflows",
+  }),
+  // ---- spec 1.1 (#1976)
+  "runs.countByTime": runsCountByTime,
+  "plan.dependencies": listResolver("plan.dependencies", DEPENDENCIES_LIST_METHOD, {
+    params: (params) => pick(params, ["planId", "status"]),
+    rows: "dependencies",
+  }),
+  // Two bindings over one workflow share one `workflows.get` within a query. Only the top-level
+  // graph is read: a node's `fields` and nested graphs never pass the allowlist.
+  "workflow.nodes": listResolver("workflow.nodes", WORKFLOWS_GET_METHOD, {
+    params: (params) => ({ id: params["workflowId"] }),
+    rows: "workflow.nodes",
+  }),
+  "workflow.edges": listResolver("workflow.edges", WORKFLOWS_GET_METHOD, {
+    params: (params) => ({ id: params["workflowId"] }),
+    rows: "workflow.edges",
   }),
 });
 

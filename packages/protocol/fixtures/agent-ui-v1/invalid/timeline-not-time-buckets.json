@@ -1,0 +1,18 @@
+{
+  "spec": {
+    "major": 1,
+    "minor": 1
+  },
+  "title": "Release train",
+  "summary": "Runs over the last week, the release workflow and the plan's dependencies.",
+  "data": {
+    "runs": {
+      "source": "runs.list"
+    }
+  },
+  "root": {
+    "id": "root",
+    "kind": "timeline",
+    "data": "runs"
+  }
+}
