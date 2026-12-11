@@ -156,6 +156,9 @@ entries naming the catalog MCP servers and skills its principal's runs may be gi
 | `secrets.read`       | Secret reference metadata (`secrets.list`, `secrets.check`), never a value. Workspace-wide. |
 | `memory.read`        | Project memory reads: `memory.list`, `memory.get`, `memory.digest`, `memory.changed` (#1395, #1397, #1403; incubating flag `project-memory`). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
 | `memory.write`       | Project memory writes: `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` (#1395, #1397, #1403, #1404; incubating). Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `memoryPermissions` so a release from before it reads the file and grants no memory access. |
+| `coordinator.use`    | The coordinator: `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.list`, `coordinator.tools.call`, `coordinator.changed`, `coordinator.update` (#1880; incubating flag `coordinator`). Only the caller's own threads, sessions, turns and mandates. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `coordinatorPermissions` so a release from before it reads the file and grants no coordinator access. |
+| `triggers.read`      | Feedback trigger reads: `triggers.list`, `triggers.get`, `triggers.changed`, and the intake journal's `intake.list` and `intake.get` (#1852; incubating flag `feedback-triggers`). Ids, logins for display, object ids, digests, counts and reason codes; never reviewer text (except `intake.get` with `payload`, which also needs `artifacts.read`), a token, a secret id or a command line. Workspace-wide; given with the owner preset only while the flag is on, and stored in the record's separate `triggerPermissions` so a release from before it reads the file and grants no trigger access. |
+| `triggers.manage`    | Feedback trigger mutations: `triggers.setEnabled` (#1852; incubating). Stored like `triggers.read`. |
 
 `config.read` authorizes legacy unredacted editor bytes. Every `config.set` form,
 including empty patch/structured edits and `validateOnly`, returns those bytes and
@@ -365,6 +368,20 @@ that the two match. A method that is missing from the table is refused with
 | `memory.reject` | `memory.write` | as `memory.accept`, over a proposal; forgotten and purged as `memory.forget` (#1403) | mutation |
 | `memory.undo` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over their own note the admission policy made active and nobody has changed since; forgotten and purged as `memory.forget` (#1403) | mutation |
 | `memory.declinePin` | `memory.write` | flag on; absent on `--read-only`; the daemon owner only, over an active unpinned note that is theirs or shared; kept beside the journal with the read counters, so no entry changes; the policy neither suggests nor pins the note again until later work confirms it (#1404) | mutation |
+| `coordinator.threads.list` | `coordinator.use` | workspace-wide; only with the `coordinator` flag on; the caller's own threads only, decided from the principal of the exact credential (#1880) | — |
+| `coordinator.threads.get` | `coordinator.use` | as `coordinator.threads.list`; another principal's thread answers as one that does not exist (#1880) | — |
+| `coordinator.threads.open` | `coordinator.use` | flag on; absent on `--read-only`; the thread's owner is the caller's principal, never a param; starts no process (#1880) | mutation |
+| `coordinator.threads.close` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread; idempotent (#1880) | mutation |
+| `coordinator.send` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own open thread; the message is journaled as the person's (#1880) | mutation |
+| `coordinator.cancelTurn` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread (#1880) | mutation |
+| `coordinator.stop` | `coordinator.use` | flag on; absent on `--read-only`; stops only the caller's own work: closes the live sessions of the caller's threads and cancels their running turns, and will end the mandates the caller granted (mandates arrive with #1894); another principal's are untouched and uncounted; threads stay readable (#1880, #1881) | mutation |
+| `coordinator.tools.list` | `coordinator.use` | flag on; the caller's own thread; the tools the gateway offers that thread (#1880) | — |
+| `coordinator.tools.call` | `coordinator.use` | flag on; absent on `--read-only`; the caller's own thread. Answered only for a coordinator session's own tool credential, never a person's: refused to every credential (`NOT_SUPPORTED`, `details.reason: "session-credential-required"`) until the stdio tool host's per-session token exists (#1855); the host session reaches the gateway in process (#1881). Writes wait on the action gate (#1885) | mutation |
+| `triggers.list` | `triggers.read` | workspace-wide; only with the `feedback-triggers` flag on and a triggers source; a page of bindings with their state, source health, intake counts and lane counts; at most 256 KiB an answer; read from the stores alone, never writes (#1852) | — |
+| `triggers.get` | `triggers.read` | as `triggers.list`; one binding with a page of its lanes, recent batches, dispatch receipts and effects, every list capped and its omissions counted; never reviewer text, secret ids or command lines (#1852) | — |
+| `intake.list` | `triggers.read` | workspace-wide; only with the `feedback-triggers` flag on and an intake source; one binding's observations in journal order, paged by `observationSeq`; envelopes only, never the text or where it is kept; moves no consumer cursor (#1852) | — |
+| `intake.get` | `triggers.read` | as `intake.list`, one observation; with `payload: true` also needs `artifacts.read` on the caller's current credential, checked before any text is read and again after it is read, just before it is answered, else refused; the text goes only with the requested observation of the requested binding, verified against its content digest, and only if one snapshot of both, read after the text and as the last await, shows the binding at the same generation and the observation unchanged; the text is untrusted data (#1852) | — |
+| `triggers.setEnabled` | `triggers.manage` | workspace-wide; only with the `feedback-triggers` flag on and a triggers control source; absent on `--read-only`; pauses or resumes a binding by compare-and-swap at the revision the caller read (else `REVISION_STALE`, nothing written or cancelled), on the binding store's rules (an enrolling binding, or any suspended one, is refused, so a suspension is never replaced by a pause); `cancel` (pause only) is refused before any write unless the daemon can list and cancel the binding's runs as its trigger principal; after the pause is durable it cancels exactly the runs the lanes held, of batches sealed at or before that revision, and only if the binding is still paused at the pause's revision; the audit target is the `bindingId` (#1852) | mutation |
 | `subscribe` | any authenticated principal | a run-scoped stream needs `runs.read` and the run; each notification is checked separately | — |
 | `unsubscribe` | any authenticated principal | only the caller's own connection's subscriptions | — |
 | `maintenance` | `daemon.maintenance` | workspace-wide | mutation |
@@ -413,6 +430,8 @@ that moment, before it is written to the socket:
 | `plan.changed`                                                                                 | `plan.read`, and the plan in the plan scope            |
 | `workflows.changed`                                                                            | `workflows.read`, and the workflow in scope            |
 | `memory.changed`                                                                               | `memory.read`, and the change touched a shared entry or the caller's own (only with the `project-memory` flag on) |
+| `coordinator.changed`, `coordinator.update`                                                    | `coordinator.use`, and the thread is the caller's own (only with the `coordinator` flag on) |
+| `triggers.changed`                                                                             | `triggers.read` (only with the `feedback-triggers` flag on) |
 | anything else                                                                                  | withheld                                               |
 
 ## Resource isolation
@@ -511,6 +530,27 @@ nothing on any other connection: `unsubscribe` reports `stopped: false` there. R
 requires authenticating from scratch, and a resumed subscription (`since`) is authorized
 against the principal's grants at the time of reconnection. Holding an old connection, a
 subscription id or a run id grants nothing.
+
+### The coordinator's gateway
+
+The coordinator's host session (#1881, incubating flag `coordinator`) calls no transport. Its
+tool calls reach the gateway through a binding to its own thread and session, which can list and
+call the gateway's tools and nothing else, carries no credential, and is refused once the session
+ends. The gateway calls the guarded method table itself, as the thread's owner: under that
+person's current credential, checked again on every call, with its permissions intersected with
+the coordinator's reads (`runs.read`, `artifacts.read`, `workflows.read`, `plan.read`,
+`agents.read`). It offers only `read` tools of the operator registry whose method and collection
+need nothing outside that set; a tool that changes anything waits on the action gate (#1885) and
+is not offered yet. Each such call is checked and audited like any other, with `transport:
+"coordinator"`.
+
+A read is checked again when it completes, before its result is used. If the person's credential
+was revoked, rotated or expired meanwhile, or no longer allows the method, the result is withheld
+and the call answers `denied` (`AUTH_INVALID`). If the turn the call was made in has ended
+(cancelled, stopped, closed) or the session it came through was closed, the result is withheld too:
+the agent is answered `RUN_STATE`, and the journal records the call as an error (`turn-ended` or
+`session-ended`) with no result digest or refs. A turn that ends with calls outstanding records
+them that way before `turn.finished`, and their late answers are dropped.
 
 ## Deployment
 
@@ -633,6 +673,9 @@ line has this shape:
 | `authz.denied`      | An operation or resource refusal, with an internal `reason`.              |
 | `authn.denied`      | A transport refusal: missing, malformed, unknown, mismatch, expired, revoked, origin, host, proxy. |
 | `connection.closed` | A socket closed because its credential lapsed.                            |
+
+`transport` is `http` or `socket` for a call, `engine` for a decision the daemon makes for a run,
+and `coordinator` for a read the coordinator's gateway made on behalf of a thread's owner (#1881).
 
 Targets are identifiers only: run, workflow, request, work item, artifact, plan, document,
 subscription, and which `always` decision was chosen. The `origin` a `runs.admit` states

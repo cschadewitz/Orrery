@@ -246,6 +246,25 @@ describe("routeFeedbackEvent", () => {
     expect(route({ event: { ...review, nativeId: 555 }, ownEffects }).decision).toBe("accept");
   });
 
+  it("checks own-effect ids against conversation comments only: an inline comment with the same id routes", () => {
+    // The provider numbers conversation comments and inline review comments separately, so one
+    // numeric id can name an Orrery comment and, independently, a reviewer's inline comment.
+    const ownEffects = { commentIds: new Set([inline.nativeId]) };
+    const conversation = FeedbackEventSchema.parse({
+      ...inline,
+      eventId: "fev_3",
+      kind: "issue_comment",
+      reviewId: undefined,
+    });
+    expect(route({ event: conversation, ownEffects })).toMatchObject({ decision: "suppress", reason: "own-effect" });
+    expect(route({ event: inline, parentReview, ownEffects })).toEqual({
+      decision: "accept",
+      ruleVersion: FEEDBACK_ROUTER_RULE_VERSION,
+    });
+    // And the same id on a review.
+    expect(route({ event: { ...review, nativeId: inline.nativeId }, ownEffects }).decision).toBe("accept");
+  });
+
   it("is pure: frozen inputs, the same answer every time", () => {
     const frozen = Object.freeze({ ...base, event: Object.freeze(review), binding: Object.freeze(binding) });
     expect(routeFeedbackEvent(frozen)).toEqual(routeFeedbackEvent(frozen));
