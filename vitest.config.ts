@@ -26,6 +26,7 @@ export default defineConfig({
       "@orrery/testing/two-machines": src("testing", "two-machines"),
       "@orrery/testing": pkg("testing"),
       "@orrery/integrations/mcp": src("integrations", "mcp/index"),
+      "@orrery/integrations/github": src("integrations", "github/index"),
       "@orrery/integrations": pkg("integrations"),
       "@orrery/protocol/update-window": src("protocol", "update-window"),
       "@orrery/protocol/first-run-fence": src("protocol", "first-run-fence"),
