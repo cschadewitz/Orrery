@@ -107,6 +107,12 @@ export const OPERATOR_TOOLS: readonly ToolEntry[] = [
     description: `Only apply the user's explicit answer to this exact pending input. Durable answers record with resume:false. Live answers require every owner/session/turn/invocation field. An agent's question (an input with a form) is answered live with optionId set to the JSON {"action":"accept","content":{...}} fitting its form, or {"action":"decline"}; never invent its content. A question whose row is omitted as ${OPERATOR_QUESTION_IN_APP}, or an answer over ${OPERATOR_ANSWER_CHARS} characters, is answered in the Orrery app instead. No standing grants. Notes are rationale, not workflow revisions.`,
   },
   {
+    name: "get_command_status",
+    operation: "commandStatus",
+    description:
+      "Look up a keyed answer or cancel by the retry key it was sent with, after its reply was lost. Reads only: never applies, retries or reconciles the command.",
+  },
+  {
     name: "continue_run",
     operation: "continueRun",
     description:

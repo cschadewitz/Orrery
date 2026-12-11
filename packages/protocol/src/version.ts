@@ -533,7 +533,21 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * calls `mobile.watch` is sent no notification; it can now be answered `MOBILE_RATE_LIMITED`,
  * which its contract reads as a retryable failure only once it knows the code.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 122 };
+/**
+ * 2.125 (#474, from the 2.120-2.129 block) hardens the shared answer and cancel commands. It is
+ * not mobile-specific: the desktop and any coordinator use it. `operator.answer` and
+ * `operator.cancel` take an optional `retry` (the admission retry key): a resubmit with the same
+ * key and body answers the original receipt, a different body under it is `RETRY_CONFLICT`, and
+ * the receipt gains optional `operationId`, `replayed`, `outcome` and `status`. A durable decision
+ * may carry `presentationRevision`, which `inputs.list` (`OpenInputView`) and `operator.page`
+ * input rows now send, and is refused with the new control code `INPUT_STALE` when the request
+ * changed. `operator.commandStatus` (a read) looks a keyed command up by its key without
+ * claiming or recovering it. Additions only: a client that sends no key is answered exactly as
+ * before, an older client strips the new fields, and a 2.77 daemon refuses the unknown `retry`
+ * and `presentationRevision` (strict params), so a client offers them only to a daemon that
+ * lists `operator.commandStatus`.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 125 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

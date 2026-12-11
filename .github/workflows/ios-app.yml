@@ -1,0 +1,147 @@
+# Builds the iPhone app (#473) from apps/ios/project.yml and runs its tests on a simulator: the
+# app's unit tests, then XCUITest opening every screen with the shared fixtures at the default
+# and the largest accessibility text size, with Xcode's accessibility audit on each. Every
+# screenshot is kept as an XCTest attachment.
+#
+# Every run checks the result bundle with scripts/xcresult-evidence.py (both text sizes and every
+# audit ran) and uploads that evidence. Run it by hand with `record` to export the screenshots as
+# the reference set and upload them as an artifact. References are tied to the pinned Xcode and
+# simulator below; when the runner image moves, bump both here and record again.
+#
+# No secrets and no signing: the simulator needs none. The Linux half (OrreryKit's swift test)
+# is ios-kit.yml.
+name: iOS app
+
+on:
+  pull_request:
+    # claude/mobile-** lets stacked mobile PRs (each based on the previous claude/mobile-*
+    # branch) run before their base reaches feature/**.
+    branches: [main, "feature/**", "claude/mobile-**"]
+    paths:
+      - apps/ios/**
+      - packages/design/**
+      - packages/protocol/fixtures/mobile-v1/**
+      - .github/workflows/ios-app.yml
+  push:
+    branches: [main, "feature/**"]
+    paths:
+      - apps/ios/**
+      - packages/design/**
+      - packages/protocol/fixtures/mobile-v1/**
+      - .github/workflows/ios-app.yml
+  workflow_dispatch:
+    inputs:
+      record:
+        description: "Export every screen's screenshot as the reference set and upload it as an artifact"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-app-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pinned toolchain. Snapshot references depend on both; change them together.
+  XCODE_VERSION: "16.4"
+  SIMULATOR_NAME: iPhone 16
+  SIMULATOR_OS: "18.5"
+  # XcodeGen release, pinned by version and by the digest of its zip.
+  XCODEGEN_VERSION: "2.44.1"
+  XCODEGEN_SHA256: a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73
+
+jobs:
+  simulator-test:
+    name: App tests and accessibility audit (iOS simulator)
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/ios
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+          xcrun simctl list runtimes
+
+      - name: Install XcodeGen
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Generate the Xcode project
+        run: |
+          xcodegen --version
+          xcodegen generate
+
+      - name: Build and test on the simulator
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project OrreryCompanion.xcodeproj \
+            -scheme "Orrery Companion" \
+            -destination "platform=iOS Simulator,name=${SIMULATOR_NAME},OS=${SIMULATOR_OS}" \
+            -resultBundlePath "$RUNNER_TEMP/OrreryCompanion.xcresult" \
+            CODE_SIGNING_ALLOWED=NO
+
+      # Proof of what ran, from the result bundle: every test case with its result and counts,
+      # each screen at both text sizes, and each screen's accessibility audit (the `audit-*`
+      # screenshot is kept only after the audit passed; the issues of one that failed are listed). Written to the job summary and
+      # uploaded as ios-app-evidence. Fails if any expected test or audit is missing.
+      - name: Export screenshots
+        if: ${{ always() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/snapshots"
+          xcrun xcresulttool export attachments \
+            --path "$RUNNER_TEMP/OrreryCompanion.xcresult" \
+            --output-path "$RUNNER_TEMP/snapshots"
+          ls -la "$RUNNER_TEMP/snapshots"
+
+      - name: Check test and accessibility audit evidence
+        if: ${{ always() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          xcrun xcresulttool get test-results summary \
+            --path "$RUNNER_TEMP/OrreryCompanion.xcresult" > "$RUNNER_TEMP/evidence/summary.json"
+          xcrun xcresulttool get test-results tests \
+            --path "$RUNNER_TEMP/OrreryCompanion.xcresult" > "$RUNNER_TEMP/evidence/tests.json"
+          cp "$RUNNER_TEMP/snapshots/manifest.json" "$RUNNER_TEMP/evidence/attachments-manifest.json"
+          python3 scripts/xcresult-evidence.py \
+            "$RUNNER_TEMP/evidence/tests.json" "$RUNNER_TEMP/snapshots" "$RUNNER_TEMP/evidence"
+
+      - name: Upload test evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-app-evidence
+          path: |
+            ${{ runner.temp }}/evidence
+            ${{ runner.temp }}/snapshots
+          if-no-files-found: error
+
+      - name: Upload snapshot references
+        if: ${{ always() && inputs.record }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-snapshots-xcode${{ env.XCODE_VERSION }}-ios${{ env.SIMULATOR_OS }}
+          path: ${{ runner.temp }}/snapshots
+          if-no-files-found: error
+
+      - name: Upload the result bundle on failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-app-xcresult
+          path: ${{ runner.temp }}/OrreryCompanion.xcresult
+          if-no-files-found: ignore
