@@ -34,6 +34,7 @@ import re
 import secrets
 import shutil
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -112,6 +113,18 @@ def on_registry(url):
             and parts.username is None and parts.password is None and url.startswith(REGISTRY))
 
 
+def shown(url):
+    """URL as a diagnostic may print it: scheme, host and path only. Credentials, port, query and
+    fragment are left out, so a refusal never repeats a token that a lock or a redirect carried."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return "an unreadable URL"
+    if not parts.scheme or not parts.hostname:
+        return "a URL with no scheme or host"
+    return f"{parts.scheme}://{parts.hostname}{parts.path}"
+
+
 def locked_packages(host, agent):
     """The lock's packages for AGENT, with their registry URLs, from the lock beside HOST's program."""
     lock = json.loads((host.IMAGE_LIB / LOCK).read_text())
@@ -121,7 +134,8 @@ def locked_packages(host, agent):
     for package in entry["packages"]:
         url = package.get("tarball", "")
         if not on_registry(url):
-            raise Refused(f"The lock names a tarball outside the npm registry: {url}")
+            raise Refused(f"The lock names a tarball outside the npm registry for {package.get('path')} "
+                          f"{package.get('version')}: {shown(url)}")
     return entry["version"], entry["packages"]
 
 
@@ -131,7 +145,7 @@ class RegistryOnly(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, request, response, code, message, headers, new_url):
         if not on_registry(new_url):
-            raise Refused(f"A download from the npm registry was redirected elsewhere ({new_url}); "
+            raise Refused(f"A download from the npm registry was redirected elsewhere ({shown(new_url)}); "
                           "nothing was installed.")
         return super().redirect_request(request, response, code, message, headers, new_url)
 
@@ -140,14 +154,20 @@ def fetch(url, limit, handlers=()):
     """A GET on the npm registry only, every redirect included, bounded. HANDLERS: a test's own
     transport in place of the network."""
     if not on_registry(url):
-        raise Refused(f"{url} is not on the npm registry; nothing was downloaded.")
+        raise Refused(f"{shown(url)} is not on the npm registry; nothing was downloaded.")
     opener = urllib.request.build_opener(RegistryOnly(), *handlers)
-    with opener.open(urllib.request.Request(url, headers={"user-agent": "orrery-agents"}), timeout=120) as response:
-        if not on_registry(response.geturl()):
-            raise Refused(f"A download from the npm registry ended elsewhere ({response.geturl()}).")
-        data = response.read(limit + 1)
+    try:
+        with opener.open(urllib.request.Request(url, headers={"user-agent": "orrery-agents"}), timeout=120) as response:
+            if not on_registry(response.geturl()):
+                raise Refused(f"A download from the npm registry ended elsewhere ({shown(response.geturl())}).")
+            data = response.read(limit + 1)
+    except urllib.error.HTTPError as error:
+        raise Refused(f"Downloading {shown(url)} failed: HTTP {error.code}. Nothing was installed.") from None
+    except urllib.error.URLError:
+        raise Refused(f"Downloading {shown(url)} failed: the npm registry could not be reached. "
+                      "Nothing was installed.") from None
     if len(data) > limit:
-        raise Refused(f"{url} is larger than {limit} bytes.")
+        raise Refused(f"{shown(url)} is larger than {limit} bytes.")
     return data
 
 
