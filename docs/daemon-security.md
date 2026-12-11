@@ -569,8 +569,12 @@ so a revocation or expiry answers `AUTH_INVALID` on the next request and a narro
 applies at once.
 
 - `POST /dashboard/api/rpc` dispatches one request envelope through the same guarded table as
-  `/rpc`, but only for `dashboard.session` and `dashboard.overview` (#2004), as the session's
-  principal. That list is written out in `dashboard/methods.ts`, an explicit subset of the
+  `/rpc`, but only for the six dashboard reads `dashboard.session`, `dashboard.overview`
+  (#2004), `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`
+  (#2005, opened to a browser for the screens of #2009), as the session's principal, each under
+  its own grants (a list holds only the runs the principal can see; a section it lacks the
+  permission for reads `forbidden`) and the per-session read limit (`RATE_LIMITED`). They carry
+  status and structure; no read returns agent output, artifacts or a run's inputs. That list is written out in `dashboard/methods.ts`, an explicit subset of the
   protocol's `DASHBOARD_METHODS` checked by type and at load; a method added to the protocol does
   not reach a browser without its own reviewed change to that list. Every other
   operation is `AUTH_FORBIDDEN` before its params are read, whatever the credential holds. The
@@ -582,15 +586,15 @@ applies at once.
   `dashboard.invalidated` event per invalidation, with the params `dashboard.watch` sends a
   bearer connection and under the same checks, made for the session's principal before anything
   of a change is held for the stream and again before each event is written. A stream names only
-  the collections the session can reread through the allowlist above: `overview`
-  (`dashboard.overview`) and `session` (`dashboard.session`). The set is derived from that
-  allowlist in code and no option widens it. An invalidation is a disclosure of its own, even
-  when it holds only a name or an id, so `runs`, `attention` and `agents`, a run id and a run's
-  event position are never written to a stream until a separately reviewed change opens the read
-  that goes with them. Those collections are dropped for a stream before anything is held: a
-  change that names only them is not checked, held or counted, and a stream holds nothing by
-  run, so no number of changed runs sends it a frame or ends it with `overflow`. The `session`
-  events that end a stream (a changed grant, a reader that stopped reading) are kept. It names
+  the collections the session can reread through the allowlist above: `session`, `overview`,
+  `runs`, `attention` and `agents`, never `fleet`. The set is derived from that allowlist in code
+  and no option widens it. An invalidation is a disclosure of its own, even when it holds only a
+  name or an id, so a collection reaches a stream only through the reviewed change that opens
+  its read. A run id and a run's event position are written only for a run the session's
+  principal can see, under the same per-notification check as on a socket; a burst of more
+  changed runs than a watch holds ends the stream with `session`/`overflow`, and the page
+  reconnects and rereads. The `session` events that end a stream (a changed grant, a reader that
+  stopped reading, an overflow) are kept. It names
   what to reread and carries none of it; the page rereads through `POST /dashboard/api/rpc`. It
   is a route, not a method: it adds nothing to that allowlist, and `subscribe`, `unsubscribe`
   and `dashboard.watch` stay `AUTH_FORBIDDEN` for a session. It passes the same gate as every
@@ -739,8 +743,10 @@ and the daemon does not start, when:
   tailnet policy lets reach port 443 on this machine (and that carry the app capability, when the
   daemon was started with `--tailnet-app-capability`).
 
-That is the page's static files, sign-in and sign-out (`/dashboard/api/session`) and the two
-reads `dashboard.session` and `dashboard.overview` (`/dashboard/api/rpc`). Nothing in it writes.
+That is the page's static files, sign-in and sign-out (`/dashboard/api/session`), the event
+stream (`/dashboard/api/events`) and the six reads `dashboard.session`, `dashboard.overview`,
+`dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`
+(`/dashboard/api/rpc`). Nothing in it writes.
 `orrery serve` prints each address at start. Every rule in
 [the transport section](#dashboard-dashboard-incubating) applies; the expected origin on the
 ingress is `https://` and the first `CertDomains` name, which `X-Forwarded-Host` and `Origin` must
@@ -758,7 +764,8 @@ every workflow and run. The record names only permissions earlier releases know,
 
 **Cookie and token are not the same scope.** The session cookie a browser receives at sign-in is
 accepted only on the dashboard routes, and only for the dashboard allowlist (`dashboard.session`,
-`dashboard.overview`). The token typed in to get it is not narrowed by the dashboard: it is an
+`dashboard.overview`, `dashboard.runs`, `dashboard.run`, `dashboard.attention`,
+`dashboard.agents`). The token typed in to get it is not narrowed by the dashboard: it is an
 ordinary bearer credential, accepted on every daemon API with its full grants. A token from
 `--preset dashboard` reads every workflow and run plus host telemetry through any read method a
 client could call, not only through the page. Treat it as any other daemon credential: set

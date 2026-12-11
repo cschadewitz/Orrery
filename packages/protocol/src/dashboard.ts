@@ -924,7 +924,7 @@ export type DashboardWatchResult = z.infer<typeof DashboardWatchResultSchema>;
  *
  * and a line that starts with `:` is a comment (the heartbeat), which carries nothing. A daemon
  * sends a session only the collections it can reread through the methods a browser may call:
- * today `overview` and `session`, with no `runId` and no `seq`. The
+ * today `session`, `overview`, `runs`, `attention` and `agents` (never `fleet`). The
  * stream never replays: a page that connects or reconnects rereads what it shows. It ends when
  * the session or its credential does, and after a `session` invalidation. The request carries
  * the dashboard's own header (`X-Orrery-Dashboard: 1`), so a page reads it with `fetch`, not
