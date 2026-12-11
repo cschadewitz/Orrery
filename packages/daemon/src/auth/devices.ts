@@ -75,7 +75,8 @@ export const PairingRecordSchema = z.object({
   failedDeliveries: z.number().int().nonnegative(),
   /**
    * The delivery challenge that can be answered now, once the pairing is confirmed. One at a
-   * time, removed by the first proof that names it, whether or not that proof holds. A nonce is
+   * time, returned to every poll until it expires, and removed by the first proof that arrives,
+   * whether or not that proof holds. A nonce is
    * not a secret: only a signature by the claimed key over it earns the credential.
    */
   delivery: z.object({ nonce: z.string().min(1), expiresAt: z.string() }).optional(),

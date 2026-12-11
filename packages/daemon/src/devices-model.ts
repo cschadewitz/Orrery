@@ -21,7 +21,8 @@
  *
  * A device credential is delivered only against possession of the confirmed device key. A
  * confirmed pairing's status is a challenge: a nonce made here, stored with the pairing, good for
- * one answer and a minute. The credential is issued by the one call whose `proof` is that key's
+ * one answer and a minute. Polls made while it is live get the same one, so a second poll does
+ * not undo a proof the device is preparing. The credential is issued by the one call whose `proof` is that key's
  * signature over the nonce, the pairing, the enrollment and the workspace as this registry
  * records them. The pairing token and pairing id alone yield nothing.
  *
@@ -368,9 +369,12 @@ export class DevicesModel {
       }
       const at = this.now().getTime();
       if (params.proof === undefined) {
-        // A poll. The pairing token alone is never enough for the credential: the answer is a new
-        // challenge for the confirmed key, which replaces the one before it.
-        const challenge = {
+        // A poll. The pairing token alone is never enough for the credential: the answer is the
+        // challenge for the confirmed key. While one is live, every poll gets that same one, with
+        // its first expiry, so overlapping polls do not end a nonce the device is signing. A new
+        // one is made only when none is live: none yet, the last one expired, or a proof spent it.
+        const live = pairing.delivery && Date.parse(pairing.delivery.expiresAt) > at ? pairing.delivery : undefined;
+        const challenge = live ?? {
           nonce: randomBytes(32).toString("base64url"),
           expiresAt: new Date(
             Math.min(at + PAIRING_DELIVERY_NONCE_TTL_SECONDS * 1000, Date.parse(pairing.expiresAt)),
@@ -385,7 +389,8 @@ export class DevicesModel {
           expiresAt: pairing.expiresAt,
         };
       }
-      // A proof spends the challenge whether or not it holds: a nonce is answered once.
+      // A proof spends the challenge whether or not it holds: a nonce is answered once. So a
+      // failed proof rotates the nonce (the next poll makes a new one) and is still counted.
       const challenge = pairing.delivery;
       delete pairing.delivery;
       if (!challenge) return refuseProof("delivery-no-challenge");
