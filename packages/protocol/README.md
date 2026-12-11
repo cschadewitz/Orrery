@@ -41,9 +41,14 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.75 | the configuration branch's 2.30–2.41 block landing on main. No message changes |
 | 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
+| 2.78 | `runs.admit` `expectedGitRefObject`, listed in `hello.admitFields` (#1852); from the feedback-triggers block, landing after 2.83 |
+| 2.79–2.82 | reserved for the feedback-triggers workstream, which may land after 2.83 |
+| 2.83 | the coordinator, behind the `coordinator` flag: the `coordinator.threads.*`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.*` methods under `coordinator.use`, and the `coordinator.changed` and `coordinator.update` notifications (#1880) |
+| 2.84 | the coordinator's operator reads, behind the `coordinator` flag: a `status` filter on the `operator.page` runs collection, inputs across every visible run, the `agents`, `plans`, `planItems` and `schedule` collections with their `planId` and `itemId` filters and `OperatorRow` fields, and the `list_daemons`, `get_workflow_draft` and `get_dry_run_report` tools over existing methods (#1882) |
 | 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permission `ui.write` (2.141, #1967) |
 
-**A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
+**A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
+workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
 landing and has none of that block; a client that gates a block feature on the version asks
 for 2.75.
@@ -304,7 +309,7 @@ The conditions use these words:
   needs.
 - **operator**: token, identity and the operator projection sources, which `orrery serve`
   supplies.
-- **flag**: an incubating or experimental feature flag (`project-memory`, `tailnet-hosts`)
+- **flag**: an incubating or experimental feature flag (`project-memory`, `coordinator`, `tailnet-hosts`)
   is on. With it off the method is not installed.
 
 | Methods | Operation grant | Installed when |
@@ -349,6 +354,8 @@ The conditions use these words:
 | `remotes.enroll` | `config.write` and `config.read` | a remotes source, which `orrery serve` supplies only when writable |
 | `memory.list`, `memory.get`, `memory.digest` | `memory.read` | a memory source, which `orrery serve` builds only with flag `project-memory` |
 | `memory.add`, `memory.supersede`, `memory.pin`, `memory.unpin`, `memory.forget`, `memory.accept`, `memory.reject`, `memory.undo`, `memory.declinePin` | `memory.write` | writable, a memory source (flag `project-memory`) |
+| `coordinator.threads.list`, `coordinator.threads.get`, `coordinator.tools.list` | `coordinator.use` | a coordinator source, which `orrery serve` builds only with flag `coordinator` |
+| `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop`, `coordinator.tools.call` | `coordinator.use` | writable, a coordinator source (flag `coordinator`) |
 | `ui.catalog`, `ui.views.validate` | `ui.read` | store, flag `agent-ui` |
 | `ui.views.list`, `ui.views.get` | `ui.read` | store, token, flag `agent-ui` |
 | `ui.views.save`, `ui.views.activate`, `ui.views.pin`, `ui.views.unpin`, `ui.views.rename`, `ui.views.delete` | `ui.write` | writable, store, token, flag `agent-ui` |
@@ -929,7 +936,7 @@ result: { stopped }
 ```
 
 `runId` absent means every authorized run in the store. `methods` absent or empty
-means all thirteen notification methods, subject to current per-notification authority.
+means all fifteen notification methods, subject to current per-notification authority.
 `since` is a resume cursor and **requires `runId`** — see below. `stopped: false` means the
 id was not live; unsubscribing twice is not an error, and closing the socket ends every
 subscription on it.
@@ -938,20 +945,22 @@ Over `/rpc` these answer `NOT_SUPPORTED` — there is nowhere to push to. When t
 subscription source is installed, they join the method table; authenticated discovery
 and each call still apply current authority. The coarse capability is `runs.subscribe`.
 
-### The thirteen notifications
+### The fifteen notifications
 
 Six are derived from a run log. Each carries `subscriptionId` (one connection may hold several),
 `runId`, `seq` — the sequence number, within that run, of the event behind it, and therefore
 **the cursor** — and `at`, the event's own timestamp rather than the moment the frame was
 sent. The seventh run-scoped method, `input.invalidated`, is ephemeral: it carries
 `runId` but no `seq`, is never replayed and never advances a run cursor. The other
-six are not about a run and carry no `runId`: `agent.changed`,
+eight are not about a run and carry no `runId`: `agent.changed`,
 `workflows.changed` and `config.changed` are about the process and about the workspace's
 files and have no cursor at all, `plan.changed` is about a plan and carries the *plan
 journal's* sequence number, which is not something `subscribe({ since })` takes, and
-`memory.changed` is about project memory and is sent only with that feature on, and
-`ui.changed` is about one of the subscriber's own agent-designed views and is likewise sent
-only with that feature on. Each has its own section below.
+`memory.changed` is about project memory and is sent only with that feature on,
+`coordinator.changed` and `coordinator.update` are about the caller's own coordinator threads
+and are sent only with the coordinator on, and `ui.changed` is about one of the subscriber's
+own agent-designed views and is likewise sent only with that feature on. Each has its own
+section below.
 
 - **`run.changed`** — `status`, the `run.*` `event`, and `outcome?` / `reason?` / `error?`.
 - **`step.changed`** — `stepRunId`, `status`, `event`, plus `nodeId`/`nodeType`/`attempt` on
@@ -1113,6 +1122,36 @@ the flag on sends it, only on store-wide subscriptions, and only to a subscriber
 only for a change that can alter what that subscriber sees: one touching a shared entry or
 their own person's. Like `plan.changed` it hears this process's writes. A client re-reads
 `memory.list`. A 2.14 client drops it as a method it does not know.
+
+### `coordinator.changed` and `coordinator.update` — a coordinator thread moved
+
+```ts
+"coordinator.changed": { subscriptionId; threadId; seq; status: "open" | "closed"; at }
+"coordinator.update": { subscriptionId; threadId; turnId; updates: ({ kind: "text"; text } | { kind: "tool"; callId; tool })[]; at }
+```
+
+Added in **2.83** (#1880), behind the incubating `coordinator` flag: only a daemon with the
+flag on sends them, only on store-wide subscriptions, only to a subscriber holding
+`coordinator.use`, and only about that subscriber's own threads; another principal's thread is
+not heard of at all. `coordinator.changed` says a thread's journal reached `seq`; a client
+re-reads `coordinator.threads.get` from the `nextCursor` of its last complete page.
+
+`coordinator.threads.get` (and the thread `coordinator.threads.open` and `.close` answer with)
+is one bounded page: the messages, turns, tool calls and actions changed after its `cursor` (or
+`afterSeq`; neither means from the beginning), ordered by `changedSeq` (a message's `seq`), at
+most `limit` items (default 200, at most 500) and at most `COORDINATOR_THREAD_PAGE_BYTES`
+(512 KiB) of them, always at least one when any is left. `nextCursor` continues it; `complete`
+says the page reached `thread.lastSeq`. A client upserts turns, calls and actions by id, reads
+on until `complete`, and counts itself current through `lastSeq` only then.
+`coordinator.cancelTurn` names the `turnId` it cancels and ends only that turn while it runs;
+otherwise it answers `cancelled: false` with `reason` `ended` or `unknown`. `coordinator.stop`
+stops only the caller's own work (the live sessions of the caller's threads, their running
+turns and the mandates the caller granted) and counts only that. `coordinator.threads.list`
+pages newest first by `cursor` and answers `nextCursor` while more threads match.
+`coordinator.tools.call` is the agent's tool server's door, answered only for a coordinator
+session's own tool credential; the stub refuses every call. `coordinator.update` streams a running
+turn's output, coalesced like `agent.update`, and is never replayed: once said, it is in the
+journal. Agent text is data: render it inert. An older client drops both as methods it does not
 
 ### `ui.changed` — one of your views changed
 
@@ -1301,6 +1340,13 @@ params schema itself holds `idempotencyKey` to 1–128 UTF-8 bytes, so a bad key
 `expectedScope`, when it is given, must name the caller's own verified principal and the
 daemon's workspace, or the call is `AUTH_FORBIDDEN` before anything is admitted. The
 resource guard applies `runs.start`'s `requestId` / `workItemId` grants.
+
+Since 2.78 (#1852), `expectedGitRefObject` goes with `gitRef`: the full lowercase hex id of the
+object the ref must name (for an annotated tag, the tag object). The daemon still checks the ref
+as for `gitRef` alone, then ends the admission with the final refusal `GIT_REF_MOVED` unless the
+ref names exactly that object. Like any `GIT_REF_MOVED`, it is final for the idempotency key, even
+if the ref moves back. Without `gitRef` it is `WORKFLOW_INPUT_INVALID`. Ask `hello.admitFields`
+for `expectedGitRefObject` before sending it; an older daemon refuses the field.
 
 `admissions.get` inspects and `admissions.reconcile` recovers a retained operation by
 `operationId`. Only the caller's own operations in this workspace are found; anything else
@@ -1539,7 +1585,8 @@ operator.discover    params: {}
                                scope: { runs; workflows; permissions }; operations: string[];
                                collections: string[]; asOf }
 operator.page        params: { target; collection; runId?; workflowId?; workflowVersion?; stepRunId?;
-                               requestId?; cursor?; limit = 50 }              // limit at most 100
+                               requestId?; status?; planId?; itemId?; cursor?;
+                               limit = 50 }                                   // limit at most 100
                      result: { target; items: OperatorRow[]; asOf; revision; nextCursor?;
                                truncated: boolean; restartRequired: boolean }
 operator.config      params: { target }
@@ -1577,6 +1624,17 @@ advisory host read in [host resources](../../docs/host-resources.md). A token-mo
 | `workflows`, `graph` | `workflows.read` | no, but a caller with a restricted workflow scope names `workflowId` or `runId` |
 | `requests`, `items` | `plan.read` | no |
 | `choices` | `config.read` | no |
+| `agents` ¹ | `agents.read` | no |
+| `plans` ¹ | `plan.read` | no; `planId` names one plan |
+| `planItems`, `schedule` ¹ | `plan.read` | no, but `planId` is required; `schedule` takes `itemId` |
+
+¹ Protocol 2.84 (#1882), paged only with the incubating `coordinator` flag on; with it off the
+daemon refuses them, and discovery lists none of them. With the flag on, `inputs` also takes no
+`runId` and then reads every run the caller can see, and `runs` takes `status`, a list of display
+statuses. A 2.84 filter given to any other collection is `PROTOCOL_MESSAGE`. `agents` rows carry
+health, host and session counts, then one `session-slots` row; `planItems` rows are a plan's
+work items in schedule order, then its open decisions and open risks; `schedule` rows are what
+the scheduler has ready, waiting, held or unschedulable, with its `reasons`.
 
 A page stops at `limit` rows, or earlier when its JSON would pass
 `(OPERATOR_MAX_RESULT_BYTES − 4096) / 3` bytes, `OPERATOR_MAX_RESULT_BYTES` being 256 KiB;
@@ -1837,7 +1895,7 @@ store recorded.
 ## Agent-designed UI — `ui.*`
 
 Behind the incubating flag `agent-ui` (#1963,
-[ADR 0014](../../docs/adr/0014-agent-designed-ui.md)): a daemon with the flag off lists none of
+[ADR 0016](../../docs/adr/0016-agent-designed-ui.md)): a daemon with the flag off lists none of
 these methods. An agent designs a view as a **view spec**: plain JSON that names components
 from a fixed catalog and binds them to a fixed catalog of data sources. A spec carries no
 code, markup, style, URL or image, and it is untrusted wherever it came from: every reader
