@@ -1,11 +1,37 @@
-# Builds the Orrery server image (docker/server/Dockerfile, #1859) from this commit and smoke
-# tests it. The seed of #1864's image CI, which adds linux/arm64 (once #1858's bundle exists),
-# hadolint, compose checks, the SBOM and the vulnerability scan here.
+# Builds and tests the Orrery server image (docker/server/Dockerfile, #1859) for linux/amd64 and,
+# where the commit's server bundle tooling can assemble it, linux/arm64 (#1864), each natively on
+# a GitHub-hosted runner of its own architecture (no QEMU).
 #
-# The bundle is assembled from this checkout exactly as release-server-bundle.yml's build job
-# does, unsigned, so the image is built with `--unsigned-dev` and labelled a development build.
-# A release image is only ever built from the signed bundle (tools/docker/build-image.sh
-# --release or --signed). Nothing is pushed; no secrets, no OIDC.
+#   plan    which architectures this commit's server bundle assembles: linux-arm64 joins as soon
+#           as tools/deploy/server-bundle.py can assemble it (#1858); until then the arm64 job is
+#           not planned and the summary says so.
+#   lint    hadolint (pinned binary and SHA-256) on every shipped Dockerfile, and `docker compose
+#           config` on every shipped compose file over compose.yaml.
+#   helpers the Docker and release-image helper tests (Vitest and Python) on this exact commit,
+#           selected by pattern, with each file's pass counts in the run summary.
+#   image   per architecture: assembles an unsigned bundle from this commit (as
+#           release-server-bundle.yml's build job does) and builds with `docker buildx` and
+#           `--unsigned-dev`, which only this workflow uses; the image is labelled a development
+#           build and loaded locally, never pushed. Then tools/docker/smoke.mjs, the hardened
+#           compose file's checks (tools/docker/hardening-check.mjs), an SPDX SBOM with Syft and a
+#           Grype scan gated by tools/docker/scan-gate.mjs (fixable Critical or High in OS packages
+#           fails, unless docker/server/vulnerability-exceptions.json has an unexpired, reviewed
+#           exception), and a --no-cache rebuild that must give the same image id (the job fails
+#           otherwise, after printing what differs). Container logs, the SBOM and
+#           the scan report are kept as run artifacts.
+#   published  weekly: the newest published image (ghcr.io/cschadewitz/orrery-server, #1865) is
+#           scanned for both architectures, both pinned to the one index digest it resolves to,
+#           and the run fails on a fixable Critical, so the next base-digest bump is visible. It
+#           passes without a scan only on verified absence (tools/docker/published-image.mjs);
+#           when the registry or the release list cannot be read the run fails ("could not check").
+#
+# Release (server image), release-image.yml (#1865), calls this workflow with `bundles`: the
+# release's signed bundles in an artifact of the calling run. The image job then builds from those
+# verified bytes instead (the Dockerfile's verify stage checks each signature against the pinned
+# signer), runs the same checks and keeps the image as an OCI archive artifact for the push job.
+#
+# Every third-party tool is a pinned release binary checked against its SHA-256; no docker/*
+# action, no secrets, no OIDC, no packages permission: fork pull requests run unchanged.
 name: Docker image
 
 on:
@@ -17,40 +43,370 @@ on:
       - tools/deploy/orrery-host-agents.py
       - tools/deploy/host-agents.lock.json
       - tools/deploy/server-bundle.py
+      # The helpers job's tests (the helpers themselves are in tools/docker/**).
       - tools/deploy/test_docker_image.py
-      # The daemon the image runs: a change to serve, /health or SIGTERM handling is tested
-      # inside the container too.
-      - packages/**
+      - tools/deploy/test_server_bundle.py
+      - tools/deploy/test_auto_update.py
+      - tools/test/docker-*.test.js
+      - tools/test/release-image*.test.js
+      - tools/test/fixtures/ghcr-retention/**
+      - tools/test/release-workflow.test.js
+      - tools/test/release-attach.test.js
+      - tools/test/release-upgrade-check.test.js
+      - tools/test/feed-workflows.test.js
+      - tools/test/windows-server-setup.test.js
+      - tools/test/action-pins.test.js
+      # What the bundle is built from: the daemon's packages, the shipped workflows and templates.
+      - packages/*/src/**
+      - packages/*/package.json
+      - "!packages/app/**"
+      - "!packages/design/**"
+      - packages/app/scripts/build-daemon.js
+      - workflows/**
+      - templates/**
+      - release-compatibility.json
       - package.json
       - pnpm-lock.yaml
       - tsconfig*.json
       - .github/workflows/docker-image.yml
+  push:
+    branches: [main]
+    paths:
+      - docker/**
+      - tools/docker/**
+      - tools/deploy/orrery-release.py
+      - tools/deploy/orrery-host-agents.py
+      - tools/deploy/host-agents.lock.json
+      - tools/deploy/server-bundle.py
+      # The helpers job's tests (the helpers themselves are in tools/docker/**).
+      - tools/deploy/test_docker_image.py
+      - tools/deploy/test_server_bundle.py
+      - tools/deploy/test_auto_update.py
+      - tools/test/docker-*.test.js
+      - tools/test/release-image*.test.js
+      - tools/test/fixtures/ghcr-retention/**
+      - tools/test/release-workflow.test.js
+      - tools/test/release-attach.test.js
+      - tools/test/release-upgrade-check.test.js
+      - tools/test/feed-workflows.test.js
+      - tools/test/windows-server-setup.test.js
+      - tools/test/action-pins.test.js
+      # What the bundle is built from: the daemon's packages, the shipped workflows and templates.
+      - packages/*/src/**
+      - packages/*/package.json
+      - "!packages/app/**"
+      - "!packages/design/**"
+      - packages/app/scripts/build-daemon.js
+      - workflows/**
+      - templates/**
+      - release-compatibility.json
+      - package.json
+      - pnpm-lock.yaml
+      - tsconfig*.json
+      - .github/workflows/docker-image.yml
+  schedule:
+    # Mondays: the newest published image against today's vulnerability data.
+    - cron: "23 5 * * 1"
   workflow_dispatch:
+    inputs:
+      scan_published:
+        description: Scan the newest published image instead of building this commit
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to build the image from (its Dockerfile, scripts and checks)
+        type: string
+        required: true
+      bundles:
+        description: An artifact of the calling run with the release's signed linux bundles
+        type: string
+        required: true
+      platforms:
+        description: 'The architectures to build, as JSON: ["amd64", "arm64"]'
+        type: string
+        required: true
+      image:
+        description: The image name the archive is tagged with (no registry write happens here)
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: docker-image-${{ github.ref }}
-  cancel-in-progress: true
+  # Pull requests cancel their superseded runs; a release's call is grouped by its commit.
+  group: docker-image-${{ inputs.ref || github.ref }}-${{ inputs.bundles && 'release' || github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !inputs.bundles }}
+
+env:
+  HADOLINT_VERSION: v2.16.1
+  HADOLINT_SHA256: a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244
+  SYFT_VERSION: 1.57.2
+  SYFT_SHA256_AMD64: ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b
+  SYFT_SHA256_ARM64: 8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6
+  GRYPE_VERSION: 0.122.1
+  GRYPE_SHA256_AMD64: f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
+  GRYPE_SHA256_ARM64: 819e5be3d9516432fedb7b6b56df7306c3a16607606dfc05826eefbb00e471da
+  PUBLISHED_IMAGE: ghcr.io/cschadewitz/orrery-server
 
 jobs:
-  image:
-    name: build and smoke test (linux/amd64)
+  plan:
+    name: architectures
+    # A call from release-image.yml (inputs.bundles) carries its caller's event name.
+    if: inputs.bundles || (github.event_name != 'schedule' && !inputs.scan_published)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
 
+      - name: The architectures to build
+        id: plan
+        env:
+          CALLED: ${{ inputs.platforms }}
+        run: |
+          set -euo pipefail
+          if [ -n "$CALLED" ]; then
+            arches=$(jq -r '.[]' <<<"$CALLED")
+          else
+            # The server bundles this commit can assemble (linux-arm64 from #1858 on).
+            bundles=$(python3 -I -c 'import runpy, sys; print(" ".join(runpy.run_path(sys.argv[1])["PLATFORMS"]))' \
+              tools/deploy/server-bundle.py)
+            arches=amd64
+            case " $bundles " in
+              *" linux-arm64 "*) arches="amd64 arm64" ;;
+              *) echo "::notice::tools/deploy/server-bundle.py cannot assemble linux-arm64 at this commit (#1858); only linux/amd64 is built" ;;
+            esac
+          fi
+          matrix=$(for arch in $arches; do
+            case "$arch" in
+              amd64) echo '{"arch":"amd64","runner":"ubuntu-24.04"}' ;;
+              arm64) echo '{"arch":"arm64","runner":"ubuntu-24.04-arm"}' ;;
+              *) echo "::error::unknown architecture $arch" >&2; exit 1 ;;
+            esac
+          done | jq -cs '{include: .}')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "Architectures: $arches" >> "$GITHUB_STEP_SUMMARY"
+
+  lint:
+    name: hadolint and compose files
+    if: ${{ !inputs.bundles && github.event_name != 'schedule' && !inputs.scan_published }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+
+      - name: Install the pinned hadolint
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          curl -fsSL --retry 3 -o "$bin/hadolint" \
+            "https://github.com/hadolint/hadolint/releases/download/$HADOLINT_VERSION/hadolint-linux-x86_64"
+          echo "$HADOLINT_SHA256  $bin/hadolint" | sha256sum -c -
+          chmod +x "$bin/hadolint"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: hadolint
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(git ls-files 'docker/*Dockerfile')
+          echo "hadolint ${files[*]}"
+          hadolint --config docker/server/hadolint.yaml "${files[@]}"
+
+      - name: Every compose file validates over compose.yaml
+        working-directory: docker/server
+        env:
+          ORRERY_IMAGE: orrery-server:ci
+          ORRERY_HOSTNAME: orrery.test
+        run: |
+          set -euo pipefail
+          # The Tailscale example reads its auth key from this secret file.
+          touch tailscale/authkey
+          for file in compose*.yaml; do
+            args=(-f compose.yaml)
+            [ "$file" = compose.yaml ] || args+=(-f "$file")
+            echo "docker compose ${args[*]} config"
+            docker compose "${args[@]}" config -q
+          done
+
+  # The image's and the release image's helper tests on this exact commit. CI's full suite runs
+  # only for pull requests into main, release lines and feature/**, so a pull request stacked on
+  # another Docker branch would otherwise get no hosted run of them. The files are selected by
+  # pattern, so a helper test a stacked branch adds (docker-*.test.js, release-image*.test.js)
+  # runs here with no edit; every pattern also starts this workflow (the path filter above).
+  helpers:
+    name: Docker workflow helper tests
+    if: ${{ !inputs.bundles && github.event_name != 'schedule' && !inputs.scan_published }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      # Vitest: the image and release-image helpers and their workflows' structure tests, the
+      # release workflows these branches change, and every workflow's action pins.
+      HELPER_TESTS: >-
+        tools/test/docker-*.test.js
+        tools/test/release-image*.test.js
+        tools/test/release-workflow.test.js
+        tools/test/release-attach.test.js
+        tools/test/release-upgrade-check.test.js
+        tools/test/feed-workflows.test.js
+        tools/test/windows-server-setup.test.js
+        tools/test/action-pins.test.js
+      # Python (stdlib unittest): bundle verification and staging, the bundle and auto-update.
+      HELPER_PYTHON: >-
+        tools/deploy/test_docker_image.py
+        tools/deploy/test_server_bundle.py
+        tools/deploy/test_auto_update.py
+    steps:
+      # The pull request's head commit itself, not the merge with its base: the summary names it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      # Must precede setup-node: `cache: pnpm` needs the pnpm binary on PATH. Version comes from
+      # package.json packageManager, as in ci.yml.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+
+      # Every selected file must report, and pass: a file that matches no test or is skipped
+      # whole fails the job instead of reading as green. The summary lists each file's counts.
+      - name: Vitest
+        run: |
+          set -euo pipefail
+          read -ra patterns <<<"$HELPER_TESTS"
+          COMMIT=$(git rev-parse HEAD)
+          export COMMIT
+          echo "commit: $COMMIT"
+          mapfile -t files < <(git ls-files -- "${patterns[@]}")
+          if [ "${#files[@]}" -eq 0 ]; then echo "::error::no helper test matches $HELPER_TESTS"; exit 1; fi
+          printf 'helper test: %s\n' "${files[@]}"
+          printf '%s\n' "${files[@]}" > "$RUNNER_TEMP/helper-files.txt"
+          status=0
+          pnpm exec vitest run "${files[@]}" \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/helper-tests.json" || status=$?
+          node --input-type=module <<'NODE'
+          import { appendFileSync, readFileSync } from 'node:fs';
+          import { join, relative } from 'node:path';
+
+          const temp = process.env.RUNNER_TEMP;
+          const expected = readFileSync(join(temp, 'helper-files.txt'), 'utf8').split('\n').filter(Boolean);
+          const report = JSON.parse(readFileSync(join(temp, 'helper-tests.json'), 'utf8'));
+          const byFile = new Map((report.testResults ?? []).map((f) => [relative(process.cwd(), f.name), f]));
+          const rows = [];
+          let bad = report.success !== true || byFile.size !== expected.length;
+          for (const file of expected) {
+            const tests = byFile.get(file)?.assertionResults;
+            if (!tests) { console.log(`::error::${file} did not run`); bad = true; rows.push(`| \`${file}\` | did not run | | |`); continue; }
+            const count = (status) => tests.filter((t) => t.status === status).length;
+            const [passed, failed, skipped] = [count('passed'), count('failed'), tests.length - count('passed') - count('failed')];
+            if (passed === 0 || failed > 0) bad = true;
+            rows.push(`| \`${file}\` | ${passed} | ${failed} | ${skipped} |`);
+          }
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, [
+            `### Docker workflow helper tests (Vitest) at ${process.env.COMMIT}`, '',
+            '| File | Passed | Failed | Skipped |', '| --- | --- | --- | --- |', ...rows, '',
+            `Total: ${report.numPassedTests} passed, ${report.numFailedTests} failed, ` +
+              `${report.numPendingTests + report.numTodoTests} skipped, in ${expected.length} files.`, '',
+          ].join('\n'));
+          if (bad) { console.log('::error::a helper test file failed, was skipped whole or did not run'); process.exit(1); }
+          NODE
+          exit "$status"
+
+      - name: Python
+        run: |
+          set -euo pipefail
+          read -ra suites <<<"$HELPER_PYTHON"
+          {
+            echo "### Docker workflow helper tests (Python) at $(git rev-parse HEAD)"
+            echo
+            echo "| File | Result |"
+            echo "| --- | --- |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          for suite in "${suites[@]}"; do
+            if [ ! -f "$suite" ]; then echo "::error::$suite is missing"; status=1; continue; fi
+            echo "::group::$suite"
+            if python3 -B "$suite" -v > "$RUNNER_TEMP/suite.log" 2>&1; then result=ok; else result=failed; status=1; fi
+            cat "$RUNNER_TEMP/suite.log"
+            echo "::endgroup::"
+            ran=$(grep -Eo '^Ran [0-9]+ tests?' "$RUNNER_TEMP/suite.log" | tail -n1 || true)
+            last=$(grep -E '^(OK|FAILED)' "$RUNNER_TEMP/suite.log" | tail -n1 || true)
+            echo "| \`$suite\` | $result: ${ran:-no tests ran}, ${last:-no result} |" >> "$GITHUB_STEP_SUMMARY"
+            [ "$result" = ok ] || echo "::error::$suite failed"
+          done
+          exit "$status"
+
+  image:
+    name: build and test (linux/${{ matrix.arch }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      TAG: ${{ inputs.image && format('{0}:build-{1}', inputs.image, matrix.arch) || 'orrery-server:ci' }}
+      SIGNED: ${{ inputs.bundles != '' && inputs.bundles != null }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+
+      - name: A native ${{ matrix.arch }} machine
+        run: |
+          case "${{ matrix.arch }}:$(uname -m)" in
+            amd64:x86_64 | arm64:aarch64) ;;
+            *) echo "::error::linux/${{ matrix.arch }} must be built on its own architecture, not $(uname -m)"; exit 1 ;;
+          esac
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: env.SIGNED != 'true'
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # The bundle carries this Node as its runtime, as the release build's does.
           node-version: 24
           package-manager-cache: false
+
+      - name: Install the pinned Syft and Grype
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          if [ "${{ matrix.arch }}" = amd64 ]; then
+            syft_sha=$SYFT_SHA256_AMD64 grype_sha=$GRYPE_SHA256_AMD64
+          else
+            syft_sha=$SYFT_SHA256_ARM64 grype_sha=$GRYPE_SHA256_ARM64
+          fi
+          fetch() { # tool version digest
+            local archive="$RUNNER_TEMP/$1.tar.gz"
+            curl -fsSL --retry 3 -o "$archive" \
+              "https://github.com/anchore/$1/releases/download/v$2/$1_$2_linux_${{ matrix.arch }}.tar.gz"
+            echo "$3  $archive" | sha256sum -c -
+            tar -xzf "$archive" -C "$bin" "$1"
+          }
+          fetch syft "$SYFT_VERSION" "$syft_sha"
+          fetch grype "$GRYPE_VERSION" "$grype_sha"
+          echo "$bin" >> "$GITHUB_PATH"
 
       # The docker driver's classic image store ignores rewrite-timestamp; a BuildKit container
       # builder (pinned by digest) exports with every file time clamped to SOURCE_DATE_EPOCH.
@@ -62,28 +418,81 @@ jobs:
           docker buildx create --name orrery --driver docker-container \
             --driver-opt image=moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
 
+      - name: The release's signed bundles
+        if: env.SIGNED == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.bundles }}
+          path: ${{ runner.temp }}/signed
+
       - name: Build the image from an unsigned bundle of this commit
+        if: env.SIGNED != 'true'
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: 1
-        run: tools/docker/build-image.sh --unsigned-dev --from-checkout --tag orrery-server:ci -- --builder orrery
+        run: tools/docker/build-image.sh --unsigned-dev --from-checkout --tag "$TAG" -- --builder orrery
+
+      # Loaded for the checks and, in the same build, an OCI archive with the exact bytes the
+      # release's push job publishes.
+      - name: Build the image from the release's signed bundle
+        if: env.SIGNED == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/oci"
+          tools/docker/build-image.sh --signed "$RUNNER_TEMP/signed" --platform "linux/${{ matrix.arch }}" --tag "$TAG" -- \
+            --builder orrery --provenance=false \
+            --output "type=docker,name=$TAG,rewrite-timestamp=true" \
+            --output "type=oci,dest=$RUNNER_TEMP/oci/image-${{ matrix.arch }}.tar,rewrite-timestamp=true"
 
       - name: Smoke test
-        run: node tools/docker/smoke.mjs --image orrery-server:ci
+        run: node tools/docker/smoke.mjs --image "$TAG" --logs "$RUNNER_TEMP/logs/smoke"
 
+      # GitHub's Ubuntu runners have AppArmor: the daemon runs under the shipped profile, as the
+      # docs say to on such a host.
+      # The Caddy sidecar's route needs #1863's daemon change, which a pull request stacked on
+      # another branch may not have yet: required as docker-hardening.yml's end-to-end job
+      # requires it (a pull request into feature/docker-images or main, every other event and the
+      # release), skipped and said otherwise.
+      - name: The hardened compose file
+        env:
+          CADDY: ${{ (github.event_name != 'pull_request' || github.base_ref == 'feature/docker-images' || github.base_ref == 'main') && 'required' || 'skip' }}
+        run: |
+          set -euo pipefail
+          sudo apparmor_parser -r -W docker/server/apparmor/orrery-server
+          node tools/docker/hardening-check.mjs --image "$TAG" --apparmor --sandbox available --caddy "$CADDY" --keep
+
+      - name: SBOM (SPDX)
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/sbom"
+          syft scan "docker:$TAG" --quiet --output "spdx-json=$RUNNER_TEMP/sbom/orrery-server-${{ matrix.arch }}.spdx.json"
+          echo "SBOM: $(jq '.packages | length' "$RUNNER_TEMP/sbom/orrery-server-${{ matrix.arch }}.spdx.json") packages" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Vulnerability scan
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/sbom/grype-${{ matrix.arch }}.json"
+          grype "docker:$TAG" --quiet --output "json=$report"
+          node tools/docker/scan-gate.mjs --report "$report" --fail-on high \
+            --exceptions docker/server/vulnerability-exceptions.json \
+            --title "Vulnerability scan (linux/${{ matrix.arch }})" --summary "$GITHUB_STEP_SUMMARY"
+
+      # Required, not advisory: a --no-cache rebuild must give the same image id (the
+      # configuration digest), or the job fails after printing what differs.
       - name: Rebuild and compare (reproducibility)
+        if: env.SIGNED != 'true'
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: 1
         run: |
           set -euo pipefail
           tools/docker/build-image.sh --unsigned-dev --from-checkout --tag orrery-server:ci-again -- --builder orrery --no-cache
-          first=$(docker image inspect --format '{{.Id}}' orrery-server:ci)
+          first=$(docker image inspect --format '{{.Id}}' "$TAG")
           second=$(docker image inspect --format '{{.Id}}' orrery-server:ci-again)
           echo "Two builds from this commit: $first and $second" >> "$GITHUB_STEP_SUMMARY"
           if [ "$first" = "$second" ]; then exit 0; fi
           # Say what differs, so the difference can be written down or removed: the layers, then
           # every file of each image's exported filesystem (nothing is run, so no file is
           # unreadable and nothing a running container mounts, like /etc/hosts, is compared).
-          for image in orrery-server:ci orrery-server:ci-again; do
+          for image in "$TAG" orrery-server:ci-again; do
             name=${image##*:}
             docker image inspect --format '{{range .RootFS.Layers}}{{println .}}{{end}}' "$image" > "$RUNNER_TEMP/layers-$name" || true
             mkdir -p "$RUNNER_TEMP/fs-$name"
@@ -93,6 +502,120 @@ jobs:
             (cd "$RUNNER_TEMP/fs-$name" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) \
               > "$RUNNER_TEMP/files-$name" 2>&1 || true
           done
-          diff "$RUNNER_TEMP/layers-ci" "$RUNNER_TEMP/layers-ci-again" || true
-          diff "$RUNNER_TEMP/files-ci" "$RUNNER_TEMP/files-ci-again" || true
-          echo "::warning::two builds from the same commit differ ($first, $second); see the diff above"
+          diff "$RUNNER_TEMP/layers-${TAG##*:}" "$RUNNER_TEMP/layers-ci-again" || true
+          diff "$RUNNER_TEMP/files-${TAG##*:}" "$RUNNER_TEMP/files-ci-again" || true
+          echo "::error::two builds from the same commit differ ($first, $second); see the diff above"
+          exit 1
+
+      - name: Container logs
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs/containers"
+          for name in $(docker ps -a --format '{{.Names}}'); do
+            docker logs --timestamps "$name" > "$RUNNER_TEMP/logs/containers/$name.log" 2>&1 || true
+            docker inspect "$name" > "$RUNNER_TEMP/logs/containers/$name.inspect.json" 2>&1 || true
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: docker-image-${{ matrix.arch }}-logs-and-sbom
+          path: |
+            ${{ runner.temp }}/logs/
+            ${{ runner.temp }}/sbom/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.SIGNED == 'true'
+        with:
+          name: image-oci-${{ matrix.arch }}
+          path: ${{ runner.temp }}/oci/image-${{ matrix.arch }}.tar
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.SIGNED == 'true'
+        with:
+          name: image-sbom-${{ matrix.arch }}
+          path: ${{ runner.temp }}/sbom/orrery-server-${{ matrix.arch }}.spdx.json
+          if-no-files-found: error
+          retention-days: 7
+
+  published:
+    name: weekly scan of the published image
+    if: ${{ !inputs.bundles && (github.event_name == 'schedule' || inputs.scan_published) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install the pinned Grype
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/grype.tar.gz" \
+            "https://github.com/anchore/grype/releases/download/v$GRYPE_VERSION/grype_${GRYPE_VERSION}_linux_amd64.tar.gz"
+          echo "$GRYPE_SHA256_AMD64  $RUNNER_TEMP/grype.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/grype.tar.gz" -C "$bin" grype
+          echo "$bin" >> "$GITHUB_PATH"
+
+      # The newest published release with an image, read anonymously as any user would.
+      # tools/docker/published-image.mjs reads the release list itself, every page
+      # (per_page=100) until an image is found or the list is exhausted; a page it cannot read is
+      # "could not check", never an empty list. It skips only verified absence (each tag a 404, or
+      # no public repository while no published release records an image); an auth, server or
+      # network error fails the run as "could not check", never passes without a scan.
+      - name: The newest published image
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if ! node tools/docker/published-image.mjs --image "$PUBLISHED_IMAGE" --repo "$REPO" > "$RUNNER_TEMP/newest"; then
+            echo "::error::could not check whether $PUBLISHED_IMAGE has a published image; nothing was scanned"
+            echo "Could not check for a published image (indeterminate); nothing scanned, the run fails." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/newest" >> "$GITHUB_OUTPUT"
+          if grep -q '^digest=' "$RUNNER_TEMP/newest"; then
+            tag=$(sed -n 's/^tag=//p' "$RUNNER_TEMP/newest")
+            digest=$(sed -n 's/^digest=//p' "$RUNNER_TEMP/newest")
+            echo "Scanning $PUBLISHED_IMAGE:$tag, the newest published image, pinned to $digest." >> "$GITHUB_STEP_SUMMARY"
+          else
+            reason=$(sed -n 's/^none=//p' "$RUNNER_TEMP/newest")
+            echo "::notice::no published image of $PUBLISHED_IMAGE: $reason; nothing to scan"
+            echo "No published image ($reason); nothing scanned." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Both architectures from the one index digest selected above, so a tag that moves between
+      # the two scans cannot mix images.
+      - name: Scan both architectures
+        if: steps.newest.outputs.digest != ''
+        env:
+          IMAGE: ${{ steps.newest.outputs.image }}@${{ steps.newest.outputs.digest }}
+        run: |
+          set -uo pipefail
+          status=0
+          for arch in amd64 arm64; do
+            report="$RUNNER_TEMP/grype-$arch.json"
+            if ! grype "registry:$IMAGE" --platform "linux/$arch" --quiet --output "json=$report"; then
+              echo "::error::could not scan $IMAGE for linux/$arch"
+              status=1
+              continue
+            fi
+            node tools/docker/scan-gate.mjs --report "$report" --fail-on critical \
+              --exceptions docker/server/vulnerability-exceptions.json \
+              --title "$IMAGE (linux/$arch)" --summary "$GITHUB_STEP_SUMMARY" || status=1
+          done
+          exit $status

@@ -3,16 +3,17 @@
  * Smoke test of a built Orrery server image (docker/server/Dockerfile, #1859, #1860, #1861), for CI (#1864) and
  * contributors. It needs only the docker CLI and Node:
  *
- *   node tools/docker/smoke.mjs --image orrery-server:X.Y.Z-dev [--skip name,name] [--keep]
+ *   node tools/docker/smoke.mjs --image orrery-server:X.Y.Z-dev [--skip name,name] [--keep] [--logs DIR]
  *
  * Each check is named; `--skip` leaves out the ones a local variant cannot pass (say `tini` for
  * a build without it). Later issues add their checks to CHECKS. Every container and volume it
- * makes is named `orrery-smoke-<random>-…` and removed at the end unless `--keep`.
+ * makes is named `orrery-smoke-<random>-…` and removed at the end unless `--keep`. `--logs DIR`
+ * writes each container's log to DIR/<container>.log first, for CI to keep as an artifact (#1864).
  * Exit status 0 only when every check that ran passed.
  */
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -22,10 +23,11 @@ const { values } = parseArgs({
     image: { type: "string" },
     skip: { type: "string", default: "" },
     keep: { type: "boolean", default: false },
+    logs: { type: "string" },
   },
 });
 if (!values.image) {
-  console.error("usage: node tools/docker/smoke.mjs --image IMAGE [--skip name,name] [--keep]");
+  console.error("usage: node tools/docker/smoke.mjs --image IMAGE [--skip name,name] [--keep] [--logs DIR]");
   process.exit(2);
 }
 const image = values.image;
@@ -227,6 +229,35 @@ const CHECKS = {
     );
     assert(zombies === "", `zombie processes remain: ${zombies}`);
     return `demo ran; orphan ${pid} adopted by tini and reaped`;
+  },
+
+  async standIn() {
+    // #1864: an agent run in the container, hardened as compose.yaml runs it: the scripted
+    // stand-in agent drives `orrery demo`'s workflow end to end with no model and no network.
+    const run = attempt(
+      "run",
+      "--rm",
+      "--read-only",
+      "--tmpfs",
+      "/tmp:rw,nosuid,nodev,size=512m,mode=1777",
+      "--cap-drop",
+      "ALL",
+      "--security-opt",
+      "no-new-privileges:true",
+      "--network",
+      "none",
+      ...stateVolumes("standin"),
+      image,
+      "orrery",
+      "demo",
+      "--quiet",
+    );
+    assert(run.status === 0, `orrery demo exited ${run.status}:\n${run.out.slice(-3000)}`);
+    const items = run.out.slice(run.out.indexOf("work items:"));
+    assert(run.out.includes("work items:") && !/\bfailed\b/.test(items), `orrery demo's work items:\n${items}`);
+    return `the scripted agent's demo passed read-only, no capabilities, no network (${
+      items.split("\n").filter((line) => /run=/.test(line)).length
+    } work items)`;
   },
 
   async stop() {
@@ -527,6 +558,13 @@ try {
     }
   }
 } finally {
+  if (values.logs) {
+    mkdirSync(values.logs, { recursive: true });
+    for (const id of made.containers) {
+      const result = spawnSync("docker", ["logs", "--timestamps", id], { encoding: "utf8", maxBuffer: 64 << 20 });
+      writeFileSync(join(values.logs, `${id}.log`), `${result.stdout ?? ""}${result.stderr ?? ""}`);
+    }
+  }
   if (!values.keep) {
     for (const id of made.containers) spawnSync("docker", ["rm", "-f", "-v", id], { stdio: "ignore" });
     for (const volume of made.volumes) spawnSync("docker", ["volume", "rm", "-f", volume], { stdio: "ignore" });
