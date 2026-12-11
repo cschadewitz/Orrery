@@ -6,9 +6,9 @@
  * `fixtures/hook-runner/`, driven by their literal arguments; nothing here waits on a clock except
  * the hook timeouts under test.
  *
- * Every case runs in this host's containment (`hookContainment`: a cgroup leaf, else a pid
- * namespace). Where it has one, every case starts its program, every end is `completion: verified`
- * (checked in `run`) and a descendant that left the session and group with no trace of the hook
+ * Every case runs in this host's containment (`hookContainment`: a pid namespace, else a cgroup
+ * leaf). Where it has one, every case starts its program, every end is `completion: verified` in
+ * a pid namespace and `observed` in a cgroup leaf (checked in `run`) and a descendant that left the session and group with no trace of the hook
  * is caught and ended. Where it has none (Windows, macOS, a Linux host with neither route), every
  * case that would start a process checks the refusal instead: nothing started, no scratch
  * directory, the event's failure decision, the fixed code. `hook-runner-containment-2073.test.ts`
@@ -73,8 +73,14 @@ let work: string;
 const digests = new Map<string, string>();
 const digest = (path: string) => digests.get(path)!;
 const leftovers: number[] = [];
-/** What every end this suite sees is known as, where the host has a containment. */
-const ENDED = "verified";
+/** This host's containment, or why it refuses command hooks. */
+const HOST = hookContainment();
+const UNCONTAINED = HOST.refusal;
+/**
+ * What every end this suite sees is known as, where the host has a containment: `verified` in a
+ * pid namespace, only `observed` in a cgroup leaf (a descendant could leave it).
+ */
+const ENDED = HOST.containment?.best ?? "verified";
 
 beforeAll(async () => {
   work = realpathSync(mkdtempSync(join(tmpdir(), "hook-runner-1935-")));
@@ -126,13 +132,10 @@ const options = (extra: Partial<HookRunnerOptions> = {}): HookRunnerOptions => (
   ...extra,
 });
 
-/** This host's containment, or why it refuses command hooks. */
-const HOST = hookContainment();
-const UNCONTAINED = HOST.refusal;
-
 /**
- * Run `request`. A result that says the hook's processes ended is `verified` and passes
- * `requireVerifiedCompletion`; any other completion is refused by it. Where command hooks are
+ * Run `request`. A result that says the hook's processes ended is `verified` (pid namespace) and
+ * passes `requireVerifiedCompletion`; any other completion, `observed` from a cgroup leaf
+ * included, is refused by it. Where command hooks are
  * refused, check that refusal and give `undefined`: nothing started, no scratch directory made,
  * the event's failure decision and the refusal's code.
  */
@@ -396,11 +399,11 @@ describe("every exit path", () => {
     expect(stillRunning(detached)).toBe(false);
   });
 
-  it("a program that leaves nothing running gives its own decision, verified", async () => {
+  it(`a program that leaves nothing running gives its own decision, ${ENDED}`, async () => {
     const result = await run(nodeHook("tool.pre", ["sleep", "50"]), options());
     if (!result) return;
     expect(result).toMatchObject({ outcome: "ok", decision: "continue", completion: ENDED, scratchRemoved: true });
-    expect(requireVerifiedCompletion(result).decision).toBe("continue");
+    if (ENDED === "verified") expect(requireVerifiedCompletion(result).decision).toBe("continue");
   });
 });
 
@@ -419,9 +422,10 @@ describe("this host", () => {
       if (WINDOWS) expect(result.message).toMatch(/do not run on Windows/);
       expect(existsSync(file)).toBe(false);
     } else {
-      expect(result).toMatchObject({ outcome: "ok", completion: "verified", containment: HOST.containment?.kind });
+      expect(result).toMatchObject({ outcome: "ok", completion: ENDED, containment: HOST.containment?.kind });
       expect(existsSync(file)).toBe(true);
-      expect(requireVerifiedCompletion(result).outcome).toBe("ok");
+      if (ENDED === "verified") expect(requireVerifiedCompletion(result).outcome).toBe("ok");
+      else expect(() => requireVerifiedCompletion(result)).toThrow(HookCompletionUnverified);
     }
   });
 });

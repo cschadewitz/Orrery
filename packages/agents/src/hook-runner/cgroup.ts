@@ -18,10 +18,11 @@
  * **The end.** When the program exits, the holder says so, and the leaf's `cgroup.procs` is
  * read: any process in it but the holder is a failure (`left-running`). Otherwise Orrery closes the
  * holder's channel and the holder leaves; `populated 0` then, with both of the hook's pipes closed,
- * is `verified`. A stop (that failure, the timeout, a cancellation, output over the bound) writes
- * `1` to `cgroup.kill`, which the kernel turns into SIGKILL for every process in the leaf, including
- * any forked meanwhile, and is `verified` once `populated 0` and the closing of both pipes are both
- * seen within `HOOK_STOP_GRACE_MS`; otherwise `unknown`. Orrery waits for `cgroup.events` through
+ * is `observed` (never `verified`: see below). A stop (that failure, the timeout, a cancellation,
+ * output over the bound) writes `1` to `cgroup.kill`, which the kernel turns into SIGKILL for every
+ * process in the leaf, including any forked meanwhile, and is `observed` once `populated 0` and the
+ * closing of both pipes are both seen within `HOOK_STOP_GRACE_MS`; otherwise `unknown`
+ * (`hookEndCompletion`). Orrery waits for `cgroup.events` through
  * the kernel's change notice (inotify), not by polling. The leaf is removed afterwards.
  *
  * **What it does not hold.** A process may leave a cgroup only by writing its pid into another
@@ -30,8 +31,12 @@
  * its own pid there, or asks the account's service manager to move it (`systemd-run --user
  * --scope` under a user manager), leaves the leaf, and the leaf's `populated 0` no longer covers
  * it. Such a process that still holds one of the hook's pipes keeps the stop from being `verified`;
- * one that closed them is not seen. docs/hooks.md "Containment" says so; the pid namespace has no
- * such exit.
+ * one that closed them is not seen. An empty leaf and closed pipes therefore show only what stayed
+ * observable, not that every descendant stopped: membership of the leaf is not enforced
+ * independently of the hook's account. So this route's best is `completion: observed`, with
+ * `HOOK_CGROUP_OBSERVED_REASON`, which `requireVerifiedCompletion` refuses; it is chosen only on a
+ * host without the pid namespace (`HOOK_CONTAINMENT_ORDER`), which has no such exit and is the
+ * only route that gives `verified`. docs/hooks.md "Containment" says so.
  */
 import { spawn } from "node:child_process";
 import {
@@ -47,11 +52,12 @@ import {
 } from "node:fs";
 import { randomBytes } from "node:crypto";
 import type { Socket } from "node:net";
-import { join } from "node:path";
+// Kernel paths: `/` whatever the platform this module is loaded on (the probe's tests run on Windows too).
+import { join } from "node:path/posix";
 import type { ProcessExit } from "../host.js";
 import { parseMountInfo } from "../codex-exec-isolation.js";
 import type { HookCommandLine } from "./command-line.js";
-import type { HookCompletion } from "./completion.js";
+import { HOOK_CGROUP_OBSERVED_REASON, hookEndCompletion, type HookCompletion } from "./completion.js";
 import type { HookContainment, HookContainmentProbe, HookLaunch, HookLaunchSettled } from "./containment.js";
 import { HOOK_HOLDER, hookHolderChannel } from "./holder.js";
 import { HOOK_STOP_GRACE_MS } from "./process-tree.js";
@@ -180,7 +186,12 @@ export function probeHookCgroup(
 
 /** The `cgroup` route in `place`, without probing. */
 export function hookCgroupContainment(place: HookCgroupPlace): HookContainment {
-  return { kind: "cgroup", launch: (line, o) => launchInCgroup(place, line, o) };
+  return {
+    kind: "cgroup",
+    best: "observed",
+    completionReason: HOOK_CGROUP_OBSERVED_REASON,
+    launch: (line, o) => launchInCgroup(place, line, o),
+  };
 }
 
 function launchInCgroup(
@@ -242,14 +253,16 @@ function launchInCgroup(
       return true;
     }
   };
-  /** Everything in the leaf ended: the kernel's `populated 0`, and both pipes closed. */
-  const ended = async (): Promise<boolean> => {
-    const [empty, pipesClosed] = await Promise.all([
+  /**
+   * What is seen of the end of everything in the leaf: the kernel's `populated 0`, and both pipes
+   * closed (nothing outside the leaf still holds them). At most `observed` (`hookEndCompletion`).
+   */
+  const ended = async (): Promise<HookCompletion> => {
+    const [leafEmpty, pipesClosed] = await Promise.all([
       whenEmpty(leaf, HOOK_STOP_GRACE_MS),
       within(closed, HOOK_STOP_GRACE_MS),
     ]);
-    // Both pipes closing says nothing outside the leaf still holds them.
-    return empty && pipesClosed;
+    return hookEndCompletion({ route: "cgroup", started, leafEmpty, pipesClosed });
   };
   const stop = (): Promise<HookCompletion> =>
     (stopping ??= (async () => {
@@ -264,13 +277,15 @@ function launchInCgroup(
       } catch {
         return "unknown";
       }
-      const end = await ended();
-      if (!end) return "unknown";
-      return started ? "verified" : "not-started";
+      return ended();
     })());
   const notStarted = (reason: string) =>
     void stop().then((completion) =>
-      settle({ kind: "not-started", reason, completion: completion === "verified" ? "unknown" : completion }),
+      settle({
+        kind: "not-started",
+        reason,
+        completion: completion === "verified" || completion === "observed" ? "unknown" : completion,
+      }),
     );
 
   const pid = child.pid;
@@ -305,7 +320,7 @@ function launchInCgroup(
       if (leftBesides(pid)) return settle({ kind: "left", when: "exit" });
       // Nothing but the holder: it leaves, and the leaf is shown empty.
       control.end();
-      void ended().then((empty) => settle({ kind: "ended", completion: empty ? "verified" : "unknown" }));
+      void ended().then((completion) => settle({ kind: "ended", completion }));
     },
   });
   // A holder that ends before the program started ran nothing of the hook's.

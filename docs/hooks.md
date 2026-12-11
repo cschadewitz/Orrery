@@ -127,12 +127,13 @@ daemon-wide `hookProcessSlots(maxConcurrent)`. Before anything starts, it runs t
 bytes through the delivery-ready check again ([Delivery-ready](#delivery-ready)) and refuses
 bytes that fail it or that name another hook, event or delivery. Secret references are read only
 after one call to the caller's use check, which decides and audits them as `secret.use`. It runs
-command hooks only inside a containment whose end the kernel shows (#2073, [Containment](#containment)):
-on Linux a cgroup v2 leaf of their own where the daemon's cgroup is delegated to it, else a user and
-pid namespace of their own made by the system's bubblewrap. Where there is neither, and on Windows,
-macOS and elsewhere, it refuses them before anything starts, with a fixed code. A result whose
-containment showed that everything the hook started has ended is `completion: verified`, the only
-one `requireVerifiedCompletion` passes. The suites run in `.github/workflows/hooks-acceptance.yml`
+command hooks only inside a containment (#2073, [Containment](#containment)): on Linux a user and
+pid namespace of their own made by the system's bubblewrap, else a cgroup v2 leaf of their own
+where the daemon's cgroup is delegated to it. Where there is neither, and on Windows, macOS and
+elsewhere, it refuses them before anything starts, with a fixed code. A result whose pid namespace
+showed that everything the hook started has ended is `completion: verified`, the only one
+`requireVerifiedCompletion` passes; a cgroup leaf's end is only `observed`, so a cgroup-only host
+runs command hooks but never to a verified end. The suites run in `.github/workflows/hooks-acceptance.yml`
 on three kinds of Ubuntu 24.04 host (cgroup, pid namespace, neither) and on Windows, where every
 case checks the refusal. They cover the cases they name, within the limits
 [Containment](#containment) states.
@@ -462,40 +463,49 @@ Every result carries a `completion`, what Orrery knows of the end of everything 
 
 | `completion` | Meaning | Can a dispatcher act on it? |
 | --- | --- | --- |
-| `verified` | The hook ran in a containment, and the kernel showed that nothing in it is running: a cgroup leaf with `populated 0`, or the end of a pid namespace's first process ([Containment](#containment)). | Yes |
-| `observed` | Only from the diagnostic `/proc` scan, which no host is given for a dispatch: the program exited, both output pipes closed and the scan found nothing of the hook's. Not proof (see below). | No |
+| `verified` | The hook ran in a pid namespace of its own, and the kernel showed the end of the namespace's first process, which cannot come before every other process in it has gone ([Containment](#containment)). About process lifetime only: not file system or network isolation. | Yes |
+| `observed` | The program exited, both output pipes closed and what Orrery watched showed nothing of the hook's still running, but a descendant could have left what was watched: a cgroup leaf with `populated 0` (the hook's account may move a process out of the leaf), or the diagnostic `/proc` scan. `completionReason` says which. Not proof (see below). | No |
 | `unknown` | Orrery stopped the hook and did not see that end. | No |
 | `not-started` | The hook's program was not started (anything Orrery started to prepare it has ended). | No |
 
 `requireVerifiedCompletion(result)` passes only `verified` and throws `HookCompletionUnverified`
 otherwise; its return type, `VerifiedHookCommandResult`, is the only one the dispatcher may take a
 hook's answer from. Anything it refuses counts as the event's failure decision. A result also says
-which route it ran in (`containment`), and a refusal for want of one carries its code (`refusal`).
+which route it ran in (`containment`), an `observed` one why it is only that (`completionReason`),
+and a refusal for want of one carries its code (`refusal`).
 
 The hook's own decision is read only once its program exited, its output is over, and its
 containment showed that nothing of the hook's is still running. Something still running once the
 program has exited makes the run a failure (`left-running`, the event's failure decision), whatever
 the exit code and stdout said, and is ended before the result is given; that end is `verified` too
-when the kernel showed it. At a timeout, a cancellation or stdout over 64 KiB, the same end, at
-once and with no SIGTERM first. An end Orrery does not see within 2 seconds is `completion:
-unknown`, a failure, and the scratch directory is then kept rather than removed from under a
-process that may still use it; otherwise it is removed.
+when the pid namespace's end showed it (`observed` in a cgroup leaf). At a timeout, a cancellation
+or stdout over 64 KiB, the same end, at once and with no SIGTERM first. An end Orrery does not see
+within 2 seconds is `completion: unknown`, a failure, and the scratch directory is then kept rather
+than removed from under a process that may still use it; otherwise it is removed.
 
 ### Containment
 
 Orrery chooses one route per daemon, the first one the host has in `HOOK_CONTAINMENT_ORDER`
-(`packages/agents/src/hook-runner/containment.ts`; today cgroup, then pid namespace), and runs every
-command hook in it. In both, a small program of Orrery's (the holder, `holder.ts`) is started
-first, put inside the containment and checked there from outside before it is told to start the
-hook's program, so nothing of the hook's runs outside and everything it starts is born inside. The
-holder is run as `node -e` in an empty environment; the program gets the hook's argument vector,
-environment, working directory and stdin, stdout and stderr, and never the holder's channel to
-Orrery.
+(`packages/agents/src/hook-runner/containment.ts`; pid namespace, then cgroup), and runs every
+command hook in it. The pid namespace comes first because it is the only route that can verify a
+hook's end: no process can leave a pid namespace, while a cgroup leaf can be left by any process
+whose account may write the delegated cgroup above it, the hook's own included. An empty leaf and
+closed pipes therefore show only what stayed observable, not that every descendant stopped, so the
+cgroup route gives at most `completion: observed`, with that reason in `completionReason`. It is
+kept as the fallback for hosts without bubblewrap or user namespaces, where it still ends and
+accounts for everything that stays in the leaf; but **a cgroup-only host cannot run command hooks to
+verified completion**, and no result from it authorizes a dispatch.
+
+In both, a small program of Orrery's (the holder, `holder.ts`) is started first, put inside the
+containment and checked there from outside before it is told to start the hook's program, so nothing
+of the hook's runs outside and everything it starts is born inside. The holder is run as `node -e`
+in an empty environment; the program gets the hook's argument vector, environment, working directory
+and stdin, stdout and stderr, and never the holder's channel to Orrery.
 
 | Route | Where it is available | How the end is shown | What it does not hold |
 | --- | --- | --- | --- |
-| `cgroup` | Linux with cgroup v2 and `cgroup.kill` (5.14+), where the daemon may make a cgroup in its own and move a process into it: a systemd unit with `Delegate=yes` (the unit's cgroup is then its account's), or a daemon running as root. | The leaf's `cgroup.procs` holds nothing but the holder when the program exits; after the holder leaves, `cgroup.events` says `populated 0` and both of the hook's pipes have closed. A stop writes `1` to `cgroup.kill` and waits for the same. Orrery waits through the kernel's change notice, not by polling. The leaf is removed afterwards. | The hook runs as the daemon's account, which may write the daemon's delegated cgroup. A descendant that writes its own pid there, or asks the account's service manager to move it (`systemd-run --user --scope` under a user manager), leaves the leaf. If it still holds one of the hook's pipes the end is `unknown`; if it closed them, it is not seen. |
-| `pid-namespace` | Linux where the system's bubblewrap (owned by root, not setuid) may make an unprivileged user and pid namespace. | The holder is process 1 of the namespace. When the program exits, any running child of the holder is a failure (an orphan is handed to the holder, unless a running descendant took it, which is then itself a running child or below one). Orrery then closes the holder's channel; the kernel kills everything left in the namespace before the holder's end completes, and Orrery says `verified` only when it reads that end through its own descriptor for the holder's `/proc` directory. | Nothing the hook starts can leave the namespace. The hook sees a `/proc` of its own, its uid and gid mapped to themselves (other ids appear as `nobody`), the host's files and network, and no capability: a daemon running as root runs its hooks without root's powers. |
+| `pid-namespace` (`verified`) | Linux where the system's bubblewrap (owned by root, not setuid) may make an unprivileged user and pid namespace. | The holder is process 1 of the namespace. When the program exits, any running child of the holder is a failure (an orphan is handed to the holder, unless a running descendant took it, which is then itself a running child or below one). Orrery then closes the holder's channel; the kernel kills everything left in the namespace before the holder's end completes, and Orrery says `verified` only when it reads that end through its own descriptor for the holder's `/proc` directory. | Nothing the hook starts can leave the namespace. The guarantee is about process lifetime only: it is not file system or network isolation. The hook sees a `/proc` of its own, its uid and gid mapped to themselves (other ids appear as `nobody`), the host's files and network, and no capability: a daemon running as root runs its hooks without root's powers. |
+| `cgroup` (`observed` at most) | Linux with cgroup v2 and `cgroup.kill` (5.14+), where the daemon may make a cgroup in its own and move a process into it: a systemd unit with `Delegate=yes` (the unit's cgroup is then its account's), or a daemon running as root. | The leaf's `cgroup.procs` holds nothing but the holder when the program exits; after the holder leaves, `cgroup.events` says `populated 0` and both of the hook's pipes have closed. A stop writes `1` to `cgroup.kill` and waits for the same. Orrery waits through the kernel's change notice, not by polling. The leaf is removed afterwards. | The hook runs as the daemon's account, which may write the daemon's delegated cgroup. A descendant that writes its own pid there, or asks the account's service manager to move it (`systemd-run --user --scope` under a user manager), leaves the leaf. If it still holds one of the hook's pipes the end is `unknown`; if it closed them, it is not seen. This is why the route never says `verified`: membership of the leaf is not enforced independently of the hook's account. |
 
 Neither route holds what the hook asks another, already running program to start for it (a service
 manager, `at`, a terminal multiplexer): that is not a process it started. Both end everything of
@@ -536,6 +546,12 @@ run's `ORRERY_HOOK_SCRATCH` in its environment, or has its working directory in 
 directory. It cannot see a descendant that leaves the session and group and drops both markers
 (`setsid`, then `exec` with a cleared environment from `/`); the suite shows the scan missing one
 while both routes catch and end it. The most the scan gives is `observed`.
+
+The suite also checks the verdict itself with a synthetic supervisor: the containment interface
+with a harmless program and a scripted observation, no kernel containment and no escape attempt. A
+cgroup observation alone (leaf empty, pipes closed) is `observed` and refused by
+`requireVerifiedCompletion`; a pid namespace's end confirmed through the holder is `verified` and
+passes.
 
 **Windows** has no route yet, so command hooks are refused there. The route it needs is a Job
 Object per hook with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, the program created suspended,

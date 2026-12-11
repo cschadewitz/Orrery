@@ -4,14 +4,20 @@
  *
  * A route is chosen once per daemon, in `HOOK_CONTAINMENT_ORDER`, before any hook starts:
  *
- * - `cgroup` (Linux, `hook-runner/cgroup.ts`): each hook runs in a cgroup v2 leaf of its own,
- *   made under the daemon's own cgroup where the daemon may make one and move a process into it
- *   (a delegated subtree: a systemd unit with `Delegate=yes`, or a daemon running as root). The
- *   program is in the leaf before it runs. Its end is the kernel's `populated 0`.
  * - `pid-namespace` (Linux, `hook-runner/pid-namespace.ts`): each hook runs in a user and pid
  *   namespace of its own, made by the system's bubblewrap, under a small first process of
  *   Orrery's. Its end is that first process's end, which the kernel does not let happen before
- *   every other process in the namespace has gone.
+ *   every other process in the namespace has gone; nothing the hook starts can leave the
+ *   namespace. The only route that gives `completion: verified`, and that only about process
+ *   lifetime (not file system or network isolation).
+ * - `cgroup` (Linux, `hook-runner/cgroup.ts`): each hook runs in a cgroup v2 leaf of its own,
+ *   made under the daemon's own cgroup where the daemon may make one and move a process into it
+ *   (a delegated subtree: a systemd unit with `Delegate=yes`, or a daemon running as root). The
+ *   program is in the leaf before it runs, and the leaf's `populated 0` is watched. But the hook's
+ *   own account may move a descendant out of the leaf, so an empty leaf shows only what stayed
+ *   in it: this route's best is `completion: observed` (`HOOK_CGROUP_OBSERVED_REASON`), which
+ *   `requireVerifiedCompletion` refuses. A cgroup-only host runs command hooks, but never to a
+ *   verified end.
  *
  * Where neither is available, and on every system but Linux, command hooks are refused before
  * anything starts, with a fixed code (`HookContainmentRefusalCode`). Windows (a Job Object) and
@@ -32,9 +38,16 @@ export type HookContainmentKind = "cgroup" | "pid-namespace";
 
 /**
  * The order the routes are tried in. The first one this host has is the one every hook runs in.
- * The owner's choice (#2073); change it here and nowhere else.
+ * Change it here and nowhere else.
+ *
+ * The pid namespace comes first because it is the only route that can verify a hook's end: no
+ * process can leave a pid namespace, and its first process cannot end before every other one in
+ * it has. A cgroup leaf can be left by any process whose account may write the delegated parent,
+ * which includes the hook's, so its empty leaf is only `observed` (review of #2073). The cgroup is
+ * kept as the fallback for hosts without bubblewrap or user namespaces: there it still kills and
+ * accounts for what stays in the leaf, but no result it gives authorizes a dispatch.
  */
-export const HOOK_CONTAINMENT_ORDER: readonly HookContainmentKind[] = ["cgroup", "pid-namespace"];
+export const HOOK_CONTAINMENT_ORDER: readonly HookContainmentKind[] = ["pid-namespace", "cgroup"];
 
 /**
  * Why command hooks are refused before anything starts.
@@ -77,6 +90,13 @@ export interface HookLaunch {
 export interface HookContainment {
   /** `proc-scan` is the diagnostic observation of #1935, never chosen for a dispatch. */
   readonly kind: HookContainmentKind | "proc-scan";
+  /**
+   * The most this route can say of a hook's end: `verified` only where nothing the hook starts can
+   * leave what is watched (the pid namespace); `observed` otherwise.
+   */
+  readonly best: "verified" | "observed";
+  /** Why this route's ends are only `observed`; the result's `completionReason` when it gives that. */
+  readonly completionReason?: string;
   /** Start `line` in `cwd` with exactly `env`. Never throws: a failure to start is `settled`'s `not-started`. */
   launch(
     line: HookCommandLine,
@@ -132,8 +152,8 @@ export function chooseHookContainment(o: {
 let chosen: HookContainmentChoice | undefined;
 
 /**
- * This daemon's route, probed once (the first hook to run pays for it) and kept: a cgroup leaf
- * made and removed, then a namespace made by bubblewrap, in `HOOK_CONTAINMENT_ORDER`.
+ * This daemon's route, probed once (the first hook to run pays for it) and kept: a namespace made
+ * by bubblewrap, then a cgroup leaf made and removed, in `HOOK_CONTAINMENT_ORDER`.
  */
 export function hookContainment(): HookContainmentChoice {
   return (chosen ??= chooseHookContainment({

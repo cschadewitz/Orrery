@@ -2,15 +2,19 @@
  * Command hook containment (#2073, docs/hooks.md "Containment"): which route a host gets, why one
  * is refused, and, in each route this host has, that a descendant which leaves the hook's session
  * and process group with an empty environment from `/` (the gap the `/proc` scan of #1935 could
- * not see) is caught, ended, and that the result is `verified` only once the kernel showed that
- * end. The `/proc` scan stays as a diagnostic route, whose most is `observed`, and the suite shows
- * it still misses that descendant.
+ * not see) is caught and ended. The result is `verified` only from the pid namespace, once the
+ * kernel showed that end; a cgroup leaf's end is only `observed`, since the hook's account may
+ * move a descendant out of the leaf. A synthetic supervisor (no kernel containment, no escape
+ * attempt: a harmless program and a scripted observation) checks that verdict on every host. The
+ * `/proc` scan stays as a diagnostic route, whose most is `observed`, and the suite shows it still
+ * misses that descendant.
  *
  * CI names the routes its host is set up for in `ORRERY_HOOK_TEST_CONTAINMENT` (`cgroup`,
  * `pid-namespace`, both comma-separated, or `none`); the suite then fails unless this host has
  * exactly those. Every case runs on every host: a route this host lacks is checked through its
  * refusal instead.
  */
+import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,10 +23,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { serializeHookEnvelope, type HookEventName } from "@orrery/core";
 import {
   chooseHookContainment,
+  HOOK_CGROUP_OBSERVED_REASON,
   HOOK_CONTAINMENT_ORDER,
   hookCgroupContainment,
   HookCompletionUnverified,
   hookContainment,
+  hookEndCompletion,
   hookProcessSlots,
   hookProcScanObservation,
   hookProgramDigest,
@@ -35,6 +41,8 @@ import {
   type HookContainment,
   type HookContainmentKind,
   type HookContainmentProbe,
+  type HookEndSeen,
+  type HookLaunchSettled,
 } from "../src/hook-runner/index.js";
 
 const LINUX = process.platform === "linux";
@@ -49,6 +57,8 @@ const PROBES: Record<HookContainmentKind, HookContainmentProbe> = LINUX
   ? { cgroup: probeHookCgroup(), "pid-namespace": probeHookPidNamespace() }
   : { cgroup: { unavailable: "not Linux" }, "pid-namespace": { unavailable: "not Linux" } };
 const AVAILABLE = HOOK_CONTAINMENT_ORDER.filter((kind) => "launch" in PROBES[kind]);
+/** The completion a clean end in each route amounts to. */
+const BEST: Record<HookContainmentKind, "verified" | "observed"> = { "pid-namespace": "verified", cgroup: "observed" };
 
 let work: string;
 let digest: string;
@@ -126,6 +136,7 @@ function leaves(): string[] {
 describe("which route a host gets", () => {
   const route = (kind: HookContainmentKind): HookContainment => ({
     kind,
+    best: BEST[kind],
     launch: () => {
       throw new Error("not run");
     },
@@ -133,28 +144,33 @@ describe("which route a host gets", () => {
   const both = (kind: HookContainmentKind) => route(kind);
   const none = (kind: HookContainmentKind) => ({ unavailable: `no ${kind} here` });
 
-  it("the order is cgroup, then pid namespace", () => {
-    expect(HOOK_CONTAINMENT_ORDER).toEqual(["cgroup", "pid-namespace"]);
-    expect(chooseHookContainment({ platform: "linux", probe: both }).containment?.kind).toBe("cgroup");
+  it("the order is pid namespace, then cgroup: a host with both gets the route that can verify", () => {
+    expect(HOOK_CONTAINMENT_ORDER).toEqual(["pid-namespace", "cgroup"]);
+    expect(chooseHookContainment({ platform: "linux", probe: both }).containment?.kind).toBe("pid-namespace");
   });
 
-  it("a host without a delegated cgroup falls back to the pid namespace", () => {
+  it("a host without the pid namespace falls back to the cgroup, whose ends are only observed", () => {
     const choice = chooseHookContainment({
       platform: "linux",
-      probe: (kind) => (kind === "cgroup" ? none(kind) : route(kind)),
+      probe: (kind) => (kind === "pid-namespace" ? none(kind) : route(kind)),
     });
-    expect(choice.containment?.kind).toBe("pid-namespace");
+    expect(choice.containment?.kind).toBe("cgroup");
+    expect(hookCgroupContainment({ dir: "/nowhere", path: "/nowhere" })).toMatchObject({
+      kind: "cgroup",
+      best: "observed",
+      completionReason: HOOK_CGROUP_OBSERVED_REASON,
+    });
   });
 
   it("the order can be changed in one place", () => {
-    const choice = chooseHookContainment({ platform: "linux", order: ["pid-namespace", "cgroup"], probe: both });
-    expect(choice.containment?.kind).toBe("pid-namespace");
+    const choice = chooseHookContainment({ platform: "linux", order: ["cgroup", "pid-namespace"], probe: both });
+    expect(choice.containment?.kind).toBe("cgroup");
   });
 
   it("Linux with neither is refused before anything starts, naming each route's reason", () => {
     const choice = chooseHookContainment({ platform: "linux", probe: none });
     expect(choice.refusal?.code).toBe("HOOK_CONTAINMENT_UNAVAILABLE");
-    expect(choice.refusal?.message).toMatch(/cgroup: no cgroup here; pid-namespace: no pid-namespace here/);
+    expect(choice.refusal?.message).toMatch(/pid-namespace: no pid-namespace here; cgroup: no cgroup here/);
   });
 
   it.each(["win32", "darwin", "freebsd"] as const)("%s is refused, whatever it has", (platform) => {
@@ -272,11 +288,11 @@ describe.each(HOOK_CONTAINMENT_ORDER)("in the %s route", (kind) => {
       decision: "fail",
       failure: "left-running",
       exitCode: 0,
-      completion: "verified",
+      completion: BEST[kind],
       containment: kind,
       scratchRemoved: true,
     });
-    // Verified means the kernel showed the end: nothing of it is left.
+    // The descendant stayed where it was born, so the end the route saw covers it.
     expect(stillRunning(detached)).toBe(false);
     if (kind === "pid-namespace") expect(detached.ns).not.toBe(OWN_NS);
     if (kind === "cgroup") {
@@ -287,15 +303,21 @@ describe.each(HOOK_CONTAINMENT_ORDER)("in the %s route", (kind) => {
     }
   });
 
-  it(`${has ? "gives a clean hook's own answer as verified" : "refuses a clean hook too"}`, async () => {
+  it(`${has ? `gives a clean hook's own answer as ${BEST[kind]}` : "refuses a clean hook too"}`, async () => {
     const result = await runHookCommand(request("tool.pre", ["print", '{"decision":"ask","reason":"r"}']), options());
     if (!has) {
       expect(result).toMatchObject({ failure: "refused", completion: "not-started" });
       expect(() => requireVerifiedCompletion(result)).toThrow(HookCompletionUnverified);
       return;
     }
-    expect(result).toMatchObject({ outcome: "blocked", decision: "ask", completion: "verified", containment: kind });
-    expect(requireVerifiedCompletion(result).reason).toBe("r");
+    expect(result).toMatchObject({ outcome: "blocked", decision: "ask", completion: BEST[kind], containment: kind });
+    if (kind === "pid-namespace") {
+      expect(requireVerifiedCompletion(result).reason).toBe("r");
+      expect(result.completionReason).toBeUndefined();
+    } else {
+      expect(result.completionReason).toBe(HOOK_CGROUP_OBSERVED_REASON);
+      expect(() => requireVerifiedCompletion(result)).toThrow(/only observed/);
+    }
   });
 
   it(`${has ? "ends a hook at its timeout, with everything it started" : "refuses before any timeout"}`, async () => {
@@ -307,7 +329,7 @@ describe.each(HOOK_CONTAINMENT_ORDER)("in the %s route", (kind) => {
     }
     const grandchild = JSON.parse(readFileSync(file, "utf8")) as { pid: number; ns?: string };
     if (grandchild.ns === OWN_NS) leftovers.push(grandchild.pid);
-    expect(result).toMatchObject({ outcome: "timeout", failure: "timeout", completion: "verified", containment: kind });
+    expect(result).toMatchObject({ outcome: "timeout", failure: "timeout", completion: BEST[kind], containment: kind });
     expect(stillRunning(grandchild)).toBe(false);
   });
 });
@@ -335,6 +357,120 @@ describe.each(HOOK_CONTAINMENT_ORDER)("when Orrery goes away, the %s route", (ki
     // Bounded by the test's own timeout: a program left running would hold stdout open forever.
     expect(launch.child.stdout!.readableEnded || launch.child.stdout!.destroyed).toBe(true);
     await launch.dispose();
+  });
+});
+
+/**
+ * A synthetic supervisor: the `HookContainment` interface with no kernel containment behind it. It
+ * runs a harmless program (the fixture's `print`, which leaves nothing behind), and when the
+ * program's pipes have closed it reports a scripted observation, as a route would, through
+ * `hookEndCompletion`. Nothing tries to leave anything; only the verdict on what was seen is under
+ * test, so it runs on every host.
+ */
+function syntheticSupervisor(kind: HookContainmentKind, seen: (started: boolean) => HookEndSeen): HookContainment {
+  return {
+    kind,
+    best: BEST[kind],
+    ...(kind === "cgroup" ? { completionReason: HOOK_CGROUP_OBSERVED_REASON } : {}),
+    launch(line, o) {
+      let exit = { code: null as number | null, signal: null as NodeJS.Signals | null };
+      const child = spawn(line.file, [...line.args], {
+        cwd: o.cwd,
+        env: o.env,
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsVerbatimArguments: line.windowsVerbatimArguments,
+      });
+      let started = false;
+      child.once("spawn", () => (started = true));
+      const settled = new Promise<HookLaunchSettled>((resolve) => {
+        child.once("error", (error: NodeJS.ErrnoException) => {
+          if (!started) resolve({ kind: "not-started", reason: error.code ?? "an error", completion: "not-started" });
+        });
+        child.once("close", (code, signal) => {
+          exit = { code, signal };
+          resolve({ kind: "ended", completion: hookEndCompletion(seen(started)) });
+        });
+      });
+      return {
+        child,
+        settled,
+        exit: () => exit,
+        stop: async () => {
+          child.kill("SIGKILL");
+          return "unknown";
+        },
+        dispose: async () => undefined,
+      };
+    },
+  };
+}
+
+describe("the verdict, from a synthetic supervisor and observation", () => {
+  const supervised = (containment: HookContainment) =>
+    runHookCommand(request("tool.pre", ["print", '{"decision":"ask","reason":"r"}']), {
+      slots: hookProcessSlots(2),
+      scratchRoot: work,
+      containment: { containment },
+    });
+
+  it("a cgroup observation alone (leaf empty, pipes closed) is observed, with its reason, and is refused", async () => {
+    const result = await supervised(
+      syntheticSupervisor("cgroup", (started) => ({ route: "cgroup", started, leafEmpty: true, pipesClosed: true })),
+    );
+    expect(result).toMatchObject({
+      outcome: "blocked",
+      decision: "ask",
+      completion: "observed",
+      completionReason: HOOK_CGROUP_OBSERVED_REASON,
+      containment: "cgroup",
+    });
+    expect(() => requireVerifiedCompletion(result)).toThrow(HookCompletionUnverified);
+    expect(() => requireVerifiedCompletion(result)).toThrow(/only observed/);
+  });
+
+  it("a pid namespace's holder-confirmed end is verified, and passes", async () => {
+    const result = await supervised(
+      syntheticSupervisor("pid-namespace", (started) => ({ route: "pid-namespace", started, holderEnded: true })),
+    );
+    expect(result).toMatchObject({ outcome: "blocked", decision: "ask", completion: "verified" });
+    expect(result.completionReason).toBeUndefined();
+    expect(requireVerifiedCompletion(result).reason).toBe("r");
+  });
+
+  it("a pid namespace whose holder's end was not shown is unknown, and is refused", async () => {
+    const result = await supervised(
+      syntheticSupervisor("pid-namespace", (started) => ({ route: "pid-namespace", started, holderEnded: false })),
+    );
+    expect(result.completion).toBe("unknown");
+    expect(() => requireVerifiedCompletion(result)).toThrow(HookCompletionUnverified);
+  });
+
+  it.each<[string, HookEndSeen, string]>([
+    [
+      "a cgroup leaf empty, pipes closed",
+      { route: "cgroup", started: true, leafEmpty: true, pipesClosed: true },
+      "observed",
+    ],
+    [
+      "a cgroup leaf empty, a pipe open",
+      { route: "cgroup", started: true, leafEmpty: true, pipesClosed: false },
+      "unknown",
+    ],
+    ["a cgroup leaf not empty", { route: "cgroup", started: true, leafEmpty: false, pipesClosed: true }, "unknown"],
+    [
+      "a cgroup leaf, never started",
+      { route: "cgroup", started: false, leafEmpty: true, pipesClosed: true },
+      "not-started",
+    ],
+    ["a pid namespace's holder ended", { route: "pid-namespace", started: true, holderEnded: true }, "verified"],
+    [
+      "a pid namespace's holder not shown ended",
+      { route: "pid-namespace", started: true, holderEnded: false },
+      "unknown",
+    ],
+    ["a pid namespace, never started", { route: "pid-namespace", started: false, holderEnded: true }, "not-started"],
+  ])("%s amounts to %s", (_, seen, completion) => {
+    expect(hookEndCompletion(seen)).toBe(completion);
   });
 });
 

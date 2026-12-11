@@ -10,7 +10,9 @@
 # In the first two every case starts its program: every exit path, the payload on stdin only, the
 # allow-listed environment, the stop at the timeout, and descendants left running after the program
 # exits (in its group, after setsid, with an empty environment, and from / with none: the gap the
-# /proc scan could not see), each caught, ended, and `verified` only once the kernel showed that.
+# /proc scan could not see), each caught and ended. Only the pid namespace gives `verified` (once the
+# kernel showed the end); the cgroup job expects `observed` throughout, since the hook's account may
+# move a descendant out of its leaf, and checks that `requireVerifiedCompletion` refuses it.
 # Windows has no containment yet (a Job Object), so there every case checks the refusal
 # (HOOK_CONTAINMENT_PLATFORM). ORRERY_HOOK_TEST_CONTAINMENT names the routes each host must have;
 # the suite fails if it has others or fewer, and the job fails if any case is skipped.

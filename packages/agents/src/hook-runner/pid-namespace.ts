@@ -26,6 +26,10 @@
  * Bubblewrap's own exit status is never what is believed. A daemon that dies closes the channel,
  * which ends the namespace (`--die-with-parent` ends it with bubblewrap too).
  *
+ * **What it proves, and what not.** `verified` here is a statement about process lifetime: every
+ * process the hook started has ended. It is not file system or network isolation; the hook sees
+ * and may change what its account may.
+ *
  * **What the hook sees.** The host's file system as it is (`--dev-bind / /`), a `/proc` of the
  * namespace's own, the host's network, and its own uid and gid mapped to themselves; other ids
  * appear as `nobody`. It holds no capability (`--cap-drop ALL`), so a daemon running as root runs
@@ -40,7 +44,7 @@ import type { Readable } from "node:stream";
 import type { ProcessExit } from "../host.js";
 import { codexExecProcessSeen, systemBubblewrap } from "../codex-exec-isolation.js";
 import type { HookCommandLine } from "./command-line.js";
-import type { HookCompletion } from "./completion.js";
+import { hookEndCompletion, type HookCompletion } from "./completion.js";
 import type { HookContainment, HookContainmentProbe, HookLaunch, HookLaunchSettled } from "./containment.js";
 import { within } from "./cgroup.js";
 import { HOOK_HOLDER, hookHolderChannel } from "./holder.js";
@@ -93,7 +97,7 @@ export function probeHookPidNamespace(
 
 /** The `pid-namespace` route through `bubblewrap`, without probing. */
 export function hookPidNamespaceContainment(bubblewrap: string): HookContainment {
-  return { kind: "pid-namespace", launch: (line, o) => launchInPidNamespace(bubblewrap, line, o) };
+  return { kind: "pid-namespace", best: "verified", launch: (line, o) => launchInPidNamespace(bubblewrap, line, o) };
 }
 
 /** The holder, once Orrery has checked through its own descriptor what it is. */
@@ -203,8 +207,7 @@ function launchInPidNamespace(
     const seen = codexExecProcessSeen(holder.directory);
     closeSync(holder.fd);
     holder = undefined;
-    if (seen !== "ended") return "unknown";
-    return started ? "verified" : "not-started";
+    return hookEndCompletion({ route: "pid-namespace", started, holderEnded: seen === "ended" });
   };
   /** Close the channel (the holder leaves, the namespace ends); SIGKILL the holder past the grace. */
   const end = (): Promise<HookCompletion> =>

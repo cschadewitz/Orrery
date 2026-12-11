@@ -214,6 +214,9 @@ export async function stopHookProcessTree(
  */
 export const hookProcScanObservation: HookContainment = {
   kind: "proc-scan",
+  best: "observed",
+  completionReason:
+    "proc scan only: nothing of the hook's was found in its session, process group or by its markers, but a descendant that left them all is not seen",
   launch(line, o): HookLaunch {
     let exit: ProcessExit = { code: null, signal: null };
     let settle: (value: HookLaunchSettled) => void = () => undefined;

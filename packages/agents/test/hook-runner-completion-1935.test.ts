@@ -1,10 +1,11 @@
 /**
  * The one check a dispatcher passes a command hook's result through (#1935, docs/hooks.md "The
  * `command` handler's contract"), without a process: only `verified` passes. `observed`, the most
- * the `/proc` scan ever gives, is provisional and refused, so it can never authorize a dispatch.
- * The real-process suites (hook-runner-1935.test.ts, hook-runner-containment-2073.test.ts) check
- * that a contained run gives `verified` only once the kernel showed its end, and that a descendant
- * the scan cannot see leaves the scan's result `observed`.
+ * a cgroup leaf or the `/proc` scan ever gives, is provisional and refused, so it can never
+ * authorize a dispatch. The real-process suites (hook-runner-1935.test.ts,
+ * hook-runner-containment-2073.test.ts) check that only a pid namespace's run gives `verified`,
+ * once the kernel showed its end, and that a descendant the scan cannot see leaves the scan's
+ * result `observed`.
  */
 import { describe, expect, it } from "vitest";
 import {
