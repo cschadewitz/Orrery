@@ -24,9 +24,17 @@ All values are invented. No packet was captured from a daemon, an account or a m
 | `run` | `dashboard.run` |
 | `attention` | `dashboard.attention` |
 | `agents` | `dashboard.agents` |
+| `fleet` | `dashboard.fleet` (a hub only) |
 
 `session` and `overview` are as protocol 2.150 introduced them (packet schema minor 0). The four
 row packets came with 2.151 and say schema minor 1; a daemon on 2.151 says minor 1 on all six.
+
+`fleet` came with protocol 2.154 (#2012) and says schema minor 2: a hub's members, each with
+its state (`current`, `stale`, `never`, `refused`, `identity-changed`, `unsupported`,
+`forbidden`), a fixed `reason` when it is not current, and the overview it last gave when it
+answered (its own `asOf` and `revision`, without its `context`). The `fleet-*` cases hold each
+state and the shapes a consumer must refuse: an overview on a member that never answered, a
+time on a refused one, a reason in free text, a member listed twice, more than 16.
 
 ## Section states
 

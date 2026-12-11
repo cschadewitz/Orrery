@@ -260,6 +260,7 @@ that the two match. A method that is missing from the table is refused with
 | `dashboard.attention` | any authenticated principal | As `dashboard.runs`: the caller's own guarded `inputs.list` (and its `waiting` count) and `runs.list` of failed runs. An item says where something waits; never the question, an option, a tool call or an artifact (#2005). | — |
 | `dashboard.agents` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons. Configured agents need `agents.read` (the caller's own guarded `agents.list`: kind, host, roles, health, session use; never a command, an environment or error text); steps in progress on an agent need `runs.read` (the caller's own `runs.list` and `runs.get`); session slots are what `hello` tells every caller (#2005). | — |
 | `dashboard.watch` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons, and only on `/socket` (`/rpc` answers `NOT_SUPPORTED`). Starts the connection's one stream of `dashboard.invalidated` notifications, each derived from a run, step, ask or agent notification that passed the notification check below for this caller at that moment. At most 16 watches a credential and 128 a daemon; past either the answer is the retryable `WATCH_LIMITED` refusal (#2007). | — |
+| `dashboard.fleet` | any authenticated principal | Only with the `daemon-dashboard` flag on, token daemons, and only on a hub (`dashboard.members` configured). Answered from what the hub holds in memory; no member is reached by the call. A caller whose scope on the hub is not unrestricted gets `forbidden` for every member; an unrestricted caller gets each part of a member's overview only under the grant that part needs on the hub. A member's `context`, the error behind its state, host names, addresses and credential ids are never in the answer. Not in the browser session's method list (#2012). | — |
 | `operator.submitRequest` | `runs.start` | Also requires `plan.write` before validation; current target, workspace Request admission and authorized workflow. | mutation |
 | `operator.admitRun` | `runs.start` | Current target, authorized workflow and linked Request/work-item grants. | mutation |
 | `operator.admission` | `runs.start` | Current target and own operation in this workspace; original grants/resources, including `plan.write` for Request receipts. | — |
@@ -859,6 +860,21 @@ ssh starts otherwise. Everything else is per purpose, so:
   which cannot order the files across a power loss, a hub cannot enroll for the dashboard yet.
 - **Rolling back.** The delegation files are written exactly as before purposes, and a release
   from before them never opens the `dashboard` files, so it still delegates.
+
+- **What the hub reads with it (#2012).** A daemon whose configuration lists `dashboard.members`
+  reads each member with that credential, only through `enrolledLink` and `withLinkedDaemon`, so
+  every read makes the checks above on its own connection. It asks the member one method by
+  fixed name, `dashboard.overview`, and relays nothing a caller sends. What it keeps is the last
+  overview, in memory, bound to the workspace and credential the link verified, without the
+  member's `context`. A refused credential, a widened one, a different workspace or principal,
+  and a member without the dashboard drop it at once; a member that stops answering keeps it,
+  marked with when it was last heard. A failure is kept only as a fixed word: never the error's
+  text, a host name, an address or a credential id. `dashboard.fleet` shows members only to a
+  caller whose scope on the hub is unrestricted, and each part of a member's overview only under
+  the grant that part needs on the hub, because the member credential sees all of the member.
+  Reads are bounded: four members at once, a 5 second deadline per call, every 5 seconds while
+  someone reads the fleet and every 60 otherwise, backing off from 2 to 60 seconds after a
+  failure.
 
 A further purpose is one more entry in the same table (`PURPOSES` in
 `packages/daemon/src/delegation/purposes.ts`); the coordinator workstream plans `coordinator`

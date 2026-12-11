@@ -8,6 +8,8 @@ import { describe, expect, it } from "vitest";
 import {
   AGENT_HEALTH_STATES,
   DASHBOARD_METHODS,
+  DASHBOARD_FLEET_MAX_MEMBERS,
+  DASHBOARD_MEMBER_STATES,
   DASHBOARD_PACKET_KINDS,
   DASHBOARD_PART_GRANTS,
   DASHBOARD_PROTOCOL_MAJOR,
@@ -136,8 +138,11 @@ describe("dashboard read contract v1: canonical packets", () => {
     expect(packets.overview!.data.daemon.protocol).toEqual({ major: 2, minor: 150 });
     // The row packets came with schema minor 1, in protocol 2.151.
     expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(151);
-    expect(DASHBOARD_SCHEMA_MINOR).toBe(1);
     for (const kind of ROW_KINDS) expect(packets[kind]!.schema, kind).toEqual({ major: 1, minor: 1 });
+    // The fleet packet came with schema minor 2, in protocol 2.154 (#2012).
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(154);
+    expect(DASHBOARD_SCHEMA_MINOR).toBe(2);
+    expect(packets.fleet!.schema).toEqual({ major: 1, minor: 2 });
   });
 
   it("states every part of each row packet, and names the grant each needs", () => {
@@ -280,6 +285,20 @@ describe("dashboard read contract v1: cases.json", () => {
       ).toBe(true);
     }
     expect([...rowReasons].sort()).toEqual([...DASHBOARD_UNAVAILABLE_REASONS].sort());
+  });
+
+  it("holds every member state of a fleet, and drops what a member does not name (#2012)", () => {
+    const states = new Set<string>();
+    for (const entry of cases.filter((candidate) => candidate.decode === "accept" && candidate.base === "fleet")) {
+      const result = decode(entry);
+      if (!result.ok || result.value.kind !== "fleet") throw new Error(entry.id);
+      for (const member of result.value.data.members) states.add(member.state);
+    }
+    expect([...states].sort()).toEqual([...DASHBOARD_MEMBER_STATES].sort());
+    const parsed = decode(named("fleet-unknown-field"));
+    expect(parsed).toEqual({ ok: true, value: packets.fleet });
+    expect(JSON.stringify(parsed)).not.toContain("synthetic-ignored");
+    expect(packets.fleet!.data.members.length).toBeLessThanOrEqual(DASHBOARD_FLEET_MAX_MEMBERS);
   });
 
   it.each(ROW_KINDS)("answers unchanged for %s with the envelope and nothing else", (kind) => {

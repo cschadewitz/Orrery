@@ -29,6 +29,7 @@ export const PACKET_KINDS = [
   "run",
   "attention",
   "agents",
+  "fleet",
 ] as const satisfies readonly DashboardPacketKind[];
 /**
  * The kinds this page reads: the answers to `dashboard.session` and `dashboard.overview`. The

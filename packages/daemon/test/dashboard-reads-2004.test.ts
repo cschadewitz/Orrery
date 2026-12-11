@@ -24,6 +24,7 @@ import {
 import { LocalWorkspaceProvider, Orchestrator, PausingHumanInput } from "@orrery/engine";
 import {
   AGENT_HEALTH_STATES,
+  DASHBOARD_FLEET_METHOD,
   DASHBOARD_METHODS,
   DASHBOARD_OVERVIEW_METHOD,
   DASHBOARD_SESSION_METHOD,
@@ -55,6 +56,9 @@ import {
   type Permission,
   type PresetName,
 } from "../src/auth/index.js";
+
+/** The reads a daemon that reads no member answers: every one but `dashboard.fleet` (#2012). */
+const STANDALONE_METHODS = DASHBOARD_METHODS.filter((method) => method !== DASHBOARD_FLEET_METHOD);
 
 const CANARIES = {
   variable: "SYNTHETIC-CANARY-LAUNCHVAR-h3Rk8Wq2Zt5Yb7Ns",
@@ -312,7 +316,8 @@ describe("the flag decides whether the dashboard reads exist", () => {
     for (const preset of ["owner", "operator", "viewer", "client"] as const) {
       const token = await h.issue(preset, { preset });
       const methods = await methodsOf(h, token);
-      for (const method of DASHBOARD_METHODS) expect(methods, `${preset} ${method}`).toContain(method);
+      for (const method of STANDALONE_METHODS) expect(methods, `${preset} ${method}`).toContain(method);
+      expect(methods).not.toContain(DASHBOARD_FLEET_METHOD);
       for (const [method, kind] of [
         [DASHBOARD_SESSION_METHOD, "session"],
         [DASHBOARD_OVERVIEW_METHOD, "overview"],
@@ -330,7 +335,7 @@ describe("the flag decides whether the dashboard reads exist", () => {
     // Discovery lists them in full, and keeps the list an earlier client parses within its cap.
     const owner = await h.issue("discoverer", { preset: "owner" });
     const discovery = await h.result<{ operations: string[]; allOperations?: string[] }>(owner, "operator.discover");
-    for (const method of DASHBOARD_METHODS) {
+    for (const method of STANDALONE_METHODS) {
       expect(discovery.allOperations).toContain(method);
       expect(discovery.operations).not.toContain(method);
     }
@@ -667,7 +672,7 @@ describe("canaries: what a run, an agent, an artifact, an error and the configur
     const viewer = await h.issue("viewer", { preset: "viewer" });
     const replies: string[] = [];
     for (const token of [owner, viewer])
-      for (const method of DASHBOARD_METHODS) {
+      for (const method of STANDALONE_METHODS) {
         // `dashboard.run` (#2005) names a run: the one the canaries were planted in.
         const params = method === "dashboard.run" ? { runId } : {};
         const http = await h.rpc(token, method, params);
