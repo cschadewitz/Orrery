@@ -45,6 +45,10 @@ export const COORDINATOR_REFS_MAX = 100;
 /** The most entries one brief record names. A brief is bounded by tokens, far below this. */
 export const COORDINATOR_BRIEF_ENTRIES_MAX = 500;
 
+/** Why a recorded brief was left out of the prompt it was composed for (`memory.withheld`). */
+export const COORDINATOR_BRIEF_WITHHELD_REASONS = ["authority", "scope", "turn-ended"] as const;
+export type CoordinatorBriefWithheldReason = (typeof COORDINATOR_BRIEF_WITHHELD_REASONS)[number];
+
 /** The identifiers a tool call named or a result returned (run, step, workflow ids), never bodies. */
 const Refs = z.array(RefId).max(COORDINATOR_REFS_MAX).default([]);
 
@@ -180,6 +184,22 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
       bytes: z.number().int().nonnegative(),
     }),
   ),
+  /**
+   * A recorded brief was not sent after all (#1905): between its `memory.briefed` and the prompt,
+   * the owner's credential stopped holding `memory.read` or project memory was turned off
+   * (`authority`), the brief's scope changed (`scope`: its place, the private-entries rule, its
+   * budget or the person it was composed for), or the turn ended (`turn-ended`). The session was
+   * prompted without it. At most one per brief, in the turn it records.
+   */
+  base(
+    "memory.withheld",
+    z.object({
+      turnId: RefId,
+      sessionId: RefId,
+      hash: CoordinatorDigestSchema,
+      reason: z.enum(COORDINATOR_BRIEF_WITHHELD_REASONS),
+    }),
+  ),
   /** Reserved for the action gate: a change a tool call asked for, waiting on a person. */
   base(
     "action.proposed",
@@ -259,6 +279,7 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
           "tool.result",
           "tool.delivered",
           "memory.briefed",
+          "memory.withheld",
           "action.proposed",
           "action.decided",
           "action.executed",
@@ -395,4 +416,6 @@ export interface CoordinatorBrief {
   readonly entries: readonly { readonly id: string; readonly revision: string }[];
   readonly bytes: number;
   readonly at: string;
+  /** Set by `memory.withheld`: the brief was recorded, then left out of the prompt. */
+  readonly withheld?: { readonly reason: CoordinatorBriefWithheldReason; readonly at: string };
 }

@@ -43,8 +43,11 @@
  * Project memory (#1905, with `project-memory` on too): a session that opens fresh is primed with
  * the same brief a step gets, composed for the thread's owner (memory.ts). Before that prompt is
  * sent the journal records `memory.briefed`: the brief's digest, entries and size, never its text. A
- * brief that cannot be composed or journaled is left out of the prompt, never sent unrecorded. A
- * session the route loaded already holds its brief and gets none.
+ * brief that cannot be composed or journaled is left out of the prompt, never sent unrecorded. At
+ * dispatch, after the journal append and the read of the thread's history, the owner's credential,
+ * project memory and the brief's scope are asked once more with no await before the prompt; if any
+ * changed, or the turn ended, the prompt goes without the brief and the journal records
+ * `memory.withheld`. A session the route loaded already holds its brief and gets none.
  *
  * The wire `coordinator.tools.call` is the stdio tool host's door (#1855), and that host's session
  * token does not exist yet, so the method refuses every caller (`session-credential-required`):
@@ -59,6 +62,7 @@ import {
   type Clock,
   type CoordinatorEvent,
   type CoordinatorEventInput,
+  type CoordinatorBriefWithheldReason,
   type CoordinatorThread,
   type Logger,
   type MutationActor,
@@ -396,11 +400,18 @@ export class CoordinatorService implements CoordinatorModel {
         said += u.content.text;
         this.queue(live, turn, { kind: "text", text: clip(u.content.text, COORDINATOR_MESSAGE_MAX) });
       });
-      const brief = fresh ? await this.briefFor(live, turn) : undefined;
-      if (turn.abort.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
-      const result = await hosted.session.prompt(fresh ? await this.primed(live.threadId, text, brief) : text, {
-        signal: turn.abort.signal,
-      });
+      let prompt = text;
+      if (fresh) {
+        const brief = await this.briefFor(live, turn);
+        const compose = await this.primed(live.threadId, text);
+        // Dispatch. The brief was composed and journaled under awaits; the owner's authority and the
+        // brief's scope are asked once more here, with no await between this answer and the prompt.
+        const why = brief ? this.briefWithheld(turn, brief) : undefined;
+        if (brief && why) await this.withholdBrief(live, turn, brief, why);
+        if (turn.abort.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
+        prompt = compose(why ? undefined : brief);
+      }
+      const result = await hosted.session.prompt(prompt, { signal: turn.abort.signal });
       if (result.stopReason === "cancelled" || turn.abort.signal.aborted) outcome = "cancelled";
     } catch (error) {
       if (turn.abort.signal.aborted) outcome = "cancelled";
@@ -700,8 +711,47 @@ export class CoordinatorService implements CoordinatorModel {
     }
   }
 
-  /** A fresh session's first prompt: who it is, its memory brief, and the thread so far from the journal. */
-  private async primed(threadId: string, text: string, brief?: CoordinatorMemoryBrief): Promise<string> {
+  /**
+   * Why a journaled `brief` may no longer be sent into `turn`'s session, or `undefined` when it
+   * may: the turn ended, or the memory side says so (`CoordinatorMemory.withheld`). Synchronous.
+   */
+  private briefWithheld(turn: RunningTurn, brief: CoordinatorMemoryBrief): CoordinatorBriefWithheldReason | undefined {
+    if (turn.ended || turn.abort.signal.aborted) return "turn-ended";
+    return this.options.memory ? this.options.memory.withheld(turn.actor, brief) : "authority";
+  }
+
+  /**
+   * Records that the journaled `brief` was left out of the prompt (`memory.withheld`). The prompt
+   * goes without it either way; a record that cannot be written leaves the journal claiming more
+   * was disclosed than was, never less.
+   */
+  private async withholdBrief(
+    live: Live,
+    turn: RunningTurn,
+    brief: CoordinatorMemoryBrief,
+    reason: CoordinatorBriefWithheldReason,
+  ): Promise<void> {
+    try {
+      await this.append(live, {
+        type: "memory.withheld",
+        origin: { kind: "daemon" },
+        payload: { turnId: turn.id, sessionId: turn.sessionId, hash: brief.hash, reason },
+      });
+    } catch (error) {
+      this.options.logger?.warn("coordinator could not record a withheld memory brief", {
+        threadId: live.threadId,
+        reason,
+        error: String(error),
+      });
+    }
+  }
+
+  /**
+   * A fresh session's first prompt, from the thread so far in the journal: who it is, its memory
+   * brief if it is still to be sent, and the person's message. The journal is read here; the
+   * returned function composes without awaiting, so the brief's last check can sit right before it.
+   */
+  private async primed(threadId: string, text: string): Promise<(brief?: CoordinatorMemoryBrief) => string> {
     const thread = (await this.options.journal.state(threadId)).thread;
     const earlier = (thread?.messages ?? []).slice(0, -1);
     const lines: string[] = [];
@@ -712,14 +762,15 @@ export class CoordinatorService implements CoordinatorModel {
       lines.unshift(line);
       used += line.length;
     }
-    return [
-      PREAMBLE,
-      ...(brief ? ["", MEMORY_PREAMBLE, "", brief.text] : []),
-      ...(lines.length ? ["", "The conversation so far, from the thread's journal:", ...lines] : []),
-      "",
-      "The person's new message:",
-      text,
-    ].join("\n");
+    return (brief) =>
+      [
+        PREAMBLE,
+        ...(brief ? ["", MEMORY_PREAMBLE, "", brief.text] : []),
+        ...(lines.length ? ["", "The conversation so far, from the thread's journal:", ...lines] : []),
+        "",
+        "The person's new message:",
+        text,
+      ].join("\n");
   }
 
   // ------------------------------------------------------------------------------- sessions

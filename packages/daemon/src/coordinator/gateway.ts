@@ -25,7 +25,10 @@
  * With project memory on (#1905), the gateway also offers `memory_search` and `memory_propose`
  * (memory.ts). They are not operator tools and call no daemon method: they reach this daemon's own
  * memory service in process, as a step's memory tools do, under the owner's current credential's
- * `memory.read` and `memory.write` rather than the narrowed reads above.
+ * `memory.read` and `memory.write` rather than the narrowed reads above. `memory_search` follows
+ * `coordinator.approvals.read`; `memory_propose`, a private pending write for a person to accept
+ * (ADR 0014's one exception to the action gate), is offered only while `coordinator.approvals.mutate`
+ * is `ask`, and is off under `deny`.
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -43,7 +46,12 @@ import {
 import { OPERATIONS } from "../auth/operations.js";
 import type { Permission } from "../auth/principal.js";
 import { OPERATOR_COLLECTION_PERMISSIONS } from "../operator-read-model.js";
-import { isCoordinatorMemoryTool, type CoordinatorMemory, type CoordinatorMemoryCall } from "./memory.js";
+import {
+  isCoordinatorMemoryTool,
+  type CoordinatorMemory,
+  type CoordinatorMemoryCall,
+  type CoordinatorMemoryPolicy,
+} from "./memory.js";
 
 /**
  * The permissions a coordinator's read runs with, at most (intersected with the person's): runs,
@@ -66,6 +74,8 @@ export type CoordinatorInvoke = (actor: MutationActor, method: string, params: u
 
 export interface CoordinatorApprovals {
   read: "allow" | "deny";
+  /** Unset reads as the config default, `ask`; anything but `ask` disallows coordinator mutations. */
+  mutate?: "ask" | "deny" | undefined;
 }
 
 /**
@@ -186,6 +196,16 @@ export class CoordinatorGateway {
     return (this.options.approvals?.()?.read ?? "allow") === "allow";
   }
 
+  /** The `coordinator.approvals` policy as the memory tools read it, asked afresh at each check. */
+  private memoryPolicy(): CoordinatorMemoryPolicy {
+    const approvals = this.options.approvals?.();
+    return {
+      reads: (approvals?.read ?? "allow") === "allow",
+      // Fail closed: only the `ask` policy (the default) lets a coordinator propose a change.
+      mutations: (approvals?.mutate ?? "ask") === "ask",
+    };
+  }
+
   /** What `actor`, narrowed, may discover now; undefined when this daemon offers no operator reads. */
   private async discover(actor: MutationActor): Promise<OperatorDiscovery | undefined> {
     let raw: unknown;
@@ -245,7 +265,7 @@ export class CoordinatorGateway {
       effect: tool.effect,
       inputSchema: { ...z.toJSONSchema(modelInput(tool), { io: "input", unrepresentable: "any" }), type: "object" },
     }));
-    return [...tools, ...(this.options.memory?.tools(actor, this.readAllowed()) ?? [])];
+    return [...tools, ...(this.options.memory?.tools(actor, this.memoryPolicy()) ?? [])];
   }
 
   /** One memory tool call (#1905), with what the journal keeps of it. */
@@ -260,7 +280,7 @@ export class CoordinatorGateway {
       return { outcome: "denied", code: "NOT_SUPPORTED", message: `the coordinator offers no tool ${name}`, refs: [] };
     if (Buffer.byteLength(JSON.stringify(args ?? {})) > MAX_ARGS_BYTES)
       return { outcome: "error", code: "PROTOCOL_MESSAGE", message: "the arguments exceed 64 KiB", refs: [] };
-    const answer = await memory.call(actor, name, args, call, this.readAllowed());
+    const answer = await memory.call(actor, name, args, call, () => this.memoryPolicy());
     if (answer.outcome !== "ok") return { ...answer, refs: answer.refs ?? [] };
     return {
       outcome: "ok",

@@ -14,7 +14,11 @@ const ACTOR: MutationActor = { principalId: "laptop", credentialId: "cred-1" };
 
 type Service = CoordinatorMemoryOptions["service"];
 
-function memory(service: Partial<Service>, holds: CoordinatorMemoryOptions["holds"] = () => true) {
+function memory(
+  service: Partial<Service>,
+  holds: CoordinatorMemoryOptions["holds"] = () => true,
+  settings: CoordinatorMemoryOptions["settings"] = () => ({ search: true, marks: true }),
+) {
   return new CoordinatorMemory({
     service: {
       personOf: () => "owner",
@@ -25,10 +29,16 @@ function memory(service: Partial<Service>, holds: CoordinatorMemoryOptions["hold
       ...service,
     },
     workspace: "ws",
-    settings: () => ({ search: true, marks: true }),
+    settings,
     holds,
   });
 }
+
+const ALLOW = { reads: true, mutations: true };
+const policy =
+  (p: { reads: boolean; mutations: boolean } = ALLOW) =>
+  () =>
+    p;
 
 const call = (callId = "call_1", turnId = "turn_1") => ({ threadId: "thr_1", turnId, callId, live: () => true });
 const NOTE = { kind: "lesson", text: "a note" };
@@ -42,7 +52,7 @@ describe("CoordinatorMemory", () => {
       },
       coordinatorProposal: async () => ({ id: "mem_landed" }) as MemoryEntry,
     });
-    expect(await m.call(ACTOR, "memory_propose", NOTE, call(), true)).toMatchObject({
+    expect(await m.call(ACTOR, "memory_propose", NOTE, call(), policy())).toMatchObject({
       outcome: "ok",
       refs: ["mem_landed"],
     });
@@ -58,7 +68,7 @@ describe("CoordinatorMemory", () => {
         throw new Error("still away");
       },
     });
-    expect(await m.call(ACTOR, "memory_propose", NOTE, call(), true)).toMatchObject({
+    expect(await m.call(ACTOR, "memory_propose", NOTE, call(), policy())).toMatchObject({
       outcome: "error",
       code: "OUTCOME_UNKNOWN",
     });
@@ -72,7 +82,7 @@ describe("CoordinatorMemory", () => {
       },
       coordinatorProposal: back,
     });
-    expect(await m.call(ACTOR, "memory_propose", NOTE, call(), true)).toMatchObject({ outcome: "error" });
+    expect(await m.call(ACTOR, "memory_propose", NOTE, call(), policy())).toMatchObject({ outcome: "error" });
     expect(back).not.toHaveBeenCalled();
   });
 
@@ -83,7 +93,7 @@ describe("CoordinatorMemory", () => {
         return { id: "mem_x" } as MemoryEntry;
       },
     });
-    expect(await m.call(ACTOR, "memory_propose", NOTE, { ...call(), live: () => false }, true)).toMatchObject({
+    expect(await m.call(ACTOR, "memory_propose", NOTE, { ...call(), live: () => false }, policy())).toMatchObject({
       outcome: "error",
       code: "RUN_STATE",
     });
@@ -92,16 +102,16 @@ describe("CoordinatorMemory", () => {
   it(`keeps at most ${MEMORY_PROPOSALS_PER_TURN} proposals per turn`, async () => {
     const m = memory({});
     for (let i = 0; i < MEMORY_PROPOSALS_PER_TURN; i++)
-      expect((await m.call(ACTOR, "memory_propose", NOTE, call(`c${i}`), true)).outcome).toBe("ok");
-    expect(await m.call(ACTOR, "memory_propose", NOTE, call("over"), true)).toMatchObject({
+      expect((await m.call(ACTOR, "memory_propose", NOTE, call(`c${i}`), policy())).outcome).toBe("ok");
+    expect(await m.call(ACTOR, "memory_propose", NOTE, call("over"), policy())).toMatchObject({
       code: "LIMIT_EXCEEDED",
     });
     // A new turn starts again.
-    expect((await m.call(ACTOR, "memory_propose", NOTE, call("next", "turn_2"), true)).outcome).toBe("ok");
+    expect((await m.call(ACTOR, "memory_propose", NOTE, call("next", "turn_2"), policy())).outcome).toBe("ok");
   });
 
   it("proposes only inside a journaled call", async () => {
-    expect(await memory({}).call(ACTOR, "memory_propose", NOTE, undefined, true)).toMatchObject({
+    expect(await memory({}).call(ACTOR, "memory_propose", NOTE, undefined, policy())).toMatchObject({
       outcome: "denied",
       code: "RUN_STATE",
     });
@@ -116,18 +126,119 @@ describe("CoordinatorMemory", () => {
       omitted: { over: 0, private: 0, core: 0 },
     }));
     const denied = memory({ briefForActor }, () => false);
-    expect(denied.tools(ACTOR, true)).toEqual([]);
+    expect(denied.tools(ACTOR, ALLOW)).toEqual([]);
     expect(await denied.brief(ACTOR)).toBeUndefined();
     vi.stubEnv("ORRERY_INCUBATING", "coordinator");
     const off = memory({ briefForActor });
-    expect(off.tools(ACTOR, true)).toEqual([]);
+    expect(off.tools(ACTOR, ALLOW)).toEqual([]);
     expect(await off.brief(ACTOR)).toBeUndefined();
     expect(briefForActor).not.toHaveBeenCalled();
   });
 
   it("search is a read: refused while coordinator reads are denied", async () => {
     const m = memory({});
-    expect(m.tools(ACTOR, false).map((t) => t.name)).toEqual(["memory_propose"]);
-    expect((await m.call(ACTOR, "memory_search", { query: "x" }, call(), false)).outcome).toBe("denied");
+    expect(m.tools(ACTOR, { reads: false, mutations: true }).map((t) => t.name)).toEqual(["memory_propose"]);
+    expect(
+      (await m.call(ACTOR, "memory_search", { query: "x" }, call(), policy({ reads: false, mutations: true }))).outcome,
+    ).toBe("denied");
+  });
+
+  it("memory_propose is off while coordinator.approvals denies mutations, and search is not", async () => {
+    const write = vi.fn(async () => ({ id: "mem_x" }) as MemoryEntry);
+    const m = memory({ proposeFromCoordinator: write });
+    const deny = { reads: true, mutations: false };
+    expect(m.tools(ACTOR, deny).map((t) => t.name)).toEqual(["memory_search"]);
+    expect(await m.call(ACTOR, "memory_propose", NOTE, call(), policy(deny))).toMatchObject({
+      outcome: "denied",
+      code: "NOT_SUPPORTED",
+    });
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("a policy that denies mutations once the call started refuses the write under the journal's lock", async () => {
+    let mutations = true;
+    let wrote = false;
+    const m = memory({
+      proposeFromCoordinator: async (_a, _f, _p, _w, options) => {
+        // Turned to `mutate: deny` after the call's first checks, as the journal's lock is taken.
+        mutations = false;
+        options?.guard?.();
+        wrote = true;
+        return { id: "mem_x" } as MemoryEntry;
+      },
+    });
+    expect(await m.call(ACTOR, "memory_propose", NOTE, call(), () => ({ reads: true, mutations }))).toMatchObject({
+      outcome: "denied",
+      code: "NOT_SUPPORTED",
+    });
+    expect(wrote).toBe(false);
+  });
+});
+
+describe("CoordinatorMemory: a brief's dispatch check", () => {
+  const composed = {
+    text: "a note",
+    hash: "00",
+    entries: [{ id: "mem_1", revision: "r1" }],
+    tokens: 2,
+    omitted: { over: 0, private: 0, core: 0 },
+  };
+
+  it("holds while nothing changed; then names revocation, project memory off and every scope change", async () => {
+    let allowed = true;
+    let live: { privateEntries?: boolean; briefTokens?: number; repo?: string } = { privateEntries: true };
+    let person: string | undefined = "owner";
+    const m = memory(
+      { briefForActor: async () => composed, personOf: () => person },
+      () => allowed,
+      () => live,
+    );
+    const brief = (await m.brief(ACTOR))!;
+    expect(brief.text).toBe("a note");
+    expect(m.withheld(ACTOR, brief)).toBeUndefined();
+
+    allowed = false;
+    expect(m.withheld(ACTOR, brief)).toBe("authority");
+    allowed = true;
+
+    vi.stubEnv("ORRERY_INCUBATING", "coordinator");
+    expect(m.withheld(ACTOR, brief)).toBe("authority");
+    vi.stubEnv("ORRERY_INCUBATING", "coordinator,project-memory");
+
+    for (const changed of [{ privateEntries: false }, { privateEntries: true, briefTokens: 10 }]) {
+      live = changed;
+      expect(m.withheld(ACTOR, brief), JSON.stringify(changed)).toBe("scope");
+    }
+    live = { privateEntries: true };
+    person = "someone-else";
+    expect(m.withheld(ACTOR, brief)).toBe("scope");
+    person = "owner";
+    expect(m.withheld(ACTOR, brief)).toBeUndefined();
+  });
+
+  it("a check that throws withholds the brief", async () => {
+    let throws = false;
+    const m = memory({ briefForActor: async () => composed }, () => {
+      if (throws) throw new Error("credential store away");
+      return true;
+    });
+    const brief = (await m.brief(ACTOR))!;
+    throws = true;
+    expect(m.withheld(ACTOR, brief)).toBe("authority");
+  });
+
+  it("a brief whose scope changed while it was composed is not returned at all", async () => {
+    let live = { privateEntries: true };
+    const m = memory(
+      {
+        briefForActor: async () => {
+          live = { privateEntries: false };
+          return composed;
+        },
+      },
+      () => true,
+      () => live,
+    );
+    expect(await m.brief(ACTOR)).toBeUndefined();
   });
 });

@@ -285,6 +285,20 @@ function apply(state: Draft, event: CoordinatorEvent): void {
       thread.briefs = [...briefs, { turnId, sessionId, hash, entries: entries.map((e) => ({ ...e })), bytes, at }];
       break;
     }
+    case "memory.withheld": {
+      by("daemon");
+      const { turnId, sessionId, hash, reason } = event.payload;
+      inRunningTurn(turnId);
+      const briefs = thread.briefs ?? [];
+      const i = briefs.findIndex((b) => b.turnId === turnId);
+      if (i < 0) refuse(`turn ${turnId} was not briefed`, { turnId });
+      const brief = briefs[i]!;
+      if (brief.sessionId !== sessionId || brief.hash !== hash)
+        refuse(`turn ${turnId} was briefed with another brief`, { turnId });
+      if (brief.withheld) refuse(`turn ${turnId}'s brief was already withheld`, { turnId });
+      thread.briefs = briefs.map((b, j) => (j === i ? { ...b, withheld: { reason, at } } : b));
+      break;
+    }
     case "action.proposed": {
       by("daemon");
       const { actionId, callId, tool, effect, argsDigest, daemon, expiresAt } = event.payload;

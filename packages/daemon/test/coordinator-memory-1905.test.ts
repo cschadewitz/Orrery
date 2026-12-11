@@ -10,7 +10,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentRegistry, LocalHost, type OpenSessionOptions } from "@orrery/agents";
-import { AgentSpecSchema, type MutationActor } from "@orrery/core";
+import {
+  AgentSpecSchema,
+  type CoordinatorEvent,
+  type CoordinatorEventInput,
+  type CoordinatorThreadState,
+  type MutationActor,
+} from "@orrery/core";
 import { MemoryService, SessionSlots, type MemoryBriefConfig } from "@orrery/engine";
 import { CoordinatorThreadResultSchema } from "@orrery/protocol";
 import { InMemoryCoordinatorJournal, memoryStores } from "@orrery/store";
@@ -39,8 +45,47 @@ afterEach(async () => {
 
 const AGENT = AgentSpecSchema.parse({ id: "coord", command: "scripted-coordinator" });
 
+/**
+ * A journal that stops at one point of a fresh session's priming until released: before it writes
+ * `memory.briefed` (`briefed`), or at the thread-history read that follows it (`history`).
+ */
+class DelayedJournal extends InMemoryCoordinatorJournal {
+  private armed = false;
+  readonly reached: Promise<void>;
+  release!: () => void;
+  private reach!: () => void;
+  private readonly released: Promise<void>;
+
+  constructor(private hold: "briefed" | "history" | undefined) {
+    super();
+    this.reached = new Promise((resolve) => (this.reach = resolve));
+    this.released = new Promise((resolve) => (this.release = resolve));
+  }
+
+  private async stop(): Promise<void> {
+    this.hold = undefined;
+    this.armed = false;
+    this.reach();
+    await this.released;
+  }
+
+  override async append(threadId: string, input: CoordinatorEventInput): Promise<CoordinatorEvent> {
+    if (this.hold === "briefed" && input.type === "memory.briefed") await this.stop();
+    const event = await super.append(threadId, input);
+    if (this.hold === "history" && input.type === "memory.briefed") this.armed = true;
+    return event;
+  }
+
+  override async state(threadId: string): Promise<CoordinatorThreadState> {
+    if (this.armed) await this.stop();
+    return super.state(threadId);
+  }
+}
+
 interface Setup {
   script?: ScriptedCoordinatorOptions;
+  journal?: InMemoryCoordinatorJournal;
+  approvals?: { read: "allow" | "deny"; mutate: "ask" | "deny" };
   memory?: MemoryBriefConfig;
   /** Leave the memory source out, as `orrery serve` does with `project-memory` off. */
   noMemory?: boolean;
@@ -90,7 +135,8 @@ async function setup(options: Setup = {}) {
     onOpen: (record) => records.push(record),
   });
   const registry = new AgentRegistry().addHost(new LocalHost({ id: "local", type: "local" })).addAgent(AGENT);
-  const journal = new InMemoryCoordinatorJournal();
+  const journal = options.journal ?? new InMemoryCoordinatorJournal();
+  const approvals = { read: "allow" as "allow" | "deny", mutate: "ask" as "ask" | "deny", ...options.approvals };
   const settings = { privateEntries: true, search: true, marks: true, ...options.memory };
   const daemon = await startDaemon({
     orreryVersion: "test",
@@ -105,7 +151,7 @@ async function setup(options: Setup = {}) {
     coordinatorSource: {
       service: {
         journal,
-        config: () => ({ agent: AGENT.id, maxLiveSessions: 2, idleCloseMinutes: 10 }),
+        config: () => ({ agent: AGENT.id, maxLiveSessions: 2, idleCloseMinutes: 10, approvals }),
         host: {
           sessionFactory: async (o) => {
             opened.push(o);
@@ -172,6 +218,7 @@ async function setup(options: Setup = {}) {
     hanging,
     service,
     settings,
+    approvals,
     journal,
     records,
     opened,
@@ -262,6 +309,91 @@ describe("coordinator project memory: the brief", () => {
     await s.turn(threadId);
     expect(s.records[0]!.prompts[0]).not.toContain(SHARED_NOTE);
     expect(s.opened[0]!.localMcpServers![0]!.tools.map((t) => t.name)).not.toContain("memory_search");
+  });
+});
+
+describe("coordinator project memory: the brief is checked again at dispatch", () => {
+  const revoke = (s: Awaited<ReturnType<typeof setup>>) =>
+    vi.spyOn(s.credentials, "current").mockReturnValue({
+      ok: false,
+      reason: "unknown",
+      credentialId: s.ownerCredentialId,
+    });
+  const optOut = (s: Awaited<ReturnType<typeof setup>>) => {
+    // The owner turns private notes out of briefs: the composed brief's scope no longer holds.
+    s.settings.privateEntries = false;
+    return { mockRestore: () => undefined };
+  };
+
+  for (const hold of ["briefed", "history"] as const)
+    for (const [change, act, reason] of [
+      ["the owner's credential revoked", revoke, "authority"],
+      ["private notes turned out of briefs", optOut, "scope"],
+    ] as const)
+      it(`${change} while the ${hold === "briefed" ? "journal append" : "history read"} waits: the prompt goes without the brief`, async () => {
+        const journal = new DelayedJournal(hold);
+        const s = await setup({ journal });
+        const threadId = await s.openThread();
+        const sent = await s.call(s.tokens.owner, "coordinator.send", { threadId, text: "What do we know?" });
+        expect(sent.ok, JSON.stringify(sent.error)).toBe(true);
+        await journal.reached;
+        const undo = act(s);
+        journal.release();
+        await vi.waitFor(() => expect(s.records[0]?.prompts.length).toBe(1), { timeout: 5000 });
+        undo.mockRestore();
+        await vi.waitFor(async () => expect((await s.journal.state(threadId)).thread!.runningTurn).toBeUndefined(), {
+          timeout: 5000,
+        });
+        const prompt = s.records[0]!.prompts[0]!;
+        expect(prompt).not.toContain(SHARED_NOTE);
+        expect(prompt).not.toContain(PRIVATE_NOTE);
+        expect(prompt).toContain("What do we know?");
+        const events = await s.journal.read(threadId);
+        const types = events.map((e) => e.type);
+        expect(types).toContain("memory.briefed");
+        const withheld = events.find((e) => e.type === "memory.withheld");
+        expect(withheld?.payload).toMatchObject({
+          turnId: sent.result!.turnId,
+          reason,
+          hash: (events.find((e) => e.type === "memory.briefed")!.payload as { hash: string }).hash,
+        });
+        expect(types.indexOf("memory.briefed")).toBeLessThan(types.indexOf("memory.withheld"));
+        const thread = (await s.journal.state(threadId)).thread!;
+        expect(thread.briefs?.[0]?.withheld?.reason).toBe(reason);
+        // The turn itself went on, without the brief.
+        expect(thread.turns[sent.result!.turnId as string]?.status).toBe("completed");
+      });
+
+  it("with nothing changed across those awaits the brief is sent and nothing is withheld", async () => {
+    const journal = new DelayedJournal("history");
+    const s = await setup({ journal });
+    const threadId = await s.openThread();
+    await s.call(s.tokens.owner, "coordinator.send", { threadId, text: "hi" });
+    await journal.reached;
+    journal.release();
+    await vi.waitFor(() => expect(s.records[0]?.prompts.length).toBe(1), { timeout: 5000 });
+    expect(s.records[0]!.prompts[0]).toContain(PRIVATE_NOTE);
+    expect((await s.journal.read(threadId)).some((e) => e.type === "memory.withheld")).toBe(false);
+  });
+
+  it("a turn cancelled while the history read waits records its brief withheld and sends nothing", async () => {
+    const journal = new DelayedJournal("history");
+    const s = await setup({ journal });
+    const threadId = await s.openThread();
+    const sent = await s.call(s.tokens.owner, "coordinator.send", { threadId, text: "hi" });
+    await journal.reached;
+    // The cancel waits for the turn to end, which waits on the held read: release it once the
+    // cancel has had time to abort the turn.
+    const cancelled = s.call(s.tokens.owner, "coordinator.cancelTurn", { threadId, turnId: sent.result!.turnId });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    journal.release();
+    expect((await cancelled).ok).toBe(true);
+    await vi.waitFor(async () => expect((await s.journal.state(threadId)).thread!.runningTurn).toBeUndefined(), {
+      timeout: 5000,
+    });
+    expect(s.records[0]?.prompts ?? []).toHaveLength(0);
+    const withheld = (await s.journal.read(threadId)).find((e) => e.type === "memory.withheld");
+    expect(withheld?.payload).toMatchObject({ reason: "turn-ended" });
   });
 });
 
@@ -380,6 +512,40 @@ describe("coordinator project memory: memory_propose", () => {
     const s = await setup({ memory: { marks: false }, script: HANG });
     const { server } = await s.hanging();
     expect(server.tools.map((t) => t.name)).not.toContain("memory_propose");
+  });
+
+  it("is not offered, and a call is refused, while coordinator.approvals denies mutations", async () => {
+    const s = await setup({ approvals: { read: "allow", mutate: "deny" }, script: HANG });
+    const { server } = await s.hanging();
+    expect(server.tools.map((t) => t.name)).toContain("memory_search");
+    expect(server.tools.map((t) => t.name)).not.toContain("memory_propose");
+    const before = (await s.service.list(s.ownerActor)).length;
+    const answer = await server.call("memory_propose", { kind: "lesson", text: "x" }, new AbortController().signal);
+    expect(answer.isError).toBe(true);
+    expect(text(answer)).toContain("NOT_SUPPORTED");
+    expect((await s.service.list(s.ownerActor)).length).toBe(before);
+  });
+
+  it("mutations denied as the memory journal's lock is taken: refused there, nothing is written", async () => {
+    const s = await setup({ script: HANG });
+    const { threadId, server } = await s.hanging();
+    const before = (await s.service.list(s.ownerActor)).length;
+    const original = s.service.proposeFromCoordinator.bind(s.service);
+    vi.spyOn(s.service, "proposeFromCoordinator").mockImplementationOnce(async (actor, from, place, write, opts) =>
+      original(actor, from, place, write, {
+        ...opts,
+        guard: () => {
+          s.approvals.mutate = "deny";
+          opts?.guard?.();
+        },
+      }),
+    );
+    const answer = await server.call("memory_propose", { kind: "lesson", text: "late" }, new AbortController().signal);
+    expect(answer.isError).toBe(true);
+    expect(text(answer)).toContain("NOT_SUPPORTED");
+    expect((await s.service.list(s.ownerActor)).length).toBe(before);
+    const call = Object.values((await s.journal.state(threadId)).thread!.toolCalls)[0]!;
+    expect(call.result).toMatchObject({ outcome: "denied", code: "NOT_SUPPORTED" });
   });
 
   it("checks the owner's credential again under the memory journal's lock: revoked there, nothing is written", async () => {

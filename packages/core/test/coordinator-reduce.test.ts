@@ -524,6 +524,38 @@ describe("the memory brief record (#1905)", () => {
     );
   });
 
+  it("records a brief withheld at dispatch, once, for the brief that turn recorded", () => {
+    const withheld = (
+      turnId: string,
+      reason: "authority" | "scope" | "turn-ended" = "authority",
+      hash = BRIEF,
+      origin: CoordinatorOrigin = daemon,
+    ): CoordinatorEventInput => ({
+      type: "memory.withheld",
+      origin,
+      payload: { turnId, sessionId: "ses_1", hash, reason },
+    });
+    const base = [opened(), said("hi"), started("turn_1")];
+    const thread = after([...base, briefed("turn_1")], withheld("turn_1", "scope"))().thread!;
+    expect(thread.briefs).toEqual([
+      expect.objectContaining({
+        turnId: "turn_1",
+        hash: BRIEF,
+        withheld: expect.objectContaining({ reason: "scope" }),
+      }),
+    ]);
+    expect(refusal(after(base, withheld("turn_1")))).toContain("was not briefed");
+    expect(
+      refusal(after([...base, briefed("turn_1")], withheld("turn_1", "authority", `sha256:${"c".repeat(64)}`))),
+    ).toContain("another brief");
+    expect(refusal(after([...base, briefed("turn_1")], withheld("turn_1", "authority", BRIEF, agent)))).toContain(
+      "written by the daemon",
+    );
+    expect(refusal(after([...base, briefed("turn_1")], withheld("turn_1"), withheld("turn_1")))).toContain(
+      "already withheld",
+    );
+  });
+
   it("holds no text: a digest only, and a purge leaves no trace of it", () => {
     // A text handed to the record is not kept: the schema keeps the digest, entries and size only.
     const kept = CoordinatorEventSchema.parse({

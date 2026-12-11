@@ -8,7 +8,11 @@
  *   (`MemoryService.briefForActor`, the step's `briefForRun` for a person instead of a run): shared
  *   entries and the thread owner's own, scoped to this workspace (and its configured repository),
  *   under the same budget and the same private-entries rule. The service journals only its digest,
- *   entries and size (`memory.briefed`), never its text.
+ *   entries and size (`memory.briefed`), never its text. The brief remembers what it was composed
+ *   under (its scope: place, private-entries rule, budget and the person it was for), and is sent
+ *   only if, at the moment the prompt is dispatched, the owner's credential still holds
+ *   `memory.read`, project memory is still on and that scope is unchanged (`withheld`); otherwise
+ *   the prompt goes without it and the journal says so (`memory.withheld`).
  * - **`memory_search`**, a read: over exactly what the brief could draw on. Offered only while the
  *   owner opts steps in too (`memory.search`), `coordinator.approvals.read` allows reads, and the
  *   thread owner's current credential holds `memory.read`.
@@ -21,11 +25,16 @@
  *   proposal never is). Offered only while the owner opts steps in to proposals (`memory.marks`),
  *   the thread owner is a person to memory, and their current credential holds `memory.write`; at
  *   most `MEMORY_PROPOSALS_PER_TURN` per turn. Because a person's accept is already the decision, it
- *   is not a coordinator action and does not wait on the action gate.
+ *   is not a coordinator action and does not wait on the action gate: ADR 0014 records it as the
+ *   one exception to "any other call becomes a pending action", an audited private pending write,
+ *   never an accepted memory. Fail closed until that exception is agreed for every policy: it is
+ *   offered only while `coordinator.approvals.mutate` lets the coordinator ask to change things
+ *   (`ask`), and never under `deny`.
  *
  * Authority is asked again at every step: when the tools are listed, when a call starts, under the
- * memory journal's lock just before a proposal is written (with the turn and session still
- * current), and once more before a result is handed to the agent (`holds`).
+ * memory journal's lock just before a proposal is written (with the turn and session and the
+ * `coordinator.approvals` policy still current), and once more before a result is handed to the
+ * agent (`holds`).
  *
  * One owner per project: neither tool takes a daemon or a target, and their schemas are strict, so a
  * call naming one is refused as invalid. Both act on this daemon's memory service only; a linked
@@ -90,9 +99,24 @@ export interface CoordinatorMemoryOptions {
   holds: CoordinatorMemoryAuthority;
 }
 
+/**
+ * What `coordinator.approvals` allows now, as the memory tools read it: `reads` (`read: allow`)
+ * for `memory_search`, `mutations` (`mutate` not `deny`) for `memory_propose`. Asked afresh at
+ * every check, never cached.
+ */
+export interface CoordinatorMemoryPolicy {
+  readonly reads: boolean;
+  readonly mutations: boolean;
+}
+
 /** A brief for a fresh session: its text for the prompt, and what the journal keeps of it. */
 export interface CoordinatorMemoryBrief {
   readonly text: string;
+  /**
+   * What it was composed under: the place, the private-entries rule, the budget and the person.
+   * Compared at dispatch (`withheld`); never journaled.
+   */
+  readonly scope: string;
   /** `sha256:` digest of the text. */
   readonly hash: string;
   readonly entries: readonly { readonly id: string; readonly revision: string }[];
@@ -181,12 +205,29 @@ export class CoordinatorMemory {
     return featureEnabled("project-memory");
   }
 
-  /** Whether `tool` is offered to `actor` now. `reads`: whether `coordinator.approvals.read` allows reads. */
-  offers(actor: MutationActor, tool: CoordinatorMemoryTool, reads: boolean): boolean {
+  /**
+   * What a brief for `actor` is composed under now: the place, whether private entries are in, the
+   * budget, and the person it is for. Two briefs with the same key draw on the same notes.
+   */
+  private briefKey(actor: MutationActor, scope: ReturnType<CoordinatorMemory["scope"]>): string {
+    return JSON.stringify([
+      scope.place.workspace,
+      scope.place.repo ?? null,
+      scope.allowPrivate,
+      scope.budgetTokens,
+      this.options.service.personOf(actor) ?? null,
+    ]);
+  }
+
+  /** Whether `tool` is offered to `actor` now, under the `coordinator.approvals` policy in force. */
+  offers(actor: MutationActor, tool: CoordinatorMemoryTool, policy: CoordinatorMemoryPolicy): boolean {
     if (!CoordinatorMemory.on()) return false;
     const scope = this.scope();
-    if (tool === MEMORY_SEARCH_TOOL) return reads && scope.search && this.holds(actor, tool);
-    return scope.marks && this.holds(actor, tool) && this.options.service.personOf(actor) !== undefined;
+    if (tool === MEMORY_SEARCH_TOOL) return policy.reads && scope.search && this.holds(actor, tool);
+    // Fail closed: a proposal is a write, so it is off whenever coordinator mutations are denied.
+    return (
+      policy.mutations && scope.marks && this.holds(actor, tool) && this.options.service.personOf(actor) !== undefined
+    );
   }
 
   /** Whether `actor`'s current credential still holds what `tool` needs. */
@@ -199,9 +240,9 @@ export class CoordinatorMemory {
   }
 
   /** The memory tools `actor` is offered now, as `coordinator.tools.list` shows them. */
-  tools(actor: MutationActor, reads: boolean): CoordinatorToolView[] {
+  tools(actor: MutationActor, policy: CoordinatorMemoryPolicy): CoordinatorToolView[] {
     return (Object.keys(COORDINATOR_MEMORY_TOOLS) as CoordinatorMemoryTool[])
-      .filter((tool) => this.offers(actor, tool, reads))
+      .filter((tool) => this.offers(actor, tool, policy))
       .map((tool) => ({
         name: tool,
         description: DESCRIPTIONS[tool],
@@ -218,19 +259,38 @@ export class CoordinatorMemory {
   async brief(actor: MutationActor): Promise<CoordinatorMemoryBrief | undefined> {
     if (!CoordinatorMemory.on() || !this.holds(actor, MEMORY_SEARCH_TOOL)) return undefined;
     const scope = this.scope();
+    const key = this.briefKey(actor, scope);
     const brief: MemoryBrief | undefined = await this.options.service.briefForActor(actor, scope.place, {
       allowPrivate: scope.allowPrivate,
       budgetTokens: scope.budgetTokens,
     });
     if (!brief || !brief.text) return undefined;
-    // Asked again now that it is composed: a credential revoked while it was read gets nothing.
-    if (!this.holds(actor, MEMORY_SEARCH_TOOL)) return undefined;
-    return {
+    const composed: CoordinatorMemoryBrief = {
       text: brief.text,
+      scope: key,
       hash: `sha256:${brief.hash}`,
       entries: brief.entries.map((e) => ({ id: e.id, revision: e.revision })),
       bytes: Buffer.byteLength(brief.text, "utf8"),
     };
+    // Asked again now that it is composed: a credential revoked, or a scope changed, while it was
+    // read gets nothing. The caller asks once more at dispatch.
+    return this.withheld(actor, composed) === undefined ? composed : undefined;
+  }
+
+  /**
+   * Why `brief` may no longer be sent to `actor`'s session, or `undefined` when it still may:
+   * `authority` when project memory is off or the owner's current credential no longer holds
+   * `memory.read`; `scope` when what it would be composed under now differs from what it was (a
+   * place, private-entries, budget or person change). Synchronous and never throws, so the caller
+   * can ask it with no await between the answer and the prompt.
+   */
+  withheld(actor: MutationActor, brief: CoordinatorMemoryBrief): "authority" | "scope" | undefined {
+    try {
+      if (!CoordinatorMemory.on() || !this.holds(actor, MEMORY_SEARCH_TOOL)) return "authority";
+      return this.briefKey(actor, this.scope()) === brief.scope ? undefined : "scope";
+    } catch {
+      return "authority";
+    }
   }
 
   /** One memory tool call as `actor`. Never throws: every failure is an answer. */
@@ -239,9 +299,9 @@ export class CoordinatorMemory {
     tool: CoordinatorMemoryTool,
     args: unknown,
     call: CoordinatorMemoryCall | undefined,
-    reads: boolean,
+    policy: () => CoordinatorMemoryPolicy,
   ): Promise<CoordinatorMemoryAnswer> {
-    if (!this.offers(actor, tool, reads))
+    if (!this.offers(actor, tool, policy()))
       return {
         outcome: "denied",
         code: "NOT_SUPPORTED",
@@ -257,7 +317,7 @@ export class CoordinatorMemory {
     try {
       return tool === MEMORY_SEARCH_TOOL
         ? await this.search(actor, parsed.data as z.infer<typeof SearchArgs>)
-        : await this.propose(actor, parsed.data as z.infer<typeof ProposeArgs>, call);
+        : await this.propose(actor, parsed.data as z.infer<typeof ProposeArgs>, call, policy);
     } catch (error) {
       return {
         outcome: "error",
@@ -292,6 +352,7 @@ export class CoordinatorMemory {
     actor: MutationActor,
     note: z.infer<typeof ProposeArgs>,
     call: CoordinatorMemoryCall | undefined,
+    policy: () => CoordinatorMemoryPolicy,
   ): Promise<CoordinatorMemoryAnswer> {
     // Only inside a call the service journaled: a proposal is always traceable to it.
     if (!call) return { outcome: "denied", code: "RUN_STATE", message: "a note is proposed only inside a turn" };
@@ -320,6 +381,12 @@ export class CoordinatorMemory {
             if (!call.live()) throw new Refused("error", "RUN_STATE", "the turn ended before the note was proposed");
             if (!CoordinatorMemory.on() || !this.scope().marks)
               throw new Refused("denied", "NOT_SUPPORTED", "proposals were turned off before the note was proposed");
+            if (!policy().mutations)
+              throw new Refused(
+                "denied",
+                "NOT_SUPPORTED",
+                "coordinator.approvals denied changes before the note was proposed",
+              );
             if (!this.holds(actor, MEMORY_PROPOSE_TOOL))
               throw new Refused("denied", "AUTH_INVALID", "the owner's credential no longer allows proposing a note");
           },
