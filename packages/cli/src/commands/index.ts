@@ -1396,9 +1396,25 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           },
         }
       : {}),
-    // The coordinator's thread methods (#1880), only with the `coordinator` flag on: the thread
-    // journal under the store, behind the stub service until the host session lands (#1881).
-    ...(featureEnabled("coordinator") ? { coordinatorSource: { journal: new JsonlCoordinatorJournal(storeDir) } } : {}),
+    // The coordinator (#1880, #1881), only with the `coordinator` flag on: the thread journal under
+    // the store, and the host session opened through the engine's session factory in a slot reserved
+    // for it. `coordinator:` is restart-required, so the active generation's section holds.
+    ...(featureEnabled("coordinator")
+      ? {
+          coordinatorSource: {
+            service: {
+              journal: new JsonlCoordinatorJournal(storeDir),
+              config: () => app.generations.effectiveConfig().coordinator,
+              host: {
+                sessionFactory: app.orchestrator.sessionFactory,
+                agents: () => app.generations.current.agents,
+                slots: app.orchestrator.sessionSlots,
+                scratchRoot: join(storeDir, "private-execution", "coordinator-scratch"),
+              },
+            },
+          },
+        }
+      : {}),
     admissionExecutionSource: async (runId) => {
       const status = await readAdmissionExecutionStatus(app.orchestrator.stores, runId);
       switch (status.state) {

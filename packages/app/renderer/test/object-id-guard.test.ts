@@ -140,6 +140,7 @@ const NEVER_DISPLAYED: Readonly<Record<string, string>> = {
   thr: "No screen shows a coordinator thread yet; the coordinator panel (#1883) gives it a kind.",
   cev: "A coordinator journal entry is shown as what it recorded: a message, a tool row.",
   turn: "A coordinator turn is shown as the messages and tool rows it wrote, never by its id.",
+  call: "A coordinator tool call is shown as its tool row (the tool and what it touched), never by its id.",
   act: "No screen shows a coordinator action yet; the approval cards (#1886) decide how one is named.",
 };
 
