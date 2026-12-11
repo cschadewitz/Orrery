@@ -766,6 +766,15 @@ handle("orrery:memory.pin", (params: Parameters<DaemonClient["memoryPin"]>[0]) =
 handle("orrery:memory.declinePin", (params: Parameters<DaemonClient["memoryDeclinePin"]>[0]) =>
   client().memoryDeclinePin(params),
 );
+// Peer collaboration's reads (#377, incubating `peer-collaboration`): offered by the renderer
+// only while `hello.methods` lists them; the daemon decides what the credential may read.
+handle("orrery:peers.participants", (params: Parameters<DaemonClient["peersParticipants"]>[0]) =>
+  client().peersParticipants(params),
+);
+handle("orrery:peers.messages", (params: Parameters<DaemonClient["peersMessages"]>[0]) =>
+  client().peersMessages(params),
+);
+handle("orrery:peers.message", (params: Parameters<DaemonClient["peersMessage"]>[0]) => client().peersMessage(params));
 handle("orrery:runs.cancel", (params: Parameters<DaemonClient["runsCancel"]>[0]) => client().runsCancel(params));
 handle("orrery:runs.resume", (params: Parameters<DaemonClient["runsResume"]>[0]) => client().runsResume(params));
 handle("orrery:runs.start", (params: Parameters<DaemonClient["runsStart"]>[0]) => client().runsStart(params));

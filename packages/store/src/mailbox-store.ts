@@ -7,7 +7,9 @@
  * inbox: every journal event is one inbox item whose body is the event and whose key is
  * `seq:<n>`, so the inbox's gap-free item order is the journal's `seq`. The inbox gives the
  * durability (file and directories synced before a write is acknowledged), the per-log lock, the
- * `expectedSeq` check and the `guard` hook; this module adds the reducer.
+ * `expectedSeq` check and the `guard` hook; this module adds the reducer. An event another writer
+ * left without its newline is not committed: an append meets it as `tail-unsettled`, settles it
+ * through the inbox's `settleTail` under its own guard, and decides again.
  *
  * Every append is decided against the journal as it stands: the caller's `decide` sees the folded
  * state at the exact `seq` the write will take, the event is checked by `applyPeerEvent` (with the
@@ -52,9 +54,10 @@ export interface MailboxAppendOptions {
   readonly limits?: PeerLimits;
   /**
    * The place to check that this process still holds the run's lease. Called before the journal
-   * is touched at all (so a writer that already lost its lease changes no byte, not even another
-   * writer's unterminated last line), and again under the journal's lock with the event built and
-   * nothing written: the last point a write can be refused.
+   * is touched at all, and again under the journal's lock before any byte changes: with the event
+   * built and nothing written (the last point a write can be refused), and before another writer's
+   * unterminated last line is committed (`settleTail`). A refusal at any of these changes no byte
+   * and nothing a reader sees.
    */
   readonly guard?: () => void;
 }
@@ -195,8 +198,8 @@ export class InboxMailboxJournal implements MailboxJournal {
           opened: event.scope.scopeId,
         });
       const next = deepFreeze(applyPeerEvent(state, event, options.limits ? { limits: options.limits } : {}));
-      // Refuse before touching the journal: an append can settle another writer's unterminated last
-      // line, and a writer that has lost its lease must not do even that.
+      // Refuse before touching the journal; the inbox calls the guard again under its lock before
+      // any byte changes, on the append and on a settle alike.
       options.guard?.();
       try {
         const { item, fresh } = await this.inbox.append(
@@ -214,6 +217,13 @@ export class InboxMailboxJournal implements MailboxJournal {
         return { event, state: next };
       } catch (error) {
         if (moved(error)) continue;
+        // Another writer left a whole event without its newline. Only `settleTail` commits it, and
+        // only once this writer's guard passes under the lock; a refusal changes no byte. Then the
+        // event is folded and decided again like any other writer's.
+        if (tailUnsettled(error)) {
+          await this.inbox.settleTail(inboxId, options.guard ? { guard: options.guard } : {});
+          continue;
+        }
         // Not a configured limit: the record bound counts the event as JSON, so escaping can make a
         // body within `maxBodyBytes` too large for one record. Said as itself, never as a limit.
         if (error instanceof OrreryError && error.code === "INBOX_INVALID" && reasonOf(error) === "too-large")
@@ -296,6 +306,10 @@ export class InboxMailboxJournal implements MailboxJournal {
 }
 
 const reasonOf = (error: OrreryError): unknown => (error.details as { reason?: unknown } | undefined)?.reason;
+
+function tailUnsettled(error: unknown): boolean {
+  return error instanceof OrreryError && error.code === "REVISION_STALE" && reasonOf(error) === "tail-unsettled";
+}
 
 function moved(error: unknown): boolean {
   if (!(error instanceof OrreryError)) return false;

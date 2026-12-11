@@ -471,6 +471,11 @@ const bridge: OrreryBridge = {
     pin: (params) => call("orrery:memory.pin", params),
     declinePin: (params) => call("orrery:memory.declinePin", params),
   },
+  peers: {
+    participants: (params) => call("orrery:peers.participants", params),
+    messages: (params) => call("orrery:peers.messages", params),
+    message: (params) => call("orrery:peers.message", params),
+  },
   claims: {
     list: (params = {}) => call("orrery:claims.list", params),
     release: (params) => call("orrery:claims.release", params),

@@ -1,15 +1,14 @@
 /**
  * Peer collaboration on the wire (#1853, ADR 0013; incubating flag `peer-collaboration`): the views,
- * method params and results, and the `peers.changed` notification the daemon will serve.
+ * method params and results, and the `peers.changed` notification the daemon serves.
  *
- * **Not registered yet.** Pull request 0 fixes the shapes so the daemon (#377), the CLI and the app
- * can be built against them; nothing here is in a method table, `NOTIFICATION_METHODS`,
- * `hello.methods` or `PROTOCOL_VERSION`. Each method is registered by the pull request that serves
- * it, with its protocol minor from the branch's reserved block (2.100 to 2.105, renumbered above
- * `main` when the branch lands):
+ * Pull request 0 fixed the shapes so the daemon (#377), the CLI and the app could be built against
+ * them. Each method is registered by the pull request that serves it, with its protocol minor from
+ * the branch's reserved block (2.100 to 2.105, renumbered above `main` when the branch lands):
  *
- * - 2.100 (C1): `peers.participants.list`, `peers.messages.list`, `peers.messages.get` under
- *   `runs.read` on the scope's root run, and `peers.changed`.
+ * - 2.100 (C1, registered): `peers.participants.list`, `peers.messages.list`, `peers.messages.get`
+ *   under `runs.read` on the scope's root run, `peers.changed` in `NOTIFICATION_METHODS`, and the
+ *   `agent.peer.delivered` step event in `EVENT_TYPES_SINCE`.
  * - 2.101 (C4): `peers.messages.cancel` under `runs.control`, and the peer error codes on the wire.
  * - 2.102 (B6, A6): the delegation bridge's methods and `peers.tool.call`, the shim's token-scoped
  *   tool call (#1855).
@@ -189,10 +188,17 @@ export const PeersToolCallResultSchema = z.object({
  */
 export const PeersChangedParamsSchema = z.object({
   subscriptionId: z.string(),
-  /** The scope's root run. */
+  /**
+   * The scope's root run on a store-wide subscription. On a run-scoped one, the run subscribed to,
+   * which may be a child of the root: the frame is about that run's tree.
+   */
   runId: z.string(),
-  /** The mailbox journal's sequence number behind this frame. Not a run cursor. */
-  seq: z.number().int().nonnegative(),
+  /**
+   * The mailbox journal's sequence number behind this frame. Not a run cursor, so it is not named
+   * `seq`: a resuming client treats `runId` with `seq` as its run cursor, and this frame carries
+   * the subscribed run's `runId` (#377 review).
+   */
+  mailboxSeq: z.number().int().nonnegative(),
 });
 
 export type PeersParticipantsListParams = z.infer<typeof PeersParticipantsListParamsSchema>;

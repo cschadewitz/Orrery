@@ -68,3 +68,28 @@ it("a store-wide stream keeps no cursor, even from a plan.changed that carries t
   expect(stream.lastSeq).toBeUndefined();
   stream.close();
 });
+
+it("a run stream's cursor never takes peers.changed's mailbox sequence (#377 review)", () => {
+  let handlers!: SocketHandlers;
+  const heard: string[] = [];
+  const stream = new DaemonSubscription({
+    url: "ws://localhost",
+    params: { runId: "run" },
+    onNotification: (n) => heard.push(n.method),
+    socket: (_url, h) => {
+      handlers = h;
+      return { send: () => {}, close: () => {} };
+    },
+  });
+  handlers.onOpen();
+  const frame = (method: string, params: Record<string, unknown>) =>
+    handlers.onMessage(
+      JSON.stringify({ kind: "notification", method, params: { subscriptionId: "sub-1", ...params } }),
+    );
+  frame("run.changed", { runId: "run", seq: 5, at: "2026-12-10T00:00:00Z", status: "running", event: "run.started" });
+  // Names the subscribed run, and its mailbox is far ahead of the run log.
+  frame("peers.changed", { runId: "run", mailboxSeq: 900 });
+  expect(heard).toEqual(["run.changed", "peers.changed"]);
+  expect(stream.lastSeq).toBe(5);
+  stream.close();
+});
