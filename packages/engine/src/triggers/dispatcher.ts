@@ -26,8 +26,11 @@
  * check the sealed path makes, against the binding as it reads now; an intent that no longer
  * matches what would be built now (another workflow revision, head, principal or binding
  * revision) supersedes the batch instead. An answer that is not known (an error, an admission
- * still in progress) leaves the lane `dispatched` for the next pass; an admission that needs
- * reconciling leaves it `uncertain` (`admission-uncertain`) for the recovery sweep. No timeout
+ * call still in progress) leaves the lane `dispatched` for the next pass. An admission that needs
+ * reconciling leaves it `uncertain` (`admission-uncertain`) for the recovery sweep, and so does a
+ * claim the lookup finds still in progress: no call of this dispatcher is asking under the key
+ * (a pass awaits its own call), so only reconciling the claim, which the sweep does under the
+ * claim's lock, can finish it (a daemon killed mid-admission leaves exactly that). No timeout
  * frees a lane. A disabled binding's dispatched lane is only looked up.
  *
  * **The effect boundary.** Every admission is asked with a `FeedbackDispatchBoundary`, which the
@@ -193,6 +196,7 @@ export class FeedbackDispatcher {
       } catch {
         return { kind: "pending", batchId: batch.batchId };
       }
+      if (found.kind === "pending") return this.unfinished(lane, batch, found.operationId);
       if (found.kind !== "absent") return this.settle(binding, lane, batch, found);
       if (binding.state !== "enabled") return { kind: "waiting" };
       // Nothing claimed: a new admission, under every check the sealed path makes.
@@ -351,6 +355,26 @@ export class FeedbackDispatcher {
       return { kind: "pending", batchId: batch.batchId };
     }
     return this.settle(binding, lane, batch, answer);
+  }
+
+  /**
+   * A claim under the key that the lookup found still in progress, with no call of this
+   * dispatcher asking: recorded, and the lane left `uncertain` for the recovery sweep to reconcile.
+   */
+  private async unfinished(
+    lane: FeedbackLane,
+    batch: FeedbackBatch,
+    operationId: string | undefined,
+  ): Promise<FeedbackDispatchOutcome> {
+    if (operationId !== undefined)
+      await this.deps.lanes.recordReceipt(batch.batchId, { operationId }, this.deps.writer);
+    await this.write(lane, {
+      ...lane,
+      state: "uncertain",
+      reason: "admission-uncertain",
+      updatedAt: this.deps.clock.isoNow(),
+    });
+    return { kind: "uncertain", batchId: batch.batchId, reason: "admission-uncertain" };
   }
 
   /** Record what admission answered for `batch` and move the lane on. */
