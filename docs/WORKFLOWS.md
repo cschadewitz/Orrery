@@ -1507,7 +1507,7 @@ loads it.
 | `workflows/program.yaml` | decompose → register → assess-risks → decide (a matrix per open decision) → schedule → plan-gate → dispatch → summarize. |
 | `workflows/plan-resume.yaml` | schedule → gate → dispatch with `scope: plan`. Picks up deferred work (`orrery plan dispatch`). |
 | `workflows/memory-consolidate.yaml` | Project memory consolidation (#1402; incubating flag `project-memory`, opt-in with `memory.consolidate.enabled`). Orrery starts it after a request ends; nobody starts it by hand. It proposes notes; the admission policy decides which become active. |
-| `workflows/address-feedback.yaml` | Review feedback on an enrolled pull request (#1852; incubating flag `feedback-triggers`, not yet wired to a trigger). load → address → report. A feedback trigger starts it in an owned checkout of the pull request's head; its nodes refuse any other actor. The report checks the agent's answer against the batch, one status per item. |
+| `workflows/address-feedback.yaml` | Review feedback on an enrolled pull request (#1852; incubating flag `feedback-triggers`, not yet wired to a trigger). load → address → report. A feedback trigger starts it in an owned checkout of the pull request's head; its nodes refuse any other actor, and any item whose text is not exactly what the batch sealed. The report checks the agent's answer against the batch, one status per item, and counts only the verify step's own receipts. |
 
 **Which item workflow runs.** Neither shipped program pins it on `custom:plan-dispatch`. Both
 default `vars.itemWorkflow` to `ai-sdlc`, and `orrery submit` and `orrery plan dispatch` set it from

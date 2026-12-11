@@ -7,13 +7,19 @@
  *   first made one of the run's protected values, so the public log, views and the daemon's log
  *   show `[REDACTED]` where it would be, while the run itself reads it exactly.
  * - `custom:feedback-report` checks the agent's answer against the same batch: one outcome for
- *   every item, nothing else. It joins the verify results the run recorded and writes the report
- *   artifact, which is what a later publisher reads. The agent's notes are untrusted output.
+ *   every item, nothing else. It joins the verify step's own receipts, one per verify vector of
+ *   the binding, and writes the report artifact, which is what a later publisher reads. The
+ *   agent's notes are untrusted output.
  *
  * Both nodes run only in a root run that a feedback trigger principal admitted: no parent, no
  * stated origin, an actor whose principal is the trigger principal of the binding the source
  * resolves, and launch vars (read as admitted, never the working vars) that name that binding's
  * repository. Anything else is refused, as the memory nodes refuse a run a client started.
+ *
+ * The batch is bound to what was sealed, not only to its ids: its binding revision and profile
+ * digest must be the enabled binding's current ones, the profile must verify now, and every item's
+ * canonical payload must have exactly the content digest the batch sealed for that event. Text
+ * that changed after sealing is refused, never shown. This is incubating, not a certified guard.
  *
  * Unbound (no source), the nodes refuse to run, so the shipped workflow validates everywhere and
  * does nothing until a daemon with the flag on binds them (`bindAddressFeedback`).
@@ -22,7 +28,7 @@ import { z } from "zod";
 import {
   FeedbackBatchSchema,
   FeedbackDigestSchema,
-  FeedbackEventKindSchema,
+  FeedbackReviewStateSchema,
   GitHubNumericIdSchema,
   OrreryError,
   type CustomNode,
@@ -30,6 +36,7 @@ import {
   type FeedbackBinding,
   type OrreryErrorCode,
 } from "@orrery/core";
+import { documentVersion } from "@orrery/store";
 import {
   completed,
   failed,
@@ -46,6 +53,10 @@ export const FEEDBACK_VAR = "feedback";
 export const FEEDBACK_OUTCOME_KIND = "feedback-outcome";
 /** The artifact kind of each verify command's result (`command.kind` of the verify steps). */
 export const FEEDBACK_VERIFY_KIND = "feedback-verify";
+/** The workflow node that runs the binding's verify vectors; only its receipts count. */
+export const FEEDBACK_VERIFY_NODE = "verify";
+/** The receipt name of the binding's verify vector at `index` (from 0), as the verify step records it. */
+export const feedbackVerifyReceiptName = (index: number) => `verify-${index + 1}`;
 /** The artifact kind of the report `custom:feedback-report` writes. */
 export const FEEDBACK_REPORT_KIND = "feedback-report";
 
@@ -62,17 +73,48 @@ export const FEEDBACK_ITEM_CHARS = 16_000;
 export const FEEDBACK_BATCH_CHARS = 64_000;
 export const FEEDBACK_NOTE_CHARS = 2_000;
 
-/** One batch item with its text, as protected storage gives it back. */
+const PayloadId = GitHubNumericIdSchema;
+const PayloadBody = z.string().max(65_536);
+/**
+ * An item's canonical protected payload, exactly as intake stores it and as its content digest is
+ * computed (`sha256:` and `documentVersion` of it, #450): the reviewer's text and where it points.
+ * Kept in step with the intake payload schema; any difference refuses (the digest cannot match).
+ */
+export const AddressFeedbackPayloadSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("review"),
+    nativeId: PayloadId,
+    state: FeedbackReviewStateSchema,
+    body: PayloadBody,
+  }),
+  z.strictObject({
+    kind: z.literal("review_comment"),
+    nativeId: PayloadId,
+    reviewId: PayloadId.nullable(),
+    inReplyToId: PayloadId.optional(),
+    path: z.string().min(1).max(4096),
+    line: z.number().int().nullable(),
+    body: PayloadBody,
+  }),
+  z.strictObject({ kind: z.literal("issue_comment"), nativeId: PayloadId, body: PayloadBody }),
+]);
+export type AddressFeedbackPayload = z.infer<typeof AddressFeedbackPayloadSchema>;
+
+/** The content digest of a canonical payload: what a sealed batch records for its event. */
+export function feedbackPayloadDigest(payload: AddressFeedbackPayload): string {
+  return `sha256:${documentVersion(payload)}`;
+}
+
+/** One batch item, as the protected source gives it back. */
 export const AddressFeedbackItemSchema = z.strictObject({
   eventId: z.string().min(1).max(200),
-  kind: FeedbackEventKindSchema,
-  nativeId: GitHubNumericIdSchema,
-  /** Display only: who wrote it. Never compared. */
-  reviewerLogin: z.string().min(1).max(100),
-  /** For an inline comment: where it points. */
-  path: z.string().min(1).max(1_000).optional(),
-  line: z.number().int().positive().optional(),
-  body: z.string().max(FEEDBACK_ITEM_CHARS),
+  /** Display only: who wrote it, never compared. A provider login, so it carries no markup. */
+  reviewerLogin: z
+    .string()
+    .max(100)
+    .regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\[bot\])?$/),
+  /** The canonical payload, checked against the batch's sealed content digest before any use. */
+  payload: AddressFeedbackPayloadSchema,
 });
 export type AddressFeedbackItem = z.infer<typeof AddressFeedbackItemSchema>;
 
@@ -87,11 +129,20 @@ export interface AddressFeedbackSource {
     principalId: string;
     credentialId?: string | undefined;
   }): Promise<FeedbackBinding | undefined>;
-  /** The sealed batch and its items, in batch order; undefined when it is not (or no longer) there. */
+  /**
+   * The sealed batch and its items, in batch order; undefined when it is not (or no longer) there.
+   * Each item's payload is read from protected storage and verified there against the digest it
+   * is stored under; the nodes check it again against the digest the batch sealed.
+   */
   batch(
     bindingId: string,
     batchId: string,
   ): Promise<{ batch: FeedbackBatch; items: readonly AddressFeedbackItem[] } | undefined>;
+  /**
+   * The binding's execution profile digest as the daemon would run it now, recomputed from the
+   * current configuration (`checkFeedbackProfile`, #449); undefined when it cannot be verified.
+   */
+  currentProfileDigest(binding: FeedbackBinding): Promise<string | undefined>;
 }
 
 /** The answer the agent writes, as its deliverable's front matter. */
@@ -123,8 +174,14 @@ export interface FeedbackReport {
     status: FeedbackOutcome["items"][number]["status"];
     note: string;
   }[];
-  verify: { artifactId: string; name: string; exitCode: number }[];
-  /** Every verify vector of the binding ran in this run and exited 0. */
+  /**
+   * The verify step's receipts, one per verify vector of the binding that ran, in vector order
+   * (`index` from 0). A vector with no receipt did not run.
+   */
+  verify: { index: number; artifactId: string; name: string; exitCode: number }[];
+  /** How many verify vectors the binding names: every one needs a receipt to pass. */
+  verifyExpected: number;
+  /** Every verify vector of the binding has exactly one receipt from this run's verify step, exit 0. */
   verifyPassed: boolean;
 }
 
@@ -153,6 +210,7 @@ async function admitted(ctx: StepContext, source: AddressFeedbackSource | undefi
   const binding = await source.triggerBinding({ principalId, ...(credentialId !== undefined ? { credentialId } : {}) });
   if (!binding || binding.workflowId !== ctx.definition.id)
     throw refuse("NOT_SUPPORTED", "only a feedback trigger starts address-feedback");
+  if (binding.state !== "enabled") throw refuse("RUN_STATE", "the run's binding is not enabled");
   // As admitted: the private launch record, never the working vars a step may change.
   const launch = AddressFeedbackLaunchSchema.safeParse(
     Object.fromEntries(["batchId", "repositoryId", "prNumber"].map((name) => [name, ctx.run.launchVar(name)])),
@@ -166,23 +224,38 @@ async function admitted(ctx: StepContext, source: AddressFeedbackSource | undefi
   if (
     batch.batchId !== launch.data.batchId ||
     batch.bindingId !== binding.bindingId ||
+    batch.lane.workspaceId !== binding.workspaceId ||
     batch.lane.repositoryId !== binding.repositoryId ||
     batch.lane.prNumber !== launch.data.prNumber
   )
     throw refuse("RUN_STATE", "the batch is not the one the run was admitted for");
+  // Sealed under the binding as it is now, and the profile it was sealed under still verifies.
+  if (batch.bindingRevision !== binding.revision || batch.profileDigest !== binding.profileDigest)
+    throw refuse("RUN_STATE", "the batch was sealed under another revision or profile of its binding");
+  if ((await source.currentProfileDigest(binding)) !== binding.profileDigest)
+    throw refuse("RUN_STATE", "the binding's execution profile does not verify");
   // The checkout is the head the batch was verified against (admitted with that expected object).
   if (ctx.workspace.rootProvisioning?.baseCommit !== batch.headSha)
     throw refuse("RUN_STATE", "the run's checkout is not the batch's head");
-  // The items are exactly the batch's events, in order.
+  // The items are exactly the batch's events, in order, each with exactly the content it was
+  // sealed with: the canonical payload's digest is the one the batch recorded.
   if (
     items.length !== batch.events.length ||
     items.some((item, i) => {
       const event = batch.events[i]!;
-      return item.eventId !== event.eventId || item.kind !== event.kind || item.nativeId !== event.nativeId;
+      return (
+        item.eventId !== event.eventId ||
+        item.payload.kind !== event.kind ||
+        item.payload.nativeId !== event.nativeId ||
+        feedbackPayloadDigest(item.payload) !== event.contentDigest
+      );
     })
   )
-    throw refuse("RUN_STATE", "the batch's items do not match its events");
-  if (items.reduce((sum, item) => sum + item.body.length, 0) > FEEDBACK_BATCH_CHARS)
+    throw refuse("RUN_STATE", "the batch's items do not match what was sealed");
+  if (
+    items.some((item) => item.payload.body.length > FEEDBACK_ITEM_CHARS) ||
+    items.reduce((sum, item) => sum + item.payload.body.length, 0) > FEEDBACK_BATCH_CHARS
+  )
     throw refuse("RUN_STATE", "the batch's text is over its bound");
   return { binding, batch, items, launch: launch.data };
 }
@@ -191,11 +264,53 @@ async function admitted(ctx: StepContext, source: AddressFeedbackSource | undefi
 export function renderFeedback(items: readonly AddressFeedbackItem[]): string {
   return items
     .map((item) => {
-      const where = item.path ? ` · ${item.path}${item.line ? `:${item.line}` : ""}` : "";
-      const quoted = item.body.length ? item.body.replace(/^/gm, "> ") : "> (no text; the review's state only)";
-      return `### ${item.eventId} · ${item.kind} by ${item.reviewerLogin}${where}\n\n${quoted}`;
+      const { payload } = item;
+      const where =
+        payload.kind === "review_comment" ? ` · ${payload.path}${payload.line !== null ? `:${payload.line}` : ""}` : "";
+      const quoted = payload.body.length ? payload.body.replace(/^/gm, "> ") : "> (no text; the review's state only)";
+      return `### ${item.eventId} · ${payload.kind} by ${item.reviewerLogin}${where}\n\n${quoted}`;
     })
     .join("\n\n");
+}
+
+/**
+ * The verify step's receipts (#1852): only what this run's one completed `verify` step recorded
+ * (its result's artifacts), each a `feedback-verify` artifact it recorded itself, named for the vector it
+ * ran (`verify-1`, `verify-2`, ... in the binding's order) and holding that command's exit code.
+ * Vectors run in order and stop at the first that fails, so the receipts are a prefix of the
+ * binding's vectors, ending early only at a failure; with no completed verify step, none ran. Another artifact of the same kind (another
+ * step's, another attempt's, an agent's) is never one. Anything inconsistent refuses the report.
+ */
+function verifyReceipts(ctx: StepContext, binding: FeedbackBinding): FeedbackReport["verify"] {
+  const invalid = () => refuse("ARTIFACT_INVALID", "the verify step's receipts are not one per vector it ran");
+  const steps = Object.values(ctx.run.state.steps).filter(
+    (step) => step.nodeId === FEEDBACK_VERIFY_NODE && step.status === "completed",
+  );
+  if (steps.length === 0) return [];
+  const [step] = steps;
+  if (steps.length > 1 || step!.reusedFrom !== undefined) throw invalid();
+  const ids = step!.result?.artifactIds ?? [];
+  // A completed verify step ran at least the first vector, and at most every one, once each.
+  if (ids.length === 0 || ids.length > binding.verify.length || new Set(ids).size !== ids.length) throw invalid();
+  const receipts = ids.map((id, index) => {
+    const artifact = ctx.run.state.artifacts[id];
+    const exitCode = (artifact?.data as { exitCode?: unknown } | undefined)?.exitCode;
+    if (
+      !artifact ||
+      artifact.kind !== FEEDBACK_VERIFY_KIND ||
+      artifact.name !== feedbackVerifyReceiptName(index) ||
+      artifact.producedBy.runId !== ctx.run.id ||
+      artifact.producedBy.stepRunId !== step!.id ||
+      typeof exitCode !== "number" ||
+      !Number.isInteger(exitCode)
+    )
+      throw invalid();
+    return { index, artifactId: artifact.id, name: artifact.name, exitCode };
+  });
+  // Only the last receipt may be a failure, and only it may end the list early.
+  if (receipts.slice(0, -1).some((receipt) => receipt.exitCode !== 0)) throw invalid();
+  if (receipts.length < binding.verify.length && receipts.at(-1)!.exitCode === 0) throw invalid();
+  return receipts;
 }
 
 const refused = (error: unknown) =>
@@ -227,7 +342,7 @@ export function feedbackLoadExecutor(source: AddressFeedbackSource | undefined):
         const { batch, items } = await admitted(ctx, source);
         // Protect every text before anything that carries it is written: the public log and
         // views redact it, the run reads it exactly.
-        const texts = items.map((item) => item.body).filter((body) => body.length > 0);
+        const texts = items.map((item) => item.payload.body).filter((body) => body.length > 0);
         if (texts.length)
           await ctx.run.inheritSensitivity({
             runId: ctx.run.id,
@@ -291,19 +406,7 @@ export function feedbackReportExecutor(source: AddressFeedbackSource | undefined
             false,
             "none",
           );
-        // Verify results this run recorded, in the order they ran. Each command artifact holds
-        // `{ exitCode, stdout, stderr }` as `runCommandStep` wrote it.
-        const verify = Object.values(ctx.run.state.artifacts)
-          .filter((artifact) => artifact.kind === FEEDBACK_VERIFY_KIND && artifact.producedBy.runId === ctx.run.id)
-          .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-          .map((artifact) => {
-            const exitCode = (artifact.data as { exitCode?: unknown } | undefined)?.exitCode;
-            return {
-              artifactId: artifact.id,
-              name: artifact.name,
-              exitCode: typeof exitCode === "number" && Number.isInteger(exitCode) ? exitCode : -1,
-            };
-          });
+        const verify = verifyReceipts(ctx, binding);
         const report: FeedbackReport = {
           v: 1,
           batchId: batch.batchId,
@@ -315,14 +418,15 @@ export function feedbackReportExecutor(source: AddressFeedbackSource | undefined
             const outcome = byId.get(item.eventId)!;
             return {
               eventId: item.eventId,
-              kind: item.kind,
-              nativeId: item.nativeId,
+              kind: item.payload.kind,
+              nativeId: item.payload.nativeId,
               status: outcome.status,
               note: outcome.note,
             };
           }),
           verify,
-          // Every vector the binding names ran here and passed; none is not a pass.
+          verifyExpected: binding.verify.length,
+          // Every vector the binding names has its receipt here and passed; none is not a pass.
           verifyPassed: verify.length === binding.verify.length && verify.every((result) => result.exitCode === 0),
         };
         const artifact = await ctx.recordArtifact(
