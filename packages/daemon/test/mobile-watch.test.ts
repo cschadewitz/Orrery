@@ -667,7 +667,7 @@ describe("over a daemon", () => {
     const socket = await connect(device.token);
     const session = (await socket.call("mobile.session")).result as MobileSessionPacket;
     expect(session.data.capabilities).toContain("watch");
-    expect(session.data.protocol.minor).toBe(PROTOCOL_VERSION.minor);
+    expect(session.data.protocol).toEqual(PROTOCOL_VERSION);
 
     // Watch first. The answer names this boot, the one every packet names.
     const watched = await socket.call("mobile.watch");
