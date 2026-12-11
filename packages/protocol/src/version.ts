@@ -555,7 +555,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * off a daemon lists neither method and answers them as unknown methods; a client finds them in
  * `hello.methods`, never by the minor.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 85 };
+/**
+ * 2.86 (#1887, the coordinator workstream #1875) adds the operator's live session methods, behind
+ * the incubating `coordinator` flag and absent on `--read-only`: `operator.liveSession` (a read,
+ * with `absent` saying why a step has no session here) and `operator.controlSession` (a message as
+ * a `steer`, or a `model`, `effort` or `stop-task` setting; never `permission-mode` or the MCP
+ * kinds), over `runs.liveSession` and `runs.controlSession`; an optional `delivery` on the
+ * `runs.controlSession` result for a steer (`steered`, `next-prompt`, `not-deliverable` or
+ * `unknown`); and an optional `route` on `agent.session.controlled`. Additions by this file's rule:
+ * an older client never calls the methods, strips `delivery` and `route`, and finds the methods in
+ * `hello.methods`, never by the minor. 2.85 is the action gate (#1885).
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 86 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

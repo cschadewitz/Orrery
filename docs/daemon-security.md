@@ -280,6 +280,8 @@ that the two match. A method that is missing from the table is refused with
 | `operator.continuation` | `runs.read` | Current target and the sealed receipt's run; locator IDs grant no authority. | — |
 | `operator.reconcileContinuation` | `runs.control` | Current target, original principal and run; original decision also needs `inputs.answer`, with separate execution-authority checks. | mutation |
 | `operator.revise` | `inputs.answer` | Also requires `runs.control` before validation; current target, exact durable run/input and declared destination. | decision |
+| `operator.liveSession` | `runs.read` | Only with the `coordinator` flag on; absent on `--read-only`. Current target, then the existing guarded `runs.liveSession` checks the exact run; `absent` (why no session, what does work instead) is read only after it allowed the run (2.86, #1887). | — |
+| `operator.controlSession` | `runs.control` | Also requires `runs.read` before validation; only with the `coordinator` flag on; absent on `--read-only`. Current target, then the guarded `runs.liveSession` and `runs.controlSession` check the exact run. A message (`steer`), `model`, `effort` or `stop-task` only: `permission-mode` and the MCP kinds are refused by the schema. The run log's `agent.session.controlled` names the caller as actor and the `route` (`operator`, or `coordinator` for the coordinator's gateway), never the text (2.86, #1887). | mutation |
 | `hello` | any authenticated principal | `methods` and `capabilities` are filtered to what the principal may use; `storeDir` needs `config.read` | — |
 | `runs.list` | `runs.read` | filtered to visible runs; `total` and paging recomputed | — |
 | `runs.get` | `runs.read` | the run | — |
@@ -575,6 +577,9 @@ operation, scope, resource and run-ownership check. A run it starts is the appro
 `ownership.json`. The coordinator never answers a permission ask: the gateway refuses to propose
 or make such an answer, reading the input's kind from this daemon's own record, and
 `inputs.answer` refuses any call that carries a coordinator `via` for a `permission` input.
+`message_agent` and `set_session_control` (#1887, side-effect class `message`) are such actions:
+their method, `operator.controlSession`, needs `runs.control` and `runs.read`, and each waits for
+the owner's decision like any other. `get_agent_session` is a read and is offered as one.
 
 An answer through the coordinator (`respond_to_approval`, `revise_input`, both `ask-always`; #1889)
 carries only the person's own choice. At the proposal the gateway reads the input from this
