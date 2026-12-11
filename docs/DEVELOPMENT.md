@@ -215,8 +215,13 @@ they compile against that project; `vitest.config.ts` includes both globs.
 ## The dashboard web bundle
 
 `packages/dashboard` (`@orrery/dashboard`) is the daemon dashboard's page (#2008), behind the
-incubating `daemon-dashboard` flag. It is React on `@orrery/design`, built by Vite like the
-renderer, but it is served by the daemon, not loaded by Electron.
+incubating `daemon-dashboard` flag. It is written as React (JSX and hooks) on `@orrery/design`
+and runs on Preact: its Vite build and its tests resolve `react`, `react-dom` and
+`react/jsx-runtime` to `preact/compat` and Preact's JSX runtime (`REACT_TO_PREACT` in its
+`vite.config.ts`, and the `orrery-dashboard-preact` plugin in the root `vitest.config.ts`, which
+applies to files under `packages/dashboard/` only). That keeps React DOM's ~200 KiB out of the
+embedded page. It is built by Vite like the renderer, but it is served by the daemon, not loaded
+by Electron. Development reloads the page on a change instead of hot-replacing components.
 
 - **What it may import:** `@orrery/protocol` and `@orrery/design`, nothing else from the
   workspace, in its tests too (`dashboardImportBoundary` in `tools/eslint-config/index.js`;
@@ -235,7 +240,7 @@ renderer, but it is served by the daemon, not loaded by Electron.
   what the dashboard adds to the daemon bundle and each desktop package. Over it, the build
   fails. Raise it on purpose, in the pull request that needs it, and say by how much.
 - **Development:** `pnpm --filter @orrery/dashboard dev` serves the page at
-  `http://127.0.0.1:5274/dashboard/` with hot reload and proxies `/dashboard/api/` to a daemon
+  `http://127.0.0.1:5274/dashboard/`, reloading on a change, and proxies `/dashboard/api/` to a daemon
   (`ORRERY_DASHBOARD_DAEMON`, default `http://127.0.0.1:6722`). `dev:fixtures` plays back
   `packages/protocol/fixtures/dashboard-v1/` instead. To have `orrery serve` serve the built
   page, set `ORRERY_INCUBATING=daemon-dashboard` and run `orrery serve --dashboard`.

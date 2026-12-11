@@ -56,7 +56,8 @@ export function Shell({ source, announcement = "", signedIn, children }: ShellPr
           <nav className="orrery-dashboard__nav" aria-label="Dashboard">
             <ul>
               {NAV.map(({ route, word }) => {
-                const current = route.screen === signedIn.route.screen;
+                // A run is one of the runs.
+                const current = route.screen === (signedIn.route.screen === "run" ? "runs" : signedIn.route.screen);
                 return (
                   <li key={word}>
                     <Link

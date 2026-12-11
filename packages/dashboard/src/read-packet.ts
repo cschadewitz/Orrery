@@ -15,27 +15,39 @@
  * guard: it reads a fixed depth, every string it keeps has its own bound, and `client.ts` reads
  * no reply larger than the contract's packet. It does not compare `context` with the session; `sameIdentity` does.
  *
- * It reads only the kinds the page consumes (`READ_KINDS`: session and overview). A packet of any
- * other kind the contract names (the row packets, `runs`, `run`, `attention`, `agents`) is refused
- * as `unsupported` with the reason the contract's decoder gives when asked for a page kind,
- * `unexpected-kind`; a kind the contract does not name is `unknown-kind`, as there. Reading a new
- * kind means adding its rules here and its fixtures to the parity test.
+ * It reads the kinds the page consumes (`READ_KINDS`): the session, the overview and the four row
+ * packets (`runs`, `run`, `attention`, `agents`, protocol 2.151). A kind the contract does not
+ * name is `unknown-kind`, as there; a kind it names that is not in `READ_KINDS` would be refused
+ * as `unsupported` (`unexpected-kind`), so a kind added to the contract is never read by rules
+ * written for another. Reading a new kind means adding its rules here and its fixtures to the
+ * parity test.
+ *
+ * A row keeps what a screen may show: status and structure. Artifact references are checked and
+ * dropped (the contract always sends them `omitted`), and so is an attention item's evidence.
  */
 import type {
+  DashboardAgent,
   DashboardAgentHealth,
+  DashboardAttentionItem,
   DashboardAttentionSummary,
   DashboardContext,
   DashboardDaemon,
   DashboardHost,
+  DashboardLiveSession,
+  DashboardRun,
   DashboardRunCounts,
   DashboardSection,
   DashboardSessionData,
   DashboardSessionSlots,
+  ProjectionGenericAttentionItem,
 } from "@orrery/protocol";
 import { AGENT_HEALTH_STATES, RUN_STATUSES } from "@orrery/design";
 import {
+  ATTENTION_SOURCES,
+  CURSOR_LENGTH,
   ID_LENGTH,
   LIMITS,
+  NAME_LENGTH,
   PACKET_KINDS,
   PROTOCOL_MAJOR,
   READ_KINDS,
@@ -43,6 +55,7 @@ import {
   SCHEMA_MAJOR,
   SECTION_STATES,
   SECTIONS,
+  SUMMARY_LENGTH,
   UNAVAILABLE_REASONS,
   type RejectReason,
 } from "./contract.js";
@@ -62,6 +75,47 @@ export interface OverviewData {
   host: DashboardSection<HostView>;
 }
 
+/** A run as the screens show it: its artifact references are not kept. */
+export type RunRow = Omit<DashboardRun, "artifacts">;
+/** An attention item as the screens show it: its evidence (always `omitted`) is not kept. */
+export type AttentionItem = Omit<DashboardAttentionItem, "evidence">;
+export type AttentionRow = AttentionItem | ProjectionGenericAttentionItem;
+interface Paged<T> {
+  items: T[];
+  nextCursor: string | null;
+  truncated: boolean;
+  /** The page no longer continues the one before it: drop the cursors and read page one. */
+  restartRequired: boolean;
+}
+type Listed<T> = { items: T[]; completeness: "complete" | "truncated" };
+
+export interface RunsData {
+  runs: DashboardSection<Paged<RunRow>>;
+}
+export interface RunData {
+  run: DashboardSection<RunRow>;
+  attention: DashboardSection<Listed<AttentionRow>>;
+}
+export interface AttentionData {
+  attention: DashboardSection<Paged<AttentionRow> & { waiting: number }>;
+}
+export interface AgentsData {
+  agents: DashboardSection<Listed<DashboardAgent>>;
+  sessions: DashboardSection<DashboardSessionSlots>;
+  liveSessions: DashboardSection<Listed<DashboardLiveSession>>;
+}
+export interface RowData {
+  runs: RunsData;
+  run: RunData;
+  attention: AttentionData;
+  agents: AgentsData;
+}
+export type RowKind = keyof RowData;
+
+/** Whether an attention row came from a source this build shows in full. */
+export const isAttentionItem = (row: AttentionRow): row is AttentionItem =>
+  (ATTENTION_SOURCES as readonly string[]).includes(row.source);
+
 interface Envelope {
   context: DashboardContext;
   asOf: string;
@@ -76,6 +130,18 @@ export interface OverviewPacket extends Envelope {
   /** `undefined`: the answer to `since` at the current revision; keep what is shown. */
   data: OverviewData | undefined;
 }
+export interface RowPacket<K extends RowKind = RowKind> extends Envelope {
+  kind: K;
+  /** `undefined`: the answer to `since` at the current revision; keep what is shown. */
+  data: RowData[K] | undefined;
+}
+export type PacketOf<K extends ReadKind> = K extends "session"
+  ? SessionPacket
+  : K extends "overview"
+    ? OverviewPacket
+    : K extends RowKind
+      ? RowPacket<K>
+      : never;
 
 /** `unsupported`: a packet of a kind the contract names that this page does not read. */
 export type Read<T> =
@@ -104,8 +170,11 @@ const check =
 
 const obj = check<Obj>(isObj);
 const str = (max = ID_LENGTH) => check<string>((v) => typeof v === "string" && v.length > 0 && v.length <= max);
+/** Text that may be empty: a run's public title, an item's summary. */
+const text = (max: number) => check<string>((v) => typeof v === "string" && v.length <= max);
 const isCount = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0;
 const count = check<number>(isCount);
+const positive = check<number>((v) => isCount(v) && (v as number) > 0);
 const amount = check<number>((v) => typeof v === "number" && v >= 0 && v <= Number.MAX_SAFE_INTEGER);
 const bool = check<boolean>((v) => typeof v === "boolean");
 const is = <T>(...values: readonly T[]) => check<T>((v) => values.includes(v as T));
@@ -237,6 +306,8 @@ const host = shape(
   true,
 );
 
+const slots = shape({ inUse: count, cap: optional(positive), queued: count });
+
 const overviewData = shape({
   daemon: shape({
     name: optional(str(80)),
@@ -248,21 +319,166 @@ const overviewData = shape({
   }),
   runs: section(tally("counts", RUN_STATUSES)),
   attention: section(shape({ waiting: count })),
-  sessions: section(
-    shape({
-      inUse: count,
-      cap: optional(check<number>((c) => Number.isSafeInteger(c) && (c as number) > 0)),
-      queued: count,
-    }),
-  ),
+  sessions: section(slots),
   agents: section(tally("health", AGENT_HEALTH_STATES)),
   host: section(host),
 }) as unknown as R<OverviewData>;
 
-const overview: R<OverviewData | undefined> = (v, path) => {
-  const unchanged = member(obj(v, path), "unchanged");
-  if (unchanged !== undefined) return unchanged === true ? undefined : fail(`${path}.unchanged`);
-  return overviewData(v, path);
+/** A packet's data, or `undefined` for the `unchanged` answer to `since`. */
+const orUnchanged =
+  <T>(read: R<T>): R<T | undefined> =>
+  (v, path) => {
+    const unchanged = member(obj(v, path), "unchanged");
+    if (unchanged !== undefined) return unchanged === true ? undefined : fail(`${path}.unchanged`);
+    return read(v, path);
+  };
+const overview = orUnchanged(overviewData);
+
+// ---------------------------------------------------------------------------------------------
+// The row packets (#2005, protocol 2.151).
+
+/** `read`, then a rule over the whole value that fails at `path` + `at`. */
+const refined =
+  <T>(read: R<T>, ...rules: readonly [test: (value: T) => boolean, at: string][]): R<T> =>
+  (v, path) => {
+    const value = read(v, path);
+    for (const [test, at] of rules) if (!test(value)) fail(`${path}.${at}`);
+    return value;
+  };
+const nullable =
+  <T>(read: R<T>): R<T | null> =>
+  (v, path) =>
+    v === null ? null : read(v, path);
+
+const status = is(...RUN_STATUSES);
+const name = str(NAME_LENGTH);
+const cursor = nullable(str(CURSOR_LENGTH));
+const completeness = is("complete", "truncated", "omitted");
+const listCompleteness = is("complete", "truncated");
+/** A failure is a recorded code, never text. */
+const failure = shape({ code: matching(/^[A-Z][A-Z0-9_]{0,79}$/) });
+const agentRef = shape({ agentId: str(), hostId: optional(str()) });
+const omittedIsEmpty = (completeness: string, rows: readonly unknown[]) => completeness !== "omitted" || !rows.length;
+
+const step = shape({
+  stepRunId: str(),
+  nodeId: str(),
+  status,
+  updatedAt: instant,
+  nodeType: name,
+  attempt: positive,
+  iteration: optional(count),
+  agent: optional(agentRef),
+  scheduledAt: instant,
+  startedAt: optional(instant),
+  finishedAt: optional(instant),
+  waitingOn: optional(name),
+  failure: optional(failure),
+});
+
+const runShape = shape({
+  runId: str(),
+  workflowId: str(),
+  status,
+  title: text(SUMMARY_LENGTH),
+  updatedAt: instant,
+  observedSeq: count,
+  steps: list(step, LIMITS.maxPageSize),
+  artifacts: list(
+    shape({ artifactId: str(), stepRunId: str(), mediaType: str(255), revision: str() }),
+    LIMITS.maxPageSize,
+  ),
+  detailCompleteness: shape({ steps: completeness, artifacts: completeness }),
+  createdAt: instant,
+  startedAt: optional(instant),
+  finishedAt: optional(instant),
+  currentStep: optional(
+    shape({
+      stepRunId: optional(str()),
+      nodeId: optional(str()),
+      agent: optional(agentRef),
+      waitingOn: optional(name),
+      waitingSince: optional(instant),
+    }),
+  ),
+  parentRunId: optional(str()),
+  delegatedBy: optional(shape({ workspaceId: str(), runId: str(), stepRunId: optional(str()) })),
+  failure: optional(failure),
+}) as unknown as R<DashboardRun>;
+const run: R<RunRow> = (v, path) => {
+  const { artifacts: _, ...row } = refined(
+    runShape,
+    [(r) => omittedIsEmpty(r.detailCompleteness.steps, r.steps), "steps"],
+    [(r) => omittedIsEmpty(r.detailCompleteness.artifacts, r.artifacts), "artifacts"],
+  )(v, path);
+  return row;
+};
+
+const attentionItem = refined(
+  shape({
+    source: is(...ATTENTION_SOURCES),
+    runId: str(),
+    stepRunId: optional(str()),
+    requestId: optional(str()),
+    lifetime: is("durable", "live"),
+    state: is("pending", "answered", "expired"),
+    summary: text(SUMMARY_LENGTH),
+    openedAt: instant,
+    owner: is("available", "unavailable", "unknown"),
+    evidence: shape({ completeness, artifactIds: list(str(), LIMITS.maxPageSize) }),
+    nodeId: optional(str()),
+    agent: optional(agentRef),
+    failure: optional(failure),
+  }),
+  [(item) => omittedIsEmpty(item.evidence.completeness, item.evidence.artifactIds), "evidence.artifactIds"],
+);
+/** An item from a source this build does not know: only that something waits, where, and since when. */
+const genericItem = shape({
+  source: check<string>(
+    (v) => typeof v === "string" && v.length > 0 && v.length <= NAME_LENGTH && !includes(ATTENTION_SOURCES, v),
+  ),
+  runId: str(),
+  openedAt: instant,
+});
+const attentionRow: R<AttentionRow> = (v, path) => {
+  if (!includes(ATTENTION_SOURCES, member(v, "source"))) return genericItem(v, path);
+  const { evidence: _, ...item } = attentionItem(v, path);
+  return item;
+};
+
+const page = <T>(row: R<T>, also: Record<string, R> = {}) =>
+  shape({
+    items: list(row, LIMITS.maxPageSize),
+    ...also,
+    nextCursor: cursor,
+    truncated: bool,
+    restartRequired: bool,
+  });
+const listed = <T>(row: R<T>) => shape({ items: list(row, LIMITS.maxPageSize), completeness: listCompleteness });
+
+const agent = shape({
+  agentId: str(),
+  name: optional(str(NAME_LENGTH)),
+  kind: name,
+  hostId: str(),
+  roles: list(str(), LIMITS.maxPageSize),
+  rolesCompleteness: listCompleteness,
+  health: is(...AGENT_HEALTH_STATES),
+  lastHandshakeAt: optional(instant),
+  failure: optional(failure),
+  sessions: optional(shape({ inUse: count, cap: optional(positive) })),
+});
+const liveSession = shape({ agent: agentRef, runId: str(), stepRunId: str(), nodeId: str(), status, since: instant });
+
+const ROWS: { [K in RowKind]: R<RowData[K] | undefined> } = {
+  runs: orUnchanged(shape({ runs: section(page(run)) })),
+  run: orUnchanged(shape({ run: section(run), attention: section(listed(attentionRow)) })) as R<RunData | undefined>,
+  attention: orUnchanged(shape({ attention: section(page(attentionRow, { waiting: count })) })) as R<
+    AttentionData | undefined
+  >,
+  agents: orUnchanged(
+    shape({ agents: section(listed(agent)), sessions: section(slots), liveSessions: section(listed(liveSession)) }),
+  ) as R<AgentsData | undefined>,
 };
 
 const sessionData = shape({
@@ -300,9 +516,7 @@ const otherMajor = (v: unknown, supported: number) => v !== supported && isCount
  * Read one packet of the `expected` kind. The order of the checks is the contract decoder's, so a
  * packet fails here for the reason it fails there.
  */
-export function readPacket(value: unknown, expected: "session"): Read<SessionPacket>;
-export function readPacket(value: unknown, expected: "overview"): Read<OverviewPacket>;
-export function readPacket(value: unknown, expected: ReadKind): Read<SessionPacket | OverviewPacket> {
+export function readPacket<K extends ReadKind>(value: unknown, expected: K): Read<PacketOf<K>> {
   if (otherMajor(member(member(value, "schema"), "major"), SCHEMA_MAJOR)) return no("schema-major");
   const kind = member(value, "kind");
   if (typeof kind !== "string") return no("invalid", "kind");
@@ -310,13 +524,19 @@ export function readPacket(value: unknown, expected: ReadKind): Read<SessionPack
   if (!includes(READ_KINDS, kind)) return unsupported;
   if (kind !== expected) return no("unexpected-kind");
   const data = member(value, "data");
-  const reported = member(kind === "session" ? data : member(data, "daemon"), "protocol");
+  // The session and the overview say which protocol the daemon speaks; a row packet does not.
+  const reported =
+    kind === "session"
+      ? member(data, "protocol")
+      : kind === "overview"
+        ? member(member(data, "daemon"), "protocol")
+        : undefined;
   if (otherMajor(member(reported, "major"), PROTOCOL_MAJOR)) return no("protocol-major");
   try {
     // `schema` is checked, not shown.
     const { schema: _, ...head } = envelope(value, "");
-    const read: R = kind === "session" ? session : overview;
-    return { ok: true, value: { kind, ...head, data: read(data, "data") } as SessionPacket | OverviewPacket };
+    const read: R = kind === "session" ? session : kind === "overview" ? overview : ROWS[kind as RowKind];
+    return { ok: true, value: { kind, ...head, data: read(data, "data") } as PacketOf<K> };
   } catch (error) {
     if (error instanceof Refused) return no("invalid", error.message.replace(/^\./, ""));
     throw error;

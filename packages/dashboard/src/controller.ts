@@ -1,30 +1,50 @@
 /**
  * The dashboard's state (#2009): signed out, or signed in with the session packet and the last
- * overview, and how current that overview is.
+ * packet of each read the page is showing, and how current they are.
  *
- * - **Live**: the overview is read again every `POLL_MS` with `since`, so an `unchanged` answer
- *   costs the daemon nothing and a status change shows within two seconds. (The event stream of
- *   #2007 replaces the timer when it lands; `poll` is the one place that changes.)
+ * - **What is read.** The screen on show names its reads (`ReadSpec`: the overview, a page of
+ *   runs, one run, a page of attention, the agents). Each is read with `since`, so an `unchanged`
+ *   answer costs the daemon nothing. The overview is read once beside any other screen, for the
+ *   daemon's name in the banner. A read the page stops showing is dropped.
+ * - **When.** The event stream (#2007, `events.ts`) says what changed, and the reads it names are
+ *   read again at once. An invalidation is a hint, not a guarantee (nothing is replayed, and the
+ *   clock changes things no event announces), so every read shown is also read again on a timer:
+ *   every `REFRESH_MS` while the stream is open, every `POLL_MS` while it is not (it dropped, the
+ *   daemon does not offer it, or fixture playback has none), which keeps a status change within
+ *   two seconds either way. Every read goes through the same guarded route, is checked by the
+ *   packet reader, and must be for this sign-in (`sameIdentity`) before it is shown.
  * - **Reconnecting / disconnected**: the daemon stopped answering. What was shown stays, marked
  *   with when it was last heard, and is never replaced by zeros. After `DISCONNECT_AFTER_MS` the
  *   page says disconnected and keeps asking, less often.
  * - **Busy**: a part answered `unavailable: busy` keeps the value it had, marked as not current.
  * - **Ended**: a `401` ends the session. After a time without answers that means the daemon
- *   restarted (sessions live in its memory), and the page says so.
+ *   restarted (sessions live in its memory), and the page says so. A `session` invalidation
+ *   rereads the session packet before anything else.
  *
  * A packet the reader refuses, or one produced for another daemon boot or principal, is never
- * shown: the overview is dropped and the reason (a fixed word) is.
+ * shown: that read's packet is dropped and the reason (a fixed word) is shown instead.
  *
  * Nothing is stored outside this module's memory: no storage, no cookie the page can read. Sign
  * out drops it all, so going back in the history shows the sign-in screen and no data.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { DashboardSectionName } from "@orrery/protocol";
+import type { DashboardInvalidatedParams, DashboardMethod } from "@orrery/protocol";
+import type { RunStatus } from "@orrery/design";
 import type { DashboardClient, WhoAmI } from "./client.js";
-import { OVERVIEW_METHOD, SECTIONS, SESSION_METHOD } from "./contract.js";
-import { readPacket, sameIdentity, type OverviewData, type SessionPacket } from "./read-packet.js";
+import {
+  AGENTS_METHOD,
+  ATTENTION_METHOD,
+  OVERVIEW_METHOD,
+  RUN_METHOD,
+  RUNS_METHOD,
+  SESSION_METHOD,
+  type ReadKind,
+} from "./contract.js";
+import { readPacket, sameIdentity, type OverviewData, type RowData, type SessionPacket } from "./read-packet.js";
 
 export const POLL_MS = 1_500;
+/** How often a shown read is read again while the event stream is open: the stream is a hint. */
+export const REFRESH_MS = 10_000;
 export const DISCONNECT_AFTER_MS = 30_000;
 const MAX_BACKOFF_MS = 10_000;
 
@@ -33,17 +53,56 @@ export type Link = "live" | "reconnecting" | "disconnected";
 export type Notice = "signed-out" | "ended" | "restarted";
 export type SignInError = "refused" | "offline" | "rate-limited";
 /**
- * Why no overview is shown, in fixed words only: the reader's reason (`invalid`, `schema-major`,
- * …), the daemon's refusal code, or `identity` for a packet produced for another sign-in.
+ * Why a read shows nothing, in fixed words only: the reader's reason (`invalid`, `schema-major`,
+ * …), the daemon's refusal code (`RUN_NOT_FOUND`, …), or `identity` for a packet produced for
+ * another sign-in.
  */
 export type Problem = string;
 
-export interface ShownOverview {
+/** One read the page shows. A page of a list names its cursor; the first page has none. */
+export type ReadSpec =
+  | { readonly kind: "overview" }
+  | { readonly kind: "runs"; readonly status?: readonly RunStatus[] | undefined; readonly cursor?: string | undefined }
+  | { readonly kind: "run"; readonly runId: string }
+  | { readonly kind: "attention"; readonly cursor?: string | undefined }
+  | { readonly kind: "agents" };
+
+/** The key a read is held under: equal keys are the same read. Never shown, never put in a URL. */
+export function readKey(spec: ReadSpec): string {
+  switch (spec.kind) {
+    case "runs":
+      return JSON.stringify(["runs", spec.status ?? null, spec.cursor ?? null]);
+    case "run":
+      return JSON.stringify(["run", spec.runId]);
+    case "attention":
+      return JSON.stringify(["attention", spec.cursor ?? null]);
+    default:
+      return JSON.stringify([spec.kind]);
+  }
+}
+export const OVERVIEW_READ: ReadSpec = { kind: "overview" };
+const OVERVIEW_KEY = readKey(OVERVIEW_READ);
+
+type DataOf<K extends ReadSpec["kind"]> = K extends "overview"
+  ? OverviewData
+  : K extends keyof RowData
+    ? RowData[K]
+    : never;
+
+/** The packet shown for one read. */
+export interface Shown<D> {
   readonly asOf: string;
   readonly revision: string;
-  readonly data: OverviewData;
+  readonly data: D;
   /** Parts kept from an earlier packet because the daemon was busy, with when they were read. */
-  readonly held: Partial<Record<DashboardSectionName, string | undefined>>;
+  readonly held: Partial<Record<string, string | undefined>>;
+}
+export type ShownOverview = Shown<OverviewData>;
+
+/** What the page holds for one read: its packet, or why there is none. */
+export interface ReadState<D = unknown> {
+  readonly shown?: Shown<D> | undefined;
+  readonly problem?: Problem | undefined;
 }
 
 export type DashboardState =
@@ -58,26 +117,96 @@ export type DashboardState =
       readonly phase: "signed-in";
       readonly who: WhoAmI;
       readonly session: SessionPacket;
-      readonly overview?: ShownOverview | undefined;
-      readonly problem?: Problem | undefined;
+      /** By `readKey`. */
+      readonly reads: Readonly<Record<string, ReadState>>;
       readonly link: Link;
       /** When the daemon last answered, by this page's clock. */
       readonly lastHeard: number;
     };
+export type SignedIn = Extract<DashboardState, { phase: "signed-in" }>;
 
-/** A newer packet over the one shown: a part the daemon was too busy to read keeps its value. */
-export function mergeOverview(previous: ShownOverview | undefined, asOf: string, revision: string, data: OverviewData) {
-  const held: ShownOverview["held"] = {};
-  const merged = { ...data } as Record<DashboardSectionName, OverviewData[DashboardSectionName]>;
-  for (const name of SECTIONS) {
-    const next = data[name];
-    const before = previous?.data[name];
-    if (next.state === "unavailable" && next.reason === "busy" && before?.state === "ok") {
+/** The state of `spec` in a signed-in page. */
+export function readOf<K extends ReadSpec["kind"]>(
+  state: SignedIn,
+  spec: Extract<ReadSpec, { kind: K }>,
+): ReadState<DataOf<K>> {
+  return (state.reads[readKey(spec)] ?? {}) as ReadState<DataOf<K>>;
+}
+
+const isPart = (value: unknown): value is { state: string; reason?: string } =>
+  typeof value === "object" && value !== null && "state" in value;
+
+/**
+ * A newer packet over the one shown: a part the daemon was too busy to read keeps the value it
+ * had, with when that was read. A part is any member of the data that has a `state`.
+ */
+export function mergeParts<D extends object>(previous: Shown<D> | undefined, asOf: string, revision: string, data: D) {
+  const held: Shown<D>["held"] = {};
+  const merged = { ...data } as Record<string, unknown>;
+  for (const [name, next] of Object.entries(data)) {
+    const before = (previous?.data as Record<string, unknown> | undefined)?.[name];
+    if (
+      isPart(next) &&
+      next.state === "unavailable" &&
+      next.reason === "busy" &&
+      isPart(before) &&
+      before.state === "ok"
+    ) {
       merged[name] = before;
       held[name] = previous?.held[name] ?? previous?.asOf;
     }
   }
-  return { asOf, revision, data: merged as unknown as OverviewData, held };
+  return { asOf, revision, data: merged as D, held };
+}
+/** {@link mergeParts} for the overview. */
+export const mergeOverview = (
+  previous: ShownOverview | undefined,
+  asOf: string,
+  revision: string,
+  data: OverviewData,
+) => mergeParts(previous, asOf, revision, data);
+
+/** The method and params of a read, `since` aside. */
+function request(spec: ReadSpec): { method: DashboardMethod; kind: ReadKind; params: Record<string, unknown> } {
+  switch (spec.kind) {
+    case "overview":
+      return { method: OVERVIEW_METHOD, kind: "overview", params: {} };
+    case "runs":
+      return {
+        method: RUNS_METHOD,
+        kind: "runs",
+        params: {
+          ...(spec.status ? { status: [...spec.status] } : {}),
+          ...(spec.cursor ? { cursor: spec.cursor } : {}),
+        },
+      };
+    case "run":
+      return { method: RUN_METHOD, kind: "run", params: { runId: spec.runId } };
+    case "attention":
+      return { method: ATTENTION_METHOD, kind: "attention", params: spec.cursor ? { cursor: spec.cursor } : {} };
+    case "agents":
+      return { method: AGENTS_METHOD, kind: "agents", params: {} };
+  }
+}
+
+/** Whether an invalidation names something `spec` shows. `seq` at or before what is shown names nothing. */
+export function invalidates(params: DashboardInvalidatedParams, spec: ReadSpec, shownSeq?: number): boolean {
+  switch (params.collection) {
+    case "overview":
+      return spec.kind === "overview";
+    case "agents":
+      return spec.kind === "agents";
+    case "runs":
+    case "attention":
+      if (spec.kind === params.collection) return true;
+      if (spec.kind !== "run") return false;
+      if (params.runId === undefined) return true;
+      if (params.runId !== spec.runId) return false;
+      return params.seq === undefined || shownSeq === undefined || params.seq > shownSeq;
+    default:
+      // `fleet` is a hub's; `session` is handled before any read.
+      return false;
+  }
 }
 
 export interface Dashboard {
@@ -88,13 +217,19 @@ export interface Dashboard {
   readonly signOut: () => Promise<void>;
 }
 
-export function useDashboard(client: DashboardClient): Dashboard {
+/** The dashboard's state, following `reads` (the screen on show's) while signed in. */
+export function useDashboard(client: DashboardClient, reads: readonly ReadSpec[] = [OVERVIEW_READ]): Dashboard {
   const [state, setState] = useState<DashboardState>({ phase: "starting" });
   const [announcement, setAnnouncement] = useState("");
   const current = useRef(state);
   current.current = state;
   /** Bumped at every sign-in and sign-out, so an answer to an older session is dropped. */
   const generation = useRef(0);
+  const wanted = useRef(reads);
+  wanted.current = reads;
+  /** Wakes the read loop: the reads changed, or an invalidation named one. */
+  const wake = useRef<() => void>(() => undefined);
+  const signature = reads.map(readKey).join("\n");
 
   const ended = useCallback((restarted: boolean) => {
     generation.current++;
@@ -112,7 +247,7 @@ export function useDashboard(client: DashboardClient): Dashboard {
       }
       const read = readPacket(answer.value, "session");
       if (!read.ok || read.value.context.principalId !== who.principal) return "offline";
-      setState({ phase: "signed-in", who, session: read.value, link: "live", lastHeard: Date.now() });
+      setState({ phase: "signed-in", who, session: read.value, reads: {}, link: "live", lastHeard: Date.now() });
       return undefined;
     },
     [client],
@@ -164,16 +299,33 @@ export function useDashboard(client: DashboardClient): Dashboard {
     await client.signOut();
   }, [client]);
 
+  // The reads the screen names changed: drop the ones no longer shown, read the new ones now.
+  useEffect(() => {
+    const keep = new Set([OVERVIEW_KEY, ...wanted.current.map(readKey)]);
+    setState((s) => {
+      if (s.phase !== "signed-in" || Object.keys(s.reads).every((key) => keep.has(key))) return s;
+      return { ...s, reads: Object.fromEntries(Object.entries(s.reads).filter(([key]) => keep.has(key))) };
+    });
+    wake.current();
+  }, [signature]);
+
   // The live loop, while signed in.
   const signedIn = state.phase === "signed-in";
   useEffect(() => {
     if (!signedIn) return;
     const gen = generation.current;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let failingSince: number | undefined;
-    let backoff = POLL_MS;
     const live = () => gen === generation.current;
-    const update = (change: (s: Extract<DashboardState, { phase: "signed-in" }>) => DashboardState) =>
+    let failingSince: number | undefined;
+    /** When each read is next due, by key; absent: now. */
+    const due = new Map<string, number>();
+    /** Reads an invalidation named, or everything (`"*"`), to read before the timer says so. */
+    const dirty = new Set<string>();
+    let sessionDirty = false;
+    /** While the stream is open the timer is a backstop; otherwise it is how changes are seen. */
+    let streaming = false;
+    let sleeping: { timer: ReturnType<typeof setTimeout>; done: () => void } | undefined;
+
+    const update = (change: (s: SignedIn) => DashboardState) =>
       setState((s) => (s.phase === "signed-in" && live() ? change(s) : s));
     const linkTo = (link: Link) => {
       const was = current.current.phase === "signed-in" ? current.current.link : undefined;
@@ -183,52 +335,192 @@ export function useDashboard(client: DashboardClient): Dashboard {
     };
     const heard = () => {
       failingSince = undefined;
-      backoff = POLL_MS;
       linkTo("live");
       update((s) => ({ ...s, lastHeard: Date.now() }));
     };
+    const setRead = (key: string, change: (r: ReadState) => ReadState) =>
+      update((s) => ({ ...s, reads: { ...s.reads, [key]: change(s.reads[key] ?? {}) } }));
+    const interval = () => (streaming ? REFRESH_MS : POLL_MS);
+    /** Every read is due after `ms`: the daemon is away or asked for room. */
+    const holdAll = (ms: number) => {
+      for (const spec of wanted.current) due.set(readKey(spec), Date.now() + ms);
+      due.set(OVERVIEW_KEY, Date.now() + ms);
+    };
+    let backoff = POLL_MS;
 
-    const poll = async () => {
+    /** Handle a refusal common to every read. `true`: the loop stops. */
+    const refused = (answer: Exclude<Awaited<ReturnType<DashboardClient["call"]>>, { ok: true }>): boolean => {
+      if (answer.kind === "signed-out") {
+        ended(failingSince !== undefined);
+        return true;
+      }
+      if (answer.kind === "offline") {
+        failingSince ??= Date.now();
+        linkTo(Date.now() - failingSince >= DISCONNECT_AFTER_MS ? "disconnected" : "reconnecting");
+        backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
+        holdAll(backoff);
+      } else if (answer.kind === "rate-limited") {
+        heard();
+        holdAll(Math.max(answer.retryAfterMs ?? MAX_BACKOFF_MS, POLL_MS));
+      }
+      return false;
+    };
+
+    /** Read the session packet again: the grants changed, or the daemon dropped the watch. */
+    const rereadSession = async (): Promise<boolean> => {
+      const answer = await client.call(SESSION_METHOD, {});
+      if (!live()) return true;
+      if (!answer.ok) return refused(answer);
+      heard();
+      const read = readPacket(answer.value, "session");
       const s = current.current;
-      if (s.phase !== "signed-in" || !live()) return;
-      const since = s.overview?.revision;
-      const answer = await client.call(OVERVIEW_METHOD, since ? { since } : {});
-      if (!live()) return;
+      if (s.phase !== "signed-in") return true;
+      if (!read.ok || !sameIdentity(read.value, s.session)) {
+        ended(false);
+        return true;
+      }
+      update((x) => ({ ...x, session: read.value }));
+      dirty.add("*");
+      return false;
+    };
+
+    /** Read one spec, with `since` when a packet is shown. */
+    const readOne = async (spec: ReadSpec): Promise<boolean> => {
+      const key = readKey(spec);
+      const s = current.current;
+      if (s.phase !== "signed-in") return true;
+      const since = s.reads[key]?.shown?.revision;
+      const { method, kind, params } = request(spec);
+      const answer = await client.call(method, since ? { ...params, since } : params);
+      if (!live()) return true;
+      due.set(key, Date.now() + interval());
       if (!answer.ok) {
-        if (answer.kind === "signed-out") return ended(failingSince !== undefined);
-        if (answer.kind === "offline") {
-          failingSince ??= Date.now();
-          linkTo(Date.now() - failingSince >= DISCONNECT_AFTER_MS ? "disconnected" : "reconnecting");
-          backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
-        } else if (answer.kind === "rate-limited") {
+        if (answer.kind === "refused") {
           heard();
-          backoff = Math.max(answer.retryAfterMs ?? MAX_BACKOFF_MS, POLL_MS);
-        } else {
-          heard();
-          update((x) => ({ ...x, overview: undefined, problem: answer.code }));
+          setRead(key, () => ({ problem: answer.code }));
+          return false;
         }
-        return;
+        return refused(answer);
       }
       heard();
-      const read = readPacket(answer.value, "overview");
-      if (!read.ok) return update((x) => ({ ...x, overview: undefined, problem: read.reason }));
+      backoff = POLL_MS;
+      const read = readPacket(answer.value, kind);
+      if (!read.ok) {
+        setRead(key, () => ({ problem: read.reason }));
+        return false;
+      }
       const packet = read.value;
-      if (!sameIdentity(packet, s.session)) return update((x) => ({ ...x, overview: undefined, problem: "identity" }));
-      update((x) => {
-        const { problem: _, ...rest } = x;
+      if (!sameIdentity(packet, s.session)) {
+        setRead(key, () => ({ problem: "identity" }));
+        return false;
+      }
+      setRead(key, (r) => {
         if (packet.data)
-          return { ...rest, overview: mergeOverview(x.overview, packet.asOf, packet.revision, packet.data) };
+          return { shown: mergeParts(r.shown as Shown<object> | undefined, packet.asOf, packet.revision, packet.data) };
         // Unchanged: every count and state still holds; only the time it is as of moves.
-        return x.overview ? { ...rest, overview: { ...x.overview, asOf: packet.asOf } } : x;
+        return r.shown ? { shown: { ...r.shown, asOf: packet.asOf } } : r;
       });
+      return false;
+    };
+
+    const sleep = (ms: number) =>
+      new Promise<void>((done) => {
+        const timer = setTimeout(() => {
+          sleeping = undefined;
+          done();
+        }, ms);
+        sleeping = { timer, done };
+      });
+    wake.current = () => {
+      if (!sleeping) return;
+      clearTimeout(sleeping.timer);
+      const { done } = sleeping;
+      sleeping = undefined;
+      done();
     };
 
     const loop = async () => {
-      await poll();
-      if (live()) timer = setTimeout(() => void loop(), backoff);
+      while (live()) {
+        if (sessionDirty) {
+          sessionDirty = false;
+          if (await rereadSession()) return;
+        }
+        const specs = wanted.current;
+        const shown = current.current.phase === "signed-in" ? current.current.reads : {};
+        // The overview beside another screen is read once, for the banner.
+        const all =
+          specs.some((spec) => spec.kind === "overview") || shown[OVERVIEW_KEY]?.shown
+            ? specs
+            : [OVERVIEW_READ, ...specs];
+        for (const spec of all) {
+          const key = readKey(spec);
+          const now = Date.now();
+          if (!dirty.has("*") && !dirty.has(key) && (due.get(key) ?? 0) > now) continue;
+          dirty.delete(key);
+          if (await readOne(spec)) return;
+          if (!live()) return;
+        }
+        dirty.delete("*");
+        if (sessionDirty || dirty.size) continue;
+        const keys = wanted.current.map(readKey);
+        const next = Math.min(...keys.map((key) => due.get(key) ?? 0));
+        const wait = Math.max(0, next - Date.now());
+        if (wait > 0 || keys.length === 0) await sleep(keys.length === 0 ? interval() : wait);
+      }
     };
+
+    const pollSoon = () => {
+      const by = Date.now() + POLL_MS;
+      for (const [key, at] of due) if (at > by) due.set(key, by);
+      wake.current();
+    };
+    const markAll = () => {
+      dirty.add("*");
+      wake.current();
+    };
+    const stream = client.events?.({
+      onReread: () => {
+        streaming = true;
+        markAll();
+      },
+      onInvalidated: (params) => {
+        if (params.collection === "session") sessionDirty = true;
+        else {
+          const s = current.current;
+          for (const spec of wanted.current) {
+            const key = readKey(spec);
+            const run =
+              s.phase === "signed-in"
+                ? (
+                    s.reads[key]?.shown?.data as
+                      { run?: { state: string; value?: { observedSeq?: number } } } | undefined
+                  )?.run
+                : undefined;
+            if (invalidates(params, spec, run?.state === "ok" ? run.value?.observedSeq : undefined)) dirty.add(key);
+          }
+          if (invalidates(params, OVERVIEW_READ)) dirty.add(OVERVIEW_KEY);
+          if (!dirty.size) return;
+        }
+        wake.current();
+      },
+      onDrop: () => {
+        // Until it is open again, the timer is how a change is seen: no read waits past a poll.
+        streaming = false;
+        pollSoon();
+      },
+      onEnd: () => {
+        streaming = false;
+        // A 401 on the stream is found by the next read, which ends the session as any 401 does.
+        markAll();
+      },
+    });
+
     void loop();
-    return () => clearTimeout(timer);
+    return () => {
+      stream?.stop();
+      if (sleeping) clearTimeout(sleeping.timer);
+      wake.current = () => undefined;
+    };
   }, [signedIn, client, ended]);
 
   return { state, announcement, signIn, signOut };

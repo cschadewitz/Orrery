@@ -9,6 +9,8 @@
  * build. `test/contract.test.ts` holds every one equal to the protocol's own value.
  */
 import type {
+  DashboardCollection,
+  DashboardInvalidationReason,
   DashboardMethod,
   DashboardPacketKind,
   DashboardSectionName,
@@ -20,6 +22,10 @@ import type {
 
 export const SESSION_METHOD = "dashboard.session" satisfies DashboardMethod;
 export const OVERVIEW_METHOD = "dashboard.overview" satisfies DashboardMethod;
+export const RUNS_METHOD = "dashboard.runs" satisfies DashboardMethod;
+export const RUN_METHOD = "dashboard.run" satisfies DashboardMethod;
+export const ATTENTION_METHOD = "dashboard.attention" satisfies DashboardMethod;
+export const AGENTS_METHOD = "dashboard.agents" satisfies DashboardMethod;
 
 /** Every packet kind the contract names (`DASHBOARD_PACKET_KINDS`). */
 export const PACKET_KINDS = [
@@ -31,11 +37,18 @@ export const PACKET_KINDS = [
   "agents",
 ] as const satisfies readonly DashboardPacketKind[];
 /**
- * The kinds this page reads: the answers to `dashboard.session` and `dashboard.overview`. The
- * reader refuses every other kind as unsupported, so a method the page does not consume yet is
- * never read by rules written for another.
+ * The kinds this page reads: the answers to the six methods a browser session may call
+ * (#2006's allowlist, widened for these screens). The reader refuses any other kind as
+ * unsupported, so a kind added to the contract is never read by rules written for another.
  */
-export const READ_KINDS = ["session", "overview"] as const satisfies readonly DashboardPacketKind[];
+export const READ_KINDS = [
+  "session",
+  "overview",
+  "runs",
+  "run",
+  "attention",
+  "agents",
+] as const satisfies readonly DashboardPacketKind[];
 export type ReadKind = (typeof READ_KINDS)[number];
 
 export const SCHEMA_MAJOR = 1;
@@ -69,9 +82,44 @@ export const SECTION_GRANTS: Readonly<Record<DashboardSectionName, string | null
   host: "host.telemetry.read",
 };
 
+/** The grant each part of a row packet needs (`DASHBOARD_PART_GRANTS`); `null`: any signed-in caller. */
+export const PART_GRANTS = {
+  runs: { runs: "runs.read" },
+  run: { run: "runs.read", attention: "runs.read" },
+  attention: { attention: "runs.read" },
+  agents: { agents: "agents.read", sessions: null, liveSessions: "runs.read" },
+} as const;
+
+/** The attention sources the page shows in full (`PROJECTION_ATTENTION_SOURCES`); any other is a generic row. */
+export const ATTENTION_SOURCES = ["gate", "permission", "failure"] as const;
+
+/** The event stream (#2007): `DASHBOARD_EVENTS_PATH`, its heartbeat, and the longest event read. */
+export const EVENTS_PATH = "/dashboard/api/events";
+export const EVENTS_HEARTBEAT_MS = 15_000;
+export const EVENT_LENGTH = 4096;
+/** `DASHBOARD_INVALIDATED`, and what its params can name (`DASHBOARD_COLLECTIONS`, …). */
+export const INVALIDATED = "dashboard.invalidated";
+export const COLLECTIONS = [
+  "overview",
+  "runs",
+  "attention",
+  "agents",
+  "fleet",
+  "session",
+] as const satisfies readonly DashboardCollection[];
+export const RUN_COLLECTIONS = ["runs", "attention"] as const satisfies readonly DashboardCollection[];
+export const INVALIDATION_REASONS = [
+  "changed",
+  "grant-changed",
+  "overflow",
+] as const satisfies readonly DashboardInvalidationReason[];
+
 /** The contract's own limits (`PROJECTION_LIMITS`): a session that states others is refused. */
 export const LIMITS: ProjectionLimits = { pageSize: 50, maxPageSize: 100, textBytes: 16_384, packetBytes: 262_144 };
-/** `PROJECTION_ID_LENGTH`. */
+/** `PROJECTION_ID_LENGTH`, `PROJECTION_SUMMARY_LENGTH`, `PROJECTION_CURSOR_LENGTH`, `PROJECTION_NAME_LENGTH`. */
 export const ID_LENGTH = 512;
+export const SUMMARY_LENGTH = 500;
+export const CURSOR_LENGTH = 2048;
+export const NAME_LENGTH = 80;
 
 export type RejectReason = ProjectionRejectReason;

@@ -13,6 +13,13 @@
  * - no source maps: they would double the size the daemon bundle carries, and the page is
  *   small enough to read without one.
  *
+ * The UI runtime is Preact (#2009), not React: the source is written against React's JSX and
+ * hooks (`import { useState } from "react"`), and `REACT_TO_PREACT` resolves those imports to
+ * `preact/compat` and the JSX runtime to Preact's, in the build, the dev server and the tests
+ * (vitest.config.ts uses the same table for files under `packages/dashboard/`). React DOM is
+ * about 180 KiB of the page; Preact with its compat layer is about 15, which is what lets the
+ * row screens fit the embedded budget without raising it.
+ *
  * Development (`pnpm --filter @orrery/dashboard dev`) serves the page at
  * `http://127.0.0.1:5274/dashboard/` and proxies `/dashboard/api/` to a running daemon
  * (`ORRERY_DASHBOARD_DAEMON`, default the `orrery serve` address). `dev:fixtures` instead plays
@@ -22,12 +29,24 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const src = (name: string, module: string) => fileURLToPath(new URL(`../${name}/src/${module}.ts`, import.meta.url));
 const pkg = (name: string) => src(name, "index");
+
+/**
+ * React's module names, resolved to Preact's (exact matches only). The JSX transform emits
+ * `react/jsx-runtime` (tsconfig's `jsx: react-jsx`); the source imports hooks and types from
+ * `react`. Nothing under `packages/dashboard` reaches React itself.
+ */
+export const REACT_TO_PREACT = [
+  { find: /^react$/, replacement: "preact/compat" },
+  { find: /^react-dom$/, replacement: "preact/compat" },
+  { find: /^react-dom\/client$/, replacement: "preact/compat/client" },
+  { find: /^react\/jsx-runtime$/, replacement: "preact/jsx-runtime" },
+  { find: /^react\/jsx-dev-runtime$/, replacement: "preact/jsx-dev-runtime" },
+] as const;
 
 /** The packets `dev:fixtures` plays back (#2004 writes them). Missing: none, and the shell says so. */
 export const FIXTURE_DIR = fileURLToPath(new URL("../protocol/fixtures/dashboard-v1/", import.meta.url));
@@ -73,7 +92,9 @@ export default defineConfig(({ mode, command }) => {
     // Absolute, because the daemon answers every navigation path under /dashboard/ with the
     // same shell, so a relative URL would resolve against whichever path was opened.
     base: "/dashboard/",
-    plugins: [react(), fixturesPlugin(mode === "fixtures" && command === "serve")],
+    plugins: [fixturesPlugin(mode === "fixtures" && command === "serve")],
+    // JSX as tsconfig.json has it (`react-jsx`), resolved to Preact by the aliases below.
+    oxc: { jsx: { runtime: "automatic", importSource: "react" } },
     resolve: {
       // The packages the dashboard may import, resolved to their sources as the desktop
       // renderer's build does (packages/app/vite.config.ts says why core is here too).
@@ -82,6 +103,7 @@ export default defineConfig(({ mode, command }) => {
         { find: /^@orrery\/design$/, replacement: pkg("design") },
         { find: /^@orrery\/core\/schemas$/, replacement: src("core", "schemas") },
         { find: /^@orrery\/core$/, replacement: pkg("core") },
+        ...REACT_TO_PREACT,
       ],
     },
     server: {

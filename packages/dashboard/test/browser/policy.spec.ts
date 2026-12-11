@@ -9,6 +9,8 @@
  * script ran), take its styles and fonts from the bundle (its stylesheet and `font-src` loads
  * were allowed), and record no violation. A control then inserts an inline script, which the
  * policy must block and the recorder must see, so a silent recorder cannot pass the test.
+ * Then it signs in with a `viewer` credential issued by the built CLI and walks every screen at
+ * phone width: each reads through the session, shows no sideways scroll and records no violation.
  *
  * This spec reaches the daemon only over HTTP and starts it as a separate program: the
  * dashboard's import boundary holds for its tests too.
@@ -139,6 +141,67 @@ test("at phone width the page does not scroll sideways, and the field is reached
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+});
+
+test("signed in with a viewer credential, every screen renders under the policy, at phone width", async () => {
+  const before = console_.length;
+  const issued = await new Promise<string>((resolve, reject) => {
+    const child = spawn(
+      process.execPath,
+      [
+        CLI,
+        "auth",
+        "issue",
+        "synthetic-viewer",
+        "--preset",
+        "viewer",
+        "--json",
+        "--cwd",
+        dir,
+        "--config",
+        join(dir, "orrery.config.yaml"),
+      ],
+      {
+        cwd: dir,
+        env: { PATH: process.env.PATH ?? "", HOME: dir, TMPDIR: dir, ORRERY_INCUBATING: "daemon-dashboard" },
+      },
+    );
+    let out = "";
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => (out += chunk));
+    child.once("exit", (code) => (code === 0 ? resolve(out) : reject(new Error(`auth issue exited with ${code}`))));
+  });
+  const token = (JSON.parse(issued) as { token: string }).token;
+  await page.getByLabel("Credential").fill(token);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Overview");
+  for (const [nav, heading] of [
+    ["Runs", "Runs"],
+    ["Attention", "Waiting on a person"],
+    ["Agents", "Agents"],
+    ["Overview", "Overview"],
+  ] as const) {
+    await page.getByRole("navigation", { name: "Dashboard" }).getByRole("link", { name: nav }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading);
+    // Read and shown, not still reading: the daemon answered through the session's reads.
+    await expect(page.getByRole("main")).not.toContainText("Reading ");
+    await expect(page.getByRole("main")).not.toContainText("refused");
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow, nav).toBeLessThanOrEqual(0);
+  }
+  // A run this session cannot see reads as one that is not there.
+  await page.evaluate(() => {
+    history.pushState(null, "", "/dashboard/runs/synthetic-run-absent");
+    dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await expect(page.getByRole("main")).toContainText("not on this daemon");
+  expect(
+    console_.slice(before).filter((line) => /csp-violation|Refused to|Content Security Policy/i.test(line)),
+  ).toEqual([]);
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
 });
 
 test("the policy blocks an inline script, and the recorder sees it", async () => {

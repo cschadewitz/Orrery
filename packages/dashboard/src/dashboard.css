@@ -143,3 +143,61 @@ body {
 .orrery-dash-signin__form p {
   margin: 0;
 }
+
+/* The row screens (#2009): runs, a run's steps, attention, agents. A list of rows, each two
+   lines: its status and its name, then the facts that place it, which wrap on a phone rather
+   than push the page sideways. */
+.orrery-dash-section {
+  min-width: 0;
+  margin-top: var(--space-4);
+}
+.orrery-dash-section h2 {
+  margin: 0 0 var(--space-2);
+}
+.orrery-dash-rows {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+.orrery-dash-rows > li {
+  padding: var(--space-2) 0;
+  border-bottom: var(--stroke-hairline) solid var(--border-hairline);
+}
+.orrery-dash-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.orrery-dash-row p {
+  margin: 0;
+}
+.orrery-dash-row__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+/* type: label-strong */
+.orrery-dash-row__name {
+  min-width: 0;
+  max-width: 100%;
+}
+/* type: caption */
+.orrery-dash-row__facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.orrery-dash-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.orrery-dash-screen-title .orrery-objid-named {
+  display: inline-flex;
+}

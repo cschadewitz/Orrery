@@ -6,11 +6,10 @@
  * percentage, a time remaining or a cost; every status is a glyph and a word.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/preact";
 import { RUN_STATUSES, STATUS_PRESENTATION } from "@orrery/design";
 import { mergeOverview, type ShownOverview } from "../src/controller.js";
 import { readPacket, type OverviewData, type SessionPacket } from "../src/read-packet.js";
-import { NotYet } from "../src/screens/not-yet.js";
 import { Overview } from "../src/screens/overview.js";
 import { SessionCard } from "../src/screens/session.js";
 import { NOTICES, SignIn } from "../src/screens/sign-in.js";
@@ -224,13 +223,5 @@ describe("SignIn focus", () => {
   it("puts focus on the field when it arrives with a refusal to fix", () => {
     render(<SignIn host="h" error="refused" busy={false} onSignIn={() => {}} />);
     expect(document.activeElement).toBe(screen.getByLabelText("Credential"));
-  });
-});
-
-describe("the row screens' seam", () => {
-  it("names the filter and says the list is not here yet", () => {
-    render(<NotYet route={{ screen: "runs", status: "failed" }} />);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Runs · failed");
-    expect(document.body.textContent).toContain("not in this version");
   });
 });
