@@ -4165,6 +4165,28 @@ export async function openCodexAppServerSession(opts: OpenCodexAppServerSessionO
         rawInput: { command: [...command], cwd: opts.cwd },
       });
       const timeoutMs = options.timeoutMs ?? agent.turnTimeoutMs;
+      const runner = options.trustedStep?.run;
+      if (runner) {
+        // A trusted step whose inputs its own code bound (#2150): that code runs it, as allowed above.
+        let done: { exitCode: number; stdout: string; stderr: string };
+        try {
+          done = await runner({
+            ...(options.signal ? { signal: options.signal } : {}),
+            ...(timeoutMs ? { timeoutMs } : {}),
+          });
+        } catch (error) {
+          emit({ sessionUpdate: "tool_call_update", toolCallId, status: "failed" });
+          throw error;
+        }
+        emit({
+          sessionUpdate: "tool_call_update",
+          toolCallId,
+          status: done.exitCode === 0 ? "completed" : "failed",
+          content: [text(`exit ${done.exitCode}`)],
+        });
+        const { exitCode, stdout, stderr } = done;
+        return { outcome: "ran", exitCode, stdout, stderr, durationMs: clock.now() - started };
+      }
       const exec = c.client.request(
         "command/exec",
         {
