@@ -309,8 +309,9 @@ describe("the event stream on each listener", () => {
         ]),
       );
       for (const params of opened.events()) expect(DASHBOARD_SESSION_COLLECTIONS).toContain(params.collection);
-      // Each event was its own write and reached this end whole: nothing held one back to join another.
-      for (const chunk of opened.chunks.slice(1)) expect(chunk).toMatch(/^event: [^\n]+\ndata: [^\n]+\n\n$/);
+      // Every event reached this end whole. Events written back to back may arrive in one read
+      // (the socket can join them), but no read ends partway through an event.
+      for (const chunk of opened.chunks.slice(1)) expect(chunk).toMatch(/^(event: [^\n]+\ndata: [^\n]+\n\n)+$/);
       opened.destroy();
       // The next listener's run change must not be held back by this one's interval.
       await new Promise((resolve) => setTimeout(resolve, 1100));
