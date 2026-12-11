@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "event": "daemon.stopping",
+  "payloadMode": "summary",
+  "hookId": "fixture-hook",
+  "deliveryId": "hd_01JF8ZC027D3E4F5G6H7J8K9MN",
+  "redelivery": false,
+  "at": "2026-12-10T21:00:00.000Z",
+  "daemon": {
+    "instanceId": "orc_01JF8Z5Q0R1S2T3V4W5X6Y7Z8A",
+    "workspaceId": "5b0f3c9e-2a41-4d7e-9c1b-7f2e8a6d4c30",
+    "orreryVersion": "0.10.0",
+    "protocol": "2.131"
+  },
+  "payload": {},
+  "limits": {
+    "truncated": [],
+    "redacted": true
+  }
+}

@@ -39,5 +39,8 @@ export * from "./model/revision-input.js";
 export * from "./model/tool-telemetry.js";
 export * from "./model/elicitation.js";
 
+// Hooks (#1950, incubating flag `hooks`): the contract only; nothing reads it yet.
+export * from "./hooks/index.js";
+
 export { OrreryConfigSchema } from "./config.js";
 export * from "./features.js";

@@ -1,0 +1,579 @@
+# Hooks (incubating)
+
+Hooks are handlers the owner configures that Orrery is to run at its own lifecycle points: a run
+is admitted or finishes, a step starts or is about to complete, an agent is about to be
+prompted, a tool call is about to be decided, a permission ask is about to reach a person, an
+artifact is recorded, a plan or memory changes, a remote daemon drops. Most hooks will only
+observe. At a few points, the **gates**, a hook may make Orrery's decision stricter, and never
+looser.
+
+**Status.** Incubating behind the flag `hooks` (tracking issue #1950), off by default. **Nothing
+runs a hook yet.** What exists is the contract the rest of the work builds on (see
+[What exists today](#what-exists-today)); turning the flag on with `ORRERY_INCUBATING=hooks`
+changes no behaviour. Everything else on this page is the design: behaviour it describes is not
+built yet, except where it names a schema in `packages/core/src/hooks/`. The work lands in small pull requests on the `feature/hooks` branch and reaches `main` with
+the flag still off ([Workstreams](WORKSTREAMS.md)).
+
+## What exists today
+
+Pure schemas in `packages/core/src/hooks/`, exported from `@orrery/core` and
+`@orrery/core/schemas`. No runtime code reads them.
+
+| File | Holds |
+| --- | --- |
+| `events.ts` | The event catalogue: `HOOK_GATE_EVENTS`, `HOOK_OBSERVE_EVENTS`, `HOOK_FIXED_EVENTS`, the reserved prefixes and names, which run and step context each event carries (`HOOK_EVENT_CONTEXT`), and timeout bounds (`hookTimeoutSeconds`). |
+| `decision.ts` | Each event's decision values, weakest first (`hookDecisionOrder`), the decision object a hook returns (`hookDecisionSchema`), and what a failed hook counts as (`hookFailureDecision`). |
+| `strictest.ts` | `strictest(event, ...decisions)`, `atLeastAsStrict` and `hookDecisionRank`. |
+| `match.ts` | Matcher patterns and each event's matcher (`hookMatchSchema`). |
+| `payloads.ts` | Each event's payload: as a lifecycle event carries it (`HOOK_PAYLOAD_SCHEMAS`), and in a `full` and a `summary` envelope (`HOOK_FULL_PAYLOAD_SCHEMAS`, `HOOK_SUMMARY_PAYLOAD_SCHEMAS`). |
+| `definition.ts` | One hook as an owner writes it (`HookDefinitionSchema`) and its `command` and `http` handlers. |
+| `lifecycle-event.ts` | `LifecycleEventSchema`, version 1. |
+| `envelope.ts` | `HookEnvelopeSchema`, version 1, and one schema per event (`HOOK_ENVELOPE_SCHEMAS`), each a `summary` and a `full` member told apart by `payloadMode`. |
+| `delivery.ts` | The delivery-ready boundary: `HookDeliveryEnvelopeSchema` (one per event in `HOOK_DELIVERY_ENVELOPE_SCHEMAS`), `checkDeliverableHookEnvelope` and `assertDeliverableHookEnvelope`, `serializeHookEnvelope` and `hookEnvelopeByteLimit`. |
+| `canonical.ts` | `canonicalHookJson`: sorted keys, no whitespace; an envelope's bytes are its canonical JSON in UTF-8. |
+| `limits.ts` | The contract's fixed bounds (`HOOK_LIMITS`, `HOOK_TIMEOUT_SECONDS`). |
+
+One golden envelope per event is in `packages/core/test/fixtures/hooks/`, and
+`packages/core/test/hooks-contract-1931.test.ts` checks each against its schema.
+`packages/core/test/fixtures/hooks-delivery/` holds envelopes the delivery boundary accepts
+(`valid.*`, among them `artifact.recorded` without a digest, as the builder sends it) and refuses
+(`invalid.*`: unredacted, content text or an absolute path in a summary, no `payloadMode`), and
+canonical bytes for two of them (`.bytes`);
+`packages/core/test/hooks-delivery-1931.test.ts` checks them, and the byte bounds at and one byte
+over each limit.
+
+## Principles
+
+1. **Hooks only tighten.** At a gate a hook's strongest answer is "no", "ask a person", or "not
+   done yet". No decision schema has an `allow` value. A hook can never allow a tool call that
+   Orrery's policy would ask about, never answer a permission ask, never admit a memory note and
+   never widen a grant. Tool-call hooks run after Orrery's own protected paths, rules, sidecar,
+   defaults and judge, and only when those did not already deny.
+2. **Every gate has a named failure outcome.** `tool.pre` and `permission.request` have a fixed
+   one. The other gates fail closed by default, and the owner may set `onFailure: continue` per
+   hook. Observe hooks never block anything.
+3. **Every hook is trusted before it runs.** Trust is a SHA-256 over the hook's canonical
+   definition and the digest of the program it names, kept in the store, which agents can never
+   write. An edit to either ends trust. Orrery runs a private pinned copy of the program, never
+   the file in place.
+4. **Hooks run on the daemon's host, as the daemon's OS account, in their own process.** An
+   argument vector, no shell unless one is named, the payload on stdin only, an allow-listed
+   environment, a timeout and a process-tree kill. Never inside an agent's sandbox, never in the
+   desktop app, never sent to another daemon.
+5. **Observe deliveries are durable**: at least once, with a stable `deliveryId`.
+6. **Every hook run is visible**: a `hook.ran` event in the run log (or the hook journal for events
+   outside a run), an `orrery hooks` CLI, a Settings page and rows on the run timeline.
+
+## Architecture
+
+```
+            run log (durable)  plan journal  memory journal  daemon events
+                    \              |              |              /
+                     +--------- lifecycle bus (typed, ordered per run) ---------+
+                                   |                                             |
+   decision points --> gate(event) --> dispatcher --> handlers             other consumers:
+   (admission, step, prompt,  ^           | sync for gates     command, http   coordinator
+    tool call, ask,           |           | durable for        (later mcp,      watches, peers,
+    completion, memory)    stricter      | observe             orrery)          triggers
+                           only          v
+                                  hook.ran / hook journal / audit
+```
+
+| Part | Where | Issue |
+| --- | --- | --- |
+| Lifecycle bus: maps run events, plan and memory journal records and daemon records to `LifecycleEvent`s; a pure function of the record, replayable from a cursor | `packages/engine/src/lifecycle/` | #1932 |
+| Gates: one interface, `gate(event, current)`, whose result is checked to be at least as strict as `current` | `packages/engine/src/lifecycle/gates.ts` | #1932 |
+| Configuration, validation and generation pinning | `packages/core` | #1933 |
+| Trust store and pinned copies | `packages/store/src/hook-trust-store.ts` | #1934 |
+| Command runner | `packages/agents/src/hook-runner/` | #1935 |
+| Envelope builder, redaction and bounds | `packages/engine/src/hooks/envelope.ts` | #1936 |
+| Hook journal and dispatcher | `packages/store/src/hook-journal.ts`, `packages/engine/src/hooks/` | #1937 |
+
+The bus is shared: the coordinator's watches (#1875), peer collaboration (#1853) and feedback
+triggers consume the same stream, so nobody builds a second one.
+
+## Event catalogue
+
+### Gates
+
+A gate's decisions form a chain from `continue` ("no objection") up to its strongest value.
+**Failure** is what a hook that fails counts as (see [Decisions](#decisions)); **fixed** means
+the owner cannot change it.
+
+| Event | When | Decisions, weakest first | Failure | Payload | Matcher fields |
+| --- | --- | --- | --- | --- | --- |
+| `run.admit` | Before a run is admitted (`Orchestrator.startRun`, the delegated `runs.admit`) | `continue`, `block` (refused: `HOOK_REFUSED`) | `block`, or `continue` with `onFailure: continue` | launch input **names**, origin (`local`, `delegated`, `trigger`), the asking principal's id, parent run | `workflow`, `origin` |
+| `step.pre` | Before a step executes | `continue`, `block` (the step fails `HOOK_BLOCKED`, not retried) | as `run.admit` | input artifact ids | `workflow`, `node`, `nodeType`, `agent`, `host` |
+| `prompt.pre` | Before Orrery sends a prompt to an agent, first or follow-up | `continue`, `block`; `context` adds up to 4 KiB in a labelled block | as `run.admit` | follow-up index; the prompt's length and digest (its text only with `payload: full`) | as `step.pre`, plus `followUp` (`true` or `false`) |
+| `tool.pre` | Where Orrery decides a tool call in its own process (see [Coverage](#layering-and-coverage)) | `continue`, `ask`, `deny` | **`deny`, fixed** | tool name, kind, title (2,000 characters), workspace-relative paths, the decision Orrery reached (`allow` or `ask`) and its basis | `tool`, `kind`, `agent`, `workflow`, `node`, `decision` |
+| `permission.request` | Before an ask reaches a person | `continue`, `deny`; `note` adds up to 500 characters to the card | **`continue`, fixed**: the ask reaches the person unchanged | as `tool.pre`, without the decision (it is always an ask), plus the options offered | `tool`, `kind`, `agent`, `workflow`, `node` |
+| `step.completing` | After deliverables are collected and pass Orrery's own checks, before `step.completed` | `continue`, `retry` (needs a `reason`; uses one of `completion.maxFollowUps`; the reason becomes the follow-up prompt, labelled), `fail` | `fail`, or `continue` with `onFailure: continue` | artifact ids, kinds and sizes; follow-ups left | `workflow`, `node`, `agent`, `artifactKind` |
+| `memory.admitting` | Before a note becomes active under `memory.admission: auto` | `continue`, `hold` (it waits for a person) | `hold`, or `continue` with `onFailure: continue` | note id, kind, owner and place kinds, level; its length and digest (text only with `payload: full`) | `kind`, `owner`, `place` |
+
+A hook never rewrites tool input or a prompt; `prompt.pre` may only append.
+
+### Observe events
+
+A hook on an observe event takes only `continue`, and its failure is recorded and blocks nothing.
+
+| Event | When | Payload | Matcher fields |
+| --- | --- | --- | --- |
+| `run.started`, `run.paused`, `run.resumed` | After the run event is durable | a pause's reason | `workflow` |
+| `run.finished` | After the run's terminal event | status, outcome (`success`, `failure`, `cancelled`), error code, duration | `workflow`, `outcome` |
+| `step.started`, `step.waiting` | After the step event | input artifact ids; what it waits on | `workflow`, `node` |
+| `step.finished` | After the step's terminal event | status (`completed`, `failed`, `cancelled`, `skipped`), error code, retryable | `workflow`, `node`, `status` |
+| `node.transition` | A step was scheduled after another settled | from node, to node, edge label or choice | `workflow`, `from`, `to` |
+| `agent.session.opened`, `agent.session.closed` | Session events | session id, driver, model; error code | `agent`, `host` |
+| `tool.post` | A tool call reached `completed` or `failed` | tool name when known, kind, title, status, duration; output length and digest | `tool`, `kind`, `status` |
+| `permission.decided` | `agent.permission` appended | decision, basis, rule layer and index, the hooks that made it stricter | `decision`, `basis` |
+| `input.opened`, `input.answered` | `human.requested`, `human.answered` | request id, kind, question (bounded), options; the chosen option and who answered | `kind` |
+| `artifact.recorded` | `artifact.recorded` appended | artifact id, kind, name, size (the store's digest stays inside Orrery; see [The envelope](#the-envelope)) | `kind`, `name` |
+| `plan.changed` | Plan journal append | plan id, change, item ids | `plan`, `change` |
+| `memory.changed` | Memory journal append | note id, change, owner and place kinds | `change` |
+| `remote.changed` | A remote became reachable or unreachable, or refused a delegated step | remote id, state, reason code | `remote`, `state` |
+| `config.applied` | A configuration generation was activated | generation id, the file's revision (never its text) | none |
+| `daemon.started`, `daemon.stopping` | Daemon lifecycle | none beyond the envelope | none |
+
+`daemon.stopping` hooks share a 2-second budget, best effort.
+
+### Reserved names
+
+The prefixes `peer.`, `coordinator.`, `intake.` and `effect.` belong to other workstreams, which
+will publish their events on the same stream, observe-only: `peer.message.admitted`,
+`peer.message.delivered` (peer collaboration), `coordinator.action.proposed`,
+`coordinator.action.decided` (coordinator), `intake.accepted` and `effect.settled` (feedback
+triggers). No hook may name an event under these prefixes until its owner adds it; a definition
+that does is refused with a message that says the name is reserved.
+
+### Versions
+
+`LifecycleEvent` and the envelope each carry `version: 1`. Adding an observe event is an addition
+to version 1. A change to what an existing name or field means is a new version beside it, never
+an edit to version 1.
+
+## Decisions
+
+A hook answers with one JSON object (a command hook on stdout, an HTTP hook in its response
+body), or with nothing:
+
+```json
+{ "decision": "deny", "reason": "production database" }
+```
+
+| Field | Events | Meaning |
+| --- | --- | --- |
+| `decision` | all | One of the event's values. Absent means `continue`. There is no `allow`. |
+| `reason` | all | Why, kept with the hook's run record; at most 2,000 characters. Required with `retry`. |
+| `context` | `prompt.pre` | Appended to the prompt in a block labelled with the hook's id; at most 4 KiB of UTF-8. |
+| `note` | `permission.request` | Shown on the ask's card; at most 500 characters. |
+
+A field the event does not take, or any unknown field, makes the answer invalid, so a hook that
+answers for the wrong event fails rather than being half-read.
+
+**Combining.** Each event's decisions are a chain, and `strictest()` returns the highest of its
+inputs in it: `deny` over `ask` over `continue`; `fail` over `retry` over `continue`; `block`
+over `continue`; `hold` over `continue`. It is the join of that lattice: commutative,
+associative, idempotent, with `continue` as identity, and never weaker than any input. At a
+tool-call gate the hooks' result is then combined with Orrery's own decision, so `allow` can
+only become `ask` or `deny`, and `ask` only `deny`. Context strings are concatenated in scope
+order, then declaration order, each labelled with its hook id, within 4 KiB in total. Identical
+definitions (the same trust hash) from two scopes run once.
+
+**Failure.** A hook fails when it cannot start, exits other than 0 or 2, is killed at its
+timeout, writes more than its output bound, writes anything but one valid decision object for
+its event, or is not trusted. A failed gate hook counts as its event's failure decision
+(`hookFailureDecision`):
+
+| Event | Failed hook counts as |
+| --- | --- |
+| `tool.pre` | `deny`. Fixed. |
+| `permission.request` | `continue`: the ask reaches the person unchanged. Fixed. It is never answered and never becomes an allow. |
+| `run.admit`, `step.pre`, `prompt.pre` | `block`, or `continue` with `onFailure: continue` |
+| `step.completing` | `fail`, or `continue` with `onFailure: continue` |
+| `memory.admitting` | `hold`, or `continue` with `onFailure: continue` |
+| observe events | `continue`; the failure is recorded |
+
+A revoked or untrusted gate hook is a failed hook, so one edited behind the owner's back fails
+as above rather than silently disappearing.
+
+## Matchers
+
+`match` narrows which occurrences of an event a hook sees; absent or empty matches all. Each
+event has its own fields (the tables above). A field the event does not have is a validation
+error, not ignored.
+
+- A field takes one pattern or a non-empty list of them; any may match.
+- A pattern is an exact string in which `*` stands for any run of characters, including none.
+  Every other character stands for itself, `.` included: `report.*` is a literal dot followed by
+  anything.
+- There are no regular expressions. The characters `\ ^ $ | ? + ( ) [ ] { }` are refused, so a
+  regular expression is a validation error rather than a pattern that matches nothing. A glob
+  cannot backtrack, which matters for a matcher evaluated on every tool call.
+- Fields with a fixed set of values (`origin`, `outcome`, `status`, `basis`, `state`, `kind` on
+  input and memory events, `owner`, `place`, `decision` on `tool.pre`) take those values
+  exactly, without `*`. `followUp` takes `true` or `false`.
+- A field whose value is absent from an event (a `tool.post` whose update names no tool) does not
+  match a pattern.
+
+## The envelope
+
+Version 1, the one document a hook receives:
+
+```json
+{
+  "version": 1,
+  "event": "tool.pre",
+  "payloadMode": "summary",
+  "hookId": "no-prod-psql",
+  "deliveryId": "hd_01JF8ZC003D3E4F5G6H7J8K9MN",
+  "redelivery": false,
+  "at": "2026-12-10T21:00:00.000Z",
+  "daemon": { "instanceId": "…", "workspaceId": "…", "orreryVersion": "0.10.0", "protocol": "2.131" },
+  "run": { "id": "run_…", "rootRunId": "run_…", "workflowId": "ai-sdlc", "workflowVersion": "3" },
+  "step": { "id": "step_…", "nodeId": "build", "nodeType": "agent", "attempt": 1, "agentId": "claude", "hostId": "local" },
+  "payload": { "tool": "Bash", "kind": "execute", "title": { "text": "…", "length": 37 }, "paths": [], "decision": "allow", "basis": "rule" },
+  "limits": { "truncated": [], "redacted": true }
+}
+```
+
+- `run` and `step` are present, optional or absent per event (`HOOK_EVENT_CONTEXT`): absent for
+  daemon-level events, optional for `memory.admitting` and `remote.changed`.
+- `payloadMode` is the hook's `payload` setting, `summary` or `full` (`HookPayloadModeSchema`),
+  and decides what `payload` may hold. A `summary` envelope's schema has no `text` in its content
+  (`HookSummaryContentSchema`) and takes no absolute path (`HookSummaryPathSchema`), so a summary
+  envelope carrying either is refused, not trimmed. Only a `full` envelope may carry them.
+- Every string from a run passes `RunContext.redactSecrets` before it leaves Orrery. Text fields
+  are cut to the run log's bound (2,000 characters) and keep their original length; the cut
+  fields are listed in `limits.truncated`. The whole envelope is at most 64 KiB, or 1 MiB with
+  `payload: full`.
+- Paths inside the workspace are workspace-relative; paths outside it are `<outside>` unless the
+  hook sets `payload: full`.
+- Prompt text, tool output and memory note text travel only as length and `sha256:` digest,
+  unless `payload: full`.
+- `artifact.recorded`'s `digest` is optional on an envelope, in either mode, and the envelope
+  builder (#1936) leaves it out. A lifecycle event carries the store's digest of the artifact
+  (`HOOK_PAYLOAD_SCHEMAS`), but that is a digest of the content as stored, taken before and apart
+  from the redaction the envelope passes, so it could confirm a guess at unredacted content.
+  An envelope carries a digest only once a verified final-redaction path produces one; none
+  exists in version 1.
+- No credential, credential id, token, sidecar digest, configuration text or launch input value
+  is ever in an envelope. Every object in the schema is strict, so a field it does not list is
+  refused rather than passed on.
+
+### Delivery-ready
+
+`HookEnvelopeSchema` says what an envelope may hold. Whether one may leave Orrery is a second,
+stricter check that every sender runs last, and sends only the bytes it returns:
+`checkDeliverableHookEnvelope(bytesOrEnvelope)` (or `assertDeliverableHookEnvelope`, which throws
+`HookEnvelopeUndeliverableError`). It accepts an envelope only if:
+
+- it parses as `HookDeliveryEnvelopeSchema`: the envelope schema with `limits.redacted` the
+  literal `true`, so an envelope whose strings have not all been redacted is never deliverable;
+- a `summary` envelope carries no content text and no absolute path (as above);
+- its canonical JSON (`canonicalHookJson`: sorted keys, no whitespace) is at most
+  `hookEnvelopeByteLimit(payloadMode)` UTF-8 bytes: 64 KiB (`HOOK_LIMITS.envelopeBytes`) for
+  `summary`, 1 MiB (`HOOK_LIMITS.envelopeFullBytes`) for `full`;
+- given bytes, they are one UTF-8 JSON document and already the canonical JSON of what they
+  hold (no byte-order mark, whitespace or reordered keys), so the bytes measured are the bytes
+  sent. Given an envelope, the bytes it returns are `serializeHookEnvelope(envelope)`.
+
+A refusal lists each problem by field path, never by value.
+
+## The `command` handler's contract
+
+| Channel | Contract |
+| --- | --- |
+| stdin | The envelope as one JSON document, then end of file. |
+| Exit 0 | Success. Stdout that is exactly one JSON object (at most 64 KiB) is the decision; empty stdout means `continue`. Any other stdout is a failure. |
+| Exit 2 | The event's strongest decision (`strongestHookDecision`: `deny`, `block`, `fail` or `hold`), with the first 2,000 characters of stderr, redacted, as the reason. On an observe event, recorded as failed. |
+| Anything else | Failure: another exit code, a signal, a timeout, output over the bound, invalid JSON, a decision the event does not take. |
+| Environment | Only `PATH`, `HOME`/`USERPROFILE`, `TMPDIR`/`TEMP`/`TMP`, `LANG`, `LC_ALL`, `SystemRoot` and `ComSpec` on Windows; `ORRERY_HOOK_EVENT`, `ORRERY_HOOK_ID`, `ORRERY_HOOK_DELIVERY_ID`, `ORRERY_RUN_ID`, `ORRERY_STEP_RUN_ID`, `ORRERY_WORKSPACE_DIR` (informational) and `ORRERY_HOOK_SCRATCH`; and the hook's own `env`. Nothing else of the daemon's environment. |
+| Working directory | `ORRERY_HOOK_SCRATCH`, a fresh owner-only directory removed afterwards. Never the workspace. |
+| Interpolation | Only `${ORRERY_HOOKS_DIR}` and `${ORRERY_CONFIG_DIR}` in the command's words, resolved when the hook is trusted. Payload values are never interpolated into arguments or environment names. |
+
+At a timeout the whole process tree is killed: on POSIX the process group gets SIGTERM, then
+SIGKILL after 2 seconds; on Windows `taskkill /T /F`. An exit that is never observed is reported
+as unknown, never as success.
+
+## Configuration
+
+Hooks are to live in three scopes, all merged; none can remove or override another's hook.
+
+| Scope | Where | Who writes it |
+| --- | --- | --- |
+| Daemon | `hooks:` in `orrery.config.yaml` | the daemon owner; an agent may not write the config file |
+| Workflow | `hooks:` at the top of a workflow file | whoever writes workflows |
+| Node | `hooks:` on a node | the same |
+| Repository (later, opt-in) | `<repo>/.orrery/hooks.yaml` | the repository's authors; agents can write it, so it is off unless `hooks.sources` lists `repo`, and runs only from pinned copies |
+
+Every scope needs trust, per definition.
+
+```yaml
+# orrery.config.yaml
+version: 3                               # a release without hooks refuses the file
+hooks:
+  sources: [daemon, workflow, node]      # the default
+  limits: { maxConcurrent: 16, queuePerHook: 1000, retainDays: 30 }
+  http:
+    allowedUrls: ["https://hooks.example.com/*"]   # nothing is allowed by default
+  list:
+    - id: notify-failures
+      event: run.finished
+      match: { outcome: [failure, cancelled] }
+      http:
+        url: https://hooks.example.com/orrery
+        signingKey: { secret: hook-signing }   # HMAC-SHA256 over the body
+      timeout: 10
+
+    - id: no-prod-psql
+      event: tool.pre
+      match: { kind: execute, tool: "*psql*" }
+      command:
+        program: ${ORRERY_HOOKS_DIR}/deny-prod.mjs   # pinned when trusted
+        interpreter: node                            # resolved to an absolute path when trusted
+      timeout: 5
+
+    - id: page-on-ask
+      event: input.opened
+      match: { kind: permission }
+      command: { program: ${ORRERY_HOOKS_DIR}/page.sh }
+      env: { PAGER_TOKEN: { secret: pager-token } }
+```
+
+```yaml
+# workflows/ai-sdlc.yaml
+hooks:
+  - id: review-needs-tests
+    event: step.completing
+    match: { node: review, artifactKind: review }
+    command: { program: ${ORRERY_HOOKS_DIR}/review-has-tests.py, interpreter: python3 }
+    onFailure: continue      # allowed here; never on tool.pre or permission.request
+nodes:
+  build:
+    type: agent
+    hooks:
+      - id: build-context
+        event: prompt.pre
+        command: { program: ${ORRERY_HOOKS_DIR}/build-context.sh }
+```
+
+### A definition's fields
+
+`HookDefinitionSchema` checks one definition on its own. Where definitions live, unique ids
+within a scope, program locations, trust and the configuration version are checked where
+definitions are loaded (#1933). Defaults are left unapplied, so a definition stays as written.
+
+| Field | Rule |
+| --- | --- |
+| `id` | kebab-case, at most 64 characters; unique per scope. |
+| `event` | One event or a list of them, each once. A reserved or unknown name is refused. |
+| `match` | Valid for every named event. |
+| `command` or `http` | Exactly one. `mcp` and `orrery` are added with their handlers (#1943); until then they are refused as unknown fields. |
+| `timeout` | Whole seconds, within every named event's maximum. Default and maximum: `tool.pre` and `permission.request` 5 and 30; other gates 30 and 600; observe events 30 and 600. |
+| `onFailure` | `block` (the default) or `continue`. Gates other than `tool.pre` and `permission.request` only. |
+| `payload` | `summary` (the default) or `full`. |
+| `env` | Variable names to values, each a literal or `{ secret: <id> }`. Names starting `ORRERY_` are Orrery's and are refused. |
+| `enabled` | `true` (the default) or `false`. |
+| `coverage` | `required`, on `tool.pre` only: refuse a session whose route cannot show this hook every call. |
+
+There is no `async` field: observe hooks are always delivered asynchronously and gate hooks
+always run synchronously.
+
+**`command`:** `program` is an absolute path or one under `${ORRERY_HOOKS_DIR}` or
+`${ORRERY_CONFIG_DIR}`. `interpreter` runs it as its script and is an absolute path or a bare name
+looked up on `PATH` when the hook is trusted. `shell` (`sh`, `bash`, `pwsh`, `powershell`, `cmd`)
+names the shell that runs `program` as its script, instead of an interpreter: a `.cmd` or `.bat`
+program needs `shell: cmd`, and a `.ps1` program `pwsh` or `powershell`. `args` are literal
+arguments. No other `${…}` reference is accepted. There is no inline command string: the script
+a hook runs is the program file that trust pins.
+
+**`http`:** `url` (`http` or `https`; the allow-list and "HTTPS except loopback" come with the
+handler, #1942), `signingKey` (a secret reference), and `headers` whose values are literals or
+secret references. `Orrery-*` header names are Orrery's and are refused.
+
+**Older releases.** A config with `hooks:` must declare `version: 3`, as command rules required
+`version: 2`, so a release that does not know hooks refuses the file instead of silently
+dropping a gate. With the flag off, a release that knows hooks refuses it too and names the
+flag.
+
+**Generations.** Hooks are part of the configuration generation
+([Configuration generations](configuration-generations.md)). A run uses the hooks of the
+generation it was admitted under, plus its pinned workflow's hooks. A revocation applies at once
+to every run.
+
+## Trust
+
+- **Trust hash:** SHA-256 of the canonical JSON (sorted keys, no insignificant whitespace) of the
+  hook's scope, source, event, matcher, handler, timeout, failure setting, payload setting, env
+  names and secret ids, the program's digest and the interpreter's absolute path. Codex trusts a
+  hash of the definition; Orrery adds the program's digest, because a definition's hash does not
+  cover the script it runs.
+- **Where:** `<store>/hooks/trust.json`, written durably. The store is one of Orrery's own files:
+  no agent can write it, whatever its rules say.
+- **Granting:** saving through the app's Settings review or a reviewed `config.apply` records
+  trust in the same act for a principal holding `hooks.trust`; `orrery hooks trust <id>` or
+  `--pending` does it for a file edited by hand or a workflow from a repository. Nothing is
+  trusted because of where it was found.
+- **Pinned copy:** at trust, the program's bytes are copied to `<store>/hooks/pinned/<digest>`
+  (owner-only) and that copy is what runs. A later change to the original makes the hook
+  untrusted but cannot change what runs.
+- **Refused locations:** a program or interpreter whose real path lies inside a workspace root, a
+  git worktree root, an agent's `writePaths` or `additionalDirectories` is refused, so an agent
+  cannot edit a hook it is subject to.
+- **Limit:** only the named file is pinned. A script that imports other files reads them at run
+  time. Keep hooks single-file, or in a directory no agent can write.
+
+## Layering and coverage
+
+User hooks sit after Orrery's own decision on a tool call, never in place of the native tool
+hook ([Agent hook coverage](agent-hook-coverage.md)):
+
+```
+tool call -> protected paths -> config rules -> sidecar -> defaults -> judge (if on)
+          -> decision D
+          -> D is deny: stop; no user hook runs and nothing is disclosed to one
+          -> user tool.pre hooks -> D' = D made stricter by their strictest()
+          -> D' is ask: user permission.request hooks -> deny, or the ask with a note
+          -> answer (allow is still only ever a one-time option)
+```
+
+- `agent.permission` will name the hooks that made a decision stricter, so the log says why.
+- **Coverage depends on the route.** `tool.pre` hooks will see every call on the Claude Agent SDK
+  route, every call that reaches Orrery as an ask on ACP routes, every Codex app-server ask, and
+  every call through Orrery's file gate and MCP relay. On the Claude ACP adapter and Codex ACP
+  with `nativeToolHook: experimental`, the native hook decides in the agent's process, and calls
+  it lets through may run without reaching the daemon; user hooks do not see those in the first
+  release. A hook may set `coverage: required` to refuse such a session instead of leaving a
+  silent gap. A relay from the native hook to the daemon is deferred (#1949).
+- A user hook never runs inside the agent's hook process or sandbox, never answers a permission
+  ask and never writes the sidecar.
+- Judges (#701) decide first; a hook can still make a judge's allow stricter. Judges never see
+  hook output. Hooks are not an execution guard and make no tier claim.
+
+## Handler types
+
+| Type | When | What it does |
+| --- | --- | --- |
+| `command` | first | A process on the daemon's host ([contract](#the-command-handlers-contract)). |
+| `http` | first | Posts the envelope as JSON; a 200 response body is the decision. URL from `hooks.http.allowedUrls`; HTTPS except loopback; no redirects; `Orrery-Signature: sha256=<HMAC>` and `Orrery-Delivery: <deliveryId>` headers; response at most 64 KiB. |
+| `mcp` | second | Calls a tool on an MCP server from the capability catalog granted to the hook's owner; input from a fixed template of envelope fields. |
+| `orrery` | second | Calls a tool from the coordinator's shared operator registry: read tools, plus `cancel_run` and `pause` on the triggering run; audited with `via: { hook, delivery }`. |
+
+Model-judged hooks are not planned. Plugins ([Extensibility](EXTENSIBILITY.md)) will get the same
+events in process through `api.lifecycle.on` and `api.lifecycle.gate`, with the same
+stricter-only rule; a plugin is owner code already, so it needs no trust record.
+
+## Where hooks run
+
+| Situation | Where | As whom |
+| --- | --- | --- |
+| Desktop app with its bundled daemon | the daemon's process tree on that computer | the OS user running the app |
+| Standing daemon | the daemon's host | the daemon's service account |
+| Agent on an SSH host | the daemon's host, not the SSH host | the daemon's account |
+| Step delegated to a remote daemon | the remote daemon runs its own hooks for the delegated run; the parent's hooks see the parent's own events for that step | each daemon's own account |
+| Windows | the same contract; `shell` must be named for `.cmd`, `.bat` and `.ps1`; payload paths use `/` | |
+
+Hook definitions are never sent to another daemon, never sent to the app and never put in a
+payload.
+
+## Durability, concurrency and limits
+
+- **Gates are synchronous**, bounded by their timeout. `hook.ran` is appended durably before the
+  decision is applied. After a crash before that append, the decision point runs again from the
+  start with the same `deliveryId`, so a hook with side effects must tolerate a repeat.
+- **Observe hooks are durable and asynchronous.** The hook journal keeps a cursor over the bus.
+  Each matching hook gets a delivery: `pending`, `running`, `succeeded`, `failed` (after 5
+  attempts with backoff) or `skipped` (untrusted, disabled, backlog). Deliveries for one hook and
+  one run are serial and in log order.
+- **At least once.** A crash between running a hook and recording its outcome redelivers it with
+  `redelivery: true` and the same `deliveryId`. That is the one duplicate window.
+- **Limits:** `hooks.limits.maxConcurrent` processes per daemon (default 16); at most 8 hooks per
+  gate; a gate waiting for a slot spends its own timeout; `queuePerHook` (default 1,000) pending
+  deliveries, after which new ones are recorded `skipped: backlog` and an attention item is
+  raised. No delivery is dropped without a record.
+
+## Observability
+
+- **Run log:** a `hook.ran` event with the hook id, event, delivery id, handler, decision,
+  outcome (`ok`, `blocked`, `failed`, `timeout`, `skipped`), a reason code, a message (at most
+  2,000 characters, redacted), duration and exit code. Never stdout bodies.
+- **Hook journal:** the same record for daemon-level events.
+- **Audit:** trust and revoke are audited operations; a change made through the `orrery` handler
+  is audited as its principal with `via: { hook, delivery }`.
+- **CLI:** `orrery hooks list`, `show`, `trust`, `revoke`, `test` (runs a hook against a fixture
+  or a recorded event and prints its decision; nothing is applied), `logs`, `validate`.
+- **App:** Settings > Hooks, grouped by event, with a trust chip, the last outcome, Trust and
+  Revoke; `hook.ran` rows on the run timeline; a permission card a hook made stricter names it.
+
+## Permissions and protocol
+
+A new permission, `hooks.trust`, covers trust, revoke and test. It is in the owner preset only,
+held only while the flag is on, and stored apart from the other permissions (as the memory
+permissions are) so an older release still reads the credentials file. Reads use `config.read`
+([Daemon security](daemon-security.md)).
+
+The workstream holds protocol minors **2.130-2.139**. None is used yet; the branch renumbers them
+above `main` when it lands.
+
+| Minor | Adds | Issue |
+| --- | --- | --- |
+| 2.130 | `hooks.list`, `hooks.get` (`config.read`), `HookView`, notification `hooks.changed` | #1938 |
+| 2.131 | Event type `hook.ran`; optional `hooks` on `agent.permission.rule`; an optional hook note on `human.requested.context` | #1938 |
+| 2.132 | `hooks.trust`, `hooks.revoke`; error codes `HOOK_UNTRUSTED`, `HOOK_REFUSED`, `HOOK_BLOCKED` | #1944 |
+| 2.133 | `hooks.test` | #1944 |
+| 2.134 | `hooks.deliveries.list`, `hooks.deliveries.retry` | #1944 |
+| 2.135 | A `hook` variant of `via` on audit-bearing views, after the coordinator's `via` lands | #1943 |
+| 2.136 | Internal `hooks.relay` for the native-hook relay, never offered to a client credential | #1949 |
+| 2.137-2.139 | Spare | |
+
+Every addition follows `version.ts`'s rule: nothing sent before is sent differently.
+
+## Plan
+
+| Phase | Issues | Outcome |
+| --- | --- | --- |
+| 0 Contract | #1931 | The flag, this page, the schemas and fixtures; no behaviour |
+| 1 Foundation | #1932 bus, #1933 configuration, #1934 trust, #1935 command runner, #1936 envelopes | Hooks can be configured, trusted and run by a test harness |
+| 2 Observe | #1937 journal and dispatcher, #1938 protocol 2.130-2.131 | Notifications and integrations end to end |
+| 3 Gates | #1939 `tool.pre` and `permission.request`, #1940 `run.admit`, `step.pre`, `prompt.pre`, #1941 `step.completing`, `memory.admitting` | Hooks tighten decisions and gate steps |
+| 4 Handlers | #1942 `http`, #1943 `mcp` and `orrery` | Webhooks and actions |
+| 5 Surfaces | #1944 protocol 2.132-2.134, #1945 CLI, #1946 app | Trust, test and logs everywhere |
+| 6 Reach and proof | #1947 delegation and SSH, #1948 acceptance CI, #1949 relay (deferred unless needed) | Promotion evidence |
+
+**Promotion** from incubating to experimental needs the acceptance suite green on Linux and
+Windows, the `tool.pre` coverage table published, `orrery hooks test` documented, and the owner's
+acceptance of this warning: "Hooks run programs you configure with the daemon's own account and
+outside any agent sandbox."
+
+## Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| An agent edits a hook or its program to escape its sandbox | Programs inside agent-writable roots are refused; trust covers the program's digest; the pinned copy runs; the store is never agent-writable. |
+| Shell injection through payload text | Payload on stdin only; an argument vector by default; no interpolation of payload values. |
+| A repository ships a hook that runs on clone | Repository hooks are off until listed in `hooks.sources`, and each still needs trust. |
+| A hook loosens policy by accident | No `allow` in any decision schema; results checked to be at least as strict; the lattice is tested over every pair and triple. |
+| A hung hook stalls every tool call | 5-second default on `tool.pre`, 30-second maximum, tree kill, concurrency limits; a hung `tool.pre` hook denies. |
+| Secrets leak into a webhook | Redaction of every string; `payload: summary` by default; bounded fields; secrets only by reference, each use audited. |
+| Fail-closed gates lock the owner out | `orrery hooks revoke` works without the app and applies at once. |
+| Users expect full `tool.pre` coverage on the native-hook ACP routes | The coverage table; `coverage: required` refuses the session instead of a silent gap. |
+| Duplicate deliveries | At least once, with a stable `deliveryId`; documented. |
+| Event names churn as other workstreams land | A versioned `LifecycleEvent` with reserved prefixes; observe additions are minors. |
+
+## Prior art
+
+As documented or observed when this design was written (December 2026); these tools change.
+
+| | Claude Code | Codex | Gemini CLI | Orrery |
+| --- | --- | --- | --- | --- |
+| Handlers | command, HTTP, MCP tool, prompt, agent | command | command | command and HTTP first; MCP tool and operator tool next; no model-judged hooks |
+| Block channel | exit 2 with stderr | exit 2 with non-empty stderr | exit 2 with stderr | exit 2 with stderr; a decision object |
+| Other failure | open unless `onFailure: block` | open | warning | each gate's named outcome; closed by default |
+| Matchers | exact, lists, regular expressions | per event | regular expressions for tools | exact strings, lists and `*` globs only |
+| Trust | follows workspace trust | a hash of the definition | a fingerprint of name and command | a hash of the definition and the program's digest; pinned copies |
+
+## Non-goals
+
+Hooks that start runs or send peer messages; rewriting tool input or prompts; model-judged hooks;
+running hooks in the desktop app; shipping hook definitions between daemons; any guard tier or
+certification claim.

@@ -57,6 +57,13 @@ export const FEATURES: readonly FeatureFlag[] = [
       "Run Codex through its app-server: agents with driver: codex-app-server open sessions instead of being refused.",
   },
   {
+    name: "hooks",
+    stage: "incubating",
+    issue: 1950,
+    summary:
+      "Run handlers the owner configures and trusts at Orrery's lifecycle points; at a gate a hook may only make Orrery's decision stricter.",
+  },
+  {
     name: "project-memory",
     stage: "incubating",
     issue: 1387,
