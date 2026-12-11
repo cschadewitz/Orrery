@@ -30,6 +30,7 @@ import {
   PRESETS,
   UI_PERMISSIONS,
   WORKSPACE_PERMISSIONS,
+  CredentialRecordSchema,
   grantedPermissions,
   orchestratorResolver,
   ownerPresetPermissions,
@@ -320,6 +321,25 @@ describe("the ui.read grant", () => {
     const viewer = records.find((record) => record.principal === "viewer")!;
     expect(viewer.uiPermissions).toBeUndefined();
     expect(grantedPermissions(viewer)).not.toContain("ui.read");
+  });
+
+  it("reads a record that names a ui grant this build does not know as holding none by it", () => {
+    // What a build before the grants were split wrote for an owner: `ui.write` is no longer a name.
+    const stored = {
+      id: "old000000001",
+      principal: "laptop",
+      secretSha256: "0".repeat(64),
+      permissions: ["runs.read"],
+      scope: { workflows: "*", runs: "all" },
+      uiPermissions: ["ui.read", "ui.write", "ui.everything"],
+      createdAt: "2026-12-01T00:00:00.000Z",
+    };
+    const parsed = CredentialRecordSchema.safeParse(stored);
+    // The file is still read, and the unknown names grant nothing: no write of any kind.
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    expect(parsed.data.uiPermissions).toEqual(["ui.read"]);
+    expect(grantedPermissions(parsed.data)).toEqual(["runs.read", "ui.read"]);
   });
 
   it("mounts nothing on a daemon without reads", () => {
