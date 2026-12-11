@@ -5,7 +5,9 @@
  * held to, so it is also this gallery: each valid spec as the renderer draws it, and then the
  * cases a person should never be surprised by, each from a fixture too. A binding in each of
  * its states, the last known rows of a daemon that stopped answering, a block of a kind from
- * a newer Orrery, and three specs that are refused and draw nothing of their own.
+ * a newer Orrery, and three specs that are refused and draw nothing of their own. The 1.1
+ * kinds (#1976: a timeline and the two embedded graphs) are the `trends-and-graphs` fixture,
+ * drawn from its own canned answer.
  *
  * `preview.tsx` mounts this once per theme. The data is the fixtures' canned answer where
  * one exists and `view-sample-data.ts`'s otherwise; no daemon is asked, nothing opens, and
@@ -25,7 +27,7 @@ const files = import.meta.glob<unknown>(
   [
     "../../../../protocol/fixtures/agent-ui-v1/valid/*.json",
     "../../../../protocol/fixtures/agent-ui-v1/data/*.json",
-    "../../../../protocol/fixtures/agent-ui-v1/newer/minor-1-unknown-kind-and-source.json",
+    "../../../../protocol/fixtures/agent-ui-v1/newer/next-minor-unknown-kind-and-source.json",
     "../../../../protocol/fixtures/agent-ui-v1/invalid/unknown-kind-button.json",
     "../../../../protocol/fixtures/agent-ui-v1/invalid/spec-major-2.json",
     "../../../../protocol/fixtures/agent-ui-v1/limits/nodes-over.json",
@@ -64,6 +66,12 @@ function lastKnown(data: ViewData): ViewData {
 
 const ACTIVE_WORK = "valid/active-work.json";
 
+/** A valid spec's own canned answer, when the fixtures hold one: `data/` under the same name. */
+function canned(name: string): ViewData | undefined {
+  const file = name.replace(/^valid\//, "data/");
+  return fixture(file) === undefined ? undefined : answered(bindingsOf(file));
+}
+
 interface Case {
   /** What the case shows, as the gallery labels it. */
   label: string;
@@ -75,12 +83,12 @@ function cases(): Case[] {
   const active = fixture(ACTIVE_WORK);
   const live = answered(bindingsOf("data/active-work.json"));
   const states = answered(bindingsOf("data/active-work-states.json"));
-  const newer = fixture("newer/minor-1-unknown-kind-and-source.json");
+  const newer = fixture("newer/next-minor-unknown-kind-and-source.json");
   return [
     ...VALID_FIXTURES.map((name) => ({
       label: name,
       spec: fixture(name),
-      data: name === ACTIVE_WORK ? live : sampled(fixture(name)),
+      data: canned(name) ?? sampled(fixture(name)),
     })),
     { label: "Every binding answered with nothing", spec: active, data: sampled(active, 0) },
     { label: "A binding with no rows, one with no access", spec: active, data: states },

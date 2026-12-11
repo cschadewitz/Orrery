@@ -536,15 +536,27 @@ describe("the view primitives' styles", () => {
     const colours = new Set(
       [...rules.matchAll(/var\(--((?:accent|status|risk|diff|graph)[a-z-]*)\)/g)].map((m) => m[1]),
     );
-    /* Accent appears once, on the one control here: an object cell that opens its object. */
+    /* Accent appears on the one control here, an object cell that opens its object, and as the
+       rail of the one selection: the bucket a timeline's readout prints (#1976). Never a state. */
     expect([...colours].sort()).toEqual(["accent", "accent-hover"]);
-    expect(rules.match(/var\(--accent(-hover)?\)/g)).toHaveLength(2);
+    expect(rules.match(/var\(--accent(-hover)?\)/g)).toHaveLength(3);
     expect(rules).toMatch(/\.orrery-datacell__open \{[^}]*color: var\(--accent\);/);
+    expect(rules).toMatch(
+      /\.orrery-timebars__bucket--active:hover \{[^}]*var\(--surface-selected\);[^}]*var\(--accent\);/,
+    );
   });
 
   it("add tokens that say where they are used", () => {
     const named = new Map([...tokens.color.tokens, ...tokens.size.tokens].map((token) => [token.name, token.usage]));
-    for (const name of ["data-bar", "data-track", "mark-bar", "data-table-max-height", "view-col-min"]) {
+    for (const name of [
+      "data-bar",
+      "data-track",
+      "mark-bar",
+      "data-table-max-height",
+      "view-col-min",
+      "view-timeline-height",
+      "view-graph-height",
+    ]) {
       expect(named.get(name)?.trim().length, name).toBeGreaterThan(40);
       expect(componentsCssSource, name).toContain(`var(--${name})`);
     }

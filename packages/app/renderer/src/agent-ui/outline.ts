@@ -34,6 +34,9 @@ export const KIND_WORDS: Readonly<Record<UiComponentKind, string>> = {
   table: "table",
   list: "list",
   "key-value": "key-value list",
+  timeline: "timeline",
+  "workflow-graph": "workflow graph",
+  "dependency-graph": "dependency graph",
 };
 
 const UNKNOWN_WORD = "block";
@@ -45,6 +48,9 @@ function labelOf(node: UiNode): string | undefined {
       return node.title;
     case "stat":
     case "status-counts":
+    case "timeline":
+    case "workflow-graph":
+    case "dependency-graph":
       return node.label;
     default:
       return undefined;

@@ -117,6 +117,20 @@ const words = (state: Element | null | undefined): string | undefined =>
 const ACTIVE_CONTENT =
   "a, img, picture, video, audio, source, iframe, frame, object, embed, script, link, style, form, input, svg, [href], [src], [srcset], [action], [onclick], [onerror], [onload]";
 
+/**
+ * The same, for a view that may hold an embedded graph (#1976). A graph's drawing is the one
+ * place a view holds SVG, and it is the app's own: inside the graph's figure, hidden from the
+ * accessibility tree, and with nothing in it that carries text, a link or an image.
+ */
+function expectInert(container: ParentNode): void {
+  expect(container.querySelector(ACTIVE_CONTENT.replace(" svg,", ""))).toBeNull();
+  for (const drawing of container.querySelectorAll("svg")) {
+    expect(drawing.closest(".orrery-viewgraph")).not.toBeNull();
+    expect(drawing.getAttribute("aria-hidden")).toBe("true");
+    expect(drawing.querySelector("text, a, image, use, foreignObject, script, style")).toBeNull();
+  }
+}
+
 let errors: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
@@ -334,7 +348,7 @@ describe("a valid spec", () => {
         expect(ids).toEqual(expected);
         expect(container.querySelector("[data-placeholder]")).toBeNull();
         expect(container.querySelector(".orrery-state--error")).toBeNull();
-        expect(container.querySelector(ACTIVE_CONTENT)).toBeNull();
+        expectInert(container);
         drawn.unmount();
         container.remove();
       }
@@ -401,7 +415,7 @@ describe("a valid spec", () => {
   });
 
   it("is bound to the theme's tokens in both themes", () => {
-    const spec = load("newer/minor-1-unknown-kind-and-source.json");
+    const spec = load("newer/next-minor-unknown-kind-and-source.json");
     installDesignSystem();
     installSurfaceStyles();
     for (const theme of THEMES) {
@@ -466,7 +480,7 @@ describe("a spec that is refused", () => {
 
 describe("a spec from a newer minor", () => {
   it("draws what this app knows and a placeholder for the block it does not", () => {
-    const file = "newer/minor-1-unknown-kind-and-source.json";
+    const file = "newer/next-minor-unknown-kind-and-source.json";
     const spec = load(file);
     const { container } = render(view(spec, sampled(spec)));
     expect(within(node(container, "runs-table")).getByRole("table")).toBeTruthy();
@@ -671,7 +685,7 @@ describe("a screen's frame around each node", () => {
   });
 
   it("frames a block of a kind this app does not draw as a block, and a view with no frame as before", () => {
-    const newer = load("newer/minor-1-unknown-kind-and-source.json");
+    const newer = load("newer/next-minor-unknown-kind-and-source.json");
     render(<RenderView spec={newer} data={sampled(newer)} author={AUTHOR} frame={Frame} />);
     expect(told.some((entry) => entry.word === "block")).toBe(true);
     cleanup();

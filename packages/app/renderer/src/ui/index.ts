@@ -33,6 +33,17 @@ export {
   type GraphPreferences,
 } from "./use-graph-preferences.js";
 export { BarList, type BarListProps, type BarListRow } from "./bar-list.js";
+export {
+  DEPENDENCY_TONE,
+  GraphFigure,
+  runTone,
+  type GraphFigureBox,
+  type GraphFigureEdge,
+  type GraphFigureEdgeKind,
+  type GraphFigureNode,
+  type GraphFigureProps,
+} from "./graph-figure.js";
+export { TimeBars, type TimeBarsProps, type TimeBucket } from "./time-bars.js";
 export { Card, type CardProps, type CardTone } from "./card.js";
 export { Chip, type ChipProps } from "./chip.js";
 export {

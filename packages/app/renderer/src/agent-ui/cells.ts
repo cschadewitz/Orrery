@@ -107,3 +107,29 @@ export function wordsOf(
 /** A column of numbers is set to the right. */
 export const isNumeric = (field: UiResultField | undefined): boolean =>
   field?.type === "duration" || field?.type === "count";
+
+/** Orrery's own string under `field`, or `undefined` when there is none: a graph's node id, an edge's end. */
+export function machineOf(field: UiResultField | undefined, value: unknown): string | undefined {
+  const cell = readUiCell(field, value);
+  return cell?.type === "machine" && cell.value !== "" ? cell.value : undefined;
+}
+
+/** A typed id under `field`, with the name the daemon sent beside it, or `undefined`. */
+export function idOf(
+  field: UiResultField | undefined,
+  value: unknown,
+): { id: string; idKind: string; name?: string } | undefined {
+  const cell = readUiCell(field, value);
+  if (cell?.type !== "id") return undefined;
+  return { id: cell.id, idKind: cell.idKind, ...(cell.name === undefined ? {} : { name: cell.name }) };
+}
+
+/**
+ * What opens the object a typed id names, or `undefined` when nothing does: the id's kind has
+ * no route, the route table does not resolve it, or the view was given nothing to open with.
+ */
+export function openerOf(id: string, idKind: string, context: CellContext): (() => void) | undefined {
+  const url = objectUrl(id, idKind);
+  const open = context.onOpen;
+  return url === undefined || open === undefined ? undefined : () => open(url);
+}

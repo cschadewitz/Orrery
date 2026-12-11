@@ -30,7 +30,9 @@ describe("the primitive preview", () => {
   });
 
   it("renders the graph canvas's corner — the controls and the minimap — in each theme", () => {
-    expect(markup.match(/class="orrery-canvasctl"/g)).toHaveLength(THEMES.length);
+    /* The corner's own demo, and the two graphs embedded in the `trends-and-graphs` view (#1976),
+       which draw the same controls and keep their minimap hidden until asked. */
+    expect(markup.match(/class="orrery-canvasctl"/g)).toHaveLength(THEMES.length * 3);
     expect(markup.match(/class="orrery-graphmap"/g)).toHaveLength(THEMES.length);
     expect(markup).toContain('aria-label="Lay out top to bottom"');
   });
@@ -91,6 +93,9 @@ describe("the primitive preview", () => {
       table: 'class="orrery-datatable"',
       list: 'class="orrery-agentui__list orrery-tree"',
       "key-value": 'class="orrery-kv orrery-agentui__pairs"',
+      timeline: 'class="orrery-timebars"',
+      "workflow-graph": 'aria-label="Release workflow view"',
+      "dependency-graph": 'aria-label="What blocks what view"',
     };
     expect(Object.keys(drawn).sort()).toEqual([...UI_COMPONENT_KINDS].sort());
     for (const [kind, mark] of Object.entries(drawn)) expect(specs.includes(mark), kind).toBe(true);

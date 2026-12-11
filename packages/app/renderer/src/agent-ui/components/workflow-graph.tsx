@@ -1,0 +1,198 @@
+/**
+ * `workflow-graph` (spec 1.1): one workflow's graph, read-only, from two `rows` bindings of
+ * the same workflow (`workflow.nodes`, `workflow.edges`) and optionally a third of one run's
+ * steps (`run.steps`), which draws each node with the status of its latest step.
+ *
+ * The drawing is the workflow viewer's (`GraphFigure` over `WorkflowNode`): the same layout,
+ * the same node, the same view controls, in a window. Nothing is edited and nothing expands.
+ *
+ * What is drawn is what the rows say and no more (rule 12). A node is a row with an id; an
+ * edge is a row whose two ends are nodes here. With steps bound, a node's status is its latest
+ * step's (the highest attempt, the later row between equals); a node with no step is "not
+ * taken" only when the daemon sent every step, and says nothing when the answer was cut
+ * short. No edge is drawn as taken: the rows do not say which edges a run crossed.
+ *
+ * A node of a workflow is not an object with an address of its own, and the rows carry no id
+ * of the workflow, so a node here opens nothing: the route table is given typed ids the
+ * daemon returned and never a string from a spec (`links.ts`).
+ */
+import type { JSX } from "react";
+import type { RunStatus } from "@orrery/design";
+import { readUiCell, type UiRowsData, type UiWorkflowGraphNode } from "@orrery/protocol";
+import {
+  GraphFigure,
+  MachineText,
+  StatusChip,
+  WorkflowNode,
+  asNodeType,
+  runTone,
+  textClass,
+  type DataCell,
+  type DataTableColumn,
+  type DataTableRow,
+  type GraphFigureEdge,
+  type GraphFigureNode,
+} from "../../ui/index.js";
+import { BoundAll, EmptyBlock, Shown } from "../bound.js";
+import { VIEW_BUDGET } from "../budget.js";
+import { countOf, machineOf } from "../cells.js";
+import type { KindProps } from "../kind.js";
+
+interface Visit {
+  status: RunStatus;
+  attempt: number | undefined;
+}
+
+interface FlowNode extends GraphFigureNode {
+  type: string;
+  name: string | undefined;
+  visit: Visit | undefined;
+  /** A run is overlaid, every step of it was sent, and none is at this node. */
+  untaken: boolean;
+}
+
+/** Each node's latest step: the highest attempt, and the later row between equals. */
+function visitsOf(steps: UiRowsData): Map<string, Visit> {
+  const visits = new Map<string, Visit>();
+  for (const row of steps.items.slice(0, VIEW_BUDGET.rows)) {
+    const nodeId = machineOf(steps.fields["nodeId"], row["nodeId"]);
+    const status = readUiCell(steps.fields["status"], row["status"]);
+    if (nodeId === undefined || status?.type !== "status") continue;
+    const attempt = countOf(steps.fields["attempt"], row["attempt"]);
+    const held = visits.get(nodeId);
+    if (held !== undefined && (held.attempt ?? 0) > (attempt ?? 0)) continue;
+    visits.set(nodeId, { status: status.value, attempt });
+  }
+  return visits;
+}
+
+function nodesOf(rows: UiRowsData, steps: UiRowsData | undefined): FlowNode[] {
+  const visits = steps === undefined ? undefined : visitsOf(steps);
+  const whole = steps !== undefined && !steps.truncated && steps.items.length <= VIEW_BUDGET.rows;
+  const nodes: FlowNode[] = [];
+  for (const row of rows.items.slice(0, VIEW_BUDGET.rows)) {
+    const id = machineOf(rows.fields["node"], row["node"]);
+    if (id === undefined) continue;
+    const name = readUiCell(rows.fields["name"], row["name"]);
+    const visit = visits?.get(id);
+    nodes.push({
+      id,
+      type: machineOf(rows.fields["type"], row["type"]) ?? "",
+      name: name?.type === "text" && name.value !== "" ? name.value : undefined,
+      visit,
+      untaken: whole && visit === undefined,
+      tone: visit === undefined ? (whole ? "faint" : "plain") : runTone(visit.status),
+    });
+  }
+  return nodes;
+}
+
+function edgesOf(rows: UiRowsData): GraphFigureEdge[] {
+  const edges: GraphFigureEdge[] = [];
+  for (const row of rows.items.slice(0, VIEW_BUDGET.rows)) {
+    const from = machineOf(rows.fields["from"], row["from"]);
+    const to = machineOf(rows.fields["to"], row["to"]);
+    if (from !== undefined && to !== undefined) edges.push({ from, to });
+  }
+  return edges;
+}
+
+const NONE: DataCell = { as: "none" };
+
+function tableOf(
+  nodes: readonly FlowNode[],
+  edges: readonly GraphFigureEdge[],
+  overlaid: boolean,
+): { columns: DataTableColumn[]; rows: DataTableRow[] } {
+  const columns: DataTableColumn[] = [
+    { key: "node", label: "Node" },
+    { key: "type", label: "Type" },
+    { key: "name", label: "Name" },
+    ...(overlaid ? [{ key: "status", label: "Status" }] : []),
+    { key: "next", label: "Leads to" },
+  ];
+  const rows: DataTableRow[] = nodes.map((node, index) => {
+    const next = edges.filter((edge) => edge.from === node.id).map((edge) => edge.to);
+    return {
+      key: String(index),
+      cells: {
+        node: { as: "machine", text: node.id },
+        type: node.type === "" ? NONE : { as: "machine", text: node.type },
+        name: node.name === undefined ? NONE : { as: "text", text: node.name },
+        status: node.visit === undefined ? NONE : { as: "status", status: node.visit.status },
+        next: next.length === 0 ? NONE : { as: "machine", text: next.join(", ") },
+      },
+    };
+  });
+  return { columns, rows };
+}
+
+export function WorkflowGraphKind({ node, view }: KindProps<UiWorkflowGraphNode>): JSX.Element {
+  const bindings = [
+    view.data[node.nodes],
+    view.data[node.edges],
+    ...(node.steps === undefined ? [] : [view.data[node.steps]]),
+  ];
+  return (
+    <BoundAll bindings={bindings} timeShow={view.timeShow}>
+      {([nodeRows, edgeRows, stepRows]) => {
+        const rows = nodeRows?.result.rows;
+        const steps = stepRows?.result.rows;
+        const nodes = rows === undefined ? [] : nodesOf(rows, steps);
+        if (rows === undefined || nodes.length === 0) return <EmptyBlock line={node.empty} />;
+        const edges = edgeRows?.result.rows === undefined ? [] : edgesOf(edgeRows.result.rows);
+        const start = nodes.find((one) => one.type === "start");
+        return (
+          <>
+            <GraphFigure
+              label={node.label ?? "Workflow graph"}
+              caption={node.label}
+              nodes={nodes}
+              edges={edges}
+              {...(start === undefined ? {} : { roots: [start.id] })}
+              renderNode={(one, box) => (
+                <WorkflowNode
+                  id={box.domId}
+                  type={asNodeType(one.type)}
+                  typeLabel={one.type}
+                  name={one.name ?? one.id}
+                  selected={box.selected}
+                  {...(one.visit === undefined
+                    ? {}
+                    : {
+                        runState: {
+                          status: one.visit.status,
+                          ...(one.visit.attempt !== undefined && one.visit.attempt > 1
+                            ? { attempts: one.visit.attempt }
+                            : {}),
+                        },
+                      })}
+                  {...(one.untaken ? { untaken: true } : {})}
+                  onOpen={box.select}
+                />
+              )}
+              readout={(one) => (
+                <>
+                  <MachineText text={one.id} />
+                  {one.type !== "" && (
+                    <span className={`orrery-viewgraph__fact ${textClass("caption")}`}>{one.type}</span>
+                  )}
+                  {one.name !== undefined && <span className={`${textClass("label")}`}>{one.name}</span>}
+                  {one.visit !== undefined && <StatusChip status={one.visit.status} />}
+                  {one.visit?.attempt !== undefined && one.visit.attempt > 1 && (
+                    <span className={`orrery-viewgraph__fact ${textClass("caption")}`}>
+                      attempt {one.visit.attempt}
+                    </span>
+                  )}
+                  {one.untaken && <span className={`orrery-viewgraph__fact ${textClass("caption")}`}>not taken</span>}
+                </>
+              )}
+              table={tableOf(nodes, edges, steps !== undefined)}
+            />
+            <Shown shown={nodes.length} total={rows.total} truncated={rows.truncated} />
+          </>
+        );
+      }}
+    </BoundAll>
+  );
+}

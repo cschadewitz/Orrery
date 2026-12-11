@@ -77,13 +77,20 @@ const REFUSALS: Readonly<Record<SpecRefusal["reason"], { title: string; body: st
 interface Spent {
   nodes: number;
   notes: number;
+  graphs: number;
 }
 
 function draw(node: UiNode, view: ViewContext, depth: number, spent: Spent, Frame: NodeFrame | undefined): JSX.Element {
   spent.nodes += 1;
   if (node.kind === "note") spent.notes += 1;
+  if (node.kind === "workflow-graph" || node.kind === "dependency-graph") spent.graphs += 1;
   let body: ReactNode;
-  if (spent.nodes > VIEW_BUDGET.nodes || depth > VIEW_BUDGET.depth || spent.notes > VIEW_BUDGET.notes) {
+  if (
+    spent.nodes > VIEW_BUDGET.nodes ||
+    depth > VIEW_BUDGET.depth ||
+    spent.notes > VIEW_BUDGET.notes ||
+    spent.graphs > VIEW_BUDGET.graphs
+  ) {
     body = <Placeholder reason="over-budget" />;
   } else if (node.kind === UI_PLACEHOLDER_KIND) {
     body = <Placeholder reason="unknown-kind" kind={node.of} />;
@@ -129,5 +136,5 @@ export function ViewTree({
   view: ViewContext;
   frame?: NodeFrame | undefined;
 }): JSX.Element {
-  return draw(root, view, 1, { nodes: 0, notes: 0 }, frame);
+  return draw(root, view, 1, { nodes: 0, notes: 0, graphs: 0 }, frame);
 }

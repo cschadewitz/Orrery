@@ -3827,3 +3827,193 @@
   padding: var(--space-3);
   color: var(--ink-secondary);
 }
+
+/* ---------- runs over time, in a view (#1976) ---------- */
+
+/* One bar per bucket the daemon counted, a segment per status, every count printed. The bars
+   are the comparison and the numbers are the content: a bar's height is its bucket against
+   the fullest one (`--share`, a ratio the component sets) of `view-timeline-height`, and the
+   bucket under the pointer or the arrow keys is printed in full under the plot. Status is the
+   segment's colour and nothing else is: its glyph and word are in the readout and the table. */
+.orrery-timebars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+/* type: caption */
+.orrery-timebars__label {
+  color: var(--ink-secondary);
+}
+/* The plot: one tab stop, a listbox of buckets. The rule under it is the zero every bar
+   stands on. */
+.orrery-timebars__plot {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-0-5);
+  min-width: 0;
+  border-bottom: var(--stroke-hairline) solid var(--border-control);
+}
+/* A bucket is a slot as wide as its share of the plot and as tall as the plot and one line
+   of figures, whatever it holds: a bucket counted as zero is still a slot. */
+.orrery-timebars__bucket {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-width: 0;
+  height: calc(var(--view-timeline-height) + var(--text-mono-id-line-height));
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+}
+.orrery-timebars__bucket:hover {
+  background: var(--surface-hover);
+}
+/* The bucket the readout prints: selection, so the selected ground and the accent rail. */
+.orrery-timebars__bucket--active,
+.orrery-timebars__bucket--active:hover {
+  background: var(--surface-selected);
+  box-shadow: inset 0 calc(-1 * var(--stroke-rail)) 0 0 var(--accent);
+}
+/* type: mono-id */
+.orrery-timebars__total {
+  overflow: hidden;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+}
+/* Past a dozen buckets a slot is narrower than a figure: the totals are left to the readout
+   and the table, which print every one. */
+.orrery-timebars--dense .orrery-timebars__total {
+  display: none;
+}
+.orrery-timebars__bar {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column-reverse;
+  gap: var(--stroke-hairline);
+  height: calc(var(--view-timeline-height) * var(--share, 0));
+  margin: 0 var(--space-0-5);
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+  overflow: hidden;
+}
+/* A bucket that holds anything is a mark, however small beside the fullest. */
+.orrery-timebars__bar--some {
+  min-height: var(--mark-sm);
+}
+/* Each segment grows by its count (`flex-grow`, set by the component). Its colour is its
+   status's own token, set by the component. */
+.orrery-timebars__segment {
+  flex: 1 1 0;
+}
+/* Runs the bucket holds that no status accounts for: neutral, never shared out. */
+.orrery-timebars__segment--rest {
+  background: var(--data-bar);
+}
+/* type: mono-id */
+.orrery-timebars__axis {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+/* The bucket in full. It wraps between whole facts, never inside one. */
+.orrery-timebars__readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+/* type: mono-id */
+.orrery-timebars__span {
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+/* type: label */
+.orrery-timebars__count {
+  white-space: nowrap;
+}
+.orrery-timebars__statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.orrery-timebars__status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  white-space: nowrap;
+}
+/* type: mono-id */
+.orrery-timebars__figure {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.orrery-timebars__more {
+  display: flex;
+}
+/* type: caption */
+.orrery-timebars__none {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+
+/* ---------- a graph embedded in a view (#1976) ---------- */
+
+/* A workflow's graph or a plan's dependency graph, read-only, as a block among blocks. The
+   drawing is the canvas's own (`.orrery-wfcanvas__*`, `.orrery-node`, `.orrery-edge`); what is
+   here is the window it is read through, and the lines under it. The window is
+   `view-graph-height` whatever the graph's size, and the drawing is panned and zoomed
+   inside it. */
+.orrery-viewgraph {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+/* type: caption */
+.orrery-viewgraph__label {
+  color: var(--ink-secondary);
+}
+.orrery-viewgraph__window {
+  flex: none;
+  height: var(--view-graph-height);
+  border: var(--stroke-hairline) solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+/* The selected node in full, after the graph's size. It wraps between whole facts. */
+.orrery-viewgraph__readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+/* type: caption */
+.orrery-viewgraph__sizes {
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+/* type: caption */
+.orrery-viewgraph__fact {
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+/* type: caption */
+.orrery-viewgraph__note {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+.orrery-viewgraph__more {
+  display: flex;
+}

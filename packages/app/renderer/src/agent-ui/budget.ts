@@ -49,6 +49,10 @@ export const VIEW_BUDGET = {
   pairs: UI_LIMITS.pairs,
   /** Notes in one view that are drawn. */
   notes: UI_LIMITS.notes,
+  /** Embedded graphs in one view that are drawn (spec 1.1). */
+  graphs: UI_LIMITS.graphs,
+  /** Buckets of one timeline that are drawn, whatever the daemon sent (spec 1.1). */
+  timeBuckets: UI_LIMITS.timeBuckets,
   /** JSON levels of any kind. Far above what a valid spec nests; here to bound the walk. */
   nesting: 64,
 } as const;
