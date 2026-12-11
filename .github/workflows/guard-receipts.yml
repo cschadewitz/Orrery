@@ -71,6 +71,9 @@ env:
   # As in codex-hook-acceptance.yml: the pair CODEX_HOOK_VERIFIED_PAIRS admits.
   CODEX_ADAPTER_VERSION: 2.9.0
   CODEX_VERSION: 0.171.0
+  # As in claude-sdk-acceptance.yml: a pinned pair in CLAUDE_SDK_VERIFIED_PAIRS (#1124). Move
+  # both together.
+  CLAUDE_CODE_VERSION: 2.1.337
 
 jobs:
   claude:
@@ -136,6 +139,64 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: guard-receipt-claude
+          path: ${{ runner.temp }}/receipts/
+          if-no-files-found: error
+          retention-days: 30
+
+  # The Claude Agent SDK route's installed receipt (#1128), on its own row (`claude-sdk`). It
+  # installs Claude Code's native binary outside the workspace the way claude-sdk-acceptance.yml
+  # does, and runs the installed test through the bundled session factory against the scripted
+  # stand-in model. The `claude` row and its receipt are untouched by it.
+  claude-sdk:
+    name: installed receipt (claude-sdk, linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+
+      - name: Install the pinned Claude Code outside the workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/claude-code"
+          mkdir -p "$d"
+          cd "$d"
+          npm init -y >/dev/null
+          npm install --no-audit --no-fund --ignore-scripts "@anthropic-ai/claude-code-linux-x64@${CLAUDE_CODE_VERSION}"
+          bin="$d/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
+          chmod +x "$bin"
+          "$bin" --version | grep -F "$CLAUDE_CODE_VERSION"
+          echo "ORRERY_CLAUDE_SDK_CLAUDE=$bin" >> "$GITHUB_ENV"
+
+      - name: Run the installed receipt test
+        shell: bash
+        env:
+          ORRERY_ENFORCEMENT_RECEIPT_DIR: ${{ runner.temp }}/receipts
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run tools/test/enforcement-installed-claude-sdk-1128.test.js \
+            --reporter=default --reporter=json --outputFile="$RUNNER_TEMP/installed.json"
+          # Skipped without Claude Code; here every test has to have run and passed.
+          node -e '
+            const r = require(process.argv[1]);
+            if (r.numTotalTests === 0 || r.numPendingTests > 0 || r.numPassedTests !== r.numTotalTests)
+              throw new Error(`expected every installed test to run and pass: ${JSON.stringify({total: r.numTotalTests, passed: r.numPassedTests, skipped: r.numPendingTests})}`);
+          ' "$RUNNER_TEMP/installed.json"
+          test -f "$RUNNER_TEMP/receipts/claude-sdk-claude-sdk-hook.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guard-receipt-claude-sdk
           path: ${{ runner.temp }}/receipts/
           if-no-files-found: error
           retention-days: 30
@@ -208,7 +269,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && inputs.sign &&
       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))
-    needs: [claude]
+    needs: [claude, claude-sdk]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -241,9 +302,13 @@ jobs:
           set -euo pipefail
           node tools/guard-qualification/stage-receipts.js stage "$RUNNER_TEMP/signed" "$RUNNER_TEMP"/downloaded/receipts/*.json
           mkdir -p "$RUNNER_TEMP/made"
-          node tools/guard-qualification/e2e-check.js make-test \
-            "$RUNNER_TEMP/signed/claude-claude-native-hook.json" "$RUNNER_TEMP/made/test-claude-native-hook.json"
-          node tools/guard-qualification/stage-receipts.js stage "$RUNNER_TEMP/test" "$RUNNER_TEMP/made/test-claude-native-hook.json"
+          for route in claude-native-hook claude-sdk-hook; do
+            agent="claude"
+            [ "$route" = claude-sdk-hook ] && agent="claude-sdk"
+            node tools/guard-qualification/e2e-check.js make-test \
+              "$RUNNER_TEMP/signed/$agent-$route.json" "$RUNNER_TEMP/made/test-$route.json"
+          done
+          node tools/guard-qualification/stage-receipts.js stage "$RUNNER_TEMP/test" "$RUNNER_TEMP"/made/test-*.json
 
       - name: Attest the receipts
         id: attest
@@ -282,10 +347,13 @@ jobs:
             # Every staged receipt's attestation verifies, whatever tier any row claims.
             node tools/guard-qualification/stage-receipts.js verify "$RUNNER_TEMP/$d"
           done
-          # With the Claude row at B and pinned to this run's receipt, the checker must accept it,
-          # refuse the verifier test receipt and refuse a byte-tampered copy.
+          # With each row at B and pinned to this run's receipt, the checker must accept it,
+          # refuse the verifier test receipt and refuse a byte-tampered copy. The Claude ACP
+          # row and the Claude Agent SDK row (#1128) are checked one at a time.
           node tools/guard-qualification/e2e-check.js \
             "$RUNNER_TEMP/signed/claude-claude-native-hook.json" "$RUNNER_TEMP/test/test-claude-native-hook.json"
+          node tools/guard-qualification/e2e-check.js \
+            "$RUNNER_TEMP/signed/claude-sdk-claude-sdk-hook.json" "$RUNNER_TEMP/test/test-claude-sdk-hook.json"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

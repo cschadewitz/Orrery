@@ -484,9 +484,20 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * store an operator compacted ever sends it, so a 2.76 peer sees it only from such a store.
  */
 /**
- * 2.84 (#1882, the coordinator workstream #1875; 2.83 is #1880's thread methods, and the two
- * land in that order) adds the operator reads a coordinator needs, all behind the incubating
- * `coordinator` flag: an optional `status` filter on the `operator.page` runs collection; the
+ * 2.83 (#1880, the coordinator agent's first minor; tracking #1875) adds the coordinator's thread
+ * methods: `coordinator.threads.list`, `coordinator.threads.get` and `coordinator.tools.list`
+ * (reads), and `coordinator.threads.open`, `coordinator.threads.close`, `coordinator.send`,
+ * `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.call`, all under the new
+ * `coordinator.use` grant; and the `coordinator.changed` and `coordinator.update` notifications.
+ * All behind the incubating flag `coordinator`: with it off a daemon lists none of them and answers
+ * them as unknown methods, so an older client sees nothing new, and a client offers the coordinator
+ * only to a daemon whose `hello.methods` lists them. An older client drops the two notifications as
+ * methods it does not know. 2.78-2.82 are reserved for another workstream (feedback triggers)
+ * still in flight, so a daemon at 2.83 does not by that alone have them.
+ */
+/**
+ * 2.84 (#1882, the coordinator workstream #1875) adds the operator reads a coordinator needs,
+ * all behind the incubating `coordinator` flag: an optional `status` filter on the `operator.page` runs collection; the
  * inputs collection without `runId`, across every run the caller can see; the collections
  * `agents`, `plans`, `planItems` and `schedule` with their `planId` and `itemId` filters; and
  * optional fields on `OperatorRow` for their rows. With the flag off a daemon refuses all of it,

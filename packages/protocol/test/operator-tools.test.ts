@@ -57,7 +57,7 @@ describe("operator tool registry", () => {
   });
 
   it("pins each tool's approval: reads auto, answers and revisions ask-always, other writes ask", () => {
-    // #1875 decision 2 / ADR 0013: every answer always asks and a mandate never covers it.
+    // #1875 decision 2 / ADR 0014: every answer always asks and a mandate never covers it.
     // continue_run can carry an exact durable answer in the same intent, so it always asks too.
     const askAlways = ["continue_run", "respond_to_approval", "revise_input"];
     const ask = ["cancel_run", "reconcile_admission", "reconcile_continuation", "start_workflow", "submit_request"];
