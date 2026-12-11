@@ -198,6 +198,7 @@ orrery://prompts/sdlc/review             the Prompts tab, that prompt template s
 orrery://prompts?new                     the Prompts tab with the New prompt template sheet open (#1379)
 orrery://agent/claude-local              agents, that agent's card scrolled to, focused and selected
 orrery://agent/claude-local/permissions  agents, that agent's permissions open (#1365)
+orrery://coordinator/thr_01M4MA2C…       the docked panel beside any surface, that coordinator thread (#1883; incubating)
 ```
 
 Three of those lines are corrections made when the table was implemented (#165), and each

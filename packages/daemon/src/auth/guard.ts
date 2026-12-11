@@ -33,6 +33,8 @@ import {
   INPUT_OPENED,
   PLAN_CHANGED,
   MEMORY_CHANGED,
+  COORDINATOR_CHANGED,
+  COORDINATOR_UPDATE,
   RUN_CHANGED,
   STEP_CHANGED,
   WORKFLOWS_CHANGED,
@@ -93,7 +95,8 @@ import {
 import { RunAccess, type ResourceResolver } from "./resources.js";
 
 export interface RequestMeta {
-  transport: "http" | "socket";
+  /** `coordinator`: the coordinator's gateway, reading on behalf of a thread's owner (#1881). */
+  transport: "http" | "socket" | "coordinator";
   /** The peer address, or the client address a trusted proxy forwarded. */
   remote?: string | undefined;
 }
@@ -943,6 +946,11 @@ export class Authorizer {
       // whose entries they touched (`MemoryModel.changesFor`, #1397).
       case MEMORY_CHANGED:
         return holds(principal, "memory.read");
+      // Only ever about the subscriber's own threads: which changes reach it at all is decided
+      // before this, by whose thread they touched (`CoordinatorModel.changesFor`, #1880).
+      case COORDINATOR_CHANGED:
+      case COORDINATOR_UPDATE:
+        return holds(principal, "coordinator.use");
       default:
         return false;
     }

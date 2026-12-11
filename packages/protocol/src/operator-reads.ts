@@ -4,6 +4,7 @@ import { ElicitationFormSchema, RunOverridesSchema, SubmissionCommandSchema } fr
 import { ValidationResultSchema, WorkflowInputSchemaViewSchema } from "./workflow-inputs.js";
 import { LiveInputViewSchema } from "./live-input.js";
 import { LEGACY_VERSION_SHAPE, readingLegacyVersion } from "./legacy-wire.js";
+import { DISPLAY_STATUSES, DisplayStatusSchema } from "./status.js";
 
 export const OPERATOR_PAGE_SIZE = 50;
 export const OPERATOR_MAX_PAGE_SIZE = 100;
@@ -85,6 +86,16 @@ export const DISCOVERY_ADDED_AFTER_2_36: readonly string[] = [
   // With it the owner's legacy list passes 100, so a client before 2.37 sees it only through a
   // daemon that does not mount it; current clients read it from `allOperations`.
   "operator.hostResources",
+  // The coordinator's thread methods (2.83, #1880; incubating flag `coordinator`).
+  "coordinator.threads.list",
+  "coordinator.threads.get",
+  "coordinator.threads.open",
+  "coordinator.threads.close",
+  "coordinator.send",
+  "coordinator.cancelTurn",
+  "coordinator.stop",
+  "coordinator.tools.list",
+  "coordinator.tools.call",
   // Agent-designed UI (#1963, incubating flag `agent-ui`), from 2.140 on.
   "ui.catalog",
   "ui.views.validate",
@@ -111,8 +122,24 @@ export const OperatorCollectionSchema = z.enum([
   "items",
   "provenance",
   "choices",
+  // Protocol 2.84 (#1882), the reads a coordinator needs; a daemon pages them only with the
+  // incubating `coordinator` flag on, and lists them in discovery's `collections` only then.
+  "agents",
+  "plans",
+  "planItems",
+  "schedule",
 ]);
 export type OperatorCollection = z.infer<typeof OperatorCollectionSchema>;
+/**
+ * Page filters added in protocol 2.84 (#1882), and the collections that take each. A daemon
+ * refuses one given to any other collection, and all of them while its `coordinator` flag is off.
+ */
+export const OPERATOR_PAGE_FILTERS_2_84 = {
+  status: ["runs"],
+  planId: ["plans", "planItems", "schedule"],
+  itemId: ["schedule"],
+} as const satisfies Record<string, readonly OperatorCollection[]>;
+export type OperatorPageFilter2_84 = keyof typeof OPERATOR_PAGE_FILTERS_2_84;
 export const OperatorPageParamsSchema = z.strictObject({
   target: OperatorTargetSchema,
   collection: OperatorCollectionSchema,
@@ -121,6 +148,12 @@ export const OperatorPageParamsSchema = z.strictObject({
   workflowVersion: OperatorIdSchema.optional(),
   stepRunId: OperatorIdSchema.optional(),
   requestId: OperatorIdSchema.optional(),
+  /** `runs` only (2.84): keep the runs whose display status is one of these. */
+  status: z.array(DisplayStatusSchema).min(1).max(DISPLAY_STATUSES.length).optional(),
+  /** `plans` (one plan), `planItems` and `schedule` (required there): a plan's id or key (2.84). */
+  planId: OperatorIdSchema.optional(),
+  /** `schedule` only (2.84): one work item, by id or slug, with the scheduler's account of it. */
+  itemId: OperatorIdSchema.optional(),
   cursor: z.string().min(1).max(2048).optional(),
   limit: z.number().int().min(1).max(OPERATOR_MAX_PAGE_SIZE).default(OPERATOR_PAGE_SIZE),
 });
@@ -169,6 +202,25 @@ export const OperatorRowSchema = z.object({
   size: z.number().int().nonnegative().optional(),
   contentHash: OperatorIdSchema.optional(),
   expectedBoundary: OperatorIdSchema.optional(),
+  // Protocol 2.84 (#1882): fields of the agent, plan and schedule rows. A 2.83 client strips them.
+  planId: OperatorIdSchema.optional(),
+  /** A work item's slug, or a plan's, decision's or risk's key. */
+  slug: OperatorIdSchema.optional(),
+  /** The host an agent is spawned on: `local`, or a configured host's id. */
+  hostId: OperatorIdSchema.optional(),
+  /** Where the scheduler put a work item: `ready`, `running`, `waiting`, `held`, `unschedulable`, `done`, `failed`. */
+  classification: z.string().max(100).optional(),
+  /** A work item's open-risk exposure, or a risk's own level. */
+  riskLevel: z.string().max(100).optional(),
+  /**
+   * Work items the row names: those a work item depends on, those a decision blocks, those a
+   * risk affects. At most 100; past that `omitted` says `more-work-items`.
+   */
+  workItemIds: z.array(OperatorIdSchema).max(100).optional(),
+  /** Named counts: a plan's items per classification, an agent's or the daemon's sessions. */
+  counts: z.record(z.string().max(100), z.number().int().nonnegative()).optional(),
+  /** The scheduler's own lines for why a work item is where it is (untrusted plan text). */
+  reasons: z.array(z.string().max(2000)).max(64).optional(),
   omitted: z.array(z.string().max(100)).max(32).optional(),
 });
 export type OperatorRow = z.infer<typeof OperatorRowSchema>;

@@ -1,6 +1,6 @@
 /**
  * Agent-designed UI: the two closed catalogs of view spec v1 (#1965, protocol 2.140; incubating
- * flag `agent-ui`, ADR 0014).
+ * flag `agent-ui`, ADR 0016).
  *
  * A view is a tree of components bound by name to data. Both come from here and from nowhere
  * else:

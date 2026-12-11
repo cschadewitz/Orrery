@@ -73,6 +73,7 @@ function everyAnsweredMethod(): string[] {
     },
     remotes: present,
     memory: present,
+    coordinator: present,
   };
   // Every experimental method too (`remotes.tailnetBinding` is listed only with `tailnet-hosts`),
   // and every incubating one (`ui.catalog` and `ui.views.validate` only with `agent-ui`, #1965).
