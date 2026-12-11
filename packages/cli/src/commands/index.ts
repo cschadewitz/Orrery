@@ -3,7 +3,7 @@
  * flags and an output sink; `main.ts` handles argument parsing and errors.
  */
 import { tailnetIngressRequest } from "./tailnet-ingress.js";
-import { DOCKER_IMAGES_FLAG, proxySocketRequest } from "./proxy-socket.js";
+import { proxySocketRequest, startNamespacePreflight } from "./proxy-socket.js";
 import { assertNoUnownedFirstRunMutation } from "@orrery/protocol/first-run-fence";
 import { firstRunRequiresExplicitContinuationRecovery } from "../first-run-recovery-fence.js";
 import { continuationRecoveryLog } from "../continuation-recovery-log.js";
@@ -41,7 +41,6 @@ import { hostname, tmpdir } from "node:os";
 import { isAbsolute, join, resolve as resolvePath } from "node:path";
 import {
   agentProfileFindings,
-  agentSandboxLine,
   openAcpSession,
   permissionPolicyPath,
   probeAgentSandbox,
@@ -103,7 +102,6 @@ import {
   type OrreryConfig,
   type RunState,
   consoleLogger,
-  featureEnabled,
 } from "@orrery/core";
 import { readFile } from "node:fs/promises";
 import { stringify as stringifyYaml } from "yaml";
@@ -811,7 +809,7 @@ export const commands: Record<string, Command> = {
   },
 
   serve: {
-    help: "serve [--host addr] [--port n] [--read-only] [--unauthenticated-loopback]  Run the authenticated Orrery daemon until interrupted. Default 127.0.0.1:6722; --read-only omits run controls.",
+    help: "serve [--host addr] [--port n] [--read-only] [--unauthenticated-loopback] [--tailnet-ingress socket | --proxy-socket socket]  Run the authenticated Orrery daemon until interrupted. Default 127.0.0.1:6722; --read-only omits run controls.",
     usage:
       "Token authentication is on by default; the local credential is stored in auth/local-client.token beside the workspace config.\n--unauthenticated-loopback explicitly permits unauthenticated local access.\nRemote binds require --trusted-proxy IP (repeatable) behind a TLS-terminating proxy.\n--tailnet-ingress <socket> [--tailnet-app-capability <domain/name>] opens a second listener for 'tailscale serve' (Linux, 'tailnet-hosts' flag, vetted Tailscale release only); the socket's directory must already exist with mode 0700.\n--proxy-socket <socket> opens the same listener for a TLS sidecar in front of a containerized daemon (Linux, incubating 'docker-images' flag; no Tailscale check).\n--allow-origin origin permits a browser origin (repeatable; none by default).\n",
     run: (ctx) => serveDaemon(ctx),
@@ -1163,6 +1161,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   // the tailnet ingress would read the local Tailscale.
   const proxySocket = proxySocketRequest(ctx.flags);
   const tailnetIngress = await tailnetIngressRequest(ctx.flags);
+  // The agent namespace preflight (#1862), started now so its deadline overlaps start-up.
+  const namespacePreflight = startNamespacePreflight({ probe: () => probeAgentSandbox() });
   // Secret references are delivered only under the run owner's current grant (#336).
   app.orchestrator.secretUse = authDir
     ? credentialSecretUse({
@@ -1578,11 +1578,15 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
   }
   if (proxySocket && daemon.ingressSocket)
     ctx.out(`proxy socket listening on ${daemon.ingressSocket}; a TLS sidecar sharing its directory fronts it`);
-  // The agent sandbox self-check (#1862): whether a user namespace can be made here, so a
-  // container started without the seccomp profile says so at start. Advice only: each route
-  // still checks its own sandbox when a session starts and refuses without it.
-  if (featureEnabled(DOCKER_IMAGES_FLAG) && process.platform === "linux")
-    ctx.out(agentSandboxLine(await probeAgentSandbox()));
+  // The agent namespace preflight (#1862): whether the namespaces agents' sandboxes start from
+  // can be made here, so a container whose seccomp or AppArmor profile forbids them says so at
+  // start. Advisory only: each route still checks its own sandbox when a session starts and
+  // refuses without it.
+  if (namespacePreflight) {
+    const { line, warning } = await namespacePreflight;
+    if (warning) ctx.err(`warning: ${line}`);
+    else ctx.out(line);
+  }
   ctx.out(`serving ${storeDir}: ${READ_METHODS.join(", ")}, ${AGENT_METHODS.join(", ")}`);
   if (reads.plans) ctx.out(`serving the plan: ${PLAN_READ_METHODS.join(", ")}`);
   if (control) {

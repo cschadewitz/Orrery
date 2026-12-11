@@ -83,12 +83,15 @@ revoke it on the host with `orrery auth revoke`. Saved connections live in
 `<userData>/https-daemons/` (`connections.json`, `credentials/`). The Machines surface does not
 watch them yet.
 
-With saved HTTPS connections offered, **Add a machine** also has **Running in Docker…** (#1863).
-A container has no systemd user manager and no SSH server, so this choice never inspects or sets
-up a machine over SSH. It shows the steps (start the container with a TLS sidecar, issue a
-credential with `docker exec <container> orrery auth issue <name> --preset client --expires-at
-<time>`, save it to a file) and opens the HTTPS connection form, where **Import credential…**
-pairs this computer.
+With the incubating `docker-images` flag on (`ORRERY_INCUBATING=docker-images` when the app
+starts; `tailnet-hosts` alone does not offer it), **Add a machine** also has **Running in
+Docker…** (#1863). A container has no systemd user manager and no SSH server, so this choice
+never inspects or sets up a machine over SSH. It shows the steps (start the daemon container
+with `orrery serve --proxy-socket <socket>` and a TLS sidecar that meets the
+[proxy socket's deployment requirements](daemon-security.md#what-the-socket-cannot-prove-the-sidecars-deployment-requirements),
+issue a credential with `docker exec <container> orrery auth issue <name> --preset client
+--expires-at <time>`, save it to a file) and opens the HTTPS connection form, where **Import
+credential…** pairs this computer.
 
 ## SSH connection profiles (#874)
 

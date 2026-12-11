@@ -623,7 +623,7 @@ container publishes no port.
 (`ORRERY_INCUBATING=docker-images`). It differs from the tailnet ingress only in these ways:
 
 - `orrery serve` does not read a local Tailscale release (#1645): there is none in the daemon's
-  container. The sidecar's image is pinned by the compose file that runs it.
+  container. Pin the sidecar's image in whatever runs it.
 - There is no app capability gate. A proxy other than `tailscale serve` passes a client's own
   `Tailscale-App-Capabilities` header through, so the daemon never reads it on this listener.
 - It cannot be combined with `--tailnet-ingress`: they are one listener.
@@ -634,19 +634,44 @@ Everything else is the tailnet ingress's, above:
 - the socket's directory must already exist, owned by the daemon's user with mode `0700`, with
   no ancestor that another user could swap; a leftover socket is replaced only when it is a dead
   socket of the daemon's user;
-- the socket is created with mode `0600`, so only root and the daemon's user can connect. The
-  sidecar must run as one of them: a Tailscale container runs as root, and the Caddy example
-  runs as the daemon's uid. Share the directory with that container only;
+- the socket is created with mode `0600`, so only root and the daemon's user can connect;
 - `X-Forwarded-Proto` must be `https` (403 `ingress-not-https`), a `Tailscale-Funnel-Request`
   header is refused (403 `ingress-funnel`), the `Origin` and no-credential-in-URL rules apply,
   and the bearer credential is the only identity;
 - `X-Forwarded-For` is the audit record's `remote`; the loopback `Host` rule does not apply,
   because the sidecar forwards the client's `Host`.
 
-The sidecar must set `X-Forwarded-Proto` itself and not pass a client's copy through: Caddy's
-`reverse_proxy` and `tailscale serve` both do this by default. Pair the client with a credential
-the container issues, `docker exec <container> orrery auth issue <name> --preset client
---expires-at <time>`, imported into a saved HTTPS connection
+#### What the socket cannot prove: the sidecar's deployment requirements
+
+The daemon sees only what the sidecar forwards. Its checks on this socket establish that a
+caller reached the socket's directory and presented a valid bearer credential; they do not
+establish that the caller came from a private network. Refusing a request that carries
+Tailscale's Funnel marker says nothing about a public proxy that never sets it: a Caddy sidecar
+published on the internet passes every check above. The proxy socket's tests show the daemon's
+rules, not these properties. So whoever deploys the sidecar must make it:
+
+- **enforce private ingress itself.** Serve the daemon only on the network you mean (a tailnet
+  name with Funnel off, or a Caddy listener bound to a private address or behind a firewall).
+  Caddy's route can be internet-facing; nothing in the daemon stops that. Where the sidecar can
+  mark a request as public, as `tailscale serve` does with `Tailscale-Funnel-Request`, keep that
+  marker so the daemon can refuse it;
+- **set the forwarded scheme itself:** write `X-Forwarded-Proto: https` for the TLS it
+  terminated, and never pass a client's copy through;
+- **set the audit address itself:** the daemon records the last `X-Forwarded-For` entry, so that
+  entry must be the peer address the sidecar accepted the connection from. A sidecar that passes
+  a client's header through unchanged lets the client choose the audit record's `remote`;
+- **run as root or as the daemon's user**, the only users the `0600` socket admits, and share
+  the socket's directory with that container only.
+
+Caddy's `reverse_proxy` sets `X-Forwarded-Proto` and `X-Forwarded-For` from the connection by
+default and does not trust a client's copies unless `trusted_proxies` says otherwise;
+`tailscale serve` sets both and marks Funnel requests. Keep those defaults. Whatever the sidecar, bearer
+credentials stay mandatory and the only identity: nothing the sidecar forwards (a scheme, an
+address, a Tailscale header) admits a request without one.
+
+Pair the client with a credential the container issues,
+`docker exec <container> orrery auth issue <name> --preset client --expires-at <time>`,
+imported into a saved HTTPS connection
 ([daemon connection](daemon-connection.md#saved-https-connections-1646)).
 
 ## Audit

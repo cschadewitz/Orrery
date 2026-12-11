@@ -11,7 +11,7 @@ import { Button, Text, textClass } from "../ui/index.js";
 export function DockerMachineSteps({ done }: { done(this: void): void }): JSX.Element {
   return (
     <section className="orrery-connection-stack" aria-labelledby="daemon-docker-title">
-      <h3 id="daemon-docker-title" className={textClass("label-strong")} tabIndex={-1}>
+      <h3 id="daemon-docker-title" className={textClass("label-strong")}>
         Running in Docker
       </h3>
       <Text style="caption" as="p">
@@ -22,15 +22,17 @@ export function DockerMachineSteps({ done }: { done(this: void): void }): JSX.El
       <ol aria-label="Docker steps">
         <li>
           <Text style="caption" as="span">
-            Start the daemon with one of the compose examples in the repository&apos;s{" "}
-            <span className={textClass("mono-id")}>docker/server</span> folder.
+            Start the daemon container with{" "}
+            <span className={textClass("mono-id")}>orrery serve --proxy-socket &lt;socket&gt;</span> and a TLS sidecar
+            that shares the socket&apos;s directory, runs as root or as the daemon&apos;s user, and is reachable only
+            from the network you mean to serve.
           </Text>
         </li>
         <li>
           <Text style="caption" as="span">
             Issue a credential for this computer and save it to a file:{" "}
             <span className={textClass("mono-id")}>
-              docker exec orrery orrery auth issue &lt;name&gt; --preset client --expires-at &lt;date&gt;
+              docker exec &lt;container&gt; orrery auth issue &lt;name&gt; --preset client --expires-at &lt;date&gt;
             </span>
           </Text>
         </li>
