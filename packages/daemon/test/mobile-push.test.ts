@@ -4,13 +4,20 @@
  * the daemon runs alerts from what really waits, `devices.list` reports push health, and no
  * secret planted in a run, its asks or its failure reaches any alert.
  */
+import { sign } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { MobilePushPayloadSchema, type DevicesListResult } from "@orrery/protocol";
+import {
+  MobilePushPayloadSchema,
+  mobileRenewProofMessage,
+  type DevicesListResult,
+  type MobileRenewResult,
+} from "@orrery/protocol";
 import { FakePushProvider, GATE_ALERT_DELAY_MS } from "@orrery/daemon";
 import { DeviceRegistry, PRESETS } from "../src/auth/index.js";
+import { testPhone } from "./device-fixture.js";
 import { harness, type Harness } from "./security-harness.js";
 
 const WORKSPACE = "11111111-1111-4111-8111-111111111111";
@@ -46,7 +53,9 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function enroll(): Promise<{ token: string; enrollmentId: string; credentialId: string }> {
+async function enroll(
+  deviceKey = "synthetic-key",
+): Promise<{ token: string; enrollmentId: string; credentialId: string }> {
   const enrollmentId = `enrollment-${String(++enrolled).padStart(4, "0")}`;
   const issued = await h.credentials.issue({
     principal: "owner",
@@ -60,7 +69,7 @@ async function enroll(): Promise<{ token: string; enrollmentId: string; credenti
       enrollmentId,
       principal: "owner",
       credentialId: issued.credential.id,
-      deviceKey: "synthetic-key",
+      deviceKey,
       label: "phone",
       platform: "ios",
       appVersion: "1.0.0",
@@ -146,6 +155,36 @@ describe("mobile.pushRegister and mobile.pushUnregister", () => {
       code: "AUTH_FORBIDDEN",
     });
     await expect(readFile(join(dir, "device-push.json"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+  it("keeps the address across mobile.renew, which only the renewed credential can then change", async () => {
+    // The address belongs to the enrollment, not the credential (#475 with #472's renewal).
+    const phone = testPhone();
+    const device = await enroll(phone.deviceKey);
+    expect((await h.rpc(device.token, "mobile.pushRegister", REGISTER)).body).toMatchObject({ ok: true });
+    const stored = await pushFile();
+
+    const challenge = (await h.rpc(device.token, "mobile.renew", {})).body;
+    const { nonce } = (challenge.result as Extract<MobileRenewResult, { state: "challenge" }>).challenge;
+    const message = mobileRenewProofMessage({
+      enrollmentId: device.enrollmentId,
+      workspaceId: WORKSPACE,
+      credentialId: device.credentialId,
+      nonce,
+    });
+    const proof = sign("sha256", Buffer.from(message, "utf8"), phone.privateKey).toString("base64");
+    const renewed = (await h.rpc(device.token, "mobile.renew", { proof })).body;
+    expect(renewed).toMatchObject({ ok: true, result: { state: "renewed" } });
+    const { credential } = renewed.result as Extract<MobileRenewResult, { state: "renewed" }>;
+
+    expect(await pushFile()).toEqual(stored);
+    expect((await h.rpc(device.token, "mobile.pushUnregister", {})).body.error).toMatchObject({
+      code: "AUTH_INVALID",
+    });
+    expect(await pushFile()).toEqual(stored);
+    expect((await h.rpc(credential.token, "mobile.pushUnregister", {})).body).toMatchObject({
+      ok: true,
+      result: { unregistered: true },
+    });
   });
 });
 

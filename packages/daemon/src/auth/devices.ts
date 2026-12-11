@@ -57,6 +57,12 @@ export const DeviceRecordSchema = z.object({
   lastSeenAt: z.string().optional(),
   expiresAt: z.string(),
   revokedAt: z.string().optional(),
+  /**
+   * The renewal challenge that can be answered now (`mobile.renew`, protocol 2.122). One at a
+   * time, removed by the first proof that names it, whether or not that proof holds: the same
+   * rule as a pairing's delivery challenge. A daemon from before renewal drops the key.
+   */
+  renewal: z.object({ nonce: z.string().min(1), expiresAt: z.string() }).optional(),
 });
 export type DeviceRecord = z.infer<typeof DeviceRecordSchema>;
 

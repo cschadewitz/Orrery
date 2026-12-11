@@ -19,6 +19,8 @@ import {
   MOBILE_CAPABILITIES,
   MOBILE_ERROR_MESSAGES,
   MOBILE_ERROR_RETRYABLE,
+  MOBILE_INVALIDATED,
+  MOBILE_METHODS,
   MOBILE_PROTOCOL_MAJOR,
   MOBILE_PUSH_METHODS,
   MOBILE_READ_METHODS,
@@ -234,18 +236,17 @@ describe("mobile.session", () => {
       mode: "read-only",
       visibility: { runs: "owned", workflows: ["gated"] },
       // No artifact body grant: artifact metadata comes with `mobile.run`, body reads are not offered.
-      capabilities: ["runs", "attention"],
+      capabilities: ["runs", "attention", "watch"],
     });
-    expect((await session(await granted())).data.capabilities).toEqual(["runs", "attention", "artifact"]);
+    expect((await session(await granted())).data.capabilities).toEqual(["runs", "attention", "artifact", "watch"]);
     expect(packet.data.protocol).toEqual({ major: MOBILE_PROTOCOL_MAJOR, minor: PROTOCOL_VERSION.minor });
     // Only capabilities the contract names, each with every method it enables registered. `watch`
-    // is not advertised: the `mobile.invalidated` feed is not served.
+    // enables a notification, not a method: `mobile.watch` (mobile-watch.test.ts) starts it.
     for (const capability of packet.data.capabilities) {
       expect(Object.keys(MOBILE_CAPABILITIES)).toContain(capability);
       for (const method of MOBILE_CAPABILITIES[capability as MobileCapability])
-        expect(MOBILE_READ_METHODS as readonly string[]).toContain(method);
+        expect([...MOBILE_READ_METHODS, MOBILE_INVALIDATED] as readonly string[]).toContain(method);
     }
-    expect(packet.data.capabilities).not.toContain("watch");
     expect(packet.data.credentialExpiresAt).toMatch(INSTANT);
     expect(packet.asOf).toMatch(INSTANT);
     expect(Date.parse(packet.data.credentialExpiresAt)).toBeGreaterThan(Date.now());
@@ -255,7 +256,7 @@ describe("mobile.session", () => {
     const hello = await h.rpc(h.tokens.owner, "hello", { client: "t", protocol: { major: 2, minor: 0 } });
     expect((hello.body.result as { methods: string[] }).methods.filter((m) => m.startsWith("mobile."))).toEqual([]);
     for (const token of [h.tokens.owner, h.tokens.viewer, h.tokens.alice])
-      for (const method of MOBILE_READ_METHODS)
+      for (const method of MOBILE_METHODS)
         expect((await h.rpc(token, method, {})).body.error).toMatchObject({ code: "AUTH_FORBIDDEN" });
   });
 });
@@ -1139,7 +1140,8 @@ describe("a device holding mobile.read over every operation", () => {
       expect(MOBILE_OPERATIONS[method]).toBe("mobile.read");
       expect(OPERATIONS[method]).toEqual({ permission: null, resource: "none", mobile: "mobile.read" });
     }
-    expect(inventory.filter((m) => m.startsWith("mobile.")).sort()).toEqual([...MOBILE_READ_METHODS].sort());
+    expect(inventory.filter((m) => m.startsWith("mobile.")).sort()).toEqual([...MOBILE_METHODS].sort());
+    for (const method of MOBILE_METHODS) expect(MOBILE_OPERATIONS[method]).toBe("mobile.read");
   });
 
   const transports: [string, (token: string) => Promise<(t: string, m: string, p: unknown) => Promise<Reply>>][] = [
@@ -1153,6 +1155,9 @@ describe("a device holding mobile.read over every operation", () => {
       const send = await open(device.token);
       const before = await journals();
       for (const method of [...inventory, "no.such.method"]) {
+        // The feed and renewal are the device's too, and are walked in mobile-watch.test.ts:
+        // a renewal moves the registry, which is exactly what this sweep holds still.
+        if (method === "mobile.watch" || method === "mobile.renew") continue;
         const bad = await send(device.token, method, UNPARSEABLE);
         const plain = await send(device.token, method, {});
         if (!reads.has(method)) {
@@ -1173,7 +1178,7 @@ describe("a device holding mobile.read over every operation", () => {
       expect(await journals()).toBe(before);
       // A read is not a mutation: the audit log holds this device's denials and nothing else.
       const mine = h.audit.records.filter((r) => r.actor?.credential === device.credentialId);
-      expect(mine.length).toBeGreaterThan(inventory.length);
+      expect(mine.length).toBeGreaterThan(inventory.length - 2);
       expect(mine.filter((r) => r.event !== "authz.denied")).toEqual([]);
     });
 });

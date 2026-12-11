@@ -196,6 +196,8 @@ export interface DaemonOptions extends MethodContext {
   methods?: MethodTable | undefined;
   /** Overridable so a test can close the agent-output batch window by hand. */
   batchMs?: number | undefined;
+  /** The `mobile.invalidated` coalescing window, for a test. Default one second. */
+  mobileIntervalMs?: number | undefined;
 }
 
 export interface DaemonHandle {
@@ -913,9 +915,27 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     });
     const addresses = pushFile ? new PushAddressBook(pushFile) : undefined;
     const pushNow = opts.devicesSource.push?.now;
+    const devices = ctx.devices?.model;
+    // The feed needs somewhere to push to: the socket, which exists only with an event feed.
+    const watch = ctx.source !== undefined;
     ctx.mobile = {
-      facade: new MobileFacade({ identity, protocol: PROTOCOL_VERSION, allowsRun, source }),
+      facade: new MobileFacade({
+        identity,
+        protocol: PROTOCOL_VERSION,
+        allowsRun,
+        watch,
+        ...(devices ? { renew: (params, device) => devices.renew(params, device) } : {}),
+        source,
+      }),
       authority: (invocation) => authority.for(principalOf(invocation)?.principal),
+      ...(watch
+        ? {
+            feed: {
+              authority: (principal) => authority.for(principal),
+              allows: (principal, method, params) => authorizer.allowsMobileInvalidation(principal, method, params),
+            },
+          }
+        : {}),
       ...(addresses ? { push: new MobilePushRegistration({ addresses, now: pushNow }) } : {}),
     };
     // The attention outbox (#475): only with a provider to send through. It reads what waits
@@ -1282,6 +1302,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           gate: listenerGate,
           authorizer,
           ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
+          ...(opts.mobileIntervalMs === undefined ? {} : { mobileIntervalMs: opts.mobileIntervalMs }),
         })
       : undefined;
   const server: Server = createServer(handlerFor(gate));

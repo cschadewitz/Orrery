@@ -109,6 +109,11 @@ export type OrreryErrorCode =
    * about why: the cause never leaves the daemon. `details` is `{ retryable: true }`.
    */
   | "MOBILE_UNAVAILABLE"
+  /**
+   * One enrollment called `mobile.*` more often than its allowance (#472, protocol 2.122).
+   * `details` is `{ retryable: true }`: wait, then ask again.
+   */
+  | "MOBILE_RATE_LIMITED"
   | "DEPENDENCY_CYCLE"
   | "STORE_LOCK_TIMEOUT"
   /** A lock holder found, just before committing, that its lock had been recovered by another process. */

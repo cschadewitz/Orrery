@@ -124,6 +124,8 @@ import {
   DevicesRevokeParamsSchema,
   DevicesSetPolicyParamsSchema,
   MOBILE_ARTIFACT_METHOD,
+  MOBILE_RENEW_METHOD,
+  MOBILE_WATCH_METHOD,
   MOBILE_ATTENTION_METHOD,
   MOBILE_RUN_METHOD,
   MOBILE_RUNS_METHOD,
@@ -163,7 +165,8 @@ import {
 import type { RemotesModel } from "./delegation/remotes-model.js";
 import type { MemoryModel } from "./memory-model.js";
 import type { DeviceAdminAuthority, DevicePairingAuthority, DevicesModel } from "./devices-model.js";
-import type { MobileFacade, MobileReadAuthority } from "./mobile-facade.js";
+import { mobileError, type MobileFacade, type MobileReadAuthority } from "./mobile-facade.js";
+import type { Principal } from "./auth/principal.js";
 import type { MobilePushRegistration } from "./push/registration.js";
 import {
   SECRETS_CHECK_METHOD,
@@ -413,6 +416,16 @@ export interface MethodContext {
     | {
         facade: MobileFacade;
         authority(invocation: MethodContext): MobileReadAuthority;
+        /**
+         * The `mobile.invalidated` feed (protocol 2.122), for the socket: the authority of the
+         * device a connection verified, and the Authorizer's check on each notification.
+         */
+        feed?:
+          | {
+              authority(principal: Principal): MobileReadAuthority;
+              allows(principal: Principal, method: string, params: Record<string, unknown>): Promise<boolean>;
+            }
+          | undefined;
         /** Push address registration (#475, protocol 2.123). */
         push?: MobilePushRegistration | undefined;
       }
@@ -1337,6 +1350,16 @@ export function methodsFor(ctx: MethodContext): MethodTable {
     table[MOBILE_RUN_METHOD] = { params, handle: (p, call) => facade.oneRun(p, authority(call)) };
     table[MOBILE_ATTENTION_METHOD] = { params, handle: (p, call) => facade.attention(p, authority(call)) };
     table[MOBILE_ARTIFACT_METHOD] = { params, handle: (p, call) => facade.artifact(p, authority(call)) };
+    table[MOBILE_RENEW_METHOD] = { params, handle: (p, call) => facade.renew(p, authority(call)) };
+    // The feed's lifetime is a connection's, so the socket answers `mobile.watch` (socket.ts).
+    // Anywhere else there is nowhere to push to, and the call is refused with a fixed error.
+    table[MOBILE_WATCH_METHOD] = {
+      params,
+      handle: (_p, call) => {
+        authority(call).current();
+        throw mobileError("PROTOCOL_MESSAGE");
+      },
+    };
     const push = mobile.push;
     if (push) {
       table[MOBILE_PUSH_REGISTER_METHOD] = { params, handle: (p, call) => push.register(p, authority(call)) };

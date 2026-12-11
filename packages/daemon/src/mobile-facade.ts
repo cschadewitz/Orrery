@@ -1,7 +1,9 @@
 /**
  * The mobile read facade (#472, protocol 2.121; incubating flag `mobile-companion`): the daemon's
  * side of `mobile.session`, `mobile.runs`, `mobile.run`, `mobile.attention` and `mobile.artifact`
- * (`@orrery/protocol` mobile.ts is the contract a phone reads them through).
+ * (`@orrery/protocol` mobile.ts is the contract a phone reads them through). As of protocol
+ * 2.122 it also admits `mobile.watch` (the feed itself is mobile-watch.ts) and `mobile.renew`
+ * (the renewal itself is devices-model.ts), and limits how often one enrollment may ask.
  *
  * It is a facade, not a proxy. Nothing here forwards a desktop method to a phone. Each packet is
  * built field by field from a narrow source row, so a field this file does not copy cannot
@@ -17,18 +19,21 @@
  *    ({@link MobileReadAuthority}): its credential must be live and still hold `mobile.read`, and
  *    its enrollment must be on record, not revoked, and name that credential. This comes before
  *    the parameters are read.
- * 2. **What it may see** is its credential's `ResourceScope`, by the same root rule every other
+ * 2. **How often it may ask** is a token bucket per enrollment ({@link MobileRateLimiter}): 120
+ *    reads a minute, 20 of them artifact reads, and a few renewals. Past one, the call answers
+ *    `MOBILE_RATE_LIMITED` before its parameters are read or anything is looked up.
+ * 3. **What it may see** is its credential's `ResourceScope`, by the same root rule every other
  *    check uses (`RunAccess.allows`, to read). A run outside the scope, and an artifact of
  *    another run, answer exactly as one that does not exist.
- * 3. **Authority is rechecked after each await**, the way the configuration methods recheck
+ * 4. **Authority is rechecked after each await**, the way the configuration methods recheck
  *    theirs: a credential revoked, an enrollment revoked or a scope or policy changed while a
  *    read was in progress refuses the whole reply.
- * 4. **Artifact bodies need a grant.** A media type on the allowlist is a format, not a
+ * 5. **Artifact bodies need a grant.** A media type on the allowlist is a format, not a
  *    disclosure decision. Body text leaves only for an enrollment whose owner set
  *    `artifactBodies: "allowlisted"` with `devices.setPolicy`; every other device gets artifact
  *    metadata (ids, media type, revision) and a body state, never text, and is not offered the
  *    `artifact` capability.
- * 5. **A failure is a fixed code** (`MOBILE_ERROR_RETRYABLE`), one fixed message and
+ * 6. **A failure is a fixed code** (`MOBILE_ERROR_RETRYABLE`), one fixed message and
  *    `{ retryable }`. Whatever went wrong inside is replaced, never forwarded.
  *
  * Where the rows come from is a seam ({@link MobileProjectionSource}), registered per packet
@@ -46,11 +51,14 @@ import {
   MOBILE_ATTENTION_SOURCES,
   MOBILE_CAPABILITIES,
   MOBILE_ERROR_MESSAGES,
+  MOBILE_ARTIFACT_READS_PER_MINUTE,
   MOBILE_ERROR_RETRYABLE,
   MOBILE_MAX_PAGE_SIZE,
   MOBILE_PACKET_BYTES,
   MOBILE_PAGE_SIZE,
   MOBILE_PROTOCOL_MAJOR,
+  MOBILE_READS_PER_MINUTE,
+  MOBILE_RENEWALS_PER_MINUTE,
   MOBILE_SCHEMA_MAJOR,
   MOBILE_SUMMARY_LENGTH,
   MOBILE_TEXT_BYTES,
@@ -58,10 +66,13 @@ import {
   MobileAttentionItemSchema,
   MobileAttentionParamsSchema,
   MobileGenericAttentionItemSchema,
+  MobileRenewParamsSchema,
+  MobileRenewResultSchema,
   MobileRunParamsSchema,
   MobileRunSchema,
   MobileRunsParamsSchema,
   MobileSessionParamsSchema,
+  MobileWatchParamsSchema,
   ProtocolFault,
   parseMobilePacket,
   type ArtifactsGetResult,
@@ -79,11 +90,14 @@ import {
   type MobileGenericAttentionItem,
   type MobilePacketKind,
   type MobilePacketOf,
+  type MobileRenewParams,
+  type MobileRenewResult,
   type MobileRun,
   type MobileRunsData,
   type MobileRunsPacket,
   type MobileSessionData,
   type MobileSessionPacket,
+  type MobileWatchResult,
   type OperatorPageParams,
   type OperatorTarget,
 } from "@orrery/protocol";
@@ -121,6 +135,66 @@ export function sanitizeMobileError(error: unknown): Error {
       ? (code as MobileErrorCode)
       : "MOBILE_UNAVAILABLE",
   );
+}
+
+// ------------------------------------------------------------------ how often
+
+/** What an enrollment's calls are counted against. */
+export type MobileBucket = "reads" | "artifacts" | "renewals";
+
+/** The size of each bucket: that many calls at once, refilled evenly over a minute. */
+export const MOBILE_RATE_LIMITS: Readonly<Record<MobileBucket, number>> = {
+  reads: MOBILE_READS_PER_MINUTE,
+  artifacts: MOBILE_ARTIFACT_READS_PER_MINUTE,
+  renewals: MOBILE_RENEWALS_PER_MINUTE,
+};
+
+/** Above this many tracked enrollments, the ones whose buckets have refilled are forgotten. */
+const RATE_LIMIT_PRUNE_AT = 1024;
+
+/**
+ * Token buckets keyed by enrollment, in memory. A restart forgets them, which only ever gives a
+ * device a fresh allowance. Keyed by enrollment and not by credential, so renewing a credential
+ * does not refill anything, and reached only after the caller is a verified, enrolled device, so
+ * the map cannot be grown by anyone who is not one.
+ */
+export class MobileRateLimiter {
+  private readonly limits: Readonly<Record<MobileBucket, number>>;
+  private readonly now: () => number;
+  private readonly held = new Map<string, Partial<Record<MobileBucket, { tokens: number; at: number }>>>();
+
+  constructor(opts: { limits?: Partial<Record<MobileBucket, number>> | undefined; now?: (() => number) | undefined }) {
+    this.limits = { ...MOBILE_RATE_LIMITS, ...opts.limits };
+    this.now = opts.now ?? Date.now;
+  }
+
+  /** Spend one token from each of `buckets`, or none of them. False: the call is over a limit. */
+  take(enrollmentId: string, buckets: readonly MobileBucket[]): boolean {
+    const at = this.now();
+    const mine = this.held.get(enrollmentId) ?? {};
+    const levels = buckets.map((bucket) => this.level(mine, bucket, at));
+    if (levels.some((tokens) => tokens < 1)) return false;
+    buckets.forEach((bucket, i) => (mine[bucket] = { tokens: levels[i]! - 1, at }));
+    if (!this.held.has(enrollmentId)) {
+      if (this.held.size >= RATE_LIMIT_PRUNE_AT) this.prune(at);
+      this.held.set(enrollmentId, mine);
+    }
+    return true;
+  }
+
+  private level(mine: Partial<Record<MobileBucket, { tokens: number; at: number }>>, bucket: MobileBucket, at: number) {
+    const size = this.limits[bucket];
+    const last = mine[bucket];
+    if (!last) return size;
+    // A clock that went back refills nothing; it never takes tokens away either.
+    return Math.min(size, last.tokens + (Math.max(0, at - last.at) * size) / 60_000);
+  }
+
+  private prune(at: number): void {
+    for (const [enrollmentId, mine] of this.held)
+      if ((Object.keys(mine) as MobileBucket[]).every((bucket) => this.level(mine, bucket, at) >= this.limits[bucket]))
+        this.held.delete(enrollmentId);
+  }
 }
 
 // ------------------------------------------------------------------ who is asking
@@ -418,6 +492,20 @@ export interface MobileFacadeOptions {
   now?: (() => Date) | undefined;
   /** One random key per boot. A restart invalidates every cursor, with the `instanceId`. */
   cursorKey?: Uint8Array | undefined;
+  /** Bucket sizes other than {@link MOBILE_RATE_LIMITS}, for a test. */
+  limits?: Partial<Record<MobileBucket, number>> | undefined;
+  /** Whether this daemon serves the `mobile.invalidated` feed: it has a socket and an event feed. */
+  watch?: boolean | undefined;
+  /**
+   * Credential renewal (`DevicesModel.renew`). Absent: `mobile.renew` answers
+   * `MOBILE_UNAVAILABLE`. `recheck` is the caller's authority as it is when called.
+   */
+  renew?:
+    | ((
+        params: MobileRenewParams,
+        device: { credentialId: string; enrollmentId: string; recheck(): void },
+      ) => Promise<MobileRenewResult>)
+    | undefined;
 }
 
 /** An artifact body the enrollment holds no grant for: a state, and no text. */
@@ -443,10 +531,12 @@ type Check = () => void;
 export class MobileFacade {
   private readonly cursorKey: Uint8Array;
   private readonly now: () => Date;
+  private readonly limiter: MobileRateLimiter;
 
   constructor(private readonly opts: MobileFacadeOptions) {
     this.cursorKey = opts.cursorKey ?? randomBytes(32);
     this.now = opts.now ?? (() => new Date());
+    this.limiter = new MobileRateLimiter({ limits: opts.limits, now: () => this.now().getTime() });
   }
 
   /**
@@ -455,12 +545,11 @@ export class MobileFacade {
    * every other device still sees artifact metadata in `mobile.run`.
    */
   capabilities(viewer: Pick<MobileViewer, "artifactBodies">): MobileCapability[] {
-    // `watch` is in the contract and not here: the `mobile.invalidated` feed is not served yet.
     const served: Record<MobileCapability, boolean> = {
       runs: true,
       attention: true,
       artifact: this.opts.source.artifact !== undefined && bodiesGranted(viewer),
-      watch: false,
+      watch: this.opts.watch === true,
     };
     return (Object.keys(MOBILE_CAPABILITIES) as MobileCapability[]).filter((capability) => served[capability]);
   }
@@ -647,10 +736,64 @@ export class MobileFacade {
     });
   }
 
-  // ---------------------------------------------------------------- inside
+  /**
+   * Admit `mobile.watch`: who is asking, the read allowance, the (empty) parameters. Synchronous
+   * on purpose, so the socket can attach the feed in the same turn and answer only then: a
+   * change made after the answer is always followed by an invalidation. The feed itself, and
+   * every check on what it sends, is mobile-watch.ts.
+   */
+  watch(raw: unknown, authority: MobileReadAuthority): { viewer: MobileViewer; result: MobileWatchResult } {
+    try {
+      if (!this.opts.watch) throw mobileError("MOBILE_UNAVAILABLE");
+      const viewer = this.admit(authority, ["reads"]);
+      if (!MobileWatchParamsSchema.safeParse(raw ?? {}).success) throw mobileError("PROTOCOL_MESSAGE");
+      void authority.seen?.(viewer);
+      return { viewer, result: { instanceId: this.opts.identity.instanceId } };
+    } catch (error) {
+      throw sanitizeMobileError(error);
+    }
+  }
 
   /**
-   * One read, start to finish: who is asking, then the parameters, then the data with authority
+   * `mobile.renew`: a challenge, or a new credential for the enrolled key's signature over the
+   * last one. The proof is checked and the credential rotated under the registry's lock
+   * (`DevicesModel.renew`); this is the gate in front of it and the fixed errors behind it.
+   */
+  async renew(raw: unknown, authority: MobileReadAuthority): Promise<MobileRenewResult> {
+    try {
+      const viewer = this.admit(authority, ["renewals"]);
+      const params = MobileRenewParamsSchema.safeParse(raw ?? {});
+      if (!params.success) throw mobileError("PROTOCOL_MESSAGE");
+      const credentialId = viewer.principal.credentialId;
+      if (!this.opts.renew || !credentialId) throw mobileError("MOBILE_UNAVAILABLE");
+      const result = await this.opts.renew(params.data, {
+        credentialId,
+        enrollmentId: viewer.enrollmentId,
+        recheck: () => {
+          const latest = authority.current();
+          if (latest.enrollmentId !== viewer.enrollmentId || latest.principal.credentialId !== credentialId)
+            throw mobileError("AUTH_FORBIDDEN");
+        },
+      });
+      const parsed = MobileRenewResultSchema.safeParse(result);
+      if (!parsed.success) throw mobileError("MOBILE_UNAVAILABLE");
+      return parsed.data;
+    } catch (error) {
+      throw sanitizeMobileError(error);
+    }
+  }
+
+  // ---------------------------------------------------------------- inside
+
+  /** Who is asking, as it is now, and one token from each of `buckets` for that enrollment. */
+  private admit(authority: MobileReadAuthority, buckets: readonly MobileBucket[]): MobileViewer {
+    const viewer = authority.current();
+    if (!this.limiter.take(viewer.enrollmentId, buckets)) throw mobileError("MOBILE_RATE_LIMITED");
+    return viewer;
+  }
+
+  /**
+   * One read, start to finish: who is asking and how often, then the parameters, then the data with authority
    * rechecked along the way and once more at the end, then the packet, validated by the
    * contract and measured. Every failure leaves as its fixed error.
    */
@@ -662,7 +805,7 @@ export class MobileFacade {
     produce: (viewer: MobileViewer, params: z.infer<S>, check: Check) => Promise<D>,
   ): Promise<MobilePacketOf<K>> {
     try {
-      const viewer = authority.current();
+      const viewer = this.admit(authority, kind === "artifact" ? ["reads", "artifacts"] : ["reads"]);
       const params = schema.safeParse(raw ?? {});
       if (!params.success) throw mobileError("PROTOCOL_MESSAGE");
       const check: Check = () => {
