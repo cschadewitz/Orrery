@@ -232,6 +232,37 @@ export function resolveRoute(url: string): Route | undefined {
   }
 }
 
+/**
+ * `orrery://coordinator[/<thread id>]` (#1883): the coordinator in the docked panel, on one thread
+ * when one is named. Not a `Route`, because it names no surface: the panel stands beside whichever
+ * surface is on screen, so following it opens the dock and leaves the surface where it is.
+ * `resolveRoute` answers undefined for it; `App` asks this first.
+ */
+export interface CoordinatorLink {
+  kind: "coordinator";
+  threadId?: string;
+}
+
+export function resolveCoordinatorLink(url: string): CoordinatorLink | undefined {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return undefined;
+  }
+  const scheme = parsed.protocol.toLowerCase();
+  if ((scheme !== ORRERY_SCHEME && scheme !== LEGACY_SCHEME) || parsed.host !== "coordinator") return undefined;
+  const segments = parsed.pathname.split("/").filter((segment) => segment !== "");
+  if (segments.length > 1) return undefined;
+  return segments[0] === undefined
+    ? { kind: "coordinator" }
+    : { kind: "coordinator", threadId: decodeURIComponent(segments[0]) };
+}
+
+/** The coordinator panel, on `threadId` when given (#1883). */
+export const coordinatorUrl = (threadId?: string): string =>
+  threadId === undefined ? "orrery://coordinator" : `orrery://coordinator/${encodeURIComponent(threadId)}`;
+
 /** The surface a route lands on — `App` selects it whether or not the object resolves. */
 export const surfaceFor = (route: Route): SurfaceId => route.surface;
 
