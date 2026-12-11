@@ -26,7 +26,7 @@ import { admissionRetryOptions } from "./admission-retry.js";
 
 import { admissionsCommand } from "./admissions.js";
 import { revisionsCommand } from "./revisions.js";
-import { FileContinuationLocatorStore, workspaceIdentity } from "@orrery/store";
+import { FileContinuationLocatorStore, JsonlCoordinatorJournal, workspaceIdentity } from "@orrery/store";
 import { daemonMemoryHome } from "../memory-home.js";
 import {
   localSubmissionAuthority,
@@ -93,6 +93,7 @@ import {
   OrreryError,
   repoIdentity,
   MEMORY_BRIEF_BUDGET_TOKENS,
+  featureEnabled,
   type OrreryConfig,
   type RunState,
   consoleLogger,
@@ -1394,6 +1395,9 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
           },
         }
       : {}),
+    // The coordinator's thread methods (#1880), only with the `coordinator` flag on: the thread
+    // journal under the store, behind the stub service until the host session lands (#1881).
+    ...(featureEnabled("coordinator") ? { coordinatorSource: { journal: new JsonlCoordinatorJournal(storeDir) } } : {}),
     admissionExecutionSource: async (runId) => {
       const status = await readAdmissionExecutionStatus(app.orchestrator.stores, runId);
       switch (status.state) {

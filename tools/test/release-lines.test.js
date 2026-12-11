@@ -968,8 +968,9 @@ describe("the patch path through the workflows", () => {
     expect(script).toContain('node tools/release.js sync "$VERSION"');
     expect(script).toContain("::error::the sync would change more than CHANGELOG.md");
     // Only the exact fragments the release consumed, only where main's copy is identical.
-    expect(script).toContain('git diff --diff-filter=D --name-only "$SHA^1" "$SHA" -- changelog.d/');
-    expect(script).toContain('"$(git rev-parse "$SHA^1:$file")" = "$(git hash-object -- "$file")"');
+    // Found in the release commit (the one that added the section), not a later fix-forward tag commit (#1997).
+    expect(script).toContain('git diff --diff-filter=D --name-only "$release^1" "$release" -- changelog.d/');
+    expect(script).toContain('"$(git rev-parse "$release^1:$file")" = "$(git hash-object -- "$file")"');
     // One branch per version, reused; left for review, never merged or auto-merged here.
     expect(script).toContain('branch="release-sync/v$VERSION"');
     expect(script).not.toContain("gh pr merge");
@@ -1064,6 +1065,77 @@ describe("Release (sync main) on a rerun", () => {
     expect(calls()).toContain("pr create");
     expect(calls()).not.toContain("pr merge");
     expect(readFileSync(join(work, "summary"), "utf8")).toContain(`waits for review at \`${head}\``);
+  });
+
+  it("deletes the fragments the release commit consumed and says how many (#1997)", () => {
+    run();
+    const head = branchHead();
+    expect(git(origin, "ls-tree", "--name-only", head, "changelog.d/")).toBe("");
+    expect(calls()).toContain("deletes the 1 changelog.d/ fragments it released");
+  });
+
+  it("finds them in the release commit when the tag sits on a later fix-forward commit (#1997)", () => {
+    git(origin, "checkout", "-q", "release/0.7");
+    writeFileSync(join(origin, "README.md"), "fix forward\n");
+    const release = sha;
+    sha = commitAll(origin, "fix forward on the line");
+    git(origin, "checkout", "-q", "main");
+    git(clone, "fetch", "-q", "origin", "release/0.7");
+    run();
+    expect(git(origin, "ls-tree", "--name-only", branchHead(), "changelog.d/")).toBe("");
+    expect(calls()).toContain(`release commit \`${release}\``);
+    expect(calls()).toContain("deletes the 1 changelog.d/ fragments it released");
+  });
+
+  it("finds the release commit behind a fix-forward tag even with a large changelog (#1997)", () => {
+    // Large enough that a reader stopping at the first match would leave Git writing into a closed pipe.
+    const filler = Array.from({ length: 40000 }, (_, i) => `- older entry ${i}`).join("\n");
+    git(origin, "checkout", "-q", "release/0.7");
+    git(origin, "reset", "-q", "--hard", "main");
+    writeFileSync(
+      join(origin, "CHANGELOG.md"),
+      header + section("0.7.1", "no crash") + "\n" + section("0.7.0", "first") + filler + "\n",
+    );
+    rmSync(join(origin, "changelog.d", "12-crash.fixed.md"));
+    const release = commitAll(origin, "release 0.7.1 with a long history");
+    writeFileSync(join(origin, "README.md"), "fix forward\n");
+    sha = commitAll(origin, "fix forward on the line");
+    git(origin, "checkout", "-q", "main");
+    writeFileSync(join(origin, "CHANGELOG.md"), header + section("0.7.0", "first") + filler + "\n");
+    commitAll(origin, "main has the long history too");
+    git(clone, "fetch", "-q", "--force", "origin", "release/0.7");
+    run();
+    expect(git(origin, "ls-tree", "--name-only", branchHead(), "changelog.d/")).toBe("");
+    expect(calls()).toContain(`release commit \`${release}\``);
+  });
+
+  it("stops, changing nothing, when the history it would walk is shallow (#1997)", () => {
+    git(clone, "fetch", "-q", "--depth=1", "origin", "release/0.7");
+    let failure;
+    try {
+      run();
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure?.status).toBe(1);
+    expect(String(failure?.stdout)).toContain("::error::the checkout's history is shallow or unreadable");
+    expect(() => branchHead()).toThrow();
+    expect(calls()).not.toContain("pr create");
+  });
+
+  it("says it deleted none when the release consumed none, as a candidate's (#1997)", () => {
+    git(origin, "checkout", "-q", "release/0.7");
+    git(origin, "reset", "-q", "--hard", `${sha}^`);
+    writeFileSync(
+      join(origin, "CHANGELOG.md"),
+      header + section("0.7.1", "no crash") + "\n" + section("0.7.0", "first"),
+    );
+    sha = commitAll(origin, "release 0.7.1, fragments kept");
+    git(origin, "checkout", "-q", "main");
+    git(clone, "fetch", "-q", "--force", "origin", "release/0.7");
+    run();
+    expect(git(origin, "ls-tree", "--name-only", branchHead(), "changelog.d/")).toBe("changelog.d/12-crash.fixed.md");
+    expect(calls()).toContain("deletes no changelog.d/ fragments: the release consumed none");
   });
 
   it("reuses an identical result on a rerun without pushing over it, even after main moved", () => {
