@@ -520,9 +520,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * device credential holding `mobile.read` calls to store or remove its push address and which
  * write nothing but that address; and `push` on each `devices.list` device: whether an address
  * is registered, when the push provider last accepted an alert, and the class of its last error.
- * Every alert is the fixed `MobilePushPayloadSchema` template (`mobile-push.ts`). All behind the
- * incubating flag `mobile-companion`: with it off a daemon registers none of the methods, so a
- * 2.121 client sees nothing new, and a 2.121 desktop ignores `push`.
+ * Every alert is one of the two fixed `MobilePushPayloadSchema` templates (`mobile-push.ts`):
+ * `ATTENTION_WAITING` with a count of one or more, or the count-free `ATTENTION_FAILED`. All
+ * behind the incubating flag `mobile-companion`: with it off a daemon registers none of the
+ * methods, so a 2.121 client sees nothing new, and a 2.121 desktop ignores `push`.
  */
 export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 123 };
 

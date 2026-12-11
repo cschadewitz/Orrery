@@ -13,6 +13,7 @@ import {
   type MobilePushEnvironment,
   type MobilePushErrorClass,
   type MobilePushPayload,
+  type MobilePushTemplate,
 } from "@orrery/protocol";
 
 /** Where an alert goes: an enrollment's registered address, as `device-push.json` holds it. */
@@ -22,16 +23,17 @@ export interface PushAddress {
   topic: string;
 }
 
-/** The one alert template: how many things wait, and the random hint id of this alert. */
-export interface AttentionTemplate {
-  kind: "attention-waiting";
-  waiting: number;
-  hint: string;
-}
+/**
+ * What an alert says: `attention-waiting` with how many things wait (one or more), or
+ * `attention-failed` when the alert is only for a failed run and nothing waits on an answer.
+ * Both carry the random hint id of this alert and nothing else.
+ */
+export type AttentionTemplate = MobilePushTemplate;
 
 export interface PushSend {
   address: PushAddress;
   template: AttentionTemplate;
+  /** The waiting count for `attention-waiting`, 0 for `attention-failed`; must match the template. */
   badge: number;
   /** The same for every alert, so a later alert replaces an earlier one on the device. */
   collapseKey: string;
@@ -57,11 +59,13 @@ export interface PushProvider {
 
 /**
  * The payload an adapter puts on the wire for `request`: the fixed template, checked once more
- * against the strict schema here, so no adapter can send anything else.
+ * against the strict schema here, so no adapter can send anything else. A badge that does not
+ * match the template is refused.
  */
 export function renderPushPayload(request: Pick<PushSend, "template" | "badge">): MobilePushPayload {
-  const payload = mobilePushPayload(request.template.waiting, request.template.hint);
-  return MobilePushPayloadSchema.parse({ ...payload, aps: { ...payload.aps, badge: Math.max(0, request.badge) } });
+  const payload = MobilePushPayloadSchema.parse(mobilePushPayload(request.template));
+  if (payload.aps.badge !== request.badge) throw new Error("push badge does not match the alert template");
+  return payload;
 }
 
 /** The answer a provider should give for an HTTP status from its upstream. */
