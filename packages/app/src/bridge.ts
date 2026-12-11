@@ -176,6 +176,11 @@ export type ProtectedStorageStage = "before-send" | "after-send" | "unconfirmed"
  */
 type Params<T> = Partial<T>;
 
+/** A feedback-trigger act with the connection it was shown under (#1852): the `binding` its `triggers.list` read answered with. */
+export type TriggersBound<P> = P & { binding: string };
+/** `triggers.list` as the bridge answers it: with the binding the read was made under. */
+export type TriggersListBoundResult = import("@orrery/protocol").TriggersListResult & { binding: string };
+
 /**
  * What the main process knows about the daemon connection, as one object. The state
  * machine behind it is `src/main/connection-state.ts`; this is only its wire shape, and it
@@ -492,6 +497,52 @@ export interface OrreryBridge {
     declinePin: (
       params: import("@orrery/protocol").MemoryDeclinePinParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>;
+  };
+  /**
+   * The coordinator's threads on the focused daemon (#1883, incubating flag `coordinator`):
+   * present in an app that knows the methods, and offered only while `hello.methods` lists each.
+   * Agent text in a thread is data: the renderer draws it inert.
+   */
+  coordinator?: {
+    list: (
+      params?: Partial<import("@orrery/protocol").CoordinatorThreadsListParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorThreadsListResult>>;
+    /** One bounded page; `limit` defaults to the daemon's. Read on with `cursor: nextCursor`. */
+    get: (
+      params: Omit<import("@orrery/protocol").CoordinatorThreadsGetParams, "limit"> & { limit?: number },
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorThreadResult>>;
+    open: (
+      params?: import("@orrery/protocol").CoordinatorThreadsOpenParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorThreadResult>>;
+    close: (
+      params: import("@orrery/protocol").CoordinatorThreadsCloseParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorThreadResult>>;
+    send: (
+      params: import("@orrery/protocol").CoordinatorSendParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorSendResult>>;
+    cancelTurn: (
+      params: import("@orrery/protocol").CoordinatorCancelTurnParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>>;
+  };
+  /**
+   * Feedback triggers (#1852, incubating flag `feedback-triggers`): the reads and pause/resume,
+   * offered only while `hello.methods` lists each.
+   */
+  triggers?: {
+    /**
+     * One page of bindings; `params.cursor` is the page before's `nextCursor`. With `binding`: the
+     * opaque connection (target, grant and daemon identity) the page was read under. Keep it with
+     * what is shown; `setEnabled` sends it back, and the main process refuses the act
+     * (`CONNECTION_STALE`) unless it is still the current connection's.
+     */
+    list: (params?: import("@orrery/protocol").TriggersListParams) => Promise<BridgeResult<TriggersListBoundResult>>;
+    get: (
+      params: import("@orrery/protocol").TriggersGetParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").TriggersGetResult>>;
+    /** Pause, resume or pause-and-cancel, with the `binding` of the read the row came from. */
+    setEnabled: (
+      params: TriggersBound<import("@orrery/protocol").TriggersSetEnabledParams>,
+    ) => Promise<BridgeResult<import("@orrery/protocol").TriggersSetEnabledResult>>;
   };
   inputs: {
     revise?: (

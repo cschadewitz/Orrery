@@ -385,6 +385,12 @@ export interface AgentSession {
   onReport?(listener: (report: AgentReportInput) => void): () => void;
   /** Claude Code's file checkpoints (#1139), on a Claude Agent SDK session that keeps them. */
   readonly fileCheckpoints?: FileCheckpoints;
+  /**
+   * `none`: the route took every tool of the agent's own away at the agent itself, so the only
+   * tools its model has are the ones Orrery serves it (#1881, `OpenSessionOptions.ownTools`).
+   * Absent: the agent has its own tools, whatever policy decides their calls.
+   */
+  readonly ownTools?: "none";
   prompt(input: string | acp.ContentBlock[], options?: PromptOptions): Promise<TurnResult>;
   /**
    * Runs `command` (an argv vector) in the agent's own sandbox, without a model turn (#1180),

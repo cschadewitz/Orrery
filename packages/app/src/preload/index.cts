@@ -471,6 +471,19 @@ const bridge: OrreryBridge = {
     pin: (params) => call("orrery:memory.pin", params),
     declinePin: (params) => call("orrery:memory.declinePin", params),
   },
+  coordinator: {
+    list: (params = {}) => call("orrery:coordinator.threads.list", params),
+    get: (params) => call("orrery:coordinator.threads.get", params),
+    open: (params = {}) => call("orrery:coordinator.threads.open", params),
+    close: (params) => call("orrery:coordinator.threads.close", params),
+    send: (params) => call("orrery:coordinator.send", params),
+    cancelTurn: (params) => call("orrery:coordinator.cancelTurn", params),
+  },
+  triggers: {
+    list: (params = {}) => call("orrery:triggers.list", params),
+    get: (params) => call("orrery:triggers.get", params),
+    setEnabled: (params) => call("orrery:triggers.setEnabled", params),
+  },
   claims: {
     list: (params = {}) => call("orrery:claims.list", params),
     release: (params) => call("orrery:claims.release", params),
