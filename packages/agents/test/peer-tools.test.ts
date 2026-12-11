@@ -41,6 +41,13 @@ describe("peer tool refusals", () => {
     }
     expect(peerRefusal("PEER_NO_TURN").text).toBe(PEER_TOOL_REFUSALS.noTurn);
     expect(peerRefusal("PEER_BAD_INPUT").text).toBe(PEER_TOOL_REFUSALS.badInput);
+    expect(peerRefusal("PEER_NOT_PARTICIPANT").text).toBe(PEER_TOOL_REFUSALS.notParticipant);
+  });
+
+  it("reaches every fixed text from some code, so no route has to pair a text with a code itself", () => {
+    const codes = [...PEER_ERROR_CODES, "PEER_NO_TURN", "PEER_BAD_INPUT", "PEER_NOT_PARTICIPANT"] as const;
+    const reached = new Set<string>(codes.map((code) => peerRefusal(code).text));
+    for (const [name, text] of Object.entries(PEER_TOOL_REFUSALS)) expect(reached.has(text), name).toBe(true);
   });
 
   it("names a limit only by Orrery's own name for it", () => {

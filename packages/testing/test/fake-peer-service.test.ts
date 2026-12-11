@@ -227,6 +227,57 @@ describe("FakePeerService", () => {
     expect(await code(service.discover(a))).toBe("PEER_STALE");
   });
 
+  it("refuses a scope id its root run does not derive, and a re-registration that names other attributes", async () => {
+    const { service, join } = setup();
+    const forged: PeerScope = { kind: "run", scopeId: peerRunScopeId("run_OTHER"), rootRunId };
+    expect(await code(join("api", { scope: forged }))).toBe("PEER_INVALID");
+    const a = await join("api");
+    expect(await code(join("api", { ownerPrincipalId: "someone-else" }))).toBe("PEER_INVALID");
+    expect(await code(join("api", { groups: ["ops-team"] }))).toBe("PEER_INVALID");
+    expect(await code(join("api", { can: ["receive"] }))).toBe("PEER_INVALID");
+    // The same registration again, or with a new attempt, is the same participant.
+    expect((await join("api", { attempt: { stepRunId: "step_api_retry" } })).participantId).toBe(a.participantId);
+    expect(await service.participants(scope.scopeId)).toHaveLength(1);
+  });
+
+  it("ends a wait of a superseded generation with PEER_STALE and of a closed participant with PEER_CLOSED", async () => {
+    const { service, join, send } = setup();
+    const a = await join("api");
+    const b = await join("web");
+    const stale = service.wait(b, { timeoutMs: 60_000 });
+    await service.advanceGeneration({
+      scopeId: scope.scopeId,
+      participantId: b.participantId,
+      attempt: { stepRunId: "step_web_2" },
+      deliveryMode: "tools",
+    });
+    await send(a, [{ ...b, generation: 2 }], "for the new session");
+    expect(await code(stale)).toBe("PEER_STALE");
+
+    const current = { ...b, generation: 2 };
+    await service.confirm(current, (await service.claim(current, { via: "tools" })).claimId!);
+    const closing = service.wait(current, { timeoutMs: 60_000 });
+    await service.close({ scopeId: scope.scopeId, participantId: b.participantId, reason: "step-completed" });
+    expect(await code(closing)).toBe("PEER_CLOSED");
+  });
+
+  it("reports a participant's last receipt, not a later acknowledgment, and refuses a cursor it never gave", async () => {
+    const { service, join, send, advance } = setup();
+    const a = await join("api");
+    const b = await join("web");
+    const { messageId } = await send(a, [b], "hello");
+    await service.confirm(b, (await service.claim(b, { via: "tools" })).claimId!);
+    const receivedAt = new Date(Date.parse("2026-12-10T00:00:00.000Z")).toISOString();
+    advance(5_000);
+    await service.acknowledge(b, [messageId]);
+    const snapshot = (await service.participants(scope.scopeId)).find(
+      (entry) => entry.participant.participantId === b.participantId,
+    );
+    expect(snapshot?.lastReceivedAt).toBe(receivedAt);
+    expect(await code(service.messages(scope.scopeId, { cursor: "5abc" }))).toBe("PEER_INVALID");
+    expect(await code(service.discover(a, { cursor: "-1" }))).toBe("PEER_INVALID");
+  });
+
   it("tells subscribers a scope changed, naming nothing else", async () => {
     const { service, join } = setup();
     const changes: unknown[] = [];
