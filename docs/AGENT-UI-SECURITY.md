@@ -1,6 +1,6 @@
 # Agent-designed UI: what the security suite proves
 
-Agent-designed UI (incubating flag `agent-ui`, [ADR 0014](adr/0014-agent-designed-ui.md)) treats
+Agent-designed UI (incubating flag `agent-ui`, [ADR 0016](adr/0016-agent-designed-ui.md)) treats
 every view spec as untrusted input, whoever wrote it. The ADR's security model is a list of
 claims. This note says which test holds each claim, what each hostile fixture is evidence of,
 and what the suite does not cover. It is the result note of #1975.

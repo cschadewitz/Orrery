@@ -1,6 +1,6 @@
 /**
  * Agent-designed UI: view spec v1 and its validator (#1965, protocol 2.140; incubating flag
- * `agent-ui`, ADR 0014).
+ * `agent-ui`, ADR 0016).
  *
  * A view spec is one JSON object: `spec` (its version), `title`, an optional `summary`, `data`
  * (binding id to `{ source, params?, limit? }`) and `root`, a tree of nodes. A node is

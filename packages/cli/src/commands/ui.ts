@@ -1,6 +1,6 @@
 /**
  * `orrery ui ...` - exercise agent-designed views without an agent (#1973). Incubating: behind the
- * `agent-ui` flag (ADR 0014).
+ * `agent-ui` flag (ADR 0016).
  *
  *   ui catalog [--json]                       what a view may be made of on this daemon
  *   ui validate <file>                        check a spec file; exits 1 with the issue paths

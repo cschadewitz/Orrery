@@ -1,27 +1,39 @@
 /** MCP tool discovery and invocation, with current authority checked before arguments. */
 import { Server, type Tool, type CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { OrreryError } from "@orrery/core";
+import { featureEnabled, OrreryError } from "@orrery/core";
 import {
   ProtocolFault,
   discoveredOperations,
-  OPERATOR_TOOLS,
+  linkedDaemonsOf,
+  operatorToolsWith,
+  toolCollection,
+  toolCollections,
   OPERATOR_MAX_RESULT_BYTES,
   OPERATOR_ANSWER_CHARS,
   HOST_RESOURCE_LIMITS,
   operatorCommandBytes,
   type OperatorDiscovery,
   type OperatorToolDefinition,
+  type OperatorToolFlag,
   type UiViewViaParam,
 } from "@orrery/protocol";
 import { MCP_OPERATIONS, type AuthenticatedOperatorBackend, type McpOperation, type McpInput } from "./contracts.js";
 
-/** The tools this adapter publishes: the registry's, minus those reserved for other audiences. */
-const publishedTools = (registry: readonly OperatorToolDefinition[]): readonly OperatorToolDefinition[] =>
-  registry.filter((tool) => tool.audience === "all");
+/**
+ * A tool is offered only when the daemon advertises its method to this credential, and, for a
+ * page tool, lists every collection it reads.
+ */
 const allowed = (tool: OperatorToolDefinition, discovery: OperatorDiscovery) =>
   discoveredOperations(discovery).includes(tool.method) &&
-  (!tool.collection || discovery.collections.includes(tool.collection));
+  toolCollections(tool).every((collection) => discovery.collections.includes(collection));
+
+export interface OperatorServerOptions {
+  /** Whether an incubating flag is on; `featureEnabled` in this process by default. */
+  features?: (flag: OperatorToolFlag) => boolean;
+  /** The registry to publish from; `OPERATOR_TOOLS` by default. Tests pass their own. */
+  tools?: readonly OperatorToolDefinition[];
+}
 
 /**
  * How a proposal through this adapter says it arrived (#1973): recorded with the revision. `via`
@@ -38,14 +50,17 @@ const answerTooLong = (raw: unknown) => {
 };
 
 /**
- * Low-level SDK handlers deliberately authorize before validating tool arguments. `tools` is the
- * registry to publish from (tests pass their own); both list and call see only its `all` tools.
+ * Low-level SDK handlers deliberately authorize before validating tool arguments. Both list and
+ * call see only the `all` audience tools of the registry (`tools`, which tests may pass) as this
+ * process's incubating flags have them.
  */
 export function createOperatorServer(
   backend: AuthenticatedOperatorBackend,
-  options: { readonly tools?: readonly OperatorToolDefinition[] } = {},
+  options: OperatorServerOptions = {},
 ): Server {
-  const published = publishedTools(options.tools ?? OPERATOR_TOOLS);
+  const published = operatorToolsWith(options.features ?? featureEnabled, options.tools).filter(
+    (tool) => tool.audience === "all",
+  );
   const server = new Server(
     { name: "orrery-operator", version: "0.1.0" },
     {
@@ -113,9 +128,10 @@ export function createOperatorServer(
       if (!parsed.success)
         return errorResult("PROTOCOL_MESSAGE", "Invalid tool arguments; consult this tool's input schema");
       // What the registry fixes for the tool goes on last: no argument can set or override it.
+      const collection = toolCollection(tool, parsed.data);
       const input = {
         ...parsed.data,
-        ...(tool.collection ? { collection: tool.collection } : {}),
+        ...(collection ? { collection } : {}),
         ...(tool.fixed ?? {}),
         ...(tool.operation === "uiPropose" && readsVia(discovery) ? { via: MCP_ROUTE } : {}),
       } as McpInput<McpOperation>;
@@ -125,8 +141,13 @@ export function createOperatorServer(
           input.target.instanceId !== discovery.target.instanceId)
       )
         return errorResult("RUN_STATE", "Target changed; discover Orrery and reselect the intended target");
+      // Discovery and the linked daemons are answered from the discovery just made.
       const result =
-        tool.operation === "discover" ? discovery : await backend.call<McpOperation>(tool.operation, input);
+        tool.operation === "discover"
+          ? discovery
+          : tool.operation === "daemons"
+            ? linkedDaemonsOf(discovery)
+            : await backend.call<McpOperation>(tool.operation, input);
       // No cached target authority. Check boot/workspace/revocation again before publishing a late response.
       const latest = await discover();
       if (epoch !== callEpoch)

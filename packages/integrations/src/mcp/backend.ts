@@ -3,6 +3,8 @@ import { OrreryError } from "@orrery/core";
 import {
   ProtocolFault,
   PROTOCOL_VERSION,
+  linkedDaemonsOf,
+  untargetedOperation,
   OPERATOR_MAX_RESULT_BYTES,
   HOST_RESOURCE_LIMITS,
   ResponseMessageSchema,
@@ -52,6 +54,8 @@ export class DaemonOperatorBackend implements AuthenticatedOperatorBackend {
   async call<K extends McpOperation>(operation: K, input: McpInput<K>): Promise<McpOutput<K>> {
     const spec = MCP_OPERATIONS[operation];
     if (!spec) throw new OrreryError("NOT_SUPPORTED", "Unknown operator operation");
+    // The linked daemons are a projection of discovery (`list_daemons`), not a daemon method.
+    if (operation === "daemons") return linkedDaemonsOf(await this.call("discover", {})) as McpOutput<K>;
     let credential: string;
     try {
       credential = await this.options.credential();
@@ -61,7 +65,9 @@ export class DaemonOperatorBackend implements AuthenticatedOperatorBackend {
     if (!credential || /\s/.test(credential))
       throw new ProtocolFault("AUTH_REQUIRED", "A daemon credential is required");
     const id = crypto.randomUUID();
-    const body = JSON.stringify({ kind: "request", id, method: spec.method, params: input });
+    // A method that takes no target is sent without the one the caller checked (`untargeted`).
+    const params = untargetedOperation(operation) && "target" in input ? withoutTarget(input) : input;
+    const body = JSON.stringify({ kind: "request", id, method: spec.method, params });
     // The whole body, envelope included: 64 KiB, with room beside the spec for a command that carries one.
     const ceiling = operatorCommandBytes(operation);
     if (Buffer.byteLength(body) > ceiling)
@@ -121,6 +127,9 @@ export class DaemonOperatorBackend implements AuthenticatedOperatorBackend {
       throw new ProtocolFault("PROTOCOL_VERSION", "Unsupported daemon protocol major version");
     return result.data as McpOutput<K>;
   }
+}
+function withoutTarget(input: object): object {
+  return Object.fromEntries(Object.entries(input).filter(([key]) => key !== "target"));
 }
 async function readJson(response: Response): Promise<unknown> {
   if (!response.body) throw new ProtocolFault("PROTOCOL_MESSAGE", "Empty daemon response");

@@ -33,6 +33,8 @@ import {
   WORKFLOWS_CHANGED,
   PLAN_CHANGED,
   MEMORY_CHANGED,
+  COORDINATOR_CHANGED,
+  COORDINATOR_UPDATE,
   UI_CHANGED,
   type AgentView,
   type ConfigDocument,
@@ -40,6 +42,7 @@ import {
   type NotificationMessage,
   type SubscribeParams,
 } from "@orrery/protocol";
+import type { CoordinatorChangeSource } from "./coordinator-model.js";
 import { notificationsFor, planChangeKindsFor, wants } from "./notifications.js";
 import { liveInputInvalidated, type LiveInputChangeSource } from "./live-input-notifications.js";
 
@@ -158,6 +161,12 @@ export interface SubscriptionOptions {
    */
   memory?: MemoryChangeSource | undefined;
   /**
+   * The coordinator's thread changes and turn output (#1880), when this daemon runs the
+   * coordinator (flag on). Store-wide subscriptions only; the socket hands in a source already
+   * narrowed to the subscriber's own threads (`CoordinatorModel.changesFor`).
+   */
+  coordinator?: CoordinatorChangeSource | undefined;
+  /**
    * Agent-designed view changes (#1967), when this daemon keeps views (flag on). Store-wide
    * subscriptions only; the frame names the view and its journal's last sequence number and
    * carries no content. The socket hands in a source already narrowed to the subscriber's own
@@ -196,6 +205,7 @@ export class Subscription {
   private detachConfig: (() => void) | undefined;
   private detachPlans: (() => void) | undefined;
   private detachMemory: (() => void) | undefined;
+  private detachCoordinator: (() => void) | undefined;
   private detachUi: (() => void) | undefined;
   private detachLiveInputs: (() => void) | undefined;
   /** Events that arrived while the replay was still reading the log. */
@@ -291,6 +301,34 @@ export class Subscription {
         this.emit({ method: MEMORY_CHANGED, params: { subscriptionId: this.id, at: change.at } });
       });
 
+    // Nor is a coordinator thread (#1880). Nothing to replay; `coordinator.threads.get` is the answer.
+    if (runId === undefined && this.opts.coordinator)
+      this.detachCoordinator = this.opts.coordinator.onChange((change) => {
+        if (this.stopped) return;
+        if (change.kind === "changed")
+          this.emit({
+            method: COORDINATOR_CHANGED,
+            params: {
+              subscriptionId: this.id,
+              threadId: change.threadId,
+              seq: change.seq,
+              status: change.status,
+              at: change.at,
+            },
+          });
+        else
+          this.emit({
+            method: COORDINATOR_UPDATE,
+            params: {
+              subscriptionId: this.id,
+              threadId: change.threadId,
+              turnId: change.turnId,
+              updates: change.updates,
+              at: change.at,
+            },
+          });
+      });
+
     // Nor is a view (#1967). Nothing to replay; `ui.views.list` is the answer.
     if (runId === undefined && this.opts.ui)
       this.detachUi = this.opts.ui.onChange((change) => {
@@ -335,6 +373,8 @@ export class Subscription {
     this.detachPlans = undefined;
     this.detachMemory?.();
     this.detachMemory = undefined;
+    this.detachCoordinator?.();
+    this.detachCoordinator = undefined;
     this.detachUi?.();
     this.detachUi = undefined;
     this.detachLiveInputs?.();

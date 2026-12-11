@@ -1,6 +1,6 @@
 /**
  * Agent-designed UI over the daemon (protocol 2.140 to 2.144, #1965, #1967, #1968, #1972 and
- * #1973; incubating flag `agent-ui`, ADR 0014).
+ * #1973; incubating flag `agent-ui`, ADR 0016).
  *
  * What a view may be made of (2.140, `ui.read`):
  * - `ui.catalog`: both catalogs as JSON Schema (the component kinds with their props, the data

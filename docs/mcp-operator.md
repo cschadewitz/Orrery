@@ -142,6 +142,12 @@ There are no generic RPC, config-edit, shell, file-read, credential, grant or le
 | `list_workflows`, `get_workflow_graph` | `operator.page`, workflows/graph | workflowId/version, or runId for the pinned graph |
 | `list_requests`, `list_work_items` | `operator.page`, requests/items | optional runId/requestId, cursor, limit |
 | `get_run_provenance`, `list_launch_choices` | `operator.page`, provenance/choices | runId for provenance; cursor, limit |
+| `list_daemons` ¹ | `operator.discover`, projected by the adapter (`linkedDaemonsOf`) | none (also no target) |
+| `list_agents` ¹ | `operator.page`, agents | cursor, limit |
+| `get_plan` ¹ | `operator.page`, plans, or planItems with planId | optional planId (id or key), cursor, limit |
+| `get_schedule` ¹ | `operator.page`, schedule | planId, optional itemId (id or slug), cursor, limit |
+| `get_workflow_draft` ¹ | `workflowDrafts.get` (target checked, then left out) | workflowId |
+| `get_dry_run_report` ¹ | `runs.dryRunReport` (target checked, then left out) | runId |
 | `get_configuration_status` | `operator.config` | none |
 | `preflight_launch` | `operator.preflight`, #330 validator + #332 capture | purpose (`request`/`workflow`), optional workflowId/version, vars |
 | `get_artifact` | `operator.artifact`, existing protected artifact read | exact runId + artifactId, maxBytes |
@@ -160,7 +166,7 @@ There are no generic RPC, config-edit, shell, file-read, credential, grant or le
 ### Agent-designed UI tools (#1973)
 
 The last five rows exist only on a daemon with the incubating `agent-ui` flag on (protocol
-2.144, [ADR 0014](adr/0014-agent-designed-ui.md)); with the flag off discovery lists none of
+2.144, [ADR 0016](adr/0016-agent-designed-ui.md)); with the flag off discovery lists none of
 their methods and `tools/list` is what it was. They call the `ui.*` methods themselves, as the
 caller: a view belongs to the principal whose credential saved it, so the tools take no
 `target` and reach only the caller's own views. The reads need `ui.read` and the proposal
@@ -191,6 +197,20 @@ caller: a view belongs to the principal whose credential saved it, so the tools 
   Every other tool keeps the 64 KiB ceiling below. The Streamable HTTP entry point still holds
   a whole request body to 64 KiB and answers 413 past it, so over HTTP a spec and its envelope
   must fit in that; the room beside the spec is for stdio and in-process callers.
+
+¹ Protocol 2.84 (#1882), behind the incubating `coordinator` flag. The adapter publishes these
+tools, and `list_runs`'s optional `status` filter (display statuses), only while the flag is on
+in its own process (`operatorToolsWith`); with it off, `tools/list` takes the same arguments as
+before. The daemon pages the `agents`, `plans`, `planItems` and `schedule` collections, takes the
+`status`, `planId` and `itemId` filters, and reads `list_approvals` without a `runId` (across every
+run the caller can see: a client credential, its own runs) only while the flag is on in the
+daemon; otherwise it refuses them as a 2.83 daemon does and discovery lists none of the
+collections. A tool still appears only when discovery advertises its method and every collection
+it reads to the credential: the agents collection needs `agents.read`, the plan collections
+`plan.read`, `get_workflow_draft` `config.read`. A credential whose scope names its plans (#366)
+reads the plan collections for those plans only, as the plan methods do: `plans` lists only
+them, and any other plan, by id or key, is the not-found a missing plan gets. `list_daemons`
+reports this daemon alone, id `here`, for now; linked daemons join it with #1898.
 
 Current `orrery serve` registers the five read/preflight operations when their sources are
 available and conditionally registers all ten mutation/receipt aliases when their production
