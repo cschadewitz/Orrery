@@ -65,6 +65,11 @@ export const PERMISSIONS = [
   "memory.read",
   /** Project memory writes (#1395): add, supersede, pin, unpin, forget; never in the bounded client preset. */
   "memory.write",
+  /**
+   * The coordinator (#1880, incubating flag `coordinator`): open, read, talk in and close one's own
+   * threads, cancel a turn, stop the coordinator; never in the bounded client preset.
+   */
+  "coordinator.use",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 export const PermissionSchema = z.enum(PERMISSIONS);
@@ -77,9 +82,26 @@ export const PermissionSchema = z.enum(PERMISSIONS);
  */
 export const MEMORY_PERMISSIONS: readonly Permission[] = ["memory.read", "memory.write"];
 
-/** The owner preset's permissions as issued now: the memory grants only with `project-memory` on. */
+/**
+ * The coordinator's grant (#1880), held back from the owner preset like the memory grants: only
+ * while the `coordinator` flag is on, because a release from before it refuses a credentials file
+ * naming it. Promoting the flag needs that downgrade answered first.
+ */
+export const COORDINATOR_PERMISSIONS: readonly Permission[] = ["coordinator.use"];
+
+/** Grants the owner preset holds only while their flag is on. */
+const FLAGGED_PERMISSIONS: readonly Permission[] = [...MEMORY_PERMISSIONS, ...COORDINATOR_PERMISSIONS];
+
+/**
+ * The owner preset's permissions as issued now: the memory grants only with `project-memory` on,
+ * the coordinator's only with `coordinator` on.
+ */
 export function ownerPresetPermissions(): Permission[] {
-  return [...PRESETS.owner.permissions, ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : [])];
+  return [
+    ...PRESETS.owner.permissions,
+    ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : []),
+    ...(featureEnabled("coordinator") ? COORDINATOR_PERMISSIONS : []),
+  ];
 }
 
 /**
@@ -102,6 +124,7 @@ export const WORKSPACE_PERMISSIONS: readonly Permission[] = [
   "secrets.read",
   "memory.read",
   "memory.write",
+  "coordinator.use",
 ];
 
 /**
@@ -431,7 +454,7 @@ export const PRESETS = {
    * daemon machine's load is what it needs before launching more. Local bootstrap credential.
    */
   owner: {
-    permissions: PERMISSIONS.filter((p) => !MEMORY_PERMISSIONS.includes(p)),
+    permissions: PERMISSIONS.filter((p) => !FLAGGED_PERMISSIONS.includes(p)),
     scope: UNRESTRICTED,
     secrets: "*",
     capabilities: EVERY_CAPABILITY,
