@@ -1381,11 +1381,12 @@ describe("fleet invalidations, by what each watcher sees of a member", () => {
     return { state, watches, watcher, changed, listeners };
   }
 
-  it("tells each watcher only when what it sees of the member moved, and never a restricted or browser one", async () => {
+  it("tells each watcher only when what it sees of the member moved, and never a restricted one or one that cannot reread the fleet", async () => {
     const f = synthetic();
     const full = f.watcher(who("full", PRESETS.owner.permissions));
     const runsOnly = f.watcher(who("runs-only", ["runs.read"]));
     const restricted = f.watcher(who("scoped", ["runs.read", "agents.read"], { workflows: ["gated"], runs: "owned" }));
+    // A watcher whose transport cannot reread `fleet` (the browser stream before #2013).
     const browser = f.watcher(who("page", PRESETS.owner.permissions), [
       "session",
       "overview",
