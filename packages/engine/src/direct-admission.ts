@@ -8,6 +8,7 @@ import type {
   DirectAdmissionAuthority,
   DirectAdmissionCommand,
   DirectAdmissionResult,
+  GitRefAllowance,
   JsonValue,
   RetryContext,
   RetryOperation,
@@ -15,7 +16,7 @@ import type {
   RetryResult,
 } from "../../core/src/model/admission-retry.js";
 import type { Orchestrator } from "./orchestrator.js";
-import { GIT_REF, gitRefMoved, isGitRefMoved } from "./workspace/provider.js";
+import { GIT_OBJECT, GIT_REF, gitRefMoved, isGitRefMoved } from "./workspace/provider.js";
 import type { BoundLaunchOptions, CapturedLaunch, LaunchSelection } from "./configuration-generation.js";
 import { canonicalJson, type RegisteredRetryClaims } from "./admission-retry.js";
 import {
@@ -24,7 +25,6 @@ import {
   type AdmissionExecutionBinding,
 } from "./admission-execution.js";
 
-const GIT_OBJECT = /^[a-f0-9]{40,64}$/;
 export const DirectAdmissionCommandSchema = z
   .strictObject({
     workflowId: z.string().min(1),
@@ -60,6 +60,8 @@ export interface RecordedDirectLaunch {
   generationId: string;
   workflow: { id: string; version: string; revision: string };
 }
+/** A per-admission ref allowance (#1852): one exact full ref and the full object id it must name. */
+const GitRefAllowanceSchema = z.strictObject({ ref: z.string().regex(GIT_REF), object: z.string().regex(GIT_OBJECT) });
 const BindingSchema = z.strictObject({ admissionId: z.string(), runId: z.string(), materialId: z.string() });
 const MaterialSchema = z.object({
   command: DirectAdmissionCommandSchema,
@@ -74,11 +76,12 @@ const MaterialSchema = z.object({
   gitRefObject: z.string().regex(GIT_OBJECT).optional(),
   /**
    * The authority's `gitRefAllowance` (#1852) when this admission was prepared: trusted
-   * composition allowed `command.gitRef` for this admission alone. Creation uses it; recovery
-   * creates the run from it only under an authority that carries the same allowance. An older worker ignores
-   * the field and provisions without it, so the allowlist refuses the ref: it fails closed.
+   * composition allowed `command.gitRef` naming exactly `command.expectedGitRefObject` for this
+   * admission alone. Both halves are recorded; creation, replay and recovery need an authority
+   * carrying the same pair. An older worker ignores the field and provisions without it, so the
+   * allowlist refuses the ref: it fails closed.
    */
-  gitRefAllowance: z.string().regex(GIT_REF).optional(),
+  gitRefAllowance: GitRefAllowanceSchema.optional(),
 });
 type Material = z.infer<typeof MaterialSchema>;
 /**
@@ -100,6 +103,9 @@ const REFUSED_WORKFLOW = "orca:refused-admission"; // rename-keep: recorded in s
 const refusalId = (binding: { materialId: string }) => `${binding.materialId}-refused`;
 const RefusalSchema = z.strictObject({ code: z.literal("GIT_REF_MOVED"), message: z.string().min(1) });
 const unavailable = () => new OrreryError("RUN_STATE", "Direct admission is unavailable");
+/** Whether two per-admission ref allowances (#1852) are the same grant: both absent, or the same ref and object. */
+const sameAllowance = (a: GitRefAllowance | undefined, b: GitRefAllowance | undefined) =>
+  a === undefined || b === undefined ? a === b : a.ref === b.ref && a.object === b.object;
 /** A fence's receipt, bound like any admission: stable for its operation, so a replay answers the same. */
 async function fenced(context: RetryContext): Promise<DirectAdmissionResult> {
   const admissionId = `fence_${context.operationId}`;
@@ -212,6 +218,7 @@ export class DirectAdmissionService {
   }
   private async prepare(command: DirectAdmissionCommand, context: RetryContext): Promise<DirectAdmissionResult> {
     const { launch, gitRefObject } = await this.validateLaunch(command);
+    const allowance = this.allowance(command);
     const binding = {
       admissionId: `direct_${randomUUID()}`,
       runId: `run_${randomUUID()}`,
@@ -228,28 +235,35 @@ export class DirectAdmissionService {
       generationId: launch.generationId,
       workflow: launch.workflow,
       ...(gitRefObject !== undefined ? { gitRefObject } : {}),
-      ...(authority.gitRefAllowance !== undefined ? { gitRefAllowance: authority.gitRefAllowance } : {}),
+      ...(allowance !== undefined ? { gitRefAllowance: allowance } : {}),
     };
     await this.options.orchestrator.stores.execution.putGeneration(binding.materialId, material);
     return this.admit(command, context, binding, launch, material);
   }
   /**
-   * The authority's per-admission ref allowance (#1852), only for the command's own named ref.
-   * Anything else is refused before any launch is checked: an allowance is never a pattern and
-   * never widens what another admission may name.
+   * The authority's per-admission ref allowance (#1852), copied, only for the command's own
+   * named ref and its own expected object: a ref-only allowance, one for another ref or object,
+   * or a command without `expectedGitRefObject` is refused before any launch is checked. An
+   * allowance is never a pattern and never widens what another admission may name.
    */
-  private allowance(command: DirectAdmissionCommand): string | undefined {
-    const allowance = this.authority().gitRefAllowance;
+  private allowance(command: DirectAdmissionCommand): GitRefAllowance | undefined {
+    const allowance: unknown = this.authority().gitRefAllowance;
     if (allowance === undefined) return undefined;
-    if (command.fence || command.gitRef === undefined || allowance !== command.gitRef || !GIT_REF.test(allowance))
+    const parsed = GitRefAllowanceSchema.safeParse(allowance);
+    if (
+      command.fence ||
+      !parsed.success ||
+      command.gitRef !== parsed.data.ref ||
+      command.expectedGitRefObject !== parsed.data.object
+    )
       throw unavailable();
-    return allowance;
+    return { ref: parsed.data.ref, object: parsed.data.object };
   }
   private launchOptions(
     command: DirectAdmissionCommand,
     actor: MutationActor,
     gitRefObject?: string,
-    allowedGitRef?: string,
+    allowedGitRef?: GitRefAllowance,
   ): BoundLaunchOptions {
     return {
       actor,
@@ -276,8 +290,6 @@ export class DirectAdmissionService {
       // Do not repeat that uncertain side effect; preserve the reserved identity for inspection.
       if (await this.options.orchestrator.stores.execution.getInputs(binding.runId))
         return { state: "recoverable-failure", admissionId: binding.admissionId, runId: binding.runId, failure };
-      // Creating the run from a recorded allowance needs an authority that carries the same one.
-      if (material.gitRefAllowance !== this.authority().gitRefAllowance) throw unavailable();
       const launch = await this.options.restoreLaunch(material);
       if (
         !launch.admissionRunIds ||
@@ -332,6 +344,8 @@ export class DirectAdmissionService {
   ): Promise<DirectAdmissionResult> {
     try {
       await context.reauthorize();
+      // Bound again after reauthorization: the recorded allowance is still this authority's (#1852).
+      if (!this.allowanceBound(reserved, command)) throw unavailable();
       // The ref must name the object the caller expected (#1852). Checked against the pin this
       // admission persisted, so the refusal is final for the key even if the ref moves back.
       if (
@@ -432,10 +446,23 @@ export class DirectAdmissionService {
       material.actor.principalId !== this.authority().actor.principalId ||
       material.workspaceId !== this.authority().workspaceId ||
       canonicalJson(material.command) !== canonicalJson(command) ||
-      (command.gitRef !== undefined) !== (material.gitRefObject !== undefined)
+      (command.gitRef !== undefined) !== (material.gitRefObject !== undefined) ||
+      !this.allowanceBound(material, command)
     )
       throw unavailable();
     return material;
+  }
+  /**
+   * Whether the material's recorded ref allowance (#1852) is exactly the current authority's,
+   * both absent or the same ref and object, and is for the command's own ref and expected object.
+   * Creation, replay and recovery all go through it.
+   */
+  private allowanceBound(material: Material, command: DirectAdmissionCommand): boolean {
+    const recorded = material.gitRefAllowance;
+    return (
+      sameAllowance(recorded, this.authority().gitRefAllowance) &&
+      (recorded === undefined || (recorded.ref === command.gitRef && recorded.object === command.expectedGitRefObject))
+    );
   }
   private policyBinding(binding: z.infer<typeof BindingSchema>, material: Material): AdmissionExecutionBinding {
     return {
