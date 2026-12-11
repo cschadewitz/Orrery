@@ -34,9 +34,13 @@
 #            release-image.sh check (and so Release (publish final)) requires.
 #   accept   for a final draft: dispatches Release (accept image), release-accept-image.yml
 #            (#1869), which must accept the recorded image before Release (publish final) does.
-#   tag      the immutable VERSION tag on the recorded index, once the release is published:
-#            an rc's in the run that recorded it, a final's when Release (publish final)
-#            dispatches this after publishing. An existing tag is never moved to other bytes.
+#   tag      the VERSION tag on the recorded index, once the release is published: an rc's in
+#            the run that recorded it, a final's when Release (publish final) dispatches this
+#            after publishing. This workflow never moves an existing tag to other bytes: it
+#            checks, PUTs and reads back (registry.mjs), and its runs for one version are
+#            serialized. That is not a registry-side lock: GHCR does not stop another writer
+#            with write access to the package from moving a tag, so the recorded index digest,
+#            which signatures and attestations name, is what to pin and verify.
 #
 # The image is optional on a release while it incubates: a release has the complete, recorded
 # image or none, and Release (publish final) refuses a record it cannot prove. Floating tags are
@@ -486,7 +490,7 @@ jobs:
           [ -n "$index" ] || { echo "::error::v$VERSION records no image"; exit 1; }
           echo "index=$index" >> "$GITHUB_OUTPUT"
 
-      - name: The immutable ${{ inputs.version }} tag
+      - name: The ${{ inputs.version }} tag (never moved by this workflow)
         env:
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ github.token }}
