@@ -627,16 +627,20 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
   });
 
   /**
-   * Wait until no run this daemon attached is still executing: attachment happens after the
-   * admission answers (on a later tick), so wait for a quiet spell too. A run that is never
-   * attached, or whose process died, stays as it is, for the recovery sweep to find.
+   * Wait until this daemon has nothing in flight: no admission still attaching a run's execution
+   * (it does so on a later tick, under the runtime's `dispatch` activity) and no run executing.
+   * A run that is never attached, or whose process died, stays as it is, for the recovery sweep
+   * to find.
    */
+  const busy = () =>
+    executions.size > 0 ||
+    runtime.activity.snapshot().active.some((reason) => reason === "dispatch" || reason === "execution");
   const settleRuns = async () => {
     const deadline = Date.now() + 60_000;
     let quiet = 0;
-    while (Date.now() < deadline && quiet < 10) {
+    while (Date.now() < deadline && quiet < 3) {
       await new Promise((r) => setTimeout(r, 20));
-      if (executions.size === 0) quiet++;
+      if (!busy()) quiet++;
       else {
         quiet = 0;
         await Promise.allSettled([...executions]);
