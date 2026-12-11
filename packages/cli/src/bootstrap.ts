@@ -122,6 +122,7 @@ import {
   PausingHumanInput,
   PlanService,
   type MemoryService,
+  type PeerRuntime,
   ProgramService,
   type HumanInputPort,
   type OrreryPlugin,
@@ -135,7 +136,13 @@ import {
   type PluginRestorationIdentityVerifier,
 } from "@orrery/engine";
 import { KeplerTaskWorkspaceProvider } from "@orrery/integrations";
-import { delegatingSessionFactory, receiptMember, RemoteCapacity, validateRemotes } from "@orrery/daemon";
+import {
+  delegatingSessionFactory,
+  receiptMember,
+  RemoteCapacity,
+  validateRemotes,
+  type SessionTokenStore,
+} from "@orrery/daemon";
 import {
   adoptLegacyStoreDir,
   fileStores,
@@ -234,6 +241,10 @@ export interface OrreryApp {
   plan: PlanService;
   /** Project memory's one writer (#1395); set by `orrery serve`, and only with `project-memory` on. */
   memory?: MemoryService | undefined;
+  /** Peer collaboration's service, step seam and sweeper (#373); set by `orrery serve`, and only with `peer-collaboration` on. */
+  peers?: PeerRuntime | undefined;
+  /** Session capability tokens for the stdio shim (#1855); set by `orrery serve`. */
+  sessionTokens?: SessionTokenStore | undefined;
   workflows: WorkflowRegistry;
   templates: TemplateRegistry;
   agents: AgentRegistry;

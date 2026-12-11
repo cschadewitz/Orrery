@@ -10,6 +10,7 @@ import {
   PEER_LIMIT_CEILINGS,
   PEER_LIMIT_DEFAULTS,
   PEER_TERMINAL_DELIVERY_STATES,
+  PEER_TOKEN_TTL_MS,
   PEER_TOOL_NAMES,
   PeerEnvelopeSchema,
   PeerEventSchema,
@@ -111,6 +112,11 @@ describe("peer ids and addresses", () => {
     );
     expect(derivedPeerIdempotencyKey(alice, 1, "call-1")).toBe(derivedPeerIdempotencyKey(alice, 1, "call-1"));
     expect(derivedPeerIdempotencyKey(alice, 2, "call-1")).not.toBe(derivedPeerIdempotencyKey(alice, 1, "call-1"));
+    // The same per-connection call id in another turn is another key, not a replay.
+    expect(derivedPeerIdempotencyKey(alice, 1, "1", "turn-a")).not.toBe(
+      derivedPeerIdempotencyKey(alice, 1, "1", "turn-b"),
+    );
+    expect(derivedPeerIdempotencyKey(alice, 1, "1", "turn-a")).toBe(derivedPeerIdempotencyKey(alice, 1, "1", "turn-a"));
   });
 });
 
@@ -202,6 +208,24 @@ describe("journal events and reserved kinds", () => {
     expect(PeerEventSchema.safeParse({ seq: 3, at, type: "message.vanished" }).success).toBe(false);
   });
 
+  it("checks every journal time instead of trusting it", () => {
+    expect(PeerEventSchema.safeParse({ ...opened, at: "Dec 10 2026" }).success).toBe(false);
+    expect(PeerEventSchema.safeParse({ ...opened, at: "2026-12-10T00:00:00" }).success).toBe(false);
+    expect(
+      PeerEventSchema.safeParse({ ...registered, participant: participant({ registeredAt: "now" }) }).success,
+    ).toBe(false);
+    expect(PeerEnvelopeSchema.safeParse(envelope({ createdAt: "Dec 10 2026" })).success).toBe(false);
+  });
+
+  it("binds an operator's cancel to the operator, and a sender's to no principal", () => {
+    const messageId = newId("msg");
+    const cancel = { seq: 2, at, type: "message.cancelled", messageId } as const;
+    expect(PeerEventSchema.safeParse({ ...cancel, by: "operator", principalId: "ops" }).success).toBe(true);
+    expect(PeerEventSchema.safeParse({ ...cancel, by: "operator" }).success).toBe(false);
+    expect(PeerEventSchema.safeParse({ ...cancel, by: "sender" }).success).toBe(true);
+    expect(PeerEventSchema.safeParse({ ...cancel, by: "sender", principalId: "ops" }).success).toBe(false);
+  });
+
   it("accepts the implemented kinds", () => {
     expect(() => assertPeerEventSupported(opened)).not.toThrow();
     expect(() => assertPeerEventSupported(registered)).not.toThrow();
@@ -278,6 +302,36 @@ describe("the participant capability token", () => {
     expect(PeerTokenClaimsSchema.safeParse({ ...claims, scope: "runs.read" }).success).toBe(false);
     expect(PeerTokenClaimsSchema.safeParse({ ...claims, secretDigest: "plain-secret" }).success).toBe(false);
   });
+
+  it("refuses a record whose times are malformed, reversed or further apart than the token lifetime", () => {
+    const claims = {
+      tokenId: newId("ptk"),
+      scope: "peer-tools",
+      scopeId,
+      participantId: alice,
+      generation: 1,
+      stepRunId: "step_1",
+      issuedAt: "2026-12-10T00:00:00.000Z",
+      expiresAt: "2026-12-10T00:10:00.000Z",
+      secretDigest: "a".repeat(64),
+    };
+    const refused = (changes: Record<string, string>) => PeerTokenClaimsSchema.safeParse({ ...claims, ...changes });
+    // Exactly the lifetime is allowed; one millisecond more is not.
+    expect(PeerTokenClaimsSchema.safeParse(claims).success).toBe(true);
+    expect(refused({ expiresAt: "2026-12-10T00:10:00.001Z" }).success).toBe(false);
+    // Malformed: not ISO 8601, or no offset.
+    expect(refused({ issuedAt: "Dec 10 2026" }).success).toBe(false);
+    expect(refused({ expiresAt: "soon" }).success).toBe(false);
+    expect(refused({ issuedAt: "2026-12-10T00:00:00" }).success).toBe(false);
+    // Reversed, and zero length.
+    expect(refused({ issuedAt: "2026-12-10T00:10:00.000Z", expiresAt: "2026-12-10T00:00:00.000Z" }).success).toBe(
+      false,
+    );
+    expect(refused({ expiresAt: claims.issuedAt }).success).toBe(false);
+    // An offset is compared as the instant it names.
+    expect(refused({ issuedAt: "2026-12-10T01:00:00+01:00" }).success).toBe(true);
+    expect(PEER_TOKEN_TTL_MS).toBe(10 * 60_000);
+  });
 });
 
 describe("peer tool arguments", () => {
@@ -293,6 +347,11 @@ describe("peer tool arguments", () => {
     expect(PeerSendArgsSchema.safeParse({ to: [], body: "hi" }).success).toBe(false);
     expect(PeerSendArgsSchema.safeParse({ to: ["anyone"], body: "hi" }).success).toBe(false);
     expect(InboxWaitArgsSchema.safeParse({ timeout_ms: PEER_LIMIT_CEILINGS.inboxWaitMaxMs + 1 }).success).toBe(false);
+    const tooLong = "x".repeat(PEER_LIMIT_CEILINGS.maxBodyBytes + 1);
+    expect(PeerSendArgsSchema.safeParse({ to: [bob], body: tooLong }).success).toBe(false);
+    expect(peerToolInputSchema("peer_send")).toMatchObject({
+      properties: { body: { maxLength: PEER_LIMIT_CEILINGS.maxBodyBytes } },
+    });
   });
 });
 

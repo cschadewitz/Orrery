@@ -1,4 +1,10 @@
 /**
+ * Implemented generically by the daemon's session capability tokens
+ * (`packages/daemon/src/auth/session-tokens.ts`): a peer participant is one subject kind
+ * (`peer-participant`) of the `peers` toolset, served by `orrery mcp --toolset peers` over
+ * `/session-rpc`. The token's secret goes in `ORRERY_SESSION_TOKEN` (`SESSION_TOKEN_ENV` in
+ * `@orrery/protocol`); the shapes below describe the same rules.
+ *
  * The participant capability token (#1855, ADR 0013 "The stdio shim"): what lets `orrery peers-mcp`,
  * a stdio MCP server launched beside an ACP agent that cannot take Orrery's tools over ACP, make
  * that participant's five peer tool calls and nothing else.
@@ -19,11 +25,12 @@
  */
 import { z } from "zod";
 import { PeerParticipantIdSchema, PeerScopeIdSchema, PeerTokenIdSchema } from "./ids.js";
+import { PeerTimeSchema } from "./time.js";
 
 /** The environment variable that hands the shim its token's secret. */
-export const PEER_TOKEN_ENV = "ORRERY_PEER_TOKEN";
+export const PEER_TOKEN_ENV = "ORRERY_SESSION_TOKEN";
 /** Instead of `PEER_TOKEN_ENV`: the number of an inherited file descriptor to read the secret from, once. */
-export const PEER_TOKEN_FD_ENV = "ORRERY_PEER_TOKEN_FD";
+export const PEER_TOKEN_FD_ENV = "ORRERY_SESSION_TOKEN_FD";
 /** How long one token lives before it must be renewed. */
 export const PEER_TOKEN_TTL_MS = 10 * 60_000;
 /** What a token may do: the five peer tool calls, nothing else. */
@@ -39,22 +46,39 @@ export const PeerTokenRevocationSchema = z.enum([
 ]);
 export type PeerTokenRevocation = z.infer<typeof PeerTokenRevocationSchema>;
 
-/** What the daemon keeps about a token it issued. Never the secret. */
-export const PeerTokenClaimsSchema = z.object({
-  tokenId: PeerTokenIdSchema,
-  scope: z.literal(PEER_TOKEN_SCOPE),
-  scopeId: PeerScopeIdSchema,
-  participantId: PeerParticipantIdSchema,
-  generation: z.number().int().min(1),
-  /** The step run of the attempt it was issued for. */
-  stepRunId: z.string().min(1),
-  /** ISO 8601. */
-  issuedAt: z.string().min(1),
-  /** ISO 8601. At most `PEER_TOKEN_TTL_MS` after `issuedAt`. */
-  expiresAt: z.string().min(1),
-  /** sha256 hex of the secret. */
-  secretDigest: z.string().regex(/^[0-9a-f]{64}$/),
-});
+/**
+ * What the daemon keeps about a token it issued. Never the secret.
+ *
+ * Record validation only: a record whose times are malformed, reversed or further apart than
+ * `PEER_TOKEN_TTL_MS` is refused here. Whether a token is live (the current time, its generation,
+ * revocation and the owner's live grant) is still checked by the authority at every call.
+ */
+export const PeerTokenClaimsSchema = z
+  .object({
+    tokenId: PeerTokenIdSchema,
+    scope: z.literal(PEER_TOKEN_SCOPE),
+    scopeId: PeerScopeIdSchema,
+    participantId: PeerParticipantIdSchema,
+    generation: z.number().int().min(1),
+    /** The step run of the attempt it was issued for. */
+    stepRunId: z.string().min(1),
+    issuedAt: PeerTimeSchema,
+    /** After `issuedAt`, by at most `PEER_TOKEN_TTL_MS`. */
+    expiresAt: PeerTimeSchema,
+    /** sha256 hex of the secret. */
+    secretDigest: z.string().regex(/^[0-9a-f]{64}$/),
+  })
+  .superRefine((claims, ctx) => {
+    const lifetime = Date.parse(claims.expiresAt) - Date.parse(claims.issuedAt);
+    if (!(lifetime > 0))
+      ctx.addIssue({ code: "custom", path: ["expiresAt"], message: "expiresAt must be a time after issuedAt" });
+    else if (lifetime > PEER_TOKEN_TTL_MS)
+      ctx.addIssue({
+        code: "custom",
+        path: ["expiresAt"],
+        message: `a token lives at most ${PEER_TOKEN_TTL_MS} ms after issuedAt`,
+      });
+  });
 export type PeerTokenClaims = z.infer<typeof PeerTokenClaimsSchema>;
 
 /** A token as issued: the claims, and the secret that goes to the shim and nowhere else. */

@@ -2,11 +2,13 @@
 import { describe, expect, it } from "vitest";
 import { asVersionedDocumentStore, queryDocuments, InMemoryDocumentStore } from "@orrery/store";
 import { fileBackend, memoryBackend, sqliteBackend } from "./backend.js";
+import { runMailboxConformance } from "./mailbox-conformance.js";
 import { plainDocumentStore, runStoreConformance } from "./store-conformance.js";
 
 runStoreConformance(memoryBackend);
 runStoreConformance(fileBackend);
 runStoreConformance(sqliteBackend);
+for (const backend of [memoryBackend, fileBackend, sqliteBackend]) runMailboxConformance(backend);
 
 describe("compatibility adapters for existing DocumentStore consumers", () => {
   type D = { id: string; kind: string };
