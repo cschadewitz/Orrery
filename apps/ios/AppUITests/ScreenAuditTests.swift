@@ -79,10 +79,28 @@ final class ScreenAuditTests: XCTestCase {
     /// ios-app.yml counts these attachments as the evidence that each audit ran.
     private func audit(_ app: XCUIApplication, named name: String) throws {
         try XCTContext.runActivity(named: "Accessibility audit: \(name)") { _ in
-            try app.performAccessibilityAudit()
+            try app.performAccessibilityAudit { issue in
+                // Name every issue in the log before it fails the test, so one run shows all of
+                // a screen's findings rather than the first. Nothing is ignored: false keeps it.
+                XCTContext.runActivity(named: "Audit issue: \(Self.describe(issue))") { _ in }
+                return false
+            }
         }
         // No dots in the name: Xcode reads what follows one as a file extension.
         keepScreenshot(of: app, named: "audit-\(name)")
+    }
+
+    /// One line per issue: what failed and, when the audit can name it, the element's type,
+    /// identifier, label and frame.
+    private static func describe(_ issue: XCUIAccessibilityAuditIssue) -> String {
+        var line = issue.compactDescription
+        if let element = issue.element, element.exists {
+            line += " | type \(element.elementType.rawValue)"
+            line += " id '\(element.identifier)' label '\(element.label)' frame \(element.frame)"
+        } else {
+            line += " | element not resolvable"
+        }
+        return line
     }
 
     private func launch(screen: String, connection: String, size: TextSize) -> XCUIApplication {

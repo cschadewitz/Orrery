@@ -45,7 +45,7 @@ public struct ConnectionLabel: View {
     public var body: some View {
         HStack(spacing: OrrerySpacing.space1) {
             Text(orreryGlyph(state.glyph)).accessibilityHidden(true)
-            Text(state.word)
+            Text(state.word).wrapsFully()
         }
         .orreryText(.bodyStrong)
         .foregroundStyle(Color.orrery(state.foreground))
@@ -58,6 +58,7 @@ public struct ConnectionLabel: View {
 public struct ViewOnlyNotice: View {
     let synthetic: Bool
     @State private var expanded = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     public init(synthetic: Bool) {
         self.synthetic = synthetic
@@ -71,15 +72,23 @@ public struct ViewOnlyNotice: View {
                 Text(Words.viewOnly)
                     .orreryText(.labelStrong)
                     .foregroundStyle(Color.orrery(.inkPrimary))
+                    .wrapsFully()
                 if synthetic {
-                    Text(Words.syntheticPreview + ". Nothing here came from a daemon.")
+                    // At accessibility sizes the notice keeps to its essentials so the screen above
+                    // it keeps room; the full sentence is one tap away.
+                    Text(
+                        dynamicTypeSize.isAccessibilitySize && !expanded
+                            ? Words.syntheticPreview + "."
+                            : Words.syntheticPreview + ". Nothing here came from a daemon.")
                         .orreryText(.caption)
                         .foregroundStyle(Color.orrery(.inkSecondary))
+                        .wrapsFully()
                 }
                 if expanded {
                     Text(Words.viewOnlyDetail)
                         .orreryText(.caption)
                         .foregroundStyle(Color.orrery(.inkSecondary))
+                        .wrapsFully()
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -103,6 +112,7 @@ struct FreshnessNoticeView: View {
             Text(notice.text)
                 .orreryText(.label)
                 .foregroundStyle(Color.orrery(.inkPrimary))
+                .wrapsFully()
             if notice.offersRetry {
                 Button("Retry") { onRetry() }
                     .orreryText(.labelStrong)
@@ -126,7 +136,7 @@ struct BlockedStateView: View {
                     if let glyph = notice.stateView.glyph {
                         Text(orreryGlyph(glyph)).accessibilityHidden(true)
                     }
-                    Text(notice.title)
+                    Text(notice.title).wrapsFully()
                 }
                 .orreryText(.heading)
                 .foregroundStyle(Color.orrery(notice.stateView.foreground))
@@ -134,6 +144,7 @@ struct BlockedStateView: View {
                 Text(notice.detail)
                     .orreryText(.body)
                     .foregroundStyle(Color.orrery(.inkPrimary))
+                    .wrapsFully()
                 if notice.offersRetry {
                     Button("Retry") { onRetry() }
                         .tint(Color.orrery(.accent))
@@ -165,7 +176,7 @@ struct EmptyStateRow: View {
             if let glyph = kind.glyph {
                 Text(orreryGlyph(glyph)).accessibilityHidden(true)
             }
-            Text(text)
+            Text(text).wrapsFully()
         }
         .orreryText(.body)
         .foregroundStyle(Color.orrery(kind.foreground))
@@ -187,11 +198,13 @@ struct FactRowView: View {
             Text(fact.label)
                 .orreryText(.label)
                 .foregroundStyle(Color.orrery(.inkSecondary))
+                .wrapsFully()
             if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: OrrerySpacing.space2) }
             Text(verbatim: fact.value)
                 .orreryText(fact.machine ? .monoId : .body)
                 .foregroundStyle(Color.orrery(.inkPrimary))
                 .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
+                .wrapsFully()
         }
         .accessibilityElement(children: .combine)
     }
@@ -220,7 +233,34 @@ struct AdaptiveStatusRow<Leading: View>: View {
     }
 }
 
+/// A section's header or footer in the screen's own type and ink. The system's grey header text
+/// does not meet contrast on surface-base, so no section uses it.
+struct SectionCaption: View {
+    let text: String
+    var isHeader = false
+
+    init(_ text: String, isHeader: Bool = false) {
+        self.text = text
+        self.isHeader = isHeader
+    }
+
+    var body: some View {
+        Text(text)
+            .orreryText(isHeader ? .labelStrong : .caption)
+            .foregroundStyle(Color.orrery(.inkSecondary))
+            .textCase(nil)
+            .wrapsFully()
+            .accessibilityAddTraits(isHeader ? .isHeader : [])
+    }
+}
+
 extension View {
+    /// Text that wraps onto as many lines as it needs and is never cut or squeezed: the answer
+    /// at the largest Dynamic Type sizes.
+    func wrapsFully() -> some View {
+        lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+    }
+
     /// The ground every screen stands on.
     func orreryScreenBackground() -> some View {
         scrollContentBackground(.hidden)

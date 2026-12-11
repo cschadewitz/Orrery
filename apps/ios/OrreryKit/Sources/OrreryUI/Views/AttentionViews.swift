@@ -41,7 +41,7 @@ struct AttentionScreen: View {
                 }
             } footer: {
                 if let footer = AttentionModel.footer(snapshot) {
-                    Text(footer).orreryText(.caption)
+                    SectionCaption(footer)
                 }
             }
         }
@@ -58,21 +58,27 @@ struct AttentionRowView: View {
                 Text(row.subject)
                     .orreryText(.bodyStrong)
                     .foregroundStyle(Color.orrery(.inkPrimary))
+                    .wrapsFully()
             }
             Text(row.isGeneric ? row.kind : [row.kind, row.state].compactMap { $0 }.joined(separator: " · "))
                 .orreryText(row.isGeneric ? .monoId : .label)
                 .foregroundStyle(Color.orrery(.inkSecondary))
+                .wrapsFully()
             Text(row.opened)
                 .orreryText(.caption)
                 .foregroundStyle(Color.orrery(.inkSecondary))
+                .wrapsFully()
             if let missing = row.missingContext {
                 Text(missing)
                     .orreryText(.caption)
                     .foregroundStyle(Color.orrery(.inkSecondary))
+                    .wrapsFully()
             }
         }
         .padding(.vertical, OrrerySpacing.space1)
-        .accessibilityElement(children: .ignore)
+        // Combined, not ignored: the row keeps its text, so its type stays visible to Dynamic
+        // Type, and VoiceOver reads the one sentence the model wrote for it.
+        .accessibilityElement(children: .combine)
         .accessibilityLabel(row.accessibilityLabel)
     }
 }
@@ -105,13 +111,14 @@ struct ApprovalSummaryScreen: View {
                     Text(item.summary)
                         .orreryText(.bodyStrong)
                         .foregroundStyle(Color.orrery(.inkPrimary))
+                        .wrapsFully()
                     if let run = snapshot.run(item.runId) {
                         AdaptiveStatusRow(status: run.status) {
-                            Text(run.title).orreryText(.body)
+                            Text(run.title).orreryText(.body).wrapsFully()
                         }
                     }
                 }
-                Section("Where") {
+                Section {
                     FactRowView(fact: FactRow("Run", item.runId, machine: true))
                     if let step = item.stepRunId {
                         FactRowView(fact: FactRow("Step", step, machine: true))
@@ -119,8 +126,10 @@ struct ApprovalSummaryScreen: View {
                     if let request = item.requestId {
                         FactRowView(fact: FactRow("Input", request, machine: true))
                     }
+                } header: {
+                    SectionCaption("Where", isHeader: true)
                 }
-                Section("State") {
+                Section {
                     FactRowView(fact: FactRow("Kind", Words.source(item.source)))
                     FactRowView(fact: FactRow("Observed", Words.state(item.state)))
                     FactRowView(fact: FactRow("Opened", Timestamps.absolute(item.openedAt)))
@@ -128,19 +137,25 @@ struct ApprovalSummaryScreen: View {
                     Text(Words.lifetime(item.lifetime))
                         .orreryText(.label)
                         .foregroundStyle(Color.orrery(.inkSecondary))
+                        .wrapsFully()
+                } header: {
+                    SectionCaption("State", isHeader: true)
                 }
-                Section("Evidence") {
+                Section {
                     if let missing = Words.evidence(item.evidence.completeness) {
-                        Text(missing).orreryText(.body)
+                        Text(missing).orreryText(.body).wrapsFully()
                     }
                     ForEach(item.evidence.artifactIds, id: \.self) { id in
                         Text(verbatim: id).orreryText(.monoId)
                     }
+                } header: {
+                    SectionCaption("Evidence", isHeader: true)
                 }
             case .generic(let item):
                 Section {
                     Text(Words.genericSubject(item.state))
                         .orreryText(.bodyStrong)
+                        .wrapsFully()
                     FactRowView(fact: FactRow("Source", item.source, machine: true))
                     FactRowView(fact: FactRow("Run", item.runId, machine: true))
                     FactRowView(fact: FactRow("Observed", Words.state(item.state)))
@@ -148,12 +163,14 @@ struct ApprovalSummaryScreen: View {
                     Text(Words.lifetime(item.lifetime))
                         .orreryText(.label)
                         .foregroundStyle(Color.orrery(.inkSecondary))
+                        .wrapsFully()
                 }
             }
             Section {
                 Text("This phone cannot answer. Decide on your desktop.")
                     .orreryText(.label)
                     .foregroundStyle(Color.orrery(.inkSecondary))
+                    .wrapsFully()
             }
         }
         .orreryScreenBackground()

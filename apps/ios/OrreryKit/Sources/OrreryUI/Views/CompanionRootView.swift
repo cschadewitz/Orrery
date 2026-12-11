@@ -1,5 +1,5 @@
-// The app's root: three tabs, each a navigation stack, with the view-only notice under every
-// screen. It draws whatever snapshot it is given; where the snapshot comes from (fixtures today,
+// The app's root: three tabs, each a navigation stack, with the view-only notice stacked under
+// every screen. It draws whatever snapshot it is given; where the snapshot comes from (fixtures today,
 // the transport later) is the app shell's business.
 
 #if canImport(SwiftUI)
@@ -32,31 +32,44 @@ public struct CompanionRootView: View {
 
     public var body: some View {
         TabView(selection: $tab) {
-            NavigationStack(path: $attentionPath) {
-                AttentionScreen(snapshot: snapshot, onRetry: { retry() })
-                    .navigationDestination(for: CompanionRoute.self) { destination($0) }
+            withNotice {
+                NavigationStack(path: $attentionPath) {
+                    AttentionScreen(snapshot: snapshot, onRetry: { retry() })
+                        .navigationDestination(for: CompanionRoute.self) { destination($0) }
+                }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { ViewOnlyNotice(synthetic: snapshot.isSynthetic) }
             .tabItem { Label(CompanionTab.attention.title, systemImage: "diamond") }
             .badge(AttentionModel.waiting(snapshot) ?? 0)
             .tag(CompanionTab.attention)
 
-            NavigationStack(path: $runsPath) {
-                RunsScreen(snapshot: snapshot, onRetry: { retry() })
-                    .navigationDestination(for: CompanionRoute.self) { destination($0) }
+            withNotice {
+                NavigationStack(path: $runsPath) {
+                    RunsScreen(snapshot: snapshot, onRetry: { retry() })
+                        .navigationDestination(for: CompanionRoute.self) { destination($0) }
+                }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { ViewOnlyNotice(synthetic: snapshot.isSynthetic) }
             .tabItem { Label(CompanionTab.runs.title, systemImage: "list.bullet") }
             .tag(CompanionTab.runs)
 
-            NavigationStack {
-                ConnectionScreen(snapshot: snapshot, onRetry: { retry() })
+            withNotice {
+                NavigationStack {
+                    ConnectionScreen(snapshot: snapshot, onRetry: { retry() })
+                }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { ViewOnlyNotice(synthetic: snapshot.isSynthetic) }
             .tabItem { Label(CompanionTab.connection.title, systemImage: "antenna.radiowaves.left.and.right") }
             .tag(CompanionTab.connection)
         }
         .tint(Color.orrery(.accent))
+    }
+
+    /// A tab's navigation stack with the view-only notice under it. The notice is stacked below
+    /// the screen, not inset over it: content never scrolls beneath the notice, so no text sits
+    /// half-hidden behind it at the largest text sizes.
+    private func withNotice<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(spacing: 0) {
+            content()
+            ViewOnlyNotice(synthetic: snapshot.isSynthetic)
+        }
     }
 
     private func retry() {

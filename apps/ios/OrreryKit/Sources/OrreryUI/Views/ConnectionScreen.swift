@@ -22,6 +22,7 @@ struct ConnectionScreen: View {
                     Text(Words.syntheticPreview)
                         .orreryText(.label)
                         .foregroundStyle(Color.orrery(.inkSecondary))
+                        .wrapsFully()
                 }
                 ForEach(ConnectionModel.connectionFacts(snapshot)) { FactRowView(fact: $0) }
                 Button("Retry") { onRetry() }
@@ -30,8 +31,8 @@ struct ConnectionScreen: View {
             switch snapshot.availability {
             case .blocked(let notice):
                 Section {
-                    Text(notice.title).orreryText(.bodyStrong)
-                    Text(notice.detail).orreryText(.body)
+                    Text(notice.title).orreryText(.bodyStrong).wrapsFully()
+                    Text(notice.detail).orreryText(.body).wrapsFully()
                 }
             default:
                 let facts = ConnectionModel.sessionFacts(snapshot)
@@ -39,7 +40,7 @@ struct ConnectionScreen: View {
                     Section {
                         ForEach(facts) { FactRowView(fact: $0) }
                     } header: {
-                        Text("Session").accessibilityAddTraits(.isHeader)
+                        SectionCaption("Session", isHeader: true)
                     }
                 }
             }

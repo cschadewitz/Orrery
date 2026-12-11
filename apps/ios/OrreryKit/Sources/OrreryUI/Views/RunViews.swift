@@ -46,11 +46,11 @@ struct RunsScreen: View {
                     .accessibilityIdentifier("run-row-\(row.runId)")
                 }
             } header: {
-                Text(result.count).orreryText(.caption)
+                SectionCaption(result.count)
             } footer: {
                 if RunsModel.hasNextPage(snapshot) {
                     // Loading the next page is a read the transport performs; fixtures have none.
-                    Text("More runs exist. Load the next page when connected.").orreryText(.caption)
+                    SectionCaption("More runs exist. Load the next page when connected.")
                 }
             }
         }
@@ -68,16 +68,19 @@ struct RunRowView: View {
                 Text(row.title)
                     .orreryText(.bodyStrong)
                     .foregroundStyle(Color.orrery(.inkPrimary))
+                    .wrapsFully()
             }
             Text(verbatim: row.workflowId)
                 .orreryText(.monoId)
                 .foregroundStyle(Color.orrery(.inkSecondary))
+                .wrapsFully()
             Text(row.updated)
                 .orreryText(.caption)
                 .foregroundStyle(Color.orrery(.inkSecondary))
+                .wrapsFully()
         }
         .padding(.vertical, OrrerySpacing.space1)
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .combine)
         .accessibilityLabel(row.accessibilityLabel)
     }
 }
@@ -104,6 +107,7 @@ struct RunDetailScreen: View {
                 Text(run.title)
                     .orreryText(.title)
                     .foregroundStyle(Color.orrery(.inkPrimary))
+                    .wrapsFully()
                     .accessibilityAddTraits(.isHeader)
                 StatusLabel(run.status)
                 FactRowView(fact: FactRow("Run", run.runId, machine: true))
@@ -112,34 +116,35 @@ struct RunDetailScreen: View {
             }
             Section {
                 if let note = Words.completeness(run.detailCompleteness.steps, noun: "step", count: run.steps.count) {
-                    Text(note).orreryText(.label)
+                    Text(note).orreryText(.label).wrapsFully()
                 }
                 ForEach(run.steps, id: \.stepRunId) { step in
                     AdaptiveStatusRow(status: step.status) {
-                        Text(verbatim: step.nodeId).orreryText(.monoBody)
+                        Text(verbatim: step.nodeId).orreryText(.monoBody).wrapsFully()
                     }
                     .accessibilityElement(children: .combine)
                 }
             } header: {
-                Text("Steps").accessibilityAddTraits(.isHeader)
+                SectionCaption("Steps", isHeader: true)
             }
             Section {
                 if let note = Words.completeness(run.detailCompleteness.artifacts, noun: "artifact", count: run.artifacts.count) {
-                    Text(note).orreryText(.label)
+                    Text(note).orreryText(.label).wrapsFully()
                 }
                 ForEach(run.artifacts, id: \.artifactId) { reference in
                     NavigationLink(value: CompanionRoute.artifact(runId: run.runId, artifactId: reference.artifactId)) {
                         VStack(alignment: .leading, spacing: OrrerySpacing.space0_5) {
-                            Text(verbatim: reference.artifactId).orreryText(.monoBody)
+                            Text(verbatim: reference.artifactId).orreryText(.monoBody).wrapsFully()
                             Text(verbatim: reference.mediaType)
                                 .orreryText(.monoId)
                                 .foregroundStyle(Color.orrery(.inkSecondary))
+                                .wrapsFully()
                         }
                     }
                     .accessibilityIdentifier("artifact-row-\(reference.artifactId)")
                 }
             } header: {
-                Text("Artifacts").accessibilityAddTraits(.isHeader)
+                SectionCaption("Artifacts", isHeader: true)
             }
         }
         .orreryScreenBackground()
@@ -156,39 +161,43 @@ struct ArtifactScreen: View {
     var body: some View {
         let reference = snapshot.run(runId)?.artifacts.first { $0.artifactId == artifactId }
         let packet = reference.flatMap { snapshot.artifact(for: $0, runId: runId) }
-        ScrollView {
-            VStack(alignment: .leading, spacing: OrrerySpacing.space3) {
-                if let reference {
+        // A list, like every other screen: rows past the visible area are not laid out, so none
+        // sits behind the notice or the tab bar.
+        List {
+            if let reference {
+                Section {
                     FactRowView(fact: FactRow("Run", runId, machine: true))
                     FactRowView(fact: FactRow("Step", reference.stepRunId, machine: true))
                     FactRowView(fact: FactRow("Artifact", reference.artifactId, machine: true))
                     FactRowView(fact: FactRow("Revision", reference.revision, machine: true))
                     FactRowView(fact: FactRow("Media type", reference.mediaType, machine: true))
                 }
+            }
+            Section {
                 if let data = packet?.data {
                     if let omission = Words.artifactState(data.state) {
-                        Text(omission).orreryText(.body)
+                        Text(omission).orreryText(.body).wrapsFully()
                     }
                     if let text = data.text {
                         Text(verbatim: text)
                             .orreryText(.monoBody)
                             .foregroundStyle(Color.orrery(.inkPrimary))
+                            .wrapsFully()
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(OrrerySpacing.space3)
-                            .background(Color.orrery(.surfaceSunken), in: RoundedRectangle(cornerRadius: OrreryRadius.radiusMd))
+                            .listRowBackground(Color.orrery(.surfaceSunken))
                             .accessibilityIdentifier("artifact-text")
                     }
                     if data.truncated {
-                        Text("Cut at the phone's limit. Open it on your desktop for the rest.").orreryText(.label)
+                        Text("Cut at the phone's limit. Open it on your desktop for the rest.")
+                            .orreryText(.label)
+                            .wrapsFully()
                     }
                 } else {
-                    Text("This artifact is not held. Open it on your desktop.").orreryText(.body)
+                    Text("This artifact is not held. Open it on your desktop.").orreryText(.body).wrapsFully()
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(OrrerySpacing.space4)
         }
-        .background(Color.orrery(.surfaceBase))
+        .orreryScreenBackground()
         .navigationTitle("Artifact")
         .accessibilityIdentifier("screen.artifact")
     }
