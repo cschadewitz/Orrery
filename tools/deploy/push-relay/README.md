@@ -11,14 +11,22 @@ It accepts one request, `POST /v1/push` with `Authorization: Bearer <relay token
   "expiresAt": "2026-12-10T13:00:00.000Z", "hint": "<22-character hint id>" }
 ```
 
-It renders the one fixed payload (`MobilePushPayloadSchema` in
-`packages/protocol/src/mobile-push.ts`) and refuses anything else with 400: another member,
-another template, text where a number or hint goes, an expired alert or one more than a day
-ahead. No text a daemon chooses can reach a phone through it. Each device token gets at most 20
-alerts a minute. Nothing is logged; keep Workers observability off.
+`template` is `attention-waiting`, with `count` and `badge` equal and one or more, or
+`attention-failed` (a failed run and nothing waiting), with `count` and `badge` both 0, which
+renders the count-free `ATTENTION_FAILED` alert. It renders the fixed payload
+(`MobilePushPayloadSchema` in `packages/protocol/src/mobile-push.ts`) and refuses anything else
+with 400: another member, another template, text where a number or hint goes, a count that does
+not fit the template, an expired alert or one more than a day ahead. No text a daemon chooses can
+reach a phone through it. Each device token gets at most 20 alerts a minute. Nothing is logged;
+keep Workers observability off.
 
-Answers: 200 accepted by APNs (not delivered), 410 the device token is dead, 429 rate limited,
-502 any other APNs answer, 503 the relay is not set up, 401 an unknown daemon.
+The body is read as a stream of at most 2048 bytes. A larger declared `Content-Length`, or a
+stream that passes 2048 bytes with no `Content-Length`, is cancelled and answered 413 before it
+is parsed and before the rate limit, the provider token or APNs is touched.
+
+Answers: 200 accepted by APNs (not delivered), 410 the device token is dead, 413 the body is too
+large, 429 rate limited, 502 any other APNs answer, 503 the relay is not set up, 401 an unknown
+daemon.
 
 `worker.js` is the Worker; `tools/test/push-relay.test.js` holds it in Node against a fake APNs.
 
@@ -49,9 +57,14 @@ Answers: 200 accepted by APNs (not delivered), 410 the device token is dead, 429
 
    Optionally set the variable `PUSH_RELAY_ROUTE` to a custom domain on that account. Without
    it the Worker is served on its `workers.dev` address.
-5. Run **Push relay (deploy)** (`.github/workflows/push-relay-deploy.yml`) from `main`. It
-   skips, and says so, until every secret is set. It also runs when this directory changes on
-   `main`.
+5. **Enable the deploy.** Set the repository variable `PUSH_RELAY_DEPLOY_ENABLED` to `true`
+   (Settings, Secrets and variables, Actions, Variables). This one-time owner action is the
+   maintainer gate for the first deployment: until it is set, **Push relay (deploy)**
+   (`.github/workflows/push-relay-deploy.yml`) skips every run with a notice, and no job enters
+   the `push-relay` environment or sees its secrets. There is no per-run approval after that.
+   Set it back to anything else, or delete it, to stop deploying.
+6. Run **Push relay (deploy)** from `main`. It skips, with a notice, until every secret is set.
+   It also runs when this directory changes on `main`.
 
 To deploy by hand instead: copy `wrangler.toml.example` to `wrangler.toml`, run
 `npx wrangler deploy` here, then `npx wrangler secret put` for `APNS_KEY_ID`, `APNS_TEAM_ID`,

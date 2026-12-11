@@ -5,12 +5,17 @@
  * secrets, and a daemon holds only a relay credential. The relay accepts one request,
  * `POST /v1/push`, naming a fixed template by id and its numbers:
  *
- *   { token, environment, template: "attention-waiting", count, badge, collapseKey, expiresAt, hint }
+ *   { token, environment, template, count, badge, collapseKey, expiresAt, hint }
  *
- * and renders the one payload the daemon would (MobilePushPayloadSchema in
- * packages/protocol/src/mobile-push.ts). Any other member, template, collapse key or shape is
- * refused with 400, so no text a daemon or anyone holding its credential chooses can reach a
- * phone through here.
+ * where `template` is `attention-waiting` (count and badge equal, one or more) or
+ * `attention-failed` (count and badge both 0), and renders the payload the daemon would
+ * (MobilePushPayloadSchema in packages/protocol/src/mobile-push.ts). Any other member, template,
+ * collapse key or shape is refused with 400, so no text a daemon or anyone holding its credential
+ * chooses can reach a phone through here.
+ *
+ * The body is read as a byte-bounded stream: a declared Content-Length over MAX_BODY_BYTES, or a
+ * stream that grows past it with no Content-Length at all, is cancelled and answered 413 before
+ * anything is parsed and before the rate limiter, the provider token or APNs is touched.
  *
  * Every request needs `Authorization: Bearer <token>`. The `RELAY_TOKENS` secret maps each
  * daemon token's SHA-256 (hex) to an entry, `{"<sha256>": {"name": "home-server"}}`; plain
@@ -29,8 +34,10 @@
 
 export const PUSH_PATH = "/v1/push";
 export const TEMPLATE_ATTENTION = "attention-waiting";
-// The fixed template, as packages/protocol/src/mobile-push.ts defines it.
+export const TEMPLATE_FAILED = "attention-failed";
+// The fixed templates, as packages/protocol/src/mobile-push.ts defines them.
 export const LOC_KEY = "ATTENTION_WAITING";
+export const LOC_KEY_FAILED = "ATTENTION_FAILED";
 export const CATEGORY = "ORRERY_ATTENTION";
 export const THREAD_ID = "attention";
 export const COLLAPSE_KEY = "orrery-attention";
@@ -40,7 +47,8 @@ export const RATE_LIMIT = 20;
 export const RATE_PERIOD_MS = 60_000;
 /** A provider token is reused this long, inside APNs' one hour. */
 export const JWT_TTL_MS = 50 * 60_000;
-const MAX_BODY = 2048;
+/** The most body bytes read. A request with more is cancelled and refused with 413. */
+export const MAX_BODY_BYTES = 2048;
 /** An alert may not ask to live longer than this. */
 const MAX_EXPIRY_MS = 24 * 60 * 60_000;
 
@@ -48,7 +56,7 @@ const ORIGINS = { production: "https://api.push.apple.com", sandbox: "https://ap
 const BEARER = /^Bearer ([A-Za-z0-9_-]{32,256})$/;
 const DEVICE_TOKEN = /^[0-9a-fA-F]{64,200}$/;
 const HINT = /^[A-Za-z0-9_-]{22}$/;
-const COUNT = (n) => Number.isInteger(n) && n >= 0 && n <= 999_999;
+const COUNT = (n) => Number.isInteger(n) && n >= 1 && n <= 999_999;
 const KEYS = ["badge", "collapseKey", "count", "environment", "expiresAt", "hint", "template", "token"];
 const DEAD_TOKEN = new Set(["BadDeviceToken", "DeviceTokenNotForTopic", "Unregistered"]);
 const STALE_JWT = new Set(["ExpiredProviderToken", "InvalidProviderToken"]);
@@ -90,27 +98,65 @@ export function parsePushRequest(value, now) {
   const { token, environment, template, count, badge, collapseKey, expiresAt, hint } = value;
   if (typeof token !== "string" || !DEVICE_TOKEN.test(token)) return undefined;
   if (environment !== "sandbox" && environment !== "production") return undefined;
-  if (template !== TEMPLATE_ATTENTION) return undefined;
-  if (!COUNT(count) || !COUNT(badge)) return undefined;
+  if (template === TEMPLATE_ATTENTION) {
+    // Something waits: a count of one or more, and the badge is that count.
+    if (!COUNT(count) || badge !== count) return undefined;
+  } else if (template === TEMPLATE_FAILED) {
+    // Only a failure: no count is announced, and the badge is cleared.
+    if (count !== 0 || badge !== 0) return undefined;
+  } else return undefined;
   if (collapseKey !== COLLAPSE_KEY) return undefined;
   if (typeof hint !== "string" || !HINT.test(hint)) return undefined;
   if (typeof expiresAt !== "string") return undefined;
   const expires = Date.parse(expiresAt);
   if (!Number.isFinite(expires) || expires <= now || expires > now + MAX_EXPIRY_MS) return undefined;
-  return { token, environment, count, badge, hint, expires };
+  return { token, environment, template, count, badge, hint, expires };
 }
 
-/** The one payload: the same as `mobilePushPayload(count, hint)` with `badge`. */
-export function renderPayload({ count, badge, hint }) {
-  return {
-    aps: {
-      alert: { "loc-key": LOC_KEY, "loc-args": [String(count)] },
-      badge,
-      "thread-id": THREAD_ID,
-      category: CATEGORY,
-    },
-    h: hint,
-  };
+/** The payload: the same as `mobilePushPayload` renders for the template. */
+export function renderPayload({ template, count, badge, hint }) {
+  const alert =
+    template === TEMPLATE_FAILED ? { "loc-key": LOC_KEY_FAILED } : { "loc-key": LOC_KEY, "loc-args": [String(count)] };
+  return { aps: { alert, badge, "thread-id": THREAD_ID, category: CATEGORY }, h: hint };
+}
+
+/**
+ * The body as text, reading at most `limit` bytes. `{ tooLarge: true }` when the declared
+ * Content-Length or the bytes actually streamed exceed `limit`; the stream is cancelled then, so
+ * the rest is never buffered. `{ invalid: true }` for a body that is not UTF-8.
+ */
+export async function readBoundedText(request, limit) {
+  const declared = request.headers.get("Content-Length");
+  // A declared length over the limit is refused unread; any other is not trusted, only bounded.
+  if (declared !== null && /^[0-9]+$/.test(declared) && Number(declared) > limit) {
+    await request.body?.cancel().catch(() => undefined);
+    return { tooLarge: true };
+  }
+  if (!request.body) return { text: "" };
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel().catch(() => undefined);
+      return { tooLarge: true };
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  try {
+    return { text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
+  } catch {
+    return { invalid: true };
+  }
 }
 
 function pemToDer(pem) {
@@ -210,11 +256,12 @@ export async function handle(request, env, deps = {}) {
   if (new URL(request.url).pathname !== PUSH_PATH) return respond(404);
   if (request.method !== "POST") return respond(405, { Allow: "POST" });
   if (!(request.headers.get("Content-Type") ?? "").toLowerCase().startsWith("application/json")) return respond(415);
-  const text = await request.text();
-  if (text.length > MAX_BODY) return respond(413);
+  const read = await readBoundedText(request, MAX_BODY_BYTES);
+  if (read.tooLarge) return respond(413);
+  if (read.invalid) return respond(400, {}, { error: "not-a-template" });
   let body;
   try {
-    body = JSON.parse(text);
+    body = JSON.parse(read.text);
   } catch {
     return respond(400, {}, { error: "not-a-template" });
   }

@@ -2,9 +2,13 @@
 # put its secrets. Modelled on the feed Worker (tools/deploy/feed-worker): the Worker holds the
 # APNs key; daemons hold only a relay credential whose SHA-256 is in RELAY_TOKENS.
 #
-# Runs on a push to main that changes the Worker, and by hand. It skips cleanly, with a note in
-# the summary, until every secret below is set in the `push-relay` environment (deployments from
-# main only):
+# Runs on a push to main that changes the Worker, and by hand. Nothing is deployed, and no job
+# enters the `push-relay` environment, until the owner sets the repository variable
+# PUSH_RELAY_DEPLOY_ENABLED to `true`. That one-time owner action, taken together with setting
+# the secrets below, is the maintainer gate for the first deployment: there is no per-run
+# approval. Until then every run skips with a notice. Once enabled, the deploy job still skips,
+# with a notice, until every secret below is set in the `push-relay` environment (deployments
+# from main only):
 #
 #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   a token that may edit Workers on the account
 #   APNS_KEY_ID, APNS_TEAM_ID, APNS_KEY_P8         the APNs auth key (.p8 contents, PEM)
@@ -33,9 +37,31 @@ env:
   WRANGLER_VERSION: 4.173.1
 
 jobs:
+  enabled:
+    name: check the owner enabled the deploy
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      enabled: ${{ steps.gate.outputs.enabled }}
+    steps:
+      - name: Skip unless PUSH_RELAY_DEPLOY_ENABLED is true
+        id: gate
+        env:
+          ENABLED: ${{ vars.PUSH_RELAY_DEPLOY_ENABLED }}
+        run: |
+          if [ "$ENABLED" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            msg="The push relay deploy is not enabled (the repository variable PUSH_RELAY_DEPLOY_ENABLED is not 'true'); nothing is deployed."
+            echo "::notice title=Push relay not deployed::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
   deploy:
     name: deploy the push relay Worker
-    if: github.ref == 'refs/heads/main'
+    needs: enabled
+    if: github.ref == 'refs/heads/main' && needs.enabled.outputs.enabled == 'true'
     runs-on: ubuntu-24.04
     environment: push-relay
     steps:
@@ -56,7 +82,9 @@ jobs:
             [ "${pair#*:}" = "true" ] || missing="$missing ${pair%%:*}"
           done
           if [ -n "$missing" ]; then
-            echo "The push relay is not set up (missing:$missing); nothing is deployed." | tee -a "$GITHUB_STEP_SUMMARY"
+            msg="The push relay is not set up (missing:$missing); nothing is deployed."
+            echo "::notice title=Push relay not deployed::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"

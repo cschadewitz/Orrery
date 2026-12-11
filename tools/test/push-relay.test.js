@@ -1,4 +1,7 @@
-/** The push relay Worker (#475): auth, fixed templates only, rate limits, the APNs call and its JWT, against a fake APNs; and its deploy workflow. */
+/**
+ * The push relay Worker (#475): auth, fixed templates only, the byte-bounded body read, rate
+ * limits, the APNs call and its JWT, against a fake APNs; and its deploy workflow and its gate.
+ */
 import { createHash, generateKeyPairSync, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -7,6 +10,7 @@ import { RelayPushProvider } from "@orrery/daemon";
 import {
   COLLAPSE_KEY,
   JWT_TTL_MS,
+  MAX_BODY_BYTES,
   RATE_LIMIT,
   createRelayState,
   handle,
@@ -113,6 +117,10 @@ describe("push relay Worker", () => {
     ["text as the count", body({ count: "Deploy prod?" })],
     ["a fractional badge", body({ badge: 1.5 })],
     ["a negative count", body({ count: -1 })],
+    ["a count of zero announced as waiting", body({ count: 0, badge: 0 })],
+    ["a badge that is not the count", body({ badge: 3 })],
+    ["a count on the failure template", body({ template: "attention-failed", count: 1, badge: 1 })],
+    ["a badge on the failure template", body({ template: "attention-failed", count: 0, badge: 1 })],
     ["another collapse key", body({ collapseKey: "anything" })],
     ["text as the hint", body({ hint: "Deploy prod to every host" })],
     ["a malformed device token", body({ token: "zz" })],
@@ -132,6 +140,72 @@ describe("push relay Worker", () => {
     const fake = apns();
     const response = await handle(post(JSON.stringify({ ...body(), pad: "x".repeat(4096) })), env(), deps(fake));
     expect(response.status).toBe(413);
+    expect(fake.calls).toEqual([]);
+  });
+
+  /**
+   * A request whose body is an endless stream with no Content-Length, and what the Worker did
+   * with it: how many bytes it pulled and whether it cancelled the stream.
+   */
+  function streamed({ chunk = 512, declared } = {}) {
+    const seen = { pulled: 0, cancelled: false };
+    const piece = new TextEncoder().encode(`{"pad":"${"x".repeat(chunk - 9)}`.slice(0, chunk));
+    const stream = new ReadableStream(
+      {
+        pull(controller) {
+          seen.pulled += piece.byteLength;
+          controller.enqueue(piece);
+        },
+        cancel() {
+          seen.cancelled = true;
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const headers = new Headers({ "Content-Type": "application/json", Authorization: `Bearer ${DAEMON}` });
+    if (declared !== undefined) headers.set("Content-Length", String(declared));
+    const request = new Request("https://relay.example.test/v1/push", {
+      method: "POST",
+      headers,
+      body: stream,
+      duplex: "half",
+    });
+    return { request, seen };
+  }
+
+  it("cancels a streamed oversize body with no Content-Length, answers 413 and calls nothing", async () => {
+    const fake = apns();
+    const limiter = [];
+    const DEVICE_LIMIT = { limit: async (key) => (limiter.push(key), { success: true }) };
+    const { request, seen } = streamed();
+    expect(request.headers.get("Content-Length")).toBeNull();
+    const response = await handle(request, env({ DEVICE_LIMIT }), deps(fake));
+    expect(response.status).toBe(413);
+    expect(seen.cancelled).toBe(true);
+    // Read no further than the limit and the chunk that crossed it.
+    expect(seen.pulled).toBeGreaterThan(MAX_BODY_BYTES);
+    expect(seen.pulled).toBeLessThanOrEqual(MAX_BODY_BYTES + 2 * 512);
+    expect(limiter).toEqual([]);
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("refuses a declared Content-Length over the limit without reading the body", async () => {
+    const fake = apns();
+    const { request, seen } = streamed({ declared: MAX_BODY_BYTES + 1 });
+    const response = await handle(request, env(), deps(fake));
+    expect(response.status).toBe(413);
+    expect(seen.pulled).toBe(0);
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("counts bytes, not characters", async () => {
+    const fake = apns();
+    // Under the limit in UTF-16 code units, over it in UTF-8 bytes.
+    const padded = JSON.stringify({ ...body(), pad: "\u00e9".repeat(MAX_BODY_BYTES / 2) });
+    expect(padded.length).toBeLessThan(MAX_BODY_BYTES * 2);
+    expect(new TextEncoder().encode(padded).byteLength).toBeGreaterThan(MAX_BODY_BYTES);
+    expect((await handle(post(padded), env(), deps(fake))).status).toBe(413);
+    expect(fake.calls).toEqual([]);
   });
 
   it("answers 503 and calls nothing while the APNs secrets are absent", async () => {
@@ -152,8 +226,10 @@ describe("push relay Worker", () => {
       `https://api.sandbox.push.apple.com/3/device/${DEVICE}`,
     ]);
     const { headers, body: sent } = fake.calls[0].init;
-    expect(JSON.parse(sent)).toEqual(mobilePushPayload(2, HINT));
-    expect(MobilePushPayloadSchema.parse(JSON.parse(sent))).toEqual(renderPayload({ count: 2, badge: 2, hint: HINT }));
+    expect(JSON.parse(sent)).toEqual(mobilePushPayload({ kind: "attention-waiting", waiting: 2, hint: HINT }));
+    expect(MobilePushPayloadSchema.parse(JSON.parse(sent))).toEqual(
+      renderPayload({ template: "attention-waiting", count: 2, badge: 2, hint: HINT }),
+    );
     expect(headers["apns-topic"]).toBe("com.schadewitz.orrery.companion");
     expect(headers["apns-push-type"]).toBe("alert");
     expect(headers["apns-expiration"]).toBe(String((T0 + 3_600_000) / 1000));
@@ -163,6 +239,21 @@ describe("push relay Worker", () => {
     expect(jwt.header).toEqual({ alg: "ES256", kid: "ABC123DEFG" });
     expect(jwt.claims).toEqual({ iss: "TEAM123456", iat: T0 / 1000 });
     expect(jwt.valid).toBe(true);
+  });
+
+  it("sends the count-free failure template with a cleared badge", async () => {
+    const fake = apns();
+    const response = await handle(post(body({ template: "attention-failed", count: 0, badge: 0 })), env(), deps(fake));
+    expect(response.status).toBe(200);
+    const sent = JSON.parse(fake.calls[0].init.body);
+    expect(sent).toEqual(mobilePushPayload({ kind: "attention-failed", hint: HINT }));
+    expect(sent.aps).toEqual({
+      alert: { "loc-key": "ATTENTION_FAILED" },
+      badge: 0,
+      "thread-id": "attention",
+      category: "ORRERY_ATTENTION",
+    });
+    expect(MobilePushPayloadSchema.parse(sent)).toEqual(sent);
   });
 
   it("reuses the provider token for fifty minutes and renews it after APNs refuses it", async () => {
@@ -229,7 +320,7 @@ describe("push relay Worker", () => {
   });
 
   it("is what the daemon's relay provider expects, end to end", async () => {
-    const fake = apns({ status: 200 }, { status: 410, reason: "Unregistered" });
+    const fake = apns({ status: 200 }, { status: 200 }, { status: 410, reason: "Unregistered" });
     const d = deps(fake);
     const relay = new RelayPushProvider({
       url: "https://relay.example.test",
@@ -244,18 +335,38 @@ describe("push relay Worker", () => {
       expiresAt: new Date(T0 + 3_600_000).toISOString(),
     };
     expect(await relay.send(send)).toEqual({ outcome: "accepted" });
-    expect(JSON.parse(fake.calls[0].init.body)).toEqual(mobilePushPayload(4, HINT));
+    expect(JSON.parse(fake.calls[0].init.body)).toEqual(mobilePushPayload(send.template));
+    const failed = { ...send, template: { kind: "attention-failed", hint: HINT }, badge: 0 };
+    expect(await relay.send(failed)).toEqual({ outcome: "accepted" });
+    expect(JSON.parse(fake.calls[1].init.body)).toEqual(mobilePushPayload(failed.template));
     expect(await relay.send(send)).toEqual({ outcome: "unregistered" });
   });
 });
 
 describe("push-relay-deploy.yml", () => {
   const workflow = readFileSync(new URL("../../.github/workflows/push-relay-deploy.yml", import.meta.url), "utf8");
-  const steps = workflow.split("    steps:\n")[1].split(/\n(?= {6}- )/);
+  const jobs = workflow.split("\njobs:\n")[1];
+  const [enabledJob, deployJob] = jobs.split(/\n(?= {2}deploy:\n)/);
+  const stepsOf = (job) => job.split("    steps:\n")[1].split(/\n(?= {6}- )/);
 
-  it("does nothing but note the skip until every secret is set", () => {
-    const [gate, ...rest] = steps;
+  it("does nothing, and enters no environment, until the owner sets PUSH_RELAY_DEPLOY_ENABLED", () => {
+    expect(enabledJob).toContain("  enabled:\n");
+    expect(enabledJob).not.toContain("environment:");
+    expect(enabledJob).not.toContain("secrets.");
+    const [gate] = stepsOf(enabledJob);
+    expect(gate).toContain("ENABLED: ${{ vars.PUSH_RELAY_DEPLOY_ENABLED }}");
+    expect(gate).toContain('if [ "$ENABLED" = "true" ]; then');
+    expect(gate).toContain("::notice title=Push relay not deployed::");
+    expect(deployJob).toContain("needs: enabled");
+    expect(deployJob).toContain("if: github.ref == 'refs/heads/main' && needs.enabled.outputs.enabled == 'true'");
+    // No per-run approval: the one-time variable is the gate.
+    expect(workflow).not.toMatch(/required_reviewers|wait-timer|manual-approval/);
+  });
+
+  it("then does nothing but note the skip until every secret is set", () => {
+    const [gate, ...rest] = stepsOf(deployJob);
     expect(gate).toContain("id: ready");
+    expect(gate).toContain("::notice title=Push relay not deployed::");
     for (const name of [
       "CLOUDFLARE_API_TOKEN",
       "CLOUDFLARE_ACCOUNT_ID",
@@ -269,8 +380,8 @@ describe("push-relay-deploy.yml", () => {
   });
 
   it("deploys only from main, in its own environment, with a pinned wrangler", () => {
-    expect(workflow).toContain("if: github.ref == 'refs/heads/main'");
-    expect(workflow).toContain("environment: push-relay");
+    expect(enabledJob).toContain("if: github.ref == 'refs/heads/main'");
+    expect(deployJob).toContain("environment: push-relay");
     expect(workflow).toMatch(/WRANGLER_VERSION: \d+\.\d+\.\d+\n/);
     expect(workflow).not.toMatch(/uses: [^@\n]+@(?![0-9a-f]{40} )/);
   });
