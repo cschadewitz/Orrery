@@ -104,7 +104,10 @@ export interface FeedbackPublicationSource {
   pullRequest(repositoryId: number, prNumber: number): Promise<FeedbackPullRequestFacts>;
   /** The reviewers whose events are in the batch, by id, with the login observed for that id. */
   reviewers(batch: FeedbackBatch): Promise<readonly { id: number; login: string }[]>;
-  /** Values of the secrets the daemon can read, now, for the secret-value gate. */
+  /**
+   * Values of the secrets the daemon can read, now, for the secret-value gate. Read only when a
+   * push has passed every gate before it, never for one already held.
+   */
   secretValues(): Promise<readonly string[]>;
   /** The publisher token, read at the moment of use. */
   publisherToken(binding: FeedbackBinding): Promise<string | undefined>;
@@ -232,7 +235,7 @@ export class FeedbackPublication {
             profileDigest: await this.o.source.profileDigest(binding),
             pr,
             evidence,
-            secrets: await this.o.source.secretValues(),
+            secrets: () => this.o.source.secretValues(),
             objectsDir: target.objectsDir,
           },
           { scratchRoot: this.o.scratchRoot, ...(this.o.git ? { git: this.o.git } : {}), ...this.o.gates },

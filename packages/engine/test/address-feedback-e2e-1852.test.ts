@@ -682,7 +682,7 @@ describe("publication of the run's own provisional candidate (C6b)", () => {
             inputsBound: true,
             verify: evidence!.verify.map((v) => ({ ...v, assurance: FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE })),
           },
-          secrets: [],
+          secrets: async () => [],
           objectsDir,
         },
         { scratchRoot },

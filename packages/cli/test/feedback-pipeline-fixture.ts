@@ -268,6 +268,11 @@ export interface FeedbackDaemonOptions {
   skewMs?: number;
   /** Called at named points, so a child process can die exactly there. */
   at?: (point: string) => void;
+  /**
+   * The catalog value reader behind the secret-value gate (`readSecret` of the pipeline), in place
+   * of the one the token reads use; every call is counted (`catalogReads`).
+   */
+  catalogValue?: (id: string) => Promise<string>;
 }
 
 export type FeedbackDaemon = Awaited<ReturnType<typeof openFeedbackDaemon>>;
@@ -391,6 +396,7 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
   // The production token service: the catalog and the trigger principal's grant, checked at every
   // read. Only the value comes from here rather than the daemon's environment.
   const readSecret = async (id: string) => ({ "gh-read": SOURCE_TOKEN, "gh-write": PUBLISH_TOKEN })[id] ?? "";
+  let catalogReads = 0;
   const secrets = feedbackSecrets({
     secrets: () => app.config.secrets,
     host: (id) => app.config.hosts.find((h) => h.id === id),
@@ -442,7 +448,10 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     enabled: () => true,
     baseUrl: world.githubUrl,
     pushRemote: async () => world.remoteUrl,
-    readSecret,
+    readSecret: async (id) => {
+      catalogReads++;
+      return (options.catalogValue ?? readSecret)(id);
+    },
     clock,
     lanes,
     outbox,
@@ -562,6 +571,8 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     batches,
     key,
     events,
+    /** How many catalog values the secret-value gate has read. */
+    catalogReads: () => catalogReads,
     /** Move the batcher's clock on, as time passing would. */
     advance: (ms: number) => {
       skew += ms;
