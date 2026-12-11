@@ -1,7 +1,8 @@
 /**
- * An in-memory `TriggersReadSource` for the trigger reads (#1852), until the binding, lane, outbox
- * and journal stores exist. Every record is parsed with its core schema, then deeply frozen: a
- * read model that tried to change one would throw. Synthetic ids only.
+ * In-memory `TriggersReadSource` and `IntakeReadSource` for the trigger reads (#1852), until the
+ * binding, lane, outbox and journal stores are wired. Every record is parsed with its core
+ * schema, then deeply frozen: a read model that tried to change one would throw. Synthetic ids
+ * only.
  */
 import {
   FeedbackBatchSchema,
@@ -9,6 +10,7 @@ import {
   FeedbackDispatchIntentSchema,
   FeedbackEffectIntentSchema,
   FeedbackEffectOutcomeSchema,
+  FeedbackEventSchema,
   FeedbackLaneSchema,
   type FeedbackBatch,
   type FeedbackBinding,
@@ -16,10 +18,12 @@ import {
   type FeedbackDispatchIntent,
   type FeedbackEffectIntent,
   type FeedbackEffectOutcome,
+  type FeedbackEvent,
   type FeedbackLane,
 } from "@orrery/core";
 import type { TriggerEventCountsView } from "@orrery/protocol";
 import type { TriggerChange, TriggerSourceHealth, TriggersReadSource } from "../src/triggers-model.js";
+import type { IntakeBinding, IntakePayload, IntakeReadSource } from "../src/intake-model.js";
 
 export const sha = (c: string) => c.repeat(40);
 export const digest = (c: string) => `sha256:${c.repeat(64)}`;
@@ -271,5 +275,111 @@ export function workspaceRecords(): FakeTriggerRecords {
       },
     },
     counts: { fb_widgets: { baseline: 10, accepted: 4, suppressed: 2, superseded: 1, tombstoned: 0 } },
+  };
+}
+
+/** One observation of the intake journal, parsed with its schema. */
+export function observation(seq: number, overrides: Partial<FeedbackEvent> = {}): FeedbackEvent {
+  return FeedbackEventSchema.parse({
+    v: 1,
+    eventId: `fev_${seq}`,
+    source: { provider: "github", bindingId: "fb_widgets", repositoryId: 7001 },
+    subject: { prNumber: 42, prNodeId: "PR_kwDOwidgets42" },
+    kind: "review",
+    nativeId: 900000 + seq,
+    reviewState: "CHANGES_REQUESTED",
+    actor: { id: 5001, login: "reviewer-one", type: "user" },
+    observedAt: AT,
+    observationSeq: seq,
+    headSha: sha("a"),
+    contentDigest: digest("e"),
+    payloadRef: `payloads/fev_${seq}`,
+    state: "accepted",
+    ...overrides,
+  });
+}
+
+/**
+ * An intake source over frozen observations and payloads, with its calls counted. `hold(method)`
+ * makes the next `payload` or `current` read wait until released, so a test can revoke a
+ * credential, unenroll or rebind the binding or change the observation while the text is being
+ * read, or while the final disclosure snapshot is in flight. `current` answers from the state as
+ * it stands when it is answered, which is no earlier than the call, as the contract requires.
+ */
+export function fakeIntakeSource(input: {
+  /** Binding id to the repository it watches. */
+  bindings: Record<string, number>;
+  events: FeedbackEvent[];
+  payloads: Record<string, Omit<IntakePayload, "contentDigest"> & { contentDigest?: string }>;
+}) {
+  const records = frozen(structuredClone(input));
+  let generations = 0;
+  const enrolled = (repositoryId: number): IntakeBinding => ({ repositoryId, generation: `g${++generations}` });
+  const bindings = new Map(Object.entries(records.bindings).map(([id, repo]) => [id, enrolled(repo)]));
+  let events = [...records.events];
+  const calls: string[] = [];
+  type Method = "payload" | "current";
+  const held = new Map<Method, { entered: () => void; release: Promise<void> }>();
+  const gate = async (method: Method) => {
+    const next = held.get(method);
+    held.delete(method);
+    if (next) {
+      next.entered();
+      await next.release;
+    }
+  };
+  const source: IntakeReadSource = {
+    async binding(bindingId) {
+      calls.push("binding");
+      const binding = bindings.get(bindingId);
+      return binding && { ...binding };
+    },
+    async events(bindingId, page) {
+      calls.push("events");
+      return events
+        .filter((e) => e.source.bindingId === bindingId && (page.after === undefined || e.observationSeq > page.after))
+        .sort((a, b) => a.observationSeq - b.observationSeq)
+        .slice(0, page.limit);
+    },
+    async current(bindingId, eventId) {
+      calls.push("current");
+      await gate("current");
+      // Both from the one state as it stands now, with nothing awaited between them.
+      const binding = bindings.get(bindingId);
+      return {
+        binding: binding && { ...binding },
+        event: events.find((e) => e.source.bindingId === bindingId && e.eventId === eventId),
+      };
+    },
+    async payload(event) {
+      calls.push("payload");
+      await gate("payload");
+      const stored = event.payloadRef === undefined ? undefined : records.payloads[event.payloadRef];
+      return stored ? { contentDigest: event.contentDigest, ...stored } : undefined;
+    },
+  };
+  return {
+    source,
+    calls,
+    /** The next `method` read waits: `entered` resolves when it starts, `release()` lets it finish. */
+    hold(method: Method = "payload") {
+      let release!: () => void;
+      let entered!: () => void;
+      const started = new Promise<void>((resolve) => (entered = resolve));
+      held.set(method, { entered, release: new Promise<void>((resolve) => (release = resolve)) });
+      return { entered: started, release: () => release() };
+    },
+    unbind: (bindingId: string) => bindings.delete(bindingId),
+    /** Bind the id to a repository: a new enrollment, so a new generation even for the same repository. */
+    rebind: (bindingId: string, repositoryId: number) => bindings.set(bindingId, enrolled(repositoryId)),
+    /** Any other change to the binding (a pause, a new reviewer): same repository, next generation. */
+    change: (bindingId: string) => {
+      const binding = bindings.get(bindingId);
+      if (binding) bindings.set(bindingId, enrolled(binding.repositoryId));
+    },
+    /** Replace an observation by id, as compaction or a later scan would. */
+    replace: (event: FeedbackEvent) => {
+      events = events.map((e) => (e.eventId === event.eventId ? frozen(structuredClone(event)) : e));
+    },
   };
 }

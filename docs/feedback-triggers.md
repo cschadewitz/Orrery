@@ -98,13 +98,15 @@ envelope, batch, lane, binding, dispatch intent, effect intent and outcome, and 
 
 ## Operator visibility
 
-Reads over the daemon (protocol 2.79, incubating):
+Reads over the daemon (protocol 2.79 and 2.80, incubating):
 
 | Method | Permission | What it answers |
 | --- | --- | --- |
 | `triggers.list` | `triggers.read` | Each binding: state and reason, source health (last complete scan, dropped and saturated counts), intake counts by state, and how many lanes are in each state. |
 | `triggers.get` | `triggers.read` | One binding with its lanes. Each lane shows its most recent batches, the events in each by id, the dispatch receipt (operation, admission, run) and each effect with its outcome. |
 | `triggers.changed` | `triggers.read` | A notification that a binding, its source, a lane or an effect changed. It carries ids only. |
+| `intake.list` | `triggers.read` | One binding's intake observations in journal order, paged by `observationSeq`. Envelopes only: ids, actor, observed head, content digest, state and reason. |
+| `intake.get` | `triggers.read` | One observation. With `payload: true` it also returns the feedback text, which needs `artifacts.read` as well, on the credential as it stands when the text is answered. The text is untrusted data. |
 
 Both answers are bounded on the wire: each encodes to at most 256 KiB of JSON, whatever the
 stores hold. `triggers.list` pages bindings by id (`cursor`, `limit`, `nextCursor`), and
@@ -115,8 +117,9 @@ inside a view is capped by count and bytes, and what it leaves out is counted be
 `omittedEffects`. Nothing is dropped without saying so.
 
 The reads are answered from the stores and never write. They carry ids, logins for display,
-object ids, digests, counts and reason codes. They never carry reviewer text, tokens, secret
-ids or command lines. `triggers.read` and `triggers.manage` are workspace-wide grants. The
+object ids, digests, counts and reason codes. They never carry tokens, secret ids or command
+lines, and only `intake.get` with `payload` carries reviewer text. A read moves no consumer
+cursor. `triggers.read` and `triggers.manage` are workspace-wide grants. The
 owner preset gets them only while the flag is on. They are stored apart from the other
 permissions (`triggerPermissions`), so a release from before them grants neither. Nothing
 answers under `triggers.manage` yet. The stores that back these reads are still being built,
