@@ -74,7 +74,7 @@ const enrolled: FeedbackBinding = FeedbackBindingSchema.parse({
 });
 
 async function setUp(
-  options: { git?: GitRunner; evidence?: (f: PublishFixture) => Promise<FeedbackRunEvidence> } = {},
+  options: { git?: GitRunner; evidence?: (f: PublishFixture) => Promise<FeedbackRunEvidence | undefined> } = {},
 ) {
   const f = await publishFixture();
   cleanup.push(() => f.remote.close());
@@ -104,7 +104,7 @@ async function setUp(
     defaultBranch: "main",
     labelIds: [],
   };
-  const evidence: FeedbackRunEvidence = options.evidence
+  const evidence: FeedbackRunEvidence | undefined = options.evidence
     ? await options.evidence(f)
     : {
         verify: await passed(f, f.candidate),
@@ -485,6 +485,62 @@ describe("feedback publication", () => {
         });
         expect(spy.count("push")).toBe(0);
         expect(await s.f.remote.head("feature")).toBe(s.f.head);
+      });
+
+      /** What the run's evidence says now: no report at all, or a report without a candidate. */
+      const lost = {
+        "a missing report": async () => undefined,
+        "a report without a candidate": async (f: PublishFixture): Promise<FeedbackRunEvidence> => ({
+          verify: await passed(f, f.candidate, 0, "provisional"),
+          verifyLabels: ["test"],
+          items: [{ kind: "review", nativeId: 5000001, status: "addressed", note: "done" }],
+          inputsBound: false,
+        }),
+      };
+      for (const [name, evidence] of Object.entries(lost)) {
+        it(`reads a previously uncertain push read-only with ${name}: lane open, no resend, no summary`, async () => {
+          const spy = spyGit();
+          const s = await setUp({ git: spy.git, evidence });
+          await openPush(s, true);
+          for (const _sweep of [1, 2])
+            expect(await s.publication.publish(s.end)).toMatchObject({
+              complete: false,
+              push: { state: "uncertain", blocked: "no-candidate" },
+            });
+          expect(spy.count("ls-remote")).toBe(2);
+          expect(spy.count("push")).toBe(0);
+          expect(await s.f.remote.head("feature")).toBe(s.f.head);
+          // No summary saying nothing was pushed while that is unknown.
+          expect(s.comments).toEqual([]);
+          expect(await s.publication.openBatches()).toEqual([{ batchId: s.end.batch.batchId, runId: "run-1" }]);
+        });
+
+        it(`records a previously uncertain push that did land with ${name}, and never says nothing was pushed`, async () => {
+          const spy = spyGit();
+          const s = await setUp({ git: spy.git, evidence });
+          await openPush(s, true);
+          await exec("git", ["push", "-q", s.f.remote.url, `${s.f.candidate}:refs/heads/feature`], {
+            cwd: s.f.clone,
+            env: s.f.remote.env,
+          });
+          const result = await s.publication.publish(s.end);
+          expect(result).toMatchObject({ complete: true, push: { state: "success" } });
+          expect(result.reason).toBeUndefined();
+          expect(spy.count("push")).toBe(0);
+          for (const comment of s.comments) expect(comment.body).not.toContain("No commit was pushed");
+        });
+      }
+
+      it("reads an open push read-only for a run that did not complete", async () => {
+        const spy = spyGit();
+        const s = await setUp({ git: spy.git });
+        await openPush(s, false);
+        expect(await s.publication.publish({ ...s.end, status: "interrupted" })).toMatchObject({
+          complete: false,
+          push: { state: "pending", blocked: "no-candidate" },
+        });
+        expect(spy.count("push")).toBe(0);
+        expect(s.comments).toEqual([]);
       });
 
       it("resends once the current evidence for exactly that candidate is input-bound", async () => {
