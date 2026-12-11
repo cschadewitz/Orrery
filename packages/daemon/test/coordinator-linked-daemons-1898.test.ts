@@ -11,7 +11,7 @@
  * acts on its own credential store, as `orrery auth issue` there would. Synthetic credentials only.
  */
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { connect } from "node:net";
@@ -492,27 +492,52 @@ function gate() {
 
 /**
  * Linked daemons with caching on (`freshMs` a minute), over a configuration, workspace and clock a
- * test changes as it goes. `box` routed to remotePort 6723 reaches `r2`, when given.
+ * test changes as it goes. `box` routed to remotePort 6723 reaches `r2`, when given. `afterOpen`
+ * runs once a tunnel has opened and before anything is sent on it; `state.sent` records, in order,
+ * every bearer credential written to any connection.
  */
 function cached(
   l: Awaited<ReturnType<typeof local>>,
   r: Awaited<ReturnType<typeof linked>>,
-  options: { r2?: Awaited<ReturnType<typeof linked>>; gate?: ReturnType<typeof gate> } = {},
+  options: {
+    r2?: Awaited<ReturnType<typeof linked>>;
+    gate?: ReturnType<typeof gate>;
+    afterOpen?: () => Promise<void> | void;
+  } = {},
 ) {
-  const state = { remotes: [l.spec], workspaceId: LOCAL_WORKSPACE, offset: 0 };
+  const state = {
+    remotes: [l.spec],
+    linked: ["box"],
+    workspaceId: LOCAL_WORKSPACE,
+    offset: 0,
+    sent: [] as string[],
+  };
   const links_ = new LinkedDaemons({
     configDir: l.configDir,
-    config: () => ({ linked: ["box"], remotes: state.remotes }),
+    config: () => ({ linked: state.linked, remotes: state.remotes }),
     workspaceId: async () => state.workspaceId,
     freshMs: 60_000,
     timeoutMs: 2000,
     tunnel: (remote) => {
       const tunnel = (remote.remotePort === 6723 && options.r2 ? options.r2 : r).tunnel();
       const open = tunnel.open.bind(tunnel);
+      const connectTo = tunnel.connect.bind(tunnel);
       return Object.assign(tunnel, {
         open: async () => {
           await options.gate?.pass();
-          return open();
+          const opened = await open();
+          await options.afterOpen?.();
+          return opened;
+        },
+        connect: () => {
+          const stream = connectTo();
+          const write = stream.write.bind(stream) as (...args: unknown[]) => boolean;
+          stream.write = ((chunk: unknown, ...rest: unknown[]) => {
+            const text = typeof chunk === "string" ? chunk : Buffer.from(chunk as Uint8Array).toString("utf8");
+            for (const m of text.matchAll(/authorization: Bearer (\S+)/gi)) state.sent.push(m[1]!);
+            return write(chunk, ...rest);
+          }) as typeof stream.write;
+          return stream;
         },
       });
     },
@@ -520,6 +545,12 @@ function cached(
   });
   return { links: links_, state };
 }
+
+/** The coordinator credential on file for `box` now. */
+const tokenOnFile = (l: Awaited<ReturnType<typeof local>>) => {
+  const record = readEnrollment(l.file, "coordinator")!;
+  return readFileSync(join(l.dir, record.tokenFile!), "utf8").trim();
+};
 
 describe("linked daemons: a reused probe answers only for the binding it was made under (#1898)", () => {
   const moved = (l: Awaited<ReturnType<typeof local>>) => RemoteDaemonSpecSchema.parse({ ...l.spec, remotePort: 6723 });
@@ -722,6 +753,62 @@ describe("linked daemons: a reused probe answers only for the binding it was mad
       expect(row).toMatchObject({ reachable: false, tools: [], problem: { reason: "credential-expired" } });
       // Nor is what it found reused afterwards.
       expect((await one(links_)).problem?.reason).toBe("credential-expired");
+    });
+
+    it("discards the row of a daemon unlinked while its remote stays configured, sending nothing after", async () => {
+      const r = await linked();
+      const l = await local();
+      await enroll(l, r);
+      const g = gate();
+      const { links: links_, state } = cached(l, r, { gate: g });
+      const pending = running(links_, g);
+      await g.arrivals(1);
+      // Removed from coordinator.linkedDaemons; remotes[] still has it, enrolled as before.
+      state.linked = [];
+      const sentBefore = state.sent.length;
+      g.hold = false;
+      g.release();
+      expect(await pending).toEqual([]);
+      expect(state.sent.slice(sentBefore)).toEqual([]);
+      expect(await links_.list()).toEqual([]);
+      expect(state.sent).toEqual([]);
+    });
+
+    it("sends nothing when the binding changes between the tunnel opening and the first call", async () => {
+      const r = await linked();
+      const l = await local();
+      await enroll(l, r);
+      const old = tokenOnFile(l);
+      let changed = false;
+      const { links: links_, state } = cached(l, r, {
+        afterOpen: async () => {
+          if (changed) return;
+          changed = true;
+          await enroll(l, r, { rotate: true });
+        },
+      });
+      const row = await one(links_);
+      const rotated = tokenOnFile(l);
+      expect(rotated).not.toBe(old);
+      // The superseded credential was never sent; the probe under the new one was.
+      expect(state.sent).not.toContain(old);
+      expect(state.sent.length).toBeGreaterThan(0);
+      expect(new Set(state.sent)).toEqual(new Set([rotated]));
+      expect(row).toMatchObject({ reachable: true });
+      expect(row.problem).toBeUndefined();
+    });
+
+    it("sends nothing, and has no row, when unlinked between the tunnel opening and the first call", async () => {
+      const r = await linked();
+      const l = await local();
+      await enroll(l, r);
+      const { links: links_, state } = cached(l, r, {
+        afterOpen: () => {
+          state.linked = [];
+        },
+      });
+      expect(await links_.list()).toEqual([]);
+      expect(state.sent).toEqual([]);
     });
 
     it("says so, showing nothing it found, when the binding changes again under the second probe", async () => {

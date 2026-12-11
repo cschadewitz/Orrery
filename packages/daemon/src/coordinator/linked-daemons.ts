@@ -27,10 +27,17 @@
  *    workspace is remembered as such and not dialled again until it is enrolled again.
  *
  * Reuse is bound. A probe is reused (while younger than `freshMs`, or while it is still running) only
- * by a list whose local checks, run first every time, find the same binding in force: the same
- * `remotes[]` entry, enrollment record, workspace and credential, and a credential not yet expired.
- * When a probe ends the local checks run again, and a probe whose binding is no longer the one in
- * force is discarded, never shown. `lastHeardAt` is likewise kept per binding.
+ * by a list whose local checks, run first every time, find the same binding in force: the id still
+ * in `coordinator.linkedDaemons`, the same `remotes[]` entry, enrollment record, workspace and
+ * credential, and a credential not yet expired. When a probe ends the local checks run again, and a
+ * probe whose binding is no longer the one in force is discarded, never shown; a daemon no longer
+ * linked by then has no row at all. `lastHeardAt` is likewise kept per binding.
+ *
+ * The binding is checked again on the connection too: once the tunnel is open, and before each
+ * authenticated call on it, the local checks run again and must find the binding the probe was made
+ * under. If they do not (the daemon was unlinked, or its route, enrollment, credential or this
+ * workspace changed while the connection was being set up), the probe stops there and the
+ * credential it holds is not sent.
  *
  * Fail closed. A row is `reachable` only after a probe in which every check passed; a lost
  * connection, a timeout, a refusal or an answer that does not parse makes it unreachable with no
@@ -107,6 +114,9 @@ interface Probe {
   credentialExpiresAt?: string;
   problem?: { reason: LinkedDaemonProblem; message: string };
 }
+
+/** `current()`'s answer for an id `coordinator.linkedDaemons` no longer names. */
+const UNLINKED = Symbol("unlinked");
 
 /** A refusal or failure, in this daemon's words. */
 class Refused extends Error {
@@ -190,10 +200,19 @@ export class LinkedDaemons {
     return this.options.now?.() ?? Date.now();
   }
 
-  /** Every configured linked daemon, probed now (or within `freshMs`), in configuration order. */
+  /**
+   * Every configured linked daemon, probed now (or within `freshMs`), in configuration order. An id
+   * no longer in `coordinator.linkedDaemons` when its row is decided has no row.
+   */
   async list(): Promise<CoordinatorDaemonView[]> {
     const ids = [...new Set(this.options.config().linked)];
-    return Promise.all(ids.map((id) => this.row(id)));
+    const rows = await Promise.all(ids.map((id) => this.row(id)));
+    return rows.filter((row): row is CoordinatorDaemonView => row !== undefined);
+  }
+
+  /** Whether `coordinator.linkedDaemons` names the id now. */
+  private isLinked(id: string): boolean {
+    return this.options.config().linked.includes(id);
   }
 
   /** The id's `remotes[]` entry as configured now. */
@@ -236,8 +255,12 @@ export class LinkedDaemons {
     };
   }
 
-  /** The local checks, now: the binding in force, or the refusal to show instead. */
-  private async current(id: string): Promise<Checked | Probe> {
+  /**
+   * The local checks, now: the binding in force, the refusal to show instead, or `unlinked` when
+   * `coordinator.linkedDaemons` no longer names the id (it has no row then).
+   */
+  private async current(id: string): Promise<Checked | Probe | typeof UNLINKED> {
+    if (!this.isLinked(id)) return UNLINKED;
     const remote = this.remoteOf(id);
     try {
       return await this.checkLocally(id, remote);
@@ -253,11 +276,12 @@ export class LinkedDaemons {
    * already running) under the binding they find in force now, and never once its credential has
    * expired. When a probe ends, the checks run again: a probe whose binding is no longer the one in
    * force is discarded, never shown, and one probe is made under the new binding; should that one
-   * be overtaken too, the row is unreachable and says so.
+   * be overtaken too, the row is unreachable and says so. A daemon unlinked meanwhile has no row.
    */
-  private async row(id: string): Promise<CoordinatorDaemonView> {
+  private async row(id: string): Promise<CoordinatorDaemonView | undefined> {
     for (let attempt = 0; ; attempt++) {
       const checked = await this.current(id);
+      if (checked === UNLINKED) return undefined;
       if (!("binding" in checked)) return this.view(id, this.remoteOf(id), checked);
       const { binding } = checked;
       const last = this.probes.get(id);
@@ -265,6 +289,7 @@ export class LinkedDaemons {
         return this.view(id, checked.remote, last.probe, binding);
       const probe = await this.probe(id, checked);
       const after = await this.current(id);
+      if (after === UNLINKED) return undefined;
       if (!("binding" in after)) return this.view(id, this.remoteOf(id), after);
       if (after.binding === binding) return this.view(id, after.remote, probe, binding);
       if (attempt >= 1)
@@ -314,7 +339,7 @@ export class LinkedDaemons {
   private async run(id: string, checked: Checked): Promise<Probe> {
     const expiry = checked.record.expiresAt;
     try {
-      const found = await this.ask(checked.remote, checked.record, checked.token, checked.profile);
+      const found = await this.ask(checked, () => this.stillBound(id, checked.binding));
       return { at: this.now(), reachable: true, ...found, ...(expiry ? { credentialExpiresAt: expiry } : {}) };
     } catch (error) {
       const problem =
@@ -398,14 +423,27 @@ export class LinkedDaemons {
     return { remote, record, token, profile, binding: bindingOf(remote, record, workspaceId, token) };
   }
 
-  /** On one pinned connection: `hello`, then discovery, each checked before anything more is asked. */
+  /** Whether the local checks, run now, find the daemon still linked under this binding. */
+  private async stillBound(id: string, binding: string): Promise<boolean> {
+    const now = await this.current(id);
+    return now !== UNLINKED && "binding" in now && now.binding === binding;
+  }
+
+  /**
+   * On one pinned connection: `hello`, then discovery, each checked before anything more is asked.
+   * Once the tunnel is open, and before each call (so before the credential is sent), `bound` must
+   * find the binding the probe was made under still in force; if not, nothing is sent.
+   */
   private async ask(
-    remote: RemoteDaemonSpec,
-    record: Enrollment,
-    token: string,
-    profile: ReturnType<typeof remoteProfile>,
+    { remote, record, token, profile }: Checked,
+    bound: () => Promise<boolean>,
   ): Promise<Omit<Probe, "at" | "reachable">> {
     const id = remote.id;
+    const superseded = () =>
+      new Refused(
+        "unreachable",
+        `The link, configuration, enrollment or credential of ${id} changed while it was being reached; the credential was not sent.`,
+      );
     const tunnel =
       this.options.tunnel?.(remote, record) ??
       new SshTunnel({
@@ -429,7 +467,12 @@ export class LinkedDaemons {
           `SSH to ${id} failed${error instanceof TunnelRefusal ? ` (${error.code})` : ""}; nothing was sent.`,
         );
       }
-      return await client.onOneConnection(async (call) => {
+      if (!(await bound())) throw superseded();
+      return await client.onOneConnection(async (send) => {
+        const call: typeof send = async (method, params, options) => {
+          if (!(await bound())) throw superseded();
+          return send(method, params, options);
+        };
         const hello = HelloResultSchema.safeParse(
           await call("hello", { client: "orrery-daemon/coordinator", ...helloOffer() }),
         );
