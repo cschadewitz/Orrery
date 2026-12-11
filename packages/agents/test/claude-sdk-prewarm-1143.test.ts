@@ -8,7 +8,7 @@
  * and answers `claim_session`, so no account and no model are involved.
  */
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -98,12 +98,18 @@ const starts = async () => (await lines()).filter((l) => Array.isArray(l.argv));
 const parkedStarts = async () => (await starts()).filter((l) => (l.argv as string[]).includes("--await-claim"));
 const claims = async () => (await lines()).filter((l) => l.claim);
 
+/** Running, not a zombie waiting for a parent that does not reap (a container's init). */
 function alive(pid: number): boolean {
   try {
     process.kill(pid, 0);
-    return true;
   } catch {
     return false;
+  }
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
+  } catch {
+    return true;
   }
 }
 
@@ -535,6 +541,50 @@ describe.runIf(process.platform !== "win32")("a session on a prewarmed Claude Co
     await open({ pool: p, count: 0 });
     await new Promise((r) => setTimeout(r, 300));
     expect(await parkedStarts()).toHaveLength(0);
+  });
+
+  it("ends a spare no session took with everything in its group, and leaves a taken one's to its session (#1951)", async () => {
+    const p = pool();
+    const spares = { pool: p, count: 1 };
+    const preflight = { executable: claude, env: env({ STAND_IN_DESCENDANT: "1" }) };
+    const descendantOf = async (pid: number) =>
+      (await lines()).find((l) => l.of === pid)?.descendant as number | undefined;
+    const key = claudeSdkSpareKey({
+      agentId: "claude-sdk",
+      hostId: "local",
+      executable: claude,
+      claudeCodeVersion: undefined,
+      env: preflight.env,
+      settingOptions: { settingSources: [] },
+      settings: (await import("../src/index.js")).CLAUDE_REFUSAL_SETTINGS,
+      dialogs: false,
+      audit: true,
+    });
+    await open(spares, { preflight });
+    await until(() => p.stats(key).parked === 1);
+    const taken = (await parkedStarts())[0]!.pid as number;
+    await until(async () => (await descendantOf(taken)) !== undefined);
+    const takenChild = (await descendantOf(taken))!;
+    try {
+      // A session takes the spare and closes normally: its process ends, what it started does not.
+      const session = await open(spares, { preflight });
+      expect(session.acpSessionId).toBe(CLAIMED_ID);
+      await until(() => p.stats(key).parked === 1);
+      await session.close();
+      await session.terminated;
+      expect(alive(taken)).toBe(false);
+      expect(alive(takenChild)).toBe(true);
+
+      // The spare parked for the next session is never taken: closing the pool ends its group.
+      const parked = (await parkedStarts())[1]!.pid as number;
+      await until(async () => (await descendantOf(parked)) !== undefined);
+      const parkedChild = (await descendantOf(parked))!;
+      expect(alive(parkedChild)).toBe(true);
+      await p.close();
+      await until(() => !alive(parked) && !alive(parkedChild));
+    } finally {
+      if (alive(takenChild)) process.kill(takenChild, "SIGKILL");
+    }
   });
 
   it("closes every spare when the pool closes", async () => {
