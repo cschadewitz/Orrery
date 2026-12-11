@@ -47,9 +47,10 @@ const faces = [
     "876598db5f1e3bef2bc77c4d94c5b0d5d2c1620be4878a06f18fb5434e331688",
     "Orrery Proof Supplement",
     "400",
-    [0x23f8, 0x2442],
+    [0x23f8, 0x2442, 0x25ce, 0x2709],
   ],
 ];
+const supplementOnly = faces.find((face) => face[4])[4];
 mkdirSync(out, { recursive: true });
 const manifest = [];
 for (const [name, sourceSha256, family, weight, only] of faces) {
@@ -68,7 +69,11 @@ for (const [name, sourceSha256, family, weight, only] of faces) {
       .join("\n");
     writeFileSync(new URL("LICENSE-DejaVu.txt", out), notice);
   }
-  const cps = only ?? [...new Set([...text, ...glyphs])].filter((cp) => font.hasGlyphForCodePoint(cp));
+  // The supplement owns its glyphs, so the DejaVu subsets stay byte-identical when
+  // a glyph DejaVu could also draw is added to the supplement instead.
+  const cps =
+    only ??
+    [...new Set([...text, ...glyphs])].filter((cp) => !supplementOnly.includes(cp) && font.hasGlyphForCodePoint(cp));
   for (const cp of cps) if (!font.hasGlyphForCodePoint(cp)) throw new Error(`${name} lacks U+${cp.toString(16)}`);
   const subset = await subsetFont(bytes, String.fromCodePoint(...cps), { targetFormat: "woff2" });
   const result = fontkit.create(subset);
