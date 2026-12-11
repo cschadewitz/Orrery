@@ -7,6 +7,22 @@ export * from "./peers/service.js";
 export * from "./peers/lifecycle.js";
 export * from "./peers/sweeper.js";
 export * from "./peers/runtime.js";
+export { directRunPeerRefusal, peerSelectionKey, peerSessionRefusal, type PeerSelection } from "./peers/refusals.js";
+export {
+  peerDeliveryMode,
+  peerSessionHandlers,
+  peerSessionTools,
+  type PeerSessionTools,
+  type PeerSessionToolsOptions,
+  type StepPeerSeat,
+} from "./peers/tool-server.js";
+export {
+  createLiveDelivery,
+  type LiveAuditEntry,
+  type LiveDelivery,
+  type LiveOutcome,
+  type LiveSource,
+} from "./peers/live-delivery.js";
 export * from "./run-context.js";
 export * from "./human-input.js";
 export * from "./plugin.js";

@@ -143,6 +143,10 @@ import type { PeersModel } from "./peers-model.js";
 import { LOCAL_PRINCIPAL } from "./auth/principal.js";
 import {
   PEERS_MESSAGES_CANCEL_METHOD,
+  PEERS_STEER_METHOD,
+  PeersSteerParamsSchema,
+  type PeersSteerParams,
+  type PeersSteerResult,
   PEERS_MESSAGES_GET_METHOD,
   PEERS_MESSAGES_LIST_METHOD,
   PEERS_PARTICIPANTS_LIST_METHOD,
@@ -381,6 +385,12 @@ export interface MethodContext {
    * on the named run before a call reaches the model.
    */
   peers?: PeersModel | undefined;
+  /**
+   * `peers.steer` (#1854, protocol 2.103): an operator's guidance into a step's running turn through
+   * the engine's live delivery. Present only with the flag on and a peer runtime; a control, so a
+   * `--read-only` daemon has no such method.
+   */
+  peerSteer?: ((params: PeersSteerParams, principalId: string) => Promise<PeersSteerResult>) | undefined;
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?:
@@ -1260,6 +1270,16 @@ export function methodsFor(ctx: MethodContext): MethodTable {
         handle: (p: z.infer<typeof PeersMessagesCancelParamsSchema>, call) =>
           peers.cancel(p, call.mutationActor?.principalId ?? LOCAL_PRINCIPAL.id),
       };
+      // 2.103: an operator's guidance into a step's running turn, audited as a mutation here and
+      // by the engine's live delivery audit as the attempt it was (#1854).
+      if (ctx.peerSteer) {
+        const steer = ctx.peerSteer;
+        table[PEERS_STEER_METHOD] = {
+          params: PeersSteerParamsSchema,
+          handle: (p: z.infer<typeof PeersSteerParamsSchema>, call) =>
+            steer(p, call.mutationActor?.principalId ?? LOCAL_PRINCIPAL.id),
+        };
+      }
     }
   }
   if (ctx.hostResourceRead) {

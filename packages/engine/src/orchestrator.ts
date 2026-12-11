@@ -112,6 +112,8 @@ import {
 } from "@orrery/core";
 import { firstAttemptOf } from "./executors/agent-step.js";
 import type { PeerStepParticipant, PeerStepSeam } from "./peers/lifecycle.js";
+import { peerSelectionKey } from "./peers/refusals.js";
+import { createLiveDelivery, type LiveAuditEntry, type LiveDelivery, type LiveOutcome } from "./peers/live-delivery.js";
 import { restoreStepFiles } from "./file-restore.js";
 import {
   DEFAULT_LEASE_TTL_MS,
@@ -682,8 +684,19 @@ export class Orchestrator {
    * (a direct `orrery run` refuses such a workflow at launch instead).
    */
   peers: PeerStepSeam | undefined;
-  /** Each running step's participant, by step run (#373). */
-  private readonly peerSteps = new Map<string, { runId: string; participant: PeerStepParticipant }>();
+  /**
+   * Every live delivery attempt into a step's running turn (#1854), peer and operator alike: ids,
+   * counts and outcomes, never the text. Set by `orrery serve` to the daemon's audit log.
+   */
+  peerLiveAudit: ((entry: LiveAuditEntry) => void) | undefined;
+  /**
+   * Each running step's participant, by step run (#373), and its live delivery when its node
+   * opted in to in-turn steering (#1854).
+   */
+  private readonly peerSteps = new Map<
+    string,
+    { runId: string; participant: PeerStepParticipant; live?: LiveDelivery | undefined }
+  >();
   /**
    * Reserves what an agent step of a memory consolidation (#1402) may spend, in US dollars, or
    * answers undefined for no cap: asked before each agent step of a consolidation run, or of a
@@ -2552,7 +2565,7 @@ export class Orchestrator {
         retryable: false,
       };
     const peer = await this.peerStep(rc, step, node);
-    const ctx = this.stepContext(rc, step, node, peer);
+    const ctx = this.stepContext(rc, step, node, peer, this.peerSteps.get(step.id)?.live);
     await rc.emit({ type: "step.started", payload: { stepRunId: step.id, inputArtifactIds: [] } });
     try {
       return await executor.execute(ctx);
@@ -2575,10 +2588,17 @@ export class Orchestrator {
     }
   }
 
-  private stepContext(rc: RunContext, step: StepRun, node: NodeDef, peer?: PeerStepParticipant): StepContext {
+  private stepContext(
+    rc: RunContext,
+    step: StepRun,
+    node: NodeDef,
+    peer?: PeerStepParticipant,
+    live?: LiveDelivery,
+  ): StepContext {
     const self = this;
-    // Checkpoint delivery's view of the step's participant (#373, #376): `StepContext.peers`.
-    const peerDelivery = peer ? { peers: peer.delivery() } : {};
+    // Checkpoint delivery's view of the step's participant (#373, #376): `StepContext.peers`, and
+    // live delivery into its running turns for a node that opted in to steering (#1854).
+    const peerDelivery = peer ? { peers: peer.delivery(), ...(live ? { live } : {}) } : {};
     const ctx: StepContext = {
       ...this.revisionRuntime?.forStep(rc, step),
       ...peerDelivery,
@@ -3829,8 +3849,9 @@ export class Orchestrator {
     // A typed result (#1137): a driver that takes the schema only when the agent starts (the
     // Claude Agent SDK route) is opened with it, so the step gets a session of its own.
     const outputSchema = this.stepOutputSchema(rc, step);
-    // A pooled session carries the servers it was opened with.
-    const sessionShape = capabilities.key;
+    // A pooled session carries the servers it was opened with, and the collaboration it was
+    // opened under (#376: `peerSelectionKey`, "peers:none" for a step that selects none).
+    const sessionShape = `${capabilities.key}|${peerSelectionKey(this.peerSteps.get(step.id)?.participant.input.collaboration)}`;
     // A step that hands its agent a secret gets a process of its own, opened for that step
     // under the grant and the value as they are now, and closed with it (#363): it neither
     // takes a pooled session nor leaves its own in the pool for the next step. A capped step
@@ -3840,6 +3861,11 @@ export class Orchestrator {
     // A code review step's session cannot write (#1176): it is opened for the step alone, so
     // no pooled writable session runs the review, and the read-only one serves no later step.
     const readOnly = options.readOnly === true;
+    // A peer participant's session (#373, #376) is the step's own too: its `orrery-peers` server
+    // and any stdio shim token answer for that one participant, so it is never handed to another
+    // step, and a pooled one never serves it. The selection is in the shape all the same, so a
+    // session opened under one effective collaboration can never pass for another's.
+    const peerSeat = this.peerSteps.get(step.id)?.participant;
     const pooling =
       agent.sessionMode === "per-run" &&
       !secretEnv &&
@@ -3847,7 +3873,8 @@ export class Orchestrator {
       !outputSchema &&
       !cappedClaudeCode &&
       !subagents &&
-      !readOnly;
+      !readOnly &&
+      !peerSeat;
     // The transcript a fork branches is kept by the agent that ran it, where it ran.
     if (fork && (fork.agentId !== agent.id || fork.hostId !== host.id))
       throw new OrreryError(
@@ -4000,6 +4027,9 @@ export class Orchestrator {
             }
           : {}),
         ...(readOnly ? { readOnly: true } : {}),
+        // In-turn steering (#1854): only for a node that opted in, so only its session pays for it
+        // (the Claude Agent SDK route then takes no prewarmed spare).
+        ...(peerSeat?.input.collaboration.steer === true ? { liveSteer: true } : {}),
         origin: {
           ...this.sessionOrigin(rc),
           // Only a member picked from the pool for this open is asked for the workflow: a bound
@@ -4696,8 +4726,70 @@ export class Orchestrator {
       label: node.name ?? step.nodeId,
       collaboration: resolved.value,
     });
-    this.peerSteps.set(step.id, { runId: rc.id, participant });
+    // One live delivery per step visit for a node that opted in to steering (#1854): peer steer
+    // requests and an operator's guidance reach its running turns through it, bounded and audited.
+    const live = resolved.value.steer
+      ? createLiveDelivery(
+          { stepRunId: step.id, nodeId: step.nodeId, steer: true, peers: participant.delivery() },
+          {
+            limits: resolved.value.limits,
+            now: () => this.clock.now(),
+            audit: (entry) => this.peerLiveAudit?.(entry),
+          },
+        )
+      : undefined;
+    this.peerSteps.set(step.id, { runId: rc.id, participant, ...(live ? { live } : {}) });
     return participant;
+  }
+
+  /**
+   * An operator's guidance into a step's running turn (#1854, protocol 2.103): through the step's
+   * live delivery, the same one its peers' steer requests take, so the bounds and the audit are
+   * shared. Only a step this process drives now whose node opted in to steering has one; any other
+   * is `RUN_STATE`, so the caller never mistakes a step elsewhere for one that refused.
+   */
+  async peerOperatorSteer(input: {
+    runId: string;
+    stepRunId: string;
+    principalId: string;
+    text: string;
+    signal?: AbortSignal;
+  }): Promise<LiveOutcome> {
+    const held = this.peerSteps.get(input.stepRunId);
+    if (!held || held.runId !== input.runId)
+      throw new OrreryError("RUN_STATE", `step ${input.stepRunId} is not running in this daemon`, {
+        runId: input.runId,
+        stepRunId: input.stepRunId,
+      });
+    if (!held.live)
+      return {
+        outcome: "refused",
+        code: "NOT_SUPPORTED",
+        reason: "the step's node did not opt in to steering (collaboration.steer)",
+      };
+    return held.live.deliver({ kind: "operator", principalId: input.principalId, text: input.text }, input.signal);
+  }
+
+  /**
+   * Whether a peer participant's run may read an artifact a message names (#375, plan §2.4): the
+   * run's own visibility rule (`RunContext.visibleArtifacts`: own, ancestors and their earlier
+   * siblings). Fails closed for a run this process does not drive now and for an artifact the
+   * run does not see; a `runId` the sender claimed must be the artifact's own run.
+   */
+  async peerArtifactVisible(
+    ref: { artifactId: string; runId?: string | undefined },
+    viewer: { binding: { kind: string; runId?: string } },
+  ): Promise<boolean> {
+    const runId = viewer.binding.kind === "step" ? viewer.binding.runId : undefined;
+    const rc = runId ? this.live.get(runId) : undefined;
+    if (!rc) return false;
+    try {
+      for (const artifact of (await rc.visibleArtifacts()).values())
+        if (artifact.id === ref.artifactId) return ref.runId === undefined || ref.runId === artifact.producedBy.runId;
+    } catch {
+      return false;
+    }
+    return false;
   }
 
   /**

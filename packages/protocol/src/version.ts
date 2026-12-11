@@ -494,7 +494,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * client reading events in 2.99 or earlier (`EVENT_TYPES_SINCE`), keeping cursors. New method
  * names, one notification a 2.77 client drops as unknown, one withheld event: additions.
  * The rest of the block: 2.101 cancel and the peer error codes, 2.102 the delegation bridge and
- * `peers.tool.call`, 2.103 peer steering, 2.104 and 2.105 spare.
+ * `peers.tool.call`, 2.103 peer steering, 2.104 the coordinator-agent thread, 2.105 spare.
  */
 /**
  * 2.101 (#377, the same held block and flag) adds `peers.messages.cancel`: an operator cancels
@@ -505,7 +505,34 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * daemon raised. The codes already travelled as engine codes; naming them here is what a client
  * may rely on. A new method name and a documented list: additions.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 101 };
+/**
+ * 2.102 (#376, #1855, the same held block and flag) adds the delegation bridge and the stdio
+ * shim's tool call. The bridge's remote end: `peers.bridge.participants`, `peers.bridge.mirror`,
+ * `peers.bridge.closeMirror`, `peers.bridge.claim`, `peers.bridge.confirm`, `peers.bridge.release`
+ * and `peers.bridge.send`, each under `runs.control` on the delegated run (the parent daemon's
+ * enrolled principal admitted it) and answered only with the flag on, so a parent's
+ * `DaemonSession` can mirror participants both ways and forward what waits for a mirror. The
+ * `collaboration` admit field (`hello.admitFields` lists it, never inferred from the minor):
+ * `{ group, workspaceId, scopeId }` on `runs.admit` for a delegated step in a collaboration group,
+ * so the remote registers the delegated run's agents into a scope of its own that the parent
+ * bridges. And `peers.tool.call`, which is not on `/rpc` at all: it is taken only on
+ * `SESSION_RPC_PATH` (`/session-rpc`) with a session capability token for the `peers` toolset
+ * (`session-tools.ts`), beside `session.tools.list`; a principal credential there, or that token
+ * anywhere else, is `AUTH_INVALID`. New method names and an admit field a client opts into by
+ * `admitFields`: additions.
+ */
+/**
+ * 2.103 (#1854, the same held block and flag) adds peer steering's operator entry point:
+ * `peers.steer` (`{ runId, stepRunId, text }`), an operator's guidance into the running turn of one
+ * step whose node opted in to steering (`collaboration.steer`), under `runs.control` on the run and
+ * audited as a mutation. It goes through the engine's one live delivery (`LiveDelivery.deliver`
+ * with an operator source), the same one peers' `steer` messages take, so the bounds and the audit
+ * are shared; it never starts a second prompt. The answer is `steered`, `queued-for-checkpoint`
+ * (the step's next prompt carries it) or `refused` with a code. Operator-initiated sends will set
+ * the audit record's `via` once the coordinator thread adds it. A new method name: an addition.
+ * 2.104 is reserved for the coordinator-agent thread (principal participants); 2.105 is spare.
+ */
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 103 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

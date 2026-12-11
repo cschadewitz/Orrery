@@ -82,6 +82,29 @@ describe("peerToolHandlers", () => {
     expect((await service.claim(b, { via: "tools" })).messages).toHaveLength(1);
   });
 
+  it("refuses a session with no participant as PEER_NOT_PARTICIPANT (integration)", async () => {
+    const { ctx, handlers } = await setup();
+    expect(await handlers.inbox_read({}, ctx(undefined))).toMatchObject({
+      refused: true,
+      code: "PEER_NOT_PARTICIPANT",
+      text: PEER_TOOL_REFUSALS.notParticipant,
+    });
+  });
+
+  it("derives a send's key from the turn too: one call id repeated in another turn is a new send", async () => {
+    const { a, b, ctx, handlers } = await setup();
+    const first = await handlers.peer_send({ to: [b.participantId], body: "1" }, ctx(a, { toolCallId: "7" }));
+    const again = await handlers.peer_send({ to: [b.participantId], body: "1" }, ctx(a, { toolCallId: "7" }));
+    const next = await handlers.peer_send(
+      { to: [b.participantId], body: "2" },
+      ctx(a, { toolCallId: "7", turnId: "turn-2" }),
+    );
+    if (first.refused || again.refused || next.refused) throw new Error("refused");
+    expect(again.value).toMatchObject({ message_id: first.value.message_id, replayed: true });
+    expect(next.value.replayed).toBe(false);
+    expect(next.value.message_id).not.toBe(first.value.message_id);
+  });
+
   it("names the limit it hit", async () => {
     const { a, b, ctx, handlers } = await setup({ sendsPerMinute: 1 });
     await handlers.peer_send({ to: [b.participantId], body: "1" }, ctx(a, { toolCallId: "c1" }));

@@ -62,6 +62,8 @@ import {
   protocolError,
   SESSION_RPC_PATH,
   socketUrlFor,
+  type PeersSteerParams,
+  type PeersSteerResult,
   type ProtocolError,
   type ResponseMessage,
 } from "@orrery/protocol";
@@ -137,6 +139,11 @@ export interface DaemonOptions extends MethodContext {
    * `run.created` in `source`.
    */
   peersSource?: Omit<PeersModelOptions, "run"> & Partial<Pick<PeersModelOptions, "run">>;
+  /**
+   * `peers.steer` (#1854, protocol 2.103): the engine's live delivery for an operator's guidance.
+   * Served only with `peersSource`, the flag on and control (not `--read-only`).
+   */
+  peerSteer?: (params: PeersSteerParams, principalId: string) => Promise<PeersSteerResult>;
   /** Installed protected evidence reader; never a callback that attaches execution. */
   admissionExecutionSource?: ((runId: string) => Promise<AdmissionExecutionView | undefined>) | undefined;
   /** Actual protected runtime and registered retry services; never a placeholder capability. */
@@ -819,6 +826,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         return first?.type === "run.created" ? { parentRunId: first.payload.parentRunId } : undefined;
       });
     ctx.peers = peersModel({ ...opts.peersSource, run });
+    if (opts.peerSteer) ctx.peerSteer = opts.peerSteer;
   }
   if (opts.hostResourceSource && identity && auth.mode === "token") {
     const resources = new HostResourceReadModel(identity, opts.hostResourceSource);

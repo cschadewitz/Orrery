@@ -353,6 +353,10 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // 2.101: an operator cancels a message's deliveries not yet received. A control of the run, so
   // `runs.control` on it, audited like `runs.cancel`.
   "peers.messages.cancel": { permission: "runs.control", resource: "run", audit: "mutation" },
+  // 2.103: an operator's guidance into one step's running turn (#1854), through the engine's live
+  // delivery. A control of the run the step is in, audited; answered only with the flag on and for
+  // a step whose node opted in to steering.
+  "peers.steer": { permission: "runs.control", resource: "run", audit: "mutation" },
 
   // Store-wide subscriptions are open to any principal: each notification is gated on its own
   // (guard.ts `notificationGate`). A run-scoped one needs `runs.read` and the run.

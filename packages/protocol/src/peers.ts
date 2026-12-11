@@ -13,7 +13,8 @@
  *   error codes on the wire (`PEER_WIRE_ERROR_CODES`).
  * - 2.102 (B6, A6): the delegation bridge's methods and `peers.tool.call`, the shim's token-scoped
  *   tool call (#1855).
- * - 2.103 (B7): steer outcomes on views and events (#1854).
+ * - 2.103 (B7, registered): `peers.steer`, an operator's guidance into a step's running turn
+ *   through the step's live delivery, under `runs.control` and audited (#1854).
  *
  * Every method is answered only with the flag on; with it off they answer as unknown methods. A
  * participant or message the caller may not see answers exactly as one that does not exist.
@@ -55,8 +56,11 @@ export const PEER_READ_METHODS = [
   PEERS_MESSAGES_LIST_METHOD,
   PEERS_MESSAGES_GET_METHOD,
 ] as const;
+/** 2.103: an operator's guidance into a step's running turn (#1854). */
+export const PEERS_STEER_METHOD = "peers.steer";
+
 /** `runs.control` on the scope's root run; audited. */
-export const PEER_CONTROL_METHODS = [PEERS_MESSAGES_CANCEL_METHOD] as const;
+export const PEER_CONTROL_METHODS = [PEERS_MESSAGES_CANCEL_METHOD, PEERS_STEER_METHOD] as const;
 
 /**
  * Peer collaboration's refusals as a client sees them (2.101): `error.code` on a failed response
@@ -204,6 +208,40 @@ export const PeersToolCallResultSchema = z.object({
   isError: z.boolean(),
 });
 
+/** The most guidance one `peers.steer` carries, in UTF-8 bytes (as `runs.controlSession`'s steer). */
+export const PEERS_STEER_MAX_BYTES = 16_384;
+
+/**
+ * `peers.steer` (2.103, #1854): an operator's guidance into the running turn of one step whose node
+ * opted in to steering (`collaboration.steer`), through the same live delivery its peers' steer
+ * requests take, so the per-step and per-minute bounds and the audit are shared. Never a second
+ * prompt: a route with no native steer, or a step between turns, holds it for the next prompt.
+ */
+export const PeersSteerParamsSchema = z
+  .object({
+    runId: RunId,
+    stepRunId: z.string().trim().min(1).max(200),
+    text: z
+      .string()
+      .min(1)
+      .refine((t) => new TextEncoder().encode(t).length <= PEERS_STEER_MAX_BYTES, {
+        message: `steer text is at most ${PEERS_STEER_MAX_BYTES} bytes`,
+      }),
+  })
+  .strict();
+export const PeersSteerResultSchema = z.object({
+  /**
+   * `steered`: the running turn took it (`uncertain` says when the route could not confirm).
+   * `queued-for-checkpoint`: it goes with the step's next prompt. `refused`: it goes nowhere.
+   */
+  outcome: z.enum(["steered", "queued-for-checkpoint", "refused"]),
+  /** Why, in the daemon's words, for `queued-for-checkpoint` and `refused`. */
+  reason: z.string().max(2_000).optional(),
+  /** For `refused`: `NOT_SUPPORTED`, `PEER_LIMIT`, `RUN_STATE` or `PEER_UNSUPPORTED`. */
+  code: z.string().max(64).optional(),
+  uncertain: z.string().max(2_000).optional(),
+});
+
 /**
  * `peers.changed`: a scoped invalidation, like `plan.changed`. Something about the run's peers
  * changed; a holder re-reads. Sent only to a subscriber that can read the run. Names no participant
@@ -235,3 +273,5 @@ export type PeersMessagesCancelResult = z.infer<typeof PeersMessagesCancelResult
 export type PeersToolCallParams = z.infer<typeof PeersToolCallParamsSchema>;
 export type PeersToolCallResult = z.infer<typeof PeersToolCallResultSchema>;
 export type PeersChangedParams = z.infer<typeof PeersChangedParamsSchema>;
+export type PeersSteerParams = z.infer<typeof PeersSteerParamsSchema>;
+export type PeersSteerResult = z.infer<typeof PeersSteerResultSchema>;

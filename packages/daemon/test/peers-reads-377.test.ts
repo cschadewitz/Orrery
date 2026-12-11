@@ -187,7 +187,7 @@ describe("peer reads (#377)", () => {
     const { call, tokens, join, send } = await setup();
     const hello = await call(tokens.owner, "hello", { client: "test", protocol: PROTOCOL_VERSION });
     expect(hello.result!.methods).toEqual(expect.arrayContaining([...PEER_READ_METHODS]));
-    expect(hello.result!.protocol).toEqual({ major: 2, minor: 101 });
+    expect(hello.result!.protocol).toEqual({ major: 2, minor: 103 });
 
     const api = await join("run-root", "run-root", "api");
     const web = await join("run-root", "run-child", "web", { deliveryMode: "checkpoint", role: "frontend" });
