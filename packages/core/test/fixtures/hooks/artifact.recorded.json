@@ -30,8 +30,7 @@
     "artifactId": "art_01JF8Z9C2D3E4F5G6H7J8K9M0N",
     "kind": "review",
     "name": "review",
-    "size": 4120,
-    "digest": "sha256:c97ace4c8fef2cee8fa0f3c9f52aab18dbd4f42438afe362ffb8f75ce4c04b84"
+    "size": 4120
   },
   "limits": {
     "truncated": [],
