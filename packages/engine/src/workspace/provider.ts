@@ -8,7 +8,7 @@
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { OrreryError, type Request, type WorkItem, type Workspace } from "@orrery/core";
+import { OrreryError, type GitRefAllowance, type Request, type WorkItem, type Workspace } from "@orrery/core";
 
 const execFileAsync = promisify(execFile);
 
@@ -30,6 +30,12 @@ export interface ProvisionInput {
    * it was checked, and the caller must check it again.
    */
   gitRefObject?: string | undefined;
+  /**
+   * `gitRef` and the object it must name, when trusted composition allows it for this one run
+   * beyond the administrator's `allowedRefs` (#1852, `DirectAdmissionAuthority.gitRefAllowance`).
+   * Exact, never a pattern, and only together with `gitRefObject` equal to its `object`.
+   */
+  allowedGitRef?: GitRefAllowance | undefined;
 }
 
 /**
@@ -42,12 +48,29 @@ export interface ProvisionInput {
 export const GIT_REF =
   /^refs\/(?:heads|tags)\/(?![-/.])(?!.*(?:\.\.|\/\/|@\{|\.lock(?:\/|$)|\/\.|\.$|\/$))[A-Za-z0-9._/+@-]{1,190}$/;
 
+/** A full git object id, lowercase hex: SHA-1 or SHA-256. Never abbreviated. */
+export const GIT_OBJECT = /^[a-f0-9]{40,64}$/;
+
+/** Whether a per-run ref allowance (#1852) is well formed: a fully qualified ref and a full object id. */
+export function gitRefAllowanceValid(allowance: GitRefAllowance): boolean {
+  return (
+    typeof allowance.ref === "string" &&
+    typeof allowance.object === "string" &&
+    GIT_REF.test(allowance.ref) &&
+    GIT_OBJECT.test(allowance.object)
+  );
+}
+
 /**
  * Whether the workspace administrator's `allowedRefs` (#883) admit `ref`: a pattern is a fully
  * qualified ref, matched exactly, or a prefix ending in `/*`, matching every ref under it.
  * No patterns admit nothing, so a `runs.admit` grant alone never selects a ref.
+ *
+ * `allowance` (#1852) also admits its own ref, exactly, never as a pattern. It names an object
+ * too: whoever provisions from it must also require that object (`ProvisionInput.allowedGitRef`).
  */
-export function refAllowed(ref: string, patterns: readonly string[] | undefined): boolean {
+export function refAllowed(ref: string, patterns: readonly string[] | undefined, allowance?: GitRefAllowance): boolean {
+  if (allowance !== undefined && gitRefAllowanceValid(allowance) && ref === allowance.ref) return true;
   return (patterns ?? []).some((p) => (p.endsWith("/*") ? ref.startsWith(p.slice(0, -1)) : ref === p));
 }
 export function gitRefRefusal(ref: string, why: string): OrreryError {
@@ -84,8 +107,11 @@ export interface WorkspaceProvider {
    * Side-effect-free check, before a run naming `ref` is admitted, that this provider can give
    * it a checkout of that ref (#883). Resolves to the object the ref names now, which
    * provisioning is then bound to (`ProvisionInput.gitRefObject`). Absent: every ref is refused.
+   * `allowedGitRef` is `ProvisionInput.allowedGitRef`: `ref` is allowed when it is exactly its
+   * ref. The check only looks the ref up; the object it resolves to is the caller's to compare
+   * with the allowance's, and provisioning refuses the allowance with any other pin.
    */
-  checkRef?(ref: string): Promise<string>;
+  checkRef?(ref: string, allowedGitRef?: GitRefAllowance): Promise<string>;
   /**
    * A checkout of its own for a step that forks an earlier step's agent session (#1140), made
    * from `base` as it is now, so the fork and the session it branched never write the same files.

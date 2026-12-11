@@ -10,6 +10,7 @@ export * from "./strict-permission-source.js";
 export * from "./session.js";
 export * from "./config-options.js";
 export * from "./acp-session.js";
+export * from "./tool-only.js";
 export {
   isOrreryMemoryTool,
   offeredOrreryMemoryTools,
@@ -82,4 +83,5 @@ export * from "./claude-sdk/attestation.js";
 export * from "./claude-sdk/prewarm.js";
 export * from "./claude-sdk/usage.js";
 export * from "./claude-sdk/live-controls.js";
+export * from "./claude-sdk/tool-only.js";
 export * from "./live-controls.js";
