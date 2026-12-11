@@ -745,10 +745,14 @@ Two fixtures in `packages/testing` stand in for GitHub in the feedback-trigger t
   head, a closed pull request, a renamed repository) and queues faults with `fail` (401, 403,
   429 with `retry-after`, 5xx, a reset connection, or a lost answer to a write that took
   effect). `requests` logs every request. IDs and timestamps are deterministic. It implements
-  only that subset; it is not a model of GitHub's behaviour beyond it.
+  only that subset; it is not a model of GitHub's behaviour beyond it, and fails closed outside
+  it: an unknown route is 404, a query parameter a route does not implement (`sort`, `since`, …)
+  is 422. A renamed repository redirects a read with 301 and a write with 307; `renameUser`
+  frees a login for another user, for tests that bind reviewers by numeric id.
 - **`@orrery/testing/bare-remote`.** `createBareRemote()` makes a bare repository with real
   `git`, a seeded default branch and no ambient git configuration. `commit` creates or moves a
-  branch as another pusher would; a test pushes to `url` and reads the result with `head`.
+  branch as another pusher would; a test pushes to `url` and reads the result with `head`, which
+  resolves the exact branch name (a nested `a/b` never answers for `a`).
   `openPullRequestOnRemote` and `syncHead` keep a fake pull request's head on its branch.
 
 Tests: `packages/testing/test/fake-github.test.ts`, `packages/testing/test/bare-remote.test.ts`.

@@ -55,6 +55,32 @@ describe("bare remote", () => {
     await expect(remote.commit("pr-1", { "a\nb": "x" })).rejects.toThrow(/bad path/);
   });
 
+  it("resolves a branch by its exact name, never by a nested branch under it", async () => {
+    const x = await remote.commit("feature/x", { "x.txt": "x\n" }, { from: remote.seed });
+    const y = await remote.commit("feature/y", { "y.txt": "y\n" }, { from: remote.seed });
+    expect(await remote.head("feature")).toBeUndefined();
+    expect(await remote.head("feature/x")).toBe(x);
+    expect(await remote.head("feature/y")).toBe(y);
+    expect(await remote.head("feature/x/deeper")).toBeUndefined();
+    await expect(remote.commit("feature", { z: "z" })).rejects.toThrow(/no branch feature/);
+    // `from` starts a new branch only; on an existing one it is a test author's mistake.
+    await expect(remote.commit("feature/x", { z: "z" }, { from: remote.seed })).rejects.toThrow(/exists/);
+    expect(await remote.head("feature/x")).toBe(x);
+  });
+
+  it("reports a pull request's branch gone even when a nested branch is left under its name", async () => {
+    const gh = await startFakeGitHub();
+    try {
+      const repo = gh.addRepository("octo", "widgets");
+      await openPullRequestOnRemote(gh, remote, repo.id, { branch: "topic" });
+      await inRemote("update-ref", "-d", "refs/heads/topic");
+      await remote.commit("topic/child", { "c.txt": "c\n" }, { from: remote.seed });
+      await expect(syncHead(gh, remote, repo.id, 1)).rejects.toThrow(/is gone/);
+    } finally {
+      await gh.close();
+    }
+  });
+
   it("takes a push with an exact lease and refuses one whose branch moved underneath", async () => {
     const start = await remote.commit("pr-1", { "a.txt": "a\n" }, { from: remote.seed });
     const clone = await remote.clone();
