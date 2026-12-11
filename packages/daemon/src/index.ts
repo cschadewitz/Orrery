@@ -31,6 +31,7 @@ export {
   LAN_PRIVATE_RANGES,
   NODE_LAN_PLATFORM,
   lanAddressRefusal,
+  lanRangeRefusal,
   parseLanBind,
   parseLanRange,
   resolveLan,
@@ -40,7 +41,14 @@ export {
   type DashboardLanOptions,
   type DashboardLanPlatform,
 } from "./dashboard/lan.js";
-export { LAN_CERT_FILE, LAN_KEY_FILE, lanCertificate, makeLanCertificate } from "./dashboard/lan-certificate.js";
+export {
+  LAN_CERT_FILE,
+  LAN_KEY_FILE,
+  NODE_LAN_KEY_STORAGE,
+  lanCertificate,
+  makeLanCertificate,
+  type LanKeyStorage,
+} from "./dashboard/lan-certificate.js";
 export { DASHBOARD_CSP, DASHBOARD_HEADERS } from "./dashboard/headers.js";
 export * from "./dashboard/facade.js";
 export * from "./dashboard/hub.js";

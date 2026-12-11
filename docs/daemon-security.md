@@ -930,9 +930,12 @@ ORRERY_INCUBATING=daemon-dashboard orrery serve --dashboard --dashboard-lan 192.
   public address, loopback, an address no interface holds, and tailnet addresses
   (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`), whose route is `--tailnet-ingress`.
 - **Peers.** The socket's own peer address, never a header, must be inside the bound interface's
-  subnet (from its netmask) or a range given with `--dashboard-allow` (repeatable; each must lie
-  inside one of the private ranges above, and no tailnet range). Anything else is 403 with an
-  `authn.denied` record (`lan-peer-not-allowed`).
+  subnet (from its netmask) or a range given with `--dashboard-allow` (repeatable). Both kinds of
+  range obey one rule: wholly inside one of the private ranges above, sharing no address with a
+  tailnet range (so `fd00::/8`, which holds `fd7a:115c:a1e0::/48`, is refused). When the OS
+  reports an interface subnet that breaks it (a `/0`, a `/8` on a `172.16/12` or `192.168/16`
+  address), the start is refused before any port opens; nothing is clamped. Anything else is 403
+  with an `authn.denied` record (`lan-peer-not-allowed`).
 - **Nothing relayed.** A request carrying `X-Forwarded-*`, `Forwarded`, `Via`, `X-Real-IP`,
   `CF-Connecting-IP`, `True-Client-IP`, `X-Client-IP` or any `Tailscale-*` header (Funnel's
   included) is 403 and audited (`lan-relayed`), so a port-forward through a proxy, or a public
@@ -944,9 +947,19 @@ ORRERY_INCUBATING=daemon-dashboard orrery serve --dashboard --dashboard-lan 192.
   `--dashboard-tls-cert` and `--dashboard-tls-key` (both or neither) the owner's own certificate
   is served, and a certificate and key that do not match refuse the start. Otherwise the daemon
   makes one: P-256, self-signed, the address and the names as subject alternative names,
-  `auth/dashboard-lan.key.pem` and `auth/dashboard-lan.cert.pem` (mode 0600, in the 0700 auth
-  directory). It is reused across restarts while it names the same address and names and has
-  more than 30 days left (it lasts 397); otherwise a new one is made and the fingerprint changes.
+  `auth/dashboard-lan.key.pem` and `auth/dashboard-lan.cert.pem`. It is reused across restarts
+  while it names the same address and names and has more than 30 days left (it lasts 397);
+  otherwise a new one is made and the fingerprint changes. The key's privacy is established, not
+  assumed. On Linux and macOS the auth directory must be a real directory of this user's with no
+  group or other bits, and the key is created owner-only at creation (`O_CREAT|O_EXCL|O_NOFOLLOW`,
+  mode 0600, checked through its handle, flushed, renamed into place). A key on file is opened
+  without following links and reused only when it is a regular file with one link, owned by this
+  user, with no group or other bits; the certificate beside it must be this user's and writable by
+  no one else. Anything else refuses the start with `DaemonSecurityError` naming the file, and
+  changes nothing: remove it to have a new one made. On Windows, mode bits are not an ACL and the
+  packaged protected-storage boundary writes only its own fixed files under its own private roots,
+  so no key is kept: each start makes one in memory only, `orrery serve` says so, and the
+  fingerprint changes on every restart. Name your own certificate to keep one there.
   `orrery serve` and `orrery dashboard status` print its SHA-256 fingerprint: compare it with the
   one the browser shows before accepting the certificate warning.
 - **The browser session** is as on the other listeners, with the `__Host-orrery-dash` cookie

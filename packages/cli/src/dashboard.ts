@@ -37,6 +37,7 @@ import {
   type AssetSource,
   type DashboardLanPlatform,
   type DashboardListener,
+  type LanKeyStorage,
   type DashboardOptions,
 } from "@orrery/daemon";
 import type { TailnetIngressRequest } from "./commands/tailnet-ingress.js";
@@ -63,9 +64,11 @@ export interface DashboardServe {
   certDomain?: string | undefined;
   /**
    * When `--dashboard-lan` was given: whether its certificate is the daemon's own (made or reused
-   * in the auth directory) rather than the owner's files. The daemon reports the fingerprint.
+   * in the auth directory) rather than the owner's files, and, when it is, whether it was kept on
+   * file or made in memory for this start only (Windows, where its key's privacy cannot be
+   * checked). The daemon reports the fingerprint.
    */
-  lan?: { generated: boolean } | undefined;
+  lan?: { generated: boolean; inMemory?: boolean | undefined } | undefined;
 }
 
 /** The flags that refine `--dashboard-lan`, refused without it. */
@@ -84,7 +87,8 @@ function lanOption(
   flags: Record<string, unknown>,
   authDir: string | undefined,
   platform: DashboardLanPlatform | undefined,
-): { option: NonNullable<DashboardOptions["lan"]>; generated: boolean } | undefined {
+  keyStorage: LanKeyStorage | undefined,
+): { option: NonNullable<DashboardOptions["lan"]>; generated: boolean; inMemory: boolean } | undefined {
   const bind = flags["dashboard-lan"];
   if (typeof bind !== "string") return undefined;
   const { address, port } = parseLanBind(bind);
@@ -96,13 +100,16 @@ function lanOption(
   if ((typeof certFile === "string") !== (typeof keyFile === "string"))
     throw new OrreryError("CONFIG_INVALID", "--dashboard-tls-cert and --dashboard-tls-key go together");
   let tls: { cert: string; key: string };
+  let inMemory = false;
   const generated = typeof certFile !== "string";
   if (typeof certFile === "string" && typeof keyFile === "string") {
     tls = { cert: readFileSync(certFile, "utf8"), key: readFileSync(keyFile, "utf8") };
   } else {
     if (!authDir)
       throw new OrreryError("CONFIG_INVALID", "--dashboard-lan needs token authentication and its auth directory");
-    tls = lanCertificate(authDir, { addresses: [binding.address], names: binding.names });
+    const made = lanCertificate(authDir, { addresses: [binding.address], names: binding.names }, undefined, keyStorage);
+    tls = made;
+    inMemory = made.kept === "memory";
   }
   const option = {
     address,
@@ -112,7 +119,7 @@ function lanOption(
     tls: { cert: tls.cert, key: tls.key },
     ...(platform ? { platform } : {}),
   };
-  return { option, generated };
+  return { option, generated, inMemory };
 }
 
 /**
@@ -124,7 +131,12 @@ export async function serveDashboardOption(
   tailnet: TailnetIngressRequest | undefined,
   context: FeatureContext = {},
   load?: () => Promise<{ assets: AssetSource }>,
-  lan: { authDir?: string | undefined; platform?: DashboardLanPlatform | undefined } = {},
+  lan: {
+    authDir?: string | undefined;
+    platform?: DashboardLanPlatform | undefined;
+    /** Tests only: how the daemon's own key is kept private, instead of this machine's. */
+    keyStorage?: LanKeyStorage | undefined;
+  } = {},
 ): Promise<DashboardServe | undefined> {
   for (const flag of LAN_FLAGS)
     if (flags[flag] !== undefined && flags["dashboard-lan"] === undefined)
@@ -161,7 +173,7 @@ export async function serveDashboardOption(
     listeners.push("tailnet-ingress");
   }
   // Checked last, after every refusal above: a certificate is made only for a start that can go on.
-  const local = lanOption(flags, lan.authDir, lan.platform);
+  const local = lanOption(flags, lan.authDir, lan.platform, lan.keyStorage);
   if (local) listeners.push("lan");
   return {
     option: {
@@ -171,7 +183,7 @@ export async function serveDashboardOption(
       ...(local ? { lan: local.option } : {}),
     },
     ...(certDomain ? { certDomain } : {}),
-    ...(local ? { lan: { generated: local.generated } } : {}),
+    ...(local ? { lan: { generated: local.generated, inMemory: local.inMemory } } : {}),
   };
 }
 

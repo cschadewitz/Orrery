@@ -13,7 +13,9 @@
  *   tailnet's `100.64.0.0/10` (whose route is the ingress) are refused. A link-local IPv6
  *   address needs its zone (`%en0`, `%12`), which must name the interface that holds it.
  * - **Peers.** By default only the bound interface's own subnet, from its netmask. `allow`
- *   widens that with more private ranges, never with a public or tailnet one.
+ *   widens that with more private ranges, never with a public or tailnet one. The interface's
+ *   subnet obeys the same rule (`lanRangeRefusal`): when the OS reports one wider than a single
+ *   private range, or one that shares addresses with the tailnet, the start is refused.
  * - **Host.** The bound address or a configured name, with the listener's port. The browser's
  *   `Origin` must then be `https://` and that same host.
  * - **TLS always**, 1.2 or later, with a certificate and key that match.
@@ -143,6 +145,39 @@ export function lanAddressRefusal(address: string): string | undefined {
   return undefined;
 }
 
+/** `bytes` with every bit past the first `prefix` cleared. */
+function masked(bytes: Uint8Array, prefix: number): Uint8Array {
+  return bytes.map((byte, i) => {
+    const keep = Math.max(0, Math.min(8, prefix - i * 8));
+    return byte & ((0xff << (8 - keep)) & 0xff);
+  });
+}
+
+/** Whether `outer` holds every address of `inner` (same family). */
+function holds(outer: Range, inner: Range): boolean {
+  if (outer.family !== inner.family || outer.prefix > inner.prefix) return false;
+  const a = masked(addressBytes(outer.network), outer.prefix);
+  const b = masked(addressBytes(inner.network), outer.prefix);
+  return a.every((byte, i) => byte === b[i]);
+}
+
+/**
+ * Why the range `network/prefix` may not admit peers, or `undefined` when it lies wholly inside
+ * one private range and shares no address with the tailnet. One rule for the `--dashboard-allow`
+ * ranges and the subnet an interface reports, so a broad netmask (`/0`, a `/8` past
+ * `172.16.0.0/12`, a ULA `/8` over the tailnet's `fd7a:115c:a1e0::/48`) widens nothing.
+ */
+export function lanRangeRefusal(range: Range): string | undefined {
+  const text = `${range.network}/${range.prefix}`;
+  if (TAILNET_RANGES.some((t) => holds(t, range) || holds(range, t)))
+    return `'${text}' shares addresses with the tailnet's ${TAILNET_RANGES.filter((t) => t.family === range.family)
+      .map((t) => `${t.network}/${t.prefix}`)
+      .join(", ")}; the tailnet reaches the dashboard through --tailnet-ingress`;
+  if (!LAN_PRIVATE_RANGES.some((r) => holds(r, range)))
+    return `'${text}' is not inside one private range (10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, fc00::/7, fe80::/10)`;
+  return undefined;
+}
+
 /** A CIDR's text checked: a private range that is no wider than the private range it is in. */
 export function parseLanRange(text: string): Range {
   const m = /^([^/]+)\/(\d{1,3})$/.exec(text.trim());
@@ -151,15 +186,10 @@ export function parseLanRange(text: string): Range {
   const prefix = m ? Number(m[2]) : NaN;
   if (!m || !family || prefix > (family === "ipv4" ? 32 : 128))
     throw new DaemonSecurityError(`dashboard peer range '${text}' is not a CIDR range such as 192.168.1.0/24`);
-  const refusal = lanAddressRefusal(address);
-  const inside = LAN_PRIVATE_RANGES.some(
-    (r) => r.family === family && prefix >= r.prefix && blockOf([r]).check(address, family),
-  );
-  if (refusal || !inside)
-    throw new DaemonSecurityError(
-      `dashboard peer range '${text}' is not inside one private range: ${refusal ?? "it is wider than the range it starts in"}`,
-    );
-  return { network: address, prefix, family };
+  const range: Range = { network: address, prefix, family };
+  const refusal = lanAddressRefusal(address) ?? lanRangeRefusal(range);
+  if (refusal) throw new DaemonSecurityError(`dashboard peer range '${text}' is refused: ${refusal}`);
+  return range;
 }
 
 /** Leading one bits of a netmask (`255.255.255.0`, `ffff:ffff:ffff:ffff::`), or `undefined`. */
@@ -313,7 +343,14 @@ export function resolveLanBinding(option: Omit<DashboardLanOptions, "tls">): Das
       throw new DaemonSecurityError(`dashboard name '${given}' is not a host name this listener can answer to`);
     if (!names.includes(name)) names.push(name);
   }
+  // The interface's subnet is held to the same rule as an `allow` range: a netmask the OS reports
+  // wider than one private range, or over the tailnet, refuses the start rather than admit it.
   const own: Range = { network: address, prefix: held.prefix, family };
+  const ownRefusal = lanRangeRefusal(own);
+  if (ownRefusal)
+    throw new DaemonSecurityError(
+      `the dashboard's local network listener cannot take its peers from interface '${held.name}': ${ownRefusal}. Give the interface a narrower netmask, or bind an address on another interface`,
+    );
   const ranges = [own, ...(option.allow ?? []).map(parseLanRange)];
   const peers = blockOf(ranges);
   return {

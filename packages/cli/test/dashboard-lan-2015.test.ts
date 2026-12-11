@@ -4,11 +4,17 @@
  * port (the listener itself is packages/daemon/test/dashboard-lan-2015).
  */
 import { X509Certificate } from "node:crypto";
-import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DaemonSecurityError, makeLanCertificate, openAuthDirectory, type DashboardLanPlatform } from "@orrery/daemon";
+import {
+  DaemonSecurityError,
+  NODE_LAN_KEY_STORAGE,
+  makeLanCertificate,
+  openAuthDirectory,
+  type DashboardLanPlatform,
+} from "@orrery/daemon";
 import { dashboardCommand, dashboardStatus } from "../src/commands/dashboard.js";
 import type { CommandContext } from "../src/commands/index.js";
 import { dashboardAddresses, NO_WEB_BUNDLE, serveDashboardOption, writeDashboardStatus } from "../src/dashboard.js";
@@ -77,13 +83,59 @@ describe("serve --dashboard-lan", () => {
     const flags = { "dashboard-lan": "192.168.1.20:6723", "dashboard-name": ["orrery.lan"] };
     const first = await serve(flags);
     expect(first?.option.listeners).toEqual(["main", "lan"]);
-    expect(first?.lan).toEqual({ generated: true });
+    expect(first?.lan).toEqual({ generated: true, inMemory: !posix });
     const lan = first!.option.lan!;
     expect(lan).toMatchObject({ address: "192.168.1.20", port: 6723, names: ["orrery.lan"], allow: [] });
     expect(new X509Certificate(lan.tls.cert).subjectAltName).toBe("DNS:orrery.lan, IP Address:192.168.1.20");
     if (posix) expect((await stat(join(dir, "dashboard-lan.key.pem"))).mode & 0o777).toBe(0o600);
     const again = await serve(flags);
     expect(again!.option.lan!.tls.cert).toBe(lan.tls.cert);
+  });
+
+  it("refuses an interface subnet wider than one private range before it makes a certificate", async () => {
+    const broad = (cidr: string): DashboardLanPlatform => ({
+      ...platform,
+      networkInterfaces: () => ({
+        eth0: [
+          {
+            address: "192.168.1.20",
+            netmask: "255.0.0.0",
+            family: "IPv4",
+            mac: "02:00:00:00:00:01",
+            internal: false,
+            cidr,
+          },
+        ],
+      }),
+    });
+    for (const cidr of ["192.168.1.20/8", "192.168.1.20/0"])
+      await expect(
+        serveDashboardOption({ dashboard: true, "dashboard-lan": "192.168.1.20:6723" }, undefined, ON, load, {
+          authDir: dir,
+          platform: broad(cidr),
+        }),
+        cidr,
+      ).rejects.toThrow(DaemonSecurityError);
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  it.skipIf(!posix)("refuses to reuse a key others can read", async () => {
+    const flags = { "dashboard-lan": "192.168.1.20:6723" };
+    await serve(flags);
+    await chmod(join(dir, "dashboard-lan.key.pem"), 0o644);
+    await expect(serve(flags)).rejects.toThrow(/is not private/);
+  });
+
+  it("keeps the key in memory only where its privacy cannot be checked (Windows)", async () => {
+    const served = await serveDashboardOption(
+      { dashboard: true, "dashboard-lan": "192.168.1.20:6723" },
+      undefined,
+      ON,
+      load,
+      { authDir: dir, platform, keyStorage: { ...NODE_LAN_KEY_STORAGE, platform: "win32", uid: undefined } },
+    );
+    expect(served?.lan).toEqual({ generated: true, inMemory: true });
+    expect(await readdir(dir)).toEqual([]);
   });
 
   it("uses the owner's certificate and key files, both or neither", async () => {
@@ -95,7 +147,7 @@ describe("serve --dashboard-lan", () => {
       "dashboard-tls-cert": join(dir, "c.pem"),
       "dashboard-tls-key": join(dir, "k.pem"),
     });
-    expect(own?.lan).toEqual({ generated: false });
+    expect(own?.lan).toEqual({ generated: false, inMemory: false });
     expect(own!.option.lan!.tls).toEqual({ cert: pair.cert, key: pair.key });
     await expect(
       serve({ "dashboard-lan": "192.168.1.20:6723", "dashboard-tls-cert": join(dir, "c.pem") }),

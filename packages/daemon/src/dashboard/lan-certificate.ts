@@ -11,11 +11,40 @@
  * A certificate on file is reused while it parses, matches its key, names exactly the addresses
  * and names asked for, and has more than 30 days left. Otherwise a new one is made, and the
  * fingerprint changes; `orrery serve` and `orrery dashboard status` print it either way.
+ *
+ * The key's privacy is established, not assumed (`LanKeyStorage`):
+ *
+ * - **POSIX.** The auth directory must be a real directory owned by this user with no group or
+ *   other bits, or nothing is written and the start is refused. A new key is created through
+ *   `O_CREAT | O_EXCL | O_NOFOLLOW` at mode 0600 (never wider, whatever the umask), checked by
+ *   its open handle, flushed and renamed into place. A key on file is opened `O_NOFOLLOW` and
+ *   trusted only when that handle is a regular file with one link, owned by this user, with no
+ *   group or other bits; anything else refuses the start and names the file, because a key
+ *   others could read is no longer the owner's alone. The certificate beside it must be a
+ *   regular file of this user's that no one else can write.
+ * - **Windows.** Mode bits are not an ACL, and the packaged protected-storage boundary
+ *   (`@orrery/protocol/first-run-fence`) writes only its own fixed files under its own private
+ *   roots, which the auth directory is not. So no key is kept: each start makes a certificate
+ *   in memory only, and its fingerprint changes on every restart. An owner who wants one that
+ *   lasts names their own with `--dashboard-tls-cert`/`--dashboard-tls-key`.
  */
 import { X509Certificate, createPrivateKey, generateKeyPairSync, randomBytes, sign } from "node:crypto";
-import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  fsyncSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeSync,
+  type Stats,
+} from "node:fs";
 import { isIP } from "node:net";
 import { join } from "node:path";
+import { DaemonSecurityError } from "../auth/transport.js";
 import { addressBytes, plainAddress } from "./lan.js";
 
 /** The files in the auth directory. */
@@ -138,11 +167,110 @@ function wantedNames(subject: LanCertificateSubject): string[] {
   ].sort();
 }
 
-/** The certificate on file, when it may be used again for `subject` at `now`. */
-function reusable(dir: string, subject: LanCertificateSubject, now: Date): { cert: string; key: string } | undefined {
+/**
+ * How the key's privacy is established on this machine. `NODE_LAN_KEY_STORAGE` outside tests;
+ * tests replace the platform, the user and what a stat reports, to reach every refusal without a
+ * second account or a Windows runner.
+ */
+export interface LanKeyStorage {
+  readonly platform: NodeJS.Platform;
+  /** This process's user id; `undefined` where there is none (Windows). */
+  readonly uid: number | undefined;
+  /** `fs.lstatSync`: a path's own entry, never a link's target. */
+  readonly lstat: (path: string) => Stats;
+  /** `fs.fstatSync`: what an open handle is. */
+  readonly fstat: (fd: number) => Stats;
+}
+
+export const NODE_LAN_KEY_STORAGE: LanKeyStorage = {
+  platform: process.platform,
+  uid: process.getuid?.(),
+  lstat: (path) => lstatSync(path),
+  fstat: (fd) => fstatSync(fd),
+};
+
+/** Whether `storage` can keep a key whose privacy it can check: POSIX owner and mode. */
+function persists(storage: LanKeyStorage): storage is LanKeyStorage & { uid: number } {
+  return storage.platform !== "win32" && storage.uid !== undefined;
+}
+
+/** Why `info` is not a file only its owner can read and write, or `undefined`. */
+function privateFileRefusal(info: Stats, uid: number): string | undefined {
+  if (!info.isFile()) return "it is not a regular file";
+  if (info.nlink !== 1) return "it has more than one link";
+  if (info.uid !== uid) return "another user owns it";
+  if ((info.mode & 0o077) !== 0)
+    return `its mode is ${(info.mode & 0o777).toString(8).padStart(4, "0")}, readable or writable by others`;
+  return undefined;
+}
+
+/** The auth directory checked: a real directory, this user's, with no group or other bits. */
+function checkDirectory(dir: string, storage: LanKeyStorage & { uid: number }): void {
+  let info: Stats;
   try {
-    const cert = readFileSync(join(dir, LAN_CERT_FILE), "utf8");
-    const key = readFileSync(join(dir, LAN_KEY_FILE), "utf8");
+    info = storage.lstat(dir);
+  } catch {
+    throw new DaemonSecurityError(`the auth directory '${dir}' cannot be read to keep the dashboard's key there`);
+  }
+  const why = !info.isDirectory()
+    ? "it is not a directory"
+    : info.uid !== storage.uid
+      ? "another user owns it"
+      : (info.mode & 0o077) !== 0
+        ? `its mode is ${(info.mode & 0o777).toString(8).padStart(4, "0")}, open to others`
+        : undefined;
+  if (why)
+    throw new DaemonSecurityError(
+      `the dashboard's local network key cannot be kept private in '${dir}': ${why}. Make it 0700 and yours, or name your own certificate with --dashboard-tls-cert and --dashboard-tls-key`,
+    );
+}
+
+/** A file read through one handle that was checked first; `undefined` when it does not exist. */
+function readChecked(
+  path: string,
+  storage: LanKeyStorage & { uid: number },
+  check: (info: Stats) => string | undefined,
+): string | undefined {
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw new DaemonSecurityError(
+      `the dashboard's local network ${path.endsWith(LAN_KEY_FILE) ? "key" : "certificate"} '${path}' cannot be opened safely (${(error as NodeJS.ErrnoException).code ?? "error"}); remove it and a new one is made`,
+    );
+  }
+  try {
+    const why = check(storage.fstat(fd));
+    if (why)
+      throw new DaemonSecurityError(
+        `the dashboard's local network ${path.endsWith(LAN_KEY_FILE) ? "key" : "certificate"} '${path}' is not private: ${why}. Remove it and a new one is made (its fingerprint changes), or name your own with --dashboard-tls-cert and --dashboard-tls-key`,
+      );
+    return readFileSync(fd, "utf8");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** The certificate on file, when it may be used again for `subject` at `now`. Throws when it is not private. */
+function reusable(
+  dir: string,
+  subject: LanCertificateSubject,
+  now: Date,
+  storage: LanKeyStorage & { uid: number },
+): { cert: string; key: string } | undefined {
+  const key = readChecked(join(dir, LAN_KEY_FILE), storage, (info) => privateFileRefusal(info, storage.uid));
+  const cert = readChecked(join(dir, LAN_CERT_FILE), storage, (info) =>
+    !info.isFile()
+      ? "it is not a regular file"
+      : info.uid !== storage.uid
+        ? "another user owns it"
+        : (info.mode & 0o022) !== 0
+          ? "others can write it"
+          : undefined,
+  );
+  if (key === undefined || cert === undefined) return undefined;
+  try {
     const parsed = new X509Certificate(cert);
     if (!parsed.checkPrivateKey(createPrivateKey(key))) return undefined;
     if (new Date(parsed.validTo).getTime() - now.getTime() < RENEW_DAYS * DAY_MS) return undefined;
@@ -154,27 +282,56 @@ function reusable(dir: string, subject: LanCertificateSubject, now: Date): { cer
 }
 
 /**
- * The certificate and key for the local network listener in `dir` (the auth directory, 0700):
- * the ones on file when they still fit `subject`, or a new pair written there, the key 0600.
+ * Write `text` to `file` through a new temporary file made owner-only at creation
+ * (`O_EXCL | O_NOFOLLOW`, mode 0600), checked by its handle, flushed, then renamed into place.
+ */
+function writeOwnerOnly(file: string, text: string, storage: LanKeyStorage & { uid: number }): void {
+  const temporary = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  const fd = openSync(
+    temporary,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+    0o600,
+  );
+  let done = false;
+  try {
+    const why = privateFileRefusal(storage.fstat(fd), storage.uid);
+    if (why) throw new DaemonSecurityError(`the dashboard's local network key could not be made private: ${why}`);
+    writeSync(fd, text);
+    fsyncSync(fd);
+    done = true;
+  } finally {
+    closeSync(fd);
+    if (!done) rmSync(temporary, { force: true });
+  }
+  renameSync(temporary, file);
+}
+
+/**
+ * The certificate and key for the local network listener: in `dir` (the auth directory), the
+ * ones on file when they are private and still fit `subject`, or a new pair written there
+ * owner-only; where privacy cannot be checked (Windows), a new pair in memory only (`kept:
+ * "memory"`). Throws a `DaemonSecurityError`, writing nothing, when the directory or a key on
+ * file is not private.
  */
 export function lanCertificate(
   dir: string,
   subject: LanCertificateSubject,
   now = new Date(),
-): { cert: string; key: string; fingerprint: string; made: boolean } {
-  const kept = reusable(dir, subject, now);
+  storage: LanKeyStorage = NODE_LAN_KEY_STORAGE,
+): { cert: string; key: string; fingerprint: string; made: boolean; kept: "file" | "memory" } {
+  if (!persists(storage)) {
+    const pair = makeLanCertificate(subject, now);
+    return { ...pair, fingerprint: new X509Certificate(pair.cert).fingerprint256, made: true, kept: "memory" };
+  }
+  checkDirectory(dir, storage);
+  const kept = reusable(dir, subject, now, storage);
   const pair = kept ?? makeLanCertificate(subject, now);
-  if (!kept) {
-    // Key first, each through a temporary file, so a crash leaves no certificate without its key.
+  // Key first, so a crash leaves no certificate without its key.
+  if (!kept)
     for (const [file, text] of [
       [LAN_KEY_FILE, pair.key],
       [LAN_CERT_FILE, pair.cert],
-    ] as const) {
-      const temporary = join(dir, `${file}.${process.pid}.tmp`);
-      writeFileSync(temporary, text, { mode: 0o600 });
-      chmodSync(temporary, 0o600);
-      renameSync(temporary, join(dir, file));
-    }
-  }
-  return { ...pair, fingerprint: new X509Certificate(pair.cert).fingerprint256, made: !kept };
+    ] as const)
+      writeOwnerOnly(join(dir, file), text, storage);
+  return { ...pair, fingerprint: new X509Certificate(pair.cert).fingerprint256, made: !kept, kept: "file" };
 }

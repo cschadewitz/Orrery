@@ -8,6 +8,7 @@
 import { X509Certificate, generateKeyPairSync } from "node:crypto";
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { request as httpsRequest } from "node:https";
+import { chmodSync, linkSync, lstatSync, readFileSync, readdirSync, symlinkSync, unlinkSync } from "node:fs";
 import { mkdtemp, rm, stat } from "node:fs/promises";
 import { Server, type Socket } from "node:net";
 import type { NetworkInterfaceInfo } from "node:os";
@@ -15,20 +16,28 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkServerIdentity, connect, type PeerCertificate, type TLSSocket } from "node:tls";
 import WebSocket from "ws";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { startDaemon, type DashboardLanPlatform } from "@orrery/daemon";
 import { CredentialStore, OwnershipStore, type ResourceResolver } from "../src/auth/index.js";
 import { DaemonSecurityError } from "../src/auth/transport.js";
 import { dashboardMount } from "../src/dashboard/options.js";
 import {
   lanAddressRefusal,
+  lanRangeRefusal,
   parseLanBind,
   parseLanRange,
   prefixOfNetmask,
   resolveLan,
   resolveLanBinding,
 } from "../src/dashboard/lan.js";
-import { LAN_CERT_FILE, LAN_KEY_FILE, lanCertificate, makeLanCertificate } from "../src/dashboard/lan-certificate.js";
+import {
+  LAN_CERT_FILE,
+  LAN_KEY_FILE,
+  NODE_LAN_KEY_STORAGE,
+  lanCertificate,
+  makeLanCertificate,
+  type LanKeyStorage,
+} from "../src/dashboard/lan-certificate.js";
 import { harness, type Harness } from "./security-harness.js";
 
 const posix = process.platform !== "win32";
@@ -165,6 +174,81 @@ describe("the bind address, its interface and the peer ranges", () => {
     expect(parseLanRange("fd00:1::/64")).toMatchObject({ prefix: 64, family: "ipv6" });
     for (const bad of ["203.0.113.0/24", "0.0.0.0/0", "10.0.0.0/7", "100.64.0.0/10", "192.168.1.0", "fc00::/6"])
       expect(() => parseLanRange(bad), bad).toThrow(DaemonSecurityError);
+    // A ULA range that holds the tailnet's IPv6 range, though it starts outside it.
+    for (const over of ["fd00::/8", "fd7a::/16", "fd7a:115c::/32", "fc00::/7"])
+      expect(() => parseLanRange(over), over).toThrow(/shares addresses with the tailnet/);
+  });
+
+  /** A machine whose one interface reports `address` with `cidr` (or only `netmask`). */
+  const oneInterface = (
+    address: string,
+    subnet: { cidr?: string; netmask?: string },
+    family: "IPv4" | "IPv6" = "IPv4",
+  ): DashboardLanPlatform =>
+    platformOf({
+      eth0: [
+        info({
+          address,
+          family,
+          netmask: subnet.netmask ?? (family === "IPv4" ? "255.255.255.255" : "ffff:ffff:ffff:ffff::"),
+          cidr: subnet.cidr ?? null,
+          ...(family === "IPv6" ? { scopeid: 2 } : {}),
+        }),
+      ],
+    });
+
+  it.each([
+    ["a /0 on a private address", "10.1.2.3", { cidr: "10.1.2.3/0" }, "IPv4", /tailnet|not inside one private range/],
+    ["a /8 past 172.16.0.0/12", "172.16.5.5", { netmask: "255.0.0.0" }, "IPv4", /not inside one private range/],
+    ["a /8 past 192.168.0.0/16", "192.168.1.20", { cidr: "192.168.1.20/8" }, "IPv4", /not inside one private range/],
+    ["a /9 past 169.254.0.0/16", "169.254.3.4", { cidr: "169.254.3.4/9" }, "IPv4", /not inside one private range/],
+    [
+      "a /1 over the tailnet's 100.64.0.0/10",
+      "10.1.2.3",
+      { cidr: "10.1.2.3/1" },
+      "IPv4",
+      /shares addresses with the tailnet/,
+    ],
+    [
+      "a ULA /8 over the tailnet's fd7a:115c:a1e0::/48",
+      "fd00:1::20",
+      { cidr: "fd00:1::20/8" },
+      "IPv6",
+      /shares addresses with the tailnet/,
+    ],
+    ["a /0 on a ULA address", "fd00:1::20", { netmask: "::" }, "IPv6", /tailnet|not inside one private range/],
+    ["a /6 past fc00::/7", "fd00:1::20", { cidr: "fd00:1::20/6" }, "IPv6", /tailnet|not inside one private range/],
+    ["a /9 past fe80::/10", "fe80::1%eth0", { cidr: "fe80::1/9" }, "IPv6", /not inside one private range/],
+  ] as const)(
+    "refuses an interface that reports %s, before any certificate or port",
+    (_, address, subnet, family, why) => {
+      const platform = oneInterface(address.replace(/%.*$/, ""), subnet, family);
+      expect(() => resolveLanBinding({ address, port: 6723, platform })).toThrow(DaemonSecurityError);
+      expect(() => resolveLanBinding({ address, port: 6723, platform })).toThrow(why);
+      expect(() => resolveLanBinding({ address, port: 6723, platform })).toThrow(/interface 'eth0'/);
+      // `allow` ranges cannot rescue it: the interface's own subnet is always among the peers.
+      expect(() => resolveLanBinding({ address, port: 6723, platform, allow: ["10.9.0.0/16"] })).toThrow(
+        DaemonSecurityError,
+      );
+    },
+  );
+
+  it.each([
+    ["10.1.2.3", { cidr: "10.1.2.3/8" }, "IPv4", "10.1.2.3/8"],
+    ["172.20.1.2", { netmask: "255.240.0.0" }, "IPv4", "172.20.1.2/12"],
+    ["192.168.1.20", { netmask: "255.255.0.0" }, "IPv4", "192.168.1.20/16"],
+    ["fd00:1::20", { cidr: "fd00:1::20/48" }, "IPv6", "fd00:1::20/48"],
+    ["fe80::1%eth0", { cidr: "fe80::1/10" }, "IPv6", "fe80::1/10"],
+  ] as const)("takes an interface subnet wholly inside one private range: %s", (address, subnet, family, peers) => {
+    const platform = oneInterface(address.replace(/%.*$/, ""), subnet, family);
+    expect(resolveLanBinding({ address, port: 6723, platform }).peers).toEqual([peers]);
+  });
+
+  it("holds ranges to one rule, whichever way they overlap the tailnet", () => {
+    expect(lanRangeRefusal({ network: "fd7a:115c:a1e0:1::", prefix: 64, family: "ipv6" })).toMatch(/tailnet/);
+    expect(lanRangeRefusal({ network: "100.64.1.0", prefix: 24, family: "ipv4" })).toMatch(/tailnet/);
+    expect(lanRangeRefusal({ network: "fd7b::", prefix: 16, family: "ipv6" })).toBeUndefined();
+    expect(lanRangeRefusal({ network: "10.0.0.0", prefix: 8, family: "ipv4" })).toBeUndefined();
   });
 
   it("reads netmasks of either family", () => {
@@ -628,6 +712,7 @@ describe("the certificate the daemon makes", () => {
     expect(cert.ca).toBe(false);
     expect(cert.keyUsage).toEqual(["1.3.6.1.5.5.7.3.1"]);
     expect(made.fingerprint).toBe(cert.fingerprint256);
+    expect(made.kept).toBe(posix ? "file" : "memory");
     if (posix) {
       expect((await stat(join(dir, LAN_KEY_FILE))).mode & 0o777).toBe(0o600);
       expect((await stat(join(dir, LAN_CERT_FILE))).mode & 0o777).toBe(0o600);
@@ -649,5 +734,94 @@ describe("the certificate the daemon makes", () => {
       new Date(Date.now() + 380 * 86_400_000),
     );
     expect(late.made).toBe(true);
+  });
+});
+
+describe("the daemon's own key is private, or it is not kept", () => {
+  let dir: string;
+  const subject = { addresses: [ADDRESS], names: [NAME] };
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "orrery-lan-key-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+  const real = NODE_LAN_KEY_STORAGE;
+  const keyFile = () => join(dir, LAN_KEY_FILE);
+  const certFile = () => join(dir, LAN_CERT_FILE);
+
+  it.skipIf(!posix)("refuses a key on file that the group or others can read, and leaves it as it is", () => {
+    lanCertificate(dir, subject);
+    const before = readFileSync(keyFile(), "utf8");
+    for (const mode of [0o640, 0o604, 0o660, 0o606]) {
+      chmodSync(keyFile(), mode);
+      expect(() => lanCertificate(dir, subject), mode.toString(8)).toThrow(DaemonSecurityError);
+      expect(() => lanCertificate(dir, subject), mode.toString(8)).toThrow(/is not private: its mode is 0[67]/);
+      expect(readFileSync(keyFile(), "utf8")).toBe(before);
+    }
+    chmodSync(keyFile(), 0o600);
+    expect(lanCertificate(dir, subject).made).toBe(false);
+  });
+
+  it.skipIf(!posix)("refuses a key on file another user owns", () => {
+    lanCertificate(dir, subject);
+    // This process speaks as another user that owns the directory, so only the key's owner differs.
+    const other = real.uid! + 1;
+    const storage: LanKeyStorage = {
+      ...real,
+      uid: other,
+      lstat: (path) => Object.assign(lstatSync(path), path === dir ? { uid: other } : {}),
+    };
+    expect(() => lanCertificate(dir, subject, undefined, storage)).toThrow(/is not private: another user owns it/);
+  });
+
+  it.skipIf(!posix)("refuses a key on file that is a link, or has a second name", () => {
+    lanCertificate(dir, subject);
+    const elsewhere = join(dir, "elsewhere.pem");
+    linkSync(keyFile(), elsewhere);
+    expect(() => lanCertificate(dir, subject)).toThrow(/more than one link/);
+    unlinkSync(keyFile());
+    symlinkSync(elsewhere, keyFile());
+    expect(() => lanCertificate(dir, subject)).toThrow(/cannot be opened safely/);
+  });
+
+  it.skipIf(!posix)("refuses a certificate on file that others can write", () => {
+    lanCertificate(dir, subject);
+    chmodSync(certFile(), 0o666);
+    expect(() => lanCertificate(dir, subject)).toThrow(/certificate .* is not private: others can write it/);
+  });
+
+  it.skipIf(!posix)("writes nothing into a directory that is not private", () => {
+    chmodSync(dir, 0o755);
+    expect(() => lanCertificate(dir, subject)).toThrow(/cannot be kept private .* its mode is 0755/);
+    expect(readdirSync(dir)).toEqual([]);
+    chmodSync(dir, 0o700);
+    const storage: LanKeyStorage = { ...real, uid: real.uid! + 1 };
+    expect(() => lanCertificate(dir, subject, undefined, storage)).toThrow(/another user owns it/);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it.skipIf(!posix)("refuses a key whose new file is not owner-only by its handle", () => {
+    // A filesystem that ignored the creation mode: the handle's own mode is checked before writing.
+    const storage: LanKeyStorage = {
+      ...real,
+      fstat: (fd) => Object.assign(real.fstat(fd), { mode: 0o100644 }),
+    };
+    expect(() => lanCertificate(dir, subject, undefined, storage)).toThrow(/could not be made private/);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("keeps no key on Windows, where mode bits are not an ACL: one in memory for each start", () => {
+    const windows: LanKeyStorage = { ...real, platform: "win32", uid: undefined };
+    const first = lanCertificate(dir, subject, undefined, windows);
+    const second = lanCertificate(dir, subject, undefined, windows);
+    expect(first).toMatchObject({ made: true, kept: "memory" });
+    expect(second.fingerprint).not.toBe(first.fingerprint);
+    expect(readdirSync(dir)).toEqual([]);
+    // Nor reads one a POSIX start left behind.
+    if (posix) {
+      const onFile = lanCertificate(dir, subject);
+      expect(lanCertificate(dir, subject, undefined, windows).fingerprint).not.toBe(onFile.fingerprint);
+    }
   });
 });
