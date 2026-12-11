@@ -440,7 +440,10 @@ describe("delivering the credential", () => {
     const f = fixture();
     const p = await confirmed(f);
     const seen = new Set<string>();
+    const stored = () => f.registry.read().pairings[0]?.delivery;
     for (let i = 0; i < 5; i++) {
+      // Each poll is a few seconds after the last: the challenge keeps its first expiry.
+      if (i > 0) f.advance(5_000);
       const status = await p.poll();
       expect(DevicesPairStatusResultSchema.parse(status)).toMatchObject({
         state: "confirmed",
@@ -451,8 +454,9 @@ describe("delivering the credential", () => {
       seen.add(status.challenge.nonce);
       expect(Date.parse(status.challenge.expiresAt) - Date.parse("2026-12-10T10:00:00.000Z")).toBe(60_000);
     }
-    // Every poll is a fresh nonce, and polling is not a failed attempt: the pairing is intact.
-    expect(seen.size).toBe(5);
+    // Overlapping polls get the one live nonce, and polling is not a failed attempt.
+    expect(seen.size).toBe(1);
+    expect(stored()?.nonce).toBe([...seen][0]);
     expect(f.registry.read().pairings[0]).toMatchObject({ state: "confirmed", failedDeliveries: 0 });
     await nothingIssued(f);
   });
@@ -515,16 +519,50 @@ describe("delivering the credential", () => {
     });
   });
 
-  it("answers a nonce once: a replayed proof, a superseded nonce and an expired one earn nothing", async () => {
+  it("delivers against a proof made before a second, overlapping poll", async () => {
     const f = fixture();
     const p = await confirmed(f);
-    // Superseded: a later poll ended the first challenge.
     const first = await p.poll();
-    await p.poll();
+    const proof = p.phone.answer(first, WORKSPACE);
+    f.advance(10_000);
+    const second = await p.poll();
+    expect(second.challenge).toEqual(first.challenge);
+    expect(await p.prove(proof)).toMatchObject({ state: "paired" });
+    expect(f.registry.read().devices).toHaveLength(1);
+  });
+
+  it("makes a new nonce once the live one has expired, and never past the pairing's expiry", async () => {
+    const f = fixture();
+    const p = await confirmed(f);
+    const first = await p.poll();
+    f.advance(59_999);
+    expect((await p.poll()).challenge).toEqual(first.challenge);
+    f.advance(1);
+    const second = await p.poll();
+    expect(second.challenge.nonce).not.toBe(first.challenge.nonce);
+    expect(Date.parse(second.challenge.expiresAt) - Date.parse(first.challenge.expiresAt)).toBe(60_000);
+    // The expired one earns nothing; the attempt spends the new one too, so the next is new again.
     await expect(p.prove(p.phone.answer(first, WORKSPACE))).rejects.toMatchObject(refused);
-    // Spent by that attempt, so there is nothing to answer now.
+    const third = await p.poll();
+    expect(third.challenge.nonce).not.toBe(second.challenge.nonce);
+    expect(Date.parse(third.challenge.expiresAt)).toBeLessThanOrEqual(Date.parse(third.expiresAt));
+    expect(await p.prove(p.phone.answer(third, WORKSPACE))).toMatchObject({ state: "paired" });
+  });
+
+  it("answers a nonce once: a replayed proof, a spent nonce and an expired one earn nothing", async () => {
+    const f = fixture();
+    const p = await confirmed(f);
+    // Spent: a failed proof rotates the nonce, so the right key's answer to it is too late.
+    const first = await p.poll();
+    await expect(p.prove(testPhone().answer(first, WORKSPACE))).rejects.toMatchObject(refused);
+    expect(f.registry.read().pairings[0]).toMatchObject({ failedDeliveries: 1 });
+    expect(f.registry.read().pairings[0]?.delivery).toBeUndefined();
     await expect(p.prove(p.phone.answer(first, WORKSPACE))).rejects.toMatchObject(refused);
     expect(f.audit.records.map((r) => r.reason)).toContain("delivery-no-challenge");
+    // The next poll never hands the consumed nonce out again.
+    const next = await p.poll();
+    expect(next.challenge.nonce).not.toBe(first.challenge.nonce);
+    await expect(p.prove(p.phone.answer(first, WORKSPACE))).rejects.toMatchObject(refused);
     await nothingIssued(f);
 
     // Expired: a correct proof that arrives after the nonce's minute.
