@@ -26,6 +26,11 @@ import {
   eventSnapshot,
   type OperatorReadOptions,
 } from "./operator-read-model.js";
+import {
+  operatorAgentCollections,
+  operatorPlanCollections,
+  type OperatorPlanSource,
+} from "./operator-workspace-collections.js";
 import type { EventStore, LeaseStore } from "@orrery/store";
 /**
  * The daemon's HTTP surface: `POST /rpc` takes one request envelope and answers with one
@@ -150,6 +155,10 @@ export interface DaemonOptions extends MethodContext {
     liveRevision?: Parameters<typeof operatorEventCollections>[0]["liveRevision"];
     documents?: Parameters<typeof operatorLinkedDocumentCollections>[0];
     definitionFor?: Parameters<typeof operatorPinnedGraph>[0]["definitionFor"];
+    /** The `agents` collection (2.84, #1882), paged only with the `coordinator` flag on. */
+    agents?: Parameters<typeof operatorAgentCollections>[0];
+    /** The `plans`, `planItems` and `schedule` collections (2.84), likewise. */
+    plans?: OperatorPlanSource["plans"];
   };
 
   /** Persistent store identity initialized by the owner at bootstrap. */
@@ -1007,9 +1016,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
             )
             .digest("base64url");
         };
+        const coordinatorReads = featureEnabled("coordinator");
         return new OperatorReadModel({
           ...sources,
           cursorKey,
+          coordinatorReads,
           target: identity,
           protocol: PROTOCOL_VERSION,
           orreryVersion: opts.orreryVersion,
@@ -1086,6 +1097,14 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
                       : {}),
                   }),
                 }
+              : {}),
+            // The workspace reads a coordinator needs (2.84, #1882): wired only with the flag on.
+            ...(coordinatorReads && sources.agents ? operatorAgentCollections(sources.agents) : {}),
+            ...(coordinatorReads && sources.plans
+              ? operatorPlanCollections({
+                  plans: sources.plans,
+                  allowsRun: (principal, runId) => authorizer.runs.allows(principal, runId),
+                })
               : {}),
           },
           // Discover actual installed RPCs, not only this bounded read projection.
