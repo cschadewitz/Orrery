@@ -153,6 +153,8 @@ export type HookTrustCheck =
       readonly trustHash: string;
       /** The pinned copy to execute; absent for a hook with no program. */
       readonly program?: string | undefined;
+      /** The digest the pinned copy was trusted with, which the runner checks again; with `program`. */
+      readonly programDigest?: string | undefined;
       /** The interpreter or shell to run it with, by absolute path; absent when it runs directly. */
       readonly interpreter?: string | undefined;
     }
@@ -328,6 +330,7 @@ export class HookTrustStore {
       ref: hook.ref,
       trustHash: hash,
       program: pinned,
+      programDigest: record.programDigest,
       ...(record.interpreterPath !== undefined ? { interpreter: record.interpreterPath } : {}),
     };
   }

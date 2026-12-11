@@ -61,5 +61,10 @@ export * from "./live-sessions.js";
 // The lifecycle bus and gates (#1932, incubating flag `hooks`).
 export * from "./lifecycle/index.js";
 
-// Hooks (#1950, incubating flag `hooks`): nothing calls these yet.
+// Hooks (#1950, incubating flag `hooks`): the envelope builder (#1936) and the observe dispatcher
+// (#1937), which nothing constructs yet but its tests.
 export * from "./hooks/envelope.js";
+export * from "./hooks/match.js";
+export * from "./hooks/delivery-id.js";
+export * from "./hooks/launch.js";
+export * from "./hooks/dispatcher.js";
