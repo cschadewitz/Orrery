@@ -40,6 +40,7 @@ describe("tailnetIngressRequest", () => {
       appCapability: "example.com/cap/orrery",
       serveCommand:
         "sudo /usr/bin/tailscale serve --bg --https=443 --accept-app-caps=example.com/cap/orrery unix:/srv/orrery/run/ingress.sock",
+      certDomain: "box.tail1234.ts.net",
     });
   });
 
@@ -60,6 +61,7 @@ describe("tailnetIngressRequest", () => {
       },
     );
     expect(r?.httpsWarning).toMatch(/HTTPS certificates/);
+    expect(r?.certDomain).toBeUndefined();
   });
 
   it("quotes a socket path with spaces in the printed command", async () => {

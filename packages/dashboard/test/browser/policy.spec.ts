@@ -59,7 +59,7 @@ async function serve(workspace: string): Promise<string> {
   await writeFile(config, "# Synthetic: no agents or workflows.\nworkflows: []\ntemplates: []\n");
   daemon = spawn(
     process.execPath,
-    [CLI, "serve", "--cwd", workspace, "--config", config, "--host", "127.0.0.1", "--port", "0"],
+    [CLI, "serve", "--cwd", workspace, "--config", config, "--host", "127.0.0.1", "--port", "0", "--dashboard"],
     {
       cwd: workspace,
       env: {
@@ -67,7 +67,6 @@ async function serve(workspace: string): Promise<string> {
         HOME: workspace,
         TMPDIR: workspace,
         ORRERY_INCUBATING: "daemon-dashboard",
-        ORRERY_DASHBOARD_LISTENERS: "main",
       },
       stdio: ["ignore", "pipe", "pipe"],
     },
