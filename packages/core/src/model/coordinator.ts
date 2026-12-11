@@ -77,9 +77,11 @@ export type CoordinatorTurnStatus = z.infer<typeof CoordinatorTurnStatusSchema>;
 export const CoordinatorToolOutcomeSchema = z.enum(["ok", "error", "denied", "waiting"]);
 
 /**
- * Whether a call's answer reached the agent (`tool.delivered`): `delivered`, the body was handed to
- * the session; `withheld`, the last check found the turn, the session or the owner's credential
- * ended and it was not; `unknown`, recovery found no record (the daemon went away in between).
+ * Whether the daemon handed a call's answer back (`tool.delivered`): `delivered`, the last check
+ * passed and the body was returned to the session's tool adapter; `withheld`, the last check found
+ * the turn, the session or the owner's credential ended and it was not; `unknown`, recovery found no
+ * record (the daemon went away in between). `delivered` is not proof that the provider or the model
+ * received or read the body: it records the daemon's side of the hand-off only.
  */
 export const CoordinatorToolDeliverySchema = z.enum(["delivered", "withheld", "unknown"]);
 
@@ -148,7 +150,8 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
     }),
   ),
   /**
-   * Whether the answer `tool.result` recorded actually reached the agent. `tool.result` is what the
+   * Whether the answer `tool.result` recorded was handed back to the session's tool adapter (not
+   * proof that the provider or the model received it). `tool.result` is what the
    * gateway produced, written before the daemon checks the turn, the session and the owner's
    * credential a last time; this is what that check came to. A result the daemon wrote with nothing
    * produced (an error such as `turn-ended`, `session-ended` or `interrupted`) has none, since there
