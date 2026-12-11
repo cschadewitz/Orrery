@@ -27,6 +27,7 @@ import {
   MEMORY_PERMISSIONS,
   COORDINATOR_PERMISSIONS,
   UI_PERMISSIONS,
+  UI_PERMISSION_NAMES,
   ownerPresetPermissions,
   PermissionSchema,
   ResourceScopeSchema,
@@ -83,7 +84,7 @@ export const CredentialRecordSchema = z.object({
    * reader from before them reads the record as holding none. Honoured on any scope, because
    * they cover only the principal's own views (`UI_PERMISSIONS`).
    */
-  uiPermissions: z.array(z.enum(["ui.read", "ui.write"])).optional(),
+  uiPermissions: z.array(z.enum(UI_PERMISSION_NAMES)).optional(),
   /** The secret references this credential's principal may use (#336). Absent: none. */
   secrets: SecretGrantSchema.optional(),
   /** The catalog capabilities this credential's principal's runs may be given (#337). Absent: none. */
@@ -262,7 +263,7 @@ export class CredentialStore {
       ...(planGrants.length ? { planPermissions: planGrants as ("plan.read" | "plan.write")[] } : {}),
       ...(memoryGrants.length ? { memoryPermissions: memoryGrants as ("memory.read" | "memory.write")[] } : {}),
       ...(coordinatorGrants.length ? { coordinatorPermissions: coordinatorGrants as "coordinator.use"[] } : {}),
-      ...(uiGrants.length ? { uiPermissions: uiGrants as ("ui.read" | "ui.write")[] } : {}),
+      ...(uiGrants.length ? { uiPermissions: uiGrants as (typeof UI_PERMISSION_NAMES)[number][] } : {}),
       ...(secrets !== undefined ? { secrets: SecretGrantSchema.parse(secrets) } : {}),
       ...(capabilities !== undefined ? { capabilities: CapabilityGrantSchema.parse(capabilities) } : {}),
       ...(disclosures !== undefined ? { disclosures: DisclosureGrantSchema.parse(disclosures) } : {}),

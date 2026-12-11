@@ -69,7 +69,7 @@ async function setup(options: { flag?: boolean; views?: boolean; stored?: { owne
   const credentials = new CredentialStore();
   const issue = async (principal: string, permissions: readonly string[], scope = PRESETS.viewer.scope) =>
     credentials.issue({ principal, permissions: [...permissions] as never, scope });
-  const VIEWS = ["ui.read", "ui.write"];
+  const VIEWS = ["ui.read", "ui.propose", "ui.manage"];
   const issued = {
     owner: await credentials.issue({ principal: "owner", preset: "owner" }),
     /** Another person who may read everything, and has views of their own. */

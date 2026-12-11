@@ -119,9 +119,10 @@ kept as data: `owner` (the principal whose credential saved it; another principa
 as one that does not exist), `title`, `status` (`draft` until its owner keeps it, then `kept`),
 `pinned`, `currentRevision` (what the owner sees; only their own call moves it),
 `latestRevision`, `revisions` and `feedback`. A revision has a `number` from 1, the `spec` as
-canonical JSON text with its `digest` (`sha256:…`), the `author` the daemon recorded
-(`{kind: person, principal}`, `{kind: agent, principal, via?}` for a tool surface, or
-`{kind: system}`), `at` and an optional `note`. Core treats the spec as opaque sealed JSON
+canonical JSON text with its `digest` (`sha256:…`), the `author` the daemon recorded from the
+call it verified (`{kind: person, principal, credentialId?}` for a call with the owner's
+authority, `{kind: agent, principal, credentialId?, via?}` for one that may only propose, or
+`{kind: system}`; never a claim from the request), `at` and an optional `note`. Core treats the spec as opaque sealed JSON
 (`ui-view/spec.ts`): its schema is `@orrery/protocol`'s view spec, which the daemon validates
 before every append and again on read.
 
