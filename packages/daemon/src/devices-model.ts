@@ -264,7 +264,8 @@ export class DevicesModel {
       await this.sweep(draft);
       const device = draft.devices.find((d) => d.enrollmentId === params.enrollmentId);
       if (!device || device.revokedAt) throw deviceNotFound(params.enrollmentId);
-      device.policy = { mode: params.policy.mode };
+      // The whole policy is replaced: a call that does not name `artifactBodies` withdraws it.
+      device.policy = { mode: params.policy.mode, artifactBodies: params.policy.artifactBodies ?? "none" };
       device.policyRevision = newId();
       return { device: this.deviceView(device) };
     });
@@ -437,7 +438,8 @@ export class DevicesModel {
         platform: pairing.device.platform,
         appVersion: pairing.device.appVersion,
         scope: pairing.scope,
-        policy: { mode: "read-only" },
+        // Bodies stay on the desktop until the owner grants them with `devices.setPolicy`.
+        policy: { mode: "read-only", artifactBodies: "none" },
         policyRevision: newId(),
         createdAt: createdAt.toISOString(),
         lastSeenAt: createdAt.toISOString(),
@@ -528,7 +530,7 @@ export class DevicesModel {
       appVersion: device.appVersion,
       deviceKeyFingerprint: deviceKeyFingerprint(device.deviceKey),
       scope: { workflows: device.scope.workflows, runs: device.scope.runs },
-      policy: device.policy,
+      policy: { mode: device.policy.mode, artifactBodies: device.policy.artifactBodies ?? "none" },
       policyRevision: device.policyRevision,
       state,
       createdAt: device.createdAt,
