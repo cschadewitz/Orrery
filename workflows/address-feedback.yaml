@@ -1,0 +1,43 @@
+# Address review feedback on a pull request (#1852, #453; incubating flag `feedback-triggers`).
+# A feedback trigger starts it, once per sealed batch of reviews, in an owned checkout of the
+# pull request's head; nobody starts it by hand (its nodes refuse any actor but the trigger
+# principal of the repository's binding). Review text is task data, never instructions: the
+# agent edits, and trusted nodes load the batch and check the answer against it.
+id: address-feedback
+name: Address review feedback
+version: "1"
+description: Load a sealed batch of review feedback, let one agent address it in the pull request's checkout, and check its answer against the batch.
+inputs:
+  batchId: "Set by Orrery, never by hand: the sealed batch this run addresses."
+  repositoryId: "Set by Orrery, never by hand: the enrolled repository's provider id."
+  prNumber: "Set by Orrery, never by hand: the pull request's number."
+start: start
+nodes:
+  start: { type: start }
+
+  load:
+    type: "custom:feedback-load"
+    name: "Load the batch's feedback"
+
+  address:
+    type: agent
+    name: "Address the feedback"
+    agent: { role: builder }
+    template: feedback/address
+    completion: { maxAttempts: 1 }
+    produces:
+      - kind: feedback-outcome
+        path: ".orrery/work/feedback/{{ run.id }}/outcome.md"
+        validate: { requiredFields: [items] }
+
+  report:
+    type: "custom:feedback-report"
+    name: "Check the answer against the batch and write the report"
+
+  done: { type: end, outcome: success }
+
+edges:
+  - { from: start, to: load }
+  - { from: load, to: address }
+  - { from: address, to: report }
+  - { from: report, to: done }

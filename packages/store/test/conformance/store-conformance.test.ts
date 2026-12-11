@@ -3,11 +3,13 @@ import { describe, expect, it } from "vitest";
 import { asVersionedDocumentStore, queryDocuments, InMemoryDocumentStore } from "@orrery/store";
 import { fileBackend, memoryBackend, sqliteBackend } from "./backend.js";
 import { runDurableInboxConformance } from "./durable-inbox-conformance.js";
+import { runIntakeJournalConformance } from "./intake-journal-conformance.js";
 import { plainDocumentStore, runStoreConformance } from "./store-conformance.js";
 
 for (const backend of [memoryBackend, fileBackend, sqliteBackend]) {
   runStoreConformance(backend);
   runDurableInboxConformance(backend);
+  runIntakeJournalConformance(backend);
 }
 
 describe("compatibility adapters for existing DocumentStore consumers", () => {

@@ -5,14 +5,16 @@
  *   triggers enroll github <owner>/<repo> --reviewer <login>... --source-secret <id>
  *       --publish-secret <id> --agent <id> --verify '<json argv>'... [--prepare '<json argv>']
  *       [--workflow address-feedback] [--protected-branch <pattern>]... [--opt-out-label <name>]
+ *   triggers enroll --update <bindingId>
  *   triggers list [--json]
  *   triggers disable <bindingId>
  *   triggers enable <bindingId>
  *   triggers unenroll <bindingId>
  *
  * Run on the daemon's machine by the owner, like `orrery auth issue` and `orrery remote enroll`:
- * it writes the workspace's bindings file beside the config (FileFeedbackBindingStore), which
- * the daemon re-reads. Every subcommand refuses while the flag is off.
+ * it writes the workspace's bindings file beside the config (FileFeedbackBindingStore) and the
+ * binding's restricted trigger principal into the credentials file, both of which the daemon
+ * re-reads. Every subcommand refuses while the flag is off.
  *
  * Command vectors are JSON arrays of strings (`--verify '["pnpm","test"]'`), never a shell line
  * split by a guess.
@@ -22,12 +24,21 @@ import {
   enrollFeedbackRepository,
   setFeedbackBindingEnabled,
   unenrollFeedbackBinding,
+  updateFeedbackProfile,
   type FeedbackProfileCheck,
   type FeedbackProviderDirectory,
+  type FeedbackTriggerPrincipals,
 } from "@orrery/engine";
+import {
+  issueTriggerPrincipal,
+  openAuthDirectory,
+  reconcileTriggerPrincipals,
+  revokeTriggerPrincipalsFor,
+} from "@orrery/daemon";
 import { FileFeedbackBindingStore, workspaceIdentity, type FeedbackBindingStore } from "@orrery/store";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { loadConfig } from "../bootstrap.js";
+import { workspaceProfileCheck } from "../feedback-profile.js";
 import { daemonAddress, type CommandContext } from "./index.js";
 import { triggersStatusCommand } from "./triggers-status.js";
 
@@ -40,9 +51,10 @@ export const TRIGGERS_USAGE = `Incubating: needs ORRERY_INCUBATING=feedback-trig
       --source-secret <id> --publish-secret <id> --agent <id>
       --verify '<json argv>' [--verify ...] [--prepare '<json argv>']
       [--workflow address-feedback] [--protected-branch <pattern>...] [--opt-out-label <name>]
+  triggers enroll --update <bindingId>   re-verify the execution profile and accept its digest
   triggers list [--json]
   triggers status [<bindingId>] [--json]   where each binding stands, from the running daemon
-  triggers disable <bindingId>     stop intake and new runs; running work is left alone
+  triggers disable <bindingId>     stop intake and new runs; a started run's commands are refused
   triggers enable <bindingId>
   triggers unenroll <bindingId>    remove a disabled binding
 `;
@@ -51,18 +63,34 @@ export const TRIGGERS_USAGE = `Incubating: needs ORRERY_INCUBATING=feedback-trig
 export interface TriggersCommandDeps {
   /** The provider, read with the binding's source secret. */
   directory(input: { config: unknown; configDir: string; sourceSecret: string }): Promise<FeedbackProviderDirectory>;
-  checkProfile(input: { config: unknown; configDir: string }): FeedbackProfileCheck;
+  checkProfile(input: { cwd: string; configPath: string | undefined }): FeedbackProfileCheck;
   store?(configDir: string): FeedbackBindingStore;
+  /** The workspace's credential store by default (`auth/` beside the config). */
+  principals?(configDir: string): WorkspaceTriggerPrincipals;
 }
 
-/** Not wired yet: the GitHub read client and the profile check are later slices of #1852. */
+export interface WorkspaceTriggerPrincipals extends FeedbackTriggerPrincipals {
+  /** Revoke every live trigger credential no binding names (`reconcileTriggerPrincipals`). */
+  reconcile?(bindings: FeedbackBindingStore): Promise<string[]>;
+}
+
+/** Trigger principals in the workspace's own credentials file, which the daemon re-reads. */
+export function workspaceTriggerPrincipals(configDir: string): WorkspaceTriggerPrincipals {
+  const { credentials } = openAuthDirectory(join(configDir, "auth"));
+  return {
+    issue: (binding) => issueTriggerPrincipal(credentials, binding),
+    revokeForBinding: (binding) => revokeTriggerPrincipalsFor(credentials, binding),
+    reconcile: (bindings) => reconcileTriggerPrincipals(credentials, bindings),
+  };
+}
+
+/** The GitHub read client is not wired yet (a later slice of #1852); the profile check is. */
 export const DEFAULT_TRIGGERS_DEPS: TriggersCommandDeps = {
   directory: () =>
     Promise.reject(
       new OrreryError("NOT_SUPPORTED", "enrollment needs the GitHub read client, which this build does not have yet"),
     ),
-  checkProfile: () => () =>
-    Promise.reject(new OrreryError("NOT_SUPPORTED", "this build cannot verify an execution profile yet")),
+  checkProfile: ({ cwd, configPath }) => workspaceProfileCheck(cwd, configPath),
 };
 
 const strings = (value: unknown): string[] =>
@@ -112,12 +140,26 @@ export async function triggersCommand(
   if (sub === "status") return triggersStatusCommand(ctx, args, daemonAddress(ctx));
   const { config, configDir } = await loadConfig(ctx.cwd, ctx.configPath);
   const store = deps.store?.(configDir) ?? FileFeedbackBindingStore.forConfigDir(configDir);
+  const principals = () => deps.principals?.(configDir) ?? workspaceTriggerPrincipals(configDir);
   const oneId = () => {
     if (args.length !== 1) throw new OrreryError("CONFIG_INVALID", `triggers ${sub} takes one binding id`);
     return args[0]!;
   };
   switch (sub) {
     case "enroll": {
+      if (ctx.flags.update) {
+        const binding = await updateFeedbackProfile(
+          store,
+          deps.checkProfile({ cwd: ctx.cwd, configPath: ctx.configPath }),
+          oneId(),
+        );
+        ctx.out(describe(binding));
+        ctx.out(
+          `The execution profile is re-verified; its digest is ${binding.profileDigest}. ` +
+            "The digest detects a changed profile; it is not an enforcement or a certification.",
+        );
+        return 0;
+      }
       const [provider, repository, ...extra] = args;
       if (provider !== "github" || !repository || extra.length)
         throw new OrreryError("CONFIG_INVALID", "usage: triggers enroll github <owner>/<repo> ...");
@@ -152,7 +194,8 @@ export async function triggersCommand(
         {
           store,
           directory: await deps.directory({ config, configDir, sourceSecret }),
-          checkProfile: deps.checkProfile({ config, configDir }),
+          checkProfile: deps.checkProfile({ cwd: ctx.cwd, configPath: ctx.configPath }),
+          principals: principals(),
         },
       );
       if (ctx.flags.json) ctx.out(JSON.stringify(binding, null, 2));
@@ -177,8 +220,12 @@ export async function triggersCommand(
       return 0;
     }
     case "unenroll": {
-      const binding = await unenrollFeedbackBinding(store, oneId());
-      ctx.out(`Unenrolled ${binding.bindingId} (${binding.repositoryName}).`);
+      const owner = principals();
+      const binding = await unenrollFeedbackBinding(store, owner, oneId());
+      ctx.out(`Unenrolled ${binding.bindingId} (${binding.repositoryName}); its trigger principal is revoked.`);
+      // Also revoke any trigger credential an earlier enrollment or unenrollment left behind.
+      const orphans = (await owner.reconcile?.(store)) ?? [];
+      if (orphans.length) ctx.out(`Revoked ${orphans.length} trigger credential(s) that no binding named.`);
       return 0;
     }
     default:

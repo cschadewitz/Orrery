@@ -212,6 +212,44 @@ export const SecretGrantSchema = z.union([
 export type SecretGrant = z.infer<typeof SecretGrantSchema>;
 
 /**
+ * The feedback-trigger tokens (#1852, incubating) a principal may have Orrery read for it: each
+ * entry one secret, pinned to one destination for one purpose (`feedback-source` to read the
+ * provider, `feedback-publisher` to publish), on one host with its endpoint binding, read from one
+ * source (`secretSourceBinding`). There is no wildcard, and `secrets: "*"` does not cover these
+ * uses. Kept apart from `secrets` so a release from before it drops the field and reads the record
+ * as granting none, instead of refusing the whole credentials file over a purpose it does not know.
+ */
+export const FeedbackSecretGrantSchema = z.array(
+  z
+    .object({
+      secret: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/),
+      provider: z.literal("env"),
+      host: z.string().min(1),
+      binding: z.string().regex(/^h1:[0-9a-f]{32}$/),
+      purpose: z.enum(["feedback-source", "feedback-publisher"]),
+      destination: z.string().min(1),
+      source: z.string().regex(/^s1:[0-9a-f]{32}$/),
+    })
+    .strict(),
+);
+export type FeedbackSecretGrant = z.infer<typeof FeedbackSecretGrantSchema>;
+export type FeedbackSecretGrantEntry = FeedbackSecretGrant[number];
+
+/** Whether `grant` names exactly this use: every field equal. */
+export function feedbackGrantCovers(grant: FeedbackSecretGrant | undefined, use: FeedbackSecretGrantEntry): boolean {
+  return (grant ?? []).some(
+    (g) =>
+      g.secret === use.secret &&
+      g.provider === use.provider &&
+      g.host === use.host &&
+      g.binding === use.binding &&
+      g.purpose === use.purpose &&
+      g.destination === use.destination &&
+      g.source === use.source,
+  );
+}
+
+/**
  * Whether `grant` covers one use: that secret, read by that provider, on that host, for that
  * purpose. An agent use carries no purpose; a review-judge use (#701) carries its destination,
  * and only an entry for the same purpose and destination covers it. `*` covers every use.
@@ -428,6 +466,8 @@ export interface Principal {
   readonly capabilities?: CapabilityGrant | undefined;
   /** What this principal's runs may disclose to a plain-rule review judge; none when absent (#701). */
   readonly disclosures?: DisclosureGrant | undefined;
+  /** The feedback-trigger tokens Orrery may read for this principal; none when absent (#1852). */
+  readonly feedbackSecrets?: FeedbackSecretGrant | undefined;
   /** When the credential behind this principal expires, if it does (ISO). */
   readonly expiresAt?: string | undefined;
 }

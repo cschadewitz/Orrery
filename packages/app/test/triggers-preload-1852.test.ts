@@ -7,10 +7,12 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { transformSync } from "esbuild";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { TRIGGERS_GET_METHOD, TRIGGERS_LIST_METHOD, TRIGGERS_SET_ENABLED_METHOD } from "@orrery/protocol";
 import type { OrreryBridge } from "../src/bridge.js";
-import { DaemonClient } from "../src/client/daemon-client.js";
+import type { TriggersListResult, TriggersSetEnabledResult } from "@orrery/protocol";
+import { DaemonClient, DaemonClientError } from "../src/client/daemon-client.js";
+import { TRIGGERS_BINDING_STALE, triggersBindingHandlers } from "../src/main/triggers-binding.js";
 
 function preload() {
   let bridge: OrreryBridge | undefined;
@@ -47,21 +49,21 @@ it("sends each triggers method on its own channel, with the params unchanged", a
   expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orrery:triggers.list", { cursor: "fbd_1" }]);
   await triggers.get({ bindingId: "fbd_1" });
   expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orrery:triggers.get", { bindingId: "fbd_1" }]);
-  await triggers.setEnabled({ bindingId: "fbd_1", revision: 2, enabled: false });
+  await triggers.setEnabled({ bindingId: "fbd_1", revision: 2, enabled: false, binding: "opaque" });
   expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual([
     "orrery:triggers.setEnabled",
-    { bindingId: "fbd_1", revision: 2, enabled: false },
+    { bindingId: "fbd_1", revision: 2, enabled: false, binding: "opaque" },
   ]);
 });
 
-it("is handled by the main process, and not admitted during a reserved update drain", () => {
+it("is handled by the main process through the binding check, and not admitted during a reserved update drain", () => {
   const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
-  for (const [method, call] of [
-    ["list", "triggersList"],
-    ["get", "triggersGet"],
-    ["setEnabled", "triggersSetEnabled"],
-  ])
-    expect(main).toMatch(new RegExp(`handle\\("orrery:triggers\\.${method}",[^;]*client\\(\\)\\.${call}\\(params\\)`));
+  for (const method of ["list", "get", "setEnabled"])
+    expect(main).toMatch(
+      new RegExp(`handle\\("orrery:triggers\\.${method}",[^;]*triggersBound\\.${method}\\(params\\)`),
+    );
+  // No pause, resume or cancel reaches the client except through the bound handler.
+  expect(main).not.toMatch(/client\(\)\.triggersSetEnabled\(/);
   const drain = /const drainCompletionChannels = new Set\(\[([\s\S]*?)\]\);/.exec(main)?.[1] ?? "";
   expect(drain).not.toContain("orrery:triggers.");
 });
@@ -98,4 +100,124 @@ it("sends the params as given and refuses an answer the schema does not accept",
     { method: TRIGGERS_GET_METHOD, params: { bindingId: "fbd_1" } },
   ]);
   call.mockRestore();
+});
+
+/**
+ * The dispatch boundary (#1852 review): pause, resume and pause-and-cancel carry the binding the
+ * row was read under, and are refused before any client is touched once the connection has moved,
+ * whether to another daemon or to a new grant on the same one. A synthetic switch: two fake
+ * daemons, the connection moved between the read and the act.
+ */
+describe("trigger acts bound to the connection they were shown under", () => {
+  const asOf = "2026-12-10T09:00:00.000Z";
+  const A = { workspaceId: "ws-a", instanceId: "in-a" };
+  const B = { workspaceId: "ws-b", instanceId: "in-b" };
+  const answer: TriggersSetEnabledResult = {
+    bindingId: "fbd_1",
+    revision: 3,
+    state: "disabled",
+    reason: "binding-disabled",
+    cancelled: [],
+    notCancelled: [],
+  };
+
+  function fakeDaemon() {
+    return {
+      triggersList: vi.fn(() => Promise.resolve({ triggers: [], asOf } as TriggersListResult)),
+      triggersGet: vi.fn(() => Promise.reject(new Error("unused"))),
+      triggersSetEnabled: vi.fn(() => Promise.resolve(answer)),
+    };
+  }
+
+  function fixture() {
+    const a = fakeDaemon();
+    const b = fakeDaemon();
+    const now: { epoch: number; authority: number | undefined; identity: typeof A; client: typeof a } = {
+      epoch: 1,
+      authority: 1,
+      identity: A,
+      client: a,
+    };
+    const handlers = triggersBindingHandlers({
+      connection: () => ({ epoch: now.epoch, authority: now.authority, identity: now.identity }),
+      client: () => now.client,
+    });
+    const mutated = () => a.triggersSetEnabled.mock.calls.length + b.triggersSetEnabled.mock.calls.length;
+    return { a, b, now, handlers, mutated };
+  }
+
+  async function staleActs(handlers: ReturnType<typeof triggersBindingHandlers>, binding: string) {
+    const outcomes = await Promise.allSettled([
+      handlers.setEnabled({ bindingId: "fbd_1", revision: 2, enabled: false, binding }),
+      handlers.setEnabled({ bindingId: "fbd_1", revision: 2, enabled: false, cancel: true, binding }),
+      handlers.setEnabled({ bindingId: "fbd_1", revision: 2, enabled: true, binding }),
+    ]);
+    for (const outcome of outcomes) {
+      expect(outcome.status).toBe("rejected");
+      const reason = (outcome as PromiseRejectedResult).reason as DaemonClientError;
+      expect(reason).toBeInstanceOf(DaemonClientError);
+      expect(reason.error.code).toBe(TRIGGERS_BINDING_STALE);
+    }
+  }
+
+  it("refuses pause, pause-and-cancel and resume shown under daemon A once the app is on daemon B; neither is mutated", async () => {
+    const { a, b, now, handlers, mutated } = fixture();
+    const shown = await handlers.list();
+    expect(a.triggersList).toHaveBeenCalledTimes(1);
+    Object.assign(now, { epoch: 2, identity: B, client: b });
+    await staleActs(handlers, shown.binding);
+    expect(mutated()).toBe(0);
+  });
+
+  it("refuses them after a new grant on the same daemon, and with no grant at all", async () => {
+    const { now, handlers, mutated } = fixture();
+    const shown = await handlers.list();
+    now.authority = 2;
+    await staleActs(handlers, shown.binding);
+    now.authority = undefined;
+    await staleActs(handlers, shown.binding);
+    expect(mutated()).toBe(0);
+  });
+
+  it("refuses an act with no binding or a forged one", async () => {
+    const { handlers, mutated } = fixture();
+    await handlers.list();
+    await staleActs(handlers, "");
+    await staleActs(handlers, undefined as unknown as string);
+    await staleActs(handlers, JSON.stringify([1, 1, "ws-b", "in-b"]));
+    expect(mutated()).toBe(0);
+  });
+
+  it("does not hand out a binding for a read answered across a switch", async () => {
+    const { a, b, now, handlers, mutated } = fixture();
+    let release!: (value: TriggersListResult) => void;
+    a.triggersList.mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    const read = handlers.list();
+    Object.assign(now, { epoch: 2, identity: B, client: b });
+    release({ triggers: [], asOf });
+    await expect(read).rejects.toMatchObject({ error: { code: TRIGGERS_BINDING_STALE } });
+    expect(mutated()).toBe(0);
+  });
+
+  it("lets an act shown under the current connection through, to that daemon only, without the binding", async () => {
+    const { a, b, now, handlers } = fixture();
+    Object.assign(now, { epoch: 2, identity: B, client: b });
+    const shown = await handlers.list();
+    expect(
+      await handlers.setEnabled({
+        bindingId: "fbd_1",
+        revision: 2,
+        enabled: false,
+        cancel: true,
+        binding: shown.binding,
+      }),
+    ).toEqual(answer);
+    expect(b.triggersSetEnabled).toHaveBeenCalledWith({
+      bindingId: "fbd_1",
+      revision: 2,
+      enabled: false,
+      cancel: true,
+    });
+    expect(a.triggersSetEnabled).not.toHaveBeenCalled();
+  });
 });
