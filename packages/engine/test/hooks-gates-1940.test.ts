@@ -19,6 +19,7 @@ import {
   HOOK_LIMITS,
   OrreryError,
   parseWorkflow,
+  publicEvent,
   WorkflowRegistry,
   type DeclaredHook,
   type HookOrigin,
@@ -397,9 +398,18 @@ edges:
   - { from: build, to: done }
 `;
 
+/**
+ * The same step with no sensitive input and no deliverables, so its prompt is short enough that
+ * the turn's 400-character preview would reach any context a hook appended to it.
+ */
+const PLAIN_FLOW = FLOW.replace("id: gated", "id: plain")
+  .replace("inputSchema:\n  fields:\n    token: { type: string, sensitive: true }\n", "")
+  .replace('    produces:\n      - { kind: note, path: ".orrery/note.md" }\n', "");
+
 async function orchestrated(runner?: LifecycleGateRunner) {
   const workflows = new WorkflowRegistry();
   workflows.register(parseWorkflow(FLOW, "gated.yaml"));
+  workflows.register(parseWorkflow(PLAIN_FLOW, "plain.yaml"));
   const h = await harness({ kinds: { note: [{ data: { status: "done" }, body: "noted" }] } }, { workflows });
   dirs.push(h.dir);
   if (runner) h.orchestrator.lifecycleGates = runner;
@@ -509,6 +519,25 @@ describe("decision points (#1940)", () => {
       promptHash: createHash("sha256").update(sent).digest("hex"),
     });
     expect(leaks(await h.orchestrator.stores.events.readRange(state.run.id))).toBe(false);
+  });
+
+  it("prompt.pre: hook text reaches the agent but never the journal's preview or a public projection", async () => {
+    // Harmless, not a secret: redaction does not touch it, so only the boundary can keep it out.
+    const HOOK_TEXT = "hook-context-canary-1940";
+    const run = runner(() => verified({ context: `Remember ${HOOK_TEXT}.` }));
+    const h = await orchestrated(orchestratorGates([hook("ctx", { event: "prompt.pre" })], run));
+    const state = await h.orchestrator.startAndRun({ workflowId: "plain" });
+    expect(state.run.status, JSON.stringify(state.run.error)).toBe("completed");
+    const sent = (await h.prompts()).find((p) => p.text.includes("Write the note"))!.text;
+    expect(sent).toContain(HOOK_TEXT);
+    const events = await h.orchestrator.stores.events.readRange(state.run.id);
+    const turn = events.find((e) => e.type === "agent.turn.started")!;
+    // The digest is still of what was sent; the preview is of the prompt before the hook's context.
+    expect(turn.payload).toMatchObject({ promptHash: createHash("sha256").update(sent).digest("hex") });
+    expect(String((turn.payload as { promptPreview?: unknown }).promptPreview)).toContain("Write the note");
+    expect(JSON.stringify(events)).not.toContain(HOOK_TEXT);
+    expect(JSON.stringify(events.map((e) => publicEvent(e)))).not.toContain(HOOK_TEXT);
+    expect(JSON.stringify(state)).not.toContain(HOOK_TEXT);
   });
 
   it("with the flag off no gate is set, nothing is asked and prompts are as before", async () => {

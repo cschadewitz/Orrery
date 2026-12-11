@@ -299,10 +299,10 @@ answer `tool.pre` or `permission.request` (#1939).
   the prompt and a blank line, redacted by the run's redaction, and at most 4 KiB of UTF-8 over every
   block of one prompt (cut at a character boundary; a block with no room left is dropped). Text
   that spells the label is defused, so a gate cannot close its block or forge another. The turn's
-  `agent.turn.started` records `hookContext: [{ gate, bytes }]` (the label included) and its
-  `promptHash` and `promptPreview` are of the prompt as sent, so the context is visible in the run
-  log as hook-provided and counted in the prompt's size; its text is never recorded apart from the
-  prompt. Code review and command steps send no prompt and are not asked. A delegated step's remote
+  `agent.turn.started` records `hookContext: [{ gate, bytes }]` (the label included); its
+  `promptHash` is of the prompt as sent, so the context counts in the prompt's digest, but its
+  `promptPreview` is of the prompt before any hook context. A hook's text reaches the agent only:
+  never the journal, the preview or a public projection, only its gate id and size. Code review and command steps send no prompt and are not asked. A delegated step's remote
   daemon applies its own hooks (#1947).
 - **Protocol.** `hookContext` is an optional field noted under 2.131; `HOOK_REFUSED` and
   `HOOK_BLOCKED` travel as strings in existing error fields, only with the flag on, and are declared

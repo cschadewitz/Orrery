@@ -448,7 +448,9 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           promptHash: sha256(sent),
           // A prompt rendered with a brief is withheld whole: the brief's text, or any part of it a
           // template transformed, stays out of every public projection.
-          promptPreview: revisionHandoff || brief ? "[REDACTED]" : sent.slice(0, 400),
+          // The preview is of the prompt before any `prompt.pre` context: hook text never reaches the
+          // journal or a public projection, only its gate id and size below (#1940).
+          promptPreview: revisionHandoff || brief ? "[REDACTED]" : prompt.slice(0, 400),
           followUp,
           ...(forkable ? { forkPoint: session.forkPoint ?? null } : {}),
           ...(fileCheckpoint ? { fileCheckpoint } : {}),
