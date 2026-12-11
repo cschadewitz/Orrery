@@ -119,8 +119,10 @@ envelope, batch, lane, binding, dispatch intent, effect intent and outcome, and 
 
 ## Acceptance evidence
 
-What CI proves, and where. All of it runs in the normal suite (each test turns the flag on for
-itself) and again under `incubating.yml`. Nothing needs a live GitHub, a credential or a person:
+What CI proves, and where. All of it runs in the required `check` job of every pull request
+(each test turns the flag on for itself), and again with every incubating flag on under
+`incubating.yml`, which runs on pushes to `main` and nightly, not on pull requests. Nothing needs a
+live GitHub, a credential or a person:
 the provider is `FakeGitHub` (`@orrery/testing/fake-github`), the remote is a local bare
 repository with real `git` (`@orrery/testing/bare-remote`), and the agent is scripted in process
 as the Codex app-server driver's stand-in (its `command/exec` runs only on a step's per-run grant).
@@ -198,7 +200,9 @@ because a trigger blocks no run.
 ## Promotion
 
 Not yet. Before the flag can leave incubating, `orrery serve` must compose the stages after intake,
-and verify inputs must be bound independently so that a push can be published at all. Then one
+the failure matrix (a crash at each boundary, revocation, two daemons on one store) must pass on
+that composition, and verify inputs must be bound independently so that a push can be published
+at all. Then one
 pull request moves the flag to `experimental` with a warning: the profile is not a certified
 guard, and Orrery will push to your branches. It does not go to `stable` until a route is
 certified (#1026). `WORKFLOWS.md`, `daemon-security.md` and `ROADMAP.md` already describe the
