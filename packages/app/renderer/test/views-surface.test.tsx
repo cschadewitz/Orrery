@@ -450,8 +450,8 @@ describe("keep, pin and rename", () => {
     );
     expect(within(screen.getByRole("form")).getByLabelText<HTMLInputElement>("Name").value).toBe("Renamed");
 
-    fake.fail("ui.views.pin", { code: "AUTH_FORBIDDEN", message: "missing-permission:ui.write" });
-    fake.fail("ui.views.unpin", { code: "AUTH_FORBIDDEN", message: "missing-permission:ui.write" });
+    fake.fail("ui.views.pin", { code: "AUTH_FORBIDDEN", message: "missing-permission:ui.manage" });
+    fake.fail("ui.views.unpin", { code: "AUTH_FORBIDDEN", message: "missing-permission:ui.manage" });
     /* The header is the chrome's, an effect behind the surface: wait for it to say the rename is over. */
     await waitFor(() => expect(action("Unpin").getAttribute("aria-disabled")).toBeNull());
     fireEvent.click(action("Unpin"));
