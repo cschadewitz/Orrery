@@ -18,6 +18,12 @@ describe("release-image-tags.yml", () => {
       "github.ref == 'refs/heads/main' && (vars.ORRERY_FEED_BUCKET || vars.ORCA_FEED_BUCKET) != ''",
     );
     expect(wf.concurrency).toEqual({ group: "release-image-tags", "cancel-in-progress": false });
+    // Never while GHCR retention deletes (#1867).
+    expect(wf.jobs.move.concurrency).toEqual({
+      group: "release-draft-writes",
+      "cancel-in-progress": false,
+      queue: "max",
+    });
     expect(wf.permissions).toEqual({ contents: "read" });
     expect(wf.jobs.move.permissions).toEqual({ contents: "read", packages: "write", actions: "read" });
   });
