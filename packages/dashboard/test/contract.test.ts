@@ -12,6 +12,7 @@ describe("the restated contract", () => {
   it("equals the protocol's values", () => {
     expect(contract.SESSION_METHOD).toBe(protocol.DASHBOARD_SESSION_METHOD);
     expect(contract.OVERVIEW_METHOD).toBe(protocol.DASHBOARD_OVERVIEW_METHOD);
+    expect(contract.PACKET_KINDS).toEqual(protocol.DASHBOARD_PACKET_KINDS);
     expect(contract.SCHEMA_MAJOR).toBe(protocol.DASHBOARD_SCHEMA_MAJOR);
     expect(contract.PROTOCOL_MAJOR).toBe(protocol.DASHBOARD_PROTOCOL_MAJOR);
     expect(contract.SECTIONS).toEqual(protocol.DASHBOARD_SECTIONS);

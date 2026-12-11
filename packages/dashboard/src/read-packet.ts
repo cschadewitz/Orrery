@@ -14,6 +14,12 @@
  * refuse a packet for depth or text size there (`too-deep`, `text-too-large`). It needs no such
  * guard: it reads a fixed depth, every string it keeps has its own bound, and `client.ts` reads
  * no reply larger than the contract's packet. It does not compare `context` with the session; `sameIdentity` does.
+ *
+ * It reads only the kinds the page consumes (`READ_KINDS`: session and overview). A packet of any
+ * other kind the contract names (the row packets, `runs`, `run`, `attention`, `agents`) is refused
+ * as `unsupported` with the reason the contract's decoder gives when asked for a page kind,
+ * `unexpected-kind`; a kind the contract does not name is `unknown-kind`, as there. Reading a new
+ * kind means adding its rules here and its fixtures to the parity test.
  */
 import type {
   DashboardAgentHealth,
@@ -30,7 +36,10 @@ import { AGENT_HEALTH_STATES, RUN_STATUSES } from "@orrery/design";
 import {
   ID_LENGTH,
   LIMITS,
+  PACKET_KINDS,
   PROTOCOL_MAJOR,
+  READ_KINDS,
+  type ReadKind,
   SCHEMA_MAJOR,
   SECTION_STATES,
   SECTIONS,
@@ -68,7 +77,14 @@ export interface OverviewPacket extends Envelope {
   data: OverviewData | undefined;
 }
 
-export type Read<T> = { ok: true; value: T } | { ok: false; reason: RejectReason; path?: string };
+/** `unsupported`: a packet of a kind the contract names that this page does not read. */
+export type Read<T> =
+  { ok: true; value: T } | { ok: false; reason: RejectReason; path?: string | undefined; unsupported?: true };
+
+const includes = (list: readonly unknown[], v: unknown): boolean => list.includes(v);
+/** A refusal, and where an `invalid` value sits (`undefined` for the other reasons). */
+const no = (reason: RejectReason, path?: string): Read<never> => ({ ok: false, reason, path });
+const unsupported: Read<never> = { ok: false, reason: "unexpected-kind", unsupported: true };
 
 class Refused extends Error {}
 
@@ -88,19 +104,19 @@ const check =
 
 const obj = check<Obj>(isObj);
 const str = (max = ID_LENGTH) => check<string>((v) => typeof v === "string" && v.length > 0 && v.length <= max);
-const count = check<number>((v) => Number.isSafeInteger(v) && (v as number) >= 0);
+const isCount = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0;
+const count = check<number>(isCount);
 const amount = check<number>((v) => typeof v === "number" && v >= 0 && v <= Number.MAX_SAFE_INTEGER);
 const bool = check<boolean>((v) => typeof v === "boolean");
 const is = <T>(...values: readonly T[]) => check<T>((v) => values.includes(v as T));
 /** UTC only, as `z.iso.datetime()` reads it: no offset, no local time. */
-const instant = check<string>(
-  (v) => typeof v === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?Z$/.test(v) && Date.parse(v) > 0,
-);
-const uuid = check<string>(
-  (v) => typeof v === "string" && /^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i.test(v),
-);
+/** A string `pattern` matches, and that `also` holds for. */
+const matching = (pattern: RegExp, also = (_: string) => true) =>
+  check<string>((v) => typeof v === "string" && pattern.test(v) && also(v));
+const instant = matching(/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?Z$/, (v) => Date.parse(v) > 0);
+const uuid = matching(/^[\da-f]{8}-[\da-f]{4}-[1-8][\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i);
 /** A fixed word, never text: what a reason or a code is on the wire. */
-const word = check<string>((v) => typeof v === "string" && /^[a-z][a-z0-9-]{0,63}$/i.test(v));
+const word = matching(/^[a-z][a-z0-9-]{0,63}$/i);
 const optional =
   <T>(read: R<T>): R<T | undefined> =>
   (v, path) =>
@@ -276,9 +292,9 @@ const envelope = shape({
   context: shape({ workspaceId: uuid, instanceId: uuid, principalId: str() }),
   asOf: instant,
   revision: str(),
-}) as unknown as R<Envelope>;
+}) as unknown as R<Envelope & { schema: unknown }>;
 
-const otherMajor = (v: unknown, supported: number) => Number.isSafeInteger(v) && (v as number) >= 0 && v !== supported;
+const otherMajor = (v: unknown, supported: number) => v !== supported && isCount(v);
 
 /**
  * Read one packet of the `expected` kind. The order of the checks is the contract decoder's, so a
@@ -286,27 +302,23 @@ const otherMajor = (v: unknown, supported: number) => Number.isSafeInteger(v) &&
  */
 export function readPacket(value: unknown, expected: "session"): Read<SessionPacket>;
 export function readPacket(value: unknown, expected: "overview"): Read<OverviewPacket>;
-export function readPacket(value: unknown, expected: "session" | "overview"): Read<SessionPacket | OverviewPacket> {
-  if (otherMajor(member(member(value, "schema"), "major"), SCHEMA_MAJOR)) return { ok: false, reason: "schema-major" };
+export function readPacket(value: unknown, expected: ReadKind): Read<SessionPacket | OverviewPacket> {
+  if (otherMajor(member(member(value, "schema"), "major"), SCHEMA_MAJOR)) return no("schema-major");
   const kind = member(value, "kind");
-  if (typeof kind !== "string") return { ok: false, reason: "invalid", path: "kind" };
-  if (kind !== "session" && kind !== "overview") return { ok: false, reason: "unknown-kind" };
-  if (kind !== expected) return { ok: false, reason: "unexpected-kind" };
+  if (typeof kind !== "string") return no("invalid", "kind");
+  if (!includes(PACKET_KINDS, kind)) return no("unknown-kind");
+  if (!includes(READ_KINDS, kind)) return unsupported;
+  if (kind !== expected) return no("unexpected-kind");
   const data = member(value, "data");
   const reported = member(kind === "session" ? data : member(data, "daemon"), "protocol");
-  if (otherMajor(member(reported, "major"), PROTOCOL_MAJOR)) return { ok: false, reason: "protocol-major" };
+  if (otherMajor(member(reported, "major"), PROTOCOL_MAJOR)) return no("protocol-major");
   try {
-    const { context, asOf, revision } = envelope(value, "");
-    const head: Envelope = { context, asOf, revision };
-    return {
-      ok: true,
-      value:
-        kind === "session"
-          ? { kind, ...head, data: session(data, "data") }
-          : { kind, ...head, data: overview(data, "data") },
-    };
+    // `schema` is checked, not shown.
+    const { schema: _, ...head } = envelope(value, "");
+    const read: R = kind === "session" ? session : overview;
+    return { ok: true, value: { kind, ...head, data: read(data, "data") } as SessionPacket | OverviewPacket };
   } catch (error) {
-    if (error instanceof Refused) return { ok: false, reason: "invalid", path: error.message.replace(/^\./, "") };
+    if (error instanceof Refused) return no("invalid", error.message.replace(/^\./, ""));
     throw error;
   }
 }

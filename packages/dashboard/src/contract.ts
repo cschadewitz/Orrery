@@ -10,6 +10,7 @@
  */
 import type {
   DashboardMethod,
+  DashboardPacketKind,
   DashboardSectionName,
   DashboardSectionState,
   DashboardUnavailableReason,
@@ -19,6 +20,23 @@ import type {
 
 export const SESSION_METHOD = "dashboard.session" satisfies DashboardMethod;
 export const OVERVIEW_METHOD = "dashboard.overview" satisfies DashboardMethod;
+
+/** Every packet kind the contract names (`DASHBOARD_PACKET_KINDS`). */
+export const PACKET_KINDS = [
+  "session",
+  "overview",
+  "runs",
+  "run",
+  "attention",
+  "agents",
+] as const satisfies readonly DashboardPacketKind[];
+/**
+ * The kinds this page reads: the answers to `dashboard.session` and `dashboard.overview`. The
+ * reader refuses every other kind as unsupported, so a method the page does not consume yet is
+ * never read by rules written for another.
+ */
+export const READ_KINDS = ["session", "overview"] as const satisfies readonly DashboardPacketKind[];
+export type ReadKind = (typeof READ_KINDS)[number];
 
 export const SCHEMA_MAJOR = 1;
 export const PROTOCOL_MAJOR = 2;
