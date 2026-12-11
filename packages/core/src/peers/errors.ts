@@ -28,7 +28,12 @@ export const PEER_ERROR_CODES = [
   "PEER_CLOSED",
   /** A bound was reached. `details.limit` names it. */
   "PEER_LIMIT",
-  /** The idempotency key was used for different content. Nothing was replaced. */
+  /**
+   * The idempotency key is still held. Nothing was replaced. `details.messageId` names the message
+   * it admitted, and `details.sameContent` says which case this is: `false`, the key was used for
+   * different content (the agent is told so); `true`, it already admitted this content, and the
+   * service answers with that message as a replay rather than an error.
+   */
   "PEER_IDEMPOTENCY_CONFLICT",
   /** The message is no longer in a state that allows this, such as cancel after receipt. `details.state`. */
   "PEER_STATE",
