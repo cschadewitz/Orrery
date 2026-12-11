@@ -173,6 +173,11 @@ reads the plan collections for those plans only, as the plan methods do: `plans`
 them, and any other plan, by id or key, is the not-found a missing plan gets. `list_daemons`
 reports this daemon alone, id `here`, for now; linked daemons join it with #1898.
 
+The registry's workflow draft tools (`create_workflow_draft`, `open_workflow_draft`,
+`edit_workflow_draft`, `review_workflow_draft`, `dry_run_workflow_draft`,
+`discard_workflow_draft`, #1891) have the `coordinator` audience: their one approval per draft is
+the coordinator gateway's (docs/daemon-security.md), so this adapter never publishes them.
+
 Current `orrery serve` registers the five read/preflight operations when their sources are
 available and conditionally registers all ten mutation/receipt aliases when their production
 services are installed. The compiled production matrix verifies all ten on the normal

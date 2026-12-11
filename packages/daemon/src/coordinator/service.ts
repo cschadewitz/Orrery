@@ -70,6 +70,15 @@
  * credential is not in the journal) and lapses at its `executeBy`; and a settled action whose call
  * still shows `waiting` gets its result. The coordinator never answers a permission ask.
  *
+ * Workflow drafts (#1891) take one approval per draft. An executed, ok `create_workflow_draft` or
+ * `open_workflow_draft` whose receipt names the approver's own draft (`draftReceipt`) covers that
+ * draft in this thread: the service reads it from the journal at each call (`draftGrant`, the
+ * latest such action for the workflow, decided by the thread's owner, with no later executed
+ * discard of it) and hands it to the gateway, which checks it against the draft as it is now and
+ * makes the call as the person. Such a call is journaled like a read, with `coveredBy` on its
+ * `tool.result`, and its delivery is checked against the person's authority to act
+ * (`CoordinatorGateway.holds` with `act`).
+ *
  * The wire `coordinator.tools.call` is the stdio tool host's door (#1855), and that host's session
  * token does not exist yet, so the method refuses every caller (`session-credential-required`):
  * no person's credential makes a call on the agent's behalf. `coordinator.tools.list` answers the
@@ -91,6 +100,7 @@ import {
 } from "@orrery/core";
 import {
   COORDINATOR_THREAD_NOT_FOUND,
+  OPERATOR_TOOLS,
   type CoordinatorActionsDecideResult,
   type CoordinatorToolsCallResult,
   type CoordinatorUpdateItem,
@@ -111,6 +121,8 @@ import {
   coordinatorDigest,
   coordinatorIdempotencyKey,
   errorCode,
+  parseDraftReceipt,
+  type CoordinatorDraftGrant,
   type CoordinatorGateway,
   type GatedCall,
   type GatewayAnswer,
@@ -762,7 +774,12 @@ export class CoordinatorService implements CoordinatorModel {
     });
     this.queue(live, turn, { kind: "tool", callId, tool });
     turn.outstanding.set(callId, {});
-    const answered: GatewayAnswer | GatedCall = await this.options.gateway.call(turn.actor, tool, args);
+    // The draft approvals in force in this thread, as the journal has them when the call is made.
+    const thread = (await this.options.journal.state(live.threadId)).thread;
+    const answered: GatewayAnswer | GatedCall = await this.options.gateway.call(turn.actor, tool, args, {
+      threadId: live.threadId,
+      draftGrant: (workflowId) => (thread ? draftGrant(thread, workflowId) : undefined),
+    });
     if (answered.outcome === "gated") return this.propose(live, turn, binding, callId, answered, args);
     const answer: GatewayAnswer = answered;
     const late = (why: "turn-ended" | "session-ended" | "AUTH_INVALID"): CoordinatorToolsCallResult =>
@@ -808,6 +825,7 @@ export class CoordinatorService implements CoordinatorModel {
         ...(answer.resultDigest ? { resultDigest: answer.resultDigest } : {}),
         refs: answer.refs,
         ...(answer.code ? { code: clip(answer.code, 64) } : {}),
+        ...(answer.coveredBy ? { coveredBy: answer.coveredBy } : {}),
       },
     }).then(
       () => true,
@@ -828,7 +846,7 @@ export class CoordinatorService implements CoordinatorModel {
     // that the journal has the result. Nothing is awaited between this check and the return.
     const ended =
       this.withheld(live, turn, binding) ??
-      (answer.method !== undefined && !this.options.gateway.holds(turn.actor, answer.method)
+      (answer.method !== undefined && !this.options.gateway.holds(turn.actor, answer.method, answer.authority)
         ? ("AUTH_INVALID" as const)
         : undefined);
     if (!landed) return late(ended ?? "turn-ended");
@@ -1214,15 +1232,19 @@ export class CoordinatorService implements CoordinatorModel {
               : `${head} expired with no decision; nothing was done. It is not a yes.`,
           );
           break;
-        case "executed":
+        case "executed": {
+          const draft = action.outcome === "ok" ? parseDraftReceipt(action.receipt) : undefined;
           lines.push(
-            action.outcome === "ok"
-              ? `${head} approved and made as the person: ok (receipt ${action.receipt ?? "none"}).${note}`
-              : action.outcome === "unknown"
-                ? `${head} approved and started, but the daemon stopped before its answer: the outcome is unknown. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
-                : `${head} approved, and the call was refused: ${action.code ?? "failed"}.${note}`,
+            draft && draftGrant(thread, draft.workflowId)?.actionId === action.id
+              ? `${head} approved and made as the person: their draft of workflow ${draft.workflowId} (created ${draft.createdAt}). Open, edit, review and dry-run of this draft now run as the person without asking again in this thread; call open_workflow_draft to read its current revision. Nothing is published.${note}`
+              : action.outcome === "ok"
+                ? `${head} approved and made as the person: ok (receipt ${action.receipt ?? "none"}).${note}`
+                : action.outcome === "unknown"
+                  ? `${head} approved and started, but the daemon stopped before its answer: the outcome is unknown. It was not repeated; reconcile it by key ${action.idempotencyKey ?? coordinatorIdempotencyKey(action.id)}.`
+                  : `${head} approved, and the call was refused: ${action.code ?? "failed"}.${note}`,
           );
           break;
+        }
         default:
           continue;
       }
@@ -1294,6 +1316,39 @@ export class CoordinatorService implements CoordinatorModel {
       at: this.clock.isoNow(),
     });
   }
+}
+
+/** The draft tools whose executed approval covers the draft they made or opened (#1891). */
+const DRAFT_GRANTING_TOOLS: ReadonlySet<string> = new Set(
+  OPERATOR_TOOLS.filter((t) => t.draftApproval === "grants").map((t) => t.name),
+);
+const DRAFT_DISCARD_TOOL = "discard_workflow_draft";
+
+/**
+ * The approval that covers `workflowId`'s draft in `thread` (#1891): the latest executed, ok create
+ * or open of it, decided by the thread's owner, whose receipt names the draft it made or opened, with
+ * no executed discard of it after. The gateway still checks it against the draft as it is now.
+ */
+export function draftGrant(thread: CoordinatorThread, workflowId: string): CoordinatorDraftGrant | undefined {
+  let grant: CoordinatorDraftGrant | undefined;
+  // In the order the calls were made (calls of a thread are made one at a time, under its action lock).
+  const executed = Object.values(thread.actions)
+    .filter(
+      (a) => a.status === "executed" && (a.args as { workflowId?: unknown } | undefined)?.workflowId === workflowId,
+    )
+    .sort((a, b) => (a.startedAt ?? "").localeCompare(b.startedAt ?? ""));
+  for (const action of executed) {
+    if (action.tool === DRAFT_DISCARD_TOOL) {
+      // A discard that may have been made ends the approval before it, whatever came after.
+      if (action.outcome !== "failed") grant = undefined;
+      continue;
+    }
+    if (!DRAFT_GRANTING_TOOLS.has(action.tool) || action.outcome !== "ok" || action.decidedBy !== thread.owner)
+      continue;
+    const draft = parseDraftReceipt(action.receipt);
+    if (draft?.workflowId === workflowId) grant = { actionId: action.id, workflowId, createdAt: draft.createdAt };
+  }
+  return grant;
 }
 
 function isNoSlot(error: unknown): boolean {

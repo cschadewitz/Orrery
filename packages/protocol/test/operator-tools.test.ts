@@ -22,6 +22,14 @@ const target = {
   workspaceId: "40000000-0000-4000-8000-000000000001",
   instanceId: "40000000-0000-4000-8000-000000000002",
 };
+const DRAFT_TOOLS = [
+  "create_workflow_draft",
+  "open_workflow_draft",
+  "edit_workflow_draft",
+  "review_workflow_draft",
+  "dry_run_workflow_draft",
+  "discard_workflow_draft",
+];
 const byName = (tools: readonly OperatorToolDefinition[], name: string) => tools.find((t) => t.name === name)!;
 
 describe("operator tool registry", () => {
@@ -60,7 +68,19 @@ describe("operator tool registry", () => {
     // #1875 decision 2 / ADR 0014: every answer always asks and a mandate never covers it.
     // continue_run can carry an exact durable answer in the same intent, so it always asks too.
     const askAlways = ["continue_run", "respond_to_approval", "revise_input"];
-    const ask = ["cancel_run", "reconcile_admission", "reconcile_continuation", "start_workflow", "submit_request"];
+    const ask = [
+      "cancel_run",
+      "create_workflow_draft",
+      "discard_workflow_draft",
+      "dry_run_workflow_draft",
+      "edit_workflow_draft",
+      "open_workflow_draft",
+      "reconcile_admission",
+      "reconcile_continuation",
+      "review_workflow_draft",
+      "start_workflow",
+      "submit_request",
+    ];
     const byApproval = (approval: string) =>
       OPERATOR_TOOLS.filter((t) => t.approval === approval)
         .map((t) => t.name)
@@ -126,7 +146,16 @@ describe("operator tool registry", () => {
       else expect(keys).toContain("target");
     }
     const untargeted = (Object.keys(OPERATOR_OPERATIONS) as OperatorOperation[]).filter(untargetedOperation);
-    expect(untargeted.sort()).toEqual(["dryRunReport", "workflowDraft"]);
+    expect(untargeted.sort()).toEqual([
+      "createWorkflowDraft",
+      "discardWorkflowDraft",
+      "dryRunReport",
+      "dryRunWorkflowDraft",
+      "editWorkflowDraft",
+      "openWorkflowDraft",
+      "reviewWorkflowDraft",
+      "workflowDraft",
+    ]);
   });
 
   it("lists this daemon alone as the linked daemons, from its discovery", () => {
@@ -152,8 +181,62 @@ describe("operator tool registry", () => {
     });
   });
 
-  it("offers every existing tool to every audience; coordinator and peer tools are reserved", () => {
-    expect(OPERATOR_TOOLS.every((t) => t.audience === "all")).toBe(true);
+  it("offers every tool to every audience but the coordinator's draft tools; peer tools are reserved", () => {
+    expect(
+      OPERATOR_TOOLS.filter((t) => t.audience !== "all")
+        .map((t) => [t.name, t.audience])
+        .sort(),
+    ).toEqual(DRAFT_TOOLS.map((name) => [name, "coordinator"]).sort());
+  });
+
+  it("authors workflow drafts through the coordinator under its flag, with one approval per draft (#1891)", () => {
+    const tools = DRAFT_TOOLS.map((name) => byName(OPERATOR_TOOLS, name));
+    for (const tool of tools)
+      expect(tool).toMatchObject({ effect: "mutate", approval: "ask", audience: "coordinator", flag: "coordinator" });
+    expect(Object.fromEntries(tools.map((t) => [t.name, t.draftApproval]))).toEqual({
+      create_workflow_draft: "grants",
+      open_workflow_draft: "grants",
+      edit_workflow_draft: "covered",
+      review_workflow_draft: "covered",
+      dry_run_workflow_draft: "covered",
+      discard_workflow_draft: undefined,
+    });
+    expect(Object.fromEntries(tools.map((t) => [t.name, t.method]))).toEqual({
+      create_workflow_draft: "workflowDrafts.create",
+      open_workflow_draft: "workflowDrafts.open",
+      edit_workflow_draft: "workflowDrafts.apply",
+      review_workflow_draft: "workflowDrafts.review",
+      dry_run_workflow_draft: "workflowDrafts.dryRun",
+      discard_workflow_draft: "workflowDrafts.discard",
+    });
+    // Nothing publishes, deletes, renames, undoes or redoes.
+    const methods = OPERATOR_TOOLS.map((t) => t.method);
+    for (const method of [
+      "workflowDrafts.publish",
+      "workflowDrafts.deleteWorkflow",
+      "workflowDrafts.renameWorkflow",
+      "workflowDrafts.undo",
+      "workflowDrafts.redo",
+    ])
+      expect(methods).not.toContain(method);
+    expect(operatorToolsWith(() => false).map((t) => t.name)).not.toEqual(expect.arrayContaining([DRAFT_TOOLS[0]]));
+    // An edit is 1 to 200 semantic operations, at the revision it was made against.
+    const edit = byName(OPERATOR_TOOLS, "edit_workflow_draft").input;
+    const op = { op: "setStart", id: "s" };
+    expect(edit.safeParse({ target, workflowId: "w", expectedRevision: 0, ops: [op] }).success).toBe(true);
+    expect(edit.safeParse({ target, workflowId: "w", expectedRevision: 0, ops: [] }).success).toBe(false);
+    expect(edit.safeParse({ target, workflowId: "w", expectedRevision: 0, ops: Array(201).fill(op) }).success).toBe(
+      false,
+    );
+    expect(edit.safeParse({ target, workflowId: "w", ops: [op] }).success).toBe(false);
+    // The parsed copies of the YAML and the rendered prompts are not part of what a tool answers.
+    const view = byName(OPERATOR_TOOLS, "open_workflow_draft").output as unknown as { shape: Record<string, unknown> };
+    expect(Object.keys(view.shape)).not.toContain("document");
+    const dryRun = byName(OPERATOR_TOOLS, "dry_run_workflow_draft").output as unknown as {
+      shape: Record<string, unknown>;
+    };
+    expect(Object.keys(dryRun.shape)).toEqual(expect.arrayContaining(["runId", "run", "report"]));
+    expect(Object.keys(dryRun.shape)).not.toContain("simulatedPrompts");
   });
 
   it("freezes the registry and its entries, which several hosts in one process share", () => {
@@ -161,13 +244,15 @@ describe("operator tool registry", () => {
     for (const tool of OPERATOR_TOOLS) expect(Object.isFrozen(tool)).toBe(true);
   });
 
-  it("treats exactly the audited mutation aliases and their writes as non-reads", () => {
+  it("treats exactly the audited mutation aliases and their writes as the non-reads every audience sees", () => {
     const audited = new Set(Object.keys(OperatorMutationContracts));
-    for (const tool of OPERATOR_TOOLS) {
+    const shared = OPERATOR_TOOLS.filter((t) => t.audience === "all");
+    for (const tool of shared) {
       if (tool.effect !== "read") expect(audited.has(tool.method)).toBe(true);
     }
     expect(
-      OPERATOR_TOOLS.filter((t) => t.effect !== "read")
+      shared
+        .filter((t) => t.effect !== "read")
         .map((t) => t.name)
         .sort(),
     ).toEqual(

@@ -233,10 +233,17 @@ function apply(state: Draft, event: CoordinatorEvent): void {
     }
     case "tool.result": {
       by("daemon");
-      const { callId, outcome, resultDigest, refs, code } = event.payload;
+      const { callId, outcome, resultDigest, refs, code, coveredBy } = event.payload;
       const call = thread.toolCalls[callId] ?? refuse(`no call ${callId}`, { callId });
       if (call.result && call.result.outcome !== "waiting") refuse(`call ${callId} was already answered`, { callId });
       const gated = Object.values(thread.actions).find((a) => a.callId === callId);
+      if (coveredBy !== undefined) {
+        // Covered by an approval that was made and came out ok; never a call that is an action itself.
+        const cover = thread.actions[coveredBy];
+        if (!cover || cover.status !== "executed" || cover.outcome !== "ok")
+          refuse(`call ${callId} names ${coveredBy}, which is no executed approval`, { callId, actionId: coveredBy });
+        if (gated) refuse(`call ${callId} is an action; no other approval covers it`, { callId, actionId: gated.id });
+      }
       if (gated) {
         // A gated call's answer follows its action: waiting while it is open, then what it came to.
         const allowed: Record<CoordinatorAction["status"], readonly string[]> = {
@@ -262,6 +269,7 @@ function apply(state: Draft, event: CoordinatorEvent): void {
           ...(resultDigest !== undefined ? { resultDigest } : {}),
           refs,
           ...(code !== undefined ? { code } : {}),
+          ...(coveredBy !== undefined ? { coveredBy } : {}),
           at,
         },
       };

@@ -194,6 +194,11 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
       resultDigest: CoordinatorDigestSchema.optional(),
       refs: Refs,
       code: Code.optional(),
+      /**
+       * The executed action whose approval covered this call (#1891: a workflow draft's one
+       * approval), when the call was made as the person without an action of its own.
+       */
+      coveredBy: RefId.optional(),
     }),
   ),
   /**
@@ -373,6 +378,8 @@ export interface CoordinatorToolCall {
     readonly resultDigest?: string;
     readonly refs: readonly string[];
     readonly code?: string;
+    /** The executed action whose approval covered the call (#1891). */
+    readonly coveredBy?: string;
     readonly at: string;
   };
   /** Whether that result reached the agent (`tool.delivered`); absent until it is recorded. */

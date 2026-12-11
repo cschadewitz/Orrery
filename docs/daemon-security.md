@@ -572,6 +572,24 @@ made by itself (the approver's credential is not in the journal) and lapses at i
 pending action expires after `coordinator.actionExpiryMinutes` (24 hours by default) into
 `expired`, never a yes; deadlines are compared as instants with one shared comparator.
 
+Workflow drafts take one approval per draft (#1891). The draft tools are coordinator-only (the MCP
+operator adapter does not publish them) and are the only actions that may need the configuration
+grants (`config.read`, `config.write`), and only for the draft methods `workflowDrafts.get`,
+`create`, `open`, `apply`, `review`, `dryRun` and `discard`; publishing, deleting and renaming a
+workflow are not coordinator tools. `create_workflow_draft` and `open_workflow_draft` are actions
+like any other. When one is approved and its call, made as the approver, answers with the
+approver's own draft, its receipt names that draft (`workflow-draft:<id>@<createdAt>`), and the
+approval covers it in that thread: a later open, edit (`workflowDrafts.apply`), review or dry run
+of the same draft is made at once, as the person, through the same execute path with `via` naming
+the covering action. Before each such call the gateway checks again that the tool is still offered
+to the person's current credential (the approvals in force, `coordinator.use`, the method's
+permission), and reads the draft as the person: it must still be theirs and the same draft
+(`createdAt`), so a draft discarded and opened again in the editor, or another person's, is not
+covered. Edit, review and dry run are refused without a covering approval; discard always asks,
+and an executed discard ends the approval. The call's `tool.result` names the covering action
+(`coveredBy`), and its delivery is checked against the person's authority to act. A stale
+revision is answered `CONFIG_STALE`, as in the editor.
+
 A read is checked again when it completes, before its result is used. If the person's credential
 was revoked, rotated or expired meanwhile, or no longer allows the method, the result is withheld
 and the call answers `denied` (`AUTH_INVALID`). If the turn the call was made in has ended

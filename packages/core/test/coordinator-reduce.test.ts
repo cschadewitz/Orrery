@@ -546,6 +546,54 @@ describe("the coordinator thread reducer", () => {
   });
 });
 
+describe("a call covered by a draft's approval (#1891)", () => {
+  const approvedOpen = [
+    opened(),
+    said("open the draft"),
+    started("turn_1"),
+    called("turn_1", "call_1", "open_workflow_draft"),
+    proposed("act_1", "call_1", "open_workflow_draft"),
+    result("call_1", "waiting"),
+    finished("turn_1", "waiting"),
+  ];
+  const covered = (callId: string, coveredBy: string): CoordinatorEventInput => ({
+    type: "tool.result",
+    origin: daemon,
+    payload: { callId, outcome: "ok", resultDigest: DIGEST, refs: [], coveredBy },
+  });
+
+  it("names an executed, ok approval, and keeps it on the call's result", () => {
+    const done = [...approvedOpen, decided("act_1", "approved"), callStarted("act_1"), executed("act_1")];
+    const state = after(
+      done,
+      started("turn_2"),
+      called("turn_2", "call_2", "edit_workflow_draft"),
+      covered("call_2", "act_1"),
+    )();
+    expect(state.thread!.toolCalls.call_2!.result).toMatchObject({ outcome: "ok", coveredBy: "act_1" });
+  });
+
+  it("refuses an approval not yet made, one that is not there, and a call that is an action itself", () => {
+    const edit = [started("turn_2"), called("turn_2", "call_2", "edit_workflow_draft")];
+    expect(
+      refusal(after([...approvedOpen, decided("act_1", "approved")], ...edit, covered("call_2", "act_1"))),
+    ).toMatch(/no executed approval/);
+    expect(refusal(after(approvedOpen, ...edit, covered("call_2", "act_9")))).toMatch(/no executed approval/);
+    const done = [...approvedOpen, decided("act_1", "approved"), callStarted("act_1"), executed("act_1")];
+    expect(
+      refusal(
+        after(
+          done,
+          started("turn_2"),
+          called("turn_2", "call_2", "discard_workflow_draft"),
+          proposed("act_2", "call_2", "discard_workflow_draft"),
+          covered("call_2", "act_1"),
+        ),
+      ),
+    ).toMatch(/no other approval covers it|cannot be ok/);
+  });
+});
+
 describe("purging a closed thread", () => {
   const PURGED_AT = "2026-12-20T00:00:00.000Z";
 
