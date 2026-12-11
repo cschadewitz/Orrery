@@ -16,7 +16,7 @@ This page replaces the architecture note on the `codex/triggered-workflows-propo
 ## What it does
 
 The owner enrolls a GitHub repository once and gives Orrery two tokens: one to read and one to
-publish. After that, Orrery acts on a review from an enrolled reviewer when the pull request is
+publish (two different secrets; a binding naming one for both is refused). After that, Orrery acts on a review from an enrolled reviewer when the pull request is
 open, is not a draft, and has its head branch in the same repository. The review must be
 `CHANGES_REQUESTED` or `COMMENTED`. Orrery then:
 
@@ -44,7 +44,8 @@ events. Nothing is dropped silently.
 | Batches per pull request per day | 6 |
 | Rounds without an approval or a human-authored commit | 3, then the lane holds with `round-limit` |
 
-Other bounds, also visible when reached:
+Other bounds, also visible when reached. These are proposed, not among the #1852 decisions, and
+may change with the slice that implements each:
 
 - Polling runs every 60 seconds, with jitter.
 - At most 50 open pull requests are tracked per repository.
@@ -60,8 +61,13 @@ conversation comments, pushes and check results do not trigger a run.
 - **It is not a certified execution guard.** V1 accepts one execution profile: a local Linux
   daemon with `git-worktree` and `isolateRoots: true`, and an agent on the experimental
   `codex-app-server` driver with no shell, no network, no MCP servers and no secrets.
-  [agent-support.md](agent-support.md) certifies no agent at tier C. The hard boundary is the
-  publisher's rules below, not the agent's sandbox.
+  [agent-support.md](agent-support.md) certifies no agent at tier C. The hard boundary for what
+  lands on a branch is the publisher's rules below, not the agent's sandbox.
+- **Verify commands run code the agent just edited.** `pnpm test` and the like execute the
+  workspace's scripts and tests after the agent changed them, on the host, before any publisher
+  gate. Fixed argv does not make what they run trusted. Isolating them from the daemon's
+  environment and credentials is owned by #449 and #453 and is not provided yet; until it is,
+  treat the verify step as running untrusted code with the daemon's rights.
 - **It never merges** and never approves, dismisses, resolves, closes or edits a pull request.
   It never force-pushes, deletes a ref or pushes a tag. It pushes only to the enrolled pull
   request's own head branch, and never to the default branch or a protected branch pattern
@@ -73,14 +79,14 @@ conversation comments, pushes and check results do not trigger a run.
 
 | Part | Rule |
 | --- | --- |
-| Identity | Decisions use provider numeric ids: the repository, the reviewers, the token's own account, and each review and comment. They also use git object ids. Logins and names are for display. If the repository's name stops matching the workspace's fetch remote, the binding suspends. A fork's pull request is excluded because its head repository id differs. |
+| Identity | Decisions use provider numeric ids: the repository, the reviewers, the token's own account, and each review and comment. They also use git object ids. Logins and names are for display, never used to grant or select anything. The one comparison only fails closed: if the repository's name stops matching the workspace's fetch remote, the binding suspends. A fork's pull request is excluded because its head repository id differs. |
 | Enrollment | One binding per repository per workspace. Enrollment resolves ids, checks both tokens, verifies the execution profile, records its digest, and issues a restricted trigger principal. It takes a baseline before it enables the binding. |
-| Baseline | Reviews that exist at enrollment are recorded as `baseline` and never dispatched. There is no backfill. A binding with a partial baseline stays `enrolling`. |
+| Baseline | Reviews that exist at enrollment are recorded as `baseline` and never dispatched. There is no backfill. A binding with a partial baseline stays `enrolling`; if enrollment stops (a token revoked, the baseline cannot complete), it is `suspended` with the reason and no baseline, and a person can disable it before its baseline completes. Only an `enabled` binding needs a complete baseline. |
 | Profile digest | The digest covers the workflow, agent, driver, sandbox, permission rules, workspace settings and the prepare and verify vectors. It is checked again at sealing and before admission. If it changed, the binding suspends with `profile-changed` until `orrery triggers enroll --update` accepts the new digest. |
 | Intake journal | A new store seam. The payload is synced first, then the record, then the checkpoint. A record is unique on `(repositoryId, kind, nativeId, contentDigest)`. Reviewer text lives only in protected storage. Reader paths never write. |
 | Router | A pure function with a rule version. It returns accept, suppress or drop, each with a reason code. |
 | Lane and batch | One lane per `(workspaceId, repositoryId, prNumber)`. A lane is written only by compare-and-swap under the dispatcher lease's fence. A sealed batch cannot change, and its id is the digest of its content. Feedback that arrives during a run goes to the next batch. If the head moves before admission, the batch is superseded. |
-| Dispatch | The intent (the exact admission command and an idempotency key from the batch id) is persisted before the call. A replay gets the original admission back. An unknown outcome keeps the lane occupied, and no timeout frees it. |
+| Dispatch | The intent (the exact admission command and an idempotency key from the batch id) is persisted before the call. A replay gets the original admission back. The launch vars must name the intent's own batch, repository and pull request. An unknown outcome keeps the lane occupied with its batch (`uncertain`), and no timeout frees it. |
 | Publisher gates | Before a push, all of these must hold: every verify step exited 0; the candidate's parent is the batch head; no protected path is touched (`.github/**`, Orrery config and permission files, and any paths the binding adds); the diff is within its bound and holds no configured secret value; the binding is current. If any fails, the batch is `held` with an Attention item. |
 | Effect outbox | Each push or comment intent is synced before the call. Each gets one outcome: `success`, `failed`, `uncertain` or `held`. A push is decided by object identity after a lost reply. A comment carries a hidden HMAC tag, and the tag is checked before any retry. Orrery recognises its own effects by that tag and by recorded ids, never by account. |
 

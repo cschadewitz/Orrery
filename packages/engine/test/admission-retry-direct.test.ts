@@ -12,7 +12,11 @@ import { FileRetryClaimStore } from "../../store/src/admission-retry-store.js";
 import { RegisteredRetryClaims } from "../src/admission-retry.js";
 import { DirectAdmissionService, type DirectCapturedLaunch } from "../src/direct-admission.js";
 import { submissionFixture } from "./request-submission-fixture.js";
-import type { DirectAdmissionAuthority } from "../../core/src/model/admission-retry.js";
+import type {
+  DirectAdmissionAuthority,
+  DirectAdmissionCommand,
+  GitRefAllowance,
+} from "../../core/src/model/admission-retry.js";
 const dirs: string[] = [];
 afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
@@ -622,23 +626,37 @@ describe("an expected ref object and a per-admission ref allowance (#1852)", () 
       code: "NOT_SUPPORTED",
       details: { gitRef: ref },
     });
-    // An allowance for some other ref, or a pattern, allows nothing and admits nothing.
-    for (const gitRefAllowance of ["refs/heads/other", "refs/heads/*"])
+    // An allowance for some other ref, a pattern, or another object allows nothing and admits nothing.
+    for (const gitRefAllowance of [
+      { ref: "refs/heads/other", object: f.original },
+      { ref: "refs/heads/*", object: f.original },
+      { ref, object: f.moved },
+    ])
       await expect(
         f.service.admitRun(command, { idempotencyKey: "other" }, { ...f.authority, gitRefAllowance }),
       ).rejects.toMatchObject({ code: "RUN_STATE" });
     expect(f.start).not.toHaveBeenCalled();
-    // Trusted composition names exactly this ref for this admission.
-    const trusted = { ...f.authority, gitRefAllowance: ref };
+    // Trusted composition names exactly this ref and object for this admission.
+    const allowance = { ref, object: f.original };
+    const trusted = { ...f.authority, gitRefAllowance: allowance };
     const admitted = await f.service.admitRun(command, { idempotencyKey: "trusted" }, trusted);
     expect(admitted).toMatchObject({ state: "resolved", result: { state: "accepted" } });
-    expect(f.start.mock.calls[0]![0]).toMatchObject({ gitRef: ref, gitRefObject: f.original, allowedGitRef: ref });
+    expect(f.start.mock.calls[0]![0]).toMatchObject({
+      gitRef: ref,
+      gitRefObject: f.original,
+      allowedGitRef: allowance,
+    });
     const runId = (admitted as { result: { runId: string } }).result.runId;
     expect((await f.orc.getState(runId)).run.workspace.rootProvisioning).toMatchObject({ ref, refObject: f.original });
     expect(await f.service.admitRun(command, { idempotencyKey: "trusted" }, trusted)).toEqual({
       ...admitted,
       replayed: true,
     });
+    // A replay is answered only under the same allowance: not without it, not with another object.
+    for (const authority of [f.authority, { ...f.authority, gitRefAllowance: { ref, object: f.moved } }])
+      await expect(f.service.admitRun(command, { idempotencyKey: "trusted" }, authority)).rejects.toMatchObject({
+        code: "RUN_STATE",
+      });
     // The allowance was for that admission: the next one without it is refused again.
     await expect(f.service.admitRun(command, { idempotencyKey: "after" }, f.authority)).rejects.toMatchObject({
       code: "NOT_SUPPORTED",
@@ -646,9 +664,95 @@ describe("an expected ref object and a per-admission ref allowance (#1852)", () 
     expect(await f.orc.listRuns()).toEqual([runId]);
   });
 
+  it("refuses a ref-only allowance, and an allowance for a command without its expected object, before claiming", async () => {
+    const f = await refFixture(["refs/heads/main"]);
+    const allowance = { ref, object: f.original };
+    const cases: [DirectAdmissionCommand, unknown][] = [
+      // The pre-#1852-review shape: the ref alone, with or without an expected object on the command.
+      [{ workflowId: "program", gitRef: ref, expectedGitRefObject: f.original }, ref],
+      [{ workflowId: "program", gitRef: ref }, ref],
+      // An allowance whose object is missing, abbreviated, or not lowercase.
+      [{ workflowId: "program", gitRef: ref, expectedGitRefObject: f.original }, { ref }],
+      [
+        { workflowId: "program", gitRef: ref, expectedGitRefObject: f.original },
+        { ref, object: f.original.slice(0, 12) },
+      ],
+      [
+        { workflowId: "program", gitRef: ref, expectedGitRefObject: f.original },
+        { ref, object: f.original.toUpperCase() },
+      ],
+      // A full allowance, but the command does not expect its object: the ref would admit whatever it names.
+      [{ workflowId: "program", gitRef: ref }, allowance],
+      // An allowance with nothing to allow.
+      [{ workflowId: "program" }, allowance],
+    ];
+    for (const [i, [command, gitRefAllowance]] of cases.entries())
+      await expect(
+        f.service.admitRun(
+          command,
+          { idempotencyKey: `ref-only-${i}` },
+          {
+            ...f.authority,
+            gitRefAllowance: gitRefAllowance as GitRefAllowance,
+          },
+        ),
+      ).rejects.toMatchObject({ code: "RUN_STATE" });
+    expect(f.capture).toHaveBeenCalled();
+    expect(f.start).not.toHaveBeenCalled();
+    expect(await f.orc.listRuns()).toEqual([]);
+    expect(await f.receipts()).toEqual([]);
+    // Nothing was claimed: each key is still free for the exact pair.
+    const admitted = await f.service.admitRun(
+      { workflowId: "program", gitRef: ref, expectedGitRefObject: f.original },
+      { idempotencyKey: "ref-only-0" },
+      { ...f.authority, gitRefAllowance: allowance },
+    );
+    expect(admitted).toMatchObject({ state: "resolved", result: { state: "accepted" } });
+  });
+
+  it("refuses finally, creating nothing, when an allowed ref no longer names the allowance's object", async () => {
+    const f = await refFixture(["refs/heads/main"]);
+    f.moveTo(f.moved);
+    const trusted = { ...f.authority, gitRefAllowance: { ref, object: f.original } };
+    const command = { workflowId: "program", gitRef: ref, expectedGitRefObject: f.original };
+    const admitted = await f.service.admitRun(command, { idempotencyKey: "allowed-moved" }, trusted);
+    expect(admitted).toMatchObject({
+      state: "resolved",
+      result: { state: "recoverable-failure", failure: { code: "GIT_REF_MOVED" } },
+    });
+    expect(f.start).not.toHaveBeenCalled();
+    expect(await f.orc.listRuns()).toEqual([]);
+    expect(await f.receipts()).toEqual([]);
+  });
+
+  it("never creates or provisions a run from an allowance with a pin other than its object", async () => {
+    const f = await refFixture(["refs/heads/main"]);
+    f.moveTo(f.moved);
+    // Below admission too: the orchestrator and the provider take the allowance only with its own object.
+    await expect(
+      f.orc.startRun({
+        workflowId: "program",
+        gitRef: ref,
+        gitRefObject: f.moved,
+        allowedGitRef: { ref, object: f.original },
+      }),
+    ).rejects.toMatchObject({ code: "RUN_STATE" });
+    await expect(
+      f.orc.workspaceProvider.provision({
+        runId: "run_00000000-0000-4000-8000-000000000001",
+        workflowId: "program",
+        gitRef: ref,
+        gitRefObject: f.moved,
+        allowedGitRef: { ref, object: f.original },
+      }),
+    ).rejects.toThrow("allowance is for another object");
+    expect(await f.orc.listRuns()).toEqual([]);
+    expect(await f.receipts()).toEqual([]);
+  });
+
   it("recovers an interrupted allowed admission only under an authority that carries the same allowance", async () => {
     const f = await refFixture(["refs/heads/main"]);
-    const trusted = { ...f.authority, gitRefAllowance: ref };
+    const trusted = { ...f.authority, gitRefAllowance: { ref, object: f.original } };
     f.start.mockImplementationOnce(async () => {
       throw new Error("crash");
     });
@@ -658,17 +762,22 @@ describe("an expected ref object and a per-admission ref allowance (#1852)", () 
       trusted,
     );
     expect(first).toMatchObject({ state: "resolved", result: { state: "recoverable-failure" } });
-    const reconcile = (authority: typeof f.authority) =>
+    const reconcile = (authority: DirectAdmissionAuthority) =>
       f.service.withRetryAuthority(authority, () => f.claims.reconcile(first.operationId, f.scope));
-    // Without the allowance recovery creates nothing; it stays reconcilable.
-    expect(await reconcile(f.authority)).toMatchObject({
-      state: "resolved",
-      result: { state: "recoverable-failure", failure: { code: "RUN_STATE" } },
-    });
+    // Without the allowance, or with the same ref but another object, recovery creates nothing;
+    // it stays reconcilable.
+    for (const authority of [f.authority, { ...f.authority, gitRefAllowance: { ref, object: f.moved } }])
+      expect(await reconcile(authority)).toMatchObject({
+        state: "resolved",
+        result: { state: "recoverable-failure", failure: { code: "RUN_STATE" } },
+      });
     expect(f.start).toHaveBeenCalledTimes(1);
     expect(await f.orc.listRuns()).toEqual([]);
     expect(await reconcile(trusted)).toMatchObject({ state: "resolved", result: { state: "accepted" } });
-    expect(f.start.mock.calls.at(-1)![0]).toMatchObject({ gitRefObject: f.original, allowedGitRef: ref });
+    expect(f.start.mock.calls.at(-1)![0]).toMatchObject({
+      gitRefObject: f.original,
+      allowedGitRef: { ref, object: f.original },
+    });
     const [runId] = await f.orc.listRuns();
     expect((await f.orc.getState(runId!)).run.workspace.rootProvisioning).toMatchObject({ ref, refObject: f.original });
   });

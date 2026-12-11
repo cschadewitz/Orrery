@@ -65,5 +65,6 @@ it("takes an expected git ref object as a full lowercase object id, and never a 
     expect(RunsAdmitParamsSchema.safeParse({ ...params, expectedGitRefObject: bad }).success).toBe(false);
   // The per-admission allowance is trusted composition only: the wire cannot name it.
   for (const field of ["gitRefAllowance", "allowedGitRef", "allowedRefs"])
-    expect(RunsAdmitParamsSchema.safeParse({ ...params, [field]: "refs/heads/feature" }).success).toBe(false);
+    for (const value of ["refs/heads/feature", { ref: "refs/heads/feature", object }])
+      expect(RunsAdmitParamsSchema.safeParse({ ...params, [field]: value }).success).toBe(false);
 });
