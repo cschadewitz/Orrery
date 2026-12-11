@@ -66,6 +66,8 @@ import type { AttentionFeed } from "./use-attention.js";
 import { useControls, type Controls } from "./use-controls.js";
 import { NoDaemonView } from "../first-run/no-daemon-view.js";
 import { MemorySection } from "./memory-section.js";
+import { CoordinatorSection } from "./coordinator-section.js";
+import type { CoordinatorActions } from "../coordinator/use-coordinator-actions.js";
 import { useMemoryReview } from "./use-memory-review.js";
 import { TriggersSection } from "./triggers-section.js";
 import { useTriggerAttention } from "./use-trigger-attention.js";
@@ -90,9 +92,22 @@ export interface AttentionSurfaceProps {
    * context so the dependency is visible at the call site.
    */
   feed: AttentionFeed;
+  /** The coordinator's pending actions (#1886), held by the chrome for the badge's sake. */
+  coordinatorActions?: CoordinatorActions | undefined;
+  /** Open an `orrery://` URL: an action's input card, or the thread it was proposed in. */
+  onOpenInput?: (inputId: string) => void;
+  onOpenThread?: (threadId: string) => void;
 }
 
-export function AttentionSurface({ connection, onOpenRun, onOpenConfig, feed }: AttentionSurfaceProps): JSX.Element {
+export function AttentionSurface({
+  connection,
+  onOpenRun,
+  onOpenConfig,
+  feed,
+  coordinatorActions,
+  onOpenInput,
+  onOpenThread,
+}: AttentionSurfaceProps): JSX.Element {
   const { state, reload, answered } = feed;
   const controls = useControls({ onAnswered: answered, withAnswer: feed.revisions?.withAnswer });
   const writability = useWritability();
@@ -229,14 +244,16 @@ export function AttentionSurface({ connection, onOpenRun, onOpenConfig, feed }: 
           <StateView
             kind="empty"
             title={
-              feed.revisions?.notice || feed.revisions?.items.length
+              feed.revisions?.notice || feed.revisions?.items.length || coordinatorActions?.pending.length
                 ? "No unanswered gates or permission asks"
                 : "Nothing needs you"
             }
             body={
-              feed.revisions?.notice || feed.revisions?.items.length
-                ? "Recorded corrections are shown separately below."
-                : "Gates and permission asks appear here the moment a run raises one."
+              coordinatorActions?.pending.length
+                ? "The coordinator's actions waiting for you are below."
+                : feed.revisions?.notice || feed.revisions?.items.length
+                  ? "Recorded corrections are shown separately below."
+                  : "Gates and permission asks appear here the moment a run raises one."
             }
           />
         )
@@ -284,6 +301,14 @@ export function AttentionSurface({ connection, onOpenRun, onOpenConfig, feed }: 
             <PendingCorrection key={revisionSlotKey(entry.summary.target)} entry={entry} feed={feed.revisions!} />
           ))}
         </section>
+      )}
+
+      {coordinatorActions && (
+        <CoordinatorSection
+          actions={coordinatorActions}
+          onOpenInput={onOpenInput ?? (() => {})}
+          onOpenThread={onOpenThread ?? (() => {})}
+        />
       )}
 
       <MemorySection review={memory} />

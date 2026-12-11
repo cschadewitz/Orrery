@@ -95,7 +95,16 @@ import {
 } from "electron";
 import { rawTokens, type ThemeId } from "@orrery/design";
 import type { NotificationMessage } from "@orrery/protocol";
-import type { AlertItem, AlertsUpdate, BridgeResult, ConnectionSnapshot, WorkspaceSnapshot } from "../bridge.js";
+import type {
+  AlertItem,
+  AlertsUpdate,
+  BoundCoordinatorActionsDecideParams,
+  BoundCoordinatorActionsListParams,
+  BridgeResult,
+  ConnectionSnapshot,
+  WorkspaceSnapshot,
+} from "../bridge.js";
+import { BindingRefusal, decideBound, listBound, type BindingSource } from "./coordinator-actions-binding.js";
 import { DEFAULT_DAEMON_URL, DaemonClient, DaemonClientError } from "../client/daemon-client.js";
 import { callTemplate } from "../client/template-client.js";
 import type { TemplateMethod } from "../template-bridge.js";
@@ -524,6 +533,7 @@ function handle<P, R>(channel: string, run: (params: P) => Promise<R>): void {
       return { ok: true, result: await appWriters.run(() => run(params)) };
     } catch (e) {
       if (e instanceof DaemonClientError) return { ok: false, error: e.error };
+      if (e instanceof BindingRefusal) return { ok: false, error: e.error };
       const storage = protectedStorageBridgeError(e);
       if (storage) return { ok: false, error: storage };
       return { ok: false, error: { code: "AGENT_TRANSPORT", message: e instanceof Error ? e.message : String(e) } };
@@ -806,6 +816,21 @@ handle("orrery:coordinator.send", (params: Parameters<DaemonClient["coordinatorS
 );
 handle("orrery:coordinator.cancelTurn", (params: Parameters<DaemonClient["coordinatorCancelTurn"]>[0]) =>
   client().coordinatorCancelTurn(params),
+);
+// The action gate's cards (#1886): read with their exact arguments, decided by the person.
+// Each read names the binding of the view that asks and is refused, before `client()` is read,
+// unless that is the connection of the moment; it returns the connection it was read on (target
+// epoch, grant, daemon identity). A decision carries the card's back and is refused the same way.
+const actionsBinding: BindingSource = {
+  epoch: () => workspace.connectionTarget.epoch,
+  grant: () => connection.authority,
+  identity: () => workspace.connectionTarget.identity ?? undefined,
+};
+handle("orrery:coordinator.actions.list", (params: Partial<BoundCoordinatorActionsListParams> | undefined) =>
+  listBound(actionsBinding, client, params ?? {}),
+);
+handle("orrery:coordinator.actions.decide", (params: BoundCoordinatorActionsDecideParams) =>
+  decideBound(actionsBinding, client, params),
 );
 // Feedback triggers (#1852): offered by the renderer only while `hello.methods` lists each. The
 // list answers with the binding it was read under, and pause, resume and pause-and-cancel are

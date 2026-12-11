@@ -271,14 +271,48 @@ export interface WorkspaceSnapshot {
  * table, even though it never enters the count — `waiting` is the count, sent separately
  * for exactly that reason.
  */
+/**
+ * The connection a coordinator action was read on (#1886): the target epoch, the app's grant on
+ * that daemon (#882) and the daemon's verified identity when it has one. Every card keeps it, and
+ * a decision sends it back; see `main/coordinator-actions-binding.ts`.
+ */
+export interface CoordinatorActionsBinding {
+  epoch: number;
+  grant: number;
+  workspaceId?: string;
+  instanceId?: string;
+}
+
+/** `coordinator.actions.list`'s answer over the bridge: the daemon's, and the binding it was read under. */
+export type CoordinatorActionsListAnswer = import("@orrery/protocol").CoordinatorActionsListResult & {
+  binding: CoordinatorActionsBinding;
+};
+
+/**
+ * `coordinator.actions.list`'s params over the bridge: the daemon's, and the binding of the view
+ * that asks. The main process refuses the read, before it picks a daemon, unless that is exactly
+ * the connection of the moment.
+ */
+export type BoundCoordinatorActionsListParams = Partial<import("@orrery/protocol").CoordinatorActionsListParams> & {
+  expected: CoordinatorActionsBinding;
+};
+
+/** A decision over the bridge: the daemon's params, and the binding of the card it was made on. */
+export type BoundCoordinatorActionsDecideParams = import("@orrery/protocol").CoordinatorActionsDecideParams & {
+  binding: CoordinatorActionsBinding;
+};
+
 export interface AlertItem {
   /** The input's id, or the run's for a failure: what a repeat of the same alert is keyed by. */
   id: string;
-  tier: "permission" | "gate" | "failure";
+  tier: "permission" | "gate" | "failure" | "action";
   /** What the notification says, in one line. Already sentence case. */
   title: string;
   body: string;
-  runId: string;
+  /** The run it is about; absent for a coordinator action that names none. */
+  runId?: string;
+  /** A coordinator action waiting for a decision (#1886): the thread its card is in. */
+  coordinator?: { threadId: string; actionId: string };
   /** Set for the two waiting tiers; a failure is the run itself. */
   inputId?: string;
   /** ISO 8601: when the ask was made. The gate delay is measured from it, not from arrival. */
@@ -523,6 +557,22 @@ export interface OrreryBridge {
     cancelTurn: (
       params: import("@orrery/protocol").CoordinatorCancelTurnParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorCancelTurnResult>>;
+    /**
+     * The caller's actions with their exact arguments (#1886, protocol 2.85), and the connection
+     * they were read on. A read names the binding of the view that asks (`expected`), and is
+     * refused unless that is the connection of the moment. Arguments are the agent's data: the
+     * renderer draws them inert, as text.
+     */
+    actionsList: (
+      params?: Partial<BoundCoordinatorActionsListParams>,
+    ) => Promise<BridgeResult<CoordinatorActionsListAnswer>>;
+    /**
+     * Approve (naming the digest the card showed) or deny one action, on the connection the card
+     * was read on: the main process refuses it, before choosing a daemon, if that moved.
+     */
+    actionsDecide: (
+      params: BoundCoordinatorActionsDecideParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").CoordinatorActionsDecideResult>>;
   };
   /**
    * Feedback triggers (#1852, incubating flag `feedback-triggers`): the reads and pause/resume,
