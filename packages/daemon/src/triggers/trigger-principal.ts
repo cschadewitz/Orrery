@@ -16,7 +16,9 @@
  * then: a secret re-pinned or moved since enrollment is refused until the binding is enrolled
  * again. A credential naming any other token use is not this grant (`principal-revoked`). A
  * credential issued before #2152 names none: it still admits, and every token read for it is
- * refused (`source-secret-unavailable`) until it is enrolled again.
+ * refused (`source-secret-unavailable`). Only a new enrollment issues a credential (disable,
+ * unenroll, enroll); `orrery triggers enroll --update` re-verifies the profile and keeps the
+ * credential it has, so it adds no grant.
  *
  * Every admission re-reads the binding and then the credential (`resolveCurrentTriggerPrincipal`).
  * A binding that is gone, disabled, suspended or at another revision than the batch was sealed
