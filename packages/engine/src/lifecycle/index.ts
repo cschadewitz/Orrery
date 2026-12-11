@@ -16,3 +16,5 @@ export * from "./subscription.js";
 export * from "./bus.js";
 export * from "./gates.js";
 export * from "./plugin-lifecycle.js";
+export * from "./gate-chain.js";
+export * from "./gate-outcomes.js";

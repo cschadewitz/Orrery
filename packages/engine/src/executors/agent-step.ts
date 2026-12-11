@@ -425,6 +425,16 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
     let prompt = basePrompt;
     for (let followUp = 0; followUp <= spec.completion.maxFollowUps; followUp++) {
       if (ctx.signal.aborted) throw new OrreryError("CANCELLED", "cancelled");
+      // The `prompt.pre` gate (#1940): a block fails the step, not retried; added context is
+      // appended in labelled blocks to what this turn sends, never written back into `prompt`.
+      let sent = prompt;
+      let hookContext: readonly { gate: string; bytes: number }[] = [];
+      if (ctx.promptGate) {
+        const gated = await ctx.promptGate({ followUp, prompt });
+        if ("blocked" in gated) return { kind: "failed", error: gated.blocked, retryable: false };
+        sent = gated.prompt;
+        hookContext = gated.blocks;
+      }
       // Claude Code's file checkpoint for this turn (#1139): its message's id, recorded before
       // the prompt is sent, so a review can wind the step's edits back even after a crash.
       const fileCheckpoint = session.fileCheckpoints
@@ -435,9 +445,11 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
         payload: {
           stepRunId: ctx.step.id,
           sessionId: session.id,
-          promptHash: sha256(prompt),
+          promptHash: sha256(sent),
           // A prompt rendered with a brief is withheld whole: the brief's text, or any part of it a
           // template transformed, stays out of every public projection.
+          // The preview is of the prompt before any `prompt.pre` context: hook text never reaches the
+          // journal or a public projection, only its gate id and size below (#1940).
           promptPreview: revisionHandoff || brief ? "[REDACTED]" : prompt.slice(0, 400),
           followUp,
           ...(forkable ? { forkPoint: session.forkPoint ?? null } : {}),
@@ -453,6 +465,8 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
                 },
               }
             : {}),
+          // Context `prompt.pre` gates added, by gate id and size: hook-provided, never its text.
+          ...(hookContext.length ? { hookContext: hookContext.map((block) => ({ ...block })) } : {}),
         },
       });
 
@@ -485,7 +499,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           // A revision handoff's prompt is its own (and may be redacted): a delegating session
           // gets the whole prompt then, never a task rendered without the revision.
           task,
-          ...(protectedValues.length || ctx.run.holdsProtectedValue(prompt) ? { sensitive: true } : {}),
+          ...(protectedValues.length || ctx.run.holdsProtectedValue(sent) ? { sensitive: true } : {}),
           ...(protectedValues.length ? { protectedValues } : {}),
           deliverables: deliverables.map((d) => ({
             kind: d.kind,
@@ -495,7 +509,7 @@ export async function runAgentTurn(ctx: StepContext, spec: AgentTurnSpec): Promi
           })),
         };
         const turn = await session
-          .prompt(prompt, {
+          .prompt(sent, {
             signal: ctx.signal,
             timeoutMs,
             turn: turnContext,

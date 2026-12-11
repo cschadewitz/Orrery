@@ -51,11 +51,16 @@ one concern per file:
 | `subscription.ts` | `LifecycleConsumer` and its subscription: a bounded queue (`LIFECYCLE_LIMITS.queue`); past it, a durable log's events are read back from the log once the consumer catches up, and a daemon record is reported lost. |
 | `gates.ts` | `Gate`, `Stricter<E, C>`, `runGates` and `LifecycleGateRunner`: decision points ask gates, and an answer weaker than the current decision is refused and recorded as a gate failure, by a fixed code (`GATE_FAILURE_CODES`) and message. `retainedGateReason` redacts and bounds a reason a gate opted in to keep. |
 | `plugin-lifecycle.ts` | `api.lifecycle.on` and `api.lifecycle.gate` for plugins, and the registry behind them. |
+| `gate-chain.ts` | `chainGateRunners`: several gate runners (plugins', hooks') asked as one, from the decision the last left, never weaker. |
+| `gate-outcomes.ts` | What `run.admit` and `prompt.pre` make of a verdict: the refusal naming the gate (`gateRefusal`) and appended context (`appendPromptHookContext`). |
 | `limits.ts` | The bus's bounds, all counts. |
 
 With the flag on, bootstrap starts the bus (`OrreryApp.lifecycle`), gives plugins `api.lifecycle`
-and asks plugins' `step.pre` gates before a step starts: a `block` fails the step `HOOK_BLOCKED`,
-not retried, naming the gate. `orrery serve` attaches project memory when that flag is on too. With the
+and asks plugins' gates at three decision points (#1940): `run.admit` before a launch writes
+anything of its run (a `block` refuses it `HOOK_REFUSED`), `step.pre` before a step starts (a
+`block` fails the step `HOOK_BLOCKED`, not retried, naming the gate) and `prompt.pre` before each
+prompt an agent turn sends (a `block` fails the step `HOOK_BLOCKED`; added context is appended, see
+[The admission gates](#the-admission-gates-1940)). `orrery serve` attaches project memory when that flag is on too. With the
 flag on, `orrery serve` publishes the daemon's own records (#1937,
 `packages/cli/src/hook-daemon-records.ts`): `daemon.started` once it serves, `config.applied` for
 each generation it activates after that (the generation's id and the file's revision), and
@@ -349,6 +354,66 @@ cover it.
 (a held runner, a manual scheduler, a journal whose writes are cut as a power cut would): crashes
 before, during and after a hook run, a run that finishes while its hook still runs, backlog, skips,
 redaction with a canary, and, on Linux, the real runner on a pinned copy.
+
+### The admission gates (#1940)
+
+`HookGates` (`packages/engine/src/hooks/gate-hooks.ts`, exported from `@orrery/engine`) runs
+configured command hooks as the gates of `run.admit`, `step.pre` and `prompt.pre`. It is a
+`LifecycleGateRunner`, so a decision point asks it as it asks plugins' gates, and
+`chainGateRunners` asks both from one runner; every hook's answer goes through `runGates`, so it can
+only make the decision stricter. It refuses to be constructed with the flag off, and **nothing in
+`orrery serve` constructs it yet**: like the dispatcher, it needs each run's admitted hooks and
+envelope context by run id, and turning it on in a daemon is its own reviewed change. It does not
+answer `tool.pre` or `permission.request` (#1939).
+
+- **Which hooks.** The caller resolves the hooks that apply to the event's run. Each enabled hook
+  whose events, scope and matcher take the event is asked, in scope then declaration order, at most
+  `HOOK_LIMITS.hooksPerGate`, one at a time, until the decision is `block`. `prompt.pre`'s
+  `followUp` matcher is `true` for a follow-up and `false` for the first prompt.
+- **What runs.** As for an observe delivery: trust asked afresh, only the pinned copy, the program
+  and interpreter checked against every directory agents can write now, and only
+  `buildHookEnvelope`'s bytes on stdin. Each ask is a fresh delivery id; a gate is never
+  redelivered.
+- **Closed by default.** A hook counts as failed when it is untrusted or refused at launch, is an
+  `http` hook (no handler until #1942), did not start, exited other than 0 or 2, timed out, answered
+  something its event does not take, or **ran to an end the runner could not verify**: its answer is
+  read only through `requireVerifiedCompletion`, so on a host without the pid-namespace route every
+  command hook at these gates fails. A failure counts as `block`, recorded as `HOOK_GATE_THREW`
+  against the hook's id, unless the hook sets `onFailure: continue`, when it objects to nothing. The
+  hook's own reason code (`untrusted`, `completion-unverified`, `exit-code`, …) goes to the
+  runner's `failed` listener. If the hooks that apply cannot be found at all, the decision is
+  `block` (`gateId: hooks`).
+- **`run.admit`** is asked in `Orchestrator.startRun` after every read-only check and before
+  anything of the run is written: no stored definition, inputs record, workspace or `run.created`.
+  A block throws `HOOK_REFUSED` with fixed text (`run.admit gate <id> refused the run`, or `... failed
+  (<code>), which counts as a refusal`) and `details: { gate, failed, failure?, reason?, workflowId }`,
+  the reason only for a gate that opted in, redacted by the launch's own protected values and
+  bounded. The daemon log records it with the gate's id. A durable admission (`runs.admit`) records it
+  as its final refusal, as it does a moved git ref: the admission answers `recoverable-failure` with
+  `failure.code: HOOK_REFUSED`, reconciling answers the same, and the reserved run is never created.
+  The payload's `origin` is `delegated` for a run another daemon delegated, else `local`.
+- **`step.pre`** is unchanged from #1932: a block fails the step `HOOK_BLOCKED` before
+  `step.started`, not retried, naming the gate.
+- **`prompt.pre`** is asked in `runAgentTurn` before each prompt it sends, the first and every
+  follow-up. A block fails the step `HOOK_BLOCKED` (`prompt.pre gate <id> blocked the prompt`, with
+  `details.followUp`), not retried; nothing of that prompt is sent. Context is appended, never a
+  rewrite: one block per gate that gave any, `<orrery-hook id="<gate>">` … `</orrery-hook>`, after
+  the prompt and a blank line, redacted by the run's redaction, and at most 4 KiB of UTF-8 over every
+  block of one prompt (cut at a character boundary; a block with no room left is dropped). Text
+  that spells the label is defused, so a gate cannot close its block or forge another. The turn's
+  `agent.turn.started` records `hookContext: [{ gate, bytes }]` (the label included); its
+  `promptHash` is of the prompt as sent, so the context counts in the prompt's digest, but its
+  `promptPreview` is of the prompt before any hook context. A hook's text reaches the agent only:
+  never the journal, the preview or a public projection, only its gate id and size. Code review and command steps send no prompt and are not asked. A delegated step's remote
+  daemon applies its own hooks (#1947).
+- **Protocol.** `hookContext` is an optional field noted under 2.131; `HOOK_REFUSED` and
+  `HOOK_BLOCKED` travel as strings in existing error fields, only with the flag on, and are declared
+  with the other hook error codes in 2.132 (#1944).
+
+`packages/engine/test/hooks-gates-1940.test.ts` covers each gate's allow, block, fail-closed and
+`onFailure: continue` paths with synthetic hooks and a stub runner, never loosening, matching,
+bounded and redacted context, a refused run that leaves no run, a blocked step not retried, and no
+gate with the flag off; `admission-retry-direct.test.ts` covers the admission's final refusal.
 
 ## Principles
 
