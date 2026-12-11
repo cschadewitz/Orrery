@@ -17,6 +17,8 @@ export {
   parsePlaybook,
   PlaybookSchema,
   PlaybookEntrySchema,
+  McpCallSchema,
+  type McpCall,
   type Playbook,
   type PlaybookEntry,
   type PlaybookInput,
@@ -41,6 +43,8 @@ export function scriptedAgentSpec(options: {
   sessionLog?: string;
   /** Advertise ACP `promptCapabilities.embeddedContext`, so skills can be delivered (#337). */
   embeddedContext?: boolean;
+  /** Advertise MCP over ACP whatever the playbook says (`ORRERY_MCP_OVER_ACP=1`, #376). */
+  mcpOverAcp?: boolean;
   roles?: string[];
   /** Session config options the agent advertises (overrides the playbook's `configOptions`). */
   configOptions?: SessionConfigOption[];
@@ -70,6 +74,7 @@ export function scriptedAgentSpec(options: {
   if (options.configOptions) env.ORRERY_CONFIG_OPTIONS_JSON = JSON.stringify(options.configOptions);
   if (options.sessionLog) env.ORRERY_SESSION_LOG = options.sessionLog;
   if (options.embeddedContext) env.ORRERY_EMBEDDED_CONTEXT = "1";
+  if (options.mcpOverAcp) env.ORRERY_MCP_OVER_ACP = "1";
   return AgentSpecSchema.parse({
     id: options.id ?? "scripted",
     name: "Scripted test agent",
