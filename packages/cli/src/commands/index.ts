@@ -72,6 +72,8 @@ import {
   validateDeployment,
   WorkflowInputsModel,
   orchestratorDefinitionResolver,
+  DEFAULT_PURPOSE,
+  issuingPrincipal,
 } from "@orrery/daemon";
 import {
   AGENTS_LIST_METHOD,
@@ -316,7 +318,7 @@ export const commands: Record<string, Command> = {
   remote: {
     help: "remote add [user@]host | remote enroll <id>  Make a Linux machine a managed Orrery server over SSH, in one step; or enroll a configured remote daemon for delegated steps.",
     usage:
-      "add: --ssh-port N and --identity FILE choose how to reach it; --port N is the daemon's port there (default 6722).\nThe server's host key is pinned on first use under ~/.config/orrery/known_hosts. Re-running verifies and repairs.\nIt refuses a machine with an Orrery installation it did not make. --json prints the typed result.\nenroll: trusts a host key only if it is already pinned in auth/remotes/<id>.known_hosts (.jump for the jump host) or matches a fingerprint you give: --host-key SHA256:... (and --jump-host-key), as ssh-keygen -l prints it on that machine. It refuses an unverified host before sending anything.\nIt then pins the keys, checks the credential in auth/remotes/<id>.token (with no such file, or with --issue, the remote's orrery CLI first issues one over the same ssh: a client credential scoped to the workflows this config's agents delegate there, saved 0600; one it issued before is revoked), and records the route, workspace and principal in auth/remotes/<id>.json. Delegated steps go only to an enrolled remote, over that route and those keys, with that credential. Enroll again after replacing the credential or changing the remote's route.\n--json prints the enrollment record.\n",
+      "add: --ssh-port N and --identity FILE choose how to reach it; --port N is the daemon's port there (default 6722).\nThe server's host key is pinned on first use under ~/.config/orrery/known_hosts. Re-running verifies and repairs.\nIt refuses a machine with an Orrery installation it did not make. --json prints the typed result.\nenroll: trusts a host key only if it is already pinned in auth/remotes/<id>.known_hosts (.jump for the jump host) or matches a fingerprint you give: --host-key SHA256:... (and --jump-host-key), as ssh-keygen -l prints it on that machine. It refuses an unverified host before sending anything.\nIt then pins the keys, checks the credential in auth/remotes/<id>.token (with no such file, or with --issue, the remote's orrery CLI first issues one over the same ssh: a client credential scoped to the workflows this config's agents delegate there, saved 0600; one it issued before is revoked), and records the route, workspace and principal in auth/remotes/<id>.json. Delegated steps go only to an enrolled remote, over that route and those keys, with that credential. Enroll again after replacing the credential or changing the remote's route.\n--json prints the enrollment record.\nenroll --dashboard (with the incubating daemon-dashboard flag): enrolls the remote as a member this daemon reads for its dashboard. The remote issues a separate, read-only credential (the dashboard preset) over the same verified ssh, saved 0600 in auth/remotes/<id>.dashboard.<credential id>.token and recorded in auth/remotes/<id>.dashboard.json. It never touches the delegation enrollment, and either credential is revoked without the other. It expires after 90 days, or at --expires-at <date>; enrolling again within 30 days of the expiry renews it, and --issue replaces it at once.\n",
     run: (ctx) => remoteCommand(ctx),
   },
 
@@ -1383,7 +1385,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             configDir: app.configDir,
             config: () => app.generations.current.snapshot.config,
             receiptsDir: resolvePath(storeDir, "delegations"),
-            principal: async () => `delegate-${workspaceId}`,
+            principal: async (purpose = DEFAULT_PURPOSE) =>
+              issuingPrincipal(purpose, { workspaceId, machineName: hostname() }),
             admitted: () => app.firstRunWriter?.check() ?? true,
           },
         }),
