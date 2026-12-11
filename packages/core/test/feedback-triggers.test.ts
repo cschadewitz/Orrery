@@ -229,6 +229,7 @@ describe("a sealed batch", () => {
   it.each([
     ["no events", { events: [] }],
     ["one event twice", { events: [batch.events[0], { ...batch.events[0], eventId: "fev_3" }] }],
+    ["one observation twice", { events: [batch.events[0], { ...batch.events[1], eventId: "fev_1" }] }],
     ["sequence 0", { sequence: 0 }],
     ["a batch id that is not a digest", { batchId: "batch-1" }],
     ["an extra field", { prompt: "do this" }],
@@ -251,6 +252,13 @@ describe("a lane", () => {
     const running = { ...idleLane, state: "running", activeBatchId: digest("c"), lastSequence: 1 };
     expect(FeedbackLaneSchema.safeParse(running).success).toBe(true);
     expect(FeedbackLaneSchema.safeParse({ ...idleLane, state: "held", reason: "round-limit" }).success).toBe(true);
+    const uncertain = { ...running, state: "uncertain", reason: "admission-uncertain" };
+    expect(FeedbackLaneSchema.safeParse(uncertain).success).toBe(true);
+    // Events may arrive while a batch runs, with their times.
+    const later = "2026-12-10T12:05:00Z";
+    const busy = { ...running, pending: ["fev_9"], pendingFirstAt: at, pendingLastAt: later };
+    expect(FeedbackLaneSchema.safeParse(busy).success).toBe(true);
+    expect(FeedbackLaneSchema.safeParse({ ...idleLane, quota: { day: "2028-02-29", batches: 0 } }).success).toBe(true);
   });
 
   it.each([
@@ -258,6 +266,22 @@ describe("a lane", () => {
     ["an idle lane with a batch", { activeBatchId: digest("c") }],
     ["a held lane without a reason", { state: "held" }],
     ["an uncertain lane without a reason", { state: "uncertain", activeBatchId: digest("c") }],
+    ["an uncertain lane without its batch", { state: "uncertain", reason: "admission-uncertain" }],
+    ["an idle lane with events pending", { pending: ["fev_1"], pendingFirstAt: at, pendingLastAt: at }],
+    ["nothing pending with a first time", { pendingFirstAt: at }],
+    ["nothing pending with a last time", { pendingLastAt: at }],
+    ["pending events with only a first time", { state: "accumulating", pending: ["fev_1"], pendingFirstAt: at }],
+    [
+      "a last pending time before the first",
+      {
+        state: "accumulating",
+        pending: ["fev_1", "fev_2"],
+        pendingFirstAt: at,
+        pendingLastAt: "2026-12-10T11:59:59Z",
+      },
+    ],
+    ["a quota day that does not exist", { quota: { day: "2026-99-99", batches: 0 } }],
+    ["a quota day past the month's end", { quota: { day: "2026-02-30", batches: 0 } }],
     ["an idle lane with a reason", { reason: "round-limit" }],
     ["an accumulating lane with nothing pending", { state: "accumulating" }],
     ["pending events without their times", { pending: ["fev_1"] }],
@@ -295,6 +319,13 @@ describe("a binding", () => {
     expect(FeedbackBindingSchema.safeParse({ ...binding, state: "enrolling", baseline: undefined }).success).toBe(true);
   });
 
+  it("records a stop during enrollment, before any baseline", () => {
+    const enrolling = { ...binding, state: "enrolling", baseline: undefined };
+    for (const reason of ["baseline-incomplete", "source-secret-unavailable", "profile-changed"])
+      expect(FeedbackBindingSchema.safeParse({ ...enrolling, state: "suspended", reason }).success, reason).toBe(true);
+    expect(FeedbackBindingSchema.safeParse({ ...enrolling, state: "disabled" }).success).toBe(true);
+  });
+
   it.each([
     ["more than one run per pull request", { limits: { runsPerPr: 2 } }],
     ["a zero limit", { limits: { rounds: 0 } }],
@@ -312,6 +343,8 @@ describe("a binding", () => {
     ["an enabled binding without a baseline", { baseline: undefined }],
     ["a suspended binding without a reason", { state: "suspended" }],
     ["an enabled binding with a reason", { reason: "profile-changed" }],
+    ["an enrolling binding with a reason", { state: "enrolling", baseline: undefined, reason: "baseline-incomplete" }],
+    ["one secret to read and publish", { publishSecret: "github-feedback-read" }],
     ["no verify command", { verify: [] }],
     ["an empty argv", { verify: [[]] }],
     ["an unnamed command", { verify: [["", "test"]] }],
@@ -338,6 +371,17 @@ describe("a dispatch intent", () => {
   ] satisfies [string, Record<string, unknown>][])("refuses %s", (_, change) =>
     refuses(FeedbackDispatchIntentSchema, { ...intent, command: { ...intent.command, ...change } }),
   );
+
+  it.each([
+    ["another batch", { batchId: digest("9") }],
+    ["another repository", { repositoryId: 7002 }],
+    ["another pull request", { prNumber: 43 }],
+  ] satisfies [string, Record<string, unknown>][])("refuses launch vars that name %s", (_, change) =>
+    refuses(FeedbackDispatchIntentSchema, {
+      ...intent,
+      command: { ...intent.command, vars: { ...intent.command.vars, ...change } },
+    }),
+  );
 });
 
 describe("effects", () => {
@@ -355,6 +399,7 @@ describe("effects", () => {
     ["a push without its lease", { expectedHead: undefined }],
     ["a push with a comment body", { bodyDigest: digest("9") }],
     ["a force flag", { force: true }],
+    ["a push that does not move the ref", { candidate: sha("a") }],
   ] satisfies [string, Record<string, unknown>][])("refuses %s", (_, change) =>
     refuses(FeedbackEffectIntentSchema, { ...push, ...change }),
   );

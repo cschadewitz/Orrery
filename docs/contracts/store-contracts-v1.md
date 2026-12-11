@@ -164,8 +164,12 @@ Types in `packages/store/src/intake-journal.ts`; conformance in
 Nothing writes it while the flag is off.
 
 - **Identity:** one log per source repository (`github-<repositoryId>`). An observation is
-  unique on `(repositoryId, kind, nativeId, contentDigest)`. Its `eventId` is derived from that
-  identity (`intakeEventId`), so it is the same on every backend and never reused. The record is
+  unique on `(repositoryId, bindingId, kind, nativeId, contentDigest)`. Its `eventId` is derived
+  from that identity (`intakeEventId`), so it is the same on every backend and never reused. The
+  binding is part of it because an observation's state and baseline membership are that
+  binding's: two bindings of one repository in one store (two workspaces) each keep their own
+  observations, tombstones and baseline, and share only the log, its checkpoint generations and
+  the content-addressed payloads. `history(…, bindingId)` reads one binding's. The record is
   the feedback event envelope (`packages/core/src/model/feedback-triggers.ts`) less `eventId`,
   `observationSeq` and `observedAt`, which the journal assigns.
 - **Append-unique:** the same identity again is a no-op that returns the stored observation
@@ -175,9 +179,15 @@ Nothing writes it while the flag is off.
   event's observations; the last is its current one.
 - **States written:** `baseline`, `accepted` (needs `payloadRef`) and `suppressed` (needs a
   reason), checked against the envelope schema before any I/O (`INBOX_INVALID`). `tombstone()`
-  records that an event is gone at the provider as a tombstone of its last observation, without
-  its payload reference. Nothing is observed of a tombstoned event afterwards (`RETRY_CONFLICT`,
+  records that an event is gone at the provider as a tombstone of the binding's last observation, without
+  its payload reference. That observation is chosen from the same read of the log that the
+  append's compare-and-swap is made against, on every attempt, so an edit that lands first is the
+  one tombstoned. Nothing is observed of a tombstoned event afterwards (`RETRY_CONFLICT`,
   `tombstoned`); its identity is kept.
+- **Revisions:** without `expectedSeq`, a write re-reads the log and decides again when another
+  writer moved it (a bounded number of times, then `RETRY_CONFLICT`, `contended`). With the
+  caller's `expectedSeq` (a `nextSeq` it read), the write happens at exactly that `seq` or is
+  `REVISION_STALE` (`moved`), and is not retried: the caller's revision is never replaced.
 - **Ordering:** `observationSeq` numbers a source's observations gap-free from 0, decided under
   the log's lock; `observedAt` is the store's clock. Neither decides whether an observation is new.
 - **Checkpoint:** a record of the same log (stream `checkpoint`), so it comes after every
@@ -203,9 +213,13 @@ Nothing writes it while the flag is off.
 - **Payloads:** reviewer text is kept apart, in `intake-payloads.ts`: one authenticated,
   encrypted, owner-only, write-once record per content digest
   (`intake-payloads/github-<repositoryId>/<hex>.json`, the protected-file format of execution
-  records), at most 64 KiB as canonical JSON. `payloadRef` names it; a read checks that the
-  decrypted payload still has that digest and refuses it otherwise. `observeWithPayload` writes
-  the payload, synced, before the record that names it. A crash between the two leaves an
+  records), at most 64 KiB as canonical JSON. `payloadRef` names it. A payload is read for its
+  journal event, never for a bare reference: `get(event)` refuses (`INBOX_INVALID`,
+  `payload-ref`) a reference that does not name the event's own repository and content digest,
+  before opening anything, and refuses (`payload-mismatch`) a decrypted payload that does not
+  have that digest or is not that event's feedback (kind, id, review state, parent review).
+  `observeWithPayload` refuses a payload that is not the observation's own feedback by the same
+  rule, then writes the payload, synced, before the record that names it. A crash between the two leaves an
   orphan payload that nothing names; a crash after the record leaves a record that the next scan
   finds already present. The checkpoint is written last. A kill-point test in a child process
   covers each boundary (`packages/store/test/intake-payloads.test.ts`). Payloads are not
@@ -214,44 +228,67 @@ Nothing writes it while the flag is off.
 
 ## Shared base: durable inbox (`DurableInbox`, incubating)
 
-Not a seam of its own and not in `STORE_CONTRACT_VERSIONS`: a base that seams build on. The
-intake journal (#450) is built on it, and peer mailboxes (#375) are meant to adopt it rather
-than add a second one. Types and backends are in
-`packages/store/src/durable-inbox.ts`; `packages/store/test/conformance/durable-inbox-conformance.ts`
-runs on memory, file and SQLite.
+Not a seam of its own and not in `STORE_CONTRACT_VERSIONS`: a base that seams build on, and
+incubating, not a certified guard of anything by itself. The intake journal (#450) is built on
+it, and peer mailboxes (#375) are meant to adopt it rather than add a second one. Types and
+backends are in `packages/store/src/durable-inbox.ts`;
+`packages/store/test/conformance/durable-inbox-conformance.ts` runs on memory, file and SQLite.
 
 - **Identity:** `(inboxId, seq)`, and for an item also its caller-supplied `key`. An inbox id has
-  the memory journal's portable spelling.
+  the memory journal's portable spelling. Every record carries an envelope version, `v: 1`.
 - **One log per inbox:** items, cursor moves and fence acquisitions are records of one log, so
-  one lock and one gap-free `seq` order all of them. Every write is decided against the whole log
-  as it is under that lock; a refused write appends nothing, and a stored log always replays (a
-  read of one that does not is `INBOX_INVALID`, never skipped). A refused write can leave an
-  empty log file, which reads as an empty inbox.
-- **Append-unique:** the same key with the same content digest (by default SHA-256 of the body's
-  canonical JSON; the caller may supply its own) returns the stored item with `fresh: false`,
-  synced again, and writes nothing. The same key with another digest is `RETRY_CONFLICT`
-  (`reason: "key-conflict"`) and replaces nothing.
+  one lock and one gap-free `seq` order all of them. A stored log always replays (a read of one
+  that does not is `INBOX_INVALID`, never skipped). A refused write can leave an empty log file,
+  which reads as an empty inbox and is not listed.
+- **How a write is decided,** under the lock, against the whole log:
+  1. *Authorize:* the fence check (below), then the caller's `guard`, awaited. A write refused
+     here changes no byte of the log, whatever path it was on: a new record, a replay, or a tail
+     left by another writer.
+  2. *Settle* a complete record another writer left without its newline (it wrote the bytes and
+     lost its acknowledgement). It is folded like a committed record, so authorizing and deciding
+     already see it; an authorized writer finishes its newline and syncs it, even when step 3
+     then refuses its own write. Every writer adopts such a record the same way, so none is
+     wedged behind it (a positional key, `seq:<n>`, moves on to the next position). A record
+     there that could not follow the log is `INBOX_INVALID` and nothing changes. A torn
+     (incomplete) tail is not a record: the next append cuts it off.
+  3. *Decide:* the record the write replays, the record to append, or a refusal that appends
+     nothing of its own.
+- **Append-unique:** the same key with the same content digest and the same `stream` returns the
+  stored item with `fresh: false`, synced again, and appends nothing. The digest is by default
+  SHA-256 of the canonical JSON of the body as given; the caller may supply its own. The same key
+  with another digest or another stream is `RETRY_CONFLICT` (`reason: "key-conflict"`) and
+  replaces nothing.
+- **Bodies:** stored as the caller gave them (plain JSON, checked against the seam's schema) and
+  parsed by that schema on every read, on every backend; a write returns exactly what a read of
+  it returns, also for a schema that transforms.
 - **Ordering:** `seq` is per inbox, gap-free from 0. An item may name a `stream` (a recipient);
   `streamSeq` numbers the items of one stream gap-free from 0.
 - **Cursors:** a named consumer's cursor is the `seq` of the last record it handled. It moves only
   forward (`REVISION_STALE`, `cursor-behind`), never to or past the end (`INBOX_INVALID`,
-  `cursor-past-end`); moving it to where it is writes nothing. Consumers do not take items from
-  each other.
+  `cursor-past-end`); moving it to where it is appends nothing. Consumers do not take items from
+  each other. `state().cursors` has no prototype: a consumer named `constructor` has no cursor
+  until it moves one.
 - **Fencing:** `acquireFence(holder)` appends a fence with the next token. While an inbox has a
   fence every write must present it, holder and token both (`REVISION_STALE`: `fence-required`,
   `fence-stale`, or `fence-unknown` for a fence on an inbox that has none). A replay by a stale
-  holder is refused too. The token does not decide who may acquire it: the caller's lease does,
-  checked in the write's `guard`, which runs under the inbox's lock before a new record only.
-  `expectedSeq` ties a caller's own check to the write (`REVISION_STALE`, `moved`).
-- **Durability:** a write resolves after the file and its directories are synced
-  (`JsonlLogDir.appendDurableUnique`). A complete record whose acknowledgement was lost is
-  returned on replay, not written twice. Reads take no lock and never write: they see
-  newline-terminated records only, and leave a torn tail for the next write to truncate.
+  holder is refused too. `acquireFence` is not idempotent: a retry after a lost acknowledgement
+  appends another fence with a new token. The token does not decide who may acquire it; the
+  caller does, and may re-check its own lease in `guard` (sync or async), which runs on every
+  write, replays included. A guard is a check, not a fence: a lease lost just after it passes is
+  what the token is for. `expectedSeq` ties a caller's own check to the write (`REVISION_STALE`,
+  `moved`; not applied to a replay).
+- **Durability:** a write resolves after the file is synced, and its directories too except on
+  Windows, where only the file is (as `JsonlLogDir` does everywhere). A complete record whose
+  acknowledgement was lost is returned on replay, not written twice. Reads take no lock and
+  never write: they see newline-terminated records only.
 - **Storage:** `<dir>/<inboxId>.jsonl`, the directory chosen by the seam, on the file and the
-  SQLite backend alike: no table, migration or format epoch. The memory backend keeps copies in
-  the process and makes no durability promise.
+  SQLite backend alike: no table, migration or format epoch. The memory backend keeps the same
+  lines in the process and makes no durability promise.
 - **Bounds:** a record is at most 64 KiB as one JSON line (`INBOX_MAX_RECORD_BYTES`), checked
-  before any I/O. Seams set their own, smaller bounds and keep large bodies in protected storage.
+  before any I/O. A log is at most 16 MiB (`INBOX_MAX_LOG_BYTES`; past it a write is
+  `INBOX_INVALID`, `too-large-log`), because every write reads and folds the whole log under its
+  lock. Seams set their own, smaller bounds, keep large bodies in protected storage, and start a
+  new inbox (per run, per day) well before the log bound.
 - **Retention:** nothing is removed. A seam that needs compaction or purge adds it with its own
   contract.
 

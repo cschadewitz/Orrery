@@ -10,13 +10,23 @@
  * 2. List the open pull requests. Only those whose head is in this repository are scanned; a fork's
  *    is skipped (its head repository id differs).
  * 3. For each, list its reviews, review comments and (when asked) conversation comments, and
- *    normalize each one from an enrolled reviewer into an observation, journaled with its payload
- *    (payload first). Anything else from another account is counted and dropped, never journaled.
+ *    normalize each one from an enrolled reviewer into an observation. Anything else from another
+ *    account is counted and dropped, never journaled.
+ * 3a. **Route before the append.** Outside the baseline, an observation is journaled `accepted`
+ *    (admission-ready, with its payload first) only when the injected router accepts it: the
+ *    binding, the pull request's eligibility, the author, the kind and review state, the parent
+ *    review of an inline comment, and Orrery's own effects. Otherwise it is journaled `suppressed`
+ *    with the router's reason, or dropped. A consumer of `accepted` rows (the batcher) therefore
+ *    never sees one whose routing decision is not already durable in the same record. The verdict
+ *    is recorded once per observation: the same content seen again is the same record.
  * 4. Compare with what the journal holds for that pull request: an edit is a new observation (a new
  *    content digest), a dismissal a new observation suppressed as `review-dismissed`, and an item
  *    that is gone from a list read in full is tombstoned (`event-deleted`). A list that was not
  *    read in full (over its bound, or failed) never implies that anything is gone.
- * 5. Only when every step succeeded and nothing was over a bound: write the checkpoint, last.
+ * 5. Only when every step succeeded and nothing was over a bound: write the checkpoint, last, as
+ *    the successor of the generation read **before** the scan began. A scan that another scan
+ *    overtook is refused (`RETRY_CONFLICT`: `key-conflict` or `checkpoint-moved`, thrown), so an
+ *    older scan never writes over a newer checkpoint.
  *
  * Baseline without backfill (design 6.2): `baselineRepository` takes the same scan at enrollment
  * and records every item on every open pull request, from any account, as `baseline` (ids and
@@ -30,6 +40,10 @@
  *   enrollment) is adopted the first time a scan reads it in full: what it holds then is baselined,
  *   and the adoption is recorded after it.
  *
+ * Everything a scan compares against is the binding's own: observations are journaled per binding
+ * (the journal's identity includes the binding id), so a second binding on the same repository in
+ * the same store neither inherits nor hides this one's baseline or history.
+ *
  * Time never decides whether something is new; identity and content digests do.
  */
 import {
@@ -37,6 +51,7 @@ import {
   type FeedbackEvent,
   type FeedbackEventKind,
   type FeedbackReasonCode,
+  type FeedbackReviewState,
   OrreryError,
 } from "@orrery/core";
 import {
@@ -106,6 +121,34 @@ export interface ReconcileBinding {
   reviewerIds: ReadonlySet<number>;
 }
 
+/** The router's verdict on one observation, decided before it is journaled. */
+export type IntakeRoute =
+  | { decision: "accept" }
+  | { decision: "suppress"; reason: FeedbackReasonCode }
+  | { decision: "drop"; reason: FeedbackReasonCode };
+
+/** What the router decides on: the observation and the provider's facts from the same scan. */
+export interface IntakeRouteInput {
+  /** The observation as it would be journaled, less its digest, payload and state. */
+  observation: Omit<IntakeObservation, "contentDigest" | "payloadRef" | "state" | "reason">;
+  repository: GitHubRepository;
+  pr: GitHubPullRequest;
+  /** For an inline comment: the state of its review as this scan read it. */
+  parentReviewState?: FeedbackReviewState;
+  /**
+   * The item's text as read now, only to recognise Orrery's own comments by their effect tag.
+   * Never journaled and never a reason to accept.
+   */
+  body: string;
+}
+
+/**
+ * Decides whether an observation is admission-ready (`accept`), kept but never dispatched
+ * (`suppress`) or not journaled (`drop`). The engine's `routeFeedbackEvent` is one, adapted by the
+ * poller; it must fail closed. Required: without one nothing could be accepted safely.
+ */
+export type IntakeRouter = (input: IntakeRouteInput) => IntakeRoute | Promise<IntakeRoute>;
+
 export interface ReconcileOptions {
   /** Read conversation comments too. Off by default: they do not trigger in v1. */
   issueComments?: boolean;
@@ -135,8 +178,13 @@ export interface ReconcileCounts {
   dropped: number;
   /** Items over the payload bound: journaled as `suppressed` without a payload. */
   tooLarge: number;
-  /** Pending reviews and inline comments that name no review: not feedback yet. */
+  /**
+   * Pending reviews, inline comments that name no review, and inline comments whose review this
+   * scan did not read as submitted: not feedback yet.
+   */
   skipped: number;
+  /** New observations the router suppressed (kept, never dispatched), dismissals and size included. */
+  suppressed: number;
   /** Items seen again after their tombstone: refused by the journal, counted here. */
   afterTombstone: number;
 }
@@ -172,7 +220,7 @@ export type BaselineOutcome =
   /** The baseline is complete: taken now, or earlier (then nothing was read). */
   { status: "complete"; baseline: IntakeBaselineView; counts: ReconcileCounts } | PartialScan | MismatchedScan;
 
-type Deps = { reader: FeedbackSourceReader; journal: IntakeJournal; payloads: IntakePayloadStore };
+type Deps = { reader: FeedbackSourceReader; journal: IntakeJournal; payloads: IntakePayloadStore; route: IntakeRouter };
 type Lists = {
   reviews: GitHubList<GitHubReview>;
   comments: GitHubList<GitHubReviewComment>;
@@ -187,10 +235,19 @@ function actorOf(account: GitHubAccount): FeedbackActor {
   return { id: account.id, login: account.login, type: account.type };
 }
 
-/** One normalized item: its observation (less digest and payload ref) and its payload. */
+/** A state decided without the router: part of the baseline, or a dismissal. */
+type Decided = { state: "baseline" } | { state: "suppressed"; reason: FeedbackReasonCode };
+
+/**
+ * One normalized item: its observation (less digest, payload ref and state) and its payload, with
+ * a state already decided or left to the router.
+ */
 interface Normalized {
-  observation: Omit<IntakeObservation, "contentDigest" | "payloadRef">;
+  observation: Omit<IntakeObservation, "contentDigest" | "payloadRef" | "state" | "reason">;
   payload: FeedbackPayload;
+  decided?: Decided;
+  parentReviewState?: FeedbackReviewState;
+  body: string;
 }
 
 const tooLarge = (payload: FeedbackPayload) => Buffer.byteLength(JSON.stringify(payload)) > INTAKE_PAYLOAD_MAX_BYTES;
@@ -206,6 +263,7 @@ const zeroCounts = (): ReconcileCounts => ({
   dropped: 0,
   tooLarge: 0,
   skipped: 0,
+  suppressed: 0,
   afterTombstone: 0,
 });
 
@@ -222,6 +280,9 @@ export async function reconcileRepository(
   const baseline = await deps.journal.baseline(binding.repositoryId, binding.bindingId);
   if (!baseline) return { status: "enrolling", counts: zeroCounts() };
   const inBaseline = new Set([...baseline.prNumbers, ...baseline.adopted]);
+  // The generation this scan follows, read before anything else: a checkpoint written by another
+  // scan meanwhile refuses this one's, instead of this one writing over it.
+  const generation = (await deps.journal.checkpoint(binding.repositoryId))?.generation ?? 0;
   const scan = await scanRepository(deps, binding, options, {
     mode: (pr) => (pr.number <= baseline.maxPrNumber && !inBaseline.has(pr.number) ? "baseline" : "watch"),
     // Adopted after what it held was baselined: a crash in between baselines it again, never less.
@@ -235,9 +296,7 @@ export async function reconcileRepository(
     },
   });
   if (scan.status !== "read") return scan;
-  const { journal } = deps;
-  const generation = (await journal.checkpoint(binding.repositoryId))?.generation ?? 0;
-  const checkpoint = await journal.writeCheckpoint(
+  const checkpoint = await deps.journal.writeCheckpoint(
     {
       repositoryId: binding.repositoryId,
       bindingId: binding.bindingId,
@@ -317,9 +376,10 @@ async function scanRepository(
   });
 
   let pulls: GitHubList<GitHubPullRequest>;
+  let repository: GitHubRepository;
   let latest = 0;
   try {
-    const repository = await reader.repository(repositoryId, signal);
+    repository = await reader.repository(repositoryId, signal);
     if (repository.id !== repositoryId || repository.fullName.toLowerCase() !== binding.repositoryName.toLowerCase())
       return { status: "mismatch", reason: "repository-mismatch", counts };
     // Before the list: a pull request opened after this read is numbered above it, so it is new.
@@ -334,16 +394,39 @@ async function scanRepository(
   }
   if (!pulls.complete) saturated.pullRequests = true;
 
-  // The journal's current observation of every event, per pull request.
+  // This binding's current observation of every event, per pull request. Another binding's
+  // observations of the same repository decide nothing here.
   const current = new Map<number, Map<string, FeedbackEvent>>();
   for (const { event } of await journal.events(repositoryId)) {
+    if (event.source.bindingId !== binding.bindingId) continue;
     const byPr = current.get(event.subject.prNumber) ?? new Map<string, FeedbackEvent>();
     byPr.set(key(event.kind, event.nativeId), event);
     current.set(event.subject.prNumber, byPr);
   }
 
-  const record = async (item: Normalized) => {
-    const { observation, payload } = item;
+  const record = async (item: Normalized, pr: GitHubPullRequest) => {
+    const { payload } = item;
+    let decided: Decided | { state: "accepted" };
+    if (item.decided) decided = item.decided;
+    else {
+      const route = await deps.route({
+        observation: item.observation,
+        repository,
+        pr,
+        ...(item.parentReviewState === undefined ? {} : { parentReviewState: item.parentReviewState }),
+        body: item.body,
+      });
+      if (route.decision === "drop") {
+        counts.dropped++;
+        return;
+      }
+      if (route.decision === "suppress") decided = { state: "suppressed", reason: route.reason };
+      else if (tooLarge(payload)) {
+        counts.tooLarge++;
+        decided = { state: "suppressed", reason: "batch-too-large" };
+      } else decided = { state: "accepted" };
+    }
+    const observation = { ...item.observation, ...decided };
     try {
       const result =
         observation.state === "accepted"
@@ -351,7 +434,10 @@ async function scanRepository(
           : await journal.observe({ ...observation, contentDigest: feedbackContentDigest(payload) }, write);
       if (!result.fresh) counts.unchanged++;
       else if (observation.state === "baseline") counts.baselined++;
-      else counts.observed++;
+      else {
+        counts.observed++;
+        if (observation.state === "suppressed") counts.suppressed++;
+      }
     } catch (error) {
       if (error instanceof OrreryError && error.code === "RETRY_CONFLICT" && error.details?.reason === "tombstoned") {
         counts.afterTombstone++;
@@ -391,7 +477,7 @@ async function scanRepository(
     const known = current.get(pr.number);
     const baselined = (kind: FeedbackEventKind, nativeId: number) =>
       mode === "baseline" || known?.get(key(kind, nativeId))?.state === "baseline";
-    for (const item of normalize(binding, pr, lists, counts, baselined)) await record(item);
+    for (const item of normalize(binding, pr, lists, counts, baselined)) await record(item, pr);
 
     // Deletions, only from lists read in full: an event the journal holds that is gone now.
     const complete = {
@@ -410,7 +496,13 @@ async function scanRepository(
       if (event.state === "tombstoned" || !complete[event.kind] || present.has(key(event.kind, event.nativeId)))
         continue;
       const gone = await journal.tombstone(
-        { repositoryId, kind: event.kind, nativeId: event.nativeId, reason: "event-deleted" },
+        {
+          repositoryId,
+          bindingId: binding.bindingId,
+          kind: event.kind,
+          nativeId: event.nativeId,
+          reason: "event-deleted",
+        },
         write,
       );
       if (gone?.fresh) counts.tombstoned++;
@@ -425,8 +517,8 @@ async function scanRepository(
 
 /**
  * Every item of one pull request as an observation with its payload: `baseline` for what
- * `baselined` names, whoever wrote it; otherwise only an enrolled reviewer's, accepted or
- * suppressed.
+ * `baselined` names, whoever wrote it; otherwise only an enrolled reviewer's, dismissed or left to
+ * the router.
  */
 function normalize(
   binding: ReconcileBinding,
@@ -446,51 +538,54 @@ function normalize(
     headSha: pr.head.sha,
   });
   /**
-   * Baselined; or accepted with its payload; or suppressed: dismissed, or over the payload bound.
-   * Undefined when it is dropped (an account that is not enrolled, or none).
+   * `baseline` (any account); a dismissal; or nothing decided yet, for the router. Undefined when
+   * the item is dropped: no account, or one that is not enrolled.
    */
-  const state = (
+  const admit = (
     kind: FeedbackEventKind,
     nativeId: number,
     author: GitHubAccount | null,
-    payload: FeedbackPayload,
     dismissed: boolean,
-  ) => {
+  ): { author: GitHubAccount; decided?: Decided } | undefined => {
     if (author === null) {
       counts.dropped++;
       return undefined;
     }
-    if (baselined(kind, nativeId)) return { state: "baseline" as const };
+    if (baselined(kind, nativeId)) return { author, decided: { state: "baseline" } };
     if (!binding.reviewerIds.has(author.id)) {
       counts.dropped++;
       return undefined;
     }
-    if (dismissed) return { state: "suppressed" as const, reason: "review-dismissed" as const };
-    if (tooLarge(payload)) {
-      counts.tooLarge++;
-      return { state: "suppressed" as const, reason: "batch-too-large" as const };
-    }
-    return { state: "accepted" as const };
+    return dismissed ? { author, decided: { state: "suppressed", reason: "review-dismissed" } } : { author };
   };
+  // Each review's state as this scan read it, by id: an inline comment is judged by its review's.
+  const reviewStates = new Map(lists.reviews.items.map((r) => [r.id, r.state]));
 
   for (const review of lists.reviews.items) {
     if (review.state === "PENDING") {
       counts.skipped++;
       continue;
     }
+    const admitted = admit("review", review.id, review.author, review.state === "DISMISSED");
+    if (!admitted) continue;
     const payload: FeedbackPayload = { kind: "review", nativeId: review.id, state: review.state, body: review.body };
-    const decided = state("review", review.id, review.author, payload, review.state === "DISMISSED");
-    if (!decided || !review.author) continue;
     out.push({
-      observation: { ...base("review", review.id, review.author), reviewState: review.state, ...decided },
+      observation: { ...base("review", review.id, admitted.author), reviewState: review.state },
       payload,
+      ...(admitted.decided ? { decided: admitted.decided } : {}),
+      body: review.body,
     });
   }
   for (const comment of lists.comments.items) {
-    if (comment.reviewId === null) {
+    const parent = comment.reviewId === null ? undefined : reviewStates.get(comment.reviewId);
+    // No review, or a review not read as submitted (still pending, or not in this read): not
+    // feedback yet. Nothing is recorded, so nothing is decided before the review can be seen.
+    if (comment.reviewId === null || parent === undefined || parent === "PENDING") {
       counts.skipped++;
       continue;
     }
+    const admitted = admit("review_comment", comment.id, comment.author, parent === "DISMISSED");
+    if (!admitted) continue;
     const payload: FeedbackPayload = {
       kind: "review_comment",
       nativeId: comment.id,
@@ -500,18 +595,24 @@ function normalize(
       line: comment.line,
       body: comment.body,
     };
-    const decided = state("review_comment", comment.id, comment.author, payload, false);
-    if (!decided || !comment.author) continue;
     out.push({
-      observation: { ...base("review_comment", comment.id, comment.author), reviewId: comment.reviewId, ...decided },
+      observation: { ...base("review_comment", comment.id, admitted.author), reviewId: comment.reviewId },
       payload,
+      ...(admitted.decided ? { decided: admitted.decided } : {}),
+      parentReviewState: parent,
+      body: comment.body,
     });
   }
   for (const comment of lists.issueComments?.items ?? []) {
+    const admitted = admit("issue_comment", comment.id, comment.author, false);
+    if (!admitted) continue;
     const payload: FeedbackPayload = { kind: "issue_comment", nativeId: comment.id, body: comment.body };
-    const decided = state("issue_comment", comment.id, comment.author, payload, false);
-    if (!decided || !comment.author) continue;
-    out.push({ observation: { ...base("issue_comment", comment.id, comment.author), ...decided }, payload });
+    out.push({
+      observation: base("issue_comment", comment.id, admitted.author),
+      payload,
+      ...(admitted.decided ? { decided: admitted.decided } : {}),
+      body: comment.body,
+    });
   }
   return out;
 }
