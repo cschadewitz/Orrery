@@ -19,7 +19,7 @@ public struct StatusLabel: View {
 
     public var body: some View {
         HStack(spacing: OrrerySpacing.space1) {
-            Text(orreryGlyph(status.glyph)).accessibilityHidden(true)
+            OrreryGlyph(status.glyph, style: .labelStrong, color: status.foreground)
             Text(status.word)
                 .strikethrough(status == .cancelled)
         }
@@ -44,7 +44,7 @@ public struct ConnectionLabel: View {
 
     public var body: some View {
         HStack(spacing: OrrerySpacing.space1) {
-            Text(orreryGlyph(state.glyph)).accessibilityHidden(true)
+            OrreryGlyph(state.glyph, style: .bodyStrong, color: state.foreground)
             Text(state.word).wrapsFully()
         }
         .orreryText(.bodyStrong)
@@ -134,7 +134,7 @@ struct BlockedStateView: View {
             VStack(alignment: .leading, spacing: OrrerySpacing.space3) {
                 HStack(spacing: OrrerySpacing.space2) {
                     if let glyph = notice.stateView.glyph {
-                        Text(orreryGlyph(glyph)).accessibilityHidden(true)
+                        OrreryGlyph(glyph, style: .heading, color: notice.stateView.foreground)
                     }
                     Text(notice.title).wrapsFully()
                 }
@@ -153,6 +153,7 @@ struct BlockedStateView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(OrrerySpacing.space4)
         }
+        .background(Color.orrery(.surfaceBase))
         .accessibilityIdentifier("blocked-state")
     }
 }
@@ -172,9 +173,9 @@ struct EmptyStateRow: View {
     let text: String
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: OrrerySpacing.space2) {
+        HStack(alignment: .top, spacing: OrrerySpacing.space2) {
             if let glyph = kind.glyph {
-                Text(orreryGlyph(glyph)).accessibilityHidden(true)
+                OrreryGlyph(glyph, style: .body, color: kind.foreground)
             }
             Text(text).wrapsFully()
         }
@@ -254,17 +255,97 @@ struct SectionCaption: View {
     }
 }
 
+/// A screen's scrolling column of sections. Not a `List`: the accessibility audit found text in
+/// list cells that did not follow a Dynamic Type change, and a lazy stack lays out only what is
+/// on screen, so no row waits half-hidden behind the notice or the tab bar.
+struct ScreenColumn<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: OrrerySpacing.space6) {
+                content()
+            }
+            .padding(OrrerySpacing.space4)
+        }
+        .background(Color.orrery(.surfaceBase))
+    }
+}
+
+/// A group of rows on a raised card, with an optional header above and footer below. Each row
+/// is padded and divided from the next by a hairline; an empty group draws no card.
+struct CardSection<Content: View>: View {
+    let header: String?
+    let footer: String?
+    @ViewBuilder let content: () -> Content
+
+    init(header: String? = nil, footer: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.header = header
+        self.footer = footer
+        self.content = content
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: OrrerySpacing.space2) {
+            if let header {
+                SectionCaption(header, isHeader: true)
+                    .padding(.horizontal, OrrerySpacing.space4)
+            }
+            Group(subviews: content()) { rows in
+                if !rows.isEmpty {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(rows) { row in
+                            if row.id != rows.first?.id {
+                                Rectangle()
+                                    .fill(Color.orrery(.borderHairline))
+                                    .frame(height: 1)
+                                    .padding(.leading, OrrerySpacing.space4)
+                                    .accessibilityHidden(true)
+                            }
+                            row
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, OrrerySpacing.space4)
+                                .padding(.vertical, OrrerySpacing.space3)
+                        }
+                    }
+                    .background(
+                        Color.orrery(.surfaceRaised), in: RoundedRectangle(cornerRadius: OrreryRadius.radiusLg))
+                }
+            }
+            if let footer {
+                SectionCaption(footer)
+                    .padding(.horizontal, OrrerySpacing.space4)
+            }
+        }
+    }
+}
+
+/// A row that opens a destination: the row, then a chevron that VoiceOver skips.
+struct LinkRow<Label: View>: View {
+    let route: CompanionRoute
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        NavigationLink(value: route) {
+            HStack(spacing: OrrerySpacing.space2) {
+                label()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right")
+                    .orreryText(.label)
+                    .foregroundStyle(Color.orrery(.inkSecondary))
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 extension View {
     /// Text that wraps onto as many lines as it needs and is never cut or squeezed: the answer
     /// at the largest Dynamic Type sizes.
     func wrapsFully() -> some View {
         lineLimit(nil).fixedSize(horizontal: false, vertical: true)
-    }
-
-    /// The ground every screen stands on.
-    func orreryScreenBackground() -> some View {
-        scrollContentBackground(.hidden)
-            .background(Color.orrery(.surfaceBase))
     }
 }
 #endif

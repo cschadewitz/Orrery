@@ -25,27 +25,22 @@ struct AttentionScreen: View {
 
     private func list(_ notice: FreshnessNotice?) -> some View {
         let rows = AttentionModel.rows(snapshot)
-        return List {
+        return ScreenColumn {
             if let notice {
-                Section { FreshnessNoticeView(notice: notice, onRetry: onRetry) }
+                CardSection { FreshnessNoticeView(notice: notice, onRetry: onRetry) }
             }
-            Section {
+            CardSection(footer: AttentionModel.footer(snapshot)) {
                 if rows.isEmpty {
                     EmptyStateRow(kind: .empty, text: "No pending decisions.")
                 }
                 ForEach(rows) { row in
-                    NavigationLink(value: CompanionRoute.approval(index: row.index)) {
+                    LinkRow(route: .approval(index: row.index)) {
                         AttentionRowView(row: row)
                     }
                     .accessibilityIdentifier("attention-row-\(row.index)")
                 }
-            } footer: {
-                if let footer = AttentionModel.footer(snapshot) {
-                    SectionCaption(footer)
-                }
             }
         }
-        .orreryScreenBackground()
     }
 }
 
@@ -104,10 +99,10 @@ struct ApprovalSummaryScreen: View {
 
     @ViewBuilder
     private func content(_ row: MobileAttentionRow) -> some View {
-        List {
+        ScreenColumn {
             switch row {
             case .known(let item):
-                Section {
+                CardSection {
                     Text(item.summary)
                         .orreryText(.bodyStrong)
                         .foregroundStyle(Color.orrery(.inkPrimary))
@@ -118,7 +113,7 @@ struct ApprovalSummaryScreen: View {
                         }
                     }
                 }
-                Section {
+                CardSection(header: "Where") {
                     FactRowView(fact: FactRow("Run", item.runId, machine: true))
                     if let step = item.stepRunId {
                         FactRowView(fact: FactRow("Step", step, machine: true))
@@ -126,10 +121,8 @@ struct ApprovalSummaryScreen: View {
                     if let request = item.requestId {
                         FactRowView(fact: FactRow("Input", request, machine: true))
                     }
-                } header: {
-                    SectionCaption("Where", isHeader: true)
                 }
-                Section {
+                CardSection(header: "State") {
                     FactRowView(fact: FactRow("Kind", Words.source(item.source)))
                     FactRowView(fact: FactRow("Observed", Words.state(item.state)))
                     FactRowView(fact: FactRow("Opened", Timestamps.absolute(item.openedAt)))
@@ -138,21 +131,17 @@ struct ApprovalSummaryScreen: View {
                         .orreryText(.label)
                         .foregroundStyle(Color.orrery(.inkSecondary))
                         .wrapsFully()
-                } header: {
-                    SectionCaption("State", isHeader: true)
                 }
-                Section {
+                CardSection(header: "Evidence") {
                     if let missing = Words.evidence(item.evidence.completeness) {
                         Text(missing).orreryText(.body).wrapsFully()
                     }
                     ForEach(item.evidence.artifactIds, id: \.self) { id in
-                        Text(verbatim: id).orreryText(.monoId)
+                        Text(verbatim: id).orreryText(.monoId).wrapsFully()
                     }
-                } header: {
-                    SectionCaption("Evidence", isHeader: true)
                 }
             case .generic(let item):
-                Section {
+                CardSection {
                     Text(Words.genericSubject(item.state))
                         .orreryText(.bodyStrong)
                         .wrapsFully()
@@ -166,14 +155,13 @@ struct ApprovalSummaryScreen: View {
                         .wrapsFully()
                 }
             }
-            Section {
+            CardSection {
                 Text("This phone cannot answer. Decide on your desktop.")
                     .orreryText(.label)
                     .foregroundStyle(Color.orrery(.inkSecondary))
                     .wrapsFully()
             }
         }
-        .orreryScreenBackground()
     }
 }
 #endif

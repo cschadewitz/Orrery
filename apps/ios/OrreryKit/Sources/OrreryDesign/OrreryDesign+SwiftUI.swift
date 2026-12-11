@@ -65,6 +65,26 @@ extension OrreryDynamicTypeStyle {
     }
 }
 
+extension OrreryDynamicTypeStyle {
+    /// The style's point size at the default text size (Large), Apple's published values. Only
+    /// a starting point for `ScaledMetric`, which scales it with the reader's setting.
+    public var defaultPointSize: Double {
+        switch self {
+        case .largeTitle: 34
+        case .title: 28
+        case .title2: 22
+        case .title3: 20
+        case .headline: 17
+        case .subheadline: 15
+        case .body: 17
+        case .callout: 16
+        case .footnote: 13
+        case .caption: 12
+        case .caption2: 11
+        }
+    }
+}
+
 extension OrreryTextStyle {
     /// The style in the system face at its Dynamic Type size. Scales with the reader's setting.
     public var font: Font {
@@ -85,6 +105,34 @@ extension View {
     /// Sets a type style: `.orreryText(.caption)`.
     public func orreryText(_ style: OrreryTextStyle) -> some View {
         font(style.font)
+    }
+}
+
+/// A glyph from the semantics, drawn as decoration beside its word: set in the word's type
+/// style, scaled with Dynamic Type, coloured by a token and hidden from VoiceOver. It is drawn,
+/// not laid out as text, so it is no text element of its own: the word beside it carries the
+/// meaning, and a glyph's ink cannot be clipped by a line box sized for another font.
+public struct OrreryGlyph: View {
+    let glyph: String
+    let style: OrreryTextStyle
+    let color: OrreryColorToken
+    @ScaledMetric private var side: Double
+
+    public init(_ glyph: String, style: OrreryTextStyle, color: OrreryColorToken) {
+        self.glyph = glyph
+        self.style = style
+        self.color = color
+        _side = ScaledMetric(
+            wrappedValue: style.dynamicType.defaultPointSize * 1.25, relativeTo: style.dynamicType.textStyle)
+    }
+
+    public var body: some View {
+        Canvas { context, size in
+            let text = Text(orreryGlyph(glyph)).font(style.font).foregroundStyle(color.color)
+            context.draw(text, at: CGPoint(x: size.width / 2, y: size.height / 2), anchor: .center)
+        }
+        .frame(width: side, height: side)
+        .accessibilityHidden(true)
     }
 }
 

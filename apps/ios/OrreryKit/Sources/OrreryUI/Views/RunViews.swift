@@ -27,11 +27,14 @@ struct RunsScreen: View {
     private func list(_ notice: FreshnessNotice?) -> some View {
         let result = RunsModel.filtered(snapshot, text: filter)
         let held = snapshot.runs?.data.items.count ?? 0
-        return List {
+        // More runs exist past the held page: a read the transport performs; fixtures have none.
+        let footer = RunsModel.hasNextPage(snapshot) ? "More runs exist. Load the next page when connected." : nil
+        return ScreenColumn {
+            FilterField(text: $filter, prompt: "Filter loaded runs")
             if let notice {
-                Section { FreshnessNoticeView(notice: notice, onRetry: onRetry) }
+                CardSection { FreshnessNoticeView(notice: notice, onRetry: onRetry) }
             }
-            Section {
+            CardSection(header: result.count, footer: footer) {
                 if held == 0 {
                     EmptyStateRow(kind: .empty, text: "No runs in this scope.")
                 } else if result.rows.isEmpty {
@@ -40,22 +43,48 @@ struct RunsScreen: View {
                         .tint(Color.orrery(.accent))
                 }
                 ForEach(result.rows) { row in
-                    NavigationLink(value: CompanionRoute.run(runId: row.runId)) {
+                    LinkRow(route: .run(runId: row.runId)) {
                         RunRowView(row: row)
                     }
                     .accessibilityIdentifier("run-row-\(row.runId)")
                 }
-            } header: {
-                SectionCaption(result.count)
-            } footer: {
-                if RunsModel.hasNextPage(snapshot) {
-                    // Loading the next page is a read the transport performs; fixtures have none.
-                    SectionCaption("More runs exist. Load the next page when connected.")
-                }
             }
         }
-        .searchable(text: $filter, prompt: "Filter loaded runs")
-        .orreryScreenBackground()
+    }
+}
+
+/// The local text filter over the held page. A text field in the screen's own type and ink,
+/// which wraps rather than clipping its prompt at the largest text sizes.
+struct FilterField: View {
+    @Binding var text: String
+    let prompt: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: OrrerySpacing.space2) {
+            Image(systemName: "magnifyingglass")
+                .orreryText(.body)
+                .foregroundStyle(Color.orrery(.inkSecondary))
+                .accessibilityHidden(true)
+            TextField(
+                prompt, text: $text,
+                prompt: Text(prompt).foregroundStyle(Color.orrery(.inkSecondary)),
+                axis: .vertical
+            )
+            .orreryText(.body)
+            .foregroundStyle(Color.orrery(.inkPrimary))
+            .autocorrectionDisabled()
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            #endif
+            .accessibilityIdentifier("runs-filter")
+        }
+        .padding(.horizontal, OrrerySpacing.space3)
+        .padding(.vertical, OrrerySpacing.space2)
+        .background(Color.orrery(.surfaceRaised), in: RoundedRectangle(cornerRadius: OrreryRadius.radiusLg))
+        .overlay(
+            RoundedRectangle(cornerRadius: OrreryRadius.radiusLg)
+                .stroke(Color.orrery(.borderControl), lineWidth: 1)
+        )
     }
 }
 
@@ -102,8 +131,8 @@ struct RunDetailScreen: View {
     }
 
     private func content(_ run: MobileRun) -> some View {
-        List {
-            Section {
+        ScreenColumn {
+            CardSection {
                 Text(run.title)
                     .orreryText(.title)
                     .foregroundStyle(Color.orrery(.inkPrimary))
@@ -114,7 +143,7 @@ struct RunDetailScreen: View {
                 FactRowView(fact: FactRow("Workflow", run.workflowId, machine: true))
                 FactRowView(fact: FactRow("Updated", Timestamps.absolute(run.updatedAt)))
             }
-            Section {
+            CardSection(header: "Steps") {
                 if let note = Words.completeness(run.detailCompleteness.steps, noun: "step", count: run.steps.count) {
                     Text(note).orreryText(.label).wrapsFully()
                 }
@@ -124,15 +153,13 @@ struct RunDetailScreen: View {
                     }
                     .accessibilityElement(children: .combine)
                 }
-            } header: {
-                SectionCaption("Steps", isHeader: true)
             }
-            Section {
+            CardSection(header: "Artifacts") {
                 if let note = Words.completeness(run.detailCompleteness.artifacts, noun: "artifact", count: run.artifacts.count) {
                     Text(note).orreryText(.label).wrapsFully()
                 }
                 ForEach(run.artifacts, id: \.artifactId) { reference in
-                    NavigationLink(value: CompanionRoute.artifact(runId: run.runId, artifactId: reference.artifactId)) {
+                    LinkRow(route: .artifact(runId: run.runId, artifactId: reference.artifactId)) {
                         VStack(alignment: .leading, spacing: OrrerySpacing.space0_5) {
                             Text(verbatim: reference.artifactId).orreryText(.monoBody).wrapsFully()
                             Text(verbatim: reference.mediaType)
@@ -143,11 +170,8 @@ struct RunDetailScreen: View {
                     }
                     .accessibilityIdentifier("artifact-row-\(reference.artifactId)")
                 }
-            } header: {
-                SectionCaption("Artifacts", isHeader: true)
             }
         }
-        .orreryScreenBackground()
     }
 }
 
@@ -161,11 +185,9 @@ struct ArtifactScreen: View {
     var body: some View {
         let reference = snapshot.run(runId)?.artifacts.first { $0.artifactId == artifactId }
         let packet = reference.flatMap { snapshot.artifact(for: $0, runId: runId) }
-        // A list, like every other screen: rows past the visible area are not laid out, so none
-        // sits behind the notice or the tab bar.
-        List {
+        ScreenColumn {
             if let reference {
-                Section {
+                CardSection {
                     FactRowView(fact: FactRow("Run", runId, machine: true))
                     FactRowView(fact: FactRow("Step", reference.stepRunId, machine: true))
                     FactRowView(fact: FactRow("Artifact", reference.artifactId, machine: true))
@@ -173,7 +195,7 @@ struct ArtifactScreen: View {
                     FactRowView(fact: FactRow("Media type", reference.mediaType, machine: true))
                 }
             }
-            Section {
+            CardSection {
                 if let data = packet?.data {
                     if let omission = Words.artifactState(data.state) {
                         Text(omission).orreryText(.body).wrapsFully()
@@ -184,7 +206,9 @@ struct ArtifactScreen: View {
                             .foregroundStyle(Color.orrery(.inkPrimary))
                             .wrapsFully()
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .listRowBackground(Color.orrery(.surfaceSunken))
+                            .padding(OrrerySpacing.space3)
+                            .background(
+                                Color.orrery(.surfaceSunken), in: RoundedRectangle(cornerRadius: OrreryRadius.radiusMd))
                             .accessibilityIdentifier("artifact-text")
                     }
                     if data.truncated {
@@ -197,7 +221,6 @@ struct ArtifactScreen: View {
                 }
             }
         }
-        .orreryScreenBackground()
         .navigationTitle("Artifact")
         .accessibilityIdentifier("screen.artifact")
     }
