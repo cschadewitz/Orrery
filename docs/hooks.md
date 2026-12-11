@@ -159,7 +159,7 @@ case checks the refusal. They cover the cases they name, within the limits
 | `packages/store/src/hook-interpreter.ts` | An interpreter's or shell's absolute path (`resolveHookInterpreter`). |
 | `packages/daemon/src/hook-trust.ts` | The `hooks.trust` acts and their audit lines (`trustHookAs`, `revokeHookAs`). |
 | `packages/daemon/src/hook-trust-attention.ts` | Untrusted hooks as attention items (`HookTrustAttention`). |
-| `packages/cli/src/commands/hooks.ts` | `orrery hooks pending`, `orrery hooks trust <ref>`, `orrery hooks revoke <ref>`. |
+| `packages/cli/src/commands/hooks.ts`, `hooks-client.ts` | `orrery hooks list`, `show`, `pending`, `trust`, `revoke`, `test`, `logs`, `validate` (#1945; see [The `orrery hooks` CLI](#the-orrery-hooks-cli-1945)). |
 | `packages/daemon/src/hooks-model.ts` | `hooks.trust`, `hooks.revoke`, `hooks.test`, `hooks.deliveries.*` over the daemon (#1944). |
 | `packages/cli/src/hook-trust-serve.ts` | What `orrery serve` wires with the flag on. |
 
@@ -496,6 +496,57 @@ answer `tool.pre` or `permission.request` (#1939).
 `onFailure: continue` paths with synthetic hooks and a stub runner, never loosening, matching,
 bounded and redacted context, a refused run that leaves no run, a blocked step not retried, and no
 gate with the flag off; `admission-retry-direct.test.ts` covers the admission's final refusal.
+
+### The `orrery hooks` CLI (#1945)
+
+`packages/cli/src/commands/hooks.ts` and `hooks-client.ts`. Behind the flag: with it off every
+subcommand refuses and names `ORRERY_INCUBATING=hooks`. `--json` prints the protocol's own result
+object (`HooksListResult`, `HooksGetResult`, `HooksTrustResult`, `HooksRevokeResult`,
+`HooksTestResult`, `HooksDeliveriesListResult`); `logs --follow --json` prints one
+`HookDeliveryView` per line.
+
+| Command | Does |
+| --- | --- |
+| `orrery hooks list [--event e] [--scope s] [--workflow id]` | `hooks.list`: each hook's reference, events, handler kind, trust state and last delivery. |
+| `orrery hooks show <ref>` | `hooks.get`: one hook's view. Never its program, arguments, environment or address. |
+| `orrery hooks trust <ref>` | The review (`hooks.trust` without `reviewed`). At a terminal it asks, then trusts exactly the digests shown; anywhere else (and with `--json`) it trusts nothing and prints the command that would. |
+| `orrery hooks trust <ref> --definition d [--program d] [--interpreter p]` | Trusts exactly those digests, or fails `REVISION_STALE` and says to review again. The only non-interactive way to trust. |
+| `orrery hooks pending`, `orrery hooks trust --pending` | The review of every hook not trusted now, one at a time; at a terminal each asks on its own. |
+| `orrery hooks revoke <ref>` | `hooks.revoke`. |
+| `orrery hooks test <ref> --fixture <file>` or `--from-run <runId> --seq <n> [--index <i>]` | `hooks.test`: one run of a trusted hook. It warns that the real program runs on the daemon's host and may have external effects, and asks first (`--yes` without a terminal). Prints outcome, decision (reported, never applied), completion, exit code, duration and the test's own delivery id. Exit 0 for `ok`, 2 for `failed`, 1 for a refusal. |
+| `orrery hooks logs [--run id] [--hook ref] [--state s] [--limit n] [--follow]` | `hooks.deliveries.list`: ids, state, fixed reason code, attempts, completion, exit code, duration and times, exactly what the daemon returns for this caller's run visibility. `--follow` polls every 2 s and prints each delivery that changed, until Ctrl-C (SIGINT, or SIGTERM), then exits 0. |
+| `orrery hooks validate [file]` | Offline: the configuration file's schema, then the hooks' load checks (secret references, program locations), each problem by its path and never a value from the file. |
+
+**Where it acts.** Each subcommand uses the daemon at `--host`/`--port` or `ORRERY_DAEMON_URL`
+(default `127.0.0.1:6722`) when it offers the method. When no daemon answers at the default
+address, or the one there has no hooks surface (flag off, a protocol older than the method's minor,
+or a handshake it refuses), `list`, `show`, `pending`, `trust`, `revoke` and `logs` act on this
+workspace's store as the OS user who owns it, through the same `hooksModel` the daemon uses, with
+audit transport `local`; when a daemon answered, a note on stderr says why. A daemon named
+explicitly (`--host`, `--port`, `ORRERY_DAEMON_URL`) is the only target: when it does not answer,
+refuses the handshake or has no hooks surface, every subcommand (`trust` and `revoke` included) is
+an error that names `--local`, and the store is never opened. A daemon with hooks that leaves the method out
+(`--read-only`, or a credential without `hooks.trust`) is a refusal that names `--local`, which acts
+on the store directly. Authentication failures are never turned into a store-side act. `test` is
+the daemon's only: when the daemon does not offer `hooks.test` the CLI says so and why (for
+`orrery serve`, which has no authoritative writable-roots check yet, always), and that a test runs
+the real program and may have external effects.
+
+**What it prints.** Every answer is parsed with the protocol's strict schema before anything is
+shown, so an answer that carried an envelope, a hook's stdout or stderr, or a reason it wrote would
+be refused and not printed. A fixture is checked against `HookTestFixtureSchema` locally first;
+problems are named by path.
+
+**Compatibility with #1934.** `hooks pending`, `hooks trust <ref>` and `hooks trust <ref>
+--definition ... --program ... --interpreter ...` print what they did, and act on the store when no
+daemon answers. Two changes: with a daemon that offers the methods they now go through it (so its
+audit and `hooks.changed` apply), and `hooks trust <ref>` at a terminal asks before trusting the
+reviewed digests instead of only printing the command.
+
+`packages/cli/test/hooks-cli-1945.test.ts` covers each subcommand with a fake daemon transport and
+against the store: missing methods (hooks off, older protocol, read-only, `hooks.test` absent), no
+daemon, `REVISION_STALE`, `--json` against the protocol schemas, `--follow` ending on a signal, and
+canaries in answers and fixtures that never reach the output.
 
 ## Principles
 
@@ -1049,8 +1100,11 @@ to every run.
   store reads the program again, and refuses (`REVISION_STALE`, audited) unless the reference,
   definition digest, digest of the bytes it read and interpreter are the reviewed ones; the bytes
   it compared are the bytes it pins. Nothing trusts several hooks at once. `orrery hooks revoke
-  <ref>` ends trust. The CLI acts on the store directly as the OS user who owns the configuration
-  and the store. Nothing is trusted because of where it was found or who saved it.
+  <ref>` ends trust. At a terminal, `orrery hooks trust <ref>` asks after the review and then
+  trusts exactly those digests. The CLI goes through the daemon's `hooks.trust`/`hooks.revoke`
+  when it offers them, and otherwise acts on the store directly as the OS user who owns the
+  configuration and the store (#1945). Nothing is trusted because of where it was found or who
+  saved it.
 - **Permission:** `hooks.trust`, workspace-wide, in the owner preset only while the flag is on,
   stored in a credential's separate `hookPermissions` so a release from before it still reads the
   credentials file. Trust and revoke are audited as `operation` records naming the hook's
@@ -1163,7 +1217,8 @@ payload.
 - **Audit:** trust and revoke are audited operations; a change made through the `orrery` handler
   is audited as its principal with `via: { hook, delivery }`.
 - **CLI:** `orrery hooks list`, `show`, `trust`, `revoke`, `test` (runs a hook against a fixture
-  or a recorded event and prints its decision; nothing is applied), `logs`, `validate`.
+  or a recorded event and prints its decision; nothing is applied), `logs`, `validate` (#1945,
+  [The `orrery hooks` CLI](#the-orrery-hooks-cli-1945)).
 - **App:** Settings > Hooks, grouped by event, with a trust chip, the last outcome, Trust and
   Revoke; `hook.ran` rows on the run timeline; a permission card a hook made stricter names it.
 
