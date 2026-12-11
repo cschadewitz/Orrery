@@ -311,7 +311,13 @@ describe("the address-feedback workflow's trusted nodes", () => {
     expect(f.commands).toEqual([["pnpm", "test"]]);
     // The agent changed nothing but its own answer, which is never committed.
     const candidate = Object.values(state.artifacts).find((a) => a.kind === FEEDBACK_CANDIDATE_KIND)!;
-    expect(candidate.data).toMatchObject({ candidate: null, reason: "no-candidate", parent: f.head });
+    expect(candidate.data).toMatchObject({
+      v: 2,
+      candidate: null,
+      reason: "no-candidate",
+      parent: f.head,
+      assurance: "provisional",
+    });
     expect(git(f.dir, "rev-parse", "HEAD")).toBe(f.head);
   });
 

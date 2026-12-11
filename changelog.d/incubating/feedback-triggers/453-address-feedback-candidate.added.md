@@ -11,5 +11,8 @@
   run trailers. The commit is pinned under the run's own ref, which is created only if absent. A
   retry makes the same commit again from the run's record; it never adopts one by its labels. A
   failed verify, an empty change or a receipt not on the snapshot's tree records no candidate,
-  with the reason. The agent never commits and nothing pushes; nothing starts the workflow yet.
-  Incubating, not a certified guard.
+  with the reason. Every receipt and candidate is marked `assurance: "provisional"` (the candidate
+  artifact is `v: 2`): the verify checkout is writable, ignored inputs are not bound, and an
+  unchanged tree does not show what a check read, so a passing verify is not proof and the
+  candidate is not usable for publication. The agent never commits and nothing pushes; nothing
+  starts the workflow yet. Incubating, not a certified guard.

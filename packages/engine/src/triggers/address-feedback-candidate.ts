@@ -31,13 +31,21 @@
  *   very same commit again rather than recognising one by its labels. The commit is pinned under
  *   `refs/orrery/feedback/<run>/candidate`, created only if absent: a ref already there for any
  *   other commit is refused, never adopted. It records the candidate, its tree and parent as the
- *   `feedback-candidate` artifact, which is what the publisher reads; or `candidate: null` with the
- *   reason. HEAD, the index and the working tree are never changed.
+ *   `feedback-candidate` artifact (`v: 2`), or `candidate: null` with the reason. HEAD, the index
+ *   and the working tree are never changed.
  *
- * Incubating, not a certified guard: the tree binding covers files git tracks or would add, not
- * ignored files the commands may read or write (prepare's outputs among them). The verify checkout
- * is out of reach of the agent's own sandbox only while no writable root the agent's configuration
- * names contains it, and the verify commands themselves can write it (which their receipts show).
+ * **Provisional, not proof (`assurance: "provisional"`).** Every receipt and every candidate says
+ * so, and it is not usable for publication. The verify checkout is writable while the commands
+ * run; ignored files they read (prepare's outputs among them) are not bound; and a tree that is the
+ * same before and after a command does not show what the command actually read (it may read
+ * outside the checkout, or write and put back). A receipt shows only that the command ran in a
+ * fresh checkout of the snapshot, isolated from the agent's checkout, with that exit code, and left
+ * the tracked files as they were. The candidate artifact is at `v: 2` because of this: a reader
+ * that knows only `v: 1` refuses it (C6b's evidence reader then holds the push, `no-candidate`),
+ * and a publisher must refuse a provisional candidate. Read-only snapshot inputs and isolated
+ * scratch outputs would be needed before a receipt could be accepted as proof; nothing here does
+ * that. The verify checkout is out of reach of the agent's own sandbox only while no writable root
+ * the agent's configuration names contains it. Incubating, not a certified guard.
  */
 import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -105,6 +113,14 @@ export const FEEDBACK_RUN_TRAILER = "Orrery-Run";
 
 const GIT_OBJECT = /^[a-f0-9]{40,64}$/;
 
+/**
+ * What a verify receipt, and a candidate made from receipts, establishes: `provisional`, never
+ * proof of the inputs a check read, and never enough to publish (see the module comment). The only
+ * value there is until verify inputs are read-only and scratch outputs isolated.
+ */
+export const FEEDBACK_VERIFY_ASSURANCE = "provisional";
+export type FeedbackVerifyAssurance = typeof FEEDBACK_VERIFY_ASSURANCE;
+
 /** The `feedback-snapshot` artifact's data: the tree the agent left, on the batch's head. */
 export const FeedbackSnapshotSchema = z.strictObject({
   v: z.literal(1),
@@ -127,11 +143,16 @@ export interface FeedbackVerifyCheck {
   /** The tree it held once the command exited; null when it could not be read. */
   treeAfter: string | null;
   exitCode: number;
+  /** Always `provisional`: not proof of the inputs the command read, and not usable for publication. */
+  assurance: FeedbackVerifyAssurance;
 }
 
-/** The `feedback-candidate` artifact's data. */
+/**
+ * The `feedback-candidate` artifact's data. `v: 2`: the candidate is provisional (`assurance`), so a
+ * reader that knows only `v: 1` must refuse it rather than publish it.
+ */
 export interface FeedbackCandidate {
-  v: 1;
+  v: 2;
   batchId: string;
   runId: string;
   /** The parent every candidate has: the batch's head. */
@@ -141,6 +162,8 @@ export interface FeedbackCandidate {
   /** The commit to publish, or null when there is none (`reason` says why). */
   candidate: string | null;
   reason?: Extract<FeedbackReasonCode, "no-candidate" | "verify-failed" | "candidate-mismatch">;
+  /** Always `provisional`: what verify checked is not proven, so this candidate is not publishable. */
+  assurance: FeedbackVerifyAssurance;
 }
 
 export interface FeedbackCommandsNode extends CustomNode {
@@ -391,7 +414,12 @@ export function feedbackCommandsExecutor(
             trusted: trusted("verify", argv, intact),
             receipt: async () => {
               treeAfter = await checkoutTree(ctx, checked.parent, dir).catch(() => null);
-              const receipt: Omit<FeedbackVerifyCheck, "exitCode"> = { argv: [...argv], tree: checked.tree, treeAfter };
+              const receipt: Omit<FeedbackVerifyCheck, "exitCode"> = {
+                argv: [...argv],
+                tree: checked.tree,
+                treeAfter,
+                assurance: FEEDBACK_VERIFY_ASSURANCE,
+              };
               return receipt;
             },
           });
@@ -418,9 +446,15 @@ export function feedbackCommandsExecutor(
             );
           // A verify command that exited non-zero is the answer "verify did not pass".
           if (ran.kind === "failed")
-            return completed({ artifactIds, data: { ran: index + 1, passed: false, tree: checked.tree } });
+            return completed({
+              artifactIds,
+              data: { ran: index + 1, passed: false, tree: checked.tree, assurance: FEEDBACK_VERIFY_ASSURANCE },
+            });
         }
-        return completed({ artifactIds, data: { ran: artifactIds.length, passed: true, tree: checked.tree } });
+        return completed({
+          artifactIds,
+          data: { ran: artifactIds.length, passed: true, tree: checked.tree, assurance: FEEDBACK_VERIFY_ASSURANCE },
+        });
       } finally {
         await dropVerifyCheckout(ctx, dir);
       }
@@ -535,13 +569,14 @@ export function feedbackCandidateExecutor(
         if ((await headOf(ctx)) !== parent) throw refuse("the checkout's HEAD is not the batch's head");
         const record = async (candidate: string | null, reason?: FeedbackCandidate["reason"]) => {
           const data: FeedbackCandidate = {
-            v: 1,
+            v: 2,
             batchId: batch.batchId,
             runId: ctx.run.id,
             parent,
             tree,
             candidate,
             ...(reason ? { reason } : {}),
+            assurance: FEEDBACK_VERIFY_ASSURANCE,
           };
           const artifact = await ctx.recordArtifact(
             {
@@ -554,7 +589,10 @@ export function feedbackCandidateExecutor(
             JSON.stringify(data),
             { parents: [reportArtifact!.id, snapshot.artifact.id], json: data },
           );
-          return completed({ artifactIds: [artifact.id], data: { candidate, ...(reason ? { reason } : {}) } });
+          return completed({
+            artifactIds: [artifact.id],
+            data: { candidate, ...(reason ? { reason } : {}), assurance: FEEDBACK_VERIFY_ASSURANCE },
+          });
         };
         if (report.verifyPassed !== true) return await record(null, "verify-failed");
         // Verify must have checked exactly the snapshot's tree: every receipt says it ran on it and
@@ -567,7 +605,10 @@ export function feedbackCandidateExecutor(
         if (
           verifiedTree !== tree ||
           receipts.length === 0 ||
-          receipts.some((receipt) => receipt?.tree !== tree || receipt.treeAfter !== tree)
+          receipts.some(
+            (receipt) =>
+              receipt?.tree !== tree || receipt.treeAfter !== tree || receipt.assurance !== FEEDBACK_VERIFY_ASSURANCE,
+          )
         )
           return await record(null, "candidate-mismatch");
         if (tree === (await git(ctx, ["rev-parse", "--verify", "--end-of-options", `${parent}^{tree}`])))
