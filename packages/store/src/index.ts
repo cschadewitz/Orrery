@@ -61,3 +61,5 @@ export { HOOK_SESSION_DIR } from "./store-format-carryover.js";
 export * from "./hook-trust-store.js";
 export * from "./hook-pinned-program.js";
 export * from "./hook-interpreter.js";
+// Hooks (#1937, incubating flag `hooks`): the hook journal of observe deliveries.
+export * from "./hook-journal.js";
