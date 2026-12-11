@@ -13,7 +13,7 @@ import { AttentionSurface } from "../src/attention/attention-surface.js";
 import { useAttention } from "../src/attention/use-attention.js";
 import { harness, installBridge, stubMatchMedia } from "./harness.js";
 import type { FakeBridge } from "./fake-bridge.js";
-import { AT, LIST, READS, detail, summary, triggersConnection } from "./fixtures-triggers.js";
+import { AT, LIST, READS, detail, summary, tools, triggersConnection } from "./fixtures-triggers.js";
 
 let fake: FakeBridge;
 let opened: string[] = [];
@@ -83,7 +83,7 @@ describe("feedback triggers in Attention", () => {
       within(triggers).getByText("Re-verify it on the daemon's machine with orrery triggers enroll --update."),
     ).toBeTruthy();
     // Only the binding whose counts name a held or uncertain lane is read in detail.
-    expect(reads("triggers.get")).toEqual([{ bindingId: "fbd_widgets" }]);
+    expect(reads("triggers.get")).toEqual([{ bindingId: "fbd_widgets", laneStates: ["held", "uncertain"] }]);
     fireEvent.click(within(triggers).getByRole("button", { name: /Open run/ }));
     expect(opened).toEqual(["run-gate"]);
     // A trigger blocks no run: nothing is counted.
@@ -101,6 +101,102 @@ describe("feedback triggers in Attention", () => {
         "1 pull request held or uncertain; could not read which: TRIGGER_NOT_FOUND: gone",
       ),
     ).toBeTruthy();
+  });
+
+  describe("when a read gets no answer", () => {
+    const toolsDetail = {
+      ...detail,
+      ...tools,
+      laneViews: [{ ...detail.laneViews[0]!, prNumber: 77, state: "uncertain" as const, reason: "effect-uncertain" }],
+      lanesTotal: 1,
+      nextLaneCursor: undefined,
+    };
+    const changed = () =>
+      act(() => {
+        fake.notify({
+          jsonrpc: "2.0",
+          method: "triggers.changed",
+          params: { subscriptionId: "sub_1", bindingId: "fbd_widgets", kind: "lane", prNumber: 41, at: AT },
+        } as never);
+      });
+    const card = async (name: string) =>
+      (await within(await section()).findByText(name)).closest(".orrery-card") as HTMLElement;
+
+    it("fails only that binding's detail, shows the others, and recovers on a later notification", async () => {
+      mount();
+      let widgetsAnswers = false;
+      fake.script({
+        "triggers.list": () => ({
+          ok: true,
+          result: { triggers: [summary, { ...tools, lanes: { uncertain: 1 } }], asOf: AT },
+        }),
+        "triggers.get": ({ bindingId }) =>
+          bindingId === "fbd_tools"
+            ? { ok: true, result: { trigger: toolsDetail, asOf: AT } }
+            : widgetsAnswers
+              ? { ok: true, result: { trigger: detail, asOf: AT } }
+              : Promise.reject(new Error("socket closed")),
+      });
+      const triggers = await section();
+      expect(
+        await within(triggers).findByText(
+          "Pull request #77: Uncertain: publication outcome unknown (effect-uncertain)",
+        ),
+      ).toBeTruthy();
+      expect(
+        within(await card("acme/widgets")).getByText(
+          "1 pull request held or uncertain; could not read which: The app got no answer from the daemon: socket closed",
+        ),
+      ).toBeTruthy();
+
+      widgetsAnswers = true;
+      changed();
+      expect(
+        await within(await section()).findByText("Pull request #41: Held: touches a protected path (protected-path)"),
+      ).toBeTruthy();
+      expect(screen.queryByText(/could not read which/)).toBeNull();
+    });
+
+    it("fails the section when the list gets no answer, and reads again when asked", async () => {
+      mount();
+      fake.script({ "triggers.list": () => Promise.reject(new Error("bridge closed")) });
+      const triggers = await section();
+      expect(
+        await within(triggers).findByText(
+          "Could not read the feedback triggers: The app got no answer from the daemon: bridge closed",
+        ),
+      ).toBeTruthy();
+      fake.script({ "triggers.list": () => ({ ok: true, result: LIST }) });
+      fireEvent.click(within(triggers).getByRole("button", { name: "Try again" }));
+      expect(
+        await within(await section()).findByText("Pull request #41: Held: touches a protected path (protected-path)"),
+      ).toBeTruthy();
+    });
+
+    it("drops a rejection that arrives under a grant that has since moved", async () => {
+      mount();
+      let fail!: (error: Error) => void;
+      let first = true;
+      fake.script({
+        "triggers.list": () => {
+          if (!first) return { ok: true, result: LIST };
+          first = false;
+          return new Promise((_resolve, reject) => (fail = reject));
+        },
+      });
+      await waitFor(() => expect(fail).toBeDefined());
+      act(() =>
+        fake.connect({
+          ...fake.connection,
+          authority: (fake.connection.authority ?? 0) + 1,
+          generation: (fake.connection.generation ?? 0) + 1,
+        }),
+      );
+      const triggers = await section();
+      await within(triggers).findByText("Pull request #41: Held: touches a protected path (protected-path)");
+      await act(async () => fail(new Error("late")));
+      expect(screen.queryByText(/Could not read the feedback triggers/)).toBeNull();
+    });
   });
 
   it("reads again when the daemon says a trigger changed", async () => {
