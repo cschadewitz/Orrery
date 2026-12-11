@@ -258,14 +258,15 @@ export class GitHubReadClient {
 
   /**
    * The highest pull request number of any state, or 0 when the repository has none: one request
-   * for the newest pull request. A baseline records it so that a pull request closed at enrollment
-   * and reopened later is not taken for a new one.
+   * for the newest pull request (GitHub's default order for this list is created, newest first,
+   * so no `sort` or `direction` is sent). A baseline records it so that a pull request closed at
+   * enrollment and reopened later is not taken for a new one.
    */
   async latestPullRequestNumber(repositoryId: number, signal?: AbortSignal): Promise<number> {
     const path = `/repositories/${this.id(repositoryId)}/pulls`;
     const response = await this.transport.request({
       path,
-      query: { state: "all", sort: "created", direction: "desc", per_page: 1 },
+      query: { state: "all", per_page: 1 },
       ...(signal ? { signal } : {}),
     });
     const page = parse(z.array(z.object({ number: Id })), response.data, path);
