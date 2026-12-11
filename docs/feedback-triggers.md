@@ -100,6 +100,14 @@ Reads over the daemon (protocol 2.79 and 2.80, incubating):
 | `intake.list` | `triggers.read` | One binding's intake observations in journal order, paged by `observationSeq`. Envelopes only: ids, actor, observed head, content digest, state and reason. |
 | `intake.get` | `triggers.read` | One observation. With `payload: true` it also returns the feedback text, which needs `artifacts.read` as well. The text is untrusted data. |
 
+Both answers are bounded on the wire: each encodes to at most 256 KiB of JSON, whatever the
+stores hold. `triggers.list` pages bindings by id (`cursor`, `limit`, `nextCursor`), and
+`triggers.get` pages lanes by pull request number, highest first (`laneCursor`, `laneLimit`,
+`nextLaneCursor`, `lanesTotal`), optionally only lanes in some states (`laneStates`). Every list
+inside a view is capped by count and bytes, and what it leaves out is counted beside it:
+`omittedReviewers`, `omittedProtectedBranches`, `olderBatches`, `omittedEvents` and
+`omittedEffects`. Nothing is dropped without saying so.
+
 The reads are answered from the stores and never write. They carry ids, logins for display,
 object ids, digests, counts and reason codes. They never carry tokens, secret ids or command
 lines, and only `intake.get` with `payload` carries reviewer text. A read moves no consumer

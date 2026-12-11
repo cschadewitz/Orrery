@@ -42,7 +42,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.76 | the rename to Orrery: `orreryVersion` on `hello` and `operator.discover`, with the names from before the rename still sent and read until 0.10 |
 | 2.77 | the `RETRY_EXPIRED` error code for a compacted idempotency key (#399) |
 | 2.78 | `runs.admit` `expectedGitRefObject`, listed in `hello.admitFields` (#1852) |
-| 2.79 | feedback triggers, behind the `feedback-triggers` flag: `triggers.list`, `triggers.get` and the `triggers.changed` notification, with the `triggers.read` and `triggers.manage` permissions (#1852) |
+| 2.79 | feedback triggers, behind the `feedback-triggers` flag: `triggers.list` and `triggers.get`, paged and bounded to 256 KiB an answer, and the `triggers.changed` notification, with the `triggers.read` and `triggers.manage` permissions (#1852) |
 | 2.80 | the intake journal, behind the `feedback-triggers` flag: `intake.list` and `intake.get`, the feedback text only with `artifacts.read` as well (#1852) |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart

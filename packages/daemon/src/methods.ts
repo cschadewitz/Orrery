@@ -1237,7 +1237,10 @@ export function methodsFor(ctx: MethodContext): MethodTable {
   }
   if (ctx.triggers) {
     const triggers = ctx.triggers;
-    table[TRIGGERS_LIST_METHOD] = { params: TriggersListParamsSchema, handle: () => triggers.list() };
+    table[TRIGGERS_LIST_METHOD] = {
+      params: TriggersListParamsSchema,
+      handle: (p: z.infer<typeof TriggersListParamsSchema>) => triggers.list(p),
+    };
     table[TRIGGERS_GET_METHOD] = {
       params: TriggersGetParamsSchema,
       handle: (p: z.infer<typeof TriggersGetParamsSchema>) => triggers.get(p),
