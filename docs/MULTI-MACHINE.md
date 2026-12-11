@@ -173,8 +173,8 @@ parent itself starts. After that, delegation needs nobody.
 With the incubating `coordinator` feature, the same remote can also be enrolled for this
 workspace's coordinator, which reaches it as a linked daemon (#1897):
 `orrery remote enroll build-box --coordinator`. The worker issues a second, separate credential
-with the `coordinator` preset (read runs, artifacts, workflows, plans and agents; start, control and
-answer; nothing else), kept in `auth/remotes/<id>.coordinator.json` and its own token file. Either
+with the `coordinator` preset (read runs, artifacts, workflows, plans and agents; nothing else: it
+cannot start, control or answer anything there yet), kept in `auth/remotes/<id>.coordinator.json` and its own token file. Either
 credential can be rotated or revoked without touching the other: `orrery remote unenroll build-box
 --coordinator` here, or `orrery auth revoke <id>` on the worker.
 

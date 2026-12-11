@@ -28,11 +28,12 @@
  *
  * The same enrollment has a second purpose (#1897, incubating flag `coordinator`): a coordinator
  * credential, which this workspace's coordinator uses to reach the remote as a linked daemon. It
- * is always issued over the pinned ssh, with the remote's `coordinator` preset (every workflow and
- * run; read, start, control and answer; nothing else), for the principal `coordinator-<this
- * workspace id>`, and it is proven to be exactly that before it is saved: a credential the remote
- * reads as anything broader, or that may call a method the preset does not cover, is refused and
- * revoked. It is a credential generation of its own beside the delegation one, in its own record
+ * is always issued over the pinned ssh, with the remote's `coordinator` preset narrowed by name to
+ * its reads (every workflow and run; read only: no start, control or answer until the remote can
+ * check an approved action itself, #1898/#1899), for the principal `coordinator-<this workspace
+ * id>`, and it is proven to be exactly that before it is saved: a credential the remote reads as
+ * anything broader (a write grant above all), or that may call a method the preset does not cover,
+ * is refused and revoked. It is a credential generation of its own beside the delegation one, in its own record
  * (`auth/remotes/<id>.coordinator.json`), its own token files (`<id>.coordinator.<credential
  * id>.token`), its own lock and its own pending-revoke journal, so either one can be enrolled,
  * rotated or revoked without touching the other. `unenrollRemote` takes it back: the record goes
@@ -78,6 +79,7 @@ import {
 import { tailnetHostResolver } from "@orrery/protocol/tailnet";
 import { OPERATIONS } from "../auth/operations.js";
 import { PRESETS, type Permission } from "../auth/principal.js";
+import { COORDINATOR_ACTION_PERMISSIONS } from "../coordinator/gateway.js";
 import { DELEGATION_METHODS } from "./daemon-session.js";
 import { DelegationReceipts } from "./receipts.js";
 import { RemoteDaemonClient, RemoteFault } from "./remote-client.js";
@@ -685,6 +687,10 @@ function checkCoordinatorAuthority(
     return "the credential is not scoped to every workflow and run, as the coordinator preset is";
   const expected = [...PRESETS.coordinator.permissions].sort();
   const read = [...new Set(discovery.scope.permissions)].sort();
+  // Named first: a write grant is what the remote must never hand the coordinator yet.
+  const writes = read.filter((p) => (COORDINATOR_ACTION_PERMISSIONS as readonly string[]).includes(p));
+  if (writes.length)
+    return `the daemon there reads the credential as granting ${writes.join(", ")}, and a coordinator credential is read-only until the remote can check an approved action itself`;
   if (JSON.stringify(read) !== JSON.stringify(expected))
     return `the daemon there reads the credential as granting ${read.join(", ") || "nothing"}, not the coordinator preset (${expected.join(", ")})`;
   const beyond = discoveredOperations(discovery).filter((m) => !coordinatorPresetCovers(m));
@@ -1317,7 +1323,10 @@ const execCli = (tunnel: SshTunnel, command: string[]) =>
 /**
  * Have the remote's Orrery CLI issue this daemon a credential, under a label no other credential
  * has, over the verified tunnel: a client credential for exactly `workflows` (delegation), or one
- * with the `coordinator` preset and its own unrestricted scope (#1897). Its output is parsed, never
+ * with the `coordinator` preset and its own unrestricted scope (#1897), narrowed with
+ * `--permission` to exactly the preset's reads, so a release that reads `coordinator` as more
+ * (one with write grants in it) still issues only the reads; one that issues more anyway is
+ * refused by the proof after it. Its output is parsed, never
  * shown or logged; an answer that is not exactly what was asked for is not trusted for
  * anything, and the journal entry's label is what finds the credential later.
  */
@@ -1340,7 +1349,9 @@ async function issueOver(
     principal,
     "--preset",
     grant.preset,
-    ...(grant.preset === "client" ? grant.workflows.flatMap((w) => ["--workflow-scope", w]) : []),
+    ...(grant.preset === "client"
+      ? grant.workflows.flatMap((w) => ["--workflow-scope", w])
+      : PRESETS.coordinator.permissions.flatMap((p) => ["--permission", p])),
     "--label",
     label,
     "--json",

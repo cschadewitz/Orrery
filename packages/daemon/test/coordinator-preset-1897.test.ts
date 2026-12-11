@@ -1,7 +1,8 @@
 /**
  * The `coordinator` preset and the coordinator enrollment purpose (#1897, C4.1; incubating flag
- * `coordinator`). The preset holds no configuration, standing-rule, secret, memory or maintenance
- * grant and nothing a release from before it would read as more; the enrollment is its own
+ * `coordinator`). The preset is read-only: no start, control or answer until the member can check
+ * an approved action itself (#1898, #1899), and no configuration, standing-rule, secret, memory or
+ * maintenance grant, and nothing a release from before it would read as more; the enrollment is its own
  * credential generation beside delegation's, proven to be exactly the preset, and revocable
  * without touching delegation (and the reverse).
  *
@@ -56,8 +57,12 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-/** What the preset must never hold: configuration, standing rules, secrets, memory, maintenance and the rest. */
+/** The write grants the preset does not hold until the member enforces an approved action itself. */
+const WRITES: readonly Permission[] = ["runs.start", "runs.control", "inputs.answer"];
+
+/** What the preset must never hold: writes, configuration, standing rules, secrets, memory, maintenance and the rest. */
 const NEVER: readonly Permission[] = [
+  ...WRITES,
   "config.read",
   "config.write",
   "permissions.grant",
@@ -77,18 +82,9 @@ const NEVER: readonly Permission[] = [
 ];
 
 describe("the coordinator preset (#1897)", () => {
-  it("reads runs, artifacts, workflows, plans and agents, and starts, controls and answers: nothing else", () => {
+  it("reads runs, artifacts, workflows, plans and agents, and nothing else: no start, control or answer", () => {
     expect([...PRESETS.coordinator.permissions].sort()).toEqual(
-      [
-        "agents.read",
-        "artifacts.read",
-        "inputs.answer",
-        "plan.read",
-        "runs.control",
-        "runs.read",
-        "runs.start",
-        "workflows.read",
-      ].sort(),
+      ["agents.read", "artifacts.read", "plan.read", "runs.read", "workflows.read"].sort(),
     );
     for (const p of NEVER) expect(PRESETS.coordinator.permissions as readonly string[]).not.toContain(p);
     expect(PRESETS.coordinator.scope).toEqual({ workflows: "*", runs: "all" });
@@ -96,11 +92,10 @@ describe("the coordinator preset (#1897)", () => {
     expect("capabilities" in PRESETS.coordinator).toBe(false);
   });
 
-  it("carries nothing a coordinator here could not be given: its reads and its action ceiling", () => {
-    const reads = PRESETS.coordinator.permissions.filter((p) => COORDINATOR_READ_PERMISSIONS.includes(p));
-    expect(reads.sort()).toEqual([...COORDINATOR_READ_PERMISSIONS].sort());
-    for (const p of PRESETS.coordinator.permissions)
-      expect([...COORDINATOR_READ_PERMISSIONS, ...COORDINATOR_ACTION_PERMISSIONS]).toContain(p);
+  it("is exactly a coordinator's reads, and none of its action ceiling", () => {
+    expect([...PRESETS.coordinator.permissions].sort()).toEqual([...COORDINATOR_READ_PERMISSIONS].sort());
+    for (const p of COORDINATOR_ACTION_PERMISSIONS)
+      expect(PRESETS.coordinator.permissions as readonly string[]).not.toContain(p);
   });
 
   it("refuses every configuration, standing-rule, secret, memory and maintenance method", async () => {
@@ -194,9 +189,16 @@ async function remote() {
     });
     return (await response.json()) as Answer;
   };
-  /** How the remote's `auth issue` answers; by default as `orrery auth issue` there would. */
-  let issueAs: (preset: string) => "coordinator" | "client" | "operator" | "refuse" = (preset) =>
-    preset === "coordinator" ? "coordinator" : "client";
+  /**
+   * How the remote's `auth issue` answers; by default as `orrery auth issue` there would, with
+   * `--permission` naming exactly what to hold. A preset name issues that preset as it is; synthetic
+   * `{ permissions }` issues exactly those under the coordinator preset's scope, whatever was asked
+   * (a release that ignores `--permission`); `{ preset }` expands to `preset` but honours
+   * `--permission` as this CLI does (an older release whose preset means more).
+   */
+  type IssueAs =
+    "coordinator" | "client" | "operator" | "refuse" | { permissions: Permission[] } | { preset: Permission[] };
+  let issueAs: (preset: string) => IssueAs = (preset) => (preset === "coordinator" ? "coordinator" : "client");
   const commands: string[][] = [];
   let reachable = true;
   const ok = (value: unknown): RemoteResult => ({ code: 0, stdout: JSON.stringify(value), serverLines: [] });
@@ -218,10 +220,21 @@ async function remote() {
           const as = issueAs(preset);
           if (as === "refuse") return { code: 2, stdout: "", serverLines: ["--preset must be one of …"] };
           const workflows = args.flatMap((a, i) => (args[i - 1] === "--workflow-scope" ? [a] : []));
+          const named = args.flatMap((a, i) => (args[i - 1] === "--permission" ? [a as Permission] : []));
+          if (typeof as === "object")
+            return ok(
+              await credentials.issue({
+                principal: args[2]!,
+                permissions: "permissions" in as ? as.permissions : named.length ? named : as.preset,
+                scope: { workflows: "*", runs: "all" },
+                label: after("--label"),
+              }),
+            );
           const issued = await credentials.issue({
             principal: args[2]!,
             preset: as,
             label: after("--label"),
+            ...(as === "coordinator" && named.length ? { permissions: named } : {}),
             ...(workflows.length ? { scope: { workflows, runs: "owned" as const } } : {}),
           });
           return ok(issued);
@@ -274,6 +287,9 @@ async function local() {
     receiptsDir: join(configDir, ".orrery", "delegations"),
   };
 }
+
+/** A method each write grant guards, on the member's own API. */
+const WRITE_METHODS = ["runs.admit", "runs.cancel", "inputs.answer"] as const;
 
 const PRINCIPAL = "coordinator-0b3e4d6a-6f0e-4f43-9d7b-1d2c3e4f5a6b";
 
@@ -385,10 +401,13 @@ describe("coordinator enrollment (#1897)", () => {
       tokenFile: `box.coordinator.${record.credentialId}.token`,
     });
     expect(record.label).toMatch(/^orrery-coordinator-box-[0-9a-f]{16}$/);
-    // The remote was asked for the coordinator preset and no workflow scope.
+    // The remote was asked for the coordinator preset, narrowed by name to its reads, and no workflow scope.
     const issue = r.commands.find((c) => c[1] === "auth" && c[2] === "issue")!;
     expect(issue).toEqual(expect.arrayContaining(["--preset", "coordinator", "--label", record.label!]));
     expect(issue).not.toContain("--workflow-scope");
+    const named = issue.flatMap((a, i) => (issue[i - 1] === "--permission" ? [a] : []));
+    expect(named.sort()).toEqual([...PRESETS.coordinator.permissions].sort());
+    for (const p of WRITES) expect(issue).not.toContain(p);
     // Its own record and generation file, 0600; nothing of delegation's was written.
     expect(readEnrollment(l.coordinatorFile, "coordinator")).toEqual(record);
     const tokenPath = join(l.dir, record.tokenFile!);
@@ -400,10 +419,17 @@ describe("coordinator enrollment (#1897)", () => {
     const discovery = OperatorDiscoverySchema.parse((await r.call(token, "operator.discover")).result);
     expect([...discovery.scope.permissions].sort()).toEqual([...PRESETS.coordinator.permissions].sort());
     expect(discoveredOperations(discovery)).toContain("runs.list");
-    for (const method of ["config.get", "config.set", "secrets.list", "memory.list", "daemon.maintenance"])
+    for (const method of [
+      "config.get",
+      "config.set",
+      "secrets.list",
+      "memory.list",
+      "daemon.maintenance",
+      ...WRITE_METHODS,
+    ])
       expect(discoveredOperations(discovery)).not.toContain(method);
     expect((await r.call(token, "runs.list")).ok).toBe(true);
-    for (const method of ["config.get", "secrets.list", "memory.list"]) {
+    for (const method of ["config.get", "secrets.list", "memory.list", ...WRITE_METHODS]) {
       const answer = await r.call(token, method);
       expect(answer.ok).toBe(false);
     }
@@ -426,13 +452,23 @@ describe("coordinator enrollment (#1897)", () => {
     r.issueAs(() => "operator");
     const error = await refusal(enrollCoordinator(l, r));
     expect(error.code).toBe("DELEGATION_REFUSED");
-    expect(error.message).toMatch(/not the coordinator preset|beyond the coordinator preset/);
+    expect(error.message).toMatch(/is read-only until/);
     expect(existsSync(l.coordinatorFile)).toBe(false);
     expect(readdirSync(l.dir).filter((n) => n.endsWith(".token"))).toEqual([]);
     const listed = r.credentials.list();
     expect(listed).toHaveLength(1);
     expect(listed[0]!.revokedAt).toBeDefined();
     expect(readPendingRevokes(l.coordinatorFile)).toEqual([]);
+  });
+
+  it("refuses a credential the remote reads with a non-write grant beyond the preset", async () => {
+    const r = await remote();
+    const l = await local();
+    r.issueAs(() => ({ permissions: [...PRESETS.coordinator.permissions, "config.read"] }));
+    const error = await refusal(enrollCoordinator(l, r));
+    expect(error.message).toMatch(/config\.read.*not the coordinator preset/);
+    expect(existsSync(l.coordinatorFile)).toBe(false);
+    expect(r.credentials.list()[0]!.revokedAt).toBeDefined();
   });
 
   it("refuses a remote whose release has no coordinator preset, keeping its label journaled", async () => {
@@ -519,5 +555,107 @@ describe("coordinator enrollment (#1897)", () => {
     expect(settled.pending).toEqual([]);
     expect(r.credentials.list()[0]!.revokedAt).toBeDefined();
     expect(readdirSync(l.dir)).toEqual(["box.known_hosts"]);
+  });
+});
+
+/**
+ * A coordinator enrollment as a build that issued write grants would have left it: a credential
+ * the remote holds with the reads and `runs.start`, `runs.control` and `inputs.answer`, in this
+ * purpose's own record and generation file.
+ */
+async function writeCredentialEnrolled(l: Awaited<ReturnType<typeof local>>, r: Awaited<ReturnType<typeof remote>>) {
+  const label = `orrery-coordinator-box-${"b2".repeat(8)}`;
+  const issued = await r.credentials.issue({
+    principal: PRINCIPAL,
+    permissions: [...PRESETS.coordinator.permissions, ...WRITES],
+    scope: { workflows: "*", runs: "all" },
+    label,
+  });
+  const tokenFile = tokenFileName("box", issued.credential.id, "coordinator");
+  writeFileSync(join(l.dir, tokenFile), `${issued.token}\n`, { mode: 0o600 });
+  writeFileSync(
+    l.coordinatorFile,
+    JSON.stringify({
+      version: 1,
+      profile: "box",
+      route: {
+        destination: "me@127.0.0.1",
+        sshPort: null,
+        jump: null,
+        remotePort: 6722,
+        serverCommand: null,
+        serverConfig: null,
+      },
+      keys: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKeyFixtureKeyFixtureKeyFixtureKey0",
+      workspaceId: r.workspaceId,
+      principalId: PRINCIPAL,
+      credentialId: issued.credential.id,
+      enrolledAt: new Date().toISOString(),
+      issued: true,
+      tokenFile,
+      label,
+      purpose: "coordinator",
+    }),
+  );
+  expect(readEnrollment(l.coordinatorFile, "coordinator")?.credentialId).toBe(issued.credential.id);
+  return { token: issued.token, id: issued.credential.id };
+}
+
+describe("a coordinator credential is read-only until the member enforces an approved action (#1897 review)", () => {
+  it("guards each write grant with a method the member refuses the credential", () => {
+    expect(WRITE_METHODS.map((m) => OPERATIONS[m]!.permission)).toEqual(WRITES);
+  });
+
+  it.each<[string, Permission[]]>([
+    ["the old write set", [...PRESETS.coordinator.permissions, ...WRITES]],
+    ...WRITES.map((p): [string, Permission[]] => [`the reads and ${p}`, [...PRESETS.coordinator.permissions, p]]),
+  ])("refuses, and has the remote revoke, a credential an older member issues with %s", async (_, permissions) => {
+    const r = await remote();
+    const l = await local();
+    // Synthetic grants: a member that ignores `--permission` and issues writes under the preset.
+    r.issueAs(() => ({ permissions: [...permissions] }));
+    const error = await refusal(enrollCoordinator(l, r));
+    expect(error.code).toBe("DELEGATION_REFUSED");
+    expect(error.message).toMatch(/is read-only until the remote can check an approved action itself/);
+    for (const p of permissions.filter((p) => WRITES.includes(p))) expect(error.message).toContain(p);
+    // Never saved, and the member no longer accepts it.
+    expect(existsSync(l.coordinatorFile)).toBe(false);
+    expect(readdirSync(l.dir).filter((n) => n.endsWith(".token"))).toEqual([]);
+    const listed = r.credentials.list();
+    expect(listed).toHaveLength(1);
+    expect(listed[0]!.revokedAt).toBeDefined();
+    expect(readPendingRevokes(l.coordinatorFile)).toEqual([]);
+  });
+
+  it("has an older member whose coordinator preset holds writes issue only the reads, which its own API enforces", async () => {
+    const r = await remote();
+    const l = await local();
+    // That member's `--preset coordinator` alone would mean the writes too; `--permission` narrows it.
+    r.issueAs(() => ({ preset: [...PRESETS.coordinator.permissions, ...WRITES] }));
+    const record = await enrollCoordinator(l, r);
+    const token = readFileSync(join(l.dir, record.tokenFile!), "utf8").trim();
+    const held = r.credentials.list().find((c) => c.id === record.credentialId)!;
+    expect([...held.permissions].sort()).toEqual([...PRESETS.coordinator.permissions].sort());
+    // The member's own API, not a promise on this side, refuses every write.
+    for (const method of WRITE_METHODS) {
+      const answer = await r.call(token, method, {});
+      expect(answer.ok).toBe(false);
+      expect(answer.error?.code).toMatch(/^AUTH_/);
+    }
+    expect((await r.call(token, "runs.list")).ok).toBe(true);
+  });
+
+  it("does not reuse a write credential an earlier enrollment saved: it issues a read-only one and revokes the old", async () => {
+    const r = await remote();
+    const l = await local();
+    const old = await writeCredentialEnrolled(l, r);
+    const warnings: string[] = [];
+    const record = await enrollCoordinator(l, r, { warn: (m) => warnings.push(m) });
+    expect(record.credentialId).not.toBe(old.id);
+    expect(warnings.join("\n")).toMatch(/no longer fits .*runs\.start/);
+    expect(r.credentials.list().find((c) => c.id === old.id)?.revokedAt).toBeDefined();
+    expect((await r.call(old.token, "runs.list")).ok).toBe(false);
+    const held = r.credentials.list().find((c) => c.id === record.credentialId)!;
+    expect([...held.permissions].sort()).toEqual([...PRESETS.coordinator.permissions].sort());
   });
 });

@@ -232,17 +232,21 @@ Presets are expanded into the record at issue time:
 | `operator` | Existing operator grants except `config.*`, `permissions.grant` and `daemon.maintenance`; excludes `host.telemetry.read`. | Unrestricted.            |
 | `viewer`   | `runs.read`, `artifacts.read`, `workflows.read`, `plan.read`, `agents.read`. | Unrestricted.            |
 | `client`   | `runs.read`, `artifacts.read`, `workflows.read`, `runs.start`, `runs.control`, `inputs.answer`, `host.telemetry.read` (#490). | `{ workflows: "*", runs: "owned" }`; narrow `workflows` at issue time. |
-| `coordinator` | `runs.read`, `artifacts.read`, `workflows.read`, `plan.read`, `agents.read`, `runs.start`, `runs.control`, `inputs.answer` (#1897; offered only with the incubating `coordinator` flag). No configuration, standing-rule, secret, memory, maintenance, telemetry, plan-write, claim or agent-ping grant. | Unrestricted. |
+| `coordinator` | `runs.read`, `artifacts.read`, `workflows.read`, `plan.read`, `agents.read` (#1897; offered only with the incubating `coordinator` flag). Read-only: no `runs.start`, `runs.control` or `inputs.answer` yet, and no configuration, standing-rule, secret, memory, maintenance, telemetry, plan-write, claim or agent-ping grant. | Unrestricted. |
 
 The `coordinator` preset (#1897) is what another workspace's coordinator holds on this daemon when it
 reaches it as a linked daemon. `orrery remote enroll <id> --coordinator` on that workspace has this
 daemon's CLI issue it over the pinned ssh, for the principal `coordinator-<its workspace id>`, and
-refuses a credential this daemon reads as anything but exactly the preset. `--permission` may only
-narrow it; `--secret`, `--mcp-server`, `--skill`, `--judge-disclosure` and `--plan-scope` are refused
+names each of the preset's permissions with `--permission`, so a release whose `coordinator` means
+more still issues only these. It refuses, and has this daemon revoke, a credential this daemon reads
+as anything but exactly the preset, a write grant above all. `--permission` may only narrow it; `--secret`, `--mcp-server`, `--skill`, `--judge-disclosure` and `--plan-scope` are refused
 with it. Every permission it holds is one a release from before it knows by the same name, so a
-rollback reads it as the same grant. `inputs.answer` covers a one-time answer to a gate or a
-permission ask alike; the linked-daemon client (#1898) must keep the coordinator's rule of never
-answering a permission ask on its side. The peer-collaboration workstream (#1853) reserves
+rollback reads it as the same read-only grant. It is read-only because the coordinator's rules (an
+approved action, bound by its argument digest; never a permission ask) are kept on the enrolling
+side, and this daemon cannot check them yet: a plain `runs.start`, `runs.control` or `inputs.answer`
+would let the holder start, control and answer anything here, whatever the other side promised.
+Write grants come in a follow-up with the linked-daemon work (#1898, #1899), with a boundary this
+daemon enforces itself and under a grant an older release cannot read as a plain write grant. The peer-collaboration workstream (#1853) reserves
 `peers.participate` for this preset; it will be stored apart from `permissions`, like
 `coordinatorPermissions`, so an older release reads the record as without it. Revoke it here with
 `orrery auth revoke <id>`, or there with `orrery remote unenroll <id> --coordinator`; neither touches
