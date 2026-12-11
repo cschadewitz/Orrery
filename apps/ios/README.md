@@ -84,8 +84,12 @@ apps/ios/
   and the collections its capabilities allow, feeds every reply to the reducer under its ticket,
   rereads on `mobile.invalidated`, and handles the close codes: 4401 rereads (a revoked
   credential then answers `AUTH_INVALID`), 4403 rereads and parks the socket, 4409 parks it until
-  the next foreground. It writes the cache after each applied packet and purges it on a new
-  policy revision (`pendingPolicyRevision`), a denial, an identity mismatch or a revocation.
+  the next foreground. It writes the cache after each applied packet and quarantines it on a new
+  policy revision (`pendingPolicyRevision`), a denial, an identity mismatch or a revocation:
+  first a durable marker (a small file beside the cache and, on the phone, a Keychain item), then
+  the purge. While a marker exists, or a purge is unconfirmed, nothing is restored or saved; a
+  later launch purges again and lifts the marker only after a live `mobile.session` read verifies
+  the enrollment and policy. A marker that cannot be read counts as present.
 - **OrreryPairing** parses the scanned or pasted payload (v1, https, unexpired, strict members),
   claims with a signature over `orrery-pairing-v1`, shows the code, polls `devices.pairStatus`,
   answers the confirmed challenge with a signature over `orrery-pairing-delivery-v1` and stores

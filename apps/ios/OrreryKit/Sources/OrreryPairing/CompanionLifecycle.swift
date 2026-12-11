@@ -69,19 +69,22 @@ public struct CompanionLifecycle: Sendable {
             forget()
             return .needsPairing(.expired)
         case .identityMismatch:
-            // Quarantined: the cache is already purged. The credential is kept so the owner can
-            // review this enrollment on the desktop; nothing is read with it.
-            try? cache.purge()
+            // Quarantined: the driver already fenced and purged the cache; this repeats it, marker
+            // first, in case its purge failed. The credential is kept so the owner can review this
+            // enrollment on the desktop. A later launch restores nothing until a live session read
+            // verifies the enrollment, so the kept credential cannot bring the cache back.
+            cache.quarantine(.identityMismatch, at: Date().timeIntervalSince1970)
             return nil
         case .versionMismatch:
             return nil
         }
     }
 
-    /// Clear the credential, the device key and every cached summary.
+    /// Clear the credential, the device key and every cached summary. The cache is quarantined
+    /// first, so a purge that fails cannot be restored by the next pairing's first launch.
     public func forget() {
+        cache.quarantine(.forgotten, at: Date().timeIntervalSince1970)
         try? vault.clear()
         try? keys.delete()
-        try? cache.purge()
     }
 }
