@@ -11,7 +11,9 @@
  * land on whichever daemon is current. The binding's `revision` protects the row's version; this
  * protects the destination and the credential it was reviewed under. The renderer also drops late
  * replies (`use-triggers.ts`); this is the dispatch-boundary half, so a stale act is refused even
- * if a renderer sends one.
+ * if a renderer sends one. Detail reads (`triggers.get`) carry the list's binding the same way and
+ * are checked again on the reply, so a detail is only ever combined with a list from the same
+ * connection.
  */
 import type {
   TriggersGetParams,
@@ -76,8 +78,17 @@ export function triggersBindingHandlers(deps: TriggersBindingDeps) {
       if (current() !== binding) throw stale();
       return { ...result, binding };
     },
-    /** A read: it changes nothing, so it goes to the current daemon as before. */
-    get: (params: TriggersGetParams): Promise<TriggersGetResult> => deps.client().triggersGet(params),
+    /**
+     * A detail read beside a list: it carries the list's binding, is refused before any client is
+     * chosen unless that is current, and its reply is refused if the connection moved while it ran,
+     * so a detail from another daemon or grant is never shown with the old list.
+     */
+    get: async (params: TriggersBound<TriggersGetParams>): Promise<TriggersGetResult> => {
+      const { binding, ...rest } = params ?? ({} as TriggersBound<TriggersGetParams>);
+      const result = await checked(binding).triggersGet(rest);
+      if (current() !== binding) throw stale();
+      return result;
+    },
     setEnabled: async (params: TriggersBound<TriggersSetEnabledParams>): Promise<TriggersSetEnabledResult> => {
       // Strip the binding: the daemon's strict schema knows nothing of it.
       const { binding, ...rest } = params ?? ({} as TriggersBound<TriggersSetEnabledParams>);

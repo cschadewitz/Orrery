@@ -536,8 +536,13 @@ export interface OrreryBridge {
      * (`CONNECTION_STALE`) unless it is still the current connection's.
      */
     list: (params?: import("@orrery/protocol").TriggersListParams) => Promise<BridgeResult<TriggersListBoundResult>>;
+    /**
+     * One binding's detail, with the `binding` of the list read it is shown beside: refused
+     * (`CONNECTION_STALE`) before dispatch, and again on the reply, unless that is still the current
+     * connection's, so a detail from another daemon or grant is never combined with the list.
+     */
     get: (
-      params: import("@orrery/protocol").TriggersGetParams,
+      params: TriggersBound<import("@orrery/protocol").TriggersGetParams>,
     ) => Promise<BridgeResult<import("@orrery/protocol").TriggersGetResult>>;
     /** Pause, resume or pause-and-cancel, with the `binding` of the read the row came from. */
     setEnabled: (

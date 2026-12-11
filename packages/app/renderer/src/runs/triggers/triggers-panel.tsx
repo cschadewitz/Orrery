@@ -1,21 +1,26 @@
 /**
  * The Runs surface's Triggers view (#1852, incubating flag `feedback-triggers`): every enrolled
  * repository, how its source is polling, what its intake has seen and where its pull requests'
- * lanes are, with pause and resume.
+ * lanes are, with pause and resume. Opening a binding shows its lanes, each recent batch, the
+ * run that batch was admitted as, and each effect with its outcome.
  *
- * It reads only what the daemon sends (ids, counts, reason codes, times); there is no reviewer
- * text to show, and nothing is estimated (rule 12).
+ * Like the board, it is a way in rather than a second detail pane: a run here opens in the tree,
+ * where its steps, events and artifacts are. It reads only what the daemon sends (ids, counts,
+ * reason codes, times); there is no reviewer text to show, and nothing is estimated (rule 12).
  * It scrolls at its own root, in the tree's place (AGENTS.md, "Say where your screen scrolls").
  */
 import type { JSX, ReactNode } from "react";
-import type { TriggerSummaryView } from "@orrery/protocol";
+import type { TriggerBatchView, TriggerDetailView, TriggerLaneView, TriggerSummaryView } from "@orrery/protocol";
 import { useWritability } from "../../chrome/use-connection.js";
-import { Button, Chip, ObjectId, StateView, Text, Time } from "../../ui/index.js";
+import { Button, Chip, ObjectId, StateView, Text, Time, counted, textClass } from "../../ui/index.js";
 import {
   attentionText,
   bindingStateText,
+  dispatchText,
+  effectText,
   eventCountsText,
   laneCountsText,
+  laneText,
   pauseAction,
   sourceCountsText,
   sourceText,
@@ -25,9 +30,13 @@ import "./triggers.css";
 
 export interface TriggersPanelProps {
   triggers: Triggers;
+  selected: string | undefined;
+  onSelect: (bindingId: string | undefined) => void;
+  /** Open a run in the tree. */
+  onOpenRun: (runId: string) => void;
 }
 
-export function TriggersPanel({ triggers }: TriggersPanelProps): JSX.Element {
+export function TriggersPanel({ triggers, selected, onSelect, onOpenRun }: TriggersPanelProps): JSX.Element {
   const { list } = triggers;
   if (list.phase === "off")
     return (
@@ -64,7 +73,14 @@ export function TriggersPanel({ triggers }: TriggersPanelProps): JSX.Element {
       <ul className="orrery-triggers__list" aria-label="Feedback triggers">
         {views.map((view) => (
           <li key={view.bindingId}>
-            <BindingCard view={view} triggers={triggers} />
+            <BindingCard
+              view={view}
+              asOf={asOf}
+              triggers={triggers}
+              open={selected === view.bindingId}
+              onToggle={() => onSelect(selected === view.bindingId ? undefined : view.bindingId)}
+              onOpenRun={onOpenRun}
+            />
           </li>
         ))}
       </ul>
@@ -77,7 +93,16 @@ export function TriggersPanel({ triggers }: TriggersPanelProps): JSX.Element {
   );
 }
 
-function BindingCard({ view, triggers }: { view: TriggerSummaryView; triggers: Triggers }): JSX.Element {
+interface BindingCardProps {
+  view: TriggerSummaryView;
+  asOf: string;
+  triggers: Triggers;
+  open: boolean;
+  onToggle: () => void;
+  onOpenRun: (runId: string) => void;
+}
+
+function BindingCard({ view, asOf, triggers, open, onToggle, onOpenRun }: BindingCardProps): JSX.Element {
   const writability = useWritability();
   const action = pauseAction(view);
   const attention = attentionText(view);
@@ -120,8 +145,11 @@ function BindingCard({ view, triggers }: { view: TriggerSummaryView; triggers: T
         </Fact>
         {attention && <Fact term="Needs you">{attention}</Fact>}
       </dl>
-      {action && (
-        <div className="orrery-triggers__actions">
+      <div className="orrery-triggers__actions">
+        <Button size="sm" tone="ghost" onClick={onToggle}>
+          {open ? "Hide pull requests" : "Show pull requests"}
+        </Button>
+        {action && (
           <Button
             size="sm"
             onClick={() => triggers.setEnabled(view, action === "resume")}
@@ -129,14 +157,138 @@ function BindingCard({ view, triggers }: { view: TriggerSummaryView; triggers: T
           >
             {action === "pause" ? "Pause" : "Resume"}
           </Button>
-        </div>
-      )}
+        )}
+      </div>
       {report && (
         <Text style="caption" as="p" role="status">
           {report.message}
         </Text>
       )}
+      {open && <BindingDetail triggers={triggers} asOf={asOf} onOpenRun={onOpenRun} />}
     </article>
+  );
+}
+
+function BindingDetail({
+  triggers,
+  onOpenRun,
+}: {
+  triggers: Triggers;
+  asOf: string;
+  onOpenRun: (runId: string) => void;
+}): JSX.Element {
+  const { detail } = triggers;
+  if (detail.phase === "off" || detail.phase === "loading")
+    return (
+      <Text style="caption" as="p">
+        Reading this trigger's pull requests
+      </Text>
+    );
+  if (detail.phase === "error")
+    return (
+      <div role="status">
+        <Text style="caption" as="p">
+          Could not read this trigger: {detail.message}
+        </Text>
+        <Button size="sm" onClick={triggers.reload}>
+          Try again
+        </Button>
+      </div>
+    );
+  const view: TriggerDetailView = detail.value.trigger;
+  if (view.laneViews.length === 0)
+    return (
+      <Text style="caption" as="p">
+        No pull request has had feedback since enrollment.
+      </Text>
+    );
+  return (
+    <section className="orrery-triggers__lanes" aria-label="Pull requests">
+      {view.laneViews.map((lane) => (
+        <Lane key={lane.prNumber} lane={lane} view={view} onOpenRun={onOpenRun} />
+      ))}
+      {view.nextLaneCursor !== undefined && (
+        <Text style="caption" as="p">
+          {view.lanesTotal - view.laneViews.length} more pull requests are not shown.
+        </Text>
+      )}
+    </section>
+  );
+}
+
+function Lane({
+  lane,
+  view,
+  onOpenRun,
+}: {
+  lane: TriggerLaneView;
+  view: TriggerDetailView;
+  onOpenRun: (runId: string) => void;
+}): JSX.Element {
+  return (
+    <div className="orrery-triggers__lane">
+      <div className="orrery-triggers__head">
+        <Text style="body-strong">Pull request #{lane.prNumber}</Text>
+        <span className="orrery-chips">
+          <Chip>{laneText(lane)}</Chip>
+        </span>
+      </div>
+      <Text style="caption" as="p">
+        {[
+          ...(lane.pending ? [`${lane.pending} pending`] : []),
+          `round ${lane.rounds} of ${view.limits.rounds}`,
+          `${lane.batchesToday} of ${view.limits.batchesPerPrPerDay} batches today`,
+        ].join(" · ")}
+      </Text>
+      {lane.batches.map((batch) => (
+        <Batch key={batch.batchId} batch={batch} onOpenRun={onOpenRun} />
+      ))}
+      {lane.olderBatches && (
+        <Text style="caption" as="p">
+          Older batches are not shown.
+        </Text>
+      )}
+    </div>
+  );
+}
+
+function Batch({ batch, onOpenRun }: { batch: TriggerBatchView; onOpenRun: (runId: string) => void }): JSX.Element {
+  const runId = batch.dispatch?.runId;
+  return (
+    <div className="orrery-triggers__batch">
+      <div className="orrery-triggers__head">
+        <ObjectId id={batch.batchId} name={`Batch ${batch.sequence}`} />
+        <Text style="caption">{dispatchText(batch)}</Text>
+        {runId && (
+          <button
+            type="button"
+            className={`orrery-triggers__open ${textClass("caption")}`}
+            onClick={() => onOpenRun(runId)}
+            title="Open in the run tree"
+          >
+            <ObjectId id={runId} kind="run" name="Open run" />
+          </button>
+        )}
+      </div>
+      <Text style="caption" as="p">
+        {counted(batch.events.length + batch.omittedEvents, "event")} · sealed{" "}
+        <Time at={new Date(batch.sealedAt)} show="relative" />
+      </Text>
+      {batch.effects.length > 0 && (
+        <ul className="orrery-triggers__effects" aria-label="Effects">
+          {batch.effects.map((effect) => (
+            <li key={effect.effectId}>
+              <Text style="caption">{effectText(effect)}</Text>
+            </li>
+          ))}
+        </ul>
+      )}
+      {batch.omittedEffects > 0 && (
+        <Text style="caption" as="p">
+          {counted(batch.omittedEffects, "more effect")} not shown.
+        </Text>
+      )}
+    </div>
   );
 }
 

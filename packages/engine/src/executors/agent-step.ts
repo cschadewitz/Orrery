@@ -40,6 +40,7 @@ import {
   type StepCommand,
   type StepOutput,
   type StepReview,
+  type Workspace,
 } from "@orrery/core";
 import {
   completed,
@@ -776,6 +777,16 @@ export async function runCommandStep(
      * place of a config allow rule. An ordinary command step never has one.
      */
     trusted?: { source: string; confirm(): Promise<boolean> };
+    /**
+     * Trusted engine code only (#1852): the checkout the command runs in, in place of the run's
+     * own (a session of its own is opened there, never a pooled one).
+     */
+    workspace?: Workspace;
+    /**
+     * Trusted engine code only (#1852): fields to record with the command's result, read once the
+     * command has exited (a feedback verify check's exact argv and the tree it checked).
+     */
+    receipt?: () => Promise<Record<string, unknown>>;
   },
 ): Promise<AgentTurnOutcome> {
   const fail = (code: string, message: string, details: Record<string, unknown> = {}): AgentTurnOutcome => ({
@@ -786,7 +797,10 @@ export async function runCommandStep(
   if (ctx.revisionInput)
     return fail("NOT_SUPPORTED", `step ${ctx.nodeId} is a command step (command), which cannot take a revision`);
   await ctx.emit({ type: "step.waiting", payload: { stepRunId: ctx.step.id, on: "agent-turn" } });
-  const { session, release } = await ctx.openSession(spec.agent);
+  const { session, release } = await ctx.openSession(
+    spec.agent,
+    spec.workspace ? { workspace: spec.workspace } : undefined,
+  );
   const recorder = new UpdateRecorder(ctx, session.id, session.agentId);
   const unsubscribe = session.onUpdate(recorder.handle);
   const { agent } = ctx.agents.resolve(spec.agent);
@@ -894,7 +908,16 @@ export async function runCommandStep(
         mediaType: "application/json",
         required: true,
       },
-      JSON.stringify({ exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr }, null, 2),
+      JSON.stringify(
+        {
+          ...(spec.receipt ? await spec.receipt() : {}),
+          exitCode: result.exitCode,
+          stdout: result.stdout,
+          stderr: result.stderr,
+        },
+        null,
+        2,
+      ),
       { parents: [], agentSessionId: session.id, agentId: session.agentId },
     );
     if (result.exitCode !== 0)

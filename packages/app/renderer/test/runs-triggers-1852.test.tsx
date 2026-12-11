@@ -1,63 +1,26 @@
 // @vitest-environment happy-dom
 /**
  * The Runs surface's Triggers view (#1852, incubating flag `feedback-triggers`): absent unless the
- * daemon lists the reads, every enrolled repository with its source, intake and lanes, pause and
- * resume with the daemon's answer said beside the control, and a re-read when the daemon says a
- * trigger moved.
+ * daemon lists the reads, every enrolled repository with its source, intake and lanes, a binding's
+ * lanes, batches and effects on demand, a batch's run opened in the tree, pause and resume with
+ * the daemon's answer said beside the control, and a re-read when the daemon says a trigger moved.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { TriggerSummaryViewSchema, type TriggerSummaryView, type TriggersListResult } from "@orrery/protocol";
-import type { ConnectionSnapshot } from "../../src/bridge.js";
 import { RunsSurface } from "../src/runs/runs-surface.js";
-import { HELLO } from "./fixtures.js";
+import {
+  ALL,
+  AT,
+  LIST,
+  READS,
+  detail,
+  summary,
+  suspended,
+  tools,
+  triggersConnection as connection,
+} from "./fixtures-triggers.js";
 import { harness, installBridge } from "./harness.js";
 import { FAKE_TRIGGERS_BINDING, type FakeBridge } from "./fake-bridge.js";
-
-const AT = "2026-12-10T12:00:00.000Z";
-
-const summary: TriggerSummaryView = TriggerSummaryViewSchema.parse({
-  bindingId: "fbd_widgets",
-  revision: 2,
-  provider: "github",
-  repositoryId: 4242,
-  repositoryName: "acme/widgets",
-  state: "enabled",
-  workflowId: "wf_fix",
-  agentId: "agent_fixer",
-  reviewers: [{ id: 7, login: "casey" }],
-  omittedReviewers: 0,
-  source: { state: "healthy", lastCompleteScanAt: AT, lastScanAt: AT, dropped: 2, saturatedPrs: 0 },
-  events: { baseline: 4, accepted: 3, suppressed: 1, superseded: 0, tombstoned: 0 },
-  lanes: { held: 1, running: 1, idle: 3 },
-});
-const suspended: TriggerSummaryView = {
-  ...summary,
-  bindingId: "fbd_gadgets",
-  repositoryId: 4343,
-  repositoryName: "acme/gadgets",
-  state: "suspended",
-  reason: "profile-changed",
-  lanes: {},
-};
-const tools: TriggerSummaryView = {
-  ...summary,
-  bindingId: "fbd_tools",
-  revision: 5,
-  repositoryId: 4444,
-  repositoryName: "acme/tools",
-  lanes: {},
-};
-const LIST: TriggersListResult = { triggers: [summary, suspended], asOf: AT };
-const READS = ["triggers.list", "triggers.get"];
-const ALL = [...READS, "triggers.setEnabled"];
-const connection = (methods: readonly string[]): ConnectionSnapshot => ({
-  state: "live",
-  since: AT,
-  orreryVersion: HELLO.orreryVersion,
-  capabilities: HELLO.capabilities,
-  methods: [...(HELLO.methods ?? []), ...methods],
-});
 
 let fake: FakeBridge;
 const teardown: (() => void)[] = [];
@@ -66,6 +29,7 @@ function mount(methods: readonly string[] = ALL): void {
   fake = installBridge({ connection: connection(methods) });
   fake.script({
     "triggers.list": () => ({ ok: true, result: LIST }),
+    "triggers.get": () => ({ ok: true, result: { trigger: detail, asOf: AT } }),
   });
   const h = harness();
   teardown.push(h.dispose);
@@ -123,6 +87,44 @@ describe("the Triggers view", () => {
     expect(within(gadgets).getByText("Suspended: execution profile changed (profile-changed)")).toBeTruthy();
     expect(within(gadgets).getByText("suspended until you act")).toBeTruthy();
     expect(within(gadgets).queryByRole("button", { name: /Pause|Resume/ })).toBeNull();
+  });
+
+  it("shows a binding's lanes, batches and effects, and opens a batch's run in the tree", async () => {
+    mount();
+    await openTriggers();
+    const widgets = await card("acme/widgets");
+    fireEvent.click(within(widgets).getByRole("button", { name: "Show pull requests" }));
+    const lanes = await within(widgets).findByRole("region", { name: "Pull requests" });
+    expect(fake.calls.filter((c) => c.method === "triggers.get").map((c) => c.params)).toEqual([
+      { bindingId: "fbd_widgets" },
+    ]);
+    expect(within(lanes).getByText("Held: touches a protected path (protected-path)")).toBeTruthy();
+    expect(within(lanes).getByText("round 1 of 4 · 1 of 3 batches today")).toBeTruthy();
+    expect(within(lanes).getByText("Run admitted")).toBeTruthy();
+    expect(within(lanes).getByText("Push: held, touches a protected path (protected-path)")).toBeTruthy();
+    // An effect with no outcome is never shown as done.
+    expect(within(lanes).getByText("Comment: not decided yet")).toBeTruthy();
+    expect(within(lanes).getByText("3 more pull requests are not shown.")).toBeTruthy();
+
+    fireEvent.click(within(lanes).getByTitle("Open in the run tree"));
+    const tree = await screen.findByRole("tree", { name: "Run tree" });
+    await waitFor(() => expect(within(tree).getByRole("treeitem", { selected: true }).id).toBe("tree-row-run-gate"));
+  });
+
+  it("says a binding's detail read that got no answer, and reads it again when asked", async () => {
+    mount();
+    fake.script({ "triggers.get": () => Promise.reject(new Error("socket closed")) });
+    await openTriggers();
+    const widgets = await card("acme/widgets");
+    fireEvent.click(within(widgets).getByRole("button", { name: "Show pull requests" }));
+    expect(
+      await within(widgets).findByText(
+        "Could not read this trigger: The app got no answer from the daemon: socket closed",
+      ),
+    ).toBeTruthy();
+    fake.script({ "triggers.get": () => ({ ok: true, result: { trigger: detail, asOf: AT } }) });
+    fireEvent.click(within(widgets).getByRole("button", { name: "Try again" }));
+    expect(await within(widgets).findByRole("region", { name: "Pull requests" })).toBeTruthy();
   });
 
   it("follows the daemon's pages and shows them by name, and says when there are more than it read", async () => {

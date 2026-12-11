@@ -330,6 +330,7 @@ export const CONFIG_PRESENTATION: Readonly<Record<string, ConfigFieldPresentatio
   "coordinator.idleCloseMinutes": hidden("Minutes idle before closing"),
   "coordinator.summaryAfterChars": hidden("Characters before a summary"),
   "coordinator.retentionDays": hidden("Days closed threads are kept"),
+  "coordinator.actionExpiryMinutes": hidden("Minutes before an action expires"),
   "coordinator.approvals": hidden("Coordinator approvals"),
   "coordinator.approvals.read": hidden("Read tools"),
   "coordinator.approvals.message": hidden("Messaging tools"),

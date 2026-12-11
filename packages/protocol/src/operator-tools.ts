@@ -143,8 +143,8 @@ export type OperatorToolEffect = (typeof OPERATOR_TOOL_EFFECTS)[number];
 /**
  * Whether a person is asked before a coordinator calls the tool: `auto` (never asked), `ask` (asked
  * unless a mandate covers it) or `ask-always` (asked on every call; a mandate never covers it).
- * Every read is `auto`; every other tool names its own. Recorded intent only; nothing enforces it
- * yet. The action gate and mandates are meant to read it.
+ * Every read is `auto`; every other tool names its own. The action gate (#1885) asks a person for
+ * every call that is not `auto`; with no mandates yet, `ask` and `ask-always` are asked alike.
  */
 export const OPERATOR_TOOL_APPROVALS = ["auto", "ask", "ask-always"] as const;
 export type OperatorToolApproval = (typeof OPERATOR_TOOL_APPROVALS)[number];

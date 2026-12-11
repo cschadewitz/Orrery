@@ -8,13 +8,16 @@
  * answered is kept as a digest and the identifiers it named, never the body: the body is already in
  * the run log or record it was read from, under that record's own redaction.
  *
- * The action records (`action.*`) are reserved here for the action gate: a change the agent asks for
- * is proposed, decided by a person (or a mandate) and executed as that person. Nothing proposes one
- * yet. Durable, idempotent journaling of an action (a flushed append keyed by the action id before
- * the call, an idempotency key derived from it, reconciliation after a restart, ADR 0014) is a
- * prerequisite for any live effect; the plain append this journal has today does not provide it.
+ * The action records (`action.*`) are the action gate's (#1885, protocol 2.85): a change the agent
+ * asks for is proposed, decided by a person (or a mandate) and executed as that person. Each one is
+ * written with the store's durable append, keyed by the action id and flushed before anything that
+ * depends on it happens (ADR 0014, acceptance requirement 6): the approval before the call is
+ * started, `action.started` (the call's idempotency key, derived from the action id) before the call
+ * is made, and `action.executed` once it answered. A restart that finds `action.started` with no
+ * `action.executed` records the outcome `unknown` under that key and never makes the call again.
  *
- * Everything here is data (zod schemas). Nothing outside coordinator/* and the store reads it yet.
+ * Everything here is data (zod schemas), read by coordinator/* in core, the store and the daemon's
+ * coordinator service.
  */
 import { z } from "zod";
 
@@ -34,6 +37,25 @@ const RefId = z
  */
 export const CoordinatorTimeSchema = z.string().datetime({ offset: true });
 
+/**
+ * A journal time as epoch milliseconds, or `NaN` for anything that is not an instant with an offset.
+ * The one comparator every deadline check uses (the reducer, the service's expiry sweep and its
+ * execution check), so a deadline means the same instant everywhere and never compares as text.
+ */
+export function coordinatorInstant(value: string): number {
+  return CoordinatorTimeSchema.safeParse(value).success ? Date.parse(value) : Number.NaN;
+}
+
+/**
+ * Whether `now` is at or after `deadline` (both journal times). A time that does not parse counts
+ * as past: a deadline nobody can read never keeps an action open (fail closed).
+ */
+export function coordinatorDeadlinePassed(deadline: string, now: string): boolean {
+  const d = coordinatorInstant(deadline);
+  const n = coordinatorInstant(now);
+  return Number.isNaN(d) || Number.isNaN(n) || n >= d;
+}
+
 /** `sha256:` and 64 lower-case hex digits: what a tool call's arguments or result hashed to. */
 export const CoordinatorDigestSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/, "not a sha256 digest");
 
@@ -46,6 +68,31 @@ export const COORDINATOR_MESSAGE_MAX = 65_536;
 export const COORDINATOR_SUMMARY_MAX = 16_384;
 /** The most identifiers one tool call or result names (a page of rows). */
 export const COORDINATOR_REFS_MAX = 100;
+
+/** The most bytes of arguments one action keeps, as the gateway bounds a call (64 KiB). */
+export const COORDINATOR_ACTION_ARGS_MAX = 64 * 1024;
+
+/**
+ * An action's arguments as the agent gave them (the daemon fills in the target and the idempotency
+ * key at execution): what the person approves, so they are kept, bounded, until a purge.
+ */
+export const CoordinatorActionArgsSchema = z
+  .record(z.string(), z.unknown())
+  .refine(
+    (args) => new TextEncoder().encode(JSON.stringify(args)).length <= COORDINATOR_ACTION_ARGS_MAX,
+    "arguments over 64 KiB",
+  );
+
+/**
+ * The route a call took when the daemon made it for a coordinator action (#1885): the thread and the
+ * action. Carried, optionally, on the verified actor of the events, views and audit records the call
+ * produced, beside the approver who is the actor.
+ */
+export const CoordinatorViaSchema = z.object({
+  coordinator: CoordinatorThreadIdSchema,
+  action: z.string().min(1).max(256),
+});
+export type CoordinatorVia = z.infer<typeof CoordinatorViaSchema>;
 
 /** The identifiers a tool call named or a result returned (run, step, workflow ids), never bodies. */
 const Refs = z.array(RefId).max(COORDINATOR_REFS_MAX).default([]);
@@ -101,7 +148,10 @@ export const CoordinatorActionStatusSchema = z.enum([
   "executed",
 ]);
 export type CoordinatorActionStatus = z.infer<typeof CoordinatorActionStatusSchema>;
-/** `unknown`: the call was made and its answer lost; recovery reconciles it by its receipt, never repeats it. */
+/**
+ * `unknown`: the call was made and its outcome is unconfirmed (its answer was lost to a restart, or
+ * did not fit the tool's contract); it is reconciled by its receipt, never repeated.
+ */
 export const CoordinatorActionOutcomeSchema = z.enum(["ok", "failed", "unknown"]);
 
 const base = <T extends string, P extends z.ZodTypeAny>(type: T, payload: P) =>
@@ -163,7 +213,7 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
    * was no body to deliver. At most one per call, after its result.
    */
   base("tool.delivered", z.object({ callId: RefId, delivery: CoordinatorToolDeliverySchema, code: Code.optional() })),
-  /** Reserved for the action gate: a change a tool call asked for, waiting on a person. */
+  /** A change a tool call asked for, waiting on a person (#1885). */
   base(
     "action.proposed",
     z.object({
@@ -172,6 +222,12 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
       tool: RefId,
       effect: CoordinatorActionEffectSchema,
       argsDigest: CoordinatorDigestSchema,
+      /**
+       * The arguments `argsDigest` hashes, as the agent gave them: what the person sees and approves,
+       * and what the daemon calls with. Absent only in a journal written before the gate executed
+       * anything; such an action can be denied or expire, never run.
+       */
+      args: CoordinatorActionArgsSchema.optional(),
       /** The daemon it would run on, when not this one (a linked daemon's id). */
       daemon: RefId.optional(),
       /**
@@ -182,7 +238,7 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
     }),
   ),
   /**
-   * Reserved: a person's decision, a mandate's, or expiry (never into a yes). An approval carries
+   * A person's decision, a mandate's, or expiry (never into a yes). An approval carries
    * `executeBy`, the execution deadline. `expired` is written by the daemon at or after the
    * deadline that applies: `expiresAt` for a proposed action, `executeBy` for an approved one that
    * was never executed (it lapses, keeping who approved it).
@@ -197,9 +253,27 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
       note: Note.optional(),
       /** Approvals only, and required there: the call must be started strictly before this time. */
       executeBy: CoordinatorTimeSchema.optional(),
+      /**
+       * Approvals only: the argument digest the person approved, which must be the action's. An
+       * approval binds the exact call; a changed call is a new action.
+       */
+      argsDigest: CoordinatorDigestSchema.optional(),
     }),
   ),
-  /** Reserved: the approved call, made as its approver, started before its `executeBy`. */
+  /**
+   * The daemon is about to make an approved call (#1885): written durably before the call, so a
+   * restart that finds it with no `action.executed` knows the call may have been made, and records
+   * `unknown` under `idempotencyKey` rather than making it again. At most one per action.
+   */
+  base(
+    "action.started",
+    z.object({
+      actionId: RefId,
+      /** The key the call is made under, derived from the action id: the receipt to reconcile by. */
+      idempotencyKey: RefId,
+    }),
+  ),
+  /** The approved call, made as its approver, started (`action.started`) before its `executeBy`. */
   base(
     "action.executed",
     z.object({
@@ -210,6 +284,13 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
       /** The receipt or idempotency key the call was made under, to reconcile an `unknown`. */
       receipt: RefId.optional(),
       code: Code.optional(),
+      /**
+       * Whether the call reached the method. `false`: the daemon refused it before dispatch (the
+       * approval lapsed at `executeBy`, the approver's authority no longer held, the arguments no
+       * longer fit), so no effect was attempted; only with `failed`. Absent when nothing can tell,
+       * as after a restart.
+       */
+      attempted: z.boolean().optional(),
     }),
   ),
   /**
@@ -264,6 +345,7 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
           "tool.delivered",
           "action.proposed",
           "action.decided",
+          "action.started",
           "action.executed",
           "thread.summarized",
         ]),
@@ -344,6 +426,8 @@ export interface CoordinatorAction {
   readonly tool: string;
   readonly effect: z.infer<typeof CoordinatorActionEffectSchema>;
   readonly argsDigest: string;
+  /** The arguments the digest hashes (`action.proposed`); journal-only, never on a thread view. */
+  readonly args?: Readonly<Record<string, unknown>>;
   readonly daemon?: string;
   /** The decision deadline. */
   readonly expiresAt: string;
@@ -354,8 +438,10 @@ export interface CoordinatorAction {
   readonly executeBy?: string;
   /** When an approved action that was never executed expired at its `executeBy`. */
   readonly lapsedAt?: string;
-  /** When the approved call was made. */
+  /** When the approved call was started (`action.started`); set while it runs, and after. */
   readonly startedAt?: string;
+  /** The key the call was made under (`action.started`). */
+  readonly idempotencyKey?: string;
   /** The principal who decided it; absent for an expiry or a withdrawal. */
   readonly decidedBy?: string;
   readonly mandateId?: string;
@@ -364,6 +450,8 @@ export interface CoordinatorAction {
   readonly outcome?: z.infer<typeof CoordinatorActionOutcomeSchema>;
   readonly receipt?: string;
   readonly code?: string;
+  /** `false`: the call was refused before dispatch and no effect was attempted (`action.executed`). */
+  readonly attempted?: boolean;
 }
 
 /** The latest summary of a thread (`thread.summarized`): model-written, never a record. */

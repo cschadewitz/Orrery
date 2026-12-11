@@ -357,12 +357,40 @@ export class GitPublisher {
   }
 
   /**
+   * Record `intent` as refused by a publication gate or its authority, before anything is sent: the intent and a
+   * `held` outcome with `reason`. An intent already settled is returned as it is; one already
+   * recorded and not settled may have been pushed, so it is refused (`REVISION_STALE`).
+   */
+  async hold(input: FeedbackPushIntent, reason: FeedbackReasonCode): Promise<PublishResult> {
+    const intent = checkPushIntent(input);
+    const { fresh } = await this.o.outbox.recordIntent(this.o.outboxId, intent, this.write());
+    if (!fresh) {
+      // An intent that was already there may have been pushed: only a reconcile can say.
+      const view = await this.o.outbox.get(this.o.outboxId, intent.effectId);
+      if (view?.outcome) return { state: view.state, outcome: view.outcome };
+      throw new OrreryError("REVISION_STALE", `effect ${intent.effectId} may have been sent; reconcile it`, {
+        reason: "effect-unsettled",
+      });
+    }
+    return this.settle(intent, "held", reason);
+  }
+
+  /**
    * Decide an intent the outbox holds as pending or uncertain, by reading the remote ref; push it
    * again only when the remote still names the expected head and the current authority still
    * allows exactly this push. The stored intent is decided, never the caller's copy. A settled
    * intent is returned as is; one whose authority failed is returned open, with `blocked`.
+   *
+   * `resendRefusal`: the caller's reason this exact candidate may not be sent again (its evidence
+   * no longer passes the verify gate, say). Reconciliation still reads the remote and records what
+   * it finds, so an earlier push is reported as it happened; but where nothing was applied, the
+   * effect is left open with that reason as `blocked`, and nothing is pushed.
    */
-  async reconcile(intent: FeedbackPushIntent, target: GitPushTarget): Promise<PublishResult> {
+  async reconcile(
+    intent: FeedbackPushIntent,
+    target: GitPushTarget,
+    options: { resendRefusal?: FeedbackReasonCode | undefined } = {},
+  ): Promise<PublishResult> {
     const view = await this.o.outbox.get(this.o.outboxId, intent.effectId);
     if (!view)
       throw new OrreryError("INBOX_INVALID", `no intent for effect ${intent.effectId}`, { reason: "effect-unknown" });
@@ -374,26 +402,8 @@ export class GitPublisher {
     if (access.level === "none") return this.open(stored, access.reason);
     const token = await target.credential?.();
     return this.inScratch(target, (repo) =>
-      this.reconcileIn(repo, publisherGitEnv(token, access.remoteUrl), stored, target, access),
+      this.reconcileIn(repo, publisherGitEnv(token, access.remoteUrl), stored, target, access, options.resendRefusal),
     );
-  }
-
-  /**
-   * Record `intent` as refused before anything is sent: the intent and a `held` outcome with
-   * `reason`. An intent already settled is returned as it is; one already recorded and not
-   * settled may have been pushed, so it is refused (`REVISION_STALE`).
-   */
-  async hold(input: FeedbackPushIntent, reason: FeedbackReasonCode): Promise<PublishResult> {
-    const intent = checkPushIntent(input);
-    const { fresh } = await this.o.outbox.recordIntent(this.o.outboxId, intent, this.write());
-    if (!fresh) {
-      const view = await this.o.outbox.get(this.o.outboxId, intent.effectId);
-      if (view?.outcome) return { state: view.state, outcome: view.outcome };
-      throw new OrreryError("REVISION_STALE", `effect ${intent.effectId} may have been sent; reconcile it`, {
-        reason: "effect-unsettled",
-      });
-    }
-    return this.settle(intent, "held", reason);
   }
 
   private async reconcileIn(
@@ -402,12 +412,15 @@ export class GitPublisher {
     intent: FeedbackPushIntent,
     target: GitPushTarget,
     access: Exclude<Access, { level: "none" }>,
+    resendRefusal?: FeedbackReasonCode,
   ): Promise<PublishResult> {
     const view = await this.o.outbox.get(this.o.outboxId, intent.effectId);
     if (view?.outcome) return { state: view.state, outcome: view.outcome };
     await this.pin(repo, env, intent);
     const decided = await this.decide(repo, env, intent);
     if (decided !== "not-applied") return decided;
+    // Not applied, and the caller refuses a resend: read only, left open with why.
+    if (resendRefusal) return this.open(intent, resendRefusal);
     // Not applied: a retry is a new write, and needs the authority a first push would.
     if (access.level !== "write") return this.open(intent, access.reason);
     if (!(await this.fastForward(repo, env, intent))) return this.settle(intent, "held", "candidate-mismatch");
@@ -624,23 +637,44 @@ export class GitPublisher {
     return this.o.writeOptions?.() ?? {};
   }
 
-  /** A new bare repository that borrows `target.objectsDir`, removed afterwards. */
-  private async inScratch<T>(target: GitPushTarget, work: (repo: string) => Promise<T>): Promise<T> {
-    await mkdir(this.o.scratchRoot, { recursive: true, mode: 0o700 });
-    const repo = await mkdtemp(join(this.o.scratchRoot, "push-"));
-    try {
-      const init = await run(this.runner, repo, publisherGitEnv(), ["init", "--bare", "--quiet", "--template="]);
-      if (init.code !== 0)
-        throw new OrreryError("INTERNAL", "could not prepare the publisher's scratch repository", {
-          reason: "scratch",
-        });
-      await mkdir(join(repo, "objects", "info"), { recursive: true });
-      if (/[\r\n]/.test(target.objectsDir))
-        throw new OrreryError("CONFIG_INVALID", "the source object directory spans lines", { reason: "objects-dir" });
-      await writeFile(join(repo, "objects", "info", "alternates"), `${target.objectsDir}\n`);
-      return await work(repo);
-    } finally {
-      await rm(repo, { recursive: true, force: true, maxRetries: 3 });
-    }
+  private inScratch<T>(target: GitPushTarget, work: (repo: string) => Promise<T>): Promise<T> {
+    return withScratchRepository(
+      {
+        scratchRoot: this.o.scratchRoot,
+        objectsDir: target.objectsDir,
+        git: this.runner.git,
+        timeoutMs: this.runner.timeoutMs,
+      },
+      work,
+    );
+  }
+}
+
+/**
+ * Run `work` in a new bare repository under `scratchRoot` that borrows `objectsDir` through
+ * `objects/info/alternates`, and remove it afterwards. Nothing runs under the source's config.
+ */
+export async function withScratchRepository<T>(
+  o: { scratchRoot: string; objectsDir: string; git?: GitRunner; timeoutMs?: number },
+  work: (repo: string) => Promise<T>,
+): Promise<T> {
+  if (/[\r\n]/.test(o.objectsDir))
+    throw new OrreryError("CONFIG_INVALID", "the source object directory spans lines", { reason: "objects-dir" });
+  await mkdir(o.scratchRoot, { recursive: true, mode: 0o700 });
+  const repo = await mkdtemp(join(o.scratchRoot, "git-"));
+  try {
+    const init = await (o.git ?? spawnGit)({
+      args: ["init", "--bare", "--quiet", "--template="],
+      cwd: repo,
+      env: publisherGitEnv(),
+      timeoutMs: o.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    });
+    if (init.code !== 0)
+      throw new OrreryError("INTERNAL", "could not prepare the publisher's scratch repository", { reason: "scratch" });
+    await mkdir(join(repo, "objects", "info"), { recursive: true });
+    await writeFile(join(repo, "objects", "info", "alternates"), `${o.objectsDir}\n`);
+    return await work(repo);
+  } finally {
+    await rm(repo, { recursive: true, force: true, maxRetries: 3 });
   }
 }

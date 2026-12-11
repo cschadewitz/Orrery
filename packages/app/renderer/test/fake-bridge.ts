@@ -1044,7 +1044,15 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         (call("triggers.list", params) as Promise<BridgeResult<TriggersListResult>>).then((result) =>
           result.ok ? { ok: true as const, result: { ...result.result, binding: FAKE_TRIGGERS_BINDING } } : result,
         ),
-      get: (params) => call("triggers.get", params) as Promise<BridgeResult<TriggersGetResult>>,
+      // As the main process does (`main/triggers-binding.ts`): a detail read needs the list's binding,
+      // which the daemon never sees.
+      get: ({ binding, ...params }) =>
+        binding === FAKE_TRIGGERS_BINDING
+          ? (call("triggers.get", params) as Promise<BridgeResult<TriggersGetResult>>)
+          : Promise.resolve({
+              ok: false as const,
+              error: { code: "CONNECTION_STALE", message: "The connection changed since this was shown." },
+            }),
       setEnabled: (params) => call("triggers.setEnabled", params) as Promise<BridgeResult<TriggersSetEnabledResult>>,
     },
     claims: {
