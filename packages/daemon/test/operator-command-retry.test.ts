@@ -184,7 +184,8 @@ edges: [{from: start, to: gate}, {from: gate, to: end, when: "choice == 'approve
     return { runId, input, decision };
   };
   const answers = async (runId: string) => (await stores.events.read(runId)).filter((e) => e.type === "human.answered");
-  return { call, target, owner, spare, other, credentials, stores, journal, parked, answers };
+  const cancels = async (runId: string) => (await stores.events.read(runId)).filter((e) => e.type === "run.cancelled");
+  return { call, target, owner, spare, other, credentials, stores, journal, parked, answers, cancels, orc: f.orc };
 }
 function value(response: ResponseMessage): unknown {
   expect(response.ok, JSON.stringify(response)).toBe(true);
@@ -368,6 +369,7 @@ it("cancels once under a key, replays it, and says when the run had already ende
   const params = { target: f.target, runId, reason: "Synthetic", retry: { idempotencyKey: "cancel-key" } };
   const first = value(await f.call("operator.cancel", params)) as { operationId: string };
   expect(first).toMatchObject({ runId, outcome: "cancelled", status: "cancelled", replayed: false });
+  expect((await f.cancels(runId))[0]).toMatchObject({ payload: { commandId: first.operationId } });
   expect(value(await f.call("operator.cancel", params))).toMatchObject({
     operationId: first.operationId,
     replayed: true,
@@ -386,4 +388,115 @@ it("cancels once under a key, replays it, and says when the run had already ende
       await f.call("operator.commandStatus", { target: f.target, command: "cancel", idempotencyKey: "cancel-key" }),
     ),
   ).toMatchObject({ state: "resolved", result: { outcome: "cancelled" } });
+});
+
+/** Fail the first `run.cancelled` append of `runId`: the process stops at the cancel's marker. */
+function crashAtCancelMarker(f: Awaited<ReturnType<typeof fixture>>, runId: string) {
+  const append = f.stores.events.append.bind(f.stores.events);
+  const state = { crashed: false };
+  vi.spyOn(f.stores.events, "append").mockImplementation(async (event) => {
+    if (!state.crashed && event.type === "run.cancelled" && event.runId === runId) {
+      state.crashed = true;
+      throw new Error("process died before run.cancelled was appended");
+    }
+    return append(event);
+  });
+  return state;
+}
+
+it("recovers a cancel that stopped before its marker by cancelling once", async () => {
+  const f = await fixture();
+  const { runId } = await f.parked();
+  const crash = crashAtCancelMarker(f, runId);
+  const params = { target: f.target, runId, retry: { idempotencyKey: "cancel-crash-before" } };
+  expect((await f.call("operator.cancel", params)).ok).toBe(false);
+  expect(crash.crashed).toBe(true);
+  expect(await f.cancels(runId)).toHaveLength(0);
+  expect((await f.orc.getState(runId)).run.status).not.toBe("cancelled");
+  const lookup = { target: f.target, command: "cancel", idempotencyKey: "cancel-crash-before" };
+  expect(value(await f.call("operator.commandStatus", lookup))).toMatchObject({ state: "in-progress" });
+  vi.restoreAllMocks();
+  const receipt = value(await f.call("operator.cancel", params)) as { operationId: string };
+  expect(receipt).toMatchObject({ runId, outcome: "cancelled", status: "cancelled", replayed: true });
+  expect(await f.cancels(runId)).toHaveLength(1);
+  expect((await f.cancels(runId))[0]).toMatchObject({ payload: { commandId: receipt.operationId } });
+});
+
+it("recovers a cancel that stopped after its marker without cancelling again", async () => {
+  const f = await fixture();
+  const { runId } = await f.parked();
+  const write = f.journal.write.bind(f.journal);
+  let crashed = false;
+  vi.spyOn(f.journal, "write").mockImplementation(async (record) => {
+    if (!crashed && record.kind === "run.cancel" && record.phase === "accepted") {
+      crashed = true;
+      throw new Error("process died before the receipt was published");
+    }
+    return write(record);
+  });
+  const params = { target: f.target, runId, retry: { idempotencyKey: "cancel-crash-after" } };
+  expect((await f.call("operator.cancel", params)).ok).toBe(false);
+  expect(crashed).toBe(true);
+  const marker = (await f.cancels(runId))[0];
+  expect(marker).toMatchObject({ payload: { commandId: expect.any(String) } });
+  const lookup = { target: f.target, command: "cancel", idempotencyKey: "cancel-crash-after" };
+  expect(value(await f.call("operator.commandStatus", lookup))).toMatchObject({ state: "in-progress" });
+  const cancel = vi.spyOn(f.orc, "cancel");
+  const receipt = value(await f.call("operator.cancel", params)) as { operationId: string };
+  // Found by its marker: the original outcome, and the engine's cancel is never called again.
+  expect(receipt).toMatchObject({ runId, outcome: "cancelled", status: "cancelled", replayed: true });
+  expect(receipt.operationId).toBe((marker!.payload as { commandId: string }).commandId);
+  expect(cancel).not.toHaveBeenCalled();
+  expect(await f.cancels(runId)).toHaveLength(1);
+  expect(value(await f.call("operator.commandStatus", lookup))).toMatchObject({
+    state: "resolved",
+    operationId: receipt.operationId,
+    result: { outcome: "cancelled" },
+  });
+});
+
+it("says unknown, and cancels nothing, when an interrupted cancel's run ended without its marker", async () => {
+  const f = await fixture();
+  const { runId } = await f.parked();
+  crashAtCancelMarker(f, runId);
+  const params = { target: f.target, runId, retry: { idempotencyKey: "cancel-unknown" } };
+  expect((await f.call("operator.cancel", params)).ok).toBe(false);
+  vi.restoreAllMocks();
+  // Someone else ends the run before the retry.
+  value(await f.call("operator.cancel", { target: f.target, runId }));
+  expect(await f.cancels(runId)).toHaveLength(1);
+  expect((await f.cancels(runId))[0]!.payload).not.toHaveProperty("commandId");
+  const cancel = vi.spyOn(f.orc, "cancel");
+  expect(value(await f.call("operator.cancel", params))).toMatchObject({
+    runId,
+    outcome: "unknown",
+    status: "cancelled",
+    replayed: true,
+  });
+  expect(cancel).not.toHaveBeenCalled();
+  expect(await f.cancels(runId)).toHaveLength(1);
+});
+
+it("checks the cancel's credential under the run's lease, before its marker", async () => {
+  const f = await fixture();
+  const { runId } = await f.parked();
+  const acquire = f.stores.leases.acquire.bind(f.stores.leases);
+  let revoked = false;
+  vi.spyOn(f.stores.leases, "acquire").mockImplementation(async (request) => {
+    if (!revoked && request.resource === `run:${runId}` && request.note === "cancel") {
+      revoked = true;
+      await f.credentials.revoke(f.owner.credential.id);
+    }
+    return acquire(request);
+  });
+  const params = { target: f.target, runId, retry: { idempotencyKey: "cancel-revoked" } };
+  expect(await f.call("operator.cancel", params)).toMatchObject({ ok: false, error: { code: "AUTH_INVALID" } });
+  expect(revoked).toBe(true);
+  expect(await f.cancels(runId)).toHaveLength(0);
+  vi.restoreAllMocks();
+  expect(value(await f.call("operator.cancel", params, f.spare.token))).toMatchObject({
+    outcome: "cancelled",
+    replayed: true,
+  });
+  expect(await f.cancels(runId)).toHaveLength(1);
 });

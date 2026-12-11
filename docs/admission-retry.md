@@ -64,10 +64,18 @@ process, so there is nothing a retry could recover.
   by it and answers `recorded` without writing. Not found and the request still waiting: the
   answer is applied again with every check. Answered by anyone else: the ordinary
   `INPUT_ANSWERED` refusal, every time.
-- A cancel converges, because cancelling an ended run writes nothing. Its receipt says what the
-  log said when it finished: `cancelled`, `requested` (delivered to a run being driven, or to
-  part of a tree, not ended yet) or `ended` (the run had already ended, `status` says how; this
-  command did not end it or cannot prove that it did).
+- A cancel records the claim's `operationId` as `commandId` on the run's `run.cancelled`, at
+  the mutation boundary: appended under the run's lease, after a recheck of the current
+  credential, for a parked run; carried by the live context it aborts (after the same recheck)
+  to the `run.cancelled` its interpreter writes. A recovery that finds its own marker answers
+  `cancelled` and cancels nothing again. Not found and the run not ended: this operation never
+  took effect on the run (a live abort dies with its process, and within it a second abort is a
+  no-op), so the cancel is applied with every check. Not found and the run ended: the receipt is
+  `unknown`, with the run's `status`; the interrupted attempt's outcome is not inferred.
+- A cancel's receipt: `cancelled` (its own `run.cancelled` is in the log), `requested`
+  (delivered to a run being driven, not ended yet), `ended` (a first attempt found the run
+  already ended, or it ended by something else meanwhile; this command did not end it) or
+  `unknown` (above).
 - The receipt is the existing answer or cancel result plus `operationId`, `replayed`,
   `outcome` and, for a cancel, `status`.
 

@@ -879,7 +879,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         authorizer.checkOperation(latest.principal, method, true, binding.meta);
         return bindPrincipal({ ...invocation }, latest.principal, binding.meta);
       },
-      async invokeLegacy(name, params, invocation, expected) {
+      async invokeLegacy(name, params, invocation, expected, cancelGuard) {
         const binding = principalOf(invocation);
         const credentialId = binding?.principal.credentialId;
         if (!credentialId) throw authRequired();
@@ -892,7 +892,11 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         return method.handle(
           method.params.parse(params),
           bindPrincipal(
-            { ...invocation, ...(expected ? { operatorDecisionTarget: expected } : {}) },
+            {
+              ...invocation,
+              ...(expected ? { operatorDecisionTarget: expected } : {}),
+              ...(cancelGuard ? { operatorCancelGuard: cancelGuard } : {}),
+            },
             latest.principal,
             binding.meta,
           ),
