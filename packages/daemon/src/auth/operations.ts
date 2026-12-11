@@ -100,6 +100,10 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   "dashboard.run": { permission: null, resource: "none" },
   "dashboard.attention": { permission: null, resource: "none" },
   "dashboard.agents": { permission: null, resource: "none" },
+  // Its invalidations (#2007): the socket's own, like `subscribe`. Any authenticated principal
+  // may watch; each invalidation is derived from a notification that passed `allowsNotification`
+  // for that principal, so it names only what the caller's own reads would show changed.
+  "dashboard.watch": { permission: null, resource: "subscription" },
 
   // Authenticated production services retain current grant and exact-resource checks.
   // cancel/answer adapt into the existing guarded control methods after target validation.

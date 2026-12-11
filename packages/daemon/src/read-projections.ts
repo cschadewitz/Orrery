@@ -30,6 +30,9 @@
  *
  * It makes no read and no authorization decision: both are the caller's, made before the facts
  * arrive here. It imports nothing that serves a request.
+ *
+ * It also holds the coalescing the families' invalidations share ({@link ChangeCoalescer}, #2007):
+ * how often a changed row may be announced. That too decides nothing about who is told.
  */
 import { z } from "zod";
 import {
@@ -156,6 +159,83 @@ export class RowBudget {
     if (cost > this.left) return false;
     this.left -= cost;
     return true;
+  }
+}
+
+/**
+ * What changed, held until it may be announced: the coalescing every read family's invalidations
+ * share (#2007; `mobile.invalidated` of #472 is the other user).
+ *
+ * A change is offered under a key (a run, a collection). The first change of a key is due at
+ * once; every later one inside `intervalMs` of the last release is merged into one entry, due
+ * when the interval ends. So a key is released at most once per interval however fast it
+ * changes, and a burst costs two releases: its first change, and the rest together.
+ *
+ * It is bounded and it has no clock: at most `maxKeys` keys are held or remembered at a time
+ * (`offer` answers `false` past that, and the caller decides what a dropped change costs), and
+ * the caller passes the time and asks when the next entry is due, so a test drives it with a
+ * number.
+ */
+export class ChangeCoalescer<T> {
+  private readonly held = new Map<string, { value: T; due: number }>();
+  /** When each key was last released, kept only while that still delays its next release. */
+  private readonly released = new Map<string, number>();
+
+  constructor(
+    private readonly intervalMs: number,
+    private readonly maxKeys: number,
+    /** Fold a later change of a key into the one already held. */
+    private readonly merge: (held: T, next: T) => T,
+  ) {}
+
+  /** Keys held and not yet released. */
+  get size(): number {
+    return this.held.size;
+  }
+
+  /** Hold `value` under `key`. `false`: the coalescer is full and the change was not taken. */
+  offer(key: string, value: T, now: number): boolean {
+    const entry = this.held.get(key);
+    if (entry) {
+      entry.value = this.merge(entry.value, value);
+      return true;
+    }
+    this.forget(now);
+    const last = this.released.get(key);
+    if (last === undefined && this.held.size + this.released.size >= this.maxKeys) return false;
+    this.held.set(key, { value, due: last === undefined ? now : Math.max(now, last + this.intervalMs) });
+    return true;
+  }
+
+  /** Remove and answer every entry due at `now`, oldest key first. Each key's interval starts again. */
+  take(now: number): [key: string, value: T][] {
+    const out: [string, T][] = [];
+    for (const [key, entry] of this.held) {
+      if (entry.due > now) continue;
+      this.held.delete(key);
+      this.released.set(key, now);
+      out.push([key, entry.value]);
+    }
+    this.forget(now);
+    return out;
+  }
+
+  /** When the earliest held entry is due, or `undefined` when nothing is held. */
+  nextDue(): number | undefined {
+    let next: number | undefined;
+    for (const entry of this.held.values()) if (next === undefined || entry.due < next) next = entry.due;
+    return next;
+  }
+
+  /** Drop everything held and remembered. */
+  clear(): void {
+    this.held.clear();
+    this.released.clear();
+  }
+
+  /** A release older than the interval delays nothing any more. */
+  private forget(now: number): void {
+    for (const [key, at] of this.released) if (now - at >= this.intervalMs) this.released.delete(key);
   }
 }
 

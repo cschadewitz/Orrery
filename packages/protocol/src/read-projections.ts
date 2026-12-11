@@ -235,6 +235,48 @@ export const projectionPacket = <K extends string, C extends z.ZodType, D extend
     data,
   });
 
+/** A daemon sends at most one invalidation for one collection and one run in this long. */
+export const PROJECTION_INVALIDATION_INTERVAL_MS = 1000;
+
+/**
+ * The params of a read family's invalidation: the notification that says a collection the
+ * consumer read went stale, so it rereads. It names what to reread and carries nothing of it:
+ * a collection, at most one run of it, that run's event position, and a fixed word for why.
+ *
+ * - `runId` narrows a collection named in `perRun` to one run. Any other collection is reread
+ *   whole and takes none.
+ * - `seq` is that run's own event position, the number a run row carries as `observedSeq`. It is
+ *   not a revision and not a cursor across runs, so it comes only with a `runId`. A consumer that
+ *   holds the run at that position or later has nothing to reread.
+ * - `reason` is one of the family's fixed words, for logs and tests. It is never shown.
+ *
+ * An absent member is left out; `null` is refused. A consumer that cannot read an invalidation
+ * does not ignore it: it rereads everything it holds.
+ */
+export const projectionInvalidation = <
+  const C extends readonly [string, ...string[]],
+  const R extends readonly [string, ...string[]],
+>(
+  collections: C,
+  perRun: readonly C[number][],
+  reasons: R,
+) =>
+  z
+    .object({
+      collection: z.enum(collections),
+      runId: ProjectionIdSchema.optional(),
+      seq: ProjectionCountSchema.optional(),
+      reason: z.enum(reasons),
+    })
+    .refine((params) => params.seq === undefined || params.runId !== undefined, {
+      path: ["seq"],
+      message: "seq is a run's position and needs that run",
+    })
+    .refine((params) => params.runId === undefined || perRun.includes(params.collection), {
+      path: ["runId"],
+      message: "this collection is reread whole",
+    });
+
 /** Why a body or a packet was refused. Fixed words: safe to log and to show. */
 export const PROJECTION_REJECT_REASONS = [
   "too-large",

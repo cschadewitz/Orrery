@@ -1,6 +1,6 @@
 # Daemon dashboard read contract v1: shared fixtures
 
-The canonical fixtures for the daemon dashboard's read contract (#2004 and #2005, tracking #2002). Every
+The canonical fixtures for the daemon dashboard's read contract (#2004, #2005 and #2007, tracking #2002). Every
 consumer decodes the same files: this package's tests (`test/dashboard-contract.test.ts`), the
 daemon's facade tests, and the dashboard's web bundle, which renders its screens against them
 before a daemon answers. The contract in code is [`src/dashboard.ts`](../../src/dashboard.ts); the
@@ -14,6 +14,7 @@ All values are invented. No packet was captured from a daemon, an account or a m
 | --- | --- |
 | [packets.json](packets.json) | One canonical packet per kind, by id, every part `ok`. Each is the `result` of one `dashboard.*` method. |
 | [cases.json](cases.json) | Named variants of those packets: each part in each state, the `unchanged` answer, and the packets a consumer must refuse, with the reason. |
+| [invalidations.json](invalidations.json) | The params of `dashboard.invalidated` notifications (protocol 2.152): the ones a consumer reads, and the ones it must refuse, with the reason. |
 
 | Packet id | Method |
 | --- | --- |
@@ -77,6 +78,22 @@ dropped.
   (`attention-unknown-source`). An item from a known source that lacks a field fails the packet.
 - A failure is a code. The `*-failure-text` cases put text there and are refused.
 - A page of rows and the count beside it are separate reads, not one snapshot.
+
+## Invalidations
+
+`invalidations.json` is a list of `dashboard.invalidated` params, each whole (no `base`, no
+patch). An invalidation says which collection to reread and holds nothing of it.
+
+- `decode: "accept"` entries decode with `parseDashboardInvalidated`. `expectation` says what a
+  screen rereads. Where `kept` is present the decoded value is `kept`, not `params`: the
+  `unknown-field-dropped` entry adds a title, a status, text, a count, a time and a subscription
+  id, and none of them survives.
+- `decode: "reject"` entries are refused with `reason` and `path`. A screen that receives one
+  does not ignore it: it rereads everything it shows.
+- A `session` invalidation is the last one of a watch (`session-grant-changed`,
+  `session-overflow`): reread `dashboard.session` and everything shown, then watch again.
+- `seq` beside a `runId` is that run's `observedSeq`. A screen holding the run at that position
+  or later has nothing to reread (`runs-one-run`).
 
 ## Cases
 

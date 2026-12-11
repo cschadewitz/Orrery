@@ -95,6 +95,7 @@ import { DASHBOARD_FACADE_READS } from "./dashboard/facade.js";
 import { isDashboardPath, routeDashboard, type DashboardRuntime } from "./dashboard/routes.js";
 import { setDashboardHeaders } from "./dashboard/headers.js";
 import { DashboardSessions, SignInLimiter } from "./dashboard/sessions.js";
+import { DashboardInvalidations } from "./dashboard/invalidations.js";
 
 export interface DaemonOptions extends MethodContext {
   runtimeIdle?: ReturnType<typeof daemonExecutionRuntime> | undefined;
@@ -1145,6 +1146,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
     ]),
   );
+  // The dashboard's watchers (#2007): only where the facade is mounted, so only with the flag on.
+  const dashboardWatches = ctx.dashboardReads
+    ? new DashboardInvalidations({ source: ctx.source, agents: ctx.agents, liveInputs: ctx.liveInputs, authorizer })
+    : undefined;
   // The dashboard's sessions live as long as this daemon: in memory only, so a restart ends them
   // all (#2006). A browser session is made from a credential, so it needs token authentication.
   let dashboardRuntime: DashboardRuntime | undefined;
@@ -1247,6 +1252,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           gate: listenerGate,
           authorizer,
           ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
+          dashboardWatches,
         })
       : undefined;
   const server: Server = createServer(handlerFor(gate, "main"));
@@ -1330,6 +1336,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         // Automatic admission attachment verifies durable receipts outside the
         // RPC handler. Fence it now and retain its reads through settlement.
         const admissionsStopped = opts.admissionRetries?.close();
+        dashboardWatches?.close();
         // Stop accepting HTTP immediately; upgraded connections need separate closure.
         const stopped = new Promise<void>((resolve, reject) => {
           server.close((e) => (e ? reject(e) : resolve()));
