@@ -472,7 +472,10 @@ planned, with the same token, environment, topic and registration time. Each ite
 be pending, visible to the device's current principal, due and not expired. Anything that fails
 is withdrawn or expired and is never sent. The count and badge come from this fresh read, not
 from the plan. If the sources cannot be read at that moment, nothing is sent and the alert waits
-for the next pass.
+for the next pass. Reading the items awaits the projections and the run authorization, and the
+device may be revoked, expire or get a new address meanwhile. So after those reads the
+enrollment and the address are checked once more, synchronously, and nothing is awaited between
+that check and the provider call.
 
 **What an alert holds.** Only one of two fixed templates (`MobilePushPayloadSchema` in
 `packages/protocol/src/mobile-push.ts`). When anything waits on an answer:
@@ -560,8 +563,9 @@ phone), and `lastErrorClass` (`rate-limited`, `server`, `network` or `unregister
 `mobile-outbox.test.ts` holds the outbox: a restart at each boundary of a pass, duplicates,
 saturation, expiry, retry, 429 and 5xx, unregistered, planted secrets that must not appear
 in any payload, items resolved, hidden or expired between the durable enqueue and the provider
-handoff (including during another device's send), authority and address changes at handoff,
-and the two templates. `mobile-push.test.ts` holds the methods over a real daemon.
+handoff (including during another device's send), authority and address changes at handoff
+(including a revocation, expiry or new address while the projection read or run authorization
+is in flight), and the two templates. `mobile-push.test.ts` holds the methods over a real daemon.
 `push-adapters.test.ts` holds both providers, `apns` against a local HTTP/2 server with a
 certificate made in the test and `relay` against a local relay, and the `mobile.push` config;
 `tools/test/push-relay.test.js` holds the Worker: template refusal, auth, the body limit,

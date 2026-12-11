@@ -24,8 +24,11 @@
  * earlier device's send in the same pass, everything is read again before the provider is
  * called: the enrollment must still be live with the exact same authority (credential,
  * principal, scope, policy revision, grants) and the exact same address, and each entry must
- * still be due through the device's current principal and not expired. What fails is withdrawn
- * or expired, and the count and badge come from that fresh read, never from the plan.
+ * still be due through the device's current principal and not expired. Those reads await the
+ * projections and the run authorization, so once they are done the enrollment (revocation,
+ * expiry, authority) and the address are checked again, synchronously, with nothing awaited
+ * between that check and the provider handoff. What fails is withdrawn or expired, and the count
+ * and badge come from that fresh read, never from the plan.
  *
  * **What is sent.** One alert per enrollment per pass, covering every entry still due for it,
  * as one of two fixed templates: `attention-waiting` with the enrollment's current waiting count
@@ -333,7 +336,13 @@ export class MobileOutbox {
       // Everything once more, right before the alert leaves: the journal write and the sends to
       // earlier devices took time, in which an item may have been answered, moved out of scope or
       // expired, and the enrollment may have been revoked, narrowed or given a new address.
-      const check = await this.recheck(planned);
+      const read = await this.recheck(planned);
+      // The reads above awaited the projections and the run authorization, during which the
+      // device may have been revoked, expired or given a new address. So the enrollment and the
+      // address are checked once more, synchronously, and from here to the provider handoff
+      // nothing is awaited: what is checked is what the alert goes to.
+      const sendAt = this.now().getTime();
+      const check = read === "unknown" || !read ? read : this.confirm(planned, sendAt) ? read : undefined;
       if (check === "unknown") {
         // The sources could not be read: send nothing, decide again next pass.
         for (const entry of group) {
@@ -343,7 +352,6 @@ export class MobileOutbox {
         this.write(journal);
         continue;
       }
-      const sendAt = this.now().getTime();
       const sending: OutboxEntry[] = [];
       for (const entry of group) {
         if (!check) end(entry, "withdrawn");
@@ -483,6 +491,20 @@ export class MobileOutbox {
     } catch {
       return "unknown";
     }
+  }
+
+  /**
+   * Whether `planned`'s enrollment is, at `at`, still live with exactly the same authority and
+   * exactly the same address. Synchronous on purpose: it is the last check before the provider
+   * handoff, after every awaited read, so nothing can change between it and the send.
+   */
+  private confirm(planned: Target, at: number): boolean {
+    const device = this.opts.registry.read().devices.find((d) => d.enrollmentId === planned.enrollmentId);
+    if (!device || device.credentialId !== planned.credentialId) return false;
+    const principal = this.live(device, at);
+    if (!principal || authorityOf(device, principal) !== planned.authority) return false;
+    const address = this.opts.addresses.read().get(planned.enrollmentId);
+    return address !== undefined && sameAddress(address, planned.address);
   }
 
   /** Keep the journal to what dedupes, and to its caps. */
