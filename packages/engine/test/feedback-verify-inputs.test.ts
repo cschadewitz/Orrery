@@ -8,13 +8,14 @@
  * inputs workflow sets it), where that is a failure.
  */
 import { execFileSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   digestFeedbackWork,
   feedbackProbeProblem,
+  feedbackToolchainProblem,
   feedbackTreeBindable,
   FEEDBACK_ISOLATED_TIMEOUT_EXIT,
   FEEDBACK_VERIFY_WORK,
@@ -163,7 +164,8 @@ describe("reading a probe", () => {
   const isolation: FeedbackVerifyIsolation = {
     bubblewrap: "/usr/bin/bwrap",
     version: "bubblewrap 0.9.0",
-    hostRoots: [{ path: "/usr" }, { path: "/bin", link: "usr/bin" }],
+    hostRoots: [{ path: "/usr" }, { path: "/bin", link: "usr/bin" }, { path: "/etc/ld.so.cache" }],
+    covered: ["/usr/local"],
   };
   const mount = (point: string, options: string) => `1 0 0:1 / ${point} ${options} - tmpfs tmpfs rw`;
   const net = "Inter-|   Receive\n face |bytes\n    lo: 0 0\n";
@@ -173,28 +175,72 @@ describe("reading a probe", () => {
     stderr: "",
     durationMs: 1,
   });
-  const good = [mount("/", "ro,nosuid"), mount("/usr", "ro,relatime"), mount(FEEDBACK_VERIFY_WORK, "ro,nosuid")];
+  const good = [
+    mount("/", "ro,nosuid"),
+    mount("/usr", "ro,relatime"),
+    mount("/usr/local", "ro,relatime"),
+    mount("/etc/ld.so.cache", "ro,relatime"),
+    mount(FEEDBACK_VERIFY_WORK, "ro,nosuid"),
+  ];
 
   it("accepts read-only work, root and host roots with loopback alone", () => {
-    expect(feedbackProbeProblem(isolation, probe([...good, mount("/tmp", "rw")]))).toBeUndefined();
+    const scratch = [mount("/tmp", "rw"), mount("/orrery/home", "rw"), mount("/proc", "rw"), mount("/dev/pts", "rw")];
+    expect(feedbackProbeProblem(isolation, probe([...good, ...scratch]))).toBeUndefined();
   });
 
   it("refuses anything else", () => {
+    const without = (point: string) => good.filter((line) => line.split(" ")[4] !== point);
     expect(feedbackProbeProblem(isolation, probe(good, net, 3))).toMatch(/exited 3/);
-    expect(feedbackProbeProblem(isolation, probe([good[0]!, good[1]!, mount(FEEDBACK_VERIFY_WORK, "rw")]))).toMatch(
-      /\/orrery\/work read-only/,
-    );
-    expect(feedbackProbeProblem(isolation, probe([mount("/", "rw"), good[1]!, good[2]!]))).toMatch(/\/ read-only/);
-    expect(feedbackProbeProblem(isolation, probe([good[0]!, good[2]!]))).toMatch(/\/usr read-only/);
+    expect(
+      feedbackProbeProblem(isolation, probe([...without(FEEDBACK_VERIFY_WORK), mount(FEEDBACK_VERIFY_WORK, "rw")])),
+    ).toMatch(/\/orrery\/work read-only/);
+    expect(feedbackProbeProblem(isolation, probe([...without("/"), mount("/", "rw")]))).toMatch(/\/ read-only/);
+    expect(feedbackProbeProblem(isolation, probe(without("/usr")))).toMatch(/\/usr read-only/);
+    expect(feedbackProbeProblem(isolation, probe(without("/usr/local")))).toMatch(/\/usr\/local read-only/);
+    // A mount of the host's that a verify command is not given, read-only or not.
+    for (const extra of ["/etc", "/opt", "/home/someone", "/var/lib/secrets"])
+      expect(feedbackProbeProblem(isolation, probe([...good, mount(extra, "ro")]))).toMatch(/is not given/);
     expect(feedbackProbeProblem(isolation, probe(good, `${net}  eth0: 1 2\n`))).toMatch(/network device/);
     expect(feedbackProbeProblem(isolation, { ...probe(good), stdout: good.join("\n") })).toMatch(/network table/);
   });
 });
 
+describe("a toolchain directory", () => {
+  it("is never a private or whole root, nor above or inside a private one, nor reached through a link", async () => {
+    const refused = [
+      "/",
+      "/etc",
+      "/etc/ssl",
+      "/opt",
+      "/usr",
+      "/usr/local",
+      "/usr/local/etc",
+      "/var",
+      "/var/lib/app",
+      "/run/user",
+      "/home",
+      "/root",
+      homedir(),
+      join(homedir(), ".nvm"),
+      tmpdir(),
+      "relative/bin",
+      "/usr/bin/",
+      "/usr/../etc",
+    ];
+    for (const path of refused) expect(await feedbackToolchainProblem(path), path).toBeDefined();
+    expect(await feedbackToolchainProblem("/usr/bin")).toBeUndefined();
+    // A path through a link is not the directory's own.
+    if ((await lstat("/bin").catch(() => undefined))?.isSymbolicLink())
+      expect(await feedbackToolchainProblem("/bin")).toBeDefined();
+  });
+});
+
 const required = process.env["ORRERY_REQUIRE_VERIFY_ISOLATION"] === "1";
+/** The Node running the tests, as the toolchain its install directory gives (e.g. `/opt/hostedtoolcache/node/24.x/x64`). */
+const toolchain = dirname(dirname(process.execPath));
 let isolation: FeedbackVerifyIsolation | undefined;
 beforeAll(async () => {
-  isolation = await systemFeedbackVerifyIsolation();
+  isolation = await systemFeedbackVerifyIsolation({ toolchain: [toolchain] });
 });
 
 describe("commands in a namespace on bound inputs", () => {
@@ -203,7 +249,7 @@ describe("commands in a namespace on bound inputs", () => {
   });
 
   it("rejects when bubblewrap cannot be started: nothing ran", async () => {
-    const missing = { bubblewrap: "/nonexistent/bwrap", version: "", hostRoots: [] };
+    const missing = { bubblewrap: "/nonexistent/bwrap", version: "", hostRoots: [], covered: [] };
     await expect(
       runFeedbackIsolated(missing, { work: await temp(), writable: false, argv: ["/bin/true"] }),
     ).rejects.toMatchObject({ code: "RUN_STATE" });
@@ -261,6 +307,37 @@ describe("commands in a namespace on bound inputs", () => {
     expect(result.exitCode).toBe(0);
     await new Promise((r) => setTimeout(r, 1500));
     expect((await readdir(work)).sort()).toEqual(["deps"]);
+  });
+
+  bound("shows a command none of the host's private places: a synthetic marker in each is unreadable", async (iso) => {
+    // Markers this test can make, and those the workflow made where only root may write
+    // (`/etc`, `/opt`, `/usr/local/etc`), named in ORRERY_VERIFY_HOST_MARKERS.
+    const scratch = await temp();
+    const markers = [join(scratch, "marker")];
+    await writeFile(markers[0]!, "host-private");
+    const named = (process.env["ORRERY_VERIFY_HOST_MARKERS"] ?? "").split(":").filter(Boolean);
+    if (required) expect(named.length).toBeGreaterThan(0);
+    for (const path of named) expect(await readFile(path, "utf8")).toContain("host-private");
+    markers.push(...named);
+    const script = [
+      ...markers.map((path) => `cat ${JSON.stringify(path)} 2>/dev/null && echo "read ${path}"`),
+      "ls -A /etc /opt /usr/local",
+      "true",
+    ].join("\n");
+    const result = await runFeedbackIsolated(iso, {
+      work: await temp(),
+      writable: false,
+      argv: ["/bin/sh", "-c", script],
+    });
+    expect(result.stdout).not.toContain("host-private");
+    const listed = result.stdout.split("\n\n").map((block) => block.split("\n").filter(Boolean));
+    // `/etc` holds only the linker's and alternatives' entries; `/opt` only the toolchain's path; `/usr/local` nothing.
+    expect(listed[0]![0]).toBe("/etc:");
+    for (const entry of listed[0]!.slice(1))
+      expect(["ld.so.cache", "ld.so.conf", "ld.so.conf.d", "alternatives", "localtime"]).toContain(entry);
+    expect(listed[1]![0]).toBe("/opt:");
+    for (const entry of listed[1]!.slice(1)) expect(toolchain.startsWith(`/opt/${entry}`)).toBe(true);
+    expect(listed[2]).toEqual(["/usr/local:"]);
   });
 
   bound("has no network but loopback", async (iso) => {

@@ -483,9 +483,10 @@ async function verifyBound(
         work: await digestFeedbackWork(work),
         prepare: prepare.map((argv) => [...argv]),
         env: feedbackIsolatedEnv(),
-        hostRoots: isolation.hostRoots.map((root) =>
-          root.link !== undefined ? `${root.path} -> ${root.link}` : root.path,
-        ),
+        hostRoots: [
+          ...isolation.hostRoots.map((root) => (root.link !== undefined ? `${root.path} -> ${root.link}` : root.path)),
+          ...isolation.covered.map((path) => `${path} (covered, empty)`),
+        ],
         network: "none",
         isolation: isolation.version,
       };

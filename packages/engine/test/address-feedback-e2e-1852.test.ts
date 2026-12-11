@@ -735,7 +735,8 @@ describe("publication of the run's own provisional candidate (C6b)", () => {
     // `ORRERY_REQUIRE_VERIFY_ISOLATION=1` (the feedback verify inputs workflow) makes its absence a failure.
     let isolation: FeedbackVerifyIsolation | undefined;
     const offered = async (ctx: { skip(): never }) => {
-      isolation ??= await systemFeedbackVerifyIsolation();
+      // The toolchain is the install directory of the Node that runs VERIFY and PREPARE.
+      isolation ??= await systemFeedbackVerifyIsolation({ toolchain: [dirname(dirname(node))] });
       if (!isolation && process.env["ORRERY_REQUIRE_VERIFY_ISOLATION"] === "1")
         throw new Error("bound verify inputs are required on this host and not offered");
       if (!isolation) ctx.skip();

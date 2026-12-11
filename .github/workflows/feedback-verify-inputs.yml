@@ -71,6 +71,20 @@ jobs:
           # From here a namespace test that cannot run is a failure, not a skip.
           echo "ORRERY_REQUIRE_VERIFY_ISOLATION=1" >> "$GITHUB_ENV"
 
+      # Synthetic host-private markers where only root may write and a verify command is never
+      # given: the tests show each is unreadable inside. Harmless text, removed with the runner.
+      - name: Place host-private markers
+        shell: bash
+        run: |
+          set -euo pipefail
+          markers=()
+          for dir in /etc /opt /usr/local/etc; do
+            sudo mkdir -p "$dir/orrery-private-marker"
+            echo host-private | sudo tee "$dir/orrery-private-marker/secret" > /dev/null
+            markers+=("$dir/orrery-private-marker/secret")
+          done
+          echo "ORRERY_VERIFY_HOST_MARKERS=$(IFS=:; echo "${markers[*]}")" >> "$GITHUB_ENV"
+
       - name: Run the bound verify input tests and the run that uses them
         shell: bash
         run: |

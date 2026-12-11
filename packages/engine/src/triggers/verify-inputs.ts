@@ -19,27 +19,37 @@
  *   and network namespaces of its own (no network but loopback), no nested user namespace, no
  *   capabilities, a cleared environment (`feedbackIsolatedEnv`), the work directory at
  *   `FEEDBACK_VERIFY_WORK` (read-only, or writable for prepare), `HOME` and `/tmp` on tmpfs of
- *   the namespace's own (scratch: gone when it ends, never read back), the host's system roots
- *   (`FEEDBACK_VERIFY_HOST_ROOTS`, those present) read-only as the toolchain, and a read-only
- *   root. Nothing else of the host is there: no home directory, repository, `.git`, the run's
- *   checkout, Orrery's own directories or the host's `/tmp`. The namespace's processes end with
- *   it; the result is given once bubblewrap has exited.
+ *   the namespace's own (scratch: gone when it ends, never read back), and a read-only root.
+ *   Of the host, only an explicitly scoped toolchain is there, read-only: the system's program
+ *   and library roots (`FEEDBACK_VERIFY_SYSTEM_ROOTS`) with `/usr/local` covered by an empty
+ *   directory (an administrator's own, which may hold private configuration), the few entries of
+ *   `/etc` the dynamic linker and program alternatives need (`FEEDBACK_VERIFY_SYSTEM_FILES`; not
+ *   `/etc` itself), and the toolchain directories the daemon names (`toolchain`, each checked by
+ *   `feedbackToolchainProblem`: never `/opt`, `/usr` or `/usr/local` whole, never `/etc`, a home,
+ *   `/var`, `/tmp` or `/run`, nor anything above or inside those). Not `/opt`, `/etc`, `/var`,
+ *   `/srv`, `/run`, a home directory, the repository, `.git`, the run's checkout, Orrery's own
+ *   directories or the host's `/tmp`. The namespace's processes end with it; the result is given
+ *   once bubblewrap has exited.
  * - `probeFeedbackVerifyIsolation` shows, inside a namespace made exactly as a verify command's
- *   is, that a write to the work directory is refused, the mount table lists it and the root
- *   read-only, scratch is writable, and loopback is the only network device. Anything else is a
- *   refusal. `systemFeedbackVerifyIsolation` is what a host offers: Linux, a bubblewrap the
- *   system installed (`systemBubblewrap`), and a probe that passes; undefined otherwise.
+ *   is, that a write to the work directory is refused; that the mount table holds exactly the
+ *   mounts named above and no other of the host's, the work directory, the root, each host entry
+ *   and the cover read-only; that scratch is writable; and that loopback is the only network
+ *   device. Anything else is a refusal. `systemFeedbackVerifyIsolation` is what a host offers:
+ *   Linux, a bubblewrap the system installed (`systemBubblewrap`), an acceptable toolchain, and a
+ *   probe that passes; undefined otherwise.
  *
- * Not covered, said plainly: the host roots are named, not digested (the toolchain). A process of
- * the same user outside the namespace could still change the work directory on the host while a
- * command runs; a caller digests it again afterwards, which shows a lasting change only. Linux
- * with bubblewrap only. Incubating, not a certified guard.
+ * Not covered, said plainly: what a command can read is kept to the toolchain above, which is
+ * named, not digested, and is not secret-free by construction: a file someone put in a system
+ * or toolchain directory is readable (read-only), and a command's output is returned. A process
+ * of the same user outside the namespace could still change the work directory on the host
+ * while a command runs; a caller digests it again afterwards, which shows a lasting change only.
+ * Linux with bubblewrap only. Incubating, not a certified guard.
  */
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat, mkdtemp, readdir, readlink, rm } from "node:fs/promises";
-import { constants as osConstants, tmpdir } from "node:os";
+import { lstat, mkdtemp, readdir, readlink, realpath, rm } from "node:fs/promises";
+import { homedir, constants as osConstants, tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { systemBubblewrap } from "@orrery/agents";
@@ -51,8 +61,8 @@ const exec = promisify(execFile);
 export const FEEDBACK_VERIFY_WORK = "/orrery/work";
 /** The command's `HOME`: a tmpfs of the namespace's own. */
 const SCRATCH_HOME = "/orrery/home";
-/** The host's system roots a command may read, read-only, when present: the toolchain. */
-export const FEEDBACK_VERIFY_HOST_ROOTS: readonly string[] = [
+/** The system's program and library roots a command may read, read-only, when present. */
+export const FEEDBACK_VERIFY_SYSTEM_ROOTS: readonly string[] = [
   "/usr",
   "/bin",
   "/sbin",
@@ -60,9 +70,21 @@ export const FEEDBACK_VERIFY_HOST_ROOTS: readonly string[] = [
   "/lib32",
   "/lib64",
   "/libx32",
-  "/etc",
-  "/opt",
 ];
+/** Covered by an empty read-only directory inside a system root: the administrator's own tree. */
+export const FEEDBACK_VERIFY_COVERED: readonly string[] = ["/usr/local"];
+/** The only entries of `/etc` a command may read, when present: the dynamic linker's and alternatives. */
+export const FEEDBACK_VERIFY_SYSTEM_FILES: readonly string[] = [
+  "/etc/ld.so.cache",
+  "/etc/ld.so.conf",
+  "/etc/ld.so.conf.d",
+  "/etc/alternatives",
+  "/etc/localtime",
+];
+/** Never a toolchain directory, nor above or inside one of these. */
+const PRIVATE_ROOTS = ["/etc", "/home", "/root", "/var", "/tmp", "/run", "/srv", "/mnt", "/media", "/usr/local/etc"];
+/** Never a toolchain directory, nor above one of these (inside is fine: `/opt/node`). */
+const WHOLE_ROOTS = ["/opt", "/usr/local", "/usr", "/proc", "/sys", "/dev"];
 /** Bytes of each output stream kept; the rest is dropped. */
 export const FEEDBACK_ISOLATED_OUTPUT_CAP = 1024 * 1024;
 /** The exit code a command stopped at its deadline is given, as `timeout(1)` does. */
@@ -71,10 +93,10 @@ export const FEEDBACK_ISOLATED_TIMEOUT_EXIT = 124;
 const MAX_ENTRIES = 500_000;
 const PROBE_MS = 30_000;
 
-/** A host root as it is given to the namespace: a directory bound read-only, or the same link. */
+/** A host entry as it is given to the namespace: bound read-only at its own path, or the same link. */
 export interface FeedbackVerifyHostRoot {
   path: string;
-  /** Set when the root is a link (`/bin` -> `usr/bin`): the same link is made inside. */
+  /** Set when the entry is a link (`/bin` -> `usr/bin`): the same link is made inside. */
   link?: string;
 }
 
@@ -84,7 +106,10 @@ export interface FeedbackVerifyIsolation {
   readonly bubblewrap: string;
   /** Its `--version`, recorded with each receipt. */
   readonly version: string;
+  /** Every host entry a command can read, in mount order: system roots, `/etc` entries, toolchain. */
   readonly hostRoots: readonly FeedbackVerifyHostRoot[];
+  /** Directories inside a system root covered by an empty read-only one (`FEEDBACK_VERIFY_COVERED`). */
+  readonly covered: readonly string[];
 }
 
 /** What one isolated command did. */
@@ -280,10 +305,16 @@ export function feedbackIsolatedArgs(
     "--clearenv",
   ];
   for (const [name, value] of Object.entries(spec.env)) args.push("--setenv", name, value);
-  for (const root of isolation.hostRoots)
+  // System roots first, then the covers inside them, then what is bound in `/etc` or a toolchain.
+  const bind = (root: FeedbackVerifyHostRoot) =>
     args.push(...(root.link !== undefined ? ["--symlink", root.link, root.path] : ["--ro-bind", root.path, root.path]));
+  const systemRoot = (root: FeedbackVerifyHostRoot) => FEEDBACK_VERIFY_SYSTEM_ROOTS.includes(root.path);
+  isolation.hostRoots.filter(systemRoot).forEach(bind);
+  for (const cover of isolation.covered) args.push("--tmpfs", cover);
+  isolation.hostRoots.filter((root) => !systemRoot(root)).forEach(bind);
   args.push("--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--dir", "/orrery", "--tmpfs", SCRATCH_HOME);
   args.push(spec.writable ? "--bind" : "--ro-bind", spec.work, FEEDBACK_VERIFY_WORK);
+  for (const cover of isolation.covered) args.push("--remount-ro", cover);
   args.push("--remount-ro", "/", "--chdir", FEEDBACK_VERIFY_WORK, "--", ...spec.argv);
   return args;
 }
@@ -389,13 +420,15 @@ export function feedbackProbeProblem(
     const fields = line.split(" ");
     if (fields.length > 5) options.set(fields[4]!, fields[5]!.split(","));
   }
-  const readOnly = [
-    FEEDBACK_VERIFY_WORK,
-    "/",
-    ...isolation.hostRoots.filter((r) => r.link === undefined).map((r) => r.path),
-  ];
+  const bound = isolation.hostRoots.filter((r) => r.link === undefined).map((r) => r.path);
+  const readOnly = [FEEDBACK_VERIFY_WORK, "/", ...bound, ...isolation.covered];
   for (const point of readOnly)
     if (!options.get(point)?.includes("ro")) return `the probe's mount table does not show ${point} read-only`;
+  // Exactly those, scratch and the namespace's own /proc and /dev: nothing else of the host's.
+  const expected = new Set([...readOnly, "/tmp", SCRATCH_HOME, "/proc", "/dev"]);
+  for (const point of options.keys())
+    if (!expected.has(point) && !point.startsWith("/proc/") && !point.startsWith("/dev/"))
+      return `the probe's mount table shows ${point}, which a verify command is not given`;
   const devices = net
     .split("\n")
     .slice(2)
@@ -417,29 +450,68 @@ export async function probeFeedbackVerifyIsolation(isolation: FeedbackVerifyIsol
   if (problem) throw refuse(`verify inputs cannot be bound on this host: ${problem}`);
 }
 
-/** The host roots present here, as they are given to the namespace. */
-async function hostRoots(): Promise<FeedbackVerifyHostRoot[]> {
+const above = (path: string, root: string) => path === "/" || root === path || root.startsWith(`${path}/`);
+const inside = (path: string, root: string) => path.startsWith(`${root}/`);
+
+/**
+ * Why `path` may not be a toolchain directory, or undefined when it may: it must be an absolute,
+ * real directory (no link on the way), and neither a private root (`/etc`, a home, `/var`, `/tmp`,
+ * `/run`, ...) nor above or inside one, nor `/opt`, `/usr` or `/usr/local` whole or above them.
+ */
+export async function feedbackToolchainProblem(path: string): Promise<string | undefined> {
+  if (!path.startsWith("/") || path !== join(path) || (path.length > 1 && path.endsWith("/")))
+    return `${path} is not an absolute, normal path`;
+  const privateRoots = [...PRIVATE_ROOTS, homedir(), tmpdir()];
+  if (privateRoots.some((root) => above(path, root) || inside(path, root)))
+    return `${path} is, holds or is inside a directory a verify command may not read`;
+  if (WHOLE_ROOTS.some((root) => above(path, root))) return `${path} is, or holds, ${WHOLE_ROOTS.join(", ")} whole`;
+  const real = await realpath(path).catch(() => undefined);
+  if (real !== path) return `${path} is not a directory's own path`;
+  if (!(await lstat(path)).isDirectory()) return `${path} is not a directory`;
+  return undefined;
+}
+
+/** The host entries present here, as they are given to the namespace, with `toolchain` last. */
+async function hostRoots(toolchain: readonly string[]): Promise<FeedbackVerifyHostRoot[]> {
   const roots: FeedbackVerifyHostRoot[] = [];
-  for (const path of FEEDBACK_VERIFY_HOST_ROOTS) {
+  for (const path of [...FEEDBACK_VERIFY_SYSTEM_ROOTS, ...FEEDBACK_VERIFY_SYSTEM_FILES]) {
     const info = await lstat(path).catch(() => undefined);
-    if (info?.isDirectory()) roots.push({ path });
-    else if (info?.isSymbolicLink()) roots.push({ path, link: await readlink(path) });
+    if (info?.isSymbolicLink()) roots.push({ path, link: await readlink(path) });
+    else if (info?.isDirectory() || info?.isFile()) roots.push({ path });
+  }
+  for (const path of toolchain) {
+    const problem = await feedbackToolchainProblem(path);
+    if (problem) throw refuse(`the verify toolchain is not acceptable: ${problem}`);
+    roots.push({ path });
   }
   return roots;
 }
 
 /**
  * What this host offers to bind verify inputs, or undefined when it offers nothing: not Linux, no
- * bubblewrap the system installed, or a probe on an empty work directory that does not pass.
+ * bubblewrap the system installed, a toolchain directory `feedbackToolchainProblem` refuses, or a
+ * probe on an empty work directory that does not pass. `toolchain` names the directories, beyond
+ * the system's, that verify commands need (a language runtime's install, say); nothing else of
+ * the host is offered.
  */
-export async function systemFeedbackVerifyIsolation(): Promise<FeedbackVerifyIsolation | undefined> {
+export async function systemFeedbackVerifyIsolation(
+  options: { toolchain?: readonly string[] } = {},
+): Promise<FeedbackVerifyIsolation | undefined> {
   if (process.platform !== "linux") return undefined;
   const bubblewrap = systemBubblewrap();
   if (!bubblewrap) return undefined;
   const dir = await mkdtemp(join(tmpdir(), "orrery-verify-probe-"));
   try {
     const version = (await exec(bubblewrap, ["--version"], { env: {}, timeout: PROBE_MS })).stdout.trim();
-    const isolation: FeedbackVerifyIsolation = { bubblewrap, version, hostRoots: await hostRoots() };
+    const covered: string[] = [];
+    for (const path of FEEDBACK_VERIFY_COVERED)
+      if ((await lstat(path).catch(() => undefined))?.isDirectory()) covered.push(path);
+    const isolation: FeedbackVerifyIsolation = {
+      bubblewrap,
+      version,
+      hostRoots: await hostRoots(options.toolchain ?? []),
+      covered,
+    };
     await probeFeedbackVerifyIsolation(isolation, dir);
     return isolation;
   } catch {
