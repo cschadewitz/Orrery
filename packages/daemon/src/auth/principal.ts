@@ -109,7 +109,12 @@ export function ownerPresetPermissions(): Permission[] {
  *
  * - `mobile.pair`: the single-use pairing credential's only grant.
  * - `mobile.read`: the mobile read contract, once the read facade serves it.
- * - `mobile.command`: reserved for the command surface.
+ * - `mobile.command`: the device credential's own command grant (#476). Only the owner's
+ *   `devices.setPolicy` with `commands` adds it to the enrollment's credential, and `read-only`
+ *   takes it away. With the enrollment's policy, it lets that credential act, by itself, with
+ *   exactly the permission a served kind needs (`inputs.answer` or `runs.control`), within its
+ *   own scope (mobile-commands.ts `deviceCommandPrincipal`). It is never a `Permission`, and
+ *   never reaches another credential of the person.
  */
 export const MOBILE_PERMISSIONS = ["mobile.read", "mobile.command", "mobile.pair"] as const;
 export type MobilePermission = (typeof MOBILE_PERMISSIONS)[number];

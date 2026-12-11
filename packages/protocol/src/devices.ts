@@ -176,10 +176,10 @@ export const DEVICE_ARTIFACT_BODIES = ["none", "allowlisted"] as const;
 export type DeviceArtifactBodies = (typeof DEVICE_ARTIFACT_BODIES)[number];
 
 /**
- * One workflow a device may start (`mobile.commandSubmit` kind `launch`, protocol 2.124), pinned
- * to the revision the owner reviewed. A launch admits that exact revision or nothing, and with no
- * launch inputs. List only workflows that edit no code: the daemon cannot tell, so the listing is
- * the owner's statement that this one is safe to start from a phone.
+ * Reserved: one workflow a device would start (`mobile.commandSubmit` kind `launch`), pinned to
+ * the revision the owner reviewed. No daemon serves `launch` yet, so `devices.setPolicy` refuses
+ * a non-empty list (`NOT_SUPPORTED`, `reason: "launch-not-available"`) rather than store a grant
+ * that would start to mean something later without the owner being asked again.
  */
 export const DeviceLaunchEntrySchema = z
   .object({
@@ -192,11 +192,13 @@ export type DeviceLaunchEntry = z.infer<typeof DeviceLaunchEntrySchema>;
 
 /**
  * What an enrollment may do beyond reading. `commands` (protocol 2.124) lets the device answer
- * durable gates, cancel runs and start the workflows `launch` lists, each confirmed with its
- * confirmation key. Only the owner sets it (`devices.setPolicy`, `devices.manage`); a device can
- * never call that method, so it can never upgrade itself. A daemon that does not serve commands
- * refuses `commands`, so a stored policy never names something a daemon would later start
- * honouring by itself. `launch` is allowed only with `commands`.
+ * durable gates and cancel runs in its own scope, each confirmed with its confirmation key: the
+ * daemon gives the device's own credential exactly the grant those two kinds need, and takes it
+ * away again with `read-only`. Only the owner sets it (`devices.setPolicy`, `devices.manage`); a
+ * device can never call that method, so it can never upgrade itself. A daemon that does not
+ * serve commands refuses `commands`, so a stored policy never names something a daemon would
+ * later start honouring by itself. `launch` is reserved (see {@link DeviceLaunchEntrySchema}),
+ * and allowed only with `commands`.
  */
 export const DevicePolicySchema = z
   .object({

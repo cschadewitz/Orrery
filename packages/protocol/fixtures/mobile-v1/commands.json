@@ -7,17 +7,9 @@
       },
       {
         "kind": "cancel"
-      },
-      {
-        "kind": "launch"
       }
     ],
-    "launch": [
-      {
-        "workflowId": "synthetic-report",
-        "workflowRevision": "synthetic-workflow-revision-1"
-      }
-    ],
+    "launch": [],
     "asOf": "2026-10-04T10:00:00Z"
   },
   "presentation": {
@@ -147,6 +139,29 @@
     "state": "absent",
     "commandId": "cmd-fedcba9876543210",
     "asOf": "2026-10-04T10:00:05Z"
+  },
+  "receipt-unknown": {
+    "state": "resolved",
+    "commandId": "cmd-1123456789abcdef",
+    "kind": "cancel",
+    "replayed": true,
+    "outcome": "unknown",
+    "runId": "synthetic-run-1",
+    "status": "cancelled",
+    "attribution": {
+      "principalId": "synthetic-human-a",
+      "enrollmentId": "synthetic-phone-a",
+      "via": "mobile"
+    },
+    "asOf": "2026-10-04T10:00:09Z"
+  },
+  "refused-launch": {
+    "code": "MOBILE_COMMAND_REFUSED",
+    "message": "the command was refused",
+    "details": {
+      "retryable": false,
+      "reason": "not-available"
+    }
   },
   "refused": {
     "code": "MOBILE_COMMAND_REFUSED",

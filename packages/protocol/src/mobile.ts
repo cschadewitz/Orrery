@@ -550,9 +550,12 @@ export type MobileCommandMethod = (typeof MOBILE_COMMAND_METHODS)[number];
 
 /**
  * The command kinds this build knows. `answer` answers a durable workflow gate (never a live ask,
- * which an agent's turn holds open); `cancel` cancels a run; `launch` starts a workflow the
- * enrollment's catalog lists. A catalog names kinds as open names, and a client ignores one it
- * does not know.
+ * which an agent's turn holds open); `cancel` cancels a run. `launch` (start a workflow the
+ * owner pinned) keeps its name and shape, but no daemon serves it: it is never in a catalog, and
+ * a preparation or submission of it is refused `not-available`, until a launch has an explicit
+ * least-privilege runtime authority bound to its enrollment and workflow. A device credential
+ * holds none, and a run must not execute under a credential borrowed from its person. A catalog
+ * names kinds as open names, and a client ignores one it does not know.
  */
 export const MOBILE_COMMAND_KINDS = ["answer", "cancel", "launch"] as const;
 export type MobileCommandKind = (typeof MOBILE_COMMAND_KINDS)[number];
@@ -574,9 +577,10 @@ export const MOBILE_COMMAND_NONCE_TTL_SECONDS = 120;
  * log and to show, and never the text that was refused.
  *
  * - `kind-unknown`: not a kind this daemon serves. `kind-reserved`: a kind named for later.
- * - `not-in-catalog`: the enrollment's catalog does not list it (a launch of an unlisted workflow).
+ * - `not-in-catalog`: the enrollment's catalog does not list it (reserved for a pinned launch).
  * - `not-available`: the target cannot take this command now (answered, ended, a live ask, an
- *   option the gate does not offer, a decision that needs the desktop).
+ *   option the gate does not offer, a decision that needs the desktop), or the kind is known and
+ *   not served by this daemon (`launch`).
  * - `evidence-incomplete`: what the decision rests on is omitted or truncated, so it cannot be
  *   confirmed from the phone.
  * - `stale`: the target changed since it was presented. Prepare again and confirm again.
@@ -658,8 +662,8 @@ export const MOBILE_COMMAND_SHAPES = {
 export const MobileCatalogParamsSchema = z.strictObject({});
 /**
  * `mobile.catalog`: what this enrollment may send now. `commands` lists the kinds (open names);
- * `answer` covers durable gates only. `launch` is the owner's pinned workflow list. Changes with
- * `policyRevision`.
+ * `answer` covers durable gates only. `launch` is reserved for the owner's pinned workflow list
+ * and is empty while no daemon serves the `launch` kind. Changes with `policyRevision`.
  */
 export const MobileCatalogResultSchema = z.object({
   policyRevision: id,
@@ -738,15 +742,18 @@ export const MobileCommandAttributionSchema = z.object({
 export type MobileCommandAttribution = z.infer<typeof MobileCommandAttributionSchema>;
 
 /**
- * What a command came to. `recorded` (an answer), `cancelled`, `requested` (a cancel the run has
- * not confirmed yet) and `ended` (it had ended by itself) are #474's; `admitted` is a launch that
- * created its run and `not-admitted` one that will not.
+ * What a command came to. `recorded` (an answer), `cancelled` (the run's `run.cancelled` is this
+ * command's), `requested` (a cancel the run has not confirmed yet), `ended` (it had ended by
+ * itself) and `unknown` (a retried cancel whose interrupted first attempt the run's log cannot
+ * account for: the run ended without this command's marker, and nothing was cancelled again) are
+ * #474's. `admitted` and `not-admitted` are reserved for `launch`.
  */
 export const MOBILE_COMMAND_OUTCOMES = [
   "recorded",
   "cancelled",
   "requested",
   "ended",
+  "unknown",
   "admitted",
   "not-admitted",
 ] as const;

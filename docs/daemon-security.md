@@ -253,7 +253,8 @@ A paired phone holds an ordinary credential with two extra record fields:
 
 - `device: { enrollmentId, audience: "mobile" }` binds it to one enrollment.
 - `mobilePermissions` lists its mobile grants: `mobile.pair` (the pairing credential only),
-  `mobile.read`, and `mobile.command` (reserved). `permissions` is empty.
+  `mobile.read`, and `mobile.command` (the device's own command grant, added and removed only
+  by the owner's `devices.setPolicy`; see "Mobile commands"). `permissions` is empty.
 
 Mobile grants are not permissions. No preset, no `--permission` flag and no method outside the
 mobile table can name one, and a credential without `device` cannot hold one. A device
@@ -555,20 +556,23 @@ buckets, and renewal with the key, without it and with a replayed nonce.
 ## Mobile commands
 
 Incubating, behind the `mobile-companion` flag (#476, protocol 2.124). A paired phone may answer
-durable workflow gates, cancel runs and start workflows the owner listed, and nothing else. The
+durable workflow gates and cancel runs, and nothing else. The
 four methods are `mobile.catalog`, `mobile.commandPrepare`, `mobile.commandSubmit` and
 `mobile.commandGet` (`packages/protocol/src/mobile.ts`; the daemon side is
 `packages/daemon/src/mobile-commands.ts`). They are registered only when the read facade is,
-and only on a daemon with the control model and the shared keyed services (#474's operator
-command model for answer and cancel, the admission retry model for launch). With the flag off,
-or without those services, the methods do not exist.
+and only on a daemon with the control model and #474's keyed operator command model. With the
+flag off, or without those services, the methods do not exist.
 
 **Enabling commands.** A device starts read-only. Only the owner, with `devices.manage`, sets
-`devices.setPolicy { policy: { mode: "commands", launch? } }`; a device credential can never
-call that method, so a device can never upgrade itself. Each change makes a new
-`policyRevision`, so presentations and cursors made before it stop matching. A daemon that does
-not serve commands refuses the `commands` mode rather than store it. The mode is also refused
-for a device that registered no confirmation key.
+`devices.setPolicy { policy: { mode: "commands" } }`; a device credential can never call that
+method, so a device can never upgrade itself. The policy is written to the enrollment, then the
+device's own credential gains the `mobile.command` grant; `read-only` writes the policy and
+then removes the grant. A command needs both, so a failure between the two writes refuses
+commands until the owner sets the policy again. Each change makes a new `policyRevision`, so
+presentations and cursors made before it stop matching. A daemon that does not serve commands
+refuses the `commands` mode rather than store it. The mode is also refused for a device that
+registered no confirmation key, and a pinned `launch` list is refused (`NOT_SUPPORTED`,
+`reason: "launch-not-available"`) rather than stored.
 
 **The confirmation key.** At pairing the phone may register a second P-256 key, `confirmKey`,
 made with user-presence access control, in `devices.pairClaim`. The claim's proof then covers
@@ -581,11 +585,13 @@ method that adds or replaces a confirmation key later. `devices.list` shows its 
 **Default catalog policy** (design input 9). `answer` covers durable gates with declared
 options only: a live ask, free text, a gate whose answer would compose a protected Request
 revision, and anything whose evidence is truncated stay on the desktop. `cancel` covers runs in
-the device's scope. `launch` covers only the workflows `policy.launch` lists, each pinned to a
-`workflowRevision` (and optionally a version) and started with no launch inputs. The daemon
-cannot tell whether a workflow edits code: listing one is the owner's statement that it does
-not. `coordinator.ask` is reserved and refused (`kind-reserved`); any other kind is
-`kind-unknown`.
+the device's scope. `launch` is not served: the catalog never lists it, and a preparation or
+submission of it is refused `not-available`. A run executes under a credential that holds launch
+authority for as long as it runs; a device credential holds none, and a phone must not borrow its
+person's. Recording that a run came from a phone is attribution, not a grant. Launch stays
+unavailable until there is an explicit least-privilege runtime authority bound to the enrollment
+and the workflow. `coordinator.ask` is reserved and refused (`kind-reserved`); any other kind
+is `kind-unknown`.
 
 **A submission, in order.**
 
@@ -612,14 +618,22 @@ applies it twice. A different command under the same id is `conflict`. A submiss
 before any effect lets its id go, and a new confirmation is needed. `mobile.commandGet` reads a
 receipt by id for this enrollment only, and never claims, applies or recovers anything.
 `in-progress` means the outcome is unknown: the phone asks again and never resends the intent
-under a new id.
+under a new id. A retried cancel whose interrupted attempt left the run ended without that
+command's own `run.cancelled` marker resolves `unknown` (#474), and nothing is cancelled again.
 
-**As whom.** The command acts as the device's human principal, inside the device's resource
-scope, holding only the permission its kind needs (`inputs.answer`, `runs.control` or
-`runs.start`), and only while that principal holds that permission on a live credential of its
-own. Demoting or revoking the person on the desktop ends it for the phone too. Authority is
-rechecked after each await and again under the run's lease. The run's log records the
-principal and the device's credential, as any verified actor. Every receipt and every
+**As whom.** The command is authorized by the device's own credential and no other. Its
+permission and its resource scope come from that one live credential together
+(`deviceCommandPrincipal` in `mobile-commands.ts`): while the enrollment's policy is `commands`
+and the credential holds `mobile.command`, it acts with exactly the permission its kind needs
+(`inputs.answer` for `answer`, `runs.control` for `cancel`) within the scope the device was
+paired with. No other credential of the person is consulted, so a permission held on one
+credential and a scope held on another never combine. The check runs after each await and again
+at the effect boundary: under the run's lease immediately before `human.answered` or
+`run.cancelled` is appended (or before a live run's abort), through #474's guard. Revoking the
+device, setting it `read-only` or removing its grant ends it there. The confirmation key's
+signature and the person's confirmation are a separate condition: they never widen the server's
+grant. The run's log records the human principal and the device's credential, as any verified
+actor. Every receipt and every
 `mobile.commandSubmit` audit entry records `{ principalId, enrollmentId, via: "mobile" }`, the
 `commandId`, the kind and the outcome or the refusal reason.
 
@@ -775,9 +789,9 @@ that the two match. A method that is missing from the table is refused with
 | `mobile.artifact` | `mobile.read` | an enrolled device only; the artifact must belong to the run named and the run must be in scope, else `ARTIFACT_MISSING`; text only for allowlisted types (#472) | — |
 | `mobile.watch` | `mobile.read` | an enrolled device only, over `/socket` only; starts the connection's one `mobile.invalidated` feed; each invalidation is checked against the device's scope as it is sent; counted as a read (#472) | — |
 | `mobile.renew` | `mobile.read` | an enrolled device only; without `proof` a single-use, sixty-second nonce and never a credential; with `proof` the challenge is spent, and only the enrolled device key's signature over it rotates the credential; six a minute (#472) | mutation |
-| `mobile.catalog` | `mobile.read` | an enrolled device whose policy is `commands` only (else `AUTH_FORBIDDEN`); the kinds served and the owner's pinned launch list; counted as a read (#476) | no |
+| `mobile.catalog` | `mobile.read` | an enrolled device whose policy is `commands` only (else `AUTH_FORBIDDEN`); the kinds served (`answer`, `cancel`) and an empty, reserved launch list; counted as a read (#476) | no |
 | `mobile.commandPrepare` | `mobile.read` | a `commands` device only; read-only presentation of one command within the device's scope, with a single-use nonce when it can be confirmed; thirty a minute (#476) | no |
-| `mobile.commandSubmit` | `mobile.read` | a `commands` device only; the confirmation key's signature over the command and the nonce, the presentation unchanged, the catalog, then #474's keyed answer or cancel or direct admission as the human principal holding that one permission; ten a minute (#476) | mutation |
+| `mobile.commandSubmit` | `mobile.read` | a `commands` device only; the confirmation key's signature over the command and the nonce, the presentation unchanged, the catalog, then #474's keyed answer or cancel authorized by the device's own credential (its `mobile.command` grant and scope), rechecked under the run's lease; `launch` refused `not-available`; ten a minute (#476) | mutation |
 | `mobile.commandGet` | `mobile.read` | an enrolled device only, its own commands only; never claims, applies or recovers; counted as a read (#476) | no |
 | `subscribe` | any authenticated principal | a run-scoped stream needs `runs.read` and the run; each notification is checked separately | — |
 | `unsubscribe` | any authenticated principal | only the caller's own connection's subscriptions | — |

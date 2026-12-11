@@ -16,7 +16,7 @@ never be fetched or opened.
 | [local.json](local.json) | What a client holds and the wire never carries: connection states and sanitized read failures. No decoder in `src/mobile.ts` reads these; the scenarios deliver them. |
 | [cases.json](cases.json) | Named variants of the three files above. |
 | [scenarios.json](scenarios.json) | Ordered deliveries and local lifecycle events for a client's recovery reducer. |
-| [commands.json](commands.json) | The command surface (schema minor 1, protocol 2.124): a catalog, an actionable and a blocked presentation, submit parameters, receipts, a refusal, and one command's exact signing bytes. |
+| [commands.json](commands.json) | The command surface (schema minor 1, protocol 2.124): a catalog (answer and cancel; `launch` is reserved and not served), an actionable and a blocked presentation, submit parameters, receipts (an `unknown` cancel among them), a refusal, the refusal of a launch, and one command's exact signing bytes. |
 
 | Packet id | Method |
 | --- | --- |
@@ -120,6 +120,13 @@ Normative. Each rule has a case in `cases.json` (named in brackets) unless it sa
     schemas in `src/mobile.ts` (`MobileCatalogResultSchema`, `MobileCommandPresentationSchema`,
     `MobileCommandReceiptSchema`). A refusal is `MOBILE_COMMAND_REFUSED` with
     `{ retryable: false, reason }`, `reason` one of `MOBILE_COMMAND_REFUSALS`.
+15. **Answer and cancel only.** A catalog lists `answer` and `cancel`, and its `launch` list is
+    empty. `launch` keeps its name and shape, but a preparation or submission of it is refused
+    `not-available` [`refused-launch`]: a phone holds no runtime authority to start a run. A
+    retried `cancel` may resolve `unknown` [`receipt-unknown`]: its interrupted first attempt
+    left the run ended without this command's own marker, so neither `cancelled` nor `ended` is
+    claimed and nothing was cancelled again. A client shows it as "ended; this phone cannot tell
+    whether it did it".
 
 ## Scenarios
 

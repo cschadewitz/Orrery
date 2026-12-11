@@ -321,6 +321,26 @@ export class CredentialStore {
     return changed;
   }
 
+  /**
+   * Add or remove a live device credential's `mobile.command` grant (#476), leaving its secret,
+   * scope, expiry and every other grant as they are. Only `devices.setPolicy` calls it, after the
+   * enrollment's policy is written. False when there is no such live device credential.
+   */
+  async setDeviceCommandGrant(id: string, granted: boolean): Promise<boolean> {
+    return this.mutate(() => {
+      let changed = false;
+      this.records = this.records.map((r) => {
+        if (r.id !== id || r.revokedAt || !r.device) return r;
+        const others = grantedMobilePermissions(r).filter((p) => p !== "mobile.command");
+        const next: MobilePermission[] = granted ? [...others, "mobile.command"] : others;
+        if (next.length === 0) return r;
+        changed = true;
+        return { ...r, mobilePermissions: next };
+      });
+      return changed;
+    });
+  }
+
   /** A new secret for the same principal and grants; the old credential is revoked. */
   async rotate(id: string, opts: { ttlMs?: number | undefined; expiresAt?: Date | undefined } = {}) {
     return this.mutate(() => {

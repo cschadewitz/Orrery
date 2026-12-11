@@ -276,7 +276,13 @@ export class DevicesModel {
     // `commands` would start to mean something the day it does, without the owner being asked.
     if (params.policy.mode !== "read-only" && !this.commands)
       throw new OrreryError("NOT_SUPPORTED", "this daemon serves no mobile commands; the policy stays read-only");
-    return this.registry.transaction(async (draft) => {
+    // No daemon serves `launch` yet (#476): a pinned list is refused, not stored for later.
+    if (params.policy.launch?.length)
+      throw new OrreryError("NOT_SUPPORTED", "a phone cannot start runs; list no workflows to launch", {
+        reason: "launch-not-available",
+      });
+    let credentialId: string | undefined;
+    const result = await this.registry.transaction(async (draft) => {
       actor.recheck();
       await this.sweep(draft);
       const device = draft.devices.find((d) => d.enrollmentId === params.enrollmentId);
@@ -292,21 +298,18 @@ export class DevicesModel {
         mode: params.policy.mode,
         // The whole policy is replaced: a call that does not name `artifactBodies` withdraws it.
         artifactBodies: params.policy.artifactBodies ?? "none",
-        ...(params.policy.launch
-          ? {
-              launch: params.policy.launch.map((entry) => ({
-                workflowId: entry.workflowId,
-                workflowRevision: entry.workflowRevision,
-                ...(entry.workflowVersion !== undefined ? { workflowVersion: entry.workflowVersion } : {}),
-              })),
-            }
-          : {}),
       };
       // Every change is a new revision: presentations, cursors and packets made under the old
       // policy no longer match, so nothing prepared before it can be submitted after it.
       device.policyRevision = newId();
+      credentialId = device.credentialId;
       return { device: this.deviceView(device) };
     });
+    // The device credential's own command grant follows the policy, written after it: a device
+    // acts only while both say `commands`, so a failure between the two writes refuses commands
+    // (the owner sets the policy again), and `read-only` refuses from its own write on.
+    await this.credentials.setDeviceCommandGrant(credentialId!, params.policy.mode === "commands");
+    return result;
   }
 
   /**

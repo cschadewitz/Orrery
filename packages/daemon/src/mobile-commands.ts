@@ -6,16 +6,19 @@
  * A phone never borrows a desktop method. It asks for a presentation of one command, the person
  * confirms it, and the phone's confirmation key signs exactly those bytes and the daemon's nonce.
  * Only then does the command reach the shared, retry-safe services the desktop uses: #474's keyed
- * `operator.answer` and `operator.cancel` internals, and direct admission for a launch. The rules,
- * in the order a submission meets them:
+ * `operator.answer` and `operator.cancel` internals. `launch` is not served: a run executes under
+ * a credential that holds launch authority while it runs, a device credential holds none, and a
+ * phone must never borrow its person's. It stays unavailable until there is an explicit
+ * least-privilege runtime authority bound to the enrollment and the workflow. The rules, in the
+ * order a submission meets them:
  *
  * 1. **Who is asking and how often**: the read facade's own gate (`MobileFacade.admitDevice`),
  *    then a submission allowance of its own.
  * 2. **Whether this enrollment may command at all**: its policy, as the owner set it with
  *    `devices.setPolicy`, is `commands`, and it enrolled a confirmation key. A read-only
  *    enrollment is refused `AUTH_FORBIDDEN`, exactly like a method it may not call.
- * 3. **Which command**: a kind this daemon serves (an unknown or reserved one is refused before
- *    its fields are read), with exactly that kind's target and payload, inside the catalog.
+ * 3. **Which command**: a kind this daemon serves (an unknown or reserved one, or `launch`, is
+ *    refused before its fields are read), with exactly that kind's target and payload.
  * 4. **Exactly this command, confirmed now**: a nonce from a live presentation of the same
  *    revision, spent by this submission whatever happens next, and the confirmation key's
  *    signature over `mobileCommandSigningMessage`. Then the presentation is made again and must
@@ -25,10 +28,14 @@
  *    a different command under it is refused. The journal key is derived from the `commandId`
  *    and the enrollment, so two devices of one person never share a key with each other or with
  *    the desktop.
- * 6. **As whom**: the device's human principal, within the device's resource scope, holding only
- *    the one permission the kind needs, and only while that principal still holds it on a live
- *    credential of its own. A device never lends authority by inference. The run's log records
- *    that principal and the device's credential; the audit log and every receipt record
+ * 6. **As whom**: the device's own credential, and no other. Its permission and its resource
+ *    scope come from that one live credential together (`deviceCommandPrincipal`): the owner's
+ *    `commands` policy gives it the `mobile.command` grant, which stands for exactly the one
+ *    permission the kind needs, within the scope the device was paired with. No other credential
+ *    of the person is consulted, so none can lend a permission or a scope. It is checked at every
+ *    step and again at the effect boundary, under the run's lease. The signature and the person's
+ *    confirmation are a separate condition and never widen that grant. The run's log records the
+ *    human principal and the device's credential; the audit log and every receipt record
  *    `{ principalId, enrollmentId, via: "mobile" }`.
  *
  * Every failure leaves as a fixed error: `MOBILE_COMMAND_REFUSED` with a fixed reason, or one of
@@ -69,16 +76,11 @@ import {
 import type { AuditSink } from "./auth/audit.js";
 import { DEVICE_COMMANDS_KEPT, parseDeviceKey, verifyDeviceSignature, type DeviceRegistry } from "./auth/devices.js";
 import { authForbidden } from "./auth/errors.js";
-import { workflowAllowed, type Permission, type Principal } from "./auth/principal.js";
+import { holdsMobile, type Permission, type Principal } from "./auth/principal.js";
 import { mobileError, type MobileFacade, type MobileReadAuthority, type MobileViewer } from "./mobile-facade.js";
 import type { OperatorCommandModel } from "./operator-commands.js";
 import type { ControlModel } from "./control.js";
-import type {
-  DirectAdmissionAuthority,
-  DirectAdmissionResult,
-  RetryResult,
-} from "../../core/src/model/admission-retry.js";
-import type { AdmissionAuthorities, AdmissionRetryModel } from "./admission-retry.js";
+import type { RetryResult } from "../../core/src/model/admission-retry.js";
 
 // ------------------------------------------------------------------ refusals
 
@@ -141,9 +143,10 @@ export interface MobileCommandActor {
   readonly viewer: MobileViewer;
   readonly attribution: MobileCommandAttribution;
   /**
-   * The principal the command acts as: the device's human principal, the device's scope and the
-   * one `permission`. Throws `AUTH_FORBIDDEN` unless that principal still holds `permission` on a
-   * live credential of its own, and unless the device may still send commands unchanged.
+   * The principal the command acts as: the device's own live credential, holding exactly
+   * `permission` within that credential's scope (`deviceCommandPrincipal`). Throws
+   * `AUTH_FORBIDDEN` unless the device may still send commands unchanged and its credential still
+   * holds the command grant for that permission.
    */
   acting(permission: Permission): Principal;
   /** The verified actor the run's log records: the human principal and the device's credential. */
@@ -213,10 +216,10 @@ export interface MobileCommandsOptions {
   /** The kinds this daemon serves. */
   handlers: readonly MobileCommandHandler[];
   /**
-   * The device's human principal acting with one permission within the device's scope, or the
-   * `AUTH_FORBIDDEN` refusal when that principal no longer holds it (server.ts).
+   * The device's own credential acting with one permission within its own scope, or the
+   * `AUTH_FORBIDDEN` refusal. Defaults to `deviceCommandPrincipal`; never another credential.
    */
-  acting(viewer: MobileViewer, permission: Permission): Principal;
+  acting?: ((viewer: MobileViewer, permission: Permission) => Principal) | undefined;
   audit?: AuditSink | undefined;
   now?: (() => Date) | undefined;
 }
@@ -246,15 +249,11 @@ export class MobileCommands {
     try {
       const viewer = this.commanding(authority, ["reads"]);
       if (!MobileCatalogParamsSchema.safeParse(raw ?? {}).success) throw mobileError("PROTOCOL_MESSAGE");
-      const launch = this.handlers.has("launch") ? (viewer.policy?.launch ?? []) : [];
       return MobileCatalogResultSchema.parse({
         policyRevision: viewer.policyRevision,
         commands: MOBILE_COMMAND_KINDS.filter((kind) => this.handlers.has(kind)).map((kind) => ({ kind })),
-        launch: launch.slice(0, MOBILE_MAX_PAGE_SIZE).map((entry) => ({
-          workflowId: entry.workflowId,
-          workflowRevision: entry.workflowRevision,
-          ...(entry.workflowVersion !== undefined ? { workflowVersion: entry.workflowVersion } : {}),
-        })),
+        // Reserved: no daemon serves `launch`, so no workflow is ever listed.
+        launch: [],
         asOf: this.now().toISOString(),
       });
     } catch (error) {
@@ -462,7 +461,7 @@ export class MobileCommands {
         principalId: viewer.principal.id,
         ...(viewer.principal.credentialId ? { credentialId: viewer.principal.credentialId } : {}),
       },
-      acting: (permission) => this.opts.acting(this.recheck(authority, viewer), permission),
+      acting: (permission) => (this.opts.acting ?? deviceCommandPrincipal)(this.recheck(authority, viewer), permission),
     };
   }
 
@@ -470,8 +469,10 @@ export class MobileCommands {
     if ((MOBILE_RESERVED_COMMAND_KINDS as readonly string[]).includes(kind))
       throw mobileCommandRefused("kind-reserved");
     const handler = this.handlers.get(kind);
-    if (!handler) throw mobileCommandRefused("kind-unknown");
-    return handler;
+    if (handler) return handler;
+    // A kind this build knows and this daemon does not serve (`launch`): not available here.
+    if ((MOBILE_COMMAND_KINDS as readonly string[]).includes(kind)) throw mobileCommandRefused("not-available");
+    throw mobileCommandRefused("kind-unknown");
   }
 
   private revision(
@@ -668,14 +669,40 @@ export interface OperatorMobileCommandOptions {
   getState(runId: string): Promise<RunState>;
   /** The control model's durable answer and cancel, reached only through the keyed #474 path. */
   control: Pick<ControlModel, "answerInput" | "cancelRun">;
-  commands?: OperatorCommandModel | undefined;
-  admissions?:
-    | {
-        model: AdmissionRetryModel;
-        /** A direct admission authority for the acting principal (`directAdmissionAuthority`). */
-        direct(actor: MobileCommandActor): DirectAdmissionAuthority;
-      }
-    | undefined;
+  commands: OperatorCommandModel;
+}
+
+/** The one permission each served kind needs: what a device's `mobile.command` grant stands for. */
+export const MOBILE_COMMAND_PERMISSIONS: Readonly<Record<"answer" | "cancel", Permission>> = {
+  answer: "inputs.answer",
+  cancel: "runs.control",
+};
+
+/**
+ * The principal a device's command acts as (#476): the device's own credential and nothing
+ * else. `viewer` is the device as it is now (`MobileReadAuthority.current` re-read its credential
+ * and enrollment). It acts only while the owner's policy for the enrollment is `commands` and its
+ * own live credential holds the `mobile.command` grant, and then holds exactly `permission`, one
+ * of {@link MOBILE_COMMAND_PERMISSIONS}, within that same credential's scope. No other credential
+ * of the person is read, so a permission held on one and a scope held on another never combine.
+ */
+export function deviceCommandPrincipal(viewer: MobileViewer, permission: Permission): Principal {
+  const device = viewer.principal;
+  if (
+    viewer.policy?.mode !== "commands" ||
+    device.device === undefined ||
+    device.credentialId === undefined ||
+    !holdsMobile(device, "mobile.command") ||
+    !Object.values(MOBILE_COMMAND_PERMISSIONS).includes(permission)
+  )
+    throw authForbidden();
+  return {
+    id: device.id,
+    kind: "credential",
+    credentialId: device.credentialId,
+    permissions: new Set([permission]),
+    scope: device.scope,
+  };
 }
 
 const fromOperator = (response: RetryResult<OperatorCommandOutcome>): MobileHandlerOutcome =>
@@ -689,23 +716,11 @@ const fromOperator = (response: RetryResult<OperatorCommandOutcome>): MobileHand
         ...(response.result.status !== undefined ? { status: response.result.status } : {}),
       };
 
-const fromAdmission = (response: RetryResult<DirectAdmissionResult>): MobileHandlerOutcome => {
-  if (response.state !== "resolved" || response.result.state === "prepared") return { state: "in-progress" };
-  const result = response.result;
-  return result.state === "accepted"
-    ? { state: "resolved", replayed: response.replayed, outcome: "admitted", runId: result.runId }
-    : {
-        state: "resolved",
-        replayed: response.replayed,
-        outcome: "not-admitted",
-        ...("runId" in result && result.runId !== undefined ? { runId: result.runId } : {}),
-      };
-};
-
 /**
  * The handlers the daemon registers today: `answer` and `cancel` through #474's keyed operator
- * command model (with the control model's effects under the run's writer lease), and `launch`
- * through direct admission. A kind whose service is absent is not served.
+ * command model, with the control model's effects under the run's writer lease. Each effect
+ * carries #474's guard, so the device's authority is checked again there, immediately before the
+ * answer or the cancellation is recorded. `launch` is not registered.
  */
 export function operatorMobileCommandHandlers(opts: OperatorMobileCommandOptions): MobileCommandHandler[] {
   const handlers: MobileCommandHandler[] = [];
@@ -722,174 +737,122 @@ export function operatorMobileCommandHandlers(opts: OperatorMobileCommandOptions
     if (!(await opts.allowsRun(principal, runId))) throw mobileError("RUN_NOT_FOUND");
   };
   const commands = opts.commands;
-  if (commands) {
-    handlers.push({
-      kind: "answer",
-      async present(target, payload, actor) {
-        const principal = actor.acting("inputs.answer");
-        await visible(principal, target.runId!);
-        const listed = await opts.inputs(principal, target.runId!);
-        const input = listed.inputs.find((i) => i.id === target.requestId && i.runId === target.runId);
-        const values = { runId: target.runId!, optionId: payload.optionId! };
-        if (!input || input.stepRunId !== target.stepRunId)
-          return {
-            consequence: "ANSWER_RECORD_ONLY",
-            values,
-            evidence: { completeness: "omitted", artifactIds: [] },
-            blocked: "not-available",
-            basis: "absent",
-          };
-        const options = input.options.map((option) => option.id);
-        const ids = input.artifacts.map((artifact) => artifact.id);
-        const completeness: MobileCompleteness = ids.length > MOBILE_MAX_PAGE_SIZE ? "truncated" : "complete";
-        // Only a durable workflow gate with declared options. A live ask, free text, or a gate
-        // whose answer would compose a protected Request revision stays on the desktop.
-        const desktopOnly =
-          input.live !== undefined ||
-          input.kind !== "decision" ||
-          options.length === 0 ||
-          input.revision !== undefined ||
-          input.revisionActionId !== undefined ||
-          input.presentationRevision === undefined;
-        const blocked: MobileCommandRefusal | undefined =
-          desktopOnly || !options.includes(payload.optionId!)
-            ? "not-available"
-            : completeness !== "complete"
-              ? "evidence-incomplete"
-              : undefined;
+  handlers.push({
+    kind: "answer",
+    async present(target, payload, actor) {
+      const principal = actor.acting("inputs.answer");
+      await visible(principal, target.runId!);
+      const listed = await opts.inputs(principal, target.runId!);
+      const input = listed.inputs.find((i) => i.id === target.requestId && i.runId === target.runId);
+      const values = { runId: target.runId!, optionId: payload.optionId! };
+      if (!input || input.stepRunId !== target.stepRunId)
         return {
           consequence: "ANSWER_RECORD_ONLY",
           values,
-          evidence: { completeness, artifactIds: ids.slice(0, MOBILE_MAX_PAGE_SIZE) },
-          options,
-          ...(blocked !== undefined ? { blocked } : {}),
-          basis: input.presentationRevision ?? "none",
+          evidence: { completeness: "omitted", artifactIds: [] },
+          blocked: "not-available",
+          basis: "absent",
         };
-      },
-      async submit(target, payload, basis, key, actor) {
-        return fromOperator(
-          await commands.answer(
-            {
-              runId: target.runId!,
-              stepRunId: target.stepRunId!,
-              requestId: target.requestId!,
-              optionId: payload.optionId!,
-              presentationRevision: basis,
+      const options = input.options.map((option) => option.id);
+      const ids = input.artifacts.map((artifact) => artifact.id);
+      const completeness: MobileCompleteness = ids.length > MOBILE_MAX_PAGE_SIZE ? "truncated" : "complete";
+      // Only a durable workflow gate with declared options. A live ask, free text, or a gate
+      // whose answer would compose a protected Request revision stays on the desktop.
+      const desktopOnly =
+        input.live !== undefined ||
+        input.kind !== "decision" ||
+        options.length === 0 ||
+        input.revision !== undefined ||
+        input.revisionActionId !== undefined ||
+        input.presentationRevision === undefined;
+      const blocked: MobileCommandRefusal | undefined =
+        desktopOnly || !options.includes(payload.optionId!)
+          ? "not-available"
+          : completeness !== "complete"
+            ? "evidence-incomplete"
+            : undefined;
+      return {
+        consequence: "ANSWER_RECORD_ONLY",
+        values,
+        evidence: { completeness, artifactIds: ids.slice(0, MOBILE_MAX_PAGE_SIZE) },
+        options,
+        ...(blocked !== undefined ? { blocked } : {}),
+        basis: input.presentationRevision ?? "none",
+      };
+    },
+    async submit(target, payload, basis, key, actor) {
+      return fromOperator(
+        await commands.answer(
+          {
+            runId: target.runId!,
+            stepRunId: target.stepRunId!,
+            requestId: target.requestId!,
+            optionId: payload.optionId!,
+            presentationRevision: basis,
+          },
+          { idempotencyKey: key },
+          authority(actor, "inputs.answer"),
+          {
+            answer: async (command, guard) => {
+              await opts.control.answerInput(
+                { runId: command.runId, requestId: command.requestId, optionId: command.optionId, resume: false },
+                actor.mutationActor,
+                undefined,
+                {
+                  runId: command.runId,
+                  requestId: command.requestId,
+                  stepRunId: command.stepRunId,
+                  kind: "decision",
+                  guard,
+                },
+              );
             },
-            { idempotencyKey: key },
-            authority(actor, "inputs.answer"),
-            {
-              answer: async (command, guard) => {
-                await opts.control.answerInput(
-                  { runId: command.runId, requestId: command.requestId, optionId: command.optionId, resume: false },
-                  actor.mutationActor,
-                  undefined,
-                  {
-                    runId: command.runId,
-                    requestId: command.requestId,
-                    stepRunId: command.stepRunId,
-                    kind: "decision",
-                    guard,
-                  },
-                );
-              },
-              cancel: () => Promise.reject(mobileError("MOBILE_UNAVAILABLE")),
-            },
-          ),
-        );
-      },
-      async status(_target, key, actor) {
-        const found = await commands.status("answer", key, authority(actor, "inputs.answer"));
-        return found.state === "absent" ? found : fromOperator(found);
-      },
-    });
-    handlers.push({
-      kind: "cancel",
-      async present(target, _payload, actor) {
-        const principal = actor.acting("runs.control");
-        await visible(principal, target.runId!);
-        let status: string;
-        try {
-          status = (await opts.getState(target.runId!)).run.status;
-        } catch {
-          throw mobileError("RUN_NOT_FOUND");
-        }
-        const ended = TERMINAL.has(status);
-        return {
-          consequence: "CANCEL_RUN",
-          values: { runId: target.runId! },
-          evidence: { completeness: "complete", artifactIds: [] },
-          ...(ended ? { blocked: "not-available" as const } : {}),
-          // Open or ended, not the exact status: a run moving between steps is the same cancel.
-          basis: ended ? "ended" : "open",
-        };
-      },
-      async submit(target, _payload, _basis, key, actor) {
-        return fromOperator(
-          await commands.cancel({ runId: target.runId! }, { idempotencyKey: key }, authority(actor, "runs.control"), {
-            answer: () => Promise.reject(mobileError("MOBILE_UNAVAILABLE")),
-            cancel: async (command) => {
-              await opts.control.cancelRun({ runId: command.runId }, actor.mutationActor);
-            },
-          }),
-        );
-      },
-      async status(_target, key, actor) {
-        const found = await commands.status("cancel", key, authority(actor, "runs.control"));
-        return found.state === "absent" ? found : fromOperator(found);
-      },
-    });
-  }
-  const admissions = opts.admissions;
-  if (admissions) {
-    const entry = (actor: MobileCommandActor, workflowId: string) =>
-      actor.viewer.policy?.launch?.find((candidate) => candidate.workflowId === workflowId);
-    const authorities = (actor: MobileCommandActor): AdmissionAuthorities => ({
-      principalId: actor.attribution.principalId,
-      workspaceId: opts.workspaceId,
-      check: async () => {
-        actor.acting("runs.start");
-      },
-      request: () => Promise.reject(mobileError("MOBILE_UNAVAILABLE")),
-      direct: async () => admissions.direct(actor),
-    });
-    handlers.push({
-      kind: "launch",
-      async present(target, _payload, actor) {
-        const principal = actor.acting("runs.start");
-        const pinned = entry(actor, target.workflowId!);
-        // Only what the owner listed, and only inside the device's own workflow scope.
-        if (!pinned || !workflowAllowed(principal.scope, pinned.workflowId))
-          throw mobileCommandRefused("not-in-catalog");
-        return {
-          consequence: "LAUNCH_WORKFLOW",
-          values: { workflowId: pinned.workflowId },
-          evidence: { completeness: "complete", artifactIds: [] },
-          basis: JSON.stringify([pinned.workflowId, pinned.workflowRevision, pinned.workflowVersion ?? null]),
-        };
-      },
-      async submit(target, _payload, _basis, key, actor) {
-        const pinned = entry(actor, target.workflowId!);
-        if (!pinned) throw mobileCommandRefused("not-in-catalog");
-        return fromAdmission(
-          await admissions.model.admitRetry(
-            {
-              workflowId: pinned.workflowId,
-              vars: {},
-              expectedWorkflowRevision: pinned.workflowRevision,
-              ...(pinned.workflowVersion !== undefined ? { workflowVersion: pinned.workflowVersion } : {}),
-            },
-            { idempotencyKey: key },
-            admissions.direct(actor),
-          ),
-        );
-      },
-      async status(_target, key, actor) {
-        const found = await admissions.model.find(key, authorities(actor));
-        return found.state === "absent" ? found : fromAdmission(found as RetryResult<DirectAdmissionResult>);
-      },
-    });
-  }
+            cancel: () => Promise.reject(mobileError("MOBILE_UNAVAILABLE")),
+          },
+        ),
+      );
+    },
+    async status(_target, key, actor) {
+      const found = await commands.status("answer", key, authority(actor, "inputs.answer"));
+      return found.state === "absent" ? found : fromOperator(found);
+    },
+  });
+  handlers.push({
+    kind: "cancel",
+    async present(target, _payload, actor) {
+      const principal = actor.acting("runs.control");
+      await visible(principal, target.runId!);
+      let status: string;
+      try {
+        status = (await opts.getState(target.runId!)).run.status;
+      } catch {
+        throw mobileError("RUN_NOT_FOUND");
+      }
+      const ended = TERMINAL.has(status);
+      return {
+        consequence: "CANCEL_RUN",
+        values: { runId: target.runId! },
+        evidence: { completeness: "complete", artifactIds: [] },
+        ...(ended ? { blocked: "not-available" as const } : {}),
+        // Open or ended, not the exact status: a run moving between steps is the same cancel.
+        basis: ended ? "ended" : "open",
+      };
+    },
+    async submit(target, _payload, _basis, key, actor) {
+      return fromOperator(
+        await commands.cancel({ runId: target.runId! }, { idempotencyKey: key }, authority(actor, "runs.control"), {
+          answer: () => Promise.reject(mobileError("MOBILE_UNAVAILABLE")),
+          cancel: async (command, guard) => {
+            await opts.control.cancelRun({ runId: command.runId }, actor.mutationActor, guard);
+          },
+        }),
+      );
+    },
+    async status(_target, key, actor) {
+      const found = await commands.status("cancel", key, authority(actor, "runs.control"));
+      return found.state === "absent" ? found : fromOperator(found);
+    },
+  });
   return handlers;
 }
 

@@ -38,9 +38,21 @@ describe("mobile command contract", () => {
     for (const id of ["presentation", "presentation-blocked"])
       expect(MobileCommandPresentationSchema.safeParse(commands[id]).success, id).toBe(true);
     expect(MobileCommandSubmitParamsSchema.safeParse(commands.submit).success).toBe(true);
-    for (const id of ["receipt-resolved", "receipt-replayed", "receipt-in-progress", "receipt-absent"])
+    for (const id of [
+      "receipt-resolved",
+      "receipt-replayed",
+      "receipt-in-progress",
+      "receipt-absent",
+      "receipt-unknown",
+    ])
       expect(MobileCommandReceiptSchema.safeParse(commands[id]).success, id).toBe(true);
     expect(MOBILE_COMMAND_REFUSALS).toContain(commands.refused.details.reason);
+    expect(commands["refused-launch"].details.reason).toBe("not-available");
+  });
+
+  it("serves no launch: the catalog lists answer and cancel, and pins no workflow", () => {
+    expect(commands.catalog.commands.map((c: { kind: string }) => c.kind)).toEqual(["answer", "cancel"]);
+    expect(commands.catalog.launch).toEqual([]);
   });
 
   it("is actionable exactly when it carries a nonce, and blocked says why otherwise", () => {
