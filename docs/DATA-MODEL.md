@@ -87,7 +87,9 @@ as one that does not exist), `title`, `status` (`draft` until its owner keeps it
 `latestRevision`, `revisions` and `feedback`. A revision has a `number` from 1, the `spec` as
 canonical JSON text with its `digest` (`sha256:…`), the `author` the daemon recorded
 (`{kind: person, principal}`, `{kind: agent, principal, via?}` for a tool surface, or
-`{kind: system}`), `at` and an optional `note`. Core treats the spec as opaque sealed JSON
+`{kind: system}`), `at` and an optional `note`. `via` is the tool surface's own account of how
+the proposal arrived (#1973): a `route` (a short lowercase name such as `mcp`), a `threadId` and
+an `actionId`, each optional; it names no owner and grants nothing. Core treats the spec as opaque sealed JSON
 (`ui-view/spec.ts`): its schema is `@orrery/protocol`'s view spec, which the daemon validates
 before every append and again on read.
 

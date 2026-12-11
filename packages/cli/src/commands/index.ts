@@ -137,6 +137,7 @@ import { storeCommand } from "./store.js";
 import { judgeCommand } from "./judge.js";
 import { planCommand } from "./plan.js";
 import { MEMORY_HELP, MEMORY_USAGE, memoryCommand } from "./memory.js";
+import { UI_HELP, UI_USAGE, uiCommand } from "./ui.js";
 import { requireTemplatePack, selectionOverrides } from "./selection.js";
 
 import { readOrreryVersion } from "../version.js";
@@ -626,6 +627,12 @@ export const commands: Record<string, Command> = {
     help: MEMORY_HELP,
     usage: MEMORY_USAGE,
     run: (ctx) => memoryCommand(ctx, daemonAddress(ctx)),
+  },
+
+  ui: {
+    help: UI_HELP,
+    usage: UI_USAGE,
+    run: (ctx) => uiCommand(ctx, daemonAddress(ctx)),
   },
 
   plan: {

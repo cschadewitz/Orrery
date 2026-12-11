@@ -11,6 +11,7 @@ import {
   HOST_RESOURCE_LIMITS,
   type OperatorDiscovery,
   type OperatorToolDefinition,
+  type UiViewViaParam,
 } from "@orrery/protocol";
 import { MCP_OPERATIONS, type AuthenticatedOperatorBackend, type McpOperation, type McpInput } from "./contracts.js";
 
@@ -20,6 +21,15 @@ const publishedTools = (registry: readonly OperatorToolDefinition[]): readonly O
 const allowed = (tool: OperatorToolDefinition, discovery: OperatorDiscovery) =>
   discoveredOperations(discovery).includes(tool.method) &&
   (!tool.collection || discovery.collections.includes(tool.collection));
+
+/**
+ * How a proposal through this adapter says it arrived (#1973): recorded with the revision. `via`
+ * is a key of 2.144, and a 2.143 daemon refuses a key it does not know, so it goes only to a
+ * daemon that says it reads it; the proposal itself is the same either way.
+ */
+const MCP_ROUTE = Object.freeze({ route: "mcp" } as const satisfies UiViewViaParam);
+const readsVia = ({ protocol }: OperatorDiscovery) =>
+  protocol.major > 2 || (protocol.major === 2 && protocol.minor >= 144);
 
 const answerTooLong = (raw: unknown) => {
   const optionId = (raw as { decision?: { optionId?: unknown } } | null)?.decision?.optionId;
@@ -99,9 +109,12 @@ export function createOperatorServer(
       const parsed = tool.input.safeParse(raw);
       if (!parsed.success)
         return errorResult("PROTOCOL_MESSAGE", "Invalid tool arguments; consult this tool's input schema");
+      // What the registry fixes for the tool goes on last: no argument can set or override it.
       const input = {
         ...parsed.data,
         ...(tool.collection ? { collection: tool.collection } : {}),
+        ...(tool.fixed ?? {}),
+        ...(tool.operation === "uiPropose" && readsVia(discovery) ? { via: MCP_ROUTE } : {}),
       } as McpInput<McpOperation>;
       if (
         "target" in input &&
