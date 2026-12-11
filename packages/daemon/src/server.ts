@@ -41,6 +41,12 @@ import type { EventStore, LeaseStore } from "@orrery/store";
  * refuses to start without an explicit `auth` policy, a request is admitted on its headers
  * before its body is read, and every method runs behind the guard. `GET /health` is the one
  * unauthenticated answer, and all it ever says is `{ "ok": true }`.
+ *
+ * With the incubating `daemon-dashboard` flag on, a token-mode daemon also answers the workspace
+ * proof without a credential (`POST /link/proof`, #2011, auth/link-proof.ts), on its TCP
+ * listener only, to a loopback peer only, and at most `LINK_PROOF_ANSWERS_PER_MINUTE` a minute:
+ * a keyed value that says nothing to a caller who does not already hold one of its credentials.
+ * No body is read for it either.
  */
 import { featureEnabled, isOrreryError, OrreryError, type OrreryConfig } from "@orrery/core";
 import type { createRevisionInputServices, createRevisionRuntime } from "@orrery/engine";
@@ -51,6 +57,7 @@ import type { AddressInfo } from "node:net";
 import { describeError, describeErrorForClient } from "@orrery/core";
 import {
   isProtocolFault,
+  LINK_PROOF_PATH,
   parseMessage,
   protocolError,
   socketUrlFor,
@@ -78,7 +85,9 @@ import {
 import { authForbidden } from "./auth/errors.js";
 import { submissionAuthority } from "./request-submission.js";
 import { revisionAccess } from "./revision-input.js";
-import { authInvalid, authRequired } from "./auth/errors.js";
+import { authError, authInvalid, authRequired } from "./auth/errors.js";
+import { answerLinkProof, LINK_PROOF_ANSWERS_PER_MINUTE } from "./auth/link-proof.js";
+import { ReadLimiter } from "./dashboard/rate-limit.js";
 import { OwnershipStore } from "./auth/ownership.js";
 import type { ResourceResolver } from "./auth/resources.js";
 import {
@@ -1121,6 +1130,17 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       },
     };
   }
+  // The workspace proof (#2011): answered under the same three conditions as the reads a hub
+  // makes of a member, and by nothing else. With the flag off the path is not found.
+  const linkProver =
+    featureEnabled(DASHBOARD_FLAG) && identity && auth.mode === "token"
+      ? { prover: auth.credentials, workspaceId: identity.workspaceId }
+      : undefined;
+  // One bucket for every asker: they are all on this machine, and the bound is on this
+  // daemon's credential-store reads, not on any one caller.
+  const linkProofLimit = linkProver
+    ? new ReadLimiter(() => performance.now(), LINK_PROOF_ANSWERS_PER_MINUTE, 60_000)
+    : undefined;
   const gate = new TransportGate(auth, host, authorizer);
   // The guard is outermost: a caller is authorized before maintenance admission is consulted,
   // so an unauthorized caller cannot even learn that an update is in progress.
@@ -1188,6 +1208,46 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
     void (async () => {
       const path = (req.url ?? "").split("?")[0] ?? "";
       if (req.method === "GET" && path === "/health") return sendJson(res, 200, { ok: true });
+      // The workspace proof: no credential, so its own peer rule and bound, then the listener's
+      // rules, then the route's own. Only the TCP listener carries it, and only to a loopback
+      // peer (a hub reaches a member through ssh to its loopback port); it reads headers and
+      // never a body, and its answer names nothing. The peer and the bound are checked before
+      // anything else, so a request refused by either reads no credential store.
+      if (linkProver && linkProofLimit && name === "main" && req.method === "POST" && path === LINK_PROOF_PATH) {
+        req.resume();
+        const peer = gate.admitLoopbackPeer(req, "http");
+        if (!peer.ok) {
+          const refusal = refusalOf(peer);
+          return sendJson(res, refusal.status, refusal.body, { connection: "close" });
+        }
+        const waitMs = linkProofLimit.take("link-proof");
+        if (waitMs !== undefined) {
+          authorizer.denyAuthentication(peer.meta, "AUTH_FORBIDDEN", "link-proof-rate-limited");
+          const error = protocolError("RATE_LIMITED", "too many workspace proofs; try again shortly", {
+            retryable: true,
+            retryAfterMs: waitMs,
+          });
+          return sendJson(
+            res,
+            429,
+            { kind: "response", id: 0, ok: false, error },
+            { connection: "close", "retry-after": String(Math.ceil(waitMs / 1000)) },
+          );
+        }
+        const ingress = gate.admitTransport(req, "http");
+        if (!ingress.ok) {
+          const refusal = refusalOf(ingress);
+          return sendJson(res, refusal.status, refusal.body, { connection: "close" });
+        }
+        const answer = answerLinkProof(req.headers, linkProver);
+        if (answer.status === 200) return sendJson(res, 200, answer.body);
+        if (answer.status === 403) authorizer.denyAuthentication(ingress.meta, "AUTH_FORBIDDEN", "link-proof-origin");
+        const error =
+          answer.status === 403
+            ? authError("AUTH_FORBIDDEN")
+            : protocolError("PROTOCOL_MESSAGE", "a workspace proof names a credential id and a nonce");
+        return sendJson(res, answer.status, { kind: "response", id: 0, ok: false, error }, { connection: "close" });
+      }
       if (req.method === "POST" && path === "/rpc") {
         const admission = gate.admit(req, "http");
         if (!admission.ok) {

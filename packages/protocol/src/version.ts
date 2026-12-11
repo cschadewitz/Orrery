@@ -505,8 +505,23 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * `daemon-dashboard` flag on, and with it off no daemon sends the notification. An earlier
  * client's `parseNotification` drops it as a method it does not know, and no `subscribe` produces
  * it, so a client that never calls `dashboard.watch` never receives one.
+ *
+ * 2.153 (#2011) adds enrollment purposes to the remotes methods (remotes.ts): an optional
+ * `purpose` (`delegation`, the default, or `dashboard`) and `expiresAt` on `remotes.enroll`, and
+ * an optional `purposes` record on each `remotes.list` row with the enrollment state of every
+ * purpose but delegation (credential id and expiry, never a token). No method is added.
+ * `remotes.enroll` params are strict, so a daemon before 2.153 refuses a request that names a
+ * purpose instead of enrolling it for delegation; a caller reads the minor (or a row's
+ * `purposes`) before it sends one. Rows are strict too, so a client from before 2.153 could not
+ * parse one that carries `purposes`: a daemon sends the key only with the incubating
+ * `daemon-dashboard` flag on, and with it off every row is what it was at 2.152. That has to be
+ * settled again before the flag is promoted. The same minor adds the workspace proof,
+ * `POST /link/proof` (remotes.ts): an uncredentialed request a daemon answers with a keyed value
+ * only the holder of one of its credentials can check, so that holder sends the credential only
+ * to the workspace that issued it. Not a method, answered only with the flag on, and not found
+ * on a daemon before 2.153 or with the flag off, which a hub treats as a member it cannot read.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 152 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 153 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is
