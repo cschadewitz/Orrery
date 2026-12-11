@@ -23,6 +23,9 @@
  * approved one it never executed only from `executeBy`. Every time in the journal is an ISO 8601
  * instant with an offset (the schema refuses anything else), so these comparisons are exact.
  *
+ * The daemon may journal a model-written summary of the thread so far (`thread.summarized`), each
+ * covering more than the last; the thread keeps the latest.
+ *
  * A purged journal (coordinator/purge.ts) replays to the closed thread with its content gone.
  */
 import { OrreryError } from "../errors.js";
@@ -358,6 +361,25 @@ function apply(state: Draft, event: CoordinatorEvent): void {
         outcome,
         ...(receipt !== undefined ? { receipt } : {}),
         ...(code !== undefined ? { code } : {}),
+      };
+      break;
+    }
+    case "thread.summarized": {
+      // The model wrote it; the daemon journals it, labelled as the model's.
+      by("daemon");
+      const { throughSeq, writtenBy, agentId, turnId, text } = event.payload;
+      if (throughSeq >= event.seq) refuse("a summary covers only events before it");
+      if (thread.summary && throughSeq <= thread.summary.throughSeq)
+        refuse(`a summary covers more than the last one (through #${thread.summary.throughSeq})`);
+      if (turnId !== undefined && !thread.turns[turnId]) refuse(`no turn ${turnId}`, { turnId });
+      thread.summary = {
+        seq: event.seq,
+        at,
+        throughSeq,
+        writtenBy,
+        ...(agentId !== undefined ? { agentId } : {}),
+        ...(turnId !== undefined ? { turnId } : {}),
+        text,
       };
       break;
     }

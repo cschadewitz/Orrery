@@ -1418,6 +1418,8 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
                 slots: app.orchestrator.sessionSlots,
                 scratchRoot: join(storeDir, "private-execution", "coordinator-scratch"),
               },
+              // A `--read-only` daemon never purges a closed thread past retention (#1906).
+              retention: !readOnly,
             },
           },
         }

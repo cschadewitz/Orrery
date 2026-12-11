@@ -219,6 +219,10 @@ export interface CoordinatorServiceSource {
   host?: (Omit<CoordinatorHostOptions, "transport"> & { transport?: CoordinatorToolTransport }) | undefined;
   updateIntervalMs?: number;
   cancelGraceMs?: number;
+  /** Purge closed threads past `coordinator.retentionDays`. False on a `--read-only` daemon. Default true. */
+  retention?: boolean;
+  retentionSweepMs?: number;
+  summaryTimeoutMs?: number;
 }
 
 export interface DaemonHandle {
@@ -871,6 +875,9 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           : {}),
         ...(svc.updateIntervalMs !== undefined ? { updateIntervalMs: svc.updateIntervalMs } : {}),
         ...(svc.cancelGraceMs !== undefined ? { cancelGraceMs: svc.cancelGraceMs } : {}),
+        ...(svc.retention !== undefined ? { retention: svc.retention } : {}),
+        ...(svc.retentionSweepMs !== undefined ? { retentionSweepMs: svc.retentionSweepMs } : {}),
+        ...(svc.summaryTimeoutMs !== undefined ? { summaryTimeoutMs: svc.summaryTimeoutMs } : {}),
       });
       ctx.coordinator = coordinatorService;
     } else ctx.coordinator = "model" in source ? source.model : stubCoordinatorModel(source);

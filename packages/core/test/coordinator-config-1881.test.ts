@@ -10,6 +10,8 @@ it("fills its defaults and is absent unless written", () => {
     agent: "coord",
     maxLiveSessions: 1,
     idleCloseMinutes: 10,
+    summaryAfterChars: 24_000,
+    retentionDays: 30,
     approvals: { read: "allow", message: "ask", mutate: "ask", run: "ask" },
   });
 });

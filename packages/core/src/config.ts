@@ -385,6 +385,19 @@ export const OrreryConfigSchema = z
           .max(24 * 60)
           .default(10),
         /**
+         * Once the messages a thread has not summarized yet hold this many characters, the turn
+         * that crossed it ends by asking the session's model for a summary (`thread.summarized`), and
+         * a fresh session is primed from that summary and what follows it rather than from every
+         * message. The summary is labelled as the model's, never as a record. `0`: never summarize.
+         */
+        summaryAfterChars: z.number().int().min(0).max(1_000_000).default(24_000),
+        /**
+         * A closed thread's content is purged this many days after it closed: its journal keeps only
+         * ids, owner, event types and times (`thread.redacted`). A thread with an action that is not
+         * settled is kept until it is. `0`: keep closed threads forever.
+         */
+        retentionDays: z.number().int().min(0).max(36_500).default(30),
+        /**
          * What the gateway does with each side-effect class of tool. `read` runs as the thread's
          * owner (`allow`) or is not offered (`deny`). The other classes wait for a person (`ask`)
          * or are not offered (`deny`); none is offered before the action gate lands (#1885).

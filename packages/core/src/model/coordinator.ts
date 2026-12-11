@@ -39,6 +39,11 @@ export const CoordinatorDigestSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/,
 
 /** The most characters one message keeps, as the operator bounds a command (64 KiB). */
 export const COORDINATOR_MESSAGE_MAX = 65_536;
+/**
+ * The most characters one thread summary keeps (`thread.summarized`): small enough to prime a fresh
+ * session with room to spare, large enough to carry the earlier turns' facts.
+ */
+export const COORDINATOR_SUMMARY_MAX = 16_384;
 /** The most identifiers one tool call or result names (a page of rows). */
 export const COORDINATOR_REFS_MAX = 100;
 
@@ -208,6 +213,27 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
     }),
   ),
   /**
+   * A summary of the thread through `throughSeq`, written by the coordinator's model at the daemon's
+   * request (#1906) and journaled by the daemon. `writtenBy: "model"` is the label every reader
+   * carries forward: it is the model's account of the conversation, not a record of it, and may be
+   * incomplete or wrong. A fresh session is primed from the latest summary and the messages after
+   * `throughSeq`, so a long thread does not have to fit the model's window. The messages it covers
+   * stay in the journal: a summary replaces nothing, and the journal stays the source of truth.
+   */
+  base(
+    "thread.summarized",
+    z.object({
+      /** The last journal event the summary covers: before this event, never before an earlier summary's. */
+      throughSeq: z.number().int().nonnegative(),
+      writtenBy: z.literal("model"),
+      /** The configured agent whose model wrote it (`coordinator.agent`). */
+      agentId: z.string().min(1).max(256).optional(),
+      /** The turn whose session wrote it. */
+      turnId: RefId.optional(),
+      text: z.string().min(1).max(COORDINATOR_SUMMARY_MAX),
+    }),
+  ),
+  /**
    * An event a purge emptied, in the place of the event it was: same `id`, `seq`, `at`, so the
    * journal stays gap-free. The opening keeps the thread's id and owner (and the owner as its
    * writer); every other redacted event keeps only its id, sequence number, time and the type it
@@ -239,6 +265,7 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
           "action.proposed",
           "action.decided",
           "action.executed",
+          "thread.summarized",
         ]),
         purgedAt: CoordinatorTimeSchema,
       }),
@@ -339,6 +366,19 @@ export interface CoordinatorAction {
   readonly code?: string;
 }
 
+/** The latest summary of a thread (`thread.summarized`): model-written, never a record. */
+export interface CoordinatorThreadSummary {
+  /** The journal sequence number of the `thread.summarized` event. */
+  readonly seq: number;
+  readonly at: string;
+  /** The last event it covers. */
+  readonly throughSeq: number;
+  readonly writtenBy: "model";
+  readonly agentId?: string;
+  readonly turnId?: string;
+  readonly text: string;
+}
+
 /** A thread as its journal folds: the conversation, its turns, tool calls and actions. */
 export interface CoordinatorThread {
   readonly id: string;
@@ -357,4 +397,6 @@ export interface CoordinatorThread {
   readonly runningTurn?: string;
   readonly toolCalls: Readonly<Record<string, CoordinatorToolCall>>;
   readonly actions: Readonly<Record<string, CoordinatorAction>>;
+  /** The latest model-written summary, if one was made. Never part of a purged thread. */
+  readonly summary?: CoordinatorThreadSummary;
 }
