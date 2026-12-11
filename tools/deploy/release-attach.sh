@@ -49,7 +49,9 @@
 #                                       VERSION is newer than Latest, (when there is a
 #                                       Latest) a successful x64 upgrade check whose receipt
 #                                       names exactly this draft and the current Latest, and,
-#                                       from the 0.8 line, the server bundle with its receipt
+#                                       from the 0.8 line, the server bundle with its receipt;
+#                                       a server image record (#1865, optional) only when
+#                                       release-image.sh check proves it
 #   release-attach.sh run-with-jobs RUN_ID
 #                                       print run RUN_ID with its latest attempt's jobs under
 #                                       "jobs", for feed-arches.js's upgrade baseline receipt
@@ -966,6 +968,10 @@ case "${1:-}" in
       SP=$p server_receipt "$id" "$version" "$sha" "$json"
       kept[$p]=$(SP=$p server_digests "$version" <<<"$json")
     done
+    # The server image (#1865, incubating) is optional: no record, or one proven by its run's
+    # receipt (release-image.sh check). Never a record that cannot be proven.
+    image=$(bash "$HERE/release-image.sh" check "$id" "$version" "$sha" | sed -n 's/^index=//p') ||
+      fail "release $id's server image record cannot be proven; nothing published"
     gh api -X PATCH "repos/$REPO/releases/$id" -f tag_name="v$version" -f target_commitish="$sha" \
       -F draft=false -f make_latest=true >/dev/null
     after=$(gh api "repos/$REPO/releases/$id")
@@ -978,7 +984,7 @@ case "${1:-}" in
     done
     [[ "$(gh api "repos/$REPO/git/ref/tags/v$version" --jq .object.sha)" == "$sha" ]] || fail "tag v$version does not point at $sha"
     [[ "$(gh api "repos/$REPO/releases/latest" --jq .id)" == "$id" ]] || fail "release $id is not latest"
-    note "Published v$version (release \`$id\`, \`$sha\`): $deb_name \`$deb\`, $exe_name \`$exe\`${arm:+, $arm_name \`$arm\` (natively accepted)}."
+    note "Published v$version (release \`$id\`, \`$sha\`): $deb_name \`$deb\`, $exe_name \`$exe\`${arm:+, $arm_name \`$arm\` (natively accepted)}${image:+, server image \`$image\` (tagged $version by Release (server image))}."
     ;;
   *) fail "usage: release-attach.sh wait-run RUN_ID | select RUN_ID | attach ID SHA VERSION RUN_ID FILE [ARM64_FILE] | reconcile | accept-select [ID] | accept ID SHA VERSION RUN_ID DIGEST | x64-only ID SHA VERSION | upgrade-target ID | upgrade-reconcile | record-upgrade ID SHA VERSION RUN_ID EXE_SHA256 FROM | publish ID VERSION SHA DEB_SHA256 EXE_SHA256 | run-with-jobs RUN_ID | server-receipt ID SHA VERSION DIR | server-target VERSION SHA | server-attach ID SHA VERSION RUN_ID DIR | server-reconcile" ;;
 esac

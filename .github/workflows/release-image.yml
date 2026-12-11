@@ -1,0 +1,501 @@
+# Build, sign, attest and publish the Orrery server image to GHCR for a release (#1865).
+#
+# Release (server bundle) dispatches this from main once a release's bundle records exist (its
+# last job), and Release (publish final) dispatches it again after publishing a final. A
+# reconcile every 6 hours dispatches it for any release still missing its image or a recent
+# release's tag, so an interrupted run recovers by itself. Nothing here needs a person or a
+# stored key. tools/deploy/release-image.sh decides and records; tools/docker/registry.mjs talks
+# to the registry.
+#
+#   resolve  the release vVERSION at SOURCE_SHA, and what to do (release-image.sh target):
+#            build (no image yet, both linux bundles recorded), tag (a published release with a
+#            recorded image) or nothing. For a build it downloads the two recorded, signed linux
+#            bundles (checked against their records) for the build. Main's tooling only; its
+#            token can read drafts and writes nothing.
+#   build    docker-image.yml, called: per architecture, natively on its own runner, the image is
+#            built from those signed bundles (the Dockerfile verifies each signature against the
+#            pinned bundle signer), smoke tested, hardening checked, SBOM'd and scanned, and kept
+#            as an OCI archive. Read-only token, the release commit's Dockerfile and checks.
+#   push     the two images by digest, then the multi-architecture index by digest, no tag.
+#            Main's tooling only; packages: write.
+#   sign     cosign, pinned by version and SHA-256, signs the index digest keylessly with this
+#            job's GitHub OIDC identity (Sigstore's public log). Runs nothing from the release
+#            commit. Its identity is this file on refs/heads/main, triggered by
+#            workflow_dispatch: orrery-release.py's IMAGE_SIGNER. packages: write stores the
+#            signature beside the image.
+#   attest   SLSA build provenance and each architecture's SPDX SBOM, attested on the index
+#            digest and pushed to the registry (actions/attest-*).
+#   verify   per architecture on a clean runner with no registry credentials: pulls by digest
+#            anonymously, verifies the signature against the pinned identity (and that another
+#            workflow's or a pull request's identity fails), verifies both attestations, checks
+#            /opt/orrery is exactly the release's signed bundle, and runs the smoke test.
+#   record   only after all of that: <!-- orrery-image-run: RUN sha256:INDEX --> in the release
+#            notes, through the release-draft-writes queue. Its job name is the receipt that
+#            release-image.sh check (and so Release (publish final)) requires.
+#   tag      the VERSION tag on the recorded index, once the release is published: an rc's in
+#            the run that recorded it, a final's when Release (publish final) dispatches this
+#            after publishing. This workflow never moves an existing tag to other bytes: it
+#            checks, PUTs and reads back (registry.mjs), and its runs for one version are
+#            serialized. That is not a registry-side lock: GHCR does not stop another writer
+#            with write access to the package from moving a tag, so the recorded index digest,
+#            which signatures and attestations name, is what to pin and verify.
+#
+# The image is optional on a release while it incubates: a release has the complete, recorded
+# image or none, and Release (publish final) refuses a record it cannot prove. Floating tags are
+# #1866's. Dry runs build and test but push, sign and record nothing.
+name: Release (server image)
+# Binds the run to one version and commit: release-image.sh check reads it back.
+run-name: Release (server image) v${{ inputs.version }} at ${{ inputs.source_sha }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version (X.Y.Z or X.Y.Z-rc.N)
+        required: true
+      source_sha:
+        description: The release's commit (40 hex)
+        required: true
+      dry_run:
+        description: Build and test only; push, sign and record nothing
+        type: boolean
+        default: false
+  schedule:
+    - cron: "53 */6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-image-${{ inputs.version || 'reconcile' }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/cschadewitz/orrery-server
+  # The cosign orrery-release.py verifies with (its COSIGN_VERSION and COSIGN_SHA256).
+  COSIGN_VERSION: v3.1.4
+  COSIGN_SHA256_AMD64: 424e2c97d0b45fd7a6b608a87f090f35633f4c23ece5f092d48bba11aaf4bbfa
+  COSIGN_SHA256_ARM64: ade83b7aac62e131cacfe96d958948b2150cc9efec46a570a2649b8e27dedad2
+  # orrery-release.py's IMAGE_SIGNER and IMAGE_ISSUER: the only identity a release image has.
+  SIGNER: https://github.com/cschadewitz/Orrery/.github/workflows/release-image.yml@refs/heads/main
+  ISSUER: https://token.actions.githubusercontent.com
+
+jobs:
+  resolve:
+    name: the release this image belongs to
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Draft releases are only visible to a token that can write them. Nothing is written here.
+    permissions:
+      contents: write
+    outputs:
+      id: ${{ steps.target.outputs.id }}
+      kind: ${{ steps.target.outputs.kind }}
+      published: ${{ steps.target.outputs.published }}
+      action: ${{ steps.target.outputs.action }}
+      platforms: ${{ steps.target.outputs.platforms }}
+      bundles: ${{ steps.fetch.outputs.bundles }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: What this release needs
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.source_sha }}
+        run: bash tools/deploy/release-image.sh target "$VERSION" "$SHA" >> "$GITHUB_OUTPUT"
+
+      - name: The release's recorded linux bundles
+        id: fetch
+        if: steps.target.outputs.action == 'build'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ID: ${{ steps.target.outputs.id }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.source_sha }}
+        run: bash tools/deploy/release-image.sh fetch "$ID" "$VERSION" "$SHA" "$RUNNER_TEMP/bundles" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.target.outputs.action == 'build'
+        with:
+          name: release-bundles
+          path: ${{ runner.temp }}/bundles/
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    name: build
+    needs: resolve
+    if: needs.resolve.outputs.action == 'build'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/docker-image.yml
+    with:
+      ref: ${{ inputs.source_sha }}
+      bundles: release-bundles
+      platforms: ${{ needs.resolve.outputs.platforms }}
+      image: ghcr.io/cschadewitz/orrery-server
+
+  push:
+    name: push by digest
+    needs: [resolve, build]
+    if: needs.resolve.outputs.action == 'build' && !inputs.dry_run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      index: ${{ steps.index.outputs.digest }}
+      receipt: ${{ steps.receipt.outputs.receipt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-oci-*
+          path: ${{ runner.temp }}/oci
+          merge-multiple: true
+
+      - name: Each architecture, then the index, by digest
+        id: index
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          PLATFORMS: ${{ needs.resolve.outputs.platforms }}
+        run: |
+          set -euo pipefail
+          manifests=()
+          for arch in $(jq -r '.[]' <<<"$PLATFORMS"); do
+            out=$(node tools/docker/registry.mjs push-archive --image "$IMAGE" "$RUNNER_TEMP/oci/image-$arch.tar")
+            digest=$(sed -n 's/^digest=//p' <<<"$out")
+            platform=$(sed -n 's/^platform=//p' <<<"$out")
+            case "$platform" in "linux/$arch" | "linux/$arch/"*) ;; *) echo "::error::image-$arch.tar is $platform"; exit 1 ;; esac
+            echo "Pushed linux/$arch: \`$IMAGE@$digest\`" >> "$GITHUB_STEP_SUMMARY"
+            manifests+=(--manifest "$digest")
+          done
+          node tools/docker/registry.mjs index --image "$IMAGE" "${manifests[@]}" | tee -a "$GITHUB_OUTPUT"
+          echo "Index: \`$IMAGE@$(sed -n 's/^digest=//p' "$GITHUB_OUTPUT" | tail -n1)\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: The receipt for exactly this index and these bundles
+        id: receipt
+        env:
+          ID: ${{ needs.resolve.outputs.id }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.source_sha }}
+          INDEX: ${{ steps.index.outputs.digest }}
+          BUNDLES: ${{ needs.resolve.outputs.bundles }}
+        run: bash tools/deploy/release-image.sh receipt "$ID" "$VERSION" "$SHA" "$INDEX" "$BUNDLES" >> "$GITHUB_OUTPUT"
+
+  sign:
+    name: sign the image index (keyless, GitHub OIDC)
+    needs: [resolve, push]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # id-token is job-wide: this job runs nothing from the release commit, only the pinned cosign.
+    permissions:
+      id-token: write
+      packages: write
+    steps:
+      - name: Install the pinned cosign
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/cosign-bin"
+          mkdir -p "$bin"
+          curl -fsSL --retry 3 -o "$bin/cosign" \
+            "https://github.com/sigstore/cosign/releases/download/$COSIGN_VERSION/cosign-linux-amd64"
+          echo "$COSIGN_SHA256_AMD64  $bin/cosign" | sha256sum -c -
+          chmod +x "$bin/cosign"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: Sign the index
+        env:
+          INDEX: ${{ needs.push.outputs.index }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cosign login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+          cosign sign --yes "$IMAGE@$INDEX"
+          # The identity docs/RELEASING.md tells users to verify; the clean runners check it again.
+          cosign verify "$IMAGE@$INDEX" --certificate-identity "$SIGNER" --certificate-oidc-issuer "$ISSUER" \
+            --certificate-github-workflow-trigger workflow_dispatch > /dev/null
+
+  attest:
+    name: attest provenance and SBOMs
+    needs: [resolve, push, sign]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-sbom-*
+          path: ${{ runner.temp }}/sbom
+          merge-multiple: true
+
+      # The attestations are pushed beside the image with the registry credentials docker keeps.
+      - name: Registry login
+        env:
+          TOKEN: ${{ github.token }}
+        run: docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ needs.push.outputs.index }}
+          push-to-registry: true
+
+      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ needs.push.outputs.index }}
+          sbom-path: ${{ runner.temp }}/sbom/orrery-server-amd64.spdx.json
+          push-to-registry: true
+
+      - uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ needs.push.outputs.index }}
+          sbom-path: ${{ runner.temp }}/sbom/orrery-server-arm64.spdx.json
+          push-to-registry: true
+
+      - name: Registry logout
+        if: always()
+        run: docker logout ghcr.io
+
+  verify:
+    name: verify on a clean runner (linux/${{ matrix.arch }})
+    needs: [resolve, push, sign, attest]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      attestations: read
+    env:
+      INDEX: ${{ needs.push.outputs.index }}
+    steps:
+      # Main's checks, and the release commit's smoke test (the checks its image was built for).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: main
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_sha }}
+          path: release
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install the pinned cosign
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/cosign-bin"
+          mkdir -p "$bin"
+          if [ "${{ matrix.arch }}" = amd64 ]; then digest=$COSIGN_SHA256_AMD64; else digest=$COSIGN_SHA256_ARM64; fi
+          curl -fsSL --retry 3 -o "$bin/cosign" \
+            "https://github.com/sigstore/cosign/releases/download/$COSIGN_VERSION/cosign-linux-${{ matrix.arch }}"
+          echo "$digest  $bin/cosign" | sha256sum -c -
+          chmod +x "$bin/cosign"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: Pull anonymously by digest
+        run: |
+          set -euo pipefail
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          if ! docker pull --platform "linux/${{ matrix.arch }}" "$IMAGE@$INDEX" 2>&1 | tee "$RUNNER_TEMP/pull.log"; then
+            if grep -qiE 'denied|unauthorized' "$RUNNER_TEMP/pull.log"; then
+              echo "::error::$IMAGE is not public. One-time owner step (docs/RELEASING.md, \"Repository settings this depends on\"): set the package's visibility to public; the reconcile then completes this release"
+            fi
+            exit 1
+          fi
+
+      - name: The signature is the release workflow's, and nobody else's
+        run: |
+          set -euo pipefail
+          cosign verify "$IMAGE@$INDEX" --certificate-identity "$SIGNER" --certificate-oidc-issuer "$ISSUER" \
+            --certificate-github-workflow-trigger workflow_dispatch > /dev/null
+          # The same signature checked as another workflow's or a pull request's must fail.
+          base=${SIGNER%%/.github/*}
+          for other in "$base/.github/workflows/release-image.yml@refs/pull/1/merge" \
+            "$base/.github/workflows/docker-image.yml@refs/heads/main" \
+            "$base/.github/workflows/release-server-bundle.yml@refs/heads/main"; do
+            if cosign verify "$IMAGE@$INDEX" --certificate-identity "$other" --certificate-oidc-issuer "$ISSUER" > /dev/null 2>&1; then
+              echo "::error::the signature verified as $other"
+              exit 1
+            fi
+          done
+          echo "Signature verified as \`$SIGNER\`; other identities refused." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Provenance and SBOM attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          workflow=${SIGNER#https://github.com/}
+          workflow=${workflow%@*}
+          gh attestation verify "oci://$IMAGE@$INDEX" --repo "$GITHUB_REPOSITORY" --signer-workflow "$workflow" > /dev/null
+          gh attestation verify "oci://$IMAGE@$INDEX" --repo "$GITHUB_REPOSITORY" --signer-workflow "$workflow" \
+            --predicate-type https://spdx.dev/Document/v2.3 > /dev/null
+          echo "Provenance and SBOM attestations verified." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-bundles
+          path: ${{ runner.temp }}/bundles
+
+      - name: /opt/orrery is the release's signed bundle
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          python3 -I main/tools/docker/check-image-bundle.py --image "$IMAGE@$INDEX" \
+            --platform "linux/${{ matrix.arch }}" --bundles "$RUNNER_TEMP/bundles" --version "$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Smoke test
+        run: node release/tools/docker/smoke.mjs --image "$IMAGE@$INDEX" --logs "$RUNNER_TEMP/logs"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: verify-${{ matrix.arch }}-logs
+          path: ${{ runner.temp }}/logs/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  record:
+    # The receipt: release-image.sh check requires a successful job of exactly this name.
+    name: "server image receipt: release ${{ needs.resolve.outputs.id }} v${{ inputs.version }} ${{ inputs.source_sha }} ${{ needs.push.outputs.receipt }}"
+    needs: [resolve, push, sign, attest, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The shared draft-writes queue: every job that rewrites a release's notes is in it.
+    concurrency:
+      group: release-draft-writes
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Record the image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ID: ${{ needs.resolve.outputs.id }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.source_sha }}
+          INDEX: ${{ needs.push.outputs.index }}
+        run: bash tools/deploy/release-image.sh record "$ID" "$VERSION" "$SHA" "$GITHUB_RUN_ID" "$INDEX"
+
+  tag:
+    name: tag the image ${{ inputs.version }}
+    needs: [resolve, record]
+    # A published release only: an rc right after its record, a final once published.
+    if: >-
+      ${{ !cancelled() && !inputs.dry_run && needs.resolve.outputs.published == 'true' &&
+      (needs.resolve.outputs.action == 'tag' ||
+      (needs.resolve.outputs.action == 'build' && needs.record.result == 'success')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: The recorded index
+        id: recorded
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ID: ${{ needs.resolve.outputs.id }}
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ inputs.source_sha }}
+          ACTION: ${{ needs.resolve.outputs.action }}
+        run: |
+          set -euo pipefail
+          if [ "$ACTION" = build ]; then
+            # Recorded by this run a moment ago; still running, so not provable by `check` yet.
+            out=$(bash tools/deploy/release-image.sh recorded "$ID" "$VERSION" "$SHA")
+            [ "$(sed -n 's/^run=//p' <<<"$out")" = "$GITHUB_RUN_ID" ] || { echo "::error::the record is not this run's"; exit 1; }
+          else
+            out=$(bash tools/deploy/release-image.sh check "$ID" "$VERSION" "$SHA")
+          fi
+          index=$(sed -n 's/^index=//p' <<<"$out")
+          [ -n "$index" ] || { echo "::error::v$VERSION records no image"; exit 1; }
+          echo "index=$index" >> "$GITHUB_OUTPUT"
+
+      - name: The ${{ inputs.version }} tag (never moved by this workflow)
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          INDEX: ${{ steps.recorded.outputs.index }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          node tools/docker/registry.mjs tag --image "$IMAGE" --digest "$INDEX" --tag "$VERSION"
+          echo "\`$IMAGE:$VERSION\` names \`$INDEX\`." >> "$GITHUB_STEP_SUMMARY"
+
+  reconcile:
+    name: dispatch images still missing
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Dispatch the image for releases without one
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: bash tools/deploy/release-image.sh reconcile

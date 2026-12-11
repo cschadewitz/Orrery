@@ -365,6 +365,82 @@ bundle. A
 Windows bundle that arrives after the final is published is not attached (a final is only
 written while it is a draft); the next release carries one.
 
+### The server image (incubating, #1865)
+
+From the 0.10 release line (`IMAGE_FROM=0.10.0` in `tools/deploy/release-image.sh`), and only
+for a release commit that has `docker/server/Dockerfile`, a release may also have a signed
+multi-architecture image of the headless server: **`ghcr.io/cschadewitz/orrery-server`**,
+`linux/amd64` and `linux/arm64`. It is built from the release's own signed linux-x64 and
+linux-arm64 bundles, so it needs both bundles recorded first.
+
+**Release (server image)** (`release-image.yml`) produces it, dispatched from `main`:
+
+- by Release (server bundle)'s last job, `dispatch the server image`, once both attach jobs
+  have finished (that job continues on error, so it never changes the bundle run's conclusion);
+- by Release (publish final) after it publishes a final, to add the final's tag;
+- by its own reconcile every 6 hours, for any release that still lacks its image and for any
+  release published in the last 7 days, whose tag it then adds if missing.
+
+Its jobs:
+
+| Job | Permissions | What it does |
+| --- | --- | --- |
+| `resolve` | `contents: write` (to read drafts) | `release-image.sh target`: `build`, `tag` or nothing. For a build, `fetch` downloads the six recorded bundle files, each checked against its record. |
+| `build` | `contents: read` | Calls `docker-image.yml` (#1864) at the release commit. It builds each architecture on its own runner from the signed bundles. The Dockerfile's verify stage checks each bundle's signature against `BUNDLE_SIGNER`. The job then runs the smoke test, the hardened compose checks, the SBOM and the gated scan, and keeps the image as an OCI archive. |
+| `push` | `packages: write` | `tools/docker/registry.mjs` pushes both images, then their index, by digest only, with no tag. The same images always give the same index bytes. |
+| `sign the image index (keyless, GitHub OIDC)` | `id-token: write`, `packages: write` | The pinned cosign (`COSIGN_VERSION`/`COSIGN_SHA256`, as `orrery-release.py`) signs the index digest. It runs nothing from the release commit. `packages: write` stores the signature beside the image. |
+| `attest` | `id-token`, `attestations`, `packages: write` | `actions/attest-build-provenance` and `actions/attest-sbom` (one SPDX SBOM per architecture), all on the index digest, pushed to the registry. |
+| `verify on a clean runner (linux/ARCH)` | `contents: read`, `attestations: read` | On an amd64 and an arm64 runner with no registry credentials: pulls by digest anonymously and checks the signature against the pinned identity. It also checks that the identities of a pull request, `docker-image.yml` and `release-server-bundle.yml` are refused. It verifies both attestations, checks with `tools/docker/check-image-bundle.py` that `/opt/orrery` is exactly the release's signed bundle, and runs the release commit's smoke test. |
+| record | `contents: write` | In the `release-draft-writes` queue. Writes `<!-- orrery-image-run: RUN sha256:INDEX -->` into the notes. Never replaces another record. |
+| `tag the image VERSION` | `packages: write` | Points the tag `VERSION` at the recorded index, but only for a published release. An existing tag at other bytes is refused, never moved by this workflow (see **Tags** for the limit). |
+
+The record job's name is the image's **receipt**:
+`server image receipt: release ID vX.Y.Z SHA sha256:R`, where `R` is the SHA-256 of
+`orrery-image-receipt/1 release=ID version=X.Y.Z sha=SHA index=sha256:INDEX bundles=sha256:M64 sha256:MARM`,
+and `M64` and `MARM` are the recorded linux-x64 and linux-arm64 manifests' digests.
+`release-image.sh check` proves a record before anything trusts it. The recorded run must be a
+successful Release (server image) dispatch from `main` for exactly that version and commit, and
+its signing job, both clean-runner jobs and that receipt job must have passed.
+
+**Tags.** A release candidate gets `X.Y.Z-rc.N` as soon as it is recorded. A final is pushed by
+digest only while it is a draft. When Release (publish final) publishes it, the tag job adds
+`X.Y.Z` to the recorded digest. Floating tags are #1866's. Version tags are never moved by this
+workflow: `registry.mjs tag` refuses a tag that already names other bytes and reads the tag back
+after writing it, and Release (server image) runs for one version one at a time. That is a
+check-then-PUT, not an atomic guarantee of the registry: GHCR has no tag lock this workflow
+sets, so another writer with write access to the package could still move a tag between the
+check and the PUT, or later. Treat a version tag as a convenience: the index digest in the
+release record is what the signature and attestations name, and what to pin and verify.
+
+**Optional while it incubates.** A release has the complete recorded image or none, like the
+Windows and linux-arm64 bundles. Release (publish final) publishes a final without an image
+record. It refuses a final whose record is malformed, duplicated or not proven by its receipt
+(`release-attach.sh publish` runs `release-image.sh check`). It becomes required for finals once
+the acceptance issue (#1869) has passed on two consecutive releases. A record is written only
+while a final is a draft. An image that arrives after the final is published is not recorded,
+and the next release carries one.
+
+**Recovery.** A run stopped before its record leaves untagged images and nothing recorded. The
+reconcile dispatches it again; the rebuild from the same signed bundles is reproducible, and
+the new run records its own index. A rerun of a recorded release changes nothing: `target`
+answers `tag` or nothing. Dry runs (`dry_run: true`) build and test but push, sign and record
+nothing.
+
+**Verifying an image.** The signer identity is pinned in `tools/deploy/orrery-release.py`
+(`IMAGE_SIGNER`, beside `BUNDLE_SIGNER`) and here:
+
+```sh
+cosign verify ghcr.io/cschadewitz/orrery-server@sha256:… \
+  --certificate-identity https://github.com/cschadewitz/Orrery/.github/workflows/release-image.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+gh attestation verify oci://ghcr.io/cschadewitz/orrery-server@sha256:… --repo cschadewitz/Orrery
+gh attestation verify oci://ghcr.io/cschadewitz/orrery-server@sha256:… --repo cschadewitz/Orrery \
+  --predicate-type https://spdx.dev/Document/v2.3
+```
+
+Renaming `release-image.yml` changes the identity. Make it a reviewed change to the workflow,
+`IMAGE_SIGNER` and this page together.
+
 ## The artifacts
 
 Two from `desktop.yml`, both from the merge commit that gets tagged, so their protocol
@@ -876,6 +952,15 @@ merge the result, and `gh release create vX.Y.Z --notes-file <(node tools/releas
   variables `WINDOWS_SIGNING_ENDPOINT`, `WINDOWS_SIGNING_ACCOUNT`, `WINDOWS_SIGNING_PROFILE`
   and `WINDOWS_SIGNING_PUBLISHER_CN`. The repository variables `ORRERY_RELEASE_AUTO_SIGN` and
   `ORRERY_FEED_PUBLISHER_CN` drive the attach ([Publishing a final](#publishing-a-final)).
+- **The server image's package** (#1865), once, after Release (server image) first pushes
+  `ghcr.io/cschadewitz/orrery-server`: in the package's settings (Packages →
+  `orrery-server` → Package settings), set **Danger Zone → Change visibility** to *Public*, so
+  that the verify jobs, the weekly scan and users can pull it anonymously. Under **Manage
+  Actions access**, make sure this repository is listed with the *Write* role (a package first
+  pushed by this repository's workflow is linked to it, and normally already is). Until the
+  package is public, the verify jobs stop with an error naming this step, and nothing is
+  recorded. After the change, the next reconcile completes the release with no further action.
+  Nothing in a run needs a person.
 - **macOS signing** is still pending: the secret names are in
   [Signing and notarisation](#signing-and-notarisation) above. `desktop.yml` is called by
   `release-publish.yml`, so a reusable-workflow `secrets:` block is where they will have to be

@@ -1301,6 +1301,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
         );
         symlinkSync(resolve("tools/deploy/feed-arches.js"), join(root, "tools", "deploy", "feed-arches.js"));
         symlinkSync(resolve("tools/release-lane.js"), join(root, "tools", "release-lane.js"));
+        symlinkSync(resolve("tools/deploy/release-image.sh"), join(root, "tools", "deploy", "release-image.sh"));
         return join(root, "tools", "deploy", "release-attach.sh");
       };
       let WIN_ATTACH;
@@ -1646,6 +1647,7 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
         );
         symlinkSync(resolve("tools/deploy/feed-arches.js"), join(root, "tools", "deploy", "feed-arches.js"));
         symlinkSync(resolve("tools/release-lane.js"), join(root, "tools", "release-lane.js"));
+        symlinkSync(resolve("tools/deploy/release-image.sh"), join(root, "tools", "deploy", "release-image.sh"));
         return join(root, "tools", "deploy", "release-attach.sh");
       };
       let ARM_ATTACH;
@@ -2141,5 +2143,57 @@ describe.skipIf(process.platform === "win32")("release-attach.sh", () => {
       expect(f.run(ATTACH, ["upgrade-reconcile"]).status).toBe(0);
       expect(f.writes()).toEqual([]);
     });
+  });
+});
+
+describe("the server image (#1865, incubating)", () => {
+  // release-image.sh starts the image with the 0.10 line; these fixtures are 0.8.0 releases, so
+  // publish runs copies of both scripts whose only change is that line.
+  const early = () => {
+    const root = mkdtempSync(join(tmpdir(), "orrery-image-attach-"));
+    dirs.push(root);
+    mkdirSync(join(root, "tools", "deploy"), { recursive: true });
+    const image = readFileSync(resolve("tools/deploy/release-image.sh"), "utf8");
+    expect(image).toMatch(/^IMAGE_FROM=0\.10\.0$/m);
+    writeFileSync(
+      join(root, "tools", "deploy", "release-image.sh"),
+      image.replace(/^IMAGE_FROM=0\.10\.0$/m, "IMAGE_FROM=0.8.0"),
+    );
+    writeFileSync(join(root, "tools", "deploy", "release-attach.sh"), readFileSync(ATTACH, "utf8"));
+    symlinkSync(resolve("tools/deploy/feed-arches.js"), join(root, "tools", "deploy", "feed-arches.js"));
+    symlinkSync(resolve("tools/release-lane.js"), join(root, "tools", "release-lane.js"));
+    return join(root, "tools", "deploy", "release-attach.sh");
+  };
+  const ready = () => {
+    const f = setup();
+    expect(f.attachBoth().status).toBe(0);
+    expect(f.x64Only().status).toBe(0);
+    return f;
+  };
+  const publishWith = (f) => f.run(early(), ["publish", "7", "0.8.0", SHA, DEB.digest, f.digest]);
+
+  it("publishes a final without an image record: the image is optional while it incubates", () => {
+    const f = ready();
+    const published = publishWith(f);
+    expect(published.status, published.stderr).toBe(0);
+    expect(published.stderr).not.toContain("server image");
+  });
+
+  it.each([
+    ["a record whose run cannot be read", `<!-- orrery-image-run: 77 sha256:${"a".repeat(64)} -->`],
+    [
+      "two records",
+      `<!-- orrery-image-run: 77 sha256:${"a".repeat(64)} -->\n<!-- orrery-image-run: 78 sha256:${"b".repeat(64)} -->`,
+    ],
+    ["a malformed record", "<!-- orrery-image-run: 77 sha256:short -->"],
+  ])("refuses to publish a final with %s", (_label, record) => {
+    const f = ready();
+    f.edit((st) => (st.releases[0].body += `\n\n${record}`));
+    const before = f.writes().length;
+    const result = publishWith(f);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("server image record cannot be proven");
+    expect(f.writes()).toHaveLength(before);
+    expect(f.state().releases[0].draft).toBe(true);
   });
 });
