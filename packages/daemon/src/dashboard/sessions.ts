@@ -125,6 +125,23 @@ export class DashboardSessions {
     return session;
   }
 
+  /**
+   * Whether `session` is still a session, without counting as a use of it: what an open event
+   * stream asks while it idles (#2007), so a tab left open does not keep its session from going
+   * idle. A session found idle or past its end is removed here, as `resolve` removes it.
+   */
+  alive(session: DashboardSession): boolean {
+    for (const [key, held] of this.table) {
+      if (held !== session) continue;
+      const lapsed = this.lapsed(session, this.now());
+      if (!lapsed) return true;
+      this.table.delete(key);
+      this.onEnd(session, lapsed);
+      return false;
+    }
+    return false;
+  }
+
   /** The time a session stops being usable if it is not used again. */
   idleEnd(session: DashboardSession): number {
     return Math.min(session.lastUsedAt + this.limits.idleMs, session.expiresAt);

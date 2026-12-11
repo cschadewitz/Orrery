@@ -1832,11 +1832,46 @@ decode an invalidation rereads everything.
 
 **Limits.** 16 watches for one credential and 128 for a daemon, counted in memory. Past either
 the answer is the error `WATCH_LIMITED` with `details: { retryable: true, limit: "credential" |
-"daemon" }` and no watch is started. Before any caller is asked about a change, the daemon
-holds it once for all of them, for at most 4096 runs at a time. A run that changes while that
-is full is announced to nobody: no frame is sent for it and no watch ends, so no watch shows
-that it happened. So a caller does not treat the stream as its only reason to reread: it
+"daemon" }` and no watch is started. A browser session's event stream counts against both, and
+has a limit of its own, `"session"`: 4 streams. Before any caller is asked about a change, the
+daemon holds it once for all of them, for at most 4096 runs at a time. A run that changes while
+that is full is announced to nobody: no frame is sent for it and no watch ends, so no watch
+shows that it happened. So a caller does not treat the stream as its only reason to reread: it
 rereads on its own schedule too, as it does for what only the clock changes.
+
+**A browser session reads it as an event stream, for the collections it can reread.** A page
+signed in with the dashboard's cookie cannot open the socket, so the daemon offers it
+`GET /dashboard/api/events` (`DASHBOARD_EVENTS_PATH`): a `text/event-stream` response, behind
+the same gate as the dashboard's other API routes.
+
+```
+: open
+
+event: dashboard.invalidated
+data: {"collection":"overview","reason":"changed"}
+
+: hb
+```
+
+Each event is named `dashboard.invalidated` and its one `data` line is the params above, with
+the same checks and coalescing. A stream names only the collections its session can reread
+through the methods a browser may call. Those are `dashboard.session` and `dashboard.overview`,
+so a stream names `overview` and `session` and nothing else: no `runs`, `attention` or `agents`
+event, no `runId` and no `seq`. An invalidation is a disclosure of its own, even of a name or an
+id, so a collection is announced to a browser only once its read is one a browser may call. A
+change that names only other collections is dropped for the stream before anything is held, so
+it sends nothing and no number of changed runs ends a stream with `overflow`. The `session`
+events that end a stream are sent as on a socket. A comment arrives when the stream opens and at
+least every 15 seconds (`DASHBOARD_EVENTS_HEARTBEAT_MS`); a page that reads nothing for a few of
+those takes the stream as dropped. `dashboardEventDecoder()` reads the response text as it
+arrives, cut anywhere, and answers `{ kind: "invalidated", params }` for an event of this
+contract and `{ kind: "unreadable" }` for anything else (another event name, `data` that is not
+JSON, params the contract refuses, an event over 4096 characters). There is no event id and no
+`Last-Event-ID`: nothing is replayed. So a page rereads what it shows when the stream opens,
+when it opens again after a drop, and on `unreadable`. The response ends, with nothing more
+written, when the session or its credential ends; after a `session` event it ends too, and the
+page rereads and asks again. A fifth stream on one session answers 429 with the `WATCH_LIMITED`
+error and `limit: "session"`.
 
 ## Template authoring — `templates.*`
 

@@ -96,6 +96,7 @@ import { isDashboardPath, routeDashboard, type DashboardRuntime } from "./dashbo
 import { setDashboardHeaders } from "./dashboard/headers.js";
 import { DashboardSessions, SignInLimiter } from "./dashboard/sessions.js";
 import { DashboardInvalidations } from "./dashboard/invalidations.js";
+import { DashboardEventStreams } from "./dashboard/events.js";
 
 export interface DaemonOptions extends MethodContext {
   runtimeIdle?: ReturnType<typeof daemonExecutionRuntime> | undefined;
@@ -1168,6 +1169,10 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
       signIns: new SignInLimiter(),
       credentials: auth.credentials,
       authorizer,
+      // The event stream (#2007), where the facade and so the watchers exist.
+      streams: dashboardWatches
+        ? new DashboardEventStreams({ watches: dashboardWatches, revalidateMs: gate.revalidateMs })
+        : undefined,
       // The same guarded table `/rpc` dispatches through, with the session's principal bound;
       // the route's clamp runs first, then the operation check, then the params.
       dispatch: (body, principal, meta, clamp) =>

@@ -14,7 +14,11 @@
  * the `daemon-dashboard` flag off the facade is not mounted, and the guard refuses them like any
  * operation the table lacks.
  */
-import { DASHBOARD_METHODS as CONTRACT_METHODS, type DashboardMethod } from "@orrery/protocol";
+import {
+  DASHBOARD_METHODS as CONTRACT_METHODS,
+  type DashboardCollection,
+  type DashboardMethod,
+} from "@orrery/protocol";
 
 /**
  * Throws unless every entry of `methods` is in `contract`. Run once at module load, so a list
@@ -40,3 +44,32 @@ assertContractSubset(DASHBOARD_METHODS, CONTRACT_METHODS);
 export function isDashboardMethod(method: string): boolean {
   return (DASHBOARD_METHODS as readonly string[]).includes(method);
 }
+
+/**
+ * The read each collection of a `dashboard.invalidated` is reread with: the contract's own table
+ * (`DASHBOARD_COLLECTIONS`). `fleet` is read by a hub (#2012), with a method this daemon does not
+ * have, so no list of this daemon's methods opens it.
+ */
+export const DASHBOARD_COLLECTION_READS = Object.freeze({
+  session: "dashboard.session",
+  overview: "dashboard.overview",
+  runs: "dashboard.runs",
+  attention: "dashboard.attention",
+  agents: "dashboard.agents",
+} as const satisfies Partial<Record<DashboardCollection, DashboardMethod>>);
+
+/** The collections a caller that may call only `methods` can reread, in the table's order. */
+export function collectionsReadBy(methods: readonly string[]): readonly DashboardCollection[] {
+  const collections = Object.keys(DASHBOARD_COLLECTION_READS) as (keyof typeof DASHBOARD_COLLECTION_READS)[];
+  return Object.freeze(collections.filter((collection) => methods.includes(DASHBOARD_COLLECTION_READS[collection])));
+}
+
+/**
+ * The collections a dashboard session's event stream names (#2007): the ones the session can
+ * reread through the list above, so `session` and `overview`. It is derived from that list and
+ * from nothing else. An invalidation is a disclosure of its own, even of a name or an id, so a
+ * collection whose read a browser cannot call is not announced to one: opening `runs`,
+ * `attention` or `agents` to the stream takes the same separately reviewed change to
+ * `DASHBOARD_METHODS` that opens its read.
+ */
+export const DASHBOARD_SESSION_COLLECTIONS: readonly DashboardCollection[] = collectionsReadBy(DASHBOARD_METHODS);
