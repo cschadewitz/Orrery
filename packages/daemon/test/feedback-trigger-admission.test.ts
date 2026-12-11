@@ -255,6 +255,28 @@ describe("triggerAdmission", () => {
     expect(t.boundaryState.checks).toBeGreaterThan(0);
   });
 
+  it("attaches the accepted run's execution after the lane moved on, but only while the binding and grant hold", async () => {
+    const t = await setup();
+    expect(await t.admit(t.binding, t.intent)).toMatchObject({ kind: "accepted" });
+    const { command, authority } = t.seen[0]!;
+    // The dispatcher has recorded the receipt and moved the lane to `running`: its boundary now
+    // refuses, and the run admitted inside it is still executed (C10 found it never was).
+    t.boundaryState.refuse = "fenced";
+    const checks = t.boundaryState.checks;
+    await expect(authority.authorize(command)).resolves.toBeUndefined();
+    expect(t.boundaryState.checks).toBe(checks);
+    // The exact grant and the binding are still checked at that later step.
+    await t.credentials.revoke(t.principal.credentialId);
+    await expect(authority.authorize(command)).rejects.toMatchObject({ code: "AUTH_INVALID" });
+    const paused = await setup();
+    expect(await paused.admit(paused.binding, paused.intent)).toMatchObject({ kind: "accepted" });
+    paused.boundaryState.refuse = "fenced";
+    await paused.bindings.update("fb-1", 4, (b) => ({ ...b, state: "disabled" }));
+    await expect(paused.seen[0]!.authority.authorize(paused.seen[0]!.command)).rejects.toMatchObject({
+      code: "AUTH_INVALID",
+    });
+  });
+
   it("looks the key up read only, for a paused binding too, and never admits", async () => {
     const t = await setup();
     expect(await t.lookup(t.binding, t.intent)).toEqual({ kind: "absent" });

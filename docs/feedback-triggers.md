@@ -4,11 +4,14 @@ This page is for contributors building the feature and for reviewers. It describ
 will pick up a pull request review on an enrolled GitHub repository and address it without a
 person starting, approving or publishing the run.
 
-**Status: incubating, not built.** Everything is behind the incubating flag `feedback-triggers`
-(tracking issue #1852) and is off unless the process runs with
-`ORRERY_INCUBATING=feedback-triggers`. With the flag on, `orrery serve` polls enrolled
-repositories into the intake journal (the poller row below). Nothing dispatches or publishes yet.
-The design may change before the flag is promoted.
+**Status: incubating, not a certified guard, and not wired end to end in `orrery serve`.**
+Everything is behind the incubating flag `feedback-triggers` (tracking issue #1852) and is off
+unless the process runs with `ORRERY_INCUBATING=feedback-triggers`. With the flag on,
+`orrery serve` polls enrolled repositories into the intake journal (the poller row below) and
+does nothing else with them: the batcher, dispatcher, recovery sweep and publisher are built and
+tested, and the acceptance tests compose them (see "Acceptance evidence"), but `serve` does not
+start them yet. Even composed, no batch is ever published: every push is held (see "Limits"). The
+design may change before the flag is promoted.
 
 This page replaces the architecture note on the `codex/triggered-workflows-proposal` branch
 (`docs/preparation/triggered-workflows/architecture.md`). That note stays on its branch as history.
@@ -114,6 +117,34 @@ Record shapes are in `packages/core/src/model/feedback-triggers.ts`. Those inclu
 envelope, batch, lane, binding, dispatch intent, effect intent and outcome, and the stable
 `FEEDBACK_REASON_CODES`.
 
+## Acceptance evidence
+
+What CI proves, and where. All of it runs in the normal suite (each test turns the flag on for
+itself) and again under `incubating.yml`. Nothing needs a live GitHub, a credential or a person:
+the provider is `FakeGitHub` (`@orrery/testing/fake-github`), the remote is a local bare
+repository with real `git` (`@orrery/testing/bare-remote`), and the agent is scripted in process
+as the Codex app-server driver's stand-in (its `command/exec` runs only on a step's per-run grant).
+
+The end-to-end tests (`packages/cli/test/feedback-acceptance-1852.test.ts`) compose the shipped
+components over one store directory, the way a daemon would
+(`packages/cli/test/feedback-pipeline-fixture.ts`): the intake poller `serve` starts, then the
+batcher, the dispatcher with in-process admission as the trigger principal on the production
+`AdmissionRetryModel`, the shipped `address-feedback` workflow in an owned root worktree, the
+recovery sweep and the publishing sweep.
+
+| Case | What is asserted |
+| --- | --- |
+| Hold path, production evidence | A review is baselined around, then journaled `accepted`, sealed against the pull request's head, admitted once under the batch's idempotency key, run in an owned root worktree of that head, verified and committed as a provisional candidate. Publication reads the run's evidence through `triggerPublicationRuns` and holds the push with `verify-provisional`: the effect is `held`, the lane is `held` (Attention), the remote branch was never updated (counted from its reflog, not inferred), and exactly one tagged summary comment says why without claiming any verification. Further cycles add no run, push or comment. |
+| Push path, test-only evidence | Only this case marks the run's evidence input-bound, in the test composition, as the C6b cross-check does; no production path can. The candidate is pushed once with the batch's head as its lease and parent, one comment mentions the reviewer, Orrery's own push and comment start nothing, a second review starts a second round on the new head, and an approval from the enrolled reviewer resets the round count with no run. |
+
+The failure matrix (crash points, authority negatives, loops, two daemons) is listed in its own
+pull request with the tests that prove it.
+
+What this evidence is not: it does not exercise the real Codex app-server binary (that is the
+optional real-driver job in the plan), it does not prove GitHub's own handling of the push lease
+or of conditional requests (that needs the optional live canary), and it does not show that
+`orrery serve` composes the stages after intake, because it does not yet.
+
 ## Operator visibility
 
 Over the daemon (protocol 2.79 to 2.81, incubating):
@@ -166,7 +197,9 @@ because a trigger blocks no run.
 
 ## Promotion
 
-When v1 is complete, one pull request moves the flag to `experimental` with a warning: the
-profile is not a certified guard, and Orrery will push to your branches. It does not go to
-`stable` until a route is certified (#1026). At that point, `WORKFLOWS.md` ("Orrery never
-pushes"), `daemon-security.md` and `ROADMAP.md` are amended.
+Not yet. Before the flag can leave incubating, `orrery serve` must compose the stages after intake,
+and verify inputs must be bound independently so that a push can be published at all. Then one
+pull request moves the flag to `experimental` with a warning: the profile is not a certified
+guard, and Orrery will push to your branches. It does not go to `stable` until a route is
+certified (#1026). `WORKFLOWS.md`, `daemon-security.md` and `ROADMAP.md` already describe the
+publisher and the trigger principal as incubating.
