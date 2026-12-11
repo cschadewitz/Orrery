@@ -14,7 +14,11 @@
  *   to try again. Nothing here sleeps.
  * - **Conditional requests.** A caller passes the `etag` it holds; `304 Not Modified` comes back as
  *   `notModified: true` with no data. Whether that is enough to skip work is the caller's call.
- * - **Bounded.** Each request has a timeout and a response size bound.
+ * - **Bounded.** Each request has a timeout and a response size bound. The bound is counted on
+ *   the bytes as they arrive (a chunked or compressed answer has no useful `Content-Length`), and
+ *   the stream is cancelled at the bound.
+ * - **No provider words in errors.** A `GitHubRequestError` carries the method, the path, the
+ *   status and the retry guidance; never the provider's message, which may echo request data.
  */
 import { withoutTrailingSlashes } from "@orrery/protocol";
 
@@ -26,8 +30,6 @@ export const GITHUB_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 /** GitHub's advice when a secondary rate limit names no time: wait at least a minute. */
 const SECONDARY_LIMIT_WAIT_MS = 60_000;
 const MAX_REDIRECTS = 3;
-/** How much of a provider's error message is kept. Enough to read, not a payload. */
-const MESSAGE_EXCERPT = 200;
 
 /** Reads the token at the moment of use. Called once per request; never cached here. */
 export type GitHubToken = () => Promise<string>;
@@ -275,15 +277,12 @@ export class GitHubTransport {
       await response.body?.cancel().catch(() => {});
       throw new GitHubRequestError("invalid-response", "the answer is over the size bound", label, { status });
     }
+    const bytes = await this.body(response, label);
     let text: string;
     try {
-      const bytes = await response.arrayBuffer();
-      if (bytes.byteLength > this.maxResponseBytes)
-        throw new GitHubRequestError("invalid-response", "the answer is over the size bound", label, { status });
       text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch (error) {
-      if (error instanceof GitHubRequestError) throw error;
-      throw new GitHubRequestError("network", "the answer was cut off", label, { status });
+    } catch {
+      throw new GitHubRequestError("invalid-response", "the answer is not UTF-8", label, { status });
     }
     let data: unknown;
     if (text !== "") {
@@ -313,6 +312,42 @@ export class GitHubTransport {
     };
   }
 
+  /**
+   * The body, counted as it arrives: `Content-Length` bounds neither a chunked nor a decompressed
+   * answer, so the bound is enforced on the bytes read, and the stream is cancelled at the bound.
+   */
+  private async body(response: Response, label: { method: string; path: string }): Promise<Uint8Array> {
+    const status = response.status;
+    const reader = response.body?.getReader();
+    if (!reader) return new Uint8Array(0);
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > this.maxResponseBytes) {
+          await reader.cancel().catch(() => {});
+          throw new GitHubRequestError("invalid-response", "the answer is over the size bound", label, { status });
+        }
+        chunks.push(value);
+      }
+    } catch (error) {
+      if (error instanceof GitHubRequestError) throw error;
+      throw new GitHubRequestError("network", "the answer was cut off", label, { status });
+    } finally {
+      reader.releaseLock();
+    }
+    const bytes = new Uint8Array(total);
+    let at = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, at);
+      at += chunk.byteLength;
+    }
+    return bytes;
+  }
+
   private failure(
     status: number,
     headers: Headers,
@@ -320,15 +355,18 @@ export class GitHubTransport {
     rate: GitHubRateLimit | undefined,
     label: { method: string; path: string },
   ): GitHubRequestError {
+    // The provider's own words stay here: they are read only to recognise a secondary rate limit
+    // (GitHub documents that signal only in the message) and never reach the error, which carries
+    // the status and the retry guidance alone.
     const raw = (data as { message?: unknown } | undefined)?.message;
-    const message = typeof raw === "string" ? raw.slice(0, MESSAGE_EXCERPT) : `HTTP ${status}`;
+    const secondaryLimit = typeof raw === "string" && /secondary rate limit|rate limit exceeded/i.test(raw);
+    const message = `HTTP ${status}`;
     const details = { status, ...(rate ? { rate } : {}) };
     const retryAfter = int(headers.get("retry-after"));
     // GitHub's documented rate-limit signals, in its order: retry-after, then an exhausted
     // primary budget (wait for its reset), then a secondary limit named only in the message.
     const limited =
-      status === 429 ||
-      (status === 403 && (retryAfter !== undefined || rate?.remaining === 0 || /rate limit/i.test(message)));
+      status === 429 || (status === 403 && (retryAfter !== undefined || rate?.remaining === 0 || secondaryLimit));
     if (limited) {
       const retryAt =
         retryAfter !== undefined
