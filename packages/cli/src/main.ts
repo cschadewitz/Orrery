@@ -115,6 +115,7 @@ const OPTIONS = {
   prepare: { type: "string" },
   "protected-branch": { type: "string", multiple: true },
   "opt-out-label": { type: "string" },
+  update: { type: "boolean" },
   help: { type: "boolean" },
   version: { type: "boolean" },
 } as const;

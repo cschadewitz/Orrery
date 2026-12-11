@@ -3,11 +3,14 @@
  * ninth store seam, on the `DurableInbox` base. It records what a source observed at a provider,
  * one log per source repository, and the checkpoint of the last complete scan in the same log.
  *
- * - **Identity.** An observation is unique on `(repositoryId, kind, nativeId, contentDigest)`. The
- *   same observation again (a replay, a rescan) is a no-op that returns the stored one; a different
- *   `contentDigest` for the same `(kind, nativeId)` is a new observation of the same event (an
- *   edit). `eventId` is derived from that identity, so it is the same on every backend and never
- *   recycled. A deleted event gets a tombstone; nothing is observed for it after that.
+ * - **Identity.** An observation is unique on `(repositoryId, bindingId, kind, nativeId,
+ *   contentDigest)`. The same observation again (a replay, a rescan) is a no-op that returns the
+ *   stored one; a different `contentDigest` for the same `(kind, nativeId)` is a new observation of
+ *   the same event (an edit). `eventId` is derived from that identity, so it is the same on every
+ *   backend and never recycled. A deleted event gets a tombstone; nothing is observed for it after
+ *   that. The binding is part of the identity because what an observation records (its state, its
+ *   baseline membership) is that binding's decision: two bindings on one repository in one store
+ *   each keep their own observations, sharing only the log and the content-addressed payloads.
  * - **Order.** `observationSeq` numbers a source's observations gap-free from 0 (the inbox's
  *   `streamSeq` for the `observation` stream); `observedAt` is the store's clock at the write.
  *   Neither ever decides whether something is new.
@@ -15,6 +18,12 @@
  *   numbered by `generation` from 1, so it is ordered after every observation it covers by
  *   construction. A writer names the generation it read; another writer that got there first is
  *   `RETRY_CONFLICT` and nothing is written.
+ * - **Baseline.** Enrollment records what already existed as `baseline` observations, then one
+ *   write-once baseline record per binding (`baseline` stream): the open pull requests it read in
+ *   full and the highest pull request number at enrollment. A pull request at or below that number
+ *   that was not in the baseline is adopted (its existing feedback baselined) the first time a scan
+ *   reads it in full, and the adoption is recorded in the same stream. The binding is enrolling
+ *   until its baseline record exists.
  * - **Consumers and fencing** are the inbox's: named consumers with their own cursors (the router
  *   is one, a coordinator could be another), and a fence that refuses a writer that lost its lease.
  * - **Another writer's unsettled tail.** A write the inbox refuses because another writer left a
@@ -62,6 +71,9 @@ export const INTAKE_CHECKPOINT_MAX_PRS = 200;
 
 const OBSERVATION = "observation";
 const CHECKPOINT = "checkpoint";
+const BASELINE = "baseline";
+/** At most this many pull requests in one baseline. */
+export const INTAKE_BASELINE_MAX_PRS = 1_000;
 
 // The envelope less what the journal assigns.
 const { eventId: _eventId, observationSeq: _seq, observedAt: _at, ...observationShape } = FeedbackEventSchema.shape;
@@ -90,8 +102,37 @@ export type IntakeCheckpoint = z.infer<typeof IntakeCheckpointSchema>;
 
 const StoredCheckpointSchema = z.strictObject({ type: z.literal(CHECKPOINT), checkpoint: IntakeCheckpointSchema });
 
-/** The inbox body: an observation or a checkpoint. */
-export const IntakeRecordSchema = z.discriminatedUnion("type", [StoredObservationSchema, StoredCheckpointSchema]);
+/**
+ * What existed when a binding was enrolled. Written once, after the `baseline` observations of
+ * every pull request it names, and only when the scan read all of them in full.
+ */
+export const IntakeBaselineSchema = z.strictObject({
+  v: z.literal(FEEDBACK_RECORD_VERSION),
+  repositoryId: GitHubNumericIdSchema,
+  bindingId: z.string().min(1).max(200),
+  /** The highest pull request number of any state at enrollment; 0 when there was none. */
+  maxPrNumber: z.number().int().nonnegative(),
+  /** The open pull requests whose feedback was baselined, in full. */
+  prNumbers: z.array(GitHubNumericIdSchema).max(INTAKE_BASELINE_MAX_PRS),
+  completedAt: z.string().datetime({ offset: true }),
+});
+export type IntakeBaseline = z.infer<typeof IntakeBaselineSchema>;
+
+const StoredBaselineSchema = z.strictObject({ type: z.literal(BASELINE), baseline: IntakeBaselineSchema });
+/** A pull request at or below the baseline's number, not in it, whose feedback was baselined when first read. */
+const StoredAdoptionSchema = z.strictObject({
+  type: z.literal("adoption"),
+  bindingId: z.string().min(1).max(200),
+  prNumber: GitHubNumericIdSchema,
+});
+
+/** The inbox body: an observation, a checkpoint, a baseline or an adoption. */
+export const IntakeRecordSchema = z.discriminatedUnion("type", [
+  StoredObservationSchema,
+  StoredCheckpointSchema,
+  StoredBaselineSchema,
+  StoredAdoptionSchema,
+]);
 export type IntakeRecord = z.infer<typeof IntakeRecordSchema>;
 
 /** What a writer supplies for one observation. `state` is `baseline`, `accepted` or `suppressed`. */
@@ -130,6 +171,12 @@ export interface IntakeState {
  */
 export type IntakeWriteOptions = Pick<InboxWriteOptions, "fence" | "guard" | "expectedSeq">;
 
+/** A binding's baseline as read: the record, and the pull requests adopted since. */
+export interface IntakeBaselineView extends IntakeBaseline {
+  /** Sorted. */
+  adopted: number[];
+}
+
 export interface IntakeJournal {
   /** Record one observation once; see the module comment. */
   observe(
@@ -137,11 +184,17 @@ export interface IntakeJournal {
     options?: IntakeWriteOptions,
   ): Promise<{ event: FeedbackEvent; fresh: boolean }>;
   /**
-   * Record that `(kind, nativeId)` is gone at the provider, as a tombstone of its last observation.
-   * Undefined when it was never observed: there is nothing to tombstone.
+   * Record that `(kind, nativeId)` is gone at the provider, as a tombstone of the binding's last
+   * observation of it. Undefined when the binding never observed it: there is nothing to tombstone.
    */
   tombstone(
-    target: { repositoryId: number; kind: FeedbackEventKind; nativeId: number; reason: FeedbackReasonCode },
+    target: {
+      repositoryId: number;
+      bindingId: string;
+      kind: FeedbackEventKind;
+      nativeId: number;
+      reason: FeedbackReasonCode;
+    },
     options?: IntakeWriteOptions,
   ): Promise<{ event: FeedbackEvent; fresh: boolean } | undefined>;
   /** The source's observations, oldest first. */
@@ -150,8 +203,16 @@ export interface IntakeJournal {
   pending(repositoryId: number, consumer: string, query?: Omit<IntakeQuery, "after">): Promise<IntakeEntry[]>;
   /** Move `consumer`'s cursor to `seq` (an entry's `seq`), forward only. */
   advance(repositoryId: number, consumer: string, seq: number, options?: IntakeWriteOptions): Promise<void>;
-  /** Every observation of one event, oldest first: the last is its current one. */
-  history(repositoryId: number, kind: FeedbackEventKind, nativeId: number): Promise<FeedbackEvent[]>;
+  /**
+   * Every observation of one event, oldest first: the last is its current one. With `bindingId`,
+   * that binding's only (each binding has its own).
+   */
+  history(
+    repositoryId: number,
+    kind: FeedbackEventKind,
+    nativeId: number,
+    bindingId?: string,
+  ): Promise<FeedbackEvent[]>;
   /** The last checkpoint, if any. */
   checkpoint(repositoryId: number): Promise<IntakeCheckpoint | undefined>;
   /**
@@ -163,6 +224,25 @@ export interface IntakeJournal {
     expectedGeneration: number,
     options?: IntakeWriteOptions,
   ): Promise<IntakeCheckpoint>;
+  /** The binding's baseline, if it was completed. Until then the binding is enrolling. */
+  baseline(repositoryId: number, bindingId: string): Promise<IntakeBaselineView | undefined>;
+  /**
+   * Write the binding's baseline, once. A replay of the same record (whatever its `completedAt`)
+   * returns the stored one; a different one is `RETRY_CONFLICT`. The caller writes it after the observations it covers.
+   */
+  writeBaseline(
+    baseline: Omit<IntakeBaseline, "v">,
+    options?: IntakeWriteOptions,
+  ): Promise<{ baseline: IntakeBaseline; fresh: boolean }>;
+  /**
+   * Record that a pull request at or below the baseline's number, and not in it, had its existing
+   * feedback baselined. Idempotent. Refused without a baseline, or for a pull request that is in
+   * the baseline or above its number.
+   */
+  adopt(
+    target: { repositoryId: number; bindingId: string; prNumber: number },
+    options?: IntakeWriteOptions,
+  ): Promise<{ fresh: boolean }>;
   /** Take the source's fence; every write must present it from then on. */
   acquireFence(repositoryId: number, holder: string, options?: Pick<InboxWriteOptions, "guard">): Promise<InboxFence>;
   state(repositoryId: number): Promise<IntakeState>;
@@ -180,18 +260,21 @@ export function intakeInboxId(repositoryId: number): string {
 /** The stable id of one observation: derived from its identity, the same on every backend. */
 export function intakeEventId(identity: {
   repositoryId: number;
+  bindingId: string;
   kind: FeedbackEventKind;
   nativeId: number;
   contentDigest: string;
   tombstone?: boolean;
 }): string {
-  const { repositoryId, kind, nativeId, contentDigest, tombstone } = identity;
-  return `iev_${documentVersion({ repositoryId, kind, nativeId, contentDigest, tombstone: tombstone === true }).slice(0, 32)}`;
+  const { repositoryId, bindingId, kind, nativeId, contentDigest, tombstone } = identity;
+  return `iev_${documentVersion({ repositoryId, bindingId, kind, nativeId, contentDigest, tombstone: tombstone === true }).slice(0, 32)}`;
 }
 
-const observationKey = (o: { kind: string; nativeId: number; contentDigest: string }) =>
-  `${o.kind}:${o.nativeId}:${o.contentDigest}`;
-const tombstoneKey = (o: { kind: string; nativeId: number }) => `${o.kind}:${o.nativeId}:tombstone`;
+// Keys end in a fixed shape after the binding id, so two bindings' keys never coincide.
+type Keyed = { source: { bindingId: string }; kind: string; nativeId: number };
+const observationKey = (o: Keyed & { contentDigest: string }) =>
+  `${o.source.bindingId}:${o.kind}:${o.nativeId}:${o.contentDigest}`;
+const tombstoneKey = (o: Keyed) => `${o.source.bindingId}:${o.kind}:${o.nativeId}:tombstone`;
 
 /**
  * What "the same observation" means under one key: the fields that identify it. A replay whose
@@ -200,6 +283,7 @@ const tombstoneKey = (o: { kind: string; nativeId: number }) => `${o.kind}:${o.n
 function identityDigest(o: IntakeObservation, tombstone: boolean): string {
   return inboxDigest({
     repositoryId: o.source.repositoryId,
+    bindingId: o.source.bindingId,
     kind: o.kind,
     nativeId: o.nativeId,
     contentDigest: o.contentDigest,
@@ -225,6 +309,7 @@ function eventOf(item: InboxItem<IntakeRecord>): FeedbackEvent {
     eventId: intakeEventId({
       ...observation,
       repositoryId: observation.source.repositoryId,
+      bindingId: observation.source.bindingId,
       tombstone: observation.state === "tombstoned",
     }),
     observationSeq: item.streamSeq,
@@ -252,7 +337,13 @@ export class InboxIntakeJournal implements IntakeJournal {
   }
 
   async tombstone(
-    target: { repositoryId: number; kind: FeedbackEventKind; nativeId: number; reason: FeedbackReasonCode },
+    target: {
+      repositoryId: number;
+      bindingId: string;
+      kind: FeedbackEventKind;
+      nativeId: number;
+      reason: FeedbackReasonCode;
+    },
     options: IntakeWriteOptions = {},
   ) {
     // The observation a tombstone stands for is chosen from the very log the append extends, on
@@ -266,6 +357,7 @@ export class InboxIntakeJournal implements IntakeJournal {
             r.type === "inbox.item" &&
             r.stream === OBSERVATION &&
             r.body.type === OBSERVATION &&
+            r.body.source.bindingId === target.bindingId &&
             r.body.kind === target.kind &&
             r.body.nativeId === target.nativeId
           )
@@ -362,10 +454,20 @@ export class InboxIntakeJournal implements IntakeJournal {
     await this.settlingTail(inboxId, options, () => this.inbox.advance(inboxId, consumer, seq, options));
   }
 
-  async history(repositoryId: number, kind: FeedbackEventKind, nativeId: number): Promise<FeedbackEvent[]> {
+  async history(
+    repositoryId: number,
+    kind: FeedbackEventKind,
+    nativeId: number,
+    bindingId?: string,
+  ): Promise<FeedbackEvent[]> {
     return (await this.events(repositoryId))
       .map((entry) => entry.event)
-      .filter((event) => event.kind === kind && event.nativeId === nativeId);
+      .filter(
+        (event) =>
+          event.kind === kind &&
+          event.nativeId === nativeId &&
+          (bindingId === undefined || event.source.bindingId === bindingId),
+      );
   }
 
   async checkpoint(repositoryId: number): Promise<IntakeCheckpoint | undefined> {
@@ -431,6 +533,64 @@ export class InboxIntakeJournal implements IntakeJournal {
       reason: "contended",
       repositoryId,
     });
+  }
+
+  async baseline(repositoryId: number, bindingId: string): Promise<IntakeBaselineView | undefined> {
+    const items = await this.inbox.items(intakeInboxId(repositoryId), { stream: BASELINE });
+    let baseline: IntakeBaseline | undefined;
+    const adopted: number[] = [];
+    for (const { body } of items) {
+      if (body.type === BASELINE && body.baseline.bindingId === bindingId) baseline = body.baseline;
+      else if (body.type === "adoption" && body.bindingId === bindingId) adopted.push(body.prNumber);
+    }
+    return baseline && { ...baseline, adopted: adopted.sort((a, b) => a - b) };
+  }
+
+  async writeBaseline(input: Omit<IntakeBaseline, "v">, options: IntakeWriteOptions = {}) {
+    const parsed = IntakeBaselineSchema.safeParse({ ...input, v: FEEDBACK_RECORD_VERSION });
+    if (!parsed.success) throw invalid("baseline", `intake ${input.repositoryId}: the baseline is not valid`);
+    const baseline = { ...parsed.data, prNumbers: [...new Set(parsed.data.prNumbers)].sort((a, b) => a - b) };
+    const inboxId = intakeInboxId(baseline.repositoryId);
+    const { item, fresh } = await this.settlingTail(inboxId, options, () =>
+      this.inbox.append(
+        inboxId,
+        {
+          key: `baseline:${baseline.bindingId}`,
+          body: { type: BASELINE, baseline },
+          // The same baseline taken again (a resumed enrollment) is a replay, whenever it finished.
+          digest: inboxDigest({ ...baseline, completedAt: null }),
+          stream: BASELINE,
+        },
+        options,
+      ),
+    );
+    return { baseline: (item.body as z.infer<typeof StoredBaselineSchema>).baseline, fresh };
+  }
+
+  async adopt(
+    target: { repositoryId: number; bindingId: string; prNumber: number },
+    options: IntakeWriteOptions = {},
+  ): Promise<{ fresh: boolean }> {
+    const { repositoryId, bindingId, prNumber } = target;
+    const parsed = StoredAdoptionSchema.safeParse({ type: "adoption", bindingId, prNumber });
+    if (!parsed.success) throw invalid("adoption", `intake ${repositoryId}: the adoption is not valid`);
+    // The baseline is write-once, so what is checked here cannot change before the append.
+    const baseline = await this.baseline(repositoryId, bindingId);
+    if (!baseline)
+      throw invalid("no-baseline", `intake ${repositoryId}: binding ${bindingId} has no baseline to adopt into`);
+    if (prNumber > baseline.maxPrNumber || baseline.prNumbers.includes(prNumber))
+      throw invalid("not-adoptable", `intake ${repositoryId}: pull request ${prNumber} is not adopted by a baseline`, {
+        prNumber,
+      });
+    const inboxId = intakeInboxId(repositoryId);
+    const { fresh } = await this.settlingTail(inboxId, options, () =>
+      this.inbox.append(
+        inboxId,
+        { key: `adoption:${bindingId}:${prNumber}`, body: parsed.data, stream: BASELINE },
+        options,
+      ),
+    );
+    return { fresh };
   }
 
   /**
