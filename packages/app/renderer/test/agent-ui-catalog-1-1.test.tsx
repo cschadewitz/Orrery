@@ -96,17 +96,17 @@ describe("a timeline", () => {
     const { container } = render(view(LIVE));
     const week = within(node(container, "week-bars"));
     const said = names(week.getAllByRole("option"));
-    expect(said[0]).toMatch(/: 1.runs, 1 succeeded$/);
-    expect(said[1]).toMatch(/: 0.runss$/);
+    expect(said[0]).toMatch(/: 1.run, 1 succeeded$/);
+    expect(said[1]).toMatch(/: 0.runs$/);
     /* The bucket still in progress when the answer was read says so. */
-    expect(said[6]).toMatch(/: 9.runss so far, 1 running, 1 waiting, 4 succeeded, 1 failed, 1 cancelled, 1 blocked$/);
+    expect(said[6]).toMatch(/: 9.runs so far, 1 running, 1 waiting, 4 succeeded, 1 failed, 1 cancelled, 1 blocked$/);
     /* The bars and the printed totals are decoration to a screen reader: the option's name is the text. */
     for (const mark of container.querySelectorAll(".orrery-timebars__bar, .orrery-timebars__total")) {
       expect(mark.getAttribute("aria-hidden")).toBe("true");
     }
     /* The readout prints the latest bucket to begin with: its total and a chip, glyph and word, per status. */
     const readout = node(container, "week-bars").querySelector(".orrery-timebars__readout")!;
-    expect(readout.querySelector(".orrery-timebars__count")!.textContent).toMatch(/^9.runss so far$/);
+    expect(readout.querySelector(".orrery-timebars__count")!.textContent).toMatch(/^9.runs so far$/);
     const chips = [...readout.querySelectorAll(".orrery-timebars__status")].map((one) => one.textContent);
     expect(chips).toHaveLength(6);
     expect(chips.some((chip) => chip?.includes("succeeded") === true && chip.endsWith("4"))).toBe(true);
@@ -124,14 +124,14 @@ describe("a timeline", () => {
     fireEvent.keyDown(plot, { key: "ArrowLeft" });
     expect(active()).toBe(5);
     expect(buckets[5]!.getAttribute("aria-selected")).toBe("true");
-    expect(count()).toMatch(/^2.runss$/);
+    expect(count()).toMatch(/^2.runs$/);
     fireEvent.keyDown(plot, { key: "Home" });
     expect(active()).toBe(0);
     fireEvent.keyDown(plot, { key: "ArrowLeft" });
     expect(active()).toBe(0);
     fireEvent.keyDown(plot, { key: "ArrowRight" });
     expect(active()).toBe(1);
-    expect(count()).toMatch(/^0.runss$/);
+    expect(count()).toMatch(/^0.runs$/);
     expect(block.querySelector(".orrery-timebars__statuses")).toBeNull();
     fireEvent.keyDown(plot, { key: "End" });
     expect(active()).toBe(6);
@@ -163,7 +163,7 @@ describe("a timeline", () => {
     expect(heads).toEqual([
       "From",
       "To",
-      "Runss",
+      "Runs",
       "Running",
       "Waiting",
       "Succeeded",
@@ -223,10 +223,10 @@ describe("a timeline", () => {
     const buckets = within(block).getAllByRole("option");
     expect(buckets[6]!.querySelectorAll(".orrery-timebars__segment")).toHaveLength(7);
     expect(buckets[6]!.querySelectorAll(".orrery-timebars__segment--rest")).toHaveLength(1);
-    expect(names(buckets)[5]).toMatch(/: 2.runss, 1 succeeded$/);
+    expect(names(buckets)[5]).toMatch(/: 2.runs, 1 succeeded$/);
     expect(names(buckets)[0]).toMatch(/: –, 1 succeeded$/);
     expect(buckets[0]!.querySelector(".orrery-timebars__total")!.textContent).toBe("–");
-    expect(names(buckets)[3]).toMatch(/: 1.runs$/);
+    expect(names(buckets)[3]).toMatch(/: 1.run$/);
     fireEvent.click(within(block).getByRole("button", { name: "Show as a table" }));
     const heads = within(within(block).getByRole("table")).getAllByRole("columnheader");
     expect(heads.map((one) => one.textContent)).not.toContain("Held");
