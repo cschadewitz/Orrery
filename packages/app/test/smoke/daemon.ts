@@ -613,7 +613,11 @@ export async function seedCoordinatorThread(
   const events = [
     { type: "thread.opened", origin: person, payload: { threadId: seededId, owner: opened.thread.owner, title } },
     { type: "message.user", origin: person, payload: { text: "Why did the nightly regression suite fail?" } },
-    { type: "turn.started", origin: { kind: "daemon" }, payload: { turnId: "turn_smoke", cause: "message", sessionId: "ses_smoke" } },
+    {
+      type: "turn.started",
+      origin: { kind: "daemon" },
+      payload: { turnId: "turn_smoke", cause: "message", sessionId: "ses_smoke" },
+    },
     {
       type: "tool.called",
       origin: agent,
