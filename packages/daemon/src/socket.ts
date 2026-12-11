@@ -234,6 +234,9 @@ export function attachSocket(server: Server, opts: SocketOptions): () => Promise
                   }),
                 }
               : {}),
+            // Peer collaboration's invalidations (#377), present only with the flag on. Each frame
+            // names a root run and is gated like a run notification (`peers.changed` in guard.ts).
+            ...(opts.ctx.peers ? { peers: opts.ctx.peers.changes } : {}),
             ...(opts.ctx.liveInputs ? { liveInputs: opts.ctx.liveInputs } : {}),
             ...(opts.batchMs === undefined ? {} : { batchMs: opts.batchMs }),
           });
