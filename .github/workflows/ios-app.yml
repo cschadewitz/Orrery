@@ -5,8 +5,8 @@
 #
 # Every run checks the result bundle with scripts/xcresult-evidence.py (both text sizes and every
 # audit ran) and uploads that evidence. Run it by hand with `record` to export the screenshots as
-# the reference set and upload them as an artifact. References are tied to the pinned Xcode and simulator below; when the runner
-# image moves, bump both here and record again.
+# the reference set and upload them as an artifact. References are tied to the pinned Xcode and
+# simulator below; when the runner image moves, bump both here and record again.
 #
 # No secrets and no signing: the simulator needs none. The Linux half (OrreryKit's swift test)
 # is ios-kit.yml.
