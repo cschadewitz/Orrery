@@ -212,6 +212,64 @@ describe("GitHub read client", () => {
     expect((await failure(huge.authenticatedUser())).kind).toBe("invalid-response");
   });
 
+  it("counts a streamed answer as it arrives and cancels it at the bound", async () => {
+    // A chunked answer with no Content-Length that would never end: the bound must stop it.
+    let pulled = 0;
+    let cancelled = false;
+    const chunk = new TextEncoder().encode("[" + "1,".repeat(511));
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const streamed = new GitHubReadClient({
+      token: async () => "t",
+      maxResponseBytes: 4096,
+      fetch: async () => new Response(endless, { status: 200, headers: { "content-type": "application/json" } }),
+    });
+    const error = await failure(streamed.openPullRequests(1));
+    expect(error).toMatchObject({ kind: "invalid-response", status: 200 });
+    expect(cancelled).toBe(true);
+    expect(pulled).toBeLessThanOrEqual(4096 + 2 * chunk.byteLength);
+
+    // A Content-Length that understates the body (as a compressed answer's does) is no bound either.
+    const lying = new GitHubReadClient({
+      token: async () => "t",
+      maxResponseBytes: 64,
+      fetch: async () =>
+        new Response(JSON.stringify({ id: 1, login: "x".repeat(200), type: "User" }), {
+          status: 200,
+          headers: { "content-type": "application/json", "content-length": "10" },
+        }),
+    });
+    expect((await failure(lying.authenticatedUser())).kind).toBe("invalid-response");
+    const latin1 = new GitHubReadClient({
+      token: async () => "t",
+      fetch: async () => new Response(new Uint8Array([0xff])),
+    });
+    expect((await failure(latin1.authenticatedUser())).kind).toBe("invalid-response");
+  });
+
+  it("keeps the provider's words out of its errors, with only status and retry guidance", async () => {
+    const c = client();
+    gh.fail({ path: "/user", status: 403, message: "secret-ish provider text echoing ghp_abc" });
+    const forbidden = await failure(c.authenticatedUser());
+    expect(forbidden).toMatchObject({ kind: "forbidden", status: 403 });
+    expect(forbidden.message).toBe("GitHub GET /user: HTTP 403");
+    expect(JSON.stringify(forbidden.details)).not.toContain("provider text");
+    gh.fail({ path: "/user", status: 422, message: "Validation failed: field echoed back" });
+    expect((await failure(c.authenticatedUser())).message).toBe("GitHub GET /user: HTTP 422");
+    gh.fail({ path: "/user", status: 403 });
+    const limited = await failure(c.authenticatedUser());
+    expect(limited).toMatchObject({ kind: "rate-limited", status: 403 });
+    expect(limited.message).not.toContain("secondary");
+    expect(limited.retryAt).toBe(gh.now() + 60_000);
+  });
+
   it("never sends the token off the endpoint: not to a paging link, not through a redirect", async () => {
     const sent: string[] = [];
     const hostile =
