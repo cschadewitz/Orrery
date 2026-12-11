@@ -3,9 +3,11 @@
  * each gate refused on its own with its reason, and a refusal held in the outbox with nothing
  * pushed.
  */
+import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FeedbackBindingSchema, type FeedbackBinding } from "@orrery/core";
 import { EffectOutbox, FeedbackEffectRecordSchema, InMemoryDurableInbox } from "@orrery/store";
@@ -15,10 +17,12 @@ import {
   GitPublisher,
   protectedPathMatches,
   type FeedbackGateInput,
+  type FeedbackVerifyReceipt,
 } from "../src/triggers/publish/index.js";
 import type { FeedbackPullRequestFacts } from "../src/triggers/router.js";
 import { commitIn, publishFixture, pushIntent, spyGit, type PublishFixture } from "./feedback-git-publisher-fixture.js";
 
+const exec = promisify(execFile);
 const digest = (c: string) => `sha256:${c.repeat(64)}`;
 const SECRET = "ghp_theDaemonsPublisherSecret42";
 let f: PublishFixture;
@@ -68,20 +72,34 @@ const pr: FeedbackPullRequestFacts = {
   labelIds: [],
 };
 
-function input(candidate = f.candidate, patch: Partial<FeedbackGateInput> = {}): FeedbackGateInput {
+const treeOf = async (commit: string) =>
+  (
+    await exec("git", ["rev-parse", "--verify", "--quiet", `${commit}^{tree}`], {
+      cwd: f.clone,
+      env: f.remote.env,
+    }).catch(() => ({ stdout: "f".repeat(40) }))
+  ).stdout.trim();
+/** Passing receipts for the binding's verify vectors, run against `commit`'s tree. */
+const receipts = async (commit: string) => {
+  const tree = await treeOf(commit);
+  return binding.verify.map((argv) => ({ argv, tree, exitCode: 0 }));
+};
+
+async function input(candidate = f.candidate, patch: Partial<FeedbackGateInput> = {}): Promise<FeedbackGateInput> {
   return {
     intent: pushIntent(f.head, candidate),
     batch: {
       batchId: digest("b"),
       headSha: f.head,
       bindingId: "fb_1",
+      bindingRevision: 3,
       profileDigest: digest("d"),
       lane: { workspaceId: "ws", repositoryId: 42, prNumber: 7 },
     },
     binding,
     profileDigest: digest("d"),
     pr,
-    evidence: { verify: [{ exitCode: 0 }, { exitCode: 0 }], candidate: { commit: candidate, parent: f.head } },
+    evidence: { verify: await receipts(candidate), candidate: { commit: candidate, parent: f.head } },
     secrets: [SECRET, ""],
     objectsDir: f.objectsDir,
     ...patch,
@@ -94,23 +112,44 @@ const candidateWith = (file: string, options?: { content?: string; link?: string
 
 describe("publication gates", () => {
   it("pass a tested candidate on the pull request's own branch", async () => {
-    expect(await gate(input())).toEqual({ ok: true });
+    expect(await gate(await input())).toEqual({ ok: true });
   });
 
-  it("hold when a verify step failed or did not run (verify-failed)", async () => {
-    const one = input();
-    expect(await gate({ ...one, evidence: { ...one.evidence, verify: [{ exitCode: 0 }, { exitCode: 1 }] } })).toEqual({
-      ok: false,
-      reason: "verify-failed",
-    });
-    expect(await gate({ ...one, evidence: { ...one.evidence, verify: [{ exitCode: 0 }] } })).toEqual({
-      ok: false,
-      reason: "verify-failed",
-    });
+  it("hold unless each approved check has a passing receipt by its exact argv (verify-failed)", async () => {
+    const one = await input();
+    const [lint, test] = one.evidence.verify as FeedbackVerifyReceipt[];
+    const held = async (verify: FeedbackVerifyReceipt[]) =>
+      expect(await gate({ ...one, evidence: { ...one.evidence, verify } })).toEqual({
+        ok: false,
+        reason: "verify-failed",
+      });
+    // A failed check, a missing one, an extra one, two swapped, and one that ran something else.
+    await held([lint!, { ...test!, exitCode: 1 }]);
+    await held([lint!]);
+    await held([lint!, test!, { ...test!, argv: ["true"] }]);
+    await held([test!, lint!]);
+    await held([lint!, { ...test!, argv: ["pnpm", "test", "--", "--bail"] }]);
+    await held([{ ...lint!, argv: ["true"] }, test!]);
+  });
+
+  it("hold a candidate whose content is not what was verified (candidate-mismatch)", async () => {
+    const one = await input();
+    const other = await candidateWith("untested.txt");
+    const [lint, test] = one.evidence.verify as FeedbackVerifyReceipt[];
+    // The checks ran against another tree than the candidate's: a wrong candidate.
+    expect(
+      await gate({ ...one, evidence: { ...one.evidence, verify: [lint!, { ...test!, tree: await treeOf(other) }] } }),
+    ).toEqual({ ok: false, reason: "candidate-mismatch" });
+    expect(
+      await gate({
+        ...(await input(other)),
+        evidence: { ...one.evidence, candidate: { commit: other, parent: f.head } },
+      }),
+    ).toEqual({ ok: false, reason: "candidate-mismatch" });
   });
 
   it("hold without a recorded candidate, or for any other commit or head (no-candidate, candidate-mismatch)", async () => {
-    const one = input();
+    const one = await input();
     expect(await gate({ ...one, evidence: { verify: one.evidence.verify } })).toEqual({
       ok: false,
       reason: "no-candidate",
@@ -125,14 +164,14 @@ describe("publication gates", () => {
     const onSeed = await commitIn(f.remote, f.clone, f.remote.seed, "seeded.txt");
     expect(
       await gate({
-        ...input(onSeed),
+        ...(await input(onSeed)),
         evidence: { verify: one.evidence.verify, candidate: { commit: onSeed, parent: f.remote.seed } },
       }),
     ).toEqual({ ok: false, reason: "candidate-mismatch" });
     // The record claims the head as parent, but git says otherwise.
     expect(
       await gate({
-        ...input(onSeed),
+        ...(await input(onSeed)),
         evidence: { verify: one.evidence.verify, candidate: { commit: onSeed, parent: f.head } },
       }),
     ).toEqual({
@@ -141,11 +180,11 @@ describe("publication gates", () => {
     });
     // A commit the source does not hold.
     const missing = "e".repeat(40);
-    expect(await gate({ ...input(missing) })).toEqual({ ok: false, reason: "candidate-mismatch" });
+    expect(await gate(await input(missing))).toEqual({ ok: false, reason: "candidate-mismatch" });
   });
 
   it("hold a push to anything but the pull request's own, unprotected head branch (protected-ref)", async () => {
-    const one = input();
+    const one = await input();
     expect(await gate({ ...one, intent: { ...one.intent, ref: "refs/heads/main" } })).toEqual({
       ok: false,
       reason: "protected-ref",
@@ -171,8 +210,8 @@ describe("publication gates", () => {
       "pkg/.gitattributes",
       "docs/secret-plans/a.md",
     ])
-      expect(await gate(input(await candidateWith(file))), file).toEqual({ ok: false, reason: "protected-path" });
-    expect(await gate(input(await candidateWith("link", { link: "/etc/passwd" })))).toEqual({
+      expect(await gate(await input(await candidateWith(file))), file).toEqual({ ok: false, reason: "protected-path" });
+    expect(await gate(await input(await candidateWith("link", { link: "/etc/passwd" })))).toEqual({
       ok: false,
       reason: "protected-path",
     });
@@ -180,21 +219,21 @@ describe("publication gates", () => {
 
   it("hold a diff over the file or byte bound (diff-too-large)", async () => {
     const big = await candidateWith("big.txt", { content: "x".repeat(10_000) });
-    expect(await gate(input(big), { maxBytes: 5_000 })).toEqual({ ok: false, reason: "diff-too-large" });
-    expect(await gate(input(big), { maxFiles: 0 })).toEqual({ ok: false, reason: "diff-too-large" });
-    expect(await gate(input(big), { maxBytes: 20_000 })).toEqual({ ok: true });
+    expect(await gate(await input(big), { maxBytes: 5_000 })).toEqual({ ok: false, reason: "diff-too-large" });
+    expect(await gate(await input(big), { maxFiles: 0 })).toEqual({ ok: false, reason: "diff-too-large" });
+    expect(await gate(await input(big), { maxBytes: 20_000 })).toEqual({ ok: true });
   });
 
   it("hold a diff or commit that carries a secret's value (secret-in-diff)", async () => {
     const inFile = await candidateWith("config.ts", { content: `export const token = "${SECRET}";\n` });
-    expect(await gate(input(inFile))).toEqual({ ok: false, reason: "secret-in-diff" });
+    expect(await gate(await input(inFile))).toEqual({ ok: false, reason: "secret-in-diff" });
     const inPath = await candidateWith(`notes/${SECRET}.txt`);
-    expect(await gate(input(inPath))).toEqual({ ok: false, reason: "secret-in-diff" });
-    expect(await gate({ ...input(inFile), secrets: [] })).toEqual({ ok: true });
+    expect(await gate(await input(inPath))).toEqual({ ok: false, reason: "secret-in-diff" });
+    expect(await gate({ ...(await input(inFile)), secrets: [] })).toEqual({ ok: true });
   });
 
   it("hold when the binding or the pull request is no longer what the batch was made for", async () => {
-    const one = input();
+    const one = await input();
     const expectHeld = async (patch: Partial<FeedbackGateInput>, reason: string) =>
       expect(await gate({ ...one, ...patch })).toEqual({ ok: false, reason });
     await expectHeld({ binding: { ...binding, state: "disabled" } }, "binding-not-current");
@@ -202,6 +241,9 @@ describe("publication gates", () => {
     await expectHeld({ profileDigest: digest("e") }, "binding-not-current");
     await expectHeld({ binding: { ...binding, profileDigest: digest("e") } }, "binding-not-current");
     await expectHeld({ binding: { ...binding, bindingId: "fb_2" } }, "binding-not-current");
+    // A binding changed since the batch was sealed (another revision), even with the same digest.
+    await expectHeld({ binding: { ...binding, revision: 4 } }, "binding-not-current");
+    await expectHeld({ pr: { ...pr, prNumber: 8 } }, "binding-not-current");
     await expectHeld({ pr: { ...pr, state: "closed" } }, "pr-not-open");
     await expectHeld({ pr: { ...pr, draft: true } }, "pr-draft");
     await expectHeld({ pr: { ...pr, headRepositoryId: 99 } }, "pr-fork");
@@ -209,13 +251,13 @@ describe("publication gates", () => {
 
   it("fails closed when git cannot answer whole", async () => {
     const spy = spyGit({ after: (sub) => (sub === "diff-tree" ? 128 : undefined) });
-    expect(await checkFeedbackPublicationGates(input(), { scratchRoot, git: spy.git })).toEqual({
+    expect(await checkFeedbackPublicationGates(await input(), { scratchRoot, git: spy.git })).toEqual({
       ok: false,
       reason: "candidate-mismatch",
     });
     const truncating = spyGit();
     const cut = await checkFeedbackPublicationGates(
-      input(await candidateWith("long.txt", { content: "y".repeat(5_000) })),
+      await input(await candidateWith("long.txt", { content: "y".repeat(5_000) })),
       {
         scratchRoot,
         git: async (call) => {
@@ -241,7 +283,7 @@ describe("publication gates", () => {
     const outbox = new EffectOutbox(new InMemoryDurableInbox(FeedbackEffectRecordSchema));
     const spy = spyGit();
     const publisher = new GitPublisher({ outbox, outboxId: "github-42", scratchRoot, git: spy.git });
-    const result = await gate(input(await candidateWith(".github/workflows/steal.yml")));
+    const result = await gate(await input(await candidateWith(".github/workflows/steal.yml")));
     expect(result.ok).toBe(false);
     const intent = pushIntent(f.head, f.candidate, "push-held");
     if (!result.ok)

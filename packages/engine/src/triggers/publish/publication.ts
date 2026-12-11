@@ -14,6 +14,14 @@
  * - Then one summary comment, whatever happened to the push, but only once the push is settled:
  *   the comment says what was published, so it waits while the push is pending or uncertain.
  *
+ * Every write is authorized again at its boundary, by the binding and pull request as they are
+ * then (gate 7, `feedbackPublicationRefusal`), never by what was true when the run finished: the
+ * push target's and the comment scope's `authority` read them fresh before the provider is
+ * contacted and again right before each write. A new effect they refuse is `held`, the comment
+ * included (no candidate, a held push): nothing is posted for a binding that is gone, disabled or
+ * changed. An effect already in flight is never gated again and never retried without that
+ * authority: it is reconciled by reading only, and left open (`blocked`) when the authority fails.
+ *
  * The batch is `complete` only when every effect it needs has a settled outcome. A pending or
  * uncertain effect keeps the lane occupied (`complete: false`); no timeout frees it, and
  * `sweep` retries the reads later. Whether a run finished is never reported as "published".
@@ -23,6 +31,7 @@
  * secret values and token at the moment of use.
  */
 import {
+  OrreryError,
   systemClock,
   type Clock,
   type FeedbackBatch,
@@ -35,12 +44,24 @@ import type { FeedbackPullRequestFacts } from "../router.js";
 import {
   CommentPublisher,
   renderFeedbackComment,
+  type CommentScope,
   type FeedbackCommentPort,
   type FeedbackCommentReport,
   type FeedbackItemStatus,
 } from "./comment-publisher.js";
-import { checkFeedbackPublicationGates, type FeedbackGateOptions, type FeedbackPublicationEvidence } from "./gates.js";
-import { GitPublisher, type FeedbackPushIntent, type GitRunner, type PublishResult } from "./git-publisher.js";
+import {
+  checkFeedbackPublicationGates,
+  feedbackPublicationRefusal,
+  type FeedbackGateOptions,
+  type FeedbackPublicationEvidence,
+} from "./gates.js";
+import {
+  GitPublisher,
+  type FeedbackPushIntent,
+  type GitPushTarget,
+  type GitRunner,
+  type PublishResult,
+} from "./git-publisher.js";
 
 /** What a finished run recorded, read from its artifacts (the report, the candidate node). */
 export interface FeedbackRunEvidence extends FeedbackPublicationEvidence {
@@ -75,7 +96,12 @@ export interface FeedbackPublicationSource {
   secretValues(): Promise<readonly string[]>;
   /** The publisher token, read at the moment of use. */
   publisherToken(binding: FeedbackBinding): Promise<string | undefined>;
-  /** Where the binding's pushes go, and the object directory holding the run's candidate. */
+  /**
+   * The publisher token's own account, by numeric id, verified from the provider (the
+   * authenticated-user endpoint). Throws when it cannot be read.
+   */
+  publisherAccountId(binding: FeedbackBinding): Promise<number>;
+  /** Where the binding's pushes go (resolved for its repository), and the object directory holding the run's candidate. */
   pushTarget(binding: FeedbackBinding, runId: string): Promise<{ remoteUrl: string; objectsDir: string }>;
 }
 
@@ -154,45 +180,52 @@ export class FeedbackPublication {
     const verified = evidence.verify.every((v) => v.exitCode === 0);
     if (!evidence.candidate) reason = verified ? (evidence.candidateReason ?? "no-candidate") : "verify-failed";
     else {
-      const binding = await this.o.source.binding(batch.bindingId);
-      const pr = await this.o.source.pullRequest(batch.lane.repositoryId, batch.lane.prNumber);
-      const intent: FeedbackPushIntent = {
-        v: 1,
-        ...base,
-        effectId: ids.push,
-        kind: "push",
-        ref: `refs/heads/${pr.headBranch}`,
-        expectedHead: batch.headSha,
-        candidate: evidence.candidate.commit,
-        createdAt: (this.o.clock ?? systemClock).isoNow(),
-      };
       const existing = await this.o.outbox.get(this.o.outboxId, ids.push);
       if (existing?.intent.kind === "push") {
-        // Decided before (or in flight): settle or reconcile it, never gate it again.
+        // Decided before (or in flight): never gated again. A settled one is returned; an open one
+        // is read, and pushed again only if the current authority still allows exactly it.
+        const target = existing.outcome ? undefined : await this.pushTarget(batch, runId);
         push = existing.outcome
           ? { state: existing.state, outcome: existing.outcome }
-          : binding
-            ? await this.pushes.reconcile(existing.intent, await this.target(binding, runId))
-            : { state: existing.state, ...(existing.uncertain ? { outcome: existing.uncertain } : {}) };
-      } else if (!binding) push = await this.pushes.hold(intent, "binding-not-current");
-      else {
-        const target = await this.o.source.pushTarget(binding, runId);
-        const gate = await checkFeedbackPublicationGates(
-          {
-            intent,
-            batch,
-            binding,
-            profileDigest: await this.o.source.profileDigest(binding),
-            pr,
-            evidence,
-            secrets: await this.o.source.secretValues(),
-            objectsDir: target.objectsDir,
-          },
-          { scratchRoot: this.o.scratchRoot, ...(this.o.git ? { git: this.o.git } : {}), ...this.o.gates },
-        );
-        push = gate.ok
-          ? await this.pushes.publish(intent, await this.target(binding, runId))
-          : await this.pushes.hold(intent, gate.reason);
+          : target
+            ? await this.pushes.reconcile(existing.intent, target)
+            : {
+                state: existing.state,
+                ...(existing.uncertain ? { outcome: existing.uncertain } : {}),
+                blocked: "binding-not-current",
+              };
+      } else {
+        const binding = await this.o.source.binding(batch.bindingId);
+        const pr = await this.o.source.pullRequest(batch.lane.repositoryId, batch.lane.prNumber);
+        const intent: FeedbackPushIntent = {
+          v: 1,
+          ...base,
+          effectId: ids.push,
+          kind: "push",
+          ref: `refs/heads/${pr.headBranch}`,
+          expectedHead: batch.headSha,
+          candidate: evidence.candidate.commit,
+          createdAt: (this.o.clock ?? systemClock).isoNow(),
+        };
+        const target = binding ? await this.pushTarget(batch, runId, binding) : undefined;
+        if (!binding || !target) push = await this.pushes.hold(intent, "binding-not-current");
+        else {
+          const gate = await checkFeedbackPublicationGates(
+            {
+              intent,
+              batch,
+              binding,
+              profileDigest: await this.o.source.profileDigest(binding),
+              pr,
+              evidence,
+              secrets: await this.o.source.secretValues(),
+              objectsDir: target.objectsDir,
+            },
+            { scratchRoot: this.o.scratchRoot, ...(this.o.git ? { git: this.o.git } : {}), ...this.o.gates },
+          );
+          // Passing, the publisher still reads the authority again at the push itself.
+          push = gate.ok ? await this.pushes.publish(intent, target) : await this.pushes.hold(intent, gate.reason);
+        }
       }
       if (!settled(push)) return { complete: false, push };
       if (push.state !== "success") reason = push.outcome?.reason ?? "provider-refused";
@@ -216,9 +249,74 @@ export class FeedbackPublication {
     return [...seen].map(([batchId, runId]) => ({ batchId, runId }));
   }
 
-  private async target(binding: FeedbackBinding, runId: string) {
-    const target = await this.o.source.pushTarget(binding, runId);
-    return { ...target, credential: () => this.o.source.publisherToken(binding) };
+  /**
+   * The current authority for this batch's effects, read fresh at each call: the binding as
+   * stored now (`undefined` when it is gone), the pull request as the provider says now, and gate
+   * 7 over both (`feedbackPublicationRefusal`).
+   */
+  private async authority(
+    batch: FeedbackBatch,
+  ): Promise<
+    { binding: FeedbackBinding; pr: FeedbackPullRequestFacts; refusal: FeedbackReasonCode | undefined } | undefined
+  > {
+    const binding = await this.o.source.binding(batch.bindingId);
+    if (!binding) return undefined;
+    const pr = await this.o.source.pullRequest(batch.lane.repositoryId, batch.lane.prNumber);
+    const profileDigest = await this.o.source.profileDigest(binding);
+    return { binding, pr, refusal: feedbackPublicationRefusal({ batch, binding, profileDigest, pr }) };
+  }
+
+  /** The push target of `batch`: its run's objects, and the authority and token read at each use. */
+  private async pushTarget(
+    batch: FeedbackBatch,
+    runId: string,
+    known?: FeedbackBinding,
+  ): Promise<GitPushTarget | undefined> {
+    const binding = known ?? (await this.o.source.binding(batch.bindingId));
+    if (!binding) return undefined;
+    const { objectsDir } = await this.o.source.pushTarget(binding, runId);
+    return {
+      objectsDir,
+      bindingRevision: batch.bindingRevision,
+      authority: async () => {
+        const now = await this.authority(batch);
+        if (!now) return undefined;
+        const { remoteUrl } = await this.o.source.pushTarget(now.binding, runId);
+        return {
+          repositoryId: now.binding.repositoryId,
+          bindingRevision: now.binding.revision,
+          remoteUrl,
+          ref: `refs/heads/${now.pr.headBranch}`,
+          ...(now.refusal ? { refusal: now.refusal } : {}),
+        };
+      },
+      credential: async () => {
+        const now = await this.o.source.binding(batch.bindingId);
+        if (!now)
+          throw new OrreryError("REVISION_STALE", `binding ${batch.bindingId} is gone`, {
+            reason: "binding-not-current",
+          });
+        return this.o.source.publisherToken(now);
+      },
+    };
+  }
+
+  /** Where the batch's comment may go: the authority read at each use. */
+  private commentScope(batch: FeedbackBatch): CommentScope {
+    return {
+      bindingRevision: batch.bindingRevision,
+      authority: async () => {
+        const now = await this.authority(batch);
+        if (!now) return undefined;
+        return {
+          repositoryId: now.binding.repositoryId,
+          prNumber: now.pr.prNumber,
+          bindingRevision: now.binding.revision,
+          publisherAccountId: await this.o.source.publisherAccountId(now.binding),
+          ...(now.refusal ? { refusal: now.refusal } : {}),
+        };
+      },
+    };
   }
 
   private async comment(
@@ -254,7 +352,6 @@ export class FeedbackPublication {
       { effectId, batchId: batch.batchId, runId, lane: batch.lane },
       text,
     );
-    const target = { repositoryId: batch.lane.repositoryId, prNumber: batch.lane.prNumber };
     const existing = await this.o.outbox.get(this.o.outboxId, effectId);
     if (existing?.intent.kind === "comment" && existing.intent.bodyDigest !== intent.bodyDigest) {
       // The text came out differently this time (a login or a note changed): the stored intent
@@ -262,6 +359,6 @@ export class FeedbackPublication {
       if (existing.outcome) return { state: existing.state, outcome: existing.outcome };
       return { state: existing.state, ...(existing.uncertain ? { outcome: existing.uncertain } : {}) };
     }
-    return this.commentPublisher.publish(intent, body, target);
+    return this.commentPublisher.publish(intent, body, this.commentScope(batch));
   }
 }
