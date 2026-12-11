@@ -23,6 +23,7 @@ import type {
   PeerParticipant,
   PeerPresence,
 } from "./participant.js";
+import type { PeerLimits } from "./limits.js";
 import type { PeerMessageRecord } from "./reducer.js";
 import type { PeerAction, PeerScope } from "./scope.js";
 
@@ -53,6 +54,13 @@ export interface PeerRegistration {
   readonly steer: boolean;
   readonly inboxTurns: number;
   readonly bridged?: PeerBridgedOrigin;
+  /**
+   * The participant's effective limits (`resolveNodeCollaboration`), for the service that enforces
+   * them. Absent: the service's own (the workspace's). Not journaled; re-given at every open.
+   */
+  readonly limits?: PeerLimits;
+  /** Each of its groups' participant bound (`collaboration.groups.<name>.maxParticipants`). */
+  readonly maxParticipants?: Readonly<Record<string, number>>;
 }
 
 /** One participant as another participant may see it: no credentials, sessions or content. */
