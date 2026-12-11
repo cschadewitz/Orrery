@@ -397,7 +397,10 @@ export const OrreryConfigSchema = z
         /**
          * What the gateway does with each side-effect class of tool. `read` runs as the thread's
          * owner (`allow`) or is not offered (`deny`). The other classes become actions that wait for
-         * a person (`ask`, the action gate, #1885) or are not offered (`deny`).
+         * a person (`ask`, the action gate, #1885) or are not offered (`deny`). The one exception,
+         * `memory_propose` (#1905, ADR 0014), is a private pending write for the owner to accept in
+         * the memory review, not an action; it is offered only under `mutate: ask`, and never under
+         * `mutate: deny`.
          */
         approvals: z
           .object({

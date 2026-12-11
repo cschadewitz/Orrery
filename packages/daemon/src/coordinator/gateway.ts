@@ -39,6 +39,14 @@
  *
  * What the journal keeps of a call is a digest of its arguments and result and the identifiers they
  * named (`refs`), never the bodies.
+ *
+ * With project memory on (#1905), the gateway also offers `memory_search` and `memory_propose`
+ * (memory.ts). They are not operator tools and call no daemon method: they reach this daemon's own
+ * memory service in process, as a step's memory tools do, under the owner's current credential's
+ * `memory.read` and `memory.write` rather than the narrowed reads above. `memory_search` follows
+ * `coordinator.approvals.read`; `memory_propose`, a private pending write for a person to accept
+ * (ADR 0014's one exception to the action gate), is offered only while `coordinator.approvals.mutate`
+ * is `ask`, and is off under `deny`.
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -56,6 +64,12 @@ import {
 import { OPERATIONS } from "../auth/operations.js";
 import type { Permission } from "../auth/principal.js";
 import { OPERATOR_COLLECTION_PERMISSIONS } from "../operator-read-model.js";
+import {
+  isCoordinatorMemoryTool,
+  type CoordinatorMemory,
+  type CoordinatorMemoryCall,
+  type CoordinatorMemoryPolicy,
+} from "./memory.js";
 
 /**
  * The permissions a coordinator's read runs with, at most (intersected with the person's): runs,
@@ -126,10 +140,13 @@ export type CoordinatorInvoke = (actor: MutationActor, method: string, params: u
 
 export interface CoordinatorApprovals {
   read: "allow" | "deny";
-  /** Each side-effect class: offered as an action (`ask`) or not at all (`deny`). Absent: `deny`. */
-  message?: "ask" | "deny";
-  mutate?: "ask" | "deny";
-  run?: "ask" | "deny";
+  /**
+   * Each side-effect class: offered as an action (`ask`) or not at all (`deny`). Absent: `deny`.
+   * The memory tools (#1905) read an unset `mutate` as the config default, `ask`.
+   */
+  message?: "ask" | "deny" | undefined;
+  mutate?: "ask" | "deny" | undefined;
+  run?: "ask" | "deny" | undefined;
 }
 
 /**
@@ -145,6 +162,8 @@ export interface CoordinatorGatewayOptions {
   current?: CoordinatorAuthorityCheck;
   /** The `coordinator.approvals` in force; `read: allow` and no actions when unset. */
   approvals?: () => CoordinatorApprovals | undefined;
+  /** This daemon's project memory for the coordinator (#1905); absent with `project-memory` off. */
+  memory?: CoordinatorMemory | undefined;
   /** Absent: no tool that changes anything is offered. */
   mayAct?: CoordinatorActAuthority;
   /** Absent: no approved call can be made. */
@@ -191,7 +210,10 @@ export interface GatewayAnswer {
   resultDigest?: string;
   /** The identifiers the answer named. */
   refs: string[];
-  /** For `ok`: the method the result was read through, whose authority is asked again at delivery. */
+  /**
+   * For `ok`: the method the result was read through, whose authority is asked again at delivery.
+   * For a memory tool, the tool's name (its permission is asked again instead).
+   */
   method?: string;
 }
 
@@ -313,6 +335,16 @@ export class CoordinatorGateway {
     return (this.options.approvals?.()?.read ?? "allow") === "allow";
   }
 
+  /** The `coordinator.approvals` policy as the memory tools read it, asked afresh at each check. */
+  private memoryPolicy(): CoordinatorMemoryPolicy {
+    const approvals = this.options.approvals?.();
+    return {
+      reads: (approvals?.read ?? "allow") === "allow",
+      // Fail closed: only the `ask` policy (the default) lets a coordinator propose a change.
+      mutations: (approvals?.mutate ?? "ask") === "ask",
+    };
+  }
+
   /** Whether the approvals in force offer `effect` as an action: only an explicit `ask`. */
   private asks(effect: "message" | "mutate" | "run"): boolean {
     return this.options.approvals?.()?.[effect] === "ask";
@@ -422,24 +454,56 @@ export class CoordinatorGateway {
    * again when a result is about to be handed to the agent. True when no check is configured.
    */
   holds(actor: MutationActor, method: string): boolean {
+    if (isCoordinatorMemoryTool(method)) return this.options.memory?.holds(actor, method) ?? false;
     return this.options.current ? this.options.current(actor, method) : true;
   }
 
   /** The tools `actor`'s coordinator is offered now. */
   async list(actor: MutationActor): Promise<CoordinatorToolView[]> {
-    return this.offered(await this.discover(actor), actor).map((tool) => ({
+    const tools: CoordinatorToolView[] = this.offered(await this.discover(actor), actor).map((tool) => ({
       name: tool.name,
       description: tool.description,
       effect: tool.effect,
       inputSchema: { ...z.toJSONSchema(modelInput(tool), { io: "input", unrepresentable: "any" }), type: "object" },
     }));
+    return [...tools, ...(this.options.memory?.tools(actor, this.memoryPolicy()) ?? [])];
+  }
+
+  /** One memory tool call (#1905), with what the journal keeps of it. */
+  private async memoryCall(
+    actor: MutationActor,
+    name: Parameters<CoordinatorMemory["call"]>[1],
+    args: unknown,
+    call: CoordinatorMemoryCall | undefined,
+  ): Promise<GatewayAnswer> {
+    const memory = this.options.memory;
+    if (!memory)
+      return { outcome: "denied", code: "NOT_SUPPORTED", message: `the coordinator offers no tool ${name}`, refs: [] };
+    if (Buffer.byteLength(JSON.stringify(args ?? {})) > MAX_ARGS_BYTES)
+      return { outcome: "error", code: "PROTOCOL_MESSAGE", message: "the arguments exceed 64 KiB", refs: [] };
+    const answer = await memory.call(actor, name, args, call, () => this.memoryPolicy());
+    if (answer.outcome !== "ok") return { ...answer, refs: answer.refs ?? [] };
+    return {
+      outcome: "ok",
+      result: answer.result,
+      resultDigest: coordinatorDigest(answer.result),
+      refs: answer.refs.filter((ref) => REF.test(ref)).slice(0, COORDINATOR_REFS_MAX),
+      method: name,
+    };
   }
 
   /**
    * One call of `tool`, as `actor`, narrowed. Never throws: every failure is an answer. A tool that
    * changes anything is not called: it answers `gated`, for the service to journal as an action.
    */
-  async call(actor: MutationActor, name: string, args: unknown): Promise<GatewayAnswer | GatedCall> {
+  async call(
+    actor: MutationActor,
+    name: string,
+    args: unknown,
+    /** The journaled call this is, for a tool that writes (`memory_propose`). */
+    context?: CoordinatorMemoryCall,
+  ): Promise<GatewayAnswer | GatedCall> {
+    if (isCoordinatorMemoryTool(name)) return this.memoryCall(actor, name, args, context);
     const refuse = (outcome: "error" | "denied", code: string, message: string): GatewayAnswer => ({
       outcome,
       code,

@@ -546,6 +546,82 @@ describe("the coordinator thread reducer", () => {
   });
 });
 
+describe("the memory brief record (#1905)", () => {
+  const BRIEF = `sha256:${"b".repeat(64)}`;
+  const briefed = (turnId: string, sessionId = "ses_1", origin: CoordinatorOrigin = daemon): CoordinatorEventInput => ({
+    type: "memory.briefed",
+    origin,
+    payload: { turnId, sessionId, hash: BRIEF, entries: [{ id: "mem_1", revision: "r1" }], bytes: 42 },
+  });
+
+  it("records the brief's digest, entries and size in the running turn, from the daemon only", () => {
+    const thread = after([opened(), said("hi"), started("turn_1")], briefed("turn_1"))().thread!;
+    expect(thread.briefs).toEqual([
+      expect.objectContaining({ turnId: "turn_1", sessionId: "ses_1", hash: BRIEF, bytes: 42 }),
+    ]);
+    expect(refusal(after([opened(), said("hi"), started("turn_1")], briefed("turn_1", "ses_1", agent)))).toContain(
+      "written by the daemon",
+    );
+    expect(refusal(after([opened(), said("hi"), started("turn_1")], briefed("turn_1", "ses_2")))).toContain(
+      "belongs to session",
+    );
+    expect(refusal(after([opened(), said("hi")], briefed("turn_1")))).toContain("not the running turn");
+    expect(refusal(after([opened(), said("hi"), started("turn_1")], briefed("turn_1"), briefed("turn_1")))).toContain(
+      "already briefed",
+    );
+  });
+
+  it("records a brief withheld at dispatch, once, for the brief that turn recorded", () => {
+    const withheld = (
+      turnId: string,
+      reason: "authority" | "scope" | "turn-ended" = "authority",
+      hash = BRIEF,
+      origin: CoordinatorOrigin = daemon,
+    ): CoordinatorEventInput => ({
+      type: "memory.withheld",
+      origin,
+      payload: { turnId, sessionId: "ses_1", hash, reason },
+    });
+    const base = [opened(), said("hi"), started("turn_1")];
+    const thread = after([...base, briefed("turn_1")], withheld("turn_1", "scope"))().thread!;
+    expect(thread.briefs).toEqual([
+      expect.objectContaining({
+        turnId: "turn_1",
+        hash: BRIEF,
+        withheld: expect.objectContaining({ reason: "scope" }),
+      }),
+    ]);
+    expect(refusal(after(base, withheld("turn_1")))).toContain("was not briefed");
+    expect(
+      refusal(after([...base, briefed("turn_1")], withheld("turn_1", "authority", `sha256:${"c".repeat(64)}`))),
+    ).toContain("another brief");
+    expect(refusal(after([...base, briefed("turn_1")], withheld("turn_1", "authority", BRIEF, agent)))).toContain(
+      "written by the daemon",
+    );
+    expect(refusal(after([...base, briefed("turn_1")], withheld("turn_1"), withheld("turn_1")))).toContain(
+      "already withheld",
+    );
+  });
+
+  it("holds no text: a digest only, and a purge leaves no trace of it", () => {
+    // A text handed to the record is not kept: the schema keeps the digest, entries and size only.
+    const kept = CoordinatorEventSchema.parse({
+      id: "cev_0",
+      seq: 0,
+      at: "2026-12-10T00:00:00.000Z",
+      ...briefed("turn_1"),
+      payload: { ...briefed("turn_1").payload, text: "a note" },
+    });
+    expect(JSON.stringify(kept)).not.toContain("a note");
+    const parsed = journal([opened(), said("hi"), started("turn_1"), briefed("turn_1"), finished("turn_1"), closed()]);
+    expect(JSON.stringify(parsed)).not.toContain("a note");
+    const purged = purgeCoordinatorEvents(parsed, "2026-12-20T00:00:00.000Z")!;
+    expect(JSON.stringify(purged)).not.toContain(BRIEF);
+    expect(purged[3]).toMatchObject({ type: "thread.redacted", payload: { was: "memory.briefed" } });
+    expect(reduceCoordinatorThread(purged).thread?.briefs).toBeUndefined();
+  });
+});
+
 describe("purging a closed thread", () => {
   const PURGED_AT = "2026-12-20T00:00:00.000Z";
 

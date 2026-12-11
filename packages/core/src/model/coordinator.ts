@@ -64,6 +64,13 @@ export const COORDINATOR_MESSAGE_MAX = 65_536;
 /** The most identifiers one tool call or result names (a page of rows). */
 export const COORDINATOR_REFS_MAX = 100;
 
+/** The most entries one brief record names. A brief is bounded by tokens, far below this. */
+export const COORDINATOR_BRIEF_ENTRIES_MAX = 500;
+
+/** Why a recorded brief was left out of the prompt it was composed for (`memory.withheld`). */
+export const COORDINATOR_BRIEF_WITHHELD_REASONS = ["authority", "scope", "turn-ended"] as const;
+export type CoordinatorBriefWithheldReason = (typeof COORDINATOR_BRIEF_WITHHELD_REASONS)[number];
+
 /** The most bytes of arguments one action keeps, as the gateway bounds a call (64 KiB). */
 export const COORDINATOR_ACTION_ARGS_MAX = 64 * 1024;
 
@@ -208,6 +215,41 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
    * was no body to deliver. At most one per call, after its result.
    */
   base("tool.delivered", z.object({ callId: RefId, delivery: CoordinatorToolDeliverySchema, code: Code.optional() })),
+  /**
+   * The project memory brief a fresh session of the running turn was primed with (#1905;
+   * also needs the `project-memory` flag): what it was given, as the brief's digest, the entries
+   * and revisions it held and its size in UTF-8 bytes, never its text. Written by the daemon before
+   * the prompt that carries the brief is sent; at most one per turn.
+   */
+  base(
+    "memory.briefed",
+    z.object({
+      turnId: RefId,
+      sessionId: RefId,
+      hash: CoordinatorDigestSchema,
+      entries: z
+        .array(z.object({ id: RefId, revision: RefId }).strict())
+        .max(COORDINATOR_BRIEF_ENTRIES_MAX)
+        .default([]),
+      bytes: z.number().int().nonnegative(),
+    }),
+  ),
+  /**
+   * A recorded brief was not sent after all (#1905): between its `memory.briefed` and the prompt,
+   * the owner's credential stopped holding `memory.read` or project memory was turned off
+   * (`authority`), the brief's scope changed (`scope`: its place, the private-entries rule, its
+   * budget or the person it was composed for), or the turn ended (`turn-ended`). The session was
+   * prompted without it. At most one per brief, in the turn it records.
+   */
+  base(
+    "memory.withheld",
+    z.object({
+      turnId: RefId,
+      sessionId: RefId,
+      hash: CoordinatorDigestSchema,
+      reason: z.enum(COORDINATOR_BRIEF_WITHHELD_REASONS),
+    }),
+  ),
   /** A change a tool call asked for, waiting on a person (#1885). */
   base(
     "action.proposed",
@@ -317,6 +359,8 @@ export const CoordinatorEventSchema = z.discriminatedUnion("type", [
           "tool.called",
           "tool.result",
           "tool.delivered",
+          "memory.briefed",
+          "memory.withheld",
           "action.proposed",
           "action.decided",
           "action.started",
@@ -445,4 +489,21 @@ export interface CoordinatorThread {
   readonly runningTurn?: string;
   readonly toolCalls: Readonly<Record<string, CoordinatorToolCall>>;
   readonly actions: Readonly<Record<string, CoordinatorAction>>;
+  /**
+   * The memory briefs fresh sessions were primed with (#1905), in journal order: digests and entry
+   * revisions only. The journal's record, not part of the wire view.
+   */
+  readonly briefs?: readonly CoordinatorBrief[];
+}
+
+/** One `memory.briefed` record: which turn's session was given which brief, by digest. */
+export interface CoordinatorBrief {
+  readonly turnId: string;
+  readonly sessionId: string;
+  readonly hash: string;
+  readonly entries: readonly { readonly id: string; readonly revision: string }[];
+  readonly bytes: number;
+  readonly at: string;
+  /** Set by `memory.withheld`: the brief was recorded, then left out of the prompt. */
+  readonly withheld?: { readonly reason: CoordinatorBriefWithheldReason; readonly at: string };
 }
