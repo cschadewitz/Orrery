@@ -25,7 +25,7 @@ Pure schemas in `packages/core/src/hooks/`, exported from `@orrery/core` and
 | `decision.ts` | Each event's decision values, weakest first (`hookDecisionOrder`), the decision object a hook returns (`hookDecisionSchema`), and what a failed hook counts as (`hookFailureDecision`). |
 | `strictest.ts` | `strictest(event, ...decisions)`, `atLeastAsStrict` and `hookDecisionRank`. |
 | `match.ts` | Matcher patterns and each event's matcher (`hookMatchSchema`). |
-| `payloads.ts` | Each event's payload (`HOOK_PAYLOAD_SCHEMAS`). |
+| `payloads.ts` | Each event's payload: as a lifecycle event carries it (`HOOK_PAYLOAD_SCHEMAS`), and in a `full` and a `summary` envelope (`HOOK_FULL_PAYLOAD_SCHEMAS`, `HOOK_SUMMARY_PAYLOAD_SCHEMAS`). |
 | `definition.ts` | One hook as an owner writes it (`HookDefinitionSchema`) and its `command` and `http` handlers. |
 | `lifecycle-event.ts` | `LifecycleEventSchema`, version 1. |
 | `envelope.ts` | `HookEnvelopeSchema`, version 1, and one schema per event (`HOOK_ENVELOPE_SCHEMAS`), each a `summary` and a `full` member told apart by `payloadMode`. |
@@ -36,8 +36,9 @@ Pure schemas in `packages/core/src/hooks/`, exported from `@orrery/core` and
 One golden envelope per event is in `packages/core/test/fixtures/hooks/`, and
 `packages/core/test/hooks-contract-1931.test.ts` checks each against its schema.
 `packages/core/test/fixtures/hooks-delivery/` holds envelopes the delivery boundary accepts
-(`valid.*`) and refuses (`invalid.*`: unredacted, content text or an absolute path in a summary,
-no `payloadMode`), and one envelope's canonical bytes (`.bytes`);
+(`valid.*`, among them `artifact.recorded` without a digest, as the builder sends it) and refuses
+(`invalid.*`: unredacted, content text or an absolute path in a summary, no `payloadMode`), and
+canonical bytes for two of them (`.bytes`);
 `packages/core/test/hooks-delivery-1931.test.ts` checks them, and the byte bounds at and one byte
 over each limit.
 
@@ -126,7 +127,7 @@ A hook on an observe event takes only `continue`, and its failure is recorded an
 | `tool.post` | A tool call reached `completed` or `failed` | tool name when known, kind, title, status, duration; output length and digest | `tool`, `kind`, `status` |
 | `permission.decided` | `agent.permission` appended | decision, basis, rule layer and index, the hooks that made it stricter | `decision`, `basis` |
 | `input.opened`, `input.answered` | `human.requested`, `human.answered` | request id, kind, question (bounded), options; the chosen option and who answered | `kind` |
-| `artifact.recorded` | `artifact.recorded` appended | artifact id, kind, name, size, digest | `kind`, `name` |
+| `artifact.recorded` | `artifact.recorded` appended | artifact id, kind, name, size (the store's digest stays inside Orrery; see [The envelope](#the-envelope)) | `kind`, `name` |
 | `plan.changed` | Plan journal append | plan id, change, item ids | `plan`, `change` |
 | `memory.changed` | Memory journal append | note id, change, owner and place kinds | `change` |
 | `remote.changed` | A remote became reachable or unreachable, or refused a delegated step | remote id, state, reason code | `remote`, `state` |
@@ -249,6 +250,12 @@ Version 1, the one document a hook receives:
   hook sets `payload: full`.
 - Prompt text, tool output and memory note text travel only as length and `sha256:` digest,
   unless `payload: full`.
+- `artifact.recorded`'s `digest` is optional on an envelope, in either mode, and the envelope
+  builder (#1936) leaves it out. A lifecycle event carries the store's digest of the artifact
+  (`HOOK_PAYLOAD_SCHEMAS`), but that is a digest of the content as stored, taken before and apart
+  from the redaction the envelope passes, so it could confirm a guess at unredacted content.
+  An envelope carries a digest only once a verified final-redaction path produces one; none
+  exists in version 1.
 - No credential, credential id, token, sidecar digest, configuration text or launch input value
   is ever in an envelope. Every object in the schema is strict, so a field it does not list is
   refused rather than passed on.
