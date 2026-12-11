@@ -389,6 +389,32 @@ export function runIntakeJournalConformance(backend: ConformanceBackend): void {
     };
 
     it.runIf(durable)(
+      "settles another writer's unterminated baseline, then replays it and adopts behind it",
+      async () => {
+        const b = await create();
+        const input = {
+          repositoryId: REPO,
+          bindingId: "b1",
+          maxPrNumber: 9,
+          prNumbers: [5],
+          completedAt: b.clock.isoNow(),
+        };
+        await journalOf(b).observe(reviewObservation(1, 1, { state: "baseline" }));
+        const first = await journalOf(b).writeBaseline(input);
+        await unsettledTail(b);
+        // Not committed: readers do not see it yet.
+        expect(await journalOf(b).baseline(REPO, "b1")).toBeUndefined();
+        expect(await journalOf(b).writeBaseline(input)).toEqual({ fresh: false, baseline: first.baseline });
+        // Another writer's unterminated observation: an adoption settles it and is appended after it.
+        await journalOf(b).observe(reviewObservation(2, 1, { state: "baseline" }));
+        await unsettledTail(b);
+        expect(await journalOf(b).adopt({ repositoryId: REPO, bindingId: "b1", prNumber: 3 })).toEqual({ fresh: true });
+        expect(await journalOf(b).baseline(REPO, "b1")).toEqual({ ...first.baseline, adopted: [3] });
+        expect(await journalOf(b).events(REPO)).toHaveLength(2);
+      },
+    );
+
+    it.runIf(durable)(
       "settles another writer's unterminated observation, then replays or writes behind it",
       async () => {
         const b = await create();
