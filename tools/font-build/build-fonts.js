@@ -112,6 +112,7 @@ const SYMBOLS = chars(
 const SYMBOLS_MATH = chars(
   0x2298, // ⊘ cancelled
   0x2293, // ⊓ object kind gate
+  0x21c4, // ⇄ object kind thread (#1883): a coordinator conversation
 );
 
 /* ---------- what to build ---------- */

@@ -66,6 +66,11 @@ export const PERMISSIONS = [
   /** Project memory writes (#1395): add, supersede, pin, unpin, forget; never in the bounded client preset. */
   "memory.write",
   /**
+   * The coordinator (#1880, incubating flag `coordinator`): open, read, talk in and close one's own
+   * threads, cancel a turn, stop the coordinator; never in the bounded client preset.
+   */
+  "coordinator.use",
+  /**
    * Agent-designed UI reads (#1965, #1967, #1972; incubating flag `agent-ui`): the catalog, the
    * validator, and the caller's own views with `ui.changed` and the comments on them. A view's
    * data is never read under this grant: each binding is resolved as its caller, under the grant
@@ -91,6 +96,13 @@ export const PermissionSchema = z.enum(PERMISSIONS);
 export const MEMORY_PERMISSIONS: readonly Permission[] = ["memory.read", "memory.write"];
 
 /**
+ * The coordinator's grant (#1880), held back from the owner preset like the memory grants: only
+ * while the `coordinator` flag is on, because a release from before it refuses a credentials file
+ * naming it. Promoting the flag needs that downgrade answered first.
+ */
+export const COORDINATOR_PERMISSIONS: readonly Permission[] = ["coordinator.use"];
+
+/**
  * Agent-designed UI's grants (#1965). Like the memory grants, a credential gets them with the
  * owner preset only while the `agent-ui` flag is on, and a record keeps them apart from
  * `permissions` (`uiPermissions`), so a release from before them still reads the file. Unlike
@@ -100,16 +112,21 @@ export const MEMORY_PERMISSIONS: readonly Permission[] = ["memory.read", "memory
 export const UI_PERMISSIONS: readonly Permission[] = ["ui.read", "ui.write"];
 
 /** Grants a flag adds to the owner preset, which `PRESETS.owner` itself therefore leaves out. */
-const FLAGGED_PERMISSIONS: readonly Permission[] = [...MEMORY_PERMISSIONS, ...UI_PERMISSIONS];
+const FLAGGED_PERMISSIONS: readonly Permission[] = [
+  ...MEMORY_PERMISSIONS,
+  ...COORDINATOR_PERMISSIONS,
+  ...UI_PERMISSIONS,
+];
 
 /**
- * The owner preset's permissions as issued now: the memory grants only with `project-memory`
- * on, and the view grants only with `agent-ui` on.
+ * The owner preset's permissions as issued now: the memory grants only with `project-memory` on,
+ * the coordinator's only with `coordinator` on, and the view grants only with `agent-ui` on.
  */
 export function ownerPresetPermissions(): Permission[] {
   return [
     ...PRESETS.owner.permissions,
     ...(featureEnabled("project-memory") ? MEMORY_PERMISSIONS : []),
+    ...(featureEnabled("coordinator") ? COORDINATOR_PERMISSIONS : []),
     ...(featureEnabled("agent-ui") ? UI_PERMISSIONS : []),
   ];
 }
@@ -134,6 +151,7 @@ export const WORKSPACE_PERMISSIONS: readonly Permission[] = [
   "secrets.read",
   "memory.read",
   "memory.write",
+  "coordinator.use",
 ];
 
 /**
