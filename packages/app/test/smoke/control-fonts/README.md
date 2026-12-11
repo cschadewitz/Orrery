@@ -19,8 +19,9 @@ native fallback baselines. Linux control baselines have distinct names and must
 be captured on Tyler, visually reviewed, and deliberately committed before the
 new comparison can pass. No screenshot tolerance is increased.
 
-DejaVu Sans/Mono 2.37 come from Debian `fonts-dejavu-core` 2.37-8. Their regular
-and bold faces provide text, box drawing and twenty-one of the twenty-three
+DejaVu Sans 2.37 comes from Debian `fonts-dejavu-core` 2.37-8, and DejaVu Sans Mono
+from the `fonts-dejavu-mono` 2.37-8 package it depends on. Their regular
+and bold faces provide text, box drawing and twenty-two of the twenty-four
 declared glyphs. The two remaining glyphs, U+23F8 and U+2442, come from the independently
 pinned Noto Sans Symbols2 2.003 file in Debian `fonts-noto-core` 20201225-2. This
 supplement contains only those two glyphs. It is not the product's subset, and no
