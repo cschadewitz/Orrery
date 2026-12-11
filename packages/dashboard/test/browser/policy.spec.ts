@@ -136,17 +136,19 @@ test("at phone width the page does not scroll sideways, and the field is reached
   // where the page put it on arrival: the first Tab must reach the skip link on its own.
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true });
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  // The page took no focus on arrival: nothing is focused but the document itself.
-  await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
-  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
-  // From the start of the document, one Tab reaches the skip link. A Tab that lands before the
-  // emulated focus takes hold goes nowhere, so the step starts again from the document start.
+  // From a fresh document that has focus and has focused nothing itself, one Tab reaches the
+  // skip link. A Tab sent before the emulated focus takes hold goes nowhere, so a retry starts
+  // over on a freshly loaded page rather than moving focus within the old one.
+  let fresh = false;
   await expect(async () => {
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    if (fresh) await page.reload();
+    fresh = true;
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
     await page.keyboard.press("Tab");
-    await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused({ timeout: 1000 });
-  }).toPass({ timeout: 15000 });
+    await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused({ timeout: 2000 });
+  }).toPass({ timeout: 20000 });
 });
 
 test("the policy blocks an inline script, and the recorder sees it", async () => {
