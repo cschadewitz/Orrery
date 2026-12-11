@@ -34,6 +34,7 @@ import { CredentialStore, MemoryAuditSink, OwnershipStore, orchestratorResolver 
 import { WorkflowDraftService } from "../src/workflow-drafts.js";
 import {
   COORDINATOR_DRAFT_BOUND_METHODS,
+  CoordinatorDispatchLapsed,
   CoordinatorGateway,
   draftGrant,
   type CoordinatorCallScope,
@@ -581,7 +582,11 @@ describe("a covered draft call's check (#1891)", () => {
       },
       approvals: () => ({ read: "allow", mutate: "ask" }),
       mayAct,
-      execute: async (_actor, method, _params, _via, check) => execute(method, check),
+      execute: async (_actor, method, _params, _via, due, check) => {
+        // As the guarded table does (#1885): the approval's deadline is asked before the handler.
+        if (!due()) throw new CoordinatorDispatchLapsed();
+        return execute(method, check);
+      },
     });
   }
   const scope = (extra: Partial<CoordinatorCallScope> = {}): CoordinatorCallScope => ({
@@ -674,6 +679,34 @@ describe("a covered draft call's check (#1891)", () => {
     );
   });
 
+  it("an approved open whose approval lapsed is never dispatched, and a malformed answer grants nothing (#1885)", async () => {
+    const methods: string[] = [];
+    const g = gateway(async (method, check) => {
+      methods.push(method);
+      expect(check).toBeUndefined();
+      return { not: "a draft" };
+    });
+    const via = { coordinator: "cth_1", action: "act_9" };
+    expect(await g.execute(actor, "open_workflow_draft", { workflowId: "gated" }, via, () => false)).toMatchObject({
+      outcome: "failed",
+      made: false,
+      code: "lapsed",
+    });
+    let asked = 0;
+    expect(
+      await g.execute(actor, "open_workflow_draft", { workflowId: "gated" }, via, () => ++asked < 2),
+    ).toMatchObject({ outcome: "failed", made: false, code: "lapsed" });
+    expect(methods).toEqual([]);
+    // Made, but its answer is not a draft anyone can verify: unknown, under the key, never a grant.
+    expect(await g.execute(actor, "open_workflow_draft", { workflowId: "gated" }, via, () => true)).toMatchObject({
+      outcome: "unknown",
+      made: true,
+      code: "receipt-malformed",
+      receipt: "coordinator:act_9",
+    });
+    expect(methods).toEqual(["workflowDrafts.open"]);
+  });
+
   it("fails closed when the method answered without asking the check", async () => {
     const answer = await gateway(async () => view(grant.createdAt)).call(actor, "edit_workflow_draft", edit, scope());
     expect(answer).toMatchObject({ outcome: "error", code: "INTERNAL" });
@@ -713,6 +746,33 @@ describe("which approval covers a draft (#1891)", () => {
     // An unknown discard ends it too; a refused one does not.
     expect(draftGrant(thread(open1, { ...discard, outcome: "unknown" }), "gated")).toBeUndefined();
     expect(draftGrant(thread(open1, { ...discard, outcome: "failed" }), "gated")?.actionId).toBe("act_1");
+    // A discard refused before dispatch (#1885) did nothing: the approval stands.
+    expect(
+      draftGrant(
+        thread(
+          open1,
+          action("act_2", "discard_workflow_draft", "2026-12-11T03:00:00.000Z", {
+            receipt: "x",
+            outcome: "failed",
+            code: "lapsed",
+            attempted: false,
+          }),
+        ),
+        "gated",
+      )?.actionId,
+    ).toBe("act_1");
+    // An open whose answer was unconfirmed (#1885) grants nothing, whatever its receipt says.
+    expect(
+      draftGrant(
+        thread(
+          action("act_1", "open_workflow_draft", "2026-12-11T01:00:00.000Z", {
+            outcome: "unknown",
+            code: "receipt-malformed",
+          }),
+        ),
+        "gated",
+      ),
+    ).toBeUndefined();
     // Not an approval that granted nothing: another's draft (no draft receipt), another decider, a failure.
     expect(draftGrant(thread({ ...open1, receipt: "coordinator:act_1" }), "gated")).toBeUndefined();
     expect(draftGrant(thread({ ...open1, decidedBy: "desk" }), "gated")).toBeUndefined();
