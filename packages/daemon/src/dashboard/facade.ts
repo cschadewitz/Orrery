@@ -55,6 +55,10 @@ import {
   composeResourceSnapshot,
   DASHBOARD_AGENTS_METHOD,
   DASHBOARD_ATTENTION_METHOD,
+  DASHBOARD_FLEET_METHOD,
+  DASHBOARD_SECTIONS,
+  DashboardFleetPacketSchema,
+  DashboardFleetParamsSchema,
   DASHBOARD_OVERVIEW_METHOD,
   DASHBOARD_PART_GRANTS,
   DASHBOARD_RATE_LIMITED,
@@ -111,6 +115,8 @@ import {
   type DashboardAttentionParams,
   type DashboardAttentionRow,
   type DashboardContext,
+  type DashboardFleetMember,
+  type DashboardFleetPacket,
   type DashboardHost,
   type DashboardLiveSession,
   type DashboardOverviewData,
@@ -135,7 +141,7 @@ import {
   type ResourceMetric,
 } from "@orrery/protocol";
 import { authForbidden, authRequired, runNotFound } from "../auth/errors.js";
-import { holds, type Permission, type Principal } from "../auth/principal.js";
+import { holds, isUnrestricted, type Permission, type Principal } from "../auth/principal.js";
 import type { MethodContext, MethodTable } from "../methods.js";
 import {
   AgentFacts,
@@ -173,8 +179,13 @@ export type DashboardFacadeRead = (typeof DASHBOARD_FACADE_READS)[number];
 export interface DashboardFacadeSource {
   /** The workspace and this daemon boot, as `hello` reports them. */
   readonly identity: { readonly workspaceId: string; readonly instanceId: string };
-  /** `standalone` until this daemon reads enrolled members (#2012). */
+  /** `hub` when this daemon reads enrolled members (#2012), else `standalone`. */
   readonly role: "standalone" | "hub";
+  /**
+   * The members this daemon reads, for `dashboard.fleet` (#2012). Present only on a hub: a
+   * standalone daemon has no such method.
+   */
+  readonly fleet?: DashboardFleetSource | undefined;
   /** When this boot began serving. */
   readonly startedAt: Date;
   /** The daemon drives no run (`--read-only`). */
@@ -203,6 +214,13 @@ export interface DashboardFacadeSource {
    * Absent or `undefined`: the credential's.
    */
   limitKey?: ((invocation: MethodContext) => string | undefined) | undefined;
+}
+
+/** What a hub gives the facade (`hub.ts`): every member as it stands, for no caller in particular. */
+export interface DashboardFleetSource {
+  fleet(): DashboardFleetMember[];
+  /** Someone read the fleet: read members at the watched interval for a while. */
+  watched?(): void;
 }
 
 /** What is kept of `hello`: which daemon this is, and the session slots it tells every caller. */
@@ -944,7 +962,67 @@ export function dashboardMethods(source: DashboardFacadeSource): MethodTable {
     );
   };
 
+  // ------------------------------------------------------------------------------------------
+  // The fleet (#2012): what this hub last read of each member, as this caller may see it.
+
+  /**
+   * One member as `principal` may see it. Members are read with the hub's own credential on each,
+   * which sees everything there, so only a caller whose scope here is unrestricted sees any of
+   * it, and then each part of a member's overview only under the grant that part needs here.
+   */
+  const memberFor = (
+    principal: Principal,
+    context: DashboardContext,
+    member: DashboardFleetMember,
+  ): DashboardFleetMember => {
+    if (!isUnrestricted(principal.scope))
+      return { id: member.id, link: member.link, state: "forbidden", reason: "scope-restricted" };
+    if (!member.overview) return member;
+    const data = { ...member.overview.data };
+    for (const name of DASHBOARD_SECTIONS) if (!granted(principal, name)) data[name] = section("forbidden");
+    // The member's own revision covers parts this caller may not read, so it is not passed on:
+    // this one is over what the caller sees, counted as `dashboard.overview` counts its own (each
+    // part and its state, a host snapshot by its standing, no ages or clocks).
+    const counted = { ...data, host: data.host.state === "ok" ? hostStanding(data.host.value) : data.host };
+    const revision = revisionOf("fleet-member", context, [member.id, counted]);
+    return { ...member, overview: { ...member.overview, revision, data } };
+  };
+
+  const fleet = async (invocation: MethodContext): Promise<DashboardFleetPacket> => {
+    const principal = admitted(invocation);
+    const reader = source.fleet!;
+    reader.watched?.();
+    const context = contextOf(principal);
+    const data = { members: reader.fleet().map((member) => memberFor(principal, context, member)) };
+    // Each member's state, why, its release, its overview's revision as this caller sees it (never
+    // the member's own) and the state of each part: the discrete things this reader would see
+    // change. Times are not in it.
+    const counted = data.members.map((member) => [
+      member.id,
+      member.state,
+      member.reason,
+      member.release,
+      member.overview?.revision,
+      member.overview && DASHBOARD_SECTIONS.map((name) => member.overview!.data[name].state),
+    ]);
+    unchanged(invocation, principal);
+    return sealed(
+      {
+        schema: { major: DASHBOARD_SCHEMA_MAJOR, minor: DASHBOARD_SCHEMA_MINOR },
+        kind: "fleet",
+        context,
+        asOf: now().toISOString(),
+        revision: revisionOf("fleet", context, counted),
+        data,
+      },
+      DashboardFleetPacketSchema,
+    );
+  };
+
   return {
+    ...(source.fleet
+      ? { [DASHBOARD_FLEET_METHOD]: { params: DashboardFleetParamsSchema, handle: (_params, call) => fleet(call) } }
+      : {}),
     [DASHBOARD_SESSION_METHOD]: { params: DashboardSessionParamsSchema, handle: (_params, call) => session(call) },
     [DASHBOARD_OVERVIEW_METHOD]: {
       params: DashboardOverviewParamsSchema,

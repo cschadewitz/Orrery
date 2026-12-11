@@ -638,7 +638,7 @@
     "changes": [
       {
         "path": "/kind",
-        "value": "fleet"
+        "value": "constellation"
       }
     ],
     "decode": "reject",
@@ -2125,5 +2125,374 @@
     "decode": "reject",
     "reason": "schema-major",
     "expectation": "A packet schema major this build does not read: a version mismatch, nothing shown."
+  },
+  {
+    "id": "fleet-member-refused",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/2",
+        "value": {
+          "id": "member-c",
+          "link": "ssh",
+          "state": "refused",
+          "reason": "credential-refused"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The member refused the hub's credential: \"Sign-in refused. Enroll again.\" No overview and no time: what the hub held is dropped."
+  },
+  {
+    "id": "fleet-member-identity-changed",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/2",
+        "value": {
+          "id": "member-c",
+          "link": "ssh",
+          "state": "identity-changed",
+          "reason": "workspace-changed"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The daemon behind the link is not the one enrolled: say so. Nothing was sent to it and nothing it held is shown."
+  },
+  {
+    "id": "fleet-member-unsupported",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/2",
+        "value": {
+          "id": "member-c",
+          "link": "ssh",
+          "state": "unsupported",
+          "reason": "no-dashboard",
+          "release": "0.0.0-synthetic-older"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "The member serves no dashboard yet: say so, with the release it runs."
+  },
+  {
+    "id": "fleet-forbidden",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members",
+        "value": [
+          {
+            "id": "member-a",
+            "link": "ssh",
+            "state": "forbidden",
+            "reason": "scope-restricted"
+          },
+          {
+            "id": "member-b",
+            "link": "tailnet",
+            "state": "forbidden",
+            "reason": "scope-restricted"
+          },
+          {
+            "id": "member-c",
+            "link": "ssh",
+            "state": "forbidden",
+            "reason": "scope-restricted"
+          }
+        ]
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A caller whose scope is restricted on the hub sees no member: \"No access\" for each, and the hub's own data from its own reads."
+  },
+  {
+    "id": "fleet-member-section-forbidden",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/0/overview/data/host",
+        "value": {
+          "state": "forbidden"
+        }
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A part of a member's overview the caller lacks the grant for on the hub is forbidden, whatever the member answered."
+  },
+  {
+    "id": "fleet-empty",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members",
+        "value": []
+      }
+    ],
+    "decode": "accept",
+    "expectation": "A hub whose members were all removed from its configuration lists none."
+  },
+  {
+    "id": "fleet-unknown-field",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/0/address",
+        "value": "synthetic-ignored"
+      }
+    ],
+    "decode": "accept",
+    "expectation": "An additive field on a member is dropped, never displayed, persisted or logged."
+  },
+  {
+    "id": "fleet-current-without-overview",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/0/overview",
+        "remove": true
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A current member always carries the overview it gave."
+  },
+  {
+    "id": "fleet-current-with-reason",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/0/reason",
+        "value": "late"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A reason is only for a member that is not current."
+  },
+  {
+    "id": "fleet-never-with-overview",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/2/overview",
+        "value": {
+          "asOf": "2026-10-04T11:58:00Z",
+          "revision": "synthetic",
+          "data": "see member-a"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A member never read has nothing to show; a packet that says otherwise is refused whole."
+  },
+  {
+    "id": "fleet-refused-with-time",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/2",
+        "value": {
+          "id": "member-c",
+          "link": "ssh",
+          "state": "refused",
+          "reason": "credential-refused",
+          "lastHeardAt": "2026-10-04T11:58:00Z"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A refused member carries no time: what was heard from it is dropped with it."
+  },
+  {
+    "id": "fleet-forbidden-wrong-reason",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/2",
+        "value": {
+          "id": "member-c",
+          "link": "ssh",
+          "state": "forbidden",
+          "reason": "failed"
+        }
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "Forbidden is about the caller's scope and says so."
+  },
+  {
+    "id": "fleet-unknown-state",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/2/state",
+        "value": "half-current"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A state this build does not know: the packet is refused, never guessed at."
+  },
+  {
+    "id": "fleet-free-text-reason",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/1/reason",
+        "value": "ssh: connect to host build-box port 22: Connection refused"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A reason is a fixed word, never the transport's text."
+  },
+  {
+    "id": "fleet-duplicate-member",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/2/id",
+        "value": "member-a"
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "Each member is listed once."
+  },
+  {
+    "id": "fleet-too-many-members",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members",
+        "value": [
+          {
+            "id": "member-0",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-1",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-2",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-3",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-4",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-5",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-6",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-7",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-8",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-9",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-10",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-11",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-12",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-13",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-14",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-15",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          },
+          {
+            "id": "member-16",
+            "link": "ssh",
+            "state": "never",
+            "reason": "not-read-yet"
+          }
+        ]
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A hub reads at most 16 members."
+  },
+  {
+    "id": "fleet-member-protocol-major-3",
+    "base": "fleet",
+    "changes": [
+      {
+        "path": "/data/members/0/overview/data/daemon/protocol/major",
+        "value": 3
+      }
+    ],
+    "decode": "reject",
+    "reason": "invalid",
+    "expectation": "A member overview on another protocol major is never held by a hub, so a packet that carries one is refused."
   }
 ]

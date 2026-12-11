@@ -104,6 +104,9 @@ export const OPERATIONS: Readonly<Record<string, OperationSpec>> = {
   // may watch; each invalidation is derived from a notification that passed `allowsNotification`
   // for that principal, so it names only what the caller's own reads would show changed.
   "dashboard.watch": { permission: null, resource: "subscription" },
+  // A hub's members (#2012): any authenticated principal may ask; the facade shows members only
+  // to an unrestricted scope, each part under its own grant, and `forbidden` to anyone else.
+  "dashboard.fleet": { permission: null, resource: "none" },
 
   // Authenticated production services retain current grant and exact-resource checks.
   // cancel/answer adapt into the existing guarded control methods after target validation.

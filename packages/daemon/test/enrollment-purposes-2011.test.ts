@@ -1318,8 +1318,9 @@ describe("remotes.list and remotes.enroll with purposes (protocol 2.153)", () =>
     return { model: remotesModel(s), asked, tunnels: () => tunnels };
   }
 
-  it("is version 2.153", () => {
-    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 153 });
+  it("is version 2.153 or later", () => {
+    expect(PROTOCOL_VERSION.major).toBe(2);
+    expect(PROTOCOL_VERSION.minor).toBeGreaterThanOrEqual(153);
   });
 
   it("with the flag off, rows are what they were and the dashboard purpose is refused by name", async () => {

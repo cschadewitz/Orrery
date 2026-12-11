@@ -38,7 +38,9 @@ describe("the restated contract", () => {
     expect(contract.RUN_COLLECTIONS).toEqual(protocol.DASHBOARD_RUN_COLLECTIONS);
     expect(contract.INVALIDATION_REASONS).toEqual(protocol.DASHBOARD_INVALIDATION_REASONS);
     // The page reads every method a browser session may call, and no other.
-    expect(contract.READ_KINDS).toEqual(protocol.DASHBOARD_PACKET_KINDS);
+    // `fleet` (#2012) is answered only to a hub's operators and is not on the browser allowlist
+    // yet: the Fleet screen (#2013) adds it with its own exposure change.
+    expect(contract.READ_KINDS).toEqual(protocol.DASHBOARD_PACKET_KINDS.filter((kind) => kind !== "fleet"));
   });
 
   it("counts the contract's statuses and health states", () => {

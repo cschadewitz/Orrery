@@ -105,6 +105,7 @@ import { isDashboardPath, routeDashboard, type DashboardRuntime } from "./dashbo
 import { setDashboardHeaders } from "./dashboard/headers.js";
 import { DashboardSessions, SignInLimiter } from "./dashboard/sessions.js";
 import { DashboardInvalidations } from "./dashboard/invalidations.js";
+import { DashboardHub, type DashboardHubOptions } from "./dashboard/hub.js";
 import { DashboardEventStreams } from "./dashboard/events.js";
 
 export interface DaemonOptions extends MethodContext {
@@ -128,6 +129,12 @@ export interface DaemonOptions extends MethodContext {
    * Given only by a daemon that may write its workspace (never `--read-only`).
    */
   remotesSource?: RemotesSource;
+  /**
+   * The dashboard hub (#2012): the members this daemon reads for `dashboard.fleet`. Used only
+   * when the dashboard's reads are mounted (the `daemon-dashboard` flag on, token auth, an
+   * identity) and `members` names at least one; otherwise this daemon is standalone.
+   */
+  dashboardHub?: DashboardHubOptions;
   /**
    * Project memory's methods and `memory.changed` (#1397): given only while the
    * `project-memory` flag is on (the CLI passes it only when it constructed the memory service).
@@ -1095,6 +1102,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
   // identity. It needs no `dashboard` option: the methods are RPC reads behind the same gate and
   // guard as every other method, and what a hub reads from a member (docs/adr/0015). With the
   // flag off nothing is installed, so neither method is in the table or in `hello.methods`.
+  let dashboardHub: DashboardHub | undefined;
   if (featureEnabled(DASHBOARD_FLAG) && identity && auth.mode === "token") {
     const credentials = auth.credentials;
     /** The caller as its credential stands now: a revoked or narrowed one stops answering. */
@@ -1108,9 +1116,13 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         throw authForbidden();
       return { principal: latest.principal, meta: binding.meta };
     };
+    // A hub reads its members for `dashboard.fleet` (#2012), only beside the reads it serves.
+    dashboardHub = opts.dashboardHub?.members.length ? new DashboardHub(opts.dashboardHub) : undefined;
+    const hub = dashboardHub;
     ctx.dashboardReads = {
       identity,
-      role: "standalone",
+      role: hub ? "hub" : "standalone",
+      ...(hub ? { fleet: { fleet: () => hub.fleet(), watched: () => hub.watched() } } : {}),
       startedAt: new Date(),
       readOnly: !ctx.control,
       draining: () => maintenance.admissionClosed(),
@@ -1389,6 +1401,8 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
           });
         }
       : undefined;
+  // Members are read once this daemon serves: the first read of each now.
+  dashboardHub?.start();
   return {
     host,
     port,
@@ -1402,6 +1416,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         // RPC handler. Fence it now and retain its reads through settlement.
         const admissionsStopped = opts.admissionRetries?.close();
         dashboardWatches?.close();
+        const hubClosed = dashboardHub?.close();
         // Stop accepting HTTP immediately; upgraded connections need separate closure.
         const stopped = new Promise<void>((resolve, reject) => {
           server.close((e) => (e ? reject(e) : resolve()));
@@ -1417,6 +1432,7 @@ export async function startDaemon(opts: DaemonOptions): Promise<DaemonHandle> {
         // Handler rejection still settles its work. Dispatch retains the original error.
         await Promise.allSettled(pending);
         await admissionsStopped;
+        await hubClosed;
       });
       return closing;
     },

@@ -31,6 +31,10 @@
  *    dashboard, nothing but reads, as enrollment checked. A credential widened on the member
  *    after enrollment is refused on the next connection, before anything is read with it.
  *
+ * Each `scope-changed` refusal says in `details.changed` what changed: `workspace` or `principal`
+ * (another daemon answers on the link) or `authority` (the member widened the credential), so a
+ * reader can tell a different daemon from a different grant without reading the message.
+ *
  * A link does not hand out its credential: `EnrolledLink` has no token field, and the calls
  * `withLinkedDaemon` passes on exist only once both checks have passed on that connection.
  */
@@ -119,8 +123,8 @@ export function enrolledLink(
   const id = remote.id;
   const spec = PURPOSES[purpose];
   const how = purpose === DEFAULT_PURPOSE ? `orrery remote enroll ${id}` : `orrery remote enroll ${id} --${purpose}`;
-  const refuse = (reason: DelegationRefusalReason, message: string) =>
-    delegationRefusal(id, reason, message, purpose === DEFAULT_PURPOSE ? {} : { purpose });
+  const refuse = (reason: DelegationRefusalReason, message: string, details: Record<string, unknown> = {}) =>
+    delegationRefusal(id, reason, message, { ...(purpose === DEFAULT_PURPOSE ? {} : { purpose }), ...details });
   // A purpose behind a flag is not read with the flag off, whatever is on file.
   if (spec.flag !== undefined && !featureEnabled(spec.flag))
     throw refuse(
@@ -157,6 +161,7 @@ export function enrolledLink(
     throw refuse(
       "credential-missing",
       `The credential remote ${id} issued for ${spec.noun} expired on ${enrollment.expiresAt}. Nothing was sent. Run \`${how}\` to renew it.`,
+      { expired: true },
     );
   // Every purpose but delegation holds only a credential its own enrollment issued, in the
   // generation file its record names. Delegation's may also be at the configured path, which
@@ -242,6 +247,7 @@ async function confirmLinkedWorkspace(ask: ConnectionAsk, link: EnrolledLink, to
   throw refuse(
     "scope-changed",
     `The daemon on ${id} did not prove it is the workspace enrolled for ${spec.noun}: it serves another workspace now, or does not hold the credential that was enrolled. The credential was not sent and nothing was read. If the change is intended, run \`${howToEnroll(link)}\` again.`,
+    { changed: "workspace" },
   );
 }
 
@@ -290,10 +296,11 @@ export async function verifyLinkedDaemon(
       throw error;
     }
   };
-  const changed = (what: string) =>
+  const changed = (what: "workspace" | "principal") =>
     refuse(
       "scope-changed",
       `The daemon on ${id} now names a different ${what} than when it was enrolled for ${spec.noun}: this is not the daemon that was enrolled. Nothing was read from it. If the change is intended, run \`${how}\` again.`,
+      { changed: what },
     );
   const hello = HelloResultSchema.parse(
     await ask("hello", { client: options.client ?? "orrery-daemon/link", ...helloOffer() }),
@@ -320,6 +327,7 @@ export async function verifyLinkedDaemon(
     throw refuse(
       "scope-changed",
       `The credential remote ${id} issued for ${spec.noun} is no longer what ${spec.noun} may hold: ${problem}. Nothing was read with it. Run \`${how}\` to have the remote issue a new one.`,
+      { changed: "authority" },
     );
   return { hello, discovery };
 }

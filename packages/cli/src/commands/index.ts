@@ -1390,6 +1390,18 @@ async function serveDaemon(ctx: CommandContext, installedPluginRelease?: Install
             admitted: () => app.firstRunWriter?.check() ?? true,
           },
         }),
+    // The dashboard hub (#2012): the members this daemon reads for `dashboard.fleet`, read at
+    // start. Used only where the dashboard's reads are mounted (the incubating flag on); each
+    // member's route is read again at every read, so a changed route is refused, not followed.
+    ...(app.generations.current.snapshot.config.dashboard?.members.length
+      ? {
+          dashboardHub: {
+            configDir: app.configDir,
+            remotes: () => app.generations.current.snapshot.config.remotes,
+            members: app.generations.current.snapshot.config.dashboard.members,
+          },
+        }
+      : {}),
     // Project memory's methods (#1397), only when the flag constructed its service. The repo is
     // the one the owner's configuration names; writes are redacted with the configured secrets.
     ...(app.memory

@@ -16,6 +16,7 @@
  * | `dashboard.attention { cursor?, limit?, since? }` | `attention` | 2.151 |
  * | `dashboard.agents { since? }` | `agents` | 2.151 |
  * | `dashboard.watch {}` | no packet: `{ collections, intervalMs }`, then `dashboard.invalidated` notifications | 2.152 |
+ * | `dashboard.fleet {}` | `fleet`: a hub's members, each with its freshness and last overview | 2.154 |
  *
  * The run and attention rows are the shapes in read-projections.ts, which this contract shares
  * with the mobile one: the dashboard adds fields beside them and redefines none.
@@ -106,9 +107,9 @@ import { DISPLAY_STATUSES, DisplayStatusSchema, type DisplayStatus } from "./sta
 export const DASHBOARD_SCHEMA_MAJOR = 1;
 /**
  * The packet schema minor this build writes. Additions raise it: 1 added the `runs`, `run`,
- * `attention` and `agents` packets (#2005).
+ * `attention` and `agents` packets (#2005); 2 added the `fleet` packet (#2012).
  */
-export const DASHBOARD_SCHEMA_MINOR = 1;
+export const DASHBOARD_SCHEMA_MINOR = 2;
 /** The daemon protocol major a packet must report. */
 export const DASHBOARD_PROTOCOL_MAJOR = 2;
 
@@ -118,6 +119,8 @@ export const DASHBOARD_RUNS_METHOD = "dashboard.runs";
 export const DASHBOARD_RUN_METHOD = "dashboard.run";
 export const DASHBOARD_ATTENTION_METHOD = "dashboard.attention";
 export const DASHBOARD_AGENTS_METHOD = "dashboard.agents";
+/** A hub's members (#2012, protocol 2.154). Answered only by a daemon that reads members. */
+export const DASHBOARD_FLEET_METHOD = "dashboard.fleet";
 /**
  * Every `dashboard.*` method that answers a packet, all of them reads. A daemon answers them only
  * with the flag on. {@link DASHBOARD_WATCH_METHOD} is not among them: it answers no packet and
@@ -130,6 +133,7 @@ export const DASHBOARD_METHODS = [
   DASHBOARD_RUN_METHOD,
   DASHBOARD_ATTENTION_METHOD,
   DASHBOARD_AGENTS_METHOD,
+  DASHBOARD_FLEET_METHOD,
 ] as const;
 export type DashboardMethod = (typeof DASHBOARD_METHODS)[number];
 
@@ -565,6 +569,157 @@ export const DashboardAgentsDataSchema = z.object({
 });
 export type DashboardAgentsData = z.infer<typeof DashboardAgentsDataSchema>;
 
+// ----------------------------------------------------------------------------------------------
+// The fleet (#2012, protocol 2.154): what a hub last read of each daemon it reads.
+
+/** The most members one hub reads (`dashboard.members` in the configuration). */
+export const DASHBOARD_FLEET_MAX_MEMBERS = 16;
+
+/**
+ * How a member stands, as the hub sees it now:
+ *
+ * | State | Means | `overview` | `lastHeardAt` |
+ * | --- | --- | --- | --- |
+ * | `current` | The hub's last read of it succeeded, recently. | its last overview | when |
+ * | `stale` | It answered once, and has not since: unreachable, timed out, busy, or late. | the last overview it gave, kept | when it last answered |
+ * | `never` | The hub has not read it since the hub started. "Not read yet", never zero work. | none | none |
+ * | `refused` | Its credential was refused, has expired, is not enrolled, or now holds more than reads. The held overview is dropped at once. | none | none |
+ * | `identity-changed` | The daemon behind the link is not the one enrolled (another workspace or principal). Nothing was sent to it and the held overview is dropped. | none | none |
+ * | `unsupported` | It serves no dashboard: an earlier release, or the incubating flag is off there. | none | none |
+ * | `forbidden` | The caller may not see members through this hub: its credential's scope is restricted. | none | none |
+ *
+ * Only a `current` member's numbers count toward a total, and the daemon adds up no totals: a
+ * consumer that shows one says how many members it covers.
+ */
+export const DASHBOARD_MEMBER_STATES = [
+  "current",
+  "stale",
+  "never",
+  "refused",
+  "identity-changed",
+  "unsupported",
+  "forbidden",
+] as const;
+export const DashboardMemberStateSchema = z.enum(DASHBOARD_MEMBER_STATES);
+export type DashboardMemberState = z.infer<typeof DashboardMemberStateSchema>;
+
+/**
+ * Why a member is not `current`, as a fixed word for a screen to translate, never the error
+ * behind it, a host name, an address or a credential id:
+ *
+ * - `not-read-yet`: no read has finished since the hub started.
+ * - `unreachable`: the link gave no connection, or the connection broke.
+ * - `tunnel-refused`: ssh refused the pinned link (a changed host key, a failed sign-in).
+ * - `timed-out`: the member did not answer within the hub's deadline.
+ * - `busy`: the member asked the hub to read less often, or is answering no proofs for now.
+ * - `late`: no read has finished for longer than the hub polls at its slowest.
+ * - `invalid-answer`: the member answered something this contract does not read.
+ * - `failed`: the read failed for another reason.
+ * - `enrolling`: an enrollment of the member is under way on the hub.
+ * - `not-enrolled`: the member is not enrolled for the dashboard, its route changed since, or the
+ *   credential on file is not the enrolled one.
+ * - `expired`: the enrolled credential has expired.
+ * - `credential-refused`: the member refused the credential (revoked there, or expired there).
+ * - `scope-changed`: the member now grants the credential more than reads.
+ * - `workspace-changed`: the daemon behind the link serves another workspace.
+ * - `principal-changed`: it answers for another principal than the enrolled one.
+ * - `no-dashboard`: it does not serve the dashboard's reads.
+ * - `protocol`: it speaks a protocol major this hub cannot read.
+ * - `scope-restricted`: the caller's own scope is restricted (`forbidden`).
+ */
+export const DASHBOARD_MEMBER_REASONS = [
+  "not-read-yet",
+  "unreachable",
+  "tunnel-refused",
+  "timed-out",
+  "busy",
+  "late",
+  "invalid-answer",
+  "failed",
+  "enrolling",
+  "not-enrolled",
+  "expired",
+  "credential-refused",
+  "scope-changed",
+  "workspace-changed",
+  "principal-changed",
+  "no-dashboard",
+  "protocol",
+  "scope-restricted",
+] as const;
+export const DashboardMemberReasonSchema = z.enum(DASHBOARD_MEMBER_REASONS);
+export type DashboardMemberReason = z.infer<typeof DashboardMemberReasonSchema>;
+
+/** How the hub reaches a member: a pinned ssh tunnel, or the member's tailnet binding over ssh. */
+export const DASHBOARD_MEMBER_LINKS = ["ssh", "tailnet"] as const;
+export const DashboardMemberLinkSchema = z.enum(DASHBOARD_MEMBER_LINKS);
+export type DashboardMemberLink = z.infer<typeof DashboardMemberLinkSchema>;
+
+/**
+ * A member's last overview, as the hub holds it and as the caller may see it: the member's own
+ * `asOf`, and its data. The member's `context` is left out, since it names the member's workspace
+ * and the hub's principal there, which are the link's business and not the caller's. A part the
+ * caller lacks the grant for on the hub is `forbidden` here, whatever the member answered for it.
+ * `revision` is the hub's, per caller, over exactly what this caller sees of the member (each
+ * part and its state, as an overview's revision counts them): never the member's own, which
+ * covers parts the caller may not read, so a change confined to such a part does not move it.
+ */
+export const DashboardMemberOverviewSchema = z.object({
+  asOf: ProjectionInstantSchema,
+  revision: ProjectionIdSchema,
+  data: DashboardOverviewDataSchema,
+});
+export type DashboardMemberOverview = z.infer<typeof DashboardMemberOverviewSchema>;
+
+/** Characters in a member's display name. */
+const memberName = z.string().min(1).max(PROJECTION_NAME_LENGTH);
+
+/** One member of a hub. Which fields it carries follows from `state` ({@link DASHBOARD_MEMBER_STATES}). */
+export const DashboardFleetMemberSchema = z
+  .object({
+    /** The member's id in the hub's `remotes:`. */
+    id: ProjectionIdSchema,
+    /** The name the hub's operator gave the remote, when one was given. */
+    name: memberName.optional(),
+    link: DashboardMemberLinkSchema,
+    state: DashboardMemberStateSchema,
+    /** Why it is not `current`. Absent exactly when it is. */
+    reason: DashboardMemberReasonSchema.optional(),
+    /** When the member last answered this hub. Only on `current` and `stale`. */
+    lastHeardAt: ProjectionInstantSchema.optional(),
+    /** The release the member said it runs, when the hub learned it: on `unsupported` too. */
+    release: z.string().min(1).max(100).optional(),
+    /** Its last overview. Only on `current` and `stale`. */
+    overview: DashboardMemberOverviewSchema.optional(),
+  })
+  .superRefine((member, ctx) => {
+    const heard = member.state === "current" || member.state === "stale";
+    if ((member.state === "current") !== (member.reason === undefined))
+      ctx.addIssue({ code: "custom", path: ["reason"], message: "a member says why exactly when it is not current" });
+    if (heard !== (member.overview !== undefined))
+      ctx.addIssue({ code: "custom", path: ["overview"], message: "only a member that answered carries its overview" });
+    if (heard !== (member.lastHeardAt !== undefined))
+      ctx.addIssue({ code: "custom", path: ["lastHeardAt"], message: "only a member that answered says when" });
+    if (member.state === "forbidden" && member.reason !== "scope-restricted")
+      ctx.addIssue({
+        code: "custom",
+        path: ["reason"],
+        message: "a forbidden member is forbidden by the caller's scope",
+      });
+  });
+export type DashboardFleetMember = z.infer<typeof DashboardFleetMemberSchema>;
+
+export const DashboardFleetDataSchema = z
+  .object({
+    /** One group per configured member, in the configuration's order. */
+    members: z.array(DashboardFleetMemberSchema).max(DASHBOARD_FLEET_MAX_MEMBERS),
+  })
+  .refine((data) => new Set(data.members.map((member) => member.id)).size === data.members.length, {
+    path: ["members"],
+    message: "each member is listed once",
+  });
+export type DashboardFleetData = z.infer<typeof DashboardFleetDataSchema>;
+
 /**
  * The answer to `since` naming the current revision: nothing to reread. Every count, row and
  * discrete state in the held packet is current, a host metric's status included; its ages are
@@ -589,6 +744,8 @@ export const DashboardAttentionFullPacketSchema = packet("attention", DashboardA
 export const DashboardAttentionUnchangedPacketSchema = packet("attention", DashboardUnchangedDataSchema);
 export const DashboardAgentsFullPacketSchema = packet("agents", DashboardAgentsDataSchema);
 export const DashboardAgentsUnchangedPacketSchema = packet("agents", DashboardUnchangedDataSchema);
+/** A hub's members. It takes no `since`: every read carries the whole fleet, which is small. */
+export const DashboardFleetPacketSchema = packet("fleet", DashboardFleetDataSchema);
 export type DashboardSessionPacket = z.infer<typeof DashboardSessionPacketSchema>;
 export type DashboardOverviewFullPacket = z.infer<typeof DashboardOverviewFullPacketSchema>;
 export type DashboardOverviewUnchangedPacket = z.infer<typeof DashboardOverviewUnchangedPacketSchema>;
@@ -602,8 +759,9 @@ export type DashboardAttentionPacket =
   DashboardAttentionFullPacket | z.infer<typeof DashboardAttentionUnchangedPacketSchema>;
 export type DashboardAgentsFullPacket = z.infer<typeof DashboardAgentsFullPacketSchema>;
 export type DashboardAgentsPacket = DashboardAgentsFullPacket | z.infer<typeof DashboardAgentsUnchangedPacketSchema>;
+export type DashboardFleetPacket = z.infer<typeof DashboardFleetPacketSchema>;
 
-export const DASHBOARD_PACKET_KINDS = ["session", "overview", "runs", "run", "attention", "agents"] as const;
+export const DASHBOARD_PACKET_KINDS = ["session", "overview", "runs", "run", "attention", "agents", "fleet"] as const;
 export type DashboardPacketKind = (typeof DASHBOARD_PACKET_KINDS)[number];
 export interface DashboardPacketByKind {
   session: DashboardSessionPacket;
@@ -612,6 +770,7 @@ export interface DashboardPacketByKind {
   run: DashboardRunPacket;
   attention: DashboardAttentionPacket;
   agents: DashboardAgentsPacket;
+  fleet: DashboardFleetPacket;
 }
 export type DashboardPacketOf<K extends DashboardPacketKind> = DashboardPacketByKind[K];
 export type DashboardPacket = DashboardPacketOf<DashboardPacketKind>;
@@ -655,6 +814,8 @@ export const DashboardAttentionParamsSchema = z.strictObject({
 export type DashboardAttentionParams = z.infer<typeof DashboardAttentionParamsSchema>;
 export const DashboardAgentsParamsSchema = z.strictObject({ since });
 export type DashboardAgentsParams = z.infer<typeof DashboardAgentsParamsSchema>;
+export const DashboardFleetParamsSchema = z.strictObject({});
+export type DashboardFleetParams = z.infer<typeof DashboardFleetParamsSchema>;
 
 // ----------------------------------------------------------------------------------------------
 // Invalidations (#2007, protocol 2.152): what to reread, and nothing of it.
@@ -902,6 +1063,7 @@ const PACKET_SCHEMAS: Readonly<Record<DashboardPacketKind, { full: z.ZodType; un
   run: { full: DashboardRunFullPacketSchema, unchanged: DashboardRunUnchangedPacketSchema },
   attention: { full: DashboardAttentionFullPacketSchema, unchanged: DashboardAttentionUnchangedPacketSchema },
   agents: { full: DashboardAgentsFullPacketSchema, unchanged: DashboardAgentsUnchangedPacketSchema },
+  fleet: { full: DashboardFleetPacketSchema },
 };
 
 /**

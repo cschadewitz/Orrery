@@ -29,6 +29,7 @@ export { prepareIngressSocket, type IngressSocketChecks } from "./tailnet-ingres
 export * from "./dashboard/options.js";
 export { DASHBOARD_CSP, DASHBOARD_HEADERS } from "./dashboard/headers.js";
 export * from "./dashboard/facade.js";
+export * from "./dashboard/hub.js";
 export * from "./auth/index.js";
 export * from "./workflow-inputs.js";
 

@@ -520,8 +520,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * only the holder of one of its credentials can check, so that holder sends the credential only
  * to the workspace that issued it. Not a method, answered only with the flag on, and not found
  * on a daemon before 2.153 or with the flag off, which a hub treats as a member it cannot read.
+ *
+ * 2.154 (#2012) adds `dashboard.fleet` and its `fleet` packet (dashboard.ts, packet schema minor
+ * 2): what a hub last read of each daemon it reads (`dashboard.members` in its configuration),
+ * with how fresh that is and, when it is not, a fixed word saying why. Answered and listed in
+ * `hello.methods` only by a daemon with the `daemon-dashboard` flag on that reads members, so a
+ * standalone daemon, or any daemon with the flag off, lists nothing new; an earlier client never
+ * calls it. The `daemon` parameter on the row reads and the `fleet` invalidation are left for a
+ * later change in the same minor: the flag keeps all of it dark, and a client still reads
+ * `hello.methods` for each method.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 153 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 154 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

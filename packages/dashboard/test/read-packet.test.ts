@@ -14,6 +14,7 @@ import { CASES, casePacket, PACKETS } from "./fixtures.js";
 
 const ALL_PACKETS = PACKETS as Record<string, unknown>;
 const ROW_KINDS = ["runs", "run", "attention", "agents"] as const;
+const includes = (list: readonly string[], value: string): boolean => list.includes(value);
 
 describe("readPacket", () => {
   it.each([...READ_KINDS])("reads the canonical %s packet as the contract does", (kind) => {
@@ -22,14 +23,18 @@ describe("readPacket", () => {
     expect(parseDashboardPacket(ALL_PACKETS[kind], kind).ok).toBe(true);
   });
 
-  it("reads every kind the contract names, and has fixtures of each", () => {
-    expect([...READ_KINDS]).toEqual([...PACKET_KINDS]);
+  it("reads every kind the contract names but `fleet`, and has fixtures of each", () => {
+    // `fleet` (#2012) is not browser-readable yet; the Fleet screen (#2013) adds it.
+    expect([...READ_KINDS]).toEqual(PACKET_KINDS.filter((kind) => kind !== "fleet"));
     expect(new Set(CASES.map((c) => c.base))).toEqual(new Set(PACKET_KINDS));
     expect(new Set(Object.keys(ALL_PACKETS))).toEqual(new Set(PACKET_KINDS));
     for (const kind of ROW_KINDS) expect(CASES.filter((c) => c.base === kind).length, kind).toBeGreaterThan(10);
   });
 
-  it.each(CASES.map((c) => [c.id, c] as const))("agrees with the contract decoder on %s", (id, fixture) => {
+  const READ_CASES = CASES.filter((c) => includes(READ_KINDS, c.base));
+  const UNREAD_CASES = CASES.filter((c) => !includes(READ_KINDS, c.base));
+
+  it.each(READ_CASES.map((c) => [c.id, c] as const))("agrees with the contract decoder on %s", (id, fixture) => {
     const packet = casePacket(id);
     const kind = fixture.base as ReadKind;
     const contract = parseDashboardPacket(packet, kind);
@@ -44,6 +49,14 @@ describe("readPacket", () => {
     }
   });
 
+  it.each(UNREAD_CASES.map((c) => [c.id, c] as const))(
+    "refuses %s, of a kind the page does not read",
+    (id, fixture) => {
+      const read = readPacket(casePacket(id), fixture.base as ReadKind);
+      expect(read).toMatchObject({ ok: false, reason: "unexpected-kind", unsupported: true });
+    },
+  );
+
   it.each(CASES.map((c) => [c.id, c] as const))("refuses %s when another kind is asked for", (id, fixture) => {
     const packet = casePacket(id);
     for (const expected of READ_KINDS.filter((kind) => kind !== fixture.base)) {
@@ -56,10 +69,14 @@ describe("readPacket", () => {
   });
 
   it("refuses a kind the contract does not name, and a kind the page does not read", () => {
-    const fleet = { ...(ALL_PACKETS.runs as object), kind: "fleet" };
-    expect(readPacket(fleet, "runs")).toEqual({ ok: false, reason: "unknown-kind" });
-    expect(parseDashboardPacket(fleet, "runs")).toMatchObject({ ok: false, reason: "unknown-kind" });
-    expect(readPacket(ALL_PACKETS.runs, "fleet" as ReadKind)).toMatchObject({ ok: false, reason: "unexpected-kind" });
+    const future = { ...(ALL_PACKETS.runs as object), kind: "future" };
+    expect(readPacket(future, "runs")).toEqual({ ok: false, reason: "unknown-kind" });
+    expect(parseDashboardPacket(future, "runs")).toMatchObject({ ok: false, reason: "unknown-kind" });
+    expect(readPacket(ALL_PACKETS.fleet, "fleet" as ReadKind)).toMatchObject({
+      ok: false,
+      reason: "unexpected-kind",
+      unsupported: true,
+    });
   });
 
   it("drops what the contract does not name", () => {

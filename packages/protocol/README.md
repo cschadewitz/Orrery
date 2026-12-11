@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.153**
+Everything below is exported from the package root. Current main speaks protocol **2.154**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -45,6 +45,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.151 | the dashboard's row reads, behind the same flag: `dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, the `RATE_LIMITED` refusal, and packet schema minor 1 (#2005) |
 | 2.152 | the dashboard's invalidations, behind the same flag: `dashboard.watch` on the socket, the `dashboard.invalidated` notification and the `WATCH_LIMITED` refusal (#2007) |
 | 2.153 | enrollment purposes on the remotes methods, behind the same flag: `purpose` (`delegation` or `dashboard`) and `expiresAt` on `remotes.enroll`, and a `purposes` record on `remotes.list` rows with each other purpose's enrollment state: credential id and expiry, never a token (#2011). No new method. Also the workspace proof, `POST /link/proof`: an uncredentialed request answered with a keyed value, so a daemon sends a credential it holds on another daemon only to the workspace that issued it |
+| 2.154 | the hub's fleet, behind the same flag: `dashboard.fleet` and its `fleet` packet (packet schema minor 2), answered only by a daemon whose configuration lists `dashboard.members`: each member's last overview, how fresh it is (`current`, `stale`, `never`, `refused`, `identity-changed`, `unsupported`, or `forbidden` for a restricted caller) and a fixed word saying why (#2012) |
 
 **A minor is not always an order.** The 2.30–2.41 block was numbered on a branch held apart
 from main, which went on to 2.74 without it. A daemon at 2.42–2.74 is main from before the
@@ -1635,7 +1636,7 @@ Where they differ from the methods they adapt:
 - **`operator.admission`, `reconcileAdmission`, `continuation` and
   `reconcileContinuation`** take `{ target, operationId }` or `{ target, continuationId }`.
 
-## The dashboard reads (2.150 to 2.152)
+## The dashboard reads (2.150 to 2.154)
 
 Two reads for the daemon dashboard, behind the incubating flag `daemon-dashboard` and only
 on a token-mode daemon with a workspace identity. With the flag off neither is installed, so
@@ -1884,6 +1885,45 @@ when it opens again after a drop, and on `unreadable`. The response ends, with n
 written, when the session or its credential ends; after a `session` event it ends too, and the
 page rereads and asks again. A fifth stream on one session answers 429 with the `WATCH_LIMITED`
 error and `limit: "session"`.
+
+### A hub's members: `dashboard.fleet` (2.154)
+
+A daemon whose configuration lists `dashboard.members` (ids from its own `remotes:`, at most 16)
+is a hub: `dashboard.session` says `role: "hub"`, and it answers one more read. A standalone
+daemon, or any daemon with the flag off, has no such method and does not list it.
+
+```
+dashboard.fleet      params: {}
+                     result: packet "fleet" — data: { members: [{ id; name?; link: "ssh" | "tailnet";
+                               state; reason?; lastHeardAt?; release?;
+                               overview?: { asOf; revision; data } }] }
+```
+
+The hub reads each member's `dashboard.overview` with the read-only credential
+`orrery remote enroll <id> --dashboard` issued, over the enrolled link: the member proves it is
+the enrolled workspace before the credential is sent, and its authority is checked before every
+read. It keeps each member's last overview in memory only and answers this read from that,
+without reaching a member. `state` is how the member stands now:
+
+| State | `overview` and `lastHeardAt` | Means |
+| --- | --- | --- |
+| `current` | yes | the last read succeeded, recently |
+| `stale` | the last ones it gave | it has not answered since (`reason`: `unreachable`, `timed-out`, `busy`, `late`, ...) |
+| `never` | none | not read since the hub started (`not-read-yet`, or why the first reads failed) |
+| `refused` | none | its credential was refused, expired, is not enrolled, or now holds more than reads |
+| `identity-changed` | none | the daemon behind the link is not the enrolled one; nothing was sent to it |
+| `unsupported` | none, `release` when known | it serves no dashboard (`no-dashboard`) or another protocol major |
+| `forbidden` | none | the caller's scope on the hub is restricted (`scope-restricted`) |
+
+`reason` is a fixed word (`DASHBOARD_MEMBER_REASONS`), never an error's text, a host name or an
+address. A member's overview carries its own `asOf` and `revision` and leaves out its `context`.
+Only a caller whose scope on the hub is unrestricted sees members, and each part of a member's
+overview only under the grant that part needs on the hub; any other part is `forbidden`. The hub
+adds up nothing: a consumer that shows a total counts `current` members and says how many it
+covers. The read counts against the caller's 120 `dashboard.*` reads a minute. While someone
+reads the fleet, members are read every 5 seconds; otherwise every 60, with a 5 second deadline
+per call and a backoff from 2 to 60 seconds after a failure. `dashboard.fleet` is not among the
+methods a browser session may call.
 
 ## Template authoring — `templates.*`
 
