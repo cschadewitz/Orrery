@@ -10,6 +10,11 @@ import { z } from "zod";
 import {
   DASHBOARD_COLLECTIONS,
   DASHBOARD_ERROR_CODES,
+  DASHBOARD_EVENT_LENGTH,
+  DASHBOARD_EVENT_STREAMS_PER_SESSION,
+  DASHBOARD_EVENTS_HEARTBEAT_MS,
+  DASHBOARD_EVENTS_PATH,
+  dashboardEventDecoder,
   DASHBOARD_INVALIDATED,
   DASHBOARD_INVALIDATION_INTERVAL_MS,
   DASHBOARD_INVALIDATION_REASONS,
@@ -83,7 +88,7 @@ describe("dashboard invalidations: the contract", () => {
 
   it("names the refusal to start one more watch", () => {
     expect(DASHBOARD_ERROR_CODES).toContain(DASHBOARD_WATCH_LIMITED);
-    for (const limit of ["credential", "daemon"])
+    for (const limit of ["session", "credential", "daemon"])
       expect(DashboardWatchLimitDetailsSchema.parse({ retryable: true, limit })).toEqual({ retryable: true, limit });
     expect(DashboardWatchLimitDetailsSchema.safeParse({ retryable: false, limit: "daemon" }).success).toBe(false);
     expect(DashboardWatchLimitDetailsSchema.safeParse({ retryable: true, limit: 16 }).success).toBe(false);
@@ -181,5 +186,72 @@ describe("dashboard.invalidated: names and ids only", () => {
   it("is a method a subscription may name and never produces", () => {
     // Accepted, so a client that lists every method it knows is not refused; nothing is sent for it.
     expect(SubscribeParamsSchema.safeParse({ methods: [DASHBOARD_INVALIDATED] }).success).toBe(true);
+  });
+});
+
+describe("the event stream a browser session reads", () => {
+  const event = (params: unknown, name = DASHBOARD_INVALIDATED) =>
+    `event: ${name}\ndata: ${JSON.stringify(params)}\n\n`;
+  const runs = { collection: "runs", runId: "synthetic-run-running", seq: 3, reason: "changed" };
+
+  it("is a route beside the session routes, not a method", () => {
+    expect(DASHBOARD_EVENTS_PATH).toBe("/dashboard/api/events");
+    expect(DASHBOARD_EVENTS_HEARTBEAT_MS).toBe(15_000);
+    expect(DASHBOARD_EVENT_STREAMS_PER_SESSION).toBe(4);
+    expect(DASHBOARD_METHODS as readonly string[]).not.toContain(DASHBOARD_EVENTS_PATH);
+  });
+
+  it("reads each fixture as the event the daemon writes for it", () => {
+    for (const entry of accepted)
+      expect(dashboardEventDecoder().push(event(entry.params)), entry.id).toEqual([
+        { kind: "invalidated", params: entry.kept ?? entry.params },
+      ]);
+    for (const entry of rejected)
+      expect(dashboardEventDecoder().push(event(entry.params)), entry.id).toEqual([{ kind: "unreadable" }]);
+  });
+
+  it("reads events cut anywhere, in order, and answers nothing for a comment", () => {
+    const text = `: open\n\n${event(runs)}: hb\n\n${event({ collection: "overview", reason: "changed" })}`;
+    const whole = dashboardEventDecoder().push(text);
+    expect(whole).toEqual([
+      { kind: "invalidated", params: runs },
+      { kind: "invalidated", params: { collection: "overview", reason: "changed" } },
+    ]);
+    for (let cut = 1; cut < text.length; cut += 1) {
+      const decoder = dashboardEventDecoder();
+      expect([...decoder.push(text.slice(0, cut)), ...decoder.push(text.slice(cut))], String(cut)).toEqual(whole);
+    }
+    const byChar = dashboardEventDecoder();
+    expect([...text].flatMap((char) => byChar.push(char))).toEqual(whole);
+    expect(dashboardEventDecoder().push(text.replaceAll("\n", "\r\n"))).toEqual(whole);
+    expect(dashboardEventDecoder().push(": hb\n\n: hb\n\n")).toEqual([]);
+  });
+
+  it("says unreadable for an event of another name, for data that is not JSON, and for nothing else", () => {
+    expect(dashboardEventDecoder().push(event(runs, "run.changed"))).toEqual([{ kind: "unreadable" }]);
+    expect(dashboardEventDecoder().push(`data: ${JSON.stringify(runs)}\n\n`)).toEqual([{ kind: "unreadable" }]);
+    expect(dashboardEventDecoder().push(`event: ${DASHBOARD_INVALIDATED}\ndata: {not json\n\n`)).toEqual([
+      { kind: "unreadable" },
+    ]);
+    // One unreadable event does not cost the next one.
+    const decoder = dashboardEventDecoder();
+    expect(decoder.push(`${event(runs, "other")}${event(runs)}`)).toEqual([
+      { kind: "unreadable" },
+      { kind: "invalidated", params: runs },
+    ]);
+  });
+
+  it("does not hold an event longer than it reads: it says unreadable once and skips to the next", () => {
+    const decoder = dashboardEventDecoder();
+    const long = `event: ${DASHBOARD_INVALIDATED}\ndata: "${"x".repeat(3 * DASHBOARD_EVENT_LENGTH)}`;
+    const out = [];
+    for (let at = 0; at < long.length; at += 1000) out.push(...decoder.push(long.slice(at, at + 1000)));
+    expect(out).toEqual([{ kind: "unreadable" }]);
+    expect(decoder.push(`"\n\n${event(runs)}`)).toEqual([{ kind: "invalidated", params: runs }]);
+    // A whole event past the bound in one piece is refused the same way.
+    expect(dashboardEventDecoder().push(`${long}"\n\n${event(runs)}`)).toEqual([
+      { kind: "unreadable" },
+      { kind: "invalidated", params: runs },
+    ]);
   });
 });

@@ -48,6 +48,12 @@
  *   nobody: no watcher is sent a frame for it and no watch ends, so no watch shows that the
  *   intake filled or how busy the rest of the daemon is. What that costs is the change itself,
  *   for every watcher alike; {@link DashboardInvalidations.unheard} counts them.
+ * - **Only what the caller can reread.** A transport that reaches only some of the dashboard's
+ *   reads says which collections those are ({@link WatchSubscriber.collections}); a browser
+ *   session's are the ones its rpc allowlist reads. A collection outside them is dropped before
+ *   anything is held: a change that names no collection the caller can reread is not checked,
+ *   held or counted, and a caller that can reread no collection by run holds nothing by run, so
+ *   no number of runs fills its watch. `session` is the watch's own ending and is always sent.
  * - **Nothing is replayed and nothing ticks.** A watcher hears what happens while it watches.
  *   A state only the clock changes (a lapsed lease, a stale host metric) is no event, so it is no
  *   invalidation: a timer here only ever releases a change that was already held.
@@ -192,6 +198,14 @@ export interface WatchSubscriber {
    * and ending the connection is the transport's own business.
    */
   current(): Principal | undefined;
+  /**
+   * The collections this caller can reread, when its transport reaches only some of the
+   * dashboard's reads. An invalidation of any other collection is never made for it: nothing of
+   * such a change is held, counted or sent. `session` frames, which end the watch, are sent
+   * whatever this holds. Absent: every collection, as for a bearer connection, which reaches
+   * every read its grants allow.
+   */
+  readonly collections?: readonly DashboardCollection[] | undefined;
   /** Write one invalidation. The params are already sealed with the contract's schema. */
   send(params: DashboardInvalidatedParams): void;
   /**
@@ -222,7 +236,7 @@ export interface DashboardWatch {
 }
 
 /** Which limit refused a watch. */
-export type WatchRefusal = DashboardWatchLimitDetails["limit"];
+export type WatchRefusal = Exclude<DashboardWatchLimitDetails["limit"], "session">;
 
 /** What a caller is, for telling whether its grants moved: the facade's own definition of authority. */
 const grantsOf = (principal: Principal): string =>
@@ -249,6 +263,10 @@ class Watcher implements DashboardWatch {
   /** Authorized invalidations of a collection that takes no run, held to their own interval. */
   private readonly whole: ChangeCoalescer<true>;
   private readonly grants: string;
+  /** The collections this caller can reread. Absent: every one. */
+  private readonly reads: ReadonlySet<DashboardCollection> | undefined;
+  /** Whether the caller can reread any collection by run. Without one, nothing is held by run. */
+  private readonly byRun: boolean;
   private pumping = false;
   private timer: unknown;
 
@@ -262,6 +280,9 @@ class Watcher implements DashboardWatch {
     private readonly onClose: (watcher: Watcher) => void,
   ) {
     this.grants = grantsOf(opened);
+    // Read once: what a watch may be sent does not move while it is open.
+    this.reads = subscriber.collections === undefined ? undefined : new Set(subscriber.collections);
+    this.byRun = DASHBOARD_RUN_COLLECTIONS.some((collection) => this.sends(collection));
     this.changes = new ChangeCoalescer<Held>(limits.intervalMs, limits.maxPendingRuns, (held, next) => {
       for (const [method, seq] of next.methods) {
         const had = held.methods.get(method);
@@ -284,12 +305,30 @@ class Watcher implements DashboardWatch {
    * frame. Nothing is read of the caller here, so a change it may not hear costs it one check and
    * leaves no trace: nothing is held, counted, timed or sent. Only a change that passed takes
    * room, so only those can fill the watcher and end it with `overflow`.
+   *
+   * What the caller cannot reread is dropped first. A notification that names no collection it
+   * can reread is not even checked. A caller that can reread none by run is held nothing by run:
+   * what passes its check goes straight to the whole collections it names, one entry a
+   * collection, so however many runs change there is nothing to fill.
    */
   async admit(source: Held): Promise<void> {
     const key = source.runId === undefined ? AGENTS_KEY : runKey(source.runId);
     let admitted = false;
     for (const [method, seq] of source.methods) {
       if (this.closed) return;
+      const named = DASHBOARD_INVALIDATION_SOURCES[method].filter((collection) => this.sends(collection));
+      if (!named.length) continue;
+      if (!this.byRun) {
+        // Each is already due to be sent: this change adds nothing, whoever may see it.
+        if (named.every((collection) => this.whole.get(collection))) continue;
+        const allowed = await this.allows(this.opened, method, source.runId);
+        if (this.closed) return;
+        if (!allowed) continue;
+        // One entry a collection: never full.
+        for (const collection of named) this.whole.offer(collection, true, this.clock.now());
+        admitted = true;
+        continue;
+      }
       // Held already inside this interval, so it passed: more of the same takes no room, and the
       // check before its frame is still to come.
       if (!this.changes.get(key)?.methods.has(method)) {
@@ -313,6 +352,11 @@ class Watcher implements DashboardWatch {
 
   check(): boolean {
     return this.standing() !== undefined;
+  }
+
+  /** Whether an invalidation of `collection` is one this caller can act on. */
+  private sends(collection: DashboardCollection): boolean {
+    return this.reads === undefined || this.reads.has(collection);
   }
 
   close(): void {
@@ -393,6 +437,7 @@ class Watcher implements DashboardWatch {
           const collections = await this.authorized(held);
           if (!collections) return;
           for (const [collection, seq] of collections) {
+            if (!this.sends(collection)) continue;
             if (held.runId !== undefined && (DASHBOARD_RUN_COLLECTIONS as readonly string[]).includes(collection)) {
               this.write({
                 collection,

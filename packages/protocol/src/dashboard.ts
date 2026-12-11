@@ -751,16 +751,113 @@ export const DashboardWatchResultSchema = z.object({
 });
 export type DashboardWatchResult = z.infer<typeof DashboardWatchResultSchema>;
 
+/**
+ * Where a browser session hears the same invalidations: `GET` this path on the dashboard's own
+ * origin, with the session cookie, and read server-sent events (#2007). It is an HTTP route like
+ * the session routes, not a protocol method, so `hello.methods` does not list it. Each event is
+ *
+ * ```
+ * event: dashboard.invalidated
+ * data: <one DashboardInvalidatedParams, as JSON on one line>
+ * ```
+ *
+ * and a line that starts with `:` is a comment (the heartbeat), which carries nothing. A daemon
+ * sends a session only the collections it can reread through the methods a browser may call:
+ * today `overview` and `session`, with no `runId` and no `seq`. The
+ * stream never replays: a page that connects or reconnects rereads what it shows. It ends when
+ * the session or its credential does, and after a `session` invalidation. The request carries
+ * the dashboard's own header (`X-Orrery-Dashboard: 1`), so a page reads it with `fetch`, not
+ * `EventSource`.
+ */
+export const DASHBOARD_EVENTS_PATH = "/dashboard/api/events";
+/** The stream sends a comment at least this often, so a dropped connection is noticed. */
+export const DASHBOARD_EVENTS_HEARTBEAT_MS = 15_000;
+/** Event streams one browser session may hold open at once. One more is refused with `WATCH_LIMITED`. */
+export const DASHBOARD_EVENT_STREAMS_PER_SESSION = 4;
+
+/** Characters of one event a page reads. An event is about a hundred; a longer one is not read. */
+export const DASHBOARD_EVENT_LENGTH = 4096;
+
+/** What a page makes of what the event stream sent. */
+export type DashboardStreamSignal =
+  | { readonly kind: "invalidated"; readonly params: DashboardInvalidatedParams }
+  /**
+   * Something arrived that this build cannot read: an event of another name, params the contract
+   * refuses, or an event past {@link DASHBOARD_EVENT_LENGTH}. The page rereads everything it shows.
+   */
+  | { readonly kind: "unreadable" };
+
+/**
+ * Reads the text of a `GET` {@link DASHBOARD_EVENTS_PATH} response as it arrives. `push` takes
+ * the next piece, cut anywhere, and answers the events that are now whole, in order. A comment
+ * (the heartbeat) answers nothing. Nothing an event holds is kept beyond the params the contract
+ * names, and nothing is ever evaluated: `data` is JSON, read by {@link parseDashboardInvalidated}.
+ */
+export function dashboardEventDecoder(): { push(text: string): DashboardStreamSignal[] } {
+  let buffer = "";
+  /** The rest of an event that was too long is skipped up to its end. */
+  let skipping = false;
+  const read = (block: string): DashboardStreamSignal | undefined => {
+    let name = "message";
+    const data: string[] = [];
+    for (const line of block.split("\n")) {
+      if (!line || line.startsWith(":")) continue;
+      const colon = line.indexOf(":");
+      const field = colon < 0 ? line : line.slice(0, colon);
+      const value = colon < 0 ? "" : line.slice(colon + 1).replace(/^ /, "");
+      if (field === "event") name = value;
+      else if (field === "data") data.push(value);
+    }
+    // Only comments: a heartbeat.
+    if (name === "message" && !data.length) return undefined;
+    if (name !== DASHBOARD_INVALIDATED) return { kind: "unreadable" };
+    let value: unknown;
+    try {
+      value = JSON.parse(data.join("\n"));
+    } catch {
+      return { kind: "unreadable" };
+    }
+    const parsed = parseDashboardInvalidated(value);
+    return parsed.ok ? { kind: "invalidated", params: parsed.value } : { kind: "unreadable" };
+  };
+  return {
+    push(text) {
+      const out: DashboardStreamSignal[] = [];
+      buffer += text.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+      for (;;) {
+        const end = buffer.indexOf("\n\n");
+        if (end < 0) break;
+        const block = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (skipping) {
+          skipping = false;
+          continue;
+        }
+        const signal = block.length > DASHBOARD_EVENT_LENGTH ? ({ kind: "unreadable" } as const) : read(block);
+        if (signal) out.push(signal);
+      }
+      if (buffer.length > DASHBOARD_EVENT_LENGTH) {
+        // Too long to be an event of this contract: say so once and drop it as it arrives.
+        if (!skipping) out.push({ kind: "unreadable" });
+        skipping = true;
+        buffer = buffer.slice(-1);
+      }
+      return out;
+    },
+  };
+}
+
 /** The code of the refusal to start one more watch (`DASHBOARD_ERROR_CODES` in errors.ts). */
 export const DASHBOARD_WATCH_LIMITED = "WATCH_LIMITED";
 /**
- * The `details` of a `WATCH_LIMITED` refusal: which limit is full. `credential`: the watches made
- * from this credential. `daemon`: every watch on this daemon. It is retryable: the same call
- * succeeds once a watch that counts against that limit has ended. Nothing was started.
+ * The `details` of a `WATCH_LIMITED` refusal: which limit is full. `session`: the event streams
+ * of this browser session ({@link DASHBOARD_EVENT_STREAMS_PER_SESSION}). `credential`: the
+ * watches made from this credential. `daemon`: every watch on this daemon. It is retryable: the
+ * same call succeeds once a watch that counts against that limit has ended. Nothing was started.
  */
 export const DashboardWatchLimitDetailsSchema = z.object({
   retryable: z.literal(true),
-  limit: z.enum(["credential", "daemon"]),
+  limit: z.enum(["session", "credential", "daemon"]),
 });
 export type DashboardWatchLimitDetails = z.infer<typeof DashboardWatchLimitDetailsSchema>;
 
