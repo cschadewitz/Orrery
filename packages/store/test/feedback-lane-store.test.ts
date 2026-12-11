@@ -180,7 +180,12 @@ describe.each(backends)("FeedbackLaneStore (%s)", (_name, open) => {
     // An intent is stored before any receipt exists.
     await expect(
       store.putIntent(
-        { ...intent, batchId: `sha256:${"e".repeat(64)}`, receipt: { operationId: "op_1" } },
+        {
+          ...intent,
+          batchId: `sha256:${"e".repeat(64)}`,
+          command: { ...intent.command, vars: { ...intent.command.vars, batchId: `sha256:${"e".repeat(64)}` } },
+          receipt: { operationId: "op_1" },
+        },
         { fence: 1 },
       ),
     ).rejects.toMatchObject({ code: "CONFIG_INVALID" });
