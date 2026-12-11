@@ -50,6 +50,11 @@ export type IdPrefix =
   | "pev" // Plan journal event
   | "mem" // Memory entry
   | "mev" // Memory journal event
+  | "thr" // Coordinator thread
+  | "cev" // Coordinator journal event
+  | "turn" // Coordinator turn
+  | "call" // Coordinator tool call
+  | "act" // Coordinator action
   | "view" // Agent-designed view (#1966)
   | "vev"; // View journal event
 

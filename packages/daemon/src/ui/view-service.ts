@@ -1,5 +1,5 @@
 /**
- * The daemon's view service (#1967, protocol 2.141; incubating flag `agent-ui`, ADR 0014): who an
+ * The daemon's view service (#1967, protocol 2.141; incubating flag `agent-ui`, ADR 0016): who an
  * agent-designed view belongs to, which revision its owner sees, and who may change what.
  *
  * It is the one writer of the view journal (`<store>/ui-views/`, #1966). What it holds, whatever
