@@ -9,9 +9,10 @@ Usage: xcresult-evidence.py <tests.json> <attachments-dir> <out-dir>
 
 Lists every test case with its result and counts, then checks that each screen ran at both
 text sizes and that each screen's accessibility audit ran. ScreenAuditTests keeps the
-screenshot `audit.<screen>.<size>` only after `performAccessibilityAudit()` returned, so an
-attachment with that name is the evidence that the audit ran and passed. Exits 1 if any
-expected test is missing or did not pass, or if any expected audit attachment is missing.
+screenshot `audit-<screen>-<size>` only after `performAccessibilityAudit()` returned, so an
+attachment with that name is the evidence that the audit ran and passed; an audit that ran and
+found issues shows as the test's failure messages, listed with it. Exits 1 if any expected test
+is missing or did not pass, or if any expected audit attachment is missing.
 """
 
 import json
@@ -47,6 +48,14 @@ def test_cases(node, out):
     return out
 
 
+def failure_messages(node, out):
+    if node.get("nodeType") == "Failure Message":
+        out.append(node.get("name", ""))
+    for child in node.get("children", []) or []:
+        failure_messages(child, out)
+    return out
+
+
 def short_id(case):
     """`Suite/testName()` from a node identifier, whatever prefix Xcode puts in front."""
     ident = case.get("nodeIdentifier") or case.get("name", "")
@@ -66,7 +75,7 @@ def attachment_names(directory):
 
 
 def has_attachment(names, label):
-    # Xcode appends a counter and a UUID to the name it suggests: `audit.runs.standard_0_<uuid>.png`.
+    # Xcode appends a counter and a UUID to the name it suggests: `audit-runs-standard_0_<uuid>.png`.
     pattern = re.compile("^" + re.escape(label) + r"(?:[_.\s]|$)")
     return any(pattern.match(n) for n in names)
 
@@ -79,13 +88,14 @@ def main():
     for root in data.get("testNodes", []):
         test_cases(root, cases)
     results = {short_id(c): c.get("result", "unknown") for c in cases}
+    failures = {short_id(c): failure_messages(c, []) for c in cases}
     names = attachment_names(attachments_dir)
 
     expected_tests = [
         f"ScreenAuditTests/test{method}{size}()" for method in SCREENS.values() for size in SIZES.values()
     ] + OTHER_TESTS
-    expected_audits = [f"audit.{s}.{z}" for s in SCREENS for z in SIZES] + [
-        f"audit.attention-{c}.standard" for c in CONNECTIONS
+    expected_audits = [f"audit-{s}-{z}" for s in SCREENS for z in SIZES] + [
+        f"audit-attention-{c}-standard" for c in CONNECTIONS
     ]
 
     problems = []
@@ -98,7 +108,7 @@ def main():
     audits_found = {a: has_attachment(names, a) for a in expected_audits}
     for a, ok in audits_found.items():
         if not ok:
-            problems.append(f"missing accessibility audit evidence: {a}")
+            problems.append(f"no passing accessibility audit: {a}")
 
     counts = {}
     for r in results.values():
@@ -109,28 +119,35 @@ def main():
         f"{len(results)} test cases: " + ", ".join(f"{n} {r}" for r, n in sorted(counts.items()))
     )
     lines.append("")
-    lines.append("### Screens by text size (accessibility audit passed?)")
+    lines.append("### Screens by text size: test result, and whether the accessibility audit passed")
     lines.append("")
     lines.append("| Screen | standard | largest (AccessibilityXXXL) |")
     lines.append("| --- | --- | --- |")
     for s, method in SCREENS.items():
         cells = []
         for z, zname in SIZES.items():
-            r = results.get(f"ScreenAuditTests/test{method}{zname}()", "missing")
-            audit = "audit ran" if audits_found[f"audit.{s}.{z}"] else "NO AUDIT"
+            t = f"ScreenAuditTests/test{method}{zname}()"
+            r = results.get(t, "missing")
+            if audits_found[f"audit-{s}-{z}"]:
+                audit = "audit passed"
+            elif failures.get(t):
+                audit = "failed: " + "; ".join(failures[t])
+            else:
+                audit = "no audit result"
             cells.append(f"{r}, {audit}")
         lines.append(f"| {s} | " + " | ".join(cells) + " |")
     lines.append("")
     lines.append("### Connection states on Attention (standard size)")
     lines.append("")
     for c in CONNECTIONS:
-        ok = audits_found[f"audit.attention-{c}.standard"]
-        lines.append(f"- {c}: {'audit ran' if ok else 'NO AUDIT'}")
+        ok = audits_found[f"audit-attention-{c}-standard"]
+        lines.append(f"- {c}: {'audit passed' if ok else 'no passing audit'}")
     lines.append("")
     lines.append("### Every test case")
     lines.append("")
     for t in sorted(results):
-        lines.append(f"- `{t}`: {results[t]}")
+        detail = "; ".join(failures.get(t, []))
+        lines.append(f"- `{t}`: {results[t]}" + (f" ({detail})" if detail else ""))
     lines.append("")
     if problems:
         lines.append("### Problems")
@@ -139,7 +156,7 @@ def main():
     else:
         lines.append(
             f"All {len(expected_tests)} expected tests passed and all {len(expected_audits)} "
-            "expected accessibility audits ran."
+            "expected accessibility audits ran and passed."
         )
 
     os.makedirs(out_dir, exist_ok=True)
@@ -148,7 +165,7 @@ def main():
         f.write(report)
     with open(os.path.join(out_dir, "evidence.json"), "w") as f:
         json.dump(
-            {"results": results, "counts": counts, "audits": audits_found, "problems": problems},
+            {"results": results, "failures": failures, "counts": counts, "audits": audits_found, "problems": problems},
             f,
             indent=2,
             sort_keys=True,
