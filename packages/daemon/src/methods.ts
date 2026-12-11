@@ -331,6 +331,7 @@ import type { AgentModel } from "./agent-model.js";
 import type { ConfigModel } from "./config-model.js";
 import type { ControlModel, OperatorDecisionTarget } from "./control.js";
 import type { OperatorCommandModel } from "./operator-commands.js";
+import type { CancelGuard } from "@orrery/engine";
 import type { RetryAuthority } from "../../core/src/model/admission-retry.js";
 import type { PlanControlModel } from "./plan-control.js";
 import type { PlanModel } from "./plan-model.js";
@@ -434,6 +435,8 @@ export interface MethodContext {
   operatorMutations?: OperatorMutationComposition | undefined;
   /** Internal exact decision guard; never parsed from legacy RPC params. */
   operatorDecisionTarget?: OperatorDecisionTarget | undefined;
+  /** Internal keyed cancel guard and correlation (#474); never parsed from legacy RPC params. */
+  operatorCancelGuard?: CancelGuard | undefined;
   /**
    * Keyed `operator.answer` and `operator.cancel` and `operator.commandStatus` (#474): their
    * claims in the shared retry journal. Absent without one; the unkeyed aliases need none.
@@ -911,7 +914,7 @@ export const runsResume: Method<RunsResumeParams, RunsResumeResult> = {
 /** `runs.cancel`: close a run and the children it is waiting on. */
 export const runsCancel: Method<RunsCancelParams, RunsCancelResult> = {
   params: RunsCancelParamsSchema,
-  handle: (params, ctx) => control(ctx).cancelRun(params, ctx.mutationActor),
+  handle: (params, ctx) => control(ctx).cancelRun(params, ctx.mutationActor, ctx.operatorCancelGuard),
 };
 
 /** `runs.liveSession` (#1144): a running step's live session and its diagnostics. */

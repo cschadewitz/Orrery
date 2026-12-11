@@ -10,7 +10,7 @@ import type { MethodContext, MethodTable } from "./methods.js";
 import { newAdmissionFence } from "./admission-retry.js";
 import { revisionAuthority } from "./revision-input.js";
 import { assertPresentation } from "./operator-commands.js";
-import type { AnswerGuard } from "@orrery/engine";
+import type { AnswerGuard, CancelGuard } from "@orrery/engine";
 import type { RetryResult } from "../../core/src/model/admission-retry.js";
 
 const unavailableCommand = () => new OrreryError("RUN_STATE", "Operator command is unavailable");
@@ -24,6 +24,7 @@ export interface OperatorMutationComposition {
     params: unknown,
     invocation: MethodContext,
     expected?: MethodContext["operatorDecisionTarget"],
+    cancelGuard?: MethodContext["operatorCancelGuard"],
   ): Promise<unknown>;
 }
 
@@ -119,8 +120,14 @@ export function createOperatorMutationMethods(ctx: MethodContext): MethodTable {
     return retry;
   };
   if (ctx.control) {
-    const cancel = (runId: string, reason: string | undefined, call: MethodContext) =>
-      composition.invokeLegacy("runs.cancel", { runId, ...(reason !== undefined ? { reason } : {}) }, call);
+    const cancel = (runId: string, reason: string | undefined, call: MethodContext, guard?: CancelGuard) =>
+      composition.invokeLegacy(
+        "runs.cancel",
+        { runId, ...(reason !== undefined ? { reason } : {}) },
+        call,
+        undefined,
+        guard,
+      );
     add("operator.cancel", async (p, call) => {
       const retry = keyed(p.retry);
       if (!retry) {
@@ -134,8 +141,8 @@ export function createOperatorMutationMethods(ctx: MethodContext): MethodTable {
           await commandAuthority!(call, "runs.control"),
           {
             answer: () => Promise.reject(unavailableCommand()),
-            cancel: async (command) => {
-              await cancel(command.runId, command.reason, call);
+            cancel: async (command, guard) => {
+              await cancel(command.runId, command.reason, call, guard);
             },
           },
         ),

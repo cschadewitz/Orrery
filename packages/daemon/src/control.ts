@@ -22,7 +22,7 @@
  * restart, and it is why `inputs.answer` is a write to a log and a re-drive rather than the
  * resolution of a promise.
  */
-import type { AnswerGuard, LiveAnswerAuthority, ExecutionResumeAuthority } from "@orrery/engine";
+import type { AnswerGuard, CancelGuard, LiveAnswerAuthority, ExecutionResumeAuthority } from "@orrery/engine";
 import {
   OrreryError,
   elicitationOf,
@@ -476,9 +476,9 @@ export class ControlModel {
    * holder's pid, rather than raising the engine's `RUN_LEASED` with a message a screen
    * cannot branch on.
    */
-  async cancelRun(params: RunsCancelParams, actor?: MutationActor): Promise<RunsCancelResult> {
+  async cancelRun(params: RunsCancelParams, actor?: MutationActor, guard?: CancelGuard): Promise<RunsCancelResult> {
     await refuseIfLeasedElsewhere(this.orc, params.runId);
-    await leased(params.runId, () => this.orc.cancel(params.runId, params.reason, actor));
+    await leased(params.runId, () => this.orc.cancel(params.runId, params.reason, actor, guard));
     return { run: await this.runView(params.runId), asOf: this.clock.isoNow() };
   }
 

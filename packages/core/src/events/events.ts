@@ -218,7 +218,20 @@ export const OrreryEventSchema = z.discriminatedUnion("type", [
   base("run.resumed", z.object({})),
   base("run.completed", z.object({ outcome: RunOutcomeSchema, message: z.string().optional() })),
   base("run.failed", z.object({ error: ErrorInfoSchema })),
-  base("run.cancelled", z.object({ reason: z.string().optional(), actor: MutationActorSchema.optional() })),
+  base(
+    "run.cancelled",
+    z.object({
+      reason: z.string().optional(),
+      actor: MutationActorSchema.optional(),
+      /**
+       * The retry journal operation of the keyed `operator.cancel` whose cancellation this event
+       * records (#474), written with the event under the run's lease. A retry of that command
+       * after a lost receipt finds its own cancellation by it instead of cancelling again.
+       * Absent on every other cancellation; an older reader ignores it.
+       */
+      commandId: z.string().min(1).optional(),
+    }),
+  ),
   base("vars.set", z.object({ vars: z.record(z.string(), z.unknown()) })),
 
   base(

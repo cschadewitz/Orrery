@@ -11,9 +11,15 @@
  *   operation id). Found: the receipt is `recorded`. Not found and the request still waits: the
  *   answer is applied again, with every check. Answered by anything else: the ordinary
  *   `INPUT_ANSWERED` refusal, every time.
- * - A cancel converges: cancelling an ended run writes nothing, so a recovery applies it again
- *   and reports what the log says. It cannot prove that its own first attempt ended the run, so
- *   a run that had ended by then is `ended`, never `cancelled`.
+ * - A cancel finds its own `run.cancelled` by the `commandId` it recorded, written with the
+ *   event under the run's lease (or carried by the live context it aborted to the event its
+ *   interpreter writes). Found: the receipt is `cancelled`, and nothing is cancelled again. Not
+ *   found and the run has not ended: this operation's cancellation never took effect on the run
+ *   (a parked run's marker is the effect; a live run's abort does not outlive its process and,
+ *   within it, a second abort is a no-op), so it is applied, with every check. Not found and the
+ *   run has ended: the outcome of the interrupted attempt cannot be read from the log, so the
+ *   receipt is `unknown`, never an inferred `ended` or `cancelled`. Only a first attempt that
+ *   found the run already ended says `ended`.
  *
  * Effects go through the installed, guarded legacy methods with the invocation's current
  * credential; this model holds no authority of its own and no effect outside a same-key call.
@@ -23,7 +29,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { OrreryError, type HumanInputRequest, type OrreryEvent, type RunState } from "@orrery/core";
 import { ProtocolFault, type OperatorCommandOutcome } from "@orrery/protocol";
-import type { AnswerGuard, RegisteredRetryClaims } from "@orrery/engine";
+import type { AnswerGuard, CancelGuard, RegisteredRetryClaims } from "@orrery/engine";
 import type {
   JsonValue,
   RetryAuthority,
@@ -49,12 +55,12 @@ const BindingSchema = z.strictObject({ runId: z.string().min(1), requestId: z.st
 export interface OperatorCommandEffects {
   /** The guarded legacy durable answer, `guard` passed through to the run's writer lease. */
   answer(command: OperatorAnswerCommand, guard: AnswerGuard): Promise<void>;
-  /** The guarded legacy cancel. */
-  cancel(command: OperatorCancelCommand): Promise<void>;
+  /** The guarded legacy cancel, `guard` passed through to the run's lease or live context. */
+  cancel(command: OperatorCancelCommand, guard: CancelGuard): Promise<void>;
 }
 export interface OperatorCommandRuns {
   getState(runId: string): Promise<RunState>;
-  /** The run's public log, where an answer's `commandId` is recorded. */
+  /** The run's public log, where an answer's or a cancel's `commandId` is recorded. */
   events(runId: string): Promise<OrreryEvent[]>;
 }
 
@@ -254,15 +260,29 @@ export class OperatorCommandModel {
   ): Promise<OperatorCommandOutcome> {
     const effects = this.current();
     await this.bound(context, fresh, { runId: command.runId });
-    const before = (await this.options.runs.getState(command.runId)).run.status;
-    if (TERMINAL.has(before)) return { runId: command.runId, outcome: "ended", status: before };
+    const runId = command.runId;
+    const cancelled: OperatorCommandOutcome = { runId, outcome: "cancelled", status: "cancelled" };
+    // Ended without this operation's marker: only a first attempt, which has done nothing yet,
+    // may say the run had already ended. After an interrupted attempt that cannot be told apart.
+    const ended = (status: string): OperatorCommandOutcome => ({ runId, outcome: fresh ? "ended" : "unknown", status });
+    if (await this.cancelledBy(runId, context.operationId)) return cancelled;
+    const before = (await this.options.runs.getState(runId)).run.status;
+    if (TERMINAL.has(before)) return ended(before);
     await context.reauthorize();
-    await effects.cancel(command);
-    const after = (await this.options.runs.getState(command.runId)).run.status;
-    return {
-      runId: command.runId,
-      outcome: after === "cancelled" ? "cancelled" : TERMINAL.has(after) ? "ended" : "requested",
-      status: after,
-    };
+    await effects.cancel(command, {
+      commandId: context.operationId,
+      // At the mutation boundary: under the run's lease before `run.cancelled` is appended, or
+      // before a live run's abort. A revoked credential refuses here, with no effect on the run.
+      beforeCancel: () => context.reauthorize(),
+    });
+    if (await this.cancelledBy(runId, context.operationId)) return cancelled;
+    const after = (await this.options.runs.getState(runId)).run.status;
+    return TERMINAL.has(after) ? ended(after) : { runId, outcome: "requested", status: after };
+  }
+
+  private async cancelledBy(runId: string, commandId: string): Promise<boolean> {
+    return (await this.options.runs.events(runId)).some(
+      (event) => event.type === "run.cancelled" && event.payload.commandId === commandId,
+    );
   }
 }

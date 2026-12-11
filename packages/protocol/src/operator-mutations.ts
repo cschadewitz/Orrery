@@ -74,15 +74,18 @@ const decision = z.discriminatedUnion("lifetime", [
 /**
  * What a keyed `operator.answer` or `operator.cancel` did (#474), as its retry journal receipt
  * keeps it. `recorded`: the durable answer is in the run's log (the run is not resumed).
- * `cancelled`: the run's log says cancelled when the command finished. `requested`: the
- * cancellation was delivered to a run being driven, or reached part of its tree, and the run had
- * not ended when the command finished. `ended`: the run had already ended (`status` says how)
- * when the command was applied or recovered, so this command did not end it, or cannot say it did.
+ * `cancelled`: the run's log has the `run.cancelled` this command recorded (its operation id is
+ * on the event). `requested`: the cancellation was delivered to a run being driven, and the run
+ * had not ended when the command finished. `ended`: the first attempt found the run already
+ * ended (`status` says how), or it ended by something else while this command was applied, so
+ * this command did not end it. `unknown`: a retry after an interrupted attempt found the run
+ * ended without this command's marker; whether that attempt had any effect cannot be read from
+ * the log, so no outcome is inferred and nothing is cancelled again.
  */
 export const OperatorCommandOutcomeSchema = z.object({
   runId: id,
   requestId: id.optional(),
-  outcome: z.enum(["recorded", "cancelled", "requested", "ended"]),
+  outcome: z.enum(["recorded", "cancelled", "requested", "ended", "unknown"]),
   status: z.string().min(1).max(100).optional(),
 });
 export type OperatorCommandOutcome = z.infer<typeof OperatorCommandOutcomeSchema>;
