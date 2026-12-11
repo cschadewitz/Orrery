@@ -5,11 +5,15 @@
  * the baseline is adopted on first full read, an interrupted baseline leaves the binding enrolling
  * and resumes, and feedback arriving during the baseline scan is caught in either order.
  */
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startFakeGitHub, type FakeGitHub, type FakeRepository, type FakeUser } from "@orrery/testing/fake-github";
 import {
   InMemoryIntakePayloadStore,
   inMemoryIntakeJournal,
+  jsonlIntakeJournal,
   type IntakeJournal,
   type IntakePayloadStore,
 } from "@orrery/store";
@@ -18,6 +22,7 @@ import {
   GitHubReadClient,
   reconcileRepository,
   type FeedbackSourceReader,
+  type IntakeRouter,
   type ReconcileBinding,
 } from "@orrery/integrations/github";
 
@@ -70,10 +75,17 @@ const hooked = (beforeReviews: (number: number) => void): FeedbackSourceReader =
   };
 };
 const now = () => new Date(gh.now());
+/** Accepts a submitted CHANGES_REQUESTED or COMMENTED review, or an inline comment of one; suppresses the rest. */
+const route: IntakeRouter = ({ observation, parentReviewState }) => {
+  const state = observation.kind === "review" ? observation.reviewState : parentReviewState;
+  return state === "CHANGES_REQUESTED" || state === "COMMENTED"
+    ? { decision: "accept" }
+    : { decision: "suppress", reason: "review-state-unsupported" };
+};
 const baseline = (options: Parameters<typeof baselineRepository>[2] = {}, reader: FeedbackSourceReader = client()) =>
-  baselineRepository({ reader, journal, payloads }, binding, { now, ...options });
+  baselineRepository({ reader, journal, payloads, route }, binding, { now, ...options });
 const scan = (options: Parameters<typeof reconcileRepository>[2] = {}) =>
-  reconcileRepository({ reader: client(), journal, payloads }, binding, { now, ...options });
+  reconcileRepository({ reader: client(), journal, payloads, route }, binding, { now, ...options });
 const stateOf = async (kind: "review" | "review_comment", nativeId: number) =>
   (await journal.history(repo.id, kind, nativeId)).map((e) => e.state);
 
@@ -196,5 +208,54 @@ describe("baselineRepository", () => {
     expect(await scan()).toMatchObject({ status: "complete", counts: { observed: 1, unchanged: 1 } });
     expect(await stateOf("review", during!.inScan)).toEqual(["baseline"]);
     expect(await stateOf("review", during!.afterScan)).toEqual(["accepted"]);
+  });
+
+  it("keeps baseline membership local to each binding on a shared journal, across an edit and a restart", async () => {
+    // Two bindings of one repository in one store (two workspaces): one journal, one log.
+    const dir = await mkdtemp(join(tmpdir(), "orrery-intake-two-bindings-"));
+    try {
+      let shared = jsonlIntakeJournal(dir);
+      const b1 = binding;
+      const b2: ReconcileBinding = { ...binding, bindingId: "b2" };
+      const deps = () => ({ reader: client(), journal: shared, payloads, route });
+      const pr = gh.openPullRequest(repo.id, { head: { ref: "feature", sha: SHA_A } });
+      // b1 is enrolled before the review exists; b2 after it.
+      expect(await baselineRepository(deps(), b1, { now })).toMatchObject({ status: "complete" });
+      const review = gh.submitReview(repo.id, pr.number, { userId: reviewer.id, state: "COMMENTED", body: "v1" });
+      expect(await baselineRepository(deps(), b2, { now })).toMatchObject({
+        status: "complete",
+        counts: { baselined: 1 },
+      });
+      // b2's baseline observation came first; b1 still records it as new, for itself.
+      expect(await reconcileRepository(deps(), b1, { now })).toMatchObject({ counts: { observed: 1 } });
+      expect(await reconcileRepository(deps(), b2, { now })).toMatchObject({ counts: { observed: 0, unchanged: 1 } });
+      const states = async (bindingId: string) =>
+        (await shared.history(repo.id, "review", review.id, bindingId)).map((e) => e.state);
+      expect(await states("b1")).toEqual(["accepted"]);
+      expect(await states("b2")).toEqual(["baseline"]);
+
+      // An edit, seen by b2 first: it stays baseline for b2 and is a new observation for b1.
+      gh.editReview(review.id, "v2");
+      await reconcileRepository(deps(), b2, { now });
+      await reconcileRepository(deps(), b1, { now });
+      // A restart: fresh handles on the same store; nothing changes on a rescan.
+      shared = jsonlIntakeJournal(dir);
+      expect(await reconcileRepository(deps(), b1, { now })).toMatchObject({ counts: { observed: 0, unchanged: 1 } });
+      expect(await reconcileRepository(deps(), b2, { now })).toMatchObject({ counts: { observed: 0, unchanged: 1 } });
+      expect(await states("b1")).toEqual(["accepted", "accepted"]);
+      expect(await states("b2")).toEqual(["baseline", "baseline"]);
+      // Each binding's events are its own: distinct ids, only b1's admission-ready.
+      const events = (await shared.events(repo.id)).map((e) => e.event);
+      expect(new Set(events.map((e) => e.eventId)).size).toBe(4);
+      expect(events.filter((e) => e.state === "accepted").every((e) => e.source.bindingId === "b1")).toBe(true);
+
+      // A deletion tombstones each binding's own history, and only that.
+      gh.deleteReview(review.id);
+      await reconcileRepository(deps(), b1, { now });
+      expect(await states("b1")).toEqual(["accepted", "accepted", "tombstoned"]);
+      expect(await states("b2")).toEqual(["baseline", "baseline"]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

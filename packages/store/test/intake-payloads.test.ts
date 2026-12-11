@@ -22,8 +22,10 @@ import {
   observeWithPayload,
   ProtectedIntakePayloadStore,
   type FeedbackPayload,
+  type IntakePayloadOwner,
   type IntakePayloadStore,
 } from "@orrery/store";
+import type { FeedbackDigest } from "@orrery/core";
 import { SCAN, scanCheckpoint, scanObservation } from "./fixtures/intake-scan.js";
 
 const REPO = 2_000;
@@ -44,6 +46,22 @@ const review = (body: string, nativeId = 501): FeedbackPayload => ({
   body,
 });
 
+/** The journal event a stored payload belongs to, as a reader would hold it. */
+const ownerOf = (
+  payload: FeedbackPayload,
+  stored: { payloadRef: string; contentDigest: FeedbackDigest },
+  overrides: Partial<IntakePayloadOwner> = {},
+): IntakePayloadOwner => ({
+  source: { provider: "github", bindingId: "b1", repositoryId: REPO },
+  kind: payload.kind,
+  nativeId: payload.nativeId,
+  contentDigest: stored.contentDigest,
+  payloadRef: stored.payloadRef,
+  ...(payload.kind === "review" ? { reviewState: payload.state } : {}),
+  ...(payload.kind === "review_comment" && payload.reviewId !== null ? { reviewId: payload.reviewId } : {}),
+  ...overrides,
+});
+
 describe.each([
   ["memory", async () => new InMemoryIntakePayloadStore() as IntakePayloadStore],
   ["protected files", async () => new ProtectedIntakePayloadStore(await storeDir()) as IntakePayloadStore],
@@ -57,9 +75,52 @@ describe.each([
     expect(
       await store.put(REPO, { body: "please fix", state: "CHANGES_REQUESTED", nativeId: 501, kind: "review" }),
     ).toEqual({ ...first, fresh: false });
-    expect(await store.get(first.payloadRef)).toEqual(review("please fix"));
-    expect(await store.get(`github-${REPO}/${"0".repeat(64)}`)).toBeUndefined();
-    await expect(store.get("../../etc/passwd")).rejects.toMatchObject({ details: { reason: "payload-ref" } });
+    expect(await store.get(ownerOf(review("please fix"), first))).toEqual(review("please fix"));
+    const absent = {
+      payloadRef: `github-${REPO}/${"0".repeat(64)}`,
+      contentDigest: `sha256:${"0".repeat(64)}` as const,
+    };
+    expect(await store.get(ownerOf(review("please fix"), absent))).toBeUndefined();
+    await expect(
+      store.get(ownerOf(review("please fix"), { ...first, payloadRef: "../../etc/passwd" })),
+    ).rejects.toMatchObject({ details: { reason: "payload-ref" } });
+  });
+
+  it("reads a payload only for the event it belongs to, checked before anything is opened", async () => {
+    const store = await open();
+    const payload = review("please fix");
+    const stored = await store.put(REPO, payload);
+    const other = await store.put(REPO, review("something else", 502));
+    const elsewhere = await store.put(3_000, payload);
+    const refused = (owner: IntakePayloadOwner, reason: string) =>
+      expect(store.get(owner)).rejects.toMatchObject({ code: "INBOX_INVALID", details: { reason } });
+    // A reference to another repository's copy of the very same content: refused by the event's repository.
+    await refused(ownerOf(payload, { ...stored, payloadRef: elsewhere.payloadRef }), "payload-ref");
+    // The event's repository is another one than the reference names.
+    await refused(
+      ownerOf(payload, stored, { source: { provider: "github", bindingId: "b1", repositoryId: 3_000 } }),
+      "payload-ref",
+    );
+    // A reference to another payload than the event's recorded digest.
+    await refused(ownerOf(payload, { ...stored, payloadRef: other.payloadRef }), "payload-ref");
+    await refused(ownerOf(payload, { ...stored, contentDigest: other.contentDigest }), "payload-ref");
+    await refused(ownerOf(payload, stored, { payloadRef: undefined }), "payload-ref");
+    // A consistent reference, but the event is another one than the feedback stored under it.
+    await refused(ownerOf(payload, stored, { nativeId: 999 }), "payload-mismatch");
+    await refused(ownerOf(payload, stored, { reviewState: "COMMENTED" }), "payload-mismatch");
+    await refused(ownerOf(payload, stored, { kind: "issue_comment", reviewState: undefined }), "payload-mismatch");
+
+    const inline: FeedbackPayload = {
+      kind: "review_comment",
+      nativeId: 7,
+      reviewId: 501,
+      path: "a.ts",
+      line: 1,
+      body: "x",
+    };
+    const inlineStored = await store.put(REPO, inline);
+    expect(await store.get(ownerOf(inline, inlineStored))).toEqual(inline);
+    await refused(ownerOf(inline, inlineStored, { reviewId: 502 }), "payload-mismatch");
   });
 
   it("refuses a payload over the bound, or one that is not feedback, before writing anything", async () => {
@@ -79,10 +140,35 @@ describe.each([
     const journal = inMemoryIntakeJournal();
     const { event } = await observeWithPayload({ journal, payloads: store }, scanObservation(first), first.payload);
     expect(event.contentDigest).toBe(feedbackContentDigest(first.payload));
-    expect(await store.get(event.payloadRef!)).toEqual(first.payload);
+    expect(await store.get(event)).toEqual(first.payload);
     await expect(
       observeWithPayload({ journal, payloads: store }, scanObservation(first), second.payload),
     ).rejects.toMatchObject({ details: { reason: "payload" } });
+  });
+
+  it("refuses at the write a payload whose review state or parent review is not the observation's", async () => {
+    const store = await open();
+    const journal = inMemoryIntakeJournal();
+    const [first] = SCAN;
+    const stores = { journal, payloads: store };
+    // Same kind and id, another state: the observation would say CHANGES_REQUESTED over COMMENTED text.
+    await expect(
+      observeWithPayload(stores, scanObservation(first), { ...first.payload, state: "COMMENTED" }),
+    ).rejects.toMatchObject({ code: "INBOX_INVALID", details: { reason: "payload" } });
+    const inline = {
+      ...scanObservation(first),
+      kind: "review_comment" as const,
+      nativeId: 9,
+      reviewState: undefined,
+      reviewId: 501,
+    };
+    const body = { kind: "review_comment" as const, nativeId: 9, path: "a.ts", line: 3, body: "here" };
+    for (const reviewId of [502, null])
+      await expect(observeWithPayload(stores, inline, { ...body, reviewId })).rejects.toMatchObject({
+        details: { reason: "payload" },
+      });
+    expect(await journal.events(REPO)).toEqual([]);
+    expect((await observeWithPayload(stores, inline, { ...body, reviewId: 501 })).fresh).toBe(true);
   });
 });
 
@@ -90,7 +176,7 @@ describe("protected intake payloads on disk", () => {
   it("keeps no reviewer text in plain sight, and refuses a payload that does not match its name", async () => {
     const dir = await storeDir();
     const store = new ProtectedIntakePayloadStore(dir);
-    const { payloadRef } = await store.put(REPO, review("a secret-looking sentence"));
+    const stored = await store.put(REPO, review("a secret-looking sentence"));
     const sourceDir = join(dir, INTAKE_PAYLOAD_DIR, `github-${REPO}`);
     const names = await readdir(sourceDir);
     const [file] = names.filter((n) => n.endsWith(".json"));
@@ -99,7 +185,7 @@ describe("protected intake payloads on disk", () => {
     const other = await store.put(REPO, review("something else", 502));
     const otherFile = `${other.payloadRef.split("/")[1]}.json`;
     await writeFile(join(sourceDir, file!), await readFile(join(sourceDir, otherFile)));
-    await expect(store.get(payloadRef)).rejects.toThrow();
+    await expect(store.get(ownerOf(review("a secret-looking sentence"), stored))).rejects.toThrow();
   });
 });
 
@@ -137,7 +223,7 @@ describe("kill points: payload, record, checkpoint (crash-resume child)", () => 
     const events = await journal.events(REPO);
     const checkpoint = await journal.checkpoint(REPO);
     if (checkpoint) expect(events.map((e) => e.event.nativeId)).toEqual([501, 502]);
-    for (const { event } of events) expect(await payloads.get(event.payloadRef!)).toBeDefined();
+    for (const { event } of events) expect(await payloads.get(event)).toBeDefined();
     return { events, checkpoint };
   }
 

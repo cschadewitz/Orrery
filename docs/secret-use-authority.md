@@ -56,8 +56,21 @@ use exactly: secret, provider (`env`), host and its endpoint binding, purpose, d
 source binding. There is no wildcard. A release from before the field drops it and reads the
 credential as granting none. The use is decided for the principal the grant is on (a trigger's
 own), from its current credentials. The decision is made before the value is read and again,
-synchronously, before it is handed over (`packages/daemon/src/auth/feedback-secret.ts`). A
-release from before `purpose` refuses a config that sets it.
+synchronously, before it is handed over (`packages/daemon/src/auth/feedback-secret.ts`), on
+one copy of the request taken on entry. A release from before `purpose` refuses a config that
+sets it.
+
+That read is a secret **eligibility** check: it cannot see where the caller sends the value. The
+destination is enforced at the network hand-off. A feedback token's `destination` must be an API
+endpoint written canonically (`https://api.github.com`, `https://ghe.example/api/v3`: https, no
+trailing slash, query or credentials; core `canonicalApiDestination`), and the trusted
+`GitHubTransport` (`@orrery/integrations/github`) names its endpoint in the same form. The
+transport reads the token for each request it is about to send, paging links and redirects
+included, only after checking that the URL is on its endpoint and, when it has a repository
+scope, under `/repositories/<id>` or `/user`. The reader it is given, `feedbackSecretToken`,
+passes that endpoint as the destination and refuses a URL off it. This is incubating and not a
+certified guard: it keeps the token on one endpoint and repository, not away from code running
+with the daemon's own privileges.
 
 ## The use decision
 

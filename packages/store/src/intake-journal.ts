@@ -3,11 +3,14 @@
  * ninth store seam, on the `DurableInbox` base. It records what a source observed at a provider,
  * one log per source repository, and the checkpoint of the last complete scan in the same log.
  *
- * - **Identity.** An observation is unique on `(repositoryId, kind, nativeId, contentDigest)`. The
- *   same observation again (a replay, a rescan) is a no-op that returns the stored one; a different
- *   `contentDigest` for the same `(kind, nativeId)` is a new observation of the same event (an
- *   edit). `eventId` is derived from that identity, so it is the same on every backend and never
- *   recycled. A deleted event gets a tombstone; nothing is observed for it after that.
+ * - **Identity.** An observation is unique on `(repositoryId, bindingId, kind, nativeId,
+ *   contentDigest)`. The same observation again (a replay, a rescan) is a no-op that returns the
+ *   stored one; a different `contentDigest` for the same `(kind, nativeId)` is a new observation of
+ *   the same event (an edit). `eventId` is derived from that identity, so it is the same on every
+ *   backend and never recycled. A deleted event gets a tombstone; nothing is observed for it after
+ *   that. The binding is part of the identity because what an observation records (its state, its
+ *   baseline membership) is that binding's decision: two bindings on one repository in one store
+ *   each keep their own observations, sharing only the log and the content-addressed payloads.
  * - **Order.** `observationSeq` numbers a source's observations gap-free from 0 (the inbox's
  *   `streamSeq` for the `observation` stream); `observedAt` is the store's clock at the write.
  *   Neither ever decides whether something is new.
@@ -51,6 +54,7 @@ import {
   type DurableInbox,
   type InboxFence,
   type InboxItem,
+  type InboxRecord,
   type InboxWriteOptions,
 } from "./durable-inbox.js";
 import { documentVersion } from "./store-contracts.js";
@@ -154,7 +158,13 @@ export interface IntakeState {
   fence?: InboxFence;
 }
 
-export type IntakeWriteOptions = Pick<InboxWriteOptions, "fence" | "guard">;
+/**
+ * `fence` and `guard` are the inbox's. `expectedSeq` is the caller's own revision: the inbox `seq`
+ * (`state().nextSeq`) its decision was made against. With it, the write happens only at exactly
+ * that `seq` (else `REVISION_STALE`, reason `moved`) and is never retried here. Without it, the
+ * journal makes its own compare-and-swap: it re-reads the log and decides again on each attempt.
+ */
+export type IntakeWriteOptions = Pick<InboxWriteOptions, "fence" | "guard" | "expectedSeq">;
 
 /** A binding's baseline as read: the record, and the pull requests adopted since. */
 export interface IntakeBaselineView extends IntakeBaseline {
@@ -169,11 +179,17 @@ export interface IntakeJournal {
     options?: IntakeWriteOptions,
   ): Promise<{ event: FeedbackEvent; fresh: boolean }>;
   /**
-   * Record that `(kind, nativeId)` is gone at the provider, as a tombstone of its last observation.
-   * Undefined when it was never observed: there is nothing to tombstone.
+   * Record that `(kind, nativeId)` is gone at the provider, as a tombstone of the binding's last
+   * observation of it. Undefined when the binding never observed it: there is nothing to tombstone.
    */
   tombstone(
-    target: { repositoryId: number; kind: FeedbackEventKind; nativeId: number; reason: FeedbackReasonCode },
+    target: {
+      repositoryId: number;
+      bindingId: string;
+      kind: FeedbackEventKind;
+      nativeId: number;
+      reason: FeedbackReasonCode;
+    },
     options?: IntakeWriteOptions,
   ): Promise<{ event: FeedbackEvent; fresh: boolean } | undefined>;
   /** The source's observations, oldest first. */
@@ -182,8 +198,16 @@ export interface IntakeJournal {
   pending(repositoryId: number, consumer: string, query?: Omit<IntakeQuery, "after">): Promise<IntakeEntry[]>;
   /** Move `consumer`'s cursor to `seq` (an entry's `seq`), forward only. */
   advance(repositoryId: number, consumer: string, seq: number, options?: IntakeWriteOptions): Promise<void>;
-  /** Every observation of one event, oldest first: the last is its current one. */
-  history(repositoryId: number, kind: FeedbackEventKind, nativeId: number): Promise<FeedbackEvent[]>;
+  /**
+   * Every observation of one event, oldest first: the last is its current one. With `bindingId`,
+   * that binding's only (each binding has its own).
+   */
+  history(
+    repositoryId: number,
+    kind: FeedbackEventKind,
+    nativeId: number,
+    bindingId?: string,
+  ): Promise<FeedbackEvent[]>;
   /** The last checkpoint, if any. */
   checkpoint(repositoryId: number): Promise<IntakeCheckpoint | undefined>;
   /**
@@ -231,18 +255,21 @@ export function intakeInboxId(repositoryId: number): string {
 /** The stable id of one observation: derived from its identity, the same on every backend. */
 export function intakeEventId(identity: {
   repositoryId: number;
+  bindingId: string;
   kind: FeedbackEventKind;
   nativeId: number;
   contentDigest: string;
   tombstone?: boolean;
 }): string {
-  const { repositoryId, kind, nativeId, contentDigest, tombstone } = identity;
-  return `iev_${documentVersion({ repositoryId, kind, nativeId, contentDigest, tombstone: tombstone === true }).slice(0, 32)}`;
+  const { repositoryId, bindingId, kind, nativeId, contentDigest, tombstone } = identity;
+  return `iev_${documentVersion({ repositoryId, bindingId, kind, nativeId, contentDigest, tombstone: tombstone === true }).slice(0, 32)}`;
 }
 
-const observationKey = (o: { kind: string; nativeId: number; contentDigest: string }) =>
-  `${o.kind}:${o.nativeId}:${o.contentDigest}`;
-const tombstoneKey = (o: { kind: string; nativeId: number }) => `${o.kind}:${o.nativeId}:tombstone`;
+// Keys end in a fixed shape after the binding id, so two bindings' keys never coincide.
+type Keyed = { source: { bindingId: string }; kind: string; nativeId: number };
+const observationKey = (o: Keyed & { contentDigest: string }) =>
+  `${o.source.bindingId}:${o.kind}:${o.nativeId}:${o.contentDigest}`;
+const tombstoneKey = (o: Keyed) => `${o.source.bindingId}:${o.kind}:${o.nativeId}:tombstone`;
 
 /**
  * What "the same observation" means under one key: the fields that identify it. A replay whose
@@ -251,6 +278,7 @@ const tombstoneKey = (o: { kind: string; nativeId: number }) => `${o.kind}:${o.n
 function identityDigest(o: IntakeObservation, tombstone: boolean): string {
   return inboxDigest({
     repositoryId: o.source.repositoryId,
+    bindingId: o.source.bindingId,
     kind: o.kind,
     nativeId: o.nativeId,
     contentDigest: o.contentDigest,
@@ -276,6 +304,7 @@ function eventOf(item: InboxItem<IntakeRecord>): FeedbackEvent {
     eventId: intakeEventId({
       ...observation,
       repositoryId: observation.source.repositoryId,
+      bindingId: observation.source.bindingId,
       tombstone: observation.state === "tombstoned",
     }),
     observationSeq: item.streamSeq,
@@ -297,37 +326,79 @@ export class InboxIntakeJournal implements IntakeJournal {
   async observe(observation: IntakeObservation, options: IntakeWriteOptions = {}) {
     if (observation.state !== "baseline" && observation.state !== "accepted" && observation.state !== "suppressed")
       throw invalid("state", `an observation is written as baseline, accepted or suppressed, not ${observation.state}`);
-    return this.write(observation, false, options);
+    const written = await this.write(observation.source.repositoryId, () => observation, false, options);
+    if (!written) throw new Error("an observation always writes or replays");
+    return written;
   }
 
   async tombstone(
-    target: { repositoryId: number; kind: FeedbackEventKind; nativeId: number; reason: FeedbackReasonCode },
+    target: {
+      repositoryId: number;
+      bindingId: string;
+      kind: FeedbackEventKind;
+      nativeId: number;
+      reason: FeedbackReasonCode;
+    },
     options: IntakeWriteOptions = {},
   ) {
-    const last = (await this.history(target.repositoryId, target.kind, target.nativeId)).at(-1);
-    if (!last) return undefined;
-    const { eventId: _id, observationSeq: _seq, observedAt: _at, payloadRef: _payload, ...rest } = last;
-    return this.write({ ...rest, state: "tombstoned", reason: target.reason }, true, options);
+    // The observation a tombstone stands for is chosen from the very log the append extends, on
+    // every attempt: an edit that lands first is the one tombstoned, never a stale read of it.
+    return this.write(
+      target.repositoryId,
+      (records) => {
+        let last: z.infer<typeof StoredObservationSchema> | undefined;
+        for (const r of records)
+          if (
+            r.type === "inbox.item" &&
+            r.stream === OBSERVATION &&
+            r.body.type === OBSERVATION &&
+            r.body.source.bindingId === target.bindingId &&
+            r.body.kind === target.kind &&
+            r.body.nativeId === target.nativeId
+          )
+            last = r.body;
+        if (!last) return undefined;
+        const { type: _type, payloadRef: _payload, ...rest } = last;
+        return { ...rest, state: "tombstoned", reason: target.reason };
+      },
+      true,
+      options,
+    );
   }
 
-  /** Validate, check against the log, and append at exactly the `seq` the check saw. */
-  private async write(observation: IntakeObservation, tombstone: boolean, options: IntakeWriteOptions) {
-    const repositoryId = observation.source.repositoryId;
+  /**
+   * Decide against the log, then append at exactly the `seq` that decision saw. `select` makes the
+   * observation from that same read, so what is written always matches the log it extends. With
+   * the caller's `expectedSeq`, that is the revision, and nothing is retried.
+   */
+  private async write(
+    repositoryId: number,
+    select: (records: InboxRecord<IntakeRecord>[]) => IntakeObservation | undefined,
+    tombstone: boolean,
+    options: IntakeWriteOptions,
+  ): Promise<{ event: FeedbackEvent; fresh: boolean } | undefined> {
     const inboxId = intakeInboxId(repositoryId);
-    const body = StoredObservationSchema.safeParse({ type: OBSERVATION, ...observation });
-    const provisional = FeedbackEventSchema.safeParse({
-      ...observation,
-      eventId: "pending",
-      observationSeq: 0,
-      observedAt: new Date(0).toISOString(),
-    });
-    if (!body.success || !provisional.success)
-      throw invalid("observation", `intake ${repositoryId}: the observation does not match the event envelope`, {
-        issues: (body.error ?? provisional.error)?.issues.slice(0, 5).map((i) => i.path.join(".")),
-      });
-    const key = tombstone ? tombstoneKey(observation) : observationKey(observation);
-    for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
+    const callerSeq = options.expectedSeq;
+    if (callerSeq !== undefined && !(Number.isSafeInteger(callerSeq) && callerSeq >= 0))
+      throw invalid("seq", `intake ${repositoryId}: an expected seq is a whole number`);
+    for (let attempt = 0; attempt < (callerSeq === undefined ? WRITE_ATTEMPTS : 1); attempt++) {
       const records = await this.inbox.read(inboxId);
+      const observation = select(records);
+      if (observation === undefined) return undefined;
+      if (observation.source.repositoryId !== repositoryId)
+        throw invalid("observation", `intake ${repositoryId}: the observation names another repository`);
+      const body = StoredObservationSchema.safeParse({ type: OBSERVATION, ...observation });
+      const provisional = FeedbackEventSchema.safeParse({
+        ...observation,
+        eventId: "pending",
+        observationSeq: 0,
+        observedAt: new Date(0).toISOString(),
+      });
+      if (!body.success || !provisional.success)
+        throw invalid("observation", `intake ${repositoryId}: the observation does not match the event envelope`, {
+          issues: (body.error ?? provisional.error)?.issues.slice(0, 5).map((i) => i.path.join(".")),
+        });
+      const key = tombstone ? tombstoneKey(observation) : observationKey(observation);
       const replay = records.find((r) => r.type === "inbox.item" && r.key === key);
       // Nothing is observed of an event after its tombstone; a replay of the tombstone is fine.
       const gone = records.some((r) => r.type === "inbox.item" && r.key === tombstoneKey(observation));
@@ -335,20 +406,22 @@ export class InboxIntakeJournal implements IntakeJournal {
         throw new OrreryError(
           "RETRY_CONFLICT",
           `intake ${repositoryId}: ${observation.kind} ${observation.nativeId} is tombstoned`,
-          {
-            reason: "tombstoned",
-            repositoryId,
-          },
+          { reason: "tombstoned", repositoryId },
         );
       try {
         const { item, fresh } = await this.inbox.append(
           inboxId,
           { key, body: body.data, digest: identityDigest(observation, tombstone), stream: OBSERVATION },
-          { ...options, expectedSeq: records.length },
+          { ...options, expectedSeq: callerSeq ?? records.length },
         );
         return { event: eventOf(item), fresh };
       } catch (error) {
-        if (error instanceof OrreryError && error.code === "REVISION_STALE" && error.details?.reason === "moved")
+        if (
+          callerSeq === undefined &&
+          error instanceof OrreryError &&
+          error.code === "REVISION_STALE" &&
+          error.details?.reason === "moved"
+        )
           continue;
         throw error;
       }
@@ -373,10 +446,20 @@ export class InboxIntakeJournal implements IntakeJournal {
     await this.inbox.advance(intakeInboxId(repositoryId), consumer, seq, options);
   }
 
-  async history(repositoryId: number, kind: FeedbackEventKind, nativeId: number): Promise<FeedbackEvent[]> {
+  async history(
+    repositoryId: number,
+    kind: FeedbackEventKind,
+    nativeId: number,
+    bindingId?: string,
+  ): Promise<FeedbackEvent[]> {
     return (await this.events(repositoryId))
       .map((entry) => entry.event)
-      .filter((event) => event.kind === kind && event.nativeId === nativeId);
+      .filter(
+        (event) =>
+          event.kind === kind &&
+          event.nativeId === nativeId &&
+          (bindingId === undefined || event.source.bindingId === bindingId),
+      );
   }
 
   async checkpoint(repositoryId: number): Promise<IntakeCheckpoint | undefined> {
@@ -403,7 +486,10 @@ export class InboxIntakeJournal implements IntakeJournal {
     // The key is the generation: two writers that read the same one cannot both write the next.
     const key = `checkpoint:${generation}`;
     const body: IntakeRecord = { type: CHECKPOINT, checkpoint: parsed.data };
-    for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt++) {
+    const callerSeq = options.expectedSeq;
+    if (callerSeq !== undefined && !(Number.isSafeInteger(callerSeq) && callerSeq >= 0))
+      throw invalid("seq", `intake ${repositoryId}: an expected seq is a whole number`);
+    for (let attempt = 0; attempt < (callerSeq === undefined ? WRITE_ATTEMPTS : 1); attempt++) {
       const records = await this.inbox.read(inboxId);
       const stored = records.some((r) => r.type === "inbox.item" && r.key === key);
       const current = records.filter((r) => r.type === "inbox.item" && r.stream === CHECKPOINT).length;
@@ -419,11 +505,16 @@ export class InboxIntakeJournal implements IntakeJournal {
         const { item } = await this.inbox.append(
           inboxId,
           { key, body, stream: CHECKPOINT },
-          { ...options, ...(stored ? {} : { expectedSeq: records.length }) },
+          { ...options, expectedSeq: callerSeq ?? records.length },
         );
         return (item.body as z.infer<typeof StoredCheckpointSchema>).checkpoint;
       } catch (error) {
-        if (error instanceof OrreryError && error.code === "REVISION_STALE" && error.details?.reason === "moved")
+        if (
+          callerSeq === undefined &&
+          error instanceof OrreryError &&
+          error.code === "REVISION_STALE" &&
+          error.details?.reason === "moved"
+        )
           continue;
         throw error;
       }
