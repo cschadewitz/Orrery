@@ -48,6 +48,7 @@ import {
 import {
   bindAddressFeedback,
   bindAddressFeedbackCandidate,
+  feedbackCandidateExecutor,
   FEEDBACK_PUBLISHABLE_VERIFY_ASSURANCE,
   FeedbackBatcher,
   FeedbackDispatcher,
@@ -306,12 +307,54 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
   // Stores, all under the daemon's directory.
   const journal = jsonlIntakeJournal(storeDir);
   const payloads = new ProtectedIntakePayloadStore(storeDir);
+  // The named points of the write order: payload, journal record, checkpoint.
+  const observedJournal: typeof journal = Object.create(journal) as typeof journal;
+  observedJournal.observe = async (...args) => {
+    const written = await journal.observe(...args);
+    if (written.fresh && written.event.state === "accepted") at("after-record");
+    return written;
+  };
+  observedJournal.writeCheckpoint = async (...args) => {
+    const written = await journal.writeCheckpoint(...args);
+    at("after-checkpoint");
+    return written;
+  };
+  const observedPayloads: typeof payloads = Object.create(payloads) as typeof payloads;
+  observedPayloads.put = async (...args) => {
+    const written = await payloads.put(...args);
+    at("after-payload");
+    return written;
+  };
   const lanes = new FeedbackLaneStore(
     new JsonFileDocumentStore(join(storeDir, "feedback/lanes.json"), StoredFeedbackLaneSchema),
     new JsonFileDocumentStore(join(storeDir, "feedback/batches.json"), StoredFeedbackBatchSchema),
     new JsonFileDocumentStore(join(storeDir, "feedback/intents.json"), StoredFeedbackIntentSchema),
   );
+  const putBatch = lanes.putBatch.bind(lanes);
+  lanes.putBatch = async (...args) => {
+    const sealed = await putBatch(...args);
+    at("after-batch");
+    return sealed;
+  };
+  const putIntent = lanes.putIntent.bind(lanes);
+  lanes.putIntent = async (...args) => {
+    const stored = await putIntent(...args);
+    at("after-intent");
+    return stored;
+  };
   const outbox = new EffectOutbox(new JsonlDurableInbox(join(storeDir, EFFECT_OUTBOX_DIR), FeedbackEffectRecordSchema));
+  const recordIntent = outbox.recordIntent.bind(outbox);
+  outbox.recordIntent = async (...args) => {
+    const recorded = await recordIntent(...args);
+    at(`after-${args[1].kind}-intent`);
+    return recorded;
+  };
+  const recordOutcome = outbox.recordOutcome.bind(outbox);
+  outbox.recordOutcome = async (...args) => {
+    const recorded = await recordOutcome(...args);
+    at(`after-${args[1].kind}-outcome`);
+    return recorded;
+  };
   const outboxId = feedbackOutboxId(repositoryId);
 
   // The writer every lane write goes through: this daemon's lease, checked at each write.
@@ -365,11 +408,16 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     logger: silentLogger,
     enabled: () => true,
     now: () => clock.now(),
+    journal: observedJournal,
+    payloads: observedPayloads,
     store: bindings,
     baseUrl: world.githubUrl,
     secrets: {
+      // A stand-in for the secret catalog's grant (`feedbackSecrets`, tested on its own): the
+      // purpose, the destination, and a principal that still has a current credential.
       read: async (use) => {
         if (use.purpose !== "feedback-source" || use.destination !== world.githubUrl) throw new Error("not granted");
+        if (auth.credentials.currentForPrincipal(use.principalId).length === 0) throw new Error("not granted");
         return SOURCE_TOKEN;
       },
     },
@@ -496,7 +544,27 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
   };
   bindAddressFeedback(app.orchestrator.executors, source);
   bindAddressFeedbackCandidate(app.orchestrator.executors, source);
+  // The candidate node, stopped where a crash would leave its commit made and pinned, not recorded.
+  const candidateNode = feedbackCandidateExecutor(source);
+  app.orchestrator.executors.register({
+    type: candidateNode.type,
+    execute(ctx) {
+      const seen = Object.create(ctx) as typeof ctx;
+      seen.recordArtifact = (...args) => {
+        at("after-candidate-commit");
+        return ctx.recordArtifact(...args);
+      };
+      return candidateNode.execute(seen as Parameters<typeof candidateNode.execute>[0]);
+    },
+  });
   app.orchestrator.sessionFactory = scriptedSession(options.agent ?? "edit", at);
+  // Inside admission: its claim is bound and its material stored, and no run exists yet.
+  const { execution } = app.orchestrator.stores;
+  const putGeneration = execution.putGeneration.bind(execution);
+  execution.putGeneration = async (id, value) => {
+    await putGeneration(id, value);
+    if (id.startsWith("direct-material-")) at("after-admission-material");
+  };
   const stepAt = app.orchestrator.stores.events.append.bind(app.orchestrator.stores.events);
   app.orchestrator.stores.events.append = async (event) => {
     const appended = await stepAt(event);
@@ -507,16 +575,24 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
   // Publication, with the run's evidence as the daemon reads it.
   const runs = triggerPublicationRuns(app.orchestrator);
   const objectsDir = join(world.repo, ".git", "objects");
+  const commentPort = feedbackCommentPort(
+    reader(PUBLISH_TOKEN),
+    new GitHubCommentWriter({ baseUrl: world.githubUrl, token: async () => PUBLISH_TOKEN, scope: { repositoryId } }),
+  );
   const publication = new FeedbackPublication({
     outbox,
     outboxId,
     clock,
     effectKey: Buffer.alloc(32, 7),
     scratchRoot: join(world.root, "scratch"),
-    comments: feedbackCommentPort(
-      reader(PUBLISH_TOKEN),
-      new GitHubCommentWriter({ baseUrl: world.githubUrl, token: async () => PUBLISH_TOKEN, scope: { repositoryId } }),
-    ),
+    comments: {
+      ...commentPort,
+      create: async (target, body) => {
+        const created = await commentPort.create(target, body);
+        at("after-comment");
+        return created;
+      },
+    },
     git: async (call) => {
       if (call.args[0] === "push") at("before-push");
       const result = await spawnGit(call);
@@ -551,27 +627,33 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
   });
 
   /**
-   * Wait until no run this daemon attached is still executing: attachment happens after the
-   * admission answers (on a later tick), so wait for it too, up to a bound. A run that is never
-   * attached stays as it is, for the recovery sweep to find.
+   * Wait until this daemon has nothing in flight: no admission still attaching a run's execution
+   * (it does so on a later tick, under the runtime's `dispatch` activity) and no run executing.
+   * A run that is never attached, or whose process died, stays as it is, for the recovery sweep
+   * to find.
    */
+  const busy = () =>
+    executions.size > 0 ||
+    runtime.activity.snapshot().active.some((reason) => reason === "dispatch" || reason === "execution");
   const settleRuns = async () => {
     const deadline = Date.now() + 60_000;
     let quiet = 0;
-    while (Date.now() < deadline) {
+    while (Date.now() < deadline && quiet < 3) {
       await new Promise((r) => setTimeout(r, 20));
-      if (executions.size > 0) {
+      if (!busy()) quiet++;
+      else {
         quiet = 0;
         await Promise.allSettled([...executions]);
-        continue;
       }
-      const busy = (await app.orchestrator.listRunSummaries()).some((run) => run.status === "running");
-      if (busy) quiet = 0;
-      else if (++quiet >= 10) return;
     }
   };
 
   const binding = async () => (await bindings.get(BINDING_ID))!;
+  /** Every sealed batch in the store, read from the batch documents (readers only). */
+  const batches = async () =>
+    (await new JsonFileDocumentStore(join(storeDir, "feedback/batches.json"), StoredFeedbackBatchSchema).list()).map(
+      (stored) => stored.batch,
+    );
   const key = (prNumber = world.prNumber): FeedbackLaneKey => ({ workspaceId: WORKSPACE_ID, repositoryId, prNumber });
 
   return {
@@ -591,6 +673,7 @@ export async function openFeedbackDaemon(world: FeedbackWorldFacts, options: Fee
     recovery,
     publishing,
     binding,
+    batches,
     key,
     events,
     /** Move the batcher's clock on, as time passing would. */

@@ -28,6 +28,8 @@ import {
   jsonlIntakeJournal,
   ProtectedIntakePayloadStore,
   type FeedbackBindingStore,
+  type IntakeJournal,
+  type IntakePayloadStore,
   type LeaseStore,
 } from "@orrery/store";
 import {
@@ -68,6 +70,9 @@ export interface FeedbackIntakeWiring {
   ownEffects?: (repositoryId: number) => Promise<FeedbackOwnEffects>;
   /** Tests: the poller's clock, for when a source is due. */
   now?: () => number;
+  /** Tests: the journal and payload store over `storeDir` (to stop a process between their writes). */
+  journal?: IntakeJournal;
+  payloads?: IntakePayloadStore;
 }
 
 /** Start the intake poller, or return undefined when the flag is off. */
@@ -95,8 +100,8 @@ export function createFeedbackIntake(wiring: FeedbackIntakeWiring): FeedbackInta
     });
   return new FeedbackIntakePoller({
     sources: bindingSources(store, wiring.workspaceId),
-    journal: jsonlIntakeJournal(wiring.storeDir, { logger: wiring.logger }),
-    payloads: new ProtectedIntakePayloadStore(wiring.storeDir),
+    journal: wiring.journal ?? jsonlIntakeJournal(wiring.storeDir, { logger: wiring.logger }),
+    payloads: wiring.payloads ?? new ProtectedIntakePayloadStore(wiring.storeDir),
     token: async (source) => {
       // The binding as it is now: its principal and source secret, at the revision listed.
       const binding = await store.get(source.bindingId);

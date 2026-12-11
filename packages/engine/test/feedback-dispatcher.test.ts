@@ -248,6 +248,28 @@ describe("FeedbackDispatcher", () => {
     expect(t.admission.runs).toEqual(["run_1"]);
   });
 
+  it("hands a claim it finds still in progress to the recovery sweep, and asks nothing", async () => {
+    const t = await setup();
+    await t.seal();
+    t.admission.loseNext = true;
+    await t.dispatcher.dispatch(binding, key);
+    // The process admitting under the key died after it claimed the key and before it answered.
+    t.admission.claims.set(feedbackIdempotencyKey(batch.batchId), {
+      command: "",
+      answer: { kind: "pending", operationId: "op_1" },
+    });
+    expect(await t.dispatcher.dispatch(binding, key)).toEqual({
+      kind: "uncertain",
+      batchId: batch.batchId,
+      reason: "admission-uncertain",
+    });
+    expect(await t.lanes.get(key)).toMatchObject({ state: "uncertain", reason: "admission-uncertain" });
+    expect((await t.lanes.getIntent(batch.batchId))?.receipt).toEqual({ operationId: "op_1" });
+    expect(t.admission.calls).toHaveLength(1);
+    // The sweep reconciles it; the dispatcher leaves an uncertain lane alone.
+    expect(await t.dispatcher.dispatch(binding, key)).toEqual({ kind: "waiting" });
+  });
+
   it("uses an intent stored before a crash, not a rebuilt one", async () => {
     const t = await setup();
     await t.seal();
