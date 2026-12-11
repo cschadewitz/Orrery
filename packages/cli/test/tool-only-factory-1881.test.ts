@@ -17,6 +17,7 @@ beforeEach(async () => {
   dir = realpathSync(await mkdtemp(join(tmpdir(), "orrery-tool-only-factory-")));
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -25,6 +26,8 @@ it.each([
   [{ id: "sdk", command: "claude", driver: "claude-agent-sdk" }, "claude-agent-sdk"],
   [{ id: "codex", command: "codex", driver: "codex-app-server" }, "codex-app-server"],
 ] as const)("refuses %o before opening anything", async (raw, route) => {
+  // With the coordinator flag off, as a release runs: the incubating job turns every flag on.
+  vi.stubEnv("ORRERY_INCUBATING", "");
   const open = vi.fn<(o: OpenSessionOptions) => Promise<AgentSession>>(() => Promise.reject(new Error("opened")));
   const factory = makeSessionFactory(
     {
