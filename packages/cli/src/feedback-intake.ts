@@ -144,7 +144,20 @@ export function bindingRouter(
         defaultBranch: repository.defaultBranch,
         labelIds: pr.labels.map((label) => label.id),
       },
-      ...(parentReviewState === undefined ? {} : { reviewState: parentReviewState }),
+      // An inline comment's review, as this scan read it: the reconciler found it by the comment's
+      // own `reviewId` among this pull request's reviews, so it is that review on this pull request.
+      // Without it the router refuses the comment.
+      ...(observation.kind === "review_comment" && observation.reviewId !== undefined && parentReviewState !== undefined
+        ? {
+            parentReview: {
+              repositoryId: pr.base.repositoryId,
+              prNumber: pr.number,
+              prNodeId: pr.nodeId,
+              reviewId: observation.reviewId,
+              state: parentReviewState,
+            },
+          }
+        : {}),
       ownEffects: effects,
     });
     return route.decision === "accept" ? { decision: "accept" } : { decision: route.decision, reason: route.reason };

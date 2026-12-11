@@ -216,6 +216,24 @@ describe("bindingRouter", () => {
     expect(await stale(input())).toEqual({ decision: "suppress", reason: "binding-disabled" });
   });
 
+  it("routes an inline comment on its parent review's state, and refuses one whose review was not read", async () => {
+    const b = binding({ state: "enabled", baseline: { maxPrNumber: 0, completedAt: new Date(0).toISOString() } });
+    await store.create(b);
+    const route = bindingRouter(store, source(b));
+    const inline = (parentReviewState?: string) => {
+      const base = input() as unknown as { observation: Record<string, unknown> } & Record<string, unknown>;
+      const { reviewState: _state, ...observation } = base.observation;
+      return {
+        ...base,
+        observation: { ...observation, kind: "review_comment", nativeId: 950, reviewId: 900 },
+        ...(parentReviewState === undefined ? {} : { parentReviewState }),
+      } as unknown as IntakeRouteInput;
+    };
+    expect(await route(inline("CHANGES_REQUESTED"))).toEqual({ decision: "accept" });
+    expect(await route(inline("APPROVED"))).toEqual({ decision: "suppress", reason: "review-state-unsupported" });
+    expect(await route(inline())).toEqual({ decision: "suppress", reason: "review-state-unsupported" });
+  });
+
   it("suppresses Orrery's own comments when the effect outbox is wired", async () => {
     const b = binding({ state: "enabled", baseline: { maxPrNumber: 0, completedAt: new Date(0).toISOString() } });
     await store.create(b);
