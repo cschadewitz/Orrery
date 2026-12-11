@@ -316,8 +316,9 @@ def load_agents():
 
 
 class Transport(urllib.request.BaseHandler):
-    """Stands in for the network: ROUTES maps a URL to (status, headers, body); every request is
-    recorded. Runs before urllib's own handlers."""
+    """Stands in for the network: ROUTES maps a URL to (status, headers, body), or (status, headers,
+    body, final URL) for a response that says it came from elsewhere; every request is recorded. Runs
+    before urllib's own handlers."""
     handler_order = 100
 
     def __init__(self, routes):
@@ -326,11 +327,11 @@ class Transport(urllib.request.BaseHandler):
     def open(self, request):
         url = request.full_url
         self.requested.append(url)
-        status, headers, body = self.routes[url]
+        status, headers, body, *final = self.routes[url]
         message = email.message.Message()
         for name, value in headers.items():
             message[name] = value
-        response = urllib.response.addinfourl(io.BytesIO(body), message, url, status)
+        response = urllib.response.addinfourl(io.BytesIO(body), message, final[0] if final else url, status)
         response.msg = "synthetic"
         return response
 
@@ -489,6 +490,129 @@ class OrreryAgents(unittest.TestCase):
         self.assertIn("unavailable for linux-arm64", lines[0]["detail"])
         self.assertTrue(all("unavailable for linux-arm64" in item["unavailable"] for item in lines[1]["status"]))
         self.assertFalse((self.root() / "agents").exists())
+
+
+# Synthetic values only: a refusal must print none of them, nor any part of the URL that carries
+# them, its path included.
+SECRET_URL = ("https://user:SYNTHETIC-TOKEN@registry.npmjs.org/SYNTHETIC-PATH-SECRET/pkg/-/pkg-1.0.0.tgz"
+              "?token=SYNTHETIC-QUERY#frag")
+QUERY_URL = "https://registry.npmjs.org/SYNTHETIC-PATH-SECRET/pkg/-/pkg-1.0.0.tgz?token=SYNTHETIC-QUERY#frag"
+OFF_REGISTRY_URL = "https://user:SYNTHETIC-TOKEN@evil.example/SYNTHETIC-PATH-SECRET/x.tgz?token=SYNTHETIC-QUERY#frag"
+UNPRINTABLE = ("SYNTHETIC-TOKEN", "SYNTHETIC-QUERY", "SYNTHETIC-PATH-SECRET", "pkg-1.0.0.tgz", "user:", "#frag",
+               "https://", "evil.example", SECRET_URL, QUERY_URL, OFF_REGISTRY_URL)
+PACKAGE = "node_modules/@agentclientprotocol/codex-acp 2.9.0"
+
+
+class OrreryAgentsDiagnostics(unittest.TestCase):
+    """What `orrery-agents` prints when it refuses a download (#2144, #2145 reviews): a fixed reason
+    with the pinned package and the HTTP status where there is one, never any part of the URL. And what `install` and
+    `config` print for a Claude API key file: its path, never its contents."""
+
+    setUp = OrreryAgents.setUp
+
+    def run_main(self, argv, routes=None):
+        """main(ARGV) with the test's host program, and ROUTES in place of the network: the exit
+        code and everything printed."""
+        import contextlib
+        build_opener = urllib.request.build_opener
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(self.agents, "load_host", lambda: self.host))
+            stack.enter_context(patch.object(self.agents.urllib.request, "build_opener",
+                                             lambda *handlers: build_opener(*handlers, Transport(routes or {}))))
+            stack.enter_context(contextlib.redirect_stdout(stdout))
+            stack.enter_context(contextlib.redirect_stderr(stderr))
+            code = self.agents.main(argv)
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def set_tarball(self, url):
+        lock = json.loads((self.lib / "host-agents.lock.json").read_text())
+        lock["agents"]["codex"]["packages"][0]["tarball"] = url
+        (self.lib / "host-agents.lock.json").write_text(json.dumps(lock))
+        return lock["agents"]["codex"]["packages"]
+
+    def assert_refused_quietly(self, result, expected):
+        code, stdout, stderr = result
+        self.assertEqual(code, 2, stdout + stderr)
+        self.assertIn(expected, stdout)
+        for value in UNPRINTABLE:
+            self.assertNotIn(value, stdout + stderr)
+
+    def test_a_lock_tarball_with_credentials_is_refused_without_printing_them(self):
+        self.set_tarball(SECRET_URL)
+        self.assert_refused_quietly(self.run_main(["install", "codex"]),
+                                    f"outside the npm registry for {PACKAGE}; nothing was downloaded.")
+
+    def test_a_redirect_to_a_url_with_credentials_is_refused_without_printing_it(self):
+        start = self.set_tarball(QUERY_URL)[0]["tarball"]
+        routes = {start: (302, {"Location": SECRET_URL}, b"")}
+        self.assert_refused_quietly(self.run_main(["install", "codex"], routes),
+                                    f"{PACKAGE}: A download from the npm registry was redirected elsewhere; "
+                                    "nothing was installed.")
+
+    def test_a_download_that_ends_elsewhere_is_refused_without_printing_it(self):
+        start = self.set_tarball(QUERY_URL)[0]["tarball"]
+        routes = {start: (200, {}, b"tarball", SECRET_URL)}
+        self.assert_refused_quietly(self.run_main(["install", "codex"], routes),
+                                    f"{PACKAGE}: A download from the npm registry ended elsewhere; "
+                                    "nothing was installed.")
+
+    def test_an_http_error_is_refused_without_printing_the_url(self):
+        start = self.set_tarball(QUERY_URL)[0]["tarball"]
+        routes = {start: (404, {}, b"SYNTHETIC-QUERY not found")}
+        self.assert_refused_quietly(self.run_main(["install", "codex"], routes),
+                                    f"{PACKAGE}: The download failed: HTTP 404. Nothing was installed.")
+
+    def test_a_tarball_over_the_limit_is_refused_without_printing_the_url(self):
+        start = self.set_tarball(QUERY_URL)[0]["tarball"]
+        self.host.TARBALL_LIMIT = 4
+        routes = {start: (200, {}, b"too large")}
+        self.assert_refused_quietly(self.run_main(["install", "codex"], routes),
+                                    f"{PACKAGE}: The tarball is larger than 4 bytes. Nothing was installed.")
+
+    def test_a_tarball_off_its_integrity_is_refused_by_package_not_url(self):
+        start = self.set_tarball(QUERY_URL)[0]["tarball"]
+        routes = {start: (200, {}, b"not the pinned bytes")}
+        self.assert_refused_quietly(self.run_main(["install", "codex"], routes),
+                                    "node_modules/@agentclientprotocol/codex-acp 2.9.0 does not match its pinned integrity")
+
+    def test_a_download_url_off_the_registry_is_refused_without_printing_it(self):
+        for url in (SECRET_URL, OFF_REGISTRY_URL):
+            with self.subTest(url=url):
+                import contextlib
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    with self.assertRaises(self.agents.Refused) as refused:
+                        self.agents.fetch(url, 100, handlers=[Transport({})])
+                self.assertEqual(str(refused.exception),
+                                 "The tarball is not on the npm registry; nothing was downloaded.")
+                for value in (*UNPRINTABLE, url):
+                    self.assertNotIn(value, str(refused.exception) + stdout.getvalue() + stderr.getvalue())
+
+    def test_install_and_config_print_the_api_key_files_path_never_its_contents(self):
+        # The CodeQL "clear-text logging" alert on config_yaml: what it prints is the secret's fixed
+        # name and the key file's path; the key itself is never read here.
+        import base64
+        key = self.tmp / "anthropic-api-key"
+        key.write_text("SYNTHETIC-KEY-CONTENTS\n")
+        url = "https://registry.npmjs.org/@anthropic-ai/claude-agent-sdk-linux-x64/-/claude.tgz"
+        self.tarballs[url] = tgz({"claude": b"#!/bin/sh\nexit 1\n"})
+        lock = json.loads((self.lib / "host-agents.lock.json").read_text())
+        lock["agents"]["claude"] = {"version": "2.1.0", "packages": [{
+            "path": "node_modules/@anthropic-ai/claude-agent-sdk-linux-x64", "version": "2.1.0", "tarball": url,
+            "integrity": "sha512-" + base64.b64encode(hashlib.sha512(self.tarballs[url]).digest()).decode()}]}
+        (self.lib / "host-agents.lock.json").write_text(json.dumps(lock))
+        self.host = self.agents.load_host(self.lib)
+        routes = {url: (200, {}, self.tarballs[url])}
+        with patch.dict(os.environ, {"ORRERY_DOCKER_CLAUDE_API_KEY_FILE": str(key)}):
+            results = {"install": self.run_main(["install", "claude"], routes),
+                       "config": self.run_main(["config", "claude"])}
+        for command, (code, stdout, stderr) in results.items():
+            with self.subTest(command=command):
+                self.assertEqual(code, 0, stdout + stderr)
+                self.assertIn(f"anthropic-api-key: {{ host: local, provider: file, path: {key} }}", stdout + stderr)
+                self.assertIn("ANTHROPIC_API_KEY: { secret: anthropic-api-key }", stdout + stderr)
+                self.assertNotIn("SYNTHETIC-KEY-CONTENTS", stdout + stderr)
 
 
 class DebianPackages(unittest.TestCase):
