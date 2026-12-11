@@ -39,7 +39,7 @@ targets:
         excludes:
           - Info.plist
       # The shared fixtures, read by relative path and copied as resources, never duplicated.
-      # They are the app's only data source until the transport lands (plan item 8).
+      # They are played when a launch argument names a fixture screen or connection (the UI tests).
       - path: ../../packages/protocol/fixtures/mobile-v1/packets.json
         buildPhase: resources
         group: Fixtures
@@ -49,6 +49,12 @@ targets:
     dependencies:
       - package: OrreryKit
         product: OrreryUI
+      - package: OrreryKit
+        product: OrreryPairing
+      - package: OrreryKit
+        product: OrreryTransport
+      - package: OrreryKit
+        product: OrreryVault
     settings:
       base:
         PRODUCT_NAME: Orrery Companion

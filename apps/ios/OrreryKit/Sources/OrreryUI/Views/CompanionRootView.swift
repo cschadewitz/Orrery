@@ -1,6 +1,6 @@
 // The app's root: three tabs, each a navigation stack, with the view-only notice under every
-// screen. It draws whatever snapshot it is given; where the snapshot comes from (fixtures today,
-// the transport later) is the app shell's business.
+// screen. It draws whatever snapshot it is given; where the snapshot comes from (the fixtures, or
+// a live session through LiveCompanionView) is the app shell's business.
 
 #if canImport(SwiftUI)
 import OrreryDesign
@@ -9,8 +9,12 @@ import OrreryWire
 import SwiftUI
 
 public struct CompanionRootView: View {
-    private let load: @MainActor () -> CompanionSnapshot
-    @State private var snapshot: CompanionSnapshot
+    private let load: (@MainActor () -> CompanionSnapshot)?
+    private let onRetry: (@MainActor () -> Void)?
+    private let onOpenArtifact: (@MainActor (String, String) -> Void)?
+    /// A live session's snapshot, owned by the caller and redrawn whenever it changes.
+    private let external: CompanionSnapshot?
+    @State private var local: CompanionSnapshot
     @State private var tab: CompanionTab
     @State private var attentionPath: [CompanionRoute]
     @State private var runsPath: [CompanionRoute]
@@ -24,11 +28,33 @@ public struct CompanionRootView: View {
         load: @escaping @MainActor () -> CompanionSnapshot
     ) {
         self.load = load
-        _snapshot = State(initialValue: snapshot)
+        self.onRetry = nil
+        self.onOpenArtifact = nil
+        self.external = nil
+        _local = State(initialValue: snapshot)
         _tab = State(initialValue: initial.tab)
         _attentionPath = State(initialValue: initial.tab == .attention ? initial.path : [])
         _runsPath = State(initialValue: initial.tab == .runs ? initial.path : [])
     }
+
+    /// A live session's root: `snapshot` is redrawn as it changes; Retry and opening an artifact
+    /// are handed to the session, and both are only ever reads.
+    public init(
+        live snapshot: CompanionSnapshot,
+        onRetry: @escaping @MainActor () -> Void,
+        onOpenArtifact: @escaping @MainActor (String, String) -> Void
+    ) {
+        self.load = nil
+        self.onRetry = onRetry
+        self.onOpenArtifact = onOpenArtifact
+        self.external = snapshot
+        _local = State(initialValue: snapshot)
+        _tab = State(initialValue: .attention)
+        _attentionPath = State(initialValue: [])
+        _runsPath = State(initialValue: [])
+    }
+
+    private var snapshot: CompanionSnapshot { external ?? local }
 
     public var body: some View {
         TabView(selection: $tab) {
@@ -60,7 +86,11 @@ public struct CompanionRootView: View {
     }
 
     private func retry() {
-        snapshot = load()
+        if let load {
+            local = load()
+        } else {
+            onRetry?()
+        }
     }
 
     @ViewBuilder
@@ -72,6 +102,7 @@ public struct CompanionRootView: View {
             RunDetailScreen(snapshot: snapshot, runId: runId)
         case .artifact(let runId, let artifactId):
             ArtifactScreen(snapshot: snapshot, runId: runId, artifactId: artifactId)
+                .onAppear { onOpenArtifact?(runId, artifactId) }
         }
     }
 }

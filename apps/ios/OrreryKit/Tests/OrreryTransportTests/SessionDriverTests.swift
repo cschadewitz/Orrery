@@ -1,0 +1,302 @@
+// The live session against a stubbed daemon: read order, watch before snapshot, invalidations,
+// the cache's quarantine and purge, revocation, identity mismatch, capability and rate limits.
+
+import Foundation
+import OrreryFixtures
+import OrrerySession
+import OrreryTransport
+import OrreryVault
+@testable import OrreryWire
+import XCTest
+
+final class SessionDriverTests: XCTestCase {
+    final class Terminals: @unchecked Sendable {
+        private let lock = NSLock()
+        private var seen: [SessionTerminal] = []
+        var all: [SessionTerminal] { lock.withLock { seen } }
+        func add(_ terminal: SessionTerminal) { lock.withLock { seen.append(terminal) } }
+    }
+
+    func makeDriver(
+        http: StubHTTP, sockets: StubSockets? = nil, cache: InMemorySummaryCache = InMemorySummaryCache(),
+        clock: TestClock = TestClock(wall: Packets.wallStart), enrollment: StoredEnrollment = Packets.enrollment,
+        terminals: Terminals = Terminals()
+    ) throws -> SessionDriver {
+        try SessionDriver(
+            enrollment: enrollment, http: http, sockets: sockets, cache: cache, clock: clock.clock,
+            onTerminal: { terminals.add($0) })
+    }
+
+    func testReadsSessionThenCollectionsAndCaches() async throws {
+        let http = StubHTTP(Packets.serve)
+        let cache = InMemorySummaryCache()
+        let driver = try makeDriver(http: http, cache: cache)
+        await driver.start()
+        XCTAssertEqual(http.methods, ["mobile.session", "mobile.runs", "mobile.attention"])
+        XCTAssertTrue(http.calls.allSatisfy { $0.headers["Authorization"] == "Bearer token-1" })
+        let view = await driver.view()
+        XCTAssertNotNil(view.session)
+        XCTAssertEqual(view.runs?.data.items.count, view.state.runs?.value.items.count)
+        XCTAssertNotNil(view.attention)
+        XCTAssertEqual(view.connection.state, .live)
+        XCTAssertEqual(view.connection.freshness, .fresh)
+        XCTAssertEqual(view.runs?.context.enrollmentId, "synthetic-phone-a")
+        let saved = try XCTUnwrap(cache.load())
+        XCTAssertEqual(saved.summaries.key.policyRevision, "synthetic-policy-1")
+        XCTAssertEqual(saved.savedAt, Packets.wallStart)
+        XCTAssertFalse(saved.summaries.runs.isEmpty)
+    }
+
+    func testWatchesBeforeItReadsAndFollowsInvalidations() async throws {
+        let http = StubHTTP(Packets.serve)
+        let sockets = StubSockets()
+        let driver = try makeDriver(http: http, sockets: sockets)
+        await driver.start()
+        await eventually("a socket") { sockets.sockets.count == 1 }
+        let socket = sockets.sockets[0]
+        await eventually("the watch request") { !socket.sent.isEmpty }
+        XCTAssertEqual(socket.sent.first?[member: "method"], .string("mobile.watch"))
+        XCTAssertEqual(sockets.bearers, ["token-1"])
+        XCTAssertTrue(http.calls.isEmpty, "nothing is read before the watch is attached")
+        socket.answerWatch()
+        await eventually("the snapshot") { http.methods == ["mobile.session", "mobile.runs", "mobile.attention"] }
+        let live = await driver.view().connection.state
+        XCTAssertEqual(live, .live)
+
+        // A hint past the watermark of a known run: that run and attention are read again.
+        let state = await driver.state
+        let runId = try XCTUnwrap(state.runs?.value.items.first?.runId)
+        let mark = try XCTUnwrap(state.watermarks[runId])
+        socket.push(
+            Packets.notification(
+                .object([
+                    JSONMember("collection", .string("runs")), JSONMember("runId", .string(runId)),
+                    JSONMember("seq", .number(Double(mark + 5))), JSONMember("reason", .string("changed")),
+                ])))
+        await eventually("the run reread") { http.methods.count == 5 }
+        XCTAssertEqual(Set(http.methods.suffix(2)), ["mobile.run", "mobile.attention"])
+        XCTAssertEqual(http.calls.first { $0.method == "mobile.run" }?.params?[member: "runId"], .string(runId))
+
+        // A covered hint reads nothing; an unreadable one rereads everything.
+        socket.push(
+            Packets.notification(
+                .object([
+                    JSONMember("collection", .string("runs")), JSONMember("runId", .string(runId)),
+                    JSONMember("seq", .number(0)), JSONMember("reason", .string("changed")),
+                ])))
+        socket.push(Packets.notification(.object([JSONMember("collection", .string("everything"))])))
+        await eventually("a full reread") { http.methods.count == 8 }
+        XCTAssertEqual(Array(http.methods.suffix(3)), ["mobile.session", "mobile.runs", "mobile.attention"])
+    }
+
+    func testWithoutAWatchReadsAnyway() async throws {
+        let http = StubHTTP(Packets.serve)
+        let sockets = StubSockets()
+        let driver = try makeDriver(http: http, sockets: sockets)
+        await driver.start()
+        await eventually("the watch request") { sockets.sockets.first?.sent.isEmpty == false }
+        sockets.sockets[0].answerWatch(ok: false)
+        await eventually("the snapshot") { http.methods.count == 3 }
+        XCTAssertTrue(sockets.sockets[0].closed)
+    }
+
+    func testAuthInvalidClearsTheCacheAndEndsTheSession() async throws {
+        let http = StubHTTP(Packets.serve)
+        let cache = InMemorySummaryCache()
+        let terminals = Terminals()
+        let driver = try makeDriver(http: http, cache: cache, terminals: terminals)
+        await driver.start()
+        XCTAssertNotNil(cache.load())
+        http.answer { StubHTTP.error($0, "AUTH_INVALID", status: 401, id: .number(0)) }
+        await driver.retry()
+        XCTAssertNil(cache.load())
+        XCTAssertEqual(terminals.all, [.revoked])
+        let view = await driver.view()
+        XCTAssertNil(view.runs)
+        XCTAssertNil(view.session)
+        XCTAssertEqual(view.state.block, .revoked)
+        let before = http.calls.count
+        await driver.retry()
+        XCTAssertEqual(http.calls.count, before, "a revoked session reads nothing more")
+    }
+
+    func testIdentityMismatchQuarantines() async throws {
+        let http = StubHTTP(Packets.serve)
+        let cache = InMemorySummaryCache()
+        let terminals = Terminals()
+        let driver = try makeDriver(http: http, cache: cache, terminals: terminals)
+        await driver.start()
+        http.answer { call in
+            StubHTTP.ok(call, Packets.packet(for: call.method).setting("context", "enrollmentId", to: .string("someone-else")))
+        }
+        await driver.retry()
+        XCTAssertEqual(terminals.all, [.identityMismatch])
+        XCTAssertNil(cache.load())
+        let view = await driver.view()
+        XCTAssertNil(view.runs)
+        XCTAssertNil(view.attention)
+    }
+
+    func testANewPolicyPurgesTheCacheUntilTheSessionConfirmsIt() async throws {
+        let http = StubHTTP(Packets.serve)
+        let cache = InMemorySummaryCache()
+        let driver = try makeDriver(http: http, cache: cache)
+        await driver.start()
+        // The next runs page arrives under a new revision before any session does.
+        http.answer { call in
+            StubHTTP.ok(call, Packets.packet(for: call.method).setting("context", "policyRevision", to: .string("policy-2")))
+        }
+        await driver.notificationHint(route: "attention")
+        XCTAssertTrue(cache.log.contains("purge"))
+        // Then the session confirms it, everything is reread and cached under the new key.
+        await eventually("cached under the new policy") { cache.load()?.summaries.key.policyRevision == "policy-2" }
+        let state = await driver.state
+        XCTAssertNil(state.pendingPolicyRevision)
+        XCTAssertEqual(state.policyRevision, "policy-2")
+    }
+
+    func testRestoresAMatchingCacheAndPurgesAnother() async throws {
+        let first = InMemorySummaryCache()
+        let seeded = try makeDriver(http: StubHTTP(Packets.serve), cache: first)
+        await seeded.start()
+        let stored = try XCTUnwrap(first.load())
+
+        // Offline, one minute later: the cached summaries are shown, marked stale.
+        let clock = TestClock(wall: Packets.wallStart + 60)
+        let cache = InMemorySummaryCache()
+        try cache.save(stored.summaries, savedAt: stored.savedAt, maxBytes: 1 << 20)
+        let offline = StubHTTP { _ in throw URLError(.notConnectedToInternet) }
+        let driver = try makeDriver(http: offline, cache: cache, clock: clock)
+        await driver.start()
+        let view = await driver.view()
+        XCTAssertNotNil(view.runs)
+        XCTAssertEqual(view.connection.state, .disconnected)
+        XCTAssertEqual(view.connection.freshness, .stale)
+        XCTAssertEqual(view.runs?.context.enrollmentId, "synthetic-phone-a")
+        await eventually("one retry after the first backoff step") { clock.sleeps == [1] }
+
+        // Under another enrollment's key the cache is never shown, and is removed.
+        let other = InMemorySummaryCache()
+        var foreign = stored.summaries
+        foreign.key.enrollmentId = "another-phone"
+        try other.save(foreign, savedAt: stored.savedAt, maxBytes: 1 << 20)
+        let refused = try makeDriver(http: offline, cache: other, clock: clock)
+        await refused.start()
+        let refusedRuns = await refused.view().runs
+        XCTAssertNil(refusedRuns)
+        XCTAssertNil(other.load())
+
+        // Past fifteen minutes it is not shown either.
+        let late = TestClock(wall: stored.savedAt + 16 * 60)
+        let old = InMemorySummaryCache()
+        try old.save(stored.summaries, savedAt: stored.savedAt, maxBytes: 1 << 20)
+        let expired = try makeDriver(http: offline, cache: old, clock: late)
+        await expired.start()
+        let expiredRuns = await expired.view().runs
+        XCTAssertNil(expiredRuns)
+    }
+
+    func testAMissingCapabilityIsNeverCalled() async throws {
+        let http = StubHTTP { call in
+            if call.method == "mobile.session" {
+                return StubHTTP.ok(call, Fixtures.packet("session").setting("data", "capabilities", to: .array([.string("attention")])))
+            }
+            return Packets.serve(call)
+        }
+        let driver = try makeDriver(http: http)
+        await driver.start()
+        XCTAssertEqual(http.methods, ["mobile.session", "mobile.attention"], "mobile.runs is never called")
+        let runs = await driver.view().runs
+        XCTAssertNil(runs)
+    }
+
+    func testRateLimitWaitsTheLongestStep() async throws {
+        let clock = TestClock(wall: Packets.wallStart)
+        let http = StubHTTP { call in
+            call.method == "mobile.session" ? Packets.serve(call) : StubHTTP.error(call, "MOBILE_RATE_LIMITED", retryable: true)
+        }
+        let driver = try makeDriver(http: http, clock: clock)
+        await driver.start()
+        XCTAssertEqual(http.methods, ["mobile.session", "mobile.runs", "mobile.attention"], "each read once, then a pause")
+        await eventually("a retry scheduled") { !clock.sleeps.isEmpty }
+        XCTAssertEqual(clock.sleeps, [5])
+        let failure = await driver.state.lastFailure
+        XCTAssertEqual(failure, .read(ReadFailure(code: .unavailable, retryable: true)))
+    }
+
+    func testSocketCloseCodes() async throws {
+        let http = StubHTTP(Packets.serve)
+        let sockets = StubSockets()
+        let clock = TestClock(wall: Packets.wallStart)
+        let terminals = Terminals()
+        let driver = try makeDriver(http: http, sockets: sockets, clock: clock, terminals: terminals)
+        await driver.start()
+        await eventually("the watch request") { sockets.sockets.first?.sent.isEmpty == false }
+        sockets.sockets[0].answerWatch()
+        await eventually("the snapshot") { http.methods.count == 3 }
+
+        // 4409: a newer socket of this enrollment won. Not fought over.
+        sockets.sockets[0].end(code: 4409)
+        await eventually("parked") { await driver.view().connection.state == .disconnected }
+        XCTAssertEqual(sockets.sockets.count, 1)
+        XCTAssertEqual(http.methods.count, 3)
+
+        // Foregrounding reconnects; 4401 then asks a read, and AUTH_INVALID ends the session.
+        await driver.foreground()
+        await eventually("a second socket") { sockets.sockets.count == 2 && !sockets.sockets[1].sent.isEmpty }
+        sockets.sockets[1].answerWatch()
+        await eventually("the reread") { http.methods.count == 6 }
+        http.answer { StubHTTP.error($0, "AUTH_INVALID", status: 401, id: .number(0)) }
+        sockets.sockets[1].end(code: 4401)
+        await eventually("revoked") { terminals.all == [.revoked] }
+    }
+
+    func testADroppedFeedReconnectsAfterTheBackoff() async throws {
+        let http = StubHTTP(Packets.serve)
+        let sockets = StubSockets()
+        let clock = TestClock(wall: Packets.wallStart)
+        let driver = try makeDriver(http: http, sockets: sockets, clock: clock)
+        await driver.start()
+        await eventually("the watch request") { sockets.sockets.first?.sent.isEmpty == false }
+        sockets.sockets[0].answerWatch()
+        await eventually("the snapshot") { http.methods.count == 3 }
+        sockets.sockets[0].end(code: 1011)
+        await eventually("a reconnect scheduled") { clock.sleeps == [1] }
+        let state = await driver.view().connection
+        XCTAssertEqual(state.state, .disconnected)
+        XCTAssertEqual(state.reason, .offline)
+    }
+
+    func testAnExpiredCredentialReadsNothing() async throws {
+        let http = StubHTTP(Packets.serve)
+        let terminals = Terminals()
+        let clock = TestClock(wall: ISOTime.seconds(Packets.enrollment.expiresAt)! + 1)
+        let driver = try makeDriver(http: http, clock: clock, terminals: terminals)
+        await driver.start()
+        XCTAssertTrue(http.calls.isEmpty)
+        XCTAssertEqual(terminals.all, [.expired])
+    }
+
+    func testArtifactAndNextPageAreReadOnRequest() async throws {
+        let http = StubHTTP(Packets.serve)
+        let driver = try makeDriver(http: http)
+        await driver.start()
+        let artifact = Fixtures.packet("artifact")[member: "data"]!
+        guard case .string(let runId)? = artifact[member: "runId"], case .string(let artifactId)? = artifact[member: "artifactId"]
+        else { return XCTFail() }
+        await driver.openArtifact(runId: runId, artifactId: artifactId)
+        XCTAssertEqual(http.methods.last, "mobile.artifact")
+        XCTAssertEqual(http.calls.last?.params?[member: "artifactId"], .string(artifactId))
+        let held = await driver.view().artifact
+        XCTAssertNotNil(held)
+        await driver.background()
+        let dropped = await driver.view().artifact
+        XCTAssertNil(dropped, "artifact bodies are memory only and dropped on background")
+        let cached = await driver.state.cacheSnapshot()
+        XCTAssertNotNil(cached)
+        // The fixture runs page has no next cursor: nothing is read for a next page.
+        let count = http.calls.count
+        await driver.loadMoreRuns()
+        XCTAssertEqual(http.calls.count, count)
+    }
+}
