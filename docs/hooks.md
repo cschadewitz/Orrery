@@ -213,8 +213,9 @@ service yet hands out. What it does:
   bytes a hook gets), starts the attempt in the journal, and only then launches the hook. `http`
   hooks are `skipped: handler-unavailable` until #1942.
 - **What counts.** A command hook's answer is read only through `requireVerifiedCompletion`
-  (`judgeHookCommandResult`). No result is `verified` until #2073, so a delivery whose program
-  started ends `failed: completion-unverified`, never `succeeded`, and is not attempted again; one
+  (`judgeHookCommandResult`). Only the pid-namespace route shows a `verified` end (#2073), so on
+  any other host a delivery whose program started ends `failed: completion-unverified`, never
+  `succeeded`, and is not attempted again; one
   that never started ends with the runner's own reason and is retried when that may pass (`spawn`,
   a slot wait's `timeout`, `cancelled`).
 - **After a crash**, `recover()` records each delivery still `running` as `interrupted` and

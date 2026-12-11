@@ -9,8 +9,8 @@
  * **Journal before acting.** A delivery is opened in the journal (flushed) before anything runs
  * for it, and each attempt is started in the journal before its hook is launched; an attempt's end
  * is recorded after. Only a start this dispatcher newly wrote (`fresh`) launches the hook: a start
- * the journal already held is a replay, launches nothing, and ends the delivery
- * `failed: completion-unverified`, since whoever recorded it may have launched it. After a crash, `recover` finds each delivery still `running` (the daemon
+ * the journal already held is a replay: it launches nothing and changes nothing, leaving the
+ * attempt to whoever recorded it. After a crash, `recover` finds each delivery still `running` (the daemon
  * stopped between launching and recording), records it `interrupted` and delivers it again with
  * the same `deliveryId` and `redelivery: true`: that is the one duplicate window, one redelivery
  * per crash, within the five attempts. A delivery left
@@ -33,9 +33,10 @@
  * bus event never leaves as it is.
  *
  * **What counts.** A command hook's answer is taken only through `requireVerifiedCompletion`, and
- * no runner result is `verified` until #2073. Until then a command delivery whose program started
- * ends `failed: completion-unverified`, never `succeeded`, and is not attempted again (a new
- * attempt would start another process whose end cannot be verified either); one that never
+ * only the pid-namespace route shows a `verified` end (#2073); a cgroup leaf shows `observed`. A
+ * command delivery whose program started without a verified end ends
+ * `failed: completion-unverified`, never `succeeded`, and is not attempted again (a new attempt
+ * would start another process whose end cannot be verified either); one that never
  * started ends with the runner's own reason, retried when that may pass (`spawn`, a slot wait's
  * `timeout`, `cancelled`). `http` hooks have no handler yet (#1942) and are skipped.
  *

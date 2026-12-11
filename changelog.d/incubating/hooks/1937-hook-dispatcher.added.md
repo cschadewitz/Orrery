@@ -7,7 +7,8 @@
   interrupted delivery once with the same id and `redelivery: true`. Each attempt asks the trust
   store afresh, runs only the pinned copy, and re-checks the program against every directory agents
   can write at that moment. A command hook's answer is read only through
-  `requireVerifiedCompletion`, which nothing passes until #2073, so every started command delivery
-  is recorded `failed: completion-unverified`, never `succeeded`.
+  `requireVerifiedCompletion`, which only the pid-namespace route's verified end passes (#2073);
+  any other started command delivery is recorded `failed: completion-unverified`, never
+  `succeeded`.
 - **cli:** With the `hooks` flag on, `orrery serve` publishes `daemon.started`, `config.applied` and
   `daemon.stopping` on the lifecycle bus. `remote.changed` has no publisher yet.
