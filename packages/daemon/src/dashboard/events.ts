@@ -8,10 +8,12 @@
  * credential read again before every frame. This module adds only what a stream is:
  *
  * - **Only what the page can reread.** A stream names the collections a session's rpc allowlist
- *   reads (`DASHBOARD_SESSION_COLLECTIONS` in `methods.ts`: `overview` and `session`) and no
- *   other. A run id, an event position, `runs`, `attention` and `agents` are never written to
- *   one, and nothing of them is held for it, so no number of runs can end a stream with
- *   `overflow`. The list is not an option: nothing a caller of this module passes widens it.
+ *   reads (`DASHBOARD_SESSION_COLLECTIONS` in `methods.ts`: `session`, `overview`, `runs`,
+ *   `attention` and `agents`) and no other; `fleet` is never written to one. A run id and an
+ *   event position are written only for a run the session's principal can see, as on the
+ *   socket, and a burst of more runs than a watch holds ends the stream with `overflow`, after
+ *   which the page reconnects and rereads. The list is not an option: nothing a caller of this
+ *   module passes widens it.
  * - **The wire.** `event: dashboard.invalidated`, then `data:` with the params as one line of
  *   JSON, then a blank line. A comment line (`: open`, `: hb`) carries nothing: one when the
  *   stream opens, so a proxy forwards the response at once, and one every

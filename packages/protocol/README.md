@@ -1854,13 +1854,12 @@ data: {"collection":"overview","reason":"changed"}
 
 Each event is named `dashboard.invalidated` and its one `data` line is the params above, with
 the same checks and coalescing. A stream names only the collections its session can reread
-through the methods a browser may call. Those are `dashboard.session` and `dashboard.overview`,
-so a stream names `overview` and `session` and nothing else: no `runs`, `attention` or `agents`
-event, no `runId` and no `seq`. An invalidation is a disclosure of its own, even of a name or an
-id, so a collection is announced to a browser only once its read is one a browser may call. A
-change that names only other collections is dropped for the stream before anything is held, so
-it sends nothing and no number of changed runs ends a stream with `overflow`. The `session`
-events that end a stream are sent as on a socket. A comment arrives when the stream opens and at
+through the methods a browser may call. Those are `dashboard.session`, `dashboard.overview`,
+`dashboard.runs`, `dashboard.run`, `dashboard.attention` and `dashboard.agents`, so a stream
+names `session`, `overview`, `runs`, `attention` and `agents`, never `fleet`; a `runId` and `seq`
+only for a run the session can see. An invalidation is a disclosure of its own, even of a name
+or an id, so a collection is announced to a browser only once its read is one a browser may
+call. The `session` events that end a stream, `overflow` included, are sent as on a socket. A comment arrives when the stream opens and at
 least every 15 seconds (`DASHBOARD_EVENTS_HEARTBEAT_MS`); a page that reads nothing for a few of
 those takes the stream as dropped. `dashboardEventDecoder()` reads the response text as it
 arrives, cut anywhere, and answers `{ kind: "invalidated", params }` for an event of this

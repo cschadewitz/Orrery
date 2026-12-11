@@ -682,7 +682,8 @@ panel. For the host panel, issue `--preset dashboard` instead: the viewer's gran
 `host.telemetry.read`.
 
 Know what the token is. The browser's session cookie only reaches the dashboard's own allowlist
-(`dashboard.session` and `dashboard.overview` under `/dashboard/api/`). The token you paste to
+(`dashboard.session`, `dashboard.overview`, `dashboard.runs`, `dashboard.run`,
+`dashboard.attention` and `dashboard.agents` under `/dashboard/api/`). The token you paste to
 sign in is not limited that way: it is an ordinary bearer credential, accepted by every daemon
 API. A `viewer` token reads every workflow and run; a `dashboard` token reads those and the
 host's telemetry. Give it an expiry, keep it off shared devices, and `orrery auth revoke` it when
