@@ -32,6 +32,8 @@
 #   record   only after all of that: <!-- orrery-image-run: RUN sha256:INDEX --> in the release
 #            notes, through the release-draft-writes queue. Its job name is the receipt that
 #            release-image.sh check (and so Release (publish final)) requires.
+#   accept   for a final draft: dispatches Release (accept image), release-accept-image.yml
+#            (#1869), which must accept the recorded image before Release (publish final) does.
 #   tag      the VERSION tag on the recorded index, once the release is published: an rc's in
 #            the run that recorded it, a final's when Release (publish final) dispatches this
 #            after publishing. This workflow never moves an existing tag to other bytes: it
@@ -422,6 +424,25 @@ jobs:
           SHA: ${{ inputs.source_sha }}
           INDEX: ${{ needs.push.outputs.index }}
         run: bash tools/deploy/release-image.sh record "$ID" "$VERSION" "$SHA" "$GITHUB_RUN_ID" "$INDEX"
+
+  # A final draft's recorded image is accepted before the final is published (#1869): hand it to
+  # Release (accept image). A failed dispatch changes nothing here; that workflow's own 6-hourly
+  # schedule finds the draft anyway.
+  accept:
+    name: dispatch the image's acceptance
+    needs: [resolve, record]
+    if: ${{ !cancelled() && !inputs.dry_run && needs.resolve.outputs.kind == 'final' && needs.record.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch Release (accept image)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ needs.resolve.outputs.id }}
+        run: gh workflow run release-accept-image.yml --repo "$GITHUB_REPOSITORY" --ref main -f release_id="$ID"
 
   tag:
     name: tag the image ${{ inputs.version }}

@@ -152,6 +152,11 @@ the release id from the job summary, `SHA` the commit and `V` the version:
    that records `<!-- orrery-x64-only -->` in the draft and removes its arm64 installer, and
    attach, reconcile, acceptance, publication and the feed all keep to that decision.
 
+   A recorded server image is accepted **automatically** too, on both architectures, by
+   **Release (accept image)** ([Acceptance of the server image](#acceptance-of-the-server-image-incubating-1869)).
+   If it fails and the release must not wait, dispatch it with `drop_image` and the
+   `release_id` while the image is optional.
+
    The Windows upgrade part runs by itself. Once the installer is attached, step 3's
    workflow dispatches **Release (upgrade check)** (`release-upgrade-check.yml`) for the
    draft. On a GitHub-hosted Windows runner it verifies the signatures of the current
@@ -415,8 +420,10 @@ release record is what the signature and attestations name, and what to pin and 
 **Optional while it incubates.** A release has the complete recorded image or none, like the
 Windows and linux-arm64 bundles. Release (publish final) publishes a final without an image
 record. It refuses a final whose record is malformed, duplicated or not proven by its receipt
-(`release-attach.sh publish` runs `release-image.sh check`). It becomes required for finals once
-the acceptance issue (#1869) has passed on two consecutive releases. A record is written only
+(`release-attach.sh publish` runs `release-image.sh check`), and a final whose recorded image
+has not passed [acceptance](#acceptance-of-the-server-image-incubating-1869) on both
+architectures. It becomes required for finals once acceptance has passed on two consecutive
+releases (the graduation rule below). A record is written only
 while a final is a draft. An image that arrives after the final is published is not recorded,
 and the next release carries one.
 
@@ -440,6 +447,79 @@ gh attestation verify oci://ghcr.io/cschadewitz/orrery-server@sha256:… --repo 
 
 Renaming `release-image.yml` changes the identity. Make it a reviewed change to the workflow,
 `IMAGE_SIGNER` and this page together.
+
+### Acceptance of the server image (incubating, #1869)
+
+A final's recorded image is accepted on its exact recorded digest before the final is
+published, the way its arm64 installer is (`release-accept-arm64.yml`), with nobody involved.
+
+**Release (accept image)** (`release-accept-image.yml`) is dispatched from `main` by Release
+(server image)'s `accept` job right after it records a final draft's image, and runs every 6
+hours on its own schedule, so a missed or failed dispatch is retried. It picks the oldest final
+draft whose recorded image has no acceptance record and no drop decision
+(`tools/deploy/release-image-accept.sh select`), and the **upgrade baseline**: the newest
+published final older than it that has an image, whose own acceptance must verify (when no older
+final has an image the acceptance is a fresh one; a baseline that does not verify stops the run
+rather than falling back to fresh). Then, on fresh GitHub-hosted `ubuntu-24.04` and
+`ubuntu-24.04-arm` runners, each with no registry credential:
+
+1. it pulls the image anonymously by the recorded index digest (and the baseline's), and runs
+   the documented `cosign verify` and both `gh attestation verify` commands above on each;
+2. `tools/docker/accept-image.sh` runs the user guide's commands (Orrery-Docs, "Run Orrery in
+   Docker") with the release commit's own `docker/server` compose files: the hardened
+   `compose.yaml` with the Caddy sidecar (a throwaway test CA for `orrery.test` on a local port)
+   and, on these AppArmor hosts, `compose.apparmor.yaml`. The container must be healthy and
+   publish no port; `orrery demo` (the scripted agent) must run; a client credential issued with
+   `docker exec orrery orrery auth issue … | tail -n 1` must get `hello` and `runs.list` through
+   the HTTPS route, and no credential a 401;
+3. with a baseline, it first runs the baseline's image with the baseline's own compose files on
+   fresh volumes, issues a credential and keeps a demo workspace, then starts the new image on
+   the same volumes. If the daemon refuses with `CARRYOVER_REQUIRED`, it runs the guide's
+   `orrery store carry-forward` once, which must leave a backup in `format-backups/`. The
+   earlier credential must still answer through the HTTPS route and the demo's run must still be
+   listed;
+4. it checks the older image against the newer store: when the store format changed, the
+   baseline's `orrery store format` must refuse it and its daemon must not start, with the
+   store's files unchanged; when the format is the same, it must open it in place.
+
+Only then does the `record` job keep the evidence, `image-acceptance-evidence` (release id,
+version, commit, image and index digest, each architecture's manifest digest and what it
+checked, and the baseline's version, commit and digest; 90 days, the longest GitHub keeps an
+artifact of this repository), and write `<!-- orrery-image-accepted: RUN sha256:INDEX from
+BASELINE -->` into the draft's notes through the `release-draft-writes` queue. BASELINE is the
+upgrade baseline the run exercised, `vX.Y.Z SHA sha256:DIGEST`, or `fresh` when no earlier final
+had an image; the job first checks it is still the current baseline and writes nothing if not.
+Its job name is the **receipt**: `image acceptance receipt: release ID vX.Y.Z SHA sha256:R`,
+R the SHA-256 of `orrery-image-acceptance/1 release=ID version=X.Y.Z sha=SHA
+index=sha256:INDEX baseline=BASELINE`.
+
+**Release (publish final)** (`release-attach.sh publish`) then requires, for a final with an
+image record, either that receipt (`release-image-accept.sh check`: one acceptance record for
+exactly the recorded index, pointing at a successful Release (accept image) run on `main` of
+this repository whose receipt job names this release, version, commit, digest and baseline), or
+the drop decision. The baseline must also still be the current one: if a prior final became
+eligible after the acceptance ran (its image was recorded and accepted later), the acceptance is
+stale and the gate refuses it. That is retryable, never a silent pass: `select` picks the draft
+again, so the next scheduled Release (accept image) run (or a dispatch with the `release_id`)
+accepts it as an upgrade from the new baseline and replaces the stale record; then publish
+again. A failed acceptance holds the final as a draft. To go on, fix the cause, let a
+new image be recorded (or the same one accepted on a rerun: dispatch Release (accept image) with
+the `release_id`), or dispatch it with `drop_image` and the `release_id`. That writes
+`<!-- orrery-image-dropped -->` into the draft's notes and removes nothing else: the final
+publishes without an image, and Release (server image) never tags it. `drop_image` exists only
+while the image is optional.
+
+**Graduation.** Once two consecutive finals have published with an accepted image, one pull
+request makes the image required for finals (publish refuses a final from the image's line
+without an accepted image, and `drop_image` goes) and adds "Release (accept image) passed" to
+the checklist in [Publishing a final](#publishing-a-final).
+
+On pull requests that change it, and on pushes to the combined tree (`feature/docker-images`,
+`claude/docker-integration-*`), the workflow's `self-test` job builds an image from the checkout
+(unsigned, never pushed) and runs `accept-image.sh` against it as an upgrade from itself, natively
+on linux/amd64 and linux/arm64. On a pull request stacked on a branch without the proxy socket
+(#1863) it says so and skips; on the combined tree it fails without it, so a green run there is
+the integrated evidence that the guide's Compose and HTTPS path works on both architectures.
 
 ## The artifacts
 

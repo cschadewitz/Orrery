@@ -102,6 +102,8 @@ it("keeps every waiting member of the shared draft-writes queue (none replaces a
   expect(members.map(([name, job]) => `${name} ${job}`)).toEqual([
     "release-accept-arm64.yml record",
     "release-accept-arm64.yml x64-only",
+    "release-accept-image.yml record",
+    "release-accept-image.yml drop-image",
     "release-attach-signed.yml attach",
     "release-image.yml record",
     "release-publish-final.yml (workflow)",
