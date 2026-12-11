@@ -13,10 +13,30 @@ export { CHILD_BUNDLE_DIR_ENV, childBundle, type ChildBundleOptions } from "./ch
 
 export { ScriptedAgent, type ScriptedAgentOptions } from "./scripted-agent/agent.js";
 export { FakePeerService, type FakePeerServiceOptions } from "./peers/fake-peer-service.js";
+export { PEER_INJECTION_FIXTURES, type PeerInjectionFixture } from "./peers/injection-fixtures.js";
+export {
+  FIVE_AGENT_FAULTS,
+  FIVE_AGENT_LABELS,
+  runFiveAgents,
+  seededRandom,
+  writeFiveAgentEvidence,
+  type FiveAgentFault,
+  type FiveAgentFaultRecord,
+  type FiveAgentFaultResult,
+  type FiveAgentInvariant,
+  type FiveAgentLabel,
+  type FiveAgentsEvidence,
+  type FiveAgentsLevel,
+  type FiveAgentsOptions,
+  type FiveAgentsStatus,
+} from "./five-agents.js";
 export {
   parsePlaybook,
   PlaybookSchema,
   PlaybookEntrySchema,
+  McpCallSchema,
+  type McpCall,
+  type McpCallInput,
   type Playbook,
   type PlaybookEntry,
   type PlaybookInput,
@@ -41,6 +61,8 @@ export function scriptedAgentSpec(options: {
   sessionLog?: string;
   /** Advertise ACP `promptCapabilities.embeddedContext`, so skills can be delivered (#337). */
   embeddedContext?: boolean;
+  /** Advertise MCP over ACP whatever the playbook says (`ORRERY_MCP_OVER_ACP=1`, #376). */
+  mcpOverAcp?: boolean;
   roles?: string[];
   /** Session config options the agent advertises (overrides the playbook's `configOptions`). */
   configOptions?: SessionConfigOption[];
@@ -70,6 +92,7 @@ export function scriptedAgentSpec(options: {
   if (options.configOptions) env.ORRERY_CONFIG_OPTIONS_JSON = JSON.stringify(options.configOptions);
   if (options.sessionLog) env.ORRERY_SESSION_LOG = options.sessionLog;
   if (options.embeddedContext) env.ORRERY_EMBEDDED_CONTEXT = "1";
+  if (options.mcpOverAcp) env.ORRERY_MCP_OVER_ACP = "1";
   return AgentSpecSchema.parse({
     id: options.id ?? "scripted",
     name: "Scripted test agent",

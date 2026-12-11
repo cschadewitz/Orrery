@@ -33,6 +33,7 @@ import {
   WORKFLOWS_CHANGED,
   PLAN_CHANGED,
   MEMORY_CHANGED,
+  PEERS_CHANGED,
   type AgentView,
   type ConfigDocument,
   type DaemonNotification,
@@ -41,6 +42,7 @@ import {
 } from "@orrery/protocol";
 import { notificationsFor, planChangeKindsFor, wants } from "./notifications.js";
 import { liveInputInvalidated, type LiveInputChangeSource } from "./live-input-notifications.js";
+import type { PeersChangeSource } from "./peers-model.js";
 
 /** At most one `agent.update` notification per step per this many milliseconds. */
 export const AGENT_BATCH_MS = 100;
@@ -148,6 +150,12 @@ export interface SubscriptionOptions {
    * source already narrowed to the subscriber (`MemoryModel.changesFor`).
    */
   memory?: MemoryChangeSource | undefined;
+  /**
+   * Peer collaboration's changes (#377), when this daemon has a peer service (flag on). Each names
+   * the scope's root run: a store-wide subscription hears every one with that root named; a
+   * run-scoped one hears its own tree's, named by the run it subscribed to. Nothing to replay; `peers.participants.list` and `peers.messages.list` are the answer.
+   */
+  peers?: PeersChangeSource | undefined;
   /** Owner-local expiry, scoped and authorized like other run notifications. */
   liveInputs?: LiveInputChangeSource | undefined;
   /** Overridable so a test can hold the batch window open or close it by hand. */
@@ -180,6 +188,7 @@ export class Subscription {
   private detachConfig: (() => void) | undefined;
   private detachPlans: (() => void) | undefined;
   private detachMemory: (() => void) | undefined;
+  private detachPeers: (() => void) | undefined;
   private detachLiveInputs: (() => void) | undefined;
   /** Events that arrived while the replay was still reading the log. */
   private buffered: OrreryEvent[] | undefined;
@@ -274,6 +283,23 @@ export class Subscription {
         this.emit({ method: MEMORY_CHANGED, params: { subscriptionId: this.id, at: change.at } });
       });
 
+    // A scoped invalidation about one root run's peers: no cursor of the run's, nothing to replay.
+    // A run-scoped subscription matches on its run's root, so one on a child run hears its tree,
+    // and the frame names the subscribed run: the guard then judges exactly the run this
+    // subscriber was let in for, never a wider one (#377 review).
+    if (this.opts.peers) {
+      const peers = this.opts.peers;
+      const root = runId === undefined ? undefined : ((await peers.rootOf?.(runId)) ?? runId);
+      if (!this.stopped)
+        this.detachPeers = peers.onChange((change) => {
+          if (this.stopped || (root !== undefined && root !== change.runId)) return;
+          this.emit({
+            method: PEERS_CHANGED,
+            params: { subscriptionId: this.id, runId: runId ?? change.runId, mailboxSeq: change.seq },
+          });
+        });
+    }
+
     let replayed = 0;
     let through = -1;
     if (runId !== undefined && since !== undefined) {
@@ -308,6 +334,8 @@ export class Subscription {
     this.detachPlans = undefined;
     this.detachMemory?.();
     this.detachMemory = undefined;
+    this.detachPeers?.();
+    this.detachPeers = undefined;
     this.detachLiveInputs?.();
     this.detachLiveInputs = undefined;
   }

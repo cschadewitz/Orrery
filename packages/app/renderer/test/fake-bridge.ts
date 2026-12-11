@@ -189,7 +189,11 @@ export type MethodName =
   | "memory.reject"
   | "memory.undo"
   | "memory.pin"
-  | "memory.declinePin";
+  | "memory.declinePin"
+  | "peers.participants.list"
+  | "peers.messages.list"
+  | "peers.messages.get"
+  | "peers.messages.cancel";
 
 type Answer<T> = BridgeResult<T> | Promise<BridgeResult<T>>;
 
@@ -258,6 +262,18 @@ export interface Handlers {
   "memory.undo": (params: { id: string }) => Answer<MemoryForgetResult>;
   "memory.pin": (params: import("@orrery/protocol").MemoryPinParams) => Answer<MemoryEntryResult>;
   "memory.declinePin": (params: { id: string }) => Answer<import("@orrery/protocol").MemoryDeclinePinResult>;
+  "peers.participants.list": (
+    params: import("@orrery/protocol").PeersParticipantsListParams,
+  ) => Answer<import("@orrery/protocol").PeersParticipantsListResult>;
+  "peers.messages.list": (
+    params: import("@orrery/protocol").PeersMessagesListParams,
+  ) => Answer<import("@orrery/protocol").PeersMessagesListResult>;
+  "peers.messages.get": (
+    params: import("@orrery/protocol").PeersMessagesGetParams,
+  ) => Answer<import("@orrery/protocol").PeersMessagesGetResult>;
+  "peers.messages.cancel": (
+    params: import("@orrery/protocol").PeersMessagesCancelParams,
+  ) => Answer<import("@orrery/protocol").PeersMessagesCancelResult>;
 }
 
 export interface BridgeCall {
@@ -842,6 +858,12 @@ const defaults: Handlers = {
   "memory.undo": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.pin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
   "memory.declinePin": ({ id }) => err("MEMORY_INVALID", `no memory entry ${id}`),
+  // Peer collaboration (#377, incubating): nobody collaborates. Not in `HELLO.methods`, so no
+  // Messages tab or step strip shows unless a test lists the methods.
+  "peers.participants.list": () => ok({ participants: [], observedAt: AS_OF }),
+  "peers.messages.list": () => ok({ messages: [] }),
+  "peers.messages.get": () => err("PEER_NOT_FOUND", "no such peer or message"),
+  "peers.messages.cancel": () => err("PEER_NOT_FOUND", "no such peer or message"),
 };
 
 /** A fake `window.orrery`. Nothing is installed until `install()` is called. */
@@ -953,6 +975,22 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
       pin: (params) => call("memory.pin", params) as Promise<BridgeResult<MemoryEntryResult>>,
       declinePin: (params) =>
         call("memory.declinePin", params) as Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>,
+    },
+    peers: {
+      participants: (params) =>
+        call("peers.participants.list", params) as Promise<
+          BridgeResult<import("@orrery/protocol").PeersParticipantsListResult>
+        >,
+      messages: (params) =>
+        call("peers.messages.list", params) as Promise<
+          BridgeResult<import("@orrery/protocol").PeersMessagesListResult>
+        >,
+      message: (params) =>
+        call("peers.messages.get", params) as Promise<BridgeResult<import("@orrery/protocol").PeersMessagesGetResult>>,
+      cancel: (params) =>
+        call("peers.messages.cancel", params) as Promise<
+          BridgeResult<import("@orrery/protocol").PeersMessagesCancelResult>
+        >,
     },
     claims: {
       list: (params = {}) => call("claims.list", params) as Promise<BridgeResult<ClaimsListResult>>,
