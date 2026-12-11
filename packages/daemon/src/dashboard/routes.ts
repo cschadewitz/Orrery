@@ -16,9 +16,10 @@
  *   (`DASHBOARD_METHODS`: `dashboard.session` and `dashboard.overview`). Nothing else of the
  *   table is reachable from a browser.
  * - `GET /dashboard/api/events` (#2007): server-sent events for a session, carrying
- *   `dashboard.invalidated` and nothing else (`events.ts`). It names what the page should reread
- *   through the rpc route; it is no second way to read. The raw `subscribe` stream stays where
- *   it was, on `/socket`, which never reads the cookie.
+ *   `dashboard.invalidated` and nothing else (`events.ts`), and only for the collections the
+ *   rpc route's clamp lets the page reread (`DASHBOARD_SESSION_COLLECTIONS`). It names what the
+ *   page should reread through the rpc route; it is no second way to read. The raw `subscribe`
+ *   stream stays where it was, on `/socket`, which never reads the cookie.
  *
  * Any other path under `/dashboard/api/` falls through to the daemon's ordinary 404. `/rpc` and
  * `/socket` never read the cookie, so a session is no credential there. Every response under

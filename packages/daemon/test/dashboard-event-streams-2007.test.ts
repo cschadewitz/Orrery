@@ -1,15 +1,20 @@
 /**
  * #2007: what an event stream is, over a scripted hub source and a clock the test moves. The
- * wire format, the heartbeat, the per-session limit, and that a stream ends with its session, its
- * credential or its grants. The route in front of it is in dashboard-events-2007.test.ts.
+ * wire format, the heartbeat, the per-session limit, that a stream names only the collections a
+ * session's rpc allowlist reads, and that it ends with its session, its credential or its grants.
+ * The route in front of it is in dashboard-events-2007.test.ts.
  */
 import { describe, expect, it } from "vitest";
 import type { OrreryEvent } from "@orrery/core";
 import {
+  DASHBOARD_COLLECTIONS,
   DASHBOARD_EVENT_STREAMS_PER_SESSION,
   DASHBOARD_EVENTS_HEARTBEAT_MS,
   DASHBOARD_EVENTS_PATH,
+  DASHBOARD_METHODS as CONTRACT_METHODS,
   parseDashboardInvalidated,
+  type DashboardInvalidatedParams,
+  type LiveDecisionTarget,
 } from "@orrery/protocol";
 import { PRESETS, type Permission, type Principal } from "../src/auth/index.js";
 import {
@@ -19,7 +24,13 @@ import {
   EVENT_STREAM_OPEN,
   type EventSink,
 } from "../src/dashboard/events.js";
-import { DashboardInvalidations, type WatchClock } from "../src/dashboard/invalidations.js";
+import { DASHBOARD_WATCH_LIMITS, DashboardInvalidations, type WatchClock } from "../src/dashboard/invalidations.js";
+import {
+  collectionsReadBy,
+  DASHBOARD_COLLECTION_READS,
+  DASHBOARD_METHODS,
+  DASHBOARD_SESSION_COLLECTIONS,
+} from "../src/dashboard/methods.js";
 import type { DashboardSession } from "../src/dashboard/sessions.js";
 
 class Clock implements WatchClock {
@@ -70,10 +81,23 @@ const sessionOf = (principal: Principal): DashboardSession => ({
 let seq = 0;
 const runStarted = (runId: string): OrreryEvent =>
   ({ type: "run.started", runId, seq: ++seq, at: "2026-12-01T00:00:00.000Z", payload: {} }) as unknown as OrreryEvent;
+const stepStarted = (runId: string): OrreryEvent =>
+  ({
+    type: "step.started",
+    runId,
+    seq: ++seq,
+    at: "2026-12-01T00:00:00.000Z",
+    payload: { stepRunId: `${runId}-step` },
+  }) as unknown as OrreryEvent;
 
 function setup(options: { revalidateMs?: number } = {}) {
   const clock = new Clock();
   const listeners = new Set<(event: OrreryEvent) => void>();
+  const agents = new Set<(change: unknown) => void>();
+  const live = new Set<(target: LiveDecisionTarget) => void>();
+  /** The runs each principal's own reads show. Absent: every run. */
+  const visible = new Map<string, Set<string>>();
+  let checks = 0;
   const watches = new DashboardInvalidations({
     source: {
       subscribe: (listener) => {
@@ -81,7 +105,26 @@ function setup(options: { revalidateMs?: number } = {}) {
         return () => void listeners.delete(listener);
       },
     },
-    authorizer: { allowsNotification: async (principal) => principal.permissions.has("runs.read") },
+    agents: {
+      onChange: (listener) => {
+        agents.add(listener);
+        return () => void agents.delete(listener);
+      },
+    },
+    liveInputs: {
+      onInvalidated: (listener) => {
+        live.add(listener);
+        return () => void live.delete(listener);
+      },
+    },
+    authorizer: {
+      allowsNotification: async (principal, method, params) => {
+        checks += 1;
+        if (method === "agent.changed") return principal.permissions.has("agents.read");
+        if (!principal.permissions.has("runs.read")) return false;
+        return visible.get(principal.id)?.has(String(params.runId)) ?? true;
+      },
+    },
     clock,
   });
   const streams = new DashboardEventStreams({ watches, clock, revalidateMs: options.revalidateMs ?? 5000 });
@@ -110,11 +153,43 @@ function setup(options: { revalidateMs?: number } = {}) {
     });
     return { state, written, started, session, stream: (started as { stream?: { close(): void } }).stream! };
   };
+  /** Settle until the hub has put everything it took to every watcher. */
+  const quiesce = async () => {
+    for (;;) {
+      const asked = checks;
+      await settle();
+      if (checks === asked) return;
+    }
+  };
   const emit = async (...events: OrreryEvent[]) => {
     for (const one of events) for (const listener of [...listeners]) listener(one);
-    await settle();
+    await quiesce();
   };
-  return { clock, watches, streams, open, emit };
+  const agentChanged = async () => {
+    for (const listener of [...agents]) listener({ agent: { id: "synthetic-agent" } });
+    await quiesce();
+  };
+  const askLapsed = async (runId: string) => {
+    for (const listener of [...live]) listener({ runId, requestId: `${runId}-ask` } as unknown as LiveDecisionTarget);
+    await quiesce();
+  };
+  /** A bearer connection's `dashboard.watch` on the same hub: every collection, held by run. */
+  const bearer = (principal: Principal) => {
+    const frames: DashboardInvalidatedParams[] = [];
+    const ended: string[] = [];
+    const opened = watches.watch(
+      {
+        credentialId: principal.credentialId!,
+        current: () => principal,
+        send: (params) => void frames.push(params),
+        ended: (reason) => void ended.push(reason),
+      },
+      principal,
+    );
+    if (!opened.ok) throw new Error(`no watch: ${opened.limit}`);
+    return { frames, ended, watch: opened.watch };
+  };
+  return { clock, watches, streams, open, emit, agentChanged, askLapsed, bearer, visible, checks: () => checks };
 }
 
 /** The `data:` of every event in what a stream wrote, decoded as the page decodes it. */
@@ -148,14 +223,11 @@ describe("the event stream's wire", () => {
   it("writes an invalidation as one server-sent event holding the contract's params and nothing else", async () => {
     const h = setup();
     const viewer = h.open(who("viewer"));
-    const changed = runStarted("run-a");
-    await h.emit(changed);
+    await h.emit(runStarted("run-a"));
     expect(viewer.written.slice(1)).toEqual([
-      `event: dashboard.invalidated\ndata: {"collection":"runs","runId":"run-a","seq":${changed.seq},"reason":"changed"}\n\n`,
-      `event: dashboard.invalidated\ndata: {"collection":"attention","runId":"run-a","seq":${changed.seq},"reason":"changed"}\n\n`,
       `event: dashboard.invalidated\ndata: {"collection":"overview","reason":"changed"}\n\n`,
     ]);
-    expect(events(viewer.written)).toHaveLength(3);
+    expect(events(viewer.written)).toHaveLength(1);
   });
 
   it("sends a heartbeat every 15 seconds: a comment that names nothing", async () => {
@@ -180,6 +252,118 @@ describe("the event stream's wire", () => {
     await h.clock.advance(5000);
     expect(events(first.written).length).toBeGreaterThan(0);
     expect(events(late.written)).toEqual([]);
+  });
+});
+
+/**
+ * A synthetic daemon, one credential, two ways in. The browser session's rpc allowlist reads
+ * `dashboard.session` and `dashboard.overview`, so its stream names `session` and `overview`.
+ * The bearer connection beside it reaches every read and is told of every collection.
+ */
+describe("a stream names only what its session can reread", () => {
+  it("derives the collections from the rpc allowlist, and from nothing else", () => {
+    expect([...DASHBOARD_METHODS].sort()).toEqual(["dashboard.overview", "dashboard.session"]);
+    expect(DASHBOARD_SESSION_COLLECTIONS).toEqual(["session", "overview"]);
+    expect(DASHBOARD_SESSION_COLLECTIONS).toEqual(collectionsReadBy(DASHBOARD_METHODS));
+    expect(Object.isFrozen(DASHBOARD_SESSION_COLLECTIONS)).toBe(true);
+    expect(Object.isFrozen(DASHBOARD_COLLECTION_READS)).toBe(true);
+    // Each collection is opened by its own read and by no other, and by nothing off the list.
+    expect(collectionsReadBy([])).toEqual([]);
+    expect(collectionsReadBy(["runs.list", "subscribe", "dashboard.watch", "dashboard.run"])).toEqual([]);
+    expect(collectionsReadBy(["dashboard.runs"])).toEqual(["runs"]);
+    expect(collectionsReadBy(["dashboard.overview", "dashboard.attention"])).toEqual(["overview", "attention"]);
+    // The table is the contract's: every collection but a hub's `fleet`, each read by a contract method.
+    expect(Object.keys(DASHBOARD_COLLECTION_READS).sort()).toEqual(
+      DASHBOARD_COLLECTIONS.filter((collection) => collection !== "fleet").sort(),
+    );
+    for (const method of Object.values(DASHBOARD_COLLECTION_READS)) expect(CONTRACT_METHODS).toContain(method);
+    expect(collectionsReadBy(CONTRACT_METHODS)).not.toContain("fleet");
+  });
+
+  it("invalidates the overview as ever, and writes no other collection, run id or position", async () => {
+    const h = setup({ revalidateMs: 3_600_000 });
+    const principal = who("owner", PRESETS.owner.permissions);
+    const page = h.open(principal);
+    const socket = h.bearer(principal);
+    await h.emit(runStarted("synthetic-run-a"), stepStarted("synthetic-run-a"));
+    await h.agentChanged();
+    await h.askLapsed("synthetic-run-b");
+    // The first change is announced at once, the rest of the second together: twice, no more.
+    expect(events(page.written)).toEqual([{ collection: "overview", reason: "changed" }]);
+    await h.clock.advance(1000);
+    expect(events(page.written)).toEqual([
+      { collection: "overview", reason: "changed" },
+      { collection: "overview", reason: "changed" },
+    ]);
+    await h.clock.advance(DASHBOARD_EVENTS_HEARTBEAT_MS - 1001);
+    // The same changes, to the same principal over the socket, named every collection and both runs.
+    expect(new Set(socket.frames.map((frame) => frame.collection))).toEqual(
+      new Set(["overview", "runs", "attention", "agents"]),
+    );
+    expect(socket.frames.some((frame) => frame.runId === "synthetic-run-a" && frame.seq !== undefined)).toBe(true);
+    expect(socket.frames.some((frame) => frame.runId === "synthetic-run-b")).toBe(true);
+    // The page got none of that: not as an event, and not as a byte.
+    const wire = page.written.join("");
+    for (const word of ["runs", "attention", "agents", "fleet", "runId", "seq", "synthetic-run", "synthetic-agent"])
+      expect(wire).not.toContain(word);
+    expect(page.written).toHaveLength(3);
+    expect(page.state.ended).toBe(0);
+  });
+
+  it("is not filled by runs it would never name: a thousand change in a second and the stream goes on", async () => {
+    const h = setup({ revalidateMs: 3_600_000 });
+    const principal = who("owner", PRESETS.owner.permissions);
+    const page = h.open(principal);
+    const socket = h.bearer(principal);
+    const runs = Array.from({ length: 1000 }, (_, index) => `synthetic-run-${index}`);
+    expect(runs.length).toBeGreaterThan(DASHBOARD_WATCH_LIMITS.maxPendingRuns);
+    await h.emit(...runs.map((runId) => runStarted(runId)));
+    await h.agentChanged();
+    await h.clock.advance(5000);
+    // The socket's watch holds changes by run, so it filled and ended, as it should.
+    expect(socket.frames.at(-1)).toEqual({ collection: "session", reason: "overflow" });
+    expect(socket.ended).toEqual(["overflow"]);
+    // The page's stream holds one entry a collection: two overview events, no overflow, still open.
+    expect(events(page.written)).toEqual([
+      { collection: "overview", reason: "changed" },
+      { collection: "overview", reason: "changed" },
+    ]);
+    expect(page.state.ended).toBe(0);
+    expect(h.streams.size).toBe(1);
+    // And it hears the next change as ever.
+    await h.emit(runStarted("synthetic-run-next"));
+    expect(events(page.written)).toHaveLength(3);
+    expect(events(page.written).every((event) => event.collection === "overview")).toBe(true);
+  });
+
+  it("says nothing at all of a change that moves only collections it cannot reread, or runs its session cannot see", async () => {
+    const h = setup({ revalidateMs: 3_600_000 });
+    h.visible.set("alice", new Set(["synthetic-run-alice"]));
+    const alice = h.open(who("alice", ["runs.read"]));
+    const before = alice.state.reads;
+    // Another tenant's runs, far past what a watch holds: nothing of them, not even the overview.
+    await h.emit(...Array.from({ length: 1000 }, (_, index) => runStarted(`synthetic-run-other-${index}`)));
+    await h.agentChanged();
+    await h.clock.advance(5000);
+    expect(alice.written).toEqual([EVENT_STREAM_OPEN]);
+    expect(alice.state.reads).toBe(before);
+    expect(alice.state.ended).toBe(0);
+    // Her own run: the overview, and nothing that names the run.
+    await h.emit(runStarted("synthetic-run-alice"));
+    expect(events(alice.written)).toEqual([{ collection: "overview", reason: "changed" }]);
+    expect(alice.written.join("")).not.toContain("synthetic-run");
+  });
+
+  it("keeps the session frames: they end the stream and name nothing else", async () => {
+    const h = setup({ revalidateMs: 5000 });
+    const moved = h.open(who("viewer"));
+    moved.state.principal = who("viewer", ["runs.read"]);
+    await h.clock.advance(5000);
+    expect(events(moved.written)).toEqual([{ collection: "session", reason: "grant-changed" }]);
+    expect(moved.state.ended).toBe(1);
+    // Every collection a stream ever wrote here is one the allowlist reads.
+    expect(DASHBOARD_SESSION_COLLECTIONS).toContain("session");
+    expect(DASHBOARD_SESSION_COLLECTIONS).toContain("overview");
   });
 });
 

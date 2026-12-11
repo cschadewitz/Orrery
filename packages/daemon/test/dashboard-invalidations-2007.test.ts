@@ -129,8 +129,11 @@ function setup(limits: Partial<typeof DASHBOARD_WATCH_LIMITS> = {}) {
     for (const one of events) for (const listener of [...listeners.events]) listener(one);
     await quiesce();
   };
-  /** One watcher: what it was sent, and a credential the test can change or take away. */
-  const watcher = (initial: Principal) => {
+  /**
+   * One watcher: what it was sent, and a credential the test can change or take away.
+   * `collections` is what its transport can reread; absent, every collection.
+   */
+  const watcher = (initial: Principal, collections?: readonly DashboardInvalidatedParams["collection"][]) => {
     const state = { principal: initial as Principal | undefined, reads: 0, congested: false };
     const frames: DashboardInvalidatedParams[] = [];
     /** The daemon's clock at each frame, beside `frames`. */
@@ -139,6 +142,7 @@ function setup(limits: Partial<typeof DASHBOARD_WATCH_LIMITS> = {}) {
     const opened = hub.watch(
       {
         credentialId: initial.credentialId!,
+        ...(collections ? { collections } : {}),
         current: () => {
           state.reads += 1;
           return state.principal;
@@ -773,6 +777,88 @@ describe("a change the caller may not see changes nothing about its watch", () =
     await h.emit(runStarted("alice-1"));
     expect(of(alice.frames, "runs", "alice-1")).toHaveLength(1);
     expect(of(owner.frames, "runs", "alice-1")).toHaveLength(1);
+  });
+});
+
+describe("a transport that reaches only some reads", () => {
+  it("is sent the collections it can reread and no other, with a run named only where a collection it reads takes one", async () => {
+    const h = setup();
+    const owner = who("owner", PRESETS.owner.permissions);
+    const overview = h.watcher(owner, ["overview", "session"]);
+    const lists = h.watcher(owner, ["overview", "runs"]);
+    const all = h.watcher(owner);
+    await h.emit(runStarted("run-a"), stepStarted("run-a"));
+    await h.agentChanged();
+    await h.liveLapsed("run-b");
+    await h.clock.advance(5000);
+    expect(new Set(all.frames.map((frame) => frame.collection))).toEqual(
+      new Set(["overview", "runs", "attention", "agents"]),
+    );
+    expect(new Set(lists.frames.map((frame) => frame.collection))).toEqual(new Set(["overview", "runs"]));
+    expect(of(lists.frames, "runs").every((frame) => frame.runId === "run-a")).toBe(true);
+    expect(overview.frames).toEqual([
+      { collection: "overview", reason: "changed" },
+      { collection: "overview", reason: "changed" },
+    ]);
+    // Coalesced like any whole collection: the same overview frames the unfiltered watcher got.
+    expect(overview.frames).toEqual(of(all.frames, "overview"));
+  });
+
+  it("holds nothing by run for a caller that rereads no collection by run, so no number of runs ends its watch", async () => {
+    const h = setup({ maxPendingRuns: 8 });
+    const owner = who("owner", PRESETS.owner.permissions);
+    const overview = h.watcher(owner, ["overview", "session"]);
+    const all = h.watcher(owner);
+    for (let round = 0; round < 3; round += 1) {
+      await h.emit(...Array.from({ length: 100 }, (_, index) => runStarted(`run-${round}-${index}`)));
+      await h.clock.advance(1000);
+    }
+    expect(all.ended).toEqual(["overflow"]);
+    expect(overview.ended).toEqual([]);
+    expect(overview.watch.closed).toBe(false);
+    expect(of(overview.frames, "session")).toEqual([]);
+    expect(overview.frames.every((frame) => frame.collection === "overview" && frame.runId === undefined)).toBe(true);
+    // At most two a second, however many runs: the first change at once, the rest together.
+    expect(overview.frames.length).toBeLessThanOrEqual(6);
+    expect(overview.frames.length).toBeGreaterThanOrEqual(3);
+    // And it asks no more than it has to: once a collection is due, more changes are not checked.
+    expect(h.checks.filter((check) => check.principal === "owner").length).toBeLessThan(100);
+  });
+
+  it("does not check, hold or send a change that names nothing it can reread", async () => {
+    const h = setup();
+    const none = h.watcher(who("owner", PRESETS.owner.permissions), ["session"]);
+    const fleet = h.watcher(who("other", PRESETS.owner.permissions), ["fleet"]);
+    await h.emit(runStarted("run-a"), stepStarted("run-a"));
+    await h.agentChanged();
+    await h.liveLapsed("run-a");
+    await h.clock.advance(5000);
+    for (const watcher of [none, fleet]) {
+      expect(watcher.frames).toEqual([]);
+      expect(watcher.state.reads).toBe(0);
+      expect(watcher.watch.closed).toBe(false);
+    }
+    expect(h.checks).toEqual([]);
+    expect(h.clock.timers.size).toBe(0);
+    // Its own ending is still sent, whatever it can reread.
+    none.state.principal = who("owner", ["runs.read"]);
+    expect(none.watch.check()).toBe(false);
+    expect(none.frames).toEqual([{ collection: "session", reason: "grant-changed" }]);
+  });
+
+  it("still makes the caller's own check: a run its reads hide moves no collection for it", async () => {
+    const h = setup();
+    h.visible.set("alice", new Set(["alice-1"]));
+    const alice = h.watcher(who("alice", ["runs.read"], { workflows: "*", runs: "owned" }), ["overview", "session"]);
+    await h.emit(...Array.from({ length: 300 }, (_, index) => runStarted(`other-${index}`)));
+    await h.agentChanged();
+    await h.clock.advance(5000);
+    expect(alice.frames).toEqual([]);
+    expect(alice.state.reads).toBe(0);
+    await h.emit(runStarted("alice-1"));
+    expect(alice.frames).toEqual([{ collection: "overview", reason: "changed" }]);
+    // The caller was read before that frame.
+    expect(alice.state.reads).toBeGreaterThan(0);
   });
 });
 

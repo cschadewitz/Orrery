@@ -569,22 +569,30 @@ applies at once.
   and one whose grant narrowed while it ran is withheld (`AUTH_FORBIDDEN`) while the session
   lives on.
 - `GET /dashboard/api/events` (#2007) is the session's event stream: `text/event-stream`, one
-  `dashboard.invalidated` event per invalidation, exactly the params `dashboard.watch` sends a
-  bearer connection and under the same checks, made for the session's principal immediately
-  before each event is written. It names what to reread and carries none of it; the page
-  rereads through `POST /dashboard/api/rpc`, so the stream shows nothing the allowlist above
-  does not. It is a route, not a method: it adds nothing to that allowlist, and `subscribe`,
-  `unsubscribe` and `dashboard.watch` stay `AUTH_FORBIDDEN` for a session. It passes the same
-  gate as every API request (the listener's transport rules, `X-Orrery-Dashboard: 1`, the
-  fetch-metadata and `Origin` checks, then the cookie), so a page reads it with `fetch`, not
-  `EventSource`. The session and its credential are read again before every event and on the
-  revalidation interval (5 seconds): sign-out, expiry or revocation ends the response with
-  nothing more written, and a grant that changed gets one `session` event and then the end. A
-  session holds 4 streams; a fifth is refused with 429 `WATCH_LIMITED` before anything is
-  written, and the refusal is audited. A comment is written every 15 seconds so a dropped
-  connection is noticed, the response is sent unbuffered (`Cache-Control: no-store,
-  no-transform`), and a reader more than 64 KiB behind is ended. Nothing is replayed: a page
-  that connects again rereads.
+  `dashboard.invalidated` event per invalidation, with the params `dashboard.watch` sends a
+  bearer connection and under the same checks, made for the session's principal before anything
+  of a change is held for the stream and again before each event is written. A stream names only
+  the collections the session can reread through the allowlist above: `overview`
+  (`dashboard.overview`) and `session` (`dashboard.session`). The set is derived from that
+  allowlist in code and no option widens it. An invalidation is a disclosure of its own, even
+  when it holds only a name or an id, so `runs`, `attention` and `agents`, a run id and a run's
+  event position are never written to a stream until a separately reviewed change opens the read
+  that goes with them. Those collections are dropped for a stream before anything is held: a
+  change that names only them is not checked, held or counted, and a stream holds nothing by
+  run, so no number of changed runs sends it a frame or ends it with `overflow`. The `session`
+  events that end a stream (a changed grant, a reader that stopped reading) are kept. It names
+  what to reread and carries none of it; the page rereads through `POST /dashboard/api/rpc`. It
+  is a route, not a method: it adds nothing to that allowlist, and `subscribe`, `unsubscribe`
+  and `dashboard.watch` stay `AUTH_FORBIDDEN` for a session. It passes the same gate as every
+  API request (the listener's transport rules, `X-Orrery-Dashboard: 1`, the fetch-metadata and
+  `Origin` checks, then the cookie), so a page reads it with `fetch`, not `EventSource`. The
+  session and its credential are read again before every event and on the revalidation interval
+  (5 seconds): sign-out, expiry or revocation ends the response with nothing more written, and a
+  grant that changed gets one `session` event and then the end. A session holds 4 streams; a
+  fifth is refused with 429 `WATCH_LIMITED` before anything is written, and the refusal is
+  audited. A comment is written every 15 seconds so a dropped connection is noticed, the
+  response is sent unbuffered (`Cache-Control: no-store, no-transform`), and a reader more than
+  64 KiB behind is ended. Nothing is replayed: a page that connects again rereads.
 - `/rpc` and `/socket` never read the cookie.
 - Each listener keeps its transport rules (loopback `Host`, no undeclared proxy, no Funnel, no
   credential in a URL). On the tailnet ingress, where `tailscale serve` sends `Host: localhost`,

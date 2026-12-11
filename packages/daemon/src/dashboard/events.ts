@@ -7,6 +7,11 @@
  * derived under the same per-notification check, coalesced the same way, with the session's
  * credential read again before every frame. This module adds only what a stream is:
  *
+ * - **Only what the page can reread.** A stream names the collections a session's rpc allowlist
+ *   reads (`DASHBOARD_SESSION_COLLECTIONS` in `methods.ts`: `overview` and `session`) and no
+ *   other. A run id, an event position, `runs`, `attention` and `agents` are never written to
+ *   one, and nothing of them is held for it, so no number of runs can end a stream with
+ *   `overflow`. The list is not an option: nothing a caller of this module passes widens it.
  * - **The wire.** `event: dashboard.invalidated`, then `data:` with the params as one line of
  *   JSON, then a blank line. A comment line (`: open`, `: hb`) carries nothing: one when the
  *   stream opens, so a proxy forwards the response at once, and one every
@@ -31,6 +36,7 @@ import {
 } from "@orrery/protocol";
 import type { Principal } from "../auth/principal.js";
 import type { DashboardInvalidations, DashboardWatch, WatchClock } from "./invalidations.js";
+import { DASHBOARD_SESSION_COLLECTIONS } from "./methods.js";
 import type { DashboardSession } from "./sessions.js";
 
 /** Unsent bytes past which a stream is not written to again. An event is about a hundred. */
@@ -157,6 +163,8 @@ export class DashboardEventStreams {
     const opened = this.opts.watches.watch(
       {
         credentialId: session.credentialId,
+        // The rpc allowlist's collections, and no other: filtered before anything is held.
+        collections: DASHBOARD_SESSION_COLLECTIONS,
         current: () => {
           const principal = closed ? undefined : request.current();
           // A session or credential that ended takes the response with it, and says nothing.

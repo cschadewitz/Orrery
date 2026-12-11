@@ -295,15 +295,14 @@ describe("the event stream on each listener", () => {
       expect(opened.chunks[0]).toBe(": open\n\n");
       expect(opened.events()).toEqual([]);
 
-      const seq = await h.append(paused(h.runs.alice));
+      await h.append(paused(h.runs.alice));
       await opened.waitFor((params) => params.collection === "overview");
-      expect(opened.events()).toEqual([
-        { collection: "runs", runId: h.runs.alice, seq, reason: "changed" },
-        { collection: "attention", runId: h.runs.alice, seq, reason: "changed" },
-        { collection: "overview", reason: "changed" },
-      ]);
-      // Each event was its own write and reached this end as one: nothing coalesced them on the way.
-      expect(opened.chunks.slice(1)).toHaveLength(3);
+      // The one collection a session can reread. The run, its position, `runs` and `attention`
+      // are not on the wire: the rpc allowlist reads none of them.
+      expect(opened.events()).toEqual([{ collection: "overview", reason: "changed" }]);
+      expect(opened.text).not.toContain(h.runs.alice);
+      // The event was its own write and reached this end as one: nothing held it on the way.
+      expect(opened.chunks.slice(1)).toHaveLength(1);
       for (const chunk of opened.chunks.slice(1)) expect(chunk).toMatch(/^event: [^\n]+\ndata: [^\n]+\n\n$/);
       opened.destroy();
       // The next listener's run change must not be held back by this one's interval.
@@ -317,15 +316,58 @@ describe("the event stream on each listener", () => {
     const bob = await stream(main, await signIn(main, h.tokens.bob));
     await h.append(paused(h.runs.alice));
     await alice.waitFor((params) => params.collection === "overview");
-    const bobs = await h.append(paused(h.runs.bob));
+    // Alice's run moved Alice's overview and nothing of Bob's.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(bob.events()).toEqual([]);
+    await h.append(paused(h.runs.bob));
     await bob.waitFor((params) => params.collection === "overview");
-    expect(bob.events()).toEqual([
-      { collection: "runs", runId: h.runs.bob, seq: bobs, reason: "changed" },
-      { collection: "attention", runId: h.runs.bob, seq: bobs, reason: "changed" },
-      { collection: "overview", reason: "changed" },
-    ]);
-    expect(bob.text).not.toContain(h.runs.alice);
-    expect(alice.text).not.toContain(h.runs.bob);
+    expect(bob.events()).toEqual([{ collection: "overview", reason: "changed" }]);
+    expect(alice.events()).toEqual([{ collection: "overview", reason: "changed" }]);
+    // Neither stream names a run, its own included.
+    for (const one of [alice, bob]) for (const runId of Object.values(h.runs)) expect(one.text).not.toContain(runId);
+  });
+
+  it("names only what the rpc allowlist reads, while the same credential's socket watch names every collection", async () => {
+    const main = await start();
+    const page = await stream(main, await signIn(main, h.tokens.owner));
+    const ws = new WebSocket(`${main.url.replace("http", "ws")}/socket`, {
+      headers: { authorization: `Bearer ${h.tokens.owner}` },
+    });
+    const heard: DashboardInvalidatedParams[] = [];
+    const watching = new Promise<void>((resolve, reject) => {
+      ws.on("error", reject);
+      ws.on("message", (data: unknown) => {
+        const message = JSON.parse(String(data)) as { kind: string; method?: string; params?: unknown };
+        if (message.kind === "response") return resolve();
+        if (message.method !== DASHBOARD_INVALIDATED) return;
+        const decoded = parseDashboardInvalidated(message.params);
+        if (decoded.ok) heard.push(decoded.value);
+      });
+      ws.on("open", () => ws.send(JSON.stringify({ kind: "request", id: 1, method: "dashboard.watch", params: {} })));
+    });
+    try {
+      await watching;
+      const seq = await h.append(paused(h.runs.alice));
+      await h.append({
+        type: "step.scheduled",
+        runId: h.runs.bob,
+        payload: { stepRunId: "s", nodeId: "n", nodeType: "agent", attempt: 1 },
+      });
+      await page.waitFor((params) => params.collection === "overview");
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+      // The socket, which reaches every read: the lists, by run, and the whole collections.
+      expect(heard).toContainEqual({ collection: "runs", runId: h.runs.alice, seq, reason: "changed" });
+      expect(heard).toContainEqual({ collection: "attention", runId: h.runs.alice, seq, reason: "changed" });
+      expect(heard.some((params) => params.collection === "agents")).toBe(true);
+      // The page, which reads the session and the overview: the overview, and not one other name.
+      const events = page.events();
+      expect(events.length).toBeGreaterThan(0);
+      expect(events.every((params) => params.collection === "overview")).toBe(true);
+      for (const word of ["runs", "attention", "agents", "runId", "seq", ...Object.values(h.runs)])
+        expect(page.text).not.toContain(word);
+    } finally {
+      ws.terminate();
+    }
   });
 
   it("replays nothing: a stream opened after a change starts empty", async () => {
@@ -520,7 +562,7 @@ describe("how a stream ends", () => {
       runId: h.runs.bob,
       payload: { stepRunId: "s", nodeId: "n", nodeType: "agent", attempt: 1 },
     });
-    await owner.waitFor((params) => params.collection === "runs" && params.runId === h.runs.bob);
+    await owner.waitFor((params) => params.collection === "overview");
     expect(again.events()).toEqual([]);
   });
 });
