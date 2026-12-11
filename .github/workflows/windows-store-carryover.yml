@@ -3,6 +3,8 @@
 # boundary and read every published entry's security descriptor back. A recording stand-in in
 # the unit tests cannot prove what Windows assigns at creation; this does
 # (packages/cli/native-probe/store-carryover-probe.ts says exactly what is checked).
+# The same standard user then writes the first-run ledger's record names through the same boundary
+# (#1839; packages/app/test/windows-ledger/ledger-probe.ts).
 name: Windows store carryover (NTFS)
 
 on:
@@ -17,6 +19,10 @@ on:
       - packages/protocol/src/first-run-windows.ts
       - packages/app/native/diagnostics/**
       - packages/app/scripts/build-store-carryover-probe.js
+      - packages/app/src/main/first-run/ownership.ts
+      - packages/app/src/main/first-run/recovery.ts
+      - packages/app/test/windows-ledger/**
+      - packages/app/scripts/build-first-run-ledger-probe.js
       - .github/workflows/windows-store-carryover.yml
   workflow_dispatch:
 
@@ -94,6 +100,7 @@ jobs:
         run: |
           set -euo pipefail
           node packages/app/scripts/build-store-carryover-probe.js 'C:\orrery-probe'
+          node packages/app/scripts/build-first-run-ledger-probe.js 'C:\orrery-probe'
           cp "$(command -v node)" 'C:\orrery-probe\bin\node.exe'
 
       - name: Carry a store forward as a standard user and check every ACL
@@ -116,3 +123,10 @@ jobs:
           Get-Content $out
           Get-Content $err
           if ($process.ExitCode -ne 0) { throw "probe failed with exit code $($process.ExitCode)" }
+          # The first-run ledger's record names, through the same boundary as the same user (#1839).
+          $process = Start-Process -FilePath 'C:\orrery-probe\bin\node.exe' -ArgumentList 'C:\orrery-probe\bin\ledger-probe.mjs' `
+            -Credential $credential -LoadUserProfile -WorkingDirectory 'C:\orrery-probe' -NoNewWindow -Wait -PassThru `
+            -RedirectStandardOutput $out -RedirectStandardError $err
+          Get-Content $out
+          Get-Content $err
+          if ($process.ExitCode -ne 0) { throw "ledger probe failed with exit code $($process.ExitCode)" }

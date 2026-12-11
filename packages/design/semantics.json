@@ -193,6 +193,12 @@
       "word": "event",
       "glyph": "✦",
       "note": "Only in an event's copy menu: a timeline row names its event by sequence number (#148), which is the better handle."
+    },
+    "thread": {
+      "prefix": "thr",
+      "word": "thread",
+      "glyph": "⇄",
+      "note": "Two arrows, one each way: a coordinator thread is a conversation between a person and the daemon's coordinator (#1883). Not ❝, the request's, which is one person's words in one direction."
     }
   },
   "chrome": {
