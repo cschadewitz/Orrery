@@ -434,11 +434,12 @@ jobs:
           tar -xzf "$RUNNER_TEMP/grype.tar.gz" -C "$bin" grype
           echo "$bin" >> "$GITHUB_PATH"
 
-      # The newest published release with an image, read anonymously as any user would. The
-      # release list is read on its own, so a failed lookup fails the step instead of looking like
-      # an empty list. tools/docker/published-image.mjs skips only verified absence (each tag a
-      # 404, or no public repository while no published release records an image); an auth,
-      # server or network error fails the run as "could not check", never passes without a scan.
+      # The newest published release with an image, read anonymously as any user would.
+      # tools/docker/published-image.mjs reads the release list itself, every page
+      # (per_page=100) until an image is found or the list is exhausted; a page it cannot read is
+      # "could not check", never an empty list. It skips only verified absence (each tag a 404, or
+      # no public repository while no published release records an image); an auth, server or
+      # network error fails the run as "could not check", never passes without a scan.
       - name: The newest published image
         id: newest
         env:
@@ -446,9 +447,7 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          releases="$RUNNER_TEMP/releases.json"
-          gh api "repos/$REPO/releases?per_page=30" > "$releases"
-          if ! node tools/docker/published-image.mjs --image "$PUBLISHED_IMAGE" --releases "$releases" > "$RUNNER_TEMP/newest"; then
+          if ! node tools/docker/published-image.mjs --image "$PUBLISHED_IMAGE" --repo "$REPO" > "$RUNNER_TEMP/newest"; then
             echo "::error::could not check whether $PUBLISHED_IMAGE has a published image; nothing was scanned"
             echo "Could not check for a published image (indeterminate); nothing scanned, the run fails." >> "$GITHUB_STEP_SUMMARY"
             exit 1
