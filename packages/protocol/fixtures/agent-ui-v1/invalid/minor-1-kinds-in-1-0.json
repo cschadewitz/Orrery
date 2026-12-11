@@ -67,7 +67,7 @@
             "kind": "timeline",
             "data": "week",
             "label": "Created each day",
-            "noun": "runs",
+            "noun": "run",
             "empty": "No runs in the last week."
           },
           {

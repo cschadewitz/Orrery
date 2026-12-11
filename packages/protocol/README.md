@@ -5,7 +5,7 @@ both ends validate at the boundary and the TypeScript types fall out of them. It
 `@orrery/core` for the domain types and on nothing else — a client that depends only on this
 package cannot reach the engine, the stores or the transports (ADR 0008).
 
-Everything below is exported from the package root. Current main speaks protocol **2.143**
+Everything below is exported from the package root. Current main speaks protocol **2.145**
 (`PROTOCOL_VERSION` in [`version.ts`](src/version.ts), which also holds the history of every
 minor), store epoch `operator-journals-v4`.
 Protocol 2.0 requires coordinated client/daemon upgrade: old closed capability/event
@@ -45,7 +45,7 @@ current handshake version. See [release history](../../CHANGELOG.md).
 | 2.79–2.82 | reserved for the feedback-triggers workstream, which may land after 2.83 |
 | 2.83 | the coordinator, behind the `coordinator` flag: the `coordinator.threads.*`, `coordinator.send`, `coordinator.cancelTurn`, `coordinator.stop` and `coordinator.tools.*` methods under `coordinator.use`, and the `coordinator.changed` and `coordinator.update` notifications (#1880) |
 | 2.84 | the coordinator's operator reads, behind the `coordinator` flag: a `status` filter on the `operator.page` runs collection, inputs across every visible run, the `agents`, `plans`, `planItems` and `schedule` collections with their `planId` and `itemId` filters and `OperatorRow` fields, and the `list_daemons`, `get_workflow_draft` and `get_dry_run_report` tools over existing methods (#1882) |
-| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permission `ui.write` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, and the error code `UI_RATE_LIMITED` (2.142, #1968); a person's comments on a view, `ui.feedback.list`, `add` and `resolve`, `addresses` on a save and `openFeedback` on a view summary (2.143, #1972) |
+| 2.140 | agent-designed UI, behind the `agent-ui` flag, numbered in its own block (2.140–2.149, #1963): view spec v1 with its component and data-source catalogs, `ui.catalog`, `ui.views.validate` and the permission `ui.read` (2.140, #1965); a person's own views, `ui.views.list`, `get`, `save`, `activate`, `pin`, `unpin`, `rename` and `delete`, the notification `ui.changed` and the permission `ui.write` (2.141, #1967); `ui.data.query`, a view's data read as its viewer, and the error code `UI_RATE_LIMITED` (2.142, #1968); a person's comments on a view, `ui.feedback.list`, `add` and `resolve`, `addresses` on a save and `openFeedback` on a view summary (2.143, #1972); an agent's tools over the same methods in the shared operator registry, with `via` on a tool surface's save, `threadId` on a view summary and as a `ui.views.list` filter (2.144, #1973); view spec 1.1 inside the same methods, with the `timeline`, `workflow-graph` and `dependency-graph` kinds and the sources `runs.countByTime`, `plan.dependencies`, `workflow.nodes` and `workflow.edges` (2.145, #1976) |
 
 **A minor is not always an order.** 2.83 was numbered while 2.78–2.82 were held for another
 workstream, so a daemon at 2.83 does not by that alone have what those minors add (2.78 landed after it; ask `hello.admitFields` or `hello.methods`). The 2.30–2.41 block was numbered on a branch held apart
@@ -1906,14 +1906,14 @@ runs `validateUiSpec` on it before using it.
 
 | Module | What it holds |
 | --- | --- |
-| [`agent-ui-limits.ts`](src/agent-ui-limits.ts) | `UI_SPEC_VERSION` (1.1), `UI_LIMITS` (64 KiB, 200 nodes, depth 8, 16 bindings and the rest), the windows a count over time may cover with the bucket each is cut into (`UI_TIME_BUCKETS`), the text rules (`uiTextProblem`: NFC, trimmed, no control, bidirectional, zero-width or private-use characters) and `uiInertText` for drawing a string the rules were never applied to |
+| [`agent-ui-limits.ts`](src/agent-ui-limits.ts) | `UI_SPEC_VERSION` (1.1), `UI_LIMITS` (64 KiB, 200 nodes, depth 8, 16 bindings, 1000 drawn rows and the rest), the windows a count over time may cover with the bucket each is cut into (`UI_TIME_BUCKETS`), the text rules (`uiTextProblem`: NFC, trimmed, no control, bidirectional, zero-width or private-use characters) and `uiInertText` for drawing a string the rules were never applied to |
 | [`agent-ui-catalog.ts`](src/agent-ui-catalog.ts) | `UI_COMPONENTS`: thirteen kinds (ten of spec 1.0, three of 1.1), each with strict props, whether it takes children and the data shapes it draws. `UI_DATA_SOURCES`: sixteen sources (twelve of 1.0, four of 1.1), each naming the read method and permission it goes through, strict params, and an allowlist of fields with their types |
-| [`agent-ui-spec.ts`](src/agent-ui-spec.ts) | `UiViewSpecSchema` and `validateUiSpec(input, options?)`, which is pure, never throws, and answers `{ ok: true, spec, warnings }` or `{ ok: false, issues }`, each issue `{ path, code, message }` with a code from `UI_SPEC_ISSUE_CODES` |
+| [`agent-ui-spec.ts`](src/agent-ui-spec.ts) | `UiViewSpecSchema` and `validateUiSpec(input, options?)`, which is pure, never throws, and answers `{ ok: true, spec, warnings }` or `{ ok: false, issues }`, each issue `{ path, code, message }` with a code from `UI_SPEC_ISSUE_CODES`. A reader takes any well-formed code from the wire (`UiSpecIssueSchema`; `uiSpecIssueCode` says whether this build knows it), so a later minor can add one. `uiDrawnRows` and `uiNodeDrawnRows` are the render budget: the rows a view, or one node, may draw |
 | [`agent-ui-data.ts`](src/agent-ui-data.ts) | the shapes a binding's data arrives in (`rows`, `record`, `groups`) and the four states it can be in (`ok`, `forbidden`, `not-found`, `unavailable`), and the params and result of `ui.data.query` |
 | [`agent-ui.ts`](src/agent-ui.ts) | the methods below |
-| [`fixtures/agent-ui-v1/`](fixtures/agent-ui-v1/manifest.json) | valid, invalid, limit and newer-minor specs with the issue codes each must answer, canned data results, and a canned `ui.feedback.list` result (`feedback/`, with the comments whose anchor is gone from the spec named in the manifest); a second implementation of the validator or a renderer is tested against these |
+| [`fixtures/agent-ui-v1/`](fixtures/agent-ui-v1/manifest.json) | valid, invalid, limit, newer-minor and hostile (`hostile/`: spoofing, parser and load) specs with the issue codes each must answer, canned data results (one over a store of hostile names), and a canned `ui.feedback.list` result (`feedback/`, with the comments whose anchor is gone from the spec named in the manifest); a second implementation of the validator or a renderer is tested against these |
 
-**Spec 1.1** (#1976) added the kinds `timeline`, `workflow-graph` and `dependency-graph` and
+**Spec 1.1** (#1976, protocol 2.145) added the kinds `timeline`, `workflow-graph` and `dependency-graph` and
 the sources `runs.countByTime`, `plan.dependencies`, `workflow.nodes` and `workflow.edges`,
 each marked `since: 1` in its catalog entry and listed in `UI_SPEC_MINORS`. A spec may use one
 only when it says `spec.minor` 1: a spec that says 1.0 and names one is refused with
@@ -1968,7 +1968,10 @@ result: { valid: true; spec; warnings; asOf } | { valid: false; issues; asOf }
 
 Added in **2.140** (#1965), under `ui.read`. Runs the validator a save runs and writes
 nothing. An invalid spec is an answer, not an error: `issues` holds up to 50,
-and `warnings` is advice (sentence case, no emoji) that refuses nothing.
+and `warnings` is advice (sentence case, no emoji) that refuses nothing. An issue's
+`code` is one of `UI_SPEC_ISSUE_CODES` from this build; read it as an open word, because
+a later minor may add one (a view that may draw more than 1000 rows is `too-many-rows`,
+at `root`).
 
 ### `ui.views.*` — a person's own views
 
@@ -1979,10 +1982,10 @@ method. Present only on a token daemon, where a caller is a principal.
 
 ```ts
 // ui.read
-"ui.views.list"     params: { status?; pinned? }           result: { views: UiViewSummary[]; quotas; asOf }
+"ui.views.list"     params: { status?; pinned?; threadId? } result: { views: UiViewSummary[]; quotas; asOf }
 "ui.views.get"      params: { viewId; revision? }          result: { view; revision: { number; digest; author; at; note?; addresses?; spec; issues? }; history; asOf }
 // ui.write; absent on --read-only
-"ui.views.save"     params: { viewId?; expectedRevision?; spec; note?; addresses?; surface? }
+"ui.views.save"     params: { viewId?; expectedRevision?; spec; note?; addresses?; surface?; via? }
                     result: { view; revision; created; warnings; asOf }
 "ui.views.activate" params: { viewId; revision }           result: { view; asOf }
 "ui.views.pin"      params: { viewId }                     result: { view; asOf }
@@ -1991,7 +1994,7 @@ method. Present only on a token daemon, where a caller is a principal.
 "ui.views.delete"   params: { viewId }                     result: { viewId; purged; remains; asOf }
 
 UiViewSummary: { id; title; status: "draft" | "kept"; pinned; currentRevision; latestRevision;
-                 latest: { author; at }; seq; createdAt; updatedAt; expiresAt?; openFeedback? }
+                 latest: { author; at }; seq; createdAt; updatedAt; expiresAt?; openFeedback?; threadId? }
 ```
 
 - **A view is a `draft` until its owner keeps it**, by activating a revision or pinning. A
@@ -2011,6 +2014,21 @@ UiViewSummary: { id; title; status: "draft" | "kept"; pinned; currentRevision; l
   where copies may remain (`backups`, `exported-copies`).
 - **A revision may say which comments it addresses** (2.143): `addresses` on a save that adds a
   revision, feedback ids of open comments on that view. See `ui.feedback.*` below.
+- **A tool surface's save may say how it arrived** (2.144, #1973): `via`, a `route` from
+  `UI_VIEW_ROUTES` (`mcp`, `coordinator`) with an optional `threadId` and `actionId`, recorded
+  with the revision's agent author. It is refused without `surface: "tool"`, and it is the tool
+  surface's own account of the call, not authority: it names no owner and widens nothing. A
+  view whose newest agent-authored revision came from a thread carries that `threadId` on its
+  summary, and `ui.views.list` takes `threadId` to answer only those, still only the caller's
+  own.
+- **An agent proposes through the operator tool registry** (2.144):
+  [`operator-tools.ts`](src/operator-tools.ts) holds `get_ui_catalog`, `validate_ui_view`,
+  `list_ui_views`, `get_ui_view` and `propose_ui_view` over the methods here. The last is
+  `ui.views.save` with `surface: "tool"` fixed by the registry (`UI_PROPOSAL_FIXED`), and its
+  input, `UiProposeViewParamsSchema`, has neither `surface` nor `via`. No tool calls the other
+  `ui.*` methods (`UI_METHODS_WITHOUT_A_TOOL`): keeping, activating, pinning, renaming and
+  deleting a view, commenting, and reading what a view shows stay a person's. See
+  [docs/mcp-operator.md](../../docs/mcp-operator.md#agent-designed-ui-tools-1973).
 - **Bounds** (`UI_VIEW_QUOTAS`): 100 views and 20 drafts an owner, 50 revisions a view (past
   it the oldest that is neither current nor latest is dropped).
 

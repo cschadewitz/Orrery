@@ -12,9 +12,11 @@ import {
   OPERATOR_MAX_RESULT_BYTES,
   OPERATOR_ANSWER_CHARS,
   HOST_RESOURCE_LIMITS,
+  operatorCommandBytes,
   type OperatorDiscovery,
   type OperatorToolDefinition,
   type OperatorToolFlag,
+  type UiViewViaParam,
 } from "@orrery/protocol";
 import { MCP_OPERATIONS, type AuthenticatedOperatorBackend, type McpOperation, type McpInput } from "./contracts.js";
 
@@ -32,6 +34,15 @@ export interface OperatorServerOptions {
   /** The registry to publish from; `OPERATOR_TOOLS` by default. Tests pass their own. */
   tools?: readonly OperatorToolDefinition[];
 }
+
+/**
+ * How a proposal through this adapter says it arrived (#1973): recorded with the revision. `via`
+ * is a key of 2.144, and a 2.143 daemon refuses a key it does not know, so it goes only to a
+ * daemon that says it reads it; the proposal itself is the same either way.
+ */
+const MCP_ROUTE = Object.freeze({ route: "mcp" } as const satisfies UiViewViaParam);
+const readsVia = ({ protocol }: OperatorDiscovery) =>
+  protocol.major > 2 || (protocol.major === 2 && protocol.minor >= 144);
 
 const answerTooLong = (raw: unknown) => {
   const optionId = (raw as { decision?: { optionId?: unknown } } | null)?.decision?.optionId;
@@ -109,13 +120,21 @@ export function createOperatorServer(
           "NOT_SUPPORTED",
           `The answer is over ${OPERATOR_ANSWER_CHARS} characters, more than this surface takes. If this is an agent question, answer it in the Orrery app, where it stays open while the agent's turn waits.`,
         );
-      if (Buffer.byteLength(JSON.stringify(raw)) > 64 * 1024)
-        return errorResult("PROTOCOL_MESSAGE", "Command exceeds 64 KiB");
+      // 64 KiB, with room beside the spec for the two tools that carry one (#1975).
+      const ceiling = operatorCommandBytes(tool.operation);
+      if (Buffer.byteLength(JSON.stringify(raw)) > ceiling)
+        return errorResult("PROTOCOL_MESSAGE", `Command exceeds ${ceiling / 1024} KiB`);
       const parsed = tool.input.safeParse(raw);
       if (!parsed.success)
         return errorResult("PROTOCOL_MESSAGE", "Invalid tool arguments; consult this tool's input schema");
+      // What the registry fixes for the tool goes on last: no argument can set or override it.
       const collection = toolCollection(tool, parsed.data);
-      const input = { ...parsed.data, ...(collection ? { collection } : {}) } as McpInput<McpOperation>;
+      const input = {
+        ...parsed.data,
+        ...(collection ? { collection } : {}),
+        ...(tool.fixed ?? {}),
+        ...(tool.operation === "uiPropose" && readsVia(discovery) ? { via: MCP_ROUTE } : {}),
+      } as McpInput<McpOperation>;
       if (
         "target" in input &&
         (input.target.workspaceId !== discovery.target.workspaceId ||

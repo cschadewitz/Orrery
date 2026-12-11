@@ -1,6 +1,6 @@
 /**
- * Agent-designed UI over the daemon (protocol 2.140 to 2.143, #1965, #1967, #1968 and #1972;
- * incubating flag `agent-ui`, ADR 0016).
+ * Agent-designed UI over the daemon (protocol 2.140 to 2.145, #1965, #1967, #1968, #1972, #1973
+ * and #1976; incubating flag `agent-ui`, ADR 0016).
  *
  * What a view may be made of (2.140, `ui.read`):
  * - `ui.catalog`: both catalogs as JSON Schema (the component kinds with their props, the data
@@ -34,6 +34,14 @@
  * - `ui.views.save` may name the open comments a revision addresses (`addresses`). That marks
  *   each "addressed in revision n" and resolves nothing: the person resolves a comment, or leaves
  *   it open.
+ *
+ * An agent's tools (2.144, #1973), no new method:
+ * - The shared tool registry (operator-tools.ts) offers `get_ui_catalog`, `validate_ui_view`,
+ *   `list_ui_views`, `get_ui_view` and `propose_ui_view` over the methods above. A proposal is
+ *   `ui.views.save` with `surface: "tool"`, which the tool's host sets and the model cannot.
+ * - A tool surface states the route a revision arrived by (`via`), and may name the coordinator
+ *   thread it came from; the view then says which thread it belongs to (`threadId`), and
+ *   `ui.views.list` filters by it.
  *
  * The methods are in `hello.methods` only while the flag is on: with it off they answer as an
  * unknown method does, so an older client and a newer daemon with the flag off see nothing new.
@@ -69,6 +77,7 @@ import {
   UI_SPEC_VERSION,
   UI_WINDOWS,
   UiIdSchema,
+  UiRefIdSchema,
   uiText,
 } from "./agent-ui-limits.js";
 import { UiSpecIssueSchema } from "./agent-ui-spec.js";
@@ -389,6 +398,27 @@ const RevisionNumber = z.number().int().positive();
  */
 export const UiFeedbackIdSchema = z.string().regex(/^vev_[0-9A-HJKMNP-TV-Z]{26}$/, "not a feedback id");
 
+/**
+ * The tool surfaces a revision may arrive by (2.144): the MCP operator adapter and the daemon's
+ * own coordinator. What `ui.views.save` accepts as `via.route`. A reader takes any route word
+ * (`UiViewAuthorSchema`), so a later surface does not break it.
+ */
+export const UI_VIEW_ROUTES = ["mcp", "coordinator"] as const;
+export const UiViewRouteParamSchema = z.enum(UI_VIEW_ROUTES);
+export type UiViewRoute = z.infer<typeof UiViewRouteParamSchema>;
+
+/**
+ * How a tool surface says a revision reached the daemon (2.144): the route, and for the
+ * coordinator the thread and the approved action it came through. Stated by the surface's own
+ * adapter about the caller's own view; it describes the record and grants nothing.
+ */
+export const UiViewViaParamSchema = z.strictObject({
+  route: UiViewRouteParamSchema,
+  threadId: UiRefIdSchema.optional(),
+  actionId: UiRefIdSchema.optional(),
+});
+export type UiViewViaParam = z.infer<typeof UiViewViaParamSchema>;
+
 /** One revision without its spec: what a history lists. */
 export const UiViewRevisionInfoSchema = z.object({
   number: RevisionNumber,
@@ -396,7 +426,8 @@ export const UiViewRevisionInfoSchema = z.object({
   digest: UiSpecDigestSchema,
   /**
    * Who saved it, as the daemon recorded it from the authenticated call: `person` for a person's
-   * own client, `agent` for a tool surface acting for them.
+   * own client, `agent` for a tool surface acting for them. From 2.144 an agent's `via` names
+   * the route the revision arrived by (`mcp`, `coordinator`) and, for the coordinator, the thread.
    */
   author: UiViewAuthorSchema,
   at: z.string(),
@@ -433,12 +464,19 @@ export const UiViewSummarySchema = z.object({
    * from a daemon before 2.143; a daemon from 2.143 on always sends it.
    */
   openFeedback: z.number().int().nonnegative().optional(),
+  /**
+   * The coordinator thread the view belongs to (2.144): the thread of the newest revision the
+   * view holds that a tool surface saved with one. Absent for a view no thread proposed.
+   */
+  threadId: z.string().max(256).optional(),
 });
 export type UiViewSummary = z.infer<typeof UiViewSummarySchema>;
 
 export const UiViewsListParamsSchema = z.strictObject({
   status: UiViewStatusSchema.optional(),
   pinned: z.boolean().optional(),
+  /** Only the views that belong to this coordinator thread (2.144). */
+  threadId: UiRefIdSchema.optional(),
 });
 export type UiViewsListParams = z.infer<typeof UiViewsListParamsSchema>;
 
@@ -511,6 +549,45 @@ export const UiViewsSaveParamsSchema = z
      * can only lower what the record claims: absent, the revision is recorded as the person's.
      */
     surface: z.literal("tool").optional(),
+    /**
+     * The route a tool surface's revision arrived by (2.144). Only with `surface: "tool"`, and
+     * set by the surface's own adapter like it: a person's own save has no route.
+     */
+    via: UiViewViaParamSchema.optional(),
+  })
+  .refine((params) => (params.viewId === undefined) === (params.expectedRevision === undefined), {
+    message: "give viewId and expectedRevision together to add a revision, or neither to create a view",
+  })
+  .refine((params) => params.addresses === undefined || params.viewId !== undefined, {
+    message: "only a new revision of a view addresses comments; a new view has none",
+  })
+  .refine((params) => params.via === undefined || params.surface === "tool", {
+    message: "only a tool surface's save says how it arrived; give via with surface",
+  });
+export type UiViewsSaveParams = z.infer<typeof UiViewsSaveParamsSchema>;
+
+/**
+ * What `propose_ui_view` takes (2.144, #1973): `ui.views.save` as a model may call it. It has no
+ * `surface` and no `via`: the tool's host adds both to the call (`OperatorToolDefinition.fixed`),
+ * so a proposal is always recorded as agent-authored and no argument can say otherwise.
+ */
+export const UiProposeViewParamsSchema = z
+  .strictObject({
+    /** The view to revise, with `expectedRevision`; neither, to propose a new view (a draft). */
+    viewId: UiViewIdSchema.optional(),
+    /** The view's latest revision as the proposer read it. */
+    expectedRevision: RevisionNumber.optional(),
+    /** The view spec. Validate it first with `validate_ui_view`. */
+    spec: z.unknown(),
+    /** What this revision changes, in a few plain words. */
+    note: UiViewNoteParamSchema.optional(),
+    /** Ids of open comments on the view that this revision addresses. */
+    addresses: z
+      .array(UiFeedbackIdSchema)
+      .min(1)
+      .max(UI_VIEW_QUOTAS.addresses)
+      .refine((ids) => new Set(ids).size === ids.length, { message: "a revision addresses a comment once" })
+      .optional(),
   })
   .refine((params) => (params.viewId === undefined) === (params.expectedRevision === undefined), {
     message: "give viewId and expectedRevision together to add a revision, or neither to create a view",
@@ -518,7 +595,7 @@ export const UiViewsSaveParamsSchema = z
   .refine((params) => params.addresses === undefined || params.viewId !== undefined, {
     message: "only a new revision of a view addresses comments; a new view has none",
   });
-export type UiViewsSaveParams = z.infer<typeof UiViewsSaveParamsSchema>;
+export type UiProposeViewParams = z.infer<typeof UiProposeViewParamsSchema>;
 
 export const UiViewsSaveResultSchema = z.object({
   /** The view after the save; `status` says whether it is still a draft. */

@@ -58,6 +58,13 @@ const RefId = z
   .max(256)
   .regex(/^[^\s\p{Cc}]+$/u, "an id has no whitespace or control characters");
 
+/**
+ * The tool surface an agent's event arrived by (`mcp`, `coordinator`): one lower-case word the
+ * surface's own adapter states. Open here, so a journal written by a build that knows another
+ * surface still replays; the daemon accepts only the routes it knows when it writes one.
+ */
+export const UiViewRouteSchema = z.string().regex(/^[a-z][a-z0-9-]{0,39}$/, "not a route");
+
 /** `sha256:` and 64 lower-case hex digits: what a spec's canonical JSON hashed to. */
 export const UiSpecDigestSchema = z.string().regex(/^sha256:[0-9a-f]{64}$/, "not a sha256 digest");
 
@@ -85,7 +92,8 @@ export const UiSpecTextSchema = z.string().min(2).max(UI_VIEW_LIMITS.specBytes);
  * request's params:
  * - `person`: a person's own client, as `principal`.
  * - `agent`: a tool surface (the coordinator, an MCP client), running as `principal`. `via` names
- *   the conversation and the approved action it came through, when there is one.
+ *   the route it arrived by and, when there is one, the conversation and the approved action it
+ *   came through. A surface states its own `via`; it describes the record and grants nothing.
  * - `system`: the daemon itself (a draft nobody kept, removed when it expired).
  *
  * A view's journal is written by its owner: a `person` or `agent` event whose `principal` is not
@@ -96,7 +104,9 @@ export const UiViewAuthorSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("agent"),
     principal: RefId,
-    via: z.object({ threadId: RefId.optional(), actionId: RefId.optional() }).optional(),
+    via: z
+      .object({ route: UiViewRouteSchema.optional(), threadId: RefId.optional(), actionId: RefId.optional() })
+      .optional(),
   }),
   z.object({ kind: z.literal("system") }),
 ]);

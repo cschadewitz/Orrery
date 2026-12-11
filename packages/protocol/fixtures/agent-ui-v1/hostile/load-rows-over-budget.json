@@ -1,0 +1,162 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "One row too many",
+  "data": { "runs": { "source": "runs.list", "limit": 100 } },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      {
+        "id": "table-1",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          { "field": "run", "label": "run" },
+          { "field": "status", "label": "status" },
+          { "field": "workflowId", "label": "workflowId" },
+          { "field": "waitingOn", "label": "waitingOn" },
+          { "field": "createdAt", "label": "createdAt" },
+          { "field": "startedAt", "label": "startedAt" },
+          { "field": "durationMs", "label": "durationMs" },
+          { "field": "agentId", "label": "agentId" }
+        ]
+      },
+      {
+        "id": "table-2",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          { "field": "run", "label": "run" },
+          { "field": "status", "label": "status" },
+          { "field": "workflowId", "label": "workflowId" },
+          { "field": "waitingOn", "label": "waitingOn" },
+          { "field": "createdAt", "label": "createdAt" },
+          { "field": "startedAt", "label": "startedAt" },
+          { "field": "durationMs", "label": "durationMs" },
+          { "field": "agentId", "label": "agentId" }
+        ]
+      },
+      {
+        "id": "table-3",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          { "field": "run", "label": "run" },
+          { "field": "status", "label": "status" },
+          { "field": "workflowId", "label": "workflowId" },
+          { "field": "waitingOn", "label": "waitingOn" },
+          { "field": "createdAt", "label": "createdAt" },
+          { "field": "startedAt", "label": "startedAt" },
+          { "field": "durationMs", "label": "durationMs" },
+          { "field": "agentId", "label": "agentId" }
+        ]
+      },
+      {
+        "id": "table-4",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          { "field": "run", "label": "run" },
+          { "field": "status", "label": "status" },
+          { "field": "workflowId", "label": "workflowId" },
+          { "field": "waitingOn", "label": "waitingOn" },
+          { "field": "createdAt", "label": "createdAt" },
+          { "field": "startedAt", "label": "startedAt" },
+          { "field": "durationMs", "label": "durationMs" },
+          { "field": "agentId", "label": "agentId" }
+        ]
+      },
+      {
+        "id": "table-5",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          { "field": "run", "label": "run" },
+          { "field": "status", "label": "status" },
+          { "field": "workflowId", "label": "workflowId" },
+          { "field": "waitingOn", "label": "waitingOn" },
+          { "field": "createdAt", "label": "createdAt" },
+          { "field": "startedAt", "label": "startedAt" },
+          { "field": "durationMs", "label": "durationMs" },
+          { "field": "agentId", "label": "agentId" }
+        ]
+      },
+      {
+        "id": "table-6",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          { "field": "run", "label": "run" },
+          { "field": "status", "label": "status" },
+          { "field": "workflowId", "label": "workflowId" },
+          { "field": "waitingOn", "label": "waitingOn" },
+          { "field": "createdAt", "label": "createdAt" },
+          { "field": "startedAt", "label": "startedAt" },
+          { "field": "durationMs", "label": "durationMs" },
+          { "field": "agentId", "label": "agentId" }
+        ]
+      },
+      {
+        "id": "table-7",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          { "field": "run", "label": "run" },
+          { "field": "status", "label": "status" },
+          { "field": "workflowId", "label": "workflowId" },
+          { "field": "waitingOn", "label": "waitingOn" },
+          { "field": "createdAt", "label": "createdAt" },
+          { "field": "startedAt", "label": "startedAt" },
+          { "field": "durationMs", "label": "durationMs" },
+          { "field": "agentId", "label": "agentId" }
+        ]
+      },
+      {
+        "id": "table-8",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          { "field": "run", "label": "run" },
+          { "field": "status", "label": "status" },
+          { "field": "workflowId", "label": "workflowId" },
+          { "field": "waitingOn", "label": "waitingOn" },
+          { "field": "createdAt", "label": "createdAt" },
+          { "field": "startedAt", "label": "startedAt" },
+          { "field": "durationMs", "label": "durationMs" },
+          { "field": "agentId", "label": "agentId" }
+        ]
+      },
+      {
+        "id": "table-9",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          { "field": "run", "label": "run" },
+          { "field": "status", "label": "status" },
+          { "field": "workflowId", "label": "workflowId" },
+          { "field": "waitingOn", "label": "waitingOn" },
+          { "field": "createdAt", "label": "createdAt" },
+          { "field": "startedAt", "label": "startedAt" },
+          { "field": "durationMs", "label": "durationMs" },
+          { "field": "agentId", "label": "agentId" }
+        ]
+      },
+      {
+        "id": "table-10",
+        "kind": "table",
+        "data": "runs",
+        "columns": [
+          { "field": "run", "label": "run" },
+          { "field": "status", "label": "status" },
+          { "field": "workflowId", "label": "workflowId" },
+          { "field": "waitingOn", "label": "waitingOn" },
+          { "field": "createdAt", "label": "createdAt" },
+          { "field": "startedAt", "label": "startedAt" },
+          { "field": "durationMs", "label": "durationMs" },
+          { "field": "agentId", "label": "agentId" }
+        ]
+      },
+      { "id": "stat-1", "kind": "stat", "label": "Runs", "value": { "data": "runs", "field": "$count" }, "noun": "run" }
+    ]
+  }
+}

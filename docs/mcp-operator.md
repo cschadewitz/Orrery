@@ -129,7 +129,8 @@ implemented. The low-level SDK call handler checks authority before argument val
 Discovery is repeated at invocation and after results, so cached tool availability never
 substitutes for authority.
 
-All calls except discovery require `target: {workspaceId, instanceId}` copied from discovery.
+All calls except discovery and the agent-designed UI tools below require
+`target: {workspaceId, instanceId}` copied from discovery.
 There are no generic RPC, config-edit, shell, file-read, credential, grant or lease-break tools.
 
 | MCP tool | Private daemon operation / shared service | Parameters beyond target |
@@ -158,6 +159,44 @@ There are no generic RPC, config-edit, shell, file-read, credential, grant or le
 | `continue_run` | `operator.continueRun` → parent ContinuationService.admit | production ContinuationCommand, retry |
 | `get_continuation`, `reconcile_continuation` | `operator.continuation/reconcileContinuation` | continuationId |
 | `revise_input` | `operator.revise` → #356 RevisionInputService.submit | production RevisionCommand, retry |
+| `get_ui_catalog`, `validate_ui_view` | `ui.catalog`, `ui.views.validate` | none; spec |
+| `list_ui_views`, `get_ui_view` | `ui.views.list`, `ui.views.get` | optional status/pinned/threadId; viewId, optional revision |
+| `propose_ui_view` | `ui.views.save` with `surface: "tool"` fixed | spec, optional viewId + expectedRevision, note, addresses |
+
+### Agent-designed UI tools (#1973)
+
+The last five rows exist only on a daemon with the incubating `agent-ui` flag on (protocol
+2.144, [ADR 0016](adr/0016-agent-designed-ui.md)); with the flag off discovery lists none of
+their methods and `tools/list` is what it was. They call the `ui.*` methods themselves, as the
+caller: a view belongs to the principal whose credential saved it, so the tools take no
+`target` and reach only the caller's own views. The reads need `ui.read` and the proposal
+`ui.write`, which is absent on a `--read-only` daemon.
+
+- **A proposal is not a decision.** `propose_ui_view` saves a draft, or a revision that waits
+  as the view's latest. It never changes the revision a person sees, and the registry fixes
+  `surface: "tool"` on the call (`fixed` on the tool definition, applied after the arguments),
+  so the revision is recorded as agent-authored whatever the arguments say. This adapter adds
+  `via: { route: "mcp" }` beside it for a daemon at 2.144. The tool's input schema has neither
+  key.
+- **What is deliberately absent.** No tool keeps, activates, pins, unpins, renames or deletes a
+  view, writes or resolves a comment, or reads the data a view shows
+  (`UI_METHODS_WITHOUT_A_TOOL`, held by a test). Those are the person's own acts, and a
+  view's data goes to the person looking at it, never back to a model.
+- **Without an agent.** `orrery ui catalog | validate <file> | list | show <id> | save <file> |
+  delete <id>` calls the same methods from a terminal as the person (`orrery ui --help`). A
+  save from there is recorded as the person's own, and `validate` and `save` exit 1 with one
+  line an issue (`path: code: message`) when the spec does not validate.
+- **What comes back is untrusted data.** A spec, title or note read through these tools was
+  written by an agent or a person, and the tool descriptions say so. The validator's text
+  rules bound what a string can hold; they do not make it an instruction.
+- **Bounds.** A spec is at most 64 KiB by the validator. The two tools that carry a spec,
+  `validate_ui_view` and `propose_ui_view`, take a command of 72 KiB: the spec and 8 KiB beside
+  it for the view id, the note, the comment ids and the envelope (`operatorCommandBytes`). So the
+  largest spec a person can save can also be checked and proposed here, and a spec past the
+  limit is answered with the validator's `too-large` issue instead of a transport refusal.
+  Every other tool keeps the 64 KiB ceiling below. The Streamable HTTP entry point still holds
+  a whole request body to 64 KiB and answers 413 past it, so over HTTP a spec and its envelope
+  must fit in that; the room beside the spec is for stdio and in-process callers.
 
 ¹ Protocol 2.84 (#1882), behind the incubating `coordinator` flag. The adapter publishes these
 tools, and `list_runs`'s optional `status` filter (display statuses), only while the flag is on
@@ -209,7 +248,8 @@ valid stored version may remain launchable through admission while unavailable t
 ## Bounds, freshness and non-secret projections
 
 Page default: **50**, maximum **100**. Each MCP tool result, including text and structured
-content, is capped at **256 KiB**. Commands are capped at **64 KiB**. Artifact text is limited
+content, is capped at **256 KiB**. Commands are capped at **64 KiB** (72 KiB for the two
+agent-ui tools that carry a view spec; an HTTP request body stays at 64 KiB). Artifact text is limited
 to **16 KiB**, with existing binary/sensitivity rules; no range or arbitrary-file escape hatch.
 Oversized rows become `{id, kind, runId?, omitted:["oversized-item"]}`. The ID is preserved,
 although this first version does not offer arbitrary byte-range expansion of an omitted row.

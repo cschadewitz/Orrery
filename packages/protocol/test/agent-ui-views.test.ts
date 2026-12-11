@@ -42,7 +42,7 @@ const accepts = (schema: { safeParse(value: unknown): { success: boolean } }, va
 
 describe("the view methods", () => {
   it("are ten ui methods at 2.141, with the data query of 2.142 and the feedback methods of 2.143 beside them", () => {
-    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 143 });
+    expect(PROTOCOL_VERSION).toEqual({ major: 2, minor: 145 });
     expect(UI_VIEW_READ_METHODS).toEqual(["ui.views.list", "ui.views.get"]);
     expect(UI_DATA_METHODS).toEqual(["ui.data.query"]);
     expect(UI_FEEDBACK_READ_METHODS).toEqual(["ui.feedback.list"]);

@@ -190,6 +190,7 @@ export class UiViewService {
       .filter((state) => state.view.owner === owner)
       .filter((state) => params.status === undefined || state.view.status === params.status)
       .filter((state) => params.pinned === undefined || state.view.pinned === params.pinned)
+      .filter((state) => params.threadId === undefined || threadOf(state.view) === params.threadId)
       .map((state) => this.summary(state))
       .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : a.id < b.id ? -1 : 1));
     return {
@@ -273,8 +274,13 @@ export class UiViewService {
     const check = validateUiSpec(params.spec);
     if (!check.ok) throw refusedSpec(check.issues);
     const { spec, digest } = sealUiSpec(check.spec);
+    // A tool surface's save is the agent's, whatever else it says; `via` (#1973) is the surface's
+    // own account of the route, kept with the record. Neither is authority: the view is the
+    // caller's own either way, and nothing an agent saves becomes current by itself.
     const author: UiViewAuthor =
-      params.surface === "tool" ? { kind: "agent", principal: owner } : { kind: "person", principal: owner };
+      params.surface === "tool"
+        ? { kind: "agent", principal: owner, ...(params.via ? { via: { ...params.via } } : {}) }
+        : { kind: "person", principal: owner };
     const note = params.note === undefined ? {} : { note: params.note };
     // The open comments this revision says it addresses (#1972). The journal checks each is one.
     const addresses = params.addresses === undefined ? {} : { addresses: [...params.addresses] };
@@ -630,6 +636,7 @@ export class UiViewService {
       updatedAt: view.updatedAt,
       ...(view.status === "draft" ? { expiresAt: new Date(this.expiry(view)).toISOString() } : {}),
       openFeedback: openUiViewFeedback(view).length,
+      ...(threadOf(view) === undefined ? {} : { threadId: threadOf(view)! }),
     };
   }
 
@@ -639,6 +646,18 @@ export class UiViewService {
       error: error instanceof Error ? error.message : String(error),
     });
   }
+}
+
+/**
+ * The coordinator thread a view belongs to (#1973): the thread of the newest revision it holds
+ * that a tool surface saved with one. A view no thread proposed has none.
+ */
+function threadOf(view: UiView): string | undefined {
+  for (let index = view.revisions.length - 1; index >= 0; index--) {
+    const { author } = view.revisions[index]!;
+    if (author.kind === "agent" && author.via?.threadId !== undefined) return author.via.threadId;
+  }
+  return undefined;
 }
 
 function info(revision: UiViewRevision): UiViewRevisionInfo {

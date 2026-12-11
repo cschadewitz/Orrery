@@ -547,8 +547,27 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersionSchema>;
  * in `ui.views.get`, and optional `openFeedback` on a view summary. New refusal reasons
  * `feedback-missing` and `node-missing` under the existing code `UI_VIEW_INVALID`. A 2.142 client
  * calls none of the methods and strips the fields.
+ *
+ * 2.144 (#1973) lets an agent's tool surface propose a view. No new method: the shared operator
+ * tool registry (#1912) gains five tools over the existing `ui.*` methods, and `propose_ui_view`
+ * is `ui.views.save` with `surface: "tool"` fixed by the registry. Optional `via` on
+ * `ui.views.save` (how a tool surface's save arrived: a route of a closed list, and a thread and
+ * an action id; refused without `surface`), optional `threadId` on a view summary (the thread
+ * its newest agent revision came from) and an optional `threadId` filter on `ui.views.list`. A
+ * 2.143 client sends none of them and strips the field; a 2.143 daemon refuses `via` and the
+ * filter as keys it does not know, so the MCP adapter sends `via` only to a daemon at 2.144.
+ *
+ * 2.145 (#1976) is view spec 1.1, an addition inside the spec the `ui.*` methods already carry.
+ * No method, param or permission is added. Four data sources (`runs.countByTime`,
+ * `plan.dependencies`, `workflow.nodes`, `workflow.edges`) and three component kinds
+ * (`timeline`, `workflow-graph`, `dependency-graph`) join the catalogs, each marked `since: 1`,
+ * and `ui.catalog` answers spec version 1.1. A spec uses one only when it says `spec.minor` 1; a
+ * spec that says 1.0 and names one is refused with `spec-version`. A 2.144 daemon refuses a spec
+ * that says 1.1, as a writer refuses any version past its own, and a 2.144 reader draws a
+ * placeholder for a 1.1 kind. A client learns what a daemon accepts from `ui.catalog`, never from
+ * the minor.
  */
-export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 143 };
+export const PROTOCOL_VERSION: ProtocolVersion = { major: 2, minor: 145 };
 
 /**
  * The previous major this build still speaks, as its last minor, or `undefined` when there is

