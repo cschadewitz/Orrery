@@ -126,6 +126,31 @@ export interface LocalMcpServer {
       toolCallId?: string;
     },
   ): Promise<LocalMcpToolResult>;
+  /**
+   * For an agent that cannot take this server over ACP (no MCP over ACP): the stdio MCP server to
+   * give it in `session/new` instead (#1855, `orrery mcp --toolset <name>`), or undefined for none.
+   * Asked once, at the open, only for such an agent. Its environment may hold a session token:
+   * the session redacts every value of it from what it records.
+   */
+  stdioFallback?: () => Promise<LocalMcpStdioFallback | undefined>;
+}
+
+/** A stdio MCP server standing in for a local server an agent cannot take over ACP (#1855). */
+export interface LocalMcpStdioFallback {
+  readonly command: string;
+  readonly args: readonly string[];
+  readonly env: Readonly<Record<string, string>>;
+  /**
+   * Whether the stand-in is confirmed served: it was started and reached Orrery (it listed its
+   * tools), now or within `timeoutMs`. A session says it serves the server only once this is true.
+   * Absent: never confirmed, so never said to be served.
+   */
+  served?(timeoutMs: number): Promise<boolean>;
+  /**
+   * This fallback will not be served (the session's setup failed or was cancelled, or the stand-in
+   * was not confirmed): whatever credential `env` holds is revoked. Idempotent.
+   */
+  release?(): void;
 }
 
 export interface McpRelayOptions {
