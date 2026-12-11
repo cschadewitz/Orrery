@@ -498,7 +498,10 @@ export interface OrreryBridge {
    * offered only while `hello.methods` lists each.
    */
   triggers?: {
-    list: () => Promise<BridgeResult<import("@orrery/protocol").TriggersListResult>>;
+    /** One page of bindings; `params.cursor` is the page before's `nextCursor`. */
+    list: (
+      params?: import("@orrery/protocol").TriggersListParams,
+    ) => Promise<BridgeResult<import("@orrery/protocol").TriggersListResult>>;
     get: (
       params: import("@orrery/protocol").TriggersGetParams,
     ) => Promise<BridgeResult<import("@orrery/protocol").TriggersGetResult>>;

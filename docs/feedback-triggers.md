@@ -98,8 +98,16 @@ Over the daemon (protocol 2.79 to 2.81, incubating):
 | `triggers.get` | `triggers.read` | One binding with its lanes. Each lane shows its most recent batches, the events in each by id, the dispatch receipt (operation, admission, run) and each effect with its outcome. |
 | `triggers.changed` | `triggers.read` | A notification that a binding, its source, a lane or an effect changed. It carries ids only. |
 | `intake.list` | `triggers.read` | One binding's intake observations in journal order, paged by `observationSeq`. Envelopes only: ids, actor, observed head, content digest, state and reason. |
-| `intake.get` | `triggers.read` | One observation. With `payload: true` it also returns the feedback text, which needs `artifacts.read` as well. The text is untrusted data. |
-| `triggers.setEnabled` | `triggers.manage` | Pause a binding (intake and new admissions stop; with `cancel`, the runs its lanes hold are cancelled after the pause is durable) or resume it, on the same rules as `orrery triggers disable` and `enable`. Not on a `--read-only` daemon. |
+| `intake.get` | `triggers.read` | One observation. With `payload: true` it also returns the feedback text, which needs `artifacts.read` as well, on the credential as it stands when the text is answered. The text is untrusted data. |
+| `triggers.setEnabled` | `triggers.manage` | Pause a binding (intake and new admissions stop) or resume it, at the revision the caller read and on the same rules as `orrery triggers disable` and `enable`. A suspended binding is refused either way, so its suspension and remediation stay. With `cancel`, the runs its lanes held when it was paused are read once and exactly those are cancelled, and only if it is still paused at that revision; a later resume's runs are never touched. Not on a `--read-only` daemon. |
+
+Both answers are bounded on the wire: each encodes to at most 256 KiB of JSON, whatever the
+stores hold. `triggers.list` pages bindings by id (`cursor`, `limit`, `nextCursor`), and
+`triggers.get` pages lanes by pull request number, highest first (`laneCursor`, `laneLimit`,
+`nextLaneCursor`, `lanesTotal`), optionally only lanes in some states (`laneStates`). Every list
+inside a view is capped by count and bytes, and what it leaves out is counted beside it:
+`omittedReviewers`, `omittedProtectedBranches`, `olderBatches`, `omittedEvents` and
+`omittedEffects`. Nothing is dropped without saying so.
 
 A run that a trigger admitted carries `trigger` on its run summary (protocol 2.81): the binding,
 repository, pull request and batch ids. It comes from the dispatch intent that recorded the run,
@@ -117,8 +125,13 @@ In the app, **Runs** has a **Triggers** view beside **Board** when the daemon li
 `triggers.list` and `triggers.get`. It shows each binding with its source, intake counts and
 lanes. Opening a binding shows its lanes, recent batches with their dispatch receipt and each
 effect's outcome. A batch's run opens in the run tree. **Pause** and **Resume** call
-`triggers.setEnabled` without `cancel`, and only on a daemon that lists it. The view reads when it
-is opened and again on `triggers.changed`; it never polls.
+`triggers.setEnabled` without `cancel`, with the revision shown, and only on a daemon that lists
+it; a suspended binding offers neither. Each binding keeps its own call in flight and its own
+outcome. A call whose reply never arrives is said as an outcome that could not be confirmed, and
+the view reads again rather than trying the call again. A read the app gets no answer to is said as
+that binding's or that section's failure, and the next notification reads again. The view reads
+when it is opened and again on `triggers.changed`; it never polls. It follows the daemon's pages of
+bindings and says when there are more than it read.
 
 **Attention** has a **Feedback triggers** section when the daemon lists the reads. It lists each
 suspended binding with what clears it, and each held or uncertain pull request with its reason

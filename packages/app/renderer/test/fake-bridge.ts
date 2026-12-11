@@ -106,6 +106,7 @@ import type {
   MemoryForgetResult,
   TriggersGetParams,
   TriggersGetResult,
+  TriggersListParams,
   TriggersListResult,
   TriggersSetEnabledParams,
   TriggersSetEnabledResult,
@@ -266,7 +267,7 @@ export interface Handlers {
   "memory.undo": (params: { id: string }) => Answer<MemoryForgetResult>;
   "memory.pin": (params: import("@orrery/protocol").MemoryPinParams) => Answer<MemoryEntryResult>;
   "memory.declinePin": (params: { id: string }) => Answer<import("@orrery/protocol").MemoryDeclinePinResult>;
-  "triggers.list": (params: Record<string, never>) => Answer<TriggersListResult>;
+  "triggers.list": (params: TriggersListParams) => Answer<TriggersListResult>;
   "triggers.get": (params: TriggersGetParams) => Answer<TriggersGetResult>;
   "triggers.setEnabled": (params: TriggersSetEnabledParams) => Answer<TriggersSetEnabledResult>;
 }
@@ -972,7 +973,7 @@ export function fakeBridge(options: FakeBridgeOptions = {}): FakeBridge {
         call("memory.declinePin", params) as Promise<BridgeResult<import("@orrery/protocol").MemoryDeclinePinResult>>,
     },
     triggers: {
-      list: () => call("triggers.list", {}) as Promise<BridgeResult<TriggersListResult>>,
+      list: (params = {}) => call("triggers.list", params) as Promise<BridgeResult<TriggersListResult>>,
       get: (params) => call("triggers.get", params) as Promise<BridgeResult<TriggersGetResult>>,
       setEnabled: (params) => call("triggers.setEnabled", params) as Promise<BridgeResult<TriggersSetEnabledResult>>,
     },

@@ -7,6 +7,17 @@
  * rebuilds a projection. Envelopes never carry the text or where it is kept (`payloadRef`); the
  * text is read only for `intake.get` with `payload: true`, and only when `mayReadPayload` says
  * the caller holds `artifacts.read` as well (server.ts decides that from the current credential).
+ *
+ * Feedback text is returned only for exactly what was asked, as it stands when the answer leaves:
+ * - **Bound to identity.** The observation must be the requested `eventId` under the requested
+ *   binding and that binding's repository, and the text must be the one the source verified against
+ *   the observation's `contentDigest`. Any other answer from the source is refused, never shown.
+ * - **Rechecked after every await.** Reading the binding, the observation and protected storage
+ *   takes time, during which a credential can be revoked, a binding unenrolled or an observation
+ *   compacted. After the text is read, the binding and the observation are read again and must be
+ *   unchanged, and then, with nothing left to await, `mayReadPayload` is asked again. A change
+ *   refuses the call and no text is sent. Envelope-only reads (`intake.list`, and `intake.get`
+ *   without `payload`) never open protected storage and are not held to the text's rule.
  */
 import { OrreryError, type FeedbackEvent } from "@orrery/core";
 import {
@@ -24,6 +35,11 @@ import type { MethodContext } from "./methods.js";
 
 /** One observation's feedback text, as protected storage holds it. */
 export interface IntakePayload {
+  /**
+   * The digest protected storage verified this text against when it read it: the payload's name.
+   * The model shows the text only when this is the observation's `contentDigest`.
+   */
+  contentDigest: string;
   body: string;
   path?: string | undefined;
   line?: number | undefined;
@@ -31,8 +47,8 @@ export interface IntakePayload {
 
 /** What the reads need from the intake journal and protected storage, and nothing that writes. */
 export interface IntakeReadSource {
-  /** Whether the binding exists in this workspace. */
-  hasBinding(bindingId: string): Promise<boolean>;
+  /** The repository the binding watches, by provider id; absent when no such binding is in this workspace. */
+  bindingRepository(bindingId: string): Promise<number | undefined>;
   /** The binding's observations with `observationSeq` above `after`, in order, at most `limit`. */
   events(bindingId: string, page: { after?: number | undefined; limit: number }): Promise<readonly FeedbackEvent[]>;
   /** One observation, by Orrery's id. */
@@ -43,7 +59,11 @@ export interface IntakeReadSource {
 
 export interface IntakeModelOptions {
   source: IntakeReadSource;
-  /** Whether this call's caller may read feedback text: `artifacts.read`, as of now. */
+  /**
+   * Whether this call's caller may read feedback text: `triggers.read` and `artifacts.read` on the
+   * credential as it stands now, not as it stood when the call arrived. Synchronous, so the last
+   * check and the answer have nothing between them.
+   */
   mayReadPayload: (invocation: MethodContext) => boolean;
   now?: () => Date;
 }
@@ -77,6 +97,28 @@ export function intakeEventView(event: FeedbackEvent): IntakeEventView {
   };
 }
 
+/** The fields that make an observation the one that was read: unchanged, or the text is not sent. */
+const sameObservation = (a: FeedbackEvent, b: FeedbackEvent | undefined): boolean =>
+  b !== undefined &&
+  a.eventId === b.eventId &&
+  a.source.bindingId === b.source.bindingId &&
+  a.source.repositoryId === b.source.repositoryId &&
+  a.contentDigest === b.contentDigest &&
+  a.payloadRef === b.payloadRef;
+
+const changedDuringRead = (params: IntakeGetParams) =>
+  new OrreryError("REVISION_STALE", "the observation or its trigger changed while its text was read; read it again", {
+    bindingId: params.bindingId,
+    eventId: params.eventId,
+  });
+
+const mismatch = (params: IntakeGetParams, what: string) =>
+  new OrreryError("STORE_FORMAT", `the intake journal answered with ${what} other than the one asked for`, {
+    reason: "identity-mismatch",
+    bindingId: params.bindingId,
+    eventId: params.eventId,
+  });
+
 function payloadView(payload: IntakePayload | undefined): IntakePayloadView {
   if (!payload) return { state: "gone" };
   // Protected storage bounds the text at write; a longer one is a store fault, not a truncation.
@@ -93,9 +135,11 @@ function payloadView(payload: IntakePayload | undefined): IntakePayloadView {
 export function intakeModel(options: IntakeModelOptions): IntakeModel {
   const { source } = options;
   const now = options.now ?? (() => new Date());
-  const known = async (bindingId: string) => {
-    if (!(await source.hasBinding(bindingId)))
+  const known = async (bindingId: string): Promise<number> => {
+    const repositoryId = await source.bindingRepository(bindingId);
+    if (repositoryId === undefined)
       throw new OrreryError("TRIGGER_NOT_FOUND", `no feedback trigger '${bindingId}' in this workspace`, { bindingId });
+    return repositoryId;
   };
   return {
     async list(params) {
@@ -117,20 +161,36 @@ export function intakeModel(options: IntakeModelOptions): IntakeModel {
       const asOf = now().toISOString();
       // Refused before anything is read, so a caller without the grant learns nothing from timing.
       if (params.payload && !options.mayReadPayload(invocation)) throw authForbidden();
-      await known(params.bindingId);
+      const repositoryId = await known(params.bindingId);
       const event = await source.event(params.bindingId, params.eventId);
       if (!event)
         throw new OrreryError("TRIGGER_NOT_FOUND", `no intake event '${params.eventId}' for this trigger`, {
           bindingId: params.bindingId,
           eventId: params.eventId,
         });
-      return {
-        event: intakeEventView(event),
-        ...(params.payload
-          ? { payload: event.payloadRef === undefined ? { state: "gone" } : payloadView(await source.payload(event)) }
-          : {}),
-        asOf,
-      };
+      if (
+        event.eventId !== params.eventId ||
+        event.source.bindingId !== params.bindingId ||
+        event.source.repositoryId !== repositoryId
+      )
+        throw mismatch(params, "an observation");
+      if (!params.payload) return { event: intakeEventView(event), asOf };
+      if (event.payloadRef === undefined) return { event: intakeEventView(event), payload: { state: "gone" }, asOf };
+
+      const stored = await source.payload(event);
+      if (stored && stored.contentDigest !== event.contentDigest) throw mismatch(params, "feedback text");
+      const payload = payloadView(stored);
+      // Everything above awaited. Read the binding and the observation again: the text goes only
+      // with the observation it was read for, under the binding it was asked through.
+      if ((await source.bindingRepository(params.bindingId)) !== repositoryId)
+        throw new OrreryError("TRIGGER_NOT_FOUND", `no feedback trigger '${params.bindingId}' in this workspace`, {
+          bindingId: params.bindingId,
+        });
+      if (!sameObservation(event, await source.event(params.bindingId, params.eventId)))
+        throw changedDuringRead(params);
+      // The last check, with nothing awaited after it: the credential as it stands now.
+      if (!options.mayReadPayload(invocation)) throw authForbidden();
+      return { event: intakeEventView(event), payload, asOf };
     },
   };
 }

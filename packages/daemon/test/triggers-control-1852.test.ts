@@ -1,8 +1,10 @@
 /**
  * `triggers.setEnabled` and the run summary's `trigger` (#1852, protocol 2.81) through the real
- * transport and guard: pause and resume on the binding store's rules, `cancel` only where the
- * daemon can cancel and only after the binding is paused, `triggers.manage` and nothing less, an
- * audit record naming the binding, and provenance only from a dispatch intent. Synthetic ids only.
+ * transport and guard: pause and resume at the revision the caller read, on the binding store's
+ * rules, a suspension never replaced by a pause, `cancel` only where the daemon can cancel, only
+ * after the binding is paused and only of the runs it held then, with a resume racing both;
+ * `triggers.manage` and nothing less, an audit record naming the binding, and provenance only from
+ * a dispatch intent. Synthetic ids only.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -12,7 +14,7 @@ import {
   TriggersSetEnabledResultSchema,
 } from "@orrery/protocol";
 import { InMemoryFeedbackBindingStore } from "@orrery/store";
-import { ControlModel, ReadModel, startDaemon, type TriggerCancelOutcome } from "@orrery/daemon";
+import { ControlModel, ReadModel, startDaemon, type TriggerCancelOutcome, type TriggerHeldRun } from "@orrery/daemon";
 import type { FeedbackBinding } from "@orrery/core";
 import { CredentialStore, MemoryAuditSink, OwnershipStore, orchestratorResolver } from "../src/auth/index.js";
 import { fixture } from "./fixture.js";
@@ -27,9 +29,13 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 
-async function setup(
-  options: { cancel?: (b: FeedbackBinding) => Promise<TriggerCancelOutcome>; readOnly?: boolean } = {},
-) {
+interface ControlOptions {
+  held?: (b: FeedbackBinding) => Promise<readonly TriggerHeldRun[]>;
+  cancel?: (b: FeedbackBinding, runIds: readonly string[]) => Promise<TriggerCancelOutcome>;
+  readOnly?: boolean;
+}
+
+async function setup(options: ControlOptions = {}) {
   const f = await fixture();
   const orc = f.orchestrator;
   const reads = new ReadModel({ orchestrator: orc });
@@ -70,7 +76,11 @@ async function setup(
     source: orc,
     ...(options.readOnly ? {} : { control: new ControlModel({ orchestrator: orc, reads }) }),
     triggersSource: reads2.source,
-    triggersControlSource: { bindings: store, ...(options.cancel ? { cancelRuns: options.cancel } : {}) },
+    triggersControlSource: {
+      bindings: store,
+      ...(options.held ? { heldRuns: options.held } : {}),
+      ...(options.cancel ? { cancelRuns: options.cancel } : {}),
+    },
     auth: { mode: "token", credentials, ownership: new OwnershipStore(), resolver: orchestratorResolver(orc), audit },
   });
   closers.push(() => daemon.close());
@@ -82,13 +92,30 @@ async function setup(
     });
     return (await response.json()) as Answer;
   };
-  return { call, tokens, store, audit, sealed };
+  const set = (params: Record<string, unknown>) => call(tokens.owner, "triggers.setEnabled", params);
+  return { call, set, tokens, store, audit, sealed };
 }
 
+/** A promise a test settles by hand, and one that says it has been reached. */
+function gate() {
+  let open!: () => void;
+  let reached!: () => void;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  const at = new Promise<void>((resolve) => (reached = resolve));
+  return { open, at, pass: async () => (reached(), opened) };
+}
+
+const run = (runId: string, bindingRevision: number, bindingId = "fb_widgets"): TriggerHeldRun => ({
+  runId,
+  bindingId,
+  batchId: `sha256:${"1".repeat(64)}`,
+  bindingRevision,
+});
+
 describe("triggers.setEnabled", () => {
-  it("pauses and resumes a binding at the next revision, and a repeat changes nothing", async () => {
-    const { call, tokens, store, audit } = await setup();
-    const paused = await call(tokens.owner, "triggers.setEnabled", { bindingId: "fb_widgets", enabled: false });
+  it("pauses and resumes a binding at the revision the caller read, and a repeat changes nothing", async () => {
+    const { set, store, audit } = await setup();
+    const paused = await set({ bindingId: "fb_widgets", revision: 1, enabled: false });
     expect(paused.ok, JSON.stringify(paused.error)).toBe(true);
     expect(TriggersSetEnabledResultSchema.parse(paused.result)).toEqual({
       bindingId: "fb_widgets",
@@ -98,14 +125,10 @@ describe("triggers.setEnabled", () => {
       notCancelled: [],
     });
     expect((await store.get("fb_widgets"))!.state).toBe("disabled");
-    expect(
-      (await call(tokens.owner, "triggers.setEnabled", { bindingId: "fb_widgets", enabled: false })).result,
-    ).toMatchObject({
+    expect((await set({ bindingId: "fb_widgets", revision: 2, enabled: false })).result).toMatchObject({
       revision: 2,
     });
-    expect(
-      (await call(tokens.owner, "triggers.setEnabled", { bindingId: "fb_widgets", enabled: true })).result,
-    ).toMatchObject({
+    expect((await set({ bindingId: "fb_widgets", revision: 2, enabled: true })).result).toMatchObject({
       revision: 3,
       state: "enabled",
     });
@@ -114,61 +137,172 @@ describe("triggers.setEnabled", () => {
     );
   });
 
-  it("keeps the store's rules: an enrolling binding, a profile suspension, an unknown id", async () => {
-    const { call, tokens, store } = await setup();
-    expect(await call(tokens.owner, "triggers.setEnabled", { bindingId: "fb_enrolling", enabled: true })).toMatchObject(
-      {
-        ok: false,
-        error: { code: "CONFIG_INVALID" },
-      },
-    );
-    expect(await call(tokens.owner, "triggers.setEnabled", { bindingId: "fb_profile", enabled: true })).toMatchObject({
+  it("refuses a revision the binding has moved past, writing nothing", async () => {
+    const { set, store } = await setup();
+    await set({ bindingId: "fb_widgets", revision: 1, enabled: false });
+    // A retry of the same old request after a resume must not pause again.
+    await set({ bindingId: "fb_widgets", revision: 2, enabled: true });
+    expect(await set({ bindingId: "fb_widgets", revision: 1, enabled: false })).toMatchObject({
+      ok: false,
+      error: { code: "REVISION_STALE", details: { revision: 3, state: "enabled" } },
+    });
+    expect((await store.get("fb_widgets"))!).toMatchObject({ state: "enabled", revision: 3 });
+    expect(await set({ bindingId: "fb_widgets", enabled: false })).toMatchObject({ ok: false });
+  });
+
+  it("keeps the store's rules: an enrolling binding, an unknown id", async () => {
+    const { set } = await setup();
+    expect(await set({ bindingId: "fb_enrolling", revision: 1, enabled: true })).toMatchObject({
       ok: false,
       error: { code: "CONFIG_INVALID" },
     });
-    expect((await store.get("fb_profile"))!).toMatchObject({ state: "suspended", revision: 1 });
-    expect(await call(tokens.owner, "triggers.setEnabled", { bindingId: "fb_nope", enabled: false })).toMatchObject({
+    expect(await set({ bindingId: "fb_nope", revision: 1, enabled: false })).toMatchObject({
       ok: false,
       error: { code: "TRIGGER_NOT_FOUND" },
     });
   });
 
-  it("refuses cancel where the daemon cannot cancel, before anything is written", async () => {
-    const { call, tokens, store } = await setup();
-    expect(
-      await call(tokens.owner, "triggers.setEnabled", { bindingId: "fb_widgets", enabled: false, cancel: true }),
-    ).toMatchObject({ ok: false, error: { code: "NOT_SUPPORTED" } });
-    expect((await store.get("fb_widgets"))!).toMatchObject({ state: "enabled", revision: 1 });
-    expect(
-      await call(tokens.owner, "triggers.setEnabled", { bindingId: "fb_widgets", enabled: true, cancel: true }),
-    ).toMatchObject({ ok: false });
+  it("never lets a pause replace a suspension, so a resume cannot skip its re-verification (#1994)", async () => {
+    const cancels: string[][] = [];
+    const { set, store } = await setup({
+      held: async () => [run("run-s", 1, "fb_profile")],
+      cancel: async (_b, ids) => (cancels.push([...ids]), { cancelled: [...ids], notCancelled: [] }),
+    });
+    for (const params of [{ enabled: true }, { enabled: false }, { enabled: false, cancel: true }])
+      expect(await set({ bindingId: "fb_profile", revision: 1, ...params })).toMatchObject({
+        ok: false,
+        error: { code: "CONFIG_INVALID", details: { state: "suspended" } },
+      });
+    expect((await store.get("fb_profile"))!).toMatchObject({
+      state: "suspended",
+      reason: "profile-changed",
+      revision: 1,
+    });
+    expect(cancels).toEqual([]);
   });
 
-  it("cancels only after the binding is paused, and reports what it could not stop", async () => {
-    const seen: string[] = [];
-    const { call, tokens } = await setup({
-      cancel: async (b) => {
-        seen.push(b.state);
-        return { cancelled: ["run-2"], notCancelled: [{ runId: "run-3", reason: "RUN_LEASED_ELSEWHERE" }] };
+  it("refuses cancel where the daemon cannot cancel, before anything is written", async () => {
+    const { set, store } = await setup();
+    expect(await set({ bindingId: "fb_widgets", revision: 1, enabled: false, cancel: true })).toMatchObject({
+      ok: false,
+      error: { code: "NOT_SUPPORTED" },
+    });
+    expect((await store.get("fb_widgets"))!).toMatchObject({ state: "enabled", revision: 1 });
+    expect(await set({ bindingId: "fb_widgets", revision: 1, enabled: true, cancel: true })).toMatchObject({
+      ok: false,
+    });
+  });
+
+  it("cancels exactly the paused binding's own runs, after the pause, and reports what it could not stop", async () => {
+    const seen: { state: string; ids: readonly string[] }[] = [];
+    const { set } = await setup({
+      // Another binding's run, and a run of a batch sealed after the revision read, are not this pause's.
+      held: async () => [
+        run("run-2", 1),
+        run("run-3", 1),
+        run("run-2", 1),
+        run("run-x", 1, "fb_other"),
+        run("run-late", 5),
+      ],
+      cancel: async (b, ids) => {
+        seen.push({ state: b.state, ids });
+        return {
+          cancelled: ["run-2", "run-elsewhere"],
+          notCancelled: [{ runId: "run-3", reason: "RUN_LEASED_ELSEWHERE" }],
+        };
       },
     });
-    const answer = await call(tokens.owner, "triggers.setEnabled", {
-      bindingId: "fb_widgets",
-      enabled: false,
-      cancel: true,
-    });
+    const answer = await set({ bindingId: "fb_widgets", revision: 1, enabled: false, cancel: true });
     expect(answer.result).toMatchObject({
       state: "disabled",
+      revision: 2,
       cancelled: ["run-2"],
       notCancelled: [{ runId: "run-3", reason: "RUN_LEASED_ELSEWHERE" }],
     });
-    expect(seen).toEqual(["disabled"]);
+    expect(seen).toEqual([{ state: "disabled", ids: ["run-2", "run-3"] }]);
+  });
+
+  it("says a run the canceller did not answer for is not cancelled", async () => {
+    const { set } = await setup({
+      held: async () => [run("run-2", 1)],
+      cancel: async () => ({ cancelled: [], notCancelled: [] }),
+    });
+    expect((await set({ bindingId: "fb_widgets", revision: 1, enabled: false, cancel: true })).result).toMatchObject({
+      cancelled: [],
+      notCancelled: [{ runId: "run-2", reason: "not-answered" }],
+    });
+  });
+
+  describe("pause and resume at once", () => {
+    it("cancels nothing when a resume lands while the paused binding's runs are read", async () => {
+      const reading = gate();
+      const cancels: string[][] = [];
+      let runs = [run("run-old", 1)];
+      const { set, store } = await setup({
+        held: async () => {
+          const snapshot = runs;
+          await reading.pass();
+          return snapshot;
+        },
+        cancel: async (_b, ids) => (cancels.push([...ids]), { cancelled: [...ids], notCancelled: [] }),
+      });
+      const pausing = set({ bindingId: "fb_widgets", revision: 1, enabled: false, cancel: true });
+      await reading.at;
+      expect(await set({ bindingId: "fb_widgets", revision: 2, enabled: true })).toMatchObject({ ok: true });
+      runs = [run("run-old", 1), run("run-new", 3)];
+      reading.open();
+      expect(await pausing).toMatchObject({
+        ok: false,
+        error: { code: "REVISION_STALE", details: { revision: 3, state: "enabled" } },
+      });
+      expect(cancels).toEqual([]);
+      expect((await store.get("fb_widgets"))!).toMatchObject({ state: "enabled", revision: 3 });
+    });
+
+    it("cancels only the snapshot when a resume lands while the cancel is in flight", async () => {
+      const cancelling = gate();
+      const cancels: string[][] = [];
+      let runs = [run("run-old", 1)];
+      const { set } = await setup({
+        held: async () => runs,
+        cancel: async (_b, ids) => {
+          cancels.push([...ids]);
+          await cancelling.pass();
+          return { cancelled: [...ids], notCancelled: [] };
+        },
+      });
+      const pausing = set({ bindingId: "fb_widgets", revision: 1, enabled: false, cancel: true });
+      await cancelling.at;
+      expect(await set({ bindingId: "fb_widgets", revision: 2, enabled: true })).toMatchObject({ ok: true });
+      runs = [run("run-old", 1), run("run-new", 3)];
+      cancelling.open();
+      expect((await pausing).result).toMatchObject({ revision: 2, cancelled: ["run-old"], notCancelled: [] });
+      expect(cancels).toEqual([["run-old"]]);
+      // Retrying the same old request now cancels nothing new: the binding has moved on.
+      expect(await set({ bindingId: "fb_widgets", revision: 1, enabled: false, cancel: true })).toMatchObject({
+        ok: false,
+        error: { code: "REVISION_STALE" },
+      });
+      expect(cancels).toEqual([["run-old"]]);
+    });
+
+    it("lets only one of two pauses from the same revision write", async () => {
+      const { set, store } = await setup();
+      const [a, b] = await Promise.all([
+        set({ bindingId: "fb_widgets", revision: 1, enabled: false }),
+        set({ bindingId: "fb_widgets", revision: 1, enabled: true }),
+      ]);
+      expect([a.ok, b.ok]).toContain(true);
+      expect((await store.get("fb_widgets"))!.revision).toBeLessThanOrEqual(2);
+    });
   });
 
   it("needs triggers.manage, and is absent on a read-only daemon", async () => {
     const { call, tokens } = await setup();
     for (const token of [tokens.reader, tokens.viewer])
-      expect(await call(token, "triggers.setEnabled", { bindingId: "fb_widgets", enabled: false })).toMatchObject({
+      expect(
+        await call(token, "triggers.setEnabled", { bindingId: "fb_widgets", revision: 1, enabled: false }),
+      ).toMatchObject({
         ok: false,
         error: { code: "AUTH_FORBIDDEN" },
       });

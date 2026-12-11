@@ -43,19 +43,21 @@ it("sends each triggers method on its own channel, with the params unchanged", a
   invoke.mockResolvedValue({ ok: true, result: {} });
   await triggers.list();
   expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orrery:triggers.list", {}]);
+  await triggers.list({ cursor: "fbd_1" });
+  expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orrery:triggers.list", { cursor: "fbd_1" }]);
   await triggers.get({ bindingId: "fbd_1" });
   expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual(["orrery:triggers.get", { bindingId: "fbd_1" }]);
-  await triggers.setEnabled({ bindingId: "fbd_1", enabled: false });
+  await triggers.setEnabled({ bindingId: "fbd_1", revision: 2, enabled: false });
   expect(invoke.mock.calls.at(-1)?.slice(0, 2)).toEqual([
     "orrery:triggers.setEnabled",
-    { bindingId: "fbd_1", enabled: false },
+    { bindingId: "fbd_1", revision: 2, enabled: false },
   ]);
 });
 
 it("is handled by the main process, and not admitted during a reserved update drain", () => {
   const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
-  expect(main).toMatch(/handle\("orrery:triggers\.list", \(\) => client\(\)\.triggersList\(\)\)/);
   for (const [method, call] of [
+    ["list", "triggersList"],
     ["get", "triggersGet"],
     ["setEnabled", "triggersSetEnabled"],
   ])
@@ -87,12 +89,12 @@ it("sends the params as given and refuses an answer the schema does not accept",
       return Promise.resolve().then(() => (schema ? schema.parse(answers[method]) : answers[method]));
     });
   expect(await client.triggersList()).toEqual({ triggers: [], asOf });
-  expect((await client.triggersSetEnabled({ bindingId: "fbd_1", enabled: false })).state).toBe("disabled");
+  expect((await client.triggersSetEnabled({ bindingId: "fbd_1", revision: 2, enabled: false })).state).toBe("disabled");
   // A malformed answer is refused by the schema, not handed to the renderer.
   await expect(client.triggersGet({ bindingId: "fbd_1" })).rejects.toThrow();
   expect(seen).toEqual([
     { method: TRIGGERS_LIST_METHOD, params: {} },
-    { method: TRIGGERS_SET_ENABLED_METHOD, params: { bindingId: "fbd_1", enabled: false } },
+    { method: TRIGGERS_SET_ENABLED_METHOD, params: { bindingId: "fbd_1", revision: 2, enabled: false } },
     { method: TRIGGERS_GET_METHOD, params: { bindingId: "fbd_1" } },
   ]);
   call.mockRestore();

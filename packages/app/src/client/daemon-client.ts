@@ -54,6 +54,7 @@ import {
   TriggersListResultSchema,
   TriggersSetEnabledResultSchema,
   type TriggersGetParams,
+  type TriggersListParams,
   type TriggersSetEnabledParams,
 } from "@orrery/protocol";
 import {
@@ -499,8 +500,8 @@ export class DaemonClient {
   }
 
   /** Feedback triggers (#1852): only while `hello.methods` lists them. */
-  triggersList() {
-    return this.call(TRIGGERS_LIST_METHOD, {}, TriggersListResultSchema);
+  triggersList(params: TriggersListParams = {}) {
+    return this.call(TRIGGERS_LIST_METHOD, params, TriggersListResultSchema);
   }
   triggersGet(params: TriggersGetParams) {
     return this.call(TRIGGERS_GET_METHOD, params, TriggersGetResultSchema);

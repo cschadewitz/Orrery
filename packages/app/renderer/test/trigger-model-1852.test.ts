@@ -84,12 +84,11 @@ describe("the trigger model", () => {
     ).toBe("Comment: outcome unknown, publication outcome unknown (effect-uncertain)");
   });
 
-  it("offers pause on an enabled binding, resume on a paused or suspended one, and nothing the daemon refuses", () => {
+  it("offers pause on an enabled binding, resume on a paused one, and nothing the daemon refuses", () => {
     expect(pauseAction({ state: "enabled" })).toBe("pause");
-    expect(pauseAction({ state: "disabled", reason: "binding-disabled" })).toBe("resume");
-    expect(pauseAction({ state: "suspended", reason: "principal-revoked" })).toBe("resume");
-    expect(pauseAction({ state: "suspended", reason: "profile-changed" })).toBeUndefined();
-    expect(pauseAction({ state: "suspended", reason: "profile-unsupported" })).toBeUndefined();
+    expect(pauseAction({ state: "disabled" })).toBe("resume");
+    // A suspension waits on its remediation, whatever the reason: the daemon refuses both (#1994).
+    expect(pauseAction({ state: "suspended" })).toBeUndefined();
     expect(pauseAction({ state: "enrolling" })).toBeUndefined();
   });
 
@@ -104,6 +103,8 @@ describe("the trigger model", () => {
 
   it("says how to clear a suspension the way the daemon would take it", () => {
     expect(suspendedHint({ state: "suspended", reason: "profile-changed" })).toMatch(/enroll --update/);
-    expect(suspendedHint({ state: "suspended", reason: "principal-revoked" })).toMatch(/^Resume it/);
+    expect(suspendedHint({ state: "suspended", reason: "principal-revoked" })).toMatch(
+      /cannot be resumed from the app/,
+    );
   });
 });

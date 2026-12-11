@@ -56,7 +56,7 @@ export function TriggersPanel({ triggers, selected, onSelect, onOpenRun }: Trigg
         action={{ label: "Try again", onClick: triggers.reload }}
       />
     );
-  const { triggers: views, asOf } = list.value;
+  const { triggers: views, asOf, nextCursor } = list.value;
   if (views.length === 0)
     return (
       <StateView
@@ -84,6 +84,11 @@ export function TriggersPanel({ triggers, selected, onSelect, onOpenRun }: Trigg
           </li>
         ))}
       </ul>
+      {nextCursor !== undefined && (
+        <Text style="caption" as="p">
+          More repositories are enrolled than are shown here. orrery triggers status lists them all.
+        </Text>
+      )}
     </div>
   );
 }
@@ -102,8 +107,8 @@ function BindingCard({ view, asOf, triggers, open, onToggle, onOpenRun }: Bindin
   const action = pauseAction(view);
   const attention = attentionText(view);
   const counts = sourceCountsText(view.source);
-  const report = triggers.report?.bindingId === view.bindingId ? triggers.report : undefined;
-  const busy = triggers.pending === view.bindingId;
+  const report = triggers.reports[view.bindingId];
+  const busy = triggers.pending.has(view.bindingId);
   const cannot = !triggers.canManage
     ? "This daemon does not take pause or resume from this app"
     : !writability.can
@@ -134,7 +139,10 @@ function BindingCard({ view, asOf, triggers, open, onToggle, onOpenRun }: Bindin
         {counts && <Fact term="Dropped">{counts}</Fact>}
         <Fact term="Intake">{eventCountsText(view.events)}</Fact>
         <Fact term="Pull requests">{laneCountsText(view.lanes)}</Fact>
-        <Fact term="Reviewers">{view.reviewers.map((reviewer) => reviewer.login).join(", ")}</Fact>
+        <Fact term="Reviewers">
+          {view.reviewers.map((reviewer) => reviewer.login).join(", ")}
+          {view.omittedReviewers > 0 && ` and ${view.omittedReviewers} more`}
+        </Fact>
         {attention && <Fact term="Needs you">{attention}</Fact>}
       </dl>
       <div className="orrery-triggers__actions">
@@ -144,7 +152,7 @@ function BindingCard({ view, asOf, triggers, open, onToggle, onOpenRun }: Bindin
         {action && (
           <Button
             size="sm"
-            onClick={() => triggers.setEnabled(view.bindingId, action === "resume")}
+            onClick={() => triggers.setEnabled(view, action === "resume")}
             {...(cannot ? { disabled: true, disabledReason: cannot } : {})}
           >
             {action === "pause" ? "Pause" : "Resume"}
@@ -199,9 +207,9 @@ function BindingDetail({
       {view.laneViews.map((lane) => (
         <Lane key={lane.prNumber} lane={lane} view={view} onOpenRun={onOpenRun} />
       ))}
-      {view.omittedLanes > 0 && (
+      {view.nextLaneCursor !== undefined && (
         <Text style="caption" as="p">
-          {view.omittedLanes} more idle or older pull requests are not shown.
+          {view.lanesTotal - view.laneViews.length} more pull requests are not shown.
         </Text>
       )}
     </section>
@@ -235,6 +243,11 @@ function Lane({
       {lane.batches.map((batch) => (
         <Batch key={batch.batchId} batch={batch} onOpenRun={onOpenRun} />
       ))}
+      {lane.olderBatches && (
+        <Text style="caption" as="p">
+          Older batches are not shown.
+        </Text>
+      )}
     </div>
   );
 }
@@ -258,7 +271,8 @@ function Batch({ batch, onOpenRun }: { batch: TriggerBatchView; onOpenRun: (runI
         )}
       </div>
       <Text style="caption" as="p">
-        {counted(batch.events.length, "event")} · sealed <Time at={new Date(batch.sealedAt)} show="relative" />
+        {counted(batch.events.length + batch.omittedEvents, "event")} · sealed{" "}
+        <Time at={new Date(batch.sealedAt)} show="relative" />
       </Text>
       {batch.effects.length > 0 && (
         <ul className="orrery-triggers__effects" aria-label="Effects">
@@ -268,6 +282,11 @@ function Batch({ batch, onOpenRun }: { batch: TriggerBatchView; onOpenRun: (runI
             </li>
           ))}
         </ul>
+      )}
+      {batch.omittedEffects > 0 && (
+        <Text style="caption" as="p">
+          {counted(batch.omittedEffects, "more effect")} not shown.
+        </Text>
       )}
     </div>
   );

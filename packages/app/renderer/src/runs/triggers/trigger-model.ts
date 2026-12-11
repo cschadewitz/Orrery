@@ -170,13 +170,14 @@ export function effectText(effect: TriggerEffectView): string {
   return outcome.reason ? `${what}: ${word}, ${reasonText(outcome.reason)}` : `${what}: ${word}`;
 }
 
-/** Whether a binding can be paused, resumed, or neither, as a person sees it. */
-export function pauseAction(view: Pick<TriggerSummaryView, "state" | "reason">): "pause" | "resume" | undefined {
+/**
+ * Whether a binding can be paused, resumed, or neither, as a person sees it. A suspended binding is
+ * neither: it waits on its remediation, which a pause would erase and a resume would skip, so the
+ * daemon refuses both (#1994). An enrolling one is neither until its baseline is taken.
+ */
+export function pauseAction(view: Pick<TriggerSummaryView, "state">): "pause" | "resume" | undefined {
   if (view.state === "enabled") return "pause";
   if (view.state === "disabled") return "resume";
-  // Suspended over its profile: `orrery triggers enroll --update`, not resume (the daemon refuses).
-  if (view.state === "suspended" && view.reason !== "profile-changed" && view.reason !== "profile-unsupported")
-    return "resume";
   return undefined;
 }
 
@@ -191,9 +192,12 @@ export function activeRunId(lane: TriggerLaneView): string | undefined {
   return lane.batches.find((batch) => batch.batchId === lane.activeBatchId)?.dispatch?.runId;
 }
 
-/** What a person can do about a suspended binding. */
+/**
+ * What a person can do about a suspended binding. Never resume or pause from the app: the daemon
+ * refuses both while it is suspended, so the cause is fixed on the daemon's machine.
+ */
 export function suspendedHint(view: Pick<TriggerSummaryView, "state" | "reason">): string {
-  return pauseAction(view) === "resume"
-    ? "Resume it from Runs, Triggers once the cause is fixed."
-    : "Re-verify it on the daemon's machine with orrery triggers enroll --update.";
+  return view.reason === "profile-changed" || view.reason === "profile-unsupported"
+    ? "Re-verify it on the daemon's machine with orrery triggers enroll --update."
+    : "Fix the cause on the daemon's machine; it cannot be resumed from the app while suspended.";
 }

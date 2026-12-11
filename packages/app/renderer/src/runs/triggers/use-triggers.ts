@@ -6,15 +6,27 @@
  *   the binding a person selects, both again when the daemon says a trigger changed
  *   (`triggers.changed`), when the subscription or the app's grant moves, and after a pause or
  *   resume answers. Each read says when the daemon answered (`asOf`).
+ *   The daemon pages bindings by id; a read follows its pages up to `LIST_PAGES_MAX`, says so when
+ *   there are more, and sorts what it has by name.
  * - **What one grant read is never shown under another** (#882, as `use-memory-review.ts` does):
  *   every read and answer is stamped with the grant and subscription it ran under, hidden in the
- *   very render either moves, and a late answer under the old one is dropped.
+ *   very render either moves, and a late answer under the old one is dropped. That holds for an
+ *   answer, a refusal and a bridge call that rejects alike.
+ * - **Every call settles.** A rejected read (the list, or the selected binding's detail) is an
+ *   error with a way to try again, never a view stuck on Loading or one showing rows from before. A rejected pause or resume is a write whose
+ *   outcome is unknown: the daemon may have committed it. It is said as exactly that beside the
+ *   binding, and the list is read again; the call is never retried.
+ * - **One pause or resume per binding.** What is in flight and the last outcome are kept per
+ *   binding, so an answer about one binding never clears or overwrites another's, and a binding
+ *   with a call in flight takes no second one. Each call names the revision the person was shown,
+ *   so the daemon refuses it if the binding has moved since.
  * - **A pause is a plain button.** It is taken back by resume (rule 17), and the daemon keeps the
- *   binding store's rules: an enrolling binding, or one suspended over its profile, is refused and
- *   the refusal is said beside the control.
+ *   binding store's rules: an enrolling or suspended binding is refused and the refusal is said
+ *   beside the control.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { TriggersGetResult, TriggersListResult } from "@orrery/protocol";
+import type { TriggerSummaryView, TriggersGetResult, TriggersListResult } from "@orrery/protocol";
+import type { BridgeResult, OrreryBridge } from "../../../../src/bridge.js";
 import { useAuthority, useConnection, useSubscriptionGeneration } from "../../chrome/use-connection.js";
 import { useNotifications } from "../../notifications-context.js";
 import { triggersSupport } from "./trigger-model.js";
@@ -22,18 +34,29 @@ import { triggersSupport } from "./trigger-model.js";
 export type TriggersRead<T> =
   { phase: "off" } | { phase: "loading" } | { phase: "error"; message: string } | { phase: "ready"; value: T };
 
+/** The last pause or resume's outcome for one binding. */
+export interface TriggerReport {
+  message: string;
+  failed: boolean;
+}
+
 export interface Triggers {
+  /** Every page read, sorted by name; `nextCursor` set when there were more than were read. */
   list: TriggersRead<TriggersListResult>;
+  /** The selected binding with the first page of its lanes. */
   detail: TriggersRead<TriggersGetResult>;
   /** Whether this daemon takes pause and resume from this app. */
   canManage: boolean;
-  /** A pause or resume in flight, by binding. */
-  pending: string | undefined;
-  /** The last pause or resume's outcome, said once beside the binding it was about. */
-  report: { bindingId: string; message: string; failed: boolean } | undefined;
+  /** The bindings with a pause or resume in flight. */
+  pending: ReadonlySet<string>;
+  /** Each binding's last pause or resume outcome, said once beside it. */
+  reports: Readonly<Record<string, TriggerReport>>;
   reload: () => void;
-  setEnabled: (bindingId: string, enabled: boolean) => void;
+  setEnabled: (view: Pick<TriggerSummaryView, "bindingId" | "revision">, enabled: boolean) => void;
 }
+
+/** Pages of `triggers.list` one read follows: 20 of up to 50 bindings, far past a workspace's worth. */
+export const LIST_PAGES_MAX = 20;
 
 const OFF = { phase: "off" } as const;
 const LOADING = { phase: "loading" } as const;
@@ -42,6 +65,29 @@ const failure = (error: { code: string; message: string }) => ({
   phase: "error" as const,
   message: `${error.code}: ${error.message}`,
 });
+
+/** What a rejected bridge call says: the app could not get an answer at all. */
+export const unreachable = (error: unknown): string =>
+  `The app got no answer from the daemon: ${error instanceof Error ? error.message : String(error)}`;
+
+/** Every page of `triggers.list`, up to `LIST_PAGES_MAX`, sorted by name. Rejects as the bridge does. */
+export async function readList(
+  bridge: NonNullable<OrreryBridge["triggers"]>,
+): Promise<BridgeResult<TriggersListResult>> {
+  const triggers: TriggerSummaryView[] = [];
+  let asOf: string | undefined;
+  let cursor: string | undefined;
+  for (let page = 0; page < LIST_PAGES_MAX; page++) {
+    const result = await bridge.list(cursor === undefined ? {} : { cursor });
+    if (!result.ok) return result;
+    triggers.push(...result.result.triggers);
+    asOf ??= result.result.asOf;
+    cursor = result.result.nextCursor;
+    if (cursor === undefined) break;
+  }
+  triggers.sort((a, b) => a.repositoryName.localeCompare(b.repositoryName) || a.bindingId.localeCompare(b.bindingId));
+  return { ok: true, result: { triggers, asOf: asOf!, ...(cursor !== undefined ? { nextCursor: cursor } : {}) } };
+}
 
 /** `active` is whether the view is showing: nothing is read while it is not. */
 export function useTriggers(active: boolean, selected: string | undefined): Triggers {
@@ -59,17 +105,24 @@ export function useTriggers(active: boolean, selected: string | undefined): Trig
   const [attempt, setAttempt] = useState(0);
   const [list, setList] = useState<{ scope: string; read: TriggersRead<TriggersListResult> }>();
   const [detail, setDetail] = useState<{ scope: string; id: string; read: TriggersRead<TriggersGetResult> }>();
-  const [pendingOf, setPendingOf] = useState<{ scope: string; id: string }>();
-  const [reportOf, setReportOf] = useState<{ scope: string; report: NonNullable<Triggers["report"]> }>();
+  // By binding: the scope each call started under. Read through `current` so a moved scope hides them.
+  const [pendingOf, setPendingOf] = useState<Readonly<Record<string, string>>>({});
+  const [reportsOf, setReportsOf] = useState<Readonly<Record<string, { scope: string; report: TriggerReport }>>>({});
+  // The same in-flight calls, synchronously, so a second click before the render is refused too.
+  const inFlight = useRef(new Map<string, string>());
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
 
   useEffect(() => {
     if (!readable) return;
     let live = true;
-    void bridge.list().then((result) => {
+    const settle = (read: TriggersRead<TriggersListResult>) => {
       if (!live || current.current !== scope) return;
-      setList({ scope, read: result.ok ? { phase: "ready", value: result.result } : failure(result.error) });
-    });
+      setList({ scope, read });
+    };
+    readList(bridge).then(
+      (result) => settle(result.ok ? { phase: "ready", value: result.result } : failure(result.error)),
+      (error: unknown) => settle({ phase: "error", message: unreachable(error) }),
+    );
     return () => {
       live = false;
     };
@@ -78,14 +131,14 @@ export function useTriggers(active: boolean, selected: string | undefined): Trig
   useEffect(() => {
     if (!readable || selected === undefined) return;
     let live = true;
-    void bridge.get({ bindingId: selected }).then((result) => {
+    const settle = (read: TriggersRead<TriggersGetResult>) => {
       if (!live || current.current !== scope) return;
-      setDetail({
-        scope,
-        id: selected,
-        read: result.ok ? { phase: "ready", value: result.result } : failure(result.error),
-      });
-    });
+      setDetail({ scope, id: selected, read });
+    };
+    bridge.get({ bindingId: selected }).then(
+      (result) => settle(result.ok ? { phase: "ready", value: result.result } : failure(result.error)),
+      (error: unknown) => settle({ phase: "error", message: unreachable(error) }),
+    );
     return () => {
       live = false;
     };
@@ -94,22 +147,36 @@ export function useTriggers(active: boolean, selected: string | undefined): Trig
   useEffect(() => (readable ? stream.on("triggers.changed", () => reload()) : undefined), [readable, stream, reload]);
 
   const setEnabled = useCallback(
-    (bindingId: string, enabled: boolean) => {
+    ({ bindingId, revision }: Pick<TriggerSummaryView, "bindingId" | "revision">, enabled: boolean) => {
       if (!bridge || !support.manage) return;
       const started = current.current;
-      setPendingOf({ scope: started, id: bindingId });
-      void bridge.setEnabled({ bindingId, enabled }).then((result) => {
+      if (inFlight.current.get(bindingId) === started) return;
+      inFlight.current.set(bindingId, started);
+      setPendingOf((pending) => ({ ...pending, [bindingId]: started }));
+      const settle = (report: TriggerReport) => {
+        if (inFlight.current.get(bindingId) === started) inFlight.current.delete(bindingId);
         // Answered under a grant or subscription that has since moved: not this one's to say.
         if (current.current !== started) return;
-        setPendingOf(undefined);
-        setReportOf({
-          scope: started,
-          report: result.ok
-            ? { bindingId, message: enabled ? "Resumed." : "Paused. Running work is left alone.", failed: false }
-            : { bindingId, message: `Nothing changed: ${result.error.message}`, failed: true },
-        });
+        setPendingOf(({ [bindingId]: mine, ...others }) =>
+          mine === started ? others : { ...others, ...(mine ? { [bindingId]: mine } : {}) },
+        );
+        setReportsOf((reports) => ({ ...reports, [bindingId]: { scope: started, report } }));
         reload();
-      });
+      };
+      const action = enabled ? "resume" : "pause";
+      bridge.setEnabled({ bindingId, revision, enabled }).then(
+        (result) =>
+          settle(
+            result.ok
+              ? { message: enabled ? "Resumed." : "Paused. Running work is left alone.", failed: false }
+              : { message: `Nothing changed: ${result.error.message}`, failed: true },
+          ),
+        (error: unknown) =>
+          settle({
+            message: `Could not confirm whether the ${action} took effect. ${unreachable(error)}. What is shown is read again; check it before trying again.`,
+            failed: true,
+          }),
+      );
     },
     [bridge, support.manage, reload],
   );
@@ -121,11 +188,20 @@ export function useTriggers(active: boolean, selected: string | undefined): Trig
       : detail?.scope === scope && detail.id === selected
         ? detail.read
         : LOADING;
-  const pending = pendingOf?.scope === scope ? pendingOf.id : undefined;
-  const report = reportOf?.scope === scope ? reportOf.report : undefined;
+  const pending = useMemo(
+    () => new Set(Object.entries(pendingOf).flatMap(([id, at]) => (at === scope ? [id] : []))),
+    [pendingOf, scope],
+  );
+  const reports = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(reportsOf).flatMap(([id, { scope: at, report }]) => (at === scope ? [[id, report]] : [])),
+      ) as Record<string, TriggerReport>,
+    [reportsOf, scope],
+  );
   const canManage = support.manage && bridge !== undefined;
   return useMemo(
-    () => ({ list: listRead, detail: detailRead, canManage, pending, report, reload, setEnabled }),
-    [listRead, detailRead, canManage, pending, report, reload, setEnabled],
+    () => ({ list: listRead, detail: detailRead, canManage, pending, reports, reload, setEnabled }),
+    [listRead, detailRead, canManage, pending, reports, reload, setEnabled],
   );
 }

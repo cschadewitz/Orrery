@@ -27,6 +27,7 @@ export const summary: TriggerSummaryView = TriggerSummaryViewSchema.parse({
   workflowId: "wf_fix",
   agentId: "agent_fixer",
   reviewers: [{ id: 7, login: "casey" }],
+  omittedReviewers: 0,
   source: { state: "healthy", lastCompleteScanAt: AT, lastScanAt: AT, dropped: 2, saturatedPrs: 0 },
   events: { baseline: 4, accepted: 3, suppressed: 1, superseded: 0, tombstoned: 0 },
   lanes: { held: 1, running: 1, idle: 3 },
@@ -40,10 +41,20 @@ export const suspended: TriggerSummaryView = {
   reason: "profile-changed",
   lanes: {},
 };
+/** A second binding that can be paused, with no lanes. */
+export const tools: TriggerSummaryView = {
+  ...summary,
+  bindingId: "fbd_tools",
+  revision: 5,
+  repositoryId: 4444,
+  repositoryName: "acme/tools",
+  lanes: {},
+};
 export const detail: TriggerDetailView = TriggerDetailViewSchema.parse({
   ...summary,
   profileDigest: digest("a"),
   protectedBranches: ["main"],
+  omittedProtectedBranches: 0,
   limits: { runsPerPr: 1, runsPerRepository: 2, batchesPerPrPerDay: 3, rounds: 4 },
   baseline: { maxPrNumber: 40, completedAt: AT },
   laneViews: [
@@ -66,6 +77,7 @@ export const detail: TriggerDetailView = TriggerDetailViewSchema.parse({
           ruleVersion: 1,
           sealedAt: AT,
           events: [{ eventId: "fev_1", kind: "review", nativeId: 901 }],
+          omittedEvents: 0,
           dispatch: { createdAt: AT, operationId: "op_1", admissionId: "adm_1", runId: "run-gate" },
           effects: [
             {
@@ -80,11 +92,14 @@ export const detail: TriggerDetailView = TriggerDetailViewSchema.parse({
             },
             { effectId: "fef_comment", kind: "comment", runId: "run-gate", createdAt: AT },
           ],
+          omittedEffects: 0,
         },
       ],
+      olderBatches: false,
     },
   ],
-  omittedLanes: 3,
+  lanesTotal: 4,
+  nextLaneCursor: 41,
 });
 
 export const LIST: TriggersListResult = { triggers: [summary, suspended], asOf: AT };
